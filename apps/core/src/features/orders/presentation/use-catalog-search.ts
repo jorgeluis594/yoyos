@@ -2,9 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { z } from "zod";
 import { orderCatalogSchema } from "@shared/contracts/orders";
 import { catalogResultLimit } from "@shared/catalog-search";
+import type { VariantPricing } from "@shared/volume-prices";
 
 export type CatalogProduct = z.infer<typeof orderCatalogSchema>[number];
 export type CatalogVariant = CatalogProduct["variants"][number];
+/** The one adapter of the catalog's bare-number tiers (the product's currency) to the shared pricing. */
+export function pricingOfCatalog(product: CatalogProduct, variant: CatalogVariant): VariantPricing {
+  const money = (amount: number) => ({ amount, currency: product.currency });
+  return { salePrice: money(variant.price),
+    volumePrices: [...variant.volumePrices].sort((a, b) => a.minQuantity - b.minQuantity).map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: money(tier.unitPrice) })) };
+}
+
 export type CatalogStatus = "idle" | "loading" | "ready" | "error";
 
 /** What the picker reads: the request policy lives in the hook, so the cache outlives the dialog. */
