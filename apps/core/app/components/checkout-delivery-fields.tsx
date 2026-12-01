@@ -46,6 +46,8 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
   const { t, i18n } = useTranslation();
   const ready = useClientReady();
   const saved = checkout.delivery;
+  // A live boleta or factura froze the delivery: it is shown as it is, with no choice to make.
+  const locked = checkout.deliveryLocked && saved !== null;
   const homeEnabled = options.home.offered;
   const agencyEnabled = options.agency.offered;
   const districtRef = useRef<HTMLDivElement>(null);
@@ -136,7 +138,7 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
     <Field data-store-part="field"><FieldLabel htmlFor={`delivery-${name}`}>{label}</FieldLabel><Input {...field} name={undefined} id={`delivery-${name}`} required={required} type="text" aria-describedby={describedBy} /></Field>} />;
   return <fieldset disabled={disabled || !ready} className="flex min-w-0 flex-col gap-4">
     <legend data-store-part="section-title" className="mb-4 text-lg font-semibold">{t("checkoutDelivery.title")}</legend>
-    {!saved && !homeEnabled && !agencyEnabled && !options.store.enabled ? <p role="status" className="rounded-[var(--radius-control)] bg-muted p-4 text-sm text-muted-foreground">{t("checkoutDelivery.noModes")}</p>
+    {locked ? null : !saved && !homeEnabled && !agencyEnabled && !options.store.enabled ? <p role="status" className="rounded-[var(--radius-control)] bg-muted p-4 text-sm text-muted-foreground">{t("checkoutDelivery.noModes")}</p>
       : <Controller name="mode" control={form.control} render={({ field }) => <div role="radiogroup" aria-labelledby="delivery-mode-label" className="flex flex-col gap-2">
         <span id="delivery-mode-label" data-slot="label" className="text-sm font-medium">{t("checkoutDelivery.mode")}</span>
         <div data-store-part="option-group" className="flex flex-col divide-y overflow-hidden rounded-[var(--radius-control)] border border-input">
@@ -152,7 +154,7 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
       {noticeText && <p className={`mb-4 text-sm text-muted-foreground ${notice.kind === "cleared" ? "rounded-[var(--radius-control)] bg-muted p-4" : ""}`}>{noticeText}</p>}
     </div>
     {draft.mode === "keep" && saved && <div className="space-y-1 rounded-[var(--radius-control)] bg-muted p-4 text-sm"><p className="font-medium">{t(`checkoutDelivery.method.${saved.method}`)} · {amount(checkout.deliveryCharge)}</p>
-      <p>{saved.method === "home" ? `${saved.destination.address}, ${saved.destination.district}` : saved.method === "store" ? saved.pickupPoint.address : `${saved.courier.name} · ${saved.agency.name} · ${saved.agency.address}`}</p><p>{t("checkoutDelivery.receives", { name: recipient.name, phone: recipient.phone })}</p><p className="text-muted-foreground">{t("checkoutDelivery.kept")}</p></div>}
+      <p>{saved.method === "home" ? `${saved.destination.address}, ${saved.destination.district}` : saved.method === "store" ? saved.pickupPoint.address : `${saved.courier.name} · ${saved.agency.name} · ${saved.agency.address}`}</p><p>{t("checkoutDelivery.receives", { name: recipient.name, phone: recipient.phone })}</p><p className="text-muted-foreground">{t(locked ? "checkoutDelivery.locked" : "checkoutDelivery.kept")}</p></div>}
     {draft.mode === "store" && options.store.enabled && <div className="space-y-1 rounded-[var(--radius-control)] bg-muted p-4 text-sm"><p className="font-medium">{options.store.pickupPoint.name} · {t("checkoutDelivery.free")}</p><p>{options.store.pickupPoint.address}</p>{options.store.pickupPoint.instructions && <p>{options.store.pickupPoint.instructions}</p>}</div>}
     {quoting && <div ref={districtRef}><PeruLocationFields themed value={(draft.location ?? null) as PeruArea | null} places={places} texts={locationTexts} disabled={disabled} onChange={changeLocation} /></div>}
     <div role="status" aria-live="polite" className="-mb-4 min-w-0">{inFlight && <p className="mb-4 text-sm text-muted-foreground">{t("checkoutDelivery.loading")}</p>}</div>

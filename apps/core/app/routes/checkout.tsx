@@ -201,7 +201,7 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
       return response({ checkout: serialize(latest.data), code: result.error.code,
         ...("currentPrice" in result.error ? { currentPrice: result.error.currentPrice } : {}), message: result.error.code === "TOTAL_CHANGED"
         ? "El total cambió. Revisa el nuevo importe y vuelve a confirmar."
-        : result.error.code === "ORDER_HAS_RECEIPT" ? "La entrega de este pedido ya no se puede cambiar." : null }, 409);
+        : result.error.code === "ORDER_HAS_RECEIPT" ? "La entrega de este pedido ya no se puede cambiar. Si necesitas otra, escríbele a la tienda." : null }, 409);
     }
     if (["RATE_UNAVAILABLE", "INVALID_DELIVERY_RATE", "INVALID_DISTRICT", "DELIVERY_METHOD_DISABLED", "INVALID_CHECKOUT", "INVALID_ORDER", "DELIVERY_LOCKED"].includes(result.error.code))
       return response({ checkout: null, code: result.error.code, message: "Revisa la entrega y vuelve a confirmar." }, 422);
@@ -253,7 +253,7 @@ export default function Checkout() {
       <CheckoutReviewFields message={fetcher.data?.message ?? null} name={name.field} nameError={errors.name} phone={phone.field} phoneError={errors.phone}
         recipient={{ other: other.field.value, onOtherChange: other.field.onChange, name: { ...recipientName.field }, nameError: errors.recipientName,
           phone: recipientPhone.field, phoneError: errors.recipientPhone }}
-        delivery={<CheckoutDeliveryFields orderId={orderId} checkout={checkout} options={initialData.deliveryOptions!} recipient={recipient} onChange={setDeliveryDraft} recoveryVersion={recoveryVersion} disabled={pending} />} />
+        delivery={<CheckoutDeliveryFields key={checkout.deliveryLocked ? "locked" : "open"} orderId={orderId} checkout={checkout} options={initialData.deliveryOptions!} recipient={recipient} onChange={setDeliveryDraft} recoveryVersion={recoveryVersion} disabled={pending} />} />
     </fetcher.Form>
   </CheckoutShell>;
 }

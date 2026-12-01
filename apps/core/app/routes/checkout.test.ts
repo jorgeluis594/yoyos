@@ -238,6 +238,16 @@ test("delivery price conflict preserves current checkout and returns the price f
     data: { checkout: publicView, code: "TOTAL_CHANGED", currentPrice: { amount: 12, currency: "PEN" }, message: expect.stringContaining("vuelve a confirmar") } });
 });
 
+test("a refused delivery replacement in the checkout shows the store text and refreshes", async () => {
+  vi.spyOn(orders, "confirmCheckoutDelivery").mockResolvedValue(err({ code: "ORDER_HAS_RECEIPT", message: "Private reason" }));
+  const latest = vi.spyOn(orders, "getCheckout").mockResolvedValue(ok(page({ ...view, deliveryLocked: true })));
+  const answered = await action(args({ ...body, delivery: { kind: "keep" } }));
+  expect(answered).toMatchObject({ init: { status: 409 },
+    data: { checkout: { deliveryLocked: true }, code: "ORDER_HAS_RECEIPT", message: "La entrega de este pedido ya no se puede cambiar. Si necesitas otra, escríbele a la tienda." } });
+  expect(latest).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(answered)).not.toContain("Private reason");
+});
+
 test("delivery business failures do not redirect or falsely confirm", async () => {
   const confirm = vi.spyOn(orders, "confirmCheckoutDelivery");
   for (const error of [{ code: "RATE_UNAVAILABLE", message: "Private reason" }, { code: "INVALID_DISTRICT", message: "Private reason" },

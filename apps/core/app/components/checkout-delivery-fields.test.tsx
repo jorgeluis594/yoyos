@@ -152,3 +152,22 @@ test("every text field and select of the delivery step sits in a field group, so
     expect(control.closest("[data-store-part=field]"), control.id).not.toBeNull();
   }
 });
+
+test("the checkout hides the delivery choice and shows the current delivery when deliveryLocked", () => {
+  const html = render({ ...savedHome, deliveryLocked: true }, { home: offered, agency: offered, store: pickup });
+  expect(html).toContain("Old street, Old district");
+  expect(html).toContain("Recibe: Ana · +51977909427");
+  expect(html.replace(/\s/g, " ")).toContain("S/ 8.00");
+  expect(html).toContain("La entrega de este pedido ya no se puede cambiar. Si necesitas otra, escríbele a la tienda.");
+  expect(html).not.toContain("Forma de entrega");
+  expect(html).not.toContain('type="radio"');
+  expect(html).not.toContain("Conservar entrega actual");
+  expect(html).not.toContain("Distrito de entrega");
+  expect(html).not.toContain("Se conserva la entrega y el importe ya asignados.");
+});
+
+test("a delivery that is not locked keeps offering its choice", () => {
+  const html = render(savedHome, { home: offered, agency: offered, store: pickup });
+  expect(html).toContain("Forma de entrega");
+  expect(html).toContain("Conservar entrega actual");
+});
