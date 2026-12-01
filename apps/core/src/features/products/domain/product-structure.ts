@@ -4,7 +4,8 @@ import type { ProductValidationReason, ValidationError, ValidationIssue } from "
 import type { RawVolumePrice, ImageId, ProductPhotos, OptionId, OptionText, OptionValueId, Product, ProductId, ProductOption, ProductOptionValue, ProductVariant, VariantId } from "@core/src/features/products/domain/product";
 import { parseProductPhotos, samePhotos } from "@core/src/features/products/domain/photos";
 import type { StockCount } from "@core/src/features/products/domain/stock-level";
-import { createProductSchema, toValidationIssues } from "@core/src/features/products/domain/validation";
+import { createProductSchema, salePriceConflictIssues, toValidationIssues, usableSalePrice, volumePriceIssues } from "@core/src/features/products/domain/validation";
+import type { VolumePrice } from "@shared/volume-prices";
 
 /** The domain owns the limits; shared/contracts/products.ts repeats them for the editors and a test keeps both equal. */
 export const productOptionLimits = { options: 3, valuesPerOption: 30, variants: 100, nameLength: 30 } as const;
@@ -179,6 +180,8 @@ export type ProductStructureChange = Readonly<{
   variantFieldChanges: readonly Readonly<{ id: VariantId; sku?: string | null; salePrice?: number; purchasePrice?: number | null }>[];
   /** Counts that replace the saved variants' stock, written by `setVariantStock`; they do not raise `structureVersion`. */
   stockCounts: readonly StockCount[];
+  /** Tiers written after the variant rows: each variant's whole new list (`[]` removes all). Only variants whose sent list differs from the stored one, and new variants with tiers. */
+  volumePrices: Readonly<{ replace: ReadonlyMap<VariantId, readonly VolumePrice[]> }>;
   insertVariants: readonly Readonly<{
     id: VariantId; combination: Combination; combinationKey: string; sku?: string; salePrice: number; purchasePrice?: number; qrCode: string; initialStock: number;
   }>[];
@@ -190,8 +193,8 @@ export type ProductStructureChange = Readonly<{
 }>;
 
 export function isEmptyChange(change: ProductStructureChange): boolean {
-  return !Object.keys(change.product).length && change.photos === undefined
-    && Object.entries(change).every(([key, list]) => key === "productId" || key === "product" || key === "photos" || !(list as readonly unknown[]).length);
+  return !Object.keys(change.product).length && change.photos === undefined && change.volumePrices.replace.size === 0
+    && Object.entries(change).every(([key, list]) => key === "productId" || key === "product" || key === "photos" || key === "volumePrices" || !(list as readonly unknown[]).length);
 }
 
 const duplicates = <T>(items: readonly T[]): ReadonlySet<T> => new Set(items.filter((item, index) => items.indexOf(item) !== index));
@@ -270,6 +273,30 @@ function fieldRules(current: Product, input: SaveRequest, listed: readonly SaveV
   return { issues, data: result.success ? result.data : undefined };
 }
 
+/** Tier issues of the sent lists, and the stored tiers a lowered sale price no longer stays above. Only rows that are saved or new are checked. */
+function volumeIssues(current: Product, input: SaveRequest, listed: readonly SaveVariantInput[]): ValidationIssue[] {
+  const stored = new Map(current.variants.map((variant) => [variant.id as string, variant] as const));
+  const issues: ValidationIssue[] = [];
+  for (const item of listed) {
+    const ref = { scope: "variant" as const, variantId: item.id as string };
+    const price = usableSalePrice(item.salePrice);
+    if (item.volumePrices !== undefined) issues.push(...volumePriceIssues(item.volumePrices, price, ref));
+    else if (price !== null && price !== stored.get(item.id)?.salePrice.amount) {
+      issues.push(...salePriceConflictIssues(price, (stored.get(item.id)?.volumePrices ?? []).map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice.amount })), ref));
+    }
+  }
+  input.newVariants.forEach((variant, index) => {
+    if (variant.volumePrices !== undefined) issues.push(...volumePriceIssues(variant.volumePrices, usableSalePrice(variant.salePrice), { scope: "newVariant", index }));
+  });
+  return issues;
+}
+
+const toTiers = (rows: readonly RawVolumePrice[], currency: Product["currency"]): readonly VolumePrice[] =>
+  [...rows].sort((a, b) => a.minQuantity - b.minQuantity).map((row) => ({ minQuantity: row.minQuantity, unitPrice: { amount: row.unitPrice, currency } }));
+
+const sameTiers = (a: readonly VolumePrice[], b: readonly VolumePrice[]) =>
+  a.length === b.length && a.every((tier, index) => tier.minQuantity === b[index].minQuantity && tier.unitPrice.amount === b[index].unitPrice.amount);
+
 /**
  * The editor's save as a bounded diff of the stored product. Every issue of the request is reported together; nothing is written on rejection.
  * `ordered` holds which of the deleted variants have orders.
@@ -296,7 +323,7 @@ export function planProductSave(current: Product, input: SaveRequest, ordered: R
     return issue.reason === "DUPLICATE_COMBINATION" ? [{ scope: "variant", variantId: remaining[issue.index].id, field: "values", reason: issue.reason, message: issue.message }] : [];
   });
 
-  const issues = [...fields.issues, ...photos?.success === false ? photos.error.issues : [], ...variantIssues(current, input, ordered, remaining.length + input.newVariants.length),
+  const issues = [...fields.issues, ...volumeIssues(current, input, listed), ...photos?.success === false ? photos.error.issues : [], ...variantIssues(current, input, ordered, remaining.length + input.newVariants.length),
     ...optionIssues(current, input, remaining), ...structural];
   if (issues.length || !structure.value || !fields.data) return err({ code: "VALIDATION_ERROR", message: "Invalid product", issues: issues as unknown as ValidationError["issues"] });
   return ok(buildChange(current, input, { options: structure.value.options, combinations: structure.value.combinations, remaining, listed, data: fields.data }, ids, photos?.success ? photos.data : undefined));
@@ -361,6 +388,17 @@ function buildChange(current: Product, input: SaveRequest, built: Built, ids: Re
     };
   });
 
+  const replace = new Map<VariantId, readonly VolumePrice[]>();
+  for (const item of listed) {
+    if (item.volumePrices === undefined) continue;
+    const next = toTiers(item.volumePrices, current.currency);
+    if (!sameTiers(next, current.variants.find((variant) => variant.id === item.id)?.volumePrices ?? [])) replace.set(item.id, next);
+  }
+  insertVariants.forEach((variant, index) => {
+    const sent = input.newVariants[index].volumePrices ?? [];
+    if (sent.length) replace.set(variant.id, toTiers(sent, current.currency));
+  });
+
   const deleteVariantIds = input.deletedVariantIds.filter((id, index) => current.variants.some((variant) => variant.id === id) && input.deletedVariantIds.indexOf(id) === index);
   const productFields: { name?: string; description?: string | null; hidden?: boolean } = {};
   if (data.name !== current.name) productFields.name = data.name;
@@ -370,11 +408,11 @@ function buildChange(current: Product, input: SaveRequest, built: Built, ids: Re
 
   const structureChanged = [insertOptions, insertValues, renameOrMoveOptions, renameOrMoveValues, insertLinks, deleteOptions, deleteValueIds, rekeyVariants, insertVariants, deleteVariantIds]
     .some((list) => list.length > 0);
-  const changed = structureChanged || variantFieldChanges.length > 0 || stockCounts.length > 0 || Object.keys(productFields).length > 0 || photosChanged;
+  const changed = structureChanged || variantFieldChanges.length > 0 || stockCounts.length > 0 || replace.size > 0 || Object.keys(productFields).length > 0 || photosChanged;
   return {
     productId: current.id, insertOptions, insertValues, renameOrMoveOptions, renameOrMoveValues, insertLinks,
     deleteLinksOfOptionIds: remaining.length ? deleteOptions.map((option) => option.id) : [],
-    deleteValueIds, deleteOptionIds: deleteOptions.map((option) => option.id), rekeyVariants, variantFieldChanges, stockCounts, insertVariants, deleteVariantIds,
+    deleteValueIds, deleteOptionIds: deleteOptions.map((option) => option.id), rekeyVariants, variantFieldChanges, stockCounts, volumePrices: { replace }, insertVariants, deleteVariantIds,
     product: changed ? { ...productFields, updatedAt: ids.now, ...(structureChanged ? { structureVersion: current.structureVersion + 1 } : {}) } : {},
     ...photosChanged ? { photos } : {},
   };

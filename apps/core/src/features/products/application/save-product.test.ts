@@ -91,7 +91,7 @@ describe("save product", () => {
     expect(context.applied).toHaveLength(1);
     expect(context.applied[0].product).toEqual({ name: "Polo básico", updatedAt: new Date("2026-10-26T00:00:00.000Z"), structureVersion: 4 });
     expect(context.applied[0].deleteVariantIds).toEqual(["b"]);
-    expect(context.saved).toEqual([{ productId, structureVersion: 4, optionCount: 1, variantCount: 1, createdVariants: 0, updatedVariants: 0, stockChanges: 0, deletedVariants: 1, rekeyedVariants: 0, removedValues: 1, photoCount: 0, photosChanged: false, hiddenChanged: false, hidden: false, hidLastOffered: false }]);
+    expect(context.saved).toEqual([{ productId, structureVersion: 4, optionCount: 1, variantCount: 1, createdVariants: 0, updatedVariants: 0, stockChanges: 0, deletedVariants: 1, rekeyedVariants: 0, removedValues: 1, photoCount: 0, photosChanged: false, hiddenChanged: false, hidden: false, hidLastOffered: false, volumePriceVariants: 0 }]);
   });
 
   test("writes saved-variant stock through setVariantStock after the structure change", async () => {
@@ -280,5 +280,72 @@ describe("save product", () => {
       expect(result).toMatchObject({ success: true, data: { hidLastOffered: false } });
       expect(context.applied[0].product.hidden).toBeUndefined();
     });
+  });
+});
+
+describe("save product volume prices", () => {
+  const tiers = [{ minQuantity: 10, unitPrice: 8 }, { minQuantity: 50, unitPrice: 6 }];
+  const money = (amount: number) => ({ amount, currency: "PEN" as const });
+  const withTiers = (id: string): Product => ({ ...stored, variants: stored.variants.map((item) => item.id === id
+    ? { ...item, volumePrices: tiers.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: money(tier.unitPrice) })) } : item) as unknown as Product["variants"] });
+  const request = (rows: Record<string, readonly { minQuantity: number; unitPrice: number }[] | undefined>, prices: Record<string, number> = {}): SaveProductInput => ({
+    ...unchanged(), variants: unchanged().variants.map((item) => ({ ...item, salePrice: prices[item.id] ?? item.salePrice, ...rows[item.id] === undefined ? {} : { volumePrices: rows[item.id] } })) });
+
+  test("plans the replacement only for variants whose tiers changed", async () => {
+    const context = setup({ product: withTiers("a") });
+    const result = await saveProduct(request({ a: [...tiers].reverse(), b: tiers }), access, context.deps);
+    expect(result.success).toBe(true);
+    expect(context.applied).toHaveLength(1);
+    expect([...context.applied[0].volumePrices.replace]).toEqual([["b", tiers.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: money(tier.unitPrice) }))]]);
+    expect(context.saved).toEqual([expect.objectContaining({ volumePriceVariants: 1 })]);
+  });
+
+  test("a save that sends the stored tiers writes nothing", async () => {
+    const context = setup({ product: withTiers("a") });
+    expect((await saveProduct(request({ a: tiers }), access, context.deps)).success).toBe(true);
+    expect(context.applied).toEqual([]);
+  });
+
+  test("an empty list replaces the stored tiers with nothing", async () => {
+    const context = setup({ product: withTiers("a") });
+    await saveProduct(request({ a: [] }), access, context.deps);
+    expect([...context.applied[0].volumePrices.replace]).toEqual([["a", []]]);
+  });
+
+  test("refuses the whole save when one variant has an invalid tier and writes nothing", async () => {
+    const context = setup();
+    const result = await saveProduct({ ...request({ b: [{ minQuantity: 10, unitPrice: 10 }] }), name: "Otro" }, access, context.deps);
+    expect(result).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", issues: [
+      expect.objectContaining({ scope: "variant", variantId: "b", field: "volumePrices", tierIndex: 0, reason: "NOT_BELOW_SALE_PRICE" })] } });
+    expect(context.applied).toEqual([]);
+    expect(context.stockWrites).toEqual([]);
+  });
+
+  test("a sale price at or below a stored tier refuses the save, and the same request lowering the tiers saves", async () => {
+    const context = setup({ product: withTiers("a") });
+    const refused = await saveProduct(request({}, { a: 7 }), access, context.deps);
+    expect(refused).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", issues: [
+      expect.objectContaining({ scope: "variant", variantId: "a", field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minimum: 8, minQuantity: 10 })] } });
+    const saved = await saveProduct(request({ a: [{ minQuantity: 10, unitPrice: 6 }] }, { a: 7 }), access, context.deps);
+    expect(saved.success).toBe(true);
+    expect(context.applied).toHaveLength(1);
+  });
+
+  test("new variants with tiers carry them in the replacement under their new ids", async () => {
+    const context = setup();
+    const request2: SaveProductInput = { ...unchanged(), options: [{ id: talla.id, name: "Talla", values: [...talla.values.map((value) => ({ id: value.id, name: value.name })), { id: "v-xl", name: "XL" }] }],
+      newVariants: [{ values: ["v-xl"], salePrice: 10, volumePrices: tiers }] };
+    expect((await saveProduct(request2, access, context.deps)).success).toBe(true);
+    const [change] = context.applied;
+    expect(change.insertVariants).toHaveLength(1);
+    expect([...change.volumePrices.replace.keys()]).toEqual([change.insertVariants[0].id]);
+  });
+
+  test("a new variant with a tier not below its sale price is refused on the new row", async () => {
+    const context = setup();
+    const request2: SaveProductInput = { ...unchanged(), options: [{ id: talla.id, name: "Talla", values: [...talla.values.map((value) => ({ id: value.id, name: value.name })), { id: "v-xl", name: "XL" }] }],
+      newVariants: [{ values: ["v-xl"], salePrice: 10, volumePrices: [{ minQuantity: 10, unitPrice: 12 }] }] };
+    const result = await saveProduct(request2, access, context.deps);
+    expect(result).toMatchObject({ success: false, error: { issues: [expect.objectContaining({ scope: "newVariant", index: 0, field: "volumePrices", tierIndex: 0, reason: "NOT_BELOW_SALE_PRICE" })] } });
   });
 });

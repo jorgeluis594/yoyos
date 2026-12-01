@@ -1,12 +1,13 @@
 import { transactionFailureStage } from "@core/src/shared/infrastructure/persistence-error";
 import { isDuplicateCombination, isDuplicateOptionId, isDuplicateProductId, isDuplicateSku, isForeignKeyOfOrders } from "@core/src/features/products/infrastructure/prisma-errors";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { Prisma, type Product as DbProduct, type ProductVariant as DbVariant, type ProductStock as DbStock, type ProductPhoto as DbPhoto, type ProductOption as DbOption, type ProductOptionValue as DbValue, type ProductVariantOptionValue as DbLink, ProductVariantVolumePrice as DbTier } from "@prisma/client";
+import { Prisma, type Product as DbProduct, type ProductVariant as DbVariant, type ProductStock as DbStock, type ProductPhoto as DbPhoto, type ProductOption as DbOption, type ProductOptionValue as DbValue, type ProductVariantOptionValue as DbLink, type ProductVariantVolumePrice as DbTier } from "@prisma/client";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { isCurrency, type Currency } from "@shared/money";
 import type { VolumePrice } from "@shared/volume-prices";
+import { replaceVolumePrices } from "@core/src/features/products/infrastructure/volume-price-writes";
 import { volumePriceRowSchema } from "@core/src/features/products/infrastructure/volume-price-row";
 import { getCompanyId, prisma, withLockedForUpdate, withinReadSnapshot } from "@core/src/shared/infrastructure/persistance";
 import type { ProductSummary } from "@core/src/features/products/application/list";
@@ -148,7 +149,7 @@ export async function readProductInSnapshot(id: ProductId): Promise<Result<Produ
 const unavailable = (message: string) => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message });
 
 /**
- * Bulk insert of the whole aggregate: at most seven statements, whatever the number of variants.
+ * Bulk insert of the whole aggregate: at most eight statements, whatever the number of variants.
  * Call it inside the editing transaction; a returned error makes that transaction roll back.
  */
 export async function insertProduct(product: Product): Promise<Result<ProductId, CreateError>> {
@@ -170,6 +171,8 @@ export async function insertProduct(product: Product): Promise<Result<ProductId,
       salePrice: decimal(variant.salePrice.amount), purchasePrice: variant.purchasePrice === undefined ? null : decimal(variant.purchasePrice.amount),
       qrCode: variant.qrCode, status: variant.status })) });
     await prisma.productStock.createMany({ data: product.variants.map((variant) => ({ variantId: variant.stock.variantId, quantity: BigInt(variant.stock.quantity) })) });
+    const tiers = product.variants.flatMap((variant) => variant.volumePrices.map((tier) => ({ productId: product.id, variantId: variant.id, minQuantity: tier.minQuantity, unitPrice: decimal(tier.unitPrice.amount) })));
+    if (tiers.length) await prisma.productVariantVolumePrice.createMany({ data: tiers });
     const links = product.variants.flatMap((variant) => Object.entries(variant.combination).map(([optionId, valueId]) => ({
       productId: product.id, variantId: variant.id, optionId, valueId })));
     if (links.length) await prisma.productVariantOptionValue.createMany({ data: links });
@@ -316,6 +319,8 @@ export async function applyStructureChange(change: ProductStructureChange): Prom
       const links = change.insertVariants.flatMap((variant) => Object.entries(variant.combination).map(([optionId, valueId]) => ({ productId, variantId: variant.id, optionId, valueId })));
       if (links.length) await prisma.productVariantOptionValue.createMany({ data: links });
     }
+    // One statement for the tiers of every touched variant; the variant rows it references exist by now, and deleted variants lost theirs by cascade.
+    await replaceVolumePrices(productId, change.volumePrices.replace);
     // Two statements whatever the number of photos; positions are contiguous by construction. Call it under the product row lock.
     if (change.photos) {
       await prisma.$executeRaw(Prisma.sql`DELETE FROM "ProductPhoto" WHERE "companyId" = ${companyId}::uuid AND "productId" = ${productId}::uuid`);

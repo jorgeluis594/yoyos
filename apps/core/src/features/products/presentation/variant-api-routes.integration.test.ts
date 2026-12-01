@@ -464,7 +464,7 @@ test("PATCH with salePrice, sku and stock stays within the statement budget, equ
       productVariantActions.update({ productId: seeded.productId as ProductId, variantId: seeded.variantIds[0] as VariantId, salePrice: 31, sku: `SKU-${randomUUID().slice(0, 8)}`, stock: 8 })));
     expect(result.success, JSON.stringify(result)).toBe(true);
     counts.push(statements.length);
-    expect(statements.length, statements.join("\n---\n")).toBeLessThanOrEqual(24); // 20 today + the volume prices of the load and of the reload (21); the tier write of T1 completes the 24 of the design
+    expect(statements.length, statements.join("\n---\n")).toBeLessThanOrEqual(24); // 20 before volume prices + 1 tier read in the load + 1 in the reload = 22; the tier write adds 1 (23 at most); the ceiling of the design (§5.3) is 24
   }
   expect(counts[0]).toBe(counts[1]);
 });

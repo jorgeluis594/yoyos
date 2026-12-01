@@ -28,7 +28,7 @@ export type CreateError = Extract<ProductBusinessError, { code: "VALIDATION_ERRO
   | ImageLookupError;
 /** What the composition logs after the commit or on a rejection. Never names, SKUs or prices. */
 export type CreateObserver = Readonly<{
-  created?: (summary: Readonly<{ productId: ProductId; optionCount: number; variantCount: number; photoCount: number; hidden: boolean }>) => void;
+  created?: (summary: Readonly<{ productId: ProductId; optionCount: number; variantCount: number; photoCount: number; hidden: boolean; volumePriceVariants: number }>) => void;
   rejected?: (summary: Readonly<{ productId: ProductId; error: CreateError }>) => void;
 }>;
 export type CreateDependencies = Readonly<{
@@ -120,7 +120,7 @@ async function createInTransaction(input: CreateInput, deps: CreateDependencies)
       ...(variant.sku === undefined ? {} : { sku: variant.sku }),
       salePrice: { amount: variant.salePrice, currency: value.currency },
       ...(variant.purchasePrice === undefined ? {} : { purchasePrice: { amount: variant.purchasePrice, currency: value.currency } }),
-      volumePrices: [], qrCode: deps.newId(), status: "active", stock: { variantId, quantity: variant.initialStock },
+      volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: { amount: tier.unitPrice, currency: value.currency } })), qrCode: deps.newId(), status: "active", stock: { variantId, quantity: variant.initialStock },
     };
   }) as [ProductVariant, ...ProductVariant[]];
   const product: Product = {
@@ -131,7 +131,8 @@ async function createInTransaction(input: CreateInput, deps: CreateDependencies)
     hidden: input.hidden ?? false, createdAt: new Date(now), updatedAt: new Date(now), structureVersion: 1, options: value.options, variants,
   };
   const inserted = await deps.insertProduct(product);
-  if (inserted.success) deps.observe?.created?.({ productId: id, optionCount: product.options.length, variantCount: variants.length, photoCount: product.photoIds.length, hidden: product.hidden });
+  if (inserted.success) deps.observe?.created?.({ productId: id, optionCount: product.options.length, variantCount: variants.length, photoCount: product.photoIds.length, hidden: product.hidden,
+    volumePriceVariants: variants.filter((variant) => variant.volumePrices.length > 0).length });
   return inserted;
 }
 

@@ -60,7 +60,7 @@ export function productCreateDependencies(companyId: string, started = performan
     productExists, findImages, findSkuOwners, findForeignOptionIds, insertProduct, publishProductPhotosAdded,
     newId: randomUUID, clock: () => new Date(),
     observe: {
-      created: ({ productId, optionCount, variantCount, photoCount, hidden }) => afterTransactionCommit(() => log.info({ event: "product_created", companyId, productId, optionCount, variantCount, photoCount, hidden,
+      created: ({ productId, optionCount, variantCount, photoCount, hidden, volumePriceVariants }) => afterTransactionCommit(() => log.info({ event: "product_created", companyId, productId, optionCount, variantCount, photoCount, hidden, volumePriceVariants,
         durationMs: Math.round(performance.now() - started) }, "product_created")),
       rejected: ({ productId, error }) => {
         if (!rejections.includes(error.code)) return;

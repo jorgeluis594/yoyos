@@ -192,10 +192,10 @@ export async function searchSaleCatalog(search: string, variantIds?: readonly st
       log.error({ event: "invalid_stored_sale_catalog" }, "invalid_stored_sale_catalog");
       return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read catalog" });
     }
-    const invalidTiers = rows.some((row) => row.variants.some((variant) => variant.volumePrices.some((tier) =>
-      !volumePriceRowSchema.safeParse({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice.toNumber() }).success)));
-    if (invalidTiers) {
-      log.error({ event: "invalid_stored_volume_price", stage: "sale_catalog" }, "invalid_stored_volume_price");
+    const invalidTier = rows.flatMap((row) => row.variants).find((variant) => variant.volumePrices.some((tier) =>
+      !volumePriceRowSchema.safeParse({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice.toNumber() }).success));
+    if (invalidTier) {
+      log.error({ event: "invalid_stored_volume_price", variantId: invalidTier.id, stage: "sale_catalog" }, "invalid_stored_volume_price");
       return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read catalog" });
     }
     return ok(rows.map((row) => ({ id: row.id, name: row.name, currency: row.currency,
