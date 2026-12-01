@@ -36,6 +36,14 @@ export type DeliverySnapshot = Readonly<{ recordedBy: DeliveryAuthor }> & (
       courier: Readonly<{ id: CourierId; name: string }>; agency: SnapshotAgency }>
   | Readonly<{ method: "store"; recipient: Recipient; pickupPoint: PickupPoint; settingsVersion: DeliverySettingsVersion }>
 );
+/** Set while the order has a live receipt: `in_doubt` covers a receipt that is pending or unconfirmed. Orders knows nothing else about the receipt. */
+export type ReceiptLock = Readonly<{ receiptId: string; status: "issued" | "in_doubt" }>;
+const receiptLockSchema = z.strictObject({ receiptId: z.uuid(), status: z.enum(["issued", "in_doubt"]) });
+/** Stored value to ReceiptLock; anything that is not exactly `{ receiptId, status }` is invalid stored data. */
+export function parseReceiptLock(value: unknown): Result<ReceiptLock, AggregateValidationError> {
+  const parsed = receiptLockSchema.safeParse(value);
+  return parsed.success ? ok(parsed.data) : err({ code: "INVALID_ORDER", message: "Invalid stored receipt lock" });
+}
 export type OrderAggregate = Readonly<{
   number: OrderNumber;
   id: OrderId;
@@ -67,7 +75,12 @@ export type OrderAggregate = Readonly<{
   deliveryCost: Money;
   deliveryCharge: Money;
   total: Money;
+  /** null for every order built here; only invoicing sets it, through the orders capability. */
+  receiptLock: ReceiptLock | null;
 }>;
+/** What invoicing reads of an order. `paymentStatus` comes from the payment summary, so the coverage rule stays in orders. */
+export type OrderForReceipt = Pick<OrderAggregate, "id" | "number" | "cancelled" | "items" | "delivery" | "deliveryCharge" | "total" | "receiptLock">
+  & Readonly<{ paymentStatus: PaymentStatus }>;
 export type PaymentSummary = Readonly<{ status: PaymentStatus; paidAmount: Money; balanceDue: Money; overpaidAmount: Money }>;
 export type OrderLifecycle =
   | Readonly<{ status: "active"; completedAt: null }>
@@ -117,7 +130,7 @@ function newPendingOrder(input: BuildOrderInput & Pick<BuildPendingOrderInput, "
     fromCatalog, checkoutEnabledAt: new Date(input.createdAt), checkoutConfirmedAt: null, items: snapshot.items, total: snapshot.total,
     createdAt: new Date(input.createdAt), scheduledDispatchDate: input.scheduledDispatchDate ?? null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
     payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
-    itemsTotal: snapshot.total, deliveryCost: zero, deliveryCharge: zero });
+    itemsTotal: snapshot.total, deliveryCost: zero, deliveryCharge: zero, receiptLock: null });
 }
 
 const maxCents = 999999999999999n;
@@ -471,6 +484,13 @@ function registerDelivery(order: OrderAggregate, completedAt: Date): Result<Orde
   return order.deliveryStatus === "pending" || order.deliveryStatus === "shipped"
     ? ok({ ...order, deliveryStatus: "delivered", deliveredAt: new Date(completedAt), completedAt: summary.data.status === "paid" ? new Date(completedAt) : null })
     : failure("INVALID_TRANSITION", "Delivery is already completed");
+}
+
+export function orderForReceiptOf(order: OrderAggregate): Result<OrderForReceipt, AggregateValidationError> {
+  const summary = paymentSummary(order);
+  if (!summary.success) return summary;
+  const { id, number, cancelled, items, delivery, deliveryCharge, total, receiptLock } = order;
+  return ok({ id, number, cancelled, items, delivery, deliveryCharge, total, receiptLock, paymentStatus: summary.data.status });
 }
 
 function cancel(order: OrderAggregate, now: Date): Result<CancellationPlan, CancellationDomainError> {

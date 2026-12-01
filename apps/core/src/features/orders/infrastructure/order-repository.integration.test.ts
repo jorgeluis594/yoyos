@@ -1116,6 +1116,30 @@ test("a corrupt persisted delivery snapshot fails explicitly without inventing a
   } finally { failure.mockRestore(); await f.cleanup(); }
 });
 
+test("the aggregate maps a stored receiptLock and refuses an invalid one without leaking it", async () => {
+  const f = await fixture();
+  const failure = vi.spyOn(log, "error").mockImplementation(() => {});
+  try {
+    await withTenantIsolation(f.companyId, async () => {
+      const orderId = randomUUID() as OrderId;
+      const receiptId = randomUUID();
+      const context = { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId };
+      expect(await orders.create({ id: orderId, items: [{ variantId: f.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }] }, context)).toMatchObject({ success: true });
+      expect(await orderDetail(orderId, f)).toMatchObject({ success: true, data: { receiptLock: null } });
+      await prisma.order.update({ where: { id: orderId }, data: { receiptLock: { receiptId, status: "in_doubt" } } });
+      expect(await orderDetail(orderId, f)).toMatchObject({ success: true, data: { receiptLock: { receiptId, status: "in_doubt" } } });
+      expect(failure).not.toHaveBeenCalled();
+      for (const invalid of [{ status: "x" }, { receiptId, status: "x" }, { status: "issued" }, { receiptId: "not-a-uuid", status: "issued" }, { receiptId, status: "issued", extra: 1 }, [], "issued"]) {
+        failure.mockClear();
+        await prisma.order.update({ where: { id: orderId }, data: { receiptLock: invalid } });
+        expect(await orderDetail(orderId, f)).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
+        expect(failure.mock.calls[0][0]).toMatchObject({ event: "order_receipt_lock_stored_data_invalid", orderId, reason: "invalid_receipt_lock" });
+        expect(JSON.stringify(failure.mock.calls)).not.toContain(receiptId);
+      }
+    });
+  } finally { failure.mockRestore(); await f.cleanup(); }
+});
+
 test("public checkout checks company, live cancellation, enablement and complete stored data", async () => {
   const f = await fixture();
   const other = await fixture();

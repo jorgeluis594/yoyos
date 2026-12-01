@@ -130,6 +130,8 @@ export const orderAggregateSchema = z.strictObject({ checkoutEnabledAt: z.iso.da
     variantAttributes: z.record(z.string(), z.string()), sku: z.string().nullable(), quantity: z.number().int().positive().safe(),
     unitPrice: moneySchema, subtotal: moneySchema, mentionedPrice: mentionedPriceSchema.nullable() })).min(1), payments: z.array(paymentSchema),
   itemsTotal: moneySchema, deliveryCost: moneySchema, deliveryCharge: moneySchema, total: moneySchema,
+  /** Set while the order has a live boleta or factura; items and priced delivery changes are refused meanwhile. `in_doubt` covers a receipt that is pending or unconfirmed. */
+  receiptLock: z.strictObject({ status: z.enum(["issued", "in_doubt"]) }).nullable(),
   /** The items revision, the base a mobile edit sends back. */
   revisions: z.strictObject({ items: orderRevisionSchema }),
   /** Only sent by GET /api/orders/:id/aggregate. Missing means unknown, never "no link": the client falls back to POST /checkout-link. */
@@ -214,7 +216,7 @@ export const orderApiErrorSchema = z.strictObject({
     "INVALID_ORDER", "CURRENCY_MISMATCH", "VARIANT_NOT_FOUND",
     "INSUFFICIENT_STOCK", "ORDER_ALREADY_EXISTS", "ORDER_NOT_FOUND", "SERVICE_UNAVAILABLE",
     "INVALID_PAYMENT", "PAYMENT_CONFLICT", "PAYMENT_NOT_FOUND", "RECEIPT_NOT_FOUND", "INVALID_TRANSITION", "DELIVERY_LOCKED", "PAYMENT_REQUIRED",
-    "STOCK_NOT_DEDUCTED", "ORDER_CANCELLED", "DELIVERY_UNAVAILABLE",
+    "STOCK_NOT_DEDUCTED", "ORDER_CANCELLED", "ORDER_HAS_RECEIPT", "DELIVERY_UNAVAILABLE",
     "DELIVERY_METHOD_DISABLED", "INTERNAL_ERROR", "RATE_UNAVAILABLE", "TOTAL_CHANGED", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE", "SUBDOMAIN_REQUIRED",
     "PAYMENT_EXCEEDS_BALANCE",
   ]),

@@ -30,7 +30,7 @@ const baseView: BuyerPaymentView = { orderId, total: pen(30), deliveryCharge: pe
 const view = (overrides: Partial<BuyerPaymentView> = {}): BuyerPaymentView => ({ ...baseView, ...overrides });
 const checkoutOf = (state: PublicCheckoutResponse["state"]): PublicCheckoutResponse => ({ companyName: "Lima Studio", number: 1001, buyer: { name: "Ana Pérez", phone: "+51987654321" },
   items: [{ productName: "Polo básico", variantAttributes: {}, sku: null, imageUrl: null, quantity: 1, unitPrice: pen(20), subtotal: pen(20) }],
-  itemsTotal: pen(20), deliveryCharge: pen(10), total: pen(30), delivery: null, state });
+  itemsTotal: pen(20), deliveryCharge: pen(10), total: pen(30), delivery: null, deliveryLocked: false, state });
 const confirmedState = { kind: "confirmed", confirmedAt: "2026-10-30T12:00:00.000Z" } as const;
 
 const i18nFor = async (lng: string) => { const instance = createInstance(); await instance.use(initReactI18next).init({ lng, resources }); return instance; };

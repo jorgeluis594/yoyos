@@ -18,7 +18,7 @@ const order = (items: readonly OrderItem[], overrides: Partial<OrderAggregate> =
   sellerId: "seller" as UserId, fromCatalog: false, buyer: null, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null,
   completedAt: null, cancelled: false, cancelledAt: null, items: items as never, payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
   itemsTotal: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), deliveryCost: money(0), deliveryCharge: money(0),
-  total: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), ...overrides });
+  total: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), receiptLock: null, ...overrides });
 const line = (n: number, quantity: number): OrderLineRequest => ({ variantId: variantOf(n), quantity: quantity as OrderLineQuantity });
 const sellable = (n: number): SellableVariant => ({ variantId: variantOf(n), productName: `P${n}`, variantAttributes: {}, sku: null, unitPrice: money(10), available: 9 });
 const planDeps = () => ({ findSellableVariants: vi.fn(async () => ok([sellable(3), sellable(4), sellable(9)])), newItemId: () => id(900) as OrderItemId });

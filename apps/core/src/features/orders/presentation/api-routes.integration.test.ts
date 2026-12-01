@@ -12,6 +12,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { createDeliverySettingsApi } from "@mobile/features/delivery-settings/infrastructure/delivery-settings-api";
 import { storefrontConfig } from "@core/src/features/catalog/infrastructure/storefront-config";
 import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { request as httpRequest } from "node:http";
 import { afterAll, afterEach, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
@@ -119,6 +120,8 @@ async function fixture(country: "PE" | "CL") {
   });
   const result = { companyId, userId, cookie, productId, variantId, contactId, async cleanup() {
     await withTenantIsolation(companyId, async () => {
+      await prisma.electronicReceiptXml.deleteMany();
+      await prisma.electronicReceipt.deleteMany();
       await prisma.payment.deleteMany();
       await prisma.orderItem.deleteMany();
       await prisma.order.deleteMany();
@@ -847,6 +850,32 @@ test("aggregate reads preserve rated delivery snapshots without consulting curre
     expect((await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).status).toBe(422);
   }
   await withTenantIsolation(seller.companyId, async () => expect(await prisma.companyDeliverySettings.count()).toBe(0));
+});
+
+test("the aggregate carries receiptLock while the receipt is live and null after a rejection", async () => {
+  const seller = await fixture("PE");
+  const orderId = randomUUID();
+  const receiptId = randomUUID();
+  expect((await call("/api/orders/pending", seller.cookie, { id: orderId, items: [{ variantId: seller.variantId, quantity: 1 }] })).status).toBe(201);
+  const read = async () => await call(`/api/orders/${orderId}/aggregate`, seller.cookie);
+  const setLock = (receiptLock: Prisma.InputJsonValue | typeof Prisma.DbNull) =>
+    withTenantIsolation(seller.companyId, async () => await prisma.order.update({ where: { id: orderId }, data: { receiptLock } }));
+  expect(await (await read()).json()).toMatchObject({ receiptLock: null });
+  await withTenantIsolation(seller.companyId, async () => await prisma.electronicReceipt.create({ data: { id: receiptId, orderId, documentType: "boleta",
+    series: "B001", number: 1, status: "issued", requestedAt: new Date(), issuedAt: new Date(), taxableAmount: 8.47, igvAmount: 1.53, totalAmount: 10, document: {} } }));
+  await setLock({ receiptId, status: "issued" });
+  const issued = orderAggregateSchema.parse(await (await read()).json());
+  expect(issued.receiptLock).toEqual({ status: "issued" });
+  await setLock({ receiptId, status: "in_doubt" });
+  expect(orderAggregateSchema.parse(await (await read()).json()).receiptLock).toEqual({ status: "in_doubt" });
+  for (const invalid of [{ status: "x" }, { receiptId, status: "x" }, { status: "issued" }, { receiptId, status: "issued", documentType: "boleta" }, "issued"]) {
+    await setLock(invalid);
+    expect((await read()).status).toBe(422);
+  }
+  await withTenantIsolation(seller.companyId, async () => await prisma.electronicReceipt.update({ where: { id: receiptId },
+    data: { status: "rejected", rejectedAt: new Date(), rejectionReason: "provider_rejected", nextCheckAt: null } }));
+  await setLock(Prisma.DbNull);
+  expect(await (await read()).json()).toMatchObject({ receiptLock: null });
 });
 
 test("rated delivery HTTP assigns the selected option, reports price conflicts and isolates rate ownership", async () => {

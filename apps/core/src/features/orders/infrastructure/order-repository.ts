@@ -12,7 +12,7 @@ import { isCurrency, type Money } from "@shared/money";
 import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
 import { getCompanyId, prisma, systemPrisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { buildOrder, type OrderItem, type OrderItemId, type OrderId, type ContactId, type CompanyId, type UserId, type PositiveInteger } from "@core/src/features/orders/domain/order";
-import { orderSource, orderStateMachine, parseDeliverySnapshot, type DispatchScheduleChange, type FulfillmentChange, type OrderAggregate, type Payment } from "@core/src/features/orders/domain/order-state-machine";
+import { orderSource, orderStateMachine, parseDeliverySnapshot, parseReceiptLock, type DispatchScheduleChange, type FulfillmentChange, type OrderAggregate, type Payment } from "@core/src/features/orders/domain/order-state-machine";
 import { parsePayment } from "@core/src/features/orders/domain/payment";
 import type { OrderCriteria } from "@core/src/features/orders/application/read-orders";
 import type { AggregateCriteria, AggregatePage } from "@core/src/features/orders/application/list-order-aggregates";
@@ -139,6 +139,12 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
     throw new InvalidStoredDeliveryError("Invalid stored order delivery");
   }
   if (row.deliveryStatus !== "pending" && row.deliveryStatus !== "shipped" && row.deliveryStatus !== "delivered") throw new InvalidStoredOrderError("Invalid stored delivery state");
+  const receiptLock = row.receiptLock === null ? null : parseReceiptLock(row.receiptLock);
+  if (receiptLock !== null && !receiptLock.success) {
+    log.error({ event: "order_receipt_lock_stored_data_invalid", orderId: row.id, operation,
+      stage: "load_order", errorCode: "INVALID_ORDER", reason: "invalid_receipt_lock" }, "Stored order receipt lock is invalid");
+    throw new InvalidStoredOrderError("Invalid stored order receipt lock");
+  }
   const items = row.items.map((item) => {
     const attributes = item.variantAttributes;
     if (!attributes || typeof attributes !== "object" || Array.isArray(attributes) || Object.values(attributes).some((value) => typeof value !== "string"))
@@ -164,7 +170,7 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
     itemsTotal: { amount: row.itemsTotal.toNumber(), currency: row.currency },
     deliveryCost: { amount: row.deliveryCost.toNumber(), currency: row.currency },
     deliveryCharge: { amount: row.deliveryCharge.toNumber(), currency: row.currency },
-    total: { amount: row.total.toNumber(), currency: row.currency } };
+    total: { amount: row.total.toNumber(), currency: row.currency }, receiptLock: receiptLock === null ? null : receiptLock.data };
   const rebuilt = buildOrder({ id: order.id, companyId: order.companyId, sellerId: order.sellerId,
     customer: order.buyer?.contactId ? { kind: "contact", contactId: order.buyer.contactId, name: order.buyer.name, phone: order.buyer.phone } : { kind: "general_public" }, createdAt: order.createdAt, items: order.items });
   if (!rebuilt.success || rebuilt.data.total.amount !== order.itemsTotal.amount ||

@@ -14,7 +14,7 @@ const withI18n = (element: React.ReactElement) => <I18nextProvider i18n={i18n}>{
 
 const total = { amount: 10, currency: "PEN" as const };
 const checkout: PublicCheckoutResponse = { companyName: "Shop", number: 1001, buyer: null, delivery: null,
-  deliveryCharge: { amount: 0, currency: "PEN" }, itemsTotal: total, total,
+  deliveryCharge: { amount: 0, currency: "PEN" }, deliveryLocked: false, itemsTotal: total, total,
   items: [{ productName: "Product", variantAttributes: {}, sku: null, imageUrl: null, quantity: 1, unitPrice: total, subtotal: total }], state: { kind: "pending" } };
 const places = { departmentCodes: ["15"], provinceCodes: [], districtCodes: [] } as unknown as PeruAreaSelection;
 const offered = { offered: true as const, places };

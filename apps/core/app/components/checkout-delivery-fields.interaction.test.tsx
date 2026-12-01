@@ -26,7 +26,7 @@ await instances.pt.use(initReactI18next).init({ lng: "pt", resources });
 
 const total = { amount: 10, currency: "PEN" as const };
 const checkout: PublicCheckoutResponse = { companyName: "Shop", number: 1001, buyer: null, delivery: null,
-  deliveryCharge: { amount: 0, currency: "PEN" }, itemsTotal: total, total,
+  deliveryCharge: { amount: 0, currency: "PEN" }, deliveryLocked: false, itemsTotal: total, total,
   items: [{ productName: "Product", variantAttributes: {}, sku: null, imageUrl: null, quantity: 1, unitPrice: total, subtotal: total }], state: { kind: "pending" } };
 const savedHome = (districtCode: string): PublicCheckoutResponse => ({ ...checkout, deliveryCharge: { amount: 8, currency: "PEN" }, total: { amount: 18, currency: "PEN" }, delivery: {
   method: "home", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } }, destination: { address: "Old street", country: "PE", districtCode, district: "Old district", province: "Lima", department: "Lima", instructions: null },

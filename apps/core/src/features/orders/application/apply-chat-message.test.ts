@@ -65,7 +65,7 @@ const existingOrder = (items: OrderAggregate["items"] = [{ id: id(60) as OrderIt
   number: 1007 as OrderNumber, id: id(9) as OrderId, companyId, sellerId, chatId, buyer: { contactId, name: null, phone: null },
   fromCatalog: false, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt: hourBefore, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
   items, payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
-  itemsTotal: money(25), deliveryCost: money(0), deliveryCharge: money(0), total: money(25) });
+  itemsTotal: money(25), deliveryCost: money(0), deliveryCharge: money(0), total: money(25), receiptLock: null });
 
 
 
