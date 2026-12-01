@@ -831,7 +831,7 @@ describe("applyChatMessage: volume prices", () => {
     const none = harness({ message: textMessage("hola, buenas tardes"), target: poloTarget() });
     await succeeded(none.run());
     expect(pricingCalls(none)).toBe(0);
-    const mentioned = harness({ message: textMessage("a 7 soles"), target: poloTarget(), script: { intent: requestsOf(intent("R1", "set_price", "a 7 soles")) } });
+    const mentioned = harness({ message: textMessage("a 7 soles"), target: poloTarget(), script: { intent: requestsOf(intent("R1", "mention_price", "a 7 soles")) } });
     await succeeded(mentioned.run());
     expect(pricingCalls(mentioned)).toBe(0);
   });

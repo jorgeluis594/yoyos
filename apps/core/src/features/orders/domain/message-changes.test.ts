@@ -197,6 +197,16 @@ describe("undoability and undoPlan", () => {
     expect(plan.changes).toMatchObject({ added: [], updated: [{ id: id(3), quantity: 1 }], removedItemIds: [id(4)] });
   });
 
+  test("undoing a quantity change restores the unit price the line had", () => {
+    const tiered = (item: OrderItem, unitPrice: number): OrderItem => ({ ...item, unitPrice: money(unitPrice), subtotal: money(unitPrice * item.quantity) });
+    const before = tiered(polo(3), 35);
+    const after = tiered(polo(10), 28);
+    const changes = [changeOf({ kind: "quantity_changed", before: snapshotOf(before, 0), after: snapshotOf(after, 0) })];
+    const plan = planOf({ order: orderOf([after]), message: message(changes), pendings: [], ...limits, now: minutes(60), newItemId: () => id(900) as OrderItemId });
+    expect(plan.order.items.map((item) => [item.quantity, item.unitPrice.amount, item.subtotal.amount])).toEqual([[3, 35, 105]]);
+    expect(plan.order.total).toEqual(money(105));
+  });
+
   test("plans undo leaving untouched a pending a later message created", () => {
     const [touched, later] = [pendingOf(1, 0), pendingOf(2, 5)];
     const changes = [changeOf({ kind: "added", before: null, after: snapshotOf(gorra(2), 1) })];
