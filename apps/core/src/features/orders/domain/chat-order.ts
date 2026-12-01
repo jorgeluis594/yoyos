@@ -7,9 +7,11 @@ import { advancePending, attachOrderless, changePendingQuantity, declinePending,
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { ChatMessageOutcome, ChatMessageOutcomes, PaymentOrder, ProductIdentification } from "@core/src/features/orders/domain/chat-message-outcome";
-import type { OrderItemChanges } from "@core/src/features/orders/domain/order-edit";
+import type { OrderItemChanges, VariantNotFound } from "@core/src/features/orders/domain/order-edit";
+import { resolveLineUnitPrice, type VariantPricing } from "@shared/volume-prices";
+import type { Money } from "@shared/money";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
-import type { CompanyId, ContactId, MentionedPrice, OrderId, OrderItem, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
+import type { BuildOrderError, CompanyId, ContactId, MentionedPrice, OrderId, OrderItem, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 
 export type { ChatOrderTarget };
@@ -375,4 +377,56 @@ function diffItems(original: ChatOrderTarget, state: State): OrderItemChanges {
     updated: after.filter((item) => { const previous = before.get(item.id); return previous !== undefined && !same(previous, item); }),
     removedItemIds: [...before.keys()].filter((itemId) => !after.some((item) => item.id === itemId)),
   };
+}
+
+/** The order the applied actions leave: the one they created, or the chat's open one. */
+const appliedOrder = (applied: AppliedChatActions): OrderAggregate | null => applied.createdOrder ?? (applied.target.kind === "open" ? applied.target.order : null);
+
+/**
+ * The variants whose lines this message created or whose quantity it changed, by whatever path: the added lines, the updated lines whose quantity differs from the locked order's,
+ * and every line of a created order. A line that only changed its mentioned price keeps its price and is not listed.
+ */
+export function linesToPrice(before: ChatOrderTarget, applied: AppliedChatActions): readonly VariantId[] {
+  const order = appliedOrder(applied);
+  if (!order) return [];
+  if (applied.createdOrder) return order.items.map((item) => item.variantId);
+  const stored = new Map(before.kind === "open" ? before.order.items.map((item) => [item.id, item]) : []);
+  const touched = new Set<OrderItemId>([...applied.changes.added.map(({ id }) => id),
+    ...applied.changes.updated.filter((item) => stored.get(item.id)?.quantity !== item.quantity).map(({ id }) => id)]);
+  return [...new Set(order.items.filter((item) => touched.has(item.id)).map((item) => item.variantId))];
+}
+
+export type PricedChatActions = Readonly<{ applied: AppliedChatActions; repricedLines: number }>;
+
+/**
+ * Gives every listed line its unit price from one pricing read (`resolveLineUnitPrice`) and rebuilds the items and totals. A new line needs its pricing: without it the variant
+ * vanished between the reading and the lock. An updated line without an entry keeps its stored price. `repricedLines` counts the priced lines of a variant with tiers whose
+ * unit price differs from its sale price, as in `orderEdit.applyItems`.
+ */
+export function priceAppliedLines(before: ChatOrderTarget, applied: AppliedChatActions, pricing: ReadonlyMap<VariantId, VariantPricing>,
+  newItemId: () => OrderItemId): Result<PricedChatActions, BuildOrderError | VariantNotFound> {
+  const order = appliedOrder(applied);
+  const listed = new Set(linesToPrice(before, applied));
+  if (!order || listed.size === 0) return ok({ applied, repricedLines: 0 });
+  const stored = new Map(before.kind === "open" ? before.order.items.map((item) => [item.id, item]) : []);
+  let repricedLines = 0;
+  const items: OrderItem[] = [];
+  for (const item of order.items) {
+    if (!listed.has(item.variantId)) { items.push(item); continue; }
+    const current = pricing.get(item.variantId) ?? null;
+    const previous = stored.get(item.id);
+    let unitPrice: Money;
+    if (previous) unitPrice = resolveLineUnitPrice({ kind: "kept", unitPrice: previous.unitPrice, quantity: previous.quantity, pricing: current }, item.quantity);
+    else if (current) unitPrice = resolveLineUnitPrice({ kind: "new", pricing: current }, item.quantity);
+    else return err({ code: "VARIANT_NOT_FOUND", message: "The variant is no longer available", variantId: item.variantId });
+    if (current && current.volumePrices.length > 0 && unitPrice.amount !== current.salePrice.amount) repricedLines += 1;
+    items.push({ ...item, unitPrice });
+  }
+  const rebuilt = orderStateMachine.appendItems({ ...order, items: items as unknown as OrderAggregate["items"] }, [], newItemId);
+  if (!rebuilt.success) return rebuilt;
+  const byId = new Map(rebuilt.data.items.map((item) => [item.id, item]));
+  const rebuiltOf = (list: readonly OrderItem[]) => list.map((item) => byId.get(item.id) ?? item);
+  const next: ChatOrderTarget = applied.target.kind === "open" ? { ...applied.target, order: rebuilt.data } : applied.target;
+  return ok({ repricedLines, applied: { ...applied, target: next, createdOrder: applied.createdOrder ? rebuilt.data : null,
+    changes: { ...applied.changes, added: rebuiltOf(applied.changes.added), updated: rebuiltOf(applied.changes.updated) } } });
 }

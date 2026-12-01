@@ -17,7 +17,7 @@ import { buildMessageTrace } from "@core/src/features/orders/application/reader/
 import { withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
 import { findLinkNoticeArming } from "@core/src/features/orders/infrastructure/order-review-repository";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts/infrastructure/contact-repository";
-import { findProductIdsOfVariants, findSellableVariantsByQrCodes } from "@core/src/features/products";
+import { findVariantPricing, findProductIdsOfVariants, findSellableVariantsByQrCodes } from "@core/src/features/products";
 import { products } from "@core/src/features/products/composition";
 import { createReadingContextLoader, orders, saveChatItemChanges } from "@core/src/features/orders/composition";
 import type { OrderLineQuantity } from "@core/src/features/orders/domain/order-edit";
@@ -88,6 +88,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
         uploadedByUserId: row.uploadedByUserId as UserId, imageId: row.imageId as ImageId | null, text: row.text, caption: row.caption, sentAt: row.sentAt, receivedAt: row.receivedAt } satisfies ChatSourceMessage);
     },
     findChatOrderTarget: (chatId) => findChatOrderTarget(chatId, findProductIdsOfVariants),
+    findVariantPricing,
     findChatOrdersOpenedSince,
     findChatPendings,
     findChatPendingsForUpdate,

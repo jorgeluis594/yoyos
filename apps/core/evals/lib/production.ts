@@ -12,7 +12,7 @@ import { productPresence } from "@core/src/features/products/infrastructure/cata
 import { hasIndexedProducts } from "@core/src/features/products/infrastructure/image-embeddings";
 import { readQrCodes } from "@core/src/shared/images/infrastructure/qr-code-reader";
 import { findSellableVariantsByQrCodes } from "@core/src/features/products/infrastructure/order-stock";
-import { findProductIdsOfVariants } from "@core/src/features/products";
+import { findVariantPricing, findProductIdsOfVariants } from "@core/src/features/products";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { setVariantStatus } from "@core/src/features/products/infrastructure/variant-repository";
 import { saveCheckoutBuyer, saveCheckoutConfirmed } from "@core/src/features/orders/infrastructure/checkout-repository";
@@ -190,6 +190,7 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
         contactId: message.contactId as ContactId, uploadedByUserId: message.uploadedByUserId as string as UserId, imageId: message.imageId as ImageId | null });
     },
     findChatOrderTarget: (chatId) => findChatOrderTarget(chatId, findProductIdsOfVariants),
+    findVariantPricing,
     findChatOrdersOpenedSince,
     findChatPendings,
     findChatPendingsForUpdate,
