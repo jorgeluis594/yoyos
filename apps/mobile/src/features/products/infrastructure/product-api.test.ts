@@ -190,3 +190,15 @@ test("the variant actions map their rejections by code and refuse a code of anot
   expect(await api(409, "PRODUCT_WITHOUT_OPTIONS").changeStatus(productId, vid, "active")).toMatchObject({ success: false, error: { code: "PRODUCT_WITHOUT_OPTIONS" } });
   expect(await api(409, "DUPLICATE_SKU").deleteVariant(productId, vid)).toMatchObject({ success: false, error: { code: "API_ERROR" } });
 });
+
+test("maps each variant's volume prices from the detail and keeps the tier index and conflicting tier of an issue", async () => {
+  const tiers = [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }, { minQuantity: 50, unitPrice: { amount: 6, currency: "PEN" } }];
+  const withTiers = { product: { ...detail.product, variants: [{ ...detail.product.variants[0], volumePrices: tiers }] } };
+  const found = await createProductApi(async () => ok(withTiers), () => 0).get(productId);
+  expect(found).toMatchObject({ success: true, data: { variants: [{ volumePrices: tiers }] } });
+  const issues = [{ scope: "variant", variantId, field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minQuantity: 10, minimum: 8 },
+    { scope: "newVariant", index: 0, field: "volumePrices", reason: "NOT_DECREASING", tierIndex: 1 }];
+  const refused = await createProductApi(async () => err({ code: "API_ERROR" as const, message: "x", http: { status: 422, body: { code: "VALIDATION_ERROR", error: "x", issues } } }), () => 0)
+    .updateVariant(productId, variantId as never, { volumePrices: [{ minQuantity: 10, unitPrice: 9 }] });
+  expect(refused).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", issues: [{ minQuantity: 10, minimum: 8 }, { tierIndex: 1 }] } });
+});

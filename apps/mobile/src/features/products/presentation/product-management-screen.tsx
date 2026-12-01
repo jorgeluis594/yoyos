@@ -21,7 +21,7 @@ import { ProductTopBar } from "@mobile/features/products/presentation/product-to
 import { ProductPrintSheet } from "@mobile/features/products/presentation/product-print-sheet";
 import type { CopyCount } from "@mobile/features/printing/composition";
 import type { ProductFormField, ProductFormValues } from "./product-form";
-import { baseOf, productErrors, rowErrors, uncertainCodes, validateProductForm, valuesForProduct } from "./product-form-state";
+import { baseOf, isVolumeRefusal, productErrors, rowErrors, uncertainCodes, validateProductForm, valuesForProduct, volumeConflictErrors } from "./product-form-state";
 import { editorErrorsOf, errorSummary, rowErrorCount } from "./product-editor-messages";
 import { noEditorErrors, useProductEditor } from "./product-editor-state";
 import { isOnline } from "./is-online";
@@ -127,6 +127,13 @@ export default function ProductManagementScreen() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productId, reloadKey, requestKey]);
 
+  // The review marks stay while the seller only looks at the tiers; confirming new ones with Listo is what clears them.
+  const rowTiers = editor.draft?.rows[0]?.volumePrices;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the marks follow the tiers the volume prices screen confirmed.
+    setErrors((current) => current.volumePrices ? { ...current, volumePrices: undefined, salePrice: undefined } : current);
+  }, [rowTiers]);
+
   if (state.status !== "ready") return null;
   // The form opens above the tabs; going back returns to wherever it was opened from.
   const close = () => router.canGoBack() ? router.back() : router.replace("/products");
@@ -142,7 +149,7 @@ export default function ProductManagementScreen() {
   const setHidden = (hidden: boolean) => setValues((current) => current ? { ...current, hidden } : current);
   const setValue = (field: Exclude<keyof ProductFormValues, "hidden">, value: string) => {
     setValues((current) => current ? { ...current, [field]: value } : current);
-    setErrors((current) => ({ ...current, [field]: undefined, form: undefined }));
+    setErrors((current) => ({ ...current, [field]: undefined, form: undefined, ...(field === "salePrice" ? { volumePrices: undefined } : {}) }));
   };
   const lone = () => orderedRows(draft).find((row) => removalOf(draft, row) === null);
   /** A product without options edits its one variant in the form: the draft takes those values before options or a save use it. */
@@ -158,9 +165,17 @@ export default function ProductManagementScreen() {
     if (simple && route === "options") editor.setDraft(withFormVariant());
     router.push({ pathname: productPath(product.id, route), params: { productId: product.id } });
   };
+  const loneTiers = simple && draft.options.length === 0 ? draft.rows[0]?.volumePrices ?? [] : [];
+  const openVolumePrices = () => {
+    const row = draft.rows[0];
+    if (!row) return;
+    router.push({ pathname: productPath(product.id, "volume-prices"), params: { productId: product.id, target: row.ref, salePrice: values.salePrice } });
+  };
   const save = async () => {
     const invalid = validateProductForm(values, simple && draft.options.length === 0);
     if (Object.keys(invalid).length) { setErrors(invalid); return; }
+    const conflicts = simple && draft.options.length === 0 ? volumeConflictErrors(values, loneTiers, product.currency) : {};
+    if (Object.keys(conflicts).length) { setErrors(conflicts); return; }
     if (saving) return;
     const blocker = photoSaveBlocker(photos);
     if (blocker) { setErrors({ form: blocker }); return; }
@@ -190,7 +205,8 @@ export default function ProductManagementScreen() {
       const photoError = photoFormError(result.error, rejectedPhotoIndexes(result.error));
       photos.reject(rejectedPhotoIndexes(result.error));
       if (photoError) photos.reveal(messageTarget);
-      setErrors(photoError ? { form: photoError } : summary ? { form: summary } : isUncertain ? { form: t('saveUncertain') } : productErrors(result.error, draft.options.length > 0));
+      const volume = draft.options.length === 0 && isVolumeRefusal(result.error);
+      setErrors(photoError ? { form: photoError } : volume ? productErrors(result.error, false, product.currency) : summary ? { form: summary } : isUncertain ? { form: t('saveUncertain') } : productErrors(result.error, draft.options.length > 0, product.currency));
       setUncertain(isUncertain);
       setChanged(result.error.code === "PRODUCT_CHANGED");
       return;
@@ -263,6 +279,8 @@ export default function ProductManagementScreen() {
       onReload={reload}
       onEditOptions={() => openEditor("options")}
       onOpenVariants={() => openEditor("variants")}
+      volumeCount={loneTiers.length}
+      onOpenVolumePrices={openVolumePrices}
       saving={saving}
       uncertain={uncertain}
       changed={changed}

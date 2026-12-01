@@ -4,6 +4,7 @@ import { err, ok } from "@shared/functional";
 import CreateProductScreen from "@mobile/features/products/presentation/create-product-screen";
 import OptionsScreen from "@mobile/features/products/presentation/options-screen";
 import VariantsScreen from "@mobile/features/products/presentation/variants-screen";
+import VolumePricesScreen from "@mobile/features/products/presentation/volume-prices-screen";
 import { ProductEditorProvider } from "@mobile/features/products/presentation/product-editor-state";
 import i18n from '@mobile/i18n';
 
@@ -12,6 +13,7 @@ const mockReplace = jest.fn();
 const mockPush = jest.fn();
 const mockBack = jest.fn();
 let mockOpen: (route: string | null) => void = () => {};
+let mockParams: Record<string, string> = {};
 let mockUuid = 0;
 const renderScreen = () => render(<ProductEditorProvider><CreateProductScreen /></ProductEditorProvider>);
 
@@ -23,6 +25,7 @@ function Flow() {
     <CreateProductScreen />
     {route === "/products/new/options" ? <OptionsScreen /> : null}
     {route === "/products/new/variants" ? <VariantsScreen /> : null}
+    {route === "/products/new/volume-prices" ? <VolumePricesScreen /> : null}
   </>;
 }
 const renderFlow = () => render(<ProductEditorProvider><Flow /></ProductEditorProvider>);
@@ -32,9 +35,11 @@ const productId = "00000000-0000-4000-8000-000000000001";
 
 jest.mock("expo-network", () => ({ getNetworkStateAsync: async () => ({ isConnected: mockOnline, isInternetReachable: mockOnline }) }));
 jest.mock("expo-router", () => ({
-  useRouter: () => ({ replace: mockReplace, push: (path: string) => { mockPush(path); mockOpen(path); }, canGoBack: () => false, back: () => { mockBack(); mockOpen(null); } }),
+  useRouter: () => ({ replace: mockReplace, push: (target: string | { pathname: string; params?: Record<string, string> }) => {
+    mockPush(target); mockParams = typeof target === "string" ? {} : target.params ?? {}; mockOpen(typeof target === "string" ? target : target.pathname);
+  }, canGoBack: () => false, back: () => { mockBack(); mockOpen(null); } }),
   useNavigation: () => ({ dispatch: jest.fn() }),
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => mockParams,
 }));
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: jest.fn() }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => `00000000-0000-4000-8000-${String(1000 + ++mockUuid).padStart(12, "0")}` }));
@@ -54,7 +59,7 @@ const fillForm = () => {
   fireEvent.changeText(screen.getByLabelText(/Precio de venta/), "20");
 };
 
-beforeEach(() => { jest.clearAllMocks(); mockUuid = 0; mockOnline = true; });
+beforeEach(() => { jest.clearAllMocks(); mockUuid = 0; mockOnline = true; mockParams = {}; });
 
 test("save waits for confirmed creation, then opens the persisted product without printing", async () => {
   let confirm!: (value: ReturnType<typeof ok<string>>) => void;
@@ -200,4 +205,84 @@ test("chip L selects both L variants and tapping it again deselects them", () =>
   expect(screen.getAllByText("2 seleccionadas").length).toBeGreaterThan(0);
   fireEvent.press(screen.getByRole("button", { name: "L" }));
   expect([checked("L / Negro"), checked("L / Azul")]).toEqual([false, false]);
+});
+
+const addTier = (min: string, price: string) => {
+  fireEvent.press(screen.getByRole("link", { name: /precios por volumen/i }));
+  fireEvent.changeText(screen.getByLabelText("Desde, tramo 1"), min);
+  fireEvent.changeText(screen.getByLabelText("Precio por unidad, tramo 1"), price);
+  fireEvent.press(screen.getByRole("button", { name: "Listo" }));
+};
+
+test("only the grey link appears under Precio de venta, and it counts the applied tiers", () => {
+  renderFlow();
+  expect(screen.getByRole("link", { name: "Agregar precios por volumen" })).toBeTruthy();
+  expect(screen.getByText("+ Precios por volumen")).toBeTruthy();
+  fillForm();
+  addTier("10", "8");
+  expect(screen.getByRole("link", { name: "Precios por volumen, 1 tramo" })).toBeTruthy();
+  expect(screen.getByText("Precios por volumen · 1 tramo")).toBeTruthy();
+});
+
+test("the tiers go in the create request with the typed base values", async () => {
+  mockCreate.mockResolvedValue(ok(productId));
+  renderFlow();
+  fillForm();
+  addTier("10", "8");
+  fireEvent.press(screen.getByRole("button", { name: "Guardar" }));
+  await act(async () => {});
+  expect(mockCreate.mock.calls[0][0].draft.base).toMatchObject({ salePrice: 20, volumePrices: [{ minQuantity: 10, unitPrice: 8 }] });
+});
+
+test("tiers applied before the price survive opening Opciones", () => {
+  renderFlow();
+  addTier("10", "8");
+  fillForm();
+  fireEvent.press(screen.getByRole("button", { name: /Agregar opciones/ }));
+  fireEvent.press(screen.getByRole("button", { name: "Listo" }));
+  expect(screen.getByText("Precios por volumen · 1 tramo")).toBeTruthy();
+});
+
+test("saving with a sale price below a tier sends nothing and marks the price and the link", async () => {
+  renderFlow();
+  fillForm();
+  addTier("10", "8");
+  fireEvent.changeText(screen.getByLabelText(/Precio de venta/), "7");
+  fireEvent.press(screen.getByRole("button", { name: "Guardar" }));
+  await act(async () => {});
+  expect(mockCreate).not.toHaveBeenCalled();
+  expect(screen.getByText("Debe ser mayor que el precio desde 10 unidades (S/ 8.00).")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" })).toBeTruthy();
+  expect(screen.getByText("Precios por volumen · revisa 1 tramo")).toBeTruthy();
+});
+
+test("core refusing a sale price not above a tier marks the price with the refused tier and the link", async () => {
+  mockCreate.mockResolvedValue(err({ code: "VALIDATION_ERROR", message: "x", issues: [
+    { scope: "newVariant", index: 0, field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minQuantity: 10, minimum: 8 }] }));
+  renderFlow();
+  fillForm();
+  addTier("10", "8");
+  fireEvent.press(screen.getByRole("button", { name: "Guardar" }));
+  await act(async () => {});
+  expect(mockCreate).toHaveBeenCalled();
+  expect(screen.getByText("Debe ser mayor que el precio desde 10 unidades (S/ 8.00).")).toBeTruthy();
+  expect(screen.getByText("Precios por volumen · revisa 1 tramo")).toBeTruthy();
+});
+
+test("looking at the tiers and leaving without changes keeps the review marks; confirming new tiers clears them", async () => {
+  renderFlow();
+  fillForm();
+  addTier("10", "8");
+  fireEvent.changeText(screen.getByLabelText(/Precio de venta/), "7");
+  fireEvent.press(screen.getByRole("button", { name: "Guardar" }));
+  await act(async () => {});
+  fireEvent.press(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" }));
+  fireEvent.press(screen.getAllByRole("button", { name: "Cerrar" }).at(-1)!);
+  expect(screen.getByText("Debe ser mayor que el precio desde 10 unidades (S/ 8.00).")).toBeTruthy();
+  expect(screen.getByText("Precios por volumen · revisa 1 tramo")).toBeTruthy();
+  fireEvent.press(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" }));
+  fireEvent.changeText(screen.getByLabelText("Precio por unidad, tramo 1"), "6");
+  fireEvent.press(screen.getByRole("button", { name: "Listo" }));
+  expect(screen.getByText("Precios por volumen · 1 tramo")).toBeTruthy();
+  expect(screen.queryByText(/Debe ser mayor que el precio desde/)).toBeNull();
 });

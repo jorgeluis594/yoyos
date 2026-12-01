@@ -10,6 +10,7 @@ export type OptionValueId = string & { readonly __brand: "OptionValueId" };
 
 export type ProductOptionValue = Readonly<{ id: OptionValueId; name: string }>;
 export type ProductOption = Readonly<{ id: OptionId; name: string; values: readonly ProductOptionValue[] }>;
+export type VolumePrice = Readonly<{ minQuantity: number; unitPrice: Money }>;
 /** Core sends any string; only "active" is on sale, so every other value reads as deactivated. */
 export type VariantStatus = "active" | "inactive";
 
@@ -21,6 +22,8 @@ export type ProductVariant = Readonly<{
   sku?: string;
   salePrice: Money;
   purchasePrice?: Money;
+  /** Volume prices sorted by minimum quantity; empty when the variant has none. */
+  volumePrices: readonly VolumePrice[];
   stock: number;
   status: VariantStatus;
   hasOrders: boolean;

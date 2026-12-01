@@ -15,16 +15,17 @@ import { ProductTopBar } from "@mobile/features/products/presentation/product-to
 import { QuantityStepper } from "@mobile/components/ui/quantity-stepper";
 import type { Product } from "@mobile/features/products/domain/product";
 import { VariantsCard } from "./variants-card";
+import { VolumePricesLink } from "./volume-prices-link";
 import { editorSummary } from "./product-editor-summary";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 export type ProductFormValues = Readonly<{ name: string; description: string; sku: string; salePrice: string; purchasePrice: string; stock: string; hidden: boolean }>;
-export type ProductFormField = Exclude<keyof ProductFormValues, "hidden"> | "form";
+export type ProductFormField = Exclude<keyof ProductFormValues, "hidden"> | "form" | "volumePrices";
 
 export { formEdges } from "./form-edges";
 
 export function ProductForm({
-  title, headerAction, notice, values, setValue, setHidden, currency, current, draft, errorCount, photos, errors, disabled, onSave, onClose, onReviewCatalog, onReload, onEditOptions, onOpenVariants, saving, conflict, uncertain, changed,
+  title, headerAction, notice, values, setValue, setHidden, currency, current, draft, errorCount, photos, errors, disabled, onSave, onClose, onReviewCatalog, onReload, onEditOptions, onOpenVariants, volumeCount, onOpenVolumePrices, saving, conflict, uncertain, changed,
 }: {
   title: string;
   headerAction?: ReactNode;
@@ -48,6 +49,9 @@ export function ProductForm({
   onReload?: () => void;
   onEditOptions: () => void;
   onOpenVariants: () => void;
+  /** Volume prices of the product without options, counting what was typed on their screen. */
+  volumeCount: number;
+  onOpenVolumePrices: () => void;
   saving: boolean;
   conflict?: boolean;
   uncertain?: boolean;
@@ -109,6 +113,7 @@ export function ProductForm({
           <Field style={fieldColumn} required invalid={!!errors.salePrice} disabled={disabled}>
             <FieldLabel>{t('salePrice')}</FieldLabel><Input value={values.salePrice} onChangeText={(value) => setValue("salePrice", value)} keyboardType="decimal-pad" placeholder="0.00" accessibilityLabel={t('salePriceLabel', { currency })} style={styles.amount} />
             {errors.salePrice ? <FieldError>{errors.salePrice}</FieldError> : null}
+            <VolumePricesLink count={volumeCount} review={!!errors.volumePrices} disabled={disabled} onPress={onOpenVolumePrices} />
           </Field>
           <Field style={fieldColumn} invalid={!!errors.purchasePrice} disabled={disabled}>
             <FieldLabel>{t('costShort')}</FieldLabel><Input value={values.purchasePrice} onChangeText={(value) => setValue("purchasePrice", value)} keyboardType="decimal-pad" placeholder="0.00" accessibilityLabel={t('purchasePriceLabel', { currency })} style={styles.amount} />
