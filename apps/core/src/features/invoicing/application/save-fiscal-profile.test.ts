@@ -18,7 +18,7 @@ function setup(initial: { saved?: ValidFiscalProfile; sealed?: SealedToken; last
   const deps: SaveFiscalProfileDeps = {
     countryOf: (country) => country === "PE" ? { parseFiscalProfile, checkNextNumber } : null,
     transaction: async <T, E extends { message: string }>(_: string, work: () => Promise<Result<T, E>>) => work(),
-    lockFiscalProfile: async () => ok(store.profile ? { series: store.profile.series, tokenSaved: store.sealed !== null } : null),
+    lockFiscalProfile: async () => ok(store.profile ? { tokenSaved: store.sealed !== null } : null),
     findLastUsedNumber: async (series) => ok(initial.lastUsed?.[series] ?? null),
     saveFiscalProfile: async (profile, token) => {
       store.profile = profile; store.writes += 1;

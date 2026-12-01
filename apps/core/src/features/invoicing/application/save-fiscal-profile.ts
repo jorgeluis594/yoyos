@@ -12,7 +12,7 @@ export type SaveFiscalProfileInput = Readonly<{
   series: FiscalProfileInput["series"];
   token: Readonly<{ kind: "keep" }> | Readonly<{ kind: "replace"; value: string }>;
 }>;
-export type StoredProfileState = Readonly<{ series: ValidFiscalProfile["series"]; tokenSaved: boolean }>;
+export type StoredProfileState = Readonly<{ tokenSaved: boolean }>;
 export type TokenChange = Readonly<{ kind: "keep" }> | Readonly<{ kind: "replace"; sealed: SealedToken }>;
 type TokenRequired = Readonly<{ code: "TOKEN_REQUIRED"; message: string }>;
 
@@ -25,7 +25,7 @@ type TransactionError = Readonly<{ message: string; code?: string }>;
 export type SaveFiscalProfileDeps = Readonly<{
   countryOf: (country: string) => FiscalCountryRules | null;
   transaction: <T, E extends TransactionError>(companyId: string, work: () => Promise<Result<T, E>>) => Promise<Result<T, E | PersistenceUnavailable>>;
-  /** Locks the profile row and both series rows; `null` when the company has no profile yet. */
+  /** Locks the profile row and both series rows; `null` when the company has no profile yet. A profile exists only with its token. */
   lockFiscalProfile: (companyId: string) => Promise<Result<StoredProfileState | null, PersistenceUnavailable>>;
   /** The highest number of any attempt with that series, in this company. */
   findLastUsedNumber: (series: Series) => Promise<Result<number | null, PersistenceUnavailable>>;
