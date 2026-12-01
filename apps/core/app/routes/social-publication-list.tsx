@@ -72,7 +72,7 @@ export default function SocialPublicationList() {
     { id: "metrics", header: t("socialPublications.columns.metrics"), mobile: "description", cell: (item) => <span id={`${item.id}-metrics`}>{formatMetrics({ viewCount: item.viewCount, saveCount: item.saveCount, shareCount: item.shareCount }, t)}</span> },
   ];
   const caption = t("socialPublications.title");
-  const register = <Button asChild><Link to={`${base}/new`}>{t("socialPublications.register")}</Link></Button>;
+  const register = <Button asChild><Link to={listPath(`${base}/new`, list.page)}>{t("socialPublications.register")}</Link></Button>;
 
   return <section aria-busy={loading}>
     <PageHeader>

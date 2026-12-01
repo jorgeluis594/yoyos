@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useActionData, useLoaderData, useNavigate, useNavigation, useSubmit, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { Link, useActionData, useLoaderData, useNavigate, useNavigation, useSubmit, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs, type ShouldRevalidateFunctionArgs } from "react-router";
 import { Button } from "@core/app/components/ui/button";
 import { ErrorState } from "@core/app/components/ui/error-state";
 import { PageHeader } from "@core/app/components/ui/page-header";
@@ -51,6 +51,11 @@ export async function action({ request, context, params }: ActionFunctionArgs) {
 
 export const clientAction = ({ serverAction }: ClientActionFunctionArgs) => clientActionOf(() => serverAction<typeof action>());
 
+/** An answer that came back as data (in doubt, not found, a rule) leaves the form as it is: the loader would fail with the database, and replace it with the load error. */
+export function shouldRevalidate({ actionResult, defaultShouldRevalidate }: ShouldRevalidateFunctionArgs) {
+  return typeof actionResult === "object" && actionResult !== null && ("code" in actionResult || "lost" in actionResult) ? false : defaultShouldRevalidate;
+}
+
 export default function SocialPublicationEdit() {
   const { t } = useTranslation();
   const { publication, base, page, today } = useLoaderData<typeof loader>();
@@ -61,7 +66,7 @@ export default function SocialPublicationEdit() {
   const [flow, setFlow] = useState<SocialPublicationFlow>("edit");
   const [dismissed, setDismissed] = useState<unknown>(undefined);
   const list = listPath(base, page);
-  const outcome = answer === undefined || answer === dismissed ? null : outcomeOf(flow, answer);
+  const outcome = useMemo(() => answer === undefined || answer === dismissed ? null : outcomeOf(flow, answer), [answer, dismissed, flow]);
   const busy = navigation.state !== "idle" && navigation.formMethod?.toUpperCase() === "POST" ? (navigation.formData?.get("intent") === "delete" ? "deleting" : "saving") : null;
   useEffect(() => { if (outcome?.kind === "already-deleted") navigate(listPath(base, page, "already-deleted"), { replace: true }); }, [outcome, base, page, navigate]);
 
