@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CheckIcon } from "lucide-react";
@@ -55,16 +55,18 @@ const draftSchema = z.custom<SocialPublicationDraft>().superRefine((draft, conte
 });
 const focusOrder = ["channel", "contentType", "day", "time", "hours", "minutes", "viewCount", "saveCount", "shareCount"] as const;
 
-function TextField({ control, name, label, hint, error, inputMode, invalid, onNormalize, className, describedBy, maxLength }: Readonly<{
+function TextField({ control, name, label, hint, error, inputMode, invalid, onNormalize, className, describedBy, maxLength, deps }: Readonly<{
   control: Control<SocialPublicationDraft>; name: "day" | "time" | "hours" | "minutes" | SocialMetric; label: string; hint?: string; error?: string; invalid?: boolean;
   inputMode?: "numeric"; onNormalize?: () => void; className?: string; describedBy?: string; maxLength?: number;
+  /** The field that holds this one's error, revalidated when this one changes. */
+  deps?: "day" | "hours";
 }>) {
   const baseId = useId();
   const inputId = `${baseId}-input`;
   const hintId = `${baseId}-hint`;
   const errorId = `${baseId}-error`;
   const date = name === "day";
-  return <Controller name={name} control={control} render={({ field }) => <div className={cn("grid content-start gap-1.5", className)}>
+  return <Controller name={name} control={control} rules={deps ? { deps } : undefined} render={({ field }) => <div className={cn("grid content-start gap-1.5", className)}>
     <Label htmlFor={inputId}>{label}</Label>
     <Input {...field} id={inputId} data-field={name} type={date ? "date" : "text"} inputMode={inputMode} autoComplete="off" maxLength={maxLength} placeholder={name === "time" ? "HH:mm" : undefined}
       aria-invalid={invalid || error ? true : undefined} aria-describedby={[describedBy, hint ? hintId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined}
@@ -123,31 +125,47 @@ export function SocialPublicationForm({ mode, publicationId, initial, today, bus
   const pickContentType = (contentType: SocialContentType) => { set(chooseContentType(current(), contentType)); form.clearErrors("contentType"); };
   const visible = visibleFields(draft);
   const live = draft.contentType === "live";
-  const channelOptions = socialChannels.map((channel) => ({ value: channel, label: say(`${root}.channel.${channel}`), channel }));
+  const channelOptions = socialChannels.map((channel) => ({ value: channel, label: t(`${root}.channel.${channel}`), channel }));
   const typeOptions = draft.channel === "" ? [] : contentTypesByChannel[draft.channel].map((type) => ({ value: type, label: formatContentType(draft.channel as SocialChannel, type, t) }));
 
   const onValid = () => {
     const built = mode === "create" ? buildCreateRequest(current(), publicationId) : buildRequest(current());
     if (built.success) onSubmit(built.data);
   };
-  const onInvalid = (invalid: typeof errors) => {
-    const first = focusOrder.find((name) => invalid[name]);
-    const target = first && formRef.current?.querySelector<HTMLElement>(`[data-field="${first}"]`);
+  const focusField = (name: (typeof focusOrder)[number]) => {
+    const target = formRef.current?.querySelector<HTMLElement>(`[data-field="${name}"]`);
     (target?.matches("[role=radiogroup]") ? target.querySelector<HTMLElement>("[role=radio]") : target)?.focus();
   };
-  const submit = (event: FormEvent<HTMLFormElement>) => form.handleSubmit(onValid, onInvalid)(event);
+  const onInvalid = (invalid: typeof errors) => {
+    const first = focusOrder.find((name) => invalid[name]);
+    if (first) focusField(first);
+  };
+  /** Leaving a field rewrites it («2000» → «20:00»); once a save was tried, the error it held is checked again against the new value. */
+  const normalize = (rewrite: (draft: SocialPublicationDraft) => SocialPublicationDraft, errorField: "day" | "hours") => {
+    set(rewrite(current()));
+    if (form.formState.isSubmitted) void form.trigger(errorField);
+  };
+  /** Enter sends what the seller typed, so the same rewrites run before the save reads it. */
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    set(normalizeTime(current()));
+    if (visibleFields(current()).duration) set(normalizeDuration(current()));
+    return form.handleSubmit(onValid, onInvalid)(event);
+  };
+  // A rejection of core about the start puts the seller back on the time, as a rejection found here does.
+  const futureStart = outcome?.kind === "notice" && outcome.target === "start" ? outcome : null;
+  useEffect(() => { if (futureStart) focusField("time"); }, [futureStart]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const chosen = draft.products;
   const sorted = useMemo(() => [...chosen].sort((a, b) => a.name.localeCompare(b.name, i18n.language)), [chosen, i18n.language]);
-  const shownChips = expanded || sorted.length <= visibleChips + 1 ? sorted : sorted.slice(0, visibleChips);
-  const folded = sorted.length > visibleChips + 1 || (sorted.length > visibleChips && !expanded);
+  const folded = !expanded && sorted.length > visibleChips;
+  const shownChips = folded ? sorted.slice(0, visibleChips) : sorted;
   const toggleProduct = (product: { id: string; name: string }, selected: boolean) => {
     const rest = current().products.filter((entry) => entry.id !== product.id);
     setValue("products", selected ? [...rest, product] : rest, { shouldDirty: true });
   };
 
   const busyNow = busy !== null;
-  const saveLabel = busy === "saving" ? say(`${root}.${mode === "create" ? "registering" : "form.saving"}`) : say(`${root}.${mode === "create" ? "register" : "form.saveChanges"}`);
+  const saveLabel = busy === "saving" ? t(`${root}.${mode === "create" ? "registering" : "form.saving"}`) : t(`${root}.${mode === "create" ? "register" : "form.saveChanges"}`);
   const notice = outcome?.kind === "notice" ? outcome : null;
   const startNotice = notice?.target === "start" ? say(`${root}.${notice.messageKey}`) : undefined;
   const startError = message(errors.day?.message) ?? startNotice;
@@ -156,24 +174,24 @@ export function SocialPublicationForm({ mode, publicationId, initial, today, bus
   const link = (target: NoticeLink): ReactNode => <Link className="font-medium underline underline-offset-2" to={target.kind === "list" ? hrefs.list : hrefs.publication(target.publicationId)}>{say(`${root}.${target.labelKey}`)}</Link>;
 
   return <form ref={formRef} noValidate onSubmit={submit} className="grid gap-6">
-    <ChoiceGroup legend={say(`${root}.form.channel`)} field="channel" options={channelOptions} value={draft.channel} onChange={pickChannel} error={errorOf("channel")} />
+    <ChoiceGroup legend={t(`${root}.form.channel`)} field="channel" options={channelOptions} value={draft.channel} onChange={pickChannel} error={errorOf("channel")} />
     {draft.channel !== "" && <div className="grid gap-1.5">
-      <ChoiceGroup legend={say(`${root}.form.type`)} field="contentType" options={typeOptions} value={draft.contentType} onChange={pickContentType} error={errorOf("contentType")} />
-      {draft.channel !== "whatsapp" && <p className="text-sm text-muted-foreground">{say(`${root}.form.typeHint`)}</p>}
+      <ChoiceGroup legend={t(`${root}.form.type`)} field="contentType" options={typeOptions} value={draft.contentType} onChange={pickContentType} error={errorOf("contentType")} />
+      {draft.channel !== "whatsapp" && <p className="text-sm text-muted-foreground">{t(`${root}.form.typeHint`)}</p>}
     </div>}
 
     <div className="grid gap-4 sm:grid-cols-2">
       <TextField control={control} name="day" label={t(`${root}.form.date`)} invalid={Boolean(startError)} describedBy={startError ? startErrorId : undefined} />
-      <TextField control={control} name="time" label={say(`${root}.form.${live ? "startTime" : "time"}`)} hint={say(`${root}.form.${live ? "startTimeHint" : "timeHint"}`)} inputMode="numeric" maxLength={5}
-        invalid={Boolean(startError)} describedBy={startError ? startErrorId : undefined} onNormalize={() => set(normalizeTime(current()))} />
+      <TextField control={control} name="time" label={t(`${root}.form.${live ? "startTime" : "time"}`)} hint={t(`${root}.form.${live ? "startTimeHint" : "timeHint"}`)} inputMode="numeric" maxLength={5}
+        invalid={Boolean(startError)} describedBy={startError ? startErrorId : undefined} onNormalize={() => normalize(normalizeTime, "day")} deps="day" />
       {startError && <p id={startErrorId} role="alert" className="text-sm text-destructive sm:col-span-2">{startError}</p>}
     </div>
 
     {visible.duration && <div className="grid gap-1.5">
       <span className="text-sm font-medium">{t(`${root}.form.duration`)}</span>
       <div className="grid grid-cols-2 gap-4">
-        <TextField control={control} name="hours" label={t(`${root}.form.hours`)} inputMode="numeric" invalid={Boolean(errors.hours)} onNormalize={() => set(normalizeDuration(current()))} />
-        <TextField control={control} name="minutes" label={t(`${root}.form.minutes`)} inputMode="numeric" invalid={Boolean(errors.hours)} onNormalize={() => set(normalizeDuration(current()))} />
+        <TextField control={control} name="hours" label={t(`${root}.form.hours`)} inputMode="numeric" invalid={Boolean(errors.hours)} onNormalize={() => normalize(normalizeDuration, "hours")} />
+        <TextField control={control} name="minutes" deps="hours" label={t(`${root}.form.minutes`)} inputMode="numeric" invalid={Boolean(errors.hours)} onNormalize={() => normalize(normalizeDuration, "hours")} />
       </div>
       <p className="text-sm text-muted-foreground">{t(`${root}.form.durationHint`)}</p>
       {errors.hours && <p role="alert" className="text-sm text-destructive">{errorOf("hours")}</p>}
@@ -184,13 +202,13 @@ export function SocialPublicationForm({ mode, publicationId, initial, today, bus
       {sorted.length > 0 && <ul className="flex flex-wrap gap-2">
         {shownChips.map((product) => <li key={product.id} className="flex min-h-touch items-center gap-1 rounded-full border bg-muted pl-3 text-sm">
           <span>{product.name}</span>
-          <button type="button" disabled={busyNow} aria-label={say(`${root}.form.removeProduct`, { name: product.name })} onClick={() => toggleProduct(product, false)}
+          <button type="button" disabled={busyNow} aria-label={t(`${root}.form.removeProduct`, { name: product.name })} onClick={() => toggleProduct(product, false)}
             className="flex size-touch items-center justify-center rounded-full outline-none hover:bg-background focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
             <span aria-hidden="true">×</span>
           </button>
         </li>)}
-        {folded && <li><Button type="button" variant="outline" disabled={busyNow} onClick={() => setExpanded(true)}>{say(`${root}.form.showAllProducts`, { count: sorted.length })}</Button></li>}
-        {expanded && sorted.length > visibleChips && <li><Button type="button" variant="outline" disabled={busyNow} onClick={() => setExpanded(false)}>{say(`${root}.form.showFewerProducts`)}</Button></li>}
+        {folded && <li><Button type="button" variant="outline" disabled={busyNow} onClick={() => setExpanded(true)}>{t(`${root}.form.showAllProducts`, { count: sorted.length })}</Button></li>}
+        {expanded && sorted.length > visibleChips && <li><Button type="button" variant="outline" disabled={busyNow} onClick={() => setExpanded(false)}>{t(`${root}.form.showFewerProducts`)}</Button></li>}
       </ul>}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" variant="outline" disabled={busyNow} onClick={() => setPickerOpen(true)}>{t(`${root}.form.addProducts`)}</Button>
@@ -202,7 +220,7 @@ export function SocialPublicationForm({ mode, publicationId, initial, today, bus
       <span className="text-sm font-medium">{t(`${root}.form.metrics`)}</span>
       <div className="grid gap-4 sm:grid-cols-3">
         {metricOrder.filter((metric) => visible.metrics.includes(metric)).map((metric) =>
-          <TextField key={metric} control={control} name={metric} label={say(`${root}.form.${metric}`)} inputMode="numeric" error={errorOf(metric)} />)}
+          <TextField key={metric} control={control} name={metric} label={t(`${root}.form.${metric}`)} inputMode="numeric" error={errorOf(metric)} />)}
       </div>
       <p className="text-sm text-muted-foreground">{t(`${root}.form.metricsHint`)}</p>
     </div>}
@@ -215,20 +233,20 @@ export function SocialPublicationForm({ mode, publicationId, initial, today, bus
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={busyNow || (mode === "edit" && !dirty)} aria-describedby={mode === "edit" && !dirty ? `${baseId}-nochanges` : undefined}>{saveLabel}</Button>
         <Button type="button" variant="outline" disabled={busyNow} onClick={() => navigate(hrefs.list)}>{t(`${root}.form.cancel`)}</Button>
-        {mode === "edit" && !dirty && <p id={`${baseId}-nochanges`} className="text-sm text-muted-foreground">{say(`${root}.form.noChanges`)}</p>}
+        {mode === "edit" && !dirty && <p id={`${baseId}-nochanges`} className="text-sm text-muted-foreground">{t(`${root}.form.noChanges`)}</p>}
       </div>
     </div>
 
     {mode === "edit" && onDelete && <div className="grid gap-2 border-t pt-6">
-      <div><Button type="button" variant="destructive" disabled={busyNow} onClick={() => setConfirmingDelete(true)}>{busy === "deleting" ? say(`${root}.form.deleting`) : say(`${root}.form.delete`)}</Button></div>
+      <div><Button type="button" variant="destructive" disabled={busyNow} onClick={() => setConfirmingDelete(true)}>{busy === "deleting" ? t(`${root}.form.deleting`) : t(`${root}.form.delete`)}</Button></div>
       <div aria-live="polite">{notice?.target === "delete" && <p className="text-sm text-destructive">{say(`${root}.${notice.messageKey}`)}</p>}</div>
     </div>}
 
     {pickerOpen && <ShownProductsPicker search={search} chosen={chosen} onToggle={toggleProduct} onClose={() => setPickerOpen(false)} />}
     {confirmingDelete && initial.channel !== "" && initial.contentType !== "" && <ConfirmDialog title={t(`${root}.form.deleteTitle`)}
-      description={say(`${root}.form.deleteDescription`, { format: formatFormat(initial.channel, initial.contentType, t), start: formatStartDate(initial.day, initial.time, today, t) })}
-      confirm={say(`${root}.form.delete`)} cancel={say(`${root}.form.keep`)} onCancel={() => setConfirmingDelete(false)} onConfirm={() => { setConfirmingDelete(false); onDelete?.(); }} />}
-    {guard.blocked && <ConfirmDialog title={say(`${root}.form.discardTitle`)} description={say(`${root}.form.discardDescription`)} confirm={say(`${root}.form.discard`)} cancel={say(`${root}.form.keepEditing`)}
+      description={t(`${root}.form.deleteDescription`, { format: formatFormat(initial.channel, initial.contentType, t), start: formatStartDate(initial.day, initial.time, today, t) })}
+      confirm={t(`${root}.form.delete`)} cancel={t(`${root}.form.keep`)} onCancel={() => setConfirmingDelete(false)} onConfirm={() => { setConfirmingDelete(false); onDelete?.(); }} />}
+    {guard.blocked && <ConfirmDialog title={t(`${root}.form.discardTitle`)} description={t(`${root}.form.discardDescription`)} confirm={t(`${root}.form.discard`)} cancel={t(`${root}.form.keepEditing`)}
       onConfirm={guard.leave} onCancel={guard.stay} />}
   </form>;
 }

@@ -129,8 +129,25 @@ describe("SocialPublicationForm", () => {
     expect(button("Ver los 23 productos")).toBeDefined();
     await click(button("Ver los 23 productos"));
     expect(chips()).toHaveLength(23);
+    expect(button("Ver los 23 productos")).toBeUndefined();
+    expect(button("Ver menos")).toBeDefined();
     await click(button("Ver menos"));
     expect(chips()).toHaveLength(8);
+    expect(button("Ver los 23 productos")).toBeDefined();
+    expect(button("Ver menos")).toBeUndefined();
+  });
+
+  test("shows 8 chips and Ver los 9 productos with 9 products, and 8 products need no button", async () => {
+    await mount({ initial: { ...emptyDraft(now), products: named(9) } });
+    expect(chips()).toHaveLength(8);
+    await click(button("Ver los 9 productos"));
+    expect(chips()).toHaveLength(9);
+    expect(button("Ver menos")).toBeDefined();
+    act(() => root!.unmount()); root = undefined; document.body.innerHTML = "";
+    await mount({ initial: { ...emptyDraft(now), products: named(8) } });
+    expect(chips()).toHaveLength(8);
+    expect(button("Ver los 8 productos")).toBeUndefined();
+    expect(button("Ver menos")).toBeUndefined();
   });
 
   test("shows the chips alphabetically and removes one with its button", async () => {
@@ -201,6 +218,72 @@ describe("SocialPublicationForm", () => {
     });
   });
 
+  const failedSave = async () => { await click(button("Registrar publicación")); };
+  const submitWithEnter = () => act(async () => { document.querySelector("form")!.requestSubmit(); });
+
+  test("clears Indica la fecha y la hora once Hora is corrected after a failed save", async () => {
+    await mount({ initial: drafted((draft) => chooseChannel(draft, "whatsapp")) });
+    await type(field("Hora")!, "25:00");
+    await failedSave();
+    expect(text()).toContain("Indica la fecha y la hora.");
+    expect(field("Hora")?.getAttribute("aria-invalid")).toBe("true");
+    await type(field("Hora")!, "20:00");
+    expect(text()).not.toContain("Indica la fecha y la hora.");
+    expect(field("Hora")?.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  test("clears the date and time message when leaving Hora rewrites 2000 as 20:00 after a failed save", async () => {
+    await mount({ initial: drafted((draft) => chooseChannel(draft, "whatsapp")) });
+    await type(field("Hora")!, "25:00");
+    await failedSave();
+    await type(field("Hora")!, "2000");
+    expect(text()).toContain("Indica la fecha y la hora.");
+    await leave(field("Hora")!);
+    expect(field("Hora")?.value).toBe("20:00");
+    expect(text()).not.toContain("Indica la fecha y la hora.");
+  });
+
+  test("clears the duration message once Minutos is corrected after a failed save", async () => {
+    await mount({ initial: drafted((draft) => chooseContentType(chooseChannel(draft, "tiktok"), "live")) });
+    await type(field("Horas")!, "0");
+    await type(field("Minutos")!, "0");
+    await failedSave();
+    expect(text()).toContain("La duración va de 1 minuto a 24 horas.");
+    await type(field("Minutos")!, "30");
+    expect(text()).not.toContain("La duración va de 1 minuto a 24 horas.");
+    expect(field("Minutos")?.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  test("pressing Enter with 2000 in Hora sends 20:00", async () => {
+    const onSubmit = vi.fn();
+    await mount({ onSubmit, initial: drafted((draft) => chooseChannel(draft, "whatsapp")) });
+    await type(field("Hora")!, "2000");
+    await submitWithEnter();
+    expect(text()).not.toContain("Indica la fecha y la hora.");
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ startedTime: "20:00" }));
+    expect(field("Hora")?.value).toBe("20:00");
+  });
+
+  test("pressing Enter with 90 in Minutos sends 90 minutes and shows 1 h 30 min", async () => {
+    const onSubmit = vi.fn();
+    await mount({ onSubmit, initial: drafted((draft) => chooseContentType(chooseChannel(draft, "tiktok"), "live")) });
+    await type(field("Minutos")!, "90");
+    await submitWithEnter();
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ durationMinutes: 90 }));
+    expect(field("Horas")?.value).toBe("1");
+    expect(field("Minutos")?.value).toBe("30");
+  });
+
+  test("keeps a really invalid time as typed when pressing Enter", async () => {
+    const onSubmit = vi.fn();
+    await mount({ onSubmit, initial: drafted((draft) => chooseChannel(draft, "whatsapp")) });
+    await type(field("Hora")!, "2500");
+    await submitWithEnter();
+    expect(field("Hora")?.value).toBe("2500");
+    expect(text()).toContain("Indica la fecha y la hora.");
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   test("shows the future start message under the time field", async () => {
     const outcome: SocialPublicationOutcome = { kind: "notice", messageKey: "form.futureStart", target: "start" };
     await mount({ outcome });
@@ -209,6 +292,7 @@ describe("SocialPublicationForm", () => {
     expect(message).toBeDefined();
     expect(time.getAttribute("aria-describedby")).toContain(message!.id);
     expect(time.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(time);
   });
 
   test("shows a notice above the actions with its link, announced", async () => {
