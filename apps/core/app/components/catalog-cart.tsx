@@ -8,7 +8,7 @@ import { Empty, EmptyHeader, EmptyTitle } from "@core/app/components/ui/empty";
 import { Sheet, SheetClose, SheetContent, SheetTrigger } from "@core/app/components/ui/sheet";
 import { formatCurrency } from "@core/app/format-currency";
 import { cn } from "@core/app/lib/utils";
-import { clearCartForOrder, emptyCart, markContinued, removeLine, setLineQuantity, applyRefresh, readCart, useCatalogCart, type CatalogCart, type CatalogCartLine } from "@core/app/lib/catalog-cart-storage";
+import { clearCartForOrder, emptyCart, markContinued, removeLine, setLineQuantity, applyRefresh, cartSubtotal, lineAmount, lineUnitPrice, readCart, useCatalogCart, type CatalogCart, type CatalogCartLine } from "@core/app/lib/catalog-cart-storage";
 import type { CartRefreshResponse, CheckOrderResponse, ContinueResponse } from "@core/app/routes/catalog-cart";
 
 type LineIssue = Extract<ContinueResponse, { code: "LINES_UNAVAILABLE" }>["issues"][number];
@@ -130,14 +130,15 @@ export function CatalogCartPanel({ companyId, catalogPath }: Readonly<{ companyI
   if (!cart.lines.length) return <div className="flex flex-col gap-4">{undo}<Empty><EmptyHeader><EmptyTitle>Tu carrito está vacío</EmptyTitle></EmptyHeader>
     {/* On the catalog itself, closing the sheet is enough and keeps the buyer's search. */}
     <SheetClose asChild>{pathname === catalogPath ? <Button>Ver productos</Button> : <Button asChild><Link to={catalogPath}>Ver productos</Link></Button>}</SheetClose></Empty></div>;
-  const currency = cart.lines[0].price.currency;
-  const subtotal = cart.lines.reduce((sum, line) => sum + Math.round(line.price.amount * 100) * line.quantity, 0) / 100;
+  const subtotal = cartSubtotal(cart.lines);
   return <div className="flex flex-col gap-4">
     {undo}
     <ul className="flex flex-col divide-y">
       {cart.lines.map((line) => {
         const issue = issues.get(line.variantId);
         const max = Math.min(maxQuantities.get(line.variantId) ?? 99, 99);
+        const unitPrice = lineUnitPrice(line);
+        const amount = lineAmount(line);
         const variant = Object.values(line.attributes).join(" · ");
         return <li key={line.variantId} data-store-part="cart-line" className="flex gap-3 py-3">
           <ProductThumbnail name={line.productName} url={line.imageUrl} />
@@ -145,14 +146,14 @@ export function CatalogCartPanel({ companyId, catalogPath }: Readonly<{ companyI
             <p data-store-part="product-name" className="line-clamp-2 font-medium">{line.productName}</p>
             {variant && <p className="text-sm text-muted-foreground">{variant}</p>}
             {issue && <p className="text-sm font-medium text-destructive">{issueText(issue)}</p>}
-            <p className="text-sm text-muted-foreground tabular-nums">{money(line.price.amount, line.price.currency)} c/u</p>
+            <p className="text-sm text-muted-foreground tabular-nums">{money(unitPrice.amount, unitPrice.currency)} c/u</p>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1" role="group" aria-label={`Cantidad de ${line.productName}`}>
                 <Button variant="outline" size="icon" aria-label="Quitar una unidad" disabled={line.quantity <= 1} onClick={() => edit(line, setLineQuantity(cart, line.variantId, line.quantity - 1))}><Minus aria-hidden="true" /></Button>
                 <span className="min-w-8 text-center tabular-nums" aria-live="polite">{line.quantity}</span>
                 <Button variant="outline" size="icon" aria-label="Agregar una unidad" disabled={line.quantity >= max} onClick={() => edit(line, setLineQuantity(cart, line.variantId, line.quantity + 1))}><Plus aria-hidden="true" /></Button>
               </div>
-              <strong data-store-part="price" className="tabular-nums">{money(Math.round(line.price.amount * 100) * line.quantity / 100, line.price.currency)}</strong>
+              <strong data-store-part="price" className="tabular-nums">{amount && money(amount.amount, amount.currency)}</strong>
             </div>
             <Button variant="link" className="w-fit px-0" onClick={() => remove(line)}>Quitar</Button>
           </div>
@@ -160,7 +161,7 @@ export function CatalogCartPanel({ companyId, catalogPath }: Readonly<{ companyI
       })}
     </ul>
     <div className="flex flex-col gap-1 border-t pt-4">
-      <p className="flex justify-between font-semibold"><span>Subtotal de productos:</span><span className="tabular-nums">{money(subtotal, currency)}</span></p>
+      <p className="flex justify-between font-semibold"><span>Subtotal de productos:</span><span className="tabular-nums">{subtotal && money(subtotal.amount, subtotal.currency)}</span></p>
       <p className="text-sm text-muted-foreground">El envío se calcula en el siguiente paso</p>
     </div>
     {failure && <Alert variant="destructive"><AlertDescription>{failures[failure]}</AlertDescription>
