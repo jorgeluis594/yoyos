@@ -7,10 +7,11 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("readVariantPrices", () => {
   test("reads the sale price and the tiers of the variants, sorted by minimum", async () => {
-    const fetcher = vi.fn(async (_url: string) => new Response(JSON.stringify(body), { status: 200 }));
+    const requested: string[] = [];
+    const fetcher = vi.fn(async (url: string) => { requested.push(url); return new Response(JSON.stringify(body), { status: 200 }); });
     vi.stubGlobal("fetch", fetcher);
     const prices = await readVariantPrices([variantId]);
-    expect(fetcher.mock.calls[0]![0]).toBe(`/api/orders/variant-prices?variantIds=${variantId}`);
+    expect(requested[0]).toBe(`/api/orders/variant-prices?variantIds=${variantId}`);
     expect(prices?.[variantId]?.volumePrices.map((tier) => tier.minQuantity)).toEqual([10, 20]);
     expect(prices?.[variantId]?.salePrice).toEqual({ amount: 10, currency: "PEN" });
   });
