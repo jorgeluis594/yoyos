@@ -11,8 +11,8 @@ import { cn } from "@core/app/lib/utils";
 import { DoubtMark } from "@core/src/features/orders/presentation/doubt-mark";
 import { joinNames, shortItemLines } from "@core/src/features/orders/presentation/stock-due";
 import { ProductPickerDialog, initialsOf, type PickerChoice } from "@core/src/features/orders/presentation/product-picker-dialog";
-import type { CatalogSearch } from "@core/src/features/orders/presentation/use-catalog-search";
-import { estimate, invalidFields, lineWarnings, screenLocks, unsavedParts, type DraftLine, type OrderViewState, type ProductsLock } from "@core/src/features/orders/presentation/order-view-state";
+import { pricingOfCatalog, type CatalogSearch } from "@core/src/features/orders/presentation/use-catalog-search";
+import { estimate, invalidFields, lineUnitPrice, lineWarnings, screenLocks, unsavedParts, withPricing, type DraftLine, type OrderViewState, type ProductsLock } from "@core/src/features/orders/presentation/order-view-state";
 
 const lockNoteKeys = {
   shipped: "orderView.products.lockedShipped", delivered: "orderView.products.lockedDelivered",
@@ -38,7 +38,8 @@ const mapLine = (state: OrderViewState, variantId: string, change: (line: DraftL
  * Adds a catalog variant. A variant already in the order gets one more unit instead of a second line; one the seller removed
  * from a saved order comes back at its saved price, as the estimate and core price it.
  */
-export function addVariant(state: OrderViewState, { product, variant }: PickerChoice): OrderViewState {
+export function addVariant(current: OrderViewState, { product, variant }: PickerChoice): OrderViewState {
+  const state = withPricing(current, { [variant.id]: pricingOfCatalog(product, variant) });
   const existing = state.draft.items.find((line) => line.variantId === variant.id);
   if (existing) {
     const next = Math.min((quantityOf(existing) ?? 0) + 1, maxOrderLineQuantity);
@@ -93,9 +94,10 @@ export function OrderProductsCard({ state, onChange, search, pickerOpen, onPicke
     const reason = invalid.find((field) => field.id === line.variantId && field.field === "quantity")?.reason;
     const errorId = `quantity-error-${line.variantId}`;
     const savedItem = order?.items.find((candidate) => candidate.variantId === line.variantId);
-    const note = savedItem ? mentionedPriceNote(savedItem) : null;
-    const subtotal = quantity === null ? null : multiply(line.unitPrice)(quantity);
-    const price = money(line.unitPrice.amount, line.unitPrice.currency);
+    const unitPrice = lineUnitPrice(state, line);
+    const note = savedItem ? mentionedPriceNote({ ...savedItem, unitPrice }) : null;
+    const subtotal = quantity === null ? null : multiply(unitPrice)(quantity);
+    const price = money(unitPrice.amount, unitPrice.currency);
     return <li key={line.variantId} id={`order-line-${line.variantId}`} tabIndex={-1} className="grid gap-2 py-3 outline-none">
       <div className="flex items-start gap-3">
         <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted text-sm font-semibold text-muted-foreground">{initialsOf(line.productName)}</span>
@@ -103,7 +105,7 @@ export function OrderProductsCard({ state, onChange, search, pickerOpen, onPicke
           <p className="truncate font-medium">{line.productName}</p>
           <p className="text-sm text-muted-foreground">{t("orderView.products.lineDetail", { variant, price })}</p>
           {savedItem && doubts?.get(savedItem.id) && <DoubtMark reasons={doubts.get(savedItem.id)!} />}
-          {note && <p className="text-sm text-muted-foreground">{t("orderDetail.mentionedPrice", { count: note.units, amount: money(note.amount, line.unitPrice.currency) })}</p>}
+          {note && <p className="text-sm text-muted-foreground">{t("orderDetail.mentionedPrice", { count: note.units, amount: money(note.amount, unitPrice.currency) })}</p>}
         </div>
         <Button type="button" variant="ghost" size="icon" className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent" aria-label={t("orderView.products.removeLine", { name: line.productName, variant })}
           disabled={locked} aria-disabled={onlyLine || undefined} aria-describedby={onlyLine && !locked ? lastLineNoteId : undefined}

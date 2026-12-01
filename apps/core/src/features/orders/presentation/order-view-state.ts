@@ -1,5 +1,6 @@
 import { completeOrderSchema, newOrderCustomerSchema, ratedDeliverySelectionSchema, type CompleteOrderRequest, type OrderAggregateResponse } from "@shared/contracts/orders";
 import { err, ok } from "@shared/functional";
+import { resolveLineUnitPrice, type VariantPricing } from "@shared/volume-prices";
 import { add, multiply, subtract, type Currency, type Money, type MoneyError } from "@shared/money";
 import { maxOrderLineQuantity, maxOrderLines } from "@shared/orders-edit";
 import { checkPaymentAmount, type PaymentAmountProblem } from "@shared/orders-payment";
@@ -58,6 +59,8 @@ export type OrderViewState = Readonly<{
   draft: OrderViewDraft; base: ViewBase | null; loaded: LoadedOrder | null;
   /** Grows when a refused save leaves the delivery rate stale: the place fields quote again, so the next save sends a fresh rate. */
   quoteEpoch?: number;
+  /** Sale price and tiers of the variants on screen, by variant: read when editing starts for the saved lines and from the picker for the added ones. A variant without an entry keeps its price. */
+  pricing?: Readonly<Record<string, VariantPricing>>;
 }>;
 export type DraftSource =
   | Readonly<{ kind: "new"; orderId: string; currency: Currency }>
@@ -216,9 +219,25 @@ export type Estimate = Readonly<{ subtotal: Money; delivery: Money; paid: Money;
 
 const zero = (currency: Currency): Money => ({ amount: 0, currency });
 
-/** A kept variant is priced at its saved price, also when the seller removed it and added it again. */
-function priceOf(line: DraftLine, base: ViewBase | null): Money {
-  return base?.items.saved.find((saved) => saved.variantId === line.variantId)?.unitPrice ?? line.unitPrice;
+/** The picker's or the prices read's variants known now, merged over what the state already knows. */
+export function withPricing(state: OrderViewState, known: Readonly<Record<string, VariantPricing>>): OrderViewState {
+  return { ...state, pricing: { ...state.pricing, ...known } };
+}
+
+/**
+ * The unit price the screen estimates for a line. A variant already in the saved order is a kept line, also when the seller removed it and added it again:
+ * it keeps its saved price unless its quantity changed and its variant has volume prices now. Any other line is new. Core decides on save.
+ */
+export function lineUnitPrice(state: OrderViewState, line: DraftLine): Money {
+  const quantity = quantityOf(line);
+  const savedLine = state.base?.items.saved.find((saved) => saved.variantId === line.variantId);
+  const pricing = state.pricing?.[line.variantId] ?? null;
+  if (savedLine) {
+    const savedQuantity = quantityOf(savedLine);
+    return quantity === null || savedQuantity === null ? savedLine.unitPrice
+      : resolveLineUnitPrice({ kind: "kept", unitPrice: savedLine.unitPrice, quantity: savedQuantity, pricing }, quantity);
+  }
+  return quantity === null || pricing === null ? line.unitPrice : resolveLineUnitPrice({ kind: "new", pricing }, quantity);
 }
 
 type DeliveryChange = "replace" | "amend";
@@ -272,7 +291,7 @@ export function estimate(state: OrderViewState): Result<Estimate, MoneyError> {
   let subtotal: Result<Money, MoneyError> = ok(zero(currency));
   for (const line of state.draft.items) {
     if (!subtotal.success) return subtotal;
-    const lineTotal = multiply(priceOf(line, state.base))(quantityOf(line) ?? 0);
+    const lineTotal = multiply(lineUnitPrice(state, line))(quantityOf(line) ?? 0);
     subtotal = lineTotal.success ? add(lineTotal.data)(subtotal.data) : lineTotal;
   }
   if (!subtotal.success) return subtotal;

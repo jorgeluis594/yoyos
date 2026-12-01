@@ -89,3 +89,10 @@ test("rejects an id that belongs to an order not created by the catalog", async 
     saveCatalogOrder: async () => err({ code: "ORDER_ID_CONFLICT" as const, message: "taken" }) }))
     .toMatchObject({ success: false, error: { code: "ORDER_ID_CONFLICT" } });
 });
+
+test("a catalog order line of 10 units takes the 10-unit tier price", async () => {
+  const tiered = { ...variant(black, 10, 99), volumePrices: [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" as const } }] };
+  const { deps } = dependencies([tiered, variant(beige, 39.9, 10)]);
+  const result = await createCatalogOrder({ ...input, lines: [{ variantId: black, quantity: 10 as CartQuantity }, { variantId: beige, quantity: 1 as CartQuantity }] }, { companyId }, deps);
+  expect(result).toMatchObject({ success: true, data: { items: [{ variantId: black, quantity: 10, unitPrice: { amount: 8 }, subtotal: { amount: 80 } }, { variantId: beige, unitPrice: { amount: 39.9 } }], total: { amount: 119.9 } } });
+});

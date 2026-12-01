@@ -1,9 +1,10 @@
 /** @jsxImportSource react */
 // Preserve native Pressable style callbacks outside NativeWind interop.
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { AccessibilityInfo, findNodeHandle, Platform, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
-import { combinationLabel, type EditorRow } from "@shared/product-variants";
+import { combinationLabel, type EditorRow, type EditorTier } from "@shared/product-variants";
+import { salePriceConflict } from "@shared/volume-prices";
 import type { Result } from "@shared/result";
 import { Button } from "@mobile/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@mobile/components/ui/field";
@@ -22,8 +23,11 @@ import { useProductEditor } from "./product-editor-state";
 import { InlineNotice } from "./inline-notice";
 import { VariantQr } from "./variant-qr";
 import { variantIssueText } from "./variant-row-issues";
-import { checkVariantForm, type FieldErrors, type VariantForm } from "./variant-fields";
+import { checkVariantForm, sameTiers, type FieldErrors, type VariantForm } from "./variant-fields";
+import { VolumePricesLink } from "./volume-prices-link";
+import { moneyText, saleConflictText } from "./volume-price-texts";
 import { isOnline } from "./is-online";
+import { announceFocus } from "./announce-focus";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 type Busy = "save" | "deactivate" | "activate" | "delete" | null;
@@ -36,8 +40,19 @@ export const formOf = (row: Pick<EditorRow, "salePrice" | "purchasePrice" | "sto
   ({ salePrice: row.salePrice === 0 ? "" : money(row.salePrice), purchasePrice: money(row.purchasePrice), stock: String(row.stock), sku: row.sku ?? "" });
 export const sameForm = (a: VariantForm, b: VariantForm) => a.salePrice === b.salePrice && a.purchasePrice === b.purchasePrice && a.stock === b.stock && a.sku === b.sku;
 
+type PricingIssue = Readonly<{ field: string; reason: string; minQuantity?: number; minimum?: number }>;
+const isPricingIssue = (issue: PricingIssue) => issue.field === "volumePrices" || issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE";
+
+/** What core refused about the prices: the sale price conflict under Precio de venta, a refused tier as a text of the row. */
+function refusedPricing(issues: readonly PricingIssue[], format: (amount: number) => string, t: (key: string, options?: Record<string, unknown>) => string):
+  readonly Readonly<{ field: "salePrice" | null; text: string }>[] {
+  return issues.filter(isPricingIssue).map((issue) => issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE" && issue.minQuantity !== undefined && issue.minimum !== undefined
+    ? { field: "salePrice" as const, text: saleConflictText({ minQuantity: issue.minQuantity, unitPrice: issue.minimum }, format, t) }
+    : { field: null, text: t("volumePricesRefused") });
+}
+
 /** The patch of what differs from what Yoyos last answered, or the field texts that stop it before sending. */
-function patchOf(form: VariantForm, original: NonNullable<EditorRow["original"]>, t: (key: string, options?: Record<string, unknown>) => string):
+function patchOf(form: VariantForm, original: NonNullable<EditorRow["original"]>, tiers: readonly EditorTier[], t: (key: string, options?: Record<string, unknown>) => string):
   Readonly<{ patch: VariantPatch; errors: FieldErrors }> {
   const { values, errors } = checkVariantForm(form, "invalid", t);
   const { salePrice: sale, purchasePrice: purchase, stock, sku } = values;
@@ -46,22 +61,22 @@ function patchOf(form: VariantForm, original: NonNullable<EditorRow["original"]>
     ...(sale !== null && sale !== original.salePrice ? { salePrice: sale } : {}),
     ...(form.purchasePrice.trim() === "" ? original.purchasePrice !== null ? { purchasePrice: null } : {} : purchase !== null && purchase !== original.purchasePrice ? { purchasePrice: purchase } : {}),
     ...(stock !== null && stock !== original.stock ? { stock } : {}),
+    // The full list, only when the seller changed it; an empty list removes them.
+    ...(sameTiers(tiers, original.volumePrices) ? {} : { volumePrices: tiers.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice })) }),
   };
   return { patch, errors };
 }
 
-/** Moves the screen reader, not the keyboard, to a node. findNodeHandle throws on react-native-web. */
-export function announceFocus(node: unknown) {
-  if (Platform.OS === "web") return;
-  const handle = node ? findNodeHandle(node as never) : null;
-  if (handle) AccessibilityInfo.setAccessibilityFocus(handle);
-}
+export { announceFocus };
 
 type Props = Readonly<{
   product: Product;
   row: EditorRow & Readonly<{ id: string; original: NonNullable<EditorRow["original"]> }>;
   form: VariantForm;
   onChange: (form: VariantForm) => void;
+  /** The row's volume prices as the seller left them on their screen: pending until Guardar variante. */
+  tiers: readonly EditorTier[];
+  onOpenTiers: () => void;
   /** The row has typed values that differ from what it showed when opened. */
   typed: boolean;
   /** The product has edits waiting for its own Guardar. */
@@ -74,14 +89,16 @@ type Props = Readonly<{
 }>;
 
 /** The expanded saved row: its fields, and the actions that act on the server at once. Only one is mounted at a time. */
-export function VariantRowEditor({ product, row, form, onChange, typed, pendingEdits, onBusy, onCancel, onSaved, onDeleted, onReload }: Props) {
-  const { t } = useTranslation();
+export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTiers, typed, pendingEdits, onBusy, onCancel, onSaved, onDeleted, onReload }: Props) {
+  const { t, i18n } = useTranslation();
   const theme = useTheme();
   const editor = useProductEditor();
   const startPrint = useStartProductPrint();
   const [busy, setBusy] = useState<Busy>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  /** The link points at the tiers: the price is not above one, or core refused them. */
+  const [tiersReview, setTiersReview] = useState(false);
   /** Prices the seller has left once: only then does a wrong one show, so typing «12.» is not flagged. */
   const [left, setLeft] = useState<Readonly<Partial<Record<"salePrice" | "purchasePrice", boolean>>>>({});
   const [blockedDelete, setBlockedDelete] = useState<string | null>(null);
@@ -96,12 +113,22 @@ export function VariantRowEditor({ product, row, form, onChange, typed, pendingE
   const title = combinationLabel(product.options, row.combination) || t("numberedVariant", { count: 1 });
   const inactive = row.status === "inactive";
   const working = busy !== null;
-  const differs = !sameForm(form, formOf(row.original));
+  const tiersChanged = !sameTiers(tiers, row.original.volumePrices);
+  const differs = !sameForm(form, formOf(row.original)) || tiersChanged;
   const rowError = editor.errors.rows[row.ref];
   const edit = (field: keyof VariantForm, value: string) => {
     onChange({ ...form, [field]: value });
     setFieldErrors((current) => ({ ...current, [field]: undefined }));
+    if (field === "salePrice") setTiersReview(false);
   };
+  // The review mark stays while the seller only looks at the tiers; new ones confirmed with Listo clear it.
+  useEffect(() => {
+    if (!tiersReview) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the mark follows the tiers the volume prices screen confirmed.
+    setTiersReview(false);
+    setFieldErrors((current) => ({ ...current, salePrice: undefined }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tiers]);
   const typedErrors = checkVariantForm(form, "invalid", t).errors;
   const priceBlocked = !!(typedErrors.salePrice || typedErrors.purchasePrice);
   const shownErrors: FieldErrors = {
@@ -138,17 +165,26 @@ export function VariantRowEditor({ product, row, form, onChange, typed, pendingE
   };
 
   const save = () => {
-    const { patch, errors } = patchOf(form, row.original, t);
+    const { patch, errors } = patchOf(form, row.original, tiers, t);
+    const sale = checkVariantForm(form, "invalid", t).values.salePrice;
+    const conflict = sale === null || errors.salePrice ? null : salePriceConflict(sale, tiers);
+    if (conflict) errors.salePrice = saleConflictText(conflict, (amount) => moneyText(amount, editor.currency, i18n.language), t);
+    setTiersReview(conflict !== null);
     if (Object.keys(errors).length) { setFieldErrors(errors); return; }
     setFieldErrors({});
     void run("save", () => variants.updateVariant(product.id, variantId, patch),
       { offline: t("variantSaveOffline"), uncertain: t("variantSaveUncertain") },
       (error) => {
         if (!["VALIDATION_ERROR", "INVALID_INPUT", "DUPLICATE_SKU"].includes(error.code)) return false;
-        const mapped = variantIssueText(error, t);
+        const all = error.issues ?? [];
+        const refused = refusedPricing(all, (amount) => moneyText(amount, editor.currency, i18n.language), t);
+        const rest = all.filter((issue) => !isPricingIssue(issue));
+        const mapped = all.length > 0 && rest.length === 0 ? [] : variantIssueText({ ...error, issues: rest }, t);
         const next: FieldErrors = {};
+        for (const issue of refused) { if (issue.field) next[issue.field] = issue.text; else setNotice({ text: issue.text, error: true }); }
         for (const issue of mapped) if (issue.kind === "field") next[issue.field] = issue.text;
         setFieldErrors(next);
+        setTiersReview(refused.length > 0);
         const top = mapped.find((issue) => issue.kind === "form");
         if (top) setNotice({ text: top.text, error: true });
         return true;
@@ -198,7 +234,7 @@ export function VariantRowEditor({ product, row, form, onChange, typed, pendingE
     {notice ? notice.error
       ? <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.error }}>{notice.text}</ThemedText>
       : confirmed ? <InlineNotice tone="success">{notice.text}</InlineNotice> : null : null}
-    <VariantFields form={form} errors={shownErrors} working={working} firstField={firstField} onEdit={edit} onLeave={(field) => setLeft((current) => ({ ...current, [field]: true }))} />
+    <VariantFields form={form} errors={shownErrors} working={working} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={onOpenTiers} tiersReview={tiersReview} onLeave={(field) => setLeft((current) => ({ ...current, [field]: true }))} />
     <Button onPress={save} disabled={working || !differs || priceBlocked}>{busy === "save" ? t("variantSaving") : t("saveVariant")}</Button>
     <Button variant="secondary" onPress={onCancel} disabled={working}>{confirmed ? t("closeVariantEditor") : t("cancel")}</Button>
     <View style={styles.qr}>
@@ -219,18 +255,20 @@ export function VariantRowEditor({ product, row, form, onChange, typed, pendingE
 
 type FieldsProps = Readonly<{
   form: VariantForm; errors: FieldErrors; working: boolean; firstField: RefObject<View | null>; onEdit: (field: keyof VariantForm, value: string) => void;
+  tiers: readonly EditorTier[]; onOpenTiers: () => void; tiersReview?: boolean;
   /** The seller left a price field. */
   onLeave?: (field: "salePrice" | "purchasePrice") => void;
 }>;
 
 /** The four fields of a variant row, the same in a saved row and a «Nueva» one. */
-function VariantFields({ form, errors, working, firstField, onEdit, onLeave }: FieldsProps) {
+function VariantFields({ form, errors, working, firstField, onEdit, tiers, onOpenTiers, tiersReview = false, onLeave }: FieldsProps) {
   const { t } = useTranslation();
   return <>
     <Field required invalid={!!errors.salePrice} disabled={working}>
       <FieldLabel>{t("salePrice")}</FieldLabel>
       <View ref={firstField} accessible={false}><Input value={form.salePrice} onChangeText={(value) => onEdit("salePrice", value)} onBlur={() => onLeave?.("salePrice")} keyboardType="decimal-pad" placeholder="0.00" accessibilityLabel={t("salePrice")} /></View>
       {errors.salePrice ? <FieldError>{errors.salePrice}</FieldError> : null}
+      <VolumePricesLink count={tiers.length} review={tiersReview} disabled={working} onPress={onOpenTiers} />
     </Field>
     <Field invalid={!!errors.purchasePrice} disabled={working}>
       <FieldLabel>{t("purchasePrice")}</FieldLabel>
@@ -254,32 +292,46 @@ type NewProps = Readonly<{
   row: EditorRow;
   form: VariantForm;
   onChange: (form: VariantForm) => void;
-  onApply: (values: Readonly<{ salePrice: number; purchasePrice: number | null; stock: number; sku: string | null }>) => void;
+  tiers: readonly EditorTier[];
+  onOpenTiers: () => void;
+  onApply: (values: Readonly<{ salePrice: number; purchasePrice: number | null; stock: number; sku: string | null; volumePrices: readonly EditorTier[] }>) => void;
   onCancel: () => void;
   onRemove: () => void;
 }>;
 
 /** The expanded «Nueva» row: nothing is sent; Aplicar writes the values into the pending product edits. */
-export function NewVariantEditor({ row, form, onChange, onApply, onCancel, onRemove }: NewProps) {
-  const { t } = useTranslation();
+export function NewVariantEditor({ row, form, onChange, tiers, onOpenTiers, onApply, onCancel, onRemove }: NewProps) {
+  const { t, i18n } = useTranslation();
   const theme = useTheme();
   const editor = useProductEditor();
   const [errors, setErrors] = useState<FieldErrors>({});
+  const [tiersReview, setTiersReview] = useState(false);
   const firstField = useRef<View>(null);
   useEffect(() => { announceFocus(firstField.current); }, []);
   const rowError = editor.errors.rows[row.ref];
   const edit = (field: keyof VariantForm, value: string) => {
     onChange({ ...form, [field]: value });
     setErrors((current) => ({ ...current, [field]: undefined }));
+    if (field === "salePrice") setTiersReview(false);
   };
+  useEffect(() => {
+    if (!tiersReview) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the mark follows the tiers the volume prices screen confirmed.
+    setTiersReview(false);
+    setErrors((current) => ({ ...current, salePrice: undefined }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tiers]);
   const apply = () => {
     const { values, errors: found } = checkVariantForm(form, "zero", t);
+    const conflict = values.salePrice === null || found.salePrice ? null : salePriceConflict(values.salePrice, tiers);
+    if (conflict) found.salePrice = saleConflictText(conflict, (amount) => moneyText(amount, editor.currency, i18n.language), t);
+    setTiersReview(conflict !== null);
     if (Object.keys(found).length || values.salePrice === null || values.stock === null) { setErrors(found); return; }
-    onApply({ salePrice: values.salePrice, purchasePrice: values.purchasePrice, stock: values.stock, sku: values.sku });
+    onApply({ salePrice: values.salePrice, purchasePrice: values.purchasePrice, stock: values.stock, sku: values.sku, volumePrices: tiers });
   };
   return <View style={[styles.editor, { borderTopColor: theme.border }]}>
     {rowError ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{rowError}</ThemedText> : null}
-    <VariantFields form={form} errors={errors} working={false} firstField={firstField} onEdit={edit} />
+    <VariantFields form={form} errors={errors} working={false} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={onOpenTiers} tiersReview={tiersReview} />
     <ThemedText type="small" themeColor="textSecondary">{t("qrCreatedOnSave")}</ThemedText>
     <Button onPress={apply}>{t("apply")}</Button>
     <Button variant="secondary" onPress={onCancel}>{t("cancel")}</Button>

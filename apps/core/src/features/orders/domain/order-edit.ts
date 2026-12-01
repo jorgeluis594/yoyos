@@ -7,6 +7,7 @@ import type { BuildOrderError, OrderItem, OrderItemId, PositiveInteger } from "@
 import type { SellableVariant } from "@core/src/features/orders/domain/catalog-order";
 import { orderStateMachine, parseDeliverySnapshot, type AgencyRecipient, type DeliveryAuthor, type OrderAggregate, type OrderDomainError, type RatedDeliverySelection, type Recipient } from "@core/src/features/orders/domain/order-state-machine";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { resolveLineUnitPrice, type VariantPricing } from "@shared/volume-prices";
 
 /** The parts of an order that the conflict and lock rules are scoped to. */
 export type OrderPart = "items" | "customer" | "delivery";
@@ -39,7 +40,8 @@ export type OrderEditParts = Readonly<{
   customer?: Readonly<{ value: BuyerData | null }>;
   delivery?: Readonly<{ change: DeliveryEdit }>;
 }>;
-export type ItemsPlan = Readonly<{ lookup: readonly VariantId[] }>;
+/** `lookup`: new and raised lines, which must be sellable. `repriced`: kept lines whose quantity is lowered, which only need their current pricing. */
+export type ItemsPlan = Readonly<{ lookup: readonly VariantId[]; repriced: readonly VariantId[] }>;
 export type VariantNotFound = Readonly<{ code: "VARIANT_NOT_FOUND"; message: string; variantId: VariantId }>;
 export type CustomerRequired = Readonly<{ code: "CUSTOMER_REQUIRED"; message: string }>;
 
@@ -113,36 +115,61 @@ function planItems(order: OrderAggregate, lines: readonly OrderLineRequest[]): R
   }
   const stored = new Map(order.items.map((item) => [item.variantId, item.quantity as number]));
   const lookup = lines.filter((line) => line.quantity > (stored.get(line.variantId) ?? 0)).map((line) => line.variantId);
-  return ok({ lookup });
+  const repriced = lines.filter((line) => stored.has(line.variantId) && (line.quantity as number) < stored.get(line.variantId)!).map((line) => line.variantId);
+  return ok({ lookup, repriced });
 }
 
+const sellablePricing = (variant: SellableVariant): VariantPricing => ({ salePrice: variant.unitPrice, volumePrices: variant.volumePrices });
+
 /**
- * Applies the final lines. A kept line keeps its item row (id, copied data, prices, mentioned price) and takes the new quantity;
- * a new line takes the current catalog price. Only new and raised lines need their variant to be sellable.
+ * Applies the final lines. A kept line keeps its item row (id, copied data, mentioned price) and takes the new quantity; its unit price follows the single line rule
+ * of `resolveLineUnitPrice`: unchanged with the same quantity, resolved against the current tiers when the quantity changes. A new line takes the price its quantity reaches.
+ * Only new and raised lines need their variant to be sellable; `pricing` carries the current pricing of the lowered lines (absent = not read).
+ * `repricedLines` counts the lines stored at a tier price: a unit price different from the sale price of a variant that has tiers.
  */
-function applyItems(order: OrderAggregate, lines: readonly OrderLineRequest[], variants: readonly SellableVariant[],
-  newItemId: () => OrderItemId): Result<Readonly<{ order: OrderAggregate; changes: OrderItemChanges }>, BuildOrderError | VariantNotFound> {
+function applyItems(order: OrderAggregate, lines: readonly OrderLineRequest[], variants: readonly SellableVariant[], pricing: ReadonlyMap<VariantId, VariantPricing>,
+  newItemId: () => OrderItemId): Result<Readonly<{ order: OrderAggregate; changes: OrderItemChanges; repricedLines: number }>, BuildOrderError | VariantNotFound> {
   const sellable = new Map(variants.map((variant) => [variant.variantId, variant]));
   const stored = new Map(order.items.map((item) => [item.variantId, item]));
   const next: OrderItem[] = [];
+  let repricedLines = 0;
+  const countTier = (unitPrice: Money, current: VariantPricing | null) => {
+    if (current && current.volumePrices.length > 0 && unitPrice.amount !== current.salePrice.amount) repricedLines += 1;
+  };
   for (const line of lines) {
     const kept = stored.get(line.variantId);
-    if (kept && line.quantity <= kept.quantity) {
-      next.push({ ...kept, quantity: line.quantity as number as PositiveInteger });
+    const quantity = line.quantity as number as PositiveInteger;
+    if (kept && (line.quantity as number) === (kept.quantity as number)) {
+      next.push(kept);
+      continue;
+    }
+    if (kept && (line.quantity as number) < (kept.quantity as number)) {
+      const current = pricing.get(line.variantId) ?? null;
+      const unitPrice = resolveLineUnitPrice({ kind: "kept", unitPrice: kept.unitPrice, quantity: kept.quantity, pricing: current }, line.quantity);
+      countTier(unitPrice, current);
+      next.push({ ...kept, quantity, unitPrice });
       continue;
     }
     const variant = sellable.get(line.variantId);
     if (!variant) return err({ code: "VARIANT_NOT_FOUND", message: "The variant is no longer available", variantId: line.variantId });
-    next.push(kept ? { ...kept, quantity: line.quantity as number as PositiveInteger }
-      : { id: newItemId(), variantId: variant.variantId, productName: variant.productName, variantAttributes: variant.variantAttributes, sku: variant.sku,
-        quantity: line.quantity as number as PositiveInteger, unitPrice: variant.unitPrice, subtotal: variant.unitPrice, mentionedPrice: null, stockDeductedQuantity: 0 });
+    const current = sellablePricing(variant);
+    if (kept) {
+      const unitPrice = resolveLineUnitPrice({ kind: "kept", unitPrice: kept.unitPrice, quantity: kept.quantity, pricing: current }, line.quantity);
+      countTier(unitPrice, current);
+      next.push({ ...kept, quantity, unitPrice });
+      continue;
+    }
+    const unitPrice = resolveLineUnitPrice({ kind: "new", pricing: current }, line.quantity);
+    countTier(unitPrice, current);
+    next.push({ id: newItemId(), variantId: variant.variantId, productName: variant.productName, variantAttributes: variant.variantAttributes, sku: variant.sku,
+      quantity, unitPrice, subtotal: unitPrice, mentionedPrice: null, stockDeductedQuantity: 0 });
   }
-  // `appendItems` with no variants rebuilds the items and totals of the order it receives, keeping the delivery charge.
+  // `appendItems` with no variants rebuilds the items and totals of the order it receives, keeping the delivery charge and each line's unit price.
   const rebuilt = orderStateMachine.appendItems({ ...order, items: next as unknown as OrderAggregate["items"] }, [], newItemId);
   if (!rebuilt.success) return rebuilt;
   const requested = new Set(lines.map((line) => line.variantId));
   const previous = new Map(order.items.map((item) => [item.id, item]));
-  return ok({ order: rebuilt.data, changes: {
+  return ok({ order: rebuilt.data, repricedLines, changes: {
     added: rebuilt.data.items.filter((item) => !previous.has(item.id)),
     updated: rebuilt.data.items.filter((item) => previous.has(item.id) && previous.get(item.id)?.quantity !== item.quantity),
     removedItemIds: order.items.filter((item) => !requested.has(item.variantId)).map((item) => item.id),

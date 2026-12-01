@@ -4,6 +4,8 @@ import { orderAggregateSchema, type OrderAggregateResponse } from "@shared/contr
 import { confirmOrderReviewResponseSchema, orderReviewErrorSchema, orderReviewResponseSchema, undoRefusalSchema, type ConfirmOrderReviewRequest, type ConfirmOrderReviewResponse, type OrderReviewError, type OrderReviewResponse } from "@shared/contracts/order-review";
 import { undoMessageResponseSchema, undoMessageErrorSchema } from "@shared/contracts/order-message-undo";
 import type { z } from "zod";
+import type { VariantPricing } from "@shared/volume-prices";
+import { readVariantPrices } from "@core/src/features/orders/presentation/variant-prices-client";
 
 /** `no_answer` is a request that may or may not have been applied (network, timeout, unreadable answer): the caller repeats it with the same id. */
 export type ReviewApiError = Readonly<{ code: "not_found" | "unavailable" | "no_answer"; message: string }>;
@@ -20,6 +22,8 @@ export type OrderReviewApi = Readonly<{
   undo: (orderId: string, messageId: string) => Promise<Result<Readonly<{ order: OrderAggregateResponse; review: OrderReviewResponse }>, UndoApiError>>;
   /** Best effort: retried once, then dropped. */
   recordLinkAction: (orderId: string, input: Readonly<{ id: string; action: "copy" | "open" }>) => Promise<void>;
+  /** Sale price and tiers of the corrected variants, for the estimate; `null` when the read fails and the stored prices stay. */
+  variantPrices: (variantIds: readonly string[]) => Promise<Readonly<Record<string, VariantPricing>> | null>;
 }>;
 
 const timeoutMs = 15000;
@@ -80,7 +84,7 @@ async function recordLinkAction(orderId: string, input: Readonly<{ id: string; a
   }
 }
 
-export const webOrderReviewApi: OrderReviewApi = { load, confirm, undo, recordLinkAction };
+export const webOrderReviewApi: OrderReviewApi = { load, confirm, undo, recordLinkAction, variantPrices: (variantIds) => readVariantPrices(variantIds) };
 
 export const defaultRetryDelaysMs: readonly number[] = [1500, 3000];
 

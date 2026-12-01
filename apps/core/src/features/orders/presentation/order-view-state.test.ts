@@ -3,7 +3,7 @@ import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { EditOrderResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 import {
   applySaveResult, buildCreateRequest, buildEditRequest, clearCustomer, customerRequired, draftPaymentChecks, estimate, inDoubtOutcome, initialDraft, invalidFields, isEmptyDraft, lineWarnings,
-  refreshFromLoader, screenLocks, setCustomer, unsavedParts, type DeliveryDraft, type DraftLine, type LoadedOrder, type OrderViewState,
+  lineUnitPrice, refreshFromLoader, screenLocks, setCustomer, unsavedParts, withPricing, type DeliveryDraft, type DraftLine, type LoadedOrder, type OrderViewState,
 } from "@core/src/features/orders/presentation/order-view-state";
 
 const orderId = "00000000-0000-4000-8000-000000001042";
@@ -518,5 +518,62 @@ describe("draft payment checks", () => {
   test("flags an empty, non-numeric and zero amount before the limit", () => {
     const checks = draftPaymentChecks([row("a", ""), row("b", "x"), row("c", "0")], pen(55));
     expect([...checks.values()].map(check => check.problem)).toEqual(["empty", "not_numeric", "zero"]);
+  });
+});
+
+describe("estimate with volume prices", () => {
+  const pricing = (sale: number, tiers: readonly (readonly [number, number])[]) => ({ salePrice: pen(sale), volumePrices: tiers.map(([minQuantity, price]) => ({ minQuantity, unitPrice: pen(price) })) });
+  /** An order with one line of `variant` stored at `price` × `quantity`; the seller then types `typed`. */
+  function editing(price: number, quantity: number, typed: string, known: ReturnType<typeof pricing> | null) {
+    const base = savedState({ order: order1042({ items: [item("00000000-0000-4000-8000-000000000001", trajeM, "Polo", "M", price, quantity)] }) });
+    const state = typeQuantity(base, trajeM, typed);
+    const next = known ? withPricing(state, { [trajeM]: known }) : state;
+    return { state: next, line: next.draft.items[0]! };
+  }
+
+  test("a kept line with a changed quantity and tiers estimates the tier price; others keep their stored price", () => {
+    const { state, line } = editing(10, 3, "12", pricing(10, [[10, 8]]));
+    expect(lineUnitPrice(state, line)).toEqual(pen(8));
+    const other = typeQuantity(state, deadpoolM, "2");
+    expect(lineUnitPrice(other, other.draft.items[0]!)).toEqual(pen(8));
+    const unchanged = typeQuantity(withPricing(savedState(), { [trajeM]: pricing(80, [[2, 70]]) }), deadpoolM, "2");
+    expect(lineUnitPrice(unchanged, unchanged.draft.items.find((candidate) => candidate.variantId === trajeM)!)).toEqual(pen(89));
+    const estimated = estimate(state);
+    expect(estimated.success && estimated.data.subtotal).toEqual(pen(96));
+  });
+
+  test("a line of a variant without tiers changed from 3 to 4 estimates its stored 10.00", () => {
+    const { state, line } = editing(10, 3, "4", pricing(12, []));
+    expect(lineUnitPrice(state, line)).toEqual(pen(10));
+    const estimated = estimate(state);
+    expect(estimated.success && estimated.data.subtotal).toEqual(pen(40));
+  });
+
+  test("a line lowered from 12 to 5 of an inactive variant with tiers estimates the sale price", () => {
+    const { state, line } = editing(8, 12, "5", pricing(10, [[10, 8]]));
+    expect(lineUnitPrice(state, line)).toEqual(pen(10));
+  });
+
+  test("a line whose tiers were removed keeps 8.00 when lowered", () => {
+    const { state, line } = editing(8, 12, "5", pricing(10, []));
+    expect(lineUnitPrice(state, line)).toEqual(pen(8));
+  });
+
+  test("keeps the stored price while the variant prices are unknown or the typed quantity is not valid", () => {
+    const unknown = editing(8, 12, "5", null);
+    expect(lineUnitPrice(unknown.state, unknown.line)).toEqual(pen(8));
+    const { state, line } = editing(8, 12, "", pricing(10, [[10, 7]]));
+    expect(lineUnitPrice(state, line)).toEqual(pen(8));
+  });
+
+  test("a new line of a new sale takes the tier price of its quantity", () => {
+    const start = initialDraft({ kind: "new", orderId, currency: "PEN" });
+    const line = { ...newLine(crown, "12"), unitPrice: pen(10) };
+    const state = withPricing({ ...start, draft: { ...start.draft, items: [line] } }, { [crown]: pricing(10, [[10, 8]]) });
+    expect(lineUnitPrice(state, line)).toEqual(pen(8));
+    const estimated = estimate(state);
+    expect(estimated.success && estimated.data.subtotal).toEqual(pen(96));
+    const nine = { ...line, quantityText: "9" };
+    expect(lineUnitPrice(state, nine)).toEqual(pen(10));
   });
 });

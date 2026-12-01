@@ -101,7 +101,7 @@ test("a successful save shows the returned detail without another request", asyn
   const colorId = id(20);
   const detail = (variants: number) => ({
     id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: variants, options: [{ id: colorId, name: "Color", values: Array.from({ length: variants }, (_, index) => ({ id: id(30 + index), name: `C${index}` })) }],
-    variants: Array.from({ length: variants }, (_, index) => ({ id: id(40 + index), qrCode: id(50 + index), combination: [{ optionId: colorId, valueId: id(30 + index) }], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", hasOrders: false })),
+    variants: Array.from({ length: variants }, (_, index) => ({ id: id(40 + index), qrCode: id(50 + index), combination: [{ optionId: colorId, valueId: id(30 + index) }], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false })),
   });
   mockLoad.mockResolvedValue(ok(detail(2)));
   mockSave.mockResolvedValue(ok({ product: detail(3), catalogEmptied: false }));
@@ -129,7 +129,7 @@ function detailOf(draft: EditorDraft, patch: (index: number) => Record<string, u
     variants: draft.rows.map((row, index) => ({
       id: row.id, qrCode: id(500 + index), combination: draft.options.map((option) => ({ optionId: option.id, valueId: row.combination[option.id] })), sku: row.sku,
       salePrice: { amount: row.salePrice, currency: "PEN" }, purchasePrice: row.purchasePrice === null ? null : { amount: row.purchasePrice, currency: "PEN" },
-      stock: row.stock, status: row.status, hasOrders: row.hasOrders, ...patch(index),
+      volumePrices: row.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: { amount: tier.unitPrice, currency: "PEN" as const } })), stock: row.stock, status: row.status, hasOrders: row.hasOrders, ...patch(index),
     })),
   };
 }
@@ -458,7 +458,7 @@ function Capture({ onEditor }: { onEditor: (editor: ReturnType<typeof useProduct
 
 test("a bulk price edit on the variant of a product that had no options survives the save", async () => {
   const simple = { id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, options: [],
-    variants: [{ id: id(40), qrCode: id(50), combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", hasOrders: false }] };
+    variants: [{ id: id(40), qrCode: id(50), combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false }] };
   mockLoad.mockResolvedValue(ok(simple));
   mockSave.mockResolvedValue(ok({ product: simple, catalogEmptied: false }));
   let editor!: ReturnType<typeof useProductEditor>;
@@ -474,7 +474,7 @@ test("a bulk price edit on the variant of a product that had no options survives
 test("a save rejected because a marked value now has orders shows the reason on the value in Opciones", async () => {
   const colorId = id(20);
   const saved = { id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, options: [{ id: colorId, name: "Color", values: [{ id: id(30), name: "Negro" }, { id: id(31), name: "Azul" }] }],
-    variants: [30, 31].map((value, index) => ({ id: id(40 + index), qrCode: id(50 + index), combination: [{ optionId: colorId, valueId: id(value) }], salePrice: { amount: 20, currency: "PEN" }, stock: 0, status: "active", hasOrders: false })) };
+    variants: [30, 31].map((value, index) => ({ id: id(40 + index), qrCode: id(50 + index), combination: [{ optionId: colorId, valueId: id(value) }], salePrice: { amount: 20, currency: "PEN" }, stock: 0, status: "active", volumePrices: [], hasOrders: false })) };
   mockLoad.mockResolvedValue(ok(saved));
   mockSave.mockResolvedValue(err({ code: "VALIDATION_ERROR", message: "x", issues: [{ scope: "variant", variantId: id(41), field: "id", reason: "VARIANT_HAS_ORDERS" }] }));
   let editor!: ReturnType<typeof useProductEditor>;
@@ -497,7 +497,7 @@ test("a save rejected because a marked value now has orders shows the reason on 
 
 test("a cleared base price does not block saving once the product has options", async () => {
   const simple = { id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, options: [],
-    variants: [{ id: id(40), qrCode: id(50), combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", hasOrders: false }] };
+    variants: [{ id: id(40), qrCode: id(50), combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false }] };
   mockLoad.mockResolvedValue(ok(simple));
   mockSave.mockResolvedValue(ok({ product: simple, catalogEmptied: false }));
   let editor!: ReturnType<typeof useProductEditor>;
@@ -575,4 +575,147 @@ test("an invalid price on a saved row is flagged on leaving the field and disabl
   typePrice("12.50");
   expect(screen.queryByText("Ingresa un precio mayor que cero, con hasta dos decimales.")).toBeNull();
   expect(screen.getByRole("button", { name: "Guardar variante" }).props.accessibilityState.disabled).toBe(false);
+});
+
+// Volume prices of the expanded rows (T8)
+const priceField = () => screen.getByLabelText("Precio de venta *") as unknown as { props: { value: string } };
+const pendingTiers = (ref: string, tiers: { minQuantity: number; unitPrice: number }[]) => act(() => mockEditor.setRowTiers(ref, tiers));
+
+test("the link under Precio de venta of a saved row opens the volume prices screen with the row and its typed price", () => {
+  const draft = savedProduct();
+  renderSaved(draft);
+  open("S / Negro");
+  expect(screen.getByRole("link", { name: "Agregar precios por volumen" })).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText("Precio de venta *"), "45");
+  fireEvent.press(screen.getByRole("link", { name: "Agregar precios por volumen" }));
+  expect(mockPush).toHaveBeenCalledWith({ pathname: "/products/[productId]/volume-prices", params: { productId, target: draft.rows[0].ref, scope: "row", salePrice: "45" } });
+});
+
+test("returning from the volume prices screen leaves the same row expanded with its typed price and the link updated", () => {
+  const draft = savedProduct();
+  renderSaved(draft);
+  open("S / Negro");
+  fireEvent.changeText(screen.getByLabelText("Precio de venta *"), "45");
+  pendingTiers(draft.rows[0].ref, [{ minQuantity: 10, unitPrice: 30 }]);
+  expect(screen.getByRole("button", { name: "Editar S / Negro" }).props.accessibilityState.expanded).toBe(true);
+  expect(priceField().props.value).toBe("45");
+  expect(screen.getByRole("link", { name: "Precios por volumen, 1 tramo" })).toBeTruthy();
+});
+
+test("changing only the tiers enables Guardar variante, sends only the tiers and collapsing asks to discard", async () => {
+  const draft = savedProduct();
+  mockUpdate.mockResolvedValue(answered(draft, 0, { volumePrices: [{ minQuantity: 10, unitPrice: { amount: 30, currency: "PEN" } }] }));
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    renderSaved(draft);
+    open("S / Negro");
+    expect(screen.getByRole("button", { name: "Guardar variante" }).props.accessibilityState.disabled).toBe(true);
+    pendingTiers(draft.rows[0].ref, [{ minQuantity: 10, unitPrice: 30 }]);
+    expect(screen.getByRole("button", { name: "Guardar variante" }).props.accessibilityState.disabled).toBe(false);
+    fireEvent.press(screen.getByRole("button", { name: "Cancelar" }));
+    expect(alert).toHaveBeenCalledWith("¿Descartar cambios?", "Se perderán los cambios que no guardaste.", expect.anything(), expect.anything());
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar variante" })));
+    expect(mockUpdate).toHaveBeenCalledWith(productId, id(100), { volumePrices: [{ minQuantity: 10, unitPrice: 30 }] });
+    expect(await screen.findByText("Variante guardada.")).toBeTruthy();
+    expect(mockEditor.rowTiers).toEqual({});
+    expect(mockEditor.draft!.rows[0].volumePrices).toEqual([{ minQuantity: 10, unitPrice: 30 }]);
+  } finally { alert.mockRestore(); }
+});
+
+test("a price not above a tier is refused before sending, under Precio de venta", async () => {
+  const draft = savedProduct();
+  renderSaved(draft);
+  open("S / Negro");
+  pendingTiers(draft.rows[0].ref, [{ minQuantity: 10, unitPrice: 30 }]);
+  fireEvent.changeText(screen.getByLabelText("Precio de venta *"), "30");
+  await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar variante" })));
+  expect(mockUpdate).not.toHaveBeenCalled();
+  expect(screen.getByText("Debe ser mayor que el precio desde 10 unidades (S/ 30.00).")).toBeTruthy();
+});
+
+test("core refusing the sale price because of a tier shows the tier it named under Precio de venta", async () => {
+  mockUpdate.mockResolvedValue(err({ code: "VALIDATION_ERROR", message: "x", issues: [{ field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minQuantity: 10, minimum: 8 }] }));
+  renderSaved();
+  open("S / Negro");
+  fireEvent.changeText(screen.getByLabelText("Precio de venta *"), "7");
+  await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar variante" })));
+  expect(await screen.findByText("Debe ser mayor que el precio desde 10 unidades (S/ 8.00).")).toBeTruthy();
+});
+
+test("Aplicar of a «Nueva» row refuses a price below its tier and applies the tiers with the row", () => {
+  const draft = polo();
+  renderSaved(draft, detailOf(draft));
+  open("S / Negro");
+  pendingTiers(draft.rows[0].ref, [{ minQuantity: 10, unitPrice: 30 }]);
+  fireEvent.changeText(screen.getByLabelText("Precio de venta *"), "25");
+  fireEvent.press(screen.getByRole("button", { name: "Aplicar" }));
+  expect(screen.getByText("Debe ser mayor que el precio desde 10 unidades (S/ 30.00).")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Aplicar" })).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText("Precio de venta *"), "40");
+  fireEvent.press(screen.getByRole("button", { name: "Aplicar" }));
+  expect(mockEditor.draft!.rows[0].volumePrices).toEqual([{ minQuantity: 10, unitPrice: 30 }]);
+  expect(mockEditor.rowTiers).toEqual({});
+});
+
+test("deactivating a row keeps the volume prices typed for it and still asks to discard", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    const draft = savedProduct();
+    mockStatus.mockResolvedValue(answered(draft, 0, { status: "inactive" }));
+    renderSaved(draft);
+    open("S / Negro");
+    pendingTiers(draft.rows[0].ref, [{ minQuantity: 10, unitPrice: 30 }]);
+    fireEvent.press(screen.getByRole("button", { name: "Desactivar variante" }));
+    await act(async () => { (alert.mock.calls[0][2] as { text: string; onPress?: () => void }[]).find((button) => button.text === "Desactivar")!.onPress!(); });
+    expect(mockStatus).toHaveBeenCalledWith(productId, id(100), "inactive");
+    expect(mockEditor.draft!.rows[0].status).toBe("inactive");
+    expect(mockEditor.rowTiers[draft.rows[0].ref]).toEqual([{ minQuantity: 10, unitPrice: 30 }]);
+    alert.mockClear();
+    fireEvent.press(screen.getByRole("button", { name: "Cancelar" }));
+    expect(alert).toHaveBeenCalledWith("¿Descartar cambios?", "Se perderán los cambios que no guardaste.", expect.anything(), expect.anything());
+  } finally { alert.mockRestore(); }
+});
+
+test("a saved row's link turns into «revisa 1 tramo» when the price is not above a tier, until the price is edited", async () => {
+  const draft = savedProduct();
+  renderSaved(draft);
+  open("S / Negro");
+  pendingTiers(draft.rows[0].ref, [{ minQuantity: 10, unitPrice: 30 }]);
+  fireEvent.changeText(screen.getByLabelText("Precio de venta *"), "30");
+  await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar variante" })));
+  expect(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" })).toBeTruthy();
+  expect(screen.getByText("Precios por volumen · revisa 1 tramo")).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText("Precio de venta *"), "45");
+  expect(screen.getByRole("link", { name: "Precios por volumen, 1 tramo" })).toBeTruthy();
+});
+
+test("a tier core refused turns the row's link into «revisa 1 tramo»; looking at the tiers keeps it and only new tiers clear it", async () => {
+  mockUpdate.mockResolvedValue(err({ code: "VALIDATION_ERROR", message: "x", issues: [{ field: "volumePrices", reason: "NOT_DECREASING", tierIndex: 1 }] }));
+  const draft = savedProduct();
+  renderSaved(draft);
+  open("S / Negro");
+  pendingTiers(draft.rows[0].ref, [{ minQuantity: 10, unitPrice: 30 }]);
+  await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar variante" })));
+  expect(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" })).toBeTruthy();
+  expect(screen.getByText("Revisa los precios por volumen.")).toBeTruthy();
+  fireEvent.press(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" }));
+  expect(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" })).toBeTruthy();
+  pendingTiers(draft.rows[0].ref, [{ minQuantity: 10, unitPrice: 25 }]);
+  expect(screen.getByRole("link", { name: "Precios por volumen, 1 tramo" })).toBeTruthy();
+});
+
+test("a «Nueva» row's link turns into «revisa 1 tramo» when Aplicar refuses a price below its tier", () => {
+  const draft = polo();
+  renderSaved(draft, detailOf(draft));
+  open("S / Negro");
+  pendingTiers(draft.rows[0].ref, [{ minQuantity: 10, unitPrice: 30 }]);
+  fireEvent.changeText(screen.getByLabelText("Precio de venta *"), "25");
+  fireEvent.press(screen.getByRole("button", { name: "Aplicar" }));
+  expect(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" })).toBeTruthy();
+  fireEvent.press(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" }));
+  expect(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" })).toBeTruthy();
+  expect(screen.getByText("Debe ser mayor que el precio desde 10 unidades (S/ 30.00).")).toBeTruthy();
+  pendingTiers(draft.rows[0].ref, [{ minQuantity: 10, unitPrice: 20 }]);
+  expect(screen.getByRole("link", { name: "Precios por volumen, 1 tramo" })).toBeTruthy();
+  expect(screen.queryByText(/Debe ser mayor que el precio desde/)).toBeNull();
 });

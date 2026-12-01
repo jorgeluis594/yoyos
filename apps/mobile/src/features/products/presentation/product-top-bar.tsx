@@ -9,8 +9,10 @@ import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 /** Product screens hide the tab bar, so this bar is their way out in every state. */
-export function ProductTopBar({ title, onClose, closeDisabled = false, back = false, children }: {
+export function ProductTopBar({ title, onClose, closeDisabled = false, back = false, subtitle, children }: {
   title: string;
+  /** A line under the title, for example the combination a screen edits. */
+  subtitle?: string | undefined;
   onClose: () => void;
   closeDisabled?: boolean;
   /** An arrow that returns to the previous screen, instead of the X that leaves the flow. */
@@ -24,7 +26,10 @@ export function ProductTopBar({ title, onClose, closeDisabled = false, back = fa
       onPress={onClose} style={({ pressed }) => [styles.iconAction, { backgroundColor: pressed ? theme.accent : "transparent", opacity: closeDisabled ? 0.5 : 1 }]}>
       <SymbolView name={back ? { ios: "chevron.left", android: "arrow_back" } : { ios: "xmark", android: "close" }} size={tokens.sizing.iconNavigation} tintColor={theme.text} />
     </Pressable>
-    <ThemedText type="subtitle" accessibilityRole="header" numberOfLines={2} style={styles.title}>{title}</ThemedText>
+    <View style={styles.title}>
+      <ThemedText type="subtitle" accessibilityRole="header" numberOfLines={2}>{title}</ThemedText>
+      {subtitle ? <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>{subtitle}</ThemedText> : null}
+    </View>
     {children ? <View style={styles.actions}>{children}</View> : null}
   </View>;
 }

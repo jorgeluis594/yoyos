@@ -1,7 +1,7 @@
 import { findUnverdictedChanges, saveMessageChanges } from "@core/src/features/orders/infrastructure/message-change-repository";
 import type { OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import { randomUUID } from "node:crypto";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 import { err, ok } from "@shared/functional";
 import { prisma, systemPrisma, withLockedForUpdate, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
@@ -17,7 +17,7 @@ import { buildMessageTrace } from "@core/src/features/orders/application/reader/
 import { withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
 import { findLinkNoticeArming } from "@core/src/features/orders/infrastructure/order-review-repository";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts/infrastructure/contact-repository";
-import { findProductIdsOfVariants, findSellableVariantsByQrCodes } from "@core/src/features/products";
+import { findVariantPricing, findProductIdsOfVariants, findSellableVariantsByQrCodes } from "@core/src/features/products";
 import { products } from "@core/src/features/products/composition";
 import { createReadingContextLoader, orders, saveChatItemChanges } from "@core/src/features/orders/composition";
 import type { OrderLineQuantity } from "@core/src/features/orders/domain/order-edit";
@@ -88,6 +88,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
         uploadedByUserId: row.uploadedByUserId as UserId, imageId: row.imageId as ImageId | null, text: row.text, caption: row.caption, sentAt: row.sentAt, receivedAt: row.receivedAt } satisfies ChatSourceMessage);
     },
     findChatOrderTarget: (chatId) => findChatOrderTarget(chatId, findProductIdsOfVariants),
+    findVariantPricing,
     findChatOrdersOpenedSince,
     findChatPendings,
     findChatPendingsForUpdate,
@@ -901,3 +902,106 @@ test("a buyer cannot raise a hidden item by message", async () => {
   } finally { await f.cleanup(); }
 });
 
+
+// ---- Volume prices: a polo with 10.00 and 8.00 from 10 units. ----
+
+async function seedTiered(f: Fixture) {
+  return inTenant(f, () => seedProduct({ name: "Polo por volumen", variants: [{ attributes: { Talla: "M" }, salePrice: 10, volumePrices: [{ minQuantity: 10, unitPrice: 8 }] }, { attributes: { Talla: "L" }, salePrice: 10 }]
+    .map((variant) => ({ ...variant, qrCode: randomUUID() })), options: [{ name: "Talla", values: ["M", "L"] }] }));
+}
+/** Adds the polo in the size given, resolved by the reading's own values. */
+const addSized = (productId: string, talla: string, quantity: number): Reader => (text, input) => ({ ...addProduct(productId, { Talla: talla }, quantity)(text, input),
+  resolutions: [{ request: "R1" as RequestRef, kind: "chosen", productId: productId as ProductId, values: [{ attribute: "Talla", value: talla, quote: quote(talla) }] }] });
+const setQuantity = (quantity: number): Reader => (text) => ({ intent: { kind: "requests", requests: [{ id: "R1" as RequestRef, kind: "change_quantity", quote: quote(text) }], language: "es", addresses: [] },
+  extraction: [{ request: "R1" as RequestRef, kind: "change_quantity", target: { kind: "context", basis: "only_item", ref: "I1" as never }, values: [], quantity: { value: quantity, mode: "set", quote: quote(text) }, price: null, changeVerb: null }] });
+const storedLines = async (f: Fixture) => (await chatOrders(f)).flatMap((order) => order.items.map((item) => [Number(item.quantity), Number(item.unitPrice), Number(item.subtotal)]));
+const statementsOf = async (work: () => Promise<unknown>) => {
+  const pg = await import("pg");
+  const original = pg.Client.prototype.query;
+  const statements: string[] = [];
+  const spy = vi.spyOn(pg.Client.prototype, "query").mockImplementation(function (this: unknown, ...args: unknown[]) {
+    const first = args[0];
+    const text = typeof first === "string" ? first : (first as { text?: string } | undefined)?.text ?? "";
+    if (!/^\s*(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|SET TRANSACTION)/i.test(text)) statements.push(text);
+    return (original as (...rest: unknown[]) => unknown).apply(this, args);
+  } as never);
+  try { await work(); } finally { spy.mockRestore(); }
+  return statements;
+};
+
+test("«ponme 12 polos M» creates the line at 8.00 and 96.00", async () => {
+  const f = await fixture();
+  try {
+    const polo = await seedTiered(f);
+    const done = await say(f, "ponme 12 polos M", addSized(polo.productId, "M", 12), mentionsOf(polo.productId));
+    expect(done.applied).toMatchObject({ kind: "applied", repricedLines: 1 });
+    expect(await storedLines(f)).toEqual([[12, 8, 96]]);
+    expect(Number((await chatOrders(f))[0]!.total)).toBe(96);
+  } finally { await f.cleanup(); }
+});
+
+test("«¿qué talla?» answered «M» completes the pending of 12 at 8.00", async () => {
+  const f = await fixture();
+  try {
+    const polo = await seedTiered(f);
+    const asked = await say(f, "ponme 12 polos", addProduct(polo.productId, {}, 12), mentionsOf(polo.productId));
+    expect(outcomeKindsOf(asked)).toContain("pending_created");
+    await say(f, "M", completeFirst({ Talla: "M" }));
+    expect(await storedLines(f)).toEqual([[12, 8, 96]]);
+  } finally { await f.cleanup(); }
+});
+
+test("a buyer raising an item from 3 to 10 by message stores 8.00 and undoing that message restores 3 × 10.00 with the stored totals check passing", async () => {
+  const f = await fixture();
+  try {
+    const polo = await seedTiered(f);
+    await say(f, "ponme 3 polos M", addSized(polo.productId, "M", 3), mentionsOf(polo.productId));
+    expect(await storedLines(f)).toEqual([[3, 10, 30]]);
+    const raised = await say(f, "que sean 10", setQuantity(10));
+    expect(await storedLines(f)).toEqual([[10, 8, 80]]);
+
+    const [order] = await chatOrders(f);
+    expect(await undo(f, order!.id, raised.messageId)).toMatchObject({ success: true, data: { undone: true } });
+    expect(await storedLines(f)).toEqual([[3, 10, 30]]);
+    const read = await inTenant(f, () => findOrderAggregate(order!.id as OrderId, f.companyId as CompanyId));
+    expect(read.success).toBe(true);
+    expect(read.success && read.data?.total).toEqual({ amount: 30, currency: "PEN" });
+  } finally { await f.cleanup(); }
+});
+
+test("a message asking for 100 reports the quantity limit and changes nothing", async () => {
+  const f = await fixture();
+  try {
+    const polo = await seedTiered(f);
+    await say(f, "ponme 3 polos M", addSized(polo.productId, "M", 3), mentionsOf(polo.productId));
+    const done = await say(f, "que sean 100", setQuantity(100));
+    expect(outcomeKindsOf(done)).toEqual(["quantity_above_limit"]);
+    expect(await storedLines(f)).toEqual([[3, 10, 30]]);
+  } finally { await f.cleanup(); }
+});
+
+test("applying a message that adds one line issues exactly one volume prices statement and a message that changes no quantity issues none", async () => {
+  const f = await fixture();
+  try {
+    const polo = await seedTiered(f);
+    const adding = await message(f, { text: "ponme 12 polos M" });
+    const added = await statementsOf(() => apply(f, adding, { ...asReader(addSized(polo.productId, "M", 12)), ...mentionsOf(polo.productId) }));
+    expect(added.filter((text) => text.includes("ProductVariantVolumePrice"))).toHaveLength(1);
+
+    const greeting = await message(f, { text: "hola" });
+    const none = await statementsOf(() => apply(f, greeting, asReader(noIntent)));
+    expect(none.filter((text) => text.includes("ProductVariantVolumePrice"))).toHaveLength(0);
+  } finally { await f.cleanup(); }
+});
+
+test("a new line whose variant vanished before the lock is retryable and writes nothing", async () => {
+  const f = await fixture();
+  try {
+    const polo = await seedTiered(f);
+    const result = await apply(f, await message(f, { text: "ponme 12 polos M" }), { ...asReader(addSized(polo.productId, "M", 12)), ...mentionsOf(polo.productId),
+      findVariantPricing: async () => ok(new Map()) });
+    expect(result).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
+    expect(await chatOrders(f)).toHaveLength(0);
+    expect(await inTenant(f, () => prisma.chatMessageOutcome.count())).toBe(0);
+  } finally { await f.cleanup(); }
+});

@@ -35,7 +35,7 @@ test("creating with options sends them in order with one variant per live combin
 
 const saved: Product = {
   id: productId, name: "Camisa", currency: "PEN", structureVersion: 7, hidden: false, photos: [{ id: id(77) as never, url: "https://cdn.example/a.jpg" }], options: [],
-  variants: [{ id: id(100) as never, qrCode: id(200) as never, combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", hasOrders: false }],
+  variants: [{ id: id(100) as never, qrCode: id(200) as never, combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false }],
 };
 
 test("saving without touching photos omits photoIds", async () => {

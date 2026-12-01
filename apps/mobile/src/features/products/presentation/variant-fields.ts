@@ -1,3 +1,4 @@
+import type { EditorTier } from "@shared/product-variants";
 import type { VariantIssueField } from "./variant-row-issues";
 
 /** What the seller typed in a variant row, as text. */
@@ -24,3 +25,6 @@ export function checkVariantForm(form: VariantForm, emptyStock: "invalid" | "zer
   };
   return { values: { salePrice: sale, purchasePrice: purchase, stock, sku: form.sku.trim() || null }, errors };
 }
+
+export const sameTiers = (a: readonly EditorTier[], b: readonly EditorTier[]) =>
+  a.length === b.length && a.every((tier, index) => tier.minQuantity === b[index].minQuantity && tier.unitPrice === b[index].unitPrice);
