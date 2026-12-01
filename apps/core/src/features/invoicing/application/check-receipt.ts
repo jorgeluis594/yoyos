@@ -36,8 +36,8 @@ export type CheckReceiptDeps = Readonly<{
   findReceipt: ReceiptStoreOps["findReceipt"];
   lockOrderReceiptLock: (orderId: OrderId, options: Readonly<{ skipLocked: boolean }>) => Promise<Result<ReceiptLock | null | "skipped", PersistenceUnavailable | InvalidStoredData>>;
   setReceiptLock: (orderId: OrderId, lock: ReceiptLock | null) => Promise<Result<null, PersistenceUnavailable>>;
-  /** Conditional on the expected status; clears the claim and writes `nextCheckAt`. */
-  saveCheckResult: (change: ReceiptChange) => Promise<Result<boolean, PersistenceUnavailable>>;
+  /** Conditional on the expected status; writes the check's columns and `nextCheckAt`, and clears the claim unless `keepClaim` (the XML step is still to run). */
+  saveCheckResult: (change: ReceiptChange, options?: Readonly<{ keepClaim: boolean }>) => Promise<Result<boolean, PersistenceUnavailable>>;
   /** Clears the claim and sets `nextCheckAt` (`null` ends the checks). */
   deferCheck: (receiptId: ReceiptId, nextCheckAt: Date | null) => Promise<Result<null, PersistenceUnavailable>>;
   /** Clears the claim only, for a check whose own write already set the schedule. */
@@ -58,6 +58,11 @@ const lockOf = (receipt: Receipt): ReceiptLock | null => {
   const lock = lockFor(receipt);
   return lock ? { receiptId: receipt.id, status: lock.status } : null;
 };
+
+/** The XML step follows the lookup for an issued receipt without its copy, unless the lookup stopped the checks on another number (A1). */
+function runsXmlStep(after: Receipt, inconclusive: Extract<Next, { kind: "inconclusive" }> | null): after is IssuedReceipt {
+  return after.status === "issued" && after.xmlStoredAt === null && inconclusive?.stage !== "number_mismatch";
+}
 
 /** True while the receipt still has something the checks are meant to settle. */
 function isUnresolved(receipt: Receipt): boolean {
@@ -99,7 +104,8 @@ export async function checkReceipt(input: CheckReceiptInput, signal: AbortSignal
   if (needsLookup) {
     const lookup = await deps.lookupReceipt(companyId, { series: receipt.series, number: receipt.number }, AbortSignal.any([signal, deps.signalAfter(deps.limits.lookupTimeoutMs)]));
     const next = decide(receipt, stuck, lookup, deps, base);
-    const written = await write(receipt, next.kind === "transition" ? next.transition.receipt : next.receipt, trigger, deps, base);
+    const after = next.kind === "transition" ? next.transition.receipt : next.receipt;
+    const written = await write(receipt, after, trigger, deps, base, runsXmlStep(after, next.kind === "inconclusive" ? next : null));
     if (!written.success) return written;
     if (written.data === "skipped") {
       const deferred = new Date(deps.clock().getTime() + deps.limits.lockedDeferMs);
@@ -121,7 +127,7 @@ export async function checkReceipt(input: CheckReceiptInput, signal: AbortSignal
   }
 
   // The XML: a receipt that is (or became) issued without its copy fetches it now, from the stored link.
-  if (current.status === "issued" && current.xmlStoredAt === null) current = await storeXml(current, deps, signal, base);
+  if (runsXmlStep(current, inconclusive)) current = await storeXml(current, deps, signal, base);
 
   const stoppedNow = current.nextCheckAt === null && receipt.nextCheckAt !== null && isUnresolved(current);
   if (stoppedNow) {
@@ -169,7 +175,7 @@ function decide(receipt: Receipt, stuck: boolean, lookup: LookupOutcome, deps: C
 }
 
 /** One transaction: the order row only when the lock changes, then the conditional receipt write, then the lock. */
-async function write(before: Receipt, after: Receipt, trigger: CheckTrigger, deps: CheckReceiptDeps, base: Readonly<{ companyId: string; orderId: OrderId; receiptId: ReceiptId }>)
+async function write(before: Receipt, after: Receipt, trigger: CheckTrigger, deps: CheckReceiptDeps, base: Readonly<{ companyId: string; orderId: OrderId; receiptId: ReceiptId }>, keepClaim: boolean)
   : Promise<Result<Written, PersistenceUnavailable | InvalidStoredData>> {
   const needsOrder = changesLock(before, after);
   const written = await deps.transaction<Written>(base.companyId, trigger, async () => {
@@ -178,7 +184,7 @@ async function write(before: Receipt, after: Receipt, trigger: CheckTrigger, dep
       if (!locked.success) return locked as Result<never, PersistenceUnavailable>;
       if (locked.data === "skipped") return ok("skipped");
     }
-    const saved = await deps.saveCheckResult({ receipt: after, expected: [before.status] });
+    const saved = await deps.saveCheckResult({ receipt: after, expected: [before.status] }, { keepClaim });
     if (!saved.success) return saved;
     if (!saved.data) return ok("moved");
     if (needsOrder) {
@@ -188,13 +194,13 @@ async function write(before: Receipt, after: Receipt, trigger: CheckTrigger, dep
     return ok("saved");
   });
   if (!written.success) {
+    // The claim stays: its lease expires before the run after next (5.6), so the lookup is not repeated within this due time.
     deps.log.error({ event: "electronic_receipt_result_not_saved", ...base, outcome: after.status, errorCode: written.error.code }, "electronic_receipt_result_not_saved");
-    await deps.releaseClaim(before.id);
   }
   return written;
 }
 
-/** Fetches the XML once; on failure it reschedules (which also releases the claim), on success it releases the claim and keeps the schedule `storeReceiptXml` wrote. */
+/** The check's last step: it holds the claim from the lookup's write. On success it releases it and keeps the schedule `storeReceiptXml` wrote; on failure it reschedules, which also releases it. */
 async function storeXml(receipt: IssuedReceipt, deps: CheckReceiptDeps, signal: AbortSignal, base: Readonly<{ companyId: string; orderId: OrderId; receiptId: ReceiptId }>): Promise<Receipt> {
   const stored = await deps.storeReceiptXml(receipt, "check", AbortSignal.any([signal, deps.signalAfter(deps.limits.xmlFetchTimeoutMs)]));
   if (stored.success) {

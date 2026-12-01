@@ -72,11 +72,21 @@ export async function claimReceipt(receiptId: ReceiptId, orderId: OrderId, now: 
   }
 }
 
-/** The check's conditional write: only while the stored status is one of `expected`; it also clears the claim and sets `nextCheckAt`. False when someone else already moved the receipt. */
-export async function saveCheckResult(change: ReceiptChange): Promise<Result<boolean, PersistenceUnavailable>> {
+/** The columns a check owns. The XML copy's (`xmlStoredAt`, `amountsCheck`, the reconciled amounts) belong to the write that inserts the copy: a check holds only a snapshot taken before its lookup. */
+const copyColumns = new Set(["xmlStoredAt", "amountsCheck", "taxableAmount", "igvAmount", "totalAmount", "checkClaimedUntil"]);
+function checkColumns(receipt: Receipt) {
+  return Object.fromEntries(Object.entries(outcomeColumns(receipt)).filter(([column]) => !copyColumns.has(column)));
+}
+
+/**
+ * The check's conditional write: only while the stored status is one of `expected`; it writes the check's columns and `nextCheckAt`, and clears the claim unless `keepClaim`
+ * (the XML step is still to run). False when someone else already moved the receipt.
+ */
+export async function saveCheckResult(change: ReceiptChange, options: Readonly<{ keepClaim: boolean }> = { keepClaim: false }): Promise<Result<boolean, PersistenceUnavailable>> {
   const companyId = getCompanyId();
   try {
-    const updated = await prisma.electronicReceipt.updateMany({ where: { id: change.receipt.id, companyId, status: { in: [...change.expected] } }, data: outcomeColumns(change.receipt as Receipt) });
+    const updated = await prisma.electronicReceipt.updateMany({ where: { id: change.receipt.id, companyId, status: { in: [...change.expected] } },
+      data: { ...checkColumns(change.receipt as Receipt), ...options.keepClaim ? {} : { checkClaimedUntil: null } } });
     return ok(updated.count === 1);
   } catch (cause) {
     return failure("save_check_result", companyId, cause);

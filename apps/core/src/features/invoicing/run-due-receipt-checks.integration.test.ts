@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
-import { asSeller, cleanupCompanies, contextOf, newCompany, newOrder, sentinel, type Company } from "@core/src/features/invoicing/infrastructure/receipt-db.integration";
+import { asSeller, cleanupCompanies, contextOf, newCompany as createCompany, newOrder, sentinel, type Company } from "@core/src/features/invoicing/infrastructure/receipt-db.integration";
 import { startFakeFactpro } from "@core/src/features/invoicing/infrastructure/factpro/fake-factpro-server";
 import type { ActionFunctionArgs } from "react-router";
 
@@ -9,14 +9,21 @@ import type { ActionFunctionArgs } from "react-router";
 const fake = await startFakeFactpro();
 process.env.FACTPRO_API_URL = fake.url;
 const { action: receiptAction } = await import("@core/app/routes/order-receipt");
+const { listCompaniesWithDueChecks } = await import("@core/src/features/invoicing/infrastructure/receipt-checks-repository");
 const { runReceiptChecks } = await import("@core/src/features/invoicing/receipt-composition");
 
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
 if (!adminUrl) throw new Error("Job tests require administrative test credentials");
 const admin = new pg.Client({ connectionString: adminUrl });
 const never = new AbortController().signal;
+// Integration files run in parallel on one database: the runs list only this file's companies, so another file's due receipts never count here.
+const mine = new Set<string>();
+const newCompany = async (...args: Parameters<typeof createCompany>) => { const company = await createCompany(...args); mine.add(company.id); return company; };
 const run = async (overrides: Parameters<typeof runReceiptChecks>[1] = {}, signal = never) => {
-  const result = await runReceiptChecks(signal, overrides);
+  const result = await runReceiptChecks(signal, { listCompaniesWithDueChecks: async (now) => {
+    const listed = await listCompaniesWithDueChecks(now);
+    return listed.success ? { success: true as const, data: listed.data.filter((id) => mine.has(id)) } : listed;
+  }, ...overrides });
   if (!result?.success) throw new Error("the run failed");
   return result.data;
 };
@@ -85,6 +92,26 @@ test("the scheduled check stores the XML of an issued receipt whose first fetch 
   expect(stored.xmlStoredAt).not.toBeNull();
   expect(stored).toMatchObject({ checkClaimedUntil: null, amountsCheck: "matches", status: "issued" });
   expect((await admin.query(`SELECT count(*)::int AS n FROM "ElectronicReceiptXml" WHERE "receiptId" = $1`, [id])).rows[0].n).toBe(1);
+});
+
+test("a receipt whose XML copy exists without xmlStoredAt is fetched once per due time", async () => {
+  const company = await newCompany();
+  const orderId = await newOrder(company);
+  fake.script.xml = "missing";
+  const id = await issue(company, orderId);
+  await admin.query(`INSERT INTO "ElectronicReceiptXml" ("companyId", "receiptId", content, sha256, "byteSize", "fetchedAt") VALUES ($1, $2, '<Invoice/>', $3, 10, now())`, [company.id, id, "a".repeat(64)]);
+  await admin.query(`UPDATE "ElectronicReceipt" SET "nextCheckAt" = now() - interval '1 second' WHERE id = $1`, [id]);
+  fake.script.xml = "ok";
+  fake.requests.length = 0;
+  const output = await run();
+  const xmlRequests = () => fake.requests.filter((request) => request.path.endsWith(".xml"));
+  expect(output.checked).toBe(1);
+  expect(xmlRequests()).toHaveLength(1);
+  const stored = await row(id);
+  expect(new Date(stored.nextCheckAt).getTime()).toBeGreaterThan(Date.now());
+  expect(stored.checkClaimedUntil).toBeNull();
+  expect(await run()).toMatchObject({ checked: 0 });
+  expect(xmlRequests()).toHaveLength(1);
 });
 
 test("an issued factura that SUNAT rejects in a later check releases the order", async () => {

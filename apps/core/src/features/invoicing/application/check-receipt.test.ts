@@ -30,7 +30,7 @@ type Setup = Readonly<{ receipt: Receipt; now?: Date; lock?: ReceiptLock | null;
 
 function createWorld(setup: Setup) {
   const clock = { now: setup.now ?? new Date(t0.getTime() + 11 * minute) };
-  const state = { receipt: setup.receipt as Receipt, lock: setup.lock === undefined ? lockOf(setup.receipt) : setup.lock, claimed: false, nextCheckAt: setup.receipt.nextCheckAt as Date | null };
+  const state = { receipt: setup.receipt as Receipt, lock: setup.lock === undefined ? lockOf(setup.receipt) : setup.lock, claimed: false, claimedAtXml: null as boolean | null, nextCheckAt: setup.receipt.nextCheckAt as Date | null };
   const calls: string[] = [];
   const logs: Array<{ level: string; event: unknown; fields: Record<string, unknown> }> = [];
   const script = { lookup: setup.lookup ?? ({ outcome: "unknown", stage: "deadline", providerStatusCode: null } as LookupOutcome), xml: setup.xml ?? "ok", seller: setup.seller ?? "free", lookupHook: null as null | (() => void) };
@@ -51,16 +51,16 @@ function createWorld(setup: Setup) {
       return script.seller === "holds" && options.skipLocked ? ok("skipped" as const) : ok(state.lock);
     },
     setReceiptLock: async (_orderId, lock) => { calls.push(`setLock:${lock?.status ?? "null"}`); state.lock = lock; return ok(null); },
-    saveCheckResult: async ({ receipt, expected }) => {
+    saveCheckResult: async ({ receipt, expected }, options) => {
       calls.push(`save:${receipt.status}`);
       if (!expected.includes(state.receipt.status)) return ok(false);
-      state.receipt = receipt; state.claimed = false; state.nextCheckAt = receipt.nextCheckAt; return ok(true);
+      state.receipt = receipt; state.claimed = options?.keepClaim === true; state.nextCheckAt = receipt.nextCheckAt; return ok(true);
     },
     deferCheck: async (_id, next) => { calls.push("defer"); state.claimed = false; state.nextCheckAt = next; return ok(null); },
     releaseClaim: async () => { calls.push("release"); state.claimed = false; return ok(null); },
     lookupReceipt: async () => { calls.push("lookup"); script.lookupHook?.(); return script.lookup; },
     storeReceiptXml: async (receipt) => {
-      calls.push("xml");
+      calls.push("xml"); state.claimedAtXml = state.claimed;
       if (script.xml === "fail") return err({ code: "XML_FETCH_FAILED" as const, message: "down" });
       const stored: IssuedReceipt = { ...receipt, xmlStoredAt: clock.now, amountsCheck: "matches", nextCheckAt: null };
       state.receipt = stored; state.nextCheckAt = null; return ok(stored);
@@ -222,13 +222,40 @@ describe("checkReceipt", () => {
     expect(result).toMatchObject({ success: true, data: { kind: "unchanged", receipt: { status: "issued" } } });
     expect(world.calls).not.toContain("xml");
   });
-  test("a failed result save is a persistence error and leaves the claim to expire after a best-effort release", async () => {
+  test("a failed result save is a persistence error and keeps the claim until its lease ends", async () => {
     const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("01") });
     world.deps = { ...world.deps, saveCheckResult: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "down" }) } as never;
     const result = await checkReceipt(manual(world), new AbortController().signal, world.deps);
     expect(code(result)).toBe("PERSISTENCE_UNAVAILABLE");
     expect(events(world)).toContain("electronic_receipt_result_not_saved");
-    expect(world.calls).toContain("release");
+    expect(world.calls).not.toContain("release");
+    expect(world.calls).not.toContain("defer");
+    expect(world.state.claimed).toBe(true);
+  });
+  test("a scheduled check whose result is not saved keeps its claim", async () => {
+    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("01") });
+    world.deps = { ...world.deps, transaction: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "lock timeout" }) } as never;
+    const result = await checkReceipt(scheduled(world.state.receipt), new AbortController().signal, world.deps);
+    expect(code(result)).toBe("PERSISTENCE_UNAVAILABLE");
+    expect(world.calls).not.toContain("release");
+    expect(world.calls.filter((call) => call === "lookup")).toHaveLength(1);
+  });
+  test("a lookup that leaves the receipt issued without XML keeps the claim until the XML step ends", async () => {
+    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("01") });
+    world.state.claimed = true;
+    await run(world);
+    expect(world.state.claimedAtXml).toBe(true);
+    expect(world.calls.slice(world.calls.indexOf("save:issued"))).toEqual(expect.arrayContaining(["save:issued", "xml", "release"]));
+    expect(world.calls.indexOf("xml")).toBeLessThan(world.calls.indexOf("release"));
+    expect(world.state.claimed).toBe(false);
+  });
+  test("a found answer with another number on an issued receipt without XML stops the checks without fetching the XML", async () => {
+    const world = createWorld({ receipt: issuedReceipt(), lookup: { outcome: "unknown", stage: "number_mismatch", providerStatusCode: 200 } });
+    expect(code(await run(world))).toBe("CHECK_INCONCLUSIVE");
+    expect(world.calls).not.toContain("xml");
+    expect(world.state).toMatchObject({ claimed: false, receipt: { status: "issued", nextCheckAt: null } });
+    expect(world.logs.filter((entry) => entry.event === "electronic_receipt_checks_stopped")).toHaveLength(1);
+    expect(world.logs).toContainEqual(expect.objectContaining({ level: "warn", event: "electronic_receipt_check_inconclusive" }));
   });
   test("a rejected receipt needs no check", async () => {
     const world = createWorld({ receipt: { ...unconfirmedAt(t0), status: "rejected", rejectedAt: t0, reason: "provider_rejected", providerMessage: null, provider: null, nextCheckAt: null } as unknown as Receipt });

@@ -4,8 +4,9 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { orders } from "@core/src/features/orders/composition";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
-import { reject, type ReceiptId } from "@core/src/features/invoicing/domain/receipt";
+import { applySunatAnswer, recordXmlStored, reject, type IssuedReceipt, type ReceiptId } from "@core/src/features/invoicing/domain/receipt";
 import { asSeller, cleanupCompanies, newCompany, newOrder, type Company } from "@core/src/features/invoicing/infrastructure/receipt-db.integration";
+import { saveReceiptXml } from "@core/src/features/invoicing/infrastructure/receipt-xml-repository";
 import { claimNextDueReceipt, claimReceipt, deferCheck, listCompaniesWithDueChecks, releaseClaim, saveCheckResult } from "@core/src/features/invoicing/infrastructure/receipt-checks-repository";
 
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
@@ -130,4 +131,65 @@ test("locking the order for a scheduled check skips a row another transaction ho
   }
   const free = await asSeller(company, () => withinTransaction(() => orders.lockOrderReceiptLock(orderId as OrderId, { skipLocked: true }), { lockTimeoutMs: 1000, statementTimeoutMs: 1000 }));
   expect(free).toEqual({ success: true, data: null });
+});
+
+const accepted = { kind: "accepted" as const, code: "05" as const, description: "ACEPTADO" };
+/** The receipt as the XML step stores it: the claim-time snapshot with the signed document's amounts. */
+async function claimIssued(company: Company) {
+  const { id, orderId } = await seedReceipt(company, { status: "issued" });
+  const claimed = await asSeller(company, () => claimNextDueReceipt(company.id as CompanyId, now, at(2 * minute)));
+  if (!claimed.success || claimed.data?.status !== "issued") throw new Error("claim");
+  return { id, orderId, snapshot: claimed.data as IssuedReceipt };
+}
+const withXml = (snapshot: IssuedReceipt, next: Date | null): IssuedReceipt => {
+  const stored = recordXmlStored(snapshot, { totals: { taxable: { amount: 75.43, currency: "PEN" }, igv: { amount: 13.57, currency: "PEN" }, total: snapshot.totals.total }, amountsCheck: "tax_adjusted" }, now);
+  if (!stored.success || stored.data.receipt.status !== "issued") throw new Error("transition");
+  return { ...stored.data.receipt, nextCheckAt: next };
+};
+const xmlOf = (receipt: IssuedReceipt) => ({ receipt, xml: "<Invoice/>", sha256: "a".repeat(64), byteSize: 10, fetchedAt: now });
+
+test("a check result never overwrites the XML copy's columns", async () => {
+  const company = await newCompany("PE", false);
+  const { id, snapshot } = await claimIssued(company);
+  expect(await asSeller(company, () => saveReceiptXml(xmlOf(withXml(snapshot, null))))).toEqual({ success: true, data: null });
+  const answered = applySunatAnswer(snapshot, accepted, at(minute));
+  if (!answered.success) throw new Error("transition");
+  expect(await asSeller(company, () => saveCheckResult({ receipt: answered.data.receipt, expected: ["issued"] }))).toEqual({ success: true, data: true });
+  const stored = await row(id);
+  expect(stored).toMatchObject({ sunatCode: "05", xmlStoredAt: now, amountsCheck: "tax_adjusted", checkClaimedUntil: null });
+  expect([Number(stored.taxableAmount), Number(stored.igvAmount), Number(stored.totalAmount)]).toEqual([75.43, 13.57, 89]);
+});
+
+test("a check result saved for the XML step keeps the lease", async () => {
+  const company = await newCompany("PE", false);
+  const { id, orderId, snapshot } = await claimIssued(company);
+  const kept = applySunatAnswer(snapshot, accepted, at(minute));
+  if (!kept.success) throw new Error("transition");
+  await asSeller(company, () => saveCheckResult({ receipt: kept.data.receipt, expected: ["issued"] }, { keepClaim: true }));
+  expect(await asSeller(company, () => claimReceipt(id as ReceiptId, orderId as OrderId, at(minute), at(3 * minute)))).toEqual({ success: true, data: "claimed_elsewhere" });
+  await asSeller(company, () => saveCheckResult({ receipt: kept.data.receipt, expected: ["issued"] }));
+  expect(await asSeller(company, () => claimReceipt(id as ReceiptId, orderId as OrderId, at(minute), at(3 * minute)))).toMatchObject({ success: true, data: { id } });
+});
+
+test("an XML already stored still writes the check's schedule and leaves the stored copy and xmlStoredAt untouched", async () => {
+  const company = await newCompany("PE", false);
+  const { id, snapshot } = await claimIssued(company);
+  await asSeller(company, () => saveReceiptXml(xmlOf(withXml(snapshot, at(60 * minute)))));
+  const again = { ...withXml(snapshot, at(90 * minute)), xmlStoredAt: at(5 * minute), amountsCheck: "matches" as const };
+  expect(await asSeller(company, () => saveReceiptXml({ ...xmlOf(again), xml: "<Other/>" }))).toEqual({ success: true, data: null });
+  const stored = await row(id);
+  expect(stored).toMatchObject({ xmlStoredAt: now, amountsCheck: "tax_adjusted", nextCheckAt: at(90 * minute) });
+  expect((await admin.query(`SELECT content FROM "ElectronicReceiptXml" WHERE "receiptId" = $1`, [id])).rows).toEqual([{ content: "<Invoice/>" }]);
+});
+
+test("a copy that exists without xmlStoredAt leaves the due set once the XML step runs", async () => {
+  const company = await newCompany("PE", false);
+  const { id, snapshot } = await claimIssued(company);
+  await admin.query(`INSERT INTO "ElectronicReceiptXml" ("companyId", "receiptId", content, sha256, "byteSize", "fetchedAt") VALUES ($1, $2, '<Invoice/>', $3, 10, $4)`, [company.id, id, "a".repeat(64), now]);
+  await asSeller(company, () => saveReceiptXml(xmlOf(withXml(snapshot, at(60 * minute)))));
+  const stored = await row(id);
+  expect(stored.nextCheckAt).toEqual(at(60 * minute));
+  expect(stored.xmlStoredAt).toBeNull();
+  const listed = await listCompaniesWithDueChecks(at(minute));
+  expect(listed.success ? listed.data : []).not.toContain(company.id);
 });
