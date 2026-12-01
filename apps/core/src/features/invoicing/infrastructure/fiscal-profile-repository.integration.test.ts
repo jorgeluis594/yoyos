@@ -2,9 +2,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { parseFiscalProfile, type ValidFiscalProfile } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
+import { parseFiscalProfile, type SealedToken, type ValidFiscalProfile } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
 import { findFiscalProfile, findLastUsedNumber, lockFiscalProfile, saveFiscalProfile } from "@core/src/features/invoicing/infrastructure/fiscal-profile-repository";
-import type { SealedToken } from "@core/src/features/invoicing/infrastructure/token-seal";
 
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
 if (!adminUrl) throw new Error("Repository tests require administrative test credentials");

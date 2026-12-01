@@ -2,9 +2,8 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import {
   parseProviderToken, type FieldIssue, type FiscalProfileView, type InvalidFiscalProfile, type ProviderToken, type Series, type ValidFiscalProfile, type FiscalProfileInput,
-  type DocumentType, type ReceiptNumber, type NotAboveLastUsed,
+  type DocumentType, type ReceiptNumber, type NotAboveLastUsed, type SealedToken, type TokenSealUnavailable,
 } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
-import type { SealedToken, TokenSealUnavailable } from "@core/src/features/invoicing/infrastructure/token-seal";
 import { invoicingUnavailable, type InvoicingUnavailable, type PersistenceUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 
 export type SaveFiscalProfileInput = Readonly<{

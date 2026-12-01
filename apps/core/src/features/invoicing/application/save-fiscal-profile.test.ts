@@ -1,10 +1,9 @@
 import { describe, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { checkNextNumber, parseFiscalProfile, type ValidFiscalProfile } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
+import { checkNextNumber, parseFiscalProfile, type SealedToken, type ValidFiscalProfile } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
 import { getFiscalProfile } from "@core/src/features/invoicing/application/get-fiscal-profile";
 import { saveFiscalProfile, type SaveFiscalProfileDeps, type SaveFiscalProfileInput } from "@core/src/features/invoicing/application/save-fiscal-profile";
-import type { SealedToken } from "@core/src/features/invoicing/infrastructure/token-seal";
 
 const access = { companyId: "company-1", userId: "user-1", country: "PE" };
 const issuer = { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" };

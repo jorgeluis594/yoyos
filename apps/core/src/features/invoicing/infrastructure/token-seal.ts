@@ -1,11 +1,9 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { ProviderToken } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
+import type { ProviderToken, SealedToken, TokenSealUnavailable } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
 
-/** The only form in which the token is stored: version (1 byte) | iv (12) | tag (16) | ciphertext. */
-export type SealedToken = Uint8Array<ArrayBuffer> & { readonly __brand: "SealedToken" };
-export type TokenSealUnavailable = Readonly<{ code: "TOKEN_SEAL_UNAVAILABLE"; message: string }>;
+/** Layout of a sealed token: version (1 byte) | iv (12) | tag (16) | ciphertext. */
 export type TokenUnreadable = Readonly<{ code: "TOKEN_UNREADABLE"; message: string }>;
 
 const version = 1;

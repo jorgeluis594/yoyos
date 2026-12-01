@@ -11,6 +11,10 @@ export type ReceiptNumber = number & { readonly __brand: "ReceiptNumber" };
 /** Exists only in the save input: no read model, domain state or log carries it. */
 export type ProviderToken = string & { readonly __brand: "ProviderToken" };
 
+/** The token as stored: opaque bytes that only `token-seal.ts` can make or open. */
+export type SealedToken = Uint8Array<ArrayBuffer> & { readonly __brand: "SealedToken" };
+export type TokenSealUnavailable = Readonly<{ code: "TOKEN_SEAL_UNAVAILABLE"; message: string }>;
+
 export type FieldRule = "required" | "format";
 export type FieldIssue = Readonly<{ field: string; rule: FieldRule }> | Readonly<{ field: string; rule: "not_above_last_used"; lastUsed: number }>;
 export type InvalidFiscalProfile = Readonly<{ code: "INVALID_FISCAL_PROFILE"; message: string; issues: readonly FieldIssue[] }>;

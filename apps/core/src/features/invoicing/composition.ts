@@ -2,7 +2,7 @@ import { err } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { checkNextNumber, parseFiscalProfile, type FiscalProfileView } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
+import { checkNextNumber, parseFiscalProfile } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
 import { getFiscalProfile } from "@core/src/features/invoicing/application/get-fiscal-profile";
 import { saveFiscalProfile, type SaveFiscalProfileDeps, type SaveFiscalProfileInput } from "@core/src/features/invoicing/application/save-fiscal-profile";
 import type { SellerAccess } from "@core/src/features/invoicing/application/seller-access";
@@ -44,4 +44,4 @@ export const invoicing = {
     return saved;
   },
 };
-export type { FiscalProfileView };
+
