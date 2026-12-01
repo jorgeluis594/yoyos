@@ -3,7 +3,8 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
-import { parseFiscalProfile, type FiscalProfileView, type Series, type ValidFiscalProfile } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
+import { parseFiscalProfile, type FiscalProfileView, type ValidFiscalProfile } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
+import type { Series } from "@core/src/features/invoicing/domain/receipt";
 import type { InvalidStoredData, PersistenceUnavailable } from "@core/src/features/invoicing/application/seller-access";
 import type { StoredProfileState, TokenChange } from "@core/src/features/invoicing/application/save-fiscal-profile";
 

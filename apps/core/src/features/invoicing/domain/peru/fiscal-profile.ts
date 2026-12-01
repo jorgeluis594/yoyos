@@ -2,12 +2,9 @@ import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { parsePeruDistrictCode, type PeruDistrictCode } from "@shared/peru-geography";
+import { parseReceiptNumber, parseSeries, type DocumentType, type EstablishmentCode, type ReceiptNumber } from "@core/src/features/invoicing/domain/receipt";
+import { isTaxId } from "@core/src/features/invoicing/domain/peru/buyer";
 
-export type DocumentType = "boleta" | "factura";
-export type TaxId = string & { readonly __brand: "TaxId" };
-export type EstablishmentCode = string & { readonly __brand: "EstablishmentCode" };
-export type Series = string & { readonly __brand: "Series" };
-export type ReceiptNumber = number & { readonly __brand: "ReceiptNumber" };
 /** Exists only in the save input: no read model, domain state or log carries it. */
 export type ProviderToken = string & { readonly __brand: "ProviderToken" };
 
@@ -23,14 +20,21 @@ export type NotAboveLastUsed = Readonly<{ rule: "not_above_last_used"; lastUsed:
 /** `message` carries the rule: the form shows the text of its field and rule. */
 const required = { error: "required" } as const;
 const text = (max: number) => z.string(required).trim().min(1, "required").max(max, "format");
-const maxNumber = 99_999_999;
-const series = (prefix: "B" | "F") => z.string(required).trim().toUpperCase().min(1, "required")
-  .regex(new RegExp(`^${prefix}[A-Z0-9]{3}$`), "format").transform((value) => value as Series);
-const nextNumber = z.string(required).trim().min(1, "required").regex(/^[0-9]{1,8}$/, "format")
-  .refine((value) => Number(value) >= 1 && Number(value) <= maxNumber, "format").transform((value) => Number(value) as ReceiptNumber);
+const series = (documentType: DocumentType) => z.string(required).trim().toUpperCase().min(1, "required").transform((value, ctx) => {
+  const parsed = parseSeries(documentType, value);
+  if (parsed.success) return parsed.data;
+  ctx.addIssue({ code: "custom", message: "format" });
+  return z.NEVER;
+});
+const nextNumber = z.string(required).trim().min(1, "required").regex(/^[0-9]{1,8}$/, "format").transform((value, ctx) => {
+  const parsed = parseReceiptNumber(Number(value));
+  if (parsed.success) return parsed.data;
+  ctx.addIssue({ code: "custom", message: "format" });
+  return z.NEVER;
+});
 
 const issuer = z.object({
-  taxId: z.string(required).trim().min(1, "required").regex(/^[12][0-9]{10}$/, "format").transform((value) => value as TaxId),
+  taxId: z.string(required).trim().min(1, "required").refine(isTaxId, "format"),
   legalName: text(200),
   tradeName: z.string().trim().max(200, "format").transform((value) => value || null).nullish().transform((value) => value ?? null),
   address: text(200),
@@ -43,8 +47,8 @@ const issuer = z.object({
 export const fiscalProfileSchema = z.object({
   issuer,
   series: z.object({
-    boleta: z.object({ series: series("B"), nextNumber }),
-    factura: z.object({ series: series("F"), nextNumber }),
+    boleta: z.object({ series: series("boleta"), nextNumber }),
+    factura: z.object({ series: series("factura"), nextNumber }),
   }),
 });
 export type FiscalProfileInput = z.input<typeof fiscalProfileSchema>;
