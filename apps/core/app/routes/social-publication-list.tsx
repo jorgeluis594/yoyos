@@ -11,9 +11,8 @@ import { socialPublications } from "@core/src/features/social-publications/compo
 import { socialPublicationListSchema, type SocialPublicationListItemWire } from "@core/src/features/social-publications/presentation/schemas";
 import { SocialNetworkIcon } from "@core/src/features/social-publications/presentation/social-network-icon";
 import { formatDuration, formatFormat, formatMetrics, formatShownProducts, formatStart, rowAccessibleName } from "@core/src/features/social-publications/presentation/social-publication-display";
-import {
-  accessOf, basePathOf, listNotices, listPath, logReadFailed, pageParam, redirectTo, toListItem, type ListNotice,
-} from "@core/app/routes/social-publication-route";
+import { accessOf, basePathOf, logReadFailed, pageParam, redirectTo, toListItem } from "@core/app/routes/social-publication-route.server";
+import { listNotices, listPath, type ListNotice } from "@core/app/routes/social-publication-route";
 
 const noticeOf = (value: string | null): ListNotice | null => listNotices.find((notice) => notice === value) ?? null;
 

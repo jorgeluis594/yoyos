@@ -10,9 +10,8 @@ import { editSocialPublicationRequestSchema } from "@core/src/features/social-pu
 import { SocialPublicationForm } from "@core/src/features/social-publications/presentation/social-publication-form";
 import { draftOfDetail } from "@core/src/features/social-publications/presentation/social-publication-draft";
 import { outcomeOf, type LostAnswer, type SocialPublicationActionError, type SocialPublicationFlow } from "@core/src/features/social-publications/presentation/social-publication-outcome";
-import {
-  accessOf, answerOf, basePathOf, clientActionOf, invalidAnswer, listPath, logReadFailed, pageParam, publicationField, redirectTo, toDetail,
-} from "@core/app/routes/social-publication-route";
+import { accessOf, answerOf, basePathOf, invalidAnswer, logReadFailed, pageParam, publicationField, redirectTo, toDetail } from "@core/app/routes/social-publication-route.server";
+import { clientActionOf, listPath } from "@core/app/routes/social-publication-route";
 
 export async function loader({ request, context, params }: LoaderFunctionArgs) {
   const access = accessOf(context);

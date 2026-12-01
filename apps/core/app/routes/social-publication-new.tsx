@@ -7,9 +7,8 @@ import { newSocialPublicationSchema, recordSocialPublicationRequestSchema } from
 import { SocialPublicationForm } from "@core/src/features/social-publications/presentation/social-publication-form";
 import { emptyDraft } from "@core/src/features/social-publications/presentation/social-publication-draft";
 import { outcomeOf, type LostAnswer, type SocialPublicationActionError } from "@core/src/features/social-publications/presentation/social-publication-outcome";
-import {
-  accessOf, answerOf, basePathOf, clientActionOf, invalidAnswer, listPath, pageOfSaved, publicationField, redirectTo,
-} from "@core/app/routes/social-publication-route";
+import { accessOf, answerOf, basePathOf, invalidAnswer, pageOfSaved, publicationField, redirectTo } from "@core/app/routes/social-publication-route.server";
+import { clientActionOf, listPath } from "@core/app/routes/social-publication-route";
 
 export function loader({ request, context }: LoaderFunctionArgs) {
   return { ...newSocialPublicationSchema.parse({ id: crypto.randomUUID(), now: socialPublications.now() }), base: basePathOf(context, request) };
