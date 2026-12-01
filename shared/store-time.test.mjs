@@ -50,3 +50,8 @@ test("resolves the repeated 01:30 of 2026-11-01 in America/New_York to its earli
 test("resolves a zone east of UTC without daylight saving: Asia/Tokyo 2026-12-01 08:00 is 2026-11-30T23:00:00Z", () => {
   assert.equal(instant("2026-12-01", "08:00", "Asia/Tokyo"), "2026-11-30T23:00:00.000Z");
 });
+
+test("round-trips a wall time whose zone offset has seconds: 1900-01-01 20:00 in America/Lima", () => {
+  const wall = { day: "1900-01-01", time: "20:00" };
+  assert.deepEqual(instantToWallTime(wallTimeToInstant(wall, "America/Lima"), "America/Lima"), wall);
+});

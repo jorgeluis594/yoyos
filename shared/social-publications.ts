@@ -36,8 +36,8 @@ type TypedCountError = Readonly<{ code: "NOT_WHOLE" | "NOT_DIGITS" | "TOO_LARGE"
 type TypedDurationError = Readonly<{ code: "NOT_WHOLE" | "OUT_OF_RANGE"; message: string }>;
 
 const plainDigits = /^\d+$/;
-const groupedDigits = /^\d{1,3}([ .,]\d{3})+$/;
-const withDecimals = /^\d+[.,]\d+$/;
+const groupedDigits = /^[1-9]\d{0,2}(?:( |\.|,)\d{3}(?:\1\d{3})*)$/; // one separator kind throughout, no leading zero group
+const withDecimals = /^\d{1,3}(?:[ .,]\d{3})*[.,]\d{1,2}$|^\d+[.,]\d+$/;
 
 const countFailure = (code: TypedCountError["code"], message: string): Result<never, TypedCountError> => ({ success: false, error: { code, message } });
 

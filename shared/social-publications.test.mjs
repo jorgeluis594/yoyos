@@ -79,3 +79,11 @@ test("reads both duration fields empty as no duration", () => {
   assert.deepEqual(duration("", ""), { success: true, data: null });
   assert.deepEqual(duration(" ", " "), { success: true, data: null });
 });
+
+test("rejects a leading zero group and mixed separators instead of reading them as a count", () => {
+  assert.equal(count("0.500").error.code, "NOT_WHOLE");
+  assert.equal(count("1.200,000").error.code, "NOT_DIGITS");
+  assert.equal(count("1,200.5").error.code, "NOT_WHOLE");
+  assert.equal(count("1.200 000").error.code, "NOT_DIGITS");
+  assert.deepEqual(count("12.345.678"), { success: true, data: 12_345_678 });
+});

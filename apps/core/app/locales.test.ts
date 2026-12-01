@@ -73,7 +73,12 @@ test("social publication texts exist in both languages with the same keys", asyn
   expect(i18n.t("socialPublications.metric.saveCount", { count: 1, amount: "1" })).toBe("1 guardado");
   expect(i18n.t("socialPublications.picker.done", { count: 3 })).toBe("Listo · 3 elegidos");
   expect(i18n.t("socialPublications.picker.noResults", { query: "casaca" })).toBe('No encontramos "casaca"');
+  expect(i18n.t("socialPublications.metric.viewCount", { count: 1_000_000, amount: "1 000 000" })).toBe("1 000 000 vistas");
+  expect(i18n.t("socialPublications.metric.shareCount", { count: 0, amount: "0" })).toBe("0 compartidos");
   await i18n.changeLanguage("pt");
+  expect(i18n.t("socialPublications.metric.viewCount", { count: 1_000_000, amount: "1 000 000" })).toBe("1 000 000 visualizações");
+  expect(i18n.t("socialPublications.metric.shareCount", { count: 0, amount: "0" })).toBe("0 compartilhamentos");
+  expect(i18n.t("socialPublications.metric.shareCount", { count: 1, amount: "1" })).toBe("1 compartilhamento");
   expect(i18n.t("socialPublications.picker.done", { count: 1 })).toBe("Pronto · 1 escolhido");
   expect(i18n.t("socialPublications.picker.done", { count: 3 })).toBe("Pronto · 3 escolhidos");
 });

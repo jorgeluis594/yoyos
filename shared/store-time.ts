@@ -58,7 +58,7 @@ export function wallTimeToInstant(wall: WallTime, timeZone: string): Date {
 }
 
 export function instantToWallTime(instant: Date, timeZone: string): WallTime {
-  const shifted = new Date(Math.floor(instant.getTime() / MINUTE_MS) * MINUTE_MS + offsetAt(instant.getTime(), timeZone));
+  const shifted = new Date(Math.floor((instant.getTime() + offsetAt(instant.getTime(), timeZone)) / MINUTE_MS) * MINUTE_MS);
   const iso = shifted.toISOString();
   return { day: iso.slice(0, 10), time: iso.slice(11, 16) };
 }
