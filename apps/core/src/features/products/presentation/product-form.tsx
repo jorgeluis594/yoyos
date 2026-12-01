@@ -18,7 +18,7 @@ import type { OptionBuffer } from "@core/src/features/products/presentation/opti
 import { applyOptionBuffer } from "@core/src/features/products/presentation/option-buffer";
 import { draftSnapshot, feedbackTargets, hasOptions, salePriceOf, stockTotal, tableConflicts, tierConflict, tiersAtOrAbove, type FeedbackTargets, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
 import { useDiscardGuard } from "@core/src/features/products/presentation/use-discard-guard";
-import { ConfirmDialog } from "@core/src/features/products/presentation/variant-dialogs";
+import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
 import { salePriceBelowTierText, VolumePricesField } from "@core/src/features/products/presentation/volume-prices-panel";
 import { VariantsCard } from "@core/src/features/products/presentation/variants-card";
 

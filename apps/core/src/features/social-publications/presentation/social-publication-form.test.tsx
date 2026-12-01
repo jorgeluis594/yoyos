@@ -295,6 +295,15 @@ describe("SocialPublicationForm", () => {
     expect(document.activeElement).toBe(time);
   });
 
+  test("tells the route when the seller changes the start, and not when the start is left alone", async () => {
+    const onStartChange = vi.fn();
+    await mount({ onStartChange });
+    await type(field("Hora")!, field("Hora")!.value);
+    expect(onStartChange).not.toHaveBeenCalled();
+    await type(field("Hora")!, "08:00");
+    expect(onStartChange).toHaveBeenCalledTimes(1);
+  });
+
   test("shows a notice above the actions with its link, announced", async () => {
     const outcome: SocialPublicationOutcome = { kind: "notice", messageKey: "outcome.alreadyExists", target: "form", link: { kind: "view-publication", publicationId, labelKey: "outcome.viewPublication" } };
     await mount({ outcome });

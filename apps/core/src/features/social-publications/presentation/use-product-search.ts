@@ -70,7 +70,7 @@ export function useProductSearch({ debounceMs = productSearchDebounceMs }: Reado
     setTextState("");
     void load("");
   }, [load]);
-  const close = useCallback(() => { isOpen.current = false; emptyText.current = null; cancel(); }, [cancel]);
+  const close = useCallback(() => { isOpen.current = false; emptyText.current = null; cancel(); setPage({ products: [], total: 0 }); setStatus("idle"); }, [cancel]);
   const setText = useCallback((next: string) => {
     currentText.current = next;
     setTextState(next);

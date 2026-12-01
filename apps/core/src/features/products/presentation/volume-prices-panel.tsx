@@ -10,7 +10,7 @@ import { formatCurrency } from "@core/app/format-currency";
 import type { EditorTier } from "@shared/product-variants";
 import { maxVolumeUnitPrice, volumePriceLimits, type VolumePriceIssue } from "@shared/volume-prices";
 import { checkTierRows, emptyTierRow, tierRowsOf, type TierConflict, type TierRow } from "@core/src/features/products/presentation/product-editor-model";
-import { ConfirmDialog } from "@core/src/features/products/presentation/variant-dialogs";
+import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
 
 /** The hint appears from the first minimum above what the catalog and the chat can ask for. */
 const catalogLimit = 99;
