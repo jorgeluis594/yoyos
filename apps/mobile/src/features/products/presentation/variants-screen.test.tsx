@@ -748,6 +748,22 @@ test("Guardar with a bulk price below a tier marks the collapsed row, announces 
   } finally { scroll.mockRestore(); }
 });
 
+test("expanding the row marked by Guardar shows the price error under Precio de venta and «revisa 1 tramo», not the collapsed text", async () => {
+  const scroll = jest.spyOn(FlatList.prototype, "scrollToIndex").mockImplementation(() => {});
+  try {
+    await bulkPriceBelowTier();
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
+    open("Negro");
+    expect(screen.getAllByText("Debe ser mayor que el precio desde 10 unidades (S/ 8.00).")).toHaveLength(1);
+    expect(screen.queryByText("Precio por debajo de un precio por volumen (S/ 8.00 desde 10 unidades)")).toBeNull();
+    expect(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" })).toBeTruthy();
+    expect(screen.getByText("Precios por volumen · revisa 1 tramo")).toBeTruthy();
+    fireEvent.changeText(screen.getByLabelText("Precio de venta *"), "10");
+    expect(screen.queryByText("Debe ser mayor que el precio desde 10 unidades (S/ 8.00).")).toBeNull();
+    expect(screen.getByRole("link", { name: "Precios por volumen, 1 tramo" })).toBeTruthy();
+  } finally { scroll.mockRestore(); }
+});
+
 test("core's SALE_PRICE_NOT_ABOVE_VOLUME_PRICE marks the same row", async () => {
   mockLoad.mockResolvedValue(ok(withTier()));
   mockSave.mockResolvedValue(err({ code: "VALIDATION_ERROR", message: "x", issues: [{ scope: "variant", variantId: id(40), field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minQuantity: 10, minimum: 8 }] }));

@@ -231,7 +231,7 @@ const VariantRow = memo(function VariantRow({ row, label, removal, saved, error,
     <ThemedText type="smallBold" style={removal ? styles.struck : undefined}>{label}</ThemedText>
     {tags.length ? <ThemedText type="small" themeColor="textSecondary">{tags.join(" · ")}</ThemedText> : null}
     {removal === null ? <ThemedText type="small" themeColor="textSecondary">{row.stock > 0 ? t("catalogStock", { count: row.stock }) : t("catalogSoldOut")}</ThemedText> : null}
-    {error ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{error}</ThemedText> : null}
+    {error && !expanded ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{error}</ThemedText> : null}
     {removal === "self" ? <Button variant="ghost" onPress={() => onUndo(row.ref)}>{t("undo")}</Button> : null}
   </View>;
   return <View style={[styles.card, { borderColor: error ? theme.error : theme.border, backgroundColor: checked ? theme.accent : theme.backgroundElement }]}>
