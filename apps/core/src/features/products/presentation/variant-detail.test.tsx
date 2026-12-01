@@ -245,8 +245,10 @@ test("a sale price at or below a tier sends nothing and marks the price and the 
   expect(plain(container.textContent)).toContain("Debe ser mayor que el precio desde 10 unidades (S/ 40.00).");
   expect(field("Precio de venta").getAttribute("aria-invalid")).toBe("true");
   expect(link().textContent).toBe("Precios por volumen · revisa 1 tramo");
+  expect(container.textContent).toContain("No se guardó: revisa 1 campo marcado.");
   typeInto(field("Precio de venta"), "41");
   expect(link().textContent).toBe("Precios por volumen · 1 tramo");
+  expect(container.textContent).not.toContain("No se guardó");
   click(button("Guardar cambios"));
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ salePrice: 41 }));
 });
@@ -254,4 +256,12 @@ test("a sale price at or below a tier sends nothing and marks the price and the 
 test("core's refusal of a tier marks the link with the number of tiers to review", () => {
   mount({ volumePrices: [{ minQuantity: 10, unitPrice: money(8) }, { minQuantity: 50, unitPrice: money(6) }] }, { outcome: { intent: "update", failed: true, errors: { tiers: 2 } } });
   expect(link().textContent).toBe("Precios por volumen · revisa 2 tramos");
+  expect(container.textContent).not.toContain("No se guardó");
+});
+
+test("core's refusal of a sale price not above a tier marks the price and the link with revisa 1 tramo", () => {
+  mount({ volumePrices: [{ minQuantity: 10, unitPrice: money(8) }] }, { outcome: { intent: "update", failed: true, errors: { salePrice: "Debe ser mayor que el precio desde 10 unidades (S/ 8.00).", tiers: 1 } } });
+  expect(link().textContent).toBe("Precios por volumen · revisa 1 tramo");
+  expect(link().className).toContain("text-destructive");
+  expect(field("Precio de venta").getAttribute("aria-invalid")).toBe("true");
 });

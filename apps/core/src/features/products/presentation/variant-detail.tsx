@@ -192,6 +192,7 @@ export function VariantDetail({ product, variant, productHref, outcome, pending,
           </section>
         </aside>
       </div>
+      {localMark && <Alert variant="destructive"><AlertDescription>{t("volumePrices.reviewFields", { count: 1 })}</AlertDescription></Alert>}
       <div className="flex flex-wrap items-center gap-3 border-t border-border pt-5">
         <Button type="submit" disabled={busy}>{buttonText("update", t("variantDetail.save"), t("variantDetail.saving"))}</Button>
         <Button asChild variant="outline"><Link to={productHref}>{t("variantDetail.cancel")}</Link></Button>

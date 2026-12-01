@@ -98,3 +98,12 @@ test("core's tier issues carry their tier index and add no form-level text", () 
   expect(createErrors(error)).toEqual({});
   expect(feedbackIssues(error)).toEqual([expect.objectContaining({ field: "volumePrices", reason: "DUPLICATE_MIN_QUANTITY", tierIndex: 1 })]);
 });
+
+test("a sale price refusal writes its amount in the shop's currency when the caller knows it", () => {
+  const error = { code: "VALIDATION_ERROR" as const, message: "Invalid", issues: [
+    { scope: "variant" as const, variantId: "v", field: "salePrice" as const, reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE" as const, minimum: 8, minQuantity: 10, message: "x" },
+  ] as const };
+  const expected = "Debe ser mayor que el precio desde 10 unidades (S/\u00a08.00).";
+  expect(saveErrors(error, "es", "PEN")).toEqual({ salePrice: expected });
+  expect(saveFeedback(error, "es", "PEN").issues[0].message).toBe(expected);
+});

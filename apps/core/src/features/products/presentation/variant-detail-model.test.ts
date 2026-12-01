@@ -84,7 +84,7 @@ test("confirms each action with its own text", () => {
 test("a sale price at or below a stored tier says which tier, built from the issue's minQuantity and minimum, not the generic price text", () => {
   const failure = (issues: readonly unknown[]) => ({ success: false as const, error: { code: "VALIDATION_ERROR", message: "Invalid", issues: issues as never } });
   const outcome = outcomeFor("update", failure([{ scope: "variant", variantId: id(20), field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minimum: 8, minQuantity: 10, message: "x" }]), { product: product(), variantId: id(21) });
-  expect(outcome).toEqual({ intent: "update", failed: true, errors: { salePrice: "Debe ser mayor que el precio desde 10 unidades (S/\u00a08.00)." } });
+  expect(outcome).toEqual({ intent: "update", failed: true, errors: { salePrice: "Debe ser mayor que el precio desde 10 unidades (S/\u00a08.00).", tiers: 1 } });
   const portuguese = outcomeFor("update", failure([{ scope: "variant", variantId: id(20), field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minimum: 8, minQuantity: 10, message: "x" }]), { product: product(), variantId: id(21) }, "pt");
   expect(portuguese).toMatchObject({ errors: { salePrice: expect.stringContaining("10 unidades") } });
   expect(outcomeFor("update", failure([{ scope: "variant", variantId: id(20), field: "salePrice", reason: "INVALID_PRICE", minimum: 0.01, maximum: 9, message: "x" }]), { product: product(), variantId: id(21) }))
@@ -100,4 +100,12 @@ test("core's tier issues mark the link with the number of tiers to review and ad
   expect(outcomeFor("update", failure, { product: product(), variantId: id(20) })).toEqual({ intent: "update", failed: true, errors: { tiers: 2 } });
   const tooMany = { success: false as const, error: { code: "VALIDATION_ERROR", message: "Invalid", issues: [{ scope: "variant", variantId: id(20), field: "volumePrices", reason: "TOO_MANY_VOLUME_PRICES", message: "x" }] as never } };
   expect(outcomeFor("update", tooMany, { product: product(), variantId: id(20) })).toEqual({ intent: "update", failed: true, errors: { tiers: 1 } });
+});
+
+test("core's refusal of a sale price not above a tier counts that tier to review, plus any refused tiers", () => {
+  const conflict = { scope: "variant", variantId: id(20), field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minimum: 8, minQuantity: 10, message: "x" };
+  const refused = { scope: "variant", variantId: id(20), field: "volumePrices", reason: "NOT_DECREASING", tierIndex: 0, message: "x" };
+  const run = (issues: unknown[]) => outcomeFor("update", { success: false as const, error: { code: "VALIDATION_ERROR", message: "Invalid", issues: issues as never } }, { product: product(), variantId: id(20) });
+  expect(run([conflict])).toMatchObject({ errors: { tiers: 1 } });
+  expect(run([conflict, refused])).toMatchObject({ errors: { tiers: 2 } });
 });

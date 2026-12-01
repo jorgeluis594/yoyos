@@ -3,6 +3,7 @@ import resources from "@core/app/locales";
 import type { CreateError } from "@core/src/features/products/application/create";
 import type { SaveProductError } from "@core/src/features/products/application/save-product";
 import type { InputError } from "@core/src/features/products/presentation/request-input";
+import { formatCurrency } from "@core/app/format-currency";
 import type { ValidationIssue } from "@core/src/features/products/domain/errors";
 
 const translations = createInstance();
@@ -37,7 +38,7 @@ function field(issue: ValidationIssue): keyof FormErrors | null {
   return "form";
 }
 
-function message(issue: ValidationIssue, language: Language): string {
+function message(issue: ValidationIssue, language: Language, currency?: string): string {
   const t = translations.getFixedT(language, "translation");
   const generic = () => t("productErrors.invalidValue");
   const names = isLabelled(issue.field) ? { label: t(`productErrors.label.${issue.field}`), subject: t(`productErrors.subject.${issue.field}`), field: issue.field } : null;
@@ -57,7 +58,7 @@ function message(issue: ValidationIssue, language: Language): string {
     case "TOO_MANY_PHOTOS": return t("productPhotos.tooMany");
     case "PHOTO_NOT_FOUND": case "DUPLICATE_PHOTO": return t("productPhotos.unusablePhoto");
     case "INVALID_TYPE": return names ? t("productErrors.invalidType", { label: names.label }) : generic();
-    case "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE": return t("volumePrices.salePriceBelowTier", { minQuantity: issue.minQuantity, amount: issue.minimum.toFixed(2) });
+    case "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE": return t("volumePrices.salePriceBelowTier", { minQuantity: issue.minQuantity, amount: currency ? formatCurrency(issue.minimum, currency, language) : issue.minimum.toFixed(2) });
     default: return generic();
   }
 }
@@ -73,16 +74,16 @@ function inputErrors(error: InputError, language: Language): FormErrors {
   return errors;
 }
 
-function validationErrors(error: { issues: readonly [ValidationIssue, ...ValidationIssue[]] }, language: Language): FormErrors {
+function validationErrors(error: { issues: readonly [ValidationIssue, ...ValidationIssue[]] }, language: Language, currency?: string): FormErrors {
   const errors: Record<string, string> = {};
   for (const issue of error.issues) {
     const key = field(issue);
-    if (key) errors[key] = message(issue, language);
+    if (key) errors[key] = message(issue, language, currency);
   }
   return errors;
 }
 
-function translate(error: CreateError | SaveProductError | InputError, language: Language): FormErrors {
+function translate(error: CreateError | SaveProductError | InputError, language: Language, currency?: string): FormErrors {
   const t = translations.getFixedT(language, "translation");
   switch (error.code) {
     case "PRODUCT_NOT_FOUND": return { form: t("productErrors.productNotFound") };
@@ -97,19 +98,20 @@ function translate(error: CreateError | SaveProductError | InputError, language:
     case "INVALID_STORED_DATA": return { form: t("productErrors.invalidStoredData") };
     case "MALFORMED_JSON": return { form: t("productErrors.malformedJson") };
     case "INVALID_INPUT": return inputErrors(error, language);
-    case "VALIDATION_ERROR": return validationErrors(error, language);
+    case "VALIDATION_ERROR": return validationErrors(error, language, currency);
   }
 }
 
-export function createErrors(error: CreateError | InputError, language: Language = "es"): FormErrors {
-  return translate(error, language);
+/** `currency` writes the amounts of a sale price refusal in the shop's money format; without it they are plain numbers. */
+export function createErrors(error: CreateError | InputError, language: Language = "es", currency?: string): FormErrors {
+  return translate(error, language, currency);
 }
 
-export function saveErrors(error: SaveProductError | InputError, language: Language = "es"): FormErrors {
-  return translate(error, language);
+export function saveErrors(error: SaveProductError | InputError, language: Language = "es", currency?: string): FormErrors {
+  return translate(error, language, currency);
 }
 
-function issueText(issue: ValidationIssue, language: Language): string {
+function issueText(issue: ValidationIssue, language: Language, currency?: string): string {
   const t = translations.getFixedT(language, "translation");
   switch (issue.reason) {
     case "DUPLICATE_SKU": return t("productEditor.skuInUse");
@@ -118,7 +120,7 @@ function issueText(issue: ValidationIssue, language: Language): string {
     case "DUPLICATE_COMBINATION": case "DUPLICATE_VARIANT": return t("productEditor.combinationRepeated");
     case "VARIANT_HAS_ORDERS": return t("productEditor.hasOrders");
     case "VARIANT_HAS_STOCK": return t("productEditor.hasStock");
-    case "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE": return message(issue, language);
+    case "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE": return message(issue, language, currency);
     case "INVALID_PRICE": return (issue.scope === "variant" || issue.scope === "newVariant") && issue.field === "salePrice" ? t("productEditor.priceInvalid") : message(issue, language);
     case "INVALID_PRECISION": case "TOO_LONG": return message(issue, language);
     case "TOO_MANY_VARIANTS": return t("productEditor.tooManyVariants", { count: issue.maximum });
@@ -130,10 +132,10 @@ function issueText(issue: ValidationIssue, language: Language): string {
 }
 
 /** The editor's per-option, per-value and per-row messages of a rejected save; empty for every other failure. */
-export function feedbackIssues(error: CreateError | SaveProductError | InputError, language: Language = "es"): readonly FeedbackIssue[] {
+export function feedbackIssues(error: CreateError | SaveProductError | InputError, language: Language = "es", currency?: string): readonly FeedbackIssue[] {
   if (error.code !== "VALIDATION_ERROR") return [];
   return error.issues.map((issue): FeedbackIssue => ({
-    scope: issue.scope, field: issue.field, reason: issue.reason, message: issueText(issue, language),
+    scope: issue.scope, field: issue.field, reason: issue.reason, message: issueText(issue, language, currency),
     ...(issue.scope === "option" && issue.optionId ? { optionId: issue.optionId } : {}),
     ...(issue.scope === "value" && issue.valueId ? { valueId: issue.valueId } : {}),
     ...(issue.scope === "variant" ? { variantId: issue.variantId } : {}),
@@ -143,5 +145,5 @@ export function feedbackIssues(error: CreateError | SaveProductError | InputErro
   }));
 }
 
-export const createFeedback = (error: CreateError | InputError, language: Language = "es"): SaveFeedback => ({ errors: createErrors(error, language), issues: feedbackIssues(error, language) });
-export const saveFeedback = (error: SaveProductError | InputError, language: Language = "es"): SaveFeedback => ({ errors: saveErrors(error, language), issues: feedbackIssues(error, language) });
+export const createFeedback = (error: CreateError | InputError, language: Language = "es", currency?: string): SaveFeedback => ({ errors: createErrors(error, language, currency), issues: feedbackIssues(error, language, currency) });
+export const saveFeedback = (error: SaveProductError | InputError, language: Language = "es", currency?: string): SaveFeedback => ({ errors: saveErrors(error, language, currency), issues: feedbackIssues(error, language, currency) });

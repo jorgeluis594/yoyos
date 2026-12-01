@@ -60,7 +60,7 @@ export function parseVariantAction(text: string): Result<VariantRequest, InputEr
   return ok({ intent, request: parsed.data } as VariantRequest);
 }
 
-/** `tiers`: how many tiers core refused, for the link's «revisa N tramos». */
+/** `tiers`: how many tiers core refused, plus one for a sale price not above a stored tier, for the link's «revisa N tramos». */
 export type VariantErrors = Readonly<{ form?: string; inDoubt?: string; sku?: string; salePrice?: string; purchasePrice?: string; combination?: string; tiers?: number }>;
 export type VariantOutcome =
   | Readonly<{ intent: VariantIntent; saved: string }>
@@ -74,12 +74,13 @@ const text = productText;
 function validation(issues: readonly ValidationIssue[], language: Language, context: Context): VariantErrors {
   const t = text(language);
   const errors: Record<string, unknown> = {};
-  const marked = new Set<number | "all">();
+  const marked = new Set<number | "all" | "conflict">();
   for (const issue of issues) {
     if (issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE") {
       const { minimum, minQuantity } = issue;
       const amount = context.product ? formatCurrency(minimum, context.product.currency, language) : minimum.toFixed(2);
       errors.salePrice ??= t("volumePrices.salePriceBelowTier", { minQuantity, amount });
+      marked.add("conflict");
     } else if (issue.scope === "variant" && issue.field === "volumePrices") {
       marked.add(issue.tierIndex ?? "all");
     } else if (issue.scope === "variant" && (issue.field === "salePrice" || issue.field === "purchasePrice")) {
