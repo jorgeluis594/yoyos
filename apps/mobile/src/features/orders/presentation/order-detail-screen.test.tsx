@@ -1566,3 +1566,50 @@ test("the detail badge reads «Pago parcial · falta S/ 60.00»", async () => {
   await screen.findByText("Total");
   expect(screen.getByLabelText(/^Pago parcial · falta S\/\s*60\.00$/)).toBeTruthy();
 });
+
+describe("an order with a live receipt", () => {
+  const lockText = "Este pedido tiene boleta o factura; los productos ya no se pueden cambiar.";
+  test("hides Editar productos and shows the receipt note when the order has a live receipt", async () => {
+    mockOrder = { ...editableOrder(), receiptLock: { status: "issued" } };
+    const screen = render(<OrderDetailScreen />);
+    expect(await screen.findByText(lockText)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Editar productos" })).toBeNull();
+  });
+  test("a shipped order shows its own note instead of the receipt note", async () => {
+    mockOrder = { ...editableOrder(), receiptLock: { status: "issued" }, deliveryStatus: "shipped", shippedAt: "2026-09-29T13:00:00.000Z" };
+    const screen = render(<OrderDetailScreen />);
+    expect(await screen.findByText("El pedido ya se envió; los productos ya no se pueden cambiar.")).toBeTruthy();
+    expect(screen.queryByText(lockText)).toBeNull();
+  });
+  test.each([
+    ["issued", "Este pedido tiene boleta o factura. Cancelarlo no la anula: anúlala en Factpro."],
+    ["in_doubt", "Este pedido tiene boleta o factura sin confirmar. Cancelarlo no la anula: revísala en Factpro y anúlala si se emitió."],
+  ] as const)("the cancel confirmation says the receipt is not voided, with the in-doubt variant (%s)", async (status, line) => {
+    mockOrder = { ...pendingCancellationOrder(), receiptLock: { status } };
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const screen = render(<OrderDetailScreen />);
+    await screen.findByText("Orden activa");
+    fireEvent.press(screen.getByRole("button", { name: "Cancelar pedido" }));
+    expect(alert.mock.calls.at(-1)?.[1]).toContain(line);
+    alert.mockRestore();
+  });
+  test("without a receipt the cancel confirmation has no receipt line", async () => {
+    pendingCancellationOrder();
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const screen = render(<OrderDetailScreen />);
+    await screen.findByText("Orden activa");
+    fireEvent.press(screen.getByRole("button", { name: "Cancelar pedido" }));
+    expect(alert.mock.calls.at(-1)?.[1]).not.toContain("Factpro");
+    alert.mockRestore();
+  });
+  test("a save refused with ORDER_HAS_RECEIPT shows the lock text and reloads the order", async () => {
+    mockEditItems.mockResolvedValue({ success: false, error: { code: "ORDER_HAS_RECEIPT", message: "locked" } });
+    const screen = await startEditing();
+    fireEvent.press(screen.getByRole("button", { name: "Disminuir cantidad de Polo básico" }));
+    mockOrder = { ...editableOrder(), receiptLock: { status: "issued" } };
+    fireEvent.press(screen.getByRole("button", { name: "Guardar cambios" }));
+    expect(await screen.findByText(lockText)).toBeTruthy();
+    expect(screen.queryByLabelText("Cantidad de Polo básico")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Editar productos" })).toBeNull();
+  });
+});
