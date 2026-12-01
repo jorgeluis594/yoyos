@@ -8,16 +8,31 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { dispatchDateSchema, newOrderCustomerSchema, type NewOrderCustomer } from "@shared/contracts/orders";
 import { normalizeDecimalInput } from "@mobile/shared/decimal-input";
+import { resolveLineUnitPrice, type VariantPricing } from "@shared/volume-prices";
 
 export type OrderDraftItem = Readonly<{
   variantId: string;
   productName: string;
   variantAttributes: Readonly<Record<string, string>>;
   sku: string | null;
+  /** The unit price for `quantity`: the tier price when the variant has tiers (an estimate, core decides). */
   shownUnitPrice: Money;
+  /** What the variant costs now; with it, a quantity change shows the resolved unit price. */
+  pricing?: VariantPricing;
   shownStock: number;
   quantity: number;
 }>;
+
+/** The picker's variant as pricing: sale price and tiers, in the product's currency. */
+export function catalogVariantPricing(currency: Money["currency"], variant: Readonly<{ price: number; volumePrices: readonly Readonly<{ minQuantity: number; unitPrice: number }>[] }>): VariantPricing {
+  return { salePrice: { amount: variant.price, currency },
+    volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: { amount: tier.unitPrice, currency } })) };
+}
+
+/** A new draft line for `quantity`, priced by the volume price rule. */
+export function newDraftItem(base: Omit<OrderDraftItem, "shownUnitPrice" | "pricing">, pricing: VariantPricing): OrderDraftItem {
+  return { ...base, pricing, shownUnitPrice: resolveLineUnitPrice({ kind: "new", pricing }, base.quantity) };
+}
 
 export type DraftPayment = Readonly<{ paymentId: string; amount: string; method: "digital_wallet" | "bank_transfer"; walletProvider?: WalletProvider; deductStockIfPartial: boolean }>;
 export type DraftCustomer = NewOrderCustomer;
@@ -138,7 +153,8 @@ export function addDraftItem(draft: OrderDraft, item: OrderDraftItem, newId: () 
 
 export function changeDraftQuantity(draft: OrderDraft, variantId: string, quantity: number): Result<OrderDraft, CartError> {
   if (draft.kind === "empty" || !draft.items.some((item) => item.variantId === variantId)) return invalid();
-  const items = draft.items.map((item) => item.variantId === variantId ? { ...item, quantity } : item);
+  const items = draft.items.map((item) => item.variantId !== variantId ? item
+    : { ...item, quantity, ...(item.pricing && Number.isSafeInteger(quantity) && quantity >= 1 ? { shownUnitPrice: resolveLineUnitPrice({ kind: "new", pricing: item.pricing }, quantity) } : {}) });
   const [first, ...rest] = items;
   const next: OrderDraft = { ...draft, items: [first, ...rest] };
   return prepareOrder({ ...next, payments: undefined, ratedDelivery: undefined, deliverImmediately: undefined, shipImmediately: undefined }).success ? ok(next) : invalid();

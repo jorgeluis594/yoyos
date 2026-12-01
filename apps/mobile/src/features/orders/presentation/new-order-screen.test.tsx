@@ -23,6 +23,7 @@ let mockNextId = 3;
 let mockDiscardVersion = 0;
 let mockOffline = false;
 let mockStock = 3;
+let mockTiers: { minQuantity: number; unitPrice: number }[] = [];
 const mockSetDirty = jest.fn((value: boolean) => { mockDirty = value; });
 const mockDispatch = jest.fn();
 const mockUsePreventRemove = jest.fn();
@@ -41,7 +42,7 @@ jest.mock("@mobile/features/orders/composition", () => ({ orders: {
   loadPendingOrderReview: (...args: unknown[]) => mockLoadReview(...args),
   reviewPendingOrder: (...args: unknown[]) => mockReviewOrder(...args),
   searchOrderCatalog: async () => ({ success: true, data: [{ id: mockId(4), name: "Camisa", currency: "PEN",
-    variants: [{ id: mockId(2), attributes: { Talla: "M" }, sku: "CAM-M", price: 10, stock: mockStock }] }] }),
+    variants: [{ id: mockId(2), attributes: { Talla: "M" }, sku: "CAM-M", price: 10, stock: mockStock, volumePrices: mockTiers }] }] }),
   completeOrder: (...args: unknown[]) => mockCompleteOrder(...args),
 } }));
 jest.mock("@mobile/features/delivery-settings/composition", () => ({ deliverySettings: {
@@ -183,7 +184,7 @@ test("delivered status explains missing payment and allows saving with a payment
 });
 beforeEach(() => { jest.clearAllMocks(); mockQuotation.mockReset(); mockSettingsGet.mockReset();
   mockQuotation.mockResolvedValue(ok(quotation));
-  mockSettingsGet.mockResolvedValue(ok({ version: 1, home: { enabled: true }, store: { enabled: false, pickupPoint: null }, agency: { enabled: false }, couriers: [] })); mockNextId = 3; mockCountry = "PE"; mockDirty = false; mockDiscardVersion = 0; mockOffline = false; mockPending = ok([]); mockStock = 3; });
+  mockSettingsGet.mockResolvedValue(ok({ version: 1, home: { enabled: true }, store: { enabled: false, pickupPoint: null }, agency: { enabled: false }, couriers: [] })); mockNextId = 3; mockCountry = "PE"; mockDirty = false; mockDiscardVersion = 0; mockOffline = false; mockPending = ok([]); mockStock = 3; mockTiers = []; });
 
 async function reviewWithQuantity(stock: number, quantity: number) {
   mockStock = stock;
@@ -795,4 +796,14 @@ test("a sale paid in full with shipping keeps the initial paid and estimated bal
   expect(screen.getByText("Pagos ingresados")).toBeTruthy();
   expect(screen.getByText("Saldo referencial")).toBeTruthy();
   expect(screen.getAllByText(/S\/\s*18\.00/).length).toBeGreaterThan(0);
+});
+
+test("a line of 12 shows 8.00 and 96.00; 9 shows 10.00 and 90.00", async () => {
+  mockTiers = [{ minQuantity: 10, unitPrice: 8 }];
+  const screen = await reviewWithQuantity(20, 9);
+  expect(screen.getByText(/S\/\s?10\.00 × 9/)).toBeTruthy();
+  for (let count = 9; count < 12; count++) fireEvent.press(screen.getByRole("button", { name: "+" }));
+  expect(screen.getByText(/S\/\s?8\.00 × 12/)).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "Continuar" }));
+  expect(screen.getAllByText(/96\.00/).length).toBeGreaterThan(0);
 });
