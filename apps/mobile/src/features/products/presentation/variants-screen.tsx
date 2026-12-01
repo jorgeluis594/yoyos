@@ -22,6 +22,8 @@ import { editorSummary } from "./product-editor-summary";
 import { formEdges } from "./form-edges";
 import { ProductTopBar } from "./product-top-bar";
 import { useProductEditor } from "./product-editor-state";
+import { sameTiers } from "./variant-fields";
+import { productPath } from "./product-routes";
 import { announceFocus, formOf, NewVariantEditor, sameForm, VariantRowEditor, type VariantForm } from "./variant-row-editor";
 import { useProductDraft } from "./draft-guard";
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
@@ -68,10 +70,15 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
   const buttons = useRef<Record<string, View | null>>({});
   const register = useCallback((ref: string, node: View | null) => { buttons.current[ref] = node; }, []);
   const product = editor.detail?.id === productId ? editor.detail : null;
+  const tiersOf = (row: EditorRow) => editor.rowTiers[row.ref] ?? row.volumePrices;
+  const tiersPending = (row: EditorRow) => !sameTiers(tiersOf(row), row.volumePrices);
   const expandedRow = rows.find((row) => row.ref === expanded);
   const typedFor = (row: EditorRow) => typed[row.ref] !== undefined && !sameForm(typed[row.ref], formOf(row));
-  const inlineDirty = expandedRow !== undefined && typedFor(expandedRow);
-  const dropTyped = (ref: string) => setTyped(({ [ref]: _dropped, ...rest }) => rest);
+  const inlineDirty = expandedRow !== undefined && (typedFor(expandedRow) || tiersPending(expandedRow));
+  const dropTyped = (ref: string) => { setTyped(({ [ref]: _dropped, ...rest }) => rest); editor.setRowTiers(ref, null); };
+  const openTiers = (row: EditorRow) => router.push({ pathname: productPath(productId, "volume-prices"), params: {
+    ...(productId ? { productId } : {}), target: row.ref, scope: "row", salePrice: (typed[row.ref] ?? formOf(row)).salePrice,
+  } });
   const discardAsk = (then: () => void) => showConfirmation({ title: t("discardChanges"), description: t("discardDescription"), confirmLabel: t("discard"), cancelLabel: t("keepEditing"), destructive: true, onConfirm: then });
   const collapse = () => {
     const ref = expanded;
@@ -124,13 +131,14 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
     return <VariantRow row={row} label={rowLabel(draft, row) || t("numberedVariant", { count: 1 })} removal={removalOf(draft, row)} saved={draft.saved}
       error={editor.errors.rows[row.ref]} checked={selection.includes(row.ref)} expanded={open} locked={busy} price={price(row)}
       register={register} onToggle={onToggle} onCheck={onCheck} onUndo={onUndo}>
-      {open && row.id === null ? <NewVariantEditor row={row} form={typed[row.ref] ?? formOf(row)} onChange={(form) => setTyped((current) => ({ ...current, [row.ref]: form }))}
+      {open && row.id === null ? <NewVariantEditor row={row} form={typed[row.ref] ?? formOf(row)} tiers={tiersOf(row)} onOpenTiers={() => openTiers(row)} onChange={(form) => setTyped((current) => ({ ...current, [row.ref]: form }))}
         onApply={(values) => { set(setRow(draft, row.ref, values)); collapse(); }}
-        onCancel={() => { if (typedFor(row)) discardAsk(collapse); else collapse(); }}
+        onCancel={() => { if (typedFor(row) || tiersPending(row)) discardAsk(collapse); else collapse(); }}
         onRemove={() => removeNew(row)} /> : null}
       {open && row.id !== null && row.original !== null && product !== null ? <VariantRowEditor product={product} row={{ ...row, id: row.id, original: row.original }} form={typed[row.ref] ?? formOf(row)}
-        onChange={(form) => setTyped((current) => ({ ...current, [row.ref]: form }))} typed={typedFor(row)} pendingEdits={editor.dirty || productDirty}
-        onBusy={setBusy} onCancel={() => { if (typedFor(row)) discardAsk(collapse); else collapse(); }} onSaved={() => dropTyped(row.ref)}
+        tiers={tiersOf(row)} onOpenTiers={() => openTiers(row)}
+        onChange={(form) => setTyped((current) => ({ ...current, [row.ref]: form }))} typed={typedFor(row) || tiersPending(row)} pendingEdits={editor.dirty || productDirty}
+        onBusy={setBusy} onCancel={() => { if (typedFor(row) || tiersPending(row)) discardAsk(collapse); else collapse(); }} onSaved={() => dropTyped(row.ref)}
         onDeleted={() => { dropTyped(row.ref); setExpanded(null); setDeleted(true); editor.setSelection(selection.filter((ref) => ref !== row.ref)); }} onReload={() => { editor.requestReload(); router.back(); }} /> : null}
     </VariantRow>;
   };
@@ -172,7 +180,7 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
     <ProductTopBar title={t("variants")} onClose={() => router.back()} back />
     {deleted ? <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.pinned}>{t("variantDeleted")}</ThemedText> : null}
     <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-    <FlatList data={rows} keyExtractor={(row) => row.ref} renderItem={renderRow} extraData={[expanded, typed, busy, selection, editor.errors, editor.dirty, productDirty]}
+    <FlatList data={rows} keyExtractor={(row) => row.ref} renderItem={renderRow} extraData={[expanded, typed, editor.rowTiers, busy, selection, editor.errors, editor.dirty, productDirty]}
       ListHeaderComponent={header} ListFooterComponent={footer} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" />
     </KeyboardAvoidingView>
     {selection.length > 0 ? <View style={[styles.bar, { backgroundColor: theme.backgroundElement, borderTopColor: theme.border }]}>

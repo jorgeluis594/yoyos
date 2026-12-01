@@ -459,3 +459,39 @@ test("a published variant answer keeps a pending product rename and the editor d
   expect(screen.getByLabelText("Nombre *").props.value).toBe("Camisa editada");
   expect(editor.draft).toBe(draft);
 });
+
+// Volume prices of a saved product without options (T8)
+const withTiers = { ...product, variants: [{ ...product.variants[0], volumePrices: [{ minQuantity: 10, unitPrice: { amount: 15, currency: "PEN" } }, { minQuantity: 50, unitPrice: { amount: 12, currency: "PEN" } }] }] };
+
+test("a saved product without options shows its tiers on the link and opens the screen on its variant with the typed price", async () => {
+  mockLoadProduct.mockResolvedValue(ok(withTiers));
+  renderScreen();
+  fireEvent.changeText(await screen.findByLabelText(/Precio de venta/), "25");
+  expect(screen.getByRole("link", { name: "Precios por volumen, 2 tramos" })).toBeTruthy();
+  fireEvent.press(screen.getByRole("link", { name: "Precios por volumen, 2 tramos" }));
+  expect(mockPush).toHaveBeenCalledWith({ pathname: "/products/[productId]/volume-prices", params: { productId, target: expect.any(String), salePrice: "25" } });
+});
+
+test("saving with a sale price at or below a tier sends nothing and marks the price and the link", async () => {
+  mockLoadProduct.mockResolvedValue(ok(withTiers));
+  renderScreen();
+  fireEvent.changeText(await screen.findByLabelText(/Precio de venta/), "15");
+  await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
+  expect(mockSaveProduct).not.toHaveBeenCalled();
+  expect(screen.getByText("Debe ser mayor que el precio desde 10 unidades (S/ 15.00).")).toBeTruthy();
+  expect(screen.getByText("Precios por volumen · revisa 1 tramo")).toBeTruthy();
+});
+
+test("changing only the tiers makes the product form dirty and the save sends them", async () => {
+  mockLoadProduct.mockResolvedValue(ok(product));
+  mockSaveProduct.mockResolvedValue(ok({ product, catalogEmptied: false }));
+  let editor!: ReturnType<typeof useProductEditor>;
+  const Capture = () => { editor = useProductEditor(); return null; };
+  render(<ProductEditorProvider><ProductManagementScreen /><Capture /></ProductEditorProvider>);
+  await screen.findByLabelText("Nombre *");
+  act(() => editor.setDraft({ ...editor.draft!, rows: editor.draft!.rows.map((row) => ({ ...row, volumePrices: [{ minQuantity: 10, unitPrice: 15 }] })) }));
+  expect(mockGuard).toHaveBeenLastCalledWith(true);
+  expect(screen.getByRole("link", { name: "Precios por volumen, 1 tramo" })).toBeTruthy();
+  await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
+  expect(mockSaveProduct.mock.calls[0][0].draft.rows[0].volumePrices).toEqual([{ minQuantity: 10, unitPrice: 15 }]);
+});

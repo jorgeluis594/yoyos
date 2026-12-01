@@ -576,3 +576,83 @@ test("an invalid price on a saved row is flagged on leaving the field and disabl
   expect(screen.queryByText("Ingresa un precio mayor que cero, con hasta dos decimales.")).toBeNull();
   expect(screen.getByRole("button", { name: "Guardar variante" }).props.accessibilityState.disabled).toBe(false);
 });
+
+// Volume prices of the expanded rows (T8)
+const priceField = () => screen.getByLabelText("Precio de venta *") as unknown as { props: { value: string } };
+const pendingTiers = (ref: string, tiers: { minQuantity: number; unitPrice: number }[]) => act(() => mockEditor.setRowTiers(ref, tiers));
+
+test("the link under Precio de venta of a saved row opens the volume prices screen with the row and its typed price", () => {
+  const draft = savedProduct();
+  renderSaved(draft);
+  open("S / Negro");
+  expect(screen.getByRole("link", { name: "Agregar precios por volumen" })).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText("Precio de venta *"), "45");
+  fireEvent.press(screen.getByRole("link", { name: "Agregar precios por volumen" }));
+  expect(mockPush).toHaveBeenCalledWith({ pathname: "/products/[productId]/volume-prices", params: { productId, target: draft.rows[0].ref, scope: "row", salePrice: "45" } });
+});
+
+test("returning from the volume prices screen leaves the same row expanded with its typed price and the link updated", () => {
+  const draft = savedProduct();
+  renderSaved(draft);
+  open("S / Negro");
+  fireEvent.changeText(screen.getByLabelText("Precio de venta *"), "45");
+  pendingTiers(draft.rows[0].ref, [{ minQuantity: 10, unitPrice: 30 }]);
+  expect(screen.getByRole("button", { name: "Editar S / Negro" }).props.accessibilityState.expanded).toBe(true);
+  expect(priceField().props.value).toBe("45");
+  expect(screen.getByRole("link", { name: "Precios por volumen, 1 tramo" })).toBeTruthy();
+});
+
+test("changing only the tiers enables Guardar variante, sends only the tiers and collapsing asks to discard", async () => {
+  const draft = savedProduct();
+  mockUpdate.mockResolvedValue(answered(draft, 0, { volumePrices: [{ minQuantity: 10, unitPrice: { amount: 30, currency: "PEN" } }] }));
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    renderSaved(draft);
+    open("S / Negro");
+    expect(screen.getByRole("button", { name: "Guardar variante" }).props.accessibilityState.disabled).toBe(true);
+    pendingTiers(draft.rows[0].ref, [{ minQuantity: 10, unitPrice: 30 }]);
+    expect(screen.getByRole("button", { name: "Guardar variante" }).props.accessibilityState.disabled).toBe(false);
+    fireEvent.press(screen.getByRole("button", { name: "Cancelar" }));
+    expect(alert).toHaveBeenCalledWith("¿Descartar cambios?", "Se perderán los cambios que no guardaste.", expect.anything(), expect.anything());
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar variante" })));
+    expect(mockUpdate).toHaveBeenCalledWith(productId, id(100), { volumePrices: [{ minQuantity: 10, unitPrice: 30 }] });
+    expect(await screen.findByText("Variante guardada.")).toBeTruthy();
+    expect(mockEditor.rowTiers).toEqual({});
+    expect(mockEditor.draft!.rows[0].volumePrices).toEqual([{ minQuantity: 10, unitPrice: 30 }]);
+  } finally { alert.mockRestore(); }
+});
+
+test("a price not above a tier is refused before sending, under Precio de venta", async () => {
+  const draft = savedProduct();
+  renderSaved(draft);
+  open("S / Negro");
+  pendingTiers(draft.rows[0].ref, [{ minQuantity: 10, unitPrice: 30 }]);
+  fireEvent.changeText(screen.getByLabelText("Precio de venta *"), "30");
+  await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar variante" })));
+  expect(mockUpdate).not.toHaveBeenCalled();
+  expect(screen.getByText("Debe ser mayor que el precio desde 10 unidades (S/ 30.00).")).toBeTruthy();
+});
+
+test("core refusing the sale price because of a tier shows the tier it named under Precio de venta", async () => {
+  mockUpdate.mockResolvedValue(err({ code: "VALIDATION_ERROR", message: "x", issues: [{ field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minQuantity: 10, minimum: 8 }] }));
+  renderSaved();
+  open("S / Negro");
+  fireEvent.changeText(screen.getByLabelText("Precio de venta *"), "7");
+  await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar variante" })));
+  expect(await screen.findByText("Debe ser mayor que el precio desde 10 unidades (S/ 8.00).")).toBeTruthy();
+});
+
+test("Aplicar of a «Nueva» row refuses a price below its tier and applies the tiers with the row", () => {
+  const draft = polo();
+  renderSaved(draft, detailOf(draft));
+  open("S / Negro");
+  pendingTiers(draft.rows[0].ref, [{ minQuantity: 10, unitPrice: 30 }]);
+  fireEvent.changeText(screen.getByLabelText("Precio de venta *"), "25");
+  fireEvent.press(screen.getByRole("button", { name: "Aplicar" }));
+  expect(screen.getByText("Debe ser mayor que el precio desde 10 unidades (S/ 30.00).")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Aplicar" })).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText("Precio de venta *"), "40");
+  fireEvent.press(screen.getByRole("button", { name: "Aplicar" }));
+  expect(mockEditor.draft!.rows[0].volumePrices).toEqual([{ minQuantity: 10, unitPrice: 30 }]);
+  expect(mockEditor.rowTiers).toEqual({});
+});

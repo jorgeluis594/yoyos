@@ -1,12 +1,11 @@
 /** @jsxImportSource react */
 // Preserve native Pressable style callbacks outside NativeWind interop.
 import { useRef, useState } from "react";
-import { AccessibilityInfo, ScrollView, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
 import { useTranslation } from "react-i18next";
 import { SymbolView } from "expo-symbols";
-import { Pressable } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { EditorDraft, EditorTier } from "@shared/product-variants";
 import { checkVolumePrices, volumePriceLimits, type VolumePriceRow } from "@shared/volume-prices";
