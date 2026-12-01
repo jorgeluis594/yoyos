@@ -78,7 +78,9 @@ const transient = (status: number) => status === 429 || status >= 500;
 
 type Expected = Readonly<{ series: Series; number: ReceiptNumber }>;
 const duplicatePattern = /duplicad|ya existe|already exist|duplicate/i;
-const notFoundPattern = /no\s+(se\s+)?(encontr|existe|hall)|not\s+found|no\s+registrad/i;
+const missing = "(no\\s+(se\\s+)?(encontr|existe|hall|registrad)|not\\s+found)";
+/** A «not found» about the document itself: «El RUC del cliente no existe» or «Token not found» must not read as one. */
+const notFoundPattern = new RegExp(`(documento|comprobante|document)[^.]{0,60}${missing}|${missing}[^.]{0,30}(documento|comprobante|document)`, "i");
 
 /** True when the issue answer is an `exito: false` the gateway must probe with `GET /empresas` before classifying it. */
 export function sendNeedsProbe(transport: FactproTransport): boolean {
@@ -90,7 +92,8 @@ function unknownOfTransport(transport: Exclude<FactproTransport, { kind: "http" 
   return { outcome: "unknown", stage: transport.kind === "timeout" ? "deadline" : "connection_cut" };
 }
 
-export function classifySend(transport: FactproTransport, expected: Expected, probe?: EmpresasProbe): SendClassification {
+/** `probe` is the `GET /empresas` result when `sendNeedsProbe` asked for one, and `null` when it did not apply. */
+export function classifySend(transport: FactproTransport, expected: Expected, probe: EmpresasProbe | null): SendClassification {
   if (transport.kind === "network_error" && transport.beforeWrite) return { outcome: "not_reached" };
   if (transport.kind !== "http") return unknownOfTransport(transport);
   if (authRefused(transport.status)) return { outcome: "token_refused" };

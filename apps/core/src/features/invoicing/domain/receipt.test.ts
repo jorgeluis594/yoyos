@@ -55,6 +55,12 @@ describe("receipt state machine", () => {
     expect(next).toMatchObject({ status: "issued", sunat: voided, nextCheckAt: null });
     expect(lockFor(next)).toEqual({ status: "issued" });
   });
+  test("SUNAT rejects only an issued receipt whose SUNAT answer is pending", () => {
+    for (const sunat of [accepted, { kind: "voided", code: "11", description: "ANULADO" } as SunatAnswer]) {
+      const settled = ok(applySunatAnswer(issued(), sunat, at(20 * minute))).receipt;
+      expect(reject(settled, { reason: "sunat_rejected", providerMessage: "x" }, at(30 * minute))).toMatchObject({ success: false });
+    }
+  });
   test("a rejected receipt accepts no transition", () => {
     const rejected = ok(reject(pending(), { reason: "provider_rejected", providerMessage: "x" }, at(1000))).receipt;
     expect(isLive(rejected)).toBe(false);

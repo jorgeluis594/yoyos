@@ -10,15 +10,15 @@ const http = (status: number, body: string): FactproTransport => ({ kind: "http"
 
 describe("factpro-response", () => {
   test("reads exito, data and archivos of a v3 success into the provider record", () => {
-    expect(classifySend(http(200, success("B001-124")), sent)).toEqual({
+    expect(classifySend(http(200, success("B001-124")), sent, null)).toEqual({
       outcome: "issued", tipoEstado: "01", description: "REGISTRADO",
       provider: { filename: "20601234567-03-B001-124", hash: "abc=", qr: "qr", amountInWords: "OCHENTA Y NUEVE CON 00/100 SOLES", files: { pdf: "https://f/p.pdf", xml: "https://f/x.xml", cdr: null } } });
   });
   test("accepts a success whose data.numero is B001-124 for series B001 and number 124", () => {
-    expect(classifySend(http(200, success(" b001-124 ")), sent).outcome).toBe("issued");
+    expect(classifySend(http(200, success(" b001-124 ")), sent, null).outcome).toBe("issued");
   });
   test("classifies a success whose data.numero is B001-125 for a sent B001-124 as unknown with stage number_mismatch", () => {
-    for (const numero of ["B001-125", "124", "F001-124"]) expect(classifySend(http(200, success(numero)), sent)).toEqual({ outcome: "unknown", stage: "number_mismatch" });
+    for (const numero of ["B001-125", "124", "F001-124"]) expect(classifySend(http(200, success(numero)), sent, null)).toEqual({ outcome: "unknown", stage: "number_mismatch" });
   });
   test("reads a rejection whose mensaje is null", () => {
     expect(parseFactproAnswer(JSON.stringify({ exito: false, mensaje: null }))).toEqual({ kind: "failure", message: null });
@@ -29,8 +29,14 @@ describe("factpro-response", () => {
       .toEqual({ outcome: "rejected", reason: "duplicate_number", providerMessage: "El documento B001-124 ya existe (duplicado)" });
   });
   test("classifies 401 and 403 as a refused token", () => {
-    expect(classifySend(http(401, "{}"), sent)).toEqual({ outcome: "token_refused" });
-    expect(classifySend(http(403, "no"), sent)).toEqual({ outcome: "token_refused" });
+    expect(classifySend(http(401, "{}"), sent, null)).toEqual({ outcome: "token_refused" });
+    expect(classifySend(http(403, "no"), sent, null)).toEqual({ outcome: "token_refused" });
+  });
+  test("a not-found message about something other than the document is not a missing document", () => {
+    for (const mensaje of ["El RUC del cliente no existe", "Token not found", "Serie no existe"]) {
+      expect(classifyLookup(http(200, JSON.stringify({ exito: false, mensaje })), sent)).toEqual({ outcome: "unknown", stage: "unreadable_body" });
+    }
+    expect(classifyLookup(http(200, JSON.stringify({ exito: false, mensaje: "No se encontró el documento B001-124" })), sent)).toEqual({ outcome: "not_found" });
   });
   test("classifies exito false as a refused token when the empresas probe fails authentication", () => {
     const failure = http(200, JSON.stringify({ exito: false, mensaje: "Token inválido" }));
@@ -50,18 +56,18 @@ describe("factpro-response", () => {
     expect(sendNeedsProbe({ kind: "timeout" })).toBe(false);
   });
   test("classifies a 5xx, a 429 and a non-JSON body as unknown", () => {
-    expect(classifySend(http(502, "<html>"), sent)).toEqual({ outcome: "unknown", stage: "http_status" });
-    expect(classifySend(http(429, "{}"), sent)).toEqual({ outcome: "unknown", stage: "http_status" });
-    expect(classifySend(http(200, "<html>ok</html>"), sent)).toEqual({ outcome: "unknown", stage: "unreadable_body" });
-    expect(classifySend(http(200, JSON.stringify({ exito: true, data: {} })), sent)).toEqual({ outcome: "unknown", stage: "unreadable_body" });
-    expect(classifySend(http(200, success("B001-124", { extra: 1 })), sent)).toEqual({ outcome: "unknown", stage: "unreadable_body" });
+    expect(classifySend(http(502, "<html>"), sent, null)).toEqual({ outcome: "unknown", stage: "http_status" });
+    expect(classifySend(http(429, "{}"), sent, null)).toEqual({ outcome: "unknown", stage: "http_status" });
+    expect(classifySend(http(200, "<html>ok</html>"), sent, null)).toEqual({ outcome: "unknown", stage: "unreadable_body" });
+    expect(classifySend(http(200, JSON.stringify({ exito: true, data: {} })), sent, null)).toEqual({ outcome: "unknown", stage: "unreadable_body" });
+    expect(classifySend(http(200, success("B001-124", { extra: 1 })), sent, null)).toEqual({ outcome: "unknown", stage: "unreadable_body" });
   });
   test("a deadline or a connection cut after writing is unknown", () => {
-    expect(classifySend({ kind: "timeout" }, sent)).toEqual({ outcome: "unknown", stage: "deadline" });
-    expect(classifySend({ kind: "network_error", code: "ECONNRESET", beforeWrite: false }, sent)).toEqual({ outcome: "unknown", stage: "connection_cut" });
+    expect(classifySend({ kind: "timeout" }, sent, null)).toEqual({ outcome: "unknown", stage: "deadline" });
+    expect(classifySend({ kind: "network_error", code: "ECONNRESET", beforeWrite: false }, sent, null)).toEqual({ outcome: "unknown", stage: "connection_cut" });
   });
   test("classifies a connection refused before writing as not reached", () => {
-    expect(classifySend({ kind: "network_error", code: "ECONNREFUSED", beforeWrite: true }, sent)).toEqual({ outcome: "not_reached" });
+    expect(classifySend({ kind: "network_error", code: "ECONNREFUSED", beforeWrite: true }, sent, null)).toEqual({ outcome: "not_reached" });
   });
   test("reads a consulta answer for F001-2 as found with its tipo_estado", () => {
     const body = success("F001-2", { tipo_estado: "05", descripcion_estado: "ACEPTADO" });

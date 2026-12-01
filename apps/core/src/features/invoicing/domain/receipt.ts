@@ -161,7 +161,7 @@ export function issue(receipt: Receipt, input: Readonly<{ provider: ProviderReco
 /** pending or unconfirmed becomes rejected, or an issued receipt that SUNAT rejected (`sunat_rejected`, which keeps the provider record). */
 export function reject(receipt: Receipt, input: Readonly<{ reason: RejectionReason; providerMessage: string | null; provider?: ProviderRecord | null }>, now: Date): Result<ReceiptTransition, ReceiptTransitionError> {
   if (receipt.status === "rejected") return invalid("A rejected receipt accepts no transition");
-  if (receipt.status === "issued" && input.reason !== "sunat_rejected") return invalid("An issued receipt can only be rejected by SUNAT");
+  if (receipt.status === "issued" && (input.reason !== "sunat_rejected" || receipt.sunat.kind !== "pending")) return invalid("Only an issued receipt with SUNAT pending can be rejected by SUNAT");
   const provider = input.provider ?? (receipt.status === "issued" ? receipt.provider : null);
   return transition({ ...baseOf(receipt), status: "rejected", rejectedAt: now, reason: input.reason, providerMessage: input.providerMessage, provider });
 }
