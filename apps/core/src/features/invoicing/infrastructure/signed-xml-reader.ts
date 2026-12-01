@@ -2,7 +2,7 @@ import { XMLParser } from "fast-xml-parser";
 import { err, ok } from "@shared/functional";
 import type { Money } from "@shared/money";
 import type { Result } from "@shared/result";
-import type { SignedXmlRead, XmlInvalid } from "@core/src/features/invoicing/domain/signed-xml";
+import { decodeSignedXml, type SignedXmlRead, type XmlInvalid } from "@core/src/features/invoicing/domain/signed-xml";
 
 const parser = new XMLParser({ ignoreAttributes: true, parseTagValue: false, trimValues: true, processEntities: false });
 const invalid = (message: string): Result<never, XmlInvalid> => err({ code: "XML_INVALID", message });
@@ -30,7 +30,9 @@ function igvTaxTotal(invoice: Node): unknown {
  * Line-level `cac:InvoiceLine` amounts are never read. The body is never executed or resolved: entities are left as text.
  */
 export function readSignedXml(bytes: Uint8Array): Result<SignedXmlRead, XmlInvalid> {
-  const xml = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  const decoded = decodeSignedXml(bytes);
+  if (!decoded.success) return decoded;
+  const xml = decoded.data;
   let parsed: unknown;
   try { parsed = parser.parse(xml); } catch { return invalid("The body is not XML"); }
   const invoice = isNode(parsed) ? parsed["Invoice"] ?? parsed["CreditNote"] ?? parsed["DebitNote"] : undefined;

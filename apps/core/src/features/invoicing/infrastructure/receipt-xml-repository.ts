@@ -15,7 +15,7 @@ function failure(operation: string, companyId: string, cause: unknown): Result<n
 
 /**
  * The XML is a fiscal record: inserted once and never replaced. In one short transaction the copy is inserted (`ON CONFLICT DO NOTHING`) and, only when it
- * was inserted, the receipt takes its `xmlStoredAt`, amounts check, reconciled base and IGV and the next check.
+ * was inserted, the receipt takes its `xmlStoredAt`, amounts check and reconciled base and IGV. The next check is written only if the receipt is still issued with the SUNAT answer it was computed from.
  */
 export async function saveReceiptXml(stored: Readonly<{ receipt: IssuedReceipt; xml: string; sha256: string; byteSize: number; fetchedAt: Date }>): Promise<Result<null, PersistenceUnavailable>> {
   const companyId = getCompanyId();
@@ -25,8 +25,11 @@ export async function saveReceiptXml(stored: Readonly<{ receipt: IssuedReceipt; 
       const inserted = await prisma.$queryRaw<Array<{ receiptId: string }>>(Prisma.sql`INSERT INTO "ElectronicReceiptXml" ("companyId", "receiptId", content, sha256, "byteSize", "fetchedAt")
         VALUES (${companyId}::uuid, ${receipt.id}::uuid, ${stored.xml}, ${stored.sha256}, ${stored.byteSize}, ${stored.fetchedAt}) ON CONFLICT DO NOTHING RETURNING "receiptId"`);
       if (inserted.length === 0) return ok(null);
-      await prisma.electronicReceipt.updateMany({ where: { id: receipt.id, companyId }, data: { xmlStoredAt: receipt.xmlStoredAt, amountsCheck: receipt.amountsCheck, nextCheckAt: receipt.nextCheckAt,
+      // The facts of the signed document that now exists.
+      await prisma.electronicReceipt.updateMany({ where: { id: receipt.id, companyId }, data: { xmlStoredAt: receipt.xmlStoredAt, amountsCheck: receipt.amountsCheck,
         taxableAmount: receipt.totals.taxable.amount, igvAmount: receipt.totals.igv.amount, totalAmount: receipt.totals.total.amount } });
+      // The schedule was computed from the state read before the fetch: it applies only while the receipt is still in that state, so a concurrent check's SUNAT answer keeps its own.
+      await prisma.electronicReceipt.updateMany({ where: { id: receipt.id, companyId, status: "issued", sunatCode: receipt.sunat.code }, data: { nextCheckAt: receipt.nextCheckAt } });
       return ok(null);
     }, { lockTimeoutMs: 2000, statementTimeoutMs: 3000 });
   } catch (cause) {

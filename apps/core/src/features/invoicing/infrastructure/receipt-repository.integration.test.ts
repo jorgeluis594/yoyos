@@ -158,3 +158,41 @@ test("the XML table never lets another company read a copy", async () => {
   expect(await withTenantIsolation(b.id, () => receiptRepository.findReceipt(base.id))).toEqual({ success: true, data: null });
   void prisma;
 });
+
+/** An issued receipt in the database and the XML save a store step would make for it, with a schedule computed before the fetch. */
+async function issuedWithXmlSave() {
+  const company = await newCompany();
+  const base = pending(company, await newOrder(company), 124);
+  await insert(company, base);
+  const issued = issuedOf(base);
+  await asSeller(company, () => receiptRepository.saveReceiptOutcome({ receipt: issued, expected: ["pending"] }));
+  const nextCheckAt = new Date("2026-12-01T20:00:00Z");
+  const save = () => asSeller(company, () => saveReceiptXml({ receipt: { ...issued, xmlStoredAt: new Date(), amountsCheck: "matches", nextCheckAt }, xml: "<x/>", sha256: "d".repeat(64), byteSize: 4, fetchedAt: new Date() }));
+  return { company, base, nextCheckAt, save };
+}
+
+test("an XML stored on an unmoved receipt writes its schedule", async () => {
+  const { base, nextCheckAt, save } = await issuedWithXmlSave();
+  await save();
+  expect(new Date((await stored(base.id)).nextCheckAt).getTime()).toBe(nextCheckAt.getTime());
+});
+
+test("an XML stored after a concurrent SUNAT rejection keeps the receipt rejected with no next check", async () => {
+  const { company, base, save } = await issuedWithXmlSave();
+  await admin.query(`UPDATE "ElectronicReceipt" SET status = 'rejected', "rejectedAt" = now(), "rejectionReason" = 'sunat_rejected', "nextCheckAt" = NULL WHERE id = $1`, [base.id]);
+  expect(await save()).toEqual({ success: true, data: null });
+  const row = await stored(base.id);
+  expect([row.status, row.nextCheckAt, row.amountsCheck]).toEqual(["rejected", null, "matches"]);
+  expect(row.xmlStoredAt).not.toBeNull();
+  expect(await asSeller(company, () => findReceiptXml(base.id))).toEqual({ success: true, data: "<x/>" });
+});
+
+test("an XML stored after a concurrent SUNAT acceptance keeps the check's nextCheckAt", async () => {
+  const { base, save } = await issuedWithXmlSave();
+  const checkNext = new Date("2026-12-05T10:00:00Z");
+  await admin.query(`UPDATE "ElectronicReceipt" SET "sunatCode" = '05', "sunatDescription" = 'ACEPTADO', "nextCheckAt" = $2 WHERE id = $1`, [base.id, checkNext]);
+  await save();
+  const row = await stored(base.id);
+  expect(new Date(row.nextCheckAt).getTime()).toBe(checkNext.getTime());
+  expect(row.xmlStoredAt).not.toBeNull();
+});

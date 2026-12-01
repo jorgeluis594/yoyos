@@ -29,4 +29,8 @@ describe("signed XML reader", () => {
       expect(readSignedXml(bytes(body))).toMatchObject({ success: false, error: { code: "XML_INVALID" } });
     }
   });
+  test("refuses a signed XML encoded in ISO-8859-1", () => {
+    const latin1 = Uint8Array.from(Buffer.from(ubl().replace("Invoice-2\"", "Invoice-2\"").replace("<cbc:ID>B001-124</cbc:ID>", "<cbc:ID>B001-124</cbc:ID><cbc:Note>niño</cbc:Note>"), "latin1"));
+    expect(readSignedXml(latin1)).toMatchObject({ success: false, error: { code: "XML_INVALID" } });
+  });
 });

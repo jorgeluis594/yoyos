@@ -14,11 +14,11 @@ const ubl = (taxable: string, igv: string, payable: string, id = "B001-124", ruc
 <cac:TaxTotal><cbc:TaxAmount>${igv}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount>${taxable}</cbc:TaxableAmount></cac:TaxSubtotal></cac:TaxTotal>
 <cac:LegalMonetaryTotal><cbc:PayableAmount>${payable}</cbc:PayableAmount></cac:LegalMonetaryTotal></Invoice>`;
 
-function setup(body: string | "fail", issuerTaxId: string | null = "20601234567") {
+function setup(body: string | Uint8Array | "fail", issuerTaxId: string | null = "20601234567") {
   const saved: Array<Parameters<StoreReceiptXmlDeps["saveReceiptXml"]>[0]> = [];
   const logs: Array<{ level: string; event: unknown }> = [];
   const deps: StoreReceiptXmlDeps = {
-    fetchXml: async () => body === "fail" ? err({ code: "XML_FETCH_FAILED", message: "down", providerStatusCode: 503 }) : ok(new TextEncoder().encode(body)),
+    fetchXml: async () => body === "fail" ? err({ code: "XML_FETCH_FAILED", message: "down", providerStatusCode: 503 }) : ok(typeof body === "string" ? new TextEncoder().encode(body) : body),
     readSignedXml, findIssuerTaxId: async () => ok(issuerTaxId),
     saveReceiptXml: async (stored) => { saved.push(stored); return ok(null); },
     sha256Hex, cadence: defaultCadence, clock: () => issuedAt,
@@ -59,5 +59,11 @@ describe("storeReceiptXml", () => {
     const world = setup(ubl("75.42", "13.58", "89.00", "B001-124", "20999999999"));
     expect(await run(world)).toMatchObject({ success: true });
     expect(world.logs.map((entry) => entry.event)).toContain("electronic_receipt_issuer_differs");
+  });
+  test("an XML that is not UTF-8 is invalid and stores nothing", async () => {
+    const world = setup(Uint8Array.from(Buffer.from(ubl("75.42", "13.58", "89.00").replace("</Invoice>", "<cbc:Note>niño</cbc:Note></Invoice>"), "latin1")));
+    expect(await run(world)).toMatchObject({ success: false, error: { code: "XML_INVALID" } });
+    expect(world.saved).toHaveLength(0);
+    expect(world.logs).toContainEqual({ level: "warn", event: "electronic_receipt_xml_not_stored" });
   });
 });

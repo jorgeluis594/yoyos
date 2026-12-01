@@ -16,7 +16,7 @@ export type StoreReceiptXmlDeps = Readonly<{
   fetchXml: (companyId: string, link: string, signal: AbortSignal) => Promise<Result<Uint8Array, XmlFetchFailed>>;
   readSignedXml: (bytes: Uint8Array) => Result<SignedXmlRead, XmlInvalid>;
   findIssuerTaxId: (companyId: string) => Promise<Result<string | null, PersistenceUnavailable>>;
-  /** Inserts the copy once and, only when it was inserted, records `receipt`'s new totals, amounts check, `xmlStoredAt` and `nextCheckAt`. */
+  /** Inserts the copy once and, only when it was inserted, records `receipt`'s new totals, amounts check and `xmlStoredAt`, and its `nextCheckAt` only while the stored receipt is still issued with the same SUNAT answer. */
   saveReceiptXml: (stored: Readonly<{ receipt: IssuedReceipt; xml: string; sha256: string; byteSize: number; fetchedAt: Date }>) => Promise<Result<null, PersistenceUnavailable>>;
   sha256Hex: (text: string) => string;
   cadence: Cadence;

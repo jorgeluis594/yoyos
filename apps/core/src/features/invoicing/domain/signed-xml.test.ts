@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { checkSignedXml, maxSignedXmlBytes } from "@core/src/features/invoicing/domain/signed-xml";
+import { checkSignedXml, decodeSignedXml, maxSignedXmlBytes } from "@core/src/features/invoicing/domain/signed-xml";
 import type { ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
 
 const expected = { series: "B001" as Series, number: 124 as ReceiptNumber };
@@ -19,5 +19,11 @@ describe("signed XML identity check", () => {
   test("rejects an XML larger than the limit", () => {
     expect(checkSignedXml(facts({ byteSize: maxSignedXmlBytes + 1 }), expected)).toMatchObject({ success: false, error: { code: "XML_INVALID" } });
     expect(checkSignedXml(facts({ byteSize: maxSignedXmlBytes }), expected)).toMatchObject({ success: true });
+  });
+  test("rejects bytes that are not UTF-8 as XML_INVALID", () => {
+    expect(decodeSignedXml(Uint8Array.from([0x3c, 0x61, 0x3e, 0xf1, 0x3c, 0x2f, 0x61, 0x3e]))).toMatchObject({ success: false, error: { code: "XML_INVALID" } });
+  });
+  test("decodes a UTF-8 body with ñ unchanged", () => {
+    expect(decodeSignedXml(new TextEncoder().encode("<a>niño</a>"))).toEqual({ success: true, data: "<a>niño</a>" });
   });
 });
