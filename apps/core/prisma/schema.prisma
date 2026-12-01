@@ -156,6 +156,9 @@ model Company {
   deliveryOptionAgencies DeliveryOptionAgency[]
   quotations Quotation[]
   deliveryRates DeliveryRate[]
+  fiscalProfile FiscalProfile?
+  electronicReceipts ElectronicReceipt[]
+  electronicReceiptXmls ElectronicReceiptXml[]
 }
 
 model DeliveryZone {
@@ -614,6 +617,9 @@ model Order {
   itemChanges           OrderItemChange[]
   reviews               OrderReview[]
   linkActions           OrderLinkAction[]
+  /// Owned by orders. { receiptId, status: "issued" | "in_doubt" } while a receipt is live, null otherwise.
+  receiptLock           Json?
+  electronicReceipts    ElectronicReceipt[]
 
   @@unique([companyId, id])
   @@unique([companyId, number])
@@ -1077,4 +1083,81 @@ model MessageTraceRead {
   readAt     DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([companyId, readAt])
+}
+
+/// One per company; it exists only once saved complete. CHECKs and the sealed token live in the migration SQL.
+model FiscalProfile {
+  companyId String @id @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company Company @relation(fields: [companyId], references: [id])
+  taxId String
+  legalName String
+  tradeName String?
+  address String
+  districtCode String
+  establishmentCode String
+  /// Sealed with AES-256-GCM; never selected by the profile read.
+  providerToken Bytes
+  updatedAt DateTime @db.Timestamptz(3)
+  /// The id of the user who saved it (a text id, like User.id).
+  updatedBy String
+  series ReceiptSeries[]
+}
+
+model ReceiptSeries {
+  companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  documentType String
+  series String
+  nextNumber BigInt
+  profile FiscalProfile @relation(fields: [companyId], references: [companyId], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([companyId, documentType])
+}
+
+/// The live-receipt unique index, the job index and every CHECK exist only in the migration SQL (add_electronic_invoicing): Prisma cannot declare them.
+model ElectronicReceipt {
+  id String @id @db.Uuid
+  companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company Company @relation(fields: [companyId], references: [id])
+  orderId String @db.Uuid
+  order Order @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  documentType String
+  series String
+  number BigInt
+  status String
+  requestedAt DateTime @db.Timestamptz(3)
+  issuedAt DateTime? @db.Timestamptz(3)
+  unconfirmedAt DateTime? @db.Timestamptz(3)
+  rejectedAt DateTime? @db.Timestamptz(3)
+  taxableAmount Decimal @db.Decimal(15, 2)
+  igvAmount Decimal @db.Decimal(15, 2)
+  totalAmount Decimal @db.Decimal(15, 2)
+  amountsCheck String?
+  document Json
+  provider Json?
+  sunatCode String?
+  sunatDescription String?
+  rejectionReason String?
+  providerMessage String?
+  nextCheckAt DateTime? @db.Timestamptz(3)
+  checkClaimedUntil DateTime? @db.Timestamptz(3)
+  xmlStoredAt DateTime? @db.Timestamptz(3)
+  xml ElectronicReceiptXml?
+
+  @@unique([companyId, id])
+  @@unique([companyId, series, number])
+  @@index([companyId, orderId, requestedAt(sort: Desc)])
+}
+
+/// Inserted once and never updated or deleted: it is a fiscal record.
+model ElectronicReceiptXml {
+  companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company Company @relation(fields: [companyId], references: [id])
+  receiptId String @db.Uuid
+  receipt ElectronicReceipt @relation(fields: [companyId, receiptId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  content String
+  sha256 String
+  byteSize Int
+  fetchedAt DateTime @db.Timestamptz(3)
+
+  @@id([companyId, receiptId])
 }
