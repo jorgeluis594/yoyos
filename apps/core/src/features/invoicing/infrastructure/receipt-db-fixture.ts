@@ -1,0 +1,64 @@
+import { randomUUID } from "node:crypto";
+import { expect } from "vitest";
+import { Prisma } from "@prisma/client";
+import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+
+/** Test-only database fixture of the invoicing integration tests: companies with a product, paid orders and their cleanup. */
+export const sentinel = "factpro-sentinel-token-5d4c3b";
+export type Company = { id: string; country: string; productId: string; variantId: string; sellerId: string };
+const companies: Company[] = [];
+
+const storePickup = { method: "store", recipient: { name: "Luis Soto", phone: "+51999111222", identity: { kind: "absent" } }, settingsVersion: 1, recordedBy: { kind: "buyer" },
+  pickupPoint: { name: "Tienda principal", address: "Av. Lima 1", instructions: null } };
+export const contextOf = (company: Company) => ({ get: () => ({ company: { id: company.id, country: company.country }, user: { id: company.sellerId } }) });
+export const asSeller = <T>(company: Company, run: () => Promise<T>) => withTenantIsolation(company.id, run);
+
+export async function newCompany(country = "PE", withProfile = true): Promise<Company> {
+  const company = { id: randomUUID(), country, productId: randomUUID(), variantId: randomUUID(), sellerId: randomUUID() };
+  await withTenantIsolation(company.id, async () => {
+    await prisma.company.create({ data: { id: company.id, name: "Receipts test", country } });
+    await systemPrisma.user.create({ data: { id: company.sellerId, name: "Seller", email: `${company.sellerId}@example.test`, companyId: company.id } });
+    await seedProduct({ id: company.productId, name: "Traje de Príncipe Azul", qrCode: company.productId, variants: [{ id: company.variantId, attributes: { Talla: "M" }, sku: "TP-M", salePrice: 89, qrCode: company.variantId, stock: 50n }] });
+  });
+  companies.push(company);
+  if (withProfile) {
+    const { invoicing } = await import("@core/src/features/invoicing/composition");
+    const saved = await asSeller(company, () => invoicing.saveFiscalProfile({ companyId: company.id, userId: company.sellerId, country },
+      { issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: "", address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
+        series: { boleta: { series: "B001", nextNumber: "124" }, factura: { series: "F001", nextNumber: "1" } }, token: { kind: "replace", value: sentinel } }));
+    expect(saved.success).toBe(true);
+  }
+  return company;
+}
+
+/** A paid order of `total` (one line), with its delivery defined unless `delivery` is false. */
+export async function newOrder(company: Company, options: Readonly<{ total?: number; paid?: number; delivery?: boolean; quantity?: number }> = {}): Promise<string> {
+  const id = randomUUID();
+  const total = options.total ?? 89;
+  const quantity = options.quantity ?? 1;
+  const createdAt = new Date("2026-12-01T15:00:00Z");
+  await asSeller(company, async () => {
+    await prisma.order.create({ data: { id, number: BigInt(Math.floor(Math.random() * 1e9) + 1001), sellerId: company.sellerId, currency: "PEN", total: new Prisma.Decimal(total), itemsTotal: new Prisma.Decimal(total),
+      createdAt, delivery: options.delivery === false ? Prisma.JsonNull : storePickup } });
+    await prisma.orderItem.create({ data: { orderId: id, orderCreatedAt: createdAt, variantId: company.variantId, productName: "Traje de Príncipe Azul", variantAttributes: { Talla: "M" }, sku: "TP-M",
+      quantity: BigInt(quantity), unitPrice: new Prisma.Decimal(total / quantity), subtotal: new Prisma.Decimal(total) } });
+    await prisma.payment.create({ data: { id: randomUUID(), orderId: id, status: "confirmed", amount: new Prisma.Decimal(options.paid ?? total), currency: "PEN", method: "bank_transfer",
+      data: { confirmedAt: "2026-12-01T15:00:00.000Z", confirmedBy: { kind: "seller", userId: company.sellerId }, evidence: { kind: "manual" } } } });
+  });
+  return id;
+}
+
+
+export async function cleanupCompanies(): Promise<void> {
+  for (const company of companies.splice(0)) {
+    await withTenantIsolation(company.id, async () => {
+      await prisma.electronicReceiptXml.deleteMany(); await prisma.electronicReceipt.deleteMany();
+      await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
+      await deleteSeededProducts();
+      await prisma.receiptSeries.deleteMany(); await prisma.fiscalProfile.deleteMany();
+      await systemPrisma.user.delete({ where: { id: company.sellerId } });
+      await prisma.company.delete({ where: { id: company.id } });
+    });
+  }
+}

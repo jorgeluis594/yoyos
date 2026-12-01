@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ReceiptPreview } from "@core/src/features/invoicing/application/receipt-rules";
 import type { OrderReceiptCard, ReceiptCardRow } from "@core/src/features/invoicing/application/read-order-receipt";
+import type { ReceiptWithDocument } from "@core/src/features/invoicing/application/receipt-store";
 import { receiptPreviewSchema, type ReceiptPreviewJson } from "@core/src/features/invoicing/presentation/schemas";
 
 const amount = z.number();
@@ -63,3 +64,13 @@ export const receiptErrorStatus: Readonly<Record<string, number>> = {
   TOKEN_REFUSED: 422,
   PROVIDER_UNREACHABLE: 503, FILE_UNAVAILABLE: 503, PERSISTENCE_UNAVAILABLE: 503, INVALID_STORED_DATA: 503, INVOICING_MISCONFIGURED: 503,
 };
+
+/** The card row of an attempt just stored by the issue: the same fields the card read gets from its one row. */
+export function cardRowOf(stored: ReceiptWithDocument): ReceiptCardRow {
+  const { receipt, document } = stored;
+  return {
+    id: receipt.id, documentType: receipt.documentType, series: receipt.series, number: receipt.number, status: receipt.status, requestedAt: receipt.requestedAt,
+    issuedAt: receipt.status === "issued" ? receipt.issuedAt : null, totals: receipt.totals, sunat: receipt.status === "issued" ? receipt.sunat : null, nextCheckAt: receipt.nextCheckAt,
+    rejection: receipt.status === "rejected" ? { reason: receipt.reason, providerMessage: receipt.providerMessage } : null, buyer: document.buyer,
+  };
+}

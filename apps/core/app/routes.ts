@@ -21,6 +21,8 @@ export default [
   route("settings/checkout-appearance", "routes/legacy-store-appearance-redirect.ts", { id: "public-legacy-store-appearance" }),
   route("settings/store-appearance/preview", "routes/store-appearance-preview.tsx", { id: "public-store-appearance-preview" }),
   route("settings/store-appearance/catalog-cards", "routes/store-appearance-catalog-cards.ts", { id: "public-store-appearance-catalog-cards" }),
+  route("orders/:orderId/receipt", "routes/order-receipt.ts", { id: "public-order-receipt" }),
+  route("orders/:orderId/receipt/:receiptId/:file", "routes/order-receipt-file.ts", { id: "public-order-receipt-file" }),
   layout("routes/private-layout.tsx", { id: "public-private-layout" }, [
     route("dashboard", "routes/dashboard.tsx", { id: "public-dashboard" }),
     route("products", "routes/product-list.tsx", { id: "public-product-list" }),
@@ -50,6 +52,8 @@ export default [
     route("settings/checkout-appearance", "routes/legacy-store-appearance-redirect.ts", { id: "localized-legacy-store-appearance" }),
     route("settings/store-appearance/preview", "routes/store-appearance-preview.tsx", { id: "localized-store-appearance-preview" }),
     route("settings/store-appearance/catalog-cards", "routes/store-appearance-catalog-cards.ts", { id: "localized-store-appearance-catalog-cards" }),
+    route("orders/:orderId/receipt", "routes/order-receipt.ts", { id: "localized-order-receipt" }),
+    route("orders/:orderId/receipt/:receiptId/:file", "routes/order-receipt-file.ts", { id: "localized-order-receipt-file" }),
     layout("routes/private-layout.tsx", { id: "localized-private-layout" }, [
       route("dashboard", "routes/dashboard.tsx", { id: "localized-dashboard" }),
       route("products", "routes/product-list.tsx", { id: "localized-product-list" }),

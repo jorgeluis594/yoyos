@@ -26,7 +26,7 @@ export type FakeFactpro = Readonly<{
   documents: Map<string, DocumentBody>;
   script: {
     token: string | null;
-    documentos: (body: DocumentBody) => Behavior;
+    documentos: (body: DocumentBody) => Behavior | Promise<Behavior>;
     consulta: (serie: string, numero: number) => Behavior | null;
     empresas: "ok" | "unauthorized" | "down";
     xml: FileBehavior;
@@ -112,7 +112,7 @@ export async function startFakeFactpro(port = 0): Promise<FakeFactpro> {
     switch (`${request.method} ${path.slice("/api/v3".length)}`) {
       case "POST /documentos": {
         const document = body as DocumentBody;
-        const behavior = script.documentos(document);
+        const behavior = await script.documentos(document);
         if (behavior.kind === "success") documents.set(`${document.serie}-${document.numero}`, document);
         return respond(response, behavior, document);
       }

@@ -41,12 +41,14 @@ export function toSaveRequest(values: FiscalProfileFormValues, state: Readonly<{
 // ---- Issuing: the order card, its preview and the issue request. Invoicing contracts are web-only: mobile never reads them. ----
 
 const documentTypeSchema = z.enum(["boleta", "factura"]);
-export const previewRequestSchema = z.strictObject({ documentType: documentTypeSchema });
+export const previewRequestSchema = z.strictObject({ intent: z.literal("preview"), documentType: documentTypeSchema });
 /** The buyer is the form's typed texts; the Peru rules parse them under the order lock. */
 export const issueRequestSchema = z.strictObject({
-  receiptId: z.uuid(), documentType: documentTypeSchema, buyer: z.record(z.string(), z.string()), expectedDigest: z.string().min(1).max(200),
+  intent: z.literal("issue"), receiptId: z.uuid(), documentType: documentTypeSchema, buyer: z.record(z.string(), z.string()), expectedDigest: z.string().min(1).max(200),
 });
 export type IssueRequest = z.infer<typeof issueRequestSchema>;
+/** The body of the order's receipt action: the preview the seller sees, then the issue that carries its digest back. */
+export const receiptActionSchema = z.discriminatedUnion("intent", [previewRequestSchema, issueRequestSchema]);
 
 const amount = z.number();
 const lineSchema = z.strictObject({ description: z.string(), unit: z.enum(["product", "service"]), quantity: z.number(), unitPrice: amount, total: amount, base: amount, igv: amount });
