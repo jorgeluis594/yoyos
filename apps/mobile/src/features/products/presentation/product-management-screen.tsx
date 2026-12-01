@@ -181,7 +181,7 @@ export default function ProductManagementScreen() {
     if (blocker) { setErrors({ form: blocker }); return; }
     photos.reject([]);
     const next = withFormVariant();
-    const rows = draft.options.length > 0 ? rowErrors(next) : {};
+    const rows = draft.options.length > 0 ? rowErrors(next, product.currency) : {};
     if (draft.options.length > 0 && !lone()) { setErrors({ form: t('noVariantsToSave') }); return; }
     if (Object.keys(rows).length) {
       editor.setErrors({ ...noEditorErrors, rows });
@@ -198,7 +198,7 @@ export default function ProductManagementScreen() {
     setSaving(false);
     if (!result.success) {
       if (result.error.code === "PRODUCT_NOT_FOUND") { setProduct(null); setValues(null); setLoadError(t('productNotFound')); return; }
-      const mapped = editorErrorsOf(result.error, next);
+      const mapped = editorErrorsOf(result.error, next, product.currency);
       editor.setErrors(mapped);
       const summary = errorSummary(mapped);
       const isUncertain = uncertainCodes.includes(result.error.code);

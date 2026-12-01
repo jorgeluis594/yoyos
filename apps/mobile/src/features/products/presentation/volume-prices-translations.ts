@@ -32,6 +32,7 @@ export const volumePricesTranslations = {
     volumePricesDecreasing: 'Debe ser menor que el precio desde {{min}} unidades ({{amount}}).',
     volumePricesSaleAboveTier: 'Debe ser mayor que el precio desde {{min}} unidades ({{amount}}).',
     volumePricesRefused: 'Revisa los precios por volumen.',
+    rowSaleBelowTier: 'Precio por debajo de un precio por volumen ({{amount}} desde {{min}} unidades)',
   },
   'pt-BR': {
     volumePricesTitle: 'Preços por volume',
@@ -66,5 +67,6 @@ export const volumePricesTranslations = {
     volumePricesDecreasing: 'Deve ser menor que o preço a partir de {{min}} unidades ({{amount}}).',
     volumePricesSaleAboveTier: 'Deve ser maior que o preço a partir de {{min}} unidades ({{amount}}).',
     volumePricesRefused: 'Revise os preços por volume.',
+    rowSaleBelowTier: 'Preço abaixo de um preço por volume ({{amount}} a partir de {{min}} unidades)',
   },
 } as const;

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Alert } from "react-native";
+import { Alert, FlatList } from "react-native";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
 import { addOption, applyBulk, createDraft, draftFromProduct, removeRow, removeValue, rowLabel, setRow, type EditorDraft } from "@shared/product-variants";
@@ -91,7 +91,7 @@ test("a rejected save marks rows and the product shows '2 con errores'", async (
   render(<ProductEditorProvider><SeededCreate draft={draft} /></ProductEditorProvider>);
   fireEvent.changeText(await screen.findByLabelText("Nombre *"), "Polo básico");
   await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
-  expect(await screen.findByText("Revisa 2 variantes marcadas.")).toBeTruthy();
+  expect(await screen.findByText("No se guardó: revisa 2 variantes marcadas.")).toBeTruthy();
   expect(screen.getByText("2 con errores")).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "Ver variantes" }));
   expect(screen.getAllByText("SKU en uso por otra variante")).toHaveLength(2);
@@ -718,4 +718,73 @@ test("a «Nueva» row's link turns into «revisa 1 tramo» when Aplicar refuses 
   pendingTiers(draft.rows[0].ref, [{ minQuantity: 10, unitPrice: 20 }]);
   expect(screen.getByRole("link", { name: "Precios por volumen, 1 tramo" })).toBeTruthy();
   expect(screen.queryByText(/Debe ser mayor que el precio desde/)).toBeNull();
+});
+
+/** A saved product with two colors; «Negro» has a tier at S/ 8.00 from 10 units. */
+const withTier = () => {
+  const colorId = id(20);
+  return { id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, hidden: false, options: [{ id: colorId, name: "Color", values: [{ id: id(30), name: "Negro" }, { id: id(31), name: "Azul" }] }],
+    variants: [30, 31].map((value, index) => ({ id: id(40 + index), qrCode: id(50 + index), combination: [{ optionId: colorId, valueId: id(value) }], salePrice: { amount: 20, currency: "PEN" }, stock: 3, status: "active",
+      volumePrices: index === 0 ? [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }] : [], hasOrders: false })) };
+};
+
+async function bulkPriceBelowTier() {
+  mockLoad.mockResolvedValue(ok(withTier()));
+  let editor!: ReturnType<typeof useProductEditor>;
+  render(<ProductEditorProvider><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /><VariantsScreen /></ProductEditorProvider>);
+  await screen.findByLabelText("Nombre *");
+  act(() => editor.setDraft(applyBulk(editor.draft!, editor.draft!.rows.map((row) => row.ref), { salePrice: 7 }).draft));
+}
+
+test("Guardar with a bulk price below a tier marks the collapsed row, announces and sends nothing", async () => {
+  const scroll = jest.spyOn(FlatList.prototype, "scrollToIndex").mockImplementation(() => {});
+  try {
+    await bulkPriceBelowTier();
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
+    expect(mockSave).not.toHaveBeenCalled();
+    expect(screen.getByText("No se guardó: revisa 1 variante marcada.")).toBeTruthy();
+    expect(screen.getByText("Precio por debajo de un precio por volumen (S/ 8.00 desde 10 unidades)")).toBeTruthy();
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ index: 0 }));
+  } finally { scroll.mockRestore(); }
+});
+
+test("core's SALE_PRICE_NOT_ABOVE_VOLUME_PRICE marks the same row", async () => {
+  mockLoad.mockResolvedValue(ok(withTier()));
+  mockSave.mockResolvedValue(err({ code: "VALIDATION_ERROR", message: "x", issues: [{ scope: "variant", variantId: id(40), field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minQuantity: 10, minimum: 8 }] }));
+  let editor!: ReturnType<typeof useProductEditor>;
+  render(<ProductEditorProvider><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /><VariantsScreen /></ProductEditorProvider>);
+  await screen.findByLabelText("Nombre *");
+  act(() => editor.setDraft(setRow(editor.draft!, editor.draft!.rows[1].ref, { stock: 4 })));
+  await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
+  expect(mockSave).toHaveBeenCalledTimes(1);
+  expect(await screen.findByText("No se guardó: revisa 1 variante marcada.")).toBeTruthy();
+  expect(screen.getByText("Precio por debajo de un precio por volumen (S/ 8.00 desde 10 unidades)")).toBeTruthy();
+});
+
+test("an unscoped zod issue on a tier of a product with options shows the form message", async () => {
+  mockLoad.mockResolvedValue(ok(withTier()));
+  mockSave.mockResolvedValue(err({ code: "INVALID_INPUT", message: "x", issues: [{ field: "variants.0.volumePrices.0.unitPrice", reason: "INVALID_TYPE" }] }));
+  let editor!: ReturnType<typeof useProductEditor>;
+  render(<ProductEditorProvider><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /></ProductEditorProvider>);
+  await screen.findByLabelText("Nombre *");
+  act(() => editor.setDraft(setRow(editor.draft!, editor.draft!.rows[1].ref, { stock: 4 })));
+  await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
+  expect(await screen.findByText("Revisa los datos del producto.")).toBeTruthy();
+});
+
+test("the list scrolls to the first mark but not when a mark is removed", async () => {
+  const scroll = jest.spyOn(FlatList.prototype, "scrollToIndex").mockImplementation(() => {});
+  try {
+    mockLoad.mockResolvedValue(ok({ ...withTier(), variants: withTier().variants.map((variant) => ({ ...variant, volumePrices: [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }] })) }));
+    let editor!: ReturnType<typeof useProductEditor>;
+    render(<ProductEditorProvider><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /><VariantsScreen /></ProductEditorProvider>);
+    await screen.findByLabelText("Nombre *");
+    act(() => editor.setDraft(applyBulk(editor.draft!, editor.draft!.rows.map((row) => row.ref), { salePrice: 7 }).draft));
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ index: 0 }));
+    scroll.mockClear();
+    const [, second] = editor.draft!.rows;
+    act(() => editor.setErrors({ ...editor.errors, rows: { [second.ref]: editor.errors.rows[second.ref] } }));
+    expect(scroll).not.toHaveBeenCalled();
+  } finally { scroll.mockRestore(); }
 });
