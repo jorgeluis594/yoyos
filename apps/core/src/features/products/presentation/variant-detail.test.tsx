@@ -29,7 +29,7 @@ const product = (override = {}): ProductDetailResponse["product"] => ({
 
 let container: HTMLDivElement;
 let root: Root;
-beforeEach(() => { container = document.body.appendChild(document.createElement("div")); root = createRoot(container); });
+beforeEach(() => { vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} }); container = document.body.appendChild(document.createElement("div")); root = createRoot(container); });
 afterEach(() => { act(() => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
 
 function mount(override = {}, props: Partial<VariantDetailProps> = {}) {
@@ -194,4 +194,74 @@ test("a combination failure does not come back as a page notice after Cancelar",
   openCombination();
   click([...document.querySelectorAll("[role=dialog] button")].find((candidate) => candidate.textContent === "Cancelar")!);
   expect(document.body.textContent).not.toContain("No se pudo confirmar el cambio.");
+});
+
+const link = () => document.querySelector<HTMLButtonElement>("button[data-volume-prices-link]")!;
+const panelInput = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+function typeInto(input: HTMLInputElement, value: string) {
+  act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); });
+}
+const plain = (text: string | null | undefined) => (text ?? "").replace(/\u00a0/g, " ");
+
+test("the link sits between the sale price and the purchase price and reads the saved tiers", () => {
+  mount({ volumePrices: [{ minQuantity: 10, unitPrice: money(8) }, { minQuantity: 50, unitPrice: money(6) }] });
+  expect(link().textContent).toBe("Precios por volumen · 2 tramos");
+  const fields = [...document.querySelectorAll("#variant-price-heading ~ [data-slot=field]")].map((node) => node.textContent ?? "");
+  expect(fields[0]).toContain("Precio de venta");
+  expect(fields[0]).toContain("Precios por volumen");
+  expect(fields[1]).toContain("Precio de compra");
+});
+
+test("changing only the tiers sends the whole list with Guardar cambios, and an untouched list is not sent", async () => {
+  const onSubmit = vi.fn();
+  mount({}, { onSubmit });
+  expect(link().textContent).toBe("+ Precios por volumen");
+  click(link());
+  typeInto(panelInput("Desde, tramo 1"), "10");
+  typeInto(panelInput("Precio por unidad, tramo 1"), "8");
+  click([...document.querySelectorAll("button")].find((candidate) => candidate.textContent === "Listo")!);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+  expect(link().textContent).toBe("Precios por volumen · 1 tramo");
+  click(button("Guardar cambios"));
+  expect(onSubmit).toHaveBeenCalledWith({ intent: "update", sku: "POLO-L", salePrice: 42.9, purchasePrice: 21, volumePrices: [{ minQuantity: 10, unitPrice: 8 }] });
+});
+
+test("removing every tier sends an empty list", async () => {
+  const onSubmit = vi.fn();
+  mount({ volumePrices: [{ minQuantity: 10, unitPrice: money(8) }] }, { onSubmit });
+  click(link());
+  click([...document.querySelectorAll("button")].find((candidate) => candidate.getAttribute("aria-label") === "Quitar tramo 1")!);
+  click([...document.querySelectorAll("button")].find((candidate) => candidate.textContent === "Listo")!);
+  click(button("Guardar cambios"));
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ volumePrices: [] }));
+});
+
+test("a sale price at or below a tier sends nothing and marks the price and the link", () => {
+  const onSubmit = vi.fn();
+  mount({ volumePrices: [{ minQuantity: 10, unitPrice: money(40) }] }, { onSubmit });
+  typeInto(field("Precio de venta"), "40");
+  click(button("Guardar cambios"));
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(plain(container.textContent)).toContain("Debe ser mayor que el precio desde 10 unidades (S/ 40.00).");
+  expect(field("Precio de venta").getAttribute("aria-invalid")).toBe("true");
+  expect(link().textContent).toBe("Precios por volumen · revisa 1 tramo");
+  expect(container.textContent).toContain("No se guardó: revisa 1 campo marcado.");
+  typeInto(field("Precio de venta"), "41");
+  expect(link().textContent).toBe("Precios por volumen · 1 tramo");
+  expect(container.textContent).not.toContain("No se guardó");
+  click(button("Guardar cambios"));
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ salePrice: 41 }));
+});
+
+test("core's refusal of a tier marks the link with the number of tiers to review", () => {
+  mount({ volumePrices: [{ minQuantity: 10, unitPrice: money(8) }, { minQuantity: 50, unitPrice: money(6) }] }, { outcome: { intent: "update", failed: true, errors: { tiers: 2 } } });
+  expect(link().textContent).toBe("Precios por volumen · revisa 2 tramos");
+  expect(container.textContent).not.toContain("No se guardó");
+});
+
+test("core's refusal of a sale price not above a tier marks the price and the link with revisa 1 tramo", () => {
+  mount({ volumePrices: [{ minQuantity: 10, unitPrice: money(8) }] }, { outcome: { intent: "update", failed: true, errors: { salePrice: "Debe ser mayor que el precio desde 10 unidades (S/ 8.00).", tiers: 1 } } });
+  expect(link().textContent).toBe("Precios por volumen · revisa 1 tramo");
+  expect(link().className).toContain("text-destructive");
+  expect(field("Precio de venta").getAttribute("aria-invalid")).toBe("true");
 });

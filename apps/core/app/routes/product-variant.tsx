@@ -71,7 +71,8 @@ export async function action({ request, context, params }: ActionFunctionArgs): 
       : parsed.data.intent === "status" ? await productVariantActions.changeStatus({ ...ids, status: parsed.data.request.status })
       : await productVariantActions.delete(ids);
     if (result.success && intent === "delete") return redirect(`${productPath(request, company.country, ids.productId)}?variantDeleted=1`);
-    const needsProduct = !result.success && (result.error.code === "DUPLICATE_COMBINATION" || result.error.code === "VARIANT_HAS_STOCK");
+    const needsProduct = !result.success && (result.error.code === "DUPLICATE_COMBINATION" || result.error.code === "VARIANT_HAS_STOCK"
+      || (result.error.code === "VALIDATION_ERROR" && "issues" in result.error && (result.error.issues as readonly { reason: string }[]).some((issue) => issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE")));
     return outcomeFor(intent, result, {
       product: needsProduct ? await currentProduct(ids.productId) : null, variantId: ids.variantId,
       ...(parsed.data.intent === "combination" ? { entries: parsed.data.request.values } : {}),

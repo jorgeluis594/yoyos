@@ -49,6 +49,16 @@ export async function loader({ context, params, request }: LoaderFunctionArgs) {
   }
 }
 
+/** The currency of the product, read only when a sale price refusal has an amount to write. */
+async function currencyOfRefusedSalePrice(error: { code: string }, productId: ProductId): Promise<string | undefined> {
+  const issues = "issues" in error ? error.issues as readonly { reason: string }[] : [];
+  if (!issues.some((issue) => issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE")) return undefined;
+  try {
+    const result = await productEditing.get(productId);
+    return result.success && result.data ? toProductDetailResponse(result.data).product.currency : undefined;
+  } catch { return undefined; }
+}
+
 export async function action({ request, context, params }: ActionFunctionArgs): Promise<Response | SaveFeedback> {
   const language = languageForLocale(new URL(request.url).pathname.split("/")[1]);
   if (!params.productId || !uuid.test(params.productId)) throw new Response("Not found", { status: 404 });
@@ -57,7 +67,7 @@ export async function action({ request, context, params }: ActionFunctionArgs): 
   const company = context.get(privateUserContext).company;
   try {
     const result = await productEditing.save(toSaveInput(params.productId as ProductId, parsed.data));
-    if (!result.success) return saveFeedback(result.error, language);
+    if (!result.success) return saveFeedback(result.error, language, await currencyOfRefusedSalePrice(result.error, params.productId as ProductId));
     const catalogEmptied = await resolveCatalogEmptied(result.data, { companyId: company.id as CompanyId }, catalogStorefront.describe);
     return redirect(`${companyPath(new URL(request.url).pathname, company.country, `/products/${result.data.detail.product.id}`)}?saved=1${catalogEmptied ? "&catalogEmptied=1" : ""}`);
   } catch (cause) {
