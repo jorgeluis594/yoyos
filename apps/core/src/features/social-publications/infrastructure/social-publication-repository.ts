@@ -46,7 +46,7 @@ export async function insertPublication(publication: SocialPublication): Promise
   try {
     await prisma.socialPublication.create({ data: {
       id, companyId, ...columns(publication),
-      products: { createMany: { data: productIds.map((productId) => ({ companyId, productId })) } },
+      products: { createMany: { data: productIds.map((productId) => ({ productId })) } },
     } });
     return ok(null);
   } catch (cause) {
