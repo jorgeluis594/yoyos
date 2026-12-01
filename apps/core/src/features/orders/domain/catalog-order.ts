@@ -4,7 +4,7 @@ import { buildPendingCatalogOrder, type OrderAggregate } from "@core/src/feature
 import type { BuildOrderError, BuildOrderItem, CompanyId, OrderId, OrderItemId } from "@core/src/features/orders/domain/order";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { VariantId } from "@core/src/features/products/domain/product";
-import type { VolumePrice } from "@shared/volume-prices";
+import { resolveLineUnitPrice, type VolumePrice } from "@shared/volume-prices";
 
 export type CartQuantity = number & { readonly __brand: "CartQuantity" };
 export type CartLine = Readonly<{ variantId: VariantId; quantity: CartQuantity }>;
@@ -46,11 +46,13 @@ export function checkCartAvailability(lines: readonly CartLine[], variants: read
 export type BuildCatalogOrderInput = Readonly<{ id: OrderId; companyId: CompanyId; number: OrderNumber; lines: readonly CartLine[];
   variants: readonly SellableVariant[]; itemIds: readonly OrderItemId[]; now: Date }>;
 
-/** Lines must have passed `checkCartAvailability`; prices come from the variants, never from the cart. */
+/** Lines must have passed `checkCartAvailability`; prices come from the variants (sale price and tiers), never from the cart. */
 export function buildCatalogOrder(input: BuildCatalogOrderInput): Result<OrderAggregate, BuildOrderError> {
   const byId = new Map(input.variants.map((variant) => [variant.variantId, variant]));
   const items = input.lines.map((line, index) => {
-    const { variantId, productName, variantAttributes, sku, unitPrice } = byId.get(line.variantId)!;
+    const variant = byId.get(line.variantId)!;
+    const { variantId, productName, variantAttributes, sku } = variant;
+    const unitPrice = resolveLineUnitPrice({ kind: "new", pricing: { salePrice: variant.unitPrice, volumePrices: variant.volumePrices } }, line.quantity);
     return { id: input.itemIds[index], variantId, productName, variantAttributes, sku, unitPrice, quantity: line.quantity };
   });
   const built = buildPendingCatalogOrder({ id: input.id, companyId: input.companyId, number: input.number,

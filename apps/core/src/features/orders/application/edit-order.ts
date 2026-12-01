@@ -11,6 +11,7 @@ import { orderEdit, type CustomerRequired, type DeliveryEdit, type OrderItemChan
 import { orderRevisions, type OrderRevision } from "@core/src/features/orders/domain/order-revisions";
 import { orderStateMachine, type OrderAggregate, type OrderDomainError, type RatedDeliverySelection, type ResolvedDelivery } from "@core/src/features/orders/domain/order-state-machine";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import type { VariantPricing } from "@shared/volume-prices";
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
 import type { OrderEdited } from "@core/src/features/orders/application/events";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
@@ -38,6 +39,8 @@ export type EditOrderDependencies = Readonly<{
   findOrderForUpdate: (id: OrderId, companyId: CompanyId) => Promise<Result<OrderAggregate | null, EditOrderError>>;
   /** Products capability: active variants only, one batched lookup. */
   findSellableVariants: (ids: readonly VariantId[]) => Promise<Result<readonly SellableVariant[], EditOrderError>>;
+  /** Products capability: sale price and tiers of any variant, read only for kept lines whose quantity is lowered. */
+  findVariantPricing: (ids: readonly VariantId[]) => Promise<Result<ReadonlyMap<VariantId, VariantPricing>, EditOrderError>>;
   resolveRatedDelivery: (selection: RatedDeliverySelection, access: OrderAccess, currency: Currency, expectedPrice: Money) => Promise<Result<ResolvedDelivery, EditOrderError>>;
   saveItemChanges: (order: OrderAggregate, changes: OrderItemChanges) => Promise<Result<null, EditOrderError>>;
   saveOrderCustomer: (id: OrderId, companyId: CompanyId, buyer: OrderBuyer | null) => Promise<Result<null, EditOrderError>>;
@@ -57,7 +60,7 @@ export type EditOrderDependencies = Readonly<{
   clock?: () => Date;
 }>;
 
-export type EditedOrder = StockEventResult & Readonly<{ applied: readonly OrderPart[] }>;
+export type EditedOrder = StockEventResult & Readonly<{ applied: readonly OrderPart[]; repricedLines: number }>;
 
 /** The parts that differ from the stored state, in the fixed order items, customer, delivery. */
 function pendingParts(order: OrderAggregate, input: EditOrderInput): OrderPart[] {
@@ -88,7 +91,7 @@ export async function editOrder(input: EditOrderInput, access: EditOrderAccess, 
     const parts = pendingParts(order, input);
     if (parts.length === 0) {
       const described = await describeOrderStockDue([order], { readStock: deps.findVariantStock, inSnapshot: (read) => read() });
-      return described.success ? ok({ order, stockDue: described.data.get(order.id) ?? null, outcome: null, applied: [] }) : described;
+      return described.success ? ok({ order, stockDue: described.data.get(order.id) ?? null, outcome: null, applied: [], repricedLines: 0 }) : described;
     }
     const locked = orderEdit.checkLocks(order, new Set(parts));
     if (!locked.success) return locked;
@@ -144,6 +147,6 @@ export async function editOrder(input: EditOrderInput, access: EditOrderAccess, 
 
     const settled = await settleEditStock(order, next, { items: parts.includes("items"), delivery: parts.includes("delivery") }, planned?.returns ?? [], deps);
     if (!settled.success) return settled;
-    return ok({ ...settled.data, applied: parts });
+    return ok({ ...settled.data, applied: parts, repricedLines: planned?.repricedLines ?? 0 });
   });
 }

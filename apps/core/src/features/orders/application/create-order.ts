@@ -7,6 +7,7 @@ import type { CompanyId, OrderId, OrderItemId, PositiveInteger, UserId } from "@
 import { internationalPhonePattern } from "@shared/phone";
 import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { resolveLineUnitPrice } from "@shared/volume-prices";
 import type { SaleItem } from "@core/src/features/orders/application/order-snapshots";
 
 export type CreateOrderInput = Readonly<{ id: OrderId; scheduledDispatchDate?: DispatchDate; customer?: Readonly<{ name: string; phone: string }>;
@@ -50,7 +51,8 @@ export async function createOrderInTransaction(input: CreateOrderInput, context:
   for (const item of input.items) {
     const variant = byId.get(item.variantId);
     if (!variant) return err({ code: "VARIANT_NOT_FOUND", message: "Variant is not available", variantId: item.variantId });
-    const { variantId, productName, variantAttributes, sku, unitPrice } = variant;
+    const { variantId, productName, variantAttributes, sku } = variant;
+    const unitPrice = resolveLineUnitPrice({ kind: "new", pricing: { salePrice: variant.unitPrice, volumePrices: variant.volumePrices } }, item.quantity);
     items.push({ variantId, productName, variantAttributes, sku, unitPrice, id: deps.newItemId(), quantity: item.quantity });
   }
   const number = await deps.allocateNumber(context.companyId);

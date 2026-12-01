@@ -6,6 +6,7 @@ import type { CompanyId, OrderId, OrderItemId, PositiveInteger } from "@core/src
 import { orderEdit, type OrderItemChanges, type OrderLineRequest, type VariantNotFound } from "@core/src/features/orders/domain/order-edit";
 import type { OrderAggregate, OrderDomainError } from "@core/src/features/orders/domain/order-state-machine";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import type { VariantPricing } from "@shared/volume-prices";
 import type { OrderEdited } from "@core/src/features/orders/application/events";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
 import { describeOrderStockDue, orderWithStockDue, type StockEventResult, type StockReader } from "@core/src/features/orders/application/describe-order-stock-due";
@@ -17,6 +18,8 @@ export type EditVerdicts = readonly Readonly<{ verdict: "quantity_changed" | "re
 export type PlannedItemsEdit = Readonly<{
   order: OrderAggregate;
   changes: OrderItemChanges;
+  /** Lines this edit stored at a tier price (a unit price different from the sale price of a variant that has tiers). */
+  repricedLines: number;
   /** The deducted units of the deleted lines, read before their rows go: the stock listener returns them. */
   returns: readonly Readonly<{ variantId: VariantId; quantity: PositiveInteger }>[];
 }>;
@@ -24,6 +27,8 @@ export type PlannedItemsEdit = Readonly<{
 export type PlanItemsEditDependencies<E extends AppError> = Readonly<{
   /** Products capability: active variants only, one batched lookup. */
   findSellableVariants: (ids: readonly VariantId[]) => Promise<Result<readonly SellableVariant[], E>>;
+  /** Products capability: sale price and tiers of any variant, active or not. Read only for kept lines whose quantity is lowered. */
+  findVariantPricing: (ids: readonly VariantId[]) => Promise<Result<ReadonlyMap<VariantId, VariantPricing>, E>>;
   newItemId: () => OrderItemId;
 }>;
 
@@ -38,7 +43,13 @@ export async function planItemsEdit<E extends AppError>(order: OrderAggregate, l
     if (!looked.success) return looked;
     variants = looked.data;
   }
-  const applied = orderEdit.applyItems(order, lines, variants, deps.newItemId);
+  let pricing: ReadonlyMap<VariantId, VariantPricing> = new Map();
+  if (plan.data.repriced.length > 0) {
+    const read = await deps.findVariantPricing(plan.data.repriced);
+    if (!read.success) return read;
+    pricing = read.data;
+  }
+  const applied = orderEdit.applyItems(order, lines, variants, pricing, deps.newItemId);
   if (!applied.success) return applied;
   const { changes } = applied.data;
   const returns = changes.removedItemIds.flatMap((itemId) => {
@@ -46,7 +57,7 @@ export async function planItemsEdit<E extends AppError>(order: OrderAggregate, l
     const units = stored?.stockDeductedQuantity ?? 0;
     return stored && units > 0 ? [{ variantId: stored.variantId, quantity: units as PositiveInteger }] : [];
   });
-  return ok({ order: applied.data.order, changes, returns });
+  return ok({ order: applied.data.order, changes, repricedLines: applied.data.repricedLines, returns });
 }
 
 export type ItemsEditRecords<E extends AppError = AppError> = Readonly<{

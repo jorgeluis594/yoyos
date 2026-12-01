@@ -53,7 +53,7 @@ function dependencies(stored: Stored, overrides: Partial<EditOrderDependencies> 
     return ok({ delivery: snapshot.data, cost: expectedPrice });
   });
   const deps: EditOrderDependencies = { transaction: async (_companyId, work) => work(), findOrderForUpdate: async () => ok(stored.current),
-    findSellableVariants, resolveRatedDelivery, saveItemChanges, saveOrderCustomer, saveDelivery, publishStockEvent, publishStockIncreased,
+    findSellableVariants, findVariantPricing: async () => ok(new Map()), resolveRatedDelivery, saveItemChanges, saveOrderCustomer, saveDelivery, publishStockEvent, publishStockIncreased,
     findVariantStock: async () => ok(new Map([[variantOf(3), 5n], [variantOf(4), 5n], [variantOf(5), 5n]])), newItemId: () => id(900) as OrderItemId, ...overrides };
   return { deps, writes, saveItemChanges, saveOrderCustomer, saveDelivery, publishStockEvent, publishStockIncreased, findSellableVariants, resolveRatedDelivery };
 }
