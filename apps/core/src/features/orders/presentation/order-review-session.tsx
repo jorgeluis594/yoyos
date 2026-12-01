@@ -9,7 +9,7 @@ import { MessageChangesBlock, UndoConfirmDialog, type MessageRow, type UndoProgr
 import { OrderReviewDialog, type ReviewDialogResult, type ReviewOrigin } from "@core/src/features/orders/presentation/order-review-dialog";
 import { defaultRetryDelaysMs, untilAnswered, webOrderReviewApi, type OrderReviewApi } from "@core/src/features/orders/presentation/order-review-client";
 import { countsText, meanwhileText, reasonText, rowTime, type ReviewMoney } from "@core/src/features/orders/presentation/order-review-texts";
-import { receiptLockText, type ReceiptLockLabel } from "@core/src/features/invoicing/presentation/receipt-lock-label";
+import { receiptLockText, type ReceiptLockLabel } from "@core/src/features/orders/presentation/receipt-lock-text";
 import { ReviewPoints } from "@core/src/features/orders/presentation/review-points";
 
 /** What the route gives the view for the seller's review of a chat order. */

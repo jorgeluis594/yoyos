@@ -8,7 +8,7 @@ import { Badge } from "@core/app/components/ui/badge";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { PageHeader } from "@core/app/components/ui/page-header";
-import type { ReceiptLockLabel } from "@core/src/features/invoicing/presentation/receipt-lock-label";
+import type { ReceiptLockLabel } from "@core/src/features/orders/presentation/receipt-lock-text";
 import { OrderLinkCard, orderLinkState, type OrderLink } from "@core/app/components/order-link-card";
 import { formatCurrency } from "@core/app/format-currency";
 import { cn } from "@core/app/lib/utils";

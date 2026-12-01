@@ -6,7 +6,7 @@ import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { PageHeader } from "@core/app/components/ui/page-header";
-import { receiptLockText } from "@core/src/features/invoicing/presentation/receipt-lock-label";
+import { receiptLockText } from "@core/src/features/orders/presentation/receipt-lock-text";
 import { orderOriginKey, orderStatusLabels, OrderStatusIcon } from "@core/src/features/orders/presentation/order-status-labels";
 import type { PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
 

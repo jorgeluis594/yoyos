@@ -8,7 +8,7 @@ import resources from "@core/app/locales";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { OrderProductsCard } from "@core/src/features/orders/presentation/order-products-card";
 import { initialDraft, type LoadedOrder, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
-import type { ReceiptLockLabel } from "@core/src/features/invoicing/presentation/receipt-lock-label";
+import type { ReceiptLockLabel } from "@core/src/features/orders/presentation/receipt-lock-text";
 import type { CatalogSearch } from "@core/src/features/orders/presentation/use-catalog-search";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

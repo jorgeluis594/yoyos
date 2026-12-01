@@ -15,7 +15,7 @@ import {
   confirmed, doubtfulChange, fakeApi, itemDeadpool, itemTrajeL, messageOne, messageTwo, noReview, point, reviewJson, sureChange, whatsappOrder,
   noPendings,
 } from "@core/src/features/orders/presentation/order-review.fixture";
-import type { ReceiptLockLabel } from "@core/src/features/invoicing/presentation/receipt-lock-label";
+import type { ReceiptLockLabel } from "@core/src/features/orders/presentation/receipt-lock-text";
 import type { OrderReviewResponse } from "@shared/contracts/order-review";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

@@ -11,7 +11,7 @@ import { PhoneField } from "@core/app/components/phone-field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@core/app/components/ui/tabs";
 import { TextLink } from "@core/app/components/ui/text-link";
-import { receiptLockText, type ReceiptLockLabel } from "@core/src/features/invoicing/presentation/receipt-lock-label";
+import { receiptLockText, type ReceiptLockLabel } from "@core/src/features/orders/presentation/receipt-lock-text";
 import { QuotedPlaceFields } from "@core/src/features/orders/presentation/rated-delivery-form";
 import {
   screenLocks, type DeliveryDraft, type DeliveryFields, type DeliveryTab, type DocumentType, type InvalidField, type OrderViewState,
