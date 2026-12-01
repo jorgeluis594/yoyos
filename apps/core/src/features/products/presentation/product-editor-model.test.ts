@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { addOption, createDraft, removeRow, removeValue, type EditorDraft } from "@shared/product-variants";
-import { feedbackTargets, newRowsInRequestOrder, rowViews, stockTotal } from "@core/src/features/products/presentation/product-editor-model";
+import { checkTierRows, feedbackTargets, newRowsInRequestOrder, rowViews, salePriceOf, stockTotal, tierConflict, tierRowsOf } from "@core/src/features/products/presentation/product-editor-model";
 import type { FeedbackIssue } from "@core/src/features/products/presentation/messages";
 
 let counter = 0;
@@ -56,4 +56,35 @@ test("a rejection on a product without options has no row to mark", () => {
   const saved: EditorDraft = { ...draft, saved: true, rows: [{ ref: "v", id: id(), combination: {}, sku: "A", salePrice: 10, purchasePrice: null, stock: 0, volumePrices: [], status: "active", hasOrders: false, marked: false, copiedFromInactive: false, original: null }] };
   const targets = feedbackTargets(saved, [{ scope: "variant", variantId: saved.rows[0].id as string, field: "sku", reason: "DUPLICATE_SKU", message: "SKU en uso por otra variante" }]);
   expect(targets.rows).toEqual({});
+});
+
+test("opens a panel with one empty row when there are no tiers and sorted text rows otherwise", () => {
+  expect(tierRowsOf([])).toEqual([{ minQuantity: "", unitPrice: "" }]);
+  expect(tierRowsOf([{ minQuantity: 50, unitPrice: 6 }, { minQuantity: 10, unitPrice: 8 }])).toEqual([{ minQuantity: "10", unitPrice: "8" }, { minQuantity: "50", unitPrice: "6" }]);
+});
+
+test("checks typed rows with the shared rule, ignoring empty rows, and returns the sorted tiers when they are valid", () => {
+  expect(checkTierRows([{ minQuantity: "50", unitPrice: "6" }, { minQuantity: "10", unitPrice: "8" }, { minQuantity: "", unitPrice: "" }], 10))
+    .toEqual({ issues: [], tiers: [{ minQuantity: 10, unitPrice: 8 }, { minQuantity: 50, unitPrice: 6 }] });
+  expect(checkTierRows([{ minQuantity: "", unitPrice: "" }], 10)).toEqual({ issues: [], tiers: [] });
+  const duplicate = checkTierRows([{ minQuantity: "10", unitPrice: "8" }, { minQuantity: "10", unitPrice: "7" }], 10);
+  expect(duplicate.tiers).toBeNull();
+  expect(duplicate.issues).toEqual([{ tierIndex: 1, field: "minQuantity", reason: "DUPLICATE_MIN_QUANTITY" }]);
+  expect(checkTierRows([{ minQuantity: "10", unitPrice: "10" }], 10).issues).toEqual([{ tierIndex: 0, field: "unitPrice", reason: "NOT_BELOW_SALE_PRICE", reference: { minQuantity: null, unitPrice: 10 } }]);
+  expect(checkTierRows([{ minQuantity: "10", unitPrice: "10" }], null).tiers).toEqual([{ minQuantity: 10, unitPrice: 10 }]);
+  expect(checkTierRows([{ minQuantity: "10", unitPrice: "" }], 10).issues).toEqual([{ tierIndex: 0, field: "unitPrice", reason: "REQUIRED" }]);
+  expect(checkTierRows([{ minQuantity: "abc", unitPrice: "8" }], 10).issues).toEqual([{ tierIndex: 0, field: "minQuantity", reason: "INVALID_MIN_QUANTITY" }]);
+});
+
+test("reads the form's sale price text as a number only when it is a positive amount", () => {
+  expect(salePriceOf("10.50")).toBe(10.5);
+  expect([salePriceOf(""), salePriceOf("0"), salePriceOf("abc"), salePriceOf("-1")]).toEqual([null, null, null, null]);
+});
+
+test("finds the first tier a sale price is not above, as core does", () => {
+  const tiers = [{ minQuantity: 10, unitPrice: 8 }, { minQuantity: 50, unitPrice: 6 }];
+  expect(tierConflict(7, tiers)).toEqual({ minQuantity: 10, minimum: 8 });
+  expect(tierConflict(8, tiers)).toEqual({ minQuantity: 10, minimum: 8 });
+  expect(tierConflict(8.01, tiers)).toBeNull();
+  expect(tierConflict(7, [])).toBeNull();
 });

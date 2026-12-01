@@ -80,3 +80,24 @@ test("confirms each action with its own text", () => {
   expect(ok("status", "inactive")).toEqual({ intent: "status", saved: "Variante desactivada" });
   expect(ok("status", "active")).toEqual({ intent: "status", saved: "Variante activada" });
 });
+
+test("a sale price at or below a stored tier says which tier, built from the issue's minQuantity and minimum, not the generic price text", () => {
+  const failure = (issues: readonly unknown[]) => ({ success: false as const, error: { code: "VALIDATION_ERROR", message: "Invalid", issues: issues as never } });
+  const outcome = outcomeFor("update", failure([{ scope: "variant", variantId: id(20), field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minimum: 8, minQuantity: 10, message: "x" }]), { product: product(), variantId: id(21) });
+  expect(outcome).toEqual({ intent: "update", failed: true, errors: { salePrice: "Debe ser mayor que el precio desde 10 unidades (S/\u00a08.00)." } });
+  const portuguese = outcomeFor("update", failure([{ scope: "variant", variantId: id(20), field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minimum: 8, minQuantity: 10, message: "x" }]), { product: product(), variantId: id(21) }, "pt");
+  expect(portuguese).toMatchObject({ errors: { salePrice: expect.stringContaining("10 unidades") } });
+  expect(outcomeFor("update", failure([{ scope: "variant", variantId: id(20), field: "salePrice", reason: "INVALID_PRICE", minimum: 0.01, maximum: 9, message: "x" }]), { product: product(), variantId: id(21) }))
+    .toEqual({ intent: "update", failed: true, errors: { salePrice: "Escribe un precio mayor que 0." } });
+});
+
+test("core's tier issues mark the link with the number of tiers to review and add no other text", () => {
+  const failure = { success: false as const, error: { code: "VALIDATION_ERROR", message: "Invalid", issues: [
+    { scope: "variant", variantId: id(20), field: "volumePrices", reason: "DUPLICATE_MIN_QUANTITY", tierIndex: 1, message: "x" },
+    { scope: "variant", variantId: id(20), field: "volumePrices", reason: "NOT_DECREASING", tierIndex: 1, message: "x" },
+    { scope: "variant", variantId: id(20), field: "volumePrices", reason: "NOT_BELOW_SALE_PRICE", tierIndex: 2, message: "x" },
+  ] as never } };
+  expect(outcomeFor("update", failure, { product: product(), variantId: id(20) })).toEqual({ intent: "update", failed: true, errors: { tiers: 2 } });
+  const tooMany = { success: false as const, error: { code: "VALIDATION_ERROR", message: "Invalid", issues: [{ scope: "variant", variantId: id(20), field: "volumePrices", reason: "TOO_MANY_VOLUME_PRICES", message: "x" }] as never } };
+  expect(outcomeFor("update", tooMany, { product: product(), variantId: id(20) })).toEqual({ intent: "update", failed: true, errors: { tiers: 1 } });
+});

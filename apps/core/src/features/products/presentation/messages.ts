@@ -19,6 +19,8 @@ export type FeedbackIssue = Readonly<{
   scope: "product" | "option" | "value" | "variant" | "newVariant" | "photo";
   field: string; reason: string; message: string;
   optionId?: string; valueId?: string; variantId?: string; index?: number;
+  /** Volume prices: the tier a tier issue marks, and the tier a sale price refusal was checked against. */
+  tierIndex?: number; minQuantity?: number; minimum?: number;
 }>;
 export type SaveFeedback = Readonly<{ errors: FormErrors; issues: readonly FeedbackIssue[] }>;
 
@@ -28,6 +30,8 @@ const isLabelled = (field: string): field is Labelled => labelled.some((candidat
 
 function field(issue: ValidationIssue): keyof FormErrors | null {
   if (issue.scope === "photo") return null;
+  // A tier issue marks the link, not a form text.
+  if ((issue.scope === "variant" || issue.scope === "newVariant") && issue.field === "volumePrices") return null;
   if (issue.scope === "product") return issue.reason === "TOO_MANY_PHOTOS" ? "photos" : issue.field === "name" || issue.field === "description" ? issue.field : "form";
   if (issue.scope === "variant" || issue.scope === "newVariant") return issue.field === "sku" || issue.field === "salePrice" || issue.field === "purchasePrice" || issue.field === "initialStock" ? issue.field : "form";
   return "form";
@@ -53,6 +57,7 @@ function message(issue: ValidationIssue, language: Language): string {
     case "TOO_MANY_PHOTOS": return t("productPhotos.tooMany");
     case "PHOTO_NOT_FOUND": case "DUPLICATE_PHOTO": return t("productPhotos.unusablePhoto");
     case "INVALID_TYPE": return names ? t("productErrors.invalidType", { label: names.label }) : generic();
+    case "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE": return t("volumePrices.salePriceBelowTier", { minQuantity: issue.minQuantity, amount: issue.minimum.toFixed(2) });
     default: return generic();
   }
 }
@@ -113,6 +118,7 @@ function issueText(issue: ValidationIssue, language: Language): string {
     case "DUPLICATE_COMBINATION": case "DUPLICATE_VARIANT": return t("productEditor.combinationRepeated");
     case "VARIANT_HAS_ORDERS": return t("productEditor.hasOrders");
     case "VARIANT_HAS_STOCK": return t("productEditor.hasStock");
+    case "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE": return message(issue, language);
     case "INVALID_PRICE": return (issue.scope === "variant" || issue.scope === "newVariant") && issue.field === "salePrice" ? t("productEditor.priceInvalid") : message(issue, language);
     case "INVALID_PRECISION": case "TOO_LONG": return message(issue, language);
     case "TOO_MANY_VARIANTS": return t("productEditor.tooManyVariants", { count: issue.maximum });
@@ -132,6 +138,8 @@ export function feedbackIssues(error: CreateError | SaveProductError | InputErro
     ...(issue.scope === "value" && issue.valueId ? { valueId: issue.valueId } : {}),
     ...(issue.scope === "variant" ? { variantId: issue.variantId } : {}),
     ...(issue.scope === "newVariant" || issue.scope === "photo" ? { index: issue.index } : {}),
+    ...((issue.scope === "variant" || issue.scope === "newVariant") && issue.tierIndex !== undefined ? { tierIndex: issue.tierIndex } : {}),
+    ...(issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE" ? { minQuantity: issue.minQuantity, minimum: issue.minimum } : {}),
   }));
 }
 

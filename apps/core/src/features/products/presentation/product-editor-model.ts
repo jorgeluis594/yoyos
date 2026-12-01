@@ -1,4 +1,5 @@
-import { orderedRows, removalOf, rowLabel, type EditorDraft, type EditorRow, type RowRemoval } from "@shared/product-variants";
+import { orderedRows, removalOf, rowLabel, type EditorDraft, type EditorRow, type EditorTier, type RowRemoval } from "@shared/product-variants";
+import { checkVolumePrices, salePriceConflict, type VolumePriceIssue } from "@shared/volume-prices";
 import type { FeedbackIssue } from "@core/src/features/products/presentation/messages";
 
 export type RowTag = "new" | "inactive" | "removed" | "deleted";
@@ -74,3 +75,43 @@ export function feedbackTargets(draft: EditorDraft, issues: readonly FeedbackIss
 
 /** Whatever the seller can lose by leaving: compared with the snapshot taken when the form opened. */
 export const draftSnapshot = (parts: readonly unknown[]): string => JSON.stringify(parts);
+
+// Volume prices: the panel types rows as text; they become tiers of the draft only when they pass the shared check.
+
+/** One panel row as the seller typed it. */
+export type TierRow = Readonly<{ minQuantity: string; unitPrice: string }>;
+export const emptyTierRow: TierRow = { minQuantity: "", unitPrice: "" };
+
+/** The rows a panel opens with: the saved tiers sorted by minimum, or one empty row. */
+export const tierRowsOf = (tiers: readonly EditorTier[]): readonly TierRow[] =>
+  tiers.length === 0 ? [emptyTierRow] : [...tiers].sort((a, b) => a.minQuantity - b.minQuantity).map((tier) => ({ minQuantity: String(tier.minQuantity), unitPrice: String(tier.unitPrice) }));
+
+const numberOf = (text: string): number | null => text.trim() === "" ? null : Number(text);
+
+/** The sale price as the form shows it: a positive amount, or null while it is empty or invalid. */
+export function salePriceOf(text: string): number | null {
+  const value = numberOf(text);
+  return value !== null && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+export type TierCheck = Readonly<{ issues: readonly VolumePriceIssue[]; tiers: readonly EditorTier[] | null }>;
+
+/** Runs the shared check on typed rows; `tiers` (sorted by minimum, empty rows left out) only when nothing is wrong. */
+export function checkTierRows(rows: readonly TierRow[], salePrice: number | null): TierCheck {
+  const parsed = rows.map((row) => ({ minQuantity: numberOf(row.minQuantity), unitPrice: numberOf(row.unitPrice) }));
+  const issues = checkVolumePrices(parsed, salePrice);
+  if (issues.length > 0) return { issues, tiers: null };
+  const tiers = parsed.flatMap((row) => row.minQuantity !== null && row.unitPrice !== null ? [{ minQuantity: row.minQuantity, unitPrice: row.unitPrice }] : [])
+    .sort((a, b) => a.minQuantity - b.minQuantity);
+  return { issues, tiers };
+}
+
+/** The tier a sale price is not above, with the names the texts use. */
+export type TierConflict = Readonly<{ minQuantity: number; minimum: number }>;
+export function tierConflict(salePrice: number, tiers: readonly EditorTier[]): TierConflict | null {
+  const tier = salePriceConflict(salePrice, tiers);
+  return tier === null ? null : { minQuantity: tier.minQuantity, minimum: tier.unitPrice };
+}
+
+/** How many tiers the link asks the seller to review: those a typed sale price does not stay above. */
+export const tiersAtOrAbove = (salePrice: number, tiers: readonly EditorTier[]): number => tiers.filter((tier) => salePrice <= tier.unitPrice).length;
