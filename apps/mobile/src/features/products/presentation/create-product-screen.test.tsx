@@ -268,3 +268,21 @@ test("core refusing a sale price not above a tier marks the price with the refus
   expect(screen.getByText("Debe ser mayor que el precio desde 10 unidades (S/ 8.00).")).toBeTruthy();
   expect(screen.getByText("Precios por volumen · revisa 1 tramo")).toBeTruthy();
 });
+
+test("looking at the tiers and leaving without changes keeps the review marks; confirming new tiers clears them", async () => {
+  renderFlow();
+  fillForm();
+  addTier("10", "8");
+  fireEvent.changeText(screen.getByLabelText(/Precio de venta/), "7");
+  fireEvent.press(screen.getByRole("button", { name: "Guardar" }));
+  await act(async () => {});
+  fireEvent.press(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" }));
+  fireEvent.press(screen.getAllByRole("button", { name: "Cerrar" }).at(-1)!);
+  expect(screen.getByText("Debe ser mayor que el precio desde 10 unidades (S/ 8.00).")).toBeTruthy();
+  expect(screen.getByText("Precios por volumen · revisa 1 tramo")).toBeTruthy();
+  fireEvent.press(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" }));
+  fireEvent.changeText(screen.getByLabelText("Precio por unidad, tramo 1"), "6");
+  fireEvent.press(screen.getByRole("button", { name: "Listo" }));
+  expect(screen.getByText("Precios por volumen · 1 tramo")).toBeTruthy();
+  expect(screen.queryByText(/Debe ser mayor que el precio desde/)).toBeNull();
+});

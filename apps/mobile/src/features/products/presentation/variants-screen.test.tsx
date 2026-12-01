@@ -689,7 +689,7 @@ test("a saved row's link turns into «revisa 1 tramo» when the price is not abo
   expect(screen.getByRole("link", { name: "Precios por volumen, 1 tramo" })).toBeTruthy();
 });
 
-test("a tier core refused turns the row's link into «revisa 1 tramo» and opening the tiers clears it", async () => {
+test("a tier core refused turns the row's link into «revisa 1 tramo»; looking at the tiers keeps it and only new tiers clear it", async () => {
   mockUpdate.mockResolvedValue(err({ code: "VALIDATION_ERROR", message: "x", issues: [{ field: "volumePrices", reason: "NOT_DECREASING", tierIndex: 1 }] }));
   const draft = savedProduct();
   renderSaved(draft);
@@ -699,6 +699,8 @@ test("a tier core refused turns the row's link into «revisa 1 tramo» and openi
   expect(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" })).toBeTruthy();
   expect(screen.getByText("Revisa los precios por volumen.")).toBeTruthy();
   fireEvent.press(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" }));
+  expect(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" })).toBeTruthy();
+  pendingTiers(draft.rows[0].ref, [{ minQuantity: 10, unitPrice: 25 }]);
   expect(screen.getByRole("link", { name: "Precios por volumen, 1 tramo" })).toBeTruthy();
 });
 
@@ -710,4 +712,10 @@ test("a «Nueva» row's link turns into «revisa 1 tramo» when Aplicar refuses 
   fireEvent.changeText(screen.getByLabelText("Precio de venta *"), "25");
   fireEvent.press(screen.getByRole("button", { name: "Aplicar" }));
   expect(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" })).toBeTruthy();
+  fireEvent.press(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" }));
+  expect(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" })).toBeTruthy();
+  expect(screen.getByText("Debe ser mayor que el precio desde 10 unidades (S/ 30.00).")).toBeTruthy();
+  pendingTiers(draft.rows[0].ref, [{ minQuantity: 10, unitPrice: 20 }]);
+  expect(screen.getByRole("link", { name: "Precios por volumen, 1 tramo" })).toBeTruthy();
+  expect(screen.queryByText(/Debe ser mayor que el precio desde/)).toBeNull();
 });

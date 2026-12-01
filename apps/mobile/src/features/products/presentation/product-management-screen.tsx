@@ -127,6 +127,13 @@ export default function ProductManagementScreen() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productId, reloadKey, requestKey]);
 
+  // The review marks stay while the seller only looks at the tiers; confirming new ones with Listo is what clears them.
+  const rowTiers = editor.draft?.rows[0]?.volumePrices;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the marks follow the tiers the volume prices screen confirmed.
+    setErrors((current) => current.volumePrices ? { ...current, volumePrices: undefined, salePrice: undefined } : current);
+  }, [rowTiers]);
+
   if (state.status !== "ready") return null;
   // The form opens above the tabs; going back returns to wherever it was opened from.
   const close = () => router.canGoBack() ? router.back() : router.replace("/products");
@@ -162,7 +169,6 @@ export default function ProductManagementScreen() {
   const openVolumePrices = () => {
     const row = draft.rows[0];
     if (!row) return;
-    setErrors((current) => ({ ...current, volumePrices: undefined, salePrice: current.volumePrices ? undefined : current.salePrice }));
     router.push({ pathname: productPath(product.id, "volume-prices"), params: { productId: product.id, target: row.ref, salePrice: values.salePrice } });
   };
   const save = async () => {

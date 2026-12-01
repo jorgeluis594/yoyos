@@ -7,7 +7,7 @@ import { usePreventRemove } from "expo-router/react-navigation";
 import { useTranslation } from "react-i18next";
 import { SymbolView } from "expo-symbols";
 import { SafeAreaView } from "react-native-safe-area-context";
-import type { EditorDraft, EditorTier } from "@shared/product-variants";
+import { rowLabel, type EditorDraft, type EditorTier } from "@shared/product-variants";
 import { checkVolumePrices, volumePriceLimits, type VolumePriceRow } from "@shared/volume-prices";
 import { Button } from "@mobile/components/ui/button";
 import { Field, FieldError } from "@mobile/components/ui/field";
@@ -123,7 +123,7 @@ function VolumePrices({ draft }: { draft: EditorDraft }) {
   };
 
   return <ThemedView style={styles.page}><SafeAreaView edges={formEdges} style={styles.safe}>
-    <ProductTopBar title={t("volumePricesTitle")} onClose={close}>
+    <ProductTopBar title={t("volumePricesTitle")} subtitle={row && draft.options.length > 0 ? rowLabel(draft, row) || undefined : undefined} onClose={close}>
       <Button onPress={done}>{t("done")}</Button>
     </ProductTopBar>
     <ScrollView style={styles.safe} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">

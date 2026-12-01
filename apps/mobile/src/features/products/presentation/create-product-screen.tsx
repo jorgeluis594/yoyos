@@ -64,6 +64,13 @@ export default function CreateProductScreen() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [discardVersion, editor, currency]);
 
+  // The review marks stay while the seller only looks at the tiers; confirming new ones with Listo is what clears them.
+  const baseTiers = editor.draft?.base.volumePrices;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the marks follow the tiers the volume prices screen confirmed.
+    setErrors((current) => current.volumePrices ? { ...current, volumePrices: undefined, salePrice: undefined } : current);
+  }, [baseTiers]);
+
   if (state.status !== "ready" || !currency || !started || !editor.draft) return null;
   const draft = editor.draft;
   const hasOptions = draft.options.length > 0;
@@ -75,7 +82,6 @@ export default function CreateProductScreen() {
     setErrors((current) => ({ ...current, [field]: undefined, form: undefined, ...(field === "salePrice" ? { volumePrices: undefined } : {}) }));
   };
   const openVolumePrices = () => {
-    setErrors((current) => ({ ...current, volumePrices: undefined, salePrice: current.volumePrices ? undefined : current.salePrice }));
     router.push({ pathname: productPath(undefined, "volume-prices"), params: { target: "base", salePrice: values.salePrice } });
   };
   const openEditor = (route: "options" | "variants") => {

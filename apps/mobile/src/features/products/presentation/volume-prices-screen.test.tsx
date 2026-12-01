@@ -36,6 +36,7 @@ test("opens with one empty row and the sale price as reference", () => {
   open({ target: "base", salePrice: "10" });
   expect(screen.getByLabelText("Desde, tramo 1").props.value).toBe("");
   expect(screen.getByText("Precio de venta: S/ 10.00 por unidad")).toBeTruthy();
+  expect(screen.queryByText("S")).toBeNull();
 });
 
 test("Listo applies the rows sorted by minimum to the product's base and returns", () => {
@@ -131,6 +132,7 @@ test("on «Variantes» a row's tiers go to its pending tiers and the draft keeps
   const ref = withRow.data.rows[0].ref;
   mockParams = { target: ref, scope: "row", salePrice: "10" };
   render(<ProductEditorProvider><Seed draft={withRow.data}><VolumePricesScreen /></Seed></ProductEditorProvider>);
+  expect(screen.getByText("S")).toBeTruthy();
   type("Desde, tramo 1", "10"); type("Precio por unidad, tramo 1", "8");
   done();
   expect(latest!.rowTiers[ref]).toEqual([{ minQuantity: 10, unitPrice: 8 }]);

@@ -121,10 +121,14 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
     setFieldErrors((current) => ({ ...current, [field]: undefined }));
     if (field === "salePrice") setTiersReview(false);
   };
-  const openTiers = () => {
-    if (tiersReview) { setTiersReview(false); setFieldErrors((current) => ({ ...current, salePrice: undefined })); }
-    onOpenTiers();
-  };
+  // The review mark stays while the seller only looks at the tiers; new ones confirmed with Listo clear it.
+  useEffect(() => {
+    if (!tiersReview) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the mark follows the tiers the volume prices screen confirmed.
+    setTiersReview(false);
+    setFieldErrors((current) => ({ ...current, salePrice: undefined }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tiers]);
   const typedErrors = checkVariantForm(form, "invalid", t).errors;
   const priceBlocked = !!(typedErrors.salePrice || typedErrors.purchasePrice);
   const shownErrors: FieldErrors = {
@@ -230,7 +234,7 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
     {notice ? notice.error
       ? <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.error }}>{notice.text}</ThemedText>
       : confirmed ? <InlineNotice tone="success">{notice.text}</InlineNotice> : null : null}
-    <VariantFields form={form} errors={shownErrors} working={working} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={openTiers} tiersReview={tiersReview} onLeave={(field) => setLeft((current) => ({ ...current, [field]: true }))} />
+    <VariantFields form={form} errors={shownErrors} working={working} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={onOpenTiers} tiersReview={tiersReview} onLeave={(field) => setLeft((current) => ({ ...current, [field]: true }))} />
     <Button onPress={save} disabled={working || !differs || priceBlocked}>{busy === "save" ? t("variantSaving") : t("saveVariant")}</Button>
     <Button variant="secondary" onPress={onCancel} disabled={working}>{confirmed ? t("closeVariantEditor") : t("cancel")}</Button>
     <View style={styles.qr}>
@@ -310,10 +314,13 @@ export function NewVariantEditor({ row, form, onChange, tiers, onOpenTiers, onAp
     setErrors((current) => ({ ...current, [field]: undefined }));
     if (field === "salePrice") setTiersReview(false);
   };
-  const openTiers = () => {
-    if (tiersReview) { setTiersReview(false); setErrors((current) => ({ ...current, salePrice: undefined })); }
-    onOpenTiers();
-  };
+  useEffect(() => {
+    if (!tiersReview) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the mark follows the tiers the volume prices screen confirmed.
+    setTiersReview(false);
+    setErrors((current) => ({ ...current, salePrice: undefined }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tiers]);
   const apply = () => {
     const { values, errors: found } = checkVariantForm(form, "zero", t);
     const conflict = values.salePrice === null || found.salePrice ? null : salePriceConflict(values.salePrice, tiers);
@@ -324,7 +331,7 @@ export function NewVariantEditor({ row, form, onChange, tiers, onOpenTiers, onAp
   };
   return <View style={[styles.editor, { borderTopColor: theme.border }]}>
     {rowError ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{rowError}</ThemedText> : null}
-    <VariantFields form={form} errors={errors} working={false} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={openTiers} tiersReview={tiersReview} />
+    <VariantFields form={form} errors={errors} working={false} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={onOpenTiers} tiersReview={tiersReview} />
     <ThemedText type="small" themeColor="textSecondary">{t("qrCreatedOnSave")}</ThemedText>
     <Button onPress={apply}>{t("apply")}</Button>
     <Button variant="secondary" onPress={onCancel}>{t("cancel")}</Button>

@@ -495,3 +495,18 @@ test("changing only the tiers makes the product form dirty and the save sends th
   await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
   expect(mockSaveProduct.mock.calls[0][0].draft.rows[0].volumePrices).toEqual([{ minQuantity: 10, unitPrice: 15 }]);
 });
+
+test("opening the tiers keeps the review marks and new tiers on the variant clear them", async () => {
+  mockLoadProduct.mockResolvedValue(ok(withTiers));
+  let editor!: ReturnType<typeof useProductEditor>;
+  const Capture = () => { editor = useProductEditor(); return null; };
+  render(<ProductEditorProvider><ProductManagementScreen /><Capture /></ProductEditorProvider>);
+  fireEvent.changeText(await screen.findByLabelText(/Precio de venta/), "15");
+  await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
+  fireEvent.press(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" }));
+  expect(screen.getByText("Precios por volumen · revisa 1 tramo")).toBeTruthy();
+  expect(screen.getByText("Debe ser mayor que el precio desde 10 unidades (S/ 15.00).")).toBeTruthy();
+  act(() => editor.setDraft({ ...editor.draft!, rows: editor.draft!.rows.map((row) => ({ ...row, volumePrices: [{ minQuantity: 10, unitPrice: 10 }] })) }));
+  expect(screen.getByText("Precios por volumen · 1 tramo")).toBeTruthy();
+  expect(screen.queryByText(/Debe ser mayor que el precio desde/)).toBeNull();
+});
