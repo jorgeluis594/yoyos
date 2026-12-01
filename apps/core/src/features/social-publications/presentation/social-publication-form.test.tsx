@@ -291,6 +291,8 @@ describe("SocialPublicationForm", () => {
     const message = [...document.querySelectorAll("[role=alert]")].find((alert) => alert.textContent === "Esa hora todavía no llega. Solo se registra lo que ya publicaste.");
     expect(message).toBeDefined();
     expect(time.getAttribute("aria-describedby")).toContain(message!.id);
+    expect(message!.parentElement!.contains(time)).toBe(true);
+    expect(message!.parentElement!.contains(field("Fecha"))).toBe(false);
     expect(time.getAttribute("aria-invalid")).toBe("true");
     expect(document.activeElement).toBe(time);
   });
