@@ -15,6 +15,7 @@ import {
   confirmed, doubtfulChange, fakeApi, itemDeadpool, itemTrajeL, messageOne, messageTwo, noReview, point, reviewJson, sureChange, whatsappOrder,
   noPendings,
 } from "@core/src/features/orders/presentation/order-review.fixture";
+import type { ReceiptLockLabel } from "@core/src/features/invoicing/presentation/receipt-lock-label";
 import type { OrderReviewResponse } from "@shared/contracts/order-review";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -29,7 +30,7 @@ let writeText: ReturnType<typeof vi.fn>;
 beforeEach(() => { writeText = vi.fn(async () => undefined); Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true }); });
 afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); vi.unstubAllGlobals(); });
 
-type Over = Readonly<{ review: OrderReviewResponse; api: ReturnType<typeof fakeApi>; order: ReturnType<typeof order1042>; state: OrderViewState; onChanged: () => void; afterChange: OrderReviewResponse; retryDelaysMs: readonly number[] }>;
+type Over = Readonly<{ review: OrderReviewResponse; api: ReturnType<typeof fakeApi>; order: ReturnType<typeof order1042>; state: OrderViewState; onChanged: () => void; afterChange: OrderReviewResponse; retryDelaysMs: readonly number[]; receiptLock: ReceiptLockLabel }>;
 async function mount(over: Partial<Over> = {}) {
   const review = over.review ?? reviewJson();
   const api = over.api ?? fakeApi();
@@ -41,7 +42,7 @@ async function mount(over: Partial<Over> = {}) {
     format: { amount: (money) => `S/ ${money.amount.toFixed(2)}`, date: (iso) => iso }, newPaymentId: () => "00000000-0000-4000-8000-0000000000f1", onSave: vi.fn(), onCheckAgain: vi.fn(),
     saved: { link: { kind: "ready", url }, receiptUrls: {}, manualPaymentId: "00000000-0000-4000-8000-0000000000f2", voidResult: undefined, actionBusy: false, underHeader: null, statusCard: null,
       onPrint: vi.fn(), onDiscardChanges: vi.fn(), onReload: vi.fn(), onSaveCustomerOnly: vi.fn(),
-      review: { review: current, api, onChanged: changed, retryDelaysMs: over.retryDelaysMs ?? [], now: () => new Date("2026-10-30T22:00:00.000Z") } } });
+      review: { review: current, api, onChanged: changed, retryDelaysMs: over.retryDelaysMs ?? [], receiptLock: over.receiptLock, now: () => new Date("2026-10-30T22:00:00.000Z") } } });
   function Harness() {
     const [state, setState] = useState(start);
     // The route reads the review again after a confirmation: its answer replaces the one the view was given.
@@ -292,6 +293,47 @@ describe("the review dialog", () => {
     await click(button("Confirmar revisión"));
     await gone();
     expect(api.confirm).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ corrections: [] }));
+  });
+
+  const boleta: ReceiptLockLabel = { status: "issued", document: { type: "boleta", number: "B001-124" } };
+  const lockedOrder = () => whatsappOrder({ paymentStatus: "paid", receiptLock: { status: "issued" } });
+
+  test("Deshacer on a message row of an order with a live receipt shows the lock reason instead of acting", async () => {
+    const review = reviewJson({ messageRows: [
+      { messageId: messageOne, at: "2026-10-30T20:42:00.000Z", changes: [doubtfulChange()], undo: { kind: "available" }, pendings: noPendings },
+      { messageId: messageTwo, at: "2026-10-29T20:42:00.000Z", changes: [sureChange()], undo: { kind: "refused", reason: "order_moved_on" }, pendings: noPendings },
+    ] });
+    const api = fakeApi();
+    await mount({ order: lockedOrder(), review, api, receiptLock: boleta });
+    const block = container.querySelector<HTMLElement>('[aria-labelledby="message-changes-title"]')!;
+    expect(block.querySelectorAll("button[aria-label^='Deshacer mensaje de las']")).toHaveLength(0);
+    expect(block.textContent?.match(/Este pedido tiene la boleta B001-124; los cambios por mensajes ya no se pueden deshacer\./g)).toHaveLength(2);
+    expect(block.textContent).not.toContain("El pedido ya avanzó.");
+    expect(api.undo).not.toHaveBeenCalled();
+  });
+
+  test("the review of an order with a live receipt is read-only with the products lock text", async () => {
+    const order = lockedOrder();
+    const detail = reviewJson({ status: { ...reviewJson().status, openForMessages: false, entry: "detail" } });
+    const api = fakeApi({ load: vi.fn(async () => ok({ review: detail, order })) });
+    await mount({ order, review: detail, api, receiptLock: boleta });
+    await click(button("Revisar pedido"));
+    await settle();
+    const text = dialog()!.textContent!;
+    expect(text).toContain("Este pedido tiene la boleta B001-124; los productos ya no se pueden cambiar.");
+    expect(input(quantityLabel)).toBeNull();
+    expect(text).not.toContain("Deshacer mensaje");
+  });
+
+  test("a confirmation refused with ORDER_HAS_RECEIPT shows the lock text and reads the order again", async () => {
+    const api = fakeApi({ confirm: vi.fn(async () => err({ code: "receipt_locked" as const, message: "Order has a receipt" })) });
+    await open({ api });
+    await type(input(quantityLabel), "2");
+    await click(button("Confirmar revisión"));
+    await settle();
+    expect(dialog()!.textContent).toContain("Este pedido ya tiene boleta o factura; los productos y la entrega ya no se pueden cambiar.");
+    expect(dialog()!.textContent).not.toContain("No se pudieron guardar los cambios");
+    expect(api.load).toHaveBeenCalledTimes(2);
   });
 
   test("a review confirmation without connection keeps corrections and takes no link", async () => {
