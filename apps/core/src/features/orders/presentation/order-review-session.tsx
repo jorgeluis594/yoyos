@@ -9,6 +9,7 @@ import { MessageChangesBlock, UndoConfirmDialog, type MessageRow, type UndoProgr
 import { OrderReviewDialog, type ReviewDialogResult, type ReviewOrigin } from "@core/src/features/orders/presentation/order-review-dialog";
 import { defaultRetryDelaysMs, untilAnswered, webOrderReviewApi, type OrderReviewApi } from "@core/src/features/orders/presentation/order-review-client";
 import { countsText, meanwhileText, reasonText, rowTime, type ReviewMoney } from "@core/src/features/orders/presentation/order-review-texts";
+import { receiptLockText, type ReceiptLockLabel } from "@core/src/features/invoicing/presentation/receipt-lock-label";
 import { ReviewPoints } from "@core/src/features/orders/presentation/review-points";
 
 /** What the route gives the view for the seller's review of a chat order. */
@@ -19,6 +20,8 @@ export type ReviewViewProps = Readonly<{
   api?: OrderReviewApi;
   retryDelaysMs?: readonly number[];
   now?: () => Date;
+  /** The live boleta or factura the lock texts name; absent when its card could not be read. */
+  receiptLock?: ReceiptLockLabel | null;
 }>;
 
 type Opened = Readonly<{ origin: ReviewOrigin; opener: string }>;
@@ -109,7 +112,7 @@ export function useOrderReviewSession(given: ReviewViewProps | undefined, savedO
     if (typeof navigator !== "undefined" && navigator.onLine === false) { setUndoing({ row, progress: "failed" }); return; }
     const result = await untilAnswered(() => api.undo(order.id, row.messageId), delays, () => setUndoing({ row, progress: "in_doubt" }));
     if (result.success) { setShown(result.data.review); setUndoing(null); setUndoDone(true); props?.onChanged(); return; }
-    if (result.error.code === "refused") { setUndoing(null); props?.onChanged(); return; }
+    if (result.error.code === "refused" || result.error.code === "receipt_locked") { setUndoing(null); props?.onChanged(); return; }
     setUndoing({ row, progress: "failed" });
   }
 
@@ -142,13 +145,13 @@ export function useOrderReviewSession(given: ReviewViewProps | undefined, savedO
 
   const changes = review && (review.messageRows.length > 0 || undoDone) ? <>
     <MessageChangesBlock rows={review.messageRows} moreRows={review.moreRows} moreLoading={more === "loading"} moreFailed={more === "failed"} blocked={blocks.unsavedAny}
-      time={time} onUndo={(row) => { setUndoDone(false); setUndoing({ row, progress: "idle" }); }} onMore={() => void loadMore()} />
+      time={time} lockReason={order?.receiptLock ? receiptLockText(t, "undo", props?.receiptLock ?? null) : null} onUndo={(row) => { setUndoDone(false); setUndoing({ row, progress: "idle" }); }} onMore={() => void loadMore()} />
     <p role="status" aria-live="polite" className="text-sm text-muted-foreground empty:hidden">{undoDone ? t("orderReview.changes.done") : ""}</p>
   </> : null;
 
   const dialogs = <>
     {opened && review && order && <OrderReviewDialog key={opened.opener} origin={opened.origin} orderId={order.id} orderNumber={order.number} initial={{ review, order }} api={api} money={money} time={time}
-      retryDelaysMs={delays} onClose={closed} onOrderChanged={() => props?.onChanged()} />}
+      retryDelaysMs={delays} receiptLock={props?.receiptLock ?? null} onClose={closed} onOrderChanged={() => props?.onChanged()} />}
     {undoing && <UndoConfirmDialog changes={undoing.row.changes} pendings={undoing.row.pendings} progress={undoing.progress} onApply={() => void undo(undoing.row)} onKeep={() => setUndoing(null)} />}
   </>;
 

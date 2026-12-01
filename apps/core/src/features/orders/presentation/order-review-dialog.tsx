@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import type { ConfirmOrderReviewResponse, OrderReviewResponse } from "@shared/contracts/order-review";
@@ -6,6 +7,7 @@ import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { cn } from "@core/app/lib/utils";
+import { receiptLockText, type ReceiptLockLabel } from "@core/src/features/invoicing/presentation/receipt-lock-label";
 import { DoubtMark } from "@core/src/features/orders/presentation/doubt-mark";
 import { UndoConfirmDialog, refusalText, type MessageRow, type UndoProgress } from "@core/src/features/orders/presentation/message-changes-block";
 import { untilAnswered, type LoadedReview, type OrderReviewApi } from "@core/src/features/orders/presentation/order-review-client";
@@ -40,8 +42,9 @@ function groupMarks(review: OrderReviewResponse, items: readonly Item[]): readon
     changes: group.changes, quote: group.quote, messageIds: [...new Set(group.changes.map((change) => change.messageId))] }));
 }
 
-const lockKeyOf = (order: OrderAggregateResponse) => order.cancelled ? "orderView.failure.cancelled" : order.deliveryStatus === "delivered" ? "orderView.products.lockedDelivered"
-  : order.deliveryStatus === "shipped" ? "orderView.products.lockedShipped" : null;
+/** Why the review is read-only: cancelled, delivered, shipped or a live boleta or factura; the first one that applies. */
+const lockTextOf = (order: OrderAggregateResponse, t: TFunction, receiptLock: ReceiptLockLabel | null) => order.cancelled ? t("orderView.failure.cancelled") : order.deliveryStatus === "delivered" ? t("orderView.products.lockedDelivered")
+  : order.deliveryStatus === "shipped" ? t("orderView.products.lockedShipped") : order.receiptLock ? receiptLockText(t, "products", receiptLock) : null;
 
 type Props = Readonly<{
   origin: ReviewOrigin; orderId: string; orderNumber: number;
@@ -49,12 +52,14 @@ type Props = Readonly<{
   initial: LoadedReview;
   api: OrderReviewApi; money: ReviewMoney; /** The clock time of a message, as the rows show it. */ time: (at: string) => string; retryDelaysMs: readonly number[];
   onClose: (result: ReviewDialogResult) => void;
+  /** The live boleta or factura the lock text names; absent when its card could not be read. */
+  receiptLock?: ReceiptLockLabel | null;
   /** An undo changed the saved order: the page reads it again. */
   onOrderChanged: () => void;
 }>;
 
 /** «Revisa el pedido #N»: the doubtful changes with their controls, the points to resolve, the products and the total. Confirming saves the corrections and records the review. */
-export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, money, time, retryDelaysMs, onClose, onOrderChanged }: Props) {
+export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, money, time, retryDelaysMs, onClose, receiptLock = null, onOrderChanged }: Props) {
   const { t } = useTranslation();
   const [data, setData] = useState<LoadedReview>(initial);
   const [load, setLoad] = useState<"loading" | "ready" | "failed">("loading");
@@ -77,8 +82,8 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
   const marks = useMemo(() => groupMarks(review, order.items), [review, order.items]);
   const markedIds = new Set(marks.flatMap((mark) => mark.item ? [mark.itemId] : []));
   const products = order.items.filter((item) => !markedIds.has(item.id));
-  const lockKey = lockKeyOf(order);
-  const editable = lockKey === null;
+  const lockText = lockTextOf(order, t, receiptLock);
+  const editable = lockText === null;
   const corrected = hasCorrections(corrections);
   const busy = phase !== "idle";
   const changedSince = new Map(review.products.map((product) => [product.itemId, product.changedSinceLastReview]));
@@ -110,6 +115,7 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
     setPhase("idle");
     if (result.success) { onClose({ kind: "confirmed", changedMeanwhile: result.data.changedMeanwhile, total: result.data.total }); return; }
     const error = result.error;
+    if (error.code === "receipt_locked") { setAlert({ text: receiptLockText(t, "refused", receiptLock), focus: true }); void refresh(); return; }
     if (error.code !== "refused") { setAlert({ text: t("orderReview.saveFailed"), focus: false }); return; }
     // A definite refusal ends this attempt: the next one is a new review.
     reviewId.current = crypto.randomUUID();
@@ -135,7 +141,7 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
       onOrderChanged();
       return;
     }
-    if (result.error.code === "refused") { setUndoing(null); void refresh(); return; }
+    if (result.error.code === "refused" || result.error.code === "receipt_locked") { setUndoing(null); void refresh(); return; }
     setUndoing({ row, progress: "failed" });
   }
 
@@ -221,7 +227,7 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
             <Button type="button" variant="outline" onClick={() => void refresh()}>{t("orderReview.retry")}</Button></div>}
           {alert && <div ref={alertRef} role="alert" tabIndex={-1} className="rounded-md border border-destructive/40 p-3 text-sm text-destructive outline-none">{alert.text}</div>}
           {phase === "in_doubt" && <p role="status" className="text-sm">{t("orderReview.inDoubt")}</p>}
-          {lockKey && <p role="note" className="text-sm text-muted-foreground">{t(lockKey)}</p>}
+          {lockText && <p role="note" className="text-sm text-muted-foreground">{lockText}</p>}
           {marks.length > 0 && section("review-doubtful", t("orderReview.sections.doubtful"), <>
             {allCorrected && <p className="text-sm">{t("orderReview.allReviewed")}</p>}
             <ul className="divide-y">{marks.map(markedRow)}</ul>

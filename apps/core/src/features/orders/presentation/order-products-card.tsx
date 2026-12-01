@@ -12,11 +12,12 @@ import { DoubtMark } from "@core/src/features/orders/presentation/doubt-mark";
 import { joinNames, shortItemLines } from "@core/src/features/orders/presentation/stock-due";
 import { ProductPickerDialog, initialsOf, type PickerChoice } from "@core/src/features/orders/presentation/product-picker-dialog";
 import type { CatalogSearch } from "@core/src/features/orders/presentation/use-catalog-search";
+import { receiptLockText, type ReceiptLockLabel } from "@core/src/features/invoicing/presentation/receipt-lock-label";
 import { estimate, invalidFields, lineWarnings, screenLocks, unsavedParts, type DraftLine, type OrderViewState, type ProductsLock } from "@core/src/features/orders/presentation/order-view-state";
 
 const lockNoteKeys = {
   shipped: "orderView.products.lockedShipped", delivered: "orderView.products.lockedDelivered",
-} as const satisfies Readonly<Record<Exclude<ProductsLock, "cancelled">, string>>;
+} as const satisfies Readonly<Record<Exclude<ProductsLock, "cancelled" | "receipt">, string>>;
 
 function quantityOf(line: DraftLine): number | null {
   const text = line.quantityText.trim();
@@ -58,9 +59,11 @@ type Props = Readonly<{
   unavailableVariantId?: string | null;
   /** The reasons of the «Con duda» marks, by saved item id. */
   doubts?: ReadonlyMap<string, readonly string[]>;
+  /** The live boleta or factura the products note names; absent when the card could not be read. */
+  receiptLock?: ReceiptLockLabel | null;
 }>;
 
-export function OrderProductsCard({ state, onChange, search, pickerOpen, onPickerOpenChange, createProductHref, unavailableVariantId = null, doubts }: Props) {
+export function OrderProductsCard({ state, onChange, search, pickerOpen, onPickerOpenChange, createProductHref, unavailableVariantId = null, doubts, receiptLock = null }: Props) {
   const { t, i18n } = useTranslation();
   const lastValid = useRef(new Map<string, string>());
   const addRef = useRef<HTMLButtonElement>(null);
@@ -151,7 +154,8 @@ export function OrderProductsCard({ state, onChange, search, pickerOpen, onPicke
     <CardContent className="grid gap-4">
       {order && order.stockDue?.kind === "partial_waiting" && !order.cancelled && <p role="note" className="rounded-md border border-[var(--warning)]/40 bg-[var(--warning-surface)] p-3 text-sm text-[var(--warning)]">
         {t("orderView.products.partialStock", { items: joinNames(shortItemLines(order).map((line) => line.name), i18n.language) })}</p>}
-      {locks.products !== null && locks.products !== "cancelled" && <p role="note" className="text-sm text-muted-foreground">{t(lockNoteKeys[locks.products])}</p>}
+      {locks.products === "receipt" && <p role="note" className="text-sm text-muted-foreground">{receiptLockText(t, "products", receiptLock)}</p>}
+      {locks.products !== null && locks.products !== "cancelled" && locks.products !== "receipt" && <p role="note" className="text-sm text-muted-foreground">{t(lockNoteKeys[locks.products])}</p>}
       {items.length === 0
         ? <div className="grid justify-items-center gap-1 py-6 text-center"><p className="font-medium">{t("orderView.products.empty")}</p>
           <p className="text-sm text-muted-foreground">{t("orderView.products.emptyHint")}</p></div>

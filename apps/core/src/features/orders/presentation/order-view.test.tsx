@@ -421,6 +421,20 @@ describe("OrderView (saved order)", () => {
     expect(button("Guardar solo el cliente")).toBeUndefined();
   });
 
+  test("a save refused because the order has a boleta or factura shows the lock text and offers Guardar solo el cliente with a customer edit", async () => {
+    const onSaveCustomerOnly = vi.fn();
+    const locked = savedState({ order: order1042({ receiptLock: { status: "issued" } }) });
+    await mountSaved(locked, { notice: { kind: "locked", code: "ORDER_HAS_RECEIPT" } }, { onSaveCustomerOnly });
+    expect(document.body.textContent).toContain("Este pedido ya tiene boleta o factura; los productos y la entrega ya no se pueden cambiar.");
+    expect(document.body.textContent).not.toContain("El pedido ya se envió");
+    expect(button("Guardar solo el cliente")).toBeUndefined();
+    act(() => root!.unmount());
+    const withName = { ...locked, draft: { ...locked.draft, customer: { name: "Ana", phone: "+51977909427" } } };
+    await mountSaved(withName, { notice: { kind: "locked", code: "ORDER_HAS_RECEIPT" } }, { onSaveCustomerOnly });
+    await click(button("Guardar solo el cliente"));
+    expect(onSaveCustomerOnly).toHaveBeenCalledOnce();
+  });
+
   test("announces the result of a save politely and moves focus to the heading", async () => {
     await mountSaved(savedState(), { notice: { kind: "success", text: "Cambios guardados." }, headingFocus: 0 });
     expect(container.querySelector('[role="status"]')?.textContent).toContain("Cambios guardados.");

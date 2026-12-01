@@ -7,10 +7,12 @@ import type { z } from "zod";
 
 /** `no_answer` is a request that may or may not have been applied (network, timeout, unreadable answer): the caller repeats it with the same id. */
 export type ReviewApiError = Readonly<{ code: "not_found" | "unavailable" | "no_answer"; message: string }>;
+/** A live boleta or factura froze the order's items (`409 ORDER_HAS_RECEIPT`): the screen shows the lock text and reads the order again. */
+export type ReceiptLockedError = Readonly<{ code: "receipt_locked"; message: string }>;
 export type LoadedReview = Readonly<{ review: OrderReviewResponse; order: OrderAggregateResponse }>;
 export type UndoRefusal = z.infer<typeof undoRefusalSchema>;
-export type UndoApiError = ReviewApiError | Readonly<{ code: "refused"; message: string; reason: UndoRefusal; variantId: string | null }>;
-export type ConfirmApiError = ReviewApiError | Readonly<{ code: "refused"; message: string; error: OrderReviewError }>;
+export type UndoApiError = ReviewApiError | ReceiptLockedError | Readonly<{ code: "refused"; message: string; reason: UndoRefusal; variantId: string | null }>;
+export type ConfirmApiError = ReviewApiError | ReceiptLockedError | Readonly<{ code: "refused"; message: string; error: OrderReviewError }>;
 
 /** The web seller's calls to the review API. The dialog takes it as a prop so its tests run on fakes. */
 export type OrderReviewApi = Readonly<{
@@ -38,6 +40,8 @@ async function json(response: Response): Promise<unknown> {
 
 const failure = (response: Response | null): ReviewApiError => response === null ? { code: "no_answer", message: "No answer" } : response.status === 404 ? { code: "not_found", message: "Not found" } : { code: "unavailable", message: "Unavailable" };
 
+const isReceiptLock = (response: Response, body: unknown) => response.status === 409 && typeof body === "object" && body !== null && "code" in body && body.code === "ORDER_HAS_RECEIPT";
+
 async function load(orderId: string): Promise<Result<LoadedReview, ReviewApiError>> {
   const [review, order] = await Promise.all([send(path(orderId, "/review?rows=all")), send(path(orderId, "/aggregate"))]);
   if (!review?.ok || !order?.ok) return err(failure(!review?.ok ? review : order));
@@ -53,6 +57,7 @@ async function confirm(orderId: string, request: ConfirmOrderReviewRequest): Pro
     const parsed = confirmOrderReviewResponseSchema.safeParse(body);
     return parsed.success ? ok(parsed.data) : err({ code: "no_answer", message: "No answer" });
   }
+  if (isReceiptLock(response, body)) return err({ code: "receipt_locked", message: "Order has a receipt" });
   if (response.status === 400 || response.status === 409 || response.status === 422) {
     const refused = orderReviewErrorSchema.safeParse(body);
     if (refused.success) return err({ code: "refused", message: refused.data.error, error: refused.data });
@@ -68,6 +73,7 @@ async function undo(orderId: string, messageId: string) {
     const parsed = undoMessageResponseSchema.safeParse(body);
     return parsed.success ? ok(parsed.data) : err<UndoApiError>({ code: "no_answer", message: "No answer" });
   }
+  if (isReceiptLock(response, body)) return err<UndoApiError>({ code: "receipt_locked", message: "Order has a receipt" });
   const refused = response.status === 409 ? undoMessageErrorSchema.safeParse(body) : null;
   if (refused?.success) return err<UndoApiError>({ code: "refused", message: refused.data.error, reason: refused.data.reason, variantId: refused.data.variantId ?? null });
   return err<UndoApiError>(failure(response));

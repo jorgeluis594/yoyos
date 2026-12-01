@@ -336,6 +336,13 @@ describe("screen locks", () => {
     expect(lock({ stockDeducted: true, deliveryStatus: "delivered", deliveredAt: "2026-10-31T10:00:00.000Z", status: "completed", completedAt: "2026-10-31T16:40:00.000Z" }).products).toBe("delivered");
   });
 
+  test("a live receipt locks the products and the delivery's place, and a shipped order's lock wins", () => {
+    const lock = (patch: Partial<OrderAggregateResponse>) => screenLocks(savedState({ order: order1042({ receiptLock: { status: "issued" }, ...patch }) }));
+    expect(lock({})).toEqual({ products: "receipt", customer: null, delivery: "receipt" });
+    expect(lock({ stockDeducted: true, deliveryStatus: "shipped", shippedAt: "2026-10-31T10:00:00.000Z" })).toEqual({ products: "shipped", customer: null, delivery: "shipped" });
+    expect(lock({ cancelled: true, status: "cancelled" })).toEqual({ products: "cancelled", customer: "cancelled", delivery: "cancelled" });
+  });
+
   test("locks every part of a cancelled order and nothing on a new sale", () => {
     expect(screenLocks(savedState({ order: order1042({ cancelled: true, status: "cancelled" }) }))).toEqual({ products: "cancelled", customer: "cancelled", delivery: "cancelled" });
     expect(screenLocks(initialDraft({ kind: "new", orderId, currency: "PEN" }))).toEqual({ products: null, customer: null, delivery: null });

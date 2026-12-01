@@ -8,6 +8,7 @@ import { Badge } from "@core/app/components/ui/badge";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { PageHeader } from "@core/app/components/ui/page-header";
+import type { ReceiptLockLabel } from "@core/src/features/invoicing/presentation/receipt-lock-label";
 import { OrderLinkCard, orderLinkState, type OrderLink } from "@core/app/components/order-link-card";
 import { formatCurrency } from "@core/app/format-currency";
 import { cn } from "@core/app/lib/utils";
@@ -37,7 +38,7 @@ export type ViewNotice =
   /** A part changed elsewhere while the seller edited: the edits stay until **Recargar pedido**. */
   | Readonly<{ kind: "conflict" }>
   /** The order shipped, was delivered or was cancelled meanwhile; the text follows the order the view shows. */
-  | Readonly<{ kind: "locked"; code: "DELIVERY_LOCKED" | "ORDER_CANCELLED" }>;
+  | Readonly<{ kind: "locked"; code: "DELIVERY_LOCKED" | "ORDER_CANCELLED" | "ORDER_HAS_RECEIPT" }>;
 
 export type OrderViewLinks = Readonly<{ sales: string; deliverySettings: string; paymentSettings: string; createProduct: string }>;
 
@@ -62,6 +63,10 @@ export type SavedViewProps = Readonly<{
   onSaveCustomerOnly: () => void;
   /** The seller's review of a chat order: its marks, points, message rows and the dialog. Absent when the order has none. */
   review?: ReviewViewProps;
+  /** The live boleta or factura the lock notes of the products and the delivery name; absent when the order has none or its card could not be read. */
+  receiptLock?: ReceiptLockLabel | null;
+  /** The «Boleta o factura» card, right after «Pagos». Absent outside Peru. */
+  receiptCard?: ReactNode;
 }>;
 
 export type OrderViewProps = Readonly<{
@@ -274,7 +279,7 @@ export function OrderView(props: OrderViewProps) {
       <div className="flex min-w-0 flex-col gap-6 max-xl:contents">
         <div className="min-w-0 max-xl:order-1">
           <OrderProductsCard state={state} onChange={change} search={search} pickerOpen={pickerOpen} onPickerOpenChange={setPickerOpen}
-            createProductHref={links.createProduct} unavailableVariantId={unavailableVariantId} doubts={reviewSession.marks} />
+            createProductHref={links.createProduct} unavailableVariantId={unavailableVariantId} doubts={reviewSession.marks} receiptLock={saved?.receiptLock ?? null} />
         </div>
         {reviewSession.panel && <div className="grid min-w-0 gap-6 max-xl:order-1">{reviewSession.panel}</div>}
         {reviewSession.changes && <div className="grid min-w-0 gap-3 max-xl:order-1">{reviewSession.changes}</div>}
@@ -286,6 +291,7 @@ export function OrderView(props: OrderViewProps) {
               estimate={paymentTotals} newPaymentId={props.newPaymentId} invalidPaymentIds={marksOf("payments").flatMap((mark) => mark.id ? [mark.id] : [])}
               hasProducts={hasProducts} busy={busy} format={format} paymentOptions={props.paymentOptions} paymentSettingsHref={links.paymentSettings} />}
         </div>
+        {saved?.receiptCard && <div className="min-w-0 max-xl:order-2">{saved.receiptCard}</div>}
         <OrderCustomerCard customer={draft.customer} source={order?.source ?? "manual"} locked={screenLocks(state).customer !== null} required={customerRequired(state)} marks={marksOf("customer")}
           onChange={(customer) => change(setCustomer(state, customer))} onRemove={() => change(clearCustomer(state))} />
       </div>
@@ -294,7 +300,7 @@ export function OrderView(props: OrderViewProps) {
         {saved && order ? <OrderLinkCard state={orderLinkState(order)} link={saved.link} review={reviewSession.linkReview} /> : <OrderLinkCard pendingSave state={null} link={{ kind: "unavailable" }} />}
         <div className="min-w-0 max-xl:order-5">
           <OrderDeliveryCard state={state} settings={settings} invalid={deliveryMarks} settingsHref={links.deliverySettings} onChange={setDelivery}
-            onDeliverImmediatelyChange={(deliverImmediately) => change({ ...state, draft: { ...draft, deliverImmediately } })} />
+            onDeliverImmediatelyChange={(deliverImmediately) => change({ ...state, draft: { ...draft, deliverImmediately } })} receiptLock={saved?.receiptLock ?? null} />
         </div>
       </div>
     </div>
