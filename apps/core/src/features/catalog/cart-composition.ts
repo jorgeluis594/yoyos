@@ -1,4 +1,5 @@
 import { ok } from "@shared/functional";
+import type { Money } from "@shared/money";
 import { orders, type CompanyId, type OrderId } from "@core/src/features/orders";
 import { products } from "@core/src/features/products/composition";
 import { resolvePublicImage } from "@core/src/shared/images";
@@ -10,7 +11,9 @@ import type { VariantId } from "@core/src/features/products/domain/product";
 
 /** What the cart shows for a variant: never SKU, cost or the exact stock. Missing variants are no longer available. */
 export type CartVariant = Readonly<{ variantId: string; productId: string; productName: string; attributes: Readonly<Record<string, string>>;
-  price: Readonly<{ amount: number; currency: string }>; maxQuantity: number; imageUrl: string | null }>;
+  price: Money; maxQuantity: number; imageUrl: string | null;
+  /** Prices from a minimum quantity, ascending. Only the cart resolves with them; no catalog page shows them. */
+  volumePrices: readonly Readonly<{ minQuantity: number; unitPrice: Money }>[] }>;
 
 async function refreshCart(companyId: CompanyId, variantIds: readonly VariantId[]) {
   return withTenantIsolation(companyId, async () => {
@@ -24,7 +27,8 @@ async function refreshCart(companyId: CompanyId, variantIds: readonly VariantId[
     }
     return ok(found.data.map((variant): CartVariant => ({ variantId: variant.variantId, productId: variant.productId, productName: variant.productName,
       attributes: variant.variantAttributes, price: variant.unitPrice, maxQuantity: variant.available,
-      imageUrl: variant.primaryImageId ? images.get(variant.primaryImageId) ?? null : null })));
+      imageUrl: variant.primaryImageId ? images.get(variant.primaryImageId) ?? null : null,
+      volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice })) })));
   });
 }
 
