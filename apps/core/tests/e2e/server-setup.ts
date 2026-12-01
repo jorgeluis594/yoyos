@@ -1,15 +1,19 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { spawn, type ChildProcess } from "node:child_process";
 import { systemPrisma } from "@core/src/shared/infrastructure/persistance";
+import { startFakeFactpro, type FakeFactpro } from "@core/src/features/invoicing/infrastructure/factpro/fake-factpro-server";
 
 let server: ChildProcess;
+let factpro: FakeFactpro | undefined;
 const port = process.env.CORE_E2E_PORT ?? "4173";
 
 export async function setup() {
   mkdirSync("test-results", { recursive: true });
   writeFileSync("test-results/server.jsonl", "");
+  // The fake Factpro the invoicing journey issues against: E2E makes no outbound call. It accepts any token and registers every document.
+  factpro = await startFakeFactpro(Number(process.env.FACTPRO_FAKE_PORT ?? 4930));
   server = spawn("node", ["--import", "tsx", "tests/e2e/server.ts"], { env: {
-    ...process.env, PORT: port,
+    ...process.env, PORT: port, FACTPRO_API_URL: factpro.url,
     R2_ENDPOINT: process.env.R2_ENDPOINT ?? `http://127.0.0.1:${Number(port) + 1000}`, // message-to-order.spec.ts serves a fake S3 here
     R2_BUCKET: process.env.R2_BUCKET ?? "test-images",
     R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID ?? "test",
@@ -30,6 +34,7 @@ export async function setup() {
 }
 
 export async function teardown() {
+  await factpro?.close();
   server?.kill();
   if (server && server.exitCode === null) await new Promise<void>((resolve) => server.once("exit", () => resolve()));
   await systemPrisma.$disconnect();
