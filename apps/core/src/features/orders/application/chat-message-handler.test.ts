@@ -11,7 +11,7 @@ const metadata = { eventId: payload.messageId, occurredAt: "2026-10-23T12:00:00.
 const context = (attempt = 1, signal = new AbortController().signal) => ({ attempt, signal });
 
 const applied = (noticeDue: boolean): ApplyChatMessageOutcome => ({ kind: "applied", orderId: null, createdOrder: false,
-  outcomes: noticeDue ? [{ kind: "unnamed_add" }] : [{ kind: "no_intent" }], noticeDue, pendingsBefore: 1, pendingsAfter: 0,
+  outcomes: noticeDue ? [{ kind: "unnamed_add" }] : [{ kind: "no_intent" }], noticeDue, pendingsBefore: 1, pendingsAfter: 0, repricedLines: 0,
   trace: { answer: "no_intent", actionKinds: [], stageCalls: 1, decisionKinds: [], doubtfulCount: 0, urgentCount: 0, confirmingRun: false, contextMessages: 2, queuedMs: 40, decidedMs: 300, costUsd: 0.0004,
     candidateMs: 12, candidateMatchCount: 3, candidatesTimedOut: false } });
 
@@ -66,6 +66,13 @@ describe("apply-chat-message handler", () => {
     expect(warn).toHaveBeenCalledWith(expect.objectContaining({ event: "orders_chat_message_retry_scheduled", errorCode: "AI_PROVIDER_UNAVAILABLE", attempt: 2 }), expect.any(String));
   });
 
+  test("a new chat line whose variant vanished before the lock is retried, not recorded as failed", async () => {
+    vi.spyOn(log, "warn").mockImplementation(() => undefined);
+    const h = harness({ apply: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "A variant vanished before the message was applied" }) });
+    expect(await h.handle(payload, metadata, context(1))).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE", retryable: true } });
+    expect(h.recorded).toEqual([]);
+  });
+
   test("treats every transient code as retryable", async () => {
     vi.spyOn(log, "warn").mockImplementation(() => undefined);
     for (const code of ["PERSISTENCE_UNAVAILABLE", "IMAGE_STORAGE_UNAVAILABLE", "QR_READER_UNAVAILABLE", "EMBEDDER_UNAVAILABLE", "PRODUCT_MATCHER_UNAVAILABLE", "AI_PROVIDER_UNAVAILABLE", "DEADLINE_EXCEEDED"] as const) {
@@ -111,7 +118,7 @@ describe("apply-chat-message handler", () => {
     const [fields] = vi.mocked(log.info).mock.calls[0]!;
     expect(Object.keys(fields as object).sort()).toEqual(["actionKinds", "answer", "attempt", "candidateMatchCount", "candidateMs", "candidatesTimedOut", "chatId", "companyId", "confirmingRun", "contextMessages",
       "costUsd", "createdOrder", "decidedMs", "decisionKinds", "doubtfulCount", "durationMs", "event", "eventId", "messageId", "noticeDue", "orderId", "outcomeKinds", "pendingsAfter", "pendingsBefore",
-      "queuedMs", "stageCalls", "urgentCount"]);
+      "queuedMs", "repricedLines", "stageCalls", "urgentCount"]);
     expect(fields).toMatchObject({ event: "orders_chat_message_applied", outcomeKinds: ["unnamed_add"], attempt: 3 });
   });
 

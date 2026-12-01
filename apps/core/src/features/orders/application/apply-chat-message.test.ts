@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { ChatSourceMessage } from "@core/src/features/orders/application/chat-source-message";
-import { applyChatMessage, type ApplyChatMessageDependencies, type ChatMemory } from "@core/src/features/orders/application/apply-chat-message";
+import { applyChatMessage, isRetryableChatMessageError, type ApplyChatMessageDependencies, type ApplyChatMessageError, type ChatMemory } from "@core/src/features/orders/application/apply-chat-message";
 import type { ReadingContextData } from "@core/src/features/orders/application/reader/load-reading-context";
 import type { ReaderStages, StageCall } from "@core/src/features/orders/application/reader/stages";
 import type { BuiltMessageTrace } from "@core/src/features/orders/application/reader/trace-ports";
@@ -17,6 +17,7 @@ import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { ContextMessageRef, ExtractedRequest, IntentReading, ItemRef, PendingRef, ProductResolution, ReaderStage, Reading, RequestIntent, RequestRef } from "@core/src/features/orders/domain/reader/readings";
 import type { CatalogItem, MatchConfidence } from "@core/src/features/products/domain/image-identification";
+import type { VariantPricing } from "@shared/volume-prices";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
 import type { CatalogSearchReadiness } from "@core/src/features/products/domain/text-identification";
@@ -125,6 +126,10 @@ function contextOf(message: ChatSourceMessage, target: ChatOrderTarget, pendings
     input: { current: { messageId: message.id, kind: message.imageId ? "image" : "text", text: message.text ?? message.caption ?? "" }, context: [], items, pendings: pendingRefs, photoMemory: null, photo: null } };
 }
 
+/** Every variant sells at its catalog price; polo M has a tier of 28.00 from 10 units. */
+const pricingOf = (variantId: VariantId): VariantPricing => ({ salePrice: [poloM, poloL, cap].find((item) => item.variantId === variantId)?.unitPrice ?? money(10),
+  volumePrices: variantId === poloM.variantId ? [{ minQuantity: 10, unitPrice: money(28) }] : [] });
+
 /** In-memory ports; `transaction` restores the state when its work fails, like a rollback. */
 function harness(options: Options = {}) {
   const calls: string[] = [];
@@ -144,6 +149,7 @@ function harness(options: Options = {}) {
     findOutcome: async (key) => called("findOutcome", ok(options.stored && key === messageId ? options.stored : store.outcomes.has(key) ? { outcomes: store.outcomes.get(key)!, noticeSentAt: null } : null)),
     findSourceMessage: async () => called("findSourceMessage", ok(message)),
     findChatOrderTarget: async () => called("findChatOrderTarget", ok(target.kind === "open" ? { ...target, order: store.orders.get(target.order.id)! } : target)),
+    findVariantPricing: async (ids) => called("findVariantPricing", ok(new Map(ids.map((variantId) => [variantId, pricingOf(variantId)])))),
     findChatOrdersOpenedSince: async () => called("findChatOrdersOpenedSince", ok([])),
     findChatPendings: async () => called("findChatPendings", ok(store.pendings)),
     findChatPendingsForUpdate: async () => called("findChatPendingsForUpdate", ok(store.pendings)),
@@ -809,3 +815,85 @@ describe("applyChatMessage: a text miss in a company without offered products", 
   });
 });
 
+
+describe("applyChatMessage: volume prices", () => {
+  const twelve = { value: 12, mode: "set" as const, quote: current("12") };
+  const addTwelve = (): Options => ({ message: textMessage("ponme 12 polos M"), script: { intent: requestsOf(intent("R1", "add", "12 polos M")),
+    extraction: [{ ...addPolo("polos"), quantity: twelve }], resolutions: [poloInM()] } });
+  const pricingCalls = (h: ReturnType<typeof harness>) => h.calls.filter((call) => call === "findVariantPricing").length;
+
+  test("reads pricing once, only for the touched lines, and not at all when no line is added or changes quantity", async () => {
+    const seen: (readonly VariantId[])[] = [];
+    const h = harness({ ...addTwelve(), target: poloTarget(), overrides: { findVariantPricing: async (ids) => { seen.push(ids); return ok(new Map(ids.map((variantId) => [variantId, pricingOf(variantId)]))); } } });
+    await succeeded(h.run());
+    expect(seen).toEqual([[poloM.variantId]]);
+
+    const none = harness({ message: textMessage("hola, buenas tardes"), target: poloTarget() });
+    await succeeded(none.run());
+    expect(pricingCalls(none)).toBe(0);
+    const mentioned = harness({ message: textMessage("a 7 soles"), target: poloTarget(), script: { intent: requestsOf(intent("R1", "mention_price", "a 7 soles")) } });
+    await succeeded(mentioned.run());
+    expect(pricingCalls(mentioned)).toBe(0);
+  });
+
+  test("prices a new chat order at the tier and applies the tier price to the stored order", async () => {
+    const h = harness(addTwelve());
+    const applied = await succeeded(h.run());
+
+    const order = [...h.store.orders.values()][0]!;
+    expect(order.items.map((item) => [item.quantity, item.unitPrice.amount, item.subtotal.amount])).toEqual([[12, 28, 336]]);
+    expect(order.total).toEqual(money(336));
+    expect(applied).toMatchObject({ kind: "applied", repricedLines: 1 });
+  });
+
+  test("message change snapshots carry the repriced unit price", async () => {
+    const h = harness({ ...addTwelve(), target: poloTarget() });
+    await succeeded(h.run());
+
+    expect(h.changeSaves[0]!.changes).toMatchObject([{ kind: "added", after: { quantity: 12, unitPrice: money(28) } }]);
+  });
+
+  test("the applied outcome counts the lines stored at a price different from their variant's sale price", async () => {
+    const below = harness({ message: textMessage("ponme 9 polos M"), script: { intent: requestsOf(intent("R1", "add", "9 polos M")),
+      extraction: [{ ...addPolo("polos"), quantity: { ...twelve, value: 9 } }], resolutions: [poloInM()] } });
+    expect(await succeeded(below.run())).toMatchObject({ kind: "applied", repricedLines: 0 });
+    expect(await succeeded(harness(addTwelve()).run())).toMatchObject({ kind: "applied", repricedLines: 1 });
+  });
+
+  test("a pending completed with «M» for 12 units becomes a line at the tier price", async () => {
+    const pending = { ...pointOf({ doubt: null, quantity: 12 as PositiveInteger }) };
+    const h = harness({ message: textMessage("en M"), target: poloTarget(), pendings: pendingSet(pending), script: { intent: requestsOf(intent("R1", "complete_pending", "en M")),
+      extraction: [extracted("R1", "complete_pending", { target: { kind: "pending", ref: "Q1" as PendingRef, named: null }, values: [{ attributeWords: null, valueWords: current("M") }] })] } });
+    await succeeded(h.run());
+
+    const line = [...h.store.orders.values()][0]!.items.find((item) => item.variantId === poloM.variantId);
+    expect([line?.quantity, line?.unitPrice, line?.subtotal]).toEqual([12, money(28), money(336)]);
+  });
+
+  test("a pending completion that creates the chat order prices every line of the new order", async () => {
+    const pending = pointOf({ doubt: null, quantity: 12 as PositiveInteger, order: null });
+    const h = harness({ message: textMessage("en M"), pendings: pendingSet(pending), script: { intent: requestsOf(intent("R1", "complete_pending", "en M")),
+      extraction: [extracted("R1", "complete_pending", { target: { kind: "pending", ref: "Q1" as PendingRef, named: null }, values: [{ attributeWords: null, valueWords: current("M") }] })] } });
+    const applied = await succeeded(h.run());
+
+    expect(applied).toMatchObject({ createdOrder: true, repricedLines: 1 });
+    expect([...h.store.orders.values()][0]!.items.map((item) => [item.quantity, item.unitPrice.amount])).toEqual([[12, 28]]);
+  });
+
+  test("a new line whose variant vanished before the lock fails with the retryable PERSISTENCE_UNAVAILABLE and writes nothing", async () => {
+    const h = harness({ ...addTwelve(), target: poloTarget(), overrides: { findVariantPricing: async () => ok(new Map()) } });
+    const result = await h.run();
+
+    expect(result).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
+    expect(isRetryableChatMessageError((result as { error: ApplyChatMessageError }).error)).toBe(true);
+    expect(h.calls).not.toContain("saveItemChanges");
+    expect(h.calls).not.toContain("recordOutcome");
+    expect(quantityOf(h.store, poloM.variantId)).toBeUndefined();
+  });
+
+  test("a failed pricing read fails the message with its error and writes nothing", async () => {
+    const h = harness({ ...addTwelve(), overrides: { findVariantPricing: async () => err({ code: "INVALID_STORED_DATA" as const, message: "bad" }) } });
+    expect(await h.run()).toMatchObject({ success: false });
+    expect(h.calls).not.toContain("saveNewOrder");
+  });
+});

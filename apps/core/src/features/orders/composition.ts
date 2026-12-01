@@ -968,6 +968,7 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
       contactId: message.contactId as ContactId, uploadedByUserId: message.uploadedByUserId as string as UserId, imageId: message.imageId as ImageId | null });
   },
   findChatOrderTarget: (chatId) => findChatOrderTarget(chatId, findProductIdsOfVariants),
+  findVariantPricing,
   findChatOrdersOpenedSince,
   findChatPendings,
   findChatPendingsForUpdate,

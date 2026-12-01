@@ -15,7 +15,7 @@ import { findOutcome, recordOutcome } from "@core/src/features/orders/infrastruc
 import { findChatMemory, findChatPendings, findChatPendingsForUpdate, saveChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
 import type { ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts/infrastructure/contact-repository";
-import { findProductIdsOfVariants, findSellableVariantsByQrCodes } from "@core/src/features/products";
+import { findVariantPricing, findProductIdsOfVariants, findSellableVariantsByQrCodes } from "@core/src/features/products";
 import { products } from "@core/src/features/products/composition";
 import { loadReadingContext, orders, saveChatItemChanges } from "@core/src/features/orders/composition";
 import { buildMessageTrace } from "@core/src/features/orders/application/reader/build-message-trace";
@@ -88,6 +88,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
         uploadedByUserId: row.uploadedByUserId as UserId, imageId: row.imageId as ImageId | null, text: row.text, caption: row.caption, sentAt: row.sentAt, receivedAt: row.receivedAt } satisfies ChatSourceMessage);
     },
     findChatOrderTarget: (chatId) => findChatOrderTarget(chatId, findProductIdsOfVariants),
+    findVariantPricing,
     findChatOrdersOpenedSince,
     findChatPendings,
     findChatPendingsForUpdate,
