@@ -452,7 +452,7 @@ test("the web variant action refuses a form with stock as an unknown field", () 
     success: false, error: { code: "INVALID_INPUT", issues: [{ reason: "UNKNOWN_FIELD" }] } });
 });
 
-test("PATCH with salePrice, sku and stock stays within the statement budget, equal for 2 and 100 variants", async () => {
+test("PATCH with salePrice, sku, stock and volumePrices stays within the statement budget and equal for 2 and 100 variants", async () => {
   const owner = await seller();
   const small = await withTenantIsolation(owner.companyId, () => seedProduct({ name: "Chico", options: [{ name: "Talla", values: ["S", "M"] }], variants: [{ attributes: { Talla: "S" } }, { attributes: { Talla: "M" } }] }));
   const grid = Array.from({ length: 100 }, (_, index) => ({ attributes: { Talla: `T${index % 10}`, Color: `C${Math.floor(index / 10)}` } }));
@@ -461,10 +461,72 @@ test("PATCH with salePrice, sku and stock stays within the statement budget, equ
   const counts: number[] = [];
   for (const seeded of [small, large]) {
     const { result, statements } = await withTenantIsolation(owner.companyId, () => countedStatements(() =>
-      productVariantActions.update({ productId: seeded.productId as ProductId, variantId: seeded.variantIds[0] as VariantId, salePrice: 31, sku: `SKU-${randomUUID().slice(0, 8)}`, stock: 8 })));
+      productVariantActions.update({ productId: seeded.productId as ProductId, variantId: seeded.variantIds[0] as VariantId, salePrice: 31, sku: `SKU-${randomUUID().slice(0, 8)}`, stock: 8,
+        volumePrices: [{ minQuantity: 10, unitPrice: 25 }, { minQuantity: 50, unitPrice: 20 }] })));
     expect(result.success, JSON.stringify(result)).toBe(true);
     counts.push(statements.length);
-    expect(statements.length, statements.join("\n---\n")).toBeLessThanOrEqual(24); // 20 today + the volume prices of the load and of the reload (21); the tier write of T1 completes the 24 of the design
+    expect(statements.length, statements.join("\n---\n")).toBeLessThanOrEqual(24); // 20 before volume prices + 1 tier read in the load + 1 in the reload = 22; the tier write adds 1 (23 at most); the ceiling of the design (§5.3) is 24
   }
   expect(counts[0]).toBe(counts[1]);
+});
+
+const tiersOf = (detail: Awaited<ReturnType<typeof read>>, id: string) => variantOf(detail, id).volumePrices.map((tier) => [tier.minQuantity, tier.unitPrice.amount]);
+
+test("PATCH with volumePrices stores them and answers them in the detail, [] removes them and omitting the field leaves them", async () => {
+  const owner = await seller();
+  const seeded = await shirts(owner);
+  const sNegro = seededId(seeded, 0);
+  const stored = await call(path(seeded.productId, sNegro), owner.cookie, "PATCH", { volumePrices: [{ minQuantity: 50, unitPrice: 6 }, { minQuantity: 10, unitPrice: 8 }] });
+  expect(stored.status).toBe(200);
+  expect(tiersOf(productDetailResponseSchema.parse(await stored.json()), sNegro)).toEqual([[10, 8], [50, 6]]);
+  expect(tiersOf(await read(owner, seeded.productId), sNegro)).toEqual([[10, 8], [50, 6]]);
+  expect((await call(path(seeded.productId, sNegro), owner.cookie, "PATCH", { sku: "POLO-SN-2" })).status).toBe(200);
+  expect(tiersOf(await read(owner, seeded.productId), sNegro)).toEqual([[10, 8], [50, 6]]);
+  expect((await call(path(seeded.productId, sNegro), owner.cookie, "PATCH", { volumePrices: [{ minQuantity: 20, unitPrice: 7 }] })).status).toBe(200);
+  expect(tiersOf(await read(owner, seeded.productId), sNegro)).toEqual([[20, 7]]);
+  expect((await call(path(seeded.productId, sNegro), owner.cookie, "PATCH", { volumePrices: [] })).status).toBe(200);
+  expect(tiersOf(await read(owner, seeded.productId), sNegro)).toEqual([]);
+});
+
+test("PATCH with a tier not below the sale price answers 422 with the variant, field and tierIndex, and stores nothing", async () => {
+  const owner = await seller();
+  const seeded = await shirts(owner);
+  const sNegro = seededId(seeded, 0);
+  const response = await call(path(seeded.productId, sNegro), owner.cookie, "PATCH", { sku: "NUEVO", volumePrices: [{ minQuantity: 10, unitPrice: 20 }, { minQuantity: 10, unitPrice: 5 }] });
+  expect(response.status).toBe(422);
+  const error = await errorOf(response);
+  expect(error.code).toBe("VALIDATION_ERROR");
+  expect(error.issues).toEqual(expect.arrayContaining([
+    expect.objectContaining({ scope: "variant", variantId: sNegro, field: "volumePrices", tierIndex: 0, reason: "NOT_BELOW_SALE_PRICE" }),
+    expect.objectContaining({ field: "volumePrices", tierIndex: 1, reason: "DUPLICATE_MIN_QUANTITY" })]));
+  const detail = await read(owner, seeded.productId);
+  expect(tiersOf(detail, sNegro)).toEqual([]);
+  expect(variantOf(detail, sNegro).sku).toBe("POLO-SN");
+});
+
+test("PATCH lowering the sale price to or below a stored tier answers 422 SALE_PRICE_NOT_ABOVE_VOLUME_PRICE with the tier, and saves with tiers below it", async () => {
+  const owner = await seller();
+  const seeded = await withTenantIsolation(owner.companyId, () => seedProduct({ name: "Polo", variants: [{ salePrice: 10, volumePrices: [{ minQuantity: 10, unitPrice: 8 }, { minQuantity: 50, unitPrice: 6 }] }] }));
+  const variantId = seededId(seeded, 0);
+  const refused = await call(path(seeded.productId, variantId), owner.cookie, "PATCH", { salePrice: 7 });
+  expect(refused.status).toBe(422);
+  const issues = (await errorOf(refused)).issues ?? [];
+  expect(issues).toEqual([expect.objectContaining({ scope: "variant", variantId, field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minimum: 8, minQuantity: 10 })]);
+  expect(issues[0]).not.toHaveProperty("tierIndex");
+  expect(variantOf(await read(owner, seeded.productId), variantId).salePrice.amount).toBe(10);
+  const saved = await call(path(seeded.productId, variantId), owner.cookie, "PATCH", { salePrice: 7, volumePrices: [{ minQuantity: 10, unitPrice: 6 }] });
+  expect(saved.status).toBe(200);
+  const detail = await read(owner, seeded.productId);
+  expect(variantOf(detail, variantId).salePrice.amount).toBe(7);
+  expect(tiersOf(detail, variantId)).toEqual([[10, 6]]);
+});
+
+test("PATCH of another company's variant with volumePrices answers not found and leaves its tiers", async () => {
+  const owner = await seller();
+  const stranger = await seller();
+  const seeded = await withTenantIsolation(owner.companyId, () => seedProduct({ name: "Polo", variants: [{ salePrice: 10, volumePrices: [{ minQuantity: 10, unitPrice: 8 }] }] }));
+  const variantId = seededId(seeded, 0);
+  const response = await call(path(seeded.productId, variantId), stranger.cookie, "PATCH", { volumePrices: [{ minQuantity: 5, unitPrice: 1 }] });
+  expect(response.status).toBe(404);
+  expect(tiersOf(await read(owner, seeded.productId), variantId)).toEqual([[10, 8]]);
 });

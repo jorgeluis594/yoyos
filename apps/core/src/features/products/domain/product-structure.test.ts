@@ -378,3 +378,45 @@ describe("planProductSave", () => {
     expect("hidden" in result.product).toBe(false);
   });
 });
+
+describe("planProductSave volume prices", () => {
+  const now = new Date("2026-10-26T12:00:00.000Z");
+  const money = (amount: number) => ({ amount, currency });
+  const tier = { minQuantity: 10, unitPrice: 8 };
+  const withTier = (item: ProductVariant, tiers: readonly { minQuantity: number; unitPrice: number }[]): ProductVariant => ({ ...item, volumePrices: tiers.map((row) => ({ minQuantity: row.minQuantity, unitPrice: money(row.unitPrice) })) });
+  // «S / Azul» has a tier at 8.00, «M / Azul» none; both sell at 10.00.
+  const saved = () => product([size], [withTier(variant("s-azul", { "o-talla": "v-m" }), [tier]), variant("m-azul", { "o-talla": "v-l" })]);
+  const mirror = (current: Product): SaveRequest => ({
+    structureVersion: current.structureVersion, name: current.name, description: null,
+    options: current.options.map((option) => ({ id: option.id, name: option.name, values: option.values.map((value) => ({ id: value.id, name: value.name })) })),
+    variants: current.variants.map((item) => ({ id: item.id, sku: null, salePrice: item.salePrice.amount, purchasePrice: null })),
+    newVariants: [], deletedVariantIds: [],
+  });
+  const plan = (request: SaveRequest) => planProductSave(saved(), request, new Set(), { newId: () => "new", now });
+  const withPrices = (prices: Record<string, number>): SaveRequest => ({ ...mirror(saved()), variants: mirror(saved()).variants.map((item) => ({ ...item, salePrice: prices[item.id] ?? item.salePrice })) });
+
+  test("an unchanged form has no replacement and is still an empty plan", () => {
+    const result = plan(mirror(saved()));
+    expect(result.success && result.data.volumePrices.replace.size).toBe(0);
+    expect(result.success && isEmptyChange(result.data)).toBe(true);
+  });
+
+  test("a tiers-only replacement is a change that touches updatedAt but not the structure version", () => {
+    const request = { ...mirror(saved()), variants: mirror(saved()).variants.map((item) => item.id === "m-azul" ? { ...item, volumePrices: [tier] } : item) };
+    const result = plan(request);
+    expect(result.success && isEmptyChange(result.data)).toBe(false);
+    expect(result.success && result.data.product).toEqual({ updatedAt: now });
+  });
+
+  test("bulk-setting 7.00 on a variant with a tier at 8.00 refuses the whole save, and 10.00 on it saves", () => {
+    const refused = plan(withPrices({ "s-azul": 7, "m-azul": 7 }));
+    expect(refused.success).toBe(false);
+    expect(!refused.success && refused.error.issues).toEqual([expect.objectContaining({ scope: "variant", variantId: "s-azul", field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minimum: 8, minQuantity: 10 })]);
+    expect(plan(withPrices({ "s-azul": 10, "m-azul": 7 })).success).toBe(true);
+  });
+
+  test("the sale price issue is not added when the price itself is invalid", () => {
+    const refused = plan(withPrices({ "s-azul": 0 }));
+    expect(!refused.success && refused.error.issues.map((issue) => issue.reason)).toEqual(["INVALID_PRICE"]);
+  });
+});
