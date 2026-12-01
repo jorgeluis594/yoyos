@@ -60,7 +60,7 @@ jest.mock("@expo/ui/community/menu", () => ({
   },
 }));
 
-const base = { sku: null, salePrice: 39.9, purchasePrice: null, stock: 4 };
+const base = { sku: null, salePrice: 39.9, purchasePrice: null, stock: 4, volumePrices: [] };
 const must = (edit: ReturnType<typeof addOption>) => { if (!edit.success) throw new Error(edit.error.code); return edit.data; };
 const named = (start: number, names: string[]) => names.map((name, index) => ({ id: id(start + index), name }));
 const polo = () => must(addOption(must(addOption(createDraft(base), { id: id(1), name: "Talla", values: named(10, ["S", "M", "L"]) })), { id: id(2), name: "Color", values: named(20, ["Negro", "Azul"]) }));
@@ -119,7 +119,7 @@ test("a successful save shows the returned detail without another request", asyn
   } finally { alert.mockRestore(); }
 });
 
-const savedProduct = (): EditorDraft => ({ ...polo(), saved: true, rows: polo().rows.map((row, index) => ({ ...row, id: id(100 + index), original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: row.stock } })) });
+const savedProduct = (): EditorDraft => ({ ...polo(), saved: true, rows: polo().rows.map((row, index) => ({ ...row, id: id(100 + index), original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: row.stock, volumePrices: [] } })) });
 
 /** The product core would answer for a saved draft, so the inline editor has what the product screen published. */
 function detailOf(draft: EditorDraft, patch: (index: number) => Record<string, unknown> = () => ({})) {
@@ -399,8 +399,8 @@ test("only the expanded row renders an editor with 100 variants", () => {
   const colorId = id(20);
   const draft: EditorDraft = { ...createDraft(base), saved: true,
     options: [{ id: colorId, name: "Color", saved: true, marked: false, valueForExistingVariants: null, values: Array.from({ length: 100 }, (_, index) => ({ id: id(1000 + index), name: `C${index}`, saved: true, marked: false })) }],
-    rows: Array.from({ length: 100 }, (_, index) => ({ ref: id(2000 + index), id: id(2000 + index), combination: { [colorId]: id(1000 + index) }, sku: null, salePrice: 10, purchasePrice: null, stock: 1,
-      status: "active" as const, hasOrders: false, marked: false, copiedFromInactive: false, original: { sku: null, salePrice: 10, purchasePrice: null, stock: 1 } })) };
+    rows: Array.from({ length: 100 }, (_, index) => ({ ref: id(2000 + index), id: id(2000 + index), combination: { [colorId]: id(1000 + index) }, sku: null, salePrice: 10, purchasePrice: null, volumePrices: [], stock: 1,
+      status: "active" as const, hasOrders: false, marked: false, copiedFromInactive: false, original: { sku: null, salePrice: 10, purchasePrice: null, stock: 1, volumePrices: [] } })) };
   renderSaved(draft);
   open("C0");
   expect(screen.getAllByLabelText(/^Precio de venta/)).toHaveLength(1);
@@ -420,7 +420,7 @@ test("editing the price of the selected variants replaces it only on them", () =
 
 test("a stock edit with saved variants selected applies to all of them", () => {
   const draft = polo();
-  const saved: EditorDraft = { ...draft, saved: true, rows: draft.rows.map((row, index) => index < 4 ? { ...row, id: id(100 + index), original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: row.stock } } : row) };
+  const saved: EditorDraft = { ...draft, saved: true, rows: draft.rows.map((row, index) => index < 4 ? { ...row, id: id(100 + index), original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: row.stock, volumePrices: [] } } : row) };
   renderVariants(saved);
   fireEvent.press(screen.getByRole("button", { name: "Todas" }));
   fireEvent.press(screen.getByRole("button", { name: "Editar stock" }));
@@ -512,7 +512,7 @@ const typePrice = (value: string) => fireEvent.changeText(screen.getByLabelText(
 
 test("Desactivar variante is not styled as the destructive Eliminar variante", () => {
   const full = savedProduct();
-  const empty: EditorDraft = { ...full, rows: full.rows.map((row) => ({ ...row, stock: 0, original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: 0 } })) };
+  const empty: EditorDraft = { ...full, rows: full.rows.map((row) => ({ ...row, stock: 0, original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: 0, volumePrices: [] } })) };
   renderSaved(empty);
   open("S / Negro");
   expect(screen.getByRole("button", { name: "Eliminar variante" })).toHaveStyle({ backgroundColor: Colors.light.destructive });

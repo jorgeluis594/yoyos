@@ -72,6 +72,7 @@ export function baseOf(values: ProductFormValues): EditorBase {
     salePrice: amount(values.salePrice) ?? 0,
     purchasePrice: amount(values.purchasePrice),
     stock: /^\d+$/.test(values.stock.trim()) ? Number(values.stock) : 0,
+    volumePrices: [],
   };
 }
 
