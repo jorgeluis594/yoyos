@@ -1,13 +1,15 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { isRouteErrorResponse, useLoaderData, useRouteError, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { isRouteErrorResponse, useLoaderData, useRouteError, type ActionFunctionArgs, type ClientActionFunctionArgs, type ClientLoaderFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { privateUserContext } from "@core/app/private-user-context";
 import { Button } from "@core/app/components/ui/button";
 import { ErrorState } from "@core/app/components/ui/error-state";
 import { PageContainer } from "@core/app/components/ui/page-container";
 import { PageHeader } from "@core/app/components/ui/page-header";
+import { lostResponse } from "@core/app/routes/lost-response";
 import { invoicing } from "@core/src/features/invoicing/composition";
 import { InvoicingSettingsForm, type SaveAnswer } from "@core/src/features/invoicing/presentation/invoicing-settings-form";
-import { saveFiscalProfileRequestSchema, toFiscalProfileResponse } from "@core/src/features/invoicing/presentation/schemas";
+import { saveFiscalProfileRequestSchema, toFiscalProfileResponse, type FiscalProfileResponse } from "@core/src/features/invoicing/presentation/schemas";
 
 const sellerOf = (context: LoaderFunctionArgs["context"]) => {
   const { company, user } = context.get(privateUserContext);
@@ -45,17 +47,36 @@ export async function clientAction({ serverAction }: ClientActionFunctionArgs): 
   }
 }
 
+// A profile read that gets no answer (offline, a gateway failing) is not a load error once the page is open: the form keeps what was typed.
+export async function clientLoader({ serverLoader }: ClientLoaderFunctionArgs): Promise<FiscalProfileResponse | Readonly<{ reloadFailed: true }>> {
+  try { return await serverLoader<typeof loader>(); }
+  catch (cause) {
+    if (lostResponse(cause) === undefined) throw cause;
+    return { reloadFailed: true };
+  }
+}
+
 // A failed or doubtful save leaves the form as typed; the form asks for the reload itself when it needs it.
 export function shouldRevalidate({ actionResult, defaultShouldRevalidate }: { actionResult?: unknown; defaultShouldRevalidate: boolean }) {
   return actionResult && typeof actionResult === "object" && "error" in actionResult ? false : defaultShouldRevalidate;
 }
 
+function LoadError() {
+  const { t } = useTranslation();
+  return <ErrorState title={t("invoicingSettings.loadError")} description={t("common.retry")} action={<Button asChild variant="outline"><a href="">{t("invoicingSettings.retry")}</a></Button>} />;
+}
+
 export default function InvoicingSettings() {
   const { t } = useTranslation();
-  const { profile } = useLoaderData<typeof loader>();
+  const data = useLoaderData<FiscalProfileResponse | Readonly<{ reloadFailed: true }>>();
+  const loaded = "reloadFailed" in data ? null : data;
+  // The last profile read that worked stays on the page while a later read fails.
+  const [kept, setKept] = useState(loaded);
+  if (loaded && loaded !== kept) setKept(loaded);
+  const shown = loaded ?? kept;
   return <PageContainer width="form" className="flex flex-col gap-6"><PageHeader><PageHeader.Heading>
     <PageHeader.Title>{t("invoicingSettings.title")}</PageHeader.Title><PageHeader.Description>{t("invoicingSettings.description")}</PageHeader.Description>
-  </PageHeader.Heading></PageHeader><InvoicingSettingsForm profile={profile} /></PageContainer>;
+  </PageHeader.Heading></PageHeader>{shown ? <InvoicingSettingsForm profile={shown.profile} reloadFailed={loaded === null} /> : <LoadError />}</PageContainer>;
 }
 
 export function ErrorBoundary() {
@@ -63,5 +84,5 @@ export function ErrorBoundary() {
   const error = useRouteError();
   // The app's not-found, drawn here: rethrowing from a boundary makes the server render fail.
   if (isRouteErrorResponse(error) && error.status === 404) return <main className="p-6"><ErrorState title={t("notFoundPage.title")} description={t("notFoundPage.hint")} /></main>;
-  return <ErrorState title={t("invoicingSettings.loadError")} description={t("common.retry")} action={<Button asChild variant="outline"><a href="">{t("invoicingSettings.retry")}</a></Button>} />;
+  return <LoadError />;
 }

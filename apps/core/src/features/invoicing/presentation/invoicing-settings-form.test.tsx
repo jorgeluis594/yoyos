@@ -32,12 +32,18 @@ const profileOf = (sent: SaveFiscalProfileRequest): NonNullable<FiscalProfileRes
   series: { boleta: { series: sent.series.boleta.series, nextNumber: Number(sent.series.boleta.nextNumber) }, factura: { series: sent.series.factura.series, nextNumber: Number(sent.series.factura.nextNumber) } }, tokenSaved: true });
 
 /** The settings route with an action that answers as scripted; `persisted` says what the next read of the profile finds. */
-async function mount(options: { initial?: FiscalProfileResponse["profile"]; answer?: SaveAnswer; persisted?: (sent: SaveFiscalProfileRequest) => FiscalProfileResponse["profile"] } = {}) {
+async function mount(options: { initial?: FiscalProfileResponse["profile"]; answer?: SaveAnswer; answers?: SaveAnswer[]; gate?: Promise<void>; persisted?: (sent: SaveFiscalProfileRequest) => FiscalProfileResponse["profile"] } = {}) {
   let current = options.initial === undefined ? stored : options.initial;
   const reads: number[] = [];
+  let calls = 0;
   const router = createMemoryRouter([{ path: "/settings/invoicing", Component: Page,
     loader: () => { reads.push(reads.length); return { profile: current && structuredClone(current) }; },
-    action: async ({ request }): Promise<SaveAnswer> => { if (options.persisted) current = options.persisted(await request.json()); return options.answer ?? { error: "in_doubt" }; },
+    action: async ({ request }): Promise<SaveAnswer> => {
+      const call = calls++;
+      if (options.persisted) current = options.persisted(await request.json());
+      if (call === 1) await options.gate;
+      return options.answers?.[call] ?? options.answer ?? { error: "in_doubt" };
+    },
     shouldRevalidate: ({ actionResult, defaultShouldRevalidate }) => actionResult && "error" in actionResult ? false : defaultShouldRevalidate }],
   { initialEntries: ["/settings/invoicing"] });
   container = document.body.appendChild(document.createElement("div"));
@@ -116,4 +122,22 @@ test("Cambiar token stays open after a successful save", async () => {
   await type("issuer.address", "Av. Arequipa 456");
   expect(container.querySelector("#token")).toBeTruthy();
   expect(button("Cancelar")).toBeTruthy();
+});
+
+test("Cambiar token closes after a successful save and does not reopen on later saves", async () => {
+  let release = () => {};
+  await mount({ answers: [{ saved: true }, { error: "save_failed" }], gate: new Promise<void>((resolve) => { release = resolve; }) });
+  await act(async () => { button("Cambiar token")?.click(); });
+  expect(container.querySelector("#token")).toBeTruthy();
+  await type("token", "nuevo-token");
+  await save();
+  await expect.poll(() => container.textContent).toContain("Datos guardados.");
+  expect(container.querySelector("#token")).toBeNull();
+  expect(container.textContent).toContain("Token guardado");
+  await save();
+  expect(container.querySelector("#token")).toBeNull();
+  release();
+  await expect.poll(() => container.textContent).toContain("No se pudieron guardar los datos");
+  expect(container.querySelector("#token")).toBeNull();
+  expect(button("Cambiar token")).toBeTruthy();
 });
