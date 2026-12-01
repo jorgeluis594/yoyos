@@ -20,7 +20,7 @@ import type { TransportError } from "@mobile/shared/application/transport-error"
 import type { ImageId, OptionId, OptionValueId, Product, ProductId, ProductListCriteria, ProductPage, VariantId, VariantQrCode } from "@mobile/features/products/domain/product";
 import type { GetProductError } from "@mobile/features/products/application/product-printing";
 
-export type ProductIssue = Readonly<{ field: string; reason: string; message?: string; scope?: string; index?: number; optionIndex?: number; optionId?: string; valueIndex?: number; valueId?: string; variantId?: string; maximum?: number; maxLength?: number }>;
+export type ProductIssue = Readonly<{ field: string; reason: string; message?: string; scope?: string; index?: number; optionIndex?: number; optionId?: string; valueIndex?: number; valueId?: string; variantId?: string; maximum?: number; maxLength?: number; tierIndex?: number; minQuantity?: number; minimum?: number }>;
 type MobileTransportCode = Extract<TransportError["code"], "UNAUTHENTICATED" | "COMPANY_REQUIRED" | "NETWORK_ERROR" | "SERVICE_UNAVAILABLE" | "RATE_LIMITED" | "SERVER_ERROR" | "INVALID_RESPONSE" | "OPERATION_CANCELLED" | "SECURE_STORAGE_ERROR" | "API_ERROR">;
 type ProductTransportFailure = Readonly<{ code: MobileTransportCode; message: string }>;
 type ApiFailure =
@@ -162,6 +162,7 @@ function productDetail(dto: ReturnType<typeof productDetailResponseSchema.parse>
       ...(variant.sku === null ? {} : { sku: variant.sku }),
       salePrice: variant.salePrice,
       ...(variant.purchasePrice === null ? {} : { purchasePrice: variant.purchasePrice }),
+      volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice })),
       stock: variant.stock,
       status: variant.status === "active" ? "active" as const : "inactive" as const,
       hasOrders: variant.hasOrders,
