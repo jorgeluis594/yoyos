@@ -3,7 +3,7 @@ import {
   type SocialChannel, type SocialContentType, type SocialMetric,
 } from "@shared/social-publications";
 import type { Result } from "@shared/result";
-import type { WallTime } from "@shared/store-time";
+import { parseWallTime, type WallTime } from "@shared/store-time";
 import type { SocialPublicationDetailWire, SocialPublicationWriteRequest } from "@core/src/features/social-publications/presentation/schemas";
 
 export type ShownProduct = Readonly<{ id: string; name: string }>;
@@ -65,7 +65,7 @@ export function buildRequest(draft: SocialPublicationDraft, id: string): Result<
   const errors: { -readonly [Key in keyof DraftErrors]: DraftErrors[Key] } = {};
   if (draft.channel === "") errors.channel = "channelRequired";
   if (draft.contentType === "") errors.contentType = "typeRequired";
-  if (draft.day.trim() === "" || draft.time.trim() === "") errors.start = "dateTimeRequired";
+  if (!parseWallTime(draft.day, draft.time).success) errors.start = "dateTimeRequired";
   const { duration: showsDuration, metrics } = visibleFields(draft);
   let durationMinutes: number | null = null;
   if (showsDuration) {
@@ -86,6 +86,14 @@ export function buildRequest(draft: SocialPublicationDraft, id: string): Result<
       productIds: draft.products.map((product) => product.id).sort(),
     },
   };
+}
+
+/** «2000», and «8:05» are read as 20:00 and 08:05 when leaving the field; anything else is left as typed. */
+export function normalizeTime(draft: SocialPublicationDraft): SocialPublicationDraft {
+  const typed = /^(\d{1,2}):(\d{2})$/.exec(draft.time.trim()) ?? /^(\d{1,2})(\d{2})$/.exec(draft.time.trim());
+  if (!typed) return draft;
+  const time = `${typed[1].padStart(2, "0")}:${typed[2]}`;
+  return time === draft.time || !parseWallTime("2000-01-01", time).success ? draft : { ...draft, time };
 }
 
 /** «90» minutes become «1» h «30» min when leaving the field; anything that does not parse is left as typed. */

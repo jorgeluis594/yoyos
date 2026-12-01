@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
-  chooseChannel, chooseContentType, draftOfDetail, emptyDraft, isDraftDirty, normalizeDuration, buildRequest, visibleFields,
+  chooseChannel, chooseContentType, draftOfDetail, emptyDraft, isDraftDirty, normalizeDuration, normalizeTime, buildRequest, visibleFields,
   type SocialPublicationDraft,
 } from "@core/src/features/social-publications/presentation/social-publication-draft";
 import type { SocialPublicationDetailWire } from "@core/src/features/social-publications/presentation/schemas";
@@ -68,6 +68,21 @@ describe("social publication draft", () => {
     expect(buildRequest(wrong, id)).toEqual({ success: false, error: { start: "dateTimeRequired", duration: "durationWhole", viewCount: "countDigits" } });
     expect(buildRequest({ ...withChoice("tiktok", "live"), hours: "0", minutes: "0" }, id)).toEqual({ success: false, error: { duration: "durationRange" } });
     expect(buildRequest({ ...withChoice("tiktok", "video"), saveCount: "1,5", shareCount: "1000000000" }, id)).toEqual({ success: false, error: { saveCount: "countWhole", shareCount: "countTooLarge" } });
+  });
+
+  test("rejects a malformed time and a day that is not on the calendar", () => {
+    expect(buildRequest({ ...withChoice("tiktok", "video"), time: "24:00" }, id)).toEqual({ success: false, error: { start: "dateTimeRequired" } });
+    expect(buildRequest({ ...withChoice("tiktok", "video"), day: "2026-02-30" }, id)).toEqual({ success: false, error: { start: "dateTimeRequired" } });
+  });
+
+  test("reads a time typed without the colon or the leading zero", () => {
+    const typed = (time: string) => normalizeTime({ ...withChoice("tiktok", "video"), time }).time;
+    expect(typed("2000")).toBe("20:00");
+    expect(typed("805")).toBe("08:05");
+    expect(typed("8:05")).toBe("08:05");
+    expect(typed("20:00")).toBe("20:00");
+    expect(typed("2500")).toBe("2500");
+    expect(typed("abc")).toBe("abc");
   });
 
   test("ignores errors in fields the format hides", () => {
