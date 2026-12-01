@@ -1,0 +1,125 @@
+import { Prisma } from "@prisma/client";
+import { err, ok } from "@shared/functional";
+import type { Result } from "@shared/result";
+import type { OrderId } from "@core/src/features/orders/domain/order";
+import { log } from "@core/src/shared/infrastructure/logger";
+import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
+import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
+import type { PendingReceipt, ReceiptDocument, ReceiptId, ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
+import type { ReceiptCardRow } from "@core/src/features/invoicing/application/read-order-receipt";
+import type { ReceiptChange, ReceiptCode, ReceiptStoreOps, ReceiptWithDocument } from "@core/src/features/invoicing/application/receipt-store";
+import type { InvalidStoredData, PersistenceUnavailable } from "@core/src/features/invoicing/application/seller-access";
+import { buyerFromJson, documentFromJson, documentJson, outcomeColumns, receiptFromRow, rejectionReasons, sunatOf, totalsOf } from "@core/src/features/invoicing/infrastructure/receipt-rows";
+
+const unavailable = (): PersistenceUnavailable => ({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to use electronic receipts" });
+
+function failure(operation: string, companyId: string, cause: unknown): Result<never, PersistenceUnavailable> {
+  if (!isPersistenceFailure(cause)) throw cause;
+  log.error({ event: "electronic_receipt_store_failed", operation, companyId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "electronic_receipt_store_failed");
+  return err(unavailable());
+}
+
+/** The constraint a unique violation names, from the error's message and metadata (both carry it, depending on the driver). */
+function violatedConstraint(cause: unknown): string | null {
+  if (!(cause instanceof Prisma.PrismaClientKnownRequestError) && !(cause instanceof Error)) return null;
+  let meta = "";
+  try { meta = JSON.stringify((cause as { meta?: unknown }).meta ?? {}) + JSON.stringify(cause.cause ?? {}); } catch { /* the message is enough */ }
+  const text = `${cause.message} ${meta}`;
+  if (!/23505|P2002|unique/i.test(`${(cause as { code?: string }).code ?? ""} ${text}`)) return null;
+  return /ElectronicReceipt_live_order_key/.test(text) ? "live_order" : /ElectronicReceipt_pkey/.test(text) ? "id"
+    : /ElectronicReceipt_companyId_series_number_key|series.*number/.test(text) ? "series_number" : "other";
+}
+
+/** Requires the issue transaction. A violation of the id maps to RECEIPT_ID_CONFLICT, of the live-order index to RECEIPT_ALREADY_LIVE, of series and number to an error log. */
+async function insertPendingReceipt(receipt: PendingReceipt, document: ReceiptDocument): Promise<Result<null, PersistenceUnavailable | ReceiptCode>> {
+  const companyId = getCompanyId();
+  requireActiveTransaction(companyId);
+  try {
+    await prisma.electronicReceipt.create({ data: { id: receipt.id, companyId, orderId: receipt.orderId, documentType: receipt.documentType, series: receipt.series, number: BigInt(receipt.number),
+      status: "pending", requestedAt: receipt.requestedAt, taxableAmount: receipt.totals.taxable.amount, igvAmount: receipt.totals.igv.amount, totalAmount: receipt.totals.total.amount,
+      document: documentJson(document), nextCheckAt: receipt.nextCheckAt } });
+    return ok(null);
+  } catch (cause) {
+    const constraint = violatedConstraint(cause);
+    if (constraint === "id") return err({ code: "RECEIPT_ID_CONFLICT", message: "The receipt id is already used" });
+    if (constraint === "live_order") return err({ code: "RECEIPT_ALREADY_LIVE", message: "The order already has a live receipt" });
+    if (constraint === "series_number") {
+      log.error({ event: "electronic_receipt_number_taken", companyId, series: receipt.series, number: receipt.number }, "electronic_receipt_number_taken");
+      return err(unavailable());
+    }
+    return failure("insert", companyId, cause);
+  }
+}
+
+async function findReceipt(receiptId: ReceiptId): Promise<Result<ReceiptWithDocument | null, PersistenceUnavailable | InvalidStoredData>> {
+  const companyId = getCompanyId();
+  try {
+    const row = await prisma.electronicReceipt.findFirst({ where: { id: receiptId, companyId } });
+    if (!row) return ok(null);
+    const receipt = receiptFromRow(row);
+    const document = documentFromJson(row.document);
+    if (!receipt.success || !document.success) {
+      log.error({ event: "invalid_stored_electronic_receipt", companyId, receiptId, errorCode: "INVALID_STORED_DATA" }, "invalid_stored_electronic_receipt");
+      return err({ code: "INVALID_STORED_DATA", message: "Invalid stored receipt" });
+    }
+    return ok({ receipt: receipt.data, document: document.data });
+  } catch (cause) {
+    return failure("find", companyId, cause);
+  }
+}
+
+/** Conditional on the stored status; also clears the claim. False when someone else already moved the receipt. */
+async function saveReceiptOutcome(change: ReceiptChange): Promise<Result<boolean, PersistenceUnavailable>> {
+  const companyId = getCompanyId();
+  try {
+    const updated = await prisma.electronicReceipt.updateMany({ where: { id: change.receipt.id, companyId, status: { in: [...change.expected] } }, data: outcomeColumns(change.receipt) });
+    return ok(updated.count === 1);
+  } catch (cause) {
+    return failure("save_outcome", companyId, cause);
+  }
+}
+
+async function deleteReceipt(receiptId: ReceiptId): Promise<Result<null, PersistenceUnavailable>> {
+  const companyId = getCompanyId();
+  try {
+    await prisma.electronicReceipt.deleteMany({ where: { id: receiptId, companyId, status: { in: ["pending", "unconfirmed"] } } });
+    return ok(null);
+  } catch (cause) {
+    return failure("delete", companyId, cause);
+  }
+}
+
+type CardRecord = Readonly<{
+  id: string; documentType: string; series: string; number: bigint; status: string; requestedAt: Date; issuedAt: Date | null; taxableAmount: Prisma.Decimal; igvAmount: Prisma.Decimal;
+  totalAmount: Prisma.Decimal; sunatCode: string | null; sunatDescription: string | null; nextCheckAt: Date | null; rejectionReason: string | null; providerMessage: string | null; buyer: unknown;
+}>;
+
+/** One indexed row of the latest attempt: the columns plus `document->'buyer'`, with no document, provider record or order. It filters `"companyId"` explicitly. */
+async function findLatestReceiptCard(orderId: OrderId): Promise<Result<ReceiptCardRow | null, PersistenceUnavailable | InvalidStoredData>> {
+  const companyId = getCompanyId();
+  try {
+    const rows = await prisma.$queryRaw<CardRecord[]>(Prisma.sql`SELECT id, "documentType", series, number, status, "requestedAt", "issuedAt", "taxableAmount", "igvAmount", "totalAmount",
+      "sunatCode", "sunatDescription", "nextCheckAt", "rejectionReason", "providerMessage", document->'buyer' AS buyer
+      FROM "ElectronicReceipt" WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid ORDER BY "requestedAt" DESC LIMIT 1`);
+    const row = rows[0];
+    if (!row) return ok(null);
+    const buyer = buyerFromJson(row.buyer);
+    const documentType = row.documentType === "boleta" || row.documentType === "factura" ? row.documentType : null;
+    const status = ["pending", "unconfirmed", "issued", "rejected"].find((candidate) => candidate === row.status) as ReceiptCardRow["status"] | undefined;
+    const reason = row.rejectionReason === null ? null : rejectionReasons.find((candidate) => candidate === row.rejectionReason) ?? "invalid";
+    if (!buyer.success || !documentType || !status || reason === "invalid") {
+      log.error({ event: "invalid_stored_electronic_receipt", companyId, receiptId: row.id, errorCode: "INVALID_STORED_DATA" }, "invalid_stored_electronic_receipt");
+      return err({ code: "INVALID_STORED_DATA", message: "Invalid stored receipt" });
+    }
+    return ok({
+      id: row.id as ReceiptId, documentType, series: row.series as Series, number: Number(row.number) as ReceiptNumber, status, requestedAt: row.requestedAt, issuedAt: row.issuedAt,
+      totals: totalsOf(row), sunat: sunatOf(row.sunatCode, row.sunatDescription), nextCheckAt: row.nextCheckAt,
+      rejection: reason === null ? null : { reason, providerMessage: row.providerMessage }, buyer: buyer.data,
+    });
+  } catch (cause) {
+    return failure("find_card", companyId, cause);
+  }
+}
+
+export const receiptRepository: Pick<ReceiptStoreOps, "findReceipt" | "insertPendingReceipt" | "saveReceiptOutcome" | "deleteReceipt"> & { findLatestReceiptCard: typeof findLatestReceiptCard } =
+  { findReceipt, insertPendingReceipt, saveReceiptOutcome, deleteReceipt, findLatestReceiptCard };

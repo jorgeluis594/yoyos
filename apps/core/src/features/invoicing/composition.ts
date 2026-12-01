@@ -3,7 +3,12 @@ import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
+import { anonymousBoletaLimit, parseReceiptBuyer } from "@core/src/features/invoicing/domain/peru/buyer";
+import { receiptDigest } from "@core/src/features/invoicing/domain/peru/digest";
 import { checkNextNumber, parseFiscalProfile } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
+import { buildReceiptLines } from "@core/src/features/invoicing/domain/peru/igv";
+import { canIssue } from "@core/src/features/invoicing/domain/peru/issue-rules";
+import { issueDateOf } from "@core/src/features/invoicing/domain/peru/issue-date";
 import { getFiscalProfile } from "@core/src/features/invoicing/application/get-fiscal-profile";
 import { saveFiscalProfile, type SaveFiscalProfileDeps, type SaveFiscalProfileInput } from "@core/src/features/invoicing/application/save-fiscal-profile";
 import type { SellerAccess } from "@core/src/features/invoicing/application/seller-access";
@@ -12,7 +17,7 @@ import { invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoic
 import { sealToken } from "@core/src/features/invoicing/infrastructure/token-seal";
 
 /** The rules of the one country invoicing serves today. Everything specific to Peru is behind this choice. */
-const peru = { parseFiscalProfile, checkNextNumber } as const;
+const peru = { parseFiscalProfile, checkNextNumber, canIssue, buildReceiptLines, parseReceiptBuyer, issueDateOf, receiptDigest, buyerRequiredAbove: anonymousBoletaLimit } as const;
 export type InvoicingCountry = typeof peru;
 
 /** The only place that picks the country: `null` makes every invoicing operation answer INVOICING_UNAVAILABLE. */
