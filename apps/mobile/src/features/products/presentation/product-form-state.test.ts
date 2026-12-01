@@ -28,5 +28,7 @@ test('rowErrors marks a row whose price is not above its first tier, and a neste
   const row = { ref: 'r1', id: null, salePrice: 7, purchasePrice: null, stock: 1, sku: null, status: 'active', combination: {}, volumePrices: [{ minQuantity: 10, unitPrice: 8 }], hasOrders: false, original: null };
   const draft = { options: [], rows: [row], base: row, saved: false, removed: [] } as never;
   expect(rowErrors(draft, 'PEN')).toEqual({ r1: expect.stringContaining('8.00') });
-  expect(productErrors({ code: 'INVALID_INPUT', issues: [{ field: 'volumePrices.0.unitPrice', reason: 'INVALID_PRICE' }] }).volumePrices).toBeTruthy();
+  const nested = { code: 'INVALID_INPUT', issues: [{ field: 'variants.0.volumePrices.0.unitPrice', reason: 'INVALID_TYPE' }] };
+  expect(productErrors(nested).volumePrices).toBeTruthy();
+  expect(productErrors(nested, true)).toEqual({ form: 'Revisa los datos del producto.' });
 });

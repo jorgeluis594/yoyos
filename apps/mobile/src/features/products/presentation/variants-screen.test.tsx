@@ -761,13 +761,30 @@ test("core's SALE_PRICE_NOT_ABOVE_VOLUME_PRICE marks the same row", async () => 
   expect(screen.getByText("Precio por debajo de un precio por volumen (S/ 8.00 desde 10 unidades)")).toBeTruthy();
 });
 
-test("a refused tier of a row, even under a nested path, marks the row with the volume prices text", async () => {
+test("an unscoped zod issue on a tier of a product with options shows the form message", async () => {
   mockLoad.mockResolvedValue(ok(withTier()));
-  mockSave.mockResolvedValue(err({ code: "INVALID_INPUT", message: "x", issues: [{ scope: "variant", variantId: id(40), field: "volumePrices.0.unitPrice", reason: "INVALID_PRICE" }] }));
+  mockSave.mockResolvedValue(err({ code: "INVALID_INPUT", message: "x", issues: [{ field: "variants.0.volumePrices.0.unitPrice", reason: "INVALID_TYPE" }] }));
   let editor!: ReturnType<typeof useProductEditor>;
-  render(<ProductEditorProvider><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /><VariantsScreen /></ProductEditorProvider>);
+  render(<ProductEditorProvider><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /></ProductEditorProvider>);
   await screen.findByLabelText("Nombre *");
   act(() => editor.setDraft(setRow(editor.draft!, editor.draft!.rows[1].ref, { stock: 4 })));
   await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
-  expect(await screen.findByText("Revisa los precios por volumen.")).toBeTruthy();
+  expect(await screen.findByText("Revisa los datos del producto.")).toBeTruthy();
+});
+
+test("the list scrolls to the first mark but not when a mark is removed", async () => {
+  const scroll = jest.spyOn(FlatList.prototype, "scrollToIndex").mockImplementation(() => {});
+  try {
+    mockLoad.mockResolvedValue(ok({ ...withTier(), variants: withTier().variants.map((variant) => ({ ...variant, volumePrices: [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }] })) }));
+    let editor!: ReturnType<typeof useProductEditor>;
+    render(<ProductEditorProvider><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /><VariantsScreen /></ProductEditorProvider>);
+    await screen.findByLabelText("Nombre *");
+    act(() => editor.setDraft(applyBulk(editor.draft!, editor.draft!.rows.map((row) => row.ref), { salePrice: 7 }).draft));
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
+    expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ index: 0 }));
+    scroll.mockClear();
+    const [, second] = editor.draft!.rows;
+    act(() => editor.setErrors({ ...editor.errors, rows: { [second.ref]: editor.errors.rows[second.ref] } }));
+    expect(scroll).not.toHaveBeenCalled();
+  } finally { scroll.mockRestore(); }
 });

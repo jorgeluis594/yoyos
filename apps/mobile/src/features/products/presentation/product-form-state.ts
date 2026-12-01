@@ -61,8 +61,8 @@ export function productErrors(error: { code?: string; issues?: readonly IssueVie
     const mapped: Partial<Record<ProductFormField, string>> = {};
     for (const issue of error.issues ?? []) {
       const field = issue.field.split(".").at(-1);
-      if (issue.field.split(".").includes("volumePrices")) { mapped.volumePrices = i18n.t('volumePricesRefused'); continue; }
-      if (field === "salePrice" && issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE") {
+      if (!hasOptions && issue.field.split(".").includes("volumePrices")) { mapped.volumePrices = i18n.t('volumePricesRefused'); continue; }
+      if (!hasOptions && field === "salePrice" && issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE") {
         mapped.salePrice = issue.minQuantity !== undefined && issue.minimum !== undefined
           ? saleConflictText({ minQuantity: issue.minQuantity, unitPrice: issue.minimum }, (amount) => moneyText(amount, currency, i18n.language), i18n.t.bind(i18n))
           : i18n.t('volumePricesRefused');

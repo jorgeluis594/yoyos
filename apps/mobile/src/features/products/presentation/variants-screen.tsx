@@ -76,7 +76,13 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
   const firstMarked = rows.findIndex((row) => editor.errors.rows[row.ref] !== undefined);
   const markedKey = rows.filter((row) => editor.errors.rows[row.ref] !== undefined).map((row) => row.ref).join(",");
   // The list opens on the first row Guardar refused, so the mark is not out of sight.
-  useEffect(() => { if (firstMarked >= 0) list.current?.scrollToIndex({ index: firstMarked, animated: true }); }, [markedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Only new marks scroll: fixing one row removes its mark and must not jump to the next.
+  const previousMarked = useRef<readonly string[]>([]);
+  useEffect(() => {
+    const refs = markedKey === "" ? [] : markedKey.split(",");
+    if (firstMarked >= 0 && refs.some((ref) => !previousMarked.current.includes(ref))) list.current?.scrollToIndex({ index: firstMarked, animated: true });
+    previousMarked.current = refs;
+  }, [markedKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const expandedRow = rows.find((row) => row.ref === expanded);
   const typedFor = (row: EditorRow) => typed[row.ref] !== undefined && !sameForm(typed[row.ref], formOf(row));
   const inlineDirty = expandedRow !== undefined && (typedFor(expandedRow) || tiersPending(expandedRow));
