@@ -11,6 +11,8 @@ import type { UpdateVariantError, VariantFieldChanges } from "@core/src/features
 import type { ProductId, VariantId, VariantStatus } from "@core/src/features/products/domain/product";
 import { isDuplicateCombination, isDuplicateSku, isDuplicateValueId, isForeignKeyViolation, isMissingRow } from "@core/src/features/products/infrastructure/prisma-errors";
 import { transactionFailureStage } from "@core/src/shared/infrastructure/persistence-error";
+import { replaceVolumePrices } from "@core/src/features/products/infrastructure/volume-price-writes";
+import type { VolumePrice } from "@shared/volume-prices";
 import type { CombinationPlan, VariantDeletionPlan } from "@core/src/features/products/domain/variant-rules";
 
 const decimal = (amount: number) => new Prisma.Decimal(amount.toString());
@@ -60,6 +62,16 @@ export async function updateVariantFields(variantId: VariantId, changes: Variant
   } catch (error) {
     return failure<UpdateVariantError>(error, context, (cause) => isDuplicateSku(cause) ? { code: "DUPLICATE_SKU", message: "SKU is already used" }
       : isMissingRow(cause) ? { code: "VARIANT_NOT_FOUND", message: "Variant does not exist" } : undefined);
+  }
+}
+
+/** The same one statement `saveProduct` uses, for the variants of one product; runs in the variant action's transaction. */
+export async function replaceVariantVolumePrices(productId: ProductId, replace: ReadonlyMap<VariantId, readonly VolumePrice[]>, context: VariantActionContext): Promise<Result<void, ProductReadError>> {
+  try {
+    await replaceVolumePrices(productId, replace);
+    return ok(undefined);
+  } catch (error) {
+    return failure<ProductReadError>(error, context, () => undefined);
   }
 }
 

@@ -22,6 +22,7 @@ import { touchTargets } from "@core/src/features/orders/presentation/touch-targe
 import { SavedHeader, SavedNotices } from "@core/src/features/orders/presentation/order-view-saved";
 import type { PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
 import { useOrderReviewSession, type ReviewViewProps } from "@core/src/features/orders/presentation/order-review-session";
+import { useKeptPricing } from "@core/src/features/orders/presentation/use-kept-pricing";
 import { useCatalogSearch } from "@core/src/features/orders/presentation/use-catalog-search";
 import type { LeaveGuard } from "@core/src/features/orders/presentation/use-unsaved-changes-guard";
 import {
@@ -182,6 +183,7 @@ export function OrderView(props: OrderViewProps) {
   const order = state.loaded?.order ?? null;
   const edits = unsavedParts(state);
   const unsaved = edits.length > 0;
+  useKeptPricing(state, change, edits.includes("items"));
   const inDoubt = notice?.kind === "doubt";
   const busy = saving || inDoubt || (saved?.actionBusy ?? false);
   const empty = isEmptyDraft(state);

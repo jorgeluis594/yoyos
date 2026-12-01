@@ -76,14 +76,14 @@ function hostContext(companyId: CompanyId) {
 }
 const cartRequest = (body: unknown) => new Request("http://localhost/carrito", { method: "POST", body: JSON.stringify(body) });
 
-async function store(published = true) {
+async function store(published = true, volumePrices?: readonly Readonly<{ minQuantity: number; unitPrice: number }>[]) {
   const companyId = randomUUID() as CompanyId;
   const productId = randomUUID();
   const [black, beige] = [randomUUID(), randomUUID()] as VariantId[];
   await withTenantIsolation(companyId, async () => {
     await prisma.company.create({ data: { id: companyId, name: "Moda Lucía", country: "PE", catalogPublished: published, catalogSubdomain: subdomainOf(companyId) } });
     await seedProduct({ id: productId, name: "Polo básico", qrCode: productId, variants: ([[black, "Negro", 3n], [beige, "Beige", 1n]] as const).map(([variantId, color, stock]) => ({
-      id: variantId, attributes: { Talla: "M", Color: color }, sku: `SKU-${variantId}`, salePrice: 45, purchasePrice: 20, qrCode: variantId, stock })) });
+      id: variantId, attributes: { Talla: "M", Color: color }, sku: `SKU-${variantId}`, salePrice: 45, purchasePrice: 20, qrCode: variantId, stock, volumePrices: variantId === black ? volumePrices : undefined })) });
   });
   cleanups.push(() => withTenantIsolation(companyId, async () => {
     await prisma.payment.deleteMany();
@@ -161,7 +161,7 @@ test("the cart refresh never exposes SKU, cost or stock", async () => {
   const refreshed = await catalogCart.refresh(await storefrontOf(open.companyId), [open.black, open.beige, randomUUID() as VariantId]);
   expect(refreshed).toMatchObject({ success: true, data: expect.arrayContaining([
     { variantId: open.black, productId: expect.any(String), productName: "Polo básico", attributes: { Talla: "M", Color: "Negro" },
-      price: { amount: 45, currency: "PEN" }, maxQuantity: 3, imageUrl: null }]) });
+      price: { amount: 45, currency: "PEN" }, maxQuantity: 3, imageUrl: null, volumePrices: [] }]) });
   expect(JSON.stringify(refreshed)).not.toMatch(/SKU-|purchasePrice|"stock"|"sku"/);
 });
 
@@ -264,6 +264,15 @@ test("a buyer whose store appearance cannot be read browses in Clásico without 
   const checkout = await checkoutLoader({ params: { orderId }, context: hostContext(companyId), request: new Request(`http://localhost/checkout/${orderId}`) } as unknown as LoaderFunctionArgs);
   if (!created.success) return;
   expect(checkout).toMatchObject({ data: { checkout: { number: created.data.number, companyName: "Moda Lucía", items: [{ productName: "Polo básico", quantity: 1 }] }, appearance: null } });
+});
+
+test("the cart refresh carries tiers and no catalog page response does", async () => {
+  const { companyId, black } = await store(true, [{ minQuantity: 10, unitPrice: 40 }, { minQuantity: 50, unitPrice: 35.5 }]);
+  const refreshed = await catalogCart.refresh(await storefrontOf(companyId), [black]);
+  expect(refreshed).toMatchObject({ success: true, data: [{ variantId: black, price: { amount: 45, currency: "PEN" },
+    volumePrices: [{ minQuantity: 10, unitPrice: { amount: 40, currency: "PEN" } }, { minQuantity: 50, unitPrice: { amount: 35.5, currency: "PEN" } }] }] });
+  const catalog = await catalogLoader({ params: {}, context: await cartContext(companyId), request: new Request(`http://${subdomainOf(companyId)}.localhost/`) } as unknown as LoaderFunctionArgs);
+  expect(JSON.stringify(catalog)).not.toMatch(/volumePrices|tramo|por volumen|35\.5|"40/);
 });
 
 test("Continuar with a deactivated variant marks the line unavailable and creates no order", async () => {
@@ -395,4 +404,18 @@ test("renaming a seeded value keeps the old order and checkout snapshot and a ne
   const checkout = await orders.getCheckout({ companyId, orderId: first });
   expect(JSON.stringify(checkout)).toContain("Negro");
   expect(JSON.stringify(checkout)).not.toContain("carbón");
+});
+
+test("Continuar with 12 units creates the order at 8.00 and 96.00", async () => {
+  const { companyId, black } = await store();
+  await withTenantIsolation(companyId, async () => {
+    const variant = await prisma.productVariant.findUniqueOrThrow({ where: { id: black } });
+    await prisma.productVariant.update({ where: { id: black }, data: { salePrice: 10 } });
+    await prisma.productVariantVolumePrice.create({ data: { productId: variant.productId, variantId: black, minQuantity: 10, unitPrice: 8 } });
+    await prisma.productStock.update({ where: { variantId: black }, data: { quantity: 50n } });
+  });
+  const orderId = randomUUID() as OrderId;
+  const created = await catalogCart.continueToCheckout({ orderId, lines: [line(black, 12)] }, await storefrontOf(companyId));
+  expect(created).toMatchObject({ success: true, data: { total: { amount: 96, currency: "PEN" } } });
+  expect(await withTenantIsolation(companyId, async () => findOrderAggregate(orderId, companyId))).toMatchObject({ success: true, data: { total: { amount: 96 }, items: [{ quantity: 12, unitPrice: { amount: 8 }, subtotal: { amount: 96 } }] } });
 });

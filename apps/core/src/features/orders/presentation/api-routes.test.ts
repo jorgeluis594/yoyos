@@ -186,3 +186,23 @@ test("answers 409 PAYMENT_EXCEEDS_BALANCE with the pending balance", async () =>
     body: JSON.stringify({ paymentId: "00000000-0000-4000-8000-000000000004", amount: { amount: 999, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }) });
   expect(response).toEqual({ status: 409, body: { code: "PAYMENT_EXCEEDS_BALANCE", error: "Payment exceeds the pending balance", balanceDue: { amount: 60, currency: "PEN" } } });
 });
+
+test("GET /variant-prices answers sale price and tiers of the found variants", async () => {
+  const variantId = "00000000-0000-4000-8000-0000000000aa";
+  const pricing = vi.spyOn(orders, "findVariantPricing").mockResolvedValue({ success: true, data: new Map([[variantId as never, { salePrice: { amount: 10, currency: "PEN" }, volumePrices: [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }] }]]) });
+  expect(await request(`/variant-prices?variantIds=${variantId}`)).toEqual({ status: 200, body: [{ variantId, salePrice: { amount: 10, currency: "PEN" }, volumePrices: [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }] }] });
+  expect(pricing).toHaveBeenCalledWith([variantId]);
+});
+
+test("GET /variant-prices rejects missing, repeated, malformed and more than 100 ids", async () => {
+  const pricing = vi.spyOn(orders, "findVariantPricing");
+  const one = "00000000-0000-4000-8000-0000000000aa";
+  const many = Array.from({ length: 101 }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`).join(",");
+  for (const query of ["", `?variantIds=${one},${one}`, "?variantIds=nope", `?variantIds=${many}`]) expect(await request(`/variant-prices${query}`)).toMatchObject({ status: 400, body: { code: "INVALID_INPUT" } });
+  expect(pricing).not.toHaveBeenCalled();
+});
+
+test("GET /variant-prices answers 503 when pricing cannot be read", async () => {
+  vi.spyOn(orders, "findVariantPricing").mockResolvedValue({ success: false, error: { code: "INVALID_STORED_DATA", message: "x" } });
+  expect(await request("/variant-prices?variantIds=00000000-0000-4000-8000-0000000000aa")).toMatchObject({ status: 503, body: { code: "SERVICE_UNAVAILABLE" } });
+});

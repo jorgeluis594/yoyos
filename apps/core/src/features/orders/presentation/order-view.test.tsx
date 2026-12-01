@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import { OrderView, type OrderViewProps, type SavedViewProps } from "@core/src/features/orders/presentation/order-view";
 import { initialDraft, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
-import { deadpoolM, order1042, savedState } from "@core/src/features/orders/presentation/order-1042.fixture";
+import { deadpoolM, order1042, savedState, trajeL, trajeM } from "@core/src/features/orders/presentation/order-1042.fixture";
 import type { LeaveGuard } from "@core/src/features/orders/presentation/use-unsaved-changes-guard";
 import { catalogPaymentOptions } from "@core/src/features/orders/presentation/payment-options";
 
@@ -190,6 +190,27 @@ const edited = () => typeQuantity(savedState(), deadpoolM, "2");
 const labelOf = (name: string) => container.querySelector(`[role="group"][aria-label="${name}"]`);
 
 describe("OrderView (saved order)", () => {
+  test("reads the prices of the saved variants when the seller starts editing the products and estimates the tier price", async () => {
+    const answer = [{ variantId: deadpoolM, salePrice: { amount: 120, currency: "PEN" }, volumePrices: [{ minQuantity: 2, unitPrice: { amount: 100, currency: "PEN" } }] }];
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(answer), { status: 200 }));
+    vi.stubGlobal("fetch", fetcher);
+    await mountSaved(edited());
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(String((fetcher.mock.calls as unknown as unknown[][])[0]![0])).toContain(`/api/orders/variant-prices?variantIds=${encodeURIComponent([trajeM, trajeL, deadpoolM].join(","))}`);
+    expect(container.querySelector("#order-line-" + deadpoolM)?.textContent).toContain("200");
+  });
+
+  test("asks for no prices while the products are not edited and keeps the stored prices when the read fails", async () => {
+    const fetcher = vi.fn(async () => new Response("{}", { status: 503 }));
+    vi.stubGlobal("fetch", fetcher);
+    await mountSaved();
+    expect(fetcher).not.toHaveBeenCalled();
+    act(() => root!.unmount());
+    await mountSaved(edited());
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("#order-line-" + deadpoolM)?.textContent).toContain("240");
+  });
+
   test("shows the saved order sections in mockup order without Detalles internos", async () => {
     await mountSaved();
     const titles = [...container.querySelectorAll('[data-slot="card-title"]')].map((title) => title.textContent?.replace(/\s+/g, " ").trim());

@@ -5,6 +5,7 @@ import { peruDeliveryDistrictSchema, peruDistrictCodeSchema } from "@shared/cont
 import { pickupPointSchema } from "@shared/contracts/delivery-settings";
 import { orderRevisionSchema } from "@shared/contracts/order-revisions";
 import { parseDispatchDate } from "@shared/dispatch-date";
+import { maxOrderLines } from "@shared/orders-edit";
 import { internationalPhonePattern } from "@shared/phone";
 import { walletProviderFitsMethod, walletProviderSchema } from "@shared/wallet-providers";
 
@@ -205,7 +206,15 @@ export type ListOrdersRequest = z.infer<typeof listOrdersSchema>;
 export const orderSummarySchema = orderSchema.pick({ number: true, id: true, completedAt: true, buyer: true, source: true, sellerId: true, currency: true, total: true });
 export const listOrdersResponseSchema = z.strictObject({ items: z.array(orderSummarySchema), page: z.number().int().positive(), pageSize: z.literal(20), total: z.number().int().nonnegative() });
 export const orderCatalogSchema = z.array(z.strictObject({ id: z.uuid(), name: z.string(), currency: z.enum(currencies),
-  variants: z.array(z.strictObject({ id: z.uuid(), attributes: z.record(z.string(), z.string()), sku: z.string().nullable(), price: z.number().positive(), stock: z.number().int().nonnegative().safe() })) }));
+  variants: z.array(z.strictObject({ id: z.uuid(), attributes: z.record(z.string(), z.string()), sku: z.string().nullable(), price: z.number().positive(), stock: z.number().int().nonnegative().safe(),
+    // Bare numbers in the product's currency, as `price`; sorted by minQuantity, empty when the variant has no tiers.
+    volumePrices: z.array(z.strictObject({ minQuantity: z.number().int().min(2), unitPrice: z.number().positive() })) })) }));
+/** `GET /api/orders/variant-prices?variantIds=a,b`: 1 to maxOrderLines distinct UUIDs, comma separated. */
+export const variantPricesQuerySchema = z.strictObject({ variantIds: z.string().transform((value) => value.split(","))
+  .pipe(z.array(z.uuid()).min(1).max(maxOrderLines).refine((values) => new Set(values).size === values.length)) });
+/** Sale price and tiers of the company's variants, any status; only the variants found. Money, as the order item prices the edit screens show next to it. */
+export const variantPricesResponseSchema = z.array(z.strictObject({ variantId: z.uuid(), salePrice: moneySchema,
+  volumePrices: z.array(z.strictObject({ minQuantity: z.number().int().min(2), unitPrice: moneySchema })) }));
 export const orderApiIssueSchema = z.strictObject({
   field: z.string(), reason: z.string(), index: z.number().int().nonnegative().optional(), variantId: z.uuid().optional(),
 });

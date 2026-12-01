@@ -7,7 +7,7 @@ import { useCatalogSearch, type CatalogSearch } from "@core/src/features/orders/
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const product = (name: string) => ({ id: crypto.randomUUID(), name, currency: "PEN" as const,
-  variants: [{ id: crypto.randomUUID(), attributes: {}, sku: null, price: 10, stock: 3 }] });
+  variants: [{ id: crypto.randomUUID(), attributes: {}, sku: null, price: 10, stock: 3, volumePrices: [] }] });
 type Pending = { url: URL; signal: AbortSignal; resolve: (names: string[]) => void; fail: () => void };
 
 describe("useCatalogSearch", () => {

@@ -5,8 +5,8 @@ import type { AssistantReadError, AssistantSnapshot } from "@core/src/features/p
 
 export type { AssistantReadError, AssistantSnapshot };
 
-/** `maxStatements × statementTimeoutMs + maxWait` must stay within `timeout`, so the statement limit always fires before the Prisma timer. */
-export const assistantReadBudget = { maxWait: 1000, timeout: 5000, statementTimeoutMs: 350, maxStatements: 11 } as const satisfies ReadBudget;
+/** `maxStatements × statementTimeoutMs + maxWait` must stay within `timeout`, so the statement limit always fires before the Prisma timer. The detail read carries the variant volume prices in one more statement (12). */
+export const assistantReadBudget = { maxWait: 1000, timeout: 5000, statementTimeoutMs: 330, maxStatements: 12 } as const satisfies ReadBudget;
 
 export type AssistantReadOperation = "search" | "detail";
 

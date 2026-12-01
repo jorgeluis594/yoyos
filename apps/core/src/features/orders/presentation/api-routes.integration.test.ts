@@ -19,7 +19,7 @@ import { err, ok } from "@shared/functional";
 import { createOrderApi } from "@mobile/features/orders/infrastructure/order-api";
 import { quotationResponseSchema } from "@shared/contracts/quotations";
 import { deliverySettingsSchema } from "@shared/contracts/delivery-settings";
-import { buyerPaymentViewSchema, cancelOrderResponseSchema, cancelOrderErrorSchema, orderAggregateSchema } from "@shared/contracts/orders";
+import { buyerPaymentViewSchema, cancelOrderResponseSchema, cancelOrderErrorSchema, orderAggregateSchema, orderCatalogSchema, variantPricesResponseSchema } from "@shared/contracts/orders";
 import { app } from "@core/src/app";
 import { imageRepository } from "@core/src/shared/images/infrastructure/image-repository";
 import { deleteAgencies, insertAgency, seededCourier, withCatalogAdmin } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
@@ -1594,4 +1594,54 @@ test("PUT delivery on an order with a live receipt amends the recipient, keeps t
   const cancelled = await withTenantIsolation(seller.companyId, async () => prisma.order.findUniqueOrThrow({ where: { id: orderId } }));
   expect(cancelled.cancelled).toBe(true);
   expect(cancelled.receiptLock).toMatchObject({ status: "issued" });
+});
+
+test("a seller sale of 9, 10, 49, 50 and 200 units stores 10.00, 8.00, 8.00, 6.00 and 6.00", async () => {
+  const seller = await fixture("PE");
+  const variantId = await withTenantIsolation(seller.companyId, async () => {
+    const seeded = await seedProduct({ name: "Polo mayorista", variants: [{ attributes: { Talla: "M" }, salePrice: 10, stock: 1000,
+      volumePrices: [{ minQuantity: 10, unitPrice: 8 }, { minQuantity: 50, unitPrice: 6 }] }] });
+    return seeded.variantIds[0] as string;
+  });
+  const expected = [[9, 10], [10, 8], [49, 8], [50, 6], [200, 6]] as const;
+  for (const [quantity, unit] of expected) {
+    const created = await call("/api/orders", seller.cookie, { id: randomUUID(), items: [{ variantId, quantity }], payment: { method: "digital_wallet" }, delivery: { method: "handover" } }, "POST");
+    expect(created.status).toBe(201);
+    const { id } = await created.json() as { id: string };
+    const detail = await (await call(`/api/orders/${id}`, seller.cookie)).json() as { items: { quantity: number; unitPrice: number; subtotal: number }[]; total: number };
+    expect(detail.items).toMatchObject([{ quantity, unitPrice: unit, subtotal: unit * quantity }]);
+    expect(detail.total).toBe(unit * quantity);
+  }
+});
+
+test("GET /api/orders/variant-prices answers sale price and tiers of active and inactive variants of the company and nothing of another company", async () => {
+  const seller = await fixture("PE");
+  const other = await fixture("PE");
+  const [active, inactive] = await withTenantIsolation(seller.companyId, async () => {
+    const seeded = await seedProduct({ name: "Polo precios", variants: [
+      { attributes: { Talla: "M" }, salePrice: 10, stock: 5, volumePrices: [{ minQuantity: 10, unitPrice: 8 }, { minQuantity: 50, unitPrice: 6 }] },
+      { attributes: { Talla: "L" }, salePrice: 12, stock: 5, status: "inactive" },
+    ] });
+    return seeded.variantIds as string[];
+  });
+  const query = new URLSearchParams({ variantIds: [active, inactive].join(",") });
+  const found = await call(`/api/orders/variant-prices?${query}`, seller.cookie);
+  expect(found.status).toBe(200);
+  const rows = variantPricesResponseSchema.parse(await found.json());
+  expect(rows.find((row) => row.variantId === active)).toEqual({ variantId: active, salePrice: { amount: 10, currency: "PEN" },
+    volumePrices: [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }, { minQuantity: 50, unitPrice: { amount: 6, currency: "PEN" } }] });
+  expect(rows.find((row) => row.variantId === inactive)).toEqual({ variantId: inactive, salePrice: { amount: 12, currency: "PEN" }, volumePrices: [] });
+  expect(await (await call(`/api/orders/variant-prices?${query}`, other.cookie)).json()).toEqual([]);
+  expect((await call("/api/orders/variant-prices?variantIds=bad", seller.cookie)).status).toBe(400);
+  expect((await call("/api/orders/variant-prices", undefined)).status).toBe(401);
+});
+
+test("GET /api/orders/catalog carries the tiers of each variant", async () => {
+  const seller = await fixture("PE");
+  const variantId = await withTenantIsolation(seller.companyId, async () => {
+    const seeded = await seedProduct({ name: "Polo catalogo", variants: [{ attributes: { Talla: "M" }, salePrice: 10, stock: 5, volumePrices: [{ minQuantity: 10, unitPrice: 8 }] }] });
+    return seeded.variantIds[0] as string;
+  });
+  const rows = orderCatalogSchema.parse(await (await call(`/api/orders/catalog?${new URLSearchParams({ variantIds: variantId })}`, seller.cookie)).json());
+  expect(rows[0]!.variants).toMatchObject([{ id: variantId, price: 10, volumePrices: [{ minQuantity: 10, unitPrice: 8 }] }]);
 });

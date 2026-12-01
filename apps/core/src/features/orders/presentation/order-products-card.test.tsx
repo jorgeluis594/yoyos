@@ -44,9 +44,9 @@ void i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { es
 const catalogSearch = (over: Partial<CatalogSearch> = {}): CatalogSearch => ({ text: "", inStock: false, status: "ready", products: [], open: vi.fn(), close: vi.fn(),
   setText: vi.fn(), setInStock: vi.fn(), retry: vi.fn(), ...over });
 const crown = { id: "00000000-0000-4000-8000-000000000101", name: "Corona de Príncipe", currency: "PEN" as const,
-  variants: [{ id: crownId, attributes: {}, sku: null, price: 45, stock: 12 }] };
+  variants: [{ id: crownId, attributes: {}, sku: null, price: 45, stock: 12, volumePrices: [] }] };
 const suit = { id: "00000000-0000-4000-8000-000000000100", name: "Traje de Príncipe Azul", currency: "PEN" as const,
-  variants: [{ id: trajeM, attributes: { Talla: "M" }, sku: null, price: 99, stock: 5 }] };
+  variants: [{ id: trajeM, attributes: { Talla: "M" }, sku: null, price: 99, stock: 5, volumePrices: [] }] };
 
 describe("OrderProductsCard", () => {
   let root: Root | undefined;

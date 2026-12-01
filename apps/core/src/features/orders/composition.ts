@@ -61,7 +61,7 @@ import { deleteExpiredMessageTraces as deleteCompanyExpiredMessageTraces, findTr
 import { deleteExpiredCatalogOrders, type DeleteExpiredCatalogOrdersDependencies, type DeleteExpiredCatalogOrdersInput } from "@core/src/features/orders/application/delete-expired-catalog-orders";
 import type { AggregatePage } from "@core/src/features/orders/application/list-order-aggregates";
 import { allocateOrderNumber, findOrderNumbers, findChatOrderTargetForUpdate, findChatOrderTarget, findChatOrdersOpenedSince, saveItemChanges as saveOrderItemChanges, saveOrderCustomer, recordProcessedMessage, savePendingOrder, saveDelivery, savePayment, updatePayment, saveCompletion, saveStockDeduction, saveFulfillment, saveDispatchSchedule, saveCancellation, findOrderAggregate as findAnyOrderAggregate, findOrderAggregates, findOrderAggregatesByIds, findOrderForUpdate as findAnyOrderForUpdate, findOrderForReceipt as findReceiptOrder, lockOrderReceiptLock as lockReceiptLock, setReceiptLock as saveReceiptLock, findOrders, orderExists, readCatalogOrderConfirmation as readConfirmation, listCompaniesWithExpiredCatalogOrders, deleteExpiredCatalogOrders as deleteCompanyExpiredCatalogOrders } from "@core/src/features/orders/infrastructure/order-repository";
-import { findSellableVariants, findSellableVariantStock, findProductIdsOfVariants, findProductNoticeNames, lockVariantStock, deductStockBulk, restoreStockBulk, findVariantStock, searchSaleCatalog } from "@core/src/features/products";
+import { findSellableVariants, findSellableVariantStock, findProductIdsOfVariants, findProductNoticeNames, lockVariantStock, deductStockBulk, restoreStockBulk, findVariantStock, searchSaleCatalog, findVariantPricing } from "@core/src/features/products";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts";
 import { findOrderSourceMessage } from "@core/src/features/chats";
 import { findRecentChatMessages } from "@core/src/features/chats/composition";
@@ -617,6 +617,7 @@ export async function editConfiguredOrder(input: EditOrderInput, access: OrderAc
       return found;
     },
     findSellableVariants: (ids) => { observed.stage = "resolve_variants"; return findSellableVariants(ids); },
+    findVariantPricing: (ids) => { observed.stage = "resolve_variants"; return findVariantPricing(ids); },
     resolveRatedDelivery: async (selection, context, currency, expectedPrice) => {
       observed.stage = "resolve_delivery";
       return resolveRatedShippingCost(selection, { companyId: context.companyId, author: { kind: "seller", userId: context.userId } }, currency, expectedPrice, {
@@ -647,7 +648,7 @@ export async function editConfiguredOrder(input: EditOrderInput, access: OrderAc
     const changes = observed.changes;
     const outcome = result.data.outcome;
     afterTransactionCommit(() => log.info({ event: "order_edit_saved", ...base, applied: result.data.applied, addedItems: changes?.added.length ?? 0, removedItems: changes?.removedItemIds.length ?? 0,
-      changedQuantities: changes?.updated.length ?? 0, deliveryChange: input.delivery?.change.kind ?? null,
+      changedQuantities: changes?.updated.length ?? 0, repricedLines: result.data.repricedLines, deliveryChange: input.delivery?.change.kind ?? null,
       customerChange: !input.customer || !result.data.applied.includes("customer") ? null : input.customer.value ? "set" : "cleared",
       stockOutcome: outcome?.kind ?? null, stockDeducted: result.data.order.stockDeducted, totalChanged: before?.total.amount !== result.data.order.total.amount,
       lockWaitMs: observed.lockWaitMs, stageMs: { lock_order: observed.lockWaitMs, save_items: observed.saveItemsMs, deduct_stock: observed.deductStockMs },
@@ -702,12 +703,12 @@ async function confirmConfiguredOrderReview(input: ConfirmOrderReviewInput, acce
   const confirmed = await confirmOrderReview(input, access, {
     transaction: (companyId, work) => producerTransaction(companyId, work),
     findOrderForUpdate, findChatPendingsForUpdate, findLatestChatOrder, findReview, findChangesAfter, findChangesByIds, saveReview, markChangesReviewed, saveChatPendings, saveLinkAction,
-    findSellableVariants, newItemId: () => randomUUID() as OrderItemId, saveItemChanges: saveOrderItemChanges, setVerdictsForEdit, saveSellerActedAt, clock: () => new Date(),
+    findSellableVariants, findVariantPricing, newItemId: () => randomUUID() as OrderItemId, saveItemChanges: saveOrderItemChanges, setVerdictsForEdit, saveSellerActedAt, clock: () => new Date(),
     publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
     publishStockIncreased: (variantIds) => publishStockEvent("product_stock_increased", { companyId: access.companyId, variantIds }),
     findVariantStock, pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs });
   if (confirmed.success) afterTransactionCommit(() => log.info({ event: "order_review_confirmed", companyId: access.companyId, orderId: input.orderId, reviewId: input.reviewId, userId: access.userId,
-    origin: input.origin, correctedItems: input.corrections.length, shownChanges: input.loaded.changeIds.length, doubtfulShown: confirmed.data.doubtfulShown, pointsAcknowledged: confirmed.data.pointsAcknowledged, changedMeanwhile: confirmed.data.changedMeanwhile.length, linkAction: input.linkAction?.action ?? null }, "order_review_confirmed"));
+    origin: input.origin, correctedItems: input.corrections.length, shownChanges: input.loaded.changeIds.length, doubtfulShown: confirmed.data.doubtfulShown, pointsAcknowledged: confirmed.data.pointsAcknowledged, repricedLines: confirmed.data.repricedLines, changedMeanwhile: confirmed.data.changedMeanwhile.length, linkAction: input.linkAction?.action ?? null }, "order_review_confirmed"));
   return confirmed;
 }
 
@@ -924,6 +925,8 @@ export const orders = {
       newItemId: () => randomUUID() as OrderItemId, clock: () => new Date() }),
   list: (criteria: Parameters<typeof listOrders>[0]) => listOrders(criteria, findOrders),
   searchProducts: searchSaleCatalog,
+  /** Sale price and tiers of any variant of the company, active or not: the estimate of the lines an edit keeps. */
+  findVariantPricing,
   /** Runs `work` in the one budgeted repeatable-read snapshot of a sales call; every sales read below, and the storefront read, join it. Logs nothing: the caller owns the event. */
   readSalesForAssistant: <T, E extends AppError>(work: () => Promise<Result<T, E>>): Promise<Result<T, E | SalesReadError>> => salesSnapshot(work),
   ...salesSummaryOperations,
@@ -969,6 +972,7 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
       contactId: message.contactId as ContactId, uploadedByUserId: message.uploadedByUserId as string as UserId, imageId: message.imageId as ImageId | null });
   },
   findChatOrderTarget: (chatId) => findChatOrderTarget(chatId, findProductIdsOfVariants),
+  findVariantPricing,
   findChatOrdersOpenedSince,
   findChatPendings,
   findChatPendingsForUpdate,

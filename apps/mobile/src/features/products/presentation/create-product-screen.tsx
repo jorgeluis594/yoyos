@@ -12,12 +12,12 @@ import { useAccess } from "@/features/users/presentation/access-provider";
 import type { ProductId } from "../domain/product";
 import { formEdges, ProductForm } from "./product-form";
 import type { ProductFormField, ProductFormValues } from "./product-form";
-import { baseOf, emptyProductForm, productErrors, rowErrors, uncertainCodes, validateProductForm } from "./product-form-state";
+import { baseOf, emptyProductForm, isVolumeRefusal, productErrors, rowErrors, uncertainCodes, validateProductForm, volumeConflictErrors } from "./product-form-state";
 import { editorErrorsOf, errorSummary, rowErrorCount } from "./product-editor-messages";
 import { editorSummary } from "./product-editor-summary";
 import { noEditorErrors, useProductEditor } from "./product-editor-state";
 import { isOnline } from "./is-online";
-import { productPath } from "./product-routes";
+import { productPath, volumePricesHref } from "./product-routes";
 import { useProductNavigationGuard } from "./use-product-navigation-guard";
 import { useProductDraft } from "./draft-guard";
 import { messageTarget, usePhotoField } from "./use-photo-field";
@@ -64,6 +64,13 @@ export default function CreateProductScreen() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [discardVersion, editor, currency]);
 
+  // The review marks stay while the seller only looks at the tiers; confirming new ones with Listo is what clears them.
+  const baseTiers = editor.draft?.base.volumePrices;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the marks follow the tiers the volume prices screen confirmed.
+    setErrors((current) => current.volumePrices ? { ...current, volumePrices: undefined, salePrice: undefined } : current);
+  }, [baseTiers]);
+
   if (state.status !== "ready" || !currency || !started || !editor.draft) return null;
   const draft = editor.draft;
   const hasOptions = draft.options.length > 0;
@@ -72,10 +79,13 @@ export default function CreateProductScreen() {
   const setHidden = (hidden: boolean) => setValues((current) => ({ ...current, hidden }));
   const setValue = (field: Exclude<keyof ProductFormValues, "hidden">, value: string) => {
     setValues((current) => ({ ...current, [field]: value }));
-    setErrors((current) => ({ ...current, [field]: undefined, form: undefined }));
+    setErrors((current) => ({ ...current, [field]: undefined, form: undefined, ...(field === "salePrice" ? { volumePrices: undefined } : {}) }));
+  };
+  const openVolumePrices = () => {
+    router.push(volumePricesHref(undefined, { target: "base", salePrice: values.salePrice }));
   };
   const openEditor = (route: "options" | "variants") => {
-    if (!hasOptions && route === "options") editor.setDraft({ ...draft, base: baseOf(values) });
+    if (!hasOptions && route === "options") editor.setDraft({ ...draft, base: baseOf(values, draft.base.volumePrices) });
     router.push(productPath(undefined, route));
   };
   const save = async () => {
@@ -85,9 +95,13 @@ export default function CreateProductScreen() {
     const blocker = photoSaveBlocker(photos);
     if (blocker) { setErrors({ form: blocker }); return; }
     photos.reject([]);
-    const next = hasOptions ? draft : { ...draft, base: baseOf(values) };
+    if (!hasOptions) {
+      const conflicts = volumeConflictErrors(values, draft.base.volumePrices, currency);
+      if (Object.keys(conflicts).length) { setErrors(conflicts); return; }
+    }
+    const next = hasOptions ? draft : { ...draft, base: baseOf(values, draft.base.volumePrices) };
     if (hasOptions) {
-      const rows = rowErrors(next);
+      const rows = rowErrors(next, currency);
       if (Object.keys(rows).length) {
         editor.setErrors({ ...noEditorErrors, rows });
         setErrors({ form: t('reviewMarkedVariants', { count: Object.keys(rows).length }) });
@@ -114,14 +128,15 @@ export default function CreateProductScreen() {
     });
     setSaving(false);
     if (!result.success) {
-      const mapped = editorErrorsOf(result.error, next);
+      const mapped = editorErrorsOf(result.error, next, currency);
       editor.setErrors(mapped);
       const summary = errorSummary(mapped);
       setUncertain(uncertainCodes.includes(result.error.code));
       const photoError = photoFormError(result.error, rejectedPhotoIndexes(result.error));
       photos.reject(rejectedPhotoIndexes(result.error));
       if (photoError) photos.reveal(messageTarget);
-      setErrors(photoError ? { form: photoError } : summary ? { form: summary } : uncertainCodes.includes(result.error.code) ? { form: t('productCreationUncertain') } : productErrors(result.error, hasOptions));
+      const volume = !hasOptions && isVolumeRefusal(result.error);
+      setErrors(photoError ? { form: photoError } : volume ? productErrors(result.error, false, currency) : summary ? { form: summary } : uncertainCodes.includes(result.error.code) ? { form: t('productCreationUncertain') } : productErrors(result.error, hasOptions, currency));
       setConflict(result.error.code === "PRODUCT_ID_CONFLICT");
       return;
     }
@@ -146,6 +161,8 @@ export default function CreateProductScreen() {
       onReviewCatalog={() => { setDirty(false); router.replace("/products"); }}
       onEditOptions={() => openEditor("options")}
       onOpenVariants={() => openEditor("variants")}
+      volumeCount={draft.base.volumePrices.length}
+      onOpenVolumePrices={openVolumePrices}
       saving={saving}
       conflict={conflict}
     />

@@ -790,10 +790,10 @@ export async function saveItemChanges(order: OrderAggregate, changes: OrderItemC
     // Removals first: a replaced variant frees its (order, variant) pair for the item that takes its place.
     if (changes.removedItemIds.length) await prisma.orderItem.deleteMany({ where: { orderId: order.id, id: { in: [...changes.removedItemIds] } } });
     if (changes.updated.length) {
-      const values = Prisma.join(changes.updated.map((item) => Prisma.sql`(${item.id}::uuid, ${BigInt(item.quantity)}::bigint, ${money(item.subtotal.amount).toString()}::numeric(15,2),
+      const values = Prisma.join(changes.updated.map((item) => Prisma.sql`(${item.id}::uuid, ${BigInt(item.quantity)}::bigint, ${money(item.unitPrice.amount).toString()}::numeric(11,2), ${money(item.subtotal.amount).toString()}::numeric(15,2),
         ${item.mentionedPrice ? money(item.mentionedPrice.amount.amount).toString() : null}::numeric(11,2), ${item.mentionedPrice?.units ?? null}::int)`));
-      const count = await prisma.$executeRaw`UPDATE "OrderItem" i SET quantity = v.quantity, subtotal = v.subtotal, "mentionedPriceAmount" = v.amount, "mentionedPriceUnits" = v.units
-        FROM (VALUES ${values}) AS v(id, quantity, subtotal, amount, units)
+      const count = await prisma.$executeRaw`UPDATE "OrderItem" i SET quantity = v.quantity, "unitPrice" = v."unitPrice", subtotal = v.subtotal, "mentionedPriceAmount" = v.amount, "mentionedPriceUnits" = v.units
+        FROM (VALUES ${values}) AS v(id, quantity, "unitPrice", subtotal, amount, units)
         WHERE i.id = v.id AND i."orderId" = ${order.id}::uuid AND i."companyId" = ${order.companyId}::uuid`;
       if (count !== changes.updated.length) {
         log.error({ event: "unable_to_save_item_changes", orderId: order.id, errorCode: "UNEXPECTED_ROW_COUNT" }, "unable_to_save_item_changes");

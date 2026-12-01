@@ -21,7 +21,7 @@ export type SaveProductError = Extract<ProductBusinessError, { code: "VALIDATION
 export type SaveObserver = Readonly<{
   saved?: (summary: Readonly<{ productId: ProductId; structureVersion: number; optionCount: number; variantCount: number; createdVariants: number; updatedVariants: number; stockChanges: number;
     deletedVariants: number; rekeyedVariants: number; removedValues: number; photoCount: number; photosChanged: boolean;
-    hiddenChanged: boolean; hidden: boolean; hidLastOffered: boolean }>) => void;
+    hiddenChanged: boolean; hidden: boolean; hidLastOffered: boolean; volumePriceVariants: number }>) => void;
   rejected?: (summary: Readonly<{ productId: ProductId; error: SaveProductError }>) => void;
 }>;
 export type SaveProductDependencies = Readonly<{
@@ -148,6 +148,7 @@ async function saveInTransaction(input: SaveProductInput, deps: SaveProductDepen
     rekeyedVariants: change.rekeyVariants.length, removedValues: change.deleteValueIds.length,
     photoCount: (change.photos ?? current.photoIds).length, photosChanged: change.photos !== undefined,
     hiddenChanged: change.product.hidden !== undefined, hidden: change.product.hidden ?? current.hidden, hidLastOffered,
+    volumePriceVariants: change.volumePrices.replace.size,
   });
   const stored = new Set<ImageId>(current.photoIds);
   return ok({ detail: detail.data, hidLastOffered, addedPhotos: change.photos?.some((id) => !stored.has(id)) ?? false });

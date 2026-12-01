@@ -13,7 +13,8 @@ import { Button } from "@mobile/components/ui/button";
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
 import { isLostAnswer } from "@mobile/features/orders/application/in-doubt";
 import { DoubtBadge } from "@mobile/features/orders/presentation/doubt-badge";
-import { confirmReview, type UndoOutcome } from "@mobile/features/orders/presentation/order-review-actions";
+import { estimatedAmount, estimatedOrderTotal, estimatedUnitPrice, type VariantPricingById } from "@mobile/features/orders/domain/order-estimates";
+import { confirmReview, loadVariantPricing, type UndoOutcome } from "@mobile/features/orders/presentation/order-review-actions";
 import { doubtsByItem, lineLabel, reasonText, undoConfirmationLines, undoRefusalText } from "@mobile/features/orders/presentation/order-review-model";
 import { typedQuantity } from "@mobile/features/orders/presentation/order-items-editor";
 import { ReviewPoints } from "@mobile/features/orders/presentation/review-points";
@@ -32,7 +33,8 @@ type Props = Readonly<{
   review: Review;
   format: (value: Money) => string;
   onClose: () => void;
-  onConfirmed: (result: ConfirmOrderReviewResponse) => void;
+  /** `shownTotal`: the total the seller saw when confirming, to name the stored one when it differs. */
+  onConfirmed: (result: ConfirmOrderReviewResponse, shownTotal: Money) => void;
   /** Reloads the order and its review, or answers null when that failed. */
   onReload: () => Promise<FreshOrderReview | null>;
   onUndo: (messageId: string, onInDoubt: () => void) => Promise<UndoOutcome>;
@@ -46,7 +48,6 @@ function focusOn(view: View | null) {
   if (handle !== null) try { AccessibilityInfo.setAccessibilityFocus(handle); } catch { /* Nothing to focus on this platform. */ }
 }
 
-const priceOf = (unit: Money, quantity: number): Money => ({ ...unit, amount: Math.round(unit.amount * quantity * 100) / 100 });
 
 /** The review of an order: marked changes first, the points to resolve, the other products and the total. Confirming saves the corrections of marked items and records the review. */
 export function OrderReviewModal({ origin, order, review, format, onClose, onConfirmed, onReload, onUndo }: Props) {
@@ -63,6 +64,12 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
   useEffect(() => { focusOn(title.current); }, []);
   useEffect(() => { if (notice?.tone === "alert") focusOn(alertBox.current); }, [notice]);
 
+  const [pricing, setPricing] = useState<VariantPricingById | null>(null);
+  useEffect(() => {
+    let current = true;
+    void loadVariantPricing(order.items.map((item) => item.variantId)).then((prices) => { if (current) setPricing(prices); });
+    return () => { current = false; };
+  }, [order.id]); // eslint-disable-line react-hooks/exhaustive-deps -- read once when the review opens, like the edit
   const readOnly = order.cancelled || order.deliveryStatus !== "pending" || !!order.receiptLock;
   const lockText = readOnly ? t(order.cancelled ? "itemsEdit.saveCancelled" : order.deliveryStatus === "pending" ? "itemsEdit.lockedReceipt" : order.deliveryStatus === "shipped" ? "itemsEdit.lockedShipped" : "itemsEdit.lockedDelivered") : null;
   const marks = doubtsByItem(review);
@@ -72,7 +79,9 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
   const remaining = remainingCount(draft, order.items);
   const money = (amount: number) => format({ amount, currency: order.total.currency });
   const reasonContext = { t, money };
-  const shownTotal = order.items.reduce((sum, item) => isRemoved(draft, item) ? sum : sum + priceOf(item.unitPrice, typedQuantity(quantityTextOf(draft, item)) ?? item.quantity).amount, order.deliveryCharge.amount);
+  const quantityOf = (item: Order["items"][number]) => typedQuantity(quantityTextOf(draft, item)) ?? item.quantity;
+  // The estimate: corrected lines of variants with volume prices show the resolved price; core decides on confirming.
+  const shownTotal = estimatedOrderTotal(order, order.items.filter((item) => !isRemoved(draft, item)).map((item) => ({ item, quantity: quantityOf(item) })), pricing).amount;
   const edit = (itemId: string, change: { quantity?: string; removed?: boolean }, item: Order["items"][number]) => {
     reviewId.current = null;
     setDraft((current) => ({ ...current, [itemId]: { quantity: change.quantity ?? quantityTextOf(current, item), removed: change.removed ?? isRemoved(current, item) } }));
@@ -93,7 +102,7 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
     setBusy("saving"); setNotice(null);
     reviewId.current ??= Crypto.randomUUID();
     const result = await confirmReview(order.id, { id: reviewId.current, origin, linkAction: null, loaded: review.loaded, corrections }, () => setNotice({ text: t("orderReview.inDoubt"), tone: "polite" }));
-    if (result.success) { setBusy(null); onConfirmed(result.data); return; }
+    if (result.success) { setBusy(null); onConfirmed(result.data, { amount: shownTotal, currency: order.total.currency }); return; }
     const { code } = result.error;
     if (code === "REVIEW_OUTDATED") await reloadKeeping(new Set(result.error.affectedItemIds ?? []), t("orderReview.messageArrived"));
     else if (code === "ORDER_CHANGED") await reloadKeeping(new Set(), t("orderReview.anotherSeller"));
@@ -182,7 +191,8 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
             return <View key={change.id} style={[styles.card, cardStyle]}>
               <View accessible accessibilityLabel={t("orderReview.doubtOf", { item: lineLabel(change.after, t, item.quantity), reason }) + (quote ? `. ${t("orderReview.quote", { quote })}` : "")} style={styles.section}>
                 <DoubtBadge />
-                <ThemedText style={styles.strong}>{lineLabel(change.after, t, item.quantity)} · {format(item.subtotal)}</ThemedText>
+                <ThemedText style={styles.strong}>{lineLabel(change.after, t, item.quantity)} · {format(estimatedAmount(item, quantityOf(item), pricing))}</ThemedText>
+                {quantityOf(item) !== item.quantity && !removed ? <ThemedText type="small" themeColor="textSecondary">{quantityOf(item)} × {format(estimatedUnitPrice(item, quantityOf(item), pricing))}</ThemedText> : null}
                 <ThemedText type="small" themeColor="textSecondary">{reason}</ThemedText>
                 {quote ? <ThemedText type="small" themeColor="textSecondary">{t("orderReview.quote", { quote })}</ThemedText> : null}
                 {touched.has(item.id) ? <ThemedText type="small" style={{ color: theme.warning }}>{t("orderReview.changedWhileReviewing")}</ThemedText> : null}
@@ -225,6 +235,7 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
           <ThemedText style={styles.strong}>{t("orderReview.total")}</ThemedText>
           <ThemedText style={styles.strong}>{money(shownTotal)}</ThemedText>
         </View>
+        {corrected ? <ThemedText type="small" themeColor="textSecondary">{t("orderReview.estimateNote")}</ThemedText> : null}
         {corrected ? <Button variant="secondary" disabled={busy !== null} onPress={() => { reviewId.current = null; setDraft({}); setNotice(null); setTouched(new Set()); }}>{t("orderReview.discardCorrections")}</Button> : null}
         <Button loading={busy === "saving"} disabled={busy !== null || corrections === null} onPress={() => void confirm()}>{t("orderReview.confirm")}</Button>
       </View>

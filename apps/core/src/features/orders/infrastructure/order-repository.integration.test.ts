@@ -2504,3 +2504,24 @@ test("summarizeUnpaidOrders gives the same figures after taking its balance and 
     });
   } finally { await f.cleanup(); }
 });
+
+test("saveItemChanges stores the new unit price of an updated line", async () => {
+  const f = await fixture();
+  try {
+    await withTenantIsolation(f.companyId, async () => {
+      const orderId = randomUUID() as OrderId;
+      const context = { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId };
+      const created = await orders.create({ id: orderId, items: [{ variantId: f.variantIds[0] as VariantId, quantity: 2 as PositiveInteger }] }, context);
+      if (!created.success) throw new Error("Expected a pending order");
+      const item = created.data.items[0]!;
+      const repriced = { ...item, quantity: 12 as PositiveInteger, unitPrice: { amount: 0.08, currency: "PEN" as const } };
+      const rebuilt = orderStateMachine.appendItems({ ...created.data, items: [repriced] as never }, [], () => randomUUID() as never);
+      if (!rebuilt.success) throw new Error("Expected a rebuilt order");
+      const saved = await withinTransaction(() => saveItemChanges(rebuilt.data, { added: [], updated: rebuilt.data.items, removedItemIds: [] }));
+      expect(saved).toEqual({ success: true, data: null });
+      const row = await prisma.orderItem.findFirstOrThrow({ where: { orderId } });
+      expect([Number(row.quantity), row.unitPrice.toNumber(), row.subtotal.toNumber()]).toEqual([12, 0.08, 0.96]);
+      expect(await findOrderAggregate(orderId, context.companyId)).toMatchObject({ success: true, data: { total: { amount: 0.96 }, items: [{ unitPrice: { amount: 0.08 }, subtotal: { amount: 0.96 } }] } });
+    });
+  } finally { await f.cleanup(); }
+});

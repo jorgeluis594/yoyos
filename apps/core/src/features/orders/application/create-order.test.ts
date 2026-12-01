@@ -14,7 +14,7 @@ const input: CreateOrderInput = { id: id(2) as OrderId,
 function dependencies() {
   const saveOrder = vi.fn(async () => ok<null>(null));
   const findVariants = vi.fn(async (variantIds: readonly VariantId[]) => ok(variantIds.map((variantId) => ({ variantId, productName: "Current product",
-    variantAttributes: { Size: "M" }, sku: null, unitPrice: { amount: 0.29, currency: "PEN" as const } }))));
+    variantAttributes: { Size: "M" }, sku: null, unitPrice: { amount: 0.29, currency: "PEN" as const }, volumePrices: [] }))));
   const scopedCompanies: CompanyId[] = [];
   const transaction: CreateOrderDependencies["transaction"] = async (id, work) => { scopedCompanies.push(id); return work(); };
   const deps: CreateOrderDependencies = { allocateNumber: async () => ok(1001 as OrderNumber), transaction, orderExists: async () => ok(false), 
@@ -59,11 +59,28 @@ test("resolves every item of a twenty-item order with one lookup and keeps the s
   const items = Array.from({ length: 20 }, (_, index) => ({ variantId: id(100 + index) as VariantId, quantity: 1 as PositiveInteger }));
   let next = 0;
   const withExtras = vi.fn(async (ids: readonly VariantId[]) => ok(ids.map((variantId) => ({ variantId, productName: "P", variantAttributes: {}, sku: null,
-    unitPrice: { amount: 1, currency: "PEN" as const }, productId: "p", imageId: null, available: 5 }))));
+    unitPrice: { amount: 1, currency: "PEN" as const }, productId: "p", imageId: null, available: 5, volumePrices: [] }))));
   const result = await createOrder({ ...input, items: items as unknown as CreateOrderInput["items"] }, context, { ...deps, findVariants: withExtras, newItemId: () => id(200 + next++) as OrderItemId });
   expect(result.success).toBe(true);
   expect(withExtras).toHaveBeenCalledTimes(1);
   expect(findVariants).not.toHaveBeenCalled();
   const saved = (saveOrder.mock.calls as unknown as [Parameters<CreateOrderDependencies["saveOrder"]>[0]][])[0][0];
   expect(Object.keys(saved.items[0]).sort()).not.toContain("available");
+});
+
+const tier = (minQuantity: number, amount: number) => ({ minQuantity, unitPrice: { amount, currency: "PEN" as const } });
+const tieredVariants = (volumePrices: readonly ReturnType<typeof tier>[]) => async (variantIds: readonly VariantId[]) => ok(variantIds.map((variantId) => ({ variantId, productName: "Polo",
+  variantAttributes: { Size: "M" }, sku: null, unitPrice: { amount: 10, currency: "PEN" as const }, volumePrices })));
+
+test("a seller sale of 12 stores 8.00 and 96.00 for a variant with a 10-unit tier at 8.00", async () => {
+  const { deps, saveOrder } = dependencies();
+  const result = await createOrder({ ...input, items: [{ variantId: input.items[0].variantId, quantity: 12 as PositiveInteger }] }, context, { ...deps, findVariants: tieredVariants([tier(10, 8)]) });
+  expect(result).toMatchObject({ success: true, data: { items: [{ quantity: 12, unitPrice: { amount: 8 }, subtotal: { amount: 96 } }], itemsTotal: { amount: 96 }, total: { amount: 96 } } });
+  expect(saveOrder).toHaveBeenCalledWith(expect.objectContaining({ total: { amount: 96, currency: "PEN" } }));
+});
+
+test("a variant without tiers sells at its sale price as before", async () => {
+  const { deps } = dependencies();
+  const result = await createOrder({ ...input, items: [{ variantId: input.items[0].variantId, quantity: 12 as PositiveInteger }] }, context, { ...deps, findVariants: tieredVariants([]) });
+  expect(result).toMatchObject({ success: true, data: { items: [{ unitPrice: { amount: 10 }, subtotal: { amount: 120 } }] } });
 });

@@ -243,3 +243,35 @@ test("a buyer opens a product with three photos, opens the lightbox from a thumb
 
 /** The page without the build-specific bits (script and stylesheet hashes, hydration payloads) that differ per request. */
 const strip = (html: string) => html.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<link[^>]*>/g, "");
+
+test("a buyer raises a cart line from 9 to 10 and the cart shows the tier price and the lower subtotal", async ({ page }) => {
+  const email = `catalog-tiers-${randomUUID()}@example.test`;
+  const companyId = await prepareVerifiedCompany(page, { email, name: "Seller", companyName: "Tienda de polos", country: "PE" });
+  const buyer = await page.context().browser()!.newContext({ baseURL, viewport: { width: 390, height: 844 } });
+  const buyerPage = await buyer.newPage();
+  try {
+    await withTenantIsolation(companyId, () => seedProduct({ name: "Polo básico", variants: [
+      { attributes: { Talla: "M" }, salePrice: 10, stock: 20, volumePrices: [{ minQuantity: 10, unitPrice: 8 }] },
+    ] }));
+    const storeAddress = await publishCatalog(companyId, subdomainOf(companyId));
+    await buyerPage.goto(storeAddress);
+    await buyerPage.getByRole("link", { name: /Polo básico/ }).click();
+    await buyerPage.waitForURL(/\/productos\/[0-9a-f-]{36}$/);
+    // The product page keeps the sale price and never names the tiers.
+    await browserExpect(buyerPage.getByText("S/ 10.00").first()).toBeVisible();
+    await browserExpect(buyerPage.getByText(/tramo|por volumen/i)).toHaveCount(0);
+    for (let units = 1; units < 9; units++) await buyerPage.getByRole("button", { name: "Agregar uno" }).click();
+    await buyerPage.getByRole("button", { name: "Agregar al carrito" }).click();
+    await buyerPage.getByRole("button", { name: "Carrito, 9 unidades" }).click();
+    const cart = buyerPage.getByRole("dialog", { name: "Carrito" });
+    await browserExpect(cart.getByText("S/ 10.00 c/u")).toBeVisible();
+    await browserExpect(cart.getByText("S/ 90.00", { exact: true })).toHaveCount(2);
+
+    await cart.getByRole("button", { name: "Agregar una unidad" }).click();
+    await browserExpect(cart.getByText("S/ 8.00 c/u")).toBeVisible();
+    await browserExpect(cart.getByText("S/ 80.00", { exact: true })).toHaveCount(2);
+    await browserExpect(cart.getByText(/tramo|por volumen/i)).toHaveCount(0);
+  } finally {
+    await buyer.close();
+  }
+});

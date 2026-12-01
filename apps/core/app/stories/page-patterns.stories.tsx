@@ -173,7 +173,7 @@ const storyProduct = (variants: readonly { id: string; value?: string; stock: nu
   createdAt: "2026-10-26T00:00:00.000Z", updatedAt: "2026-10-26T00:00:00.000Z", structureVersion: 1,
   options: variants.some((variant) => variant.value) ? [{ id: ids.talla, name: "Talla", values: [{ id: ids.m, name: "M" }, { id: ids.l, name: "L" }] }] : [],
   variants: variants.map((variant) => ({
-    id: variant.id, combination: variant.value ? [{ optionId: ids.talla, valueId: variant.value }] : [], sku: null, salePrice: money(59.9), purchasePrice: money(32),
+    id: variant.id, combination: variant.value ? [{ optionId: ids.talla, valueId: variant.value }] : [], sku: null, salePrice: money(59.9), purchasePrice: money(32), volumePrices: [],
     qrCode: variant.id, status: "active", stock: variant.stock, hasOrders: false,
   })),
 });

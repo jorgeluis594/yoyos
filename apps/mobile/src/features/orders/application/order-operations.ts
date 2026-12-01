@@ -5,7 +5,7 @@ import { err, ok } from "@shared/functional";
 import type { Money } from "@shared/money";
 import { limaMidnightUtc, nextCalendarDay } from "@shared/orders-date";
 import type { Result } from "@shared/result";
-import { addDraftItem, emptyOrderDraft, prepareOrder, ratedDeliveryAssignmentSchema, type CartError, type OrderDraft, type OrderSubmission, type RatedDeliveryAssignment } from "@mobile/features/orders/domain/order-draft";
+import { addDraftItem, catalogVariantPricing, newDraftItem, emptyOrderDraft, prepareOrder, ratedDeliveryAssignmentSchema, type CartError, type OrderDraft, type OrderSubmission, type RatedDeliveryAssignment } from "@mobile/features/orders/domain/order-draft";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 import type { PendingOrderSyncSummary } from "@mobile/features/orders/application/pending-order-sync";
 
@@ -265,8 +265,8 @@ export function createOrderOperations(api: Api, pendingStore: PendingStore) {
         const variant = product?.variants.find(variant => variant.id === item.variantId);
         if (!product || !variant) { unavailableVariantIds.push(item.variantId); continue; }
         if (product.currency !== saved.shownTotal.currency) return err({ code: "CURRENCY_MISMATCH", message: "Saved product currency differs" });
-        const added = addDraftItem(draft, { variantId: variant.id, quantity: item.quantity, productName: product.name,
-          variantAttributes: variant.attributes, sku: variant.sku, shownUnitPrice: { amount: variant.price, currency: product.currency }, shownStock: variant.stock }, () => saved.id);
+        const added = addDraftItem(draft, newDraftItem({ variantId: variant.id, quantity: item.quantity, productName: product.name,
+          variantAttributes: variant.attributes, sku: variant.sku, shownStock: variant.stock }, catalogVariantPricing(product.currency, variant)), () => saved.id);
         if (!added.success) return added;
         draft = added.data;
       }

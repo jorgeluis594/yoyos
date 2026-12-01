@@ -4,7 +4,7 @@ import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { Field, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
-import type { EditorRow, RowPatch } from "@shared/product-variants";
+import type { RowPatch } from "@shared/product-variants";
 
 export type BulkKind = "salePrice" | "purchasePrice" | "stock";
 
@@ -55,43 +55,6 @@ export function BulkDialog({ kind, selected, hidden, onApply, onClose }: Readonl
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>{t("productEditor.cancel")}</Button>
           <Button type="submit" disabled={!valid || applies === 0}>{t("productEditor.bulkApply", { count: applies })}</Button>
-        </DialogFooter>
-      </form>
-    </DialogContent>
-  </Dialog>;
-}
-
-/** A combination that is not saved yet: price, stock and SKU live here until the product is saved. */
-export function RowDialog({ row, label, currency, onDone, onRemove, onClose }: Readonly<{
-  row: EditorRow; label: string; currency: string; onDone: (patch: RowPatch) => void; onRemove: () => void; onClose: () => void;
-}>) {
-  const { t } = useTranslation();
-  const [values, setValues] = useState({ salePrice: String(row.salePrice), purchasePrice: row.purchasePrice === null ? "" : String(row.purchasePrice), stock: String(row.stock), sku: row.sku ?? "" });
-  const field = (key: keyof typeof values, text: string, input: Partial<React.ComponentProps<typeof Input>>) => <Field>
-    <FieldLabel htmlFor={`row-${key}`}>{text}</FieldLabel>
-    <Input id={`row-${key}`} value={values[key]} onChange={(event) => setValues({ ...values, [key]: event.target.value })} {...input} />
-  </Field>;
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    event.stopPropagation();
-    onDone({ salePrice: Number(values.salePrice) || 0, purchasePrice: amount(values.purchasePrice), stock: Number(values.stock) || 0, sku: values.sku.trim() === "" ? null : values.sku });
-    onClose();
-  }
-  return <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-    <DialogContent>
-      <form onSubmit={submit} className="grid gap-4">
-        <DialogHeader>
-          <DialogTitle>{label}</DialogTitle>
-          <DialogDescription>{t("productEditor.unsavedQr")}</DialogDescription>
-        </DialogHeader>
-        {field("salePrice", `${t("productEditor.salePrice")} (${currency})`, { type: "number", inputMode: "decimal", step: "0.01", min: "0.01" })}
-        {field("purchasePrice", `${t("productEditor.purchasePrice")} (${currency})`, { type: "number", inputMode: "decimal", step: "0.01", min: "0" })}
-        {field("stock", t("productEditor.stock"), { type: "number", inputMode: "numeric", step: "1", min: "0" })}
-        {field("sku", t("productEditor.sku"), { maxLength: 100 })}
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => { onRemove(); onClose(); }}>{t("productEditor.remove")}</Button>
-          <Button type="button" variant="outline" onClick={onClose}>{t("productEditor.cancel")}</Button>
-          <Button type="submit">{t("productEditor.done")}</Button>
         </DialogFooter>
       </form>
     </DialogContent>

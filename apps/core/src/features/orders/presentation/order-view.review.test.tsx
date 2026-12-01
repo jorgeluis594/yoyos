@@ -366,6 +366,47 @@ describe("the review dialog", () => {
     expect(api.confirm).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ corrections: [{ itemId: itemDeadpool, quantity: 3 }] }));
   });
 
+  test("a corrected line of a variant with tiers shows the resolved price and the total carries the estimate note", async () => {
+    const pricing = { salePrice: pen(120), volumePrices: [{ minQuantity: 10, unitPrice: pen(100) }] };
+    const api = fakeApi({ variantPrices: vi.fn(async () => ({ [deadpoolM]: pricing })) });
+    await open({ api });
+    expect(dialog()!.textContent).not.toContain("El total final se calcula al guardar");
+    await type(input(quantityLabel), "10");
+    await vi.waitFor(() => expect(dialog()!.textContent).toMatch(/S\/\s100\.00/));
+    expect(api.variantPrices).toHaveBeenCalledWith([deadpoolM]);
+    expect(dialog()!.textContent).toMatch(/S\/\s1,?000\.00/);
+    expect(dialog()!.textContent).toMatch(/Total: S\/\s1,?178\.00/);
+    expect(dialog()!.textContent).toContain("El total final se calcula al guardar con los precios vigentes.");
+  });
+
+  test("a failed prices read keeps the stored prices and the confirmation still works", async () => {
+    const api = fakeApi({ variantPrices: vi.fn(async () => null) });
+    await open({ api });
+    await type(input(quantityLabel), "10");
+    expect(dialog()!.textContent).toMatch(/Total: S\/\s1,?378\.00/);
+    await click(button("Confirmar revisión"));
+    await gone();
+    expect(api.confirm).toHaveBeenCalled();
+  });
+
+  test("after confirming, the stored total is named when it differs from the total shown", async () => {
+    const pricing = { salePrice: pen(120), volumePrices: [{ minQuantity: 10, unitPrice: pen(100) }] };
+    const api = fakeApi({ variantPrices: vi.fn(async () => ({ [deadpoolM]: pricing })), confirm: vi.fn(async () => ok(confirmed({ total: pen(1000) }))) });
+    await open({ api });
+    await type(input(quantityLabel), "10");
+    await vi.waitFor(() => expect(dialog()!.textContent).toMatch(/Total: S\/\s1,?178\.00/));
+    await click(button("Confirmar revisión"));
+    await gone();
+    expect(container.textContent).toMatch(/El total quedó en S\/\s1,?000\.00 con los precios vigentes\./);
+  });
+
+  test("after confirming, nothing is added when the stored total is the one shown", async () => {
+    await open({});
+    await click(button("Confirmar revisión"));
+    await gone();
+    expect(container.textContent).not.toContain("El total quedó en");
+  });
+
   test("Quitar sends 0 and cannot take the last item", async () => {
     const api = fakeApi();
     await open({ api });

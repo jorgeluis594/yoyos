@@ -4,6 +4,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { combinationLabel } from "@shared/product-variants";
 import type { ValidationIssue } from "@core/src/features/products/domain/errors";
+import { formatCurrency } from "@core/app/format-currency";
 import { productText, type Language } from "@core/src/features/products/presentation/messages";
 import { parseRequestValue, type InputError } from "@core/src/features/products/presentation/request-input";
 
@@ -59,7 +60,8 @@ export function parseVariantAction(text: string): Result<VariantRequest, InputEr
   return ok({ intent, request: parsed.data } as VariantRequest);
 }
 
-export type VariantErrors = Readonly<{ form?: string; inDoubt?: string; sku?: string; salePrice?: string; purchasePrice?: string; combination?: string }>;
+/** `tiers`: how many tiers core refused, plus one for a sale price not above a stored tier, for the link's «revisa N tramos». */
+export type VariantErrors = Readonly<{ form?: string; inDoubt?: string; sku?: string; salePrice?: string; purchasePrice?: string; combination?: string; tiers?: number }>;
 export type VariantOutcome =
   | Readonly<{ intent: VariantIntent; saved: string }>
   | Readonly<{ intent: VariantIntent; failed: true; errors: VariantErrors }>;
@@ -71,9 +73,17 @@ const text = productText;
 
 function validation(issues: readonly ValidationIssue[], language: Language, context: Context): VariantErrors {
   const t = text(language);
-  const errors: Record<string, string> = {};
+  const errors: Record<string, unknown> = {};
+  const marked = new Set<number | "all" | "conflict">();
   for (const issue of issues) {
-    if (issue.scope === "variant" && (issue.field === "salePrice" || issue.field === "purchasePrice")) {
+    if (issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE") {
+      const { minimum, minQuantity } = issue;
+      const amount = context.product ? formatCurrency(minimum, context.product.currency, language) : minimum.toFixed(2);
+      errors.salePrice ??= t("volumePrices.salePriceBelowTier", { minQuantity, amount });
+      marked.add("conflict");
+    } else if (issue.scope === "variant" && issue.field === "volumePrices") {
+      marked.add(issue.tierIndex ?? "all");
+    } else if (issue.scope === "variant" && (issue.field === "salePrice" || issue.field === "purchasePrice")) {
       errors[issue.field] ??= issue.reason === "INVALID_PRECISION" ? t("variantDetail.priceDecimals")
         : issue.field === "salePrice" ? t("variantDetail.priceRequired") : t("variantDetail.purchasePriceInvalid");
     } else if (issue.scope === "variant" && issue.field === "sku") {
@@ -88,7 +98,8 @@ function validation(issues: readonly ValidationIssue[], language: Language, cont
       errors.combination ??= t("variantDetail.tooManyValues", { count: issue.maximum });
     } else errors.form ??= t("productErrors.invalidValue");
   }
-  return errors;
+  if (marked.size > 0) errors.tiers = marked.size;
+  return errors as VariantErrors;
 }
 
 function duplicatedLabel(context: Context): string {

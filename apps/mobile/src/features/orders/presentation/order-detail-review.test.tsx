@@ -19,6 +19,7 @@ const mockConfirm = jest.fn();
 const mockUndo = jest.fn();
 const mockRecord = jest.fn();
 const mockEditItems = jest.fn();
+const mockFindPrices = jest.fn();
 const mockClear = jest.fn();
 let mockOrder: OrderAggregateResponse;
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
@@ -30,6 +31,7 @@ jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), push: jes
   useFocusEffect: (callback: () => void) => { jest.requireActual("react").useEffect(callback, [callback]); } }));
 jest.mock("@mobile/features/orders/composition", () => ({ orders: {
   editOrderItems: (...args: unknown[]) => mockEditItems(...args),
+  findVariantPrices: (...args: unknown[]) => mockFindPrices(...args),
   enableOrderCheckout: (...args: unknown[]) => mockEnableCheckout(...args),
   loadOrderAggregate: async () => ({ success: true, data: mockOrder }),
   loadOrderReview: (...args: unknown[]) => mockLoadReview(...args),
@@ -70,7 +72,7 @@ beforeEach(() => {
   mockOrder = baseOrder;
   mockEnableCheckout.mockReset(); mockEnableCheckout.mockResolvedValue({ success: true, data: { url: linkUrl } });
   mockLoadReview.mockReset(); mockLoadReview.mockResolvedValue({ success: true, data: emptyReview() });
-  mockConfirm.mockReset(); mockUndo.mockReset(); mockRecord.mockReset(); mockRecord.mockResolvedValue({ success: true, data: undefined }); mockEditItems.mockReset();
+  mockConfirm.mockReset(); mockUndo.mockReset(); mockRecord.mockReset(); mockRecord.mockResolvedValue({ success: true, data: undefined }); mockEditItems.mockReset(); mockFindPrices.mockReset(); mockFindPrices.mockResolvedValue({ success: true, data: new Map() });
   jest.mocked(Clipboard.setStringAsync).mockClear();
   jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
 });
@@ -373,4 +375,46 @@ test("link actions, Revisar pedido and Deshacer are disabled with their reason w
   const undo = screen.getByRole("button", { name: /^Deshacer mensaje de las/ });
   expect(undo.props.accessibilityState.disabled).toBe(true);
   expect(undo.props.accessibilityHint).toBe("Guarda o descarta los cambios primero.");
+});
+
+const tiersOfPolera = new Map([[polera.variantId, { salePrice: pen(59), volumePrices: [{ minQuantity: 10, unitPrice: pen(50) }] }]]);
+
+test("a corrected line of a variant with tiers estimates the resolved price and the bottom bar total with the note", async () => {
+  showReview(doubtfulReview());
+  mockFindPrices.mockResolvedValue({ success: true, data: tiersOfPolera });
+  const screen = await openScreen();
+  fireEvent.press(screen.getByRole("button", { name: "Copiar enlace" }));
+  await screen.findByText("Revisa el pedido #1001");
+  const modal = within(screen.getByTestId("order-review-modal"));
+  await waitFor(() => expect(mockFindPrices).toHaveBeenCalledWith([polera.variantId, gorra.variantId]));
+  expect(modal.queryByText("El total final se calcula al guardar con los precios vigentes.")).toBeNull();
+  fireEvent.changeText(modal.getByLabelText("Cantidad de Polera gris"), "12");
+  expect(modal.getByText(/12 × S\/\s?50\.00/)).toBeTruthy();
+  expect(modal.getByText(/S\/\s?660\.00/)).toBeTruthy();
+  expect(modal.getByText("El total final se calcula al guardar con los precios vigentes.")).toBeTruthy();
+});
+
+test("a failed prices read keeps the stored prices in the review estimate", async () => {
+  showReview(doubtfulReview());
+  mockFindPrices.mockResolvedValue({ success: false, error: { code: "SERVICE_UNAVAILABLE" } });
+  const screen = await openScreen();
+  fireEvent.press(screen.getByRole("button", { name: "Copiar enlace" }));
+  await screen.findByText("Revisa el pedido #1001");
+  const modal = within(screen.getByTestId("order-review-modal"));
+  fireEvent.changeText(modal.getByLabelText("Cantidad de Polera gris"), "12");
+  expect(modal.getByText(/S\/\s?768\.00/)).toBeTruthy();
+});
+
+test("the link card names the stored total when it differs from the total shown", async () => {
+  showReview(doubtfulReview());
+  mockFindPrices.mockResolvedValue({ success: true, data: tiersOfPolera });
+  const screen = await openScreen();
+  fireEvent.press(screen.getByRole("button", { name: "Copiar enlace" }));
+  await screen.findByText("Revisa el pedido #1001");
+  const modal = within(screen.getByTestId("order-review-modal"));
+  await waitFor(() => expect(mockFindPrices).toHaveBeenCalled());
+  fireEvent.changeText(modal.getByLabelText("Cantidad de Polera gris"), "12");
+  mockConfirm.mockResolvedValue(confirmed({ total: pen(624) }));
+  fireEvent.press(modal.getByRole("button", { name: "Confirmar revisión" }));
+  expect(await screen.findByText("El total quedó en S/ 624.00 con los precios vigentes.")).toBeTruthy();
 });

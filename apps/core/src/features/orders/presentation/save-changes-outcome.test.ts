@@ -34,6 +34,27 @@ describe("a saved save_changes", () => {
   });
 });
 
+describe("a saved save_changes whose stored total differs from the estimate", () => {
+  const stored = (total: number, patch: object = {}) => ({ operation: "save_changes" as const, revisions: { ...revisions, items: "Z".repeat(43) }, lineCatalog, applied: ["items" as const],
+    order: order1042({ total: pen(total), itemsTotal: pen(total), items: order1042().items.map((item) => item.variantId === deadpoolM ? { ...item, quantity: 2, subtotal: pen(total - 178) } : item), ...patch }) });
+
+  test("names the stored total, with the stock wait when the order ends waiting", () => {
+    expect(saveChangesOutcome(edited(), stored(410), context).notice).toEqual({ kind: "success", text: "Cambios guardados. El total quedó en S/ 410.00 con los precios vigentes." });
+    const waiting = stored(410, { stockDue: { kind: "waiting" as const, shortItems: [{ variantId: deadpoolM, available: 0 }] } });
+    expect(saveChangesOutcome(edited(), waiting, context).notice).toEqual({ kind: "success",
+      text: "Cambios guardados. El total quedó en S/ 410.00 con los precios vigentes. El pedido queda esperando stock." });
+  });
+
+  test("keeps today's text when the stored total is the estimate", () => {
+    expect(saveChangesOutcome(edited(), stored(418), context).notice).toEqual({ kind: "success", text: "Cambios guardados." });
+  });
+
+  test("keeps today's text when the order has only a customer or delivery edit", () => {
+    const customer = { ...savedState(), draft: { ...savedState().draft, customer: { name: "Otra", phone: "+51977909427" } } };
+    expect(saveChangesOutcome(customer, stored(298, { items: order1042().items }), context).notice).toEqual({ kind: "success", text: "Cambios guardados." });
+  });
+});
+
 describe("a refused save_changes", () => {
   test("keeps every edit and shows the conflict alert for ORDER_CHANGED", () => {
     const outcome = saveChangesOutcome(edited(), refuse("ORDER_CHANGED", { parts: ["items"] }), context);

@@ -48,7 +48,7 @@ function setup(world: World) {
     markChangesReviewed: vi.fn(async () => { writes.push("marked"); return ok(null); }),
     saveChatPendings: vi.fn(async () => { writes.push("pendings"); return ok(null); }),
     saveLinkAction: vi.fn(async () => { writes.push("link"); return ok(null); }),
-    findSellableVariants: async () => ok([]), newItemId: () => id(990) as OrderItemId,
+    findSellableVariants: async () => ok([]), findVariantPricing: async () => ok(new Map()), newItemId: () => id(990) as OrderItemId,
     saveItemChanges: vi.fn(async () => { writes.push("items"); return ok(null); }), setVerdictsForEdit: vi.fn(async () => { writes.push("edit-verdicts"); return ok(null); }),
     saveSellerActedAt: vi.fn(async () => { writes.push("acted"); return ok(null); }), clock: () => at,
     publishStockEvent: vi.fn(async () => ok({ kind: "not_due" } as never)), publishStockIncreased: vi.fn(async () => ok(null)),

@@ -2,7 +2,7 @@ import { checkoutLinkSchema } from "@shared/contracts/order-checkout";
 import { log, bindRequestOperation } from "@core/src/shared/infrastructure/logger";
 import express, { type Request, type Response } from "express";
 import { z } from "zod";
-import { cancelOrderResponseSchema, createOrderSchema, setRatedOrderDeliverySchema, orderApiErrorSchema, orderSelectionSchema, type NewOrderCustomer, listOrderAggregatesSchema, listOrdersSchema, orderCatalogSchema, registerPaymentResponseSchema, registerPaymentSchema, rejectPaymentSchema, updateOrderShippingSchema, type OrderSelectionRequest } from "@shared/contracts/orders";
+import { cancelOrderResponseSchema, createOrderSchema, setRatedOrderDeliverySchema, orderApiErrorSchema, orderSelectionSchema, type NewOrderCustomer, listOrderAggregatesSchema, listOrdersSchema, orderCatalogSchema, variantPricesQuerySchema, variantPricesResponseSchema, registerPaymentResponseSchema, registerPaymentSchema, rejectPaymentSchema, updateOrderShippingSchema, type OrderSelectionRequest } from "@shared/contracts/orders";
 import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { orders, createConfiguredOrder } from "@core/src/features/orders/composition";
@@ -146,6 +146,18 @@ orderRoutes.get("/catalog", async (request, response) => {
     const result = await orders.searchProducts("search" in parsed.data ? parsed.data.search : "", "variantIds" in parsed.data ? parsed.data.variantIds : undefined,
       { inStock: "inStock" in parsed.data && parsed.data.inStock === "true" });
     return result.success ? response.json(orderCatalogSchema.parse(result.data)) : operationError(response, result.error);
+  } catch (error) { return unexpected(response, error); }
+});
+
+orderRoutes.get("/variant-prices", async (request, response) => {
+  const query = queryFrom(request, response);
+  if (!query) return;
+  const parsed = variantPricesQuerySchema.safeParse(query);
+  if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid variant ids");
+  try {
+    const result = await orders.findVariantPricing(parsed.data.variantIds as VariantId[]);
+    if (!result.success) return apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
+    return response.json(variantPricesResponseSchema.parse([...result.data].map(([variantId, pricing]) => ({ variantId, salePrice: pricing.salePrice, volumePrices: pricing.volumePrices }))));
   } catch (error) { return unexpected(response, error); }
 });
 

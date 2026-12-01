@@ -1,7 +1,7 @@
 export type ProductField = "name" | "description" | "photoIds" | "currency" | "options" | "variants";
 export type OptionField = "id" | "name" | "values" | "valueForExistingVariants";
 export type ValueField = "id" | "name";
-export type VariantField = "id" | "values" | "sku" | "salePrice" | "purchasePrice" | "initialStock" | "stock";
+export type VariantField = "id" | "values" | "sku" | "salePrice" | "purchasePrice" | "initialStock" | "stock" | "volumePrices";
 export type ProductValidationReason =
   | { readonly reason: "REQUIRED" }
   | { readonly reason: "INVALID_TYPE" }
@@ -33,13 +33,20 @@ export type ProductValidationReason =
   | { readonly reason: "LAST_VARIANT" }
   | { readonly reason: "ID_CONFLICT" }
   | { readonly reason: "OPTION_HAS_SEVERAL_VALUES" }
-  | { readonly reason: "LAST_OPTION_VARIANT_INACTIVE" };
+  | { readonly reason: "LAST_OPTION_VARIANT_INACTIVE" }
+  | { readonly reason: "INVALID_MIN_QUANTITY" }
+  | { readonly reason: "DUPLICATE_MIN_QUANTITY" }
+  | { readonly reason: "NOT_BELOW_SALE_PRICE" }
+  | { readonly reason: "NOT_DECREASING" }
+  | { readonly reason: "TOO_MANY_VOLUME_PRICES" }
+  /** The sale price is not above the tier `minQuantity` units reach, whose price is `minimum`; the tier is the stored one, so no tier index. */
+  | { readonly reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE"; readonly minimum: number; readonly minQuantity: number };
 export type ValidationIssue = (
   | { readonly scope: "product"; readonly field: ProductField; readonly message: string }
   | { readonly scope: "option"; readonly optionIndex: number; readonly optionId?: string; readonly field: OptionField; readonly message: string }
   | { readonly scope: "value"; readonly optionIndex: number; readonly valueIndex: number; readonly valueId?: string; readonly field: ValueField; readonly message: string }
-  | { readonly scope: "variant"; readonly variantId: string; readonly field: VariantField; readonly message: string }
-  | { readonly scope: "newVariant"; readonly index: number; readonly field: VariantField; readonly message: string }
+  | { readonly scope: "variant"; readonly variantId: string; readonly field: VariantField; readonly tierIndex?: number; readonly message: string }
+  | { readonly scope: "newVariant"; readonly index: number; readonly field: VariantField; readonly tierIndex?: number; readonly message: string }
   | { readonly scope: "photo"; readonly index: number; readonly field: "photoIds"; readonly message: string }
 ) & ProductValidationReason;
 export type ValidationError = Readonly<{

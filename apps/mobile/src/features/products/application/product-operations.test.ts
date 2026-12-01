@@ -7,7 +7,7 @@ import type { Product, ProductId } from "@mobile/features/products/domain/produc
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const productId = id(900) as ProductId;
-const base = { sku: "BASE-1", salePrice: 39.9, purchasePrice: 20, stock: 4 };
+const base = { sku: "BASE-1", salePrice: 39.9, purchasePrice: 20, stock: 4, volumePrices: [] };
 const must = <T,>(edit: { success: true; data: T } | { success: false; error: { code: string } }) => { if (!edit.success) throw new Error(edit.error.code); return edit.data; };
 
 test("creating a product without options sends its single variant from the base values", async () => {
@@ -35,12 +35,12 @@ test("creating with options sends them in order with one variant per live combin
 
 const saved: Product = {
   id: productId, name: "Camisa", currency: "PEN", structureVersion: 7, hidden: false, photos: [{ id: id(77) as never, url: "https://cdn.example/a.jpg" }], options: [],
-  variants: [{ id: id(100) as never, qrCode: id(200) as never, combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", hasOrders: false }],
+  variants: [{ id: id(100) as never, qrCode: id(200) as never, combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false }],
 };
 
 test("saving without touching photos omits photoIds", async () => {
   const request = jest.fn().mockResolvedValue(ok({ catalogEmptied: false, product: { ...saved, description: null, hidden: false, photos: [{ id: id(77), url: "https://cdn.example/a.jpg" }], qrCode: id(300), createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
-    variants: [{ id: id(100), combination: [], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, qrCode: id(200), status: "active", stock: 1, hasOrders: false }] },
+    variants: [{ id: id(100), combination: [], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: id(200), status: "active", stock: 1, hasOrders: false }] },
   }));
   const operations = createProductOperations(createProductApi(request, () => 0));
   const result = await operations.saveProduct({ current: saved, name: "Camisa nueva", description: null, photos: { kind: "untouched" }, hidden: false, draft: editorDraftOf(saved) });
@@ -59,7 +59,7 @@ test("the editor draft of a saved product starts without changes", () => {
 });
 
 const detailOf = (hidden: boolean, catalogEmptied: boolean) => ok({ catalogEmptied, product: { ...saved, description: null, hidden, photos: [], qrCode: id(300), createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
-  variants: [{ id: id(100), combination: [], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, qrCode: id(200), status: "active", stock: 1, hasOrders: false }] } });
+  variants: [{ id: id(100), combination: [], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: id(200), status: "active", stock: 1, hasOrders: false }] } });
 
 test("saving a switch turned on sends hidden and omits it once toggled back", async () => {
   const request = jest.fn().mockResolvedValue(detailOf(true, true));

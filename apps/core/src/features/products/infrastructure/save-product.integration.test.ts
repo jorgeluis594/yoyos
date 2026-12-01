@@ -9,6 +9,7 @@ import { productVariantActions } from "@core/src/features/products/product-varia
 import { productEditing, productSaveDependencies, productTransaction } from "@core/src/features/products/product-editing";
 import { saveProduct, type SaveProductError, type SaveProductInput } from "@core/src/features/products/application/save-product";
 import { applyStructureChange, productRepository } from "@core/src/features/products/infrastructure/repository";
+import { replaceVolumePrices } from "@core/src/features/products/infrastructure/volume-price-writes";
 import { deleteSeededProducts, seedProduct, type SeededProduct } from "@core/src/features/products/infrastructure/product-seed";
 import type { ProductStructureChange } from "@core/src/features/products/domain/product-structure";
 import type { OptionId, OptionValueId, Product, ProductId, VariantId } from "@core/src/features/products/domain/product";
@@ -122,7 +123,7 @@ test("save issues the same statement count for two and for one hundred variants,
       const { result, statements, elapsedMs } = await countedStatements(() => productEditing.save(heavySave(product)));
       if (!result.success) throw new Error(JSON.stringify(result.error));
       counts.push(statements.length);
-      expect(statements.length, statements.join("\n")).toBeLessThanOrEqual(37);
+      expect(statements.length, statements.join("\n")).toBeLessThanOrEqual(39); // 37 + the volume prices of the load and of the reload
       expect(elapsedMs).toBeLessThan(10_000);
       const saved = await load(seeded.productId);
       expect(saved).toMatchObject({ name: "Polo renombrado", structureVersion: 2 });
@@ -227,7 +228,7 @@ test("another company cannot save a product it does not own", async () => {
 
 function emptyChange(productId: string): ProductStructureChange {
   return { productId: productId as ProductId, insertOptions: [], insertValues: [], renameOrMoveOptions: [], renameOrMoveValues: [], insertLinks: [], deleteLinksOfOptionIds: [],
-    deleteValueIds: [], deleteOptionIds: [], rekeyVariants: [], variantFieldChanges: [], stockCounts: [], insertVariants: [], deleteVariantIds: [], product: {} };
+    deleteValueIds: [], deleteOptionIds: [], rekeyVariants: [], variantFieldChanges: [], stockCounts: [], volumePrices: { replace: new Map() }, insertVariants: [], deleteVariantIds: [], product: {} };
 }
 
 async function applied(change: ProductStructureChange): Promise<SaveProductError | null> {
@@ -366,4 +367,99 @@ test("a product save changing stock on 100 variants issues one ProductStock UPDA
     expect(statements.filter((text) => /UPDATE "ProductStock"/.test(text)), statements.join("\n")).toHaveLength(1);
     expect((await load(seeded.productId)).variants.every((variant) => variant.stock.quantity === 7)).toBe(true);
   });
+});
+
+const tierRows = (product: Product, variantId: string) => product.variants.find((variant) => variant.id === variantId)?.volumePrices.map((tier) => [tier.minQuantity, tier.unitPrice.amount]);
+const withTiers = (form: SaveProductInput, byVariant: Readonly<Record<string, readonly { minQuantity: number; unitPrice: number }[]>>, prices: Readonly<Record<string, number>> = {}): SaveProductInput => ({
+  ...form, variants: form.variants.map((variant) => ({ ...variant, salePrice: prices[variant.id] ?? variant.salePrice, ...byVariant[variant.id] === undefined ? {} : { volumePrices: byVariant[variant.id] } })) });
+
+test("PUT replaces the tiers of the sent variants and keeps the omitted ones", async () => {
+  await asCompany(companyA, async () => {
+    const seeded = await seedProduct({ name: "Polo", options: [{ name: "Talla", values: ["S", "M", "L"] }], variants: [
+      { attributes: { Talla: "S" }, salePrice: 10, volumePrices: [{ minQuantity: 10, unitPrice: 8 }, { minQuantity: 50, unitPrice: 6 }] },
+      { attributes: { Talla: "M" }, salePrice: 10, volumePrices: [{ minQuantity: 5, unitPrice: 9 }] },
+      { attributes: { Talla: "L" }, salePrice: 10 }] });
+    const [s, m, l] = seeded.variantIds;
+    const form = formOf(await load(seeded.productId));
+    const result = await productEditing.save(withTiers(form, { [s]: [{ minQuantity: 10, unitPrice: 7 }, { minQuantity: 20, unitPrice: 6 }], [l]: [{ minQuantity: 3, unitPrice: 9 }] }));
+    if (!result.success) throw new Error(JSON.stringify(result.error));
+    const after = await load(seeded.productId);
+    expect(tierRows(after, s)).toEqual([[10, 7], [20, 6]]);
+    expect(tierRows(after, m)).toEqual([[5, 9]]);
+    expect(tierRows(after, l)).toEqual([[3, 9]]);
+    expect(await productEditing.save(withTiers(formOf(after), { [m]: [] }))).toMatchObject({ success: true });
+    expect(tierRows(await load(seeded.productId), m)).toEqual([]);
+  });
+});
+
+test("PUT retried with the same tiers leaves exactly those tiers", async () => {
+  await asCompany(companyA, async () => {
+    const seeded = await seedProduct({ name: "Polo", variants: [{ salePrice: 10 }] });
+    const wanted = { [seeded.variantIds[0]]: [{ minQuantity: 10, unitPrice: 8 }, { minQuantity: 50, unitPrice: 6 }] };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const result = await productEditing.save(withTiers(formOf(await load(seeded.productId)), wanted));
+      expect(result.success).toBe(true);
+    }
+    expect(tierRows(await load(seeded.productId), seeded.variantIds[0])).toEqual([[10, 8], [50, 6]]);
+    expect(await prisma.productVariantVolumePrice.count({ where: { variantId: seeded.variantIds[0] } })).toBe(2);
+  });
+});
+
+test("PUT with tiers on new variants stores them", async () => {
+  await asCompany(companyA, async () => {
+    const seeded = await seedProduct({ name: "Orden", options: [{ name: "Talla", values: ["S"] }], variants: [{ attributes: { Talla: "S" }, salePrice: 10 }] });
+    const form = formOf(await load(seeded.productId));
+    const xl = { id: randomUUID(), name: "XL" };
+    const saved = await productEditing.save({ ...form, options: [{ ...form.options[0], values: [...form.options[0].values, xl] }],
+      newVariants: [{ values: [xl.id], sku: null, salePrice: 55, purchasePrice: null, initialStock: 0, volumePrices: [{ minQuantity: 10, unitPrice: 50 }] }] });
+    if (!saved.success) throw new Error(JSON.stringify(saved.error));
+    const after = await load(seeded.productId);
+    expect(after.variants.map((variant) => variant.volumePrices.length)).toEqual([0, 1]);
+    expect(after.variants[1].volumePrices[0]).toEqual({ minQuantity: 10, unitPrice: { amount: 50, currency: "PEN" } });
+  });
+});
+
+test("PUT that bulk-sets 7.00 on a variant with a tier at 8.00 is refused whole, and saves with that variant at 10.00", async () => {
+  await asCompany(companyA, async () => {
+    const seeded = await seedProduct({ name: "Polo", options: [{ name: "Talla", values: ["S", "M"] }], variants: [
+      { attributes: { Talla: "S" }, salePrice: 10, volumePrices: [{ minQuantity: 10, unitPrice: 8 }] }, { attributes: { Talla: "M" }, salePrice: 10 }] });
+    const [s, m] = seeded.variantIds;
+    const form = formOf(await load(seeded.productId));
+    const refused = await productEditing.save({ ...withTiers(form, {}, { [s]: 7, [m]: 7 }), name: "Otro nombre" });
+    expect(refused).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", issues: [
+      expect.objectContaining({ scope: "variant", variantId: s, field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minimum: 8, minQuantity: 10 })] } });
+    const unchanged = await load(seeded.productId);
+    expect(unchanged.name).toBe("Polo");
+    expect(unchanged.variants.map((variant) => variant.salePrice.amount)).toEqual([10, 10]);
+    expect(await productEditing.save(withTiers(form, {}, { [s]: 10, [m]: 7 }))).toMatchObject({ success: true });
+    expect((await load(seeded.productId)).variants.map((variant) => variant.salePrice.amount)).toEqual([10, 7]);
+  });
+});
+
+test("PUT replacing the tiers of 100 variants writes them in one statement and keeps the count equal for 2 and 100 variants", async () => {
+  const counts: number[] = [];
+  for (const shape of [[2, 1], [10, 10]] as const) {
+    await asCompany(companyA, async () => {
+      const seeded = await seedGrid(shape);
+      const product = await load(seeded.productId);
+      const wanted = Object.fromEntries(product.variants.map((variant) => [variant.id, [{ minQuantity: 10, unitPrice: 8 }, { minQuantity: 50, unitPrice: 6 }]]));
+      const { result, statements } = await countedStatements(() => productEditing.save(withTiers(formOf(product), wanted)));
+      if (!result.success) throw new Error(JSON.stringify(result.error));
+      counts.push(statements.length);
+      expect(statements.filter((text) => /^\s*(WITH sent|DELETE FROM "ProductVariantVolumePrice")/.test(text)), statements.join("\n---\n")).toHaveLength(1);
+      expect(await prisma.productVariantVolumePrice.count({ where: { productId: seeded.productId } })).toBe(product.variants.length * 2);
+    });
+  }
+  expect(counts[0]).toBe(counts[1]);
+});
+
+test("company B cannot replace or delete the tiers of company A's variant", async () => {
+  const seeded = await asCompany(companyA, () => seedProduct({ name: "Mío", variants: [{ salePrice: 10, volumePrices: [{ minQuantity: 10, unitPrice: 8 }] }] }));
+  const [variantId] = seeded.variantIds;
+  const tier = { minQuantity: 5, unitPrice: { amount: 1, currency: "PEN" as const } };
+  await asCompany(companyB, async () => {
+    await expect(productTransaction(companyB, async () => { await replaceVolumePrices(seeded.productId as ProductId, new Map([[variantId as VariantId, [tier]]])); return ok(null); })).rejects.toThrow();
+    await productTransaction(companyB, async () => { await replaceVolumePrices(seeded.productId as ProductId, new Map([[variantId as VariantId, []]])); return ok(null); });
+  });
+  expect(tierRows(await asCompany(companyA, () => load(seeded.productId)), variantId)).toEqual([[10, 8]]);
 });

@@ -7,7 +7,8 @@ import type { CompanyId, OrderId, OrderItemId, PositiveInteger, UserId } from "@
 import { internationalPhonePattern } from "@shared/phone";
 import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
 import type { VariantId } from "@core/src/features/products/domain/product";
-import type { CatalogItem } from "@core/src/features/orders/application/order-snapshots";
+import { resolveLineUnitPrice } from "@shared/volume-prices";
+import type { SaleItem } from "@core/src/features/orders/application/order-snapshots";
 
 export type CreateOrderInput = Readonly<{ id: OrderId; scheduledDispatchDate?: DispatchDate; customer?: Readonly<{ name: string; phone: string }>;
   items: readonly [Readonly<{ variantId: VariantId; quantity: PositiveInteger }>, ...Readonly<{ variantId: VariantId; quantity: PositiveInteger }> []] }>;
@@ -19,7 +20,7 @@ export type CreateOrderDependencies = Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, CreateOrderError>>) => Promise<Result<T, CreateOrderError>>;
   orderExists: (id: OrderId, companyId: CompanyId) => Promise<Result<boolean, PersistenceError>>;
   /** One lookup for the whole order. Variants that are not sellable are absent from the result. */
-  findVariants: (ids: readonly VariantId[], companyId: CompanyId) => Promise<Result<readonly CatalogItem[], PersistenceError>>;
+  findVariants: (ids: readonly VariantId[], companyId: CompanyId) => Promise<Result<readonly SaleItem[], PersistenceError>>;
   allocateNumber: (companyId: CompanyId) => Promise<Result<OrderNumber, PersistenceError>>;
   saveOrder: (order: OrderAggregate) => Promise<Result<null, PersistenceError | Readonly<{ code: "ORDER_ALREADY_EXISTS"; message: string }> | Readonly<{ code: "VARIANT_NOT_FOUND"; message: string; variantId: string }>>>;
   newItemId: () => OrderItemId;
@@ -50,7 +51,8 @@ export async function createOrderInTransaction(input: CreateOrderInput, context:
   for (const item of input.items) {
     const variant = byId.get(item.variantId);
     if (!variant) return err({ code: "VARIANT_NOT_FOUND", message: "Variant is not available", variantId: item.variantId });
-    const { variantId, productName, variantAttributes, sku, unitPrice } = variant;
+    const { variantId, productName, variantAttributes, sku } = variant;
+    const unitPrice = resolveLineUnitPrice({ kind: "new", pricing: { salePrice: variant.unitPrice, volumePrices: variant.volumePrices } }, item.quantity);
     items.push({ variantId, productName, variantAttributes, sku, unitPrice, id: deps.newItemId(), quantity: item.quantity });
   }
   const number = await deps.allocateNumber(context.companyId);

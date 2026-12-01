@@ -36,7 +36,7 @@ export type ConfirmOrderReviewError =
 export type StoredReview = Readonly<{ id: OrderReviewId; orderId: OrderId; origin: "link" | "detail"; correctedItems: number; changesThrough: ChangeSeq; confirmedThrough: ChangeSeq; confirmedAt: Date;
   shownPoints: readonly PointKey[] }>;
 
-export type ConfirmedReview = Readonly<{ review: StoredReview; order: OrderAggregate; changedMeanwhile: readonly OrderItemChange[]; total: Money; stockDue: StockEventResult["stockDue"]; doubtfulShown: number; pointsAcknowledged: number }>;
+export type ConfirmedReview = Readonly<{ review: StoredReview; order: OrderAggregate; changedMeanwhile: readonly OrderItemChange[]; total: Money; stockDue: StockEventResult["stockDue"]; doubtfulShown: number; pointsAcknowledged: number; repricedLines: number }>;
 
 export type ConfirmOrderReviewDependencies = PlanItemsEditDependencies<ConfirmOrderReviewError> & SettleEditStockDependencies & ItemsEditRecords<ConfirmOrderReviewError> & Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, ConfirmOrderReviewError>>) => Promise<Result<T, ConfirmOrderReviewError>>;
@@ -100,6 +100,7 @@ export async function confirmOrderReview(input: ConfirmOrderReviewInput, access:
     let next = order;
     let returns: PlannedItemsEdit["returns"] = [];
     let edited = false;
+    let repricedLines = 0;
     if (input.corrections.length > 0) {
       const lines = linesAfter(order, input.corrections);
       if (!lines.success) return lines;
@@ -114,6 +115,7 @@ export async function confirmOrderReview(input: ConfirmOrderReviewInput, access:
         if (!saved.success) return saved;
         next = planned.data.order;
         returns = planned.data.returns;
+        repricedLines = planned.data.repricedLines;
         edited = true;
       }
     }
@@ -142,7 +144,7 @@ export async function confirmOrderReview(input: ConfirmOrderReviewInput, access:
     const shownIds = new Set(input.loaded.changeIds);
     const doubtfulShown = shown.data.filter((change) => shownIds.has(change.id) && change.decision.kind === "doubtful").length;
     const pointsAcknowledged = acknowledged.filter((pending, index) => pending !== stored.data.pendings[index]).length;
-    return ok({ review, order: settled.data.order, changedMeanwhile: changedMeanwhileOf(after.data, input.loaded.changesThrough, confirmedThrough), total: settled.data.order.total, stockDue: settled.data.stockDue, doubtfulShown, pointsAcknowledged });
+    return ok({ review, order: settled.data.order, changedMeanwhile: changedMeanwhileOf(after.data, input.loaded.changesThrough, confirmedThrough), total: settled.data.order.total, stockDue: settled.data.stockDue, doubtfulShown, pointsAcknowledged, repricedLines });
   });
 }
 
@@ -162,7 +164,7 @@ async function rebuilt(order: OrderAggregate, review: StoredReview, deps: Confir
   if (!after.success) return after;
   const settled = await settleEditStock(order, order, { items: false, delivery: false }, [], deps);
   if (!settled.success) return settled;
-  return ok({ review, order, changedMeanwhile: changedMeanwhileOf(after.data, review.changesThrough, review.confirmedThrough), total: order.total, stockDue: settled.data.stockDue, doubtfulShown: 0, pointsAcknowledged: 0 });
+  return ok({ review, order, changedMeanwhile: changedMeanwhileOf(after.data, review.changesThrough, review.confirmedThrough), total: order.total, stockDue: settled.data.stockDue, doubtfulShown: 0, pointsAcknowledged: 0, repricedLines: 0 });
 }
 
 export type { ChatMessageId };

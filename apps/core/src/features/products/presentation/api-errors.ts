@@ -15,7 +15,7 @@ export function zodIssues(error: { issues: readonly { path: PropertyKey[]; code:
     : [{ field: issue.path.join(".") || "body", reason: issue.code === "invalid_format" ? "INVALID_FORMAT" : "INVALID_TYPE" }]);
 }
 
-const passthrough = ["scope", "index", "optionIndex", "optionId", "valueIndex", "valueId", "variantId", "message", "maximum", "maxLength", "minimum", "maxDecimals"] as const;
+const passthrough = ["scope", "index", "optionIndex", "optionId", "valueIndex", "valueId", "variantId", "tierIndex", "minQuantity", "message", "maximum", "maxLength", "minimum", "maxDecimals"] as const;
 
 /** Domain issues as the wire shape. A reason outside `productIssueReasonSchema` is a bug and fails loudly. */
 export function domainIssues(issues: readonly object[]) {

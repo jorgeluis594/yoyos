@@ -4,6 +4,7 @@ import { productOptionLimits } from "@shared/contracts/products";
 import { err, ok } from "@shared/functional";
 import type { AppError, Result } from "@shared/result";
 import type { CreateProductRequest, ProductDetailResponse, SaveProductRequest } from "@shared/contracts/products";
+import { salePriceConflict } from "@shared/volume-prices";
 import type { VisibilityToSave } from "@shared/product-visibility";
 import type { PhotosToSave } from "@shared/product-photos";
 
@@ -22,7 +23,9 @@ export function combinationLabel(options: readonly LabelOption[], combination: L
 
 // Editor draft. Rows are identified by `ref` and by value ids, never by text, so renames, reorders and added options keep what was edited.
 
-export type EditorBase = Readonly<{ sku: string | null; salePrice: number; purchasePrice: number | null; stock: number }>;
+/** A checked tier of the draft; the panel keeps half-filled rows to itself until **Listo**. Sorted by minimum quantity. */
+export type EditorTier = Readonly<{ minQuantity: number; unitPrice: number }>;
+export type EditorBase = Readonly<{ sku: string | null; salePrice: number; purchasePrice: number | null; stock: number; volumePrices: readonly EditorTier[] }>;
 export type EditorValue = Readonly<{ id: string; name: string; saved: boolean; marked: boolean }>;
 export type EditorOption = Readonly<{
   id: string; name: string; saved: boolean; marked: boolean; values: readonly EditorValue[];
@@ -34,13 +37,13 @@ export type EditorRow = Readonly<{
   /** The saved variant id; null for a combination that is not saved yet. */
   id: string | null;
   combination: Readonly<Record<string, string>>;
-  sku: string | null; salePrice: number; purchasePrice: number | null; stock: number;
+  sku: string | null; salePrice: number; purchasePrice: number | null; stock: number; volumePrices: readonly EditorTier[];
   status: "active" | "inactive";
   hasOrders: boolean;
   marked: boolean;
   /** A new combination whose prices come from an inactive variant. It is created active. */
   copiedFromInactive: boolean;
-  original: Readonly<{ sku: string | null; salePrice: number; purchasePrice: number | null; stock: number }> | null;
+  original: Readonly<{ sku: string | null; salePrice: number; purchasePrice: number | null; stock: number; volumePrices: readonly EditorTier[] }> | null;
 }>;
 export type EditorDraft = Readonly<{
   saved: boolean; base: EditorBase; options: readonly EditorOption[]; rows: readonly EditorRow[]; nextRef: number; stockNotice: boolean;
@@ -53,7 +56,7 @@ export type EditFailureReason =
 export type EditFailure = AppError & Readonly<{ code: EditFailureReason; projected?: number; maximum?: number; blocked?: number }>;
 export type Edit = Result<EditorDraft, EditFailure>;
 export type RowRemoval = "self" | "value" | "option";
-export type RowPatch = Partial<Readonly<{ sku: string | null; salePrice: number; purchasePrice: number | null; stock: number }>>;
+export type RowPatch = Partial<Readonly<{ sku: string | null; salePrice: number; purchasePrice: number | null; stock: number; volumePrices: readonly EditorTier[] }>>;
 export type Uncreated = Readonly<{ items: readonly Readonly<{ combination: Readonly<Record<string, string>>; label: string }>[]; hasMore: boolean }>;
 export type ProductMeta = Readonly<{ name: string; description: string | null; photos: PhotosToSave }>;
 
@@ -67,20 +70,25 @@ export function createDraft(base: EditorBase): EditorDraft {
   return { saved: false, base, options: [], rows: [], nextRef: 1, stockNotice: false };
 }
 
+const tiersOf = (variant: ProductDetailResponse["product"]["variants"][number]): readonly EditorTier[] =>
+  variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice.amount }));
+const sameTiers = (a: readonly EditorTier[], b: readonly EditorTier[]) =>
+  a.length === b.length && a.every((tier, index) => tier.minQuantity === b[index].minQuantity && tier.unitPrice === b[index].unitPrice);
+
 export function draftFromProduct(product: ProductDetailResponse["product"]): EditorDraft {
   const first = product.variants[0];
   return {
     saved: true,
-    base: { sku: first.sku, salePrice: first.salePrice.amount, purchasePrice: first.purchasePrice?.amount ?? null, stock: 0 },
+    base: { sku: first.sku, salePrice: first.salePrice.amount, purchasePrice: first.purchasePrice?.amount ?? null, stock: 0, volumePrices: tiersOf(first) },
     options: product.options.map((option) => ({
       id: option.id, name: option.name, saved: true, marked: false, valueForExistingVariants: null,
       values: option.values.map((value) => ({ id: value.id, name: value.name, saved: true, marked: false })),
     })),
     rows: product.variants.map((variant) => ({
       ref: variant.id, id: variant.id, combination: Object.fromEntries(variant.combination.map((entry) => [entry.optionId, entry.valueId])),
-      sku: variant.sku, salePrice: variant.salePrice.amount, purchasePrice: variant.purchasePrice?.amount ?? null, stock: variant.stock,
+      sku: variant.sku, salePrice: variant.salePrice.amount, purchasePrice: variant.purchasePrice?.amount ?? null, stock: variant.stock, volumePrices: tiersOf(variant),
       status: variant.status === "active" ? "active" : "inactive", hasOrders: variant.hasOrders, marked: false, copiedFromInactive: false,
-      original: { sku: variant.sku, salePrice: variant.salePrice.amount, purchasePrice: variant.purchasePrice?.amount ?? null, stock: variant.stock },
+      original: { sku: variant.sku, salePrice: variant.salePrice.amount, purchasePrice: variant.purchasePrice?.amount ?? null, stock: variant.stock, volumePrices: tiersOf(variant) },
     })),
     nextRef: 1,
     stockNotice: false,
@@ -137,7 +145,7 @@ export const inactiveSourceCount = (draft: EditorDraft): number => liveRows(draf
 
 // Adding
 
-type Source = Readonly<{ salePrice: number; purchasePrice: number | null; inactive: boolean }>;
+type Source = Readonly<{ salePrice: number; purchasePrice: number | null; volumePrices: readonly EditorTier[]; inactive: boolean }>;
 
 /** The first variant, preferring an active one, among those that share the combination's other values. */
 function sourceFor(draft: EditorDraft, combination: Readonly<Record<string, string>>, except?: string): Source {
@@ -146,13 +154,13 @@ function sourceFor(draft: EditorDraft, combination: Readonly<Record<string, stri
   const best = Math.max(0, ...rows.map(shared));
   const candidates = rows.filter((row) => shared(row) === best);
   const picked = candidates.find((row) => row.status === "active") ?? candidates[0] ?? rows[0];
-  if (!picked) return { salePrice: draft.base.salePrice, purchasePrice: draft.base.purchasePrice, inactive: false };
-  return { salePrice: picked.salePrice, purchasePrice: picked.purchasePrice, inactive: picked.status === "inactive" || picked.copiedFromInactive };
+  if (!picked) return { salePrice: draft.base.salePrice, purchasePrice: draft.base.purchasePrice, volumePrices: draft.base.volumePrices, inactive: false };
+  return { salePrice: picked.salePrice, purchasePrice: picked.purchasePrice, volumePrices: picked.volumePrices, inactive: picked.status === "inactive" || picked.copiedFromInactive };
 }
 
 function newRow(draft: EditorDraft, ref: number, combination: Readonly<Record<string, string>>, source: Source): EditorRow {
   return {
-    ref: `new-${ref}`, id: null, combination, sku: null, salePrice: source.salePrice, purchasePrice: source.purchasePrice,
+    ref: `new-${ref}`, id: null, combination, sku: null, salePrice: source.salePrice, purchasePrice: source.purchasePrice, volumePrices: source.volumePrices,
     stock: draft.saved ? 0 : draft.base.stock, status: "active", hasOrders: false, marked: false, copiedFromInactive: source.inactive, original: null,
   };
 }
@@ -197,14 +205,14 @@ export function addOption(
   const options = [...draft.options, option];
   const next = { ...draft, options };
   if (generating) {
-    const source: Source = { salePrice: draft.base.salePrice, purchasePrice: draft.base.purchasePrice, inactive: false };
+    const source: Source = { salePrice: draft.base.salePrice, purchasePrice: draft.base.purchasePrice, volumePrices: draft.base.volumePrices, inactive: false };
     const rows = input.values.map((value, index) => newRow(draft, draft.nextRef + index, { [option.id]: value.id }, source));
     return done(withRows(next, rows, rows.length, { stockNotice: true }));
   }
   const gained = draft.rows.map((row) => ({ ...row, combination: { ...row.combination, [option.id]: chosen.id } }));
   let ref = draft.nextRef;
   const copies = live.flatMap((row) => input.values.filter((value) => value.id !== chosen.id).map((value) => {
-    const source: Source = { salePrice: row.salePrice, purchasePrice: row.purchasePrice, inactive: row.status === "inactive" || row.copiedFromInactive };
+    const source: Source = { salePrice: row.salePrice, purchasePrice: row.purchasePrice, volumePrices: row.volumePrices, inactive: row.status === "inactive" || row.copiedFromInactive };
     return newRow(draft, ref++, { ...row.combination, [option.id]: value.id }, source);
   }));
   return done(withRows(next, [...gained, ...copies], copies.length));
@@ -319,7 +327,7 @@ export function setRow(draft: EditorDraft, ref: string, patch: RowPatch): Editor
 export function adoptVariant(draft: EditorDraft, answered: ProductDetailResponse["product"], variantId: string): EditorDraft {
   const variant = answered.variants.find((candidate) => candidate.id === variantId);
   if (!variant) return draft;
-  const saved = { sku: variant.sku, salePrice: variant.salePrice.amount, purchasePrice: variant.purchasePrice?.amount ?? null, stock: variant.stock };
+  const saved = { sku: variant.sku, salePrice: variant.salePrice.amount, purchasePrice: variant.purchasePrice?.amount ?? null, stock: variant.stock, volumePrices: tiersOf(variant) };
   return mapRows(draft, (row) => ({ ...row, ...saved, status: variant.status === "active" ? "active" : "inactive", hasOrders: variant.hasOrders, original: saved }),
     new Set(draft.rows.filter((row) => row.id === variantId).map((row) => row.ref)));
 }
@@ -399,9 +407,14 @@ export function hiddenSelectedCount(draft: EditorDraft, selected: readonly strin
   return filter === null ? 0 : liveRows(draft).filter((row) => selected.includes(row.ref) && !hasValue(row, filter)).length;
 }
 
+/** Live rows whose pending sale price is not above their first tier. Core refuses them; the editors mark them. */
+export const salePriceConflicts = (draft: EditorDraft): readonly EditorRow[] =>
+  liveRows(draft).filter((row) => salePriceConflict(row.salePrice, row.volumePrices) !== null);
+
 // Request bodies
 
 const skuOf = (sku: string | null) => sku?.trim() || null;
+const tiersBody = (tiers: readonly EditorTier[]) => tiers.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice }));
 
 /** Options without a live value are left out: they carry no variant, and core drops them anyway. */
 const bodyOptions = (draft: EditorDraft) => liveOptions(draft).filter((option) => liveValues(option).length > 0);
@@ -418,6 +431,7 @@ function newVariantsBody(draft: EditorDraft): CreateProductRequest["variants"] {
   return liveRows(draft).filter((row) => row.id === null).map((row) => ({
     values: options.map((option) => row.combination[option.id]), sku: skuOf(row.sku), salePrice: row.salePrice,
     purchasePrice: row.purchasePrice, initialStock: row.stock,
+    ...row.volumePrices.length > 0 ? { volumePrices: tiersBody(row.volumePrices) } : {},
   }));
 }
 
@@ -429,7 +443,8 @@ export function buildCreateProductBody(draft: EditorDraft, meta: ProductMeta & R
     photoIds: meta.photos.kind === "set" ? [...meta.photos.photoIds] : [], hidden: meta.hidden, currency: meta.currency,
     options: optionsBody(draft),
     variants: withoutOptions
-      ? [{ values: [], sku: skuOf(base.sku), salePrice: base.salePrice, purchasePrice: base.purchasePrice, initialStock: base.stock }]
+      ? [{ values: [], sku: skuOf(base.sku), salePrice: base.salePrice, purchasePrice: base.purchasePrice, initialStock: base.stock,
+        ...base.volumePrices.length > 0 ? { volumePrices: tiersBody(base.volumePrices) } : {} }]
       : newVariantsBody(draft),
   };
 }
@@ -437,7 +452,7 @@ export function buildCreateProductBody(draft: EditorDraft, meta: ProductMeta & R
 export function buildSaveProductBody(draft: EditorDraft, meta: ProductMeta & Readonly<{ structureVersion: number; visibility: VisibilityToSave }>): SaveProductRequest {
   const live = liveRows(draft).filter((row) => row.id !== null);
   const changed = live.filter((row) => row.original && (skuOf(row.sku) !== row.original.sku || row.salePrice !== row.original.salePrice || row.purchasePrice !== row.original.purchasePrice
-    || row.stock !== row.original.stock));
+    || row.stock !== row.original.stock || !sameTiers(row.volumePrices, row.original.volumePrices)));
   return {
     structureVersion: meta.structureVersion, name: meta.name, description: meta.description,
     ...meta.photos.kind === "set" ? { photoIds: [...meta.photos.photoIds] } : {},
@@ -445,7 +460,9 @@ export function buildSaveProductBody(draft: EditorDraft, meta: ProductMeta & Rea
     options: optionsBody(draft),
     // Stock only when the seller changed it, so a save never overwrites a sale made since the product was loaded.
     variants: changed.map((row) => ({ id: row.id as string, sku: skuOf(row.sku), salePrice: row.salePrice, purchasePrice: row.purchasePrice,
-      ...row.stock === row.original?.stock ? {} : { stock: row.stock } })),
+      ...row.stock === row.original?.stock ? {} : { stock: row.stock },
+      // The full list, only when the seller changed it; an empty list removes the tiers.
+      ...row.original && sameTiers(row.volumePrices, row.original.volumePrices) ? {} : { volumePrices: tiersBody(row.volumePrices) } })),
     newVariants: newVariantsBody(draft),
     deletedVariantIds: draft.rows.filter((row) => row.id !== null && removalOf(draft, row) !== null).map((row) => row.id as string),
   };
