@@ -202,6 +202,12 @@ describe("saved order route", () => {
     expect(button("Agregar producto")!.disabled).toBe(true);
   });
 
+  test("a company outside Peru gets no receipt card and no empty wrapper in the column", async () => {
+    await mount();
+    expect(container.querySelector("#order-receipt")).toBeNull();
+    expect(container.querySelector("div.min-w-0:empty")).toBeNull();
+  });
+
   test("an order with an issued boleta shows its card and the lock notes of the products and the delivery", async () => {
     current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: issuedCard(), lineCatalog: null });
     await mount();

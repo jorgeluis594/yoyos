@@ -60,7 +60,8 @@ export function IssueReceiptDialog({ api, initialType = "boleta", initialBuyer =
   const [type, setType] = useState<DocumentType>(initialType);
   const [fields, setFields] = useState<Fields>(() => fieldsOf(initialBuyer));
   const [previews, setPreviews] = useState<Previews>({});
-  const [loading, setLoading] = useState<"loading" | "ready" | "failed">("loading");
+  // Loading is kept per document type: a late answer of one tab never changes what the other shows.
+  const [loadStates, setLoadStates] = useState<Partial<Record<DocumentType, "loading" | "failed">>>({ [initialType]: "loading" });
   const [sending, setSending] = useState(false);
   const [marks, setMarks] = useState<Marks>({});
   const [markCount, setMarkCount] = useState(0);
@@ -68,13 +69,17 @@ export function IssueReceiptDialog({ api, initialType = "boleta", initialBuyer =
   const receiptId = useRef(crypto.randomUUID());
   const alertRef = useRef<HTMLDivElement>(null);
   const preview = previews[type];
+  const loading = loadStates[type] ?? "ready";
 
   type PreviewAnswer = Awaited<ReturnType<ReceiptApi["preview"]>>;
   function received(documentType: DocumentType, result: PreviewAnswer) {
-    if (result.success) { setPreviews((current) => ({ ...current, [documentType]: result.data })); setLoading("ready"); } else setLoading("failed");
+    if (result.success) {
+      setPreviews((current) => ({ ...current, [documentType]: result.data }));
+      setLoadStates((current) => ({ ...current, [documentType]: undefined }));
+    } else setLoadStates((current) => ({ ...current, [documentType]: "failed" }));
   }
   async function loadPreview(documentType: DocumentType) {
-    setLoading("loading");
+    setLoadStates((current) => ({ ...current, [documentType]: "loading" }));
     received(documentType, await api.preview(documentType));
   }
   // The dialog opens already «loading»: the first answer only fills it in.
@@ -134,7 +139,11 @@ export function IssueReceiptDialog({ api, initialType = "boleta", initialBuyer =
         if (!fresh) void loadPreview(type);
         alertFocus({ text: t("orderReceipt.dialog.orderChanged") });
         // A boleta whose new total crosses the limit marks its buyer block as required.
-        if (fresh) focusFirst(revalidate(type, fresh.totals.total).next);
+        if (fresh) {
+          const { next } = revalidate(type, fresh.totals.total);
+          setMarkCount(Object.keys(next).length);
+          focusFirst(next);
+        }
         return;
       }
       case "RECEIPT_ALREADY_LIVE": onAlreadyLive(); return;
@@ -147,6 +156,7 @@ export function IssueReceiptDialog({ api, initialType = "boleta", initialBuyer =
       case "INVALID_BUYER": {
         const issues = (error.issues ?? []) as readonly BuyerIssue[];
         const next = show(issues);
+        setAlert(null);
         setMarkCount(Object.keys(next).length);
         focusFirst(next);
         return;
@@ -159,7 +169,7 @@ export function IssueReceiptDialog({ api, initialType = "boleta", initialBuyer =
   function chooseType(next: DocumentType) {
     if (sending || next === type) return;
     setType(next); setMarks({}); setMarkCount(0);
-    if (!previews[next]) void loadPreview(next); else setLoading("ready");
+    if (!previews[next] && loadStates[next] !== "loading") void loadPreview(next);
   }
 
   const set = <K extends DocumentType>(documentType: K, patch: Partial<Fields[K]>) => { setFields((current) => ({ ...current, [documentType]: { ...current[documentType], ...patch } })); };

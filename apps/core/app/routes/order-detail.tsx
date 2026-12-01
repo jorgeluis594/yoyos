@@ -532,7 +532,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")}
     saved={{ link, receiptUrls, manualPaymentId, voidResult, actionBusy: blocked && !saving && doubt === null, underHeader, statusCard,
       onPrint: () => setPrintOpen(true), onDiscardChanges: discard, onReload: reload, onSaveCustomerOnly: saveOnlyCustomer,
-      review: { review: loaded.review, onChanged: () => void revalidator.revalidate(), receiptLock }, receiptLock, receiptCard: receiptCardView }} />;
+      review: { review: loaded.review, onChanged: () => void revalidator.revalidate(), receiptLock }, receiptLock, receiptCard: receiptCard?.kind === "unavailable" ? undefined : receiptCardView }} />;
 }
 
 export function ErrorBoundary({ error }: { error: unknown }) {

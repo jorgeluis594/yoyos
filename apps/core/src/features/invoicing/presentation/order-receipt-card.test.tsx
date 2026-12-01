@@ -166,7 +166,7 @@ describe("OrderReceiptCard", () => {
     expect(buttons().filter((element) => element.textContent && element.textContent !== "Boleta o factura")).toHaveLength(0);
   });
 
-  test("an unconfirmed receipt shows Sin confirmar with no issue button, and Comprobar ahora then shows Emitida", async () => {
+  test("an unconfirmed receipt shows Sin confirmar without issue button and Emitida after Comprobar ahora", async () => {
     const unconfirmed = attempt({ status: "unconfirmed", issuedAt: null, sunat: null });
     const api = fakeApi({ check: vi.fn(async () => ok<ReceiptCardJson>(attempt({ sunat: { kind: "pending", description: null } }))) });
     const { onChange } = await mount({ card: unconfirmed, api });
@@ -324,6 +324,29 @@ describe("OrderReceiptCard", () => {
     visibility.mockReturnValue("visible");
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
     expect(api.read).toHaveBeenCalledTimes(2);
+  });
+
+  test("a poll that started before Comprobar ahora and answers after it does not put the older state back", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let finishPoll: (value: Awaited<ReturnType<ReceiptApi["read"]>>) => void = () => {};
+    const api = fakeApi({ read: vi.fn(() => new Promise<Awaited<ReturnType<ReceiptApi["read"]>>>((resolve) => { finishPoll = resolve; })),
+      check: vi.fn(async () => ok<ReceiptCardJson>(attempt())) });
+    const { onChange } = await mount({ card: attempt({ status: "unconfirmed", issuedAt: null, sunat: null }), api });
+    await act(async () => { vi.advanceTimersByTime(10000); });
+    await click(button("Comprobar ahora"));
+    expect(text()).toContain("Emitida el 30 nov, 10:15");
+    await act(async () => finishPoll(ok<ReceiptCardJson>(attempt({ status: "unconfirmed", issuedAt: null, sunat: null }))));
+    expect(text()).toContain("Emitida el 30 nov, 10:15");
+    expect(text()).not.toContain("No sabemos si Factpro la emitió");
+    expect(onChange).toHaveBeenCalledOnce();
+  });
+
+  test("an unconfirmed receipt whose checks ended does not refresh", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const api = fakeApi();
+    await mount({ card: attempt({ status: "unconfirmed", issuedAt: null, sunat: null, checksStopped: true }), api });
+    await act(async () => { vi.advanceTimersByTime(60000); });
+    expect(api.read).not.toHaveBeenCalled();
   });
 
   test("a resolved receipt never refreshes", async () => {

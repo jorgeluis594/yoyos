@@ -18,7 +18,8 @@ type Announcement = Readonly<{ id: number; kind: "polite" | "alert"; text: strin
 export const defaultRefreshMs = 10000;
 
 const isUnresolved = (card: ReceiptCardJson | null): boolean => card?.kind === "attempt"
-  && (card.receipt.status === "pending" || card.receipt.status === "unconfirmed" || (card.receipt.status === "issued" && card.receipt.sunat?.kind === "pending"));
+  // «Sin confirmar» whose checks ended says so: nothing the card reads again can change that.
+  && (card.receipt.status === "pending" || (card.receipt.status === "unconfirmed" && !card.receipt.checksStopped) || (card.receipt.status === "issued" && card.receipt.sunat?.kind === "pending"));
 
 export type OrderReceiptCardProps = Readonly<{
   /** What the order-detail loader read; `null` when only this card could not be read. */
@@ -58,15 +59,22 @@ export function OrderReceiptCard(props: OrderReceiptCardProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const latest = useRef(card);
   const announced = useRef(0);
+  // Answers are ordered by the moment their request started: one that started before an adopted one is dropped (a late poll never puts an older state back).
+  const started = useRef(0);
+  const adopted = useRef(0);
 
   // A new loader answer (the order view read the order again) replaces what the card shows.
   if (props.card !== seen) { setSeen(props.card); setCard(props.card); setLoadFailed(props.card === null); }
   useEffect(() => { latest.current = card; });
+  // The order view read the order again: reads that started before it are older than it.
+  useEffect(() => { adopted.current = started.current; }, [props.card]);
 
   function announce(kind: Announcement["kind"], text: string) { announced.current += 1; setAnnouncement({ id: announced.current, kind, text }); }
 
   /** Takes a card read later than the one shown, announces what changed in it and tells the order view. */
-  function adopt(next: ReceiptCardJson, silent = false) {
+  function adopt(next: ReceiptCardJson, order: number, silent = false) {
+    if (order < adopted.current) return;
+    adopted.current = order;
     const before = latest.current;
     setCard(next); setLoadFailed(false);
     if (!silent) announceChange(before, next);
@@ -84,8 +92,9 @@ export function OrderReceiptCard(props: OrderReceiptCardProps) {
   }
 
   async function refresh(silent = false) {
+    const order = ++started.current;
     const read = await api.read();
-    if (read.success) adopt(read.data, silent); else if (latest.current === null) setLoadFailed(true);
+    if (read.success) adopt(read.data, order, silent); else if (latest.current === null) setLoadFailed(true);
   }
 
   // The refresh runs while the tab is visible and one more when it is shown again; hidden tabs never poll.
@@ -101,9 +110,10 @@ export function OrderReceiptCard(props: OrderReceiptCardProps) {
 
   async function check(receipt: Attempt) {
     setChecking(true); setCheckFailed(false);
+    const order = ++started.current;
     const answer = await api.check(receipt.id);
     setChecking(false);
-    if (answer.success) { adopt(answer.data); return; }
+    if (answer.success) { adopt(answer.data, order); return; }
     if (answer.error.code === "NOTHING_TO_CHECK") { void refresh(); return; }
     setCheckFailed(true);
   }
@@ -115,7 +125,7 @@ export function OrderReceiptCard(props: OrderReceiptCardProps) {
   }
 
   const closeDialog = () => { setDialog(null); setTimeout(() => issueRef.current?.focus(), 0); };
-  const issued = (next: ReceiptCardJson) => { setDialog(null); adopt(next); setTimeout(() => headingRef.current?.focus(), 0); };
+  const issued = (next: ReceiptCardJson) => { setDialog(null); adopt(next, ++started.current); setTimeout(() => headingRef.current?.focus(), 0); };
   const alreadyLive = () => { setDialog(null); announce("alert", t("orderReceipt.announce.live")); void refresh(true); setTimeout(() => headingRef.current?.focus(), 0); };
 
   if (card?.kind === "unavailable") return null;

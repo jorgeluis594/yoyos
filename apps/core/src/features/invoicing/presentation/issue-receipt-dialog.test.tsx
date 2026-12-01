@@ -195,6 +195,42 @@ describe("IssueReceiptDialog", () => {
     expect(api.issue).toHaveBeenLastCalledWith(expect.objectContaining({ expectedDigest: "digest-99" }));
   });
 
+  test("a late answer of one tab does not change what the other tab shows", async () => {
+    let finishBoleta: (value: Awaited<ReturnType<ReceiptApi["preview"]>>) => void = () => {};
+    const api = fakeApi({ preview: vi.fn((documentType) => documentType === "boleta"
+      ? new Promise<Awaited<ReturnType<ReceiptApi["preview"]>>>((resolve) => { finishBoleta = resolve; })
+      : Promise.resolve(err({ code: "no_answer", message: "x" }))) });
+    await mount(api);
+    await choose("Factura");
+    await settle();
+    expect(text()).toContain("No pudimos cargar el detalle del comprobante.");
+    await act(async () => finishBoleta(ok(preview())));
+    expect(text()).toContain("No pudimos cargar el detalle del comprobante.");
+    expect(button("Reintentar")).toBeDefined();
+    expect(issueButton("factura").disabled).toBe(true);
+  });
+
+  test("an order change that pushes a boleta over S/ 700.00 marks the buyer block and counts the marked fields", async () => {
+    const api = fakeApi({ issue: vi.fn(async () => err({ code: "ORDER_CHANGED", message: "changed", preview: preview({}, 800) })) });
+    await mount(api);
+    await click(issueButton());
+    expect(text()).toContain("El pedido cambió mientras emitías.");
+    expect(text()).toContain("No se emitió: revisa 2 campos marcados.");
+    expect(field("receipt-document-number").getAttribute("aria-invalid")).toBe("true");
+  });
+
+  test("the field errors of INVALID_BUYER replace an earlier alert", async () => {
+    const issue = vi.fn().mockResolvedValueOnce(err({ code: "no_answer", message: "x" }))
+      .mockResolvedValueOnce(err({ code: "INVALID_BUYER", message: "x", issues: [{ field: "documentNumber", rule: "incomplete" }] }));
+    await mount(fakeApi({ issue }));
+    await click(issueButton());
+    expect(text()).toContain("No se pudo enviar.");
+    await click(issueButton());
+    expect(text()).not.toContain("No se pudo enviar.");
+    expect(text()).toContain("Completa documento y nombre, o deja ambos vacíos.");
+    expect(text()).toContain("No se emitió: revisa 1 campo marcado.");
+  });
+
   test("a refused token keeps the dialog open with Configurar facturación", async () => {
     const api = fakeApi({ issue: vi.fn(async () => err({ code: "TOKEN_REFUSED", message: "refused" })) });
     const { onCancel, onIssued } = await mount(api);
