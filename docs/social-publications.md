@@ -188,6 +188,25 @@ One info event `social_publication_changed` per committed write (logged after co
 
 Rules are covered in `shared/*.test.mjs`, the domain and use case tests with fakes, the row parser, the form draft and display tests, the repository integration tests under the real `core_app` role (including that two companies never see each other's publications), route tests and one browser E2E of the happy path ([Testing conventions](testing-conventions.md)).
 
+## Meeting point with the analysis
+
+The analysis (sister task «Publicaciones v1: qué formato trae chats y ventas») reads publications as they are when it reads and compares instants; nothing is linked in the data. Decisions it relies on:
+
+- Main signal: the new chats that enter in a window after each publication. Window of a live: from its start until its end plus 24 h; of a video, photo or story: the 24 h after its start.
+- A new chat means a contact who writes for the first time. Returning customers who write because of a publication are a possible future metric, not part of this version. Reason: there is one chat per contact forever (unique `(companyId, contactId)`), so a returning customer creates no chat.
+- A live without duration windows 24 h from its start and is shown with a visible «sin duración registrada» warning. Reason: a default duration would be an invented number.
+- Overlapping windows: a chat counts in each publication's window; nothing is deduplicated, and the wording says «association», not «cause».
+
+Facts of the current code the analysis must account for:
+
+- `Chat.createdAt` is when Yoyos stored the chat, not when the customer wrote. Linking WhatsApp syncs the whole history, so old conversations become chats «created» at that moment, and a phone that syncs late shifts chats the same way. The accurate instant is the first incoming message's `sentAt`; the analysis needs it stored on the chat (`Chat.firstMessageAt`) before it can count new chats reliably.
+- A chat is also created by the seller's own outgoing message, so not every new chat is a customer arriving.
+- A catalog order has no chat (`Order.chatId` is `NULL`), so a buyer who goes from a publication straight to the catalog is visible only through the orders in the window.
+- `Chat` has no index for «chats of the company created between two instants»; the analysis adds one for its window read, built `CONCURRENTLY` in its own migration ([Persistence](persistence.md#retention-and-cross-company-reads)). `Order` already serves the read with `(companyId, createdAt, id)`.
+- `Chat.createdAt` and `Order.createdAt` are `timestamp(3)` holding UTC, while `startedAt` is `timestamptz(3)`; compare them explicitly as UTC instants.
+
+Whatever the analysis adds per publication to the list (chats or sales in its window) goes in the list row defined here.
+
 ## Out of scope
 
 Analysis crossing chats and orders, best-time recommendations and per-sale attribution (later phases of the module); recording from the mobile app; AI assistants reading publications; importing metrics from the networks; a link or a free-text note per publication; filters or search in the list; more networks, metrics or accounts; showing a variant. Each is added only when the founder asks for it.
