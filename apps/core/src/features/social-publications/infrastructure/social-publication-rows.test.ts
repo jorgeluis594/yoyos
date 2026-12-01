@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { parseStoredPublication, type PublicationRow } from "@core/src/features/social-publications/infrastructure/social-publication-rows";
 
 const base: PublicationRow = {

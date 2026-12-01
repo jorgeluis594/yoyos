@@ -2,7 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CompanyId } from "@shared/identity";
 import {
-  offeredMetrics, offersContentType, offersDuration, socialChannels, socialContentTypes, socialMetrics, socialPublicationLimits,
+  offeredMetrics, offersContentType, socialChannels, socialContentTypes, socialMetrics, socialPublicationLimits,
   type SocialChannel, type SocialContentType, type SocialMetric,
 } from "@shared/social-publications";
 import { parseWallTime, wallTimeToInstant } from "@shared/store-time";
