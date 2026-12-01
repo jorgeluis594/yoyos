@@ -17,7 +17,7 @@ import { editorErrorsOf, errorSummary, rowErrorCount } from "./product-editor-me
 import { editorSummary } from "./product-editor-summary";
 import { noEditorErrors, useProductEditor } from "./product-editor-state";
 import { isOnline } from "./is-online";
-import { productPath } from "./product-routes";
+import { productPath, volumePricesHref } from "./product-routes";
 import { useProductNavigationGuard } from "./use-product-navigation-guard";
 import { useProductDraft } from "./draft-guard";
 import { messageTarget, usePhotoField } from "./use-photo-field";
@@ -82,7 +82,7 @@ export default function CreateProductScreen() {
     setErrors((current) => ({ ...current, [field]: undefined, form: undefined, ...(field === "salePrice" ? { volumePrices: undefined } : {}) }));
   };
   const openVolumePrices = () => {
-    router.push({ pathname: productPath(undefined, "volume-prices"), params: { target: "base", salePrice: values.salePrice } });
+    router.push(volumePricesHref(undefined, { target: "base", salePrice: values.salePrice }));
   };
   const openEditor = (route: "options" | "variants") => {
     if (!hasOptions && route === "options") editor.setDraft({ ...draft, base: baseOf(values, draft.base.volumePrices) });

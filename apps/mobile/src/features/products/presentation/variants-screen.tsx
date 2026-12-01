@@ -23,7 +23,7 @@ import { formEdges } from "./form-edges";
 import { ProductTopBar } from "./product-top-bar";
 import { useProductEditor } from "./product-editor-state";
 import { sameTiers } from "./variant-fields";
-import { productPath } from "./product-routes";
+import { productPath, volumePricesHref } from "./product-routes";
 import { announceFocus, formOf, NewVariantEditor, sameForm, VariantRowEditor, type VariantForm } from "./variant-row-editor";
 import { useProductDraft } from "./draft-guard";
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
@@ -87,9 +87,7 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
   const typedFor = (row: EditorRow) => typed[row.ref] !== undefined && !sameForm(typed[row.ref], formOf(row));
   const inlineDirty = expandedRow !== undefined && (typedFor(expandedRow) || tiersPending(expandedRow));
   const dropTyped = (ref: string) => { setTyped(({ [ref]: _dropped, ...rest }) => rest); editor.setRowTiers(ref, null); };
-  const openTiers = (row: EditorRow) => router.push({ pathname: productPath(productId, "volume-prices"), params: {
-    ...(productId ? { productId } : {}), target: row.ref, scope: "row", salePrice: (typed[row.ref] ?? formOf(row)).salePrice,
-  } });
+  const openTiers = (row: EditorRow) => router.push(volumePricesHref(productId, { target: row.ref, scope: "row", salePrice: (typed[row.ref] ?? formOf(row)).salePrice }));
   const discardAsk = (then: () => void) => showConfirmation({ title: t("discardChanges"), description: t("discardDescription"), confirmLabel: t("discard"), cancelLabel: t("keepEditing"), destructive: true, onConfirm: then });
   const collapse = () => {
     const ref = expanded;
