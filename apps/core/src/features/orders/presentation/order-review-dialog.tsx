@@ -8,7 +8,7 @@ import type { Money } from "@shared/money";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { cn } from "@core/app/lib/utils";
-import { receiptLockText, type ReceiptLockLabel } from "@core/src/features/invoicing/presentation/receipt-lock-label";
+import { receiptLockText, type ReceiptLockLabel } from "@core/src/features/orders/presentation/receipt-lock-text";
 import { DoubtMark } from "@core/src/features/orders/presentation/doubt-mark";
 import { UndoConfirmDialog, refusalText, type MessageRow, type UndoProgress } from "@core/src/features/orders/presentation/message-changes-block";
 import { untilAnswered, type LoadedReview, type OrderReviewApi } from "@core/src/features/orders/presentation/order-review-client";

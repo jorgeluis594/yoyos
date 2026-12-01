@@ -12,7 +12,7 @@ import { DoubtMark } from "@core/src/features/orders/presentation/doubt-mark";
 import { joinNames, shortItemLines } from "@core/src/features/orders/presentation/stock-due";
 import { ProductPickerDialog, initialsOf, type PickerChoice } from "@core/src/features/orders/presentation/product-picker-dialog";
 import { pricingOfCatalog, type CatalogSearch } from "@core/src/features/orders/presentation/use-catalog-search";
-import { receiptLockText, type ReceiptLockLabel } from "@core/src/features/invoicing/presentation/receipt-lock-label";
+import { receiptLockText, type ReceiptLockLabel } from "@core/src/features/orders/presentation/receipt-lock-text";
 import { estimate, invalidFields, lineUnitPrice, lineWarnings, screenLocks, unsavedParts, withPricing, type DraftLine, type OrderViewState, type ProductsLock } from "@core/src/features/orders/presentation/order-view-state";
 
 const lockNoteKeys = {

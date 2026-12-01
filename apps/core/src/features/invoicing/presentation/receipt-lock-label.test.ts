@@ -1,7 +1,8 @@
 import { createInstance } from "i18next";
 import { describe, expect, test } from "vitest";
 import resources from "@core/app/locales";
-import { receiptLockLabelOf, receiptLockText } from "@core/src/features/invoicing/presentation/receipt-lock-label";
+import { receiptLockLabelOf } from "@core/src/features/invoicing/presentation/receipt-lock-label";
+import { receiptLockText } from "@core/src/features/orders/presentation/receipt-lock-text";
 import type { ReceiptCardJson } from "@core/src/features/invoicing/presentation/receipt-card-json";
 
 const i18n = createInstance();

@@ -13,7 +13,7 @@ import { OrderDeliveryCard } from "@core/src/features/orders/presentation/order-
 import {
   buildCreateRequest, clearCustomer, initialDraft, invalidFields, refreshFromLoader, setCustomer, type DeliveryDraft, type OrderViewState,
 } from "@core/src/features/orders/presentation/order-view-state";
-import type { ReceiptLockLabel } from "@core/src/features/invoicing/presentation/receipt-lock-label";
+import type { ReceiptLockLabel } from "@core/src/features/orders/presentation/receipt-lock-text";
 import { applyRateRecovery } from "@core/src/features/orders/presentation/new-sale-outcome";
 
 vi.mock("@core/src/features/delivery-settings/infrastructure/quotation-api", () => ({ requestDeliveryQuotation: vi.fn() }));
