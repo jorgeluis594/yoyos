@@ -51,6 +51,16 @@ function refusedPricing(issues: readonly PricingIssue[], format: (amount: number
     : { field: null, text: t("volumePricesRefused") });
 }
 
+/** A row marked because its pending price is not above a tier: the expanded editor shows that under Precio de venta and points the link at the tiers, instead of repeating the collapsed text. */
+function tierMarkOf(rowError: string | undefined, row: EditorRow, form: VariantForm, tiers: readonly EditorTier[], format: (amount: number) => string,
+  t: (key: string, options?: Record<string, unknown>) => string): Readonly<{ marked: boolean; salePrice: string | undefined }> {
+  const marked = rowError !== undefined && row.salePrice > 0 && salePriceConflict(row.salePrice, tiers) !== null;
+  if (!marked) return { marked: false, salePrice: undefined };
+  const sale = checkVariantForm(form, "invalid", t).values.salePrice;
+  const conflict = sale === null ? null : salePriceConflict(sale, tiers);
+  return { marked: true, salePrice: conflict ? saleConflictText(conflict, format, t) : undefined };
+}
+
 /** The patch of what differs from what Yoyos last answered, or the field texts that stop it before sending. */
 function patchOf(form: VariantForm, original: NonNullable<EditorRow["original"]>, tiers: readonly EditorTier[], t: (key: string, options?: Record<string, unknown>) => string):
   Readonly<{ patch: VariantPatch; errors: FieldErrors }> {
@@ -116,6 +126,7 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
   const tiersChanged = !sameTiers(tiers, row.original.volumePrices);
   const differs = !sameForm(form, formOf(row.original)) || tiersChanged;
   const rowError = editor.errors.rows[row.ref];
+  const tierMark = tierMarkOf(rowError, row, form, tiers, (amount) => moneyText(amount, editor.currency, i18n.language), t);
   const edit = (field: keyof VariantForm, value: string) => {
     onChange({ ...form, [field]: value });
     setFieldErrors((current) => ({ ...current, [field]: undefined }));
@@ -133,6 +144,7 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
   const priceBlocked = !!(typedErrors.salePrice || typedErrors.purchasePrice);
   const shownErrors: FieldErrors = {
     ...fieldErrors,
+    salePrice: fieldErrors.salePrice ?? tierMark.salePrice,
     ...(left.salePrice && typedErrors.salePrice ? { salePrice: typedErrors.salePrice } : {}),
     ...(left.purchasePrice && typedErrors.purchasePrice ? { purchasePrice: typedErrors.purchasePrice } : {}),
   };
@@ -230,11 +242,11 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
 
   return <View style={[styles.editor, { borderTopColor: theme.border }]}>
     {inactive ? <View style={[styles.notice, { backgroundColor: theme.warningSurface }]}><ThemedText type="small" style={{ color: theme.warning }}>{t("variantInactiveNotice")}</ThemedText></View> : null}
-    {rowError ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{rowError}</ThemedText> : null}
+    {rowError && !tierMark.marked ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{rowError}</ThemedText> : null}
     {notice ? notice.error
       ? <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.error }}>{notice.text}</ThemedText>
       : confirmed ? <InlineNotice tone="success">{notice.text}</InlineNotice> : null : null}
-    <VariantFields form={form} errors={shownErrors} working={working} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={onOpenTiers} tiersReview={tiersReview} onLeave={(field) => setLeft((current) => ({ ...current, [field]: true }))} />
+    <VariantFields form={form} errors={shownErrors} working={working} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={onOpenTiers} tiersReview={tiersReview || tierMark.salePrice !== undefined} onLeave={(field) => setLeft((current) => ({ ...current, [field]: true }))} />
     <Button onPress={save} disabled={working || !differs || priceBlocked}>{busy === "save" ? t("variantSaving") : t("saveVariant")}</Button>
     <Button variant="secondary" onPress={onCancel} disabled={working}>{confirmed ? t("closeVariantEditor") : t("cancel")}</Button>
     <View style={styles.qr}>
@@ -309,6 +321,7 @@ export function NewVariantEditor({ row, form, onChange, tiers, onOpenTiers, onAp
   const firstField = useRef<View>(null);
   useEffect(() => { announceFocus(firstField.current); }, []);
   const rowError = editor.errors.rows[row.ref];
+  const tierMark = tierMarkOf(rowError, row, form, tiers, (amount) => moneyText(amount, editor.currency, i18n.language), t);
   const edit = (field: keyof VariantForm, value: string) => {
     onChange({ ...form, [field]: value });
     setErrors((current) => ({ ...current, [field]: undefined }));
@@ -330,8 +343,8 @@ export function NewVariantEditor({ row, form, onChange, tiers, onOpenTiers, onAp
     onApply({ salePrice: values.salePrice, purchasePrice: values.purchasePrice, stock: values.stock, sku: values.sku, volumePrices: tiers });
   };
   return <View style={[styles.editor, { borderTopColor: theme.border }]}>
-    {rowError ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{rowError}</ThemedText> : null}
-    <VariantFields form={form} errors={errors} working={false} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={onOpenTiers} tiersReview={tiersReview} />
+    {rowError && !tierMark.marked ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{rowError}</ThemedText> : null}
+    <VariantFields form={form} errors={{ ...errors, salePrice: errors.salePrice ?? tierMark.salePrice }} working={false} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={onOpenTiers} tiersReview={tiersReview || tierMark.salePrice !== undefined} />
     <ThemedText type="small" themeColor="textSecondary">{t("qrCreatedOnSave")}</ThemedText>
     <Button onPress={apply}>{t("apply")}</Button>
     <Button variant="secondary" onPress={onCancel}>{t("cancel")}</Button>

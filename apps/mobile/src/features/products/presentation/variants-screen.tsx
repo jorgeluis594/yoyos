@@ -23,7 +23,7 @@ import { formEdges } from "./form-edges";
 import { ProductTopBar } from "./product-top-bar";
 import { useProductEditor } from "./product-editor-state";
 import { sameTiers } from "./variant-fields";
-import { productPath } from "./product-routes";
+import { productPath, volumePricesHref } from "./product-routes";
 import { announceFocus, formOf, NewVariantEditor, sameForm, VariantRowEditor, type VariantForm } from "./variant-row-editor";
 import { useProductDraft } from "./draft-guard";
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
@@ -87,9 +87,7 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
   const typedFor = (row: EditorRow) => typed[row.ref] !== undefined && !sameForm(typed[row.ref], formOf(row));
   const inlineDirty = expandedRow !== undefined && (typedFor(expandedRow) || tiersPending(expandedRow));
   const dropTyped = (ref: string) => { setTyped(({ [ref]: _dropped, ...rest }) => rest); editor.setRowTiers(ref, null); };
-  const openTiers = (row: EditorRow) => router.push({ pathname: productPath(productId, "volume-prices"), params: {
-    ...(productId ? { productId } : {}), target: row.ref, scope: "row", salePrice: (typed[row.ref] ?? formOf(row)).salePrice,
-  } });
+  const openTiers = (row: EditorRow) => router.push(volumePricesHref(productId, { target: row.ref, scope: "row", salePrice: (typed[row.ref] ?? formOf(row)).salePrice }));
   const discardAsk = (then: () => void) => showConfirmation({ title: t("discardChanges"), description: t("discardDescription"), confirmLabel: t("discard"), cancelLabel: t("keepEditing"), destructive: true, onConfirm: then });
   const collapse = () => {
     const ref = expanded;
@@ -233,7 +231,7 @@ const VariantRow = memo(function VariantRow({ row, label, removal, saved, error,
     <ThemedText type="smallBold" style={removal ? styles.struck : undefined}>{label}</ThemedText>
     {tags.length ? <ThemedText type="small" themeColor="textSecondary">{tags.join(" · ")}</ThemedText> : null}
     {removal === null ? <ThemedText type="small" themeColor="textSecondary">{row.stock > 0 ? t("catalogStock", { count: row.stock }) : t("catalogSoldOut")}</ThemedText> : null}
-    {error ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{error}</ThemedText> : null}
+    {error && !expanded ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{error}</ThemedText> : null}
     {removal === "self" ? <Button variant="ghost" onPress={() => onUndo(row.ref)}>{t("undo")}</Button> : null}
   </View>;
   return <View style={[styles.card, { borderColor: error ? theme.error : theme.border, backgroundColor: checked ? theme.accent : theme.backgroundElement }]}>

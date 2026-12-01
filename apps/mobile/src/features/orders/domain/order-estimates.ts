@@ -1,8 +1,11 @@
-import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { add, multiply, type Money } from "@shared/money";
 import { resolveLineUnitPrice, type VariantPricing } from "@shared/volume-prices";
 
-type OrderItem = OrderAggregateResponse["items"][number];
+/** The part of an order line the estimates read; the contract's line satisfies it structurally. */
+export type EstimatedItem = Readonly<{ variantId: string; quantity: number; unitPrice: Money; subtotal: Money }>;
+/** The part of an order the estimates read. */
+export type EstimatedOrder = Readonly<{ deliveryCharge: Money; total: Money }>;
+type OrderItem = EstimatedItem;
 
 /** What each variant of an order costs now, by variant id. Null when the read failed: lines then keep their stored prices. */
 export type VariantPricingById = ReadonlyMap<string, VariantPricing>;
@@ -19,7 +22,7 @@ export function estimatedAmount(item: OrderItem, quantity: number, pricing: Vari
 }
 
 /** Estimated order total: the estimated amounts of the lines left plus the delivery charge. */
-export function estimatedOrderTotal(order: OrderAggregateResponse, lines: readonly Readonly<{ item: OrderItem; quantity: number }>[], pricing: VariantPricingById | null): Money {
+export function estimatedOrderTotal(order: EstimatedOrder, lines: readonly Readonly<{ item: OrderItem; quantity: number }>[], pricing: VariantPricingById | null): Money {
   let total: Money = order.deliveryCharge;
   for (const line of lines) {
     const sum = add(estimatedAmount(line.item, line.quantity, pricing))(total);

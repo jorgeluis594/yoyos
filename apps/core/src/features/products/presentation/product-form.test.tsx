@@ -505,6 +505,23 @@ test("a bulk price below a variant's first tier marks its cell and Guardar cambi
   expect(price.getAttribute("aria-describedby")).toBeTruthy();
 });
 
+test("closing the bulk Editar precio dialog with a price not above a first tier marks its cell right away", () => {
+  const onSave = vi.fn();
+  mount({ draft: draftFromProduct(withTier()), onSave });
+  click(byLabel("Seleccionar Negro"));
+  click(byLabel("Seleccionar Azul"));
+  click(button("Editar precio"));
+  type(document.querySelector<HTMLInputElement>("#bulk-value")!, "7");
+  click(button(/Aplicar a 2 variantes/));
+  const price = byLabel("Precio de venta de Azul");
+  expect(price.getAttribute("aria-invalid")).toBe("true");
+  expect(plain(cellOf(price).textContent)).toContain(tableText);
+  expect(byLabel("Precio de venta de Negro").getAttribute("aria-invalid")).toBeNull();
+  expect(container.textContent).not.toContain("No se guardó");
+  type(byLabel("Precio de venta de Azul"), "10");
+  expect(byLabel("Precio de venta de Azul").getAttribute("aria-invalid")).toBeNull();
+});
+
 test("typing the price back clears the mark and saves the rest, nothing typed lost", () => {
   const onSave = vi.fn();
   mount({ draft: draftFromProduct(withTier()), onSave });
