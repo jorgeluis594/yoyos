@@ -1,0 +1,39 @@
+import type { Result } from "@shared/result";
+import type { ProviderToken } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
+import type { ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
+import type { InvoicingLog, LookupOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
+import { transportOf } from "@core/src/features/invoicing/infrastructure/factpro/factpro-gateway";
+import { classifyLookup } from "@core/src/features/invoicing/infrastructure/factpro/factpro-response";
+
+export type FactproLookupConfig = Readonly<{
+  /** `https://api.factpro.la/api/v3`: the lookup adds `/consulta`. */
+  baseUrl: string;
+  /** Opens the company's sealed token right before the request. The clear token never leaves this adapter. */
+  openToken: (companyId: string) => Promise<Result<ProviderToken, Readonly<{ code: string; message: string }>>>;
+  log: InvoicingLog;
+}>;
+
+/** `POST /consulta { serie, numero }`: every answer is an outcome and the body is never logged. The identity rule (A1) is the issue's. */
+export function createFactproLookup(config: FactproLookupConfig) {
+  const base = config.baseUrl.replace(/\/+$/, "");
+  return async function lookupReceipt(companyId: string, receipt: Readonly<{ series: Series; number: ReceiptNumber }>, signal: AbortSignal): Promise<LookupOutcome> {
+    const token = await config.openToken(companyId);
+    if (!token.success) {
+      config.log.error({ event: "invoicing_token_unreadable", companyId, receiptId: null, errorCode: token.error.code }, "invoicing_token_unreadable");
+      return { outcome: "unknown", stage: "token_unreadable", providerStatusCode: null };
+    }
+    const transport = await transportOf(`${base}/consulta`, { method: "POST", token: token.data, body: { serie: receipt.series, numero: receipt.number }, signal });
+    const classified = classifyLookup(transport, receipt);
+    const providerStatusCode = transport.kind === "http" ? transport.status : null;
+    switch (classified.outcome) {
+      case "found": return { outcome: "found", provider: classified.provider, tipoEstado: classified.tipoEstado, description: classified.description };
+      case "not_found": return { outcome: "not_found" };
+      case "unknown":
+        if (classified.stage === "number_mismatch") {
+          config.log.error({ event: "electronic_receipt_number_mismatch", companyId, receiptId: null, series: receipt.series, number: receipt.number }, "electronic_receipt_number_mismatch");
+        }
+        return { outcome: "unknown", stage: classified.stage, providerStatusCode };
+    }
+  };
+}
+export type FactproLookup = ReturnType<typeof createFactproLookup>;

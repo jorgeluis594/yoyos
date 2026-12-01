@@ -7,19 +7,25 @@ import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistenc
 import { orders } from "@core/src/features/orders/composition";
 import type { OrderForReceipt } from "@core/src/features/orders/domain/order-state-machine";
 import type { OrderId } from "@core/src/features/orders/domain/order";
+import type { ReceiptId } from "@core/src/features/invoicing/domain/receipt";
+import type { ScheduledJobHandler } from "@core/src/shared/events/application/contracts";
 import type { Cadence } from "@core/src/features/invoicing/domain/receipt";
 import type { ProviderToken } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
 import { downloadReceiptFile, type DownloadReceiptFileInput } from "@core/src/features/invoicing/application/download-receipt-file";
 import { issueReceipt, type IssueReceiptDeps, type IssueReceiptInput } from "@core/src/features/invoicing/application/issue-receipt";
+import { runDueReceiptChecks, type RunDueReceiptChecksDependencies } from "@core/src/features/invoicing/application/run-due-receipt-checks";
 import { previewReceipt, type PreviewReceiptInput } from "@core/src/features/invoicing/application/preview-receipt";
+import { checkReceipt, type CheckReceiptDeps } from "@core/src/features/invoicing/application/check-receipt";
 import { readOrderReceipt, readReceiptCard } from "@core/src/features/invoicing/application/read-order-receipt";
 import { invoicingUnavailable, type InvoicingUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 import { storeReceiptXml, type StoreReceiptXmlDeps } from "@core/src/features/invoicing/application/store-receipt-xml";
 import { invoicingCountryOf } from "@core/src/features/invoicing/composition";
 import { findFiscalProfile } from "@core/src/features/invoicing/infrastructure/fiscal-profile-repository";
+import { createFactproLookup } from "@core/src/features/invoicing/infrastructure/factpro/factpro-lookup";
 import { createFactproGateway } from "@core/src/features/invoicing/infrastructure/factpro/factpro-gateway";
 import { invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { findSealedToken } from "@core/src/features/invoicing/infrastructure/provider-token-repository";
+import { claimNextDueReceipt, claimReceipt, deferCheck, listCompaniesWithDueChecks, releaseClaim, saveCheckResult } from "@core/src/features/invoicing/infrastructure/receipt-checks-repository";
 import { receiptRepository } from "@core/src/features/invoicing/infrastructure/receipt-repository";
 import { returnNumber, takeNextNumber } from "@core/src/features/invoicing/infrastructure/receipt-series-repository";
 import { findReceiptXml, saveReceiptXml } from "@core/src/features/invoicing/infrastructure/receipt-xml-repository";
@@ -90,6 +96,46 @@ const issueDeps: IssueReceiptDeps | null = gateway && storeXmlDeps && {
   limits: { sendTimeoutMs: limits.sendTimeoutMs, requestBudgetMs: limits.requestBudgetMs, tx2ReserveMs: limits.tx2ReserveMs, xmlFetchTimeoutMs: limits.xmlFetchTimeoutMs },
 };
 
+const lookupReceipt = gateway && invoicingEnv.factproApiUrl ? createFactproLookup({ baseUrl: invoicingEnv.factproApiUrl, openToken: openCompanyToken, log }) : null;
+
+/** The check's write transaction: a scheduled check waits at most 1 s on a lock, a manual one (Comprobar ahora) as long as an issue's Tx2. */
+const checkTransaction: CheckReceiptDeps["transaction"] = async (companyId, trigger, work) => {
+  const timeouts = trigger === "scheduled" ? { lockTimeoutMs: 1000, statementTimeoutMs: 1000, timeout: 3000 } : { lockTimeoutMs: 2000, statementTimeoutMs: 3000, timeout: 4000 };
+  try { return await withTenantIsolation(companyId, () => withinTransaction(work, timeouts)); }
+  catch (cause) {
+    if (!isPersistenceFailure(cause)) throw cause;
+    log.error({ event: "electronic_receipt_store_failed", operation: `transaction_check_${trigger}`, companyId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "electronic_receipt_store_failed");
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to check the receipt" });
+  }
+};
+
+const checkDeps: CheckReceiptDeps | null = gateway && storeXmlDeps && lookupReceipt && {
+  countryOf: invoicingCountryOf, transaction: checkTransaction, claimReceipt, findReceipt: receiptRepository.findReceipt,
+  lockOrderReceiptLock: orders.lockOrderReceiptLock, setReceiptLock: orders.setReceiptLock,
+  saveCheckResult, deferCheck, releaseClaim, lookupReceipt, storeReceiptXml: (receipt, trigger, signal) => storeReceiptXml(receipt, trigger, signal, storeXmlDeps),
+  signalAfter: (ms) => AbortSignal.timeout(ms), cadence: receiptCadence, log, clock,
+  limits: { claimLeaseMs: seconds(limits.claimLeaseSeconds), lookupTimeoutMs: limits.lookupTimeoutMs, xmlFetchTimeoutMs: limits.xmlFetchTimeoutMs,
+    notFoundGraceMs: seconds(limits.notFoundGraceSeconds), lockedDeferMs: 60_000 },
+};
+
+let passes = 0;
+/** The scheduled run's wiring. `passSequence` is worker-local: it rotates which company goes first, as the stock recovery does. */
+const runDeps: RunDueReceiptChecksDependencies | null = checkDeps && {
+  listCompaniesWithDueChecks,
+  claimNextDueReceipt: (companyId, now, leaseUntil) => withTenantIsolation(companyId, () => claimNextDueReceipt(companyId, now, leaseUntil)),
+  checkClaimed: (companyId, receipt, signal) => withTenantIsolation(companyId, () => checkReceipt({ trigger: "scheduled", companyId, receipt }, signal, checkDeps)),
+  passSequence: () => passes++,
+  budget: { startCutoffMs: limits.checkRunBudgetMs, hardEndMs: limits.checkRunHardEndMs, perCompanyPerRound: limits.checksPerCompanyRound },
+  claimLeaseMs: seconds(limits.claimLeaseSeconds), signalAfter: (ms) => AbortSignal.timeout(ms), log, clock,
+};
+
+/** The job `check-electronic-receipts`. A deployment without the Factpro configuration has nothing to check. */
+export const checkElectronicReceiptsJob: ScheduledJobHandler = async ({ signal }) => {
+  if (!runDeps) return ok(undefined);
+  const result = await runDueReceiptChecks(signal, runDeps);
+  return result.success ? ok(undefined) : err({ ...result.error, retryable: false });
+};
+
 type Ready = Readonly<{ issue: IssueReceiptDeps; store: StoreReceiptXmlDeps; files: NonNullable<typeof gateway> }>;
 
 /** A company outside Peru is `unavailable` whatever the configuration; a misconfigured server answers 503 only to Peru. */
@@ -110,6 +156,12 @@ export const receipts = {
   issueReceipt: async (access: SellerAccess, input: IssueReceiptInput) => {
     const wired = ready(access);
     return wired.success ? issueReceipt(input, access, wired.data.issue) : wired;
+  },
+  /** Comprobar ahora: the same check as the job, through the same claim. */
+  checkReceipt: async (access: SellerAccess, input: Readonly<{ orderId: OrderId; receiptId: ReceiptId }>, signal: AbortSignal) => {
+    if (!invoicingCountryOf(access.country)) return err(invoicingUnavailable());
+    if (!invoicingEnv.tokenKey || !checkDeps) return misconfigured();
+    return checkReceipt({ trigger: "manual", access, ...input }, signal, checkDeps);
   },
   readOrderReceipt: (access: SellerAccess, order: OrderForReceipt) => readOrderReceipt({ order }, access, readDeps),
   readReceiptCard: (access: SellerAccess, orderId: OrderId) => readReceiptCard({ orderId }, access, { ...readDeps, findOrderForReceipt: orderCapabilities.findOrderForReceipt }),

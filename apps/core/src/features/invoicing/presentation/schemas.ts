@@ -48,6 +48,8 @@ export const issueRequestSchema = z.strictObject({
 });
 export type IssueRequest = z.infer<typeof issueRequestSchema>;
 /** The body of the order's receipt action: the preview the seller sees, then the issue that carries its digest back. */
+/** Comprobar ahora: the receipt to check; the order comes from the path. */
+export const receiptCheckSchema = z.strictObject({ receiptId: z.uuid() });
 export const receiptActionSchema = z.discriminatedUnion("intent", [previewRequestSchema, issueRequestSchema]);
 
 const amount = z.number();

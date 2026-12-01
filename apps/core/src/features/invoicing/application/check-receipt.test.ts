@@ -7,6 +7,7 @@ import {
   defaultCadence, lockFor, markUnconfirmed, startReceipt, type IssuedReceipt, type PendingReceipt, type Receipt, type ReceiptId, type ReceiptNumber, type Series,
 } from "@core/src/features/invoicing/domain/receipt";
 import { checkReceipt, type CheckReceiptDeps, type CheckReceiptInput } from "@core/src/features/invoicing/application/check-receipt";
+import type { PersistenceUnavailable } from "@core/src/features/invoicing/application/seller-access";
 import type { LookupOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
 import { access, money, provider, registered } from "@core/src/features/invoicing/application/receipt-test-support";
 
@@ -36,7 +37,7 @@ function createWorld(setup: Setup) {
   const record = (level: string) => (fields: Readonly<Record<string, unknown>>) => { logs.push({ level, event: fields.event, fields: { ...fields } }); };
   const deps: CheckReceiptDeps = {
     countryOf: (country) => country === "PE" ? ({} as never) : null,
-    transaction: async <T,>(_companyId: string, trigger: "manual" | "scheduled", work: () => Promise<Result<T, never>>) => { calls.push(`tx:${trigger}`); return work(); },
+    transaction: async <T,>(_companyId: string, trigger: "manual" | "scheduled", work: () => Promise<Result<T, PersistenceUnavailable>>) => { calls.push(`tx:${trigger}`); return work(); },
     claimReceipt: async (receiptId, orderId, _now, leaseUntil) => {
       calls.push("claim");
       if (receiptId !== state.receipt.id || orderId !== state.receipt.orderId) return ok(null);
@@ -77,7 +78,7 @@ type World = ReturnType<typeof createWorld>;
 const manual = (world: World): CheckReceiptInput => ({ trigger: "manual", access, receiptId: world.state.receipt.id, orderId: world.state.receipt.orderId });
 const scheduled = (receipt: Receipt): CheckReceiptInput => ({ trigger: "scheduled", companyId: "company-1", receipt });
 const run = (world: World, input: CheckReceiptInput = manual(world)) => checkReceipt(input, new AbortController().signal, world.deps);
-const code = (result: Result<unknown, { code: string }>) => result.success ? "ok" : result.error.code;
+const code = (result: Result<unknown, { code: string; message: string }>) => result.success ? "ok" : result.error.code;
 const events = (world: World) => world.logs.map((entry) => entry.event);
 
 describe("checkReceipt", () => {

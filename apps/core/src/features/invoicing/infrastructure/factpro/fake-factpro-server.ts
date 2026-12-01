@@ -28,6 +28,8 @@ export type FakeFactpro = Readonly<{
     token: string | null;
     documentos: (body: DocumentBody) => Behavior | Promise<Behavior>;
     consulta: (serie: string, numero: number) => Behavior | null;
+    /** Waits this long before answering `/consulta`. */
+    consultaDelayMs: number;
     empresas: "ok" | "unauthorized" | "down";
     xml: FileBehavior;
     pdf: FileBehavior;
@@ -54,7 +56,7 @@ export function signedXmlFor(document: DocumentBody, options: Readonly<{ taxable
 }
 
 const defaultScript = (): FakeFactpro["script"] => ({
-  token: null, documentos: () => ({ kind: "success" }), consulta: () => null, empresas: "ok", xml: "ok", pdf: "ok",
+  token: null, documentos: () => ({ kind: "success" }), consulta: () => null, consultaDelayMs: 0, empresas: "ok", xml: "ok", pdf: "ok",
 });
 
 async function readBody(request: IncomingMessage): Promise<unknown> {
@@ -118,6 +120,7 @@ export async function startFakeFactpro(port = 0): Promise<FakeFactpro> {
       }
       case "POST /consulta": {
         const { serie, numero } = body as { serie: string; numero: number };
+        if (script.consultaDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, script.consultaDelayMs));
         const override = script.consulta(serie, numero);
         if (override) return respond(response, override, documents.get(`${serie}-${numero}`) ?? null);
         const found = documents.get(`${serie}-${numero}`);

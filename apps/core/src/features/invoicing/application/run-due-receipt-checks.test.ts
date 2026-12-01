@@ -49,7 +49,7 @@ function world(script: Script) {
   return { deps, checked, claims, signals, logs, clock };
 }
 const run = (w: ReturnType<typeof world>, signal = new AbortController().signal) => runDueReceiptChecks(signal, w.deps);
-const data = <T,>(result: Result<T, unknown>): T => { if (!result.success) throw new Error("expected success"); return result.data; };
+const data = <T,>(result: Result<T, { code: string; message: string }>): T => { if (!result.success) throw new Error("expected success"); return result.data; };
 
 describe("runDueReceiptChecks", () => {
   test("stops starting checks at the run budget and reports budgetExhausted", async () => {
