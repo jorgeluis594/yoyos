@@ -1,3 +1,7 @@
+-- One file, as the design requires; the new tables are empty. Adding Order.receiptLock and the foreign key to Order lock Order, so the wait is bounded.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
 -- AlterTable
 ALTER TABLE "Order" ADD COLUMN     "receiptLock" JSONB;
 
@@ -178,3 +182,5 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION public.invoicing_companies_with_due_checks(timestamptz) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.invoicing_companies_with_due_checks(timestamptz) TO core_app;
+
+COMMIT;
