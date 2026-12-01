@@ -129,10 +129,13 @@ const runDeps: RunDueReceiptChecksDependencies | null = checkDeps && {
   claimLeaseMs: seconds(limits.claimLeaseSeconds), signalAfter: (ms) => AbortSignal.timeout(ms), log, clock,
 };
 
+/** One run of the checks with the wiring above; `overrides` lets tests scale the budget. `null` when invoicing is not configured. */
+export const runReceiptChecks = (signal: AbortSignal, overrides: Partial<RunDueReceiptChecksDependencies> = {}) => runDeps ? runDueReceiptChecks(signal, { ...runDeps, ...overrides }) : null;
+
 /** The job `check-electronic-receipts`. A deployment without the Factpro configuration has nothing to check. */
 export const checkElectronicReceiptsJob: ScheduledJobHandler = async ({ signal }) => {
-  if (!runDeps) return ok(undefined);
-  const result = await runDueReceiptChecks(signal, runDeps);
+  const result = await runReceiptChecks(signal);
+  if (!result) return ok(undefined);
   return result.success ? ok(undefined) : err({ ...result.error, retryable: false });
 };
 

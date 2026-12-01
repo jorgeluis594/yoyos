@@ -129,8 +129,9 @@ export async function checkReceipt(input: CheckReceiptInput, signal: AbortSignal
       xmlStored: current.status === "issued" && current.xmlStoredAt !== null }, "electronic_receipt_checks_stopped");
   }
   if (inconclusive) {
-    const lastScheduled = trigger === "scheduled" && current.nextCheckAt !== null;
-    (lastScheduled ? deps.log.info : deps.log.warn)({ event: "electronic_receipt_check_inconclusive", companyId, receiptId: receipt.id, trigger, stage: inconclusive.stage,
+    // Scheduled checks are routine until the last one; a manual check that fails is worth a look.
+    const level = trigger === "scheduled" && current.nextCheckAt !== null ? "info" : "warn";
+    deps.log[level]({ event: "electronic_receipt_check_inconclusive", companyId, receiptId: receipt.id, trigger, stage: inconclusive.stage,
       providerStatusCode: inconclusive.providerStatusCode }, "electronic_receipt_check_inconclusive");
     return err({ code: "CHECK_INCONCLUSIVE", message: "Factpro could not confirm the receipt" });
   }
