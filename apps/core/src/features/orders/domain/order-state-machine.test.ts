@@ -284,6 +284,12 @@ describe("delivery and stock transitions", () => {
     expect(voided).toMatchObject({ success: true, data: { deliveredAt: paymentAt, completedAt: null } });
   });
 
+  test("cancelling an order with a live receipt is allowed and keeps the lock", () => {
+    const receiptLock = { receiptId: id(70), status: "issued" } as const;
+    const cancelled = orderStateMachine.cancel({ ...order(), receiptLock }, cancelAt);
+    expect(cancelled).toMatchObject({ success: true, data: { emitOrderCancelled: true, nextOrder: { cancelled: true, receiptLock } } });
+  });
+
   test("cancels before dispatch, requests one restoration and preserves payments", () => {
     const paid = orderStateMachine.registerPayment(order(), payment(5, 10));
     if (!paid.success) throw new Error("Expected payment");

@@ -287,3 +287,19 @@ test("the buyer confirms a cheaper delivery with short stock", async () => {
   expect(f.deps.publishStockEvent).toHaveBeenCalledWith({ companyId: access.companyId, orderId: access.orderId });
   expect(f.deps.saveConfirmed).toHaveBeenCalled();
 });
+
+test("the buyer cannot replace the delivery of an order with a live receipt", async () => {
+  const f = deliveryFixture();
+  f.deps = { ...f.deps, findOrderForUpdate: async () => ok({ ...f.order, receiptLock: { receiptId: uuid(80), status: "issued" } } as typeof f.order) };
+  expect(await confirmCheckoutDelivery(f.input, access, now, f.deps)).toMatchObject({ success: false, error: { code: "ORDER_HAS_RECEIPT" } });
+  expect(f.deps.saveDelivery).not.toHaveBeenCalled();
+  expect(f.deps.saveBuyer).not.toHaveBeenCalled();
+  expect(f.deps.saveConfirmed).not.toHaveBeenCalled();
+  expect(f.deps.publishStockEvent).not.toHaveBeenCalled();
+});
+
+test("the public checkout reports the delivery as locked while the order has a live receipt", async () => {
+  const locked = await getOrderCheckout(access, fixture({ ...base, receiptLock: { receiptId: uuid(80), status: "in_doubt" } }).deps);
+  expect(locked).toMatchObject({ success: true, data: { checkout: { deliveryLocked: true } } });
+  expect(await getOrderCheckout(access, fixture().deps)).toMatchObject({ success: true, data: { checkout: { deliveryLocked: false } } });
+});

@@ -134,3 +134,9 @@ describe("messageOpenIntervals", () => {
     }
   });
 });
+
+test("an order with a live receipt is closed to chat messages even after its payments are voided", () => {
+  const voided = { ...confirmed, status: "voided", data: { ...confirmed.data, voidedAt: at } } as unknown as OrderAggregate["payments"][number];
+  expect(isOpenForMessageItems({ ...open(), payments: [voided], receiptLock: { receiptId: id(80), status: "issued" } }, chatId)).toBe(false);
+  expect(isOpenForMessageItems({ ...open(), payments: [voided] }, chatId)).toBe(true);
+});
