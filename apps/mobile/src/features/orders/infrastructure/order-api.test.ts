@@ -444,3 +444,14 @@ test("parses PAYMENT_EXCEEDS_BALANCE with its balance", async () => {
   expect(await wrongStatus.registerPayment(id(1), { paymentId: id(5), amount: total, method: "digital_wallet", deductStockIfPartial: false }))
     .toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } });
 });
+
+test("findVariantPrices asks for the variants and turns the answer into pricing by variant", async () => {
+  const paths: string[] = [];
+  const api = createOrderApi(async path => { paths.push(path); return ok([{ variantId: id(1), salePrice: { amount: 10, currency: "PEN" },
+    volumePrices: [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }] }]); });
+  expect(await api.findVariantPrices([id(1), id(2)])).toEqual(ok(new Map([[id(1), { salePrice: { amount: 10, currency: "PEN" },
+    volumePrices: [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }] }]])));
+  expect(paths).toEqual([`/api/orders/variant-prices?variantIds=${encodeURIComponent(`${id(1)},${id(2)}`)}`]);
+  expect(await api.findVariantPrices([])).toMatchObject({ success: false, error: { code: "INVALID_INPUT" } });
+  expect(await createOrderApi(async () => ok({ nope: 1 })).findVariantPrices([id(1)])).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } });
+});

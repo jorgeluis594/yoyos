@@ -1,4 +1,4 @@
-import { addDraftItem, changeDraftQuantity, draftPaidAmount, emptyOrderDraft, exceedsShownStock, paymentsDeductStock, paymentsOverLeft, prepareOrder, removeDraftItem } from "@mobile/features/orders/domain/order-draft";
+import { addDraftItem, catalogVariantPricing, newDraftItem, changeDraftQuantity, draftPaidAmount, emptyOrderDraft, exceedsShownStock, paymentsDeductStock, paymentsOverLeft, prepareOrder, removeDraftItem } from "@mobile/features/orders/domain/order-draft";
 import type { Currency } from "@shared/money";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -163,4 +163,17 @@ test("the paid amount of a draft counts payments above the items total", () => {
     { paymentId: id(6), amount: "13", method: "bank_transfer" as const, deductStockIfPartial: false }] };
   expect(prepareOrder(draft)).toMatchObject({ success: false });
   expect(draftPaidAmount(draft)).toEqual({ amount: 18, currency: "PEN" });
+});
+
+test("a draft line follows the volume price of its quantity: 12 units show 8.00 and 96.00, 9 show 10.00 and 90.00", () => {
+  const pricing = catalogVariantPricing("PEN", { price: 10, volumePrices: [{ minQuantity: 10, unitPrice: 8 }] });
+  const first = addDraftItem(emptyOrderDraft(), newDraftItem({ variantId: id(1), productName: "Polo", variantAttributes: {}, sku: null, shownStock: 20, quantity: 1 }, pricing), () => id(9));
+  if (!first.success) throw new Error("Invalid fixture");
+  expect(first.data.items[0]?.shownUnitPrice).toEqual({ amount: 10, currency: "PEN" });
+  const twelve = changeDraftQuantity(first.data, id(1), 12);
+  expect(twelve).toMatchObject({ success: true, data: { items: [{ shownUnitPrice: { amount: 8, currency: "PEN" } }] } });
+  if (!twelve.success) return;
+  expect(prepareOrder(twelve.data)).toMatchObject({ success: true, data: { shownTotal: { amount: 96, currency: "PEN" } } });
+  const nine = changeDraftQuantity(twelve.data, id(1), 9);
+  expect(nine.success && prepareOrder(nine.data)).toMatchObject({ success: true, data: { shownTotal: { amount: 90, currency: "PEN" } } });
 });

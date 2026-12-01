@@ -20,7 +20,7 @@ jest.mock("@mobile/features/orders/composition", () => ({ orders: {
   reviewPendingOrder: (...args: unknown[]) => mockReviewOrder(...args),
   completeOrder: (...args: unknown[]) => mockCompleteOrder(...args),
   searchOrderCatalog: async () => ({ success: true, data: [{ id: mockId(4), name: "Polo", currency: "PEN",
-    variants: [{ id: mockId(2), attributes: { Talla: "L", Color: "Azul" }, sku: "POLO-L-AZ", price: 42.9, stock: 3 }] }] }),
+    variants: [{ id: mockId(2), attributes: { Talla: "L", Color: "Azul" }, sku: "POLO-L-AZ", price: 42.9, stock: 3, volumePrices: [] }] }] }),
 } }));
 jest.mock("@mobile/features/delivery-settings/composition", () => ({ deliverySettings: {
   get: async () => ({ success: true, data: { version: 1, home: { enabled: false }, store: { enabled: false, pickupPoint: null }, agency: { enabled: false }, couriers: [] } }),

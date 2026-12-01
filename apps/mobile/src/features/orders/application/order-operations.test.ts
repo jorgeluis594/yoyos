@@ -1,6 +1,6 @@
 import { err, ok } from "@shared/functional";
 import { confirmPaymentFailure, createOrderOperations } from "@mobile/features/orders/application/order-operations";
-import { addDraftItem, emptyOrderDraft } from "@mobile/features/orders/domain/order-draft";
+import { addDraftItem, emptyOrderDraft, prepareOrder } from "@mobile/features/orders/domain/order-draft";
 import { createOrderApi } from "@mobile/features/orders/infrastructure/order-api";
 import { createPendingOrderConfirmationStore } from "@mobile/features/orders/infrastructure/pending-order-confirmation";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
@@ -352,4 +352,18 @@ test("a queued sale core refuses with VARIANT_NOT_FOUND keeps which item and how
   expect(await operations.syncPendingOrders(companyId)).toEqual({ waiting: 0 });
   expect(await store.read(companyId, id(3))).toMatchObject({ success: true, data: { itemLabels: { [id(2)]: "L / Azul" }, rejection: { code: "VARIANT_NOT_FOUND", variantId: id(2) } } });
   expect(await operations.loadPendingOrderReview(companyId, id(3))).toMatchObject({ success: true, data: { kind: "review", unavailableVariantIds: [id(2)], unavailableLabels: { [id(2)]: "L / Azul" } } });
+});
+
+test("a refused sale reopened for review shows the tier price for a line of 12", async () => {
+  const store = storage();
+  const original = { version: 2 as const, companyId, id: id(3), shownTotal: { amount: 120, currency: "PEN" as const },
+    request: { id: id(3), items: [{ variantId: id(2), quantity: 12 }] } };
+  await store.save(original);
+  const api = createOrderApi(async path => path.startsWith("/api/orders/catalog?")
+    ? ok([{ id: id(9), name: "Polo", currency: "PEN", variants: [{ id: id(2), attributes: {}, sku: null, price: 10, stock: 20, volumePrices: [{ minQuantity: 10, unitPrice: 8 }] }] }])
+    : missing());
+  const review = await createOrderOperations(api, store).loadPendingOrderReview(companyId, id(3));
+  expect(review).toMatchObject({ success: true, data: { kind: "review", draft: { items: [{ quantity: 12, shownUnitPrice: { amount: 8, currency: "PEN" } }] } } });
+  const prepared = review.success && review.data.kind === "review" ? prepareOrder(review.data.draft) : null;
+  expect(prepared).toMatchObject({ success: true, data: { shownTotal: { amount: 96, currency: "PEN" } } });
 });

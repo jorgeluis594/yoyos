@@ -6,6 +6,8 @@ import { orders } from "@mobile/features/orders/composition";
 import { repeatWhileInDoubt } from "@mobile/features/orders/application/in-doubt";
 import type { ReviewRequestError } from "@mobile/features/orders/application/order-operations";
 
+import type { VariantPricingById } from "@mobile/features/orders/domain/order-estimates";
+
 export type LinkActionKind = "copy" | "share" | "open";
 export type UndoRefusalReason = "order_moved_on" | "later_change" | "would_empty" | "not_sold";
 export type UndoOutcome =
@@ -34,4 +36,12 @@ export async function recordLinkAction(orderId: string, action: LinkActionKind):
     const first = await orders.recordLinkAction(orderId, input);
     if (!first.success) await orders.recordLinkAction(orderId, input);
   } catch { /* Dropped: «Pedido #N cambió» is not armed for that cycle. */ }
+}
+
+/** What the variants cost now, for an estimate; null when the read fails, so kept lines keep their stored prices. */
+export async function loadVariantPricing(variantIds: readonly string[]): Promise<VariantPricingById | null> {
+  try {
+    const result = await orders.findVariantPrices(variantIds);
+    return result.success ? result.data : null;
+  } catch { return null; }
 }
