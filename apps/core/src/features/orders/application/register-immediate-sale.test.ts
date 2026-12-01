@@ -16,7 +16,7 @@ function fixture(outcome: DeductionOutcome) {
   const deps: RegisterImmediateSaleDependencies = {
     transaction: async (_company, work) => work(),
     orderExists: async () => ok(false),
-    findVariants: async () => ok([{ variantId, productName: "Camisa", variantAttributes: {}, sku: null, unitPrice: { amount: 10, currency: "PEN" } }]),
+    findVariants: async () => ok([{ variantId, productName: "Camisa", variantAttributes: {}, sku: null, unitPrice: { amount: 10, currency: "PEN" }, volumePrices: [] }]),
     allocateNumber: async () => ok(1001 as OrderNumber),
     saveOrder: async () => ok(null),
     savePayment: async () => ok(null),

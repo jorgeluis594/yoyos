@@ -81,3 +81,29 @@ test("a variant price issue names the purchase price, and only the sale price ge
   expect(feedbackIssues(issue("salePrice"))[0].message).toBe("Precio no válido");
   expect(feedbackIssues(issue("purchasePrice"))[0].message).toContain("precio de compra");
 });
+
+test("core's sale price refusal names the tier it was checked against, built from the issue's minimum and minQuantity", () => {
+  const error = { code: "VALIDATION_ERROR" as const, message: "Invalid", issues: [
+    { scope: "newVariant" as const, index: 0, field: "salePrice" as const, reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE" as const, minimum: 8, minQuantity: 10, message: "x" },
+  ] as const };
+  expect(createErrors(error)).toEqual({ salePrice: "Debe ser mayor que el precio desde 10 unidades (8.00)." });
+  expect(feedbackIssues(error)).toEqual([expect.objectContaining({ field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minQuantity: 10, minimum: 8, message: "Tiene un precio por volumen de 8.00 desde 10 unidades. Cambia el precio y los precios por volumen juntos desde la variante." })]);
+  expect(createErrors(error, "pt")).toEqual({ salePrice: "Deve ser maior que o preço a partir de 10 unidades (8.00)." });
+});
+
+test("core's tier issues carry their tier index and add no form-level text", () => {
+  const error = { code: "VALIDATION_ERROR" as const, message: "Invalid", issues: [
+    { scope: "newVariant" as const, index: 0, field: "volumePrices" as const, reason: "DUPLICATE_MIN_QUANTITY" as const, tierIndex: 1, message: "x" },
+  ] as const };
+  expect(createErrors(error)).toEqual({});
+  expect(feedbackIssues(error)).toEqual([expect.objectContaining({ field: "volumePrices", reason: "DUPLICATE_MIN_QUANTITY", tierIndex: 1 })]);
+});
+
+test("a sale price refusal writes its amount in the shop's currency when the caller knows it", () => {
+  const error = { code: "VALIDATION_ERROR" as const, message: "Invalid", issues: [
+    { scope: "variant" as const, variantId: "v", field: "salePrice" as const, reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE" as const, minimum: 8, minQuantity: 10, message: "x" },
+  ] as const };
+  const expected = "Debe ser mayor que el precio desde 10 unidades (S/\u00a08.00).";
+  expect(saveErrors(error, "es", "PEN")).toEqual({ salePrice: expected });
+  expect(saveFeedback(error, "es", "PEN").issues[0].message).toBe("Tiene un precio por volumen de S/\u00a08.00 desde 10 unidades. Cambia el precio y los precios por volumen juntos desde la variante.");
+});

@@ -1,12 +1,13 @@
 import { describe, expect, test } from "vitest";
 import { createChat, doubtfulPendingOf, pendingOf, reader, productId as scenarioProductId } from "@core/src/features/orders/domain/chat-reading-fixtures";
-import { applyChatActions, needsNewChatOrder, type ChatOrderCatalogItem, type ChatOrderTarget, type ItemTarget, type NewChatOrderSeed, type ReportOutcome, type ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
+import { applyChatActions, linesToPrice, needsNewChatOrder, priceAppliedLines, type ChatOrderCatalogItem, type ChatOrderTarget, type ItemTarget, type NewChatOrderSeed, type ReportOutcome, type ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
 import { buildPendingOrder, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { ChatPendingId, ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { CompanyId, ContactId, MentionedPrice, OrderId, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
+import type { VariantPricing } from "@shared/volume-prices";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -471,5 +472,104 @@ describe("applyChatActions: payment requests", () => {
     const target = open([gorra, 1]);
     const result = run(target, payment);
     expect(finalOrder(result)?.payments).toEqual((target as { order: OrderAggregate }).order.payments);
+  });
+});
+
+describe("pricing the lines a message touched", () => {
+  /** Polo M sells at 10.00 with 8.00 from 10 units (the reading says 35.00 and is never used); polo L and the cap have no tiers. */
+  const pricing = (...entries: [Item, VariantPricing][]): ReadonlyMap<VariantId, VariantPricing> => new Map(entries.map(([item, value]) => [item.variantId, value]));
+  const tiered: VariantPricing = { salePrice: money(10), volumePrices: [{ minQuantity: 10, unitPrice: money(8) }] };
+  const flat = (amount: number): VariantPricing => ({ salePrice: money(amount), volumePrices: [] });
+  const newItemId = () => id(counter++) as OrderItemId;
+  const priced = (target: ChatOrderTarget, actions: ResolvedChatAction[], read: ReadonlyMap<VariantId, VariantPricing>) => {
+    const applied = run(target, ...actions);
+    const result = priceAppliedLines(target, applied, read, newItemId);
+    if (!result.success) throw new Error(result.error.message);
+    return { repricedLines: result.data.repricedLines, applied: result.data.applied, order: finalOrder(result.data.applied) };
+  };
+  const unitPrices = (order: OrderAggregate | null) => order?.items.map((item) => [item.quantity, item.unitPrice.amount, item.subtotal.amount]);
+
+  test("linesToPrice lists added lines, quantity-changed lines and every line of a created order, and not a mentioned-price-only change", () => {
+    const added = run(open([gorra, 1]), add(poloM, 2));
+    expect(linesToPrice(open([gorra, 1]), added)).toEqual([poloM.variantId]);
+    const raised = run(open([poloM, 2], [gorra, 1]), { kind: "increase_quantity", target: named(poloM), quantity: 1 as PositiveInteger });
+    expect(linesToPrice(open([poloM, 2], [gorra, 1]), raised)).toEqual([poloM.variantId]);
+    const created = run({ kind: "none" }, add(poloM, 2), add(gorra, 1));
+    expect(linesToPrice({ kind: "none" }, created)).toEqual([poloM.variantId, gorra.variantId]);
+    const mentioned = run(open([poloM, 2]), { kind: "set_mentioned_price", target: named(poloM), price: { amount: { amount: 7, currency: "PEN" }, units: 1 } as unknown as MentionedPrice });
+    expect(linesToPrice(open([poloM, 2]), mentioned)).toEqual([]);
+    expect(linesToPrice(open([poloM, 2]), run(open([poloM, 2]), { kind: "report", outcome: { kind: "no_intent" } }))).toEqual([]);
+  });
+
+  test("a chat item of 12 is priced at the tier with the sale price of the pricing read, not the reading's", () => {
+    const result = priced({ kind: "none" }, [add(poloM, 12)], pricing([poloM, tiered]));
+    expect(unitPrices(result.order)).toEqual([[12, 8, 96]]);
+    expect(result.order?.total).toEqual(money(96));
+    const belowTier = priced({ kind: "none" }, [add(poloM, 9)], pricing([poloM, tiered]));
+    expect(unitPrices(belowTier.order)).toEqual([[9, 10, 90]]);
+    expect(result.repricedLines).toBe(1);
+    expect(belowTier.repricedLines).toBe(0);
+  });
+
+  test("raising an item by message to 10 takes the tier price", () => {
+    const result = priced(open([poloM, 3], [gorra, 1]), [{ kind: "set_quantity", target: named(poloM), quantity: 10 }], pricing([poloM, tiered]));
+    expect(unitPrices(result.order)).toEqual([[10, 8, 80], [1, 25, 25]]);
+    expect(result.order?.total).toEqual(money(105));
+    expect(result.applied.changes.updated.map(({ unitPrice, quantity }) => [quantity, unitPrice.amount])).toEqual([[10, 8]]);
+  });
+
+  test("returns repriced changes so message snapshots carry the charged price", () => {
+    const result = priced(open([poloM, 3]), [{ kind: "set_quantity", target: named(poloM), quantity: 10 }], pricing([poloM, tiered]));
+    expect(result.applied.changes.updated.map(({ unitPrice, subtotal }) => [unitPrice.amount, subtotal.amount])).toEqual([[8, 80]]);
+    expect(result.applied.target.kind === "open" ? result.applied.target.order.items[0]?.unitPrice : null).toEqual(money(8));
+  });
+
+  test("a variant change keeps the quantity and resolves the new variant's price", () => {
+    const result = priced(open([poloL, 12]), [{ kind: "change_variant", target: named(poloL), to: { kind: "resolved", item: poloM }, mentionedPrice: null }], pricing([poloM, tiered]));
+    expect(unitPrices(result.order)).toEqual([[12, 8, 96]]);
+  });
+
+  test("an item merged into an existing one resolves with the summed quantity", () => {
+    const result = priced(open([poloM, 7]), [add(poloM, 5)], pricing([poloM, tiered]));
+    expect(unitPrices(result.order)).toEqual([[12, 8, 96]]);
+  });
+
+  test("a lowered kept line of a variant with tiers takes the sale price, and one without a pricing entry keeps its price", () => {
+    const stored = open([poloM, 12]);
+    const lowered = priced(stored, [{ kind: "set_quantity", target: named(poloM), quantity: 5 }], pricing([poloM, tiered]));
+    expect(unitPrices(lowered.order)).toEqual([[5, 10, 50]]);
+    const unknown = priced(stored, [{ kind: "set_quantity", target: named(poloM), quantity: 5 }], pricing());
+    expect(unitPrices(unknown.order)).toEqual([[5, 35, 175]]);
+  });
+
+  test("a line of a variant without tiers keeps its stored price when its quantity changes", () => {
+    const result = priced(open([gorra, 2]), [add(gorra, 1)], pricing([gorra, flat(25)]));
+    expect(unitPrices(result.order)).toEqual([[3, 25, 75]]);
+    expect(result.repricedLines).toBe(0);
+  });
+
+  test("an advance_pending whose pending is gone falls back to an add of 12 at the tier price", () => {
+    const gone = { kind: "advance_pending", request: { pendingId: id(999) as ChatPendingId }, otherwise: add(poloM, 12) } as unknown as ResolvedChatAction;
+    const result = priced(open([gorra, 1]), [gone], pricing([poloM, tiered]));
+    expect(unitPrices(result.order)).toEqual([[1, 25, 25], [12, 8, 96]]);
+  });
+
+  test("a set_photo_item_quantity fallback to set_quantity 10 reprices the line", () => {
+    const fallback: ResolvedChatAction = { kind: "set_photo_item_quantity", orderId: id(77) as OrderId, variantId: poloM.variantId, expectedQuantity: 2 as PositiveInteger, quantity: 5,
+      otherwise: { kind: "set_quantity", target: named(poloM), quantity: 10 } };
+    const result = priced(open([poloM, 2]), [fallback], pricing([poloM, tiered]));
+    expect(unitPrices(result.order)).toEqual([[10, 8, 80]]);
+  });
+
+  test("a new line without a pricing entry is VARIANT_NOT_FOUND", () => {
+    const applied = run(open([gorra, 1]), add(poloM, 12));
+    expect(priceAppliedLines(open([gorra, 1]), applied, pricing(), newItemId)).toMatchObject({ success: false, error: { code: "VARIANT_NOT_FOUND", variantId: poloM.variantId } });
+  });
+
+  test("the mentioned price stays a note and never sets the unit price", () => {
+    const mentioned = { amount: money(7), units: 1 } as unknown as MentionedPrice;
+    const result = priced({ kind: "none" }, [add(poloM, 12, mentioned)], pricing([poloM, tiered]));
+    expect(unitPrices(result.order)).toEqual([[12, 8, 96]]);
+    expect(result.order?.items[0]?.mentionedPrice).toEqual(mentioned);
   });
 });

@@ -13,7 +13,7 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")
 const companyId = id(1);
 const orderId = id(2);
 const line = (variantId: string, productName: string, quantity: number): CatalogCartLine => ({ variantId, productId: id(9), quantity,
-  price: { amount: 45, currency: "PEN" }, productName, attributes: {}, imageUrl: null });
+  price: { amount: 45, currency: "PEN" }, productName, attributes: {}, imageUrl: null, volumePrices: [] });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 let container: HTMLDivElement;
@@ -45,12 +45,35 @@ afterEach(() => {
 const button = (name: string, scope: ParentNode = container) => [...scope.querySelectorAll("button")]
   .find((element) => element.textContent === name || element.getAttribute("aria-label") === name)!;
 const click = (element: HTMLElement) => act(async () => { element.click(); });
+const text = (element: Element) => element.textContent!.replaceAll("\u00a0", " ");
 const lineItem = (productName: string) => [...container.querySelectorAll("li")].find((item) => item.textContent?.includes(productName))!;
 
 test("a line shows its combination in today's «M · Azul» format", () => {
   act(() => writeCart(companyId, { orderId, lines: [{ ...line(id(3), "Polo negro", 1), attributes: { Talla: "M", Color: "Azul" } }] }));
   act(() => root.render(<MemoryRouter><Sheet><CatalogCartPanel companyId={companyId} catalogPath="/" /></Sheet></MemoryRouter>));
   expect(lineItem("Polo negro").textContent).toContain("M · Azul");
+});
+
+test("raising a line from 9 to 10 shows 8.00 c/u, 80.00 and the new subtotal", async () => {
+  const pen = (amount: number) => ({ amount, currency: "PEN" as const });
+  act(() => writeCart(companyId, { orderId, lines: [{ ...line(id(3), "Polo negro", 9), price: pen(10), volumePrices: [{ minQuantity: 10, unitPrice: pen(8) }] }] }));
+  act(() => root.render(<MemoryRouter><Sheet><CatalogCartPanel companyId={companyId} catalogPath="/" /></Sheet></MemoryRouter>));
+  expect(text(lineItem("Polo negro"))).toContain("S/ 10.00 c/u");
+  expect(text(lineItem("Polo negro"))).toContain("S/ 90.00");
+  expect(text(container)).toContain("Subtotal de productos:S/ 90.00");
+  const requests = vi.mocked(fetch).mock.calls.length;
+  await click(button("Agregar una unidad"));
+  expect(text(lineItem("Polo negro"))).toContain("S/ 8.00 c/u");
+  expect(text(lineItem("Polo negro"))).toContain("S/ 80.00");
+  expect(text(container)).toContain("Subtotal de productos:S/ 80.00");
+  expect(vi.mocked(fetch).mock.calls.length).toBe(requests);
+});
+
+test("no cart text mentions tramo or por volumen", async () => {
+  const pen = (amount: number) => ({ amount, currency: "PEN" as const });
+  act(() => writeCart(companyId, { orderId, lines: [{ ...line(id(3), "Polo negro", 10), price: pen(10), volumePrices: [{ minQuantity: 10, unitPrice: pen(8) }] }] }));
+  act(() => root.render(<MemoryRouter><Sheet><CatalogCartPanel companyId={companyId} catalogPath="/" /></Sheet></MemoryRouter>));
+  expect(text(container)).not.toMatch(/tramo|por volumen/i);
 });
 
 test("Reintentar after a lost response resends the same order id", async () => {

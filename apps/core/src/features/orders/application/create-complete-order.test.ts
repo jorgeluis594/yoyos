@@ -22,7 +22,7 @@ function fixture() {
   const order = built.data;
   const create = vi.fn(async (selection: Parameters<typeof createOrder>[0]) => createOrder(selection, context, {
     transaction: async (_companyId, work) => work(), orderExists: async () => ok(false), 
-    findVariants: async () => ok([order.items[0]]), allocateNumber: async () => ok(order.number),
+    findVariants: async () => ok([{ ...order.items[0], volumePrices: [] }]), allocateNumber: async () => ok(order.number),
     saveOrder: async () => ok(null), newItemId: () => order.items[0].id, clock: () => order.createdAt }));
   const registerPayment = vi.fn(async (): Promise<Awaited<ReturnType<CreateCompleteOrderDependencies["registerPayment"]>>> =>
     ok({ order, stockDue: null, outcome: { kind: "not_due" } }));

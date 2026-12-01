@@ -83,7 +83,7 @@ function FoundProduct({ companyId, storeName, appearance, product }: Readonly<{ 
   const add = () => {
     if (!variant) return;
     const result = addToCart(cart, { variantId: variant.id, productId: product.id, quantity: shown, price: variant.price,
-      productName: product.name, attributes: { ...variant.attributes }, imageUrl: product.photoUrls[0] ?? null }, variant.maxQuantity);
+      productName: product.name, attributes: { ...variant.attributes }, imageUrl: product.photoUrls[0] ?? null, volumePrices: [] }, variant.maxQuantity);
     if (result.kind === "line_limit") { notify(`Tu carrito ya tiene ${maxCartLines} productos distintos`); return; }
     if (result.kind === "at_limit") { notify("Ya tienes el máximo disponible en tu carrito"); return; }
     updateCart(result.cart);

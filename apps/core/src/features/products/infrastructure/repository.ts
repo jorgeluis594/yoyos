@@ -1,11 +1,14 @@
 import { transactionFailureStage } from "@core/src/shared/infrastructure/persistence-error";
 import { isDuplicateCombination, isDuplicateOptionId, isDuplicateProductId, isDuplicateSku, isForeignKeyOfOrders } from "@core/src/features/products/infrastructure/prisma-errors";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { Prisma, type Product as DbProduct, type ProductVariant as DbVariant, type ProductStock as DbStock, type ProductPhoto as DbPhoto, type ProductOption as DbOption, type ProductOptionValue as DbValue, type ProductVariantOptionValue as DbLink } from "@prisma/client";
+import { Prisma, type Product as DbProduct, type ProductVariant as DbVariant, type ProductStock as DbStock, type ProductPhoto as DbPhoto, type ProductOption as DbOption, type ProductOptionValue as DbValue, type ProductVariantOptionValue as DbLink, type ProductVariantVolumePrice as DbTier } from "@prisma/client";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { isCurrency, type Currency } from "@shared/money";
+import type { VolumePrice } from "@shared/volume-prices";
+import { replaceVolumePrices } from "@core/src/features/products/infrastructure/volume-price-writes";
+import { volumePriceRowSchema } from "@core/src/features/products/infrastructure/volume-price-row";
 import { getCompanyId, prisma, withLockedForUpdate, withinReadSnapshot } from "@core/src/shared/infrastructure/persistance";
 import type { ProductSummary } from "@core/src/features/products/application/list";
 import type { CreateError } from "@core/src/features/products/application/create";
@@ -22,6 +25,7 @@ type Rows = Readonly<{
   options: DbOption[];
   values: DbValue[];
   photos: DbPhoto[];
+  tiers: DbTier[];
 }>;
 
 class InvalidStoredProductError extends Error {
@@ -42,7 +46,8 @@ async function loadRows(ids: readonly string[]): Promise<Rows> {
   const options = await prisma.productOption.findMany({ where: { productId: { in: [...ids] } }, orderBy: { position: "asc" } });
   const values = options.length ? await prisma.productOptionValue.findMany({ where: { optionId: { in: options.map((option) => option.id) } }, orderBy: { position: "asc" } }) : [];
   const photos = await prisma.productPhoto.findMany({ where: { productId: { in: [...ids] } }, orderBy: { position: "asc" } });
-  return { products, variants, links, options, values, photos };
+  const tiers = await prisma.productVariantVolumePrice.findMany({ where: { productId: { in: [...ids] } }, orderBy: { minQuantity: "asc" } });
+  return { products, variants, links, options, values, photos, tiers };
 }
 
 function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
@@ -57,10 +62,11 @@ function mapProducts(rows: Rows): Product[] {
   const valuesOf = groupBy(rows.values, (value) => value.optionId);
   const linksOf = groupBy(rows.links, (link) => link.variantId);
   const photosOf = groupBy(rows.photos, (photo) => photo.productId);
-  return rows.products.map((row) => mapProduct(row, variantsOf.get(row.id) ?? [], optionsOf.get(row.id) ?? [], valuesOf, linksOf, photosOf.get(row.id) ?? []));
+  const tiersOf = groupBy(rows.tiers, (tier) => tier.variantId);
+  return rows.products.map((row) => mapProduct(row, variantsOf.get(row.id) ?? [], optionsOf.get(row.id) ?? [], valuesOf, linksOf, photosOf.get(row.id) ?? [], tiersOf));
 }
 
-function mapProduct(row: DbProduct, variantRows: (DbVariant & { stock: DbStock | null })[], optionRows: DbOption[], valuesOf: Map<string, DbValue[]>, linksOf: Map<string, DbLink[]>, photoRows: DbPhoto[]): Product {
+function mapProduct(row: DbProduct, variantRows: (DbVariant & { stock: DbStock | null })[], optionRows: DbOption[], valuesOf: Map<string, DbValue[]>, linksOf: Map<string, DbLink[]>, photoRows: DbPhoto[], tiersOf: Map<string, DbTier[]>): Product {
   const invalid = (stage: string, reason: string) => new InvalidStoredProductError(row.id, stage, reason);
   if (!isCurrency(row.currency)) throw invalid("product", "currency");
   const currency = row.currency;
@@ -88,8 +94,13 @@ function mapProduct(row: DbProduct, variantRows: (DbVariant & { stock: DbStock |
     }
     if (options.some((option) => combination[option.id] === undefined)) throw invalid("links", "variant_missing_value");
     if (combinationKey(combination) !== variant.combinationKey) throw invalid("links", "combination_key");
+    const volumePrices = (tiersOf.get(variant.id) ?? []).map((tier): VolumePrice => {
+      const parsed = volumePriceRowSchema.safeParse({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice.toNumber() });
+      if (!parsed.success) throw invalid("volumePrices", "tier");
+      return { minQuantity: parsed.data.minQuantity, unitPrice: { amount: parsed.data.unitPrice, currency } };
+    });
     return {
-      id: variant.id as VariantId, productId: row.id as ProductId, combination,
+      id: variant.id as VariantId, productId: row.id as ProductId, combination, volumePrices,
       ...(variant.sku === null ? {} : { sku: variant.sku }),
       salePrice: { amount: variant.salePrice.toNumber(), currency },
       ...(variant.purchasePrice === null ? {} : { purchasePrice: { amount: variant.purchasePrice.toNumber(), currency } }),
@@ -138,7 +149,7 @@ export async function readProductInSnapshot(id: ProductId): Promise<Result<Produ
 const unavailable = (message: string) => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message });
 
 /**
- * Bulk insert of the whole aggregate: at most seven statements, whatever the number of variants.
+ * Bulk insert of the whole aggregate: at most eight statements, whatever the number of variants.
  * Call it inside the editing transaction; a returned error makes that transaction roll back.
  */
 export async function insertProduct(product: Product): Promise<Result<ProductId, CreateError>> {
@@ -160,6 +171,8 @@ export async function insertProduct(product: Product): Promise<Result<ProductId,
       salePrice: decimal(variant.salePrice.amount), purchasePrice: variant.purchasePrice === undefined ? null : decimal(variant.purchasePrice.amount),
       qrCode: variant.qrCode, status: variant.status })) });
     await prisma.productStock.createMany({ data: product.variants.map((variant) => ({ variantId: variant.stock.variantId, quantity: BigInt(variant.stock.quantity) })) });
+    const tiers = product.variants.flatMap((variant) => variant.volumePrices.map((tier) => ({ productId: product.id, variantId: variant.id, minQuantity: tier.minQuantity, unitPrice: decimal(tier.unitPrice.amount) })));
+    if (tiers.length) await prisma.productVariantVolumePrice.createMany({ data: tiers });
     const links = product.variants.flatMap((variant) => Object.entries(variant.combination).map(([optionId, valueId]) => ({
       productId: product.id, variantId: variant.id, optionId, valueId })));
     if (links.length) await prisma.productVariantOptionValue.createMany({ data: links });
@@ -306,6 +319,8 @@ export async function applyStructureChange(change: ProductStructureChange): Prom
       const links = change.insertVariants.flatMap((variant) => Object.entries(variant.combination).map(([optionId, valueId]) => ({ productId, variantId: variant.id, optionId, valueId })));
       if (links.length) await prisma.productVariantOptionValue.createMany({ data: links });
     }
+    // One statement for the tiers of every touched variant; the variant rows it references exist by now, and deleted variants lost theirs by cascade.
+    await replaceVolumePrices(productId, change.volumePrices.replace);
     // Two statements whatever the number of photos; positions are contiguous by construction. Call it under the product row lock.
     if (change.photos) {
       await prisma.$executeRaw(Prisma.sql`DELETE FROM "ProductPhoto" WHERE "companyId" = ${companyId}::uuid AND "productId" = ${productId}::uuid`);

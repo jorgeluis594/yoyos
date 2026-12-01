@@ -2,6 +2,8 @@ import { orderedRows, removalOf, type EditFailure, type EditorDraft, type Editor
 import type { CreateProductError, SaveProductError } from "../infrastructure/product-api";
 import { noEditorErrors, type EditorErrors } from "./product-editor-state";
 import i18n from "@mobile/i18n";
+import type { Currency } from "@shared/money";
+import { moneyText } from "./volume-price-texts";
 
 /** «tallas», «colores», «mangas»: the option name in lower case, plural enough for the limit message. */
 function plural(name: string) {
@@ -58,7 +60,13 @@ const markedValueOf = (draft: EditorDraft, row: EditorRow) =>
 const markedOptionOf = (draft: EditorDraft, row: EditorRow) =>
   draft.options.find((option) => option.marked && !(option.valueForExistingVariants === row.combination[option.id] || option.values.find((value) => !value.marked)?.id === row.combination[option.id]));
 
-function rowMessage(issue: Issue): string {
+const hasVolumeSegment = (field: string) => field.split(".").includes("volumePrices");
+
+function rowMessage(issue: Issue, currency: Currency): string {
+  if (issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE") return issue.minQuantity !== undefined && issue.minimum !== undefined
+    ? i18n.t("rowSaleBelowTier", { amount: moneyText(issue.minimum, currency, i18n.language), min: issue.minQuantity })
+    : i18n.t("volumePricesRefused");
+  if (hasVolumeSegment(issue.field)) return i18n.t("volumePricesRefused");
   if (issue.field === "sku" || issue.reason === "DUPLICATE_SKU") return i18n.t("skuInUseByVariant");
   if (issue.field === "salePrice") return issue.reason === "INVALID_PRECISION" ? i18n.t("maxTwoDecimals") : i18n.t("missingPrice");
   if (issue.field === "purchasePrice") return issue.reason === "INVALID_PRECISION" ? i18n.t("maxTwoDecimals") : i18n.t("purchasePriceInvalid");
@@ -87,7 +95,7 @@ function optionMessage(issue: Issue, name: string): string {
 }
 
 /** Places each issue of a rejected save on the row, option or value the seller edited. Issues with no home are left to the form. */
-export function editorErrorsOf(error: Rejection, draft: EditorDraft): EditorErrors {
+export function editorErrorsOf(error: Rejection, draft: EditorDraft, currency: Currency = "PEN"): EditorErrors {
   if (error.code !== "VALIDATION_ERROR" && error.code !== "INVALID_INPUT") return noEditorErrors;
   const { options, created } = requestShape(draft);
   const rows: Record<string, string> = {};
@@ -106,7 +114,7 @@ export function editorErrorsOf(error: Rejection, draft: EditorDraft): EditorErro
       const markedOption = blocked && removal === "option" ? markedOptionOf(draft, row) : undefined;
       if (marked) values[marked.id] ??= i18n.t("cannotDeleteValueNow", { name: marked.name });
       else if (markedOption) optionErrors[markedOption.id] ??= i18n.t("cannotDeleteValueNow", { name: markedOption.name });
-      else rows[row.ref] ??= rowMessage(issue);
+      else rows[row.ref] ??= rowMessage(issue, currency);
     } else if (issue.scope === "value") {
       const option = options[issue.optionIndex ?? -1];
       const value = option?.values.find((candidate) => candidate.id === issue.valueId) ?? option?.values[issue.valueIndex ?? -1];

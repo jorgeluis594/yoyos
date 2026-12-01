@@ -6,6 +6,7 @@ import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
 import { useTheme } from "@mobile/hooks/use-theme";
 import { QuantityStepper } from "@mobile/components/ui/quantity-stepper";
+import { estimatedAmount, estimatedOrderTotal, estimatedUnitPrice, type VariantPricingById } from "@mobile/features/orders/domain/order-estimates";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 type OrderItem = OrderAggregateResponse["items"][number];
@@ -45,12 +46,20 @@ export function reconcileLostSave(sent: readonly ItemsLine[], base: string, rere
   return reread.revisions.items === base ? "unchanged" : "changed";
 }
 
+/** The estimated order total of the lines as typed (stored prices where the prices read failed). */
+export function estimatedDraftTotal(order: OrderAggregateResponse, draft: ItemsDraft, pricing: VariantPricingById | null) {
+  const lines = remainingItems(draft).flatMap((item) => { const quantity = typedQuantity(draft.quantities[item.id] ?? ""); return quantity === null ? [] : [{ item, quantity }]; });
+  return estimatedOrderTotal(order, lines, pricing);
+}
+
 const variantOf = (item: OrderItem) => Object.entries(item.variantAttributes).map(([key, value]) => `${key}: ${value}`).join(" · ");
 
-type Props = { draft: ItemsDraft; onChange: (draft: ItemsDraft) => void; disabled: boolean; format: (amount: number, currency: string) => string };
+const shown = (money: { amount: number; currency: string }) => [money.amount, money.currency] as const;
+
+type Props = { draft: ItemsDraft; pricing: VariantPricingById | null; onChange: (draft: ItemsDraft) => void; disabled: boolean; format: (amount: number, currency: string) => string };
 
 /** Edit-mode rows: a quantity control and **Quitar** per item. Adding products and changing variants are not offered on mobile. */
-export function OrderItemsEditor({ draft, onChange, disabled, format }: Props) {
+export function OrderItemsEditor({ draft, pricing, onChange, disabled, format }: Props) {
   const { t } = useTranslation();
   const theme = useTheme();
   const remaining = remainingItems(draft);
@@ -65,7 +74,7 @@ export function OrderItemsEditor({ draft, onChange, disabled, format }: Props) {
           <ThemedText style={styles.name}>{item.productName}</ThemedText>
           {variant ? <ThemedText type="small" themeColor="textSecondary">{variant}</ThemedText> : null}
           <ThemedText type="small" themeColor="textSecondary" style={styles.number}>
-            {quantity ?? "—"} × {format(item.unitPrice.amount, item.unitPrice.currency)}{quantity ? ` = ${format(item.unitPrice.amount * quantity, item.unitPrice.currency)}` : ""}
+            {quantity ?? "—"} × {format(...shown(estimatedUnitPrice(item, quantity ?? item.quantity, pricing)))}{quantity ? ` = ${format(...shown(estimatedAmount(item, quantity, pricing)))}` : ""}
           </ThemedText>
         </View>
         <QuantityStepper value={text} min={1} max={maxOrderLineQuantity} disabled={disabled}

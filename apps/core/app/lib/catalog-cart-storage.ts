@@ -1,14 +1,19 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { z } from "zod";
+import { add, currencies, multiply, type Money } from "@shared/money";
+import { resolveUnitPrice } from "@shared/volume-prices";
 
 /** Cart limits; the server enforces the same ones in `continueToCheckoutSchema`. */
 export const maxCartLines = 30;
 export const maxCartQuantity = 99;
 
+const moneySchema = z.object({ amount: z.number(), currency: z.enum(currencies) });
 const lineSchema = z.object({ variantId: z.uuid(), productId: z.uuid(), quantity: z.number().int().min(1).max(maxCartQuantity),
   /** Last price and display data the buyer saw; the order always uses the server price. */
-  price: z.object({ amount: z.number(), currency: z.string() }), productName: z.string(), attributes: z.record(z.string(), z.string()),
-  imageUrl: z.string().nullable() });
+  price: moneySchema, productName: z.string(), attributes: z.record(z.string(), z.string()),
+  imageUrl: z.string().nullable(),
+  /** Tiers of the variant at the last refresh; a line stored before they existed reads `[]` until the next refresh. */
+  volumePrices: z.array(z.object({ minQuantity: z.number().int(), unitPrice: moneySchema })).default([]) });
 /** `continued`: this cart's current order id was already sent to Continuar. Absent in carts stored before it existed, which read as `false`. */
 const cartSchema = z.object({ orderId: z.uuid(), lines: z.array(lineSchema).max(maxCartLines), continued: z.boolean().optional() });
 export type CatalogCartLine = z.infer<typeof lineSchema>;
@@ -17,7 +22,27 @@ export type CatalogCart = z.infer<typeof cartSchema>;
 const newOrderId = (): string => crypto.randomUUID();
 export const emptyCart = (orderId = newOrderId()): CatalogCart => ({ orderId, lines: [] });
 
-const content = (lines: readonly CatalogCartLine[]) => JSON.stringify(lines.map((line) => [line.variantId, line.quantity, line.price.amount]));
+/** What the buyer is shown for one unit of the line: the sale price, or the price of the tier its quantity reaches. */
+export const lineUnitPrice = (line: CatalogCartLine): Money => resolveUnitPrice({ salePrice: line.price, volumePrices: line.volumePrices }, line.quantity);
+
+/** The line's amount and the cart's subtotal, always through `shared/money.ts`; `null` only when money arithmetic cannot represent the amount. */
+export function lineAmount(line: CatalogCartLine): Money | null {
+  const amount = multiply(lineUnitPrice(line))(line.quantity);
+  return amount.success ? amount.data : null;
+}
+export function cartSubtotal(lines: readonly CatalogCartLine[]): Money | null {
+  if (!lines.length) return null;
+  let subtotal: Money = { amount: 0, currency: lines[0].price.currency };
+  for (const line of lines) {
+    const amount = lineAmount(line);
+    const next = amount && add(amount)(subtotal);
+    if (!next?.success) return null;
+    subtotal = next.data;
+  }
+  return subtotal;
+}
+
+const content = (lines: readonly CatalogCartLine[]) => JSON.stringify(lines.map((line) => [line.variantId, line.quantity, lineUnitPrice(line).amount]));
 /** The order id stays while lines, quantities and shown prices stay the same, so repeating Continuar opens the same order. A new id drops `continued`: that order was never sent. */
 export function withLines(cart: CatalogCart, lines: CatalogCartLine[], nextId = newOrderId): CatalogCart {
   return content(lines) === content(cart.lines) ? { ...cart, lines } : { orderId: nextId(), lines };
@@ -33,7 +58,7 @@ export function addToCart(cart: CatalogCart, line: CatalogCartLine, maxQuantity:
   const quantity = Math.min(before + line.quantity, maxQuantity, maxCartQuantity);
   if (quantity <= before) return { kind: "at_limit" };
   const lines = existing
-    ? cart.lines.map((item) => item.variantId === line.variantId ? { ...line, quantity } : item)
+    ? cart.lines.map((item) => item.variantId === line.variantId ? { ...line, volumePrices: item.volumePrices, quantity } : item)
     : [...cart.lines, { ...line, quantity }];
   return { kind: "added", cart: withLines(cart, lines, nextId), clamped: quantity < before + line.quantity };
 }
@@ -43,13 +68,15 @@ export const setLineQuantity = (cart: CatalogCart, variantId: string, quantity: 
 export const removeLine = (cart: CatalogCart, variantId: string, nextId = newOrderId) =>
   withLines(cart, cart.lines.filter((line) => line.variantId !== variantId), nextId);
 
-type FreshVariant = Readonly<{ variantId: string; productName: string; attributes: Readonly<Record<string, string>>; price: Readonly<{ amount: number; currency: string }>; imageUrl: string | null }>;
+type FreshVariant = Readonly<{ variantId: string; productName: string; attributes: Readonly<Record<string, string>>; price: Money; imageUrl: string | null;
+  volumePrices: readonly Readonly<{ minQuantity: number; unitPrice: Money }>[] }>;
 /** Current prices replace the shown ones; a changed price is a changed cart and gets a new order id. */
 export function applyRefresh(cart: CatalogCart, variants: readonly FreshVariant[], nextId = newOrderId): CatalogCart {
   const byId = new Map(variants.map((variant) => [variant.variantId, variant]));
   return withLines(cart, cart.lines.map((line) => {
     const fresh = byId.get(line.variantId);
-    return fresh ? { ...line, productName: fresh.productName, attributes: { ...fresh.attributes }, price: { ...fresh.price }, imageUrl: fresh.imageUrl } : line;
+    return fresh ? { ...line, productName: fresh.productName, attributes: { ...fresh.attributes }, price: { ...fresh.price }, imageUrl: fresh.imageUrl,
+      volumePrices: fresh.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: { ...tier.unitPrice } })) } : line;
   }), nextId);
 }
 

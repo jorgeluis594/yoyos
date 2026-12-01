@@ -13,7 +13,7 @@ export type VariantActionObserver<Done> = Readonly<{
   /** After the commit, only when something was written. */
   completed?: (summary: Done) => void;
   /** On a business rejection; technical failures are logged by their adapters. */
-  rejected?: (event: Readonly<{ productId: ProductId; variantId: VariantId; action: VariantActionName; errorCode: string }>) => void;
+  rejected?: (event: Readonly<{ productId: ProductId; variantId: VariantId; action: VariantActionName; errorCode: string; reasons: readonly string[] }>) => void;
 }>;
 
 export type VariantActionDependencies<Done> = Readonly<{
@@ -27,6 +27,13 @@ export type VariantActionDependencies<Done> = Readonly<{
 
 const businessCodes = new Set(["VALIDATION_ERROR", "PRODUCT_NOT_FOUND", "VARIANT_NOT_FOUND", "DUPLICATE_SKU", "DUPLICATE_COMBINATION", "ID_CONFLICT",
   "VARIANT_HAS_ORDERS", "VARIANT_HAS_STOCK", "LAST_VARIANT", "PRODUCT_WITHOUT_OPTIONS"]);
+
+/** The distinct reasons of a validation rejection, never the values. */
+function issueReasons(error: object): readonly string[] {
+  const issues: unknown = "issues" in error ? error.issues : [];
+  if (!Array.isArray(issues)) return [];
+  return [...new Set(issues.flatMap((issue: { reason?: unknown }) => typeof issue.reason === "string" ? [issue.reason] : []))];
+}
 
 /**
  * Locks and loads the product inside the editing transaction, runs the action and reports a business rejection once.
@@ -47,7 +54,7 @@ export async function runVariantAction<Done, E extends { code: string; message: 
     return work(loaded.data);
   });
   if (!result.success) {
-    if (businessCodes.has(result.error.code)) deps.observe?.rejected?.({ ...ids, action, errorCode: result.error.code });
+    if (businessCodes.has(result.error.code)) deps.observe?.rejected?.({ ...ids, action, errorCode: result.error.code, reasons: issueReasons(result.error) });
     return result;
   }
   if (result.data !== null) deps.observe?.completed?.(result.data);

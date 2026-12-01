@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
@@ -9,16 +9,17 @@ import { Switch } from "@core/app/components/ui/switch";
 import { Textarea } from "@core/app/components/ui/textarea";
 import { ProductPhotosField, useProductPhotos, type SavedPhoto } from "@core/src/features/products/presentation/product-photos-field";
 import { useClientReady } from "@core/app/use-client-ready";
-import { clearOptions, createDraft, setRow, type EditorDraft } from "@shared/product-variants";
+import { clearOptions, createDraft, setRow, type EditorDraft, type EditorTier } from "@shared/product-variants";
 import type { Currency } from "@shared/money";
 import type { PhotosToSave } from "@shared/product-photos";
 import type { Edit } from "@shared/product-variants";
 import type { FormErrors, SaveFeedback } from "@core/src/features/products/presentation/messages";
 import type { OptionBuffer } from "@core/src/features/products/presentation/option-buffer";
 import { applyOptionBuffer } from "@core/src/features/products/presentation/option-buffer";
-import { draftSnapshot, feedbackTargets, hasOptions, stockTotal, type FeedbackTargets } from "@core/src/features/products/presentation/product-editor-model";
+import { draftSnapshot, feedbackTargets, hasOptions, salePriceOf, stockTotal, tableConflicts, tierConflict, tiersAtOrAbove, type FeedbackTargets, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
 import { useDiscardGuard } from "@core/src/features/products/presentation/use-discard-guard";
 import { ConfirmDialog } from "@core/src/features/products/presentation/variant-dialogs";
+import { salePriceBelowTierText, VolumePricesField } from "@core/src/features/products/presentation/volume-prices-panel";
 import { VariantsCard } from "@core/src/features/products/presentation/variants-card";
 
 export type ProductFormValues = Readonly<{ name: string; description: string; sku: string; salePrice: string; purchasePrice: string; initialStock: string }>;
@@ -29,7 +30,18 @@ export type ProductFormSubmission = Readonly<{ values: ProductFormValues; photos
 const noFeedback: SaveFeedback = { errors: {}, issues: [] };
 const noTargets: FeedbackTargets = { rows: {}, cells: {}, options: {}, values: {}, blockedValues: new Set() };
 const noPhotos: readonly SavedPhoto[] = [];
-const emptyDraft = createDraft({ sku: null, salePrice: 0, purchasePrice: null, stock: 0 });
+const noTiers: readonly EditorTier[] = [];
+
+/** What marks the link and the sale price: the tier the price is not above and how many tiers to review. */
+type TierMark = Readonly<{ conflict: TierConflict | null; count: number }>;
+const emptyDraft = createDraft({ sku: null, salePrice: 0, purchasePrice: null, stock: 0, volumePrices: [] });
+/** What core's refusal says about volume prices: the stored tier the sale price is not above and the tiers it refused. */
+function volumeMark(feedback: SaveFeedback): TierMark | null {
+  const conflict = feedback.issues.find((issue) => issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE" && issue.minQuantity !== undefined && issue.minimum !== undefined);
+  const refused = new Set(feedback.issues.filter((issue) => issue.field === "volumePrices").map((issue) => issue.tierIndex ?? "all"));
+  if (!conflict && refused.size === 0) return null;
+  return { conflict: conflict ? { minQuantity: conflict.minQuantity!, minimum: conflict.minimum! } : null, count: refused.size + (conflict ? 1 : 0) };
+}
 const amount = (text: string): number | null => text.trim() === "" ? null : Number(text);
 
 /** The form's own fields for a product without options go into the draft: the base of a new product, the single row of a saved one. */
@@ -37,7 +49,7 @@ export function syncValues(draft: EditorDraft, values: ProductFormValues): Edito
   const sku = values.sku.trim() === "" ? null : values.sku;
   const salePrice = Number(values.salePrice) || 0;
   const purchasePrice = amount(values.purchasePrice);
-  if (!draft.saved) return { ...draft, base: { sku, salePrice, purchasePrice, stock: Number(values.initialStock) || 0 } };
+  if (!draft.saved) return { ...draft, base: { sku, salePrice, purchasePrice, stock: Number(values.initialStock) || 0, volumePrices: draft.base.volumePrices } };
   const stock = values.initialStock.trim() === "" ? undefined : Number(values.initialStock);
   return draft.options.length === 0 && draft.rows[0] ? setRow(draft, draft.rows[0].ref, { sku, salePrice, purchasePrice, ...stock === undefined ? {} : { stock } }) : draft;
 }
@@ -64,7 +76,7 @@ export type ProductFormProps = {
 };
 
 export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending, onSave, onReload, variantHref, values: initialValues = emptyProductFormValues, draft: initialDraft = emptyDraft, originalNames = {}, submitLabel, photos: savedPhotos = noPhotos, hidden: storedHidden = false }: ProductFormProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const errors: FormErrors = feedback.errors;
   const [values, setValues] = useState<ProductFormValues>(initialValues);
   const [draft, setDraft] = useState<EditorDraft>(initialDraft);
@@ -75,6 +87,13 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   const [editingKind, setEditingKind] = useState<"new" | "saved" | null>(null);
   const editingOption = editingKind !== null;
   const [targets, setTargets] = useState<FeedbackTargets>(noTargets);
+  // A save the form itself stopped because the sale price is not above a tier; the mark follows the typed values until they pass.
+  const [stopped, setStopped] = useState(false);
+  // Counts the saves stopped by a marked table cell, so each one moves focus to the first mark again.
+  const [stops, setStops] = useState(0);
+  // The bulk «Editar precio» dialog closed: the table marks show at once, without the stopped-save notice or focus move.
+  const [bulkPriced, setBulkPriced] = useState(false);
+  const salePriceField = useRef<HTMLInputElement>(null);
   const submitted = useRef<EditorDraft>(initialDraft);
   const [opened] = useState(() => draftSnapshot([initialValues, initialDraft, "keep", storedHidden]));
   // The form submits only through React, so a click before hydration would navigate with a native GET.
@@ -84,6 +103,19 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   const fields: readonly (keyof ProductFormValues)[] = withOptions ? ["name", "description"] : ["name", "description", "sku", "salePrice", "purchasePrice", "initialStock"];
   const dirty = draftSnapshot([values, draft, "keep", hidden]) !== opened || photos.dirty;
   const guard = useDiscardGuard(dirty);
+  // Volume prices live on the only variant: the base of a new product, the single row of a saved one.
+  const tiers = withOptions ? noTiers : saved ? draft.rows[0]?.volumePrices ?? noTiers : draft.base.volumePrices;
+  const salePrice = salePriceOf(values.salePrice);
+  const liveConflict = !withOptions && salePrice !== null ? tierConflict(salePrice, tiers) : null;
+  const localMark: TierMark | null = stopped && liveConflict && salePrice !== null ? { conflict: liveConflict, count: tiersAtOrAbove(salePrice, tiers) } : null;
+  const tableMarks = useMemo(() => (stopped || bulkPriced) && withOptions ? tableConflicts(draft) : {}, [stopped, bulkPriced, withOptions, draft]);
+  const markedCells = stopped ? Object.keys(tableMarks).length : 0;
+  const coreMark = useMemo(() => volumeMark(feedback), [feedback]);
+  const mark = localMark ?? (withOptions ? null : coreMark);
+  const salePriceText = mark?.conflict ? salePriceBelowTierText(t, i18n.language, currency, mark.conflict) : errors.salePrice;
+  const setTiers = (next: readonly EditorTier[]) => setDraft((current) => current.saved
+    ? current.options.length === 0 && current.rows[0] ? setRow(current, current.rows[0].ref, { volumePrices: next }) : current
+    : { ...current, base: { ...current.base, volumePrices: next } });
 
   useEffect(() => {
     guard.holdLeaving();
@@ -97,10 +129,23 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (editingOption) return;
+    const final = withOptions ? draft : syncValues(draft, values);
+    if (withOptions && Object.keys(tableConflicts(draft)).length > 0) {
+      setStopped(true);
+      setStops((current) => current + 1);
+      return;
+    }
+    // The form checks the price it is about to send, also for a new product whose only variant is the base; an empty price is core's required check.
+    const row = withOptions ? null : final.saved ? final.rows[0] : final.base;
+    if (row && salePrice !== null && tierConflict(salePrice, row.volumePrices)) {
+      setStopped(true);
+      salePriceField.current?.focus();
+      return;
+    }
+    setStopped(false);
     const toSave = photos.prepareSave();
     if (!toSave) return;
     setPhotosUnusable(false);
-    const final = withOptions ? draft : syncValues(draft, values);
     submitted.current = final;
     guard.allowLeaving();
     onSave({ values, photos: toSave, draft: final, hidden });
@@ -112,6 +157,7 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   const reviewed = Object.keys(targets.rows).length;
   const notice = errors.changed ?? errors.inDoubt;
   const readOnlyStock = withOptions;
+  const fieldError = (key: keyof ProductFormValues) => key === "salePrice" ? salePriceText : errors[key];
 
   return <form onSubmit={save} noValidate className="mt-8 flex flex-col gap-6">
     {notice && <Alert variant="warning"><AlertDescription className="flex flex-wrap items-center gap-3">{notice}
@@ -129,11 +175,12 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
         const wide = key === "name" || key === "description";
         return <Fragment key={key}>
           {key === "sku" && saved && <h2 className="pt-2 text-base font-semibold sm:col-span-2">{t("products.priceVariant")}</h2>}
-          <Field data-invalid={Boolean(errors[key])} className={wide ? "sm:col-span-2" : ""}>
+          <Field data-invalid={Boolean(fieldError(key))} className={wide ? "sm:col-span-2" : ""}>
           <FieldLabel htmlFor={key}>{label}{key === "name" || key === "salePrice" ? " *" : ""}</FieldLabel>
-          {key === "description" ? <Textarea id={key} name={key} aria-invalid={Boolean(errors[key]) || undefined} aria-describedby={errors[key] ? `${key}-error` : undefined} value={values[key]} onChange={(event) => setValues({ ...values, [key]: event.target.value })} maxLength={5000} rows={4} /> :
-            <Input id={key} name={key} aria-invalid={Boolean(errors[key]) || undefined} aria-describedby={errors[key] ? `${key}-error` : undefined} value={values[key]} onChange={(event) => setValues({ ...values, [key]: event.target.value })} type={key === "salePrice" || key === "purchasePrice" || key === "initialStock" ? "number" : "text"} inputMode={key === "initialStock" ? "numeric" : key === "salePrice" || key === "purchasePrice" ? "decimal" : undefined} step={key === "initialStock" ? "1" : key === "salePrice" || key === "purchasePrice" ? "0.01" : undefined} min={key === "salePrice" ? "0.01" : key === "purchasePrice" || key === "initialStock" ? "0" : undefined} maxLength={key === "name" ? 200 : key === "sku" ? 100 : undefined} />}
-          {errors[key] && <FieldError id={`${key}-error`}>{errors[key]}</FieldError>}
+          {key === "description" ? <Textarea id={key} name={key} aria-invalid={Boolean(fieldError(key)) || undefined} aria-describedby={fieldError(key) ? `${key}-error` : undefined} value={values[key]} onChange={(event) => setValues({ ...values, [key]: event.target.value })} maxLength={5000} rows={4} /> :
+            <Input ref={key === "salePrice" ? salePriceField : undefined} id={key} name={key} aria-invalid={Boolean(fieldError(key)) || undefined} aria-describedby={fieldError(key) ? `${key}-error` : undefined} value={values[key]} onChange={(event) => setValues({ ...values, [key]: event.target.value })} type={key === "salePrice" || key === "purchasePrice" || key === "initialStock" ? "number" : "text"} inputMode={key === "initialStock" ? "numeric" : key === "salePrice" || key === "purchasePrice" ? "decimal" : undefined} step={key === "initialStock" ? "1" : key === "salePrice" || key === "purchasePrice" ? "0.01" : undefined} min={key === "salePrice" ? "0.01" : key === "purchasePrice" || key === "initialStock" ? "0" : undefined} maxLength={key === "name" ? 200 : key === "sku" ? 100 : undefined} />}
+          {fieldError(key) && <FieldError id={`${key}-error`}>{fieldError(key)}</FieldError>}
+          {key === "salePrice" && <VolumePricesField tiers={tiers} salePrice={salePrice} currency={currency} review={mark?.count} onChange={setTiers} />}
           </Field>
         </Fragment>;
       })}
@@ -143,13 +190,14 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
         <p id="stock-help" className="text-sm text-muted-foreground">{saved ? t("productEditor.stockSumActive") : t("productEditor.stockSum")}</p>
       </Field>}
       </section>
-      <VariantsCard draft={draft} setDraft={setDraft} variantHref={variantHref} currency={currency} originalNames={originalNames} targets={targets} commitOption={commitOption} onEditingChange={setEditingKind}
+      <VariantsCard draft={draft} setDraft={setDraft} variantHref={variantHref} currency={currency} originalNames={originalNames} targets={targets} tableMarks={tableMarks} focusMarks={stops} onBulkPrice={() => setBulkPriced(true)} commitOption={commitOption} onEditingChange={setEditingKind}
         onClearOptions={() => setDraft((current) => clearOptions(current))} />
       </div>
       <aside className="grid gap-5 lg:col-start-2 lg:row-start-2">
       <ProductPhotosField photos={photos} error={errors.photos ?? (photosUnusable ? t("productPhotos.unusableField") : undefined)} />
       </aside>
     </div>
+    {(localMark || markedCells > 0) && <Alert variant="destructive"><AlertDescription>{t("volumePrices.reviewFields", { count: localMark ? 1 : markedCells })}</AlertDescription></Alert>}
     {reviewed > 0 && <Alert variant="destructive"><AlertDescription>{t("productEditor.reviewVariants", { count: reviewed })}</AlertDescription></Alert>}
     {errors.form && <Alert variant="destructive"><AlertDescription>{errors.form}</AlertDescription></Alert>}
     <div className="flex flex-wrap gap-3 border-t border-border pt-5">

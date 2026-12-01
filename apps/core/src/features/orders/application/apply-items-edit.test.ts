@@ -6,6 +6,7 @@ import type { CompanyId, OrderId, OrderItem, OrderItemId, PositiveInteger, UserI
 import type { OrderLineQuantity, OrderLineRequest } from "@core/src/features/orders/domain/order-edit";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import type { VariantPricing } from "@shared/volume-prices";
 import { planItemsEdit, settleEditStock, writeItemsEdit, type ItemsEditRecords } from "@core/src/features/orders/application/apply-items-edit";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -20,8 +21,9 @@ const order = (items: readonly OrderItem[], overrides: Partial<OrderAggregate> =
   itemsTotal: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), deliveryCost: money(0), deliveryCharge: money(0),
   total: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), ...overrides });
 const line = (n: number, quantity: number): OrderLineRequest => ({ variantId: variantOf(n), quantity: quantity as OrderLineQuantity });
-const sellable = (n: number): SellableVariant => ({ variantId: variantOf(n), productName: `P${n}`, variantAttributes: {}, sku: null, unitPrice: money(10), available: 9 });
-const planDeps = () => ({ findSellableVariants: vi.fn(async () => ok([sellable(3), sellable(4), sellable(9)])), newItemId: () => id(900) as OrderItemId });
+const sellable = (n: number): SellableVariant => ({ variantId: variantOf(n), productName: `P${n}`, variantAttributes: {}, sku: null, unitPrice: money(10), available: 9, volumePrices: [] });
+const planDeps = () => ({ findSellableVariants: vi.fn(async () => ok([sellable(3), sellable(4), sellable(9)])),
+  findVariantPricing: vi.fn(async (ids: readonly VariantId[]) => ok<ReadonlyMap<VariantId, VariantPricing>>(new Map(ids.map((variantId) => [variantId, { salePrice: money(10), volumePrices: [{ minQuantity: 10, unitPrice: money(8) }] }])))), newItemId: () => id(900) as OrderItemId });
 
 test("plans an edit reading the deducted units of the deleted lines and writing nothing", async () => {
   const stored = order([item(3, 2, 2), item(4, 1, 1)], { stockDeducted: true, stockDeductedAt: at });
@@ -113,4 +115,22 @@ test("publishes nothing for a delivery-only edit of a deducted order and describ
   const result = await settleEditStock(stored, stored, { items: false, delivery: true }, [], deps);
   expect(deps.publishStockEvent).not.toHaveBeenCalled();
   expect(result).toMatchObject({ success: true, data: { outcome: null } });
+});
+
+test("reads pricing only when some kept line is lowered", async () => {
+  const stored = order([item(3, 2), item(4, 12)]);
+  const untouched = planDeps();
+  await planItemsEdit(stored, [line(3, 3), line(4, 12), line(9, 1)], untouched);
+  expect(untouched.findVariantPricing).not.toHaveBeenCalled();
+  const lowered = planDeps();
+  const planned = await planItemsEdit(stored, [line(3, 2), line(4, 5)], lowered);
+  expect(lowered.findVariantPricing).toHaveBeenCalledTimes(1);
+  expect(lowered.findVariantPricing).toHaveBeenCalledWith([variantOf(4)]);
+  expect(lowered.findSellableVariants).not.toHaveBeenCalled();
+  expect(planned).toMatchObject({ success: true, data: { changes: { updated: [{ id: id(4), unitPrice: money(10), quantity: 5 }] }, repricedLines: 0 } });
+});
+
+test("a failing pricing read fails the plan", async () => {
+  const deps = { ...planDeps(), findVariantPricing: vi.fn(async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "down" })) };
+  expect(await planItemsEdit(order([item(3, 5)]), [line(3, 2)], deps)).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
 });

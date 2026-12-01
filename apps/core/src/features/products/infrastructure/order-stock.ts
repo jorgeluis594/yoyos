@@ -2,7 +2,9 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { Prisma } from "@prisma/client";
 import { catalogResultLimit } from "@shared/catalog-search";
 import { err, ok } from "@shared/functional";
-import { isCurrency } from "@shared/money";
+import { z } from "zod";
+import { isCurrency, type Currency } from "@shared/money";
+import type { VariantPricing, VolumePrice } from "@shared/volume-prices";
 import { prisma, requireActiveTransaction, getCompanyId, withinReadSnapshot } from "@core/src/shared/infrastructure/persistance";
 import { persistenceFailureResult, transactionEndingOrThrow } from "@core/src/shared/infrastructure/persistence-error";
 import type { ContainedFailure, TransactionEndingError } from "@core/src/shared/application/contained-failure";
@@ -10,6 +12,7 @@ import type { Result } from "@shared/result";
 import { loadAttributesOfProducts, loadAttributesOfVariants, savedVariantOrder, type VariantAttributes } from "@core/src/features/products/infrastructure/variant-combinations";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { CatalogItem } from "@core/src/features/products/domain/image-identification";
+import { volumePriceRowSchema } from "@core/src/features/products/infrastructure/volume-price-row";
 
 function knownFailure(cause: unknown) {
   return cause instanceof Prisma.PrismaClientKnownRequestError || cause instanceof Prisma.PrismaClientUnknownRequestError || cause instanceof Prisma.PrismaClientInitializationError;
@@ -23,16 +26,28 @@ function toCatalogItem(row: SellableRow, attributes: VariantAttributes): Catalog
     unitPrice: { amount: row.salePrice.toNumber(), currency: row.product.currency } };
 }
 
-type SellableVariant = CatalogItem & Readonly<{ productId: string; primaryImageId: string | null; available: number }>;
+/** The products-side row of the sale reads only: the reading, QR and pending item types stay free of tiers. */
+export type SaleVariant = CatalogItem & Readonly<{ productId: string; primaryImageId: string | null; available: number; volumePrices: readonly VolumePrice[] }>;
+
+/** Stored tiers of one variant as money of the product's currency; an invalid stored tier makes the whole read INVALID_STORED_DATA. */
+function toVolumePrices(variantId: string, tiers: readonly Readonly<{ minQuantity: number; unitPrice: Prisma.Decimal }>[], currency: Currency): readonly VolumePrice[] | null {
+  const prices: VolumePrice[] = [];
+  for (const tier of tiers) {
+    const parsed = volumePriceRowSchema.safeParse({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice.toNumber() });
+    if (!parsed.success) { log.error({ event: "invalid_stored_volume_price", variantId, stage: "sale_read" }, "invalid_stored_volume_price"); return null; }
+    prices.push({ minQuantity: parsed.data.minQuantity, unitPrice: { amount: parsed.data.unitPrice, currency } });
+  }
+  return prices;
+}
 
 /** Active variants of active products with their current stock, read without lock: nothing is reserved. `product` narrows which products qualify. */
 async function readSaleVariants(ids: readonly string[], product: Prisma.ProductWhereInput) {
   try {
     const { rows, attributes } = await withinReadSnapshot(async () => {
-      const rows = await prisma.productVariant.findMany({ where: { id: { in: [...ids] }, status: "active", product }, include: { product: { include: { photos: { where: { position: 0 }, select: { imageId: true } } } }, stock: true } });
+      const rows = await prisma.productVariant.findMany({ where: { id: { in: [...ids] }, status: "active", product }, include: { product: { include: { photos: { where: { position: 0 }, select: { imageId: true } } } }, stock: true, volumePrices: { orderBy: { minQuantity: "asc" } } } });
       return { rows, attributes: await loadAttributesOfVariants(rows.map((row) => row.id)) };
     });
-    const items: SellableVariant[] = [];
+    const items: SaleVariant[] = [];
     for (const row of rows) {
       const item = toCatalogItem(row, attributes);
       const stock = row.stock?.quantity ?? 0n;
@@ -40,9 +55,11 @@ async function readSaleVariants(ids: readonly string[], product: Prisma.ProductW
         log.error({ event: "invalid_stored_sale_variant", variantId: row.id }, "invalid_stored_sale_variant");
         return err({ code: "INVALID_STORED_DATA" as const, message: "Unable to read catalog" });
       }
-      items.push({ ...item, productId: row.productId, primaryImageId: row.product.photos[0]?.imageId ?? null, available: stock > 99n ? 99 : Number(stock) });
+      const volumePrices = toVolumePrices(row.id, row.volumePrices, item.unitPrice.currency);
+      if (!volumePrices) return err({ code: "INVALID_STORED_DATA" as const, message: "Unable to read catalog" });
+      items.push({ ...item, productId: row.productId, primaryImageId: row.product.photos[0]?.imageId ?? null, available: stock > 99n ? 99 : Number(stock), volumePrices });
     }
-    return ok<readonly SellableVariant[]>(items);
+    return ok<readonly SaleVariant[]>(items);
   } catch (cause) {
     if (!knownFailure(cause)) throw cause;
     log.error({ event: "unable_to_read_sale_variants", err: cause }, "unable_to_read_sale_variants");
@@ -166,7 +183,7 @@ export async function searchSaleCatalog(search: string, variantIds?: readonly st
         ? {}
         : { name: { contains: search.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" as const } }) },
         orderBy: { name: "asc" }, ...(variantIds ? {} : { take: catalogResultLimit }),
-        include: { variants: { where: variantFilter, include: { stock: true } } } });
+        include: { variants: { where: variantFilter, include: { stock: true, volumePrices: { orderBy: { minQuantity: "asc" } } } } } });
       const productIds = rows.map((row) => row.id);
       const bySavedOrder = await savedVariantOrder(productIds);
       return { rows: rows.map((row) => ({ ...row, variants: [...row.variants].sort(bySavedOrder) })), attributes: await loadAttributesOfProducts(productIds, true) };
@@ -175,9 +192,16 @@ export async function searchSaleCatalog(search: string, variantIds?: readonly st
       log.error({ event: "invalid_stored_sale_catalog" }, "invalid_stored_sale_catalog");
       return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read catalog" });
     }
+    const invalidTier = rows.flatMap((row) => row.variants).find((variant) => variant.volumePrices.some((tier) =>
+      !volumePriceRowSchema.safeParse({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice.toNumber() }).success));
+    if (invalidTier) {
+      log.error({ event: "invalid_stored_volume_price", variantId: invalidTier.id, stage: "sale_catalog" }, "invalid_stored_volume_price");
+      return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read catalog" });
+    }
     return ok(rows.map((row) => ({ id: row.id, name: row.name, currency: row.currency,
       variants: row.variants.map((variant) => ({ id: variant.id, attributes: { ...attributes.get(variant.id) }, sku: variant.sku,
-        price: variant.salePrice.toNumber(), stock: Number(variant.stock!.quantity) })) })));
+        price: variant.salePrice.toNumber(), stock: Number(variant.stock!.quantity),
+        volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice.toNumber() })) })) })));
   } catch (cause) {
     if (!knownFailure(cause)) throw cause;
     log.error({ event: "unable_to_search_sale_catalog", err: cause }, "unable_to_search_sale_catalog");
@@ -194,5 +218,40 @@ export async function findProductIdsOfVariants(variantIds: readonly VariantId[])
     if (!knownFailure(cause)) throw cause;
     log.error({ event: "unable_to_read_product_ids_of_variants", err: cause }, "unable_to_read_product_ids_of_variants");
     return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read catalog" });
+  }
+}
+
+const pricingRowSchema = z.strictObject({ variantId: z.uuid(), currency: z.string(), salePrice: z.instanceof(Prisma.Decimal), tiers: z.array(volumePriceRowSchema).nullable() });
+export type VariantPricingError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
+
+/**
+ * Sale price and tiers of these variants in one raw statement, any variant and product status, scoped by the caller's tenant (RLS):
+ * a variant of another company or a missing one is absent. The filter is plain uuid equality, so it stays an index condition.
+ */
+export async function findVariantPricing(ids: readonly VariantId[]): Promise<Result<ReadonlyMap<VariantId, VariantPricing>, VariantPricingError>> {
+  try {
+    const rows = await withinReadSnapshot(() => prisma.$queryRaw<unknown[]>(Prisma.sql`SELECT v.id AS "variantId", p.currency AS currency, v."salePrice" AS "salePrice",
+      json_agg(json_build_object('minQuantity', t."minQuantity", 'unitPrice', t."unitPrice") ORDER BY t."minQuantity") FILTER (WHERE t."variantId" IS NOT NULL) AS tiers
+      FROM "ProductVariant" v
+      JOIN "Product" p ON (p."companyId", p.id) = (v."companyId", v."productId")
+      LEFT JOIN "ProductVariantVolumePrice" t ON (t."companyId", t."variantId") = (v."companyId", v.id)
+      WHERE v.id = ANY(${[...ids]}::uuid[])
+      GROUP BY v.id, p.currency, v."salePrice"`));
+    const pricing = new Map<VariantId, VariantPricing>();
+    for (const raw of rows) {
+      const row = pricingRowSchema.safeParse(raw);
+      if (!row.success || !isCurrency(row.data.currency)) {
+        log.error({ event: "invalid_stored_volume_price", variantId: (raw as { variantId?: unknown }).variantId, stage: "variant_pricing" }, "invalid_stored_volume_price");
+        return err({ code: "INVALID_STORED_DATA" as const, message: "Unable to read pricing" });
+      }
+      const currency = row.data.currency;
+      pricing.set(row.data.variantId as VariantId, { salePrice: { amount: row.data.salePrice.toNumber(), currency },
+        volumePrices: (row.data.tiers ?? []).map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: { amount: tier.unitPrice, currency } })) });
+    }
+    return ok<ReadonlyMap<VariantId, VariantPricing>>(pricing);
+  } catch (cause) {
+    if (!knownFailure(cause)) throw cause;
+    log.error({ event: "unable_to_read_variant_pricing", errorCode: "PERSISTENCE_UNAVAILABLE", variantCount: ids.length, err: cause }, "unable_to_read_variant_pricing");
+    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read pricing" });
   }
 }

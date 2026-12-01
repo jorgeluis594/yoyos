@@ -7,7 +7,7 @@ import type { CopyCount } from "@mobile/features/printing/domain/printing";
 
 const productId = "product" as ProductId;
 const product: Product = { id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, hidden: false, options: [], variants: [
-  { id: "small" as VariantId, qrCode: "small-qr" as VariantQrCode, sku: "CAM-S", combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", hasOrders: false },
+  { id: "small" as VariantId, qrCode: "small-qr" as VariantQrCode, sku: "CAM-S", combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false },
 ] };
 const execution = { isSessionCurrent: () => true, onStage: () => {} };
 const copies = 2 as CopyCount;

@@ -31,6 +31,7 @@ const mockDeliver = jest.fn();
 const mockCancel = jest.fn();
 const mockUpdateShipping = jest.fn();
 const mockEditItems = jest.fn();
+const mockFindPrices = jest.fn();
 const mockCheckCancellation = jest.fn();
 let mockUserId = "seller";
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
@@ -46,7 +47,7 @@ const initialOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43
     productName: "Camisa", variantAttributes: { Talla: "M" }, sku: null, quantity: 1,
     unitPrice: { amount: 12, currency: "PEN" }, subtotal: { amount: 12, currency: "PEN" }, mentionedPrice: null }] };
 let mockOrder = initialOrder;
-beforeEach(() => { mockEditItems.mockReset(); mockUserId = "seller"; mockCancel.mockReset(); mockCheckCancellation.mockReset(); mockOrder = initialOrder; mockNotice = null; mockCountry = "PE"; mockPush.mockReset(); mockLoadFailed = false; mockLoads = 0; mockNoticeAt = null; mockStopArrivals.mockReset(); mockEnableCheckout.mockReset(); mockEnableCheckout.mockResolvedValue({ success: true, data: { url: linkUrl } }); mockShip.mockReset(); mockDeliver.mockReset(); mockRegisterPayment.mockReset(); mockRejectPayment.mockReset(); mockVoidPayment.mockReset(); jest.mocked(Clipboard.setStringAsync).mockResolvedValue(true); });
+beforeEach(() => { mockEditItems.mockReset(); mockFindPrices.mockReset(); mockFindPrices.mockResolvedValue({ success: true, data: new Map() }); mockUserId = "seller"; mockCancel.mockReset(); mockCheckCancellation.mockReset(); mockOrder = initialOrder; mockNotice = null; mockCountry = "PE"; mockPush.mockReset(); mockLoadFailed = false; mockLoads = 0; mockNoticeAt = null; mockStopArrivals.mockReset(); mockEnableCheckout.mockReset(); mockEnableCheckout.mockResolvedValue({ success: true, data: { url: linkUrl } }); mockShip.mockReset(); mockDeliver.mockReset(); mockRegisterPayment.mockReset(); mockRejectPayment.mockReset(); mockVoidPayment.mockReset(); jest.mocked(Clipboard.setStringAsync).mockResolvedValue(true); });
 
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: (...args: unknown[]) => mockUsePreventRemove(...args) }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), push: mockPush }), useNavigation: () => ({ dispatch: mockDispatch }),
@@ -55,6 +56,7 @@ jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), push: moc
 jest.mock("@mobile/features/orders/composition", () => ({ orders: {
   updateOrderShipping: (...args: unknown[]) => mockUpdateShipping(...args),
   editOrderItems: (...args: unknown[]) => mockEditItems(...args),
+  findVariantPrices: (...args: unknown[]) => mockFindPrices(...args),
   cancelOrder: (...args: unknown[]) => mockCancel(...args),
   checkCancellation: (...args: unknown[]) => mockCheckCancellation(...args),
   ship: (...args: unknown[]) => mockShip(...args),
@@ -1565,4 +1567,61 @@ test("the detail badge reads «Pago parcial · falta S/ 60.00»", async () => {
   const screen = render(<OrderDetailScreen />);
   await screen.findByText("Total");
   expect(screen.getByLabelText(/^Pago parcial · falta S\/\s*60\.00$/)).toBeTruthy();
+});
+
+const pricingOf = (sale: number, tiers: [number, number][]) => ({ salePrice: money(sale), volumePrices: tiers.map(([minQuantity, price]) => ({ minQuantity, unitPrice: money(price) })) });
+const stepUp = (screen: Awaited<ReturnType<typeof startEditing>>, times: number) => { for (let i = 0; i < times; i++) fireEvent.press(screen.getByRole("button", { name: "Aumentar cantidad de Polo básico" })); };
+
+test("Editar productos estimates the tier price for a changed line and shows the estimate note", async () => {
+  mockFindPrices.mockResolvedValue({ success: true, data: new Map([[poloVariantId, pricingOf(30, [[10, 24]])]]) });
+  const screen = await startEditing();
+  await waitFor(() => expect(mockFindPrices).toHaveBeenCalledWith([poloVariantId, gorraVariantId]));
+  await act(async () => {});
+  expect(screen.queryByText("El total final se calcula al guardar con los precios vigentes.")).toBeNull();
+  stepUp(screen, 9);
+  expect(screen.getByText(/12 × S\/\s?24\.00 = S\/\s?288\.00/)).toBeTruthy();
+  expect(screen.getByText("El total final se calcula al guardar con los precios vigentes.")).toBeTruthy();
+});
+
+test("a line of a variant without tiers changed from 3 to 4 keeps its stored price in the estimate", async () => {
+  mockFindPrices.mockResolvedValue({ success: true, data: new Map([[poloVariantId, pricingOf(35, [])]]) });
+  const screen = await startEditing();
+  await act(async () => {});
+  stepUp(screen, 1);
+  expect(screen.getByText(/4 × S\/\s?30\.00 = S\/\s?120\.00/)).toBeTruthy();
+});
+
+test("a line lowered from 12 to 5 of an inactive variant with a 10 tier estimates the sale price", async () => {
+  mockOrder = { ...editableOrder(), items: [line(poloItemId, poloVariantId, "Polo básico", 12, 24), line(gorraItemId, gorraVariantId, "Gorra trucker", 1, 20)] };
+  mockFindPrices.mockResolvedValue({ success: true, data: new Map([[poloVariantId, pricingOf(30, [[10, 24]])]]) });
+  const screen = render(<OrderDetailScreen />);
+  fireEvent.press(await screen.findByRole("button", { name: "Editar productos" }));
+  await act(async () => {});
+  for (let i = 0; i < 7; i++) fireEvent.press(screen.getByRole("button", { name: "Disminuir cantidad de Polo básico" }));
+  expect(screen.getByText(/5 × S\/\s?30\.00 = S\/\s?150\.00/)).toBeTruthy();
+});
+
+test("a line whose tiers were removed keeps its stored price when lowered, and a failed prices read keeps stored prices", async () => {
+  mockOrder = { ...editableOrder(), items: [line(poloItemId, poloVariantId, "Polo básico", 12, 24), line(gorraItemId, gorraVariantId, "Gorra trucker", 1, 20)] };
+  mockFindPrices.mockResolvedValue({ success: false, error: { code: "SERVICE_UNAVAILABLE" } });
+  const screen = render(<OrderDetailScreen />);
+  fireEvent.press(await screen.findByRole("button", { name: "Editar productos" }));
+  await act(async () => {});
+  for (let i = 0; i < 7; i++) fireEvent.press(screen.getByRole("button", { name: "Disminuir cantidad de Polo básico" }));
+  expect(screen.getByText(/5 × S\/\s?24\.00 = S\/\s?120\.00/)).toBeTruthy();
+  mockEditItems.mockResolvedValue({ success: true, data: { order: { ...editableOrder(), items: [line(poloItemId, poloVariantId, "Polo básico", 5, 24), line(gorraItemId, gorraVariantId, "Gorra trucker", 1, 20)], itemsTotal: money(140), total: money(140) },
+    revisions: { items: savedRevision, customer: "C".repeat(43), delivery: "D".repeat(43) }, applied: ["items"], stockDue: null } });
+  fireEvent.press(screen.getByRole("button", { name: "Guardar cambios" }));
+  expect(await screen.findByText("Cambios guardados.")).toBeTruthy();
+});
+
+test("after saving, the notice names the stored total when it differs", async () => {
+  mockFindPrices.mockResolvedValue({ success: true, data: new Map([[poloVariantId, pricingOf(30, [[10, 24]])]]) });
+  const stored = { ...editableOrder(), items: [line(poloItemId, poloVariantId, "Polo básico", 12, 21), line(gorraItemId, gorraVariantId, "Gorra trucker", 1, 20)], itemsTotal: money(272), total: money(272) };
+  mockEditItems.mockResolvedValue({ success: true, data: { order: stored, revisions: { items: savedRevision, customer: "C".repeat(43), delivery: "D".repeat(43) }, applied: ["items"], stockDue: null } });
+  const screen = await startEditing();
+  await act(async () => {});
+  stepUp(screen, 9);
+  fireEvent.press(screen.getByRole("button", { name: "Guardar cambios" }));
+  expect(await screen.findByText("Cambios guardados. El total quedó en S/ 272.00 con los precios vigentes.")).toBeTruthy();
 });

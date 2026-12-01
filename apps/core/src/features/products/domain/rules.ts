@@ -1,12 +1,12 @@
 import type { Currency } from "@shared/money";
 import type { ValidationIssue } from "@core/src/features/products/domain/errors";
-import type { OptionId, OptionValueId, Product, ProductOption, VariantId } from "@core/src/features/products/domain/product";
+import type { RawVolumePrice, OptionId, OptionValueId, Product, ProductOption, VariantId } from "@core/src/features/products/domain/product";
 import { parseProductStructure, type RawOption } from "@core/src/features/products/domain/product-structure";
-import { createProductSchema, toValidationIssues, variantPatchSchema } from "@core/src/features/products/domain/validation";
+import { createProductSchema, toValidationIssues, usableSalePrice, variantPatchSchema, volumePriceIssues } from "@core/src/features/products/domain/validation";
 
-export type RawVariant = Readonly<{ values: readonly string[]; sku?: string | null; salePrice: number; purchasePrice?: number | null; initialStock?: number }>;
+export type RawVariant = Readonly<{ values: readonly string[]; sku?: string | null; salePrice: number; purchasePrice?: number | null; initialStock?: number; volumePrices?: readonly RawVolumePrice[] }>;
 export type RawProduct = Readonly<{ name: string; description?: string | null; currency: Currency; options: readonly RawOption[]; variants: readonly RawVariant[] }>;
-export type ValidVariant = Readonly<{ combination: Readonly<Record<OptionId, OptionValueId>>; sku?: string; salePrice: number; purchasePrice?: number; initialStock: number }>;
+export type ValidVariant = Readonly<{ combination: Readonly<Record<OptionId, OptionValueId>>; sku?: string; salePrice: number; purchasePrice?: number; initialStock: number; volumePrices: readonly RawVolumePrice[] }>;
 export type ValidProduct = Readonly<{ name: string; description?: string; currency: Currency; options: readonly ProductOption[]; variants: readonly [ValidVariant, ...ValidVariant[]] }>;
 export type RawUpdateVariant = Readonly<{ id: string; sku?: string | null; salePrice?: number; purchasePrice?: number | null }>;
 export type RawVariantPatch = Readonly<{ variants?: readonly RawUpdateVariant[] }>;
@@ -24,10 +24,13 @@ export function validateCreate(input: RawProduct): { readonly value?: ValidProdu
     options: Array.isArray(input.options) ? input.options : [],
     variants: Array.isArray(input.variants) ? input.variants.map((variant) => ({ values: Array.isArray(variant?.values) ? variant.values : [] })) : [],
   });
-  const issues = [...fields, ...structure.issues];
+  const tiers = Array.isArray(input.variants) ? input.variants.flatMap((variant, index) => variant?.volumePrices === undefined ? []
+    : volumePriceIssues(variant.volumePrices, usableSalePrice(variant.salePrice), { scope: "newVariant", index })) : [];
+  const issues = [...fields, ...tiers, ...structure.issues];
   if (issues.length || !result.success || !structure.value) return { issues };
   const variants = result.data.variants.map((variant, index): ValidVariant => ({
     combination: structure.value!.combinations[index], salePrice: variant.salePrice, initialStock: variant.initialStock,
+    volumePrices: [...input.variants[index].volumePrices ?? []].sort((a, b) => a.minQuantity - b.minQuantity),
     ...(variant.sku === undefined ? {} : { sku: variant.sku }),
     ...(variant.purchasePrice === undefined ? {} : { purchasePrice: variant.purchasePrice }),
   })) as [ValidVariant, ...ValidVariant[]];

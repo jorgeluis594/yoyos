@@ -8,13 +8,15 @@ import { undoMessageErrorSchema, undoMessageResponseSchema, type UndoMessageResp
 import { recordLinkActionRequestSchema, type RecordLinkActionRequest } from "@shared/contracts/order-link-actions";
 import { z } from "zod";
 import { createOrderSchema, listOrderAggregatesResponseSchema, listOrderAggregatesSchema, listOrdersResponseSchema, listOrdersSchema, orderAggregateSchema, orderApiErrorSchema,
-  orderCatalogSchema, setRatedOrderDeliverySchema, type SetRatedOrderDeliveryRequest, registerPaymentResponseSchema, registerPaymentSchema, type CreateRatedOrderRequest, type CreateOrderRequest, type UpdateOrderShippingRequest, updateOrderShippingSchema, type ListOrderAggregatesRequest, type ListOrdersRequest, type RegisterPaymentRequest,
+  orderCatalogSchema, variantPricesResponseSchema, setRatedOrderDeliverySchema, type SetRatedOrderDeliveryRequest, registerPaymentResponseSchema, registerPaymentSchema, type CreateRatedOrderRequest, type CreateOrderRequest, type UpdateOrderShippingRequest, updateOrderShippingSchema, type ListOrderAggregatesRequest, type ListOrdersRequest, type RegisterPaymentRequest,
   rejectPaymentSchema, type OrderAggregateResponse, type OrderApiError } from "@shared/contracts/orders";
 import { err, ok } from "@shared/functional";
 import { imageResponseSchema } from "@shared/contracts/images";
 import { dispatchSenderResponseSchema } from "@shared/contracts/dispatch-sender";
 import type { DispatchLabelSender } from "@shared/dispatch-label/types";
 import type { Result } from "@shared/result";
+import type { VariantPricing } from "@shared/volume-prices";
+import { maxOrderLines } from "@shared/orders-edit";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 
 import type { OrderRequestError, ReviewRequestError, UndoRequestError } from "@mobile/features/orders/application/order-operations";
@@ -312,6 +314,13 @@ export function createOrderApi(request: Request) {
       if (!z.array(z.uuid()).min(1).refine(values => new Set(values).size === values.length).safeParse(variantIds).success)
         return err({ code: "INVALID_INPUT", message: "Invalid catalog variant IDs" });
       return response(await request(`/api/orders/catalog?${new URLSearchParams({ variantIds: variantIds.join(",") })}`), orderCatalogSchema, "catalog");
+    },
+    /** What the variants cost now (any status), for the estimates of the edit screens. Variants the company does not have are absent. */
+    findVariantPrices: async (variantIds: readonly string[]): Promise<Result<ReadonlyMap<string, VariantPricing>, OrderRequestError>> => {
+      if (!z.array(z.uuid()).min(1).max(maxOrderLines).refine(values => new Set(values).size === values.length).safeParse(variantIds).success)
+        return err({ code: "INVALID_INPUT", message: "Invalid variant IDs" });
+      const found = await response(await request(`/api/orders/variant-prices?${new URLSearchParams({ variantIds: variantIds.join(",") })}`), variantPricesResponseSchema, "catalog");
+      return found.success ? ok(new Map(found.data.map(({ variantId, salePrice, volumePrices }) => [variantId, { salePrice, volumePrices }]))) : found;
     },
     searchCatalog: async (search: string): Promise<Result<z.infer<typeof orderCatalogSchema>, OrderRequestError>> =>
       response(await request(`/api/orders/catalog?${new URLSearchParams({ search })}`), orderCatalogSchema, "catalog"),

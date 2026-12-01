@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { createDraft, orderedRows, rowLabel, type EditorDraft } from "@shared/product-variants";
 import { applyOptionBuffer, bufferChanged, bufferFromOption, newOptionBuffer, optionIssues, type OptionBuffer } from "@core/src/features/products/presentation/option-buffer";
 
-const base = { sku: null, salePrice: 39.9, purchasePrice: null, stock: 4 };
+const base = { sku: null, salePrice: 39.9, purchasePrice: null, stock: 4, volumePrices: [] };
 let counter = 0;
 const id = () => `00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`;
 const buffer = (name: string, texts: readonly string[], overrides: Partial<OptionBuffer> = {}): OptionBuffer =>

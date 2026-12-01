@@ -10,8 +10,8 @@ export type VariantActionCode =
   | "INVALID_INPUT" | "VALIDATION_ERROR" | "DUPLICATE_SKU" | "PRODUCT_WITHOUT_OPTIONS"
   | "VARIANT_HAS_ORDERS" | "VARIANT_HAS_STOCK" | "LAST_VARIANT" | "PRODUCT_NOT_FOUND" | "VARIANT_NOT_FOUND";
 /** What a screen reads from a refused action: the error code and, for rejected input, the issues by field. */
-export type VariantActionError = Readonly<{ code: VariantActionCode; message: string; issues?: readonly Readonly<{ field: string; reason: string }>[] }>;
-export type VariantPatch = Readonly<{ sku?: string | null; salePrice?: number; purchasePrice?: number | null; stock?: number }>;
+export type VariantActionError = Readonly<{ code: VariantActionCode; message: string; issues?: readonly Readonly<{ field: string; reason: string; tierIndex?: number; minQuantity?: number; minimum?: number }>[] }>;
+export type VariantPatch = Readonly<{ sku?: string | null; salePrice?: number; purchasePrice?: number | null; stock?: number; volumePrices?: Readonly<{ minQuantity: number; unitPrice: number }>[] }>;
 type Answer = Promise<Result<Product, VariantActionError>>;
 
 export type VariantApi = Readonly<{

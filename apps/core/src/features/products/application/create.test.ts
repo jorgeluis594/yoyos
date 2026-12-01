@@ -106,7 +106,7 @@ describe("create product", () => {
     expect(context.stored?.variants[0].id).toBe("00000000-0000-4000-8000-000000000002");
     expect(context.stored?.variants[0].qrCode).toBe("00000000-0000-4000-8000-000000000003");
     expect(context.stored?.qrCode).toBe("00000000-0000-4000-8000-000000000004");
-    expect(context.created).toEqual([{ productId: context.stored?.id, optionCount: 0, variantCount: 1, photoCount: 0, hidden: false }]);
+    expect(context.created).toEqual([{ productId: context.stored?.id, optionCount: 0, variantCount: 1, photoCount: 0, hidden: false, volumePriceVariants: 0 }]);
   });
 
   test("creates Talla and Color combinations in saved order without the unused S / Azul", async () => {
@@ -121,7 +121,7 @@ describe("create product", () => {
     expect(context.stored?.variants.map((variant) => Object.values(variant.combination))).toEqual(combos);
     expect(new Set(context.stored?.variants.map((variant) => variant.qrCode)).size).toBe(5);
     expect(context.stored?.variants.every((variant) => variant.status === "active" && variant.stock.quantity === 2)).toBe(true);
-    expect(context.created).toEqual([{ productId: context.stored?.id, optionCount: 2, variantCount: 5, photoCount: 0, hidden: false }]);
+    expect(context.created).toEqual([{ productId: context.stored?.id, optionCount: 2, variantCount: 5, photoCount: 0, hidden: false, volumePriceVariants: 0 }]);
   });
 
   test("a create whose variants never use Azul stores Color without Azul", async () => {
@@ -301,5 +301,39 @@ describe("create product visibility", () => {
     const visible = setup();
     await createProduct(base, access, visible.deps);
     expect(visible.stored?.hidden).toBe(false);
+  });
+});
+
+describe("create product volume prices", () => {
+  const tiers = [{ minQuantity: 50, unitPrice: 6 }, { minQuantity: 10, unitPrice: 8 }];
+
+  test("creates every variant's tiers with the product", async () => {
+    const context = setup();
+    const result = await createProduct({ ...base, options: [{ id: "o-1", name: "Talla", values: [{ id: "v-1", name: "S" }, { id: "v-2", name: "M" }, { id: "v-3", name: "L" }] }],
+      variants: [row({ values: ["v-1"], volumePrices: tiers }), row({ values: ["v-2"], volumePrices: tiers }), row({ values: ["v-3"] })] }, access, context.deps);
+    expect(result.success).toBe(true);
+    const variants = context.stored?.variants ?? [];
+    expect(variants.map((variant) => variant.volumePrices)).toEqual([
+      [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }, { minQuantity: 50, unitPrice: { amount: 6, currency: "PEN" } }],
+      [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }, { minQuantity: 50, unitPrice: { amount: 6, currency: "PEN" } }],
+      [],
+    ]);
+    expect(context.created).toEqual([expect.objectContaining({ volumePriceVariants: 2 })]);
+  });
+
+  test("reports each invalid tier on its new variant and writes nothing", async () => {
+    const context = setup();
+    const result = await createProduct({ ...base, variants: [row({ volumePrices: [{ minQuantity: 10, unitPrice: 20 }, { minQuantity: 10, unitPrice: 5 }] })] }, access, context.deps);
+    expect(result).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", issues: [
+      expect.objectContaining({ scope: "newVariant", index: 0, field: "volumePrices", tierIndex: 0, reason: "NOT_BELOW_SALE_PRICE" }),
+      expect.objectContaining({ scope: "newVariant", index: 0, field: "volumePrices", tierIndex: 1, reason: "DUPLICATE_MIN_QUANTITY" })] } });
+    expect(context.writes).toBe(0);
+  });
+
+  test("a variant without tiers or with an empty list is created with none", async () => {
+    const context = setup();
+    await createProduct({ ...base, variants: [row({ volumePrices: [] })] }, access, context.deps);
+    expect(context.stored?.variants[0].volumePrices).toEqual([]);
+    expect(context.created).toEqual([expect.objectContaining({ volumePriceVariants: 0 })]);
   });
 });

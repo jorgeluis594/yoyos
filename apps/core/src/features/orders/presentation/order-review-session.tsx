@@ -97,7 +97,9 @@ export function useOrderReviewSession(given: ReviewViewProps | undefined, savedO
     if (result.kind === "confirmed") {
       setRevealed(true);
       const total = money(result.total.amount, result.total.currency);
-      setStatusLine(result.changedMeanwhile.length > 0 ? meanwhileText(result.changedMeanwhile, total, t) : null);
+      // With changes that arrived meanwhile the summary already ends with the stored total; otherwise a stored total other than the one shown is named.
+      const differs = result.total.currency === result.shownTotal.currency && result.total.amount !== result.shownTotal.amount;
+      setStatusLine(result.changedMeanwhile.length > 0 ? meanwhileText(result.changedMeanwhile, total, t) : differs ? t("orderReview.storedTotal", { total }) : null);
       props?.onChanged();
     }
     focusOn(current.opener);

@@ -1,4 +1,5 @@
 import type { Currency, Money } from "@shared/money";
+import type { VolumePrice } from "@shared/volume-prices";
 
 export type ProductId = string & { readonly __brand: "ProductId" };
 export type VariantId = string & { readonly __brand: "VariantId" };
@@ -15,12 +16,16 @@ export type VariantStatus = "active" | "inactive";
 export type ProductOptionValue = Readonly<{ id: OptionValueId; name: OptionText }>;
 export type ProductOption = Readonly<{ id: OptionId; name: OptionText; values: readonly [ProductOptionValue, ...ProductOptionValue[]] }>;
 export type ProductStock = Readonly<{ variantId: VariantId; quantity: number }>;
+/** A tier as the request sends it; core checks it with shared/volume-prices.ts when it starts writing tiers. */
+export type RawVolumePrice = Readonly<{ minQuantity: number; unitPrice: number }>;
 export type ProductVariant = Readonly<{
   id: VariantId;
   productId: ProductId;
   combination: Readonly<Record<OptionId, OptionValueId>>;
   sku?: string;
   salePrice: Money;
+  /** Sorted by minimum quantity; at most volumePriceLimits.maxTiers, all in the product's currency. */
+  volumePrices: readonly VolumePrice[];
   purchasePrice?: Money;
   qrCode: string;
   status: VariantStatus;

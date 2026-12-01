@@ -12,7 +12,7 @@ const [black, beige, red] = [id(3), id(4), id(5)] as VariantId[];
 const input: CreateCatalogOrderInput = { id: id(2) as OrderId, lines: [
   { variantId: black, quantity: 3 as CartQuantity }, { variantId: beige, quantity: 1 as CartQuantity }] };
 const variant = (variantId: VariantId, amount: number, available: number): SellableVariant => ({ variantId, productName: "Polo básico",
-  variantAttributes: { Talla: "M" }, sku: "SKU-1", unitPrice: { amount, currency: "PEN" }, available });
+  variantAttributes: { Talla: "M" }, sku: "SKU-1", unitPrice: { amount, currency: "PEN" }, available, volumePrices: [] });
 
 function dependencies(variants: readonly SellableVariant[] = [variant(black, 45, 3), variant(beige, 39.9, 10)]) {
   const saveCatalogOrder = vi.fn<CreateCatalogOrderDependencies["saveCatalogOrder"]>(async () => ok<null>(null));
@@ -88,4 +88,11 @@ test("rejects an id that belongs to an order not created by the catalog", async 
   expect(await createCatalogOrder(input, { companyId }, { ...deps,
     saveCatalogOrder: async () => err({ code: "ORDER_ID_CONFLICT" as const, message: "taken" }) }))
     .toMatchObject({ success: false, error: { code: "ORDER_ID_CONFLICT" } });
+});
+
+test("a catalog order line of 10 units takes the 10-unit tier price", async () => {
+  const tiered = { ...variant(black, 10, 99), volumePrices: [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" as const } }] };
+  const { deps } = dependencies([tiered, variant(beige, 39.9, 10)]);
+  const result = await createCatalogOrder({ ...input, lines: [{ variantId: black, quantity: 10 as CartQuantity }, { variantId: beige, quantity: 1 as CartQuantity }] }, { companyId }, deps);
+  expect(result).toMatchObject({ success: true, data: { items: [{ variantId: black, quantity: 10, unitPrice: { amount: 8 }, subtotal: { amount: 80 } }, { variantId: beige, unitPrice: { amount: 39.9 } }], total: { amount: 119.9 } } });
 });

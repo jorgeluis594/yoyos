@@ -13,7 +13,7 @@ import { updateVariant, type UpdateVariantInput } from "@core/src/features/produ
 import type { VariantActionDependencies, VariantActionName } from "@core/src/features/products/application/variant-action";
 import { findForeignOptionIds, findSkuOwners, productRepository } from "@core/src/features/products/infrastructure/repository";
 import { transactionFailureStage } from "@core/src/shared/infrastructure/persistence-error";
-import { applyCombinationChange, applyVariantDeletion, lockProduct, setVariantStatus, updateVariantFields, type VariantActionContext } from "@core/src/features/products/infrastructure/variant-repository";
+import { applyCombinationChange, applyVariantDeletion, lockProduct, replaceVariantVolumePrices, setVariantStatus, updateVariantFields, type VariantActionContext } from "@core/src/features/products/infrastructure/variant-repository";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { productEditing, productWriteTransactionOptions } from "@core/src/features/products/product-editing";
 
@@ -47,7 +47,7 @@ function base<Done extends object>(ids: Ids, action: VariantActionName, started:
     observe: {
       completed: (done) => afterTransactionCommit(() => announce(done, companyId, Math.round(performance.now() - started))),
       rejected: (event) => log.info({ event: "product_variant_action_rejected", companyId, productId: event.productId, variantId: event.variantId, action: event.action,
-        errorCode: event.errorCode, durationMs: Math.round(performance.now() - started) }, "product_variant_action_rejected"),
+        errorCode: event.errorCode, reasons: event.reasons, durationMs: Math.round(performance.now() - started) }, "product_variant_action_rejected"),
     },
   };
 }
@@ -81,6 +81,7 @@ export const productVariantActions = {
       findSkuOwners,
       setVariantStock: (stock) => setVariantStock(stock, access(), { writeStock }),
       updateVariantFields: (variantId, changes) => updateVariantFields(variantId, changes, context(ids, "update", started)),
+      replaceVolumePrices: (replace) => replaceVariantVolumePrices(ids.productId, replace, context(ids, "update", started)),
     }).then(withDetail);
   },
   changeCombination: (input: ChangeVariantCombinationInput) => {

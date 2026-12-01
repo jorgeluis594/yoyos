@@ -17,6 +17,8 @@ export type SeedVariant = Readonly<{
   stock?: number | bigint;
   status?: "active" | "inactive";
   qrCode?: string;
+  /** Tiers of the variant (minimum quantity and unit price), in any order. */
+  volumePrices?: readonly Readonly<{ minQuantity: number; unitPrice: number }>[];
 }>;
 export type SeedProduct = Readonly<{
   id?: string;
@@ -100,6 +102,9 @@ export async function seedProduct(input: SeedProduct = {}): Promise<SeededProduc
     await prisma.productVariant.createMany({ data: rows });
     await prisma.productStock.createMany({ data: variants.map((variant, index) => ({ variantId: variantIds[index], quantity: BigInt(variant.stock ?? 0) })) });
     if (links.length) await prisma.productVariantOptionValue.createMany({ data: links });
+    const tiers = variants.flatMap((variant, index) => (variant.volumePrices ?? []).map((tier) => ({
+      productId, variantId: variantIds[index], minQuantity: tier.minQuantity, unitPrice: decimal(tier.unitPrice) })));
+    if (tiers.length) await prisma.productVariantVolumePrice.createMany({ data: tiers });
     return ok(null);
   });
   if (!result.success) throw new Error("Unable to seed product");
@@ -109,6 +114,7 @@ export async function seedProduct(input: SeedProduct = {}): Promise<SeededProduc
 /** Removes every product of the current tenant with its stock, options and values. Orders that reference variants must be removed first. */
 export async function deleteSeededProducts(): Promise<void> {
   await prisma.productStock.deleteMany({});
+  await prisma.productVariantVolumePrice.deleteMany({});
   await prisma.productVariant.deleteMany({});
   await prisma.productOption.deleteMany({});
   await prisma.productPhoto.deleteMany({});

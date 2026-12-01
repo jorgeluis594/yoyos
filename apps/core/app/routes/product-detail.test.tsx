@@ -16,7 +16,7 @@ await i18n.use(initReactI18next).init({ lng: "es", resources });
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const product = (hidden: boolean): ProductDetailResponse["product"] => ({
   id: id(50), name: "Casaca jean", description: null, hidden, photos: [], currency: "PEN", qrCode: id(51), createdAt: "2026-10-26T00:00:00.000Z", updatedAt: "2026-10-26T00:00:00.000Z", structureVersion: 1,
-  options: [], variants: [{ id: id(60), combination: [], sku: null, salePrice: { amount: 10, currency: "PEN" }, purchasePrice: null, qrCode: id(70), status: "active", stock: 0, hasOrders: false }],
+  options: [], variants: [{ id: id(60), combination: [], sku: null, salePrice: { amount: 10, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: id(70), status: "active", stock: 0, hasOrders: false }],
 });
 
 let container: HTMLDivElement;

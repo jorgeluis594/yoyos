@@ -40,7 +40,7 @@ test("creating a hidden product opens its page with the switch on and no last-vi
   vi.spyOn(productEditing, "get").mockResolvedValue({ success: true, data: {} } as never);
   vi.spyOn(presenter, "toProductDetailResponse").mockReturnValue({ product: {
     id: createdId, name: "Muestra polo", description: null, hidden: true, photos: [], currency: "PEN", structureVersion: 1, updatedAt: "2026-10-31T00:00:00.000Z",
-    options: [], variants: [{ id: "00000000-0000-4000-8000-000000000003", combination: [], sku: null, salePrice: { amount: 10, currency: "PEN" }, purchasePrice: null, qrCode: "q", status: "active", stock: 0, hasOrders: false }],
+    options: [], variants: [{ id: "00000000-0000-4000-8000-000000000003", combination: [], sku: null, salePrice: { amount: 10, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: "q", status: "active", stock: 0, hasOrders: false }],
   } } as never);
   const router = createMemoryRouter([
     { path: "/es-PE/products/new", element: <ProductNew />, loader: () => ({ currency: "PEN", catalog: "/es-PE/products" }), action: (args: ActionFunctionArgs) => createAction({ ...args, context }) },

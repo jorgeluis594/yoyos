@@ -15,7 +15,7 @@ import { findOutcome, recordOutcome } from "@core/src/features/orders/infrastruc
 import { findChatMemory, findChatPendings, findChatPendingsForUpdate, saveChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
 import type { ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts/infrastructure/contact-repository";
-import { findProductIdsOfVariants, findSellableVariantsByQrCodes } from "@core/src/features/products";
+import { findVariantPricing, findProductIdsOfVariants, findSellableVariantsByQrCodes } from "@core/src/features/products";
 import { products } from "@core/src/features/products/composition";
 import { loadReadingContext, orders, saveChatItemChanges } from "@core/src/features/orders/composition";
 import { buildMessageTrace } from "@core/src/features/orders/application/reader/build-message-trace";
@@ -88,6 +88,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
         uploadedByUserId: row.uploadedByUserId as UserId, imageId: row.imageId as ImageId | null, text: row.text, caption: row.caption, sentAt: row.sentAt, receivedAt: row.receivedAt } satisfies ChatSourceMessage);
     },
     findChatOrderTarget: (chatId) => findChatOrderTarget(chatId, findProductIdsOfVariants),
+    findVariantPricing,
     findChatOrdersOpenedSince,
     findChatPendings,
     findChatPendingsForUpdate,
@@ -410,5 +411,21 @@ test("confirming a review with corrections on a deducted order settles the stock
     expect((await inTenant(f, () => prisma.order.findUniqueOrThrow({ where: { id: waiting } }))).stockDeducted).toBe(true);
     const items = await inTenant(f, () => prisma.orderItem.findMany({ where: { orderId: order.id } }));
     expect(items.map((item) => [item.variantId, Number(item.stockDeductedQuantity)])).toEqual([[kept, 1]]);
+  } finally { await f.cleanup(); }
+});
+
+test("a review correction from 3 to 12 stores 8.00 and answers the stored total", async () => {
+  const f = await fixture();
+  try {
+    await inTenant(f, () => prisma.productVariantVolumePrice.create({ data: { productId: f.productId, variantId: f.variantIds[0]!, minQuantity: 10, unitPrice: 8 } }));
+    const order = await orderWithDoubtfulItem(f);
+    const review = await load(f, order.id);
+    const item = itemOf(order, f.variantIds[0]!);
+    const raised = await confirm(f, review, order.id, { corrections: [{ itemId: item.id as OrderItemId, quantity: 12 as OrderLineQuantity }] });
+    expect(raised).toMatchObject({ success: true, data: { total: { amount: 96 + 20 }, repricedLines: 1 } });
+    const [stored] = await chatOrders(f);
+    expect(Number(itemOf(stored!, f.variantIds[0]!).unitPrice)).toBe(8);
+    expect(Number(itemOf(stored!, f.variantIds[0]!).subtotal)).toBe(96);
+    expect(Number(stored!.total)).toBe(116);
   } finally { await f.cleanup(); }
 });

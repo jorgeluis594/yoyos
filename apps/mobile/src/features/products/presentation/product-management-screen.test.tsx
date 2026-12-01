@@ -21,7 +21,7 @@ const mockUpload = jest.fn();
 const productId = "00000000-0000-4000-8000-000000000001";
 const product = {
   id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, hidden: false, options: [],
-  variants: [{ id: "variant-1", qrCode: "qr-1", combination: [], sku: "CAM-1", salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", hasOrders: false }],
+  variants: [{ id: "variant-1", qrCode: "qr-1", combination: [], sku: "CAM-1", salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false }],
 };
 
 let mockOnline = true;
@@ -81,8 +81,8 @@ test("an explicit variant prints saved data and copies while saving the draft do
       createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", structureVersion: 1,
       options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo" }, { id: blueId, name: "Azul" }] }],
       variants: [
-        { id: firstId, combination: [{ optionId: colorId, valueId: redId }], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, qrCode: "00000000-0000-4000-8000-000000000004", status: "active", stock: 1, hasOrders: false },
-        { id: secondId, combination: [{ optionId: colorId, valueId: blueId }], sku: "AZUL-1", salePrice: { amount: 22, currency: "PEN" }, purchasePrice: null, qrCode: secondQr, status: "active", stock: 2, hasOrders: false },
+        { id: firstId, combination: [{ optionId: colorId, valueId: redId }], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: "00000000-0000-4000-8000-000000000004", status: "active", stock: 1, hasOrders: false },
+        { id: secondId, combination: [{ optionId: colorId, valueId: blueId }], sku: "AZUL-1", salePrice: { amount: 22, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: secondQr, status: "active", stock: 2, hasOrders: false },
       ],
     } });
   });
@@ -458,4 +458,55 @@ test("a published variant answer keeps a pending product rename and the editor d
   act(() => editor.publish({ ...product, structureVersion: 2 } as never));
   expect(screen.getByLabelText("Nombre *").props.value).toBe("Camisa editada");
   expect(editor.draft).toBe(draft);
+});
+
+// Volume prices of a saved product without options (T8)
+const withTiers = { ...product, variants: [{ ...product.variants[0], volumePrices: [{ minQuantity: 10, unitPrice: { amount: 15, currency: "PEN" } }, { minQuantity: 50, unitPrice: { amount: 12, currency: "PEN" } }] }] };
+
+test("a saved product without options shows its tiers on the link and opens the screen on its variant with the typed price", async () => {
+  mockLoadProduct.mockResolvedValue(ok(withTiers));
+  renderScreen();
+  fireEvent.changeText(await screen.findByLabelText(/Precio de venta/), "25");
+  expect(screen.getByRole("link", { name: "Precios por volumen, 2 tramos" })).toBeTruthy();
+  fireEvent.press(screen.getByRole("link", { name: "Precios por volumen, 2 tramos" }));
+  expect(mockPush).toHaveBeenCalledWith({ pathname: "/products/[productId]/volume-prices", params: { productId, target: expect.any(String), salePrice: "25" } });
+});
+
+test("saving with a sale price at or below a tier sends nothing and marks the price and the link", async () => {
+  mockLoadProduct.mockResolvedValue(ok(withTiers));
+  renderScreen();
+  fireEvent.changeText(await screen.findByLabelText(/Precio de venta/), "15");
+  await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
+  expect(mockSaveProduct).not.toHaveBeenCalled();
+  expect(screen.getByText("Debe ser mayor que el precio desde 10 unidades (S/ 15.00).")).toBeTruthy();
+  expect(screen.getByText("Precios por volumen · revisa 1 tramo")).toBeTruthy();
+});
+
+test("changing only the tiers makes the product form dirty and the save sends them", async () => {
+  mockLoadProduct.mockResolvedValue(ok(product));
+  mockSaveProduct.mockResolvedValue(ok({ product, catalogEmptied: false }));
+  let editor!: ReturnType<typeof useProductEditor>;
+  const Capture = () => { editor = useProductEditor(); return null; };
+  render(<ProductEditorProvider><ProductManagementScreen /><Capture /></ProductEditorProvider>);
+  await screen.findByLabelText("Nombre *");
+  act(() => editor.setDraft({ ...editor.draft!, rows: editor.draft!.rows.map((row) => ({ ...row, volumePrices: [{ minQuantity: 10, unitPrice: 15 }] })) }));
+  expect(mockGuard).toHaveBeenLastCalledWith(true);
+  expect(screen.getByRole("link", { name: "Precios por volumen, 1 tramo" })).toBeTruthy();
+  await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
+  expect(mockSaveProduct.mock.calls[0][0].draft.rows[0].volumePrices).toEqual([{ minQuantity: 10, unitPrice: 15 }]);
+});
+
+test("opening the tiers keeps the review marks and new tiers on the variant clear them", async () => {
+  mockLoadProduct.mockResolvedValue(ok(withTiers));
+  let editor!: ReturnType<typeof useProductEditor>;
+  const Capture = () => { editor = useProductEditor(); return null; };
+  render(<ProductEditorProvider><ProductManagementScreen /><Capture /></ProductEditorProvider>);
+  fireEvent.changeText(await screen.findByLabelText(/Precio de venta/), "15");
+  await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
+  fireEvent.press(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" }));
+  expect(screen.getByText("Precios por volumen · revisa 1 tramo")).toBeTruthy();
+  expect(screen.getByText("Debe ser mayor que el precio desde 10 unidades (S/ 15.00).")).toBeTruthy();
+  act(() => editor.setDraft({ ...editor.draft!, rows: editor.draft!.rows.map((row) => ({ ...row, volumePrices: [{ minQuantity: 10, unitPrice: 10 }] })) }));
+  expect(screen.getByText("Precios por volumen · 1 tramo")).toBeTruthy();
+  expect(screen.queryByText(/Debe ser mayor que el precio desde/)).toBeNull();
 });

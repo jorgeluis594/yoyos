@@ -1,16 +1,16 @@
 import { z } from "zod";
 import { currencies } from "@shared/money";
+import { checkVolumePrices, maxVolumeUnitPrice, salePriceConflict, type VolumePriceIssue, type VolumePriceRow } from "@shared/volume-prices";
 import type { ProductField, ProductValidationReason, ValidationIssue, VariantField } from "@core/src/features/products/domain/errors";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { parseStockCount } from "@core/src/features/products/domain/stock-level";
 
-const MAX_PRICE = 999999999.99;
 const MAX_NAME = 200;
 const MAX_DESCRIPTION = 5000;
 const MAX_SKU = 100;
 
 type DomainIssue = ProductValidationReason & { readonly message: string };
-type VariantRef = Readonly<{ scope: "newVariant"; index: number }> | Readonly<{ scope: "variant"; variantId: string }>;
+export type VariantRef = Readonly<{ scope: "newVariant"; index: number }> | Readonly<{ scope: "variant"; variantId: string }>;
 type TranslationOptions = Readonly<{ variantFallback: VariantField; missingVariantsReason: "REQUIRED" | "INVALID_TYPE"; variantRef: (index: number) => VariantRef }>;
 
 const productFields: readonly ProductField[] = ["name", "description", "photoIds", "currency", "options", "variants"];
@@ -49,8 +49,8 @@ const price = (minimum: number) =>
   z
     .unknown()
     .superRefine((value, ctx) => {
-      if (typeof value !== "number" || !Number.isFinite(value) || value < minimum || value > MAX_PRICE) {
-        addIssue(ctx, { reason: "INVALID_PRICE", minimum, maximum: MAX_PRICE, message: "Invalid price" });
+      if (typeof value !== "number" || !Number.isFinite(value) || value < minimum || value > maxVolumeUnitPrice) {
+        addIssue(ctx, { reason: "INVALID_PRICE", minimum, maximum: maxVolumeUnitPrice, message: "Invalid price" });
         return;
       }
       if (!/^\d+(?:\.\d{1,2})?$/.test(value.toString())) addIssue(ctx, { reason: "INVALID_PRECISION", maxDecimals: 2, message: "Price has too many decimals" });
@@ -195,4 +195,47 @@ export function toValidationIssues(error: z.ZodError, options: TranslationOption
     const field: ProductField = isProductField(path[0]) ? path[0] : "variants";
     return { scope: "product", field, ...reasonFor(issue, field, false, options) };
   });
+}
+
+type TierRow = Readonly<{ minQuantity: number; unitPrice: number }>;
+
+const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+/** A sale price the price rules accept, so the tier checks compare against a real price and never repeat its own issue. */
+export function usableSalePrice(value: unknown): number | null {
+  return isNumber(value) && value >= 0.01 && value <= maxVolumeUnitPrice ? value : null;
+}
+
+function tierIssue(issue: VolumePriceIssue, ref: VariantRef): ValidationIssue {
+  const base = { ...ref, field: "volumePrices" as const, ...(issue.tierIndex === null ? {} : { tierIndex: issue.tierIndex }) };
+  switch (issue.reason) {
+    case "INVALID_PRICE": return { ...base, reason: issue.reason, minimum: 0.01, maximum: maxVolumeUnitPrice, message: "Invalid volume price" };
+    case "INVALID_PRECISION": return { ...base, reason: issue.reason, maxDecimals: 2, message: "Volume price has too many decimals" };
+    case "REQUIRED": return { ...base, reason: issue.reason, message: "Volume price needs a quantity and a price" };
+    case "INVALID_MIN_QUANTITY": return { ...base, reason: issue.reason, message: "Invalid minimum quantity" };
+    case "DUPLICATE_MIN_QUANTITY": return { ...base, reason: issue.reason, message: "Repeated minimum quantity" };
+    case "NOT_BELOW_SALE_PRICE": return { ...base, reason: issue.reason, message: "Volume price must be below the sale price" };
+    case "NOT_DECREASING": return { ...base, reason: issue.reason, message: "Volume prices must go down as the minimum goes up" };
+    case "TOO_MANY_VOLUME_PRICES": return { ...base, reason: issue.reason, message: "Too many volume prices" };
+  }
+}
+
+/**
+ * Every issue of a sent tier list, with the variant it belongs to, the tier's position in the sent list and `field: "volumePrices"`.
+ * `salePrice` null skips the comparison with the sale price (the price itself is invalid and reported on its own).
+ */
+export function volumePriceIssues(rows: unknown, salePrice: number | null, ref: VariantRef): readonly ValidationIssue[] {
+  if (!Array.isArray(rows)) return [{ ...ref, field: "volumePrices", reason: "INVALID_TYPE", message: "Volume prices must be a list" }];
+  const checked = rows.map((row): VolumePriceRow => {
+    const item = typeof row === "object" && row !== null ? row as Record<string, unknown> : {};
+    return { minQuantity: isNumber(item.minQuantity) ? item.minQuantity : null, unitPrice: isNumber(item.unitPrice) ? item.unitPrice : null };
+  });
+  return checkVolumePrices(checked, salePrice).map((issue) => tierIssue(issue, ref));
+}
+
+/** The stored tiers the sale price after the request is not above: one issue on `salePrice` that names the conflicting tier itself. */
+export function salePriceConflictIssues(salePrice: number, stored: readonly TierRow[], ref: VariantRef): readonly ValidationIssue[] {
+  const tier = salePriceConflict(salePrice, stored);
+  return tier === null ? [] : [{ ...ref, field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minimum: tier.unitPrice, minQuantity: tier.minQuantity,
+    message: "Sale price must be above the volume prices" }];
 }

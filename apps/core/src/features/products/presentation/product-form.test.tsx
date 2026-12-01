@@ -6,14 +6,15 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import { createMemoryRouter, Link, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
-import { draftFromProduct } from "@shared/product-variants";
+import { createDraft, draftFromProduct } from "@shared/product-variants";
 import { visibilityToSave } from "@shared/product-visibility";
 import type { ProductDetailResponse } from "@shared/contracts/products";
+import { saveFeedback } from "@core/src/features/products/presentation/messages";
 import { ProductForm, type ProductFormProps, type ProductFormSubmission } from "@core/src/features/products/presentation/product-form";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const i18n = createInstance();
-await i18n.use(initReactI18next).init({ lng: "es", resources });
+await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
@@ -28,7 +29,7 @@ const product = (blocked: boolean): ProductDetailResponse["product"] => ({
   id: id(50), name: "Polo", description: null, hidden: false, photos: [], currency: "PEN", qrCode: id(51), createdAt: "2026-10-26T00:00:00.000Z", updatedAt: "2026-10-26T00:00:00.000Z", structureVersion: 1,
   options: [{ id: color, name: "Color", values: [{ id: negro, name: "Negro" }, { id: azul, name: "Azul" }] }],
   variants: [negro, azul].map((value, index) => ({
-    id: id(60 + index), combination: [{ optionId: color, valueId: value }], sku: null, salePrice: money(10), purchasePrice: null, qrCode: id(70 + index), status: "active",
+    id: id(60 + index), combination: [{ optionId: color, valueId: value }], sku: null, salePrice: money(10), purchasePrice: null, volumePrices: [], qrCode: id(70 + index), status: "active",
     stock: blocked && value === azul ? 3 : 0, hasOrders: false,
   })),
 });
@@ -388,4 +389,287 @@ test("editing a saved option keeps the Listo-only reason under the disabled Guar
   click(button("Editar Color"));
   expect(saveButton().disabled).toBe(true);
   expect(container.querySelector("#save-blocked")?.textContent).toBe("Pulsa «Listo» en la opción para aplicar tus cambios antes de guardar el producto.");
+});
+
+const noOptions = (tiers: ProductDetailResponse["product"]["variants"][number]["volumePrices"] = []): ProductDetailResponse["product"] => ({
+  ...product(false), options: [], variants: [{ ...product(false).variants[0], combination: [], salePrice: money(10), volumePrices: tiers }],
+});
+const volumeLink = () => container.querySelector<HTMLButtonElement>("button[data-volume-prices-link]");
+const panelInput = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+const plain = (text: string | null | undefined) => (text ?? "").replace(/\u00a0/g, " ");
+const submit = () => act(() => { container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+
+test("only the grey link appears under Precio de venta, and a product with options shows none", () => {
+  mount();
+  const salePrice = byLabel("Precio de venta");
+  expect(volumeLink()?.textContent).toBe("+ Precios por volumen");
+  expect(salePrice.closest("[data-slot=field]")?.contains(volumeLink())).toBe(true);
+  expect(container.textContent?.match(/volumen/gi)).toHaveLength(1);
+  click(button("Agregar opciones como talla o color"));
+  type(byLabel("Nombre de la opción"), "Talla");
+  type(byLabel("Agregar otro valor"), "S");
+  click(button("Listo"));
+  expect(volumeLink()).toBeNull();
+});
+
+test("the panel compares with the sale price as typed and Listo puts the count on the link", async () => {
+  mount();
+  type(byLabel("Precio de venta"), "10");
+  click(volumeLink()!);
+  await settle();
+  expect(plain(document.body.textContent)).toContain("Precio de venta: S/ 10.00 por unidad");
+  type(panelInput("Desde, tramo 1"), "10");
+  type(panelInput("Precio por unidad, tramo 1"), "8");
+  click(button("Listo", document.querySelector("[role=dialog]")!));
+  await settle();
+  expect(volumeLink()?.textContent).toBe("Precios por volumen · 1 tramo");
+});
+
+test("saving with a sale price below a tier sends nothing and marks the price and the link, even for a new product without options", async () => {
+  const onSave = vi.fn();
+  mount({ onSave });
+  type(byLabel("Nombre"), "Polo");
+  click(volumeLink()!);
+  await settle();
+  expect(document.body.textContent).toContain("Escribe el precio de venta para compararlos.");
+  type(panelInput("Desde, tramo 1"), "10");
+  type(panelInput("Precio por unidad, tramo 1"), "8");
+  click(button("Listo", document.querySelector("[role=dialog]")!));
+  await settle();
+  type(byLabel("Precio de venta"), "7");
+  submit();
+  expect(onSave).not.toHaveBeenCalled();
+  expect(plain(container.textContent)).toContain("Debe ser mayor que el precio desde 10 unidades (S/ 8.00).");
+  expect(byLabel("Precio de venta").getAttribute("aria-invalid")).toBe("true");
+  expect(volumeLink()?.textContent).toBe("Precios por volumen · revisa 1 tramo");
+  expect(container.textContent).toContain("No se guardó: revisa 1 campo marcado.");
+  type(byLabel("Precio de venta"), "9");
+  expect(volumeLink()?.textContent).toBe("Precios por volumen · 1 tramo");
+  submit();
+  expect(onSave).toHaveBeenCalledTimes(1);
+  expect(onSave.mock.calls[0][0].draft.base.volumePrices).toEqual([{ minQuantity: 10, unitPrice: 8 }]);
+});
+
+test("an empty sale price is left to the required-price check, not reported as a tier conflict", async () => {
+  const onSave = vi.fn();
+  mount({ onSave, draft: createDraft({ sku: null, salePrice: 0, purchasePrice: null, stock: 0, volumePrices: [{ minQuantity: 10, unitPrice: 8 }] }) });
+  submit();
+  expect(onSave).toHaveBeenCalledTimes(1);
+  expect(container.textContent).not.toContain("revisa");
+});
+
+test("a saved product without options sends the changed tiers in its single row", async () => {
+  const onSave = vi.fn();
+  mount({ draft: draftFromProduct(noOptions([{ minQuantity: 10, unitPrice: money(8) }])), values: { name: "Polo", description: "", sku: "", salePrice: "10", purchasePrice: "", initialStock: "0" }, onSave });
+  expect(volumeLink()?.textContent).toBe("Precios por volumen · 1 tramo");
+  click(volumeLink()!);
+  await settle();
+  type(panelInput("Desde, tramo 1"), "20");
+  click(button("Listo", document.querySelector("[role=dialog]")!));
+  await settle();
+  submit();
+  expect(onSave.mock.calls[0][0].draft.rows[0].volumePrices).toEqual([{ minQuantity: 20, unitPrice: 8 }]);
+});
+
+test("core's refusal of the sale price names the stored tier and marks the link", () => {
+  const feedback = { errors: { salePrice: "Debe ser mayor que el precio desde 10 unidades (8.00)." }, issues: [
+    { scope: "newVariant" as const, field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", message: "x", index: 0, minQuantity: 10, minimum: 8 },
+  ] };
+  mount({ feedback });
+  expect(plain(container.textContent)).toContain("Debe ser mayor que el precio desde 10 unidades (S/ 8.00).");
+  expect(volumeLink()?.textContent).toBe("Precios por volumen · revisa 1 tramo");
+});
+
+// Variants table marks and the «Nueva» dialog's volume prices view.
+const withTier = (): ProductDetailResponse["product"] => {
+  const base = product(false);
+  return { ...base, variants: base.variants.map((variant, index) => index === 1 ? { ...variant, volumePrices: [{ minQuantity: 10, unitPrice: money(8) }] } : variant) };
+};
+const tableText = "Tiene un precio por volumen de S/ 8.00 desde 10 unidades. Cambia el precio y los precios por volumen juntos desde la variante.";
+
+test("a bulk price below a variant's first tier marks its cell and Guardar cambios sends nothing", () => {
+  const onSave = vi.fn();
+  mount({ draft: draftFromProduct(withTier()), onSave });
+  type(byLabel("Precio de venta de Negro"), "7");
+  type(byLabel("Precio de venta de Azul"), "7");
+  type(byLabel("Nombre"), "Polo nuevo");
+  submit();
+  expect(onSave).not.toHaveBeenCalled();
+  const price = byLabel("Precio de venta de Azul");
+  expect(price.getAttribute("aria-invalid")).toBe("true");
+  expect(plain(cellOf(price).textContent)).toContain(tableText);
+  expect(byLabel("Precio de venta de Negro").getAttribute("aria-invalid")).toBeNull();
+  expect(container.textContent).toContain("No se guardó: revisa 1 campo marcado.");
+  expect(document.activeElement).toBe(price);
+  expect(price.getAttribute("aria-describedby")).toBeTruthy();
+});
+
+test("closing the bulk Editar precio dialog with a price not above a first tier marks its cell right away", () => {
+  const onSave = vi.fn();
+  mount({ draft: draftFromProduct(withTier()), onSave });
+  click(byLabel("Seleccionar Negro"));
+  click(byLabel("Seleccionar Azul"));
+  click(button("Editar precio"));
+  type(document.querySelector<HTMLInputElement>("#bulk-value")!, "7");
+  click(button(/Aplicar a 2 variantes/));
+  const price = byLabel("Precio de venta de Azul");
+  expect(price.getAttribute("aria-invalid")).toBe("true");
+  expect(plain(cellOf(price).textContent)).toContain(tableText);
+  expect(byLabel("Precio de venta de Negro").getAttribute("aria-invalid")).toBeNull();
+  expect(container.textContent).not.toContain("No se guardó");
+  type(byLabel("Precio de venta de Azul"), "10");
+  expect(byLabel("Precio de venta de Azul").getAttribute("aria-invalid")).toBeNull();
+});
+
+test("typing the price back clears the mark and saves the rest, nothing typed lost", () => {
+  const onSave = vi.fn();
+  mount({ draft: draftFromProduct(withTier()), onSave });
+  type(byLabel("Precio de venta de Negro"), "7");
+  type(byLabel("Precio de venta de Azul"), "7");
+  submit();
+  type(byLabel("Precio de venta de Azul"), "10");
+  expect(byLabel("Precio de venta de Azul").getAttribute("aria-invalid")).toBeNull();
+  expect(container.textContent).not.toContain("No se guardó");
+  submit();
+  expect(onSave).toHaveBeenCalledTimes(1);
+  const rows = onSave.mock.calls[0][0].draft.rows;
+  expect(rows.map((row: { salePrice: number }) => row.salePrice)).toEqual([7, 10]);
+});
+
+test("a price equal to the first tier is marked and a price above it is not", () => {
+  const onSave = vi.fn();
+  mount({ draft: draftFromProduct(withTier()), onSave });
+  type(byLabel("Precio de venta de Azul"), "8");
+  submit();
+  expect(byLabel("Precio de venta de Azul").getAttribute("aria-invalid")).toBe("true");
+  type(byLabel("Precio de venta de Azul"), "8.01");
+  submit();
+  expect(onSave).toHaveBeenCalledTimes(1);
+});
+
+test("core's refusal of a table price marks the same cell with the same text", () => {
+  const refused = { code: "VALIDATION_ERROR" as const, message: "Invalid", issues: [{ scope: "variant" as const, variantId: id(61), field: "salePrice" as const, reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE" as const, minimum: 8, minQuantity: 10, message: "x" }] as const };
+  const feedback = saveFeedback(refused, "es", "PEN");
+  mount({ draft: draftFromProduct(withTier()), feedback });
+  const price = byLabel("Precio de venta de Azul");
+  expect(price.getAttribute("aria-invalid")).toBe("true");
+  expect(plain(cellOf(price).textContent)).toContain(tableText);
+});
+
+function openNewRow() {
+  mount();
+  click(button("Agregar opciones como talla o color"));
+  type(byLabel("Nombre de la opción"), "Talla");
+  type(byLabel("Agregar otro valor"), "S");
+  click(button("Listo"));
+  click(button(/Editar S/, container));
+  return () => document.querySelector<HTMLElement>("[role=dialog]")!;
+}
+const dialogLink = () => document.querySelector<HTMLButtonElement>("[role=dialog] button[data-volume-prices-link]");
+const escape = () => act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+
+test("the «Nueva» dialog switches to the volume prices view with Confirmar and Volver", async () => {
+  const dialog = openNewRow();
+  expect(dialogLink()?.textContent).toBe("+ Precios por volumen");
+  type(document.getElementById("row-salePrice") as HTMLInputElement, "10");
+  click(dialogLink()!);
+  await settle();
+  expect(dialog().textContent).toContain("Precios por volumen · S");
+  expect(button("Confirmar", dialog())).toBeTruthy();
+  expect(button("Volver", dialog())).toBeTruthy();
+  expect(button("Listo", dialog())).toBeUndefined();
+  expect(plain(dialog().textContent)).toContain("Precio de venta: S/ 10.00 por unidad");
+  type(panelInput("Desde, tramo 1"), "10");
+  type(panelInput("Precio por unidad, tramo 1"), "8");
+  click(button("Confirmar", dialog()));
+  await settle();
+  expect(dialogLink()?.textContent).toBe("Precios por volumen · 1 tramo");
+  expect(document.activeElement).toBe(dialogLink());
+  expect(button("Listo", dialog())).toBeTruthy();
+  click(button("Listo", dialog()));
+  await settle();
+});
+
+
+test("Confirmar keeps the view open on an invalid row and Volver returns without applying", async () => {
+  const dialog = openNewRow();
+  click(dialogLink()!);
+  await settle();
+  type(panelInput("Desde, tramo 1"), "1");
+  type(panelInput("Precio por unidad, tramo 1"), "8");
+  click(button("Confirmar", dialog()));
+  await settle();
+  expect(dialog().textContent).toContain("Desde 2 unidades");
+  click(button("Volver", dialog()));
+  await settle();
+  expect(document.body.textContent).toContain("¿Descartar cambios?");
+  click(button("Descartar", document.body));
+  await settle();
+  expect(dialogLink()?.textContent).toBe("+ Precios por volumen");
+  expect(document.activeElement).toBe(dialogLink());
+});
+
+test("Esc in the volume prices view acts as Volver and asks to discard typed rows; Esc in the variant view cancels the dialog", async () => {
+  const dialog = openNewRow();
+  click(dialogLink()!);
+  await settle();
+  type(panelInput("Desde, tramo 1"), "10");
+  escape();
+  await settle();
+  expect(document.body.textContent).toContain("¿Descartar cambios?");
+  click(button("Seguir editando", document.body));
+  await settle();
+  expect(panelInput("Desde, tramo 1").value).toBe("10");
+  click(button("Volver", dialog()));
+  await settle();
+  click(button("Descartar", document.body));
+  await settle();
+  expect(dialogLink()).not.toBeNull();
+  escape();
+  await settle();
+  expect(document.querySelector("[role=dialog]")).toBeNull();
+});
+
+test("Esc in the volume prices view without changes returns to the variant view", async () => {
+  openNewRow();
+  click(dialogLink()!);
+  await settle();
+  escape();
+  await settle();
+  expect(dialogLink()).not.toBeNull();
+  expect(document.activeElement).toBe(dialogLink());
+});
+
+test("tiers confirmed in the dialog travel with the row and Cancelar discards them", async () => {
+  const onSave = vi.fn();
+  mount({ onSave });
+  click(button("Agregar opciones como talla o color"));
+  type(byLabel("Nombre de la opción"), "Talla");
+  type(byLabel("Agregar otro valor"), "S");
+  click(button("Listo"));
+  type(byLabel("Nombre"), "Polo");
+  click(button(/Editar S/, container));
+  type(document.getElementById("row-salePrice") as HTMLInputElement, "10");
+  click(dialogLink()!);
+  await settle();
+  type(panelInput("Desde, tramo 1"), "10");
+  type(panelInput("Precio por unidad, tramo 1"), "8");
+  click(button("Confirmar", document.querySelector("[role=dialog]")!));
+  await settle();
+  click(button("Listo", document.querySelector("[role=dialog]")!));
+  await settle();
+  submit();
+  expect(onSave.mock.calls[0][0].draft.rows[0].volumePrices).toEqual([{ minQuantity: 10, unitPrice: 8 }]);
+});
+
+test.each(["", "0"])("a table price cleared or typed as %j is core's invalid price, not a volume price conflict", (typed) => {
+  const onSave = vi.fn();
+  mount({ draft: draftFromProduct(withTier()), onSave });
+  type(byLabel("Precio de venta de Azul"), typed);
+  submit();
+  expect(onSave).toHaveBeenCalledTimes(1);
+  expect(plain(container.textContent)).not.toContain(tableText);
+  expect(byLabel("Precio de venta de Azul").getAttribute("aria-invalid")).toBeNull();
+  expect(container.textContent).not.toContain("No se guardó");
 });

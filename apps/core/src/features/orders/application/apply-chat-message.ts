@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { applyChatActions, needsNewChatOrder, type ChatOrderTarget, type ChatOrderLimits, type ReportOutcome, type ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
+import { applyChatActions, linesToPrice, needsNewChatOrder, priceAppliedLines, type AppliedChatActions, type PricedChatActions, type ChatOrderTarget, type ChatOrderLimits, type ReportOutcome, type ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
 import { resolveVariant } from "@core/src/features/orders/domain/pending-transitions";
 import type { OrderItemChanges } from "@core/src/features/orders/domain/order-edit";
 import { pendingLife, type ChatPending, type ChatPendingId, type ChatPendings, type LastIncomingPhoto } from "@core/src/features/orders/domain/chat-pendings";
@@ -35,13 +35,14 @@ import type { ShownProduct } from "@core/src/features/orders/application/reading
 import type { ImageIdentification } from "@core/src/features/products/application/identify-products-in-image";
 import type { MentionCandidates } from "@core/src/features/products/application/find-mention-candidates";
 import type { ImageBytes } from "@core/src/features/products/domain/image-identification";
-import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
+import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
 import type { CatalogSearchReadiness } from "@core/src/features/products/domain/text-identification";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import type { ImageReadError } from "@core/src/shared/images";
 import type { IdentifyProductsError } from "@core/src/features/products/application/identify-products-in-image";
+import type { VariantPricing } from "@shared/volume-prices";
 import { log } from "@core/src/shared/infrastructure/logger";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
@@ -50,7 +51,9 @@ type ContactNotFound = Readonly<{ code: "CONTACT_NOT_FOUND"; message: string }>;
 type SellerUnavailable = Readonly<{ code: "SELLER_UNAVAILABLE"; message: string }>;
 type MessageAlreadyProcessed = Readonly<{ code: "MESSAGE_ALREADY_PROCESSED"; message: string }>;
 
-export type AppliedChatMessage = Readonly<{ orderId: OrderId | null; createdOrder: boolean; outcomes: ChatMessageOutcomes; pendingsBefore: number; pendingsAfter: number }>;
+export type AppliedChatMessage = Readonly<{ orderId: OrderId | null; createdOrder: boolean; outcomes: ChatMessageOutcomes; pendingsBefore: number; pendingsAfter: number;
+  /** Lines this message stored at a tier price: a unit price different from the sale price of a variant that has tiers. */
+  repricedLines: number }>;
 
 /** What one reading did, for the handler's log (section 13). Never text. */
 export type ReadingTrace = Readonly<{
@@ -71,7 +74,7 @@ export type ReadingTrace = Readonly<{
 }>;
 
 export type ApplyChatMessageOutcome =
-  | Readonly<{ kind: "applied"; orderId: OrderId | null; createdOrder: boolean; outcomes: ChatMessageOutcomes; noticeDue: boolean; pendingsBefore: number; pendingsAfter: number; trace: ReadingTrace }>
+  | Readonly<{ kind: "applied"; orderId: OrderId | null; createdOrder: boolean; outcomes: ChatMessageOutcomes; noticeDue: boolean; pendingsBefore: number; pendingsAfter: number; repricedLines: number; trace: ReadingTrace }>
   | Readonly<{ kind: "already_processed"; noticeDue: boolean }>
   | Readonly<{ kind: "skipped"; reason: "outgoing_message" | "empty_text" | "reader_disabled" }>;
 
@@ -140,6 +143,8 @@ export type ApplyChatMessageDependencies = Readonly<{
   createDeadline: (budgetMs: number, meta: Readonly<{ companyId: string; messageId: string }>, jobSignal: AbortSignal) => AbortSignal;
   /** A signal that also aborts with `extra` and keeps the reading's budget and ids (`withAbort`). */
   withAbort: (reading: AbortSignal, extra: AbortSignal) => AbortSignal;
+  /** Sale price and tiers of the lines a message adds or changes, read once under the lock. */
+  findVariantPricing: (ids: readonly VariantId[]) => Promise<Result<ReadonlyMap<VariantId, VariantPricing>, PersistenceError | InvalidStoredData>>;
   transaction: <T, E extends Readonly<{ code: string; message: string }>>(companyId: CompanyId, work: () => Promise<Result<T, E>>) => Promise<Result<T, E | PersistenceError>>;
   lockContact: (contactId: ContactId) => Promise<Result<null, PersistenceError | ContactNotFound>>;
   ensureCustomerForContact: (contactId: ContactId) => Promise<Result<Readonly<{ customerId: CustomerId }>, PersistenceError | ContactNotFound>>;
@@ -257,7 +262,7 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
     const { applied, decided, commitAt } = committed.data;
     const trace = await afterCommit(message, staged.data.data, decided, commitAt, shadow, deps);
     return ok({ kind: "applied", orderId: applied.orderId, createdOrder: applied.createdOrder, outcomes: applied.outcomes, noticeDue: chooseSellerNotice(applied.outcomes) !== null,
-      pendingsBefore: applied.pendingsBefore, pendingsAfter: applied.pendingsAfter, trace });
+      pendingsBefore: applied.pendingsBefore, pendingsAfter: applied.pendingsAfter, repricedLines: applied.repricedLines, trace });
   } finally {
     shadowEnd.abort();
   }
@@ -503,6 +508,17 @@ function completionMarks(decided: DecidedChanges | null, alive: readonly ChatPen
   return marks;
 }
 
+/** Reprices, from one read under the lock, the lines the actions added or whose quantity they changed. A new line whose variant vanished is retried by the handler. */
+async function priceTouchedLines(before: ChatOrderTarget, applied: AppliedChatActions, deps: ApplyChatMessageDependencies): Promise<Result<PricedChatActions, RunError>> {
+  const ids = linesToPrice(before, applied);
+  if (ids.length === 0) return ok({ applied, repricedLines: 0 });
+  const read = await deps.findVariantPricing(ids);
+  if (!read.success) return read;
+  const priced = priceAppliedLines(before, applied, read.data, deps.newItemId);
+  if (priced.success) return priced;
+  return err(priced.error.code === "VARIANT_NOT_FOUND" ? { code: "PERSISTENCE_UNAVAILABLE", message: "A variant vanished before the message was applied" } : priced.error);
+}
+
 async function applyInTransaction(message: ChatSourceMessage, plan: Plan, deps: ApplyChatMessageDependencies): Promise<Result<Applied, RunError>> {
   const locked = await deps.lockContact(message.contactId);
   if (!locked.success) return locked;
@@ -525,26 +541,29 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, deps: 
   if (customer && !customer.success) return customer;
   const number = customer ? await deps.allocateNumber() : ok(unusedNumber);
   if (!number.success) return number;
-  const applied = applyChatActions(target.data, alive, actions, { newOrderId: deps.newOrderId, newItemId: deps.newItemId, newPendingId: deps.newPendingId }, now, deps.limits,
+  const actionsApplied = applyChatActions(target.data, alive, actions, { newOrderId: deps.newOrderId, newItemId: deps.newItemId, newPendingId: deps.newPendingId }, now, deps.limits,
     { number: number.data, companyId: message.companyId, sellerId: message.uploadedByUserId, chatId: message.chatId, contactId: message.contactId, messageId: message.id });
-  if (!applied.success) return applied;
-  const { createdOrder, changes } = applied.data;
+  if (!actionsApplied.success) return actionsApplied;
+  const priced = await priceTouchedLines(target.data, actionsApplied.data, deps);
+  if (!priced.success) return priced;
+  const { applied, repricedLines } = priced.data;
+  const { createdOrder, changes } = applied;
   // A doubtful change to a pending leaves its doubt and an unacknowledged «Por resolver» point on it.
-  const pendingsAfter: ChatPendings = { ...applied.data.pendings, pendings: applied.data.pendings.pendings.map((pending) => {
+  const pendingsAfter: ChatPendings = { ...applied.pendings, pendings: applied.pendings.pendings.map((pending) => {
     const doubt = decided?.pendingDoubts.get(pending.id);
     return doubt ? withDecisionOnPending(pending, doubt, now) : pending;
   }) };
   const marks = completionMarks(decided, alive.pendings, now);
   // Pendings that ended with their order or by age are recorded first, silently.
   const ended = life.ended.map(({ id, reason }): ChatMessageOutcome => ({ kind: "pending_ended", pendingId: id, reason }));
-  const changedOrder = target.data.kind === "open" && hasChanges(changes) && applied.data.target.kind === "open" ? applied.data.target.order : null;
-  const openOrder = createdOrder ?? (applied.data.target.kind === "open" ? applied.data.target.order : null);
+  const changedOrder = target.data.kind === "open" && hasChanges(changes) && applied.target.kind === "open" ? applied.target.order : null;
+  const openOrder = createdOrder ?? (applied.target.kind === "open" ? applied.target.order : null);
   const openOrderId = openOrder?.id ?? null;
   // A message that only creates or changes a «Por resolver» point of the open order still belongs to that order: it is recorded and can arm «Pedido #N cambió».
   const pointChanged = openOrderId !== null && pointsChanged(alive.pendings, pendingsAfter.pendings, openOrderId);
   const orderId = createdOrder?.id ?? changedOrder?.id ?? (pointChanged ? openOrderId : null);
   let rows: MessageChanges | null = null;
-  const outcomes: ChatMessageOutcome[] = [...ended, ...applied.data.outcomes];
+  const outcomes: ChatMessageOutcome[] = [...ended, ...applied.outcomes];
   if (orderId) {
     const items = { before: target.data.kind === "open" ? target.data.order.items : [], after: openOrder?.items ?? [] };
     const quoteOf = (variantId: OrderItem["variantId"]) => {
@@ -578,7 +597,7 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, deps: 
     const saved = await deps.saveItemChanges(changedOrder, changes);
     if (!saved.success) return saved;
   }
-  const photoAfter = nextLastIncomingPhoto({ kind: plan.kind, previous: memory.data.lastIncomingPhoto, shownProductIds: plan.shownProductIds, applied: { ...applied.data, pendings: pendingsAfter } });
+  const photoAfter = nextLastIncomingPhoto({ kind: plan.kind, previous: memory.data.lastIncomingPhoto, shownProductIds: plan.shownProductIds, applied: { ...applied, pendings: pendingsAfter } });
   const memoryAfter: ChatMemory = { lastIncomingPhoto: photoAfter, lastRequestAt: plan.intentRequests ? now : memory.data.lastRequestAt };
   if (!isDeepStrictEqual(pendingsAfter, stored.data) || !isDeepStrictEqual(memoryAfter, memory.data)) {
     const savedPendings = await deps.saveChatPendings(message.chatId, pendingsAfter, memoryAfter);
@@ -594,7 +613,7 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, deps: 
   }
   const recordedOutcome = await deps.recordOutcome({ messageId: message.id, outcomes: finalOutcomes, createdAt: now });
   if (!recordedOutcome.success) return recordedOutcome;
-  return ok({ applied: { orderId, createdOrder: createdOrder !== null, outcomes: finalOutcomes, pendingsBefore: stored.data.pendings.length, pendingsAfter: pendingsAfter.pendings.length },
+  return ok({ applied: { orderId, createdOrder: createdOrder !== null, outcomes: finalOutcomes, pendingsBefore: stored.data.pendings.length, pendingsAfter: pendingsAfter.pendings.length, repricedLines },
     decided, commitAt: deps.clock() });
 }
 
