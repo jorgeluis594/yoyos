@@ -116,10 +116,12 @@ export function tierConflict(salePrice: number, tiers: readonly EditorTier[]): T
 /** How many tiers the link asks the seller to review: those a typed sale price does not stay above. */
 export const tiersAtOrAbove = (salePrice: number, tiers: readonly EditorTier[]): number => tiers.filter((tier) => salePrice <= tier.unitPrice).length;
 
-/** The table rows whose pending sale price is not above their first tier, by row ref, with the tier they were checked against. */
+/** The table rows whose pending sale price is not above their first tier, by row ref, with the tier they were checked against.
+ *  A price that is not positive (a cleared cell becomes 0) is core's invalid-price check, not a tier conflict. */
 export function tableConflicts(draft: EditorDraft): Readonly<Record<string, TierConflict>> {
   const found: Record<string, TierConflict> = {};
   for (const row of salePriceConflicts(draft)) {
+    if (row.salePrice <= 0) continue;
     const conflict = tierConflict(row.salePrice, row.volumePrices);
     if (conflict) found[row.ref] = conflict;
   }

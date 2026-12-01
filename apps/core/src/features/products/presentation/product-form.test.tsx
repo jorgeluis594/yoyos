@@ -645,3 +645,14 @@ test("tiers confirmed in the dialog travel with the row and Cancelar discards th
   submit();
   expect(onSave.mock.calls[0][0].draft.rows[0].volumePrices).toEqual([{ minQuantity: 10, unitPrice: 8 }]);
 });
+
+test.each(["", "0"])("a table price cleared or typed as %j is core's invalid price, not a volume price conflict", (typed) => {
+  const onSave = vi.fn();
+  mount({ draft: draftFromProduct(withTier()), onSave });
+  type(byLabel("Precio de venta de Azul"), typed);
+  submit();
+  expect(onSave).toHaveBeenCalledTimes(1);
+  expect(plain(container.textContent)).not.toContain(tableText);
+  expect(byLabel("Precio de venta de Azul").getAttribute("aria-invalid")).toBeNull();
+  expect(container.textContent).not.toContain("No se guardó");
+});
