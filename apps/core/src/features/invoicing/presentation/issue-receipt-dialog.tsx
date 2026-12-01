@@ -207,8 +207,8 @@ export function IssueReceiptDialog({ api, initialType = "boleta", initialBuyer =
           {alert.tokenLink && <TextLink asChild><a href={settingsHref} target="_blank" rel="noopener noreferrer">{t("orderReceipt.configure")}</a></TextLink>}
         </AlertDescription></Alert>}
         {markCount > 0 && <p role="alert" className="text-sm text-destructive">{t("orderReceipt.dialog.invalid", { count: markCount })}</p>}
-        <Tabs value={type} onValueChange={(value) => chooseType(value as DocumentType)}>
-          <TabsList aria-label={t("orderReceipt.dialog.tabs")} className="w-full">
+        <Tabs value={type} className="gap-4" onValueChange={(value) => chooseType(value as DocumentType)}>
+          <TabsList aria-label={t("orderReceipt.dialog.tabs")} className="h-auto w-full">
             {(["boleta", "factura"] as const).map((value) => <TabsTrigger key={value} id={`receipt-tab-${value}`} value={value} disabled={sending} className="min-h-touch">{t(`orderReceipt.typeTitle.${value}`)}</TabsTrigger>)}
           </TabsList>
           <TabsContent value="boleta" className="grid gap-4">
