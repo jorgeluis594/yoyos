@@ -11,7 +11,7 @@ export async function setup() {
   mkdirSync("test-results", { recursive: true });
   writeFileSync("test-results/server.jsonl", "");
   // The fake Factpro the invoicing journey issues against: E2E makes no outbound call. It accepts any token and registers every document.
-  factpro = await startFakeFactpro(Number(process.env.FACTPRO_FAKE_PORT ?? 4930));
+  factpro = await startFakeFactpro();
   server = spawn("node", ["--import", "tsx", "tests/e2e/server.ts"], { env: {
     ...process.env, PORT: port, FACTPRO_API_URL: factpro.url,
     R2_ENDPOINT: process.env.R2_ENDPOINT ?? `http://127.0.0.1:${Number(port) + 1000}`, // message-to-order.spec.ts serves a fake S3 here
@@ -22,7 +22,7 @@ export async function setup() {
   }, stdio: ["ignore", "pipe", "inherit"] });
   server.stdout?.on("data", (chunk) => { appendFileSync("test-results/server.jsonl", chunk); process.stdout.write(chunk); });
   for (let attempt = 0; attempt < 240; attempt++) {
-    if (server.exitCode !== null) throw new Error(`Core server exited with code ${server.exitCode}`);
+    if (server.exitCode !== null) { await factpro.close(); throw new Error(`Core server exited with code ${server.exitCode}`); }
     try {
       const response = await fetch(`http://127.0.0.1:${port}/login`);
       if (response.ok) return;
@@ -30,6 +30,7 @@ export async function setup() {
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   server.kill();
+  await factpro.close();
   throw new Error("Core server did not start within 120 seconds");
 }
 

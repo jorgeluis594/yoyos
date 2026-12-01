@@ -88,7 +88,6 @@ test("no response or log line of the invoicing routes contains the Factpro token
   responses.length = 0; logged.length = 0;
 
   const company = await newCompany();
-  const secrets = await secretsOf(company);
   const factura = { taxId: "20100070970", legalName: "Cliente SAC", address: "" };
 
   // Settings: read, save with a replaced and a kept token, invalid save, missing token.
@@ -137,7 +136,9 @@ test("no response or log line of the invoicing routes contains the Factpro token
 
   const unknownOrder = await newOrder(company);
   fake.script.documentos = () => ({ kind: "hang" });
+  const sentBefore = fake.requests.length;
   const lost = await issue(company, unknownOrder);
+  const hungRequest = fake.requests.slice(sentBefore).find((request) => request.path === "/api/v3/documentos")!.body;
   fake.script.documentos = () => ({ kind: "cut" });
   await issue(company, await newOrder(company));
   fake.script.documentos = () => ({ kind: "status", status: 500 });
@@ -146,7 +147,7 @@ test("no response or log line of the invoicing routes contains the Factpro token
   fake.script.consulta = () => ({ kind: "status", status: 502 });
   await check(company, unknownOrder, { receiptId: lost });
   fake.script.consulta = () => null;
-  const sent = fake.requests.filter((request) => request.path === "/api/v3/documentos")[2]!.body as never;
+  const sent = hungRequest as never;
   fake.documents.set(`${(sent as { serie: string }).serie}-${(sent as { numero: number }).numero}`, sent);
   await check(company, unknownOrder, { receiptId: lost });
   fake.script.consulta = () => ({ kind: "success", tipoEstado: "09", descripcionEstado: "RECHAZADO POR SUNAT" });
@@ -176,7 +177,7 @@ test("no response or log line of the invoicing routes contains the Factpro token
   expect(responses.length).toBeGreaterThan(40);
   expect(logged.length).toBeGreaterThan(5);
   const output = everything();
-  for (const secret of secrets) expect(output, `leaked ${secret.slice(0, 12)}…`).not.toContain(secret);
+  for (const secret of await secretsOf(company)) expect(output, `leaked ${secret.slice(0, 12)}…`).not.toContain(secret);
   expect(output).not.toMatch(/Bearer\s/i);
   expect(output).not.toMatch(/authorization/i);
 });

@@ -131,8 +131,8 @@ export function OrderReceiptCard(props: OrderReceiptCardProps) {
   if (card?.kind === "unavailable") return null;
 
   const live = <>
-    <div role="status" aria-live="polite" className="sr-only">{announcement?.kind === "polite" ? announcement.text : ""}</div>
-    <div role="alert" className="sr-only">{announcement?.kind === "alert" ? announcement.text : ""}</div>
+    <div aria-live="polite" aria-atomic="true" className="sr-only">{announcement?.kind === "polite" ? announcement.text : ""}</div>
+    <div aria-live="assertive" aria-atomic="true" className="sr-only">{announcement?.kind === "alert" ? announcement.text : ""}</div>
   </>;
   const shell = (body: ReactNode) => <Card id="order-receipt" aria-labelledby="order-receipt-title">
     <CardHeader><CardTitle id="order-receipt-title" ref={headingRef} tabIndex={-1} className="outline-none">{t("orderReceipt.title")}</CardTitle></CardHeader>

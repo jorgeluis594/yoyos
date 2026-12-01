@@ -49,8 +49,8 @@ const buttons = () => [...document.body.querySelectorAll<HTMLButtonElement>("but
 const button = (name: string) => buttons().find((element) => (element.getAttribute("aria-label") ?? element.textContent)?.trim() === name);
 const click = (element: Element | undefined) => { expect(element).toBeDefined(); return act(async () => { (element as HTMLElement).click(); }); };
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
-const polite = () => document.body.querySelector('[role=status][aria-live=polite]')?.textContent;
-const alerts = () => [...document.body.querySelectorAll('[role=alert]')].map((node) => node.textContent).join("|");
+const polite = () => document.body.querySelector('[aria-live=polite]')?.textContent;
+const alerts = () => [...document.body.querySelectorAll('[role=alert], [aria-live=assertive]')].map((node) => node.textContent).join("|");
 
 describe("OrderReceiptCard", () => {
   test("a company outside Peru sees no card", async () => {
