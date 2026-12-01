@@ -1590,7 +1590,7 @@ describe("an order with a live receipt", () => {
     const screen = render(<OrderDetailScreen />);
     await screen.findByText("Orden activa");
     fireEvent.press(screen.getByRole("button", { name: "Cancelar pedido" }));
-    expect(alert.mock.calls.at(-1)?.[1]).toContain(line);
+    expect(alert.mock.calls.at(-1)?.[1]).toContain(`reabrir este pedido.\n\n${line}`);
     alert.mockRestore();
   });
   test("without a receipt the cancel confirmation has no receipt line", async () => {
