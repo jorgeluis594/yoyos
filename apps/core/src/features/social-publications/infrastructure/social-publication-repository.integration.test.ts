@@ -61,6 +61,44 @@ test("stores a start as the instant, with null counts and no products, and reads
   });
 });
 
+test("stores a start with millisecond precision", async () => {
+  const f = await fixture();
+  await inFixture(f, async () => {
+    const id = randomUUID();
+    await socialPublications.record(live(id, { startedOn: "2026-11-30", startedTime: "20:07" }), f.access);
+    const read = await socialPublications.get({ id }, f.access);
+    if (!read.success || !read.data) throw new Error("expected a publication");
+    expect(read.data.startedAt.toISOString()).toBe("2026-12-01T01:07:00.000Z");
+  });
+});
+
+test("an edit to no products removes every product row", async () => {
+  const f = await fixture();
+  await inFixture(f, async () => {
+    const id = randomUUID();
+    await socialPublications.record(live(id, { productIds: f.productIds }), f.access);
+    expect(await socialPublications.edit(live(id), f.access)).toEqual({ success: true, data: null });
+    expect(await socialPublications.get({ id }, f.access)).toMatchObject({ success: true, data: { products: [] } });
+  });
+});
+
+test("an edit and a delete log social_publication_changed once each, after commit", async () => {
+  const f = await fixture();
+  const info = vi.spyOn(log, "info");
+  await inFixture(f, async () => {
+    const id = randomUUID();
+    await socialPublications.record(live(id, { productIds: [f.productIds[0]] }), f.access);
+    await socialPublications.edit(live(id, { viewCount: 3, productIds: f.productIds }), f.access);
+    await socialPublications.edit(live(randomUUID()), f.access); // not found: no log
+    await socialPublications.delete({ id }, f.access);
+    await socialPublications.delete({ id }, f.access); // missing: no log
+    const events = info.mock.calls.map(([fields]) => fields as Record<string, unknown>).filter((fields) => fields.event === "social_publication_changed");
+    expect(events.map((fields) => fields.operation)).toEqual(["record", "edit", "delete"]);
+    expect(events[1]).toMatchObject({ publicationId: id, channel: "tiktok", contentType: "live", productCount: 2, metricCount: 1 });
+    expect(events[2]).not.toHaveProperty("channel");
+  });
+});
+
 test("stores a typed zero apart from not entered", async () => {
   const f = await fixture();
   await inFixture(f, async () => {

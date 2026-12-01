@@ -3,13 +3,11 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { getCompanyId, prisma, withinReadSnapshot } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
-import type { NotFound, PersistenceError, ProductNotFound, StoredDataError } from "@core/src/features/social-publications/application/errors";
+import { socialPublicationNotFound, type KeyViolation, type NotFound, type PersistenceError, type ProductNotFound, type StoredDataError } from "@core/src/features/social-publications/application/errors";
 import type { SocialPublicationPosition } from "@core/src/features/social-publications/application/find-social-publication-page";
 import type { SocialPublication, SocialPublicationChange, SocialPublicationDetail, SocialPublicationId, SocialPublicationSummary } from "@core/src/features/social-publications/domain/social-publication";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import { parseStoredPublication } from "@core/src/features/social-publications/infrastructure/social-publication-rows";
-
-type KeyViolation = Readonly<{ code: "ID_CONFLICT" | "PRODUCT_NOT_FOUND"; message: string }>;
 
 /** A database failure becomes an answer with the stage that failed; anything else is a bug and is rethrown. */
 function persistenceFailure(stage: string, cause: unknown): Result<never, PersistenceError> {
@@ -62,7 +60,7 @@ export async function replacePublication(change: SocialPublicationChange): Promi
   let stage = "update_publication";
   try {
     const updated = await prisma.socialPublication.updateMany({ where: { companyId, id: change.id }, data: columns(change) });
-    if (updated.count === 0) return err({ code: "SOCIAL_PUBLICATION_NOT_FOUND", message: "The publication does not exist." });
+    if (updated.count === 0) return err(socialPublicationNotFound);
     stage = "replace_products";
     await prisma.socialPublicationProduct.deleteMany({ where: { companyId, publicationId: change.id, productId: { notIn: [...change.productIds] } } });
     await prisma.socialPublicationProduct.createMany({ data: change.productIds.map((productId) => ({ companyId, publicationId: change.id, productId })), skipDuplicates: true });
@@ -127,10 +125,11 @@ function shownProductsQuery(companyId: string, pageIds: readonly string[]) {
 export async function readPublication(id: SocialPublicationId): Promise<Result<SocialPublicationDetail | null, PersistenceError | StoredDataError>> {
   const companyId = getCompanyId();
   try {
-    const row = await prisma.socialPublication.findFirst({
+    // One read snapshot: a concurrent edit cannot show old fields with the new product set.
+    const row = await withinReadSnapshot(() => prisma.socialPublication.findFirst({
       where: { companyId, id },
       include: { products: { orderBy: [{ product: { name: "asc" } }, { productId: "asc" }], include: { product: { select: { name: true } } } } },
-    });
+    }));
     if (row === null) return ok(null);
     const stored = parseStoredPublication(row, companyId);
     if (!stored.success) return stored;

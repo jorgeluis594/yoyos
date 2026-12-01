@@ -38,3 +38,12 @@ test("keeps a stored null count as not entered and 0 as zero", () => {
 test("a live stored without a duration stays a live without duration", () => {
   expect(parseStoredPublication({ ...base, durationMinutes: null }, companyId)).toMatchObject({ success: true, data: { format: { contentType: "live", durationMinutes: null } } });
 });
+
+test("reports a stored metric the format does not offer as invalid stored data", () => {
+  expect(parseStoredPublication({ ...base, channel: "facebook", contentType: "video", durationMinutes: null, saveCount: 3 }, companyId)).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });
+  expect(parseStoredPublication({ ...base, channel: "facebook", contentType: "video", durationMinutes: null, shareCount: 3 }, companyId)).toMatchObject({ success: true });
+});
+
+test("accepts any stored uuid shape, as the domain does", () => {
+  expect(parseStoredPublication({ ...base, id: "00000000-0000-0000-0000-000000000001" }, companyId)).toMatchObject({ success: true });
+});

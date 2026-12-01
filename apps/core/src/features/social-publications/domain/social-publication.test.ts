@@ -77,6 +77,11 @@ test("rejects a repeated product and a 101st product", () => {
   expect(buildSocialPublication({ ...fields, productIds: many.slice(0, 100) }, context)).toMatchObject({ success: true });
 });
 
+test("rejects the same product written in upper and lower case as a repeat and keeps ids in lower case", () => {
+  expect(rejected(buildSocialPublication({ ...fields, productIds: [productA, productA.toUpperCase().replace(/-/g, "-")] }, context)).issue).toBe("DUPLICATE_PRODUCT");
+  expect(buildSocialPublication({ ...fields, productIds: ["AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"] }, context)).toMatchObject({ success: true, data: { productIds: ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"] } });
+});
+
 test("rejects a product id that is not a uuid", () => {
   expect(rejected(buildSocialPublication({ ...fields, productIds: ["abc"] }, context)).issue).toBe("INVALID_PRODUCT_ID");
 });

@@ -2,11 +2,10 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CompanyId, UserId } from "@shared/identity";
 import { buildSocialPublication, type SocialPublication, type SocialPublicationFields, type SocialPublicationId, type SocialPublicationRuleError } from "@core/src/features/social-publications/domain/social-publication";
-import type { PersistenceError } from "@core/src/features/social-publications/application/errors";
+import type { KeyViolation, PersistenceError } from "@core/src/features/social-publications/application/errors";
 
 export type SocialPublicationAccess = Readonly<{ companyId: CompanyId; userId: UserId }>;
 export type RecordSocialPublicationInput = SocialPublicationFields & Readonly<{ id: string }>;
-type KeyViolation = Readonly<{ code: "ID_CONFLICT" | "PRODUCT_NOT_FOUND"; message: string }>;
 export type RecordSocialPublicationError =
   | SocialPublicationRuleError
   | Readonly<{ code: "SOCIAL_PUBLICATION_ALREADY_EXISTS"; message: string; publicationId: SocialPublicationId }>

@@ -42,7 +42,7 @@ export type SocialPublicationFields = Readonly<{
   productIds: readonly string[];
 }>;
 
-type StoredFields = Omit<SocialPublication, "companyId" | "productIds">;
+export type StoredFields = Omit<SocialPublication, "companyId" | "productIds">;
 /** Read model of the edit form. */
 export type SocialPublicationDetail = StoredFields & Readonly<{
   products: readonly Readonly<{ id: ProductId; name: string }>[];
@@ -62,10 +62,10 @@ const reject = (issue: SocialPublicationRuleIssue, message: string, field?: stri
   err({ code: "INVALID_SOCIAL_PUBLICATION", message, issue, ...(field === undefined ? {} : { field }) });
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const isUuid = (value: string) => uuidPattern.test(value);
+export const isUuid = (value: string) => uuidPattern.test(value);
 
 export function parseSocialPublicationId(value: string): Result<SocialPublicationId, SocialPublicationRuleError> {
-  return isUuid(value) ? ok(value as SocialPublicationId) : reject("INVALID_ID", "The publication id is not valid.", "id");
+  return isUuid(value) ? ok(value.toLowerCase() as SocialPublicationId) : reject("INVALID_ID", "The publication id is not valid.", "id");
 }
 
 export function parseDurationMinutes(value: number): Result<DurationMinutes, SocialPublicationRuleError> {
@@ -116,9 +116,11 @@ function parseMetrics(fields: SocialPublicationFields, format: SocialFormat): Re
 
 function parseProductIds(ids: readonly string[]): Result<readonly ProductId[], SocialPublicationRuleError> {
   if (ids.some((id) => !isUuid(id))) return reject("INVALID_PRODUCT_ID", "A product id is not valid.", "productIds");
-  if (new Set(ids).size !== ids.length) return reject("DUPLICATE_PRODUCT", "A product is repeated.", "productIds");
-  if (ids.length > socialPublicationLimits.maxProducts) return reject("TOO_MANY_PRODUCTS", "Too many products.", "productIds");
-  return ok(ids as readonly ProductId[]);
+  // PostgreSQL reads a uuid without regard to case, so the same product in two spellings is a repeat.
+  const lowered = ids.map((id) => id.toLowerCase() as ProductId);
+  if (new Set(lowered).size !== lowered.length) return reject("DUPLICATE_PRODUCT", "A product is repeated.", "productIds");
+  if (lowered.length > socialPublicationLimits.maxProducts) return reject("TOO_MANY_PRODUCTS", "Too many products.", "productIds");
+  return ok(lowered);
 }
 
 type ChangeContext = Readonly<{ id: string; now: Date; timeZone: string }>;

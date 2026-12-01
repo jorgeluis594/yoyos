@@ -5,3 +5,8 @@ export type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; messa
 export type StoredDataError = Readonly<{ code: "INVALID_STORED_DATA"; message: string; publicationId: SocialPublicationId }>;
 export type NotFound = Readonly<{ code: "SOCIAL_PUBLICATION_NOT_FOUND"; message: string }>;
 export type ProductNotFound = Readonly<{ code: "PRODUCT_NOT_FOUND"; message: string }>;
+export type KeyViolation = Readonly<{ code: "ID_CONFLICT" | "PRODUCT_NOT_FOUND"; message: string }>;
+
+export const socialPublicationNotFound: NotFound = { code: "SOCIAL_PUBLICATION_NOT_FOUND", message: "The publication does not exist." };
+
+export const isPersistenceError = (error: Readonly<{ code?: string }>): error is PersistenceError => error.code === "PERSISTENCE_UNAVAILABLE";

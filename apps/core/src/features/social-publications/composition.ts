@@ -3,6 +3,9 @@ import type { CompanyId } from "@shared/identity";
 import { salesTimeZone } from "@shared/orders-date";
 import { socialMetrics } from "@shared/social-publications";
 import { instantToWallTime } from "@shared/store-time";
+import { err } from "@shared/functional";
+import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
+import { isPersistenceError, type PersistenceError } from "@core/src/features/social-publications/application/errors";
 import { afterTransactionCommit, getCompanyId, requireNoActiveTransaction, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { recordSocialPublication, type RecordSocialPublicationInput, type SocialPublicationAccess } from "@core/src/features/social-publications/application/record-social-publication";
@@ -16,10 +19,19 @@ import * as repository from "@core/src/features/social-publications/infrastructu
 
 type Operation = "record" | "edit" | "delete";
 
-/** Every write runs inside one company transaction; the commit log is registered by the adapters, so the re-read after a conflict logs nothing. */
-function transaction<T, E extends AppError>(companyId: CompanyId, work: () => Promise<Result<T, E>>) {
+/**
+ * Every write runs inside one company transaction; the commit log is registered by the adapters, so the re-read after a conflict logs nothing.
+ * A database failure while opening, timing out or committing the transaction becomes PERSISTENCE_UNAVAILABLE, like the orders boundary:
+ * the caller cannot tell whether a failed commit saved, and `observed` logs it once.
+ */
+async function transaction<T, E extends AppError>(companyId: CompanyId, work: () => Promise<Result<T, E>>): Promise<Result<T, E | PersistenceError>> {
   if (getCompanyId() !== companyId) throw new Error("Publication company differs from tenant context");
-  return withinTransaction(work);
+  try {
+    return await withinTransaction(work);
+  } catch (cause) {
+    if (!isPersistenceFailure(cause)) throw cause;
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "The transaction could not be completed.", stage: "transaction", cause });
+  }
 }
 
 type Written = Readonly<{ format?: SocialFormat; metrics?: SocialMetrics; productIds?: readonly string[] }>;
@@ -42,10 +54,7 @@ async function observed<T, E extends AppError>(access: SocialPublicationAccess, 
     "social_publication_write_failed");
   try {
     const result = await run();
-    if (!result.success && result.error.code === "PERSISTENCE_UNAVAILABLE") {
-      const { stage, cause } = result.error as { stage?: string; cause?: unknown };
-      failed(stage ?? "unknown", "PERSISTENCE_UNAVAILABLE", cause);
-    }
+    if (!result.success && isPersistenceError(result.error)) failed(result.error.stage ?? "unknown", "PERSISTENCE_UNAVAILABLE", result.error.cause);
     return result;
   } catch (cause) {
     failed("unexpected", "UNEXPECTED", cause);
