@@ -97,6 +97,8 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
   const [busy, setBusy] = useState<Busy>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  /** The link points at the tiers: the price is not above one, or core refused them. */
+  const [tiersReview, setTiersReview] = useState(false);
   /** Prices the seller has left once: only then does a wrong one show, so typing «12.» is not flagged. */
   const [left, setLeft] = useState<Readonly<Partial<Record<"salePrice" | "purchasePrice", boolean>>>>({});
   const [blockedDelete, setBlockedDelete] = useState<string | null>(null);
@@ -117,6 +119,11 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
   const edit = (field: keyof VariantForm, value: string) => {
     onChange({ ...form, [field]: value });
     setFieldErrors((current) => ({ ...current, [field]: undefined }));
+    if (field === "salePrice") setTiersReview(false);
+  };
+  const openTiers = () => {
+    if (tiersReview) { setTiersReview(false); setFieldErrors((current) => ({ ...current, salePrice: undefined })); }
+    onOpenTiers();
   };
   const typedErrors = checkVariantForm(form, "invalid", t).errors;
   const priceBlocked = !!(typedErrors.salePrice || typedErrors.purchasePrice);
@@ -156,8 +163,9 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
   const save = () => {
     const { patch, errors } = patchOf(form, row.original, tiers, t);
     const sale = checkVariantForm(form, "invalid", t).values.salePrice;
-    const conflict = sale === null ? null : salePriceConflict(sale, tiers);
+    const conflict = sale === null || errors.salePrice ? null : salePriceConflict(sale, tiers);
     if (conflict) errors.salePrice = saleConflictText(conflict, (amount) => moneyText(amount, editor.currency, i18n.language), t);
+    setTiersReview(conflict !== null);
     if (Object.keys(errors).length) { setFieldErrors(errors); return; }
     setFieldErrors({});
     void run("save", () => variants.updateVariant(product.id, variantId, patch),
@@ -172,6 +180,7 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
         for (const issue of refused) { if (issue.field) next[issue.field] = issue.text; else setNotice({ text: issue.text, error: true }); }
         for (const issue of mapped) if (issue.kind === "field") next[issue.field] = issue.text;
         setFieldErrors(next);
+        setTiersReview(refused.length > 0);
         const top = mapped.find((issue) => issue.kind === "form");
         if (top) setNotice({ text: top.text, error: true });
         return true;
@@ -221,7 +230,7 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
     {notice ? notice.error
       ? <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.error }}>{notice.text}</ThemedText>
       : confirmed ? <InlineNotice tone="success">{notice.text}</InlineNotice> : null : null}
-    <VariantFields form={form} errors={shownErrors} working={working} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={onOpenTiers} onLeave={(field) => setLeft((current) => ({ ...current, [field]: true }))} />
+    <VariantFields form={form} errors={shownErrors} working={working} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={openTiers} tiersReview={tiersReview} onLeave={(field) => setLeft((current) => ({ ...current, [field]: true }))} />
     <Button onPress={save} disabled={working || !differs || priceBlocked}>{busy === "save" ? t("variantSaving") : t("saveVariant")}</Button>
     <Button variant="secondary" onPress={onCancel} disabled={working}>{confirmed ? t("closeVariantEditor") : t("cancel")}</Button>
     <View style={styles.qr}>
@@ -292,23 +301,30 @@ export function NewVariantEditor({ row, form, onChange, tiers, onOpenTiers, onAp
   const theme = useTheme();
   const editor = useProductEditor();
   const [errors, setErrors] = useState<FieldErrors>({});
+  const [tiersReview, setTiersReview] = useState(false);
   const firstField = useRef<View>(null);
   useEffect(() => { announceFocus(firstField.current); }, []);
   const rowError = editor.errors.rows[row.ref];
   const edit = (field: keyof VariantForm, value: string) => {
     onChange({ ...form, [field]: value });
     setErrors((current) => ({ ...current, [field]: undefined }));
+    if (field === "salePrice") setTiersReview(false);
+  };
+  const openTiers = () => {
+    if (tiersReview) { setTiersReview(false); setErrors((current) => ({ ...current, salePrice: undefined })); }
+    onOpenTiers();
   };
   const apply = () => {
     const { values, errors: found } = checkVariantForm(form, "zero", t);
-    const conflict = values.salePrice === null ? null : salePriceConflict(values.salePrice, tiers);
+    const conflict = values.salePrice === null || found.salePrice ? null : salePriceConflict(values.salePrice, tiers);
     if (conflict) found.salePrice = saleConflictText(conflict, (amount) => moneyText(amount, editor.currency, i18n.language), t);
+    setTiersReview(conflict !== null);
     if (Object.keys(found).length || values.salePrice === null || values.stock === null) { setErrors(found); return; }
     onApply({ salePrice: values.salePrice, purchasePrice: values.purchasePrice, stock: values.stock, sku: values.sku, volumePrices: tiers });
   };
   return <View style={[styles.editor, { borderTopColor: theme.border }]}>
     {rowError ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{rowError}</ThemedText> : null}
-    <VariantFields form={form} errors={errors} working={false} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={onOpenTiers} />
+    <VariantFields form={form} errors={errors} working={false} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={openTiers} tiersReview={tiersReview} />
     <ThemedText type="small" themeColor="textSecondary">{t("qrCreatedOnSave")}</ThemedText>
     <Button onPress={apply}>{t("apply")}</Button>
     <Button variant="secondary" onPress={onCancel}>{t("cancel")}</Button>

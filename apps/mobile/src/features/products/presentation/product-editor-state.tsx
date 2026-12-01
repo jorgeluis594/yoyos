@@ -72,10 +72,6 @@ export function ProductEditorProvider({ children }: { children: ReactNode }) {
       const refs = (state.draft?.rows ?? []).filter((row) => row.id === variantId).map((row) => row.ref);
       return { ...current, rows: Object.fromEntries(Object.entries(current.rows).filter(([ref]) => !refs.includes(ref))) };
     });
-    setRowTiersState((current) => {
-      const refs = (state.draft?.rows ?? []).filter((row) => row.id === variantId).map((row) => row.ref);
-      return Object.fromEntries(Object.entries(current).filter(([ref]) => !refs.includes(ref)));
-    });
     publish(answered);
   }, [state.draft]);
   const adopt = useCallback((answered: Product, variantId: string) => answer(answered, variantId, (draft) => adoptVariant(draft, editorProductOf(answered), variantId)), [answer]);
