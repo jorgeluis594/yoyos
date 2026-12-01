@@ -1,0 +1,76 @@
+import { z } from "zod";
+import { err, ok } from "@shared/functional";
+import type { Result } from "@shared/result";
+import { parsePeruDistrictCode, type PeruDistrictCode } from "@shared/peru-geography";
+
+export type DocumentType = "boleta" | "factura";
+export type TaxId = string & { readonly __brand: "TaxId" };
+export type EstablishmentCode = string & { readonly __brand: "EstablishmentCode" };
+export type Series = string & { readonly __brand: "Series" };
+export type ReceiptNumber = number & { readonly __brand: "ReceiptNumber" };
+/** Exists only in the save input: no read model, domain state or log carries it. */
+export type ProviderToken = string & { readonly __brand: "ProviderToken" };
+
+export type FieldRule = "required" | "format";
+export type FieldIssue = Readonly<{ field: string; rule: FieldRule }> | Readonly<{ field: string; rule: "not_above_last_used"; lastUsed: number }>;
+export type InvalidFiscalProfile = Readonly<{ code: "INVALID_FISCAL_PROFILE"; message: string; issues: readonly FieldIssue[] }>;
+export type NotAboveLastUsed = Readonly<{ rule: "not_above_last_used"; lastUsed: number; message: string }>;
+
+/** `message` carries the rule: the form shows the text of its field and rule. */
+const required = { error: "required" } as const;
+const text = (max: number) => z.string(required).trim().min(1, "required").max(max, "format");
+const maxNumber = 99_999_999;
+const series = (prefix: "B" | "F") => z.string(required).trim().toUpperCase().min(1, "required")
+  .regex(new RegExp(`^${prefix}[A-Z0-9]{3}$`), "format").transform((value) => value as Series);
+const nextNumber = z.string(required).trim().min(1, "required").regex(/^[0-9]{1,8}$/, "format")
+  .refine((value) => Number(value) >= 1 && Number(value) <= maxNumber, "format").transform((value) => Number(value) as ReceiptNumber);
+
+const issuer = z.object({
+  taxId: z.string(required).trim().min(1, "required").regex(/^[12][0-9]{10}$/, "format").transform((value) => value as TaxId),
+  legalName: text(200),
+  tradeName: z.string().trim().max(200, "format").transform((value) => value || null).nullish().transform((value) => value ?? null),
+  address: text(200),
+  districtCode: z.string(required).trim().min(1, "required").refine((value) => parsePeruDistrictCode(value).success, "format")
+    .transform((value) => value as PeruDistrictCode),
+  establishmentCode: z.string(required).trim().min(1, "required").regex(/^[0-9]{4}$/, "format").transform((value) => value as EstablishmentCode),
+});
+
+/** The issuer and series of a fiscal profile, as typed in the form: texts in, validated values out. */
+export const fiscalProfileSchema = z.object({
+  issuer,
+  series: z.object({
+    boleta: z.object({ series: series("B"), nextNumber }),
+    factura: z.object({ series: series("F"), nextNumber }),
+  }),
+});
+export type FiscalProfileInput = z.input<typeof fiscalProfileSchema>;
+export type ValidFiscalProfile = z.output<typeof fiscalProfileSchema>;
+export type FiscalProfileView = ValidFiscalProfile & Readonly<{ tokenSaved: true }>;
+
+export const providerTokenSchema = z.string(required).trim().min(1, "required").max(500, "format").transform((value) => value as ProviderToken);
+
+function issuesOf(error: z.ZodError): Readonly<{ field: string; rule: FieldRule }>[] {
+  const byField = new Map<string, Readonly<{ field: string; rule: FieldRule }>>();
+  for (const issue of error.issues) {
+    const field = issue.path.join(".");
+    if (!byField.has(field)) byField.set(field, { field, rule: issue.message === "required" ? "required" : "format" });
+  }
+  return [...byField.values()];
+}
+
+export function parseFiscalProfile(input: unknown): Result<ValidFiscalProfile, InvalidFiscalProfile> {
+  const parsed = fiscalProfileSchema.safeParse(input);
+  return parsed.success ? ok(parsed.data) : err({ code: "INVALID_FISCAL_PROFILE", message: "Invalid fiscal profile", issues: issuesOf(parsed.error) });
+}
+
+export function parseProviderToken(value: unknown): Result<ProviderToken, InvalidFiscalProfile> {
+  const parsed = providerTokenSchema.safeParse(value);
+  return parsed.success ? ok(parsed.data) : err({ code: "INVALID_FISCAL_PROFILE", message: "Invalid provider token", issues: issuesOf(parsed.error).map(({ rule }) => ({ field: "token", rule })) });
+}
+
+/** A series keeps numbering after the last attempt made with it; one never used accepts any number. */
+export function checkNextNumber(next: number, lastUsed: number | null): Result<ReceiptNumber, NotAboveLastUsed> {
+  return lastUsed !== null && next <= lastUsed
+    ? err({ rule: "not_above_last_used", lastUsed, message: "The next number is not above the last one used" })
+    : ok(next as ReceiptNumber);
+}
