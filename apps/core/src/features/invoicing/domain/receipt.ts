@@ -190,6 +190,11 @@ export function rescheduleCheck(receipt: Receipt, now: Date, cadence: Cadence = 
   return withNextCheck(receipt, now, cadence);
 }
 
+/** Ends the automatic checks without changing the state: a lookup that answered another number (A1) leaves the receipt for the seller to review in Factpro. */
+export function stopChecks(receipt: Receipt): Receipt {
+  return { ...receipt, nextCheckAt: null };
+}
+
 /** A `pending` receipt older than the recovery window is treated as unconfirmed by the check. */
 export function isStuckPending(receipt: Receipt, now: Date, cadence: Cadence = defaultCadence): boolean {
   return receipt.status === "pending" && now.getTime() - receipt.requestedAt.getTime() >= cadence.pendingRecoveryMs;

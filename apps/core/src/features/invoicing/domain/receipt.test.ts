@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
-  applySunatAnswer, changesLock, documentIdOf, isLive, isStuckPending, issue, lockFor, markUnconfirmed, nextCheckAt, recordXmlStored, reject, startReceipt,
+  applySunatAnswer, changesLock, documentIdOf, isLive, isStuckPending, issue, lockFor, markUnconfirmed, nextCheckAt, recordXmlStored, reject, startReceipt, stopChecks,
   type IssuedReceipt, type PendingReceipt, type ProviderRecord, type Receipt, type ReceiptId, type ReceiptNumber, type Series, type SunatAnswer, type UnconfirmedReceipt,
 } from "@core/src/features/invoicing/domain/receipt";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
@@ -105,6 +105,11 @@ describe("receipt state machine", () => {
   test("storing the XML records the reconciled amounts and ends the checks once SUNAT is final", () => {
     const stored = ok(recordXmlStored(ok(applySunatAnswer(issued(), accepted, at(10 * minute))).receipt, { totals: { ...totals, igv: money(13.59), taxable: money(75.41) }, amountsCheck: "tax_adjusted" }, at(11 * minute))).receipt as Receipt;
     expect(stored).toMatchObject({ xmlStoredAt: at(11 * minute), amountsCheck: "tax_adjusted", nextCheckAt: null, totals: { igv: money(13.59) } });
+  });
+  test("stopping the checks keeps the state and clears the schedule", () => {
+    const stopped = stopChecks(unconfirmed());
+    expect(stopped).toMatchObject({ status: "unconfirmed", nextCheckAt: null });
+    expect(lockFor(stopped)).toEqual({ status: "in_doubt" });
   });
   test("documentIdOf joins series and number", () => {
     expect(documentIdOf("B001" as Series, 124 as ReceiptNumber)).toBe("B001-124");

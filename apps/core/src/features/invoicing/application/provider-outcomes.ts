@@ -1,6 +1,6 @@
 import type { ProviderRecord, SunatAnswer } from "@core/src/features/invoicing/domain/receipt";
 
-export type UnknownStage = "deadline" | "connection_cut" | "http_status" | "unreadable_body" | "number_mismatch";
+export type UnknownStage = "deadline" | "connection_cut" | "http_status" | "unreadable_body" | "number_mismatch" | "token_unreadable";
 
 /** Every answer of `POST /documentos` as data: the adapter never throws, and the use case decides the state. */
 export type SendOutcome =
