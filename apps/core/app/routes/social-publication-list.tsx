@@ -46,6 +46,9 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   };
 }
 
+/** A line with nothing to say renders no element, so the mobile row shows no label for it. */
+const lineOf = (id: string, text: string) => (text === "" ? null : <span id={id}>{text}</span>);
+
 export default function SocialPublicationList() {
   const { t } = useTranslation();
   const { list, base, notice } = useLoaderData<typeof loader>();
@@ -67,8 +70,8 @@ export default function SocialPublicationList() {
       </TextLink>,
     },
     { id: "start", header: t("socialPublications.columns.start"), mobile: "description", cell: (item) => <span id={`${item.id}-start`}>{formatStart(item.startedOn, item.startedTime, list.today, t)}</span> },
-    { id: "duration", header: t("socialPublications.columns.duration"), mobile: "description", cell: (item) => <span id={`${item.id}-duration`}>{formatDuration(item.durationMinutes, item.contentType, t)}</span> },
-    { id: "products", header: t("socialPublications.columns.products"), mobile: "description", cell: (item) => <span id={`${item.id}-products`}>{formatShownProducts(item.shownProducts, t)}</span> },
+    { id: "duration", header: t("socialPublications.columns.duration"), mobile: "description", cell: (item) => lineOf(`${item.id}-duration`, formatDuration(item.durationMinutes, item.contentType, t)) },
+    { id: "products", header: t("socialPublications.columns.products"), mobile: "description", cell: (item) => lineOf(`${item.id}-products`, formatShownProducts(item.shownProducts, t)) },
     { id: "metrics", header: t("socialPublications.columns.metrics"), mobile: "description", cell: (item) => <span id={`${item.id}-metrics`}>{formatMetrics({ viewCount: item.viewCount, saveCount: item.saveCount, shareCount: item.shareCount }, t)}</span> },
   ];
   const caption = t("socialPublications.title");

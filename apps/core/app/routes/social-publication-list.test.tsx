@@ -62,6 +62,11 @@ test("a row is one link named by network, format and start, with the other lines
   expect(description).toEqual(["Ayer, 20:00", "2 h", "Casaca Denver, Polo básico +1 más", "1 200 vistas · 0 guardados"]);
 });
 
+test("a row with no duration and no products renders no element for those lines, so the mobile row shows no label", async () => {
+  await show(() => list(1, [item(1, { contentType: "photo", shownProducts: { count: 0, firstNames: [] } })]));
+  for (const column of ["duration", "products"]) expect(container.querySelector(`tbody td[data-column="${column}"]`)!.childNodes).toHaveLength(0);
+});
+
 test("a row of page 2 links to its edit page carrying the page", async () => {
   await show(() => list(25, [item(21)], 2));
   expect(container.querySelector("tbody a")!.getAttribute("href")).toBe("/es-PE/social-publications/00000000-0000-4000-8000-000000000021?page=2");

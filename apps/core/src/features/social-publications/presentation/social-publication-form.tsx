@@ -191,9 +191,11 @@ export function SocialPublicationForm({ mode, publicationId, initial, today, bus
 
     <div className="grid gap-4 sm:grid-cols-2">
       <TextField control={control} name="day" label={t(`${root}.form.date`)} invalid={Boolean(startError)} describedBy={startError ? startErrorId : undefined} />
-      <TextField control={control} name="time" label={t(`${root}.form.${live ? "startTime" : "time"}`)} hint={t(`${root}.form.${live ? "startTimeHint" : "timeHint"}`)} inputMode="numeric" maxLength={5}
-        invalid={Boolean(startError)} describedBy={startError ? startErrorId : undefined} onNormalize={() => normalize(normalizeTime, "day")} deps="day" />
-      {startError && <p id={startErrorId} role="alert" className="text-sm text-destructive sm:col-span-2">{startError}</p>}
+      <div className="grid content-start gap-1.5">
+        <TextField control={control} name="time" label={t(`${root}.form.${live ? "startTime" : "time"}`)} hint={t(`${root}.form.${live ? "startTimeHint" : "timeHint"}`)} inputMode="numeric" maxLength={5}
+          invalid={Boolean(startError)} describedBy={startError ? startErrorId : undefined} onNormalize={() => normalize(normalizeTime, "day")} deps="day" />
+        {startError && <p id={startErrorId} role="alert" className="text-sm text-destructive">{startError}</p>}
+      </div>
     </div>
 
     {visible.duration && <div className="grid gap-1.5">
