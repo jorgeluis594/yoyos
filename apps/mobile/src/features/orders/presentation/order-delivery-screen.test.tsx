@@ -382,3 +382,69 @@ test("a single rate for the district is selected", async () => {
   await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
   expect(save).toHaveBeenCalledWith(mockId, expect.objectContaining({ expectedPrice: firstRate.price, delivery: expect.objectContaining({ rateId: firstRate.id }) }));
 });
+
+describe("an order with a live receipt", () => {
+  const frozenNote = "Este pedido tiene boleta o factura; la entrega solo admite cambios de destinatario y dirección.";
+  const district = { country: "PE" as const, districtCode: "150122", district: "MIRAFLORES", province: "LIMA METROPOLITANA", department: "LIMA" };
+  const pricing = { quotationId: "00000000-0000-4000-8000-000000000033", rateId: firstRate.id, optionId: "00000000-0000-4000-8000-000000000034", settingsVersion: 1 };
+  const author = { kind: "seller" as const, userId: "seller" };
+  const recipient = { name: "Customer", phone: "555001", identity: { kind: "absent" as const } };
+  const homeOrder: OrderAggregateResponse = { ...pending, receiptLock: { status: "issued" },
+    delivery: { method: "home", recipient, destination: { address: "Av. Real 1", instructions: null, ...district }, pricing, recordedBy: author },
+    deliveryCost: firstRate.price, deliveryCharge: firstRate.price, total: { amount: 20, currency: "PEN" } };
+  const agency = agencyRate.agencies[0];
+  const agencyOrder: OrderAggregateResponse = { ...pending, receiptLock: { status: "in_doubt" },
+    delivery: { method: "agency", recipient: { ...recipient, identity: { kind: "document", documentType: "passport", document: "00-A001" } }, destination: district,
+      pricing: { ...pricing, rateId: agencyRate.id }, courier: agency.courier, agency: { id: agency.id, name: agency.name, address: agency.address, location: district }, recordedBy: author },
+    deliveryCost: agencyRate.price, deliveryCharge: agencyRate.price, total: { amount: 12, currency: "PEN" } };
+  const disabledSettings = ok({ version: 3, agency: { enabled: false }, couriers: [], home: { enabled: false }, store: { enabled: false as const, pickupPoint: null } });
+
+  test("disables method, district, rate and agency and keeps recipient editable when the order has a live receipt", async () => {
+    load.mockResolvedValue(ok(agencyOrder)); getSettings.mockResolvedValue(ok(allMethods));
+    const screen = render(<OrderDeliveryScreen />);
+    await screen.findByText(frozenNote);
+    for (const id of ["delivery-method", "delivery-rate", "delivery-agency"]) expect(screen.getByTestId(id).props.accessibilityState).toMatchObject({ disabled: true });
+    expect(screen.getByRole("button", { name: /Distrito/ })).toBeDisabled();
+    expect(screen.getByLabelText("Nombre del destinatario *")).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Consultar tarifas nuevamente" })).toBeNull();
+  });
+  test("a frozen order shows the stored delivery charge without quoting again", async () => {
+    load.mockResolvedValue(ok(homeOrder)); getSettings.mockResolvedValue(ok(allMethods));
+    const screen = render(<OrderDeliveryScreen />);
+    await screen.findByText(frozenNote);
+    expect(screen.getByText(/Total/)).toBeTruthy();
+    expect(screen.getAllByText(/8\.00/).length).toBeGreaterThan(0);
+    expect(quote).not.toHaveBeenCalled();
+  });
+  test("saving a new recipient on an order with a live receipt sends the stored method, rate, district and agency", async () => {
+    load.mockResolvedValue(ok(agencyOrder)); getSettings.mockResolvedValue(ok(allMethods)); save.mockResolvedValue(ok(agencyOrder));
+    const screen = render(<OrderDeliveryScreen />);
+    await screen.findByText(frozenNote);
+    fireEvent.changeText(screen.getByLabelText("Nombre del destinatario *"), "Luis");
+    fireEvent.press(screen.getByText("Guardar entrega"));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(mockId, { delivery: { method: "agency", districtCode: "150122", rateId: agencyRate.id, agencyId: agency.id,
+      recipient: { name: "Luis", phone: "555001", identity: { kind: "document", documentType: "passport", document: "00-A001" } } }, expectedPrice: agencyRate.price }));
+    expect(quote).not.toHaveBeenCalled();
+  });
+  test("saves a new recipient on a frozen order whose rate was disabled after the issue", async () => {
+    load.mockResolvedValue(ok(homeOrder)); getSettings.mockResolvedValue(disabledSettings); save.mockResolvedValue(ok(homeOrder));
+    const screen = render(<OrderDeliveryScreen />);
+    await screen.findByText(frozenNote);
+    fireEvent.changeText(screen.getByLabelText("Nombre del destinatario *"), "Luis");
+    fireEvent.press(screen.getByText("Guardar entrega"));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(mockId, { delivery: { method: "home", rateId: firstRate.id,
+      destination: { address: "Av. Real 1", districtCode: "150122", instructions: null }, recipient: { name: "Luis", phone: "555001", identity: { kind: "absent" } } }, expectedPrice: firstRate.price }));
+  });
+  test("a save refused with ORDER_HAS_RECEIPT shows the lock text and reloads the order", async () => {
+    load.mockResolvedValue(ok(pending));
+    save.mockResolvedValue(err({ code: "ORDER_HAS_RECEIPT", message: "locked" }));
+    const screen = render(<OrderDeliveryScreen />);
+    await screen.findByText("Current address");
+    load.mockResolvedValue(ok(homeOrder)); getSettings.mockResolvedValue(ok(allMethods));
+    fireEvent.press(screen.getByText("Guardar entrega"));
+    await screen.findByText(frozenNote);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(screen.getByTestId("delivery-method").props.accessibilityState).toMatchObject({ disabled: true });
+  });
+});
