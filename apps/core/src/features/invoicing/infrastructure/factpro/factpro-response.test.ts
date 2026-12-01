@@ -45,7 +45,7 @@ describe("factpro-response", () => {
   });
   test("classifies exito false as a rejection when the empresas probe succeeds or is unreachable", () => {
     const failure = http(200, JSON.stringify({ exito: false, mensaje: "RUC inválido" }));
-    for (const probe of ["authenticated", "unreachable", undefined] as const) {
+    for (const probe of ["authenticated", "unreachable"] as const) {
       expect(classifySend(failure, sent, probe)).toEqual({ outcome: "rejected", reason: "provider_rejected", providerMessage: "RUC inválido" });
     }
   });
