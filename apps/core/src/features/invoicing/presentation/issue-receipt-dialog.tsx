@@ -69,12 +69,16 @@ export function IssueReceiptDialog({ api, initialType = "boleta", initialBuyer =
   const alertRef = useRef<HTMLDivElement>(null);
   const preview = previews[type];
 
-  async function loadPreview(documentType: DocumentType) {
-    setLoading("loading");
-    const result = await api.preview(documentType);
+  type PreviewAnswer = Awaited<ReturnType<ReceiptApi["preview"]>>;
+  function received(documentType: DocumentType, result: PreviewAnswer) {
     if (result.success) { setPreviews((current) => ({ ...current, [documentType]: result.data })); setLoading("ready"); } else setLoading("failed");
   }
-  useEffect(() => { void loadPreview(initialType); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  async function loadPreview(documentType: DocumentType) {
+    setLoading("loading");
+    received(documentType, await api.preview(documentType));
+  }
+  // The dialog opens already «loading»: the first answer only fills it in.
+  useEffect(() => { void api.preview(initialType).then((result) => received(initialType, result)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fieldText = (issue: BuyerIssue): string => {
     const prefix = "orderReceipt.dialog.errors.";
@@ -190,7 +194,7 @@ export function IssueReceiptDialog({ api, initialType = "boleta", initialBuyer =
       <div className="grid min-h-0 flex-1 content-start gap-5 overflow-y-auto p-4 sm:p-6">
         {alert && <Alert ref={alertRef} variant="destructive" role="alert" tabIndex={-1} className="outline-none"><AlertDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span>{alert.text}</span>
-          {alert.tokenLink && <TextLink asChild><a href={settingsHref} target="_blank" rel="noopener">{t("orderReceipt.configure")}</a></TextLink>}
+          {alert.tokenLink && <TextLink asChild><a href={settingsHref} target="_blank" rel="noopener noreferrer">{t("orderReceipt.configure")}</a></TextLink>}
         </AlertDescription></Alert>}
         {markCount > 0 && <p role="alert" className="text-sm text-destructive">{t("orderReceipt.dialog.invalid", { count: markCount })}</p>}
         <Tabs value={type} onValueChange={(value) => chooseType(value as DocumentType)}>

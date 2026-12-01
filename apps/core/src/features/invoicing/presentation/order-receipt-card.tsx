@@ -203,7 +203,7 @@ export function OrderReceiptCard(props: OrderReceiptCardProps) {
         ? <Alert variant="destructive"><AlertDescription>{t("orderReceipt.rejection.sunat_rejected", typeParams)}</AlertDescription></Alert>
         : <p className="text-sm">{t(`orderReceipt.rejection.${receipt.rejection.reason}`, typeParams)}</p>}
       {receipt.rejection.providerMessage && <p className="text-sm text-muted-foreground">{t("orderReceipt.detail", { message: receipt.rejection.providerMessage })}</p>}
-      {receipt.rejection.reason === "duplicate_number" && !orderCancelled && <TextLink asChild><a href={settingsHref} target="_blank" rel="noopener" className="inline-flex min-h-touch w-fit items-center">{t("orderReceipt.configure")}</a></TextLink>}
+      {receipt.rejection.reason === "duplicate_number" && !orderCancelled && <TextLink asChild><a href={settingsHref} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-touch w-fit items-center">{t("orderReceipt.configure")}</a></TextLink>}
     </>}
     {canDownload && <div className="flex flex-wrap gap-2">
       {(["pdf", "xml"] as const).map((file) => <Button key={file} type="button" variant="outline" className="min-h-touch" onClick={() => void download(receipt, file)}>{t(file === "pdf" ? "orderReceipt.downloadPdf" : "orderReceipt.downloadXml")}</Button>)}
