@@ -63,8 +63,8 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
   useEffect(() => { focusOn(title.current); }, []);
   useEffect(() => { if (notice?.tone === "alert") focusOn(alertBox.current); }, [notice]);
 
-  const readOnly = order.cancelled || order.deliveryStatus !== "pending";
-  const lockText = readOnly ? t(order.cancelled ? "itemsEdit.saveCancelled" : order.deliveryStatus === "shipped" ? "itemsEdit.lockedShipped" : "itemsEdit.lockedDelivered") : null;
+  const readOnly = order.cancelled || order.deliveryStatus !== "pending" || !!order.receiptLock;
+  const lockText = readOnly ? t(order.cancelled ? "itemsEdit.saveCancelled" : order.deliveryStatus === "pending" ? "itemsEdit.lockedReceipt" : order.deliveryStatus === "shipped" ? "itemsEdit.lockedShipped" : "itemsEdit.lockedDelivered") : null;
   const marks = doubtsByItem(review);
   const controlled = (item: Order["items"][number]) => !readOnly && marks.has(item.id);
   const corrected = hasCorrections(draft, order.items);

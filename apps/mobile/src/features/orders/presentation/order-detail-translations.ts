@@ -11,6 +11,7 @@ export const orderDetailTranslations = {
       checkFailed: 'No pudimos comprobar si se guardó. Revisa tu conexión y vuelve a comprobar.', checkAgain: 'Comprobar de nuevo',
       conflict: 'Este pedido cambió mientras lo editabas. Tus cambios siguen aquí; recarga para ver la versión actual.', reload: 'Recargar pedido',
       reloadTitle: '¿Descartar tus cambios y ver la versión actual?', reloadConfirm: 'Descartar y recargar', reloadKeep: 'Seguir viendo mis cambios',
+      lockedReceipt: 'Este pedido tiene boleta o factura; los productos ya no se pueden cambiar.',
       lockedShipped: 'El pedido ya se envió; los productos ya no se pueden cambiar.', lockedDelivered: 'El pedido ya se entregó; los productos ya no se pueden cambiar.',
       saveShipped: 'El pedido ya se envió; no se guardaron los cambios.', saveDelivered: 'El pedido ya se entregó; no se guardaron los cambios.', saveCancelled: 'El pedido está cancelado; no se guardaron los cambios.',
       deactivated: 'Este producto ya no se vende; puedes bajar la cantidad o quitarlo.',
@@ -18,6 +19,8 @@ export const orderDetailTranslations = {
     orderCancellation: {
       title: '¿Cancelar este pedido?', cancel: 'Cancelar pedido', keep: 'Conservar pedido',
       description: 'La devolución del stock descontado se procesará después de cancelar. Los pagos registrados se conservarán; cancelar no realiza un reembolso. No podrás reabrir este pedido.',
+      receiptIssued: 'Este pedido tiene boleta o factura. Cancelarlo no la anula: anúlala en Factpro.',
+      receiptInDoubt: 'Este pedido tiene boleta o factura sin confirmar. Cancelarlo no la anula: revísala en Factpro y anúlala si se emitió.',
       cancelled: 'Pedido cancelado. Los pagos se conservan; no se realizó un reembolso. No se puede reabrir.',
       submitting: 'Cancelando pedido…', verifying: 'Consultando estado…', check: 'Consultar estado',
       uncertain: 'No pudimos confirmar si se canceló. Consulta el estado antes de continuar.',
@@ -64,6 +67,7 @@ export const orderDetailTranslations = {
       checkFailed: 'Não conseguimos verificar se foi salvo. Verifique sua conexão e tente verificar de novo.', checkAgain: 'Verificar de novo',
       conflict: 'Este pedido mudou enquanto você o editava. Suas alterações continuam aqui; recarregue para ver a versão atual.', reload: 'Recarregar pedido',
       reloadTitle: 'Descartar suas alterações e ver a versão atual?', reloadConfirm: 'Descartar e recarregar', reloadKeep: 'Continuar vendo minhas alterações',
+      lockedReceipt: 'Este pedido tem nota fiscal; os produtos não podem mais ser alterados.',
       lockedShipped: 'O pedido já foi enviado; os produtos não podem mais ser alterados.', lockedDelivered: 'O pedido já foi entregue; os produtos não podem mais ser alterados.',
       saveShipped: 'O pedido já foi enviado; as alterações não foram salvas.', saveDelivered: 'O pedido já foi entregue; as alterações não foram salvas.', saveCancelled: 'O pedido está cancelado; as alterações não foram salvas.',
       deactivated: 'Este produto não é mais vendido; você pode diminuir a quantidade ou removê-lo.',
@@ -71,6 +75,8 @@ export const orderDetailTranslations = {
     orderCancellation: {
       title: 'Cancelar este pedido?', cancel: 'Cancelar pedido', keep: 'Manter pedido',
       description: 'A devolução do estoque descontado será processada após cancelar. Os pagamentos registrados serão mantidos; cancelar não realiza um reembolso. Você não poderá reabrir este pedido.',
+      receiptIssued: 'Este pedido tem nota fiscal. Cancelá-lo não a anula: anule-a no Factpro.',
+      receiptInDoubt: 'Este pedido tem nota fiscal sem confirmação. Cancelá-lo não a anula: confira no Factpro e anule-a se tiver sido emitida.',
       cancelled: 'Pedido cancelado. Os pagamentos são mantidos; nenhum reembolso foi realizado. Não é possível reabrir.',
       submitting: 'Cancelando pedido…', verifying: 'Consultando status…', check: 'Consultar status',
       uncertain: 'Não conseguimos confirmar se foi cancelado. Consulte o status antes de continuar.',

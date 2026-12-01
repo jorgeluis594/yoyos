@@ -61,12 +61,14 @@ export default function OrderDeliveryScreen() {
     const [aggregate, config] = await Promise.all([orders.loadOrderAggregate(id), deliverySettings.get()]);
     if (aggregate.success && config.success) {
       const current = aggregate.data;
-      setOrder(current); setSettings(config.data); setError("");
+      setOrder(current); setSettings(config.data); setError(""); setEditingDistrict(false);
       setLocked(current.status !== "active" || current.cancelled || current.deliveryStatus !== "pending");
       const { name, phone, documentType, document, method, address, instructions } = deliveryDraftFromOrder(current, config.data);
       const destination = current.delivery && "pricing" in current.delivery ? current.delivery.destination : null;
+      const stored = current.receiptLock && current.delivery && "pricing" in current.delivery ? current.delivery : null;
       reset({ name, phone, documentType, document, method, address, instructions, currency: current.total.currency,
-        districtCode: destination?.districtCode ?? "", rateId: "", agencyId: "", price: null });
+        districtCode: destination?.districtCode ?? "", rateId: stored?.pricing.rateId ?? "",
+        agencyId: stored?.method === "agency" ? stored.agency.id : "", price: stored ? current.deliveryCharge : null });
     } else setError(!aggregate.success && aggregate.error.code === "ORDER_NOT_FOUND" ? "orderNotFound" : "loadOrderDeliveryError");
     inFlight.current = false; setLoading(false);
   }, [companyId, id, reset]);
@@ -84,8 +86,10 @@ export default function OrderDeliveryScreen() {
     if (focused.current) void refreshSettings();
     else focused.current = true;
   }, [companyId, refreshSettings]));
-  const enabled = method === "store" ? settings?.store.enabled : method === "home" ? settings?.home.enabled : method === "agency" ? settings?.agency.enabled : false;
-  const canQuote = !!order && (method === "home" || method === "agency") && !!districtCode && !!enabled && !locked;
+  // A live receipt freezes what is priced; the stored delivery is shown as it is and nothing is quoted again.
+  const frozen = !!order?.receiptLock && !locked;
+  const enabled = frozen || (method === "store" ? settings?.store.enabled : method === "home" ? settings?.home.enabled : method === "agency" ? settings?.agency.enabled : false);
+  const canQuote = !!order && (method === "home" || method === "agency") && !!districtCode && !!enabled && !locked && !frozen;
   const requestKey = `${companyId}/${id}/${method}/${districtCode}/${quoteAttempt}/${settings?.version}`;
   const quotation = canQuote && quoteResult?.key === requestKey ? quoteResult.quotation : null;
   const quoteError = canQuote && quoteResult?.key === requestKey ? quoteResult.error : "";
@@ -109,10 +113,10 @@ export default function OrderDeliveryScreen() {
     setValue("rateId", onlyRate.id); setValue("price", onlyRate.price);
     setValue("agencyId", "agencies" in onlyRate && onlyRate.agencies.length === 1 ? onlyRate.agencies[0].id : "");
   }, [onlyRate, rateId, setValue]);
-  const price = method === "store" && order ? { amount: 0, currency: order.total.currency } : selectedRate?.price;
+  const price = method === "store" && order ? { amount: 0, currency: order.total.currency } : frozen ? order?.deliveryCharge : selectedRate?.price;
   const shownTotal = order && price ? add(price)(order.itemsTotal) : null;
   const agencyChosen = selectedRate?.method === "agency" && selectedRate.agencies.some(agency => agency.id === agencyId);
-  const selectionReady = (method === "store" || (!!selectedRate && (method !== "agency" || agencyChosen))) && shownTotal?.success === true;
+  const selectionReady = frozen ? shownTotal?.success === true : (method === "store" || (!!selectedRate && (method !== "agency" || agencyChosen))) && shownTotal?.success === true;
   const save = async (request: SetRatedOrderDeliveryRequest) => {
     if (inFlight.current || locked || !enabled || !selectionReady || quoting) return;
     inFlight.current = true; setError("");
@@ -125,6 +129,7 @@ export default function OrderDeliveryScreen() {
         if (latest.success) setSettings(latest.data);
         setQuoteAttempt(value => value + 1);
       }
+      if (code === "ORDER_HAS_RECEIPT") { inFlight.current = false; await load(); return; }
       if (code === "DELIVERY_LOCKED" || code === "ORDER_CANCELLED" || code === "INVALID_TRANSITION") setLocked(true);
       setError(code === "TOTAL_CHANGED" ? "orderDeliveryPriceChanged"
         : code === "RATE_UNAVAILABLE" || code === "INVALID_DELIVERY_RATE" ? "orderDeliveryRateUnavailable"
@@ -141,7 +146,7 @@ export default function OrderDeliveryScreen() {
   const point = settings.store.pickupPoint;
   const district = getPeruDistrict(districtCode);
   const districtLabel = district ? `${district.name} · ${getPeruProvinces(district.departmentCode).find(item => item.code === district.provinceCode)?.name} · ${peruDepartments.find(item => item.code === district.departmentCode)?.name}` : "";
-  const editable = !locked && (settings.store.enabled || settings.home.enabled || settings.agency.enabled);
+  const editable = !locked && (frozen || settings.store.enabled || settings.home.enabled || settings.agency.enabled);
   const language = orderLanguage(state.company.country, i18n.language);
   const formatPrice = (price: Money) => new Intl.NumberFormat(i18n.language === "pt-BR" ? "pt-BR" : "es-PE", { style: "currency", currency: price.currency }).format(price.amount);
   return <ThemedView style={styles.page}><SafeAreaView style={styles.page} edges={["top", "left", "right"]}>
@@ -150,15 +155,16 @@ export default function OrderDeliveryScreen() {
     <ScrollView ref={scroll} style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <View style={styles.back}><Button variant="ghost" onPress={() => router.back()} disabled={busy}>{t("backToOrder")}</Button></View>
       <ThemedText type="title" accessibilityRole="header">{t(order.delivery ? "replaceOrderDelivery" : "assignOrderDelivery")}</ThemedText>
-      {locked ? (!error ? <ThemedText>{t("orderDeliveryLocked")}</ThemedText> : null) : !settings.store.enabled && !settings.home.enabled && !settings.agency.enabled ? <View style={styles.section}>
+      {locked ? (!error ? <ThemedText>{t("orderDeliveryLocked")}</ThemedText> : null) : !frozen && !settings.store.enabled && !settings.home.enabled && !settings.agency.enabled ? <View style={styles.section}>
         <ThemedText>{t("orderDeliveryDisabled")}</ThemedText><Button variant="secondary" onPress={() => router.push("/settings/delivery")}>{t("configureOrderDelivery")}</Button>
       </View> : <>
+        {frozen ? <ThemedText>{t("orderDeliveryReceiptLocked")}</ThemedText> : null}
         <Controller control={control} name="method" render={({ field, fieldState }) => (
-          <Field disabled={busy} invalid={fieldState.invalid}><FieldLabel>{t("orderDeliveryMethod")}</FieldLabel><OptionSelector testID="delivery-method" value={enabled ? field.value : null}
+          <Field disabled={busy || frozen} invalid={fieldState.invalid}><FieldLabel>{t("orderDeliveryMethod")}</FieldLabel><OptionSelector testID="delivery-method" value={enabled ? field.value : null}
           onValueChange={method => { field.onChange(method); setValue("rateId", ""); setValue("agencyId", ""); setValue("price", null); setQuoteAttempt(value => value + 1); }} options={[
-            ...(settings.store.enabled ? [{ value: "store", label: t("pickupStoreTitle") }] : []),
-            ...(settings.home.enabled ? [{ value: "home", label: t("homeDeliveryTitle") }] : []),
-            ...(settings.agency.enabled ? [{ value: "agency", label: t("agencyDeliveryTitle") }] : []),
+            ...(frozen || settings.store.enabled ? [{ value: "store", label: t("pickupStoreTitle") }] : []),
+            ...(frozen || settings.home.enabled ? [{ value: "home", label: t("homeDeliveryTitle") }] : []),
+            ...(frozen || settings.agency.enabled ? [{ value: "agency", label: t("agencyDeliveryTitle") }] : []),
           ]} />{fieldState.error ? <FieldError>{t(fieldState.error.message ?? "invalidOrderDelivery")}</FieldError> : null}</Field>
         )} />
         {!enabled ? <ThemedText>{t("orderDeliveryDisabled")}</ThemedText> : null}
@@ -176,12 +182,18 @@ export default function OrderDeliveryScreen() {
         </FieldGroup> : null}
         {method !== "store" ? <View style={styles.section}>
           {district && !editingDistrict ? <Field><FieldLabel>{t("orderDeliveryDistrict")}</FieldLabel>
-            <Button variant="secondary" accessibilityLabel={`${t("orderDeliveryDistrict")}: ${districtLabel}`} disabled={busy} onPress={() => setEditingDistrict(true)}>{districtLabel}</Button>
+            <Button variant="secondary" accessibilityLabel={`${t("orderDeliveryDistrict")}: ${districtLabel}`} disabled={busy || frozen} onPress={() => setEditingDistrict(true)}>{districtLabel}</Button>
           </Field> : <Controller control={control} name="districtCode" render={({ field }) => <PeruDistrictSelect value={getPeruDistrict(field.value)?.code ?? null}
-            disabled={busy} onChange={code => { field.onChange(code ?? ""); setEditingDistrict(!code); setQuoteAttempt(value => value + 1); }} />} />}
+            disabled={busy || frozen} onChange={code => { field.onChange(code ?? ""); setEditingDistrict(!code); setQuoteAttempt(value => value + 1); }} />} />}
           {quoting ? <ThemedText accessibilityLiveRegion="polite">{t("orderQuotationLoading")}</ThemedText> : null}
           {quoteError ? <ThemedText accessibilityRole="alert">{t(quoteError)}</ThemedText> : null}
           {!quoting && quotation && rates.length === 0 ? <ThemedText>{t("orderQuotationEmpty")}</ThemedText> : null}
+          {frozen && order.delivery && "pricing" in order.delivery ? <>
+            <Field disabled required><FieldLabel>{t("orderDeliveryRate")}</FieldLabel>
+              <OptionSelector testID="delivery-rate" value={rateId} options={[{ value: rateId, label: formatPrice(order.deliveryCharge) }]} onValueChange={() => {}} /></Field>
+            {order.delivery.method === "agency" ? <Field disabled required><FieldLabel>{t("orderDeliveryAgency")}</FieldLabel>
+              <OptionSelector testID="delivery-agency" value={agencyId} options={[{ value: agencyId, label: `${order.delivery.agency.name} · ${order.delivery.courier.name}` }]} onValueChange={() => {}} /></Field> : null}
+          </> : null}
           {rates.length > 0 ? <Field disabled={busy || quoting} required><FieldLabel>{t("orderDeliveryRate")}</FieldLabel>
             <OptionSelector testID="delivery-rate" value={selectedRate?.id ?? null} options={rates.map(rate => ({ value: rate.id,
               label: rateLabel(rate, rates, rate.price.amount === 0 ? t("zonesFree") : formatPrice(rate.price)) }))}
@@ -192,7 +204,7 @@ export default function OrderDeliveryScreen() {
             <OptionSelector testID="delivery-agency" value={selectedRate.agencies.some(agency => agency.id === agencyId) ? agencyId : null}
               options={selectedRate.agencies.map(agencyOption)} onValueChange={id => setValue("agencyId", id ?? "")} />
           </Field> : null}
-          {districtCode && !quoting ? <Button variant="ghost" disabled={busy} onPress={() => setQuoteAttempt(value => value + 1)}>{t("orderQuotationRetry")}</Button> : null}
+          {districtCode && !quoting && !frozen ? <Button variant="ghost" disabled={busy} onPress={() => setQuoteAttempt(value => value + 1)}>{t("orderQuotationRetry")}</Button> : null}
         </View> : null}
         </View>
         <FieldGroup style={[styles.recipient, { borderTopColor: theme.border }]}>
