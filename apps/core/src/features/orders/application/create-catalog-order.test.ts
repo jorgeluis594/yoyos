@@ -12,7 +12,7 @@ const [black, beige, red] = [id(3), id(4), id(5)] as VariantId[];
 const input: CreateCatalogOrderInput = { id: id(2) as OrderId, lines: [
   { variantId: black, quantity: 3 as CartQuantity }, { variantId: beige, quantity: 1 as CartQuantity }] };
 const variant = (variantId: VariantId, amount: number, available: number): SellableVariant => ({ variantId, productName: "Polo básico",
-  variantAttributes: { Talla: "M" }, sku: "SKU-1", unitPrice: { amount, currency: "PEN" }, available });
+  variantAttributes: { Talla: "M" }, sku: "SKU-1", unitPrice: { amount, currency: "PEN" }, available, volumePrices: [] });
 
 function dependencies(variants: readonly SellableVariant[] = [variant(black, 45, 3), variant(beige, 39.9, 10)]) {
   const saveCatalogOrder = vi.fn<CreateCatalogOrderDependencies["saveCatalogOrder"]>(async () => ok<null>(null));

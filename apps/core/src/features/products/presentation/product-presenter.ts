@@ -41,6 +41,7 @@ export function toProductDetailResponse(detail: Detail): ProductDetailResponse {
         combination: product.options.map((option) => ({ optionId: option.id, valueId: variant.combination[option.id] })),
         sku: variant.sku ?? null,
         salePrice: variant.salePrice,
+        volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice })),
         purchasePrice: variant.purchasePrice ?? null,
         qrCode: variant.qrCode, status: variant.status, stock: variant.stock.quantity,
         hasOrders: detail.orderedVariantIds.has(variant.id),

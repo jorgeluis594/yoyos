@@ -20,7 +20,7 @@ const order = (items: readonly OrderItem[], overrides: Partial<OrderAggregate> =
   itemsTotal: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), deliveryCost: money(0), deliveryCharge: money(0),
   total: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), ...overrides });
 const line = (n: number, quantity: number): OrderLineRequest => ({ variantId: variantOf(n), quantity: quantity as OrderLineQuantity });
-const sellable = (n: number): SellableVariant => ({ variantId: variantOf(n), productName: `P${n}`, variantAttributes: {}, sku: null, unitPrice: money(10), available: 9 });
+const sellable = (n: number): SellableVariant => ({ variantId: variantOf(n), productName: `P${n}`, variantAttributes: {}, sku: null, unitPrice: money(10), available: 9, volumePrices: [] });
 const planDeps = () => ({ findSellableVariants: vi.fn(async () => ok([sellable(3), sellable(4), sellable(9)])), newItemId: () => id(900) as OrderItemId });
 
 test("plans an edit reading the deducted units of the deleted lines and writing nothing", async () => {

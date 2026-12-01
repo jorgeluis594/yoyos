@@ -13,7 +13,7 @@ const color: ProductOption = { id: optionId("o-color"), name: text("Color"), val
 const size: ProductOption = { id: optionId("o-talla"), name: text("Talla"), values: [{ id: valueId("v-m"), name: text("M") }, { id: valueId("v-l"), name: text("L") }] };
 
 function variant(id: string, combination: Record<string, string>): ProductVariant {
-  return { id: id as VariantId, productId: "p" as ProductId, combination: combination as ProductVariant["combination"],
+  return { id: id as VariantId, productId: "p" as ProductId, combination: combination as ProductVariant["combination"], volumePrices: [],
     salePrice: { amount: 10, currency }, qrCode: id, status: "active", stock: { variantId: id as VariantId, quantity: 0 } };
 }
 

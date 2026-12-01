@@ -81,8 +81,8 @@ test("an explicit variant prints saved data and copies while saving the draft do
       createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", structureVersion: 1,
       options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo" }, { id: blueId, name: "Azul" }] }],
       variants: [
-        { id: firstId, combination: [{ optionId: colorId, valueId: redId }], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, qrCode: "00000000-0000-4000-8000-000000000004", status: "active", stock: 1, hasOrders: false },
-        { id: secondId, combination: [{ optionId: colorId, valueId: blueId }], sku: "AZUL-1", salePrice: { amount: 22, currency: "PEN" }, purchasePrice: null, qrCode: secondQr, status: "active", stock: 2, hasOrders: false },
+        { id: firstId, combination: [{ optionId: colorId, valueId: redId }], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: "00000000-0000-4000-8000-000000000004", status: "active", stock: 1, hasOrders: false },
+        { id: secondId, combination: [{ optionId: colorId, valueId: blueId }], sku: "AZUL-1", salePrice: { amount: 22, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: secondQr, status: "active", stock: 2, hasOrders: false },
       ],
     } });
   });

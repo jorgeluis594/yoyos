@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { ProductValidationReason, ValidationError, ValidationIssue } from "@core/src/features/products/domain/errors";
-import type { ImageId, ProductPhotos, OptionId, OptionText, OptionValueId, Product, ProductId, ProductOption, ProductOptionValue, ProductVariant, VariantId } from "@core/src/features/products/domain/product";
+import type { RawVolumePrice, ImageId, ProductPhotos, OptionId, OptionText, OptionValueId, Product, ProductId, ProductOption, ProductOptionValue, ProductVariant, VariantId } from "@core/src/features/products/domain/product";
 import { parseProductPhotos, samePhotos } from "@core/src/features/products/domain/photos";
 import type { StockCount } from "@core/src/features/products/domain/stock-level";
 import { createProductSchema, toValidationIssues } from "@core/src/features/products/domain/validation";
@@ -147,8 +147,8 @@ export function parseProductStructure(input: RawStructure): Readonly<{ issues: r
   return { issues, value: { options: final, combinations: valid } };
 }
 
-export type SaveVariantInput = Readonly<{ id: VariantId; sku: string | null; salePrice: number; purchasePrice: number | null; stock?: number }>;
-export type SaveNewVariantInput = Readonly<{ values: readonly string[]; sku?: string | null; salePrice: number; purchasePrice?: number | null; initialStock?: number }>;
+export type SaveVariantInput = Readonly<{ id: VariantId; sku: string | null; salePrice: number; purchasePrice: number | null; stock?: number; volumePrices?: readonly RawVolumePrice[] }>;
+export type SaveNewVariantInput = Readonly<{ values: readonly string[]; sku?: string | null; salePrice: number; purchasePrice?: number | null; initialStock?: number; volumePrices?: readonly RawVolumePrice[] }>;
 /** The editor's «Guardar cambios»: the complete ordered options and the variants it edits, adds or removes. */
 export type SaveRequest = Readonly<{
   structureVersion: number;

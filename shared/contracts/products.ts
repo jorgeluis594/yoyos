@@ -16,12 +16,17 @@ const optionRequestSchema = z.strictObject({
   values: z.array(z.strictObject({ id: uuidSchema, name: z.string() })),
   valueForExistingVariants: uuidSchema.optional(),
 });
+// Core checks every rule of the tiers (shared/volume-prices.ts) and answers typed issues with the tier index.
+const volumePriceRequestSchema = z.strictObject({ minQuantity: z.number(), unitPrice: z.number() });
+// Omitted = untouched (on create: none); present = the whole new list, [] removes all.
+const volumePricesRequestSchema = z.array(volumePriceRequestSchema).optional();
 const newVariantSchema = z.strictObject({
   values: z.array(uuidSchema),
   sku: z.string().nullable(),
   salePrice: z.number(),
   purchasePrice: z.number().nullable(),
   initialStock: z.number(),
+  volumePrices: volumePricesRequestSchema,
 });
 
 export const createProductRequestSchema = z.strictObject({
@@ -47,7 +52,7 @@ export const saveProductRequestSchema = z.strictObject({
   hidden: z.boolean().optional(),
   options: z.array(optionRequestSchema),
   // `stock` only when the seller changed it: it replaces the count, so an omitted one never overwrites a sale made meanwhile.
-  variants: z.array(z.strictObject({ id: uuidSchema, sku: z.string().nullable(), salePrice: z.number(), purchasePrice: z.number().nullable(), stock: z.number().optional() })),
+  variants: z.array(z.strictObject({ id: uuidSchema, sku: z.string().nullable(), salePrice: z.number(), purchasePrice: z.number().nullable(), stock: z.number().optional(), volumePrices: volumePricesRequestSchema })),
   newVariants: z.array(newVariantSchema),
   deletedVariantIds: z.array(uuidSchema),
 }).readonly();
@@ -57,6 +62,7 @@ export const updateVariantRequestSchema = z.strictObject({
   salePrice: z.number().optional(),
   purchasePrice: z.number().nullable().optional(),
   stock: z.number().optional(), // replaces the count; whole number ≥ 0, validated by core
+  volumePrices: volumePricesRequestSchema,
 }).readonly();
 
 export const changeCombinationRequestSchema = z.strictObject({
@@ -105,6 +111,8 @@ const variantResponseSchema = z.object({
   sku: z.string().nullable(),
   salePrice: moneySchema,
   purchasePrice: moneySchema.nullable(),
+  // Sorted by minimum quantity; every variant carries the list, empty when it has no tiers.
+  volumePrices: z.array(z.object({ minQuantity: z.number().int(), unitPrice: moneySchema })),
   qrCode: uuidSchema,
   // Clients treat every value other than "active" as not on sale.
   status: z.string(),
@@ -153,6 +161,11 @@ function checkProductDetail(response: z.infer<typeof productDetailBaseSchema>, c
     if (variant.salePrice.currency !== product.currency || variant.purchasePrice !== null && variant.purchasePrice.currency !== product.currency) {
       context.addIssue({ code: "custom", path, message: "Variant currency must match product currency" });
     }
+    const tiers = variant.volumePrices;
+    tiers.forEach((tier, tierIndex) => {
+      if (tier.unitPrice.currency !== product.currency) context.addIssue({ code: "custom", path: [...path, "volumePrices", tierIndex], message: "Volume price currency must match product currency" });
+      if (tierIndex > 0 && tier.minQuantity <= tiers[tierIndex - 1].minQuantity) context.addIssue({ code: "custom", path: [...path, "volumePrices", tierIndex, "minQuantity"], message: "Volume prices must have unique minimums in ascending order" });
+    });
     const matches = variant.combination.length === product.options.length
       && product.options.every((option, position) => variant.combination[position]?.optionId === option.id && valueOwner.get(variant.combination[position].valueId) === option.id);
     if (!matches) context.addIssue({ code: "custom", path: [...path, "combination"], message: "Combination must hold one value per option, in option order" });
@@ -176,6 +189,7 @@ export const productIssueReasonSchema = z.enum([
   "INVALID_COMBINATION", "DUPLICATE_COMBINATION", "VALUE_NOT_FOUND", "VALUE_IN_USE", "MISSING_VALUE_FOR_EXISTING_VARIANTS",
   "VARIANT_HAS_ORDERS", "VARIANT_HAS_STOCK", "LAST_VARIANT", "ID_CONFLICT", "OPTION_HAS_SEVERAL_VALUES", "LAST_OPTION_VARIANT_INACTIVE",
   "TOO_MANY_PHOTOS", "DUPLICATE_PHOTO", "PHOTO_NOT_FOUND",
+  "INVALID_MIN_QUANTITY", "DUPLICATE_MIN_QUANTITY", "NOT_BELOW_SALE_PRICE", "NOT_DECREASING", "TOO_MANY_VOLUME_PRICES", "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE",
   "UNKNOWN_FIELD", "INVALID_FORMAT", "DUPLICATE_FIELD", "INVALID_RANGE", "UNSAFE_PAGINATION",
 ]);
 export const productApiIssueSchema = z.object({
@@ -184,6 +198,9 @@ export const productApiIssueSchema = z.object({
   index: z.number().int().nonnegative().optional(),
   optionIndex: z.number().int().nonnegative().optional(),
   optionId: z.string().optional(),
+  // A tier issue: the tier's position in the sent list. The sale price conflict carries the conflicting tier's minQuantity and minimum instead.
+  tierIndex: z.number().int().nonnegative().optional(),
+  minQuantity: z.number().int().optional(),
   valueIndex: z.number().int().nonnegative().optional(),
   valueId: z.string().optional(),
   variantId: z.string().optional(),

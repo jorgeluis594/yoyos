@@ -35,7 +35,7 @@ const order = (overrides: Partial<OrderAggregate> = {}): OrderAggregate => ({
 const withHome = (overrides: Partial<OrderAggregate> = {}) => order({ delivery: home, deliveryCost: money(10), deliveryCharge: money(10), total: money(308), ...overrides });
 const line = (n: number, quantity: number): OrderLineRequest => ({ variantId: variantOf(n), quantity: quantity as OrderLineQuantity });
 const lines = (...entries: OrderLineRequest[]) => entries as unknown as EditOrderInput["items"] extends infer I ? (I extends { lines: infer L } ? L : never) : never;
-const sellable = (n: number, unit: number): SellableVariant => ({ variantId: variantOf(n), productName: "Nuevo", variantAttributes: { Talla: "L" }, sku: null, unitPrice: money(unit), available: 5 });
+const sellable = (n: number, unit: number): SellableVariant => ({ variantId: variantOf(n), productName: "Nuevo", variantAttributes: { Talla: "L" }, sku: null, unitPrice: money(unit), available: 5, volumePrices: [] });
 const ratedHome = { method: "home", rateId: id(21), recipient: ana, destination: { districtCode: "150101", address: "Av. Lima 123", instructions: "Timbre roto" } } as unknown as RatedDeliverySelection;
 
 type Stored = { current: OrderAggregate | null };

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
 import { createProductRequestSchema, productApiErrorSchema, productDetailResponseSchema, productListResponseSchema, productIssueReasonSchema, saveProductResponseSchema } from "@shared/contracts/products";
+import { orderCatalogSchema } from "@shared/contracts/orders";
 import { combinationLabel } from "@shared/product-variants";
 import { app } from "@core/src/app";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
@@ -506,4 +507,17 @@ test("readiness reports all products hidden", async () => {
   expect((await readiness()).state).toBe("no_active_products");
   await withTenantIsolation(companyId, async () => { await seedProduct({ name: "Casaca jean", hidden: true }); });
   expect(await readiness()).toEqual({ version: 1, state: "all_products_hidden" });
+});
+
+test("two tiers seeded for a variant appear sorted in the product detail and in the order catalog", async () => {
+  const { companyId, cookie } = await seller();
+  const seeded = await withTenantIsolation(companyId, () => seedProduct({ name: "Polo básico", options: [{ name: "Talla", values: ["M"] }],
+    variants: [{ attributes: { Talla: "M" }, salePrice: 10, stock: 3, volumePrices: [{ minQuantity: 50, unitPrice: 6 }, { minQuantity: 10, unitPrice: 8 }] }] }));
+  const detail = await call(`/api/products/${seeded.productId}`, cookie);
+  expect(detail.status).toBe(200);
+  const parsed = productDetailResponseSchema.parse(await detail.json());
+  expect(parsed.product.variants[0].volumePrices).toEqual([{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }, { minQuantity: 50, unitPrice: { amount: 6, currency: "PEN" } }]);
+  const catalog = await call("/api/orders/catalog?search=Polo", cookie);
+  expect(catalog.status).toBe(200);
+  expect(orderCatalogSchema.parse(await catalog.json())[0].variants[0].volumePrices).toEqual([{ minQuantity: 10, unitPrice: 8 }, { minQuantity: 50, unitPrice: 6 }]);
 });
