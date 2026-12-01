@@ -31,7 +31,7 @@ function Harness({ initial, salePrice }: Readonly<{ initial: readonly EditorTier
 function mount(initial: readonly EditorTier[] = [], salePrice: number | null = 10) {
   act(() => root.render(<I18nextProvider i18n={i18n}><Harness initial={initial} salePrice={salePrice} /></I18nextProvider>));
 }
-const plain = (text: string | null | undefined) => (text ?? "").replace(/ /g, " ");
+const plain = (text: string | null | undefined) => (text ?? "").replace(/\u00a0/g, " ");
 const link = () => container.querySelector<HTMLButtonElement>("button[data-volume-prices-link]")!;
 const panel = () => document.querySelector<HTMLElement>("[role=dialog]");
 const input = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;

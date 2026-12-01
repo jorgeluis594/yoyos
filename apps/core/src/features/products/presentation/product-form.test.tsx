@@ -6,14 +6,14 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import { createMemoryRouter, Link, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
-import { draftFromProduct } from "@shared/product-variants";
+import { createDraft, draftFromProduct } from "@shared/product-variants";
 import { visibilityToSave } from "@shared/product-visibility";
 import type { ProductDetailResponse } from "@shared/contracts/products";
 import { ProductForm, type ProductFormProps, type ProductFormSubmission } from "@core/src/features/products/presentation/product-form";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const i18n = createInstance();
-await i18n.use(initReactI18next).init({ lng: "es", resources });
+await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
@@ -388,4 +388,94 @@ test("editing a saved option keeps the Listo-only reason under the disabled Guar
   click(button("Editar Color"));
   expect(saveButton().disabled).toBe(true);
   expect(container.querySelector("#save-blocked")?.textContent).toBe("Pulsa «Listo» en la opción para aplicar tus cambios antes de guardar el producto.");
+});
+
+const noOptions = (tiers: ProductDetailResponse["product"]["variants"][number]["volumePrices"] = []): ProductDetailResponse["product"] => ({
+  ...product(false), options: [], variants: [{ ...product(false).variants[0], combination: [], salePrice: money(10), volumePrices: tiers }],
+});
+const volumeLink = () => container.querySelector<HTMLButtonElement>("button[data-volume-prices-link]");
+const panelInput = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+const plain = (text: string | null | undefined) => (text ?? "").replace(/\u00a0/g, " ");
+const submit = () => act(() => { container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+
+test("only the grey link appears under Precio de venta, and a product with options shows none", () => {
+  mount();
+  const salePrice = byLabel("Precio de venta");
+  expect(volumeLink()?.textContent).toBe("+ Precios por volumen");
+  expect(salePrice.closest("[data-slot=field]")?.contains(volumeLink())).toBe(true);
+  expect(container.textContent?.match(/volumen/gi)).toHaveLength(1);
+  click(button("Agregar opciones como talla o color"));
+  type(byLabel("Nombre de la opción"), "Talla");
+  type(byLabel("Agregar otro valor"), "S");
+  click(button("Listo"));
+  expect(volumeLink()).toBeNull();
+});
+
+test("the panel compares with the sale price as typed and Listo puts the count on the link", async () => {
+  mount();
+  type(byLabel("Precio de venta"), "10");
+  click(volumeLink()!);
+  await settle();
+  expect(plain(document.body.textContent)).toContain("Precio de venta: S/ 10.00 por unidad");
+  type(panelInput("Desde, tramo 1"), "10");
+  type(panelInput("Precio por unidad, tramo 1"), "8");
+  click(button("Listo", document.querySelector("[role=dialog]")!));
+  await settle();
+  expect(volumeLink()?.textContent).toBe("Precios por volumen · 1 tramo");
+});
+
+test("saving with a sale price below a tier sends nothing and marks the price and the link, even for a new product without options", async () => {
+  const onSave = vi.fn();
+  mount({ onSave });
+  type(byLabel("Nombre"), "Polo");
+  click(volumeLink()!);
+  await settle();
+  expect(document.body.textContent).toContain("Escribe el precio de venta para compararlos.");
+  type(panelInput("Desde, tramo 1"), "10");
+  type(panelInput("Precio por unidad, tramo 1"), "8");
+  click(button("Listo", document.querySelector("[role=dialog]")!));
+  await settle();
+  type(byLabel("Precio de venta"), "7");
+  submit();
+  expect(onSave).not.toHaveBeenCalled();
+  expect(plain(container.textContent)).toContain("Debe ser mayor que el precio desde 10 unidades (S/ 8.00).");
+  expect(byLabel("Precio de venta").getAttribute("aria-invalid")).toBe("true");
+  expect(volumeLink()?.textContent).toBe("Precios por volumen · revisa 1 tramo");
+  expect(container.textContent).toContain("No se guardó: revisa 1 campo marcado.");
+  type(byLabel("Precio de venta"), "9");
+  expect(volumeLink()?.textContent).toBe("Precios por volumen · 1 tramo");
+  submit();
+  expect(onSave).toHaveBeenCalledTimes(1);
+  expect(onSave.mock.calls[0][0].draft.base.volumePrices).toEqual([{ minQuantity: 10, unitPrice: 8 }]);
+});
+
+test("an empty sale price is left to the required-price check, not reported as a tier conflict", async () => {
+  const onSave = vi.fn();
+  mount({ onSave, draft: createDraft({ sku: null, salePrice: 0, purchasePrice: null, stock: 0, volumePrices: [{ minQuantity: 10, unitPrice: 8 }] }) });
+  submit();
+  expect(onSave).toHaveBeenCalledTimes(1);
+  expect(container.textContent).not.toContain("revisa");
+});
+
+test("a saved product without options sends the changed tiers in its single row", async () => {
+  const onSave = vi.fn();
+  mount({ draft: draftFromProduct(noOptions([{ minQuantity: 10, unitPrice: money(8) }])), values: { name: "Polo", description: "", sku: "", salePrice: "10", purchasePrice: "", initialStock: "0" }, onSave });
+  expect(volumeLink()?.textContent).toBe("Precios por volumen · 1 tramo");
+  click(volumeLink()!);
+  await settle();
+  type(panelInput("Desde, tramo 1"), "20");
+  click(button("Listo", document.querySelector("[role=dialog]")!));
+  await settle();
+  submit();
+  expect(onSave.mock.calls[0][0].draft.rows[0].volumePrices).toEqual([{ minQuantity: 20, unitPrice: 8 }]);
+});
+
+test("core's refusal of the sale price names the stored tier and marks the link", () => {
+  const feedback = { errors: { salePrice: "Debe ser mayor que el precio desde 10 unidades (8.00)." }, issues: [
+    { scope: "newVariant" as const, field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", message: "x", index: 0, minQuantity: 10, minimum: 8 },
+  ] };
+  mount({ feedback });
+  expect(plain(container.textContent)).toContain("Debe ser mayor que el precio desde 10 unidades (S/ 8.00).");
+  expect(volumeLink()?.textContent).toBe("Precios por volumen · revisa 1 tramo");
 });

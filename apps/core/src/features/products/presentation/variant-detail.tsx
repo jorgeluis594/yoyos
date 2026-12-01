@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Printer } from "lucide-react";
@@ -16,6 +16,9 @@ import { QrCode } from "@core/app/components/qr-code";
 import { VariantLabel, type LabelHandle } from "@core/src/features/products/presentation/variant-label";
 import { ConfirmDialog } from "@core/src/features/products/presentation/variant-dialogs";
 import { useDiscardGuard } from "@core/src/features/products/presentation/use-discard-guard";
+import { salePriceOf, tierConflict, tiersAtOrAbove } from "@core/src/features/products/presentation/product-editor-model";
+import { salePriceBelowTierText, VolumePricesField } from "@core/src/features/products/presentation/volume-prices-panel";
+import type { EditorTier } from "@shared/product-variants";
 
 type Product = ProductDetailResponse["product"];
 type Variant = Product["variants"][number];
@@ -37,16 +40,22 @@ export type VariantDetailProps = Readonly<{
 const money = (amount: number | undefined) => amount === undefined ? "" : amount.toFixed(2);
 
 export function VariantDetail({ product, variant, productHref, outcome, pending, pendingStatus, onSubmit, onReload }: VariantDetailProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const initialTiers: readonly EditorTier[] = variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice.amount }));
   const initial = { salePrice: money(variant.salePrice.amount), purchasePrice: money(variant.purchasePrice?.amount), sku: variant.sku ?? "" };
   const [values, setValues] = useState(initial);
+  const [tiers, setTiers] = useState(initialTiers);
+  // A save the form itself stopped because the sale price is not above a tier; the mark follows the typed values until they pass.
+  const [stopped, setStopped] = useState(false);
+  const salePriceInput = useRef<HTMLInputElement>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [baseline, setBaseline] = useState<VariantOutcome>();
   const [dismissed, setDismissed] = useState<VariantOutcome>();
   const [confirmReload, setConfirmReload] = useState(false);
   const [noFit, setNoFit] = useState(false);
   const label = useRef<LabelHandle>(null);
-  const dirty = values.salePrice !== initial.salePrice || values.purchasePrice !== initial.purchasePrice || values.sku !== initial.sku;
+  const tiersChanged = JSON.stringify(tiers) !== JSON.stringify(initialTiers);
+  const dirty = values.salePrice !== initial.salePrice || values.purchasePrice !== initial.purchasePrice || values.sku !== initial.sku || tiersChanged;
   // While a delete waits, leaving is the delete itself; if it is rejected the guard is back in force.
   const guard = useDiscardGuard(dirty && pending !== "delete");
   const busy = pending !== null;
@@ -54,6 +63,10 @@ export function VariantDetail({ product, variant, productHref, outcome, pending,
   const errors = shown && "failed" in shown ? shown.errors : {};
   const saved = shown && "saved" in shown ? shown.saved : undefined;
   const title = variantLabel(product, variant);
+  const salePrice = salePriceOf(values.salePrice);
+  const liveConflict = salePrice !== null ? tierConflict(salePrice, tiers) : null;
+  const localMark = stopped && liveConflict && salePrice !== null ? { conflict: liveConflict, count: tiersAtOrAbove(salePrice, tiers) } : null;
+  const salePriceText = localMark ? salePriceBelowTierText(t, i18n.language, product.currency, localMark.conflict) : errors.salePrice;
   const inactive = variant.status !== "active";
   const block = deleteBlock(product, variant);
 
@@ -64,12 +77,25 @@ export function VariantDetail({ product, variant, productHref, outcome, pending,
     setValues({ ...values, [key]: text });
     setDismissed(outcome);
   }
+  function changeTiers(next: readonly EditorTier[]) {
+    setTiers(next);
+    setDismissed(outcome);
+  }
   function save(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
+    // The price about to be sent is checked against the tiers about to be sent; an empty price is core's required check.
+    if (salePrice !== null && tierConflict(salePrice, tiers)) {
+      setStopped(true);
+      salePriceInput.current?.focus();
+      return;
+    }
+    setStopped(false);
     onSubmit({
       intent: "update", sku: values.sku.trim() === "" ? null : values.sku.trim(),
       salePrice: Number(values.salePrice), purchasePrice: values.purchasePrice.trim() === "" ? null : Number(values.purchasePrice),
+      // The whole list, only when the seller changed it; an empty list removes the tiers.
+      ...tiersChanged ? { volumePrices: tiers.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice })) } : {},
     });
   }
   function print() {
@@ -84,11 +110,15 @@ export function VariantDetail({ product, variant, productHref, outcome, pending,
   const combinationFailure = outcome !== baseline && outcome && "failed" in outcome && outcome.intent === "combination" ? outcome.errors : undefined;
   // A failed combination is shown inside its open dialog, where the seller is looking.
   const notice = dialog === "combination" && combinationFailure ? undefined : errors.inDoubt ?? errors.form;
-  const field = (key: keyof typeof values, text: string, input: Partial<React.ComponentProps<typeof Input>>) => <Field data-invalid={Boolean(errors[key])}>
-    <FieldLabel htmlFor={`variant-${key}`}>{text}</FieldLabel>
-    <Input id={`variant-${key}`} value={values[key]} onChange={(event) => edit(key, event.target.value)} aria-invalid={Boolean(errors[key]) || undefined} aria-describedby={errors[key] ? `variant-${key}-error` : undefined} {...input} />
-    {errors[key] && <FieldError id={`variant-${key}-error`}>{errors[key]}</FieldError>}
-  </Field>;
+  const field = (key: keyof typeof values, text: string, input: Partial<React.ComponentProps<typeof Input>>, extra?: ReactNode) => {
+    const message = key === "salePrice" ? salePriceText : errors[key];
+    return <Field data-invalid={Boolean(message)}>
+      <FieldLabel htmlFor={`variant-${key}`}>{text}</FieldLabel>
+      <Input ref={key === "salePrice" ? salePriceInput : undefined} id={`variant-${key}`} value={values[key]} onChange={(event) => edit(key, event.target.value)} aria-invalid={Boolean(message) || undefined} aria-describedby={message ? `variant-${key}-error` : undefined} {...input} />
+      {message && <FieldError id={`variant-${key}-error`}>{message}</FieldError>}
+      {extra}
+    </Field>;
+  };
 
   return <PageContainer>
     <PageHeader>
@@ -119,7 +149,8 @@ export function VariantDetail({ product, variant, productHref, outcome, pending,
           </section>
           <section aria-labelledby="variant-price-heading" className="grid gap-4 sm:grid-cols-2">
             <h2 id="variant-price-heading" className="text-base font-semibold sm:col-span-2">{t("variantDetail.price")}</h2>
-            {field("salePrice", `${t("variantDetail.salePrice", { currency: product.currency })} *`, { type: "number", inputMode: "decimal", step: "0.01", min: "0.01" })}
+            {field("salePrice", `${t("variantDetail.salePrice", { currency: product.currency })} *`, { type: "number", inputMode: "decimal", step: "0.01", min: "0.01" },
+              <VolumePricesField tiers={tiers} salePrice={salePrice} currency={product.currency} subtitle={title} review={localMark?.count ?? errors.tiers} onChange={changeTiers} />)}
             {field("purchasePrice", t("variantDetail.purchasePrice", { currency: product.currency }), { type: "number", inputMode: "decimal", step: "0.01", min: "0" })}
           </section>
           <section aria-labelledby="variant-inventory-heading" className="grid gap-4 sm:grid-cols-2">
@@ -176,7 +207,7 @@ export function VariantDetail({ product, variant, productHref, outcome, pending,
     <VariantLabel ref={label} productName={product.name} combination={title} sku={variant.sku} qrCode={variant.qrCode} />
     {guard.dialog}
     {confirmReload && <ConfirmDialog title={t("productEditor.discardTitle")} description={t("productEditor.discardDescription")} confirm={t("productEditor.discard")} cancel={t("productEditor.keepEditing")}
-      onConfirm={() => { setConfirmReload(false); setValues(initial); onReload(); }} onCancel={() => setConfirmReload(false)} />}
+      onConfirm={() => { setConfirmReload(false); setValues(initial); setTiers(initialTiers); onReload(); }} onCancel={() => setConfirmReload(false)} />}
     {dialog === "combination" && !combinationSaved && <CombinationDialog product={product} variant={variant} pending={pending === "combination"} failure={combinationFailure}
       onSave={(entries) => onSubmit({ intent: "combination", values: entries })} onReload={() => { setDialog(null); reload(); }}
       onClose={() => { setDialog(null); setDismissed(outcome); }} />}

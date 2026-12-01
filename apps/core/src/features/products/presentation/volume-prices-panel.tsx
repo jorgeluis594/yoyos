@@ -110,7 +110,7 @@ export function useTierEditor({ tiers, salePrice, currency }: Readonly<{ tiers: 
 /** The rows with their help, reference, hints and the add button; shared by the side panel and the dialog view of a new variant. */
 export function VolumePricesRows({ editor, salePrice, currency, showHelp = true }: Readonly<{ editor: TierEditor; salePrice: number | null; currency: string; showHelp?: boolean }>) {
   const { t, i18n } = useTranslation();
-  const symbol = formatCurrency(0, currency, i18n.language).replace(/[\d.,\s ]/g, "");
+  const symbol = formatCurrency(0, currency, i18n.language).replace(/[\d.,\s\u00a0]/g, "");
   return <div className="grid gap-4">
     {showHelp && <p className="text-sm text-muted-foreground">{t("volumePrices.help")}</p>}
     <p className="text-sm font-medium">{salePrice === null ? t("volumePrices.referenceMissing") : t("volumePrices.reference", { amount: formatCurrency(salePrice, currency, i18n.language) })}</p>
