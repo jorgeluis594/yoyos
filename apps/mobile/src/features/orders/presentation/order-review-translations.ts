@@ -21,6 +21,7 @@ export const orderReviewTranslations = {
       removedByMessage: 'Quitado por un mensaje: {{line}}', removedSince: 'Quitado desde tu última revisión: {{line}}',
       quote: 'El cliente escribió: “{{quote}}”', line: '{{name}} · {{variant}} · ×{{quantity}}', lineNoVariant: '{{name}} · ×{{quantity}}',
       meanwhile: 'Mientras revisabas, un mensaje {{summary}}. Total: {{total}}.',
+      estimateNote: 'El total final se calcula al guardar con los precios vigentes.', storedTotal: 'El total quedó en {{total}} con los precios vigentes.',
       reasons: {
         variant_changed: 'Un mensaje cambió {{attribute}}: de {{from}} a {{to}}', quantity_set: 'Un mensaje cambió la cantidad a {{quantity}}',
         added_by_reference: 'Un mensaje agregó {{quantity}} sin nombrar el producto', removed: 'Un mensaje quitó {{product}}',
@@ -77,6 +78,7 @@ export const orderReviewTranslations = {
       removedByMessage: 'Removido por uma mensagem: {{line}}', removedSince: 'Removido desde a sua última revisão: {{line}}',
       quote: 'O cliente escreveu: “{{quote}}”', line: '{{name}} · {{variant}} · ×{{quantity}}', lineNoVariant: '{{name}} · ×{{quantity}}',
       meanwhile: 'Enquanto você revisava, uma mensagem {{summary}}. Total: {{total}}.',
+      estimateNote: 'O total final é calculado ao salvar com os preços vigentes.', storedTotal: 'O total ficou em {{total}} com os preços vigentes.',
       reasons: {
         variant_changed: 'Uma mensagem mudou {{attribute}}: de {{from}} para {{to}}', quantity_set: 'Uma mensagem mudou a quantidade para {{quantity}}',
         added_by_reference: 'Uma mensagem adicionou {{quantity}} sem nomear o produto', removed: 'Uma mensagem removeu {{product}}',
