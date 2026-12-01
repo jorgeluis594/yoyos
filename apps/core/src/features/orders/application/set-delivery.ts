@@ -2,6 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Currency, Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import { orderStateMachine, parseRatedDeliverySelection, type RatedDeliverySelection, type OrderAggregate, type OrderDomainError, type ResolvedDelivery } from "@core/src/features/orders/domain/order-state-machine";
+import { orderEdit } from "@core/src/features/orders/domain/order-edit";
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
 import type { ResolveRateError } from "@core/src/features/delivery-settings";
@@ -36,12 +37,26 @@ export async function setOrderDelivery(input: SetDeliveryInput, context: OrderAc
     if (!found.data) return err({ code: "ORDER_NOT_FOUND", message: "Order is not available" });
     const allowed = orderStateMachine.canSetDelivery(found.data);
     if (!allowed.success) return allowed;
+    if (found.data.receiptLock !== null) return amendFrozenDelivery(found.data, selection.data, context, deps);
     const resolved = await deps.resolveRatedDelivery(selection.data, context, found.data.total.currency, input.expectedPrice);
     if (!resolved.success) return resolved;
     const changed = orderStateMachine.setDelivery(found.data, { resolved: resolved.data });
     if (!changed.success) return changed;
     return persistDeliveryChange(found.data, changed.data, deps);
   });
+}
+
+/**
+ * An order with a live receipt keeps what the receipt priced. A selection that keeps the stored method, rate, district and agency only amends the recipient
+ * (and the address of a home delivery): nothing is quoted, `expectedPrice` is ignored and the stored pricing and charge stay. Anything else is refused.
+ */
+async function amendFrozenDelivery(order: OrderAggregate, selection: RatedDeliverySelection, context: OrderAccess, deps: SetDeliveryDependencies): Promise<Result<StockEventResult, SetDeliveryError>> {
+  const locked = orderEdit.checkLocks(order, new Set(["delivery"]), "amend");
+  if (!locked.success) return locked;
+  const amendment = orderEdit.deliveryAmendmentOf(order.delivery, selection);
+  if (!amendment) return err({ code: "ORDER_HAS_RECEIPT", message: "Order has a receipt" });
+  const amended = orderEdit.amendDelivery(order, amendment, { kind: "seller", userId: context.userId });
+  return amended.success ? persistDeliveryChange(order, amended.data, deps) : amended;
 }
 
 /** Saves the delivery and, when it changed, lets the orders listener deduct the stock the new total may have made due. A delivery is never refused because of stock. */
