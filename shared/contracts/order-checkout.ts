@@ -41,6 +41,8 @@ export const publicCheckoutSchema = z.strictObject({
     quantity: z.number().int().positive().safe(), unitPrice: checkoutMoneySchema, subtotal: checkoutMoneySchema })).min(1),
   itemsTotal: checkoutMoneySchema, deliveryCharge: checkoutMoneySchema, total: checkoutMoneySchema,
   delivery: publicCheckoutDeliverySchema.nullable(),
+  /** True while the order has a live receipt: the buyer cannot change the delivery. The buyer never sees the receipt. */
+  deliveryLocked: z.boolean(),
   state: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("pending") }),
     z.strictObject({ kind: z.literal("confirmed"), confirmedAt: z.iso.datetime() }), z.strictObject({ kind: z.literal("cancelled") })]),
 }).refine((value) => value.state.kind !== "confirmed" || checkoutBuyerSchema.safeParse(value.buyer).success,

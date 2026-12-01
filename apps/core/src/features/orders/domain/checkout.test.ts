@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { canAccessBuyerPayment, checkExpectedTotal, checkoutState, parseBuyer, parseOrderNumber } from "@core/src/features/orders/domain/checkout";
+import { canAccessBuyerPayment, checkExpectedTotal, checkoutState, checkoutView, parseBuyer, parseOrderNumber } from "@core/src/features/orders/domain/checkout";
 
 test("order numbers continue past four digits and preserve safe integer precision", () => {
   for (const value of [1001, 9999, 10000, Number.MAX_SAFE_INTEGER]) expect(parseOrderNumber(value)).toEqual({ success: true, data: value });
@@ -46,4 +46,17 @@ test("buyer payment requires an enabled and confirmed checkout", () => {
   expect(canAccessBuyerPayment(confirmed)).toEqual({ success: true, data: null });
   expect(canAccessBuyerPayment({ ...confirmed, cancelled: true })).toMatchObject({ error: { code: "ORDER_CANCELLED" } });
   expect(canAccessBuyerPayment({ ...confirmed, buyer: null })).toMatchObject({ error: { code: "INVALID_CHECKOUT" } });
+});
+
+test("the checkout view says the delivery is locked exactly while the order has a receipt lock and shows nothing else of it", () => {
+  const total = { amount: 10, currency: "PEN" as const };
+  const order = { id: "00000000-0000-4000-8000-000000000001", companyId: "00000000-0000-4000-8000-000000000002", companyName: "Store", number: 1001, buyer: null, items: [],
+    itemsTotal: total, total, delivery: null, deliveryCharge: { amount: 0, currency: "PEN" as const }, cancelled: false,
+    checkoutEnabledAt: new Date("2026-01-01T00:00:00Z"), checkoutConfirmedAt: null, fromCatalog: false, receiptLock: null } as unknown as Parameters<typeof checkoutView>[0];
+  expect(checkoutView(order)).toMatchObject({ success: true, data: { deliveryLocked: false } });
+  for (const status of ["issued", "in_doubt"] as const) {
+    const view = checkoutView({ ...order, receiptLock: { receiptId: "00000000-0000-4000-8000-000000000003", status } });
+    expect(view).toMatchObject({ success: true, data: { deliveryLocked: true } });
+    expect(JSON.stringify(view)).not.toMatch(/receipt|00000000-0000-4000-8000-000000000003/i);
+  }
 });

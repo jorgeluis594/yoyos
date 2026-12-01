@@ -48,7 +48,7 @@ jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireA
 const pen = (amount: number) => ({ amount, currency: "PEN" as const });
 const polera = { id: fixtureId(5), variantId: fixtureId(105), productName: "Polera gris", variantAttributes: { Talla: "M" }, sku: null, quantity: 1, unitPrice: pen(59), subtotal: pen(59), mentionedPrice: null };
 const gorra = { id: fixtureId(6), variantId: fixtureId(106), productName: "Gorra trucker", variantAttributes: { Color: "Negro" }, sku: null, quantity: 2, unitPrice: pen(30), subtotal: pen(60), mentionedPrice: null };
-const baseOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43) }, number: 1001, id: orderId, companyId: "00000000-0000-4000-8000-000000000001", sellerId: "seller",
+const baseOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43) }, receiptLock: null, number: 1001, id: orderId, companyId: "00000000-0000-4000-8000-000000000001", sellerId: "seller",
   buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, createdAt: "2026-10-31T11:00:00.000Z", deliveredAt: null, completedAt: null,
   cancelledAt: null, stockDeductedAt: null, status: "active", paymentStatus: "pending", paidAmount: pen(0), balanceDue: pen(119), overpaidAmount: pen(0), cancelled: false, delivery: null,
   deliveryStatus: "pending", stockDeducted: false, stockDue: null, itemsTotal: pen(119), deliveryCost: pen(0), deliveryCharge: pen(0), total: pen(119), payments: [], items: [polera, gorra] };

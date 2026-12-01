@@ -5,7 +5,7 @@ import type { VariantId } from "@core/src/features/products/domain/product";
 import { toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
 import { buildPendingOrder, parseRatedDeliverySelection, parseDeliverySnapshot } from "@core/src/features/orders/domain/order-state-machine";
 import { expect, test } from "vitest";
-import { orderSchema, orderBuyerSchema, orderCustomerSchema, completeOrderSchema, deliverySnapshotSchema, ratedDeliverySelectionSchema, setRatedOrderDeliverySchema, listOrdersSchema, orderApiErrorSchema, registerPaymentSchema } from "@shared/contracts/orders";
+import { orderAggregateSchema, orderSchema, orderBuyerSchema, orderCustomerSchema, completeOrderSchema, deliverySnapshotSchema, ratedDeliverySelectionSchema, setRatedOrderDeliverySchema, listOrdersSchema, orderApiErrorSchema, registerPaymentSchema } from "@shared/contracts/orders";
 import { limaMidnightUtc, nextCalendarDay } from "@shared/orders-date";
 
 test("a Lima calendar day has its own UTC bounds across an offset change", () => {
@@ -159,4 +159,19 @@ test("serializes the order source and defaults to manual", () => {
   expect(toOrderAggregateJson({ ...built.data, chatId: id(5) as ChatId }, null).source).toBe("whatsapp");
   expect(toOrderAggregateJson(built.data, null).source).toBe("manual");
   expect(orderSchema.shape.source.safeParse("telegram").success).toBe(false);
+});
+
+test("the aggregate contract exposes the receipt lock status only and ORDER_HAS_RECEIPT is a shared error code", () => {
+  const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const built = buildPendingOrder({ number: 1001 as OrderNumber, id: id(2) as OrderId, companyId: id(1) as CompanyId, sellerId: "seller" as UserId,
+    customer: { kind: "general_public" }, createdAt: new Date("2026-10-01"), items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId,
+      productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: 10, currency: "PEN" } }] });
+  if (!built.success) throw new Error("Invalid fixture");
+  expect(toOrderAggregateJson(built.data, null).receiptLock).toBeNull();
+  const locked = toOrderAggregateJson({ ...built.data, receiptLock: { receiptId: id(9), status: "in_doubt" } }, null);
+  expect(locked.receiptLock).toEqual({ status: "in_doubt" });
+  expect(JSON.stringify(locked)).not.toContain(id(9));
+  for (const invalid of [{ status: "x" }, { receiptId: id(9), status: "issued" }, undefined])
+    expect(orderAggregateSchema.safeParse({ ...locked, receiptLock: invalid }).success).toBe(false);
+  expect(orderApiErrorSchema.safeParse({ code: "ORDER_HAS_RECEIPT", error: "Locked" }).success).toBe(true);
 });

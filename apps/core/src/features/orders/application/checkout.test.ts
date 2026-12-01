@@ -21,7 +21,7 @@ const base: CheckoutOrder = {
   items: [{ id: uuid(3) as OrderItemId, variantId: uuid(4) as VariantId, productName: "Product", variantAttributes: {}, sku: null,
     quantity: 2 as PositiveInteger, unitPrice: { amount: 50, currency: "PEN" }, subtotal: { amount: 100, currency: "PEN" }, stockDeductedQuantity: 0 }],
   delivery: null, deliveryCharge: { amount: 20, currency: "PEN" }, itemsTotal: { amount: 100, currency: "PEN" }, total, cancelled: false,
-  checkoutEnabledAt: new Date("2020-01-01T00:00:00Z"), checkoutConfirmedAt: null, fromCatalog: false,
+  checkoutEnabledAt: new Date("2020-01-01T00:00:00Z"), checkoutConfirmedAt: null, fromCatalog: false, receiptLock: null,
 };
 
 function fixture(initial: CheckoutOrder | null = base) {
@@ -66,7 +66,7 @@ test("public view exposes only checkout data and uses the order total, not a rec
   const result = await getOrderCheckout(access, f.deps);
   expect(result).toEqual({ success: true, data: { photos: new Map(), checkout: { companyName: "Store", number: 1001, buyer: { name: null, phone: buyer.phone },
     items: [{ variantId: uuid(4), productName: "Product", variantAttributes: {}, sku: null, quantity: 2, unitPrice: { amount: 50, currency: "PEN" }, subtotal: base.itemsTotal }],
-    itemsTotal: base.itemsTotal, delivery: null, deliveryCharge: base.deliveryCharge, total, state: { kind: "pending" } } } });
+    itemsTotal: base.itemsTotal, delivery: null, deliveryCharge: base.deliveryCharge, deliveryLocked: false, total, state: { kind: "pending" } } } });
   expect(f.writes).toEqual([]);
 });
 
