@@ -107,3 +107,17 @@ test("PATCH items answers ORDER_CHANGED when a message changed the items meanwhi
   expect(after.items.map((item) => [item.productName, item.quantity])).toEqual([["Polo básico", 3], ["Gorra trucker", 2]]);
   expect(after.revisions?.items).not.toBe(loaded.revisions?.items);
 });
+
+test("PATCH items of an order with a live receipt answers 409 ORDER_HAS_RECEIPT and changes nothing", async () => {
+  const seller = await openOrder();
+  const loaded = await seller.aggregate();
+  await withTenantIsolation(seller.companyId, async () => {
+    await prisma.order.update({ where: { id: seller.orderId }, data: { receiptLock: { receiptId: randomUUID(), status: "in_doubt" } } });
+  });
+  const refused = await call(`/api/orders/${seller.orderId}/items`, seller.cookie, { version: 1, base: loaded.revisions.items, lines: [{ variantId: seller.poloId, quantity: 2 }] }, "PATCH");
+  expect(refused.status).toBe(409);
+  expect(await refused.json()).toMatchObject({ code: "ORDER_HAS_RECEIPT" });
+  const after = await seller.aggregate();
+  expect(after.items.map((item) => [item.productName, item.quantity])).toEqual(loaded.items.map((item) => [item.productName, item.quantity]));
+  expect(after.receiptLock).toEqual({ status: "in_doubt" });
+});

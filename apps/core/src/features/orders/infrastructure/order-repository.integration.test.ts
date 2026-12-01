@@ -1739,6 +1739,7 @@ test("findOpenChatOrderCandidate ignores manual orders, other chats and orders t
     const chat = await chatFixture(f);
     const states: Record<string, (order: ReturnType<typeof chatOrder>) => Promise<unknown>> = {
       cancelled: (order) => prisma.order.update({ where: { id: order.id }, data: { cancelled: true, cancelledAt: new Date() } }),
+      receiptLocked: (order) => prisma.order.update({ where: { id: order.id }, data: { receiptLock: { receiptId: randomUUID(), status: "issued" } } }),
       completed: (order) => prisma.order.update({ where: { id: order.id }, data: { completedAt: new Date() } }),
       checkoutConfirmed: (order) => prisma.order.update({ where: { id: order.id }, data: { checkoutEnabledAt: new Date(), checkoutConfirmedAt: new Date() } }),
       stockDeducted: (order) => prisma.order.update({ where: { id: order.id }, data: { stockDeducted: true, stockDeductedAt: new Date() } }),
@@ -1764,6 +1765,34 @@ test("findOpenChatOrderCandidate ignores manual orders, other chats and orders t
       expect(await findOpenChatOrderCandidate(chat.chatId)).toEqual(ok(open.id));
     });
   } finally { await chatCleanup(f); await f.cleanup(); }
+});
+
+test("locking the order for a scheduled check skips a row another transaction holds", async () => {
+  const f = await fixture();
+  const holder = new pg.Client({ connectionString: process.env.MIGRATION_TEST_DATABASE_URL });
+  try {
+    const chat = await chatFixture(f);
+    const order = chatOrder(f);
+    await withTenantIsolation(f.companyId, async () => { await withinTransaction(() => savePendingOrder(order, chat.source)); });
+    await holder.connect();
+    await holder.query("BEGIN");
+    await holder.query("SELECT id FROM \"Order\" WHERE id = $1 FOR UPDATE", [order.id]);
+    await withTenantIsolation(f.companyId, async () => {
+      expect(await withinTransaction(() => orders.lockOrderReceiptLock(order.id, { skipLocked: true }))).toEqual(ok("skipped"));
+    });
+    await holder.query("ROLLBACK");
+    await withTenantIsolation(f.companyId, async () => {
+      expect(await withinTransaction(() => orders.lockOrderReceiptLock(order.id, { skipLocked: true }))).toEqual(ok(null));
+      const lock = { receiptId: randomUUID(), status: "in_doubt" as const };
+      expect(await withinTransaction(() => orders.setReceiptLock(order.id, lock))).toEqual(ok(null));
+      expect(await withinTransaction(() => orders.lockOrderReceiptLock(order.id, { skipLocked: false }))).toEqual(ok(lock));
+      expect(await withinTransaction(() => orders.lockOrderReceiptLock(randomUUID() as OrderId, { skipLocked: true }))).toEqual(ok(null));
+      const forReceipt = await orders.findOrderForReceipt(order.id);
+      expect(forReceipt).toMatchObject({ success: true, data: { id: order.id, receiptLock: lock, paymentStatus: "pending" } });
+      expect(await withinTransaction(() => orders.setReceiptLock(order.id, null))).toEqual(ok(null));
+      expect(await withinTransaction(() => orders.lockOrderReceiptLock(order.id, { skipLocked: false }))).toEqual(ok(null));
+    });
+  } finally { await holder.end().catch(() => undefined); await chatCleanup(f); await f.cleanup(); }
 });
 
 test("saves removed items, changed quantities and mentioned prices and recalculates the total", async () => {

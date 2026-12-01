@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
+import { deliveryAmendmentOf } from "@core/src/features/orders/domain/order-edit";
+import type { DeliverySnapshot, RatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import type { EditOrderResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 import {
   applySaveResult, buildCreateRequest, buildEditRequest, clearCustomer, customerRequired, draftPaymentChecks, estimate, inDoubtOutcome, initialDraft, invalidFields, isEmptyDraft, lineWarnings,
@@ -157,6 +159,25 @@ describe("edit request", () => {
     expect(expectRequest(buildEditRequest(store)).delivery?.change).toMatchObject({ kind: "replace", expectedPrice: pen(0), selection: { method: "store" } });
     const agency = withDelivery(base, { tab: "agency", fields: { agencyId: "00000000-0000-4000-8000-0000000000a9", ratePrice: pen(8), documentType: "national_id", document: "12345678" } });
     expect(expectRequest(buildEditRequest(agency)).delivery?.change).toMatchObject({ kind: "replace", selection: { method: "agency", agencyId: "00000000-0000-4000-8000-0000000000a9" } });
+  });
+
+  test("deliveryAmendmentOf and the web form's amendmentOf agree on the same cases", () => {
+    const stored = homeDelivery as unknown as DeliverySnapshot;
+    const typed = { name: "Ana", phone: "+51977909427", identity: { kind: "absent" as const } };
+    const selection = (overrides: Record<string, unknown>, destination: Record<string, unknown> = {}) => ({ method: "home", recipient: typed, rateId,
+      destination: { districtCode: "150122", address: "Av. Lima 123", instructions: "Puerta azul", ...destination }, ...overrides }) as unknown as RatedDeliverySelection;
+    const cases: ReadonlyArray<Readonly<{ draft: Partial<DeliveryDraft["fields"]>; selection: RatedDeliverySelection; amends: boolean }>> = [
+      { draft: { name: "Ana" }, selection: selection({}), amends: true },
+      { draft: { name: "Ana", address: "Jr. Cusco 10", instructions: "" }, selection: selection({}, { address: "Jr. Cusco 10", instructions: "" }), amends: true },
+      { draft: { name: "Ana", districtCode: "150101", ratePrice: pen(12) }, selection: selection({}, { districtCode: "150101" }), amends: false },
+      { draft: { name: "Ana", rateId: otherRateId, ratePrice: pen(12) }, selection: selection({ rateId: otherRateId }), amends: false },
+    ];
+    for (const { draft, selection: candidate, amends } of cases) {
+      const change = expectRequest(buildEditRequest(withDelivery(savedState(), { fields: draft }))).delivery?.change;
+      expect(change?.kind).toBe(amends ? "amend" : "replace");
+      expect(deliveryAmendmentOf(stored, candidate) !== null).toBe(amends);
+    }
+    expect(deliveryAmendmentOf(stored, { method: "store", recipient: typed })).toBeNull();
   });
 
   test("replaces a missing delivery with a quoted one on an order without delivery", () => {
