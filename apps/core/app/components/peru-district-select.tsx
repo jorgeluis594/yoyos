@@ -26,13 +26,15 @@ function levelsOf(area: PeruArea | null): Readonly<{ department: string | null; 
  * The three controlled levels of a Peruvian delivery place. `places` limits what it offers (absent = the whole country); it must keep its identity across
  * renders, because the option lists are memoized on it.
  */
-export function PeruLocationFields({ value, onChange, places, texts, disabled = false, themed = false, invalid = false }: Readonly<{
+export function PeruLocationFields({ value, onChange, places, texts, title, disabled = false, themed = false, invalid = false }: Readonly<{
   value: PeruArea | null;
   /** The level the person changed; the levels below arrive already cleared. Clearing reports the parent (or null) with the cleared level. */
   onChange: (next: PeruArea | null, level: LocationLevel) => void;
   places?: PeruAreaSelection;
   /** Checkout texts: a hint under the group title that describes only Departamento, and the empty text of each level. */
   texts?: Readonly<{ groupHint: string; noResults: Readonly<Record<LocationLevel, string>> }>;
+  /** The group legend; absent = the delivery title. */
+  title?: string;
   disabled?: boolean;
   /** Carries the hooks of the checkout themes; the seller views keep their own look. */
   themed?: boolean;
@@ -65,7 +67,7 @@ export function PeruLocationFields({ value, onChange, places, texts, disabled = 
   const hintId = `${id}-hint`;
   const marked: LocationLevel | null = !invalid ? null : !department ? "department" : !province ? "province" : !district ? "district" : null;
   return <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-3">
-    <legend className="mb-3 font-medium">{t("peruDistrict.deliveryTitle")}</legend>
+    <legend className="mb-3 font-medium">{title ?? t("peruDistrict.deliveryTitle")}</legend>
     {texts && <p id={hintId} className="text-sm text-muted-foreground">{texts.groupHint}</p>}
     {group(<>
     {pair(<>
@@ -90,8 +92,8 @@ export function PeruLocationFields({ value, onChange, places, texts, disabled = 
   </fieldset>;
 }
 
-export function PeruDistrictSelect({ value, onChange, disabled = false, themed = false, invalid = false }: Readonly<{
-  value: PeruDistrictCode | null; onChange: (value: PeruDistrictCode | null) => void; disabled?: boolean;
+export function PeruDistrictSelect({ value, onChange, title, disabled = false, themed = false, invalid = false }: Readonly<{
+  value: PeruDistrictCode | null; onChange: (value: PeruDistrictCode | null) => void; disabled?: boolean; title?: string;
   /** A refused save marks the first empty level. */
   invalid?: boolean;
   /** Carries the hooks of the checkout themes; the seller views keep their own look. */
@@ -100,7 +102,7 @@ export function PeruDistrictSelect({ value, onChange, disabled = false, themed =
   // The chosen district comes from `value`; while it is null, the parents picked so far live here.
   const [partial, setPartial] = useState<PeruArea | null>(null);
   const area: PeruArea | null = value ? { kind: "district", code: value } : partial?.kind === "district" ? parentOf(partial) : partial;
-  return <PeruLocationFields value={area} disabled={disabled} themed={themed} invalid={invalid}
+  return <PeruLocationFields value={area} title={title} disabled={disabled} themed={themed} invalid={invalid}
     onChange={next => { setPartial(next); onChange(next?.kind === "district" ? next.code : null); }} />;
 }
 
