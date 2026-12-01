@@ -13,6 +13,7 @@ import { ok, err } from "@shared/functional";
 import { orders, createConfiguredOrder, publishStockEvent } from "@core/src/features/orders/composition";
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { buildPendingOrder, orderStateMachine, parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
+import { findOrderQuestionFacts } from "@core/src/features/orders/infrastructure/open-question-repository";
 import { findOpenChatOrderCandidate, findOrderAggregate, findOrderAggregates, findOrders, findOrderForUpdate, findChatOrderTarget, findChatOrderTargetForUpdate, findChatOrdersOpenedSince, recordProcessedMessage, saveItemChanges, saveOrderCustomer, saveDelivery, savePendingOrder, saveStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
 import { storefrontConfig } from "@core/src/features/catalog/infrastructure/storefront-config";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
@@ -1733,7 +1734,7 @@ test("findOpenChatOrderCandidate returns the most recent open order of the chat"
   } finally { await chatCleanup(f); await f.cleanup(); }
 });
 
-test("findOpenChatOrderCandidate ignores manual orders, other chats and orders that are not open", async () => {
+test("findOpenChatOrderCandidate and findOrderQuestionFacts ignore manual orders, other chats and orders that are not open", async () => {
   const f = await fixture();
   try {
     const chat = await chatFixture(f);
@@ -1750,11 +1751,15 @@ test("findOpenChatOrderCandidate ignores manual orders, other chats and orders t
         data: { receiptImageId: randomUUID(), reportedAt: new Date().toISOString() } } }),
     };
     await withTenantIsolation(f.companyId, async () => {
+      const closedIds: OrderId[] = [];
       for (const change of Object.values(states)) {
         const order = chatOrder(f);
         await withinTransaction(() => savePendingOrder(order, chat.source));
         await change(order);
+        closedIds.push(order.id);
       }
+      const facts = await findOrderQuestionFacts(closedIds);
+      expect(facts.success && closedIds.map((orderId) => facts.data.get(orderId)?.open)).toEqual(closedIds.map(() => false));
       await savePendingOrder(chatOrder(f)); // manual
       expect(await findOpenChatOrderCandidate(chat.chatId)).toEqual(ok(null));
       expect(await findOpenChatOrderCandidate(randomUUID() as ChatId)).toEqual(ok(null));
@@ -1763,6 +1768,8 @@ test("findOpenChatOrderCandidate ignores manual orders, other chats and orders t
       await prisma.payment.create({ data: { id: randomUUID(), orderId: open.id, status: "voided", amount: new Prisma.Decimal("1"), currency: "PEN", method: "digital_wallet",
         data: { confirmedAt: new Date().toISOString(), confirmedBy: { kind: "legacy" }, evidence: { kind: "manual" }, voidedAt: new Date().toISOString(), voidedBy: "x" } } });
       expect(await findOpenChatOrderCandidate(chat.chatId)).toEqual(ok(open.id));
+      const openFacts = await findOrderQuestionFacts([open.id]);
+      expect(openFacts.success && openFacts.data.get(open.id)?.open).toBe(true);
     });
   } finally { await chatCleanup(f); await f.cleanup(); }
 });
