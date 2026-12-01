@@ -42,6 +42,8 @@ type Props = Readonly<{
   busy: "saving" | "deleting" | null;
   outcome: SocialPublicationOutcome | null;
   hrefs: Readonly<{ list: string; publication: (id: string) => string }>;
+  /** The seller changed the day or the time: an answer of core about the start no longer describes what is on screen. */
+  onStartChange?: () => void;
   onSubmit: (request: SocialPublicationWriteRequest | (SocialPublicationWriteRequest & Readonly<{ id: string }>)) => void;
   onDelete?: () => void;
 }>;
@@ -95,7 +97,7 @@ function ChoiceGroup<Value extends string>({ legend, options, value, onChange, e
   </div>;
 }
 
-export function SocialPublicationForm({ mode, publicationId, initial, today, busy, outcome, hrefs, onSubmit, onDelete }: Props) {
+export function SocialPublicationForm({ mode, publicationId, initial, today, busy, outcome, hrefs, onStartChange, onSubmit, onDelete }: Props) {
   const { t, i18n } = useTranslation();
   const say = sayWith(t);
   const navigate = useNavigate();
@@ -153,7 +155,14 @@ export function SocialPublicationForm({ mode, publicationId, initial, today, bus
   };
   // A rejection of core about the start puts the seller back on the time, as a rejection found here does.
   const futureStart = outcome?.kind === "notice" && outcome.target === "start" ? outcome : null;
-  useEffect(() => { if (futureStart) focusField("time"); }, [futureStart]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (futureStart) focusField("time"); }, [futureStart]);
+  const startOnScreen = useRef(`${initial.day} ${initial.time}`);
+  useEffect(() => {
+    const typed = `${draft.day} ${draft.time}`;
+    if (typed === startOnScreen.current) return;
+    startOnScreen.current = typed;
+    onStartChange?.();
+  }, [draft.day, draft.time, onStartChange]);
 
   const chosen = draft.products;
   const sorted = useMemo(() => [...chosen].sort((a, b) => a.name.localeCompare(b.name, i18n.language)), [chosen, i18n.language]);

@@ -120,4 +120,18 @@ describe("useProductSearch", () => {
     await settle(() => latest.open());
     expect(pending).toHaveLength(2);
   });
+
+  test("shows Buscando with no stale rows when the picker is opened again after a search", async () => {
+    await render();
+    await settle(() => latest.open());
+    await settle(() => pending[0].resolve(["Polo", "Casaca"]));
+    await settle(() => latest.setText("casaca"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    await settle(() => pending[1].resolve(["Casaca"]));
+    await settle(() => latest.close());
+    await settle(() => latest.open());
+    expect(latest.status).toBe("loading");
+    expect(latest.text).toBe("");
+    expect(names()).toEqual([]);
+  });
 });
