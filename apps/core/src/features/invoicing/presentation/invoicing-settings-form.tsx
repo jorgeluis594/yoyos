@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch, type FieldErrors } from "react-hook-form";
 import { useTranslation } from "react-i18next";
-import { useBlocker, useFetcher, useRevalidator } from "react-router";
+import { useBlocker, useFetcher, useLocation } from "react-router";
 import type { PeruDistrictCode } from "@shared/peru-geography";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
@@ -53,10 +53,18 @@ function errorCount(errors: FieldErrors<FiscalProfileFormValues>): number {
   return find(errors);
 }
 
-export function InvoicingSettingsForm({ profile, reloadFailed = false }: Readonly<{ profile: Profile; reloadFailed?: boolean }>) {
+export function InvoicingSettingsForm({ profile: loaded }: Readonly<{ profile: Profile }>) {
   const { t } = useTranslation();
   const fetcher = useFetcher<SaveAnswer>();
-  const revalidator = useRevalidator();
+  // The re-read of a save without answer asks this route alone: reloading every loader would fail too, offline, and take the whole page down.
+  const reread = useFetcher<FiscalProfileResponse | Readonly<{ reloadFailed: true }>>();
+  const { pathname } = useLocation();
+  const rereadProfile = reread.data && !("reloadFailed" in reread.data) ? reread.data.profile : undefined;
+  // The profile as last known: what the route loaded, or what the re-read of a doubtful save found.
+  const [profile, setProfile] = useState(loaded);
+  const [seenLoaded, setSeenLoaded] = useState(loaded);
+  const [seenReread, setSeenReread] = useState<unknown>(undefined);
+  if (loaded !== seenLoaded) { setSeenLoaded(loaded); setProfile(loaded); }
   const tokenSaved = profile?.tokenSaved === true;
   // Cambiar token opens the field; Cancelar, or a save that turns out saved, closes it. A later save never reopens it.
   const [tokenOpen, setTokenOpen] = useState(false);
@@ -66,12 +74,16 @@ export function InvoicingSettingsForm({ profile, reloadFailed = false }: Readonl
   const { register, handleSubmit, setValue, getValues, reset, setError, control, formState: { errors, isDirty, submitCount } } = form;
   const district = useWatch({ control, name: "issuer.districtCode" });
   const answer = fetcher.state === "idle" ? fetcher.data : undefined;
-  // A save without answer is settled once the profile has been read again for that answer.
-  const [reloadedFor, setReloadedFor] = useState<unknown>(undefined);
+  // A save without answer is settled once the profile has been read again after that answer (a new read result, whatever it holds).
+  const [followed, setFollowed] = useState(answer);
+  const [rereadBefore, setRereadBefore] = useState(reread.data);
+  if (answer !== followed) { setFollowed(answer); setRereadBefore(reread.data); }
   const inDoubt = answer !== undefined && "error" in answer && answer.error === "in_doubt";
-  const settled = inDoubt && reloadedFor === answer;
-  // A reload that failed proves nothing: the save stays unconfirmed, with the form as typed.
-  const saved = (answer !== undefined && "saved" in answer) || (settled && !reloadFailed && sent !== null && sameProfile(profile, sent));
+  const settled = inDoubt && reread.state === "idle" && reread.data !== undefined && reread.data !== rereadBefore;
+  // A re-read that failed proves nothing: the save stays unconfirmed, with the form as typed.
+  const savedFound = settled && rereadProfile !== undefined && sent !== null && sameProfile(rereadProfile, sent);
+  const saved = (answer !== undefined && "saved" in answer) || savedFound;
+  if (settled && rereadProfile !== undefined && reread.data !== seenReread) { setSeenReread(reread.data); setProfile(rereadProfile); }
   const failed = (answer !== undefined && "error" in answer && (answer.error === "save_failed" || answer.error === "token_required")) || (settled && !saved);
   const verifying = inDoubt && !settled;
   // Closed when an answer first turns out saved (adjusting state while rendering, once per answer).
@@ -87,10 +99,10 @@ export function InvoicingSettingsForm({ profile, reloadFailed = false }: Readonl
     handled.current = answer;
     if ("saved" in answer) { reset({ ...getValues(), token: "" }); }
     else if (answer.error === "invalid") for (const issue of answer.issues) setError(issue.field as FieldName, { type: "server", message: issue.rule === "not_above_last_used" ? `not_above_last_used:${issue.lastUsed}` : issue.rule });
-    else if (answer.error === "in_doubt") void revalidator.revalidate().then(() => setReloadedFor(answer));
-  }, [answer, getValues, reset, revalidator, setError]);
+    else if (answer.error === "in_doubt") reread.load(pathname);
+  }, [answer, getValues, reset, reread, pathname, setError]);
   // A save without answer that turns out saved leaves the form as the stored profile.
-  useEffect(() => { if (settled && saved) reset({ ...valuesOf(profile), token: "" }); }, [settled, saved, profile, reset]);
+  useEffect(() => { if (savedFound && rereadProfile) reset({ ...valuesOf(rereadProfile), token: "" }); }, [savedFound, rereadProfile, reset]);
 
   // The error texts are chosen by field and rule, so their keys are built at run time.
   const tr = t as unknown as (key: string, options?: Record<string, unknown>) => string;

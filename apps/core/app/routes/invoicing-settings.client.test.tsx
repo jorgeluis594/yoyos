@@ -3,10 +3,10 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter, Outlet, RouterProvider, type ErrorResponse } from "react-router";
 import { afterEach, expect, test } from "vitest";
 import resources from "@core/app/locales";
-import InvoicingSettings, { clientLoader, ErrorBoundary, shouldRevalidate } from "@core/app/routes/invoicing-settings";
+import InvoicingSettings, { clientAction, clientLoader, ErrorBoundary, shouldRevalidate } from "@core/app/routes/invoicing-settings";
 import type { FiscalProfileResponse } from "@core/src/features/invoicing/presentation/schemas";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -20,33 +20,70 @@ let root: Root | undefined;
 let container: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); });
 
-/** The page with the route's real clientLoader over a server read that works `workingReads` times and then loses its connection. */
-async function mount(workingReads: number) {
+type Lost = "offline" | "gateway";
+const lose = (how: Lost): never => { if (how === "offline") throw new TypeError("Failed to fetch"); throw new Response("", { status: 502 }); };
+
+/**
+ * The page where it lives: root (with its error boundary) > private layout (a loader that fails when the connection does, no boundary) > the real route,
+ * with its real clientLoader, clientAction and shouldRevalidate. The server read works `workingReads` times and the action never gets its answer back.
+ */
+async function mount(workingReads: number, how: Lost = "offline", reread?: () => FiscalProfileResponse) {
   let reads = 0;
-  const serverLoader = async () => { if (reads++ >= workingReads) throw new TypeError("Failed to fetch"); return { profile: structuredClone(stored) }; };
-  const router = createMemoryRouter([{ path: "/settings/invoicing", Component: InvoicingSettings, ErrorBoundary, shouldRevalidate,
-    loader: (args) => clientLoader({ ...args, serverLoader } as never),
-    action: async () => ({ error: "in_doubt" as const }) }], { initialEntries: ["/settings/invoicing"] });
+  let layoutReads = 0;
+  const serverLoader = async () => { if (reads++ >= workingReads) return lose(how); return reread && reads > 1 ? reread() : { profile: structuredClone(stored) }; };
+  const router = createMemoryRouter([{ path: "/", ErrorBoundary: () => <p>ROOT_BOUNDARY</p>, children: [{ id: "layout", Component: Outlet,
+    loader: () => { layoutReads++; if (layoutReads > 1 && reads > workingReads) return lose(how); return null; },
+    children: [{ path: "settings/invoicing", Component: InvoicingSettings, ErrorBoundary, shouldRevalidate,
+      loader: (args) => clientLoader({ ...args, serverLoader } as never),
+      action: (args) => clientAction({ ...args, serverAction: async () => lose(how) } as never) }] }] }], { initialEntries: ["/settings/invoicing"] });
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
   await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+  return { layoutReads: () => layoutReads };
 }
+const type = async (id: string, value: string) => act(async () => {
+  const input = container.querySelector(`[id="${id}"]`) as HTMLInputElement;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+});
 const button = (name: string) => [...container.querySelectorAll("button")].find((element) => element.textContent === name);
 
-test("a save without answer whose reload also fails keeps the form and offers to save again", async () => {
-  await mount(1);
+test.each<Lost>(["offline", "gateway"])("a save lost to %s, inside the private layout, keeps the form with what was typed", async (how) => {
+  const page = await mount(1, how);
   await expect.poll(() => button("Guardar")).toBeTruthy();
-  const name = container.querySelector("[id='issuer.legalName']") as HTMLInputElement;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(name, "Kira Perú SAC");
-    name.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  await act(async () => { button("Cambiar token")?.click(); });
+  await type("issuer.legalName", "Kira Perú SAC");
+  await type("token", "token-recien-pegado");
   await act(async () => { button("Guardar")?.click(); });
   await expect.poll(() => container.textContent).toContain("No se pudieron guardar los datos. Revisa tu conexión e inténtalo de nuevo.");
+  expect(container.textContent).not.toContain("ROOT_BOUNDARY");
   expect(container.textContent).not.toContain("No pudimos cargar tus datos");
   expect(container.textContent).not.toContain("Datos guardados.");
+  expect(page.layoutReads()).toBe(1);
   expect((container.querySelector("[id='issuer.legalName']") as HTMLInputElement).value).toBe("Kira Perú SAC");
+  expect((container.querySelector("#token") as HTMLInputElement).value).toBe("token-recien-pegado");
   expect(button("Guardar")?.disabled).toBe(false);
+});
+
+test("a save without answer whose re-read finds it stored shows Datos guardados, reading the layout once", async () => {
+  const saved = { ...stored, issuer: { ...stored.issuer, legalName: "Kira Perú SAC" } };
+  const page = await mount(5, "offline", () => ({ profile: structuredClone(saved) }));
+  await expect.poll(() => button("Guardar")).toBeTruthy();
+  await type("issuer.legalName", "Kira Perú SAC");
+  await act(async () => { button("Guardar")?.click(); });
+  await expect.poll(() => container.textContent).toContain("Datos guardados.");
+  expect(container.textContent).not.toContain("ROOT_BOUNDARY");
+  expect(page.layoutReads()).toBe(1);
+});
+
+test("clientAction answers a lost save as in_doubt with the 503 that spares the other loaders, and lets client errors through", async () => {
+  const run = (serverAction: () => Promise<unknown>) => clientAction({ serverAction } as never);
+  for (const lost of [new TypeError("Failed to fetch"), { status: 503, statusText: "", data: null, internal: false } as ErrorResponse, new Response("", { status: 502 })]) {
+    const answer = await run(async () => { throw lost; }) as { init: { status: number }; data: unknown };
+    expect(answer.init.status).toBe(503);
+    expect(answer.data).toEqual({ error: "in_doubt" });
+  }
+  await expect(run(async () => { throw new Response("", { status: 404 }); })).rejects.toMatchObject({ status: 404 });
 });
 
 test("a profile read that fails on a client navigation shows the load error with Reintentar", async () => {

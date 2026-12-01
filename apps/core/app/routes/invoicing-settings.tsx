@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { isRouteErrorResponse, useLoaderData, useRouteError, type ActionFunctionArgs, type ClientActionFunctionArgs, type ClientLoaderFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { data, isRouteErrorResponse, useLoaderData, useRouteError, type ActionFunctionArgs, type ClientActionFunctionArgs, type ClientLoaderFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { privateUserContext } from "@core/app/private-user-context";
 import { Button } from "@core/app/components/ui/button";
 import { ErrorState } from "@core/app/components/ui/error-state";
 import { PageContainer } from "@core/app/components/ui/page-container";
 import { PageHeader } from "@core/app/components/ui/page-header";
-import { lostResponse } from "@core/app/routes/lost-response";
+import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
 import { invoicing } from "@core/src/features/invoicing/composition";
 import { InvoicingSettingsForm, type SaveAnswer } from "@core/src/features/invoicing/presentation/invoicing-settings-form";
 import { saveFiscalProfileRequestSchema, toFiscalProfileResponse, type FiscalProfileResponse } from "@core/src/features/invoicing/presentation/schemas";
@@ -38,12 +38,13 @@ export async function action({ context, request }: ActionFunctionArgs): Promise<
   }
 }
 
-// A lost response is in doubt, not failed: the save may have been applied (repeating it is harmless). Client errors keep their usual handling.
-export async function clientAction({ serverAction }: ClientActionFunctionArgs): Promise<SaveAnswer> {
+// A lost response is in doubt, not failed: the save may have been applied (repeating it is harmless). The 503 keeps React Router from reloading the other loaders (the private layout would fail too, offline).
+// Redirects and client errors keep their usual handling.
+export async function clientAction({ serverAction }: ClientActionFunctionArgs) {
   try { return await serverAction<typeof action>(); }
   catch (cause) {
-    if ((cause instanceof Response && cause.status < 500) || isRouteErrorResponse(cause)) throw cause;
-    return { error: "in_doubt" };
+    if (!lostResponse(cause)) throw cause;
+    return data<SaveAnswer>({ error: "in_doubt" }, { status: lostResponseStatus });
   }
 }
 
@@ -76,7 +77,7 @@ export default function InvoicingSettings() {
   const shown = loaded ?? kept;
   return <PageContainer width="form" className="flex flex-col gap-6"><PageHeader><PageHeader.Heading>
     <PageHeader.Title>{t("invoicingSettings.title")}</PageHeader.Title><PageHeader.Description>{t("invoicingSettings.description")}</PageHeader.Description>
-  </PageHeader.Heading></PageHeader>{shown ? <InvoicingSettingsForm profile={shown.profile} reloadFailed={loaded === null} /> : <LoadError />}</PageContainer>;
+  </PageHeader.Heading></PageHeader>{shown ? <InvoicingSettingsForm profile={shown.profile} /> : <LoadError />}</PageContainer>;
 }
 
 export function ErrorBoundary() {
