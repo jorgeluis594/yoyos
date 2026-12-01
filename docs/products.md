@@ -368,3 +368,7 @@ Every failure keeps the other photos and the rest of the form as typed; there is
 ## Observability
 
 Writes log `product_created` (with `hidden`) and `product_saved` (with `photoCount`, and `photosChanged`, `hiddenChanged`, `hidden` and `hidLastOffered` on save), `product_catalog_emptied` when the notice applies and `product_catalog_emptied_check_failed` (warning) when the storefront read failed, `product_variant_updated`, `product_variant_combination_changed`, `product_variant_status_changed` and `product_variant_deleted` after commit (`product_variant_updated` and `product_saved` list `stock` among the changed fields), and `product_save_rejected` / `product_variant_action_rejected` for business rejections, and `product_stock_write_failed` (error) when a stock write changes a different number of rows than asked. Technical failures log `product_save_failed` or `product_variant_action_failed` with the stage once (`transaction_timeout` or `lock_conflict` for timeouts and deadlocks), and a failed reload after a committed variant action logs `product_variant_action_reload_failed`. The product events carry `volumePriceVariants` and the rejections `issueReasons` ([Volume prices · Observability](volume-prices.md#observability)). Logs never contain names, SKUs, prices or stock counts.
+
+## Shown in social publications
+
+A [social publication](social-publications.md) references the products it shows (not their variants). Products are never deleted, so those references never break, and the publication picker reuses the product list search.
