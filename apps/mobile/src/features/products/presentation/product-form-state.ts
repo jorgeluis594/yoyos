@@ -47,7 +47,7 @@ type IssueView = Readonly<{ field: string; reason: string; maxLength?: number; s
 
 /** Core refused a volume price or a sale price that is not above one: the form's own fields carry it, not the variant rows. */
 export const isVolumeRefusal = (error: { code?: string; issues?: readonly IssueView[] }) =>
-  (error.issues ?? []).some((issue) => issue.field.split(".").at(-1) === "volumePrices" || issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE");
+  (error.issues ?? []).some((issue) => issue.field.split(".").includes("volumePrices") || issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE");
 
 export function productErrors(error: { code?: string; issues?: readonly IssueView[] }, hasOptions = false, currency: Currency = "PEN"): Partial<Record<ProductFormField, string>> {
   // With options the SKU field is not on the form, so the conflict is reported above it.
@@ -61,7 +61,7 @@ export function productErrors(error: { code?: string; issues?: readonly IssueVie
     const mapped: Partial<Record<ProductFormField, string>> = {};
     for (const issue of error.issues ?? []) {
       const field = issue.field.split(".").at(-1);
-      if (field === "volumePrices") { mapped.volumePrices = i18n.t('volumePricesRefused'); continue; }
+      if (issue.field.split(".").includes("volumePrices")) { mapped.volumePrices = i18n.t('volumePricesRefused'); continue; }
       if (field === "salePrice" && issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE") {
         mapped.salePrice = issue.minQuantity !== undefined && issue.minimum !== undefined
           ? saleConflictText({ minQuantity: issue.minQuantity, unitPrice: issue.minimum }, (amount) => moneyText(amount, currency, i18n.language), i18n.t.bind(i18n))
@@ -96,7 +96,7 @@ export function baseOf(values: ProductFormValues, volumePrices: readonly EditorT
 const decimals = (value: number) => (String(value).split(".")[1] ?? "").length;
 
 /** What core would reject on a variant row anyway, found before sending so the rows can be marked. */
-export function rowErrors(draft: EditorDraft): Readonly<Record<string, string>> {
+export function rowErrors(draft: EditorDraft, currency: Currency = "PEN"): Readonly<Record<string, string>> {
   const errors: Record<string, string> = {};
   for (const row of orderedRows(draft).filter((candidate) => removalOf(draft, candidate) === null)) {
     if (!Number.isFinite(row.salePrice) || row.salePrice <= 0 || row.salePrice > 999999999.99) errors[row.ref] = i18n.t('missingPrice');
@@ -104,6 +104,10 @@ export function rowErrors(draft: EditorDraft): Readonly<Record<string, string>> 
     else if (row.purchasePrice !== null && (!Number.isFinite(row.purchasePrice) || row.purchasePrice < 0 || row.purchasePrice > 999999999.99)) errors[row.ref] = i18n.t('purchasePriceInvalid');
     else if (!Number.isSafeInteger(row.stock) || row.stock < 0) errors[row.ref] = i18n.t('initialStockInvalid');
     else if ((row.sku?.trim().length ?? 0) > 100) errors[row.ref] = i18n.t('maxCharacters', { count: 100 });
+    else {
+      const tier = salePriceConflict(row.salePrice, row.volumePrices);
+      if (tier) errors[row.ref] = i18n.t('rowSaleBelowTier', { amount: moneyText(tier.unitPrice, currency, i18n.language), min: tier.minQuantity });
+    }
   }
   return errors;
 }

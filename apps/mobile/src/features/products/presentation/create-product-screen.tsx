@@ -101,7 +101,7 @@ export default function CreateProductScreen() {
     }
     const next = hasOptions ? draft : { ...draft, base: baseOf(values, draft.base.volumePrices) };
     if (hasOptions) {
-      const rows = rowErrors(next);
+      const rows = rowErrors(next, currency);
       if (Object.keys(rows).length) {
         editor.setErrors({ ...noEditorErrors, rows });
         setErrors({ form: t('reviewMarkedVariants', { count: Object.keys(rows).length }) });
@@ -128,7 +128,7 @@ export default function CreateProductScreen() {
     });
     setSaving(false);
     if (!result.success) {
-      const mapped = editorErrorsOf(result.error, next);
+      const mapped = editorErrorsOf(result.error, next, currency);
       editor.setErrors(mapped);
       const summary = errorSummary(mapped);
       setUncertain(uncertainCodes.includes(result.error.code));

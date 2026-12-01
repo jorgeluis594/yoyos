@@ -1,5 +1,5 @@
 import i18n from '@mobile/i18n';
-import { productErrors } from '@mobile/features/products/presentation/product-form-state';
+import { productErrors, rowErrors } from '@mobile/features/products/presentation/product-form-state';
 
 test('server field errors use translated field labels', async () => {
   await i18n.changeLanguage('pt-BR');
@@ -22,4 +22,11 @@ test('option and combination issues and the new conflict codes read as generic m
 
 test('a stale save keeps the form and offers to reload the product', () => {
   expect(productErrors({ code: 'PRODUCT_CHANGED' })).toEqual({ form: 'Este producto cambió desde que lo abriste. Recarga el producto para ver los cambios.' });
+});
+
+test('rowErrors marks a row whose price is not above its first tier, and a nested volumePrices issue is a volume refusal', () => {
+  const row = { ref: 'r1', id: null, salePrice: 7, purchasePrice: null, stock: 1, sku: null, status: 'active', combination: {}, volumePrices: [{ minQuantity: 10, unitPrice: 8 }], hasOrders: false, original: null };
+  const draft = { options: [], rows: [row], base: row, saved: false, removed: [] } as never;
+  expect(rowErrors(draft, 'PEN')).toEqual({ r1: expect.stringContaining('8.00') });
+  expect(productErrors({ code: 'INVALID_INPUT', issues: [{ field: 'volumePrices.0.unitPrice', reason: 'INVALID_PRICE' }] }).volumePrices).toBeTruthy();
 });

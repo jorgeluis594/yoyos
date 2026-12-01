@@ -72,6 +72,11 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
   const product = editor.detail?.id === productId ? editor.detail : null;
   const tiersOf = (row: EditorRow) => editor.rowTiers[row.ref] ?? row.volumePrices;
   const tiersPending = (row: EditorRow) => !sameTiers(tiersOf(row), row.volumePrices);
+  const list = useRef<FlatList<EditorRow>>(null);
+  const firstMarked = rows.findIndex((row) => editor.errors.rows[row.ref] !== undefined);
+  const markedKey = rows.filter((row) => editor.errors.rows[row.ref] !== undefined).map((row) => row.ref).join(",");
+  // The list opens on the first row Guardar refused, so the mark is not out of sight.
+  useEffect(() => { if (firstMarked >= 0) list.current?.scrollToIndex({ index: firstMarked, animated: true }); }, [markedKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const expandedRow = rows.find((row) => row.ref === expanded);
   const typedFor = (row: EditorRow) => typed[row.ref] !== undefined && !sameForm(typed[row.ref], formOf(row));
   const inlineDirty = expandedRow !== undefined && (typedFor(expandedRow) || tiersPending(expandedRow));
@@ -180,7 +185,7 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
     <ProductTopBar title={t("variants")} onClose={() => router.back()} back />
     {deleted ? <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.pinned}>{t("variantDeleted")}</ThemedText> : null}
     <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-    <FlatList data={rows} keyExtractor={(row) => row.ref} renderItem={renderRow} extraData={[expanded, typed, editor.rowTiers, busy, selection, editor.errors, editor.dirty, productDirty]}
+    <FlatList ref={list} data={rows} onScrollToIndexFailed={({ index }) => setTimeout(() => list.current?.scrollToIndex({ index, animated: true }), 100)} keyExtractor={(row) => row.ref} renderItem={renderRow} extraData={[expanded, typed, editor.rowTiers, busy, selection, editor.errors, editor.dirty, productDirty]}
       ListHeaderComponent={header} ListFooterComponent={footer} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" />
     </KeyboardAvoidingView>
     {selection.length > 0 ? <View style={[styles.bar, { backgroundColor: theme.backgroundElement, borderTopColor: theme.border }]}>

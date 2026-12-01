@@ -41,7 +41,7 @@ export const formOf = (row: Pick<EditorRow, "salePrice" | "purchasePrice" | "sto
 export const sameForm = (a: VariantForm, b: VariantForm) => a.salePrice === b.salePrice && a.purchasePrice === b.purchasePrice && a.stock === b.stock && a.sku === b.sku;
 
 type PricingIssue = Readonly<{ field: string; reason: string; minQuantity?: number; minimum?: number }>;
-const isPricingIssue = (issue: PricingIssue) => issue.field === "volumePrices" || issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE";
+const isPricingIssue = (issue: PricingIssue) => issue.field.split(".").includes("volumePrices") || issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE";
 
 /** What core refused about the prices: the sale price conflict under Precio de venta, a refused tier as a text of the row. */
 function refusedPricing(issues: readonly PricingIssue[], format: (amount: number) => string, t: (key: string, options?: Record<string, unknown>) => string):
