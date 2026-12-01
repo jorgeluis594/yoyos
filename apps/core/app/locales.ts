@@ -192,6 +192,7 @@ const es = {
     saveFailed: "No se pudieron guardar los cambios. Revisa tu conexión e inténtalo de nuevo.", inDoubt: "No sabemos si se guardó. Verificando…",
     variantGone: "Un producto ya no se vende. Quita su corrección e inténtalo de nuevo.",
     meanwhile: "Mientras revisabas, un mensaje {{changes}}. Total: {{total}}.",
+    storedTotal: "El total quedó en {{total}} con los precios vigentes.",
     reason: {
       variant_changed: "Un mensaje cambió {{attribute}}: de {{from}} a {{to}}", quantity_set: "Un mensaje cambió la cantidad a {{count}}", added_by_reference: "Un mensaje agregó {{count}}",
       removed: "Un mensaje quitó {{product}}", caption_unread: "No pudimos leer lo que escribió con la foto", inherited: "{{reason}} (venía de un punto por resolver)",
@@ -663,6 +664,7 @@ const pt = {
     saveFailed: "Não foi possível salvar as alterações. Verifique sua conexão e tente de novo.", inDoubt: "Não sabemos se foi salvo. Verificando…",
     variantGone: "Um produto não está mais à venda. Remova a correção dele e tente de novo.",
     meanwhile: "Enquanto você revisava, uma mensagem {{changes}}. Total: {{total}}.",
+    storedTotal: "O total ficou em {{total}} com os preços vigentes.",
     reason: {
       variant_changed: "Uma mensagem mudou {{attribute}}: de {{from}} para {{to}}", quantity_set: "Uma mensagem mudou a quantidade para {{count}}", added_by_reference: "Uma mensagem adicionou {{count}}",
       removed: "Uma mensagem removeu {{product}}", caption_unread: "Não conseguimos ler o que escreveu com a foto", inherited: "{{reason}} (vinha de um ponto a resolver)",

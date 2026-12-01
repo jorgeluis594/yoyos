@@ -52,6 +52,6 @@ export const confirmed = (patch: Partial<ConfirmOrderReviewResponse> = {}): Conf
 /** A fake of the review API: every call answers what the test gave it. */
 export function fakeApi(over: Partial<OrderReviewApi> = {}): { [K in keyof OrderReviewApi]: ReturnType<typeof vi.fn> & OrderReviewApi[K] } {
   return { load: vi.fn(async () => ok({ review: reviewJson(), order: whatsappOrder() })), confirm: vi.fn(async () => ok(confirmed())),
-    undo: vi.fn(async () => ok({ order: whatsappOrder(), review: reviewJson({ doubtful: [], messageRows: [] }) })), recordLinkAction: vi.fn(async () => undefined), ...over } as never;
+    undo: vi.fn(async () => ok({ order: whatsappOrder(), review: reviewJson({ doubtful: [], messageRows: [] }) })), recordLinkAction: vi.fn(async () => undefined), variantPrices: vi.fn(async () => ({})), ...over } as never;
 }
 export { orderId, trajeM };
