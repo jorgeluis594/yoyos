@@ -91,6 +91,8 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   const [stopped, setStopped] = useState(false);
   // Counts the saves stopped by a marked table cell, so each one moves focus to the first mark again.
   const [stops, setStops] = useState(0);
+  // The bulk «Editar precio» dialog closed: the table marks show at once, without the stopped-save notice or focus move.
+  const [bulkPriced, setBulkPriced] = useState(false);
   const salePriceField = useRef<HTMLInputElement>(null);
   const submitted = useRef<EditorDraft>(initialDraft);
   const [opened] = useState(() => draftSnapshot([initialValues, initialDraft, "keep", storedHidden]));
@@ -106,8 +108,8 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   const salePrice = salePriceOf(values.salePrice);
   const liveConflict = !withOptions && salePrice !== null ? tierConflict(salePrice, tiers) : null;
   const localMark: TierMark | null = stopped && liveConflict && salePrice !== null ? { conflict: liveConflict, count: tiersAtOrAbove(salePrice, tiers) } : null;
-  const tableMarks = useMemo(() => stopped && withOptions ? tableConflicts(draft) : {}, [stopped, withOptions, draft]);
-  const markedCells = Object.keys(tableMarks).length;
+  const tableMarks = useMemo(() => (stopped || bulkPriced) && withOptions ? tableConflicts(draft) : {}, [stopped, bulkPriced, withOptions, draft]);
+  const markedCells = stopped ? Object.keys(tableMarks).length : 0;
   const coreMark = useMemo(() => volumeMark(feedback), [feedback]);
   const mark = localMark ?? (withOptions ? null : coreMark);
   const salePriceText = mark?.conflict ? salePriceBelowTierText(t, i18n.language, currency, mark.conflict) : errors.salePrice;
@@ -188,7 +190,7 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
         <p id="stock-help" className="text-sm text-muted-foreground">{saved ? t("productEditor.stockSumActive") : t("productEditor.stockSum")}</p>
       </Field>}
       </section>
-      <VariantsCard draft={draft} setDraft={setDraft} variantHref={variantHref} currency={currency} originalNames={originalNames} targets={targets} tableMarks={tableMarks} focusMarks={stops} commitOption={commitOption} onEditingChange={setEditingKind}
+      <VariantsCard draft={draft} setDraft={setDraft} variantHref={variantHref} currency={currency} originalNames={originalNames} targets={targets} tableMarks={tableMarks} focusMarks={stops} onBulkPrice={() => setBulkPriced(true)} commitOption={commitOption} onEditingChange={setEditingKind}
         onClearOptions={() => setDraft((current) => clearOptions(current))} />
       </div>
       <aside className="grid gap-5 lg:col-start-2 lg:row-start-2">

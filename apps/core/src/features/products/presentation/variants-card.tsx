@@ -36,6 +36,8 @@ type Props = Readonly<{
   tableMarks?: Readonly<Record<string, TierConflict>>;
   /** Changes on each stopped save: focus goes to the first mark. */
   focusMarks?: number;
+  /** The bulk sale price was applied: the form shows the table marks without waiting for a save. */
+  onBulkPrice?: () => void;
   /** Applies a buffer for an option that is not in the draft yet. The form syncs its own fields into the draft first. */
   commitOption: (buffer: OptionBuffer) => Edit;
   /** Back to a product without options, with the values the form had before the first one. */
@@ -49,7 +51,7 @@ const noMarks: Readonly<Record<string, TierConflict>> = {};
 const itemClass = "py-3 first:pt-0 last:pb-0";
 const tagVariant = { new: "info", inactive: "secondary", removed: "warning", deleted: "destructive" } as const;
 
-export function VariantsCard({ draft, setDraft, variantHref, currency, originalNames, targets, tableMarks = noMarks, focusMarks = 0, commitOption, onClearOptions, onEditingChange }: Props) {
+export function VariantsCard({ draft, setDraft, variantHref, currency, originalNames, targets, tableMarks = noMarks, focusMarks = 0, onBulkPrice, commitOption, onClearOptions, onEditingChange }: Props) {
   const { t, i18n } = useTranslation();
   const [editing, setEditing] = useState<OptionBuffer | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
@@ -130,6 +132,7 @@ export function VariantsCard({ draft, setDraft, variantHref, currency, originalN
   const input = (ref: string, key: "salePrice" | "stock", text: string) => editRow(ref, { [key]: text === "" ? 0 : Number(text) });
   function applyBulkPatch(patch: RowPatch) {
     edit((current) => applyBulk(current, selectedLive.map((view) => view.row.ref), patch).draft);
+    if (patch.salePrice !== undefined) onBulkPrice?.();
     setVersion((current) => current + 1);
   }
   function removeSelected() {
