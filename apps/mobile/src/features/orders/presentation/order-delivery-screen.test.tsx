@@ -447,4 +447,17 @@ describe("an order with a live receipt", () => {
     expect(mockBack).not.toHaveBeenCalled();
     expect(screen.getByTestId("delivery-method").props.accessibilityState).toMatchObject({ disabled: true });
   });
+  test("an open district picker is closed and disabled once the refusal freezes the order", async () => {
+    const stored = { ...homeOrder, receiptLock: null };
+    load.mockResolvedValue(ok(stored)); getSettings.mockResolvedValue(ok(allMethods));
+    save.mockResolvedValue(err({ code: "ORDER_HAS_RECEIPT", message: "locked" }));
+    const screen = render(<OrderDeliveryScreen />);
+    await screen.findByLabelText("Dirección de entrega *");
+    fireEvent(await screen.findByTestId("delivery-rate"), "valueChange", 1);
+    fireEvent.press(screen.getByRole("button", { name: /Distrito/ }));
+    load.mockResolvedValue(ok(homeOrder));
+    fireEvent.press(screen.getByText("Guardar entrega"));
+    await screen.findByText(frozenNote);
+    expect(screen.getByRole("button", { name: /Distrito/ })).toBeDisabled();
+  });
 });

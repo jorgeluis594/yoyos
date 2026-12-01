@@ -61,7 +61,7 @@ export default function OrderDeliveryScreen() {
     const [aggregate, config] = await Promise.all([orders.loadOrderAggregate(id), deliverySettings.get()]);
     if (aggregate.success && config.success) {
       const current = aggregate.data;
-      setOrder(current); setSettings(config.data); setError("");
+      setOrder(current); setSettings(config.data); setError(""); setEditingDistrict(false);
       setLocked(current.status !== "active" || current.cancelled || current.deliveryStatus !== "pending");
       const { name, phone, documentType, document, method, address, instructions } = deliveryDraftFromOrder(current, config.data);
       const destination = current.delivery && "pricing" in current.delivery ? current.delivery.destination : null;
@@ -184,7 +184,7 @@ export default function OrderDeliveryScreen() {
           {district && !editingDistrict ? <Field><FieldLabel>{t("orderDeliveryDistrict")}</FieldLabel>
             <Button variant="secondary" accessibilityLabel={`${t("orderDeliveryDistrict")}: ${districtLabel}`} disabled={busy || frozen} onPress={() => setEditingDistrict(true)}>{districtLabel}</Button>
           </Field> : <Controller control={control} name="districtCode" render={({ field }) => <PeruDistrictSelect value={getPeruDistrict(field.value)?.code ?? null}
-            disabled={busy} onChange={code => { field.onChange(code ?? ""); setEditingDistrict(!code); setQuoteAttempt(value => value + 1); }} />} />}
+            disabled={busy || frozen} onChange={code => { field.onChange(code ?? ""); setEditingDistrict(!code); setQuoteAttempt(value => value + 1); }} />} />}
           {quoting ? <ThemedText accessibilityLiveRegion="polite">{t("orderQuotationLoading")}</ThemedText> : null}
           {quoteError ? <ThemedText accessibilityRole="alert">{t(quoteError)}</ThemedText> : null}
           {!quoting && quotation && rates.length === 0 ? <ThemedText>{t("orderQuotationEmpty")}</ThemedText> : null}
