@@ -238,9 +238,24 @@ Web shows «Marcar enviado», «Entregar directamente» and «Marcar entregado»
 | --- | --- | --- | --- |
 | Cancelled | `ORDER_CANCELLED` | `ORDER_CANCELLED` | `ORDER_CANCELLED` |
 | Delivery shipped or delivered | `DELIVERY_LOCKED` | Editable | `DELIVERY_LOCKED` |
+| Live boleta or factura | `ORDER_HAS_RECEIPT` | Editable | Replacement: `ORDER_HAS_RECEIPT`; amendment editable |
 | Stock deducted, delivery pending | Editable: the stock listener settles the difference ([Stock after an edit](#stock-after-an-edit)) | Editable | Editable |
 
+`ORDER_HAS_RECEIPT` comes after `ORDER_CANCELLED` and `DELIVERY_LOCKED`, so those keep precedence. See [Receipt freeze](#receipt-freeze).
+
 «Descontando stock» is not enforced by core: it is derived and can appear or vanish while the seller edits. A save accepted in that state is harmless, because the items are replaced under the lock and the listener then deducts the new ones. Reason: a lock that depends on a moment would refuse saves for a state the seller cannot see change.
+
+### Receipt freeze
+
+While an order has a live boleta or factura ([Electronic invoicing](electronic-invoicing.md)), its items and priced delivery fields are frozen. Reason: the receipt is the executed agreement; changing the order afterwards would make the two disagree, and without credit notes Yoyos cannot void it (rejected: also blocking cancellation, which would leave stock and the sale stuck behind a voiding Yoyos cannot see).
+
+- **State:** `Order.receiptLock` is `{ receiptId, status: "issued" | "in_doubt" }` while a receipt is live and `null` otherwise; orders owns the column and exposes `ReceiptLock`, `OrderForReceipt` and the capabilities `findOrderForReceipt`, `lockOrderReceiptLock` and `setReceiptLock`. Invoicing writes it only through `setReceiptLock`, under the order lock. Orders never imports invoicing.
+- **Issuing condition:** `orderForReceiptOf` projects the order for invoicing, with `paymentStatus` (`paid` or `pending`) taken from the existing `paymentSummary`. Reason: "confirmed payments cover the total" is decided in orders only.
+- **Refused on every path** with `409 ORDER_HAS_RECEIPT`: item edits (web save, `PATCH /api/orders/:id/items`, review corrections), delivery replacements (web, mobile `PUT /delivery`, buyer checkout) and **Deshacer mensaje**. The same code is in `shared` `ApiErrorCode`. The refusal text is «Este pedido ya tiene boleta o factura; los productos y la entrega ya no se pueden cambiar.» for items and `La entrega de este pedido ya no se puede cambiar. Si necesitas otra, escríbele a la tienda.` for the buyer.
+- **Still allowed:** the customer, and delivery amendments (recipient, address text, reference, identity document). The district is locked deliberately even when the rate would not change: a buyer who moves district is served after voiding in Factpro, which keeps the issued receipt fixed.
+- **Cancelling** stays allowed and restores stock; `receiptLock` stays. Payments never touch it. Chat messages treat the order as closed ([Message to order](message-to-order.md#open-order)).
+- **Delivery from mobile on a frozen order:** `PUT /api/orders/:id/delivery` keeps its contract. If the selection keeps the stored method, rate, district and agency (`deliveryAmendmentOf`), it is applied as an amendment: the stored pricing and charge stay, nothing is quoted and `expectedPrice` is ignored; anything else answers `ORDER_HAS_RECEIPT`. Orders without a lock still re-quote on every request. Reason: a rate whose price changed after the issue must never change a frozen charge. The web form's amendment rule and `deliveryAmendmentOf` are tested on the same cases so they cannot drift.
+- **Mobile** reads `receiptLock: { status } | null` from the order aggregate it already loads (`orderAggregateSchema`), the lock state and not the receipt type, so its texts are generic. Order detail: **Editar productos** is not offered and the products show «Este pedido tiene boleta o factura; los productos ya no se pueden cambiar.» (a shipped, delivered or cancelled note wins). Delivery screen: method, district, rate and agency are disabled with «Este pedido tiene boleta o factura; la entrega solo admite cambios de destinatario y dirección.»; recipient and address stay editable, the stored rate and agency are preselected, no quote is made and the shown charge is the stored one. **Cancelar pedido** adds «Este pedido tiene boleta o factura. Cancelarlo no la anula: anúlala en Factpro.» (in doubt: «Este pedido tiene boleta o factura sin confirmar. Cancelarlo no la anula: revísala en Factpro y anúlala si se emitió.»). A screen loaded before the issue gets `ORDER_HAS_RECEIPT` on save, shows the text, reloads and discards the edit.
 
 ### Conflicts
 

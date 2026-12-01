@@ -49,7 +49,7 @@ A late response from an earlier attempt does not change the screen.
 
 ## Layout and header
 
-- Two columns on wide screens. On narrow ones one column: «Estado del pedido» (saved orders, right after the header), «Productos», «Pagos», «Cliente», «Enlace del pedido», «Entrega». Every control has a touch target of at least 44 px.
+- Two columns on wide screens. On narrow ones one column: «Estado del pedido» (saved orders, right after the header), «Productos», «Pagos», «Boleta o factura» (saved orders, [Electronic invoicing](electronic-invoicing.md#web-surfaces)), «Cliente», «Enlace del pedido», «Entrega». On wide screens the card is in the right column after «Pagos». Its issue button is blocked by unsaved changes like the other immediate actions. Every control has a touch target of at least 44 px.
 - **Sticky bar on narrow screens**, once the header has scrolled out of view: for a new sale with products, the total and **Guardar venta**; for a saved order with unsaved changes, «Cambios sin guardar», the total, **Descartar cambios** and **Guardar cambios**; otherwise only the total. A cancelled order shows only the total. It wraps its actions to a second row instead of overflowing. Below 1280 px, while the sticky bar is shown with a save, the header does not repeat **Guardar venta** / **Guardar cambios**; it shows it again when the header returns to view and always on wide screens. Reason: one control per breakpoint, with no duplicate in the Tab order or the accessibility tree.
 - **Breadcrumb:** Ventas › «Nueva venta» or Ventas › «Pedido #1042».
 - **New sale:** chip «Sin guardar», hint «Completa los productos, pagos, cliente y entrega. Todo se puede editar después.», actions **Ver ventas**, **Descartar** and **Guardar venta** (disabled until there is a product; «Guardando…» while sending).
@@ -78,11 +78,13 @@ A late response from an earlier attempt does not change the screen.
 | Active, delivery pending, stock deducted | Editable; only the difference moves stock ([Orders · Stock after an edit](orders.md#stock-after-an-edit)) | Editable | Editable | Same |
 | Shipped | Locked: «El pedido ya se envió; los productos ya no se pueden cambiar.» | Editable | Locked: «La entrega ya salió; no se puede cambiar.» | Same |
 | Delivered or completed | Locked: «El pedido ya se entregó; los productos ya no se pueden cambiar.» | Editable | Locked: «El pedido ya se entregó; la entrega no se puede cambiar.» | Same; voiding a payment can return a completed sale to active |
+| With a live boleta or factura | Locked: «Este pedido tiene la boleta B001-124; los productos ya no se pueden cambiar.» | Editable | Method, district, rate and agency locked: «Este pedido tiene la boleta B001-124; la entrega solo admite cambios de destinatario y dirección.»; recipient, address text, reference and identity document stay editable while delivery is pending | Same |
 | Cancelled | Read-only | Read-only | Read-only | Only **Anular pago**; pending reports are read-only |
 
 - What is locked is shown disabled with one note in its card that names the remedy; nothing the seller expects to find is hidden. A locked delivery explains itself once, without a second note or a repeated summary. Shipped and delivered orders get no remedy: the goods left, and corrections are agreed in the chat.
 - A button blocked by a rule (the only line, unsaved changes, fulfillment requirements) stays focusable as `aria-disabled` with its note linked as its description, so keyboard and screen-reader users reach the reason. A state lock (see the table above) uses a real `disabled`.
-- The screen locks products only when the order is shipped, delivered or cancelled, as core does ([Orders · Locks enforced by core](orders.md#locks-enforced-by-core)); a stock deduction in progress never locks anything, because it runs under the order lock and settles by the difference.
+- «boleta B001-124» stands for the real type and number. A live receipt means «Pendiente», «Emitida» or «Sin confirmar» ([Electronic invoicing](electronic-invoicing.md)); if the order is also shipped, delivered or cancelled, that state's note wins (one note per card). Cancelling stays allowed: its confirmation adds «Este pedido tiene la boleta B001-124. Cancelarlo no la anula: anúlala en Factpro.» when «Emitida», and «Este pedido tiene la boleta B001-124 sin confirmar. Cancelarlo no la anula: revísala en Factpro y anúlala si se emitió.» when «Pendiente» or «Sin confirmar».
+- The screen locks products when the order is shipped, delivered, cancelled or has a live boleta or factura, as core does ([Orders · Locks enforced by core](orders.md#locks-enforced-by-core)); a stock deduction in progress never locks anything, because it runs under the order lock and settles by the difference.
 
 ## Productos
 
@@ -96,7 +98,8 @@ On WhatsApp orders, items with a «Con duda» change carry the badge and its rea
 - **Adding** a variant already in the order adds to its line. A variant that is in the order both before and after the save keeps its saved price in the on-screen estimate too.
 - **Totals:** «Subtotal», «Entrega» (only with a charge), «Pagado», «Total», and «Saldo pendiente» or «Exceso recibido: S/ 12.00». While there are unsaved changes or no save yet they are an estimate: «El total final se calcula al guardar con los precios vigentes.». The «Pagos» summary keeps showing the saved order's balance.
 - **Empty:** «Aún no hay productos», «Pulsa / o Agregar producto para buscar.». The dashed row «Buscar producto por nombre…» opens the picker.
-- **Locked:** the stepper, the remove icons and **Agregar producto** are disabled and the card shows the note of its state.
+- **Locked:** the stepper, the remove icons and **Agregar producto** are disabled and the card shows the note of its state (including the live boleta or factura note).
+- **WhatsApp orders with a live receipt:** the order is closed to chat messages like a payment closes it today; **Cambios por mensajes** shows the reason instead of **Deshacer**, and the review opens read-only as on a shipped order, with the «Productos» lock text.
 
 ### Product picker
 
@@ -130,7 +133,7 @@ Saved orders only, at the top of the right column (right after the header on nar
 
 - **Stepper** (ordered list, `aria-current="step"` on the current step): Pendiente → Enviado → Entregado, or Pendiente → Entregado for store pickup; a cancelled order shows Pendiente → Cancelado with a red connector. Each reached step shows its date («Hoy 09:10» today, «29 oct» otherwise, Lima time); a delivery made straight from pending shows «Enviado» done without a date.
 - **Actions** (only what the backend supports): pending with shipping, **Marcar enviado** plus the links **Entregar directamente** and **Cancelar pedido**; pending store pickup, **Marcar entregado** and **Cancelar pedido**; shipped, **Marcar entregado** alone. Delivered shows «Entregado a <destinatario> el 30 oct, 16:40.»; cancelled shows «Pedido cancelado el 29 oct, 18:40.» plus «El stock de los productos se devolvió al inventario.» when the order had its stock deducted. There is no undo, back-to-pending or reopen.
-- **Blocks.** Without a confirmed payment the primary button and **Entregar directamente** are `aria-disabled` and an amber note says «Registra al menos un pago para enviar (entregar, en recojo). Puede ser un pago parcial.» with **Agregar pago**, which scrolls to and focuses «Pagos». Waiting stock and unsaved changes disable them the same way; **Cancelar pedido** stays enabled except with unsaved changes or while another action runs. Delivering with a balance due is allowed; completion waits for the payments to cover the total ([Orders](orders.md)).
+- **Blocks.** Without a confirmed payment the primary button and **Entregar directamente** are `aria-disabled` and an amber note says «Registra al menos un pago para enviar (entregar, en recojo). Puede ser un pago parcial.» with **Agregar pago**, which scrolls to and focuses «Pagos». Waiting stock and unsaved changes disable them the same way; **Cancelar pedido** (with the extra receipt line when the order has a live boleta or factura) stays enabled except with unsaved changes or while another action runs. Delivering with a balance due is allowed; completion waits for the payments to cover the total ([Orders](orders.md)).
 
 ## Enlace del pedido
 
@@ -140,6 +143,7 @@ Saved orders only, at the top of the right column (right after the header on nar
 ## Entrega
 
 - A saved order's transitions live in [«Estado del pedido»](#estado-del-pedido), not here. In a new sale, «Marcar como entregado al guardar» with its requirements.
+- **With a live boleta or factura** the method tabs, district, rate and agency are disabled with the note of [What can change when](#what-can-change-when); the recipient stays editable.
 - **Method tabs:** **Por definir**, **Domicilio**, **Agencia** and **Recojo en tienda**, only the enabled methods, with a touch target of at least 44 px. A new sale starts at **Por definir** («Entrega por definir. Puedes guardar sin entrega y elegirla después.»). Choosing a method shows its fields open. Choosing **Por definir** again before saving discards the half-filled delivery. On a saved order with a delivery, **Por definir** is disabled with «Una entrega guardada se puede cambiar, pero no quitar.». Reason: core has no operation that clears a delivery; it is replaced.
 - **Single rate:** when the quotation offers exactly one rate for the method and none is chosen, it is selected (with its single agency), so saving never asks «Selecciona una tarifa» for a choice of one. With several rates the seller still chooses.
 - **Incomplete delivery:** the missing fields are marked (Departamento, Provincia or Distrito: the first empty level, in red like Dirección, Nombre and Teléfono) and saving is refused as an invalid field, with «Completa la entrega o elige Por definir.» (new sale or order without a delivery) or «Completa la entrega o descarta sus cambios.» (order with a delivery).

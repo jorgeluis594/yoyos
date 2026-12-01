@@ -1,0 +1,198 @@
+# Electronic invoicing
+
+A company in Peru issues boletas and facturas from its paid orders through its own [Factpro](https://docs.factpro.la) account. Yoyos is not a PSE: each business issues with its own token, and Yoyos issues on nobody's behalf. Issuing, viewing and downloading are web only; mobile and checkout only learn that an order is frozen.
+
+Code: `apps/core/src/features/invoicing` (profile, series, receipts, Factpro adapter, checks). Orders owns the freeze ([Orders](orders.md#receipt-freeze)). Contracts and schemas: `shared/contracts/orders.ts` (`receiptLock`), `shared/contracts/order-checkout.ts` (`deliveryLocked`), the Prisma schema and `features/invoicing/presentation/schemas.ts`.
+
+## Vocabulary
+
+- **boleta o factura:** the electronic receipt issued from an order. Card title «Boleta o factura»; copy names the type («la boleta B001-124») when known; the generic noun is «comprobante electrónico». Bare «comprobante» is not used: it already names the buyer's payment proof in «Pagos» and checkout. Reason: two meanings on one screen.
+- **datos de facturación:** the company's fiscal profile. Page «Facturación electrónica»; link **Configurar facturación**.
+- **live:** «Pendiente», «Emitida» or «Sin confirmar». A live receipt freezes the order. Internal term, never shown.
+- **«Sin confirmar»:** Yoyos does not know whether Factpro issued it. Not a failure.
+- **«SUNAT: por confirmar»:** an issued receipt SUNAT has not confirmed; it can already be sent to the buyer.
+- **«Clientes Varios»:** the buyer of a boleta issued without a document.
+- `boleta` and `factura` are proper names of the Peru module, like Yape and Plin.
+
+## Scope
+
+In: the fiscal profile per company (Peru only); one boleta or factura per order from the core web order view; typed buyer data; a visible state with PDF and XML; the order freeze; company isolation.
+
+Out, each with its trigger to revisit:
+
+- **Any issuing, viewing or downloading on mobile.** Trigger: sellers asking to issue from the phone. A seller on the phone uses the web in the phone's browser; the card and dialog work at phone width.
+- **Retenciones, percepciones, invoicing per payment.**
+- **Exonerated businesses (Amazonía), IGV rates other than 18 %, Nuevo RUS restrictions.** Trigger: a business in one of those regimes signs up.
+- **Free-transfer lines for gifts at S/ 0.00** (left out of the receipt), **currencies other than soles, credit sales.**
+- **Sending the receipt by email from Factpro, looking up the buyer's razón social from the RUC, remembering buyer data, a receipts list or a «Sin boleta ni factura» filter.** The seller sends the PDF in the chat.
+- **Checking the token when saving the profile** (a wrong token is caught on the first issue, uses no number and issues nothing), **deleting the profile, key rotation of the token encryption key** (changing the key makes saved tokens unreadable and sellers save them again).
+- **Concurrent checks.** One run checks sequentially (about 45 checks a minute in total). The warn log `electronic_receipt_checks_run` with `budgetExhausted: true` on consecutive runs is the signal to revisit.
+
+Deferred with real risk (to become Todoist tasks if the founder asks):
+
+- **Credit notes and voiding.** A mistaken receipt, or one of a cancelled order, is voided in the Factpro panel and Yoyos keeps showing it as «Emitida», with no way to record the voiding. A receipt Factpro reports as voided keeps its state and shows «SUNAT: anulada» with Factpro's text.
+- **Daily summary of boletas.** If Factpro requires it and nobody sends it, boletas are never confirmed by SUNAT and stay «SUNAT: por confirmar».
+
+## Factpro assumptions not yet verified
+
+The v3 documentation does not settle these. Each has a fallback that never creates a second valid receipt; the only integration point is the Factpro adapter. All are on the final manual check against a real account or sandbox.
+
+| # | Assumption | Fallback if false |
+| --- | --- | --- |
+| A1 | An explicit `numero` in `/documentos` is honored, and a success or `/consulta` «found» answer carries `data.numero` equal to the full id `SERIE-NÚMERO` (`B001-124`) | An answer with another id leaves the receipt «Sin confirmar» with its checks stopped and the text «revísala en Factpro»; the adapter then switches to Factpro's numbering |
+| A2 | A missing document answers `/consulta` with an identifiable «not found» (`exito: false` message or HTTP 404), and one still missing 10 minutes after it was sent never appears | If «not found» cannot be told apart, a check never concludes «not registered»; the receipt stays «Sin confirmar» until its checks stop |
+| A3 | `exito: false` on `/documentos` means Factpro did not register it; a duplicate number has an identifiable message; `mensaje` can be `null` | A document answered `exito: false` that turns out registered is classified in doubt; an unidentifiable duplicate shows as a plain rejection with Factpro's text; a `null` message omits the «Detalle de Factpro:» line |
+| A4 | A refused token answers HTTP 401 or 403 on `/documentos` | See «Token refused» below |
+| A5 | Factpro takes boletas to SUNAT by itself and `tipo_estado` reaches `05` or `09` | Boletas stay «SUNAT: por confirmar» after 3 days of checks; the daily-summary item above applies |
+| A6 | A factura without a buyer address is accepted; `cliente_direccion` is sent as `"-"` | The address becomes required in the dialog |
+| A7 | `archivos.pdf` and `archivos.xml` can be fetched server-side without the token, and the XML is plain text | With the token added when Factpro answers 401/403; a zipped XML is extracted |
+| A8 | The issuer of the signed document is the Factpro company that owns the token and its RUC equals the profile's | A difference is logged (`electronic_receipt_issuer_differs`) and the receipt stays issued |
+| A9 | Factpro computes each line's base as the line total divided by 1.18, rounded half up, and sums the lines | The signed XML's amounts replace the stored base and IGV, and the difference is logged |
+| A10 | «Clientes Varios» is client document type `1`, number `00000000` | Document type `2` (DNI) with `00000000`, changed in the payload mapping only |
+| A11 | `/documentos` takes the document type from the series prefix and accepts a body without `tipo_documento` and `cliente.codigo_pais` | The mapping adds `tipo_documento` (`03` boleta, `01` factura) and `codigo_pais` `PE` |
+
+Manual check list: one real boleta and one real factura (A11, A1, A9 with 3 × S/ 29.90, A8, PDF download and stored XML, A10); Factpro's answers to a wrong token, a duplicated number, a `/consulta` for a number that does not exist, and `tipo_estado` of a boleta after 1 hour and 1 day (A4, A3, A2, A5); a factura without address (A6); the card and dialog at phone width; mobile freeze notes on a device.
+
+## Fiscal profile
+
+Per company, only for companies whose country is Peru (any other answers `INVOICING_UNAVAILABLE`, 404, and the settings page and the card do not exist). Every company user edits it (Yoyos has no roles).
+
+- **Complete profile:** RUC (11 digits, starts with 1 or 2), razón social (1–200), dirección fiscal (1–200), ubigeo (from the same department/province/district pickers as delivery addresses; never typed), código de establecimiento (4 digits, prefilled «0000»), one boleta series (`B` + 3 letters or digits) and one factura series (`F` + 3), each with its next number, and a saved token. Nombre comercial (≤ 200) is optional. Without a complete profile nothing can be issued, from the screen or the API.
+- **Next number:** it can be raised at any time and never set at or below the last number Yoyos used in that series. Changing the series starts from the number typed. Reason: a business that already issued with its series in Factpro does not collide on its first receipt (rejected: always starting at 1). The seller is told to use series only Yoyos issues with; if they also issue with it in Factpro, Factpro rejects the duplicate and the seller raises the number.
+- **Token:** write only. It is sealed with AES-256-GCM under `INVOICING_TOKEN_KEY` (32 bytes, base64, one per environment) and opened only inside the Factpro adapter right before a request. After saving, no screen, API response, log line, mobile app, assistant or MCP response contains it, not even partially; a CI test guards this. **Cambiar token** replaces it; saving with the field empty keeps it. Reason: it lets anyone issue in the business's name. A missing or malformed key makes every invoicing operation answer `INVOICING_MISCONFIGURED` (503).
+- Issued receipts keep the issuer data, series and number they were issued with; editing the profile never changes them.
+
+**Configuración → Facturación electrónica** (`settings/invoicing`, next to «Medios de cobro»): cards «Datos del negocio», «Series» and «Conexión con Factpro», one **Guardar** (a form, not autosave: the data only makes sense complete).
+
+- Token card: before saving, a password field «Token de Factpro» that the browser does not autofill; after, «Token guardado» with **Cambiar token** (opens an empty field and **Cancelar**; an opened field with text counts as an unsaved change).
+- Errors sit next to each field and keep what was typed; **Guardar** with errors sends nothing, shows «No se guardó: revisa N campos marcados.» and focuses the first one. «Próximo número» at or below the last used shows «Debe ser mayor que 123, el último que emitiste con B001.».
+- States: loading, never configured («Aún no puedes emitir boletas ni facturas. Completa tus datos y guarda.»), complete («Listo para emitir boletas y facturas.» with «La conexión con Factpro se comprueba al emitir la primera vez.»), load error with **Reintentar**, saved («Datos guardados.», announced politely), save failed (form intact), save in doubt («No sabemos si se guardaron tus datos. Verificando…»: the page reads the profile again and compares it with what was sent; repeating a save is harmless).
+- Leaving with unsaved changes asks «¿Descartar los cambios?».
+
+## Issuing
+
+### When it can be issued
+
+Only when confirmed payments cover the total («Pagado» or «Venta completada»; reported payments do not count), the order has a defined delivery (home, agency or store pickup; not «Entrega por definir»), it is not cancelled, its total is above S/ 0.00 and it has no live receipt. Reasons: the amount must be final; and a first delivery on a frozen order would change an issued total. The rule order is cancelled → already live → not paid → delivery undefined → nothing to invoice. The "confirmed payments cover the total" rule lives in orders only; invoicing reads the resulting `paid`/`pending`.
+
+### One live receipt per order
+
+An order has at most one live receipt, of either type («una orden, un comprobante»; deliberately stricter than one per type). A «Rechazada» one is not live: the seller can issue again with the same or the other type. A partial unique index on live receipts and the order row lock serialize two simultaneous issues; the loser answers `409 RECEIPT_ALREADY_LIVE` («Este pedido ya tiene una boleta o factura.»).
+
+### Content of the receipt
+
+- **Lines:** one per order item (product name and combination joined by « · », quantity, unit price with IGV, line total) plus a line «Entrega» when the delivery charge is above S/ 0.00. Items at S/ 0.00 are left out (a taxed line at S/ 0.00 would be rejected). Everything at IGV 18 %, in soles, paid in cash («Contado»), dated today in Lima time.
+- **Amounts:** the order's stored amounts are the only authority; issuing never changes them, and every price already includes IGV. Yoyos sends IGV-inclusive `precio` with `incluye_tax: true` and no totals, so the total equals the order total to the cent. Its own split per line is `base = round half up(total × 100 / 118)`, `igv = total − base` (S/ 89.00 → 75.42 + 13.58; 3 × 29.90 plus 10.00 delivery → total 99.70 = 84.49 + 15.21). That split is the preview and the stored value until the signed XML is stored; then the XML's document-level amounts are compared: equal → `matches`; same payable but different base or IGV (and they add up) → the XML's values become the stored ones (`tax_adjusted`, warn log); a payable different from the order total → stored values kept (`total_differs`, error log; the receipt stays issued). Reason: the signed XML is the fiscal record and Factpro's rounding is undocumented (A9).
+- **Buyer**, typed per receipt and kept with it; it never changes the order's «Cliente», contact or recipient and nothing is prefilled from them. Boleta: type DNI (8 digits, preselected), carné de extranjería or pasaporte (1–12 letters or digits), number and name; both empty issue to «Clientes Varios»; only one of them is incomplete; above S/ 700.00 (exactly S/ 700.00 does not) both are required (SUNAT rule). Factura: RUC and razón social required, dirección fiscal optional (A6).
+- **What the seller saw:** the preview returns a digest of the lines, totals and type; issuing sends it back, core rebuilds the document under the order lock and, if it differs, answers `409 ORDER_CHANGED` with the fresh preview and nothing is issued.
+
+### Numbering
+
+- Each series numbers on its own from the seller's «Próximo número»; the number is taken under a row lock in the issue transaction, so two simultaneous issues get consecutive numbers. A unique index on `(companyId, series, number)` guards integrity.
+- Yoyos sends `numero` explicitly. The number is consumed when the attempt is recorded, before Factpro is called. Two outcomes delete the attempt and give the number back only if it is still the last one taken (otherwise the gap stays): a refused token and a failure certainly before reaching Factpro.
+- Every attempt that reached Factpro keeps its number, rejected or not; **Emitir de nuevo** takes the next free one (B001-125 after a rejected B001-124). A number never appears on two attempts. Gaps are normal and not filled.
+
+### The issue request
+
+1. Transaction 1 under the order row lock: rules, document and digest, number, pending attempt (`nextCheckAt` 60 s ahead), `Order.receiptLock = in_doubt`.
+2. The Factpro `POST /documentos` call, outside any transaction. The whole answer must fit in 28 s (under the product's 30 s): the send deadline is `min(22 s, 28 s − elapsed − 4 s)`.
+3. Transaction 2 (order row lock only, then the receipt; conditional on the stored status) records the outcome and the lock.
+4. If it was issued, the signed XML is fetched and stored within the remaining budget.
+
+| Factpro answer | Receipt | Order lock | Seller sees |
+| --- | --- | --- | --- |
+| Success with the expected id | `issued` | `issued` | «Emitida» |
+| `exito: false` (a duplicate number or another refusal) while the `/empresas` probe succeeds or is unreachable | `rejected` | none | «Rechazada» with reason |
+| 401/403 on `/documentos`, or `exito: false` and the `/empresas` probe fails authentication | deleted, number returned | none | Dialog alert «Factpro no aceptó tu token…» |
+| Failure certainly before the request was written | deleted, number returned | none | «No se pudo enviar…», nothing recorded |
+| Deadline, connection cut after writing, 5xx, 429, unreadable body, another id | `unconfirmed` | `in_doubt` | «Sin confirmar» |
+
+**Token refused:** a 401 or 403 on `/documentos` is `token_refused` directly. The `GET /empresas` probe (3 s deadline, same token) runs only after an `exito: false` answer, to tell a refused token from a fiscal rejection: an authentication failure there is `token_refused`; a success or an unreachable probe leaves it a rejection. Reason: Factpro's failure answer does not say whether the token or the data was at fault (A4).
+
+**Idempotency:** the browser generates the receipt id once per dialog attempt. A repeat with the same id returns the stored attempt in whatever state it has (an automatic replay after a lost answer); another id while one is live answers `409 RECEIPT_ALREADY_LIVE`; an id that exists in another company answers `RECEIPT_ID_CONFLICT`; **Emitir de nuevo** generates a new id.
+
+**Token fixed mid-dialog:** each issue reads the current token, so after fixing it in the new tab pressing **Emitir** again works without reloading.
+
+### Receipt states
+
+| State | Meaning | Trigger | What can be done |
+| --- | --- | --- | --- |
+| Pendiente | Sent to Factpro, waiting for its answer (up to 30 s) | **Emitir** | Wait |
+| Emitida | Factpro issued it, with number, PDF and XML | Factpro's success, or a check that finds it | Download and send; **Comprobar ahora** while SUNAT has not confirmed |
+| Rechazada | Factpro or SUNAT refused it, or Factpro definitively never registered it; not valid | Factpro's error, SUNAT's later rejection, a definitive check | **Emitir de nuevo** |
+| Sin confirmar | It reached Factpro (or may have) and no answer arrived | Timeout, cut connection, unreadable answer | **Comprobar ahora**; issuing again is blocked |
+
+Transitions: Pendiente → Emitida | Rechazada | Sin confirmar; Sin confirmar → Emitida | Rechazada; Emitida → Rechazada only when SUNAT rejects it. Rechazada is final for that attempt; a new attempt is a new record, the card shows the latest and rejected ones are kept with their reason. Factpro's success makes it «Emitida» at once; SUNAT's confirmation is a line on it, not a state.
+
+### Resolving doubt
+
+- An attempt in doubt keeps its series and number and is resolved only by `POST /consulta { serie, numero }`, never by issuing another one. A lookup that fails, is unreachable or is not definitive leaves it «Sin confirmar»; no fallback re-sends the document or allows a new number, so doubt can never produce a second valid receipt.
+- «Not registered» (→ `rejected`, «Factpro no registró esta boleta. Puedes emitirla de nuevo.») is definitive only for an identifiable «not found» at least 10 minutes after sending (A2).
+- A pending older than 60 s (a crash between the two transactions, a lost Tx2) is treated as in doubt and looked up.
+- A found document moves to `issued` with `tipo_estado` as SUNAT line: `05` accepted, `09` rejected (releases the order), `11`/`13` voided in Factpro (the receipt stays issued and SUNAT checks stop), `01`, `03`, `19` pending; an unknown code leaves the state unchanged and is logged.
+- **Scheduled job** `check-electronic-receipts` (worker, every minute, no retry, 58 s expiry): stops starting checks after 45 s or when its signal aborts, caps every call so the run ends by 52 s, rotates the first company per run, gives each company up to 5 checks per round, claims each receipt with a 2-minute lease before calling Factpro (so overlapping runs and **Comprobar ahora** never look up the same receipt twice; the loser answers `CHECK_IN_PROGRESS`, «No pudimos comprobarlo. Inténtalo en unos minutos.»), and locks the order row with `SKIP LOCKED` only when the order lock changes, deferring one minute if a seller holds it.
+- **Cadence** (initial values, all adjustable through `INVOICING_*` environment variables read in `invoicing-env.ts`): «Sin confirmar» every 5 min for 1 h then hourly to 24 h; SUNAT confirmation first 10 min after issue (Factpro sends to SUNAT every 5 min) then hourly for 3 days; missing XML every 5 min for 1 h then hourly for 3 days. After giving up, only **Comprobar ahora** works and the card says so.
+
+### Files
+
+- **XML:** the signed XML of every issued receipt is stored once in Yoyos (`ElectronicReceiptXml`, never updated or deleted, as a fiscal record) after checking it is the receipt's own document (UTF-8, ≤ 2 MB, `cbc:ID` equals the series-number). If the first fetch fails the receipt stays «Emitida» and checks keep fetching it; **Descargar XML** serves the stored copy and, if missing, fetches, stores and serves it.
+- **PDF:** not copied. **Descargar PDF** streams it from Factpro's stored link (10 s first byte, 15 s idle). If Factpro deletes the files it fails with «No se pudo descargar el PDF. Inténtalo de nuevo.» while the XML keeps working. Reason: the XML is the legal document; the PDF is its printable rendering.
+- Factpro's links, hash, QR, the payload, the XML content and the buyer's data never reach the browser's card projection or the logs.
+
+## Order freeze
+
+While an order has a live receipt, `Order.receiptLock` is `{ receiptId, status: "issued" | "in_doubt" }` (`in_doubt` covers «Pendiente» and «Sin confirmar»), written only by invoicing through the orders capability `setReceiptLock` under the order lock; it carries no type, series or buyer. The rules are in [Orders · Receipt freeze](orders.md#receipt-freeze). A rejected receipt clears it; cancelling does not (the receipt stays live).
+
+Cancelling is allowed and does not void the receipt: it stays visible and downloadable on the cancelled order. Payments are their own process: approving, rejecting or voiding one never touches the receipt, even if the order stops being covered.
+
+**Mobile** reads `receiptLock: { status } | null` from the order aggregate it already loads, and gets the lock state, not the document type. Every mobile text is generic («boleta o factura»); only the cancel line varies by state. Mobile does not call invoicing. **Checkout** reads `deliveryLocked: boolean`; the buyer never sees the receipt.
+
+## Web surfaces
+
+**Card «Boleta o factura»** in «Pedido #1042» (saved orders; right column after «Pagos»; in the one-column layout right after «Pagos», before «Cliente»). Each state shows a badge with icon and text (clock, check, cross, question mark); colour is never the only signal. The number is always complete. Actions have touch targets of at least 44 px.
+
+- **No complete profile:** «Para emitir boletas y facturas, completa tus datos de facturación.» with **Configurar facturación**; no issue button. On a cancelled order without a receipt «Pedido cancelado» wins and there is no link.
+- **Nothing issued:** «Este pedido no tiene boleta ni factura.» and **Emitir boleta o factura**, `aria-disabled` with an amber note when: payments do not cover the total («Para emitir, registra los pagos hasta cubrir el total.», **Agregar pago** focuses «Pagos»); delivery is «Entrega por definir» («Para emitir, elige primero la entrega: el total debe ser el final.», **Elegir entrega** focuses «Entrega»; the payment note wins if both apply); the view has unsaved changes; the total is S/ 0.00 («Este pedido no tiene importe para emitir.»). A cancelled order shows «Pedido cancelado» and no button.
+- **«Pendiente»:** «Enviando la boleta a Factpro…», no actions.
+- **«Emitida»:** date, buyer, «Op. gravada · IGV · Total», **Descargar PDF**, **Descargar XML** and one SUNAT line: «SUNAT: aceptada» (with SUNAT's text when given), «SUNAT: por confirmar. Puedes enviarla al comprador; te avisaremos aquí si SUNAT la rechaza.» with **Comprobar ahora**, «SUNAT: por confirmar. Revísala en Factpro.» once checks stopped, or «SUNAT: anulada».
+- **«Rechazada»:** a plain reason with its remedy and below «Detalle de Factpro: <verbatim>» (omitted when the message is `null`): data refused («Factpro rechazó la boleta. Corrige los datos y emítela de nuevo.»), number used («Ese número ya se usó en Factpro. Sube el próximo número en Configurar facturación y emítela de nuevo.»), SUNAT rejected an issued one (alert «SUNAT rechazó la boleta B001-124 después de emitida. No es válida: avísale al comprador y emite una nueva.»), never registered. The text stays until a new attempt replaces it. Main action **Emitir de nuevo**, reopening the dialog with the previous type and buyer data; on a cancelled order there is none.
+- **«Sin confirmar»:** «No sabemos si Factpro la emitió. Lo estamos comprobando; no la emitas en Factpro mientras tanto.» with **Comprobar ahora**; after checks stop, «Ya no lo comprobamos solos. Pulsa Comprobar ahora o revísala en Factpro. Mientras tanto, los productos del pedido siguen bloqueados.». A receipt in doubt is never shown as issued and issuing again is not offered.
+- **Cancelled order with a live receipt:** the card keeps it with downloads and adds «El pedido se canceló; esta boleta sigue vigente. Anúlala en Factpro si corresponde.».
+- **Refresh:** every 10 s while «Pendiente», «Sin confirmar» or SUNAT pending, and on opening; paused while the tab is hidden and run once when shown. A live receipt's refresh reads one indexed row, without the document, provider data or the order. Changes are announced: politely for «Emitida» and SUNAT acceptance, as an alert for «Rechazada».
+- If only the card cannot be read: «No pudimos cargar la boleta o factura.» with **Reintentar**, never «no tiene boleta ni factura».
+
+**Dialog «Emitir boleta o factura»** (modal; full screen below 640 px): tabs **Boleta** (default, «Clientes Varios») and **Factura**, which keep what was typed until the dialog closes; a «Comprador» block with the rules above; a read-only «Detalle» (lines, «Entrega», «Op. gravada», «IGV (18 %)», «Total», «Se emitirá con la serie B001.», «Fecha de emisión»). **Emitir boleta** / **Emitir factura** shows «Emitiendo…» and disables **Cancelar**, Esc and the close icon, because closing would not stop the issue. After issuing, focus goes to the card's heading and «Boleta emitida.» is announced (a rejection as an alert). Closing before issuing keeps nothing.
+
+| Situation in the dialog | What the seller sees |
+| --- | --- |
+| Invalid buyer data | Field marked; nothing sent |
+| Order changed since opening | Stays open with buyer data intact, «Detalle» refreshed and «El pedido cambió mientras emitías. Revisa el detalle actualizado y emite de nuevo.»; the buyer block is marked if the total crosses S/ 700.00 |
+| No longer paid, delivery removed or cancelled | «No se emitió: el pedido ya no está pagado.» (or «ya no tiene entrega», «se canceló») |
+| Order already has a live receipt | Closes; «Este pedido ya tiene una boleta o factura.»; the card refreshes |
+| Token refused | Stays open; «Factpro no aceptó tu token de conexión. Revísalo en Configurar facturación y vuelve a emitir.» with **Configurar facturación** (new tab); no attempt recorded |
+| Rejected | Closes; card «Rechazada» announced as an alert |
+| Never left the browser | «No se pudo enviar. Revisa tu conexión e inténtalo de nuevo.»; issuing again never creates two |
+| In doubt | Card «Sin confirmar»; **Comprobar ahora** |
+| **Comprobar ahora** cannot reach Factpro or the answer is not definitive | «No pudimos comprobarlo. Inténtalo en unos minutos.»; stays «Sin confirmar» |
+
+Only the answer to the visible attempt changes the dialog; a late answer only refreshes the card. **Descargar PDF/XML** failing shows «No se pudo descargar el PDF. Inténtalo de nuevo.» (or «el XML»).
+
+**Lock notes** (web, texts name the real type and number; «boleta B001-124» stands for either) and mobile are specified in [Order view](order-view.md#what-can-change-when) and [Orders](orders.md#receipt-freeze). Checkout hides the delivery choice and shows the current delivery read-only.
+
+## Transport and structure
+
+- React Router routes, no `/api` JSON endpoints for invoicing: page `settings/invoicing` (loader/action) and resource routes `orders/:orderId/receipt` (read, preview, issue), `orders/:orderId/receipt/check` and `orders/:orderId/receipt/:receiptId/:file`. Every response is validated with its schema before sending; a receipt or profile of another company answers as if it did not exist.
+- Everything Peru-specific lives in `features/invoicing/domain/peru/` and `features/invoicing/infrastructure/factpro/`; the country is chosen only in `invoicing/composition.ts`. Invoicing depends on orders' public capabilities (`findOrderForReceipt`, `lockOrderReceiptLock`, `setReceiptLock`); orders never imports invoicing.
+- The Factpro base URL is `FACTPRO_API_URL` (v3, required in production). Integration and E2E tests run against a scripted fake Factpro HTTP server; CI makes no real network call.
+- Company isolation is tested at route level; new tenant tables carry the standard RLS policy.
+
+## Privacy and observability
+
+- Buyer RUC, DNI, name and address are personal data: never written to logs, never sent to the assistants or MCP, which keep omitting receipts.
+- Never logged: the token (clear or sealed) and `Authorization`, the payload, the XML, Factpro's response body or message, the buyer's data, links, QR, hash and amounts. Only the HTTP status of Factpro is logged.
+- Events carry the `electronic_receipt_*` and `fiscal_profile_*` names in `features/invoicing`; business refusals (`ORDER_HAS_RECEIPT`, `RECEIPT_ALREADY_LIVE`, `ORDER_CHANGED`, `CHECK_IN_PROGRESS`, invalid buyer or profile) return a `Result` without a log.
+
+## Known limits
+
+- `messageOpenIntervals` does not read the receipt lock: a chat pending could join an order interval reopened by a voided payment while a receipt was live. Accepted: it needs a live receipt, a voided payment and a pending from that chat.
+- A rate whose price changed after the issue never changes a frozen charge.
