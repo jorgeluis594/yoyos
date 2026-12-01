@@ -39,7 +39,7 @@ test("the create action redirects to page 1 with notice created when locating th
 
 test("the create action answers invalid for a malformed publication field without calling the use case", async () => {
   const record = vi.spyOn(socialPublications, "record");
-  for (const fields of [{ publication: "{not json" }, {}, { publication: body({ extra: 1 }) }, { publication: body({ id: "nope" }) }]) {
+  for (const fields of [{ publication: "{not json" }, {} as Record<string, string>, { publication: body({ extra: 1 }) }, { publication: body({ id: "nope" }) }]) {
     expect(await run(fields)).toEqual({ code: "INVALID_SOCIAL_PUBLICATION" });
   }
   expect(record).not.toHaveBeenCalled();
