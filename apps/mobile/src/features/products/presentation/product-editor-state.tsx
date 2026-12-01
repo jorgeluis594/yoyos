@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Currency } from "@shared/money";
 import type { Product } from "../domain/product";
-import { adoptVariant, removeSavedVariant, type EditorDraft } from "@shared/product-variants";
+import { adoptVariant, removeSavedVariant, type EditorDraft, type EditorTier } from "@shared/product-variants";
 import { editorProductOf } from "../domain/product-editor";
 
 /** Rejections of one save, by the editor's own ids: rows by `ref`, options and values by id. */
@@ -19,6 +19,10 @@ type EditorContext = Readonly<{
   baseline: EditorDraft | null;
   dirty: boolean;
   selection: readonly string[];
+  /** Volume prices typed for an expanded row of «Variantes» and not yet saved or applied, by row `ref`. */
+  rowTiers: Readonly<Record<string, readonly EditorTier[]>>;
+  /** Sets the pending tiers of a row; `null` drops them. */
+  setRowTiers: (ref: string, tiers: readonly EditorTier[] | null) => void;
   errors: EditorErrors;
   /** The saved product as last read or answered by core: the saved variant detail reuses it and publishes what its actions answer. */
   detail: Product | null;
@@ -47,6 +51,11 @@ export function ProductEditorProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<{ draft: EditorDraft | null; baseline: EditorDraft | null; currency: Currency }>({ draft: null, baseline: null, currency: "PEN" });
   const [selection, setSelection] = useState<readonly string[]>([]);
   const [errors, setErrors] = useState<EditorErrors>(noEditorErrors);
+  const [rowTiers, setRowTiersState] = useState<Readonly<Record<string, readonly EditorTier[]>>>({});
+  const setRowTiers = useCallback((ref: string, tiers: readonly EditorTier[] | null) => setRowTiersState((current) => {
+    const { [ref]: _dropped, ...rest } = current;
+    return tiers === null ? rest : { ...rest, [ref]: tiers };
+  }), []);
   const [detail, publish] = useState<Product | null>(null);
   const [reloadRequests, setReloadRequests] = useState(0);
   const requestReload = useCallback(() => setReloadRequests((value) => value + 1), []);
@@ -54,6 +63,7 @@ export function ProductEditorProvider({ children }: { children: ReactNode }) {
     setState({ draft, baseline: draft, currency });
     setSelection([]);
     setErrors(noEditorErrors);
+    setRowTiersState({});
   }, []);
   const setDraft = useCallback((draft: EditorDraft) => setState((current) => ({ ...current, draft })), []);
   const answer = useCallback((answered: Product, variantId: string, change: (draft: EditorDraft) => EditorDraft) => {
@@ -62,6 +72,10 @@ export function ProductEditorProvider({ children }: { children: ReactNode }) {
       const refs = (state.draft?.rows ?? []).filter((row) => row.id === variantId).map((row) => row.ref);
       return { ...current, rows: Object.fromEntries(Object.entries(current.rows).filter(([ref]) => !refs.includes(ref))) };
     });
+    setRowTiersState((current) => {
+      const refs = (state.draft?.rows ?? []).filter((row) => row.id === variantId).map((row) => row.ref);
+      return Object.fromEntries(Object.entries(current).filter(([ref]) => !refs.includes(ref)));
+    });
     publish(answered);
   }, [state.draft]);
   const adopt = useCallback((answered: Product, variantId: string) => answer(answered, variantId, (draft) => adoptVariant(draft, editorProductOf(answered), variantId)), [answer]);
@@ -69,8 +83,8 @@ export function ProductEditorProvider({ children }: { children: ReactNode }) {
   const value = useMemo(() => ({
     draft: state.draft, baseline: state.baseline, currency: state.currency,
     dirty: state.draft !== null && state.baseline !== null && state.draft !== state.baseline && JSON.stringify(state.draft) !== JSON.stringify(state.baseline),
-    selection, errors, detail, publish, reloadRequests, requestReload, adoptVariant: adopt, removeVariant, reset, setDraft, setSelection, setErrors,
-  }), [state, selection, errors, detail, reloadRequests, requestReload, adopt, removeVariant, reset, setDraft]);
+    selection, rowTiers, setRowTiers, errors, detail, publish, reloadRequests, requestReload, adoptVariant: adopt, removeVariant, reset, setDraft, setSelection, setErrors,
+  }), [state, selection, rowTiers, setRowTiers, errors, detail, reloadRequests, requestReload, adopt, removeVariant, reset, setDraft]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 
