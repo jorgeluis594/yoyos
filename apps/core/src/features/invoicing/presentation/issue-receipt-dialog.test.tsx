@@ -160,7 +160,7 @@ describe("IssueReceiptDialog", () => {
 
   test("while sending the button reads Emitiendo… and Cancelar, the close icon and Esc are locked", async () => {
     let finish: (value: Awaited<ReturnType<ReceiptApi["issue"]>>) => void = () => {};
-    const api = fakeApi({ issue: vi.fn(() => new Promise((resolve) => { finish = resolve; })) });
+    const api = fakeApi({ issue: vi.fn(() => new Promise<Awaited<ReturnType<ReceiptApi["issue"]>>>((resolve) => { finish = resolve; })) });
     const { onCancel } = await mount(api);
     await click(issueButton());
     expect(button("Emitiendo…").getAttribute("aria-busy")).toBe("true");

@@ -1,0 +1,219 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Check, CircleHelp, Clock, X } from "lucide-react";
+import { Alert, AlertDescription } from "@core/app/components/ui/alert";
+import { Badge } from "@core/app/components/ui/badge";
+import { Button } from "@core/app/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
+import { TextLink } from "@core/app/components/ui/text-link";
+import { IssueReceiptDialog } from "@core/src/features/invoicing/presentation/issue-receipt-dialog";
+import { receiptNumberOf } from "@core/src/features/invoicing/presentation/receipt-lock-label";
+import type { ReceiptCardJson } from "@core/src/features/invoicing/presentation/receipt-card-json";
+import type { ReceiptApi, ReceiptFile } from "@core/src/features/invoicing/presentation/receipt-client";
+
+type Attempt = Extract<ReceiptCardJson, { kind: "attempt" }>["receipt"];
+type Announcement = Readonly<{ id: number; kind: "polite" | "alert"; text: string }>;
+
+/** The card reads again every 10 s while a receipt waits for an answer (initial value, adjustable). */
+export const defaultRefreshMs = 10000;
+
+const isUnresolved = (card: ReceiptCardJson | null): boolean => card?.kind === "attempt"
+  && (card.receipt.status === "pending" || card.receipt.status === "unconfirmed" || (card.receipt.status === "issued" && card.receipt.sunat?.kind === "pending"));
+
+export type OrderReceiptCardProps = Readonly<{
+  /** What the order-detail loader read; `null` when only this card could not be read. */
+  card: ReceiptCardJson | null;
+  api: ReceiptApi;
+  orderCancelled: boolean;
+  /** Unsaved edits in the order view: issuing waits for them, like the other immediate actions. */
+  unsavedChanges: boolean;
+  settingsHref: string;
+  money: (amount: number) => string;
+  date: (iso: string) => string;
+  onAddPayment: () => void;
+  onChooseDelivery: () => void;
+  /** The card changed (issued, checked or refreshed): the order view reads the order again, because its lock changed. */
+  onChange?: (card: ReceiptCardJson) => void;
+  refreshMs?: number;
+}>;
+
+const badgeOf = {
+  pending: { variant: "warning", icon: Clock }, issued: { variant: "success", icon: Check },
+  rejected: { variant: "destructive", icon: X }, unconfirmed: { variant: "warning", icon: CircleHelp },
+} as const;
+
+/** «Boleta o factura» in «Pedido #N»: its state, its texts, the downloads, the checks and the dialog that issues it. */
+export function OrderReceiptCard(props: OrderReceiptCardProps) {
+  const { api, orderCancelled, unsavedChanges, settingsHref, money, date, onAddPayment, onChooseDelivery, onChange, refreshMs = defaultRefreshMs } = props;
+  const { t } = useTranslation();
+  const [card, setCard] = useState<ReceiptCardJson | null>(props.card);
+  const [seen, setSeen] = useState(props.card);
+  const [dialog, setDialog] = useState<Readonly<{ type: "boleta" | "factura"; buyer: Attempt["buyer"] | null }> | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [checkFailed, setCheckFailed] = useState(false);
+  const [downloadFailed, setDownloadFailed] = useState<ReceiptFile | null>(null);
+  const [loadFailed, setLoadFailed] = useState(props.card === null);
+  const [announcement, setAnnouncement] = useState<Announcement | null>(null);
+  const issueRef = useRef<HTMLButtonElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const latest = useRef(card);
+  const announced = useRef(0);
+
+  // A new loader answer (the order view read the order again) replaces what the card shows.
+  if (props.card !== seen) { setSeen(props.card); setCard(props.card); setLoadFailed(props.card === null); }
+  useEffect(() => { latest.current = card; });
+
+  function announce(kind: Announcement["kind"], text: string) { announced.current += 1; setAnnouncement({ id: announced.current, kind, text }); }
+
+  /** Takes a card read later than the one shown, announces what changed in it and tells the order view. */
+  function adopt(next: ReceiptCardJson, silent = false) {
+    const before = latest.current;
+    setCard(next); setLoadFailed(false);
+    if (!silent) announceChange(before, next);
+    if (JSON.stringify(before) !== JSON.stringify(next)) onChange?.(next);
+  }
+
+  function announceChange(before: ReceiptCardJson | null, next: ReceiptCardJson) {
+    if (next.kind !== "attempt") return;
+    const was = before?.kind === "attempt" && before.receipt.id === next.receipt.id ? before.receipt : null;
+    const { receipt } = next;
+    const params = { type: t(`orderReceipt.type.${receipt.documentType}`), number: receiptNumberOf(receipt) };
+    if (receipt.status === "rejected" && was?.status !== "rejected") announce("alert", t("orderReceipt.announce.rejected", params));
+    else if (receipt.status === "issued" && was?.status !== "issued") announce("polite", t("orderReceipt.announce.issued", { type: t(`orderReceipt.typeTitle.${receipt.documentType}`) }));
+    else if (receipt.status === "issued" && receipt.sunat?.kind === "accepted" && was?.sunat?.kind !== "accepted" && was !== null) announce("polite", t("orderReceipt.announce.accepted", params));
+  }
+
+  async function refresh(silent = false) {
+    const read = await api.read();
+    if (read.success) adopt(read.data, silent); else if (latest.current === null) setLoadFailed(true);
+  }
+
+  // The refresh runs while the tab is visible and one more when it is shown again; hidden tabs never poll.
+  const unresolved = isUnresolved(card);
+  useEffect(() => {
+    if (!unresolved) return;
+    const tick = () => { if (document.visibilityState !== "hidden") void refresh(); };
+    const timer = setInterval(tick, refreshMs);
+    const shown = () => { if (document.visibilityState === "visible") void refresh(); };
+    document.addEventListener("visibilitychange", shown);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", shown); };
+  }, [unresolved, refreshMs]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function check(receipt: Attempt) {
+    setChecking(true); setCheckFailed(false);
+    const answer = await api.check(receipt.id);
+    setChecking(false);
+    if (answer.success) { adopt(answer.data); return; }
+    if (answer.error.code === "NOTHING_TO_CHECK") { void refresh(); return; }
+    setCheckFailed(true);
+  }
+
+  async function download(receipt: Attempt, file: ReceiptFile) {
+    setDownloadFailed(null);
+    const answer = await api.download(receipt.id, file, `${receiptNumberOf(receipt)}.${file}`);
+    if (!answer.success) setDownloadFailed(file);
+  }
+
+  const closeDialog = () => { setDialog(null); setTimeout(() => issueRef.current?.focus(), 0); };
+  const issued = (next: ReceiptCardJson) => { setDialog(null); adopt(next); setTimeout(() => headingRef.current?.focus(), 0); };
+  const alreadyLive = () => { setDialog(null); announce("alert", t("orderReceipt.announce.live")); void refresh(true); setTimeout(() => headingRef.current?.focus(), 0); };
+
+  if (card?.kind === "unavailable") return null;
+
+  const live = <>
+    <div role="status" aria-live="polite" className="sr-only">{announcement?.kind === "polite" ? announcement.text : ""}</div>
+    <div role="alert" className="sr-only">{announcement?.kind === "alert" ? announcement.text : ""}</div>
+  </>;
+  const shell = (body: ReactNode) => <Card id="order-receipt" aria-labelledby="order-receipt-title">
+    <CardHeader><CardTitle id="order-receipt-title" ref={headingRef} tabIndex={-1} className="outline-none">{t("orderReceipt.title")}</CardTitle></CardHeader>
+    <CardContent className="flex flex-col gap-3">{live}{body}</CardContent>
+  </Card>;
+
+  if (card === null) return shell(loadFailed ? <div className="flex flex-wrap items-center gap-3">
+    <p role="alert" className="text-sm text-destructive">{t("orderReceipt.loadError")}</p>
+    <Button type="button" variant="outline" className="min-h-touch" onClick={() => void refresh()}>{t("orderReceipt.retry")}</Button></div> : null);
+
+  const cancelledNote = <p className="text-sm font-medium">{t("orderReceipt.cancelled")}</p>;
+  const blockedBy = card.kind === "none" || card.kind === "attempt" ? card.blocking : null;
+  const issueDisabled = blockedBy !== null || unsavedChanges;
+  const issueButton = (label: string, type: "boleta" | "factura" = "boleta", buyer: Attempt["buyer"] | null = null) => <>
+    <Button ref={issueRef} type="button" className="min-h-touch w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50" aria-disabled={issueDisabled || undefined}
+      aria-describedby={issueDisabled ? "order-receipt-note" : undefined} onClick={() => { if (!issueDisabled) setDialog({ type, buyer }); }}>{label}</Button>
+    {issueDisabled && <div id="order-receipt-note">{blockNote(blockedBy)}</div>}
+  </>;
+  const noteBox = (children: ReactNode) => <p className="rounded-md border border-[var(--warning)]/40 bg-[var(--warning-surface)] p-3 text-sm text-[var(--warning)]">{children}</p>;
+  function blockNote(block: typeof blockedBy): ReactNode {
+    if (block === "not_paid") return <div className="flex flex-wrap items-center gap-x-3 gap-y-1">{noteBox(t("orderReceipt.notPaid"))}
+      <Button type="button" variant="outline" className="min-h-touch" onClick={onAddPayment}>{t("orderReceipt.addPayment")}</Button></div>;
+    if (block === "delivery_undefined") return <div className="flex flex-wrap items-center gap-x-3 gap-y-1">{noteBox(t("orderReceipt.deliveryUndefined"))}
+      <Button type="button" variant="outline" className="min-h-touch" onClick={onChooseDelivery}>{t("orderReceipt.chooseDelivery")}</Button></div>;
+    if (block === "nothing_to_invoice") return <p className="text-sm text-muted-foreground">{t("orderReceipt.nothingToInvoice")}</p>;
+    if (block === null && unsavedChanges) return <p className="text-sm text-muted-foreground">{t("orderReceipt.unsaved")}</p>;
+    return null;
+  }
+  const dialogView = dialog && <IssueReceiptDialog api={api} initialType={dialog.type} initialBuyer={dialog.buyer} settingsHref={settingsHref} money={money}
+    onCancel={closeDialog} onIssued={issued} onAlreadyLive={alreadyLive} />;
+
+  if (card.kind === "no_profile") return shell(orderCancelled ? cancelledNote : <>
+    <p className="text-sm">{t("orderReceipt.noProfile")}</p>
+    <TextLink asChild><a href={settingsHref} className="inline-flex min-h-touch items-center">{t("orderReceipt.configure")}</a></TextLink></>);
+
+  if (card.kind === "none") return shell(<>
+    {blockedBy === "order_cancelled" || orderCancelled ? cancelledNote : <>
+      <p className="text-sm">{t("orderReceipt.none")}</p>
+      {issueButton(t("orderReceipt.issue"))}</>}
+    {dialogView}
+  </>);
+
+  const { receipt } = card;
+  const badge = badgeOf[receipt.status];
+  const type = t(`orderReceipt.type.${receipt.documentType}`);
+  const number = receiptNumberOf(receipt);
+  const typeParams = { type, number };
+  const buyer = receipt.buyer.kind === "anonymous" ? t("orderReceipt.buyer.anonymous")
+    : receipt.buyer.kind === "person" ? t("orderReceipt.buyer.person", { document: t(`orderReceipt.buyer.${receipt.buyer.document.type}`), number: receipt.buyer.document.number, name: receipt.buyer.name })
+    : t("orderReceipt.buyer.business", { taxId: receipt.buyer.taxId, legalName: receipt.buyer.legalName });
+  const sunat = receipt.sunat;
+  const sunatLine = sunat === null ? null : sunat.kind === "accepted" ? t("orderReceipt.sunat.accepted") : sunat.kind === "pending" ? t("orderReceipt.sunat.pending")
+    : sunat.kind === "stopped" ? t("orderReceipt.sunat.stopped") : t("orderReceipt.sunat.voided");
+  const checkButton = <Button type="button" variant="outline" className="min-h-touch w-fit" disabled={checking} aria-busy={checking || undefined} onClick={() => void check(receipt)}>
+    {t(checking ? "orderReceipt.checking" : "orderReceipt.checkNow")}</Button>;
+  const showCheck = receipt.status === "unconfirmed" || (receipt.status === "issued" && (sunat?.kind === "pending" || sunat?.kind === "stopped"));
+  const canDownload = receipt.status === "issued";
+  const typeOf = (file: ReceiptFile) => file.toUpperCase();
+
+  return shell(<>
+    <div className="flex flex-wrap items-center gap-2">
+      <p className="font-medium">{t("orderReceipt.heading", { type: t(`orderReceipt.typeTitle.${receipt.documentType}`), number })}</p>
+      <span aria-hidden="true">·</span>
+      <Badge variant={badge.variant}><badge.icon aria-hidden="true" />{t(`orderReceipt.status.${receipt.status}`)}</Badge>
+      {receipt.status === "issued" && receipt.issuedAt && <span className="text-sm text-muted-foreground">{t("orderReceipt.issuedOn", { date: date(receipt.issuedAt) })}</span>}
+    </div>
+    {receipt.status === "pending" && <p className="text-sm text-muted-foreground">{t("orderReceipt.sending", { type })}</p>}
+    {receipt.status === "unconfirmed" && <>
+      <p className="text-sm">{t(receipt.checksStopped ? "orderReceipt.checksStopped" : "orderReceipt.unconfirmed")}</p>
+    </>}
+    {receipt.status === "issued" && <>
+      <p className="text-sm">{buyer}</p>
+      <p className="text-sm tabular-nums">{t("orderReceipt.totals", { taxable: money(receipt.totals.taxable), igv: money(receipt.totals.igv), total: money(receipt.totals.total) })}</p>
+      {sunatLine && <p className="text-sm">{sunatLine}{sunat && sunat.description && sunat.kind !== "pending" && sunat.kind !== "stopped" ? <span className="text-muted-foreground"> · {sunat.description}</span> : null}</p>}
+    </>}
+    {receipt.status === "rejected" && receipt.rejection && <>
+      {receipt.rejection.reason === "sunat_rejected"
+        ? <Alert variant="destructive"><AlertDescription>{t("orderReceipt.rejection.sunat_rejected", typeParams)}</AlertDescription></Alert>
+        : <p className="text-sm">{t(`orderReceipt.rejection.${receipt.rejection.reason}`, typeParams)}</p>}
+      {receipt.rejection.providerMessage && <p className="text-sm text-muted-foreground">{t("orderReceipt.detail", { message: receipt.rejection.providerMessage })}</p>}
+      {receipt.rejection.reason === "duplicate_number" && !orderCancelled && <TextLink asChild><a href={settingsHref} target="_blank" rel="noopener" className="inline-flex min-h-touch w-fit items-center">{t("orderReceipt.configure")}</a></TextLink>}
+    </>}
+    {canDownload && <div className="flex flex-wrap gap-2">
+      {(["pdf", "xml"] as const).map((file) => <Button key={file} type="button" variant="outline" className="min-h-touch" onClick={() => void download(receipt, file)}>{t(file === "pdf" ? "orderReceipt.downloadPdf" : "orderReceipt.downloadXml")}</Button>)}
+    </div>}
+    {downloadFailed && <p role="alert" className="text-sm text-destructive">{t("orderReceipt.downloadFailed", { file: typeOf(downloadFailed) })}</p>}
+    {showCheck && checkButton}
+    {checkFailed && <p role="alert" className="text-sm text-destructive">{t("orderReceipt.checkFailed")}</p>}
+    {orderCancelled && receipt.status !== "rejected" && <p className="text-sm text-muted-foreground">{t("orderReceipt.cancelledLive", { type })}</p>}
+    {receipt.status === "rejected" && (orderCancelled || blockedBy === "order_cancelled" ? cancelledNote : card.canIssueAgain || blockedBy !== null || unsavedChanges
+      ? issueButton(t("orderReceipt.issueAgain"), receipt.documentType, receipt.buyer) : null)}
+    {dialogView}
+  </>);
+}

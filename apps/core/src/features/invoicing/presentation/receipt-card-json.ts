@@ -27,6 +27,7 @@ export const receiptCardSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("attempt"), receipt: attemptSchema, blocking: blockSchema, canIssueAgain: z.boolean() }),
 ]);
 export type ReceiptCardJson = z.infer<typeof receiptCardSchema>;
+export type ReceiptBuyerJson = z.infer<typeof buyerSchema>;
 
 function sunatLineOf(row: ReceiptCardRow): z.infer<typeof sunatLineSchema> | null {
   if (row.status !== "issued" || !row.sunat) return null;

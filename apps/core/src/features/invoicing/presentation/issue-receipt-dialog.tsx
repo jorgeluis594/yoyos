@@ -9,8 +9,8 @@ import { Input } from "@core/app/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@core/app/components/ui/tabs";
 import { TextLink } from "@core/app/components/ui/text-link";
 import { parseReceiptBuyer, type BuyerIssue } from "@core/src/features/invoicing/domain/peru/buyer";
-import type { DocumentType, ReceiptBuyer } from "@core/src/features/invoicing/domain/receipt";
-import type { ReceiptCardJson } from "@core/src/features/invoicing/presentation/receipt-card-json";
+import type { DocumentType } from "@core/src/features/invoicing/domain/receipt";
+import type { ReceiptBuyerJson, ReceiptCardJson } from "@core/src/features/invoicing/presentation/receipt-card-json";
 import type { ReceiptApi, ReceiptApiError } from "@core/src/features/invoicing/presentation/receipt-client";
 import type { ReceiptPreviewJson } from "@core/src/features/invoicing/presentation/schemas";
 
@@ -27,7 +27,7 @@ type Alerting = Readonly<{ text: string; tokenLink?: boolean }>;
 const blank: Fields = { boleta: { documentType: "dni", documentNumber: "", name: "" }, factura: { taxId: "", legalName: "", address: "" } };
 
 /** What the previous attempt typed, so **Emitir de nuevo** reopens the dialog on its type with its buyer. */
-export function fieldsOf(buyer: ReceiptBuyer | null): Fields {
+export function fieldsOf(buyer: ReceiptBuyerJson | null): Fields {
   if (buyer?.kind === "person") return { ...blank, boleta: { documentType: buyer.document.type, documentNumber: buyer.document.number, name: buyer.name } };
   if (buyer?.kind === "business") return { ...blank, factura: { taxId: buyer.taxId, legalName: buyer.legalName, address: buyer.address ?? "" } };
   return blank;
@@ -40,7 +40,7 @@ const fieldOrder: readonly FieldName[] = ["documentType", "documentNumber", "nam
 export type IssueReceiptDialogProps = Readonly<{
   api: ReceiptApi;
   /** The type the dialog opens on and the buyer it starts with: a rejected attempt's, or none. */
-  initialType?: DocumentType; initialBuyer?: ReceiptBuyer | null;
+  initialType?: DocumentType; initialBuyer?: ReceiptBuyerJson | null;
   /** «Configurar facturación»; it opens in a new tab so the dialog and its data stay. */
   settingsHref: string;
   money: (amount: number) => string;
