@@ -58,34 +58,33 @@ export function InvoicingSettingsForm({ profile }: Readonly<{ profile: Profile }
   const fetcher = useFetcher<SaveAnswer>();
   const revalidator = useRevalidator();
   const tokenSaved = profile?.tokenSaved === true;
-  const [changingToken, setChangingToken] = useState(false);
+  // Cambiar token opens the field at the answer the page had; a save that succeeds afterwards (a newer answer) closes it again.
+  const [tokenOpenedAt, setTokenOpenedAt] = useState<Readonly<{ answer: unknown }> | null>(null);
   const [sent, setSent] = useState<SaveFiscalProfileRequest | null>(null);
   const resolver = useMemo(() => zodResolver(fiscalProfileFormSchema(!tokenSaved)), [tokenSaved]);
   const form = useForm<FiscalProfileFormValues>({ resolver: resolver as never, defaultValues: valuesOf(profile) });
   const { register, handleSubmit, setValue, getValues, reset, setError, control, formState: { errors, isDirty, submitCount } } = form;
   const district = useWatch({ control, name: "issuer.districtCode" });
   const answer = fetcher.state === "idle" ? fetcher.data : undefined;
-  // The profile as it was when the answer arrived: a save without answer is settled once a reload brings a newer one.
-  const [followed, setFollowed] = useState(answer);
-  const [baseline, setBaseline] = useState(profile);
-  if (answer !== followed) { setFollowed(answer); setBaseline(profile); }
+  // A save without answer is settled once the profile has been read again for that answer.
+  const [reloadedFor, setReloadedFor] = useState<unknown>(undefined);
   const inDoubt = answer !== undefined && "error" in answer && answer.error === "in_doubt";
-  const settled = inDoubt && profile !== baseline;
+  const settled = inDoubt && reloadedFor === answer;
   const saved = (answer !== undefined && "saved" in answer) || (settled && sent !== null && sameProfile(profile, sent));
   const failed = (answer !== undefined && "error" in answer && (answer.error === "save_failed" || answer.error === "token_required")) || (settled && !saved);
   const verifying = inDoubt && !settled;
+  const changingToken = tokenOpenedAt !== null && (!saved || tokenOpenedAt.answer === answer);
   const busy = fetcher.state !== "idle" || verifying;
   const blocker = useBlocker(isDirty && !busy);
-  if (saved && changingToken) setChangingToken(false);
 
   // Each answer is acted on once, whatever re-renders follow it.
   const handled = useRef<unknown>(undefined);
   useEffect(() => {
     if (!answer || handled.current === answer) return;
     handled.current = answer;
-    if ("saved" in answer) reset({ ...getValues(), token: "" });
+    if ("saved" in answer) { reset({ ...getValues(), token: "" }); }
     else if (answer.error === "invalid") for (const issue of answer.issues) setError(issue.field as FieldName, { type: "server", message: issue.rule === "not_above_last_used" ? `not_above_last_used:${issue.lastUsed}` : issue.rule });
-    else if (answer.error === "in_doubt") void revalidator.revalidate();
+    else if (answer.error === "in_doubt") void revalidator.revalidate().then(() => setReloadedFor(answer));
   }, [answer, getValues, reset, revalidator, setError]);
   // A save without answer that turns out saved leaves the form as the stored profile.
   useEffect(() => { if (settled && saved) reset({ ...valuesOf(profile), token: "" }); }, [settled, saved, profile, reset]);
@@ -152,10 +151,10 @@ export function InvoicingSettingsForm({ profile }: Readonly<{ profile: Profile }
         {showTokenField ? <Field data-invalid={!!tokenError}><FieldLabel htmlFor="token">{tokenSaved ? t("invoicingSettings.newToken") : t("invoicingSettings.token")}</FieldLabel>
           <Input id="token" type="password" autoComplete="new-password" autoCapitalize="off" spellCheck={false} {...register("token")} aria-invalid={!!tokenError} aria-describedby={tokenError?.id ?? "token-hint"} />
           {tokenError ? <FieldError id={tokenError.id}>{tokenError.message}</FieldError> : <FieldDescription id="token-hint">{t("invoicingSettings.tokenHint")}</FieldDescription>}
-          {tokenSaved && <Button type="button" variant="outline" className="self-start" onClick={() => { setChangingToken(false); setValue("token", "", { shouldDirty: false }); }}>{t("invoicingSettings.cancelToken")}</Button>}
+          {tokenSaved && <Button type="button" variant="outline" className="self-start" onClick={() => { setTokenOpenedAt(null); setValue("token", "", { shouldDirty: false }); }}>{t("invoicingSettings.cancelToken")}</Button>}
         </Field>
           : <div className="flex flex-wrap items-center gap-3"><span>{t("invoicingSettings.tokenSaved")}</span>
-            <Button type="button" variant="outline" onClick={() => setChangingToken(true)}>{t("invoicingSettings.changeToken")}</Button></div>}
+            <Button type="button" variant="outline" onClick={() => setTokenOpenedAt({ answer })}>{t("invoicingSettings.changeToken")}</Button></div>}
       </CardContent></Card>
     {submitCount > 0 && failedCount > 0 && <Alert variant="destructive" role="alert"><AlertDescription>{t("invoicingSettings.notSaved", { count: failedCount })}</AlertDescription></Alert>}
     {verifying && <Alert role="status"><AlertDescription>{t("invoicingSettings.inDoubt")}</AlertDescription></Alert>}

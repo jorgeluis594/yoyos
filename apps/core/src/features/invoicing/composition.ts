@@ -2,6 +2,7 @@ import { err } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { checkNextNumber, parseFiscalProfile } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
 import { getFiscalProfile } from "@core/src/features/invoicing/application/get-fiscal-profile";
 import { saveFiscalProfile, type SaveFiscalProfileDeps, type SaveFiscalProfileInput } from "@core/src/features/invoicing/application/save-fiscal-profile";
@@ -22,9 +23,19 @@ export function invoicingCountryOf(country: string): InvoicingCountry | null {
 type Misconfigured = Readonly<{ code: "INVOICING_MISCONFIGURED"; message: string }>;
 const misconfigured = (): Result<never, Misconfigured> => err({ code: "INVOICING_MISCONFIGURED", message: "Electronic invoicing is not configured" });
 
+/** The save's transaction. Failures outside the repository's own catch (no connection, pool or transaction timeout, failed commit) are the same unavailable answer. */
+const fiscalProfileTransaction: SaveFiscalProfileDeps["transaction"] = async (companyId, work) => {
+  try { return await withTenantIsolation(companyId, () => withinTransaction(work, { lockTimeoutMs: 2000, statementTimeoutMs: 3000 })); }
+  catch (cause) {
+    if (!isPersistenceFailure(cause)) throw cause;
+    log.error({ event: "fiscal_profile_save_failed", operation: "transaction", companyId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "fiscal_profile_save_failed");
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to save the fiscal profile" });
+  }
+};
+
 const saveDeps: SaveFiscalProfileDeps = {
   countryOf: invoicingCountryOf,
-  transaction: (companyId, work) => withTenantIsolation(companyId, () => withinTransaction(work, { lockTimeoutMs: 2000, statementTimeoutMs: 3000 })),
+  transaction: fiscalProfileTransaction,
   lockFiscalProfile,
   findLastUsedNumber,
   saveFiscalProfile: persistFiscalProfile,

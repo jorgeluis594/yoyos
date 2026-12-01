@@ -61,6 +61,7 @@ export default function InvoicingSettings() {
 export function ErrorBoundary() {
   const { t } = useTranslation();
   const error = useRouteError();
-  if (isRouteErrorResponse(error) && error.status === 404) throw error;
+  // The app's not-found, drawn here: rethrowing from a boundary makes the server render fail.
+  if (isRouteErrorResponse(error) && error.status === 404) return <main className="p-6"><ErrorState title={t("notFoundPage.title")} description={t("notFoundPage.hint")} /></main>;
   return <ErrorState title={t("invoicingSettings.loadError")} description={t("common.retry")} action={<Button asChild variant="outline"><a href="">{t("invoicingSettings.retry")}</a></Button>} />;
 }

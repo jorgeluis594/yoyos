@@ -47,7 +47,10 @@ type Cadence = Readonly<{ fastSeconds: number; slowSeconds: number; fastWindowSe
 export type KeyProblem = "missing" | "wrong_length";
 export type InvoicingEnv = Readonly<{ tokenKey: Buffer | null; keyProblem: KeyProblem | null; factproApiUrl: string | null; limits: InvoicingLimits }>;
 
-/** Reads the environment as plain data; an invalid key or URL leaves the feature unconfigured instead of stopping the process. */
+/**
+ * Reads the environment as plain data. A malformed URL or limit throws, so a misconfigured deploy fails at startup (as `notifications-env.ts` does).
+ * A missing or wrong-length key, and a missing URL, leave the feature unconfigured: its operations answer INVOICING_MISCONFIGURED.
+ */
 export function readInvoicingEnv(env: Record<string, string | undefined>): InvoicingEnv {
   const parsed = envSchema.parse(Object.fromEntries(Object.entries(env).filter(([, value]) => value !== "" && value !== undefined)));
   const key = parsed.INVOICING_TOKEN_KEY ? Buffer.from(parsed.INVOICING_TOKEN_KEY, "base64") : null;

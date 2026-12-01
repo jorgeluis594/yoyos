@@ -22,3 +22,9 @@ test("gives every limit its initial value and lets the environment change it", (
     probeTimeoutMs: 3_000, pendingRecoverySeconds: 60, notFoundGraceSeconds: 600, claimLeaseSeconds: 120, checkRunBudgetMs: 45_000, checksPerCompanyRound: 5 });
   expect(readInvoicingEnv({ INVOICING_SEND_TIMEOUT_MS: "15000" }).limits.sendTimeoutMs).toBe(15_000);
 });
+
+test("a malformed URL or limit stops startup, while a missing key or URL does not", () => {
+  expect(() => readInvoicingEnv({ FACTPRO_API_URL: "api.factpro.la/api/v3" })).toThrow();
+  expect(() => readInvoicingEnv({ INVOICING_SEND_TIMEOUT_MS: "abc" })).toThrow();
+  expect(() => readInvoicingEnv({})).not.toThrow();
+});

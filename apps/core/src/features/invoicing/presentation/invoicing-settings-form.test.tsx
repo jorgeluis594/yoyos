@@ -4,10 +4,15 @@ import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { createMemoryRouter, RouterProvider, useLoaderData } from "react-router";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import { InvoicingSettingsForm, type SaveAnswer } from "@core/src/features/invoicing/presentation/invoicing-settings-form";
 import type { FiscalProfileResponse, SaveFiscalProfileRequest } from "@core/src/features/invoicing/presentation/schemas";
+
+// The district picker is a combobox of its own: here it is a button that picks Miraflores.
+vi.mock("@core/app/components/peru-district-select", () => ({
+  PeruDistrictSelect: ({ onChange }: { onChange: (code: string) => void }) => <button type="button" onClick={() => onChange("150122")}>Elegir distrito</button>,
+}));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const i18n = createInstance();
@@ -22,25 +27,40 @@ afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remov
 
 function Page() { return <InvoicingSettingsForm profile={useLoaderData<FiscalProfileResponse>().profile} />; }
 
-/** The settings route with an action that loses its answer; `persisted` says what the next read of the profile finds. */
-async function mount(persisted: (sent: SaveFiscalProfileRequest) => FiscalProfileResponse["profile"]) {
-  let current: FiscalProfileResponse["profile"] = stored;
+const profileOf = (sent: SaveFiscalProfileRequest): NonNullable<FiscalProfileResponse["profile"]> => ({
+  issuer: { ...sent.issuer, tradeName: sent.issuer.tradeName || null },
+  series: { boleta: { series: sent.series.boleta.series, nextNumber: Number(sent.series.boleta.nextNumber) }, factura: { series: sent.series.factura.series, nextNumber: Number(sent.series.factura.nextNumber) } }, tokenSaved: true });
+
+/** The settings route with an action that answers as scripted; `persisted` says what the next read of the profile finds. */
+async function mount(options: { initial?: FiscalProfileResponse["profile"]; answer?: SaveAnswer; persisted?: (sent: SaveFiscalProfileRequest) => FiscalProfileResponse["profile"] } = {}) {
+  let current = options.initial === undefined ? stored : options.initial;
   const reads: number[] = [];
   const router = createMemoryRouter([{ path: "/settings/invoicing", Component: Page,
     loader: () => { reads.push(reads.length); return { profile: current && structuredClone(current) }; },
-    action: async ({ request }): Promise<SaveAnswer> => { current = persisted(await request.json()); return { error: "in_doubt" }; },
+    action: async ({ request }): Promise<SaveAnswer> => { if (options.persisted) current = options.persisted(await request.json()); return options.answer ?? { error: "in_doubt" }; },
     shouldRevalidate: ({ actionResult, defaultShouldRevalidate }) => actionResult && "error" in actionResult ? false : defaultShouldRevalidate }],
   { initialEntries: ["/settings/invoicing"] });
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
   await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
-  await expect.poll(() => container.textContent).toContain("Token guardado");
+  await expect.poll(() => button("Guardar")).toBeTruthy();
   return { reads };
 }
-const save = async () => act(async () => { [...container.querySelectorAll("button")].find((button) => button.textContent === "Guardar")?.click(); });
+const button = (name: string) => [...container.querySelectorAll("button")].find((element) => element.textContent === name);
+const save = async () => act(async () => { button("Guardar")?.click(); });
+const type = async (id: string, value: string) => act(async () => {
+  const input = container.querySelector(`[id="${id}"]`) as HTMLInputElement;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+});
+async function fillFirstSave() {
+  for (const [id, value] of [["issuer.taxId", "20601234567"], ["issuer.legalName", "Kira Store SAC"], ["issuer.address", "Av. Larco 123"], ["series.boleta.series", "B001"],
+    ["series.boleta.nextNumber", "124"], ["series.factura.series", "F001"], ["series.factura.nextNumber", "1"], ["token", "factpro-token"]] as const) await type(id, value);
+  await act(async () => { button("Elegir distrito")?.click(); });
+}
 
 test("a profile save without answer shows Verificando and then Datos guardados when the reload matches", async () => {
-  const { reads } = await mount(() => stored);
+  const { reads } = await mount({ persisted: () => stored });
   await save();
   await expect.poll(() => container.textContent).toContain("Datos guardados.");
   expect(container.textContent).not.toContain("No se pudieron guardar los datos");
@@ -48,7 +68,7 @@ test("a profile save without answer shows Verificando and then Datos guardados w
 });
 
 test("a save without answer whose reload does not match keeps the form and offers to save again", async () => {
-  await mount((sent) => ({ ...stored, issuer: { ...stored.issuer, legalName: `${sent.issuer.legalName} otra` } }));
+  await mount({ persisted: (sent) => ({ ...stored, issuer: { ...stored.issuer, legalName: `${sent.issuer.legalName} otra` } }) });
   await save();
   await expect.poll(() => container.textContent).toContain("No se pudieron guardar los datos. Revisa tu conexión e inténtalo de nuevo.");
   expect((container.querySelector("#issuer\\.legalName") as HTMLInputElement).value).toBe("Kira Store SAC");
@@ -56,7 +76,7 @@ test("a save without answer whose reload does not match keeps the form and offer
 });
 
 test("a form with invalid fields sends nothing and says how many fields to review", async () => {
-  const { reads } = await mount(() => stored);
+  const { reads } = await mount({ persisted: () => stored });
   const taxId = container.querySelector("#issuer\\.taxId") as HTMLInputElement;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(taxId, "123");
@@ -67,4 +87,33 @@ test("a form with invalid fields sends nothing and says how many fields to revie
   expect(container.textContent).toContain("El RUC tiene 11 dígitos y empieza con 1 o 2.");
   expect(reads.length).toBe(1);
   expect(container.textContent).not.toContain("Verificando");
+});
+
+test("a lost first save that was not applied shows the failure and leaves Guardar enabled", async () => {
+  const { reads } = await mount({ initial: null, persisted: () => null });
+  await fillFirstSave();
+  await save();
+  await expect.poll(() => container.textContent).toContain("No se pudieron guardar los datos. Revisa tu conexión e inténtalo de nuevo.");
+  expect(container.textContent).not.toContain("Verificando");
+  expect(button("Guardar")?.disabled).toBe(false);
+  expect(reads.length).toBe(2);
+});
+
+test("a lost first save that was applied shows Datos guardados", async () => {
+  await mount({ initial: null, persisted: profileOf });
+  await fillFirstSave();
+  await save();
+  await expect.poll(() => container.textContent).toContain("Datos guardados.");
+  expect(container.textContent).toContain("Token guardado");
+});
+
+test("Cambiar token stays open after a successful save", async () => {
+  await mount({ answer: { saved: true } });
+  await save();
+  await expect.poll(() => container.textContent).toContain("Datos guardados.");
+  await act(async () => { button("Cambiar token")?.click(); });
+  expect(container.querySelector("#token")).toBeTruthy();
+  await type("issuer.address", "Av. Arequipa 456");
+  expect(container.querySelector("#token")).toBeTruthy();
+  expect(button("Cancelar")).toBeTruthy();
 });
