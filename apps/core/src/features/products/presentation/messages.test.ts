@@ -87,7 +87,7 @@ test("core's sale price refusal names the tier it was checked against, built fro
     { scope: "newVariant" as const, index: 0, field: "salePrice" as const, reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE" as const, minimum: 8, minQuantity: 10, message: "x" },
   ] as const };
   expect(createErrors(error)).toEqual({ salePrice: "Debe ser mayor que el precio desde 10 unidades (8.00)." });
-  expect(feedbackIssues(error)).toEqual([expect.objectContaining({ field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minQuantity: 10, minimum: 8, message: "Debe ser mayor que el precio desde 10 unidades (8.00)." })]);
+  expect(feedbackIssues(error)).toEqual([expect.objectContaining({ field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minQuantity: 10, minimum: 8, message: "Tiene un precio por volumen de 8.00 desde 10 unidades. Cambia el precio y los precios por volumen juntos desde la variante." })]);
   expect(createErrors(error, "pt")).toEqual({ salePrice: "Deve ser maior que o preço a partir de 10 unidades (8.00)." });
 });
 
@@ -105,5 +105,5 @@ test("a sale price refusal writes its amount in the shop's currency when the cal
   ] as const };
   const expected = "Debe ser mayor que el precio desde 10 unidades (S/\u00a08.00).";
   expect(saveErrors(error, "es", "PEN")).toEqual({ salePrice: expected });
-  expect(saveFeedback(error, "es", "PEN").issues[0].message).toBe(expected);
+  expect(saveFeedback(error, "es", "PEN").issues[0].message).toBe("Tiene un precio por volumen de S/\u00a08.00 desde 10 unidades. Cambia el precio y los precios por volumen juntos desde la variante.");
 });

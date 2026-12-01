@@ -1,4 +1,4 @@
-import { orderedRows, removalOf, rowLabel, type EditorDraft, type EditorRow, type EditorTier, type RowRemoval } from "@shared/product-variants";
+import { orderedRows, removalOf, rowLabel, salePriceConflicts, type EditorDraft, type EditorRow, type EditorTier, type RowRemoval } from "@shared/product-variants";
 import { checkVolumePrices, salePriceConflict, type VolumePriceIssue } from "@shared/volume-prices";
 import type { FeedbackIssue } from "@core/src/features/products/presentation/messages";
 
@@ -115,3 +115,13 @@ export function tierConflict(salePrice: number, tiers: readonly EditorTier[]): T
 
 /** How many tiers the link asks the seller to review: those a typed sale price does not stay above. */
 export const tiersAtOrAbove = (salePrice: number, tiers: readonly EditorTier[]): number => tiers.filter((tier) => salePrice <= tier.unitPrice).length;
+
+/** The table rows whose pending sale price is not above their first tier, by row ref, with the tier they were checked against. */
+export function tableConflicts(draft: EditorDraft): Readonly<Record<string, TierConflict>> {
+  const found: Record<string, TierConflict> = {};
+  for (const row of salePriceConflicts(draft)) {
+    const conflict = tierConflict(row.salePrice, row.volumePrices);
+    if (conflict) found[row.ref] = conflict;
+  }
+  return found;
+}

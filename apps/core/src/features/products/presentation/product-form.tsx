@@ -16,7 +16,7 @@ import type { Edit } from "@shared/product-variants";
 import type { FormErrors, SaveFeedback } from "@core/src/features/products/presentation/messages";
 import type { OptionBuffer } from "@core/src/features/products/presentation/option-buffer";
 import { applyOptionBuffer } from "@core/src/features/products/presentation/option-buffer";
-import { draftSnapshot, feedbackTargets, hasOptions, salePriceOf, stockTotal, tierConflict, tiersAtOrAbove, type FeedbackTargets, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
+import { draftSnapshot, feedbackTargets, hasOptions, salePriceOf, stockTotal, tableConflicts, tierConflict, tiersAtOrAbove, type FeedbackTargets, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
 import { useDiscardGuard } from "@core/src/features/products/presentation/use-discard-guard";
 import { ConfirmDialog } from "@core/src/features/products/presentation/variant-dialogs";
 import { salePriceBelowTierText, VolumePricesField } from "@core/src/features/products/presentation/volume-prices-panel";
@@ -89,6 +89,8 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   const [targets, setTargets] = useState<FeedbackTargets>(noTargets);
   // A save the form itself stopped because the sale price is not above a tier; the mark follows the typed values until they pass.
   const [stopped, setStopped] = useState(false);
+  // Counts the saves stopped by a marked table cell, so each one moves focus to the first mark again.
+  const [stops, setStops] = useState(0);
   const salePriceField = useRef<HTMLInputElement>(null);
   const submitted = useRef<EditorDraft>(initialDraft);
   const [opened] = useState(() => draftSnapshot([initialValues, initialDraft, "keep", storedHidden]));
@@ -104,6 +106,8 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   const salePrice = salePriceOf(values.salePrice);
   const liveConflict = !withOptions && salePrice !== null ? tierConflict(salePrice, tiers) : null;
   const localMark: TierMark | null = stopped && liveConflict && salePrice !== null ? { conflict: liveConflict, count: tiersAtOrAbove(salePrice, tiers) } : null;
+  const tableMarks = useMemo(() => stopped && withOptions ? tableConflicts(draft) : {}, [stopped, withOptions, draft]);
+  const markedCells = Object.keys(tableMarks).length;
   const coreMark = useMemo(() => volumeMark(feedback), [feedback]);
   const mark = localMark ?? (withOptions ? null : coreMark);
   const salePriceText = mark?.conflict ? salePriceBelowTierText(t, i18n.language, currency, mark.conflict) : errors.salePrice;
@@ -124,6 +128,11 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
     event.preventDefault();
     if (editingOption) return;
     const final = withOptions ? draft : syncValues(draft, values);
+    if (withOptions && Object.keys(tableConflicts(draft)).length > 0) {
+      setStopped(true);
+      setStops((current) => current + 1);
+      return;
+    }
     // The form checks the price it is about to send, also for a new product whose only variant is the base; an empty price is core's required check.
     const row = withOptions ? null : final.saved ? final.rows[0] : final.base;
     if (row && salePrice !== null && tierConflict(salePrice, row.volumePrices)) {
@@ -179,14 +188,14 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
         <p id="stock-help" className="text-sm text-muted-foreground">{saved ? t("productEditor.stockSumActive") : t("productEditor.stockSum")}</p>
       </Field>}
       </section>
-      <VariantsCard draft={draft} setDraft={setDraft} variantHref={variantHref} currency={currency} originalNames={originalNames} targets={targets} commitOption={commitOption} onEditingChange={setEditingKind}
+      <VariantsCard draft={draft} setDraft={setDraft} variantHref={variantHref} currency={currency} originalNames={originalNames} targets={targets} tableMarks={tableMarks} focusMarks={stops} commitOption={commitOption} onEditingChange={setEditingKind}
         onClearOptions={() => setDraft((current) => clearOptions(current))} />
       </div>
       <aside className="grid gap-5 lg:col-start-2 lg:row-start-2">
       <ProductPhotosField photos={photos} error={errors.photos ?? (photosUnusable ? t("productPhotos.unusableField") : undefined)} />
       </aside>
     </div>
-    {localMark && <Alert variant="destructive"><AlertDescription>{t("volumePrices.reviewFields", { count: 1 })}</AlertDescription></Alert>}
+    {(localMark || markedCells > 0) && <Alert variant="destructive"><AlertDescription>{t("volumePrices.reviewFields", { count: localMark ? 1 : markedCells })}</AlertDescription></Alert>}
     {reviewed > 0 && <Alert variant="destructive"><AlertDescription>{t("productEditor.reviewVariants", { count: reviewed })}</AlertDescription></Alert>}
     {errors.form && <Alert variant="destructive"><AlertDescription>{errors.form}</AlertDescription></Alert>}
     <div className="flex flex-wrap gap-3 border-t border-border pt-5">

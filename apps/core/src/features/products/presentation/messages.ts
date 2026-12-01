@@ -120,7 +120,8 @@ function issueText(issue: ValidationIssue, language: Language, currency?: string
     case "DUPLICATE_COMBINATION": case "DUPLICATE_VARIANT": return t("productEditor.combinationRepeated");
     case "VARIANT_HAS_ORDERS": return t("productEditor.hasOrders");
     case "VARIANT_HAS_STOCK": return t("productEditor.hasStock");
-    case "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE": return message(issue, language, currency);
+    // The table cell says more than the form field: the recovery is in the variant's detail.
+    case "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE": return t("volumePrices.tableMark", { minQuantity: issue.minQuantity, amount: currency ? formatCurrency(issue.minimum, currency, language) : issue.minimum.toFixed(2) });
     case "INVALID_PRICE": return (issue.scope === "variant" || issue.scope === "newVariant") && issue.field === "salePrice" ? t("productEditor.priceInvalid") : message(issue, language);
     case "INVALID_PRECISION": case "TOO_LONG": return message(issue, language);
     case "TOO_MANY_VARIANTS": return t("productEditor.tooManyVariants", { count: issue.maximum });

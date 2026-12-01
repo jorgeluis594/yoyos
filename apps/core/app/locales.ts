@@ -393,6 +393,8 @@ const es = {
     tooMany: "Máximo {{count}} tramos.",
     salePriceBelowTier: "Debe ser mayor que el precio desde {{minQuantity}} unidades ({{amount}}).",
     reviewFields_one: "No se guardó: revisa {{count}} campo marcado.", reviewFields_other: "No se guardó: revisa {{count}} campos marcados.",
+    tableMark: "Tiene un precio por volumen de {{amount}} desde {{minQuantity}} unidades. Cambia el precio y los precios por volumen juntos desde la variante.",
+    titleFor: "Precios por volumen · {{label}}",
   },
   buyerPaymentContent: {
     copied: "{{label}} copiada.", copyFailed: "No se pudo copiar. Selecciona y copia el número mostrado.", invalidImage: "Usa una imagen JPG, PNG o WEBP de hasta 10 MB.", uploadFailed: "No se pudo subir la captura. Inténtalo de nuevo.", reportFailed: "No se pudo enviar el aviso. Tu captura sigue lista; vuelve a intentarlo.",
@@ -888,6 +890,8 @@ const pt = {
     tooMany: "Máximo de {{count}} faixas.",
     salePriceBelowTier: "Deve ser maior que o preço a partir de {{minQuantity}} unidades ({{amount}}).",
     reviewFields_one: "Não foi salvo: revise {{count}} campo marcado.", reviewFields_other: "Não foi salvo: revise {{count}} campos marcados.",
+    tableMark: "Tem um preço por volume de {{amount}} a partir de {{minQuantity}} unidades. Altere o preço e os preços por volume juntos na variante.",
+    titleFor: "Preços por volume · {{label}}",
   },
   buyerPaymentContent: {
     copied: "{{label}} copiada.", copyFailed: "Não foi possível copiar. Selecione e copie o número exibido.", invalidImage: "Use uma imagem JPG, PNG ou WEBP de até 10 MB.", uploadFailed: "Não foi possível enviar a captura. Tente novamente.", reportFailed: "Não foi possível enviar o aviso. Sua captura continua pronta; tente novamente.",
