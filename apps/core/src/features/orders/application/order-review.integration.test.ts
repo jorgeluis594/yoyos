@@ -412,3 +412,19 @@ test("confirming a review with corrections on a deducted order settles the stock
     expect(items.map((item) => [item.variantId, Number(item.stockDeductedQuantity)])).toEqual([[kept, 1]]);
   } finally { await f.cleanup(); }
 });
+
+test("a review correction from 3 to 12 stores 8.00 and answers the stored total", async () => {
+  const f = await fixture();
+  try {
+    await inTenant(f, () => prisma.productVariantVolumePrice.create({ data: { productId: f.productId, variantId: f.variantIds[0]!, minQuantity: 10, unitPrice: 8 } }));
+    const order = await orderWithDoubtfulItem(f);
+    const review = await load(f, order.id);
+    const item = itemOf(order, f.variantIds[0]!);
+    const raised = await confirm(f, review, order.id, { corrections: [{ itemId: item.id as OrderItemId, quantity: 12 as OrderLineQuantity }] });
+    expect(raised).toMatchObject({ success: true, data: { total: { amount: 96 + 20 }, repricedLines: 1 } });
+    const [stored] = await chatOrders(f);
+    expect(Number(itemOf(stored!, f.variantIds[0]!).unitPrice)).toBe(8);
+    expect(Number(itemOf(stored!, f.variantIds[0]!).subtotal)).toBe(96);
+    expect(Number(stored!.total)).toBe(116);
+  } finally { await f.cleanup(); }
+});

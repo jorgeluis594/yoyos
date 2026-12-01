@@ -396,3 +396,17 @@ test("renaming a seeded value keeps the old order and checkout snapshot and a ne
   expect(JSON.stringify(checkout)).toContain("Negro");
   expect(JSON.stringify(checkout)).not.toContain("carbón");
 });
+
+test("Continuar with 12 units creates the order at 8.00 and 96.00", async () => {
+  const { companyId, black } = await store();
+  await withTenantIsolation(companyId, async () => {
+    const variant = await prisma.productVariant.findUniqueOrThrow({ where: { id: black } });
+    await prisma.productVariant.update({ where: { id: black }, data: { salePrice: 10 } });
+    await prisma.productVariantVolumePrice.create({ data: { productId: variant.productId, variantId: black, minQuantity: 10, unitPrice: 8 } });
+    await prisma.productStock.update({ where: { variantId: black }, data: { quantity: 50n } });
+  });
+  const orderId = randomUUID() as OrderId;
+  const created = await catalogCart.continueToCheckout({ orderId, lines: [line(black, 12)] }, await storefrontOf(companyId));
+  expect(created).toMatchObject({ success: true, data: { total: { amount: 96, currency: "PEN" } } });
+  expect(await withTenantIsolation(companyId, async () => findOrderAggregate(orderId, companyId))).toMatchObject({ success: true, data: { total: { amount: 96 }, items: [{ quantity: 12, unitPrice: { amount: 8 }, subtotal: { amount: 96 } }] } });
+});

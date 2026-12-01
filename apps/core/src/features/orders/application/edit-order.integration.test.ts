@@ -575,3 +575,74 @@ test("keeps the lines in the order they were entered when the order is created, 
     expect(variants((await s.load(second)).order)).toEqual([s.trajeM, s.deadpool, s.trajeS]);
   });
 });
+
+/** «Polo» at S/ 10.00 with a 10-unit tier at S/ 8.00, outside the shared shop so each test controls its tiers. */
+async function seedPolo(s: Shop) {
+  const polo = await s.run(() => seedProduct({ name: "Polo volumen", variants: [{ attributes: { Talla: "M" }, salePrice: 10, stock: 500, volumePrices: [{ minQuantity: 10, unitPrice: 8 }] }] }));
+  return polo.variantIds[0] as VariantId;
+}
+const changePricing = (s: Shop, variantId: VariantId, change: Readonly<{ salePrice?: number; tier?: number | null }>) => s.run(async () => {
+  if (change.salePrice !== undefined) await prisma.productVariant.update({ where: { id: variantId }, data: { salePrice: change.salePrice } });
+  if (change.tier === null) await prisma.productVariantVolumePrice.deleteMany({ where: { variantId } });
+  else if (change.tier !== undefined) await prisma.productVariantVolumePrice.updateMany({ where: { variantId }, data: { unitPrice: change.tier } });
+});
+const itemOf = async (s: Shop, id: OrderId, variantId: VariantId) => (await s.load(id)).order.items.find((item) => item.variantId === variantId)!;
+
+test("an order sold at 12 × 8.00 keeps its price, total and stored-totals check after the tier changes to 7.00 and the sale price to 11.00", async () => {
+  await inShop(async (s) => {
+    const polo = await seedPolo(s);
+    const id = await s.create([[polo, 12]]);
+    expect(await itemOf(s, id, polo)).toMatchObject({ unitPrice: pen(8), subtotal: pen(96) });
+    await changePricing(s, polo, { salePrice: 11, tier: 7 });
+    const reloaded = (await s.load(id)).order;
+    expect(reloaded).toMatchObject({ itemsTotal: pen(96), total: pen(96) });
+    expect(reloaded.items[0]).toMatchObject({ unitPrice: pen(8), subtotal: pen(96) });
+  });
+});
+
+test("editing only the customer keeps 8.00; changing the quantity to 20 stores 7.00", async () => {
+  await inShop(async (s) => {
+    const polo = await seedPolo(s);
+    const id = await s.create([[polo, 12]]);
+    await changePricing(s, polo, { salePrice: 11, tier: 7 });
+    unwrap(await s.edit(id, { customer: { value: { name: "Marta", phone: "+51999000111" } } }));
+    expect(await itemOf(s, id, polo)).toMatchObject({ quantity: 12, unitPrice: pen(8), subtotal: pen(96) });
+    const edited = unwrap(await s.edit(id, { items: s.lines([polo, 20]) }));
+    expect(edited.repricedLines).toBe(1);
+    expect(edited.order).toMatchObject({ itemsTotal: pen(140), total: pen(140) });
+    expect(await itemOf(s, id, polo)).toMatchObject({ quantity: 20, unitPrice: pen(7), subtotal: pen(140) });
+  });
+});
+
+test("lowering 12 to 5 of a variant whose tiers were removed keeps 8.00", async () => {
+  await inShop(async (s) => {
+    const polo = await seedPolo(s);
+    const id = await s.create([[polo, 12]]);
+    await changePricing(s, polo, { salePrice: 11, tier: null });
+    const edited = unwrap(await s.edit(id, { items: s.lines([polo, 5]) }));
+    expect(edited.repricedLines).toBe(0);
+    expect(await itemOf(s, id, polo)).toMatchObject({ quantity: 5, unitPrice: pen(8), subtotal: pen(40) });
+    expect((await s.load(id)).order.total).toEqual(pen(40));
+  });
+});
+
+test("lowering 12 to 5 reprices at the sale price while the tiers still exist, even when the variant went inactive", async () => {
+  await inShop(async (s) => {
+    const polo = await seedPolo(s);
+    const id = await s.create([[polo, 12]]);
+    await s.run(() => prisma.productVariant.update({ where: { id: polo }, data: { status: "inactive" } }));
+    unwrap(await s.edit(id, { items: s.lines([polo, 5]) }));
+    expect(await itemOf(s, id, polo)).toMatchObject({ quantity: 5, unitPrice: pen(10), subtotal: pen(50) });
+  });
+});
+
+test("an undone edit target keeps the stored totals check: a raised line stores its tier price in the row", async () => {
+  await inShop(async (s) => {
+    const polo = await seedPolo(s);
+    const id = await s.create([[polo, 3]]);
+    unwrap(await s.edit(id, { items: s.lines([polo, 12]) }));
+    const row = await s.run(() => prisma.orderItem.findFirstOrThrow({ where: { orderId: id } }));
+    expect(Number(row.unitPrice)).toBe(8);
+    expect(Number(row.subtotal)).toBe(96);
+  });
+});
