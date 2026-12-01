@@ -11,6 +11,7 @@ import { PhoneField } from "@core/app/components/phone-field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@core/app/components/ui/tabs";
 import { TextLink } from "@core/app/components/ui/text-link";
+import { receiptLockText, type ReceiptLockLabel } from "@core/src/features/invoicing/presentation/receipt-lock-label";
 import { QuotedPlaceFields } from "@core/src/features/orders/presentation/rated-delivery-form";
 import {
   screenLocks, type DeliveryDraft, type DeliveryFields, type DeliveryTab, type DocumentType, type InvalidField, type OrderViewState,
@@ -23,6 +24,8 @@ const blankPlace = { districtCode: null, rateId: "", agencyId: "", ratePrice: nu
 type Props = Readonly<{
   state: OrderViewState; settings: DeliverySettingsResponse | null; invalid: readonly InvalidField[]; settingsHref: string;
   onChange: (delivery: DeliveryDraft) => void; onDeliverImmediatelyChange: (checked: boolean) => void;
+  /** The live boleta or factura the lock note names; absent when the card could not be read. */
+  receiptLock?: ReceiptLockLabel | null;
 }>;
 
 /**
@@ -64,12 +67,15 @@ function InternalCost({ amount, currency }: Readonly<{ amount: number; currency:
   return <p className="text-sm">{t("orderView.delivery.internalCost")}: {amount === 0 ? t("deliveryZones.free") : formatCurrency(amount, currency, i18n.language)}</p>;
 }
 
-export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onChange, onDeliverImmediatelyChange }: Props) {
+export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onChange, onDeliverImmediatelyChange, receiptLock = null }: Props) {
   const { t } = useTranslation();
   const { draft, base, loaded } = state;
   const { delivery, customer } = draft;
   const { fields, tab } = delivery;
   const lock = screenLocks(state).delivery;
+  // A receipt lock freezes the place only: the method, district, rate and agency. The recipient and the address text stay editable.
+  const placeLocked = lock === "receipt";
+  const frozen = lock !== null && !placeLocked;
   const isNew = base === null;
   const savedHasDelivery = base !== null && base.delivery.saved.tab !== "none";
   const savedMethod = savedHasDelivery ? base.delivery.saved.tab : null;
@@ -96,7 +102,7 @@ export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onCh
   const documentItems = [{ value: "absent", label: t("orderDelivery.noDocument") }, ...documentTypes.map(type => ({ value: type, label: t(`orders.documentType.${type}`) }))];
   const internalCost = tab === "store" ? 0 : fields.ratePrice?.amount ?? (untouched ? loaded?.order.deliveryCost.amount ?? null : null);
   const incomplete = marked.size > 0 ? t(isNew || !savedHasDelivery ? "orderView.delivery.incompleteNew" : "orderView.delivery.incompleteSaved") : null;
-  const lockedNote = lock === "shipped" ? t("orderView.delivery.lockedShipped") : lock === "delivered" ? t("orderView.delivery.lockedDelivered") : null;
+  const lockedNote = lock === "shipped" ? t("orderView.delivery.lockedShipped") : lock === "delivered" ? t("orderView.delivery.lockedDelivered") : placeLocked ? receiptLockText(t, "delivery", receiptLock) : null;
 
   return <Card id="order-delivery"><CardHeader><CardTitle>{t("orderView.delivery.title")}</CardTitle></CardHeader>
     <CardContent className="flex flex-col gap-4">
@@ -104,7 +110,7 @@ export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onCh
       {methods.length === 0 && !savedHasDelivery
         ? <div className="flex flex-col gap-2 text-sm"><p className="text-muted-foreground">{t(settings ? "orderDelivery.disabled" : "deliverySettings.loadError")}</p>
           <TextLink asChild><Link to={settingsHref}>{t("orderDelivery.configure")}</Link></TextLink></div>
-        : <FieldSet disabled={lock !== null} className="flex min-w-0 flex-col gap-4">
+        : <FieldSet disabled={frozen} className="flex min-w-0 flex-col gap-4">
           <Tabs value={tab} onValueChange={value => { if (value !== tab) onChange(withTab(delivery, value as DeliveryTab, customer, saved)); }}>
             <TabsList className="w-full flex-wrap group-data-horizontal/tabs:h-auto">{tabs.map(item => <TabsTrigger key={item.value} value={item.value} className="min-h-touch" disabled={item.disabled || lock !== null}>{item.label}</TabsTrigger>)}</TabsList>
           </Tabs>
@@ -112,7 +118,7 @@ export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onCh
           {recordedByBuyer && <p className="text-sm text-muted-foreground">{t("orderView.delivery.chosenByBuyer")}</p>}
           {tab === "none" ? <p className="text-sm text-muted-foreground">{t("orderView.delivery.pendingHint")}</p> : <>
             {showSaved && loaded && <SavedDelivery order={loaded.order} fieldsShown={settings !== null && tab !== "store"} />}
-            {settings && !(showSaved && tab === "store") && <QuotedPlaceFields method={tab} place={fields} settings={settings} disabled={lock !== null} invalid={marked} idPrefix={idPrefix} quoting={!untouched} requote={state.quoteEpoch} onChange={place => set(place)} />}
+            {settings && !(showSaved && tab === "store") && <QuotedPlaceFields method={tab} place={fields} settings={settings} disabled={frozen} placeLocked={placeLocked} invalid={marked} idPrefix={idPrefix} quoting={!untouched} requote={state.quoteEpoch} onChange={place => set(place)} />}
             <h3 className="text-sm font-medium">{t("orderView.delivery.recipient")}</h3>
             <Field orientation="horizontal" className="min-h-touch items-center">
               <Checkbox id={`${idPrefix}-same`} checked={delivery.sameAsCustomer}

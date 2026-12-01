@@ -58,3 +58,24 @@ export const invoicingTextsPt = {
     notAboveLastUsed: "Deve ser maior que {{lastUsed}}, o último que você emitiu com {{series}}.",
   },
 } as const;
+
+/** The seller texts of the order's boleta or factura: the lock notes on the order's parts. `{{document}}` is «la boleta B001-124» or, when the card could not be read, «boleta o factura». */
+export const receiptLockTextsEs = {
+  named: "la {{type}} {{number}}", generic: "boleta o factura", type: { boleta: "boleta", factura: "factura" },
+  products: "Este pedido tiene {{document}}; los productos ya no se pueden cambiar.",
+  delivery: "Este pedido tiene {{document}}; la entrega solo admite cambios de destinatario y dirección.",
+  cancelIssued: "Este pedido tiene {{document}}. Cancelarlo no la anula: anúlala en Factpro.",
+  cancelInDoubt: "Este pedido tiene {{document}} sin confirmar. Cancelarlo no la anula: revísala en Factpro y anúlala si se emitió.",
+  refused: "Este pedido ya tiene boleta o factura; los productos y la entrega ya no se pueden cambiar.",
+  undo: "Este pedido tiene {{document}}; los cambios por mensajes ya no se pueden deshacer.",
+} as const;
+
+export const receiptLockTextsPt = {
+  named: "a {{type}} {{number}}", generic: "boleta ou fatura", type: { boleta: "boleta", factura: "fatura" },
+  products: "Este pedido tem {{document}}; os produtos não podem mais ser alterados.",
+  delivery: "Este pedido tem {{document}}; a entrega só admite alterações de destinatário e endereço.",
+  cancelIssued: "Este pedido tem {{document}}. Cancelá-lo não a anula: anule-a no Factpro.",
+  cancelInDoubt: "Este pedido tem {{document}} sem confirmação. Cancelá-lo não a anula: confira no Factpro e anule se foi emitida.",
+  refused: "Este pedido já tem boleta ou fatura; os produtos e a entrega não podem mais ser alterados.",
+  undo: "Este pedido tem {{document}}; as alterações por mensagens não podem mais ser desfeitas.",
+} as const;
