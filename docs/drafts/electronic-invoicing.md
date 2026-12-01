@@ -1,6 +1,6 @@
 # Electronic invoicing on web: product definition
 
-**Status:** definition ready to implement (approved by the product review gate in round 3, 30/11/2026; the founder confirms the gate's answers in the final pull request). Today Yoyos stores no fiscal data: orders, the order view («Pedido #1042», [order-view](../order-view.md)), payments and the per-company settings pages exist; boletas and facturas do not. Todoist task 6j6GmpVmPmVF6CP3, 30/11/2026. The technical design will be `electronic-invoicing-technical.md` in this folder (not written yet).
+**Status:** definition ready to implement (approved by the product review gate in round 3, 30/11/2026; the founder confirms the gate's answers in the final pull request). Today Yoyos stores no fiscal data: orders, the order view («Pedido #1042», [order-view](../order-view.md)), payments and the per-company settings pages exist; boletas and facturas do not. Todoist task 6j6GmpVmPmVF6CP3, 30/11/2026. The technical design is [electronic-invoicing-technical.md](electronic-invoicing-technical.md) in this folder.
 
 ## Problem and situation
 
