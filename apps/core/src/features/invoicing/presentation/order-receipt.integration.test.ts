@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { Prisma } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
-import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { asSeller, cleanupCompanies, contextOf, newCompany, newOrder, sentinel, type Company } from "@core/src/features/invoicing/infrastructure/receipt-db-fixture";
+import { prisma } from "@core/src/shared/infrastructure/persistance";
+import { asSeller, cleanupCompanies, contextOf, newCompany, newOrder, sentinel, type Company } from "@core/src/features/invoicing/infrastructure/receipt-db.integration";
 import { startFakeFactpro } from "@core/src/features/invoicing/infrastructure/factpro/fake-factpro-server";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 
@@ -17,6 +17,7 @@ const { loader: fileLoader } = await import("@core/app/routes/order-receipt-file
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
 if (!adminUrl) throw new Error("Route tests require administrative test credentials");
 const admin = new pg.Client({ connectionString: adminUrl });
+type Body = { error: { code: string; message: string; issues?: unknown; preview: { totals: { total: number } } }; receipt: { number: number; status: string }; [key: string]: unknown };
 const post = (company: Company, orderId: string, body: unknown) => asSeller(company, () => action({ context: contextOf(company), params: { orderId },
   request: new Request(`http://localhost/orders/${orderId}/receipt`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) } as unknown as ActionFunctionArgs));
 const readCard = (company: Company, orderId: string) => asSeller(company, () => loader({ context: contextOf(company), params: { orderId },
@@ -30,7 +31,7 @@ async function issue(company: Company, orderId: string, overrides: Record<string
   const { digest } = await preview(company, orderId, (overrides.documentType as string | undefined) ?? "boleta");
   const receiptId = (overrides.receiptId as string | undefined) ?? randomUUID();
   const response = await post(company, orderId, { intent: "issue", receiptId, documentType: "boleta", buyer: {}, expectedDigest: digest, ...overrides }) as Response;
-  return { receiptId, response, body: await response.json() as Record<string, any> };
+  return { receiptId, response, body: await response.json() as Body };
 }
 const row = async (receiptId: string) => (await admin.query(`SELECT * FROM "ElectronicReceipt" WHERE id = $1`, [receiptId])).rows[0];
 const orderLock = async (orderId: string) => (await admin.query(`SELECT "receiptLock", total FROM "Order" WHERE id = $1`, [orderId])).rows[0];
@@ -175,7 +176,7 @@ test("changing the order's total between preview and issue answers ORDER_CHANGED
     await prisma.order.update({ where: { id: orderId }, data: { total: new Prisma.Decimal(90), itemsTotal: new Prisma.Decimal(90) } }); });
   const receiptId = randomUUID();
   const response = await post(company, orderId, { intent: "issue", receiptId, documentType: "boleta", buyer: {}, expectedDigest: digest }) as Response;
-  const body = await response.json() as Record<string, any>;
+  const body = await response.json() as Body;
   expect([response.status, body.error.code, body.error.preview.totals.total]).toEqual([409, "ORDER_CHANGED", 90]);
   expect(await row(receiptId)).toBeUndefined();
   expect(await nextNumber(company)).toBe(124);

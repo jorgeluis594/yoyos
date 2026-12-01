@@ -2,9 +2,7 @@ import { XMLParser } from "fast-xml-parser";
 import { err, ok } from "@shared/functional";
 import type { Money } from "@shared/money";
 import type { Result } from "@shared/result";
-import type { SignedXmlFacts, XmlInvalid } from "@core/src/features/invoicing/domain/signed-xml";
-
-export type SignedXmlRead = SignedXmlFacts & Readonly<{ issuerTaxId: string; amounts: Readonly<{ taxable: Money; igv: Money; payable: Money }> }>;
+import type { SignedXmlRead, XmlInvalid } from "@core/src/features/invoicing/domain/signed-xml";
 
 const parser = new XMLParser({ ignoreAttributes: true, parseTagValue: false, trimValues: true, processEntities: false });
 const invalid = (message: string): Result<never, XmlInvalid> => err({ code: "XML_INVALID", message });

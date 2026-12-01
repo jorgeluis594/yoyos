@@ -7,7 +7,7 @@ import type { FiscalProfileView } from "@core/src/features/invoicing/domain/peru
 import type { BuildLinesError } from "@core/src/features/invoicing/domain/peru/igv";
 import type { IssueRefusal } from "@core/src/features/invoicing/domain/peru/issue-rules";
 import {
-  issue, markUnconfirmed, reject, startReceipt, type Cadence, type DocumentType, type IssuedReceipt, type Receipt, type ReceiptDocument, type ReceiptId, type Series,
+  issue, markUnconfirmed, reject, startReceipt, type Cadence, type DocumentType, type IssuedReceipt, type Receipt, type ReceiptDocument, type ReceiptId,
 } from "@core/src/features/invoicing/domain/receipt";
 import type { InvoicingLog, SendOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
 import { previewOf, type ReceiptCountryRules, type ReceiptPreview } from "@core/src/features/invoicing/application/receipt-rules";

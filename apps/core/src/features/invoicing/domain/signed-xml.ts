@@ -1,4 +1,5 @@
 import { err, ok } from "@shared/functional";
+import type { Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import { documentIdOf, type ReceiptNumber, type Series } from "@core/src/features/invoicing/domain/receipt";
 
@@ -22,3 +23,6 @@ export function checkSignedXml(facts: SignedXmlFacts, expected: Readonly<{ serie
   if (normalize(facts.documentId) !== normalize(documentIdOf(expected.series, expected.number))) return invalid("The XML is another document's");
   return ok(facts.xml as SignedXml);
 }
+
+/** What reading a signed UBL document yields: its identity facts, the issuer's RUC and the document-level amounts. */
+export type SignedXmlRead = SignedXmlFacts & Readonly<{ issuerTaxId: string; amounts: Readonly<{ taxable: Money; igv: Money; payable: Money }> }>;

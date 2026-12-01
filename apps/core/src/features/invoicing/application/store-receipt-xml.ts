@@ -2,10 +2,9 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { reconcileAmounts } from "@core/src/features/invoicing/domain/peru/igv";
 import { recordXmlStored, type Cadence, type IssuedReceipt } from "@core/src/features/invoicing/domain/receipt";
-import { checkSignedXml, type XmlInvalid } from "@core/src/features/invoicing/domain/signed-xml";
+import { checkSignedXml, type SignedXmlRead, type XmlInvalid } from "@core/src/features/invoicing/domain/signed-xml";
 import type { InvoicingLog } from "@core/src/features/invoicing/application/provider-outcomes";
 import type { PersistenceUnavailable } from "@core/src/features/invoicing/application/seller-access";
-import type { SignedXmlRead } from "@core/src/features/invoicing/infrastructure/signed-xml-reader";
 
 export type XmlFetchFailed = Readonly<{ code: "XML_FETCH_FAILED"; message: string; providerStatusCode?: number }>;
 export type XmlUnavailable = XmlFetchFailed | XmlInvalid | PersistenceUnavailable;

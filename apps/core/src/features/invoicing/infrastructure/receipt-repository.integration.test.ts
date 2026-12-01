@@ -7,7 +7,7 @@ import { reject, startReceipt, type IssuedReceipt, type PendingReceipt, type Pro
 import { issue } from "@core/src/features/invoicing/domain/receipt";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
 import { invoicing } from "@core/src/features/invoicing/composition";
-import { asSeller, cleanupCompanies, newCompany, newOrder, type Company } from "@core/src/features/invoicing/infrastructure/receipt-db-fixture";
+import { asSeller, cleanupCompanies, newCompany, newOrder, type Company } from "@core/src/features/invoicing/infrastructure/receipt-db.integration";
 import { receiptRepository } from "@core/src/features/invoicing/infrastructure/receipt-repository";
 import { returnNumber, takeNextNumber } from "@core/src/features/invoicing/infrastructure/receipt-series-repository";
 import { findReceiptXml, saveReceiptXml } from "@core/src/features/invoicing/infrastructure/receipt-xml-repository";
@@ -26,6 +26,12 @@ const document = (series: Series, number: ReceiptNumber): ReceiptDocument => ({ 
 const pending = (company: Company, orderId: string, number: number, id: string = randomUUID()): PendingReceipt =>
   startReceipt({ id: id as ReceiptId, companyId: company.id as CompanyId, orderId: orderId as OrderId, documentType: "boleta", series: "B001" as Series, number: number as ReceiptNumber, totals }, new Date()).receipt as PendingReceipt;
 const insert = (company: Company, receipt: PendingReceipt) => asSeller(company, () => withinTransaction(() => receiptRepository.insertPendingReceipt(receipt, document(receipt.series, receipt.number))));
+/** The pending receipt after Factpro answered a success. */
+function issuedOf(base: PendingReceipt): IssuedReceipt {
+  const moved = issue(base, { provider, sunat: { kind: "pending", code: "01", description: "R" } }, new Date());
+  if (!moved.success || moved.data.receipt.status !== "issued") throw new Error("transition");
+  return moved.data.receipt;
+}
 const stored = async (id: string) => (await admin.query(`SELECT * FROM "ElectronicReceipt" WHERE id = $1`, [id])).rows[0];
 
 test("a rejected receipt does not block a new live one for the same order", async () => {
@@ -116,14 +122,13 @@ test("stores the XML once with xmlStoredAt and keeps the first copy on a repeat"
   const orderId = await newOrder(company);
   const base = pending(company, orderId, 124);
   await insert(company, base);
-  const issued = issue(base, { provider, sunat: { kind: "pending", code: "01", description: "R" } }, new Date());
-  if (!issued.success || issued.data.receipt.status !== "issued") throw new Error("transition");
-  await asSeller(company, () => receiptRepository.saveReceiptOutcome({ receipt: issued.data.receipt, expected: ["pending"] }));
+  const issued = issuedOf(base);
+  await asSeller(company, () => receiptRepository.saveReceiptOutcome({ receipt: issued, expected: ["pending"] }));
   const withXml = (receipt: IssuedReceipt, xmlStoredAt: Date) => ({ ...receipt, xmlStoredAt, amountsCheck: "matches" as const, nextCheckAt: null });
   const save = (xml: string, receipt: IssuedReceipt) => asSeller(company, () => saveReceiptXml({ receipt, xml, sha256: "a".repeat(64), byteSize: xml.length, fetchedAt: new Date() }));
   const at = new Date("2026-12-01T16:00:00Z");
-  expect(await save("<first/>", withXml(issued.data.receipt, at))).toEqual({ success: true, data: null });
-  expect(await save("<second/>", withXml(issued.data.receipt, new Date("2026-12-02T16:00:00Z")))).toEqual({ success: true, data: null });
+  expect(await save("<first/>", withXml(issued, at))).toEqual({ success: true, data: null });
+  expect(await save("<second/>", withXml(issued, new Date("2026-12-02T16:00:00Z")))).toEqual({ success: true, data: null });
   expect(await asSeller(company, () => findReceiptXml(base.id))).toEqual({ success: true, data: "<first/>" });
   expect(new Date((await stored(base.id)).xmlStoredAt).getTime()).toBe(at.getTime());
   expect((await stored(base.id)).amountsCheck).toBe("matches");
@@ -134,10 +139,9 @@ test("storing an XML with another IGV split updates the stored base and IGV and 
   const orderId = await newOrder(company);
   const base = pending(company, orderId, 124);
   await insert(company, base);
-  const issued = issue(base, { provider, sunat: { kind: "pending", code: "01", description: "R" } }, new Date());
-  if (!issued.success || issued.data.receipt.status !== "issued") throw new Error("transition");
-  await asSeller(company, () => receiptRepository.saveReceiptOutcome({ receipt: issued.data.receipt, expected: ["pending"] }));
-  const adjusted: IssuedReceipt = { ...issued.data.receipt, xmlStoredAt: new Date(), amountsCheck: "tax_adjusted", totals: { taxable: money(75.43), igv: money(13.57), total: money(89) } };
+  const issued = issuedOf(base);
+  await asSeller(company, () => receiptRepository.saveReceiptOutcome({ receipt: issued, expected: ["pending"] }));
+  const adjusted: IssuedReceipt = { ...issued, xmlStoredAt: new Date(), amountsCheck: "tax_adjusted", totals: { taxable: money(75.43), igv: money(13.57), total: money(89) } };
   await asSeller(company, () => saveReceiptXml({ receipt: adjusted, xml: "<x/>", sha256: "b".repeat(64), byteSize: 4, fetchedAt: new Date() }));
   const row = await stored(base.id);
   expect([row.amountsCheck, Number(row.taxableAmount), Number(row.igvAmount), Number(row.totalAmount)]).toEqual(["tax_adjusted", 75.43, 13.57, 89]);
@@ -147,10 +151,9 @@ test("the XML table never lets another company read a copy", async () => {
   const [a, b] = [await newCompany(), await newCompany()];
   const base = pending(a, await newOrder(a), 124);
   await insert(a, base);
-  const issued = issue(base, { provider, sunat: { kind: "pending", code: "01", description: "R" } }, new Date());
-  if (!issued.success || issued.data.receipt.status !== "issued") throw new Error("transition");
-  await asSeller(a, () => receiptRepository.saveReceiptOutcome({ receipt: issued.data.receipt, expected: ["pending"] }));
-  await asSeller(a, () => saveReceiptXml({ receipt: { ...issued.data.receipt, xmlStoredAt: new Date(), amountsCheck: "matches" }, xml: "<a/>", sha256: "c".repeat(64), byteSize: 4, fetchedAt: new Date() }));
+  const issued = issuedOf(base);
+  await asSeller(a, () => receiptRepository.saveReceiptOutcome({ receipt: issued, expected: ["pending"] }));
+  await asSeller(a, () => saveReceiptXml({ receipt: { ...issued, xmlStoredAt: new Date(), amountsCheck: "matches" }, xml: "<a/>", sha256: "c".repeat(64), byteSize: 4, fetchedAt: new Date() }));
   expect(await withTenantIsolation(b.id, () => findReceiptXml(base.id))).toEqual({ success: true, data: null });
   expect(await withTenantIsolation(b.id, () => receiptRepository.findReceipt(base.id))).toEqual({ success: true, data: null });
   void prisma;
