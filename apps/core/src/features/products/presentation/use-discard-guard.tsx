@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { useBlocker } from "react-router";
 import { useTranslation } from "react-i18next";
-import { ConfirmDialog } from "@core/src/features/products/presentation/variant-dialogs";
+import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
 
 /**
  * Leaving a form with unsaved changes asks first, in the app and, for a closing or reloading tab, with the browser's own notice.

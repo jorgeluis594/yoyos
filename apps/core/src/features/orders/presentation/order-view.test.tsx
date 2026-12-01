@@ -9,7 +9,7 @@ import resources from "@core/app/locales";
 import { OrderView, type OrderViewProps, type SavedViewProps } from "@core/src/features/orders/presentation/order-view";
 import { initialDraft, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 import { deadpoolM, order1042, savedState, trajeL, trajeM } from "@core/src/features/orders/presentation/order-1042.fixture";
-import type { LeaveGuard } from "@core/src/features/orders/presentation/use-unsaved-changes-guard";
+import type { LeaveGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import { catalogPaymentOptions } from "@core/src/features/orders/presentation/payment-options";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
