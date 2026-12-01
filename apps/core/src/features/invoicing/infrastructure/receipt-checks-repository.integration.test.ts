@@ -65,7 +65,8 @@ test("a claimed receipt is not claimed again until its lease ends", async () => 
   expect(first.success && first.data && "document" in first.data).toBe(false);
   expect(await asSeller(company, () => claimNextDueReceipt(company.id as CompanyId, at(minute), at(3 * minute)))).toEqual({ success: true, data: null });
   expect(await asSeller(company, () => claimNextDueReceipt(company.id as CompanyId, lease, at(4 * minute)))).toMatchObject({ success: true, data: { id } });
-  expect((await listCompaniesWithDueChecks(at(minute))).success && (await listCompaniesWithDueChecks(at(minute)) as { data: string[] }).data).not.toContain(company.id);
+  const during = await listCompaniesWithDueChecks(at(minute));
+  expect(during.success ? during.data : []).not.toContain(company.id);
 });
 
 test("two concurrent claims of the same company get different receipts", async () => {
