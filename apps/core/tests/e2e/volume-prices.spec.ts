@@ -40,7 +40,7 @@ test("the seller adds two tiers in the product form and the link reads «Precios
     const stored = await withTenantIsolation(companyId, async () => await prisma.productVariantVolumePrice.findMany({ orderBy: { minQuantity: "asc" } }));
     expect(stored.map((tier) => [tier.minQuantity, Number(tier.unitPrice)])).toEqual([[10, 8], [50, 6]]);
   } finally {
-    await cleanUp(email, companyId);
+    await cleanUp(email);
   }
 });
 
