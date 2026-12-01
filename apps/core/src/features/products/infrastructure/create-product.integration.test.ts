@@ -192,3 +192,32 @@ test("the detail read sees one snapshot while a save commits between its queries
     expect(next.success && next.data?.product.name).toBe("Snapshot después");
   });
 });
+
+const tiers = [{ minQuantity: 10, unitPrice: 8 }, { minQuantity: 50, unitPrice: 6 }];
+const withTiers = (input: CreateInput): CreateInput => ({ ...input, variants: input.variants.map((variant) => ({ ...variant, volumePrices: tiers })) as unknown as CreateInput["variants"] });
+
+test("create with tiers keeps the same statement count for two and one hundred variants", async () => {
+  await withTenantIsolation(companyA, async () => {
+    const small = await countedStatements(() => productEditing.create(withTiers(grid([2, 1, 1], "TSM"))));
+    const large = await countedStatements(() => productEditing.create(withTiers(grid([5, 5, 4], "TLG"))));
+    expect(small.result.success && large.result.success, JSON.stringify([small.result, large.result])).toBe(true);
+    expect(large.statements.length, large.statements.join("\n---\n")).toBe(small.statements.length);
+    expect(small.statements.length).toBeLessThanOrEqual(11);
+    expect(await prisma.productVariantVolumePrice.count({ where: { variant: { sku: { startsWith: "TLG-" } } } })).toBe(200);
+    if (!large.result.success) return;
+    const stored = await productRepository.get(large.result.data);
+    expect(stored.success && stored.data?.variants.every((variant) => variant.volumePrices.map((tier) => [tier.minQuantity, tier.unitPrice.amount]).join() === "10,8,50,6")).toBe(true);
+  });
+});
+
+test("create refuses a tier not below the sale price and stores neither product nor tiers", async () => {
+  await withTenantIsolation(companyA, async () => {
+    const input = grid([2], "TREF");
+    const bad = { ...input, variants: input.variants.map((variant) => ({ ...variant, volumePrices: [{ minQuantity: 10, unitPrice: 10 }] })) as unknown as CreateInput["variants"] };
+    const result = await productEditing.create(bad);
+    expect(result).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", issues: [
+      expect.objectContaining({ scope: "newVariant", index: 0, field: "volumePrices", tierIndex: 0, reason: "NOT_BELOW_SALE_PRICE" }),
+      expect.objectContaining({ scope: "newVariant", index: 1, field: "volumePrices", tierIndex: 0, reason: "NOT_BELOW_SALE_PRICE" })] } });
+    expect(await prisma.product.count({ where: { id: input.id } })).toBe(0);
+  });
+});
