@@ -3,7 +3,7 @@ import type { Money } from "@shared/money";
 import type { OrderPart } from "@core/src/features/orders/domain/order-edit";
 import type { EditOrderResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 import type { ViewNotice } from "@core/src/features/orders/presentation/order-view";
-import { applySaveResult, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
+import { applySaveResult, estimate, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 import { applyRateRecovery, type SaleOutcome } from "@core/src/features/orders/presentation/new-sale-outcome";
 
 /** What the `save_changes` action answers: the saved order, a known refusal of core, or the lost answer of the client action. */
@@ -35,7 +35,13 @@ export function saveChangesOutcome(state: OrderViewState, result: SaveChangesRes
   if ("lost" in result) return result.lost === "offline" ? stay(alert(t("orderView.failure.changesOffline"))) : stay({ kind: "doubt", checking: true }, { check: true });
   if ("applied" in result) {
     const saved = { order: result.order, revisions: result.revisions, lineCatalog: result.lineCatalog, applied: result.applied };
-    return stay({ kind: "success", text: t(result.order.stockDue?.kind === "waiting" ? "orderView.status.changesSavedWaiting" : "orderView.status.changesSaved") },
+    const waiting = result.order.stockDue?.kind === "waiting";
+    const shown = estimate(state);
+    // The estimate is the total the seller saw when saving: core's total can differ when the prices moved meanwhile, and the seller must know the amount to charge.
+    const differs = shown.success && shown.data.total.currency === result.order.total.currency && shown.data.total.amount !== result.order.total.amount;
+    const text = differs ? t(waiting ? "orderView.status.changesSavedTotalWaiting" : "orderView.status.changesSavedTotal", { total: formatMoney(result.order.total) })
+      : t(waiting ? "orderView.status.changesSavedWaiting" : "orderView.status.changesSaved");
+    return stay({ kind: "success", text },
       { state: applySaveResult(state, saved), focusHeading: true, bumpCatalog: true });
   }
   switch (true) {

@@ -1,4 +1,6 @@
+import { add, multiply, subtract, type Money } from "@shared/money";
 import { maxOrderLineQuantity } from "@shared/orders-edit";
+import { resolveLineUnitPrice, type VariantPricing } from "@shared/volume-prices";
 
 /** What the seller changed on a marked item in the review: the typed quantity or Quitar. Items without an entry stay as loaded. */
 export type Correction = Readonly<{ kind: "quantity"; text: string }> | Readonly<{ kind: "remove" }>;
@@ -53,4 +55,32 @@ export function reconcile(corrections: Corrections, previous: readonly ReviewedI
     return before !== undefined && after !== undefined && before.quantity === after.quantity && !affected.includes(id);
   });
   return Object.fromEntries(kept);
+}
+
+/** An item of the review with the stored price the estimate starts from. */
+export type PricedItem = ReviewedItem & Readonly<{ variantId: string; unitPrice: Money; subtotal: Money }>;
+export type PricingByVariant = Readonly<Record<string, VariantPricing>>;
+
+/** What a corrected item shows: its resolved unit price (a variant with volume prices now) and the amount for the corrected quantity. Null while the correction does not change the item or its quantity is not valid. */
+export function correctedLine(item: PricedItem, corrections: Corrections, pricing: PricingByVariant): Readonly<{ unitPrice: Money; subtotal: Money }> | null {
+  const correction = corrections[item.id];
+  if (correction?.kind !== "quantity") return null;
+  const quantity = parseQuantity(correction.text);
+  if (quantity === null) return null;
+  const unitPrice = resolveLineUnitPrice({ kind: "kept", unitPrice: item.unitPrice, quantity: item.quantity, pricing: pricing[item.variantId] ?? null }, quantity);
+  const subtotal = multiply(unitPrice)(quantity);
+  return subtotal.success ? { unitPrice, subtotal: subtotal.data } : null;
+}
+
+/** The review's «Total» with the corrections applied: each corrected item swaps its stored amount for the estimated one; a removed item leaves. The stored total is what counts after confirming. */
+export function estimatedTotal(total: Money, items: readonly PricedItem[], corrections: Corrections, pricing: PricingByVariant): Money {
+  return items.reduce((sum, item) => {
+    const correction = corrections[item.id];
+    if (!correction) return sum;
+    const replacement = correction.kind === "remove" ? { amount: 0, currency: item.subtotal.currency } satisfies Money : correctedLine(item, corrections, pricing)?.subtotal;
+    if (!replacement) return sum;
+    const without = subtract(item.subtotal)(sum);
+    const next = without.success ? add(replacement)(without.data) : null;
+    return next?.success ? next.data : sum;
+  }, total);
 }

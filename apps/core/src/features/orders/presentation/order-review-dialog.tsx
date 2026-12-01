@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import type { ConfirmOrderReviewResponse, OrderReviewResponse } from "@shared/contracts/order-review";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
+import type { Money } from "@shared/money";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { cn } from "@core/app/lib/utils";
@@ -10,8 +11,8 @@ import { DoubtMark } from "@core/src/features/orders/presentation/doubt-mark";
 import { UndoConfirmDialog, refusalText, type MessageRow, type UndoProgress } from "@core/src/features/orders/presentation/message-changes-block";
 import { untilAnswered, type LoadedReview, type OrderReviewApi } from "@core/src/features/orders/presentation/order-review-client";
 import {
-  hasCorrections, invalidItems, isRemoved, itemsLeft, keepItem, parseQuantity, quantityTextOf, reconcile, removeItem, toRequest, typeQuantity,
-  type Corrections,
+  correctedLine, estimatedTotal, hasCorrections, invalidItems, isRemoved, itemsLeft, keepItem, parseQuantity, quantityTextOf, reconcile, removeItem, toRequest, typeQuantity,
+  type Corrections, type PricingByVariant,
 } from "@core/src/features/orders/presentation/order-review-corrections";
 import { lineLabel, lineName, lineVariant, messageSummary, reasonText, type ReviewChange, type ReviewMoney } from "@core/src/features/orders/presentation/order-review-texts";
 import { ReviewPoints } from "@core/src/features/orders/presentation/review-points";
@@ -19,7 +20,7 @@ import { ReviewPoints } from "@core/src/features/orders/presentation/review-poin
 export type ReviewOrigin = "link" | "detail";
 /** What the dialog tells the page when it closes: the confirmation with what arrived meanwhile, or nothing was recorded. */
 export type ReviewDialogResult =
-  | Readonly<{ kind: "confirmed"; changedMeanwhile: ConfirmOrderReviewResponse["changedMeanwhile"]; total: ConfirmOrderReviewResponse["total"] }>
+  | Readonly<{ kind: "confirmed"; changedMeanwhile: ConfirmOrderReviewResponse["changedMeanwhile"]; total: ConfirmOrderReviewResponse["total"]; shownTotal: Money }>
   | Readonly<{ kind: "closed" }>;
 
 type Item = OrderAggregateResponse["items"][number];
@@ -98,6 +99,16 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
 
   useEffect(() => { if (alert?.focus) alertRef.current?.focus(); }, [alert]);
 
+  // The corrected variants' sale price and tiers are read when the seller first corrects them; a failed read leaves the stored prices.
+  const [pricing, setPricing] = useState<PricingByVariant>({});
+  const priced = useRef(new Set<string>());
+  useEffect(() => {
+    const wanted = order.items.filter((item) => corrections[item.id]?.kind === "quantity" && !priced.current.has(item.variantId)).map((item) => item.variantId);
+    if (wanted.length === 0) return;
+    wanted.forEach((id) => priced.current.add(id));
+    void api.variantPrices([...new Set(wanted)]).then((read) => { if (read) setPricing((current) => ({ ...current, ...read })); else wanted.forEach((id) => priced.current.delete(id)); });
+  }, [corrections, order.items, api]);
+
   const closeRequest = () => { if (corrected) setLeaving(true); else onClose({ kind: "closed" }); };
 
   async function confirm() {
@@ -108,7 +119,7 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
     if (typeof navigator !== "undefined" && navigator.onLine === false) { setAlert({ text: t("orderReview.saveFailed"), focus: false }); setPhase("idle"); return; }
     const result = await untilAnswered(() => api.confirm(orderId, { version: 1, id: reviewId.current, origin, linkAction: null, loaded: review.loaded, corrections: [...request] }), retryDelaysMs, () => setPhase("in_doubt"));
     setPhase("idle");
-    if (result.success) { onClose({ kind: "confirmed", changedMeanwhile: result.data.changedMeanwhile, total: result.data.total }); return; }
+    if (result.success) { onClose({ kind: "confirmed", changedMeanwhile: result.data.changedMeanwhile, total: result.data.total, shownTotal }); return; }
     const error = result.error;
     if (error.code !== "refused") { setAlert({ text: t("orderReview.saveFailed"), focus: false }); return; }
     // A definite refusal ends this attempt: the next one is a new review.
@@ -139,12 +150,8 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
     setUndoing({ row, progress: "failed" });
   }
 
-  const estimate = order.items.reduce((sum, item) => {
-    const correction = corrections[item.id];
-    if (!correction) return sum;
-    const quantity = correction.kind === "remove" ? 0 : parseQuantity(correction.text);
-    return quantity === null ? sum : sum + (quantity - item.quantity) * item.unitPrice.amount;
-  }, order.total.amount);
+  const shownTotal = estimatedTotal(order.total, order.items, corrections, pricing);
+  const estimate = shownTotal.amount;
 
   const allCorrected = marks.some((mark) => mark.item) && marks.every((mark) => !mark.item || corrections[mark.itemId] !== undefined);
   const undoButton = (mark: Marked) => mark.messageIds.map((messageId) => {
@@ -176,11 +183,12 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
     const lastItem = itemsLeft(order.items, corrections) <= 1 && !removed;
     const quantity = parseQuantity(text);
     const set = (value: string) => setCorrections(typeQuantity(corrections, item, value.replace(/\D/g, "").slice(0, 7)));
+    const shown = correctedLine(item, corrections, pricing) ?? item;
     return <li key={mark.itemId} className="grid gap-2 py-3" data-item={item.id}>
       <div className="min-w-0">
         <p className="font-medium">{item.productName}</p>
         <p className="text-sm text-muted-foreground">{t("orderReview.lineDetail", { variant: lineVariant({ variantAttributes: item.variantAttributes }) || t("orderView.products.uniqueVariant"),
-          price: money(item.unitPrice.amount, currency), subtotal: money(item.subtotal.amount, currency) })}</p>
+          price: money(shown.unitPrice.amount, currency), subtotal: money(shown.subtotal.amount, currency) })}</p>
       </div>
       <DoubtMark reasons={reasons} quote={mark.quote} />
       {affected.includes(item.id) && <p className="text-sm font-medium">{t("orderReview.changedMeanwhile")}</p>}
@@ -241,7 +249,10 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
           </>)}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t p-4 sm:p-6">
-          <p className="font-semibold tabular-nums">{t("orderReview.total")}: {money(estimate, currency)}</p>
+          <div>
+            <p className="font-semibold tabular-nums">{t("orderReview.total")}: {money(estimate, currency)}</p>
+            {corrected && <p className="text-sm text-muted-foreground">{t("orderView.products.estimate")}</p>}
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             {corrected && <Button type="button" variant="outline" disabled={busy} onClick={() => { setCorrections({}); setAlert(null); }}>{t("orderReview.discardCorrections")}</Button>}
             <Button type="button" variant="outline" onClick={closeRequest}>{t("orderReview.close")}</Button>
