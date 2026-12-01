@@ -1,0 +1,267 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { createInstance } from "i18next";
+import { I18nextProvider, initReactI18next } from "react-i18next";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { err, ok } from "@shared/functional";
+import resources from "@core/app/locales";
+import { IssueReceiptDialog, type IssueReceiptDialogProps } from "@core/src/features/invoicing/presentation/issue-receipt-dialog";
+import type { ReceiptApi } from "@core/src/features/invoicing/presentation/receipt-client";
+import type { ReceiptCardJson } from "@core/src/features/invoicing/presentation/receipt-card-json";
+import type { ReceiptPreviewJson } from "@core/src/features/invoicing/presentation/schemas";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+const i18n = createInstance();
+void i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
+
+const preview = (over: Partial<ReceiptPreviewJson> = {}, total = 89): ReceiptPreviewJson => ({
+  documentType: "boleta", series: "B001", issueDate: "2026-11-30", buyerRequiredAbove: 700, digest: `digest-${total}`,
+  lines: [{ description: "Traje de Príncipe Azul · M", unit: "product", quantity: 1, unitPrice: total, total, base: 75.42, igv: 13.58 }],
+  totals: { taxable: 75.42, igv: 13.58, total }, ...over,
+});
+const attempt = (id: string, status: "issued" | "rejected" = "issued"): ReceiptCardJson => ({ kind: "attempt", blocking: null, canIssueAgain: false,
+  receipt: { id, documentType: "boleta", series: "B001", number: 124, status, issuedAt: "2026-11-30T15:15:00.000Z", buyer: { kind: "anonymous" }, totals: { taxable: 75.42, igv: 13.58, total: 89 }, sunat: null, rejection: null, checksStopped: false } });
+
+function fakeApi(over: Partial<ReceiptApi> = {}): ReceiptApi {
+  return {
+    read: vi.fn(async () => ok<ReceiptCardJson>({ kind: "none", blocking: null })),
+    preview: vi.fn(async (documentType) => ok(preview({ documentType, series: documentType === "boleta" ? "B001" : "F001" }))),
+    issue: vi.fn(async (request) => ok(attempt(request.receiptId))),
+    check: vi.fn(async () => err({ code: "x", message: "x" })),
+    download: vi.fn(async () => ok(null)),
+    ...over,
+  };
+}
+
+let root: Root | undefined;
+afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; });
+
+async function mount(api: ReceiptApi, over: Partial<IssueReceiptDialogProps> = {}) {
+  const handlers = { onCancel: vi.fn(), onIssued: vi.fn(), onAlreadyLive: vi.fn() };
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  await act(async () => root!.render(<I18nextProvider i18n={i18n}>
+    <IssueReceiptDialog api={api} settingsHref="/es-PE/settings/invoicing" money={(amount) => `S/ ${amount.toFixed(2)}`} {...handlers} {...over} /></I18nextProvider>));
+  await settle();
+  return handlers;
+}
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+const text = () => (dialog().textContent ?? "").replaceAll(" ", " ");
+const buttons = () => [...dialog().querySelectorAll<HTMLButtonElement>("button")];
+const button = (name: string) => buttons().find((element) => (element.getAttribute("aria-label") ?? element.textContent)?.trim() === name)!;
+const click = (element: Element) => act(async () => { (element as HTMLElement).click(); });
+const field = (id: string) => document.getElementById(id) as HTMLInputElement & HTMLSelectElement;
+async function type(id: string, value: string) {
+  await act(async () => {
+    const element = field(id);
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value")!.set!.call(element, value);
+    element.dispatchEvent(new Event(element.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
+  });
+}
+const tab = (name: string) => buttons().find((element) => element.getAttribute("role") === "tab" && element.textContent === name)!;
+const choose = (name: string) => act(async () => { tab(name).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); });
+const issueButton = (type: "boleta" | "factura" = "boleta") => button(type === "boleta" ? "Emitir boleta" : "Emitir factura");
+
+describe("IssueReceiptDialog", () => {
+  test("opens on Boleta with the detail, Clientes Varios and focus on the tab", async () => {
+    const api = fakeApi();
+    await mount(api);
+    expect(api.preview).toHaveBeenCalledWith("boleta");
+    expect(tab("Boleta").getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(tab("Boleta"));
+    expect(text()).toContain("Déjalo vacío para emitirla a Clientes Varios.");
+    expect(text()).toContain("Traje de Príncipe Azul · M");
+    expect(text()).toContain("Op. gravada");
+    expect(text()).toContain("S/ 75.42");
+    expect(text()).toContain("IGV (18 %)");
+    expect(text()).toContain("S/ 13.58");
+    expect(text()).toContain("S/ 89.00");
+    expect(text()).toContain("Se emitirá con la serie B001.");
+    expect(text()).toContain("Fecha de emisión: 30/11/2026");
+    expect(field("receipt-document-type").value).toBe("dni");
+  });
+
+  test("a boleta without buyer data is sent with the digest the seller saw", async () => {
+    const api = fakeApi();
+    const { onIssued } = await mount(api);
+    await click(issueButton());
+    expect(api.issue).toHaveBeenCalledWith({ receiptId: expect.stringMatching(/^[0-9a-f-]{36}$/), documentType: "boleta",
+      buyer: { documentType: "dni", documentNumber: "", name: "" }, expectedDigest: "digest-89" });
+    expect(onIssued).toHaveBeenCalledWith(expect.objectContaining({ kind: "attempt" }));
+  });
+
+  test("a factura with a 10-digit RUC marks the field and sends nothing", async () => {
+    const api = fakeApi();
+    await mount(api);
+    await choose("Factura");
+    await type("receipt-tax-id", "2060123456");
+    await type("receipt-legal-name", "Bodega Rosita S.A.C.");
+    await click(issueButton("factura"));
+    expect(text()).toContain("El RUC tiene 11 dígitos y empieza con 1 o 2.");
+    expect(text()).toContain("No se emitió: revisa 1 campo marcado.");
+    expect(field("receipt-tax-id").getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(field("receipt-tax-id"));
+    expect(api.issue).not.toHaveBeenCalled();
+  });
+
+  test("a factura needs the RUC and the razón social, and its address is optional", async () => {
+    const api = fakeApi();
+    const { onIssued } = await mount(api);
+    await choose("Factura");
+    await click(issueButton("factura"));
+    expect(text()).toContain("No se emitió: revisa 2 campos marcados.");
+    expect(api.issue).not.toHaveBeenCalled();
+    await type("receipt-tax-id", "20601234567");
+    await type("receipt-legal-name", "Bodega Rosita S.A.C.");
+    await click(issueButton("factura"));
+    expect(api.issue).toHaveBeenCalledWith(expect.objectContaining({ documentType: "factura", buyer: { taxId: "20601234567", legalName: "Bodega Rosita S.A.C.", address: "" } }));
+    expect(onIssued).toHaveBeenCalled();
+  });
+
+  test("a pasaporte of 13 characters is marked and one of only a number asks for both", async () => {
+    const api = fakeApi();
+    await mount(api);
+    await type("receipt-document-type", "passport");
+    await type("receipt-document-number", "ABCDEFGHIJKLM");
+    await type("receipt-name", "Rosa Quispe");
+    await click(issueButton());
+    expect(text()).toContain("El pasaporte tiene hasta 12 letras o números.");
+    await type("receipt-document-number", "AB123456");
+    await type("receipt-name", "");
+    await click(issueButton());
+    expect(text()).toContain("Completa documento y nombre, o deja ambos vacíos.");
+    expect(api.issue).not.toHaveBeenCalled();
+  });
+
+  test("a boleta of S/ 700.00 needs no buyer and one of S/ 700.01 marks the block as required", async () => {
+    const api = fakeApi({ preview: vi.fn(async (documentType) => ok(preview({ documentType }, 700.01))) });
+    await mount(api);
+    expect(text()).toContain("Para boletas de más de S/ 700.00 se necesita el documento y el nombre del comprador.");
+    await click(issueButton());
+    expect(field("receipt-document-number").getAttribute("aria-invalid")).toBe("true");
+    expect(field("receipt-name").getAttribute("aria-invalid")).toBe("true");
+    expect(api.issue).not.toHaveBeenCalled();
+  });
+
+  test("switching tabs keeps what was typed in each one", async () => {
+    await mount(fakeApi());
+    await type("receipt-document-number", "45678912");
+    await type("receipt-name", "Rosa Quispe");
+    await choose("Factura");
+    await type("receipt-tax-id", "20601234567");
+    await choose("Boleta");
+    expect(field("receipt-document-number").value).toBe("45678912");
+    expect(field("receipt-name").value).toBe("Rosa Quispe");
+    await choose("Factura");
+    expect(field("receipt-tax-id").value).toBe("20601234567");
+    expect(text()).toContain("Se emitirá con la serie F001.");
+  });
+
+  test("while sending the button reads Emitiendo… and Cancelar, the close icon and Esc are locked", async () => {
+    let finish: (value: Awaited<ReturnType<ReceiptApi["issue"]>>) => void = () => {};
+    const api = fakeApi({ issue: vi.fn(() => new Promise((resolve) => { finish = resolve; })) });
+    const { onCancel } = await mount(api);
+    await click(issueButton());
+    expect(button("Emitiendo…").getAttribute("aria-busy")).toBe("true");
+    expect(button("Cancelar").disabled).toBe(true);
+    expect(button("Cerrar").disabled).toBe(true);
+    await act(async () => { dialog().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(onCancel).not.toHaveBeenCalled();
+    await act(async () => finish(ok(attempt("r"))));
+  });
+
+  test("Cancelar closes without issuing", async () => {
+    const api = fakeApi();
+    const { onCancel } = await mount(api);
+    await type("receipt-name", "Rosa Quispe");
+    await click(button("Cancelar"));
+    expect(onCancel).toHaveBeenCalledOnce();
+    expect(api.issue).not.toHaveBeenCalled();
+  });
+
+  test("an order that changed refreshes the detail, keeps the buyer data and says so", async () => {
+    const api = fakeApi({ issue: vi.fn(async () => err({ code: "ORDER_CHANGED", message: "changed", preview: preview({}, 99) })) });
+    const { onIssued } = await mount(api);
+    await type("receipt-document-number", "45678912");
+    await type("receipt-name", "Rosa Quispe");
+    await click(issueButton());
+    expect(text()).toContain("El pedido cambió mientras emitías. Revisa el detalle actualizado y emite de nuevo.");
+    expect(text()).toContain("S/ 99.00");
+    expect(field("receipt-document-number").value).toBe("45678912");
+    expect(field("receipt-name").value).toBe("Rosa Quispe");
+    expect(onIssued).not.toHaveBeenCalled();
+    await click(issueButton());
+    expect(api.issue).toHaveBeenLastCalledWith(expect.objectContaining({ expectedDigest: "digest-99" }));
+  });
+
+  test("a refused token keeps the dialog open with Configurar facturación", async () => {
+    const api = fakeApi({ issue: vi.fn(async () => err({ code: "TOKEN_REFUSED", message: "refused" })) });
+    const { onCancel, onIssued } = await mount(api);
+    await type("receipt-document-number", "45678912");
+    await type("receipt-name", "Rosa Quispe");
+    await click(issueButton());
+    expect(text()).toContain("Factpro no aceptó tu token de conexión. Revísalo en Configurar facturación y vuelve a emitir.");
+    const link = [...dialog().querySelectorAll("a")].find((anchor) => anchor.textContent === "Configurar facturación")!;
+    expect(link.getAttribute("href")).toBe("/es-PE/settings/invoicing");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(onIssued).not.toHaveBeenCalled();
+    expect(field("receipt-name").value).toBe("Rosa Quispe");
+    await click(issueButton());
+    expect(api.issue).toHaveBeenCalledTimes(2);
+  });
+
+  test("the order is no longer paid, has no delivery or was cancelled: nothing issued and the dialog stays", async () => {
+    for (const [code, message] of [["ORDER_NOT_PAID", "No se emitió: el pedido ya no está pagado."], ["DELIVERY_UNDEFINED", "No se emitió: el pedido ya no tiene entrega."], ["ORDER_CANCELLED", "No se emitió: el pedido se canceló."]] as const) {
+      const api = fakeApi({ issue: vi.fn(async () => err({ code, message: code })) });
+      await mount(api);
+      await click(issueButton());
+      expect(text()).toContain(message);
+      act(() => root?.unmount()); document.body.innerHTML = "";
+    }
+  });
+
+  test("another tab already issued: the dialog hands over to the card", async () => {
+    const api = fakeApi({ issue: vi.fn(async () => err({ code: "RECEIPT_ALREADY_LIVE", message: "live" })) });
+    const { onAlreadyLive } = await mount(api);
+    await click(issueButton());
+    expect(onAlreadyLive).toHaveBeenCalledOnce();
+  });
+
+  test("a lost answer reads the card: an attempt of this dialog is shown, otherwise the send failure", async () => {
+    let id = "";
+    const found = fakeApi({ issue: vi.fn(async (request) => { id = request.receiptId; return err({ code: "no_answer", message: "x" }); }), read: vi.fn(async () => ok(attempt(id))) });
+    const first = await mount(found);
+    await click(issueButton());
+    expect(first.onIssued).toHaveBeenCalledWith(expect.objectContaining({ kind: "attempt" }));
+    act(() => root?.unmount()); document.body.innerHTML = "";
+    const missing = fakeApi({ issue: vi.fn(async () => err({ code: "no_answer", message: "x" })) });
+    const second = await mount(missing);
+    await click(issueButton());
+    expect(text()).toContain("No se pudo enviar. Revisa tu conexión e inténtalo de nuevo.");
+    expect(second.onIssued).not.toHaveBeenCalled();
+    await click(issueButton());
+    const ids = vi.mocked(missing.issue).mock.calls.map(([request]) => request.receiptId);
+    expect(ids[0]).toBe(ids[1]);
+  });
+
+  test("Emitir de nuevo reopens on Factura with the previous buyer, address included", async () => {
+    const api = fakeApi();
+    await mount(api, { initialType: "factura", initialBuyer: { kind: "business", taxId: "20601234567", legalName: "Bodega Rosita S.A.C.", address: "Av. Lima 123" } });
+    expect(api.preview).toHaveBeenCalledWith("factura");
+    expect(tab("Factura").getAttribute("aria-selected")).toBe("true");
+    expect(field("receipt-tax-id").value).toBe("20601234567");
+    expect(field("receipt-legal-name").value).toBe("Bodega Rosita S.A.C.");
+    expect(field("receipt-address").value).toBe("Av. Lima 123");
+  });
+
+  test("a detail that cannot load offers Reintentar and blocks the send", async () => {
+    const preview = vi.fn().mockResolvedValueOnce(err({ code: "no_answer", message: "x" })).mockResolvedValueOnce(ok(fakeApi() && { documentType: "boleta", series: "B001", issueDate: "2026-11-30", buyerRequiredAbove: 700, digest: "d", lines: [], totals: { taxable: 1, igv: 1, total: 2 } }));
+    await mount(fakeApi({ preview }));
+    expect(text()).toContain("No pudimos cargar el detalle del comprobante.");
+    expect(issueButton().disabled).toBe(true);
+    await click(button("Reintentar"));
+    expect(issueButton().disabled).toBe(false);
+  });
+});

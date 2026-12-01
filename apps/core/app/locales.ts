@@ -1,5 +1,5 @@
 import type { Resource } from "i18next";
-import { invoicingTextsEs, invoicingTextsPt, receiptLockTextsEs, receiptLockTextsPt } from "@core/src/features/invoicing/presentation/invoicing-texts";
+import { invoicingTextsEs, invoicingTextsPt, receiptLockTextsEs, receiptLockTextsPt, orderReceiptTextsEs, orderReceiptTextsPt } from "@core/src/features/invoicing/presentation/invoicing-texts";
 
 const es = {
   whatsappLinkQr: { title: "Vincula tu WhatsApp", description: "Escanea este código con el celular donde tienes tu WhatsApp.", qrLabel: "Código QR para vincular WhatsApp", expiresIn: "El código vence en {{seconds}} s.", expired: "El código venció. Pide uno nuevo en la app Yoyos de tu celular.", stepOpen: "Abre WhatsApp en tu celular.", stepDevices: "Toca Dispositivos vinculados y luego Vincular un dispositivo.", stepScan: "Apunta la cámara a este código.", close: "Cerrar" },
@@ -107,6 +107,7 @@ const es = {
     device: "Dispositivo", phone: "Celular", desktop: "Escritorio", state: "Estado", review: "Revisión", payment: "Pago" },
   invoicingSettings: invoicingTextsEs,
   receiptLock: receiptLockTextsEs,
+  orderReceipt: orderReceiptTextsEs,
   paymentSettings: { title: "Medios de cobro", description: "Muestra al comprador los datos actuales para pagar su pedido.", wallet: "Billetera digital",
     walletHint: "Configura un proveedor, titular y el QR con el que te pagan.", enableWallet: "Ofrecer billetera digital", provider: "Proveedor", holder: "Titular",
     bankTransfer: "Transferencia bancaria", bankHint: "Añade una cuenta para recibir transferencias.", enableBank: "Ofrecer transferencia bancaria",
@@ -578,6 +579,7 @@ const pt = {
     device: "Dispositivo", phone: "Celular", desktop: "Computador", state: "Estado", review: "Revisão", payment: "Pagamento" },
   invoicingSettings: invoicingTextsPt,
   receiptLock: receiptLockTextsPt,
+  orderReceipt: orderReceiptTextsPt,
   paymentSettings: { title: "Meios de pagamento", description: "Mostra ao comprador os dados atuais para pagar o pedido.", wallet: "Carteira digital",
     walletHint: "Configure um provedor, titular e o QR com o qual você recebe.", enableWallet: "Oferecer carteira digital", provider: "Provedor", holder: "Titular",
     bankTransfer: "Transferência bancária", bankHint: "Adicione uma conta para receber transferências.", enableBank: "Oferecer transferência bancária",
