@@ -12,7 +12,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const variant = (n: number, label: string | null, stock: number, price = 120): CatalogVariant =>
-  ({ id: id(n), attributes: label ? { Talla: label } : {}, sku: null, price, stock });
+  ({ id: id(n), attributes: label ? { Talla: label } : {}, sku: null, price, stock, volumePrices: [] });
 const suit: CatalogProduct = { id: id(100), name: "Traje de Príncipe Azul", currency: "PEN",
   variants: [variant(1, "S", 3), variant(2, "M", 5), variant(3, "L", 0)] };
 const crown: CatalogProduct = { id: id(101), name: "Corona de Príncipe", currency: "PEN", variants: [variant(4, null, 12, 45)] };

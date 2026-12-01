@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  changeCombinationRequestSchema, createProductRequestSchema, normalizeOptionText, productApiErrorCodeSchema, productDetailResponseSchema,
+  changeCombinationRequestSchema, createProductRequestSchema, productApiIssueSchema, updateVariantRequestSchema, normalizeOptionText, productApiErrorCodeSchema, productDetailResponseSchema,
   productIssueReasonSchema, productListResponseSchema, productOptionLimits, productPhotoLimits, saveProductRequestSchema, saveProductResponseSchema,
 } from "./products.ts";
 import { apiErrorCodeSchema } from "./registration.ts";
@@ -14,8 +14,8 @@ const detail = () => ({
     structureVersion: 1,
     options: [{ id: id(10), name: "Talla", values: [{ id: id(11), name: "S" }, { id: id(12), name: "M" }] }],
     variants: [
-      { id: id(20), combination: [{ optionId: id(10), valueId: id(11) }], sku: null, salePrice: money, purchasePrice: null, qrCode: id(21), status: "active", stock: 3, hasOrders: false },
-      { id: id(22), combination: [{ optionId: id(10), valueId: id(12) }], sku: "P-M", salePrice: money, purchasePrice: money, qrCode: id(23), status: "inactive", stock: 0, hasOrders: true },
+      { id: id(20), combination: [{ optionId: id(10), valueId: id(11) }], sku: null, salePrice: money, purchasePrice: null, volumePrices: [], qrCode: id(21), status: "active", stock: 3, hasOrders: false },
+      { id: id(22), combination: [{ optionId: id(10), valueId: id(12) }], sku: "P-M", salePrice: money, purchasePrice: money, volumePrices: [], qrCode: id(23), status: "inactive", stock: 0, hasOrders: true },
     ],
   },
 });
@@ -125,4 +125,52 @@ test("saving may omit hidden and creating requires it", () => {
   const create = { id: "11111111-1111-4111-8111-111111111111", name: "Polo", description: null, photoIds: [], currency: "PEN", options: [], variants: [{ values: [], sku: null, salePrice: 1, purchasePrice: null, initialStock: 0 }] };
   assert.equal(createProductRequestSchema.safeParse(create).success, false);
   assert.equal(createProductRequestSchema.safeParse({ ...create, hidden: false }).success, true);
+});
+
+const tier = (minQuantity, unitPrice) => ({ minQuantity, unitPrice });
+const variantRequest = { id: id(20), sku: null, salePrice: 10, purchasePrice: null };
+
+test("product detail schema requires the volume prices of every variant and accepts a sorted list in the product currency", () => {
+  const body = detail();
+  body.product.variants[0].volumePrices = [tier(10, money), tier(50, { amount: 6, currency: "PEN" })].map(({ minQuantity }, index) => ({ minQuantity, unitPrice: { amount: [8, 6][index], currency: "PEN" } }));
+  assert.ok(productDetailResponseSchema.safeParse(body).success);
+  delete body.product.variants[1].volumePrices;
+  assert.equal(productDetailResponseSchema.safeParse(body).success, false);
+});
+
+test("product detail schema rejects tiers in another currency, repeated minimums and unsorted minimums", () => {
+  const priced = (minimums, currency = "PEN") => {
+    const body = detail();
+    body.product.variants[0].volumePrices = minimums.map((minQuantity) => ({ minQuantity, unitPrice: { amount: 5, currency } }));
+    return body;
+  };
+  assert.ok(productDetailResponseSchema.safeParse(priced([10, 50])).success);
+  assert.equal(productDetailResponseSchema.safeParse(priced([10], "USD")).success, false);
+  assert.equal(productDetailResponseSchema.safeParse(priced([10, 10])).success, false);
+  assert.equal(productDetailResponseSchema.safeParse(priced([50, 10])).success, false);
+});
+
+test("create, save and variant update requests take optional volume prices and reject unknown tier fields", () => {
+  const create = { id: id(1), name: "Polo", description: null, photoIds: [], hidden: false, currency: "PEN", options: [],
+    variants: [{ values: [], sku: null, salePrice: 10, purchasePrice: null, initialStock: 1 }] };
+  assert.ok(createProductRequestSchema.safeParse(create).success);
+  assert.ok(createProductRequestSchema.safeParse({ ...create, variants: [{ ...create.variants[0], volumePrices: [tier(10, 8)] }] }).success);
+  assert.equal(createProductRequestSchema.safeParse({ ...create, variants: [{ ...create.variants[0], volumePrices: [{ minQuantity: 10, unitPrice: 8, extra: 1 }] }] }).success, false);
+  const save = { structureVersion: 1, name: "Polo", description: null, options: [], variants: [variantRequest], newVariants: [], deletedVariantIds: [] };
+  assert.ok(saveProductRequestSchema.safeParse(save).success);
+  assert.deepEqual(saveProductRequestSchema.parse({ ...save, variants: [{ ...variantRequest, volumePrices: [] }] }).variants[0].volumePrices, []);
+  assert.ok(saveProductRequestSchema.safeParse({ ...save, newVariants: [{ values: [], sku: null, salePrice: 10, purchasePrice: null, initialStock: 0, volumePrices: [tier(10, 8)] }] }).success);
+  assert.ok(updateVariantRequestSchema.safeParse({ volumePrices: [tier(10, 8)] }).success);
+  assert.equal("volumePrices" in updateVariantRequestSchema.parse({ salePrice: 9 }), false);
+  assert.equal(updateVariantRequestSchema.safeParse({ volumePrices: [{ minQuantity: "10", unitPrice: 8 }] }).success, false);
+});
+
+test("the issue reasons include every tier reason and the issue carries the tier index and the conflicting tier", () => {
+  for (const reason of ["INVALID_MIN_QUANTITY", "DUPLICATE_MIN_QUANTITY", "NOT_BELOW_SALE_PRICE", "NOT_DECREASING", "TOO_MANY_VOLUME_PRICES", "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", "REQUIRED", "INVALID_PRICE", "INVALID_PRECISION"])
+    assert.ok(productIssueReasonSchema.safeParse(reason).success, reason);
+  const tierIssue = productApiIssueSchema.parse({ scope: "variant", variantId: id(20), field: "volumePrices", tierIndex: 1, reason: "NOT_DECREASING" });
+  assert.equal(tierIssue.tierIndex, 1);
+  const conflict = productApiIssueSchema.parse({ scope: "variant", variantId: id(20), field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minQuantity: 10, minimum: 8 });
+  assert.deepEqual([conflict.minQuantity, conflict.minimum, conflict.tierIndex], [10, 8, undefined]);
+  assert.equal(productApiIssueSchema.safeParse({ field: "volumePrices", reason: "X", tierIndex: -1 }).success, false);
 });

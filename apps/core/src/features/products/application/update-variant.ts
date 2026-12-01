@@ -4,12 +4,12 @@ import type { Result } from "@shared/result";
 import { checkProductStockTotal, parseStockCount } from "@core/src/features/products/domain/stock-level";
 import { planVariantPatch, validateVariantPatch } from "@core/src/features/products/domain/rules";
 import type { ProductBusinessError, ValidationError, ValidationIssue } from "@core/src/features/products/domain/errors";
-import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
+import type { ProductId, RawVolumePrice, VariantId } from "@core/src/features/products/domain/product";
 import type { ProductAccess, ProductReadError } from "@core/src/features/products/application/repository";
 import type { setVariantStock } from "@core/src/features/products/application/set-variant-stock";
 import { runVariantAction, type VariantActionDependencies } from "@core/src/features/products/application/variant-action";
 
-export type UpdateVariantInput = Readonly<{ productId: ProductId; variantId: VariantId; sku?: string | null; salePrice?: number; purchasePrice?: number | null; stock?: number }>;
+export type UpdateVariantInput = Readonly<{ productId: ProductId; variantId: VariantId; sku?: string | null; salePrice?: number; purchasePrice?: number | null; stock?: number; volumePrices?: readonly RawVolumePrice[] }>;
 export type VariantFieldChanges = Readonly<{ sku?: string | null; salePrice?: Money; purchasePrice?: Money | null }>;
 export type UpdateVariantDone = Readonly<{ variantId: VariantId; fields: readonly ("sku" | "salePrice" | "purchasePrice" | "stock")[] }>;
 export type UpdateVariantError = Extract<ProductBusinessError, { code: "VALIDATION_ERROR" | "PRODUCT_NOT_FOUND" | "VARIANT_NOT_FOUND" | "DUPLICATE_SKU" }> | ProductReadError;

@@ -53,7 +53,7 @@ function dependencies(world: World, overrides: Partial<UndoMessageChangesDepende
 const input = { orderId: id(1) as OrderId, messageId };
 const stored = (changes: readonly OrderItemChange[], rest: Partial<MessageRowSource> = {}): MessageRowSource =>
   ({ messageId, at, undoneAt: null, changes, pendingsBefore: [], pendingsAfter: [], ...rest });
-const sellable = (entry: OrderItem): SellableVariant => ({ variantId: entry.variantId, productName: entry.productName, variantAttributes: {}, sku: null, unitPrice: money(39), available: 9 });
+const sellable = (entry: OrderItem): SellableVariant => ({ variantId: entry.variantId, productName: entry.productName, variantAttributes: {}, sku: null, unitPrice: money(39), available: 9, volumePrices: [] });
 
 test("restores a removed line at its copied price and position, marks the message undone and gives the undone verdict in one transaction", async () => {
   const polo = item(3, "Polo básico", 2, 35);

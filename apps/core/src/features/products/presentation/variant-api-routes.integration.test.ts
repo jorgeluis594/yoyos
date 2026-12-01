@@ -335,8 +335,8 @@ test("deleteVariant and changeVariantCombination issue the same statement count 
     const many = await run(large, kind);
     expect(few.result.success && many.result.success, `${kind} ${JSON.stringify([few.result, many.result])}`).toBe(true);
     expect(many.statements.length, many.statements.join("\n---\n")).toBe(few.statements.length);
-    // The ceiling counts the photo list that each of the two aggregate reads (lock and reload) loads in its own statement.
-    expect(many.statements.length).toBeLessThanOrEqual(22);
+    // The ceiling counts the photo list and the volume prices that each of the two aggregate reads (lock and reload) loads in its own statement.
+    expect(many.statements.length).toBeLessThanOrEqual(24);
   }
 });
 
@@ -452,7 +452,7 @@ test("the web variant action refuses a form with stock as an unknown field", () 
     success: false, error: { code: "INVALID_INPUT", issues: [{ reason: "UNKNOWN_FIELD" }] } });
 });
 
-test("PATCH with salePrice, sku and stock stays within the statement budget", async () => {
+test("PATCH with salePrice, sku and stock stays within the statement budget, equal for 2 and 100 variants", async () => {
   const owner = await seller();
   const small = await withTenantIsolation(owner.companyId, () => seedProduct({ name: "Chico", options: [{ name: "Talla", values: ["S", "M"] }], variants: [{ attributes: { Talla: "S" } }, { attributes: { Talla: "M" } }] }));
   const grid = Array.from({ length: 100 }, (_, index) => ({ attributes: { Talla: `T${index % 10}`, Color: `C${Math.floor(index / 10)}` } }));
@@ -464,7 +464,7 @@ test("PATCH with salePrice, sku and stock stays within the statement budget", as
       productVariantActions.update({ productId: seeded.productId as ProductId, variantId: seeded.variantIds[0] as VariantId, salePrice: 31, sku: `SKU-${randomUUID().slice(0, 8)}`, stock: 8 })));
     expect(result.success, JSON.stringify(result)).toBe(true);
     counts.push(statements.length);
-    expect(statements.length, statements.join("\n---\n")).toBeLessThanOrEqual(20);
+    expect(statements.length, statements.join("\n---\n")).toBeLessThanOrEqual(24); // 20 today + the volume prices of the load and of the reload (21); the tier write of T1 completes the 24 of the design
   }
   expect(counts[0]).toBe(counts[1]);
 });

@@ -1,10 +1,10 @@
 import type { Currency } from "@shared/money";
 import type { ValidationIssue } from "@core/src/features/products/domain/errors";
-import type { OptionId, OptionValueId, Product, ProductOption, VariantId } from "@core/src/features/products/domain/product";
+import type { RawVolumePrice, OptionId, OptionValueId, Product, ProductOption, VariantId } from "@core/src/features/products/domain/product";
 import { parseProductStructure, type RawOption } from "@core/src/features/products/domain/product-structure";
 import { createProductSchema, toValidationIssues, variantPatchSchema } from "@core/src/features/products/domain/validation";
 
-export type RawVariant = Readonly<{ values: readonly string[]; sku?: string | null; salePrice: number; purchasePrice?: number | null; initialStock?: number }>;
+export type RawVariant = Readonly<{ values: readonly string[]; sku?: string | null; salePrice: number; purchasePrice?: number | null; initialStock?: number; volumePrices?: readonly RawVolumePrice[] }>;
 export type RawProduct = Readonly<{ name: string; description?: string | null; currency: Currency; options: readonly RawOption[]; variants: readonly RawVariant[] }>;
 export type ValidVariant = Readonly<{ combination: Readonly<Record<OptionId, OptionValueId>>; sku?: string; salePrice: number; purchasePrice?: number; initialStock: number }>;
 export type ValidProduct = Readonly<{ name: string; description?: string; currency: Currency; options: readonly ProductOption[]; variants: readonly [ValidVariant, ...ValidVariant[]] }>;

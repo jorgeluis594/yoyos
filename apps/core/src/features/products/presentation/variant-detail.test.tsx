@@ -18,8 +18,8 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const [talla, color, l, m, azul] = [1, 2, 3, 4, 5].map(id);
 const variants = (override: Partial<ProductDetailResponse["product"]["variants"][number]> = {}) => [
-  { id: id(60), combination: [{ optionId: talla, valueId: l }, { optionId: color, valueId: azul }], sku: "POLO-L", salePrice: money(42.9), purchasePrice: money(21), qrCode: id(70), status: "active", stock: 6, hasOrders: false, ...override },
-  { id: id(61), combination: [{ optionId: talla, valueId: m }, { optionId: color, valueId: azul }], sku: null, salePrice: money(39.9), purchasePrice: null, qrCode: id(71), status: "active", stock: 0, hasOrders: false },
+  { id: id(60), combination: [{ optionId: talla, valueId: l }, { optionId: color, valueId: azul }], sku: "POLO-L", salePrice: money(42.9), purchasePrice: money(21), volumePrices: [], qrCode: id(70), status: "active", stock: 6, hasOrders: false, ...override },
+  { id: id(61), combination: [{ optionId: talla, valueId: m }, { optionId: color, valueId: azul }], sku: null, salePrice: money(39.9), purchasePrice: null, volumePrices: [], qrCode: id(71), status: "active", stock: 0, hasOrders: false },
 ];
 const product = (override = {}): ProductDetailResponse["product"] => ({
   id: id(50), name: "Polo básico", description: null, hidden: false, photos: [], currency: "PEN", qrCode: id(51), createdAt: "2026-10-26T00:00:00.000Z", updatedAt: "2026-10-26T00:00:00.000Z", structureVersion: 1,

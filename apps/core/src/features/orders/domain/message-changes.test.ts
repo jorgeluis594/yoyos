@@ -53,7 +53,7 @@ const planOf = (input: Parameters<typeof undoPlan>[0]) => {
   if (!plan.success) throw new Error(plan.error.message);
   return plan.data;
 };
-const sellable = (item: OrderItem): SellableVariant => ({ variantId: item.variantId, productName: item.productName, variantAttributes: item.variantAttributes, sku: item.sku, unitPrice: item.unitPrice, available: 5 });
+const sellable = (item: OrderItem): SellableVariant => ({ variantId: item.variantId, productName: item.productName, variantAttributes: item.variantAttributes, sku: item.sku, unitPrice: item.unitPrice, available: 5, volumePrices: [] });
 
 describe("diffMessageChanges", () => {
   test("records one change per line a message touched with the line before and after", () => {

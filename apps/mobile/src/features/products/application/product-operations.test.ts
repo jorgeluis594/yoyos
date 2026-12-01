@@ -40,7 +40,7 @@ const saved: Product = {
 
 test("saving without touching photos omits photoIds", async () => {
   const request = jest.fn().mockResolvedValue(ok({ catalogEmptied: false, product: { ...saved, description: null, hidden: false, photos: [{ id: id(77), url: "https://cdn.example/a.jpg" }], qrCode: id(300), createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
-    variants: [{ id: id(100), combination: [], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, qrCode: id(200), status: "active", stock: 1, hasOrders: false }] },
+    variants: [{ id: id(100), combination: [], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: id(200), status: "active", stock: 1, hasOrders: false }] },
   }));
   const operations = createProductOperations(createProductApi(request, () => 0));
   const result = await operations.saveProduct({ current: saved, name: "Camisa nueva", description: null, photos: { kind: "untouched" }, hidden: false, draft: editorDraftOf(saved) });
@@ -59,7 +59,7 @@ test("the editor draft of a saved product starts without changes", () => {
 });
 
 const detailOf = (hidden: boolean, catalogEmptied: boolean) => ok({ catalogEmptied, product: { ...saved, description: null, hidden, photos: [], qrCode: id(300), createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
-  variants: [{ id: id(100), combination: [], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, qrCode: id(200), status: "active", stock: 1, hasOrders: false }] } });
+  variants: [{ id: id(100), combination: [], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: id(200), status: "active", stock: 1, hasOrders: false }] } });
 
 test("saving a switch turned on sends hidden and omits it once toggled back", async () => {
   const request = jest.fn().mockResolvedValue(detailOf(true, true));

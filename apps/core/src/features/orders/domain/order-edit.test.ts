@@ -32,7 +32,7 @@ const order = (overrides: Partial<OrderAggregate> = {}): OrderAggregate => ({
 const withHome = (overrides: Partial<OrderAggregate> = {}) => order({ delivery: home, deliveryCost: money(10), deliveryCharge: money(10), total: money(308), ...overrides });
 const line = (variantId: VariantId, quantity: number): OrderLineRequest => ({ variantId, quantity: quantity as OrderLineQuantity });
 const keepAll = [line(variantOf(3), 1), line(variantOf(4), 1), line(variantOf(5), 1)];
-const sellable = (n: number, unit: number, name = "Nuevo"): SellableVariant => ({ variantId: variantOf(n), productName: name, variantAttributes: { Talla: "L" }, sku: null, unitPrice: money(unit), available: 5 });
+const sellable = (n: number, unit: number, name = "Nuevo"): SellableVariant => ({ variantId: variantOf(n), productName: name, variantAttributes: { Talla: "L" }, sku: null, unitPrice: money(unit), available: 5, volumePrices: [] });
 let counter = 900;
 const newId = () => id(counter++) as OrderItemId;
 const unwrap = <T, E>(result: { success: true; data: T } | { success: false; error: E }) => { if (!result.success) throw new Error(JSON.stringify(result.error)); return result.data; };

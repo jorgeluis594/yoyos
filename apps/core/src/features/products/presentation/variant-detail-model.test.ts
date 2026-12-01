@@ -6,7 +6,7 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")
 const [talla, color, s, xl, negro, azul] = [1, 2, 3, 4, 5, 6].map(id);
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const variant = (n: number, size: string, tint: string, extra: Partial<ProductDetailResponse["product"]["variants"][number]> = {}) => ({
-  id: id(20 + n), combination: [{ optionId: talla, valueId: size }, { optionId: color, valueId: tint }], sku: null, salePrice: money(10), purchasePrice: null,
+  id: id(20 + n), combination: [{ optionId: talla, valueId: size }, { optionId: color, valueId: tint }], sku: null, salePrice: money(10), purchasePrice: null, volumePrices: [],
   qrCode: id(40 + n), status: "active", stock: 0, hasOrders: false, ...extra,
 });
 const product = (variants = [variant(1, s, negro), variant(2, xl, azul), variant(3, s, azul)]): ProductDetailResponse["product"] => ({

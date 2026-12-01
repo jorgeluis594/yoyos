@@ -4,11 +4,12 @@ import { buildPendingCatalogOrder, type OrderAggregate } from "@core/src/feature
 import type { BuildOrderError, BuildOrderItem, CompanyId, OrderId, OrderItemId } from "@core/src/features/orders/domain/order";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import type { VolumePrice } from "@shared/volume-prices";
 
 export type CartQuantity = number & { readonly __brand: "CartQuantity" };
 export type CartLine = Readonly<{ variantId: VariantId; quantity: CartQuantity }>;
 /** `available` is the stock capped at 99, the cart maximum; the exact quantity is never exposed. */
-export type SellableVariant = Omit<BuildOrderItem, "id" | "quantity"> & Readonly<{ available: number }>;
+export type SellableVariant = Omit<BuildOrderItem, "id" | "quantity"> & Readonly<{ available: number; volumePrices: readonly VolumePrice[] }>;
 export type LineIssue = Readonly<{ variantId: VariantId } & (
   | { reason: "unavailable" }
   | { reason: "sold_out" }

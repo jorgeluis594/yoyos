@@ -120,7 +120,7 @@ async function createInTransaction(input: CreateInput, deps: CreateDependencies)
       ...(variant.sku === undefined ? {} : { sku: variant.sku }),
       salePrice: { amount: variant.salePrice, currency: value.currency },
       ...(variant.purchasePrice === undefined ? {} : { purchasePrice: { amount: variant.purchasePrice, currency: value.currency } }),
-      qrCode: deps.newId(), status: "active", stock: { variantId, quantity: variant.initialStock },
+      volumePrices: [], qrCode: deps.newId(), status: "active", stock: { variantId, quantity: variant.initialStock },
     };
   }) as [ProductVariant, ...ProductVariant[]];
   const product: Product = {

@@ -293,7 +293,7 @@ test("saved review reconstructs current products while preserving missing refere
   const api = createOrderApi(async path => {
     paths.push(path);
     if (path.startsWith("/api/orders/catalog?")) return failed ? err({ code: "NETWORK_ERROR", message: "Offline" }) : ok(unavailable ? [] : [{ id: id(9), name: "Current product", currency: "PEN",
-      variants: [{ id: id(2), attributes: {}, sku: null, price: 12, stock: 0 }] }]);
+      variants: [{ id: id(2), attributes: {}, sku: null, price: 12, stock: 0, volumePrices: [] }] }]);
     return missing();
   });
   const operations = createOrderOperations(api, store);

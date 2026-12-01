@@ -16,7 +16,7 @@ await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { e
 
 const orderId = "00000000-0000-4000-8000-000000001042";
 const variantId = "00000000-0000-4000-8000-000000000003";
-const crown = { id: "00000000-0000-4000-8000-000000000002", name: "Corona de Príncipe", currency: "PEN", variants: [{ id: variantId, sku: null, attributes: {}, price: 25, stock: 12 }] };
+const crown = { id: "00000000-0000-4000-8000-000000000002", name: "Corona de Príncipe", currency: "PEN", variants: [{ id: variantId, sku: null, attributes: {}, price: 25, stock: 12, volumePrices: [] }] };
 let root: Root | undefined;
 let container: HTMLDivElement;
 
