@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
-  chooseChannel, chooseContentType, draftOfDetail, emptyDraft, isDraftDirty, normalizeDuration, normalizeTime, buildRequest, visibleFields,
+  chooseChannel, chooseContentType, draftOfDetail, emptyDraft, isDraftDirty, normalizeDuration, normalizeTime, buildRequest, buildCreateRequest, visibleFields,
   type SocialPublicationDraft,
 } from "@core/src/features/social-publications/presentation/social-publication-draft";
 import type { SocialPublicationDetailWire } from "@core/src/features/social-publications/presentation/schemas";
@@ -10,7 +10,7 @@ const id = "00000000-0000-4000-8000-000000000001";
 const withChoice = (channel: "instagram" | "tiktok" | "facebook", type: "video" | "live" | "story"): SocialPublicationDraft =>
   chooseContentType(chooseChannel(emptyDraft(now), channel), type);
 const requestOf = (draft: SocialPublicationDraft) => {
-  const built = buildRequest(draft, id);
+  const built = buildCreateRequest(draft, id);
   if (!built.success) throw new Error(`draft rejected: ${JSON.stringify(built.error)}`);
   return built.data;
 };
@@ -63,16 +63,16 @@ describe("social publication draft", () => {
   });
 
   test("reports each missing or wrong field with its message key", () => {
-    expect(buildRequest(emptyDraft(now), id)).toEqual({ success: false, error: { channel: "channelRequired", contentType: "typeRequired" } });
+    expect(buildRequest(emptyDraft(now))).toEqual({ success: false, error: { channel: "channelRequired", contentType: "typeRequired" } });
     const wrong = { ...withChoice("tiktok", "live"), day: "", hours: "1,5", viewCount: "1.2k" };
-    expect(buildRequest(wrong, id)).toEqual({ success: false, error: { start: "dateTimeRequired", duration: "durationWhole", viewCount: "countDigits" } });
-    expect(buildRequest({ ...withChoice("tiktok", "live"), hours: "0", minutes: "0" }, id)).toEqual({ success: false, error: { duration: "durationRange" } });
-    expect(buildRequest({ ...withChoice("tiktok", "video"), saveCount: "1,5", shareCount: "1000000000" }, id)).toEqual({ success: false, error: { saveCount: "countWhole", shareCount: "countTooLarge" } });
+    expect(buildRequest(wrong)).toEqual({ success: false, error: { start: "dateTimeRequired", duration: "durationWhole", viewCount: "countDigits" } });
+    expect(buildRequest({ ...withChoice("tiktok", "live"), hours: "0", minutes: "0" })).toEqual({ success: false, error: { duration: "durationRange" } });
+    expect(buildRequest({ ...withChoice("tiktok", "video"), saveCount: "1,5", shareCount: "1000000000" })).toEqual({ success: false, error: { saveCount: "countWhole", shareCount: "countTooLarge" } });
   });
 
   test("rejects a malformed time and a day that is not on the calendar", () => {
-    expect(buildRequest({ ...withChoice("tiktok", "video"), time: "24:00" }, id)).toEqual({ success: false, error: { start: "dateTimeRequired" } });
-    expect(buildRequest({ ...withChoice("tiktok", "video"), day: "2026-02-30" }, id)).toEqual({ success: false, error: { start: "dateTimeRequired" } });
+    expect(buildRequest({ ...withChoice("tiktok", "video"), time: "24:00" })).toEqual({ success: false, error: { start: "dateTimeRequired" } });
+    expect(buildRequest({ ...withChoice("tiktok", "video"), day: "2026-02-30" })).toEqual({ success: false, error: { start: "dateTimeRequired" } });
   });
 
   test("reads a time typed without the colon or the leading zero", () => {
@@ -87,7 +87,7 @@ describe("social publication draft", () => {
 
   test("ignores errors in fields the format hides", () => {
     const hidden = { ...withChoice("instagram", "story"), hours: "abc", saveCount: "x" };
-    expect(buildRequest(hidden, id).success).toBe(true);
+    expect(buildRequest(hidden).success).toBe(true);
   });
 
   test("rewrites minutes above 59 as hours and minutes", () => {

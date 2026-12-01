@@ -2,7 +2,6 @@ import {
   contentTypesByChannel, offeredMetrics, offersContentType, offersDuration, parseTypedCount, parseTypedDuration, socialMetrics, splitDuration,
   type SocialChannel, type SocialContentType, type SocialMetric,
 } from "@shared/social-publications";
-import type { Result } from "@shared/result";
 import { parseWallTime, type WallTime } from "@shared/store-time";
 import type { SocialPublicationDetailWire, SocialPublicationWriteRequest } from "@core/src/features/social-publications/presentation/schemas";
 
@@ -25,6 +24,7 @@ export type SocialPublicationDraft = Readonly<{
 /** Keys under `socialPublications.form` of the message of each wrong field. */
 export type DraftErrorKey =
   | "channelRequired" | "typeRequired" | "dateTimeRequired" | "durationRange" | "durationWhole" | "countWhole" | "countDigits" | "countTooLarge";
+export type BuildResult<Built> = Readonly<{ success: true; data: Built }> | Readonly<{ success: false; error: DraftErrors }>;
 export type DraftErrors = Readonly<Partial<Record<"channel" | "contentType" | "start" | "duration" | SocialMetric, DraftErrorKey>>>;
 
 export const emptyDraft = (now: WallTime): SocialPublicationDraft => ({
@@ -61,7 +61,7 @@ const countErrors = { NOT_WHOLE: "countWhole", NOT_DIGITS: "countDigits", TOO_LA
 const durationErrors = { NOT_WHOLE: "durationWhole", OUT_OF_RANGE: "durationRange" } as const;
 
 /** Only the fields the chosen format offers are read and sent; the rest of the request is `null`. Core validates every rule again. */
-export function buildRequest(draft: SocialPublicationDraft, id: string): Result<SocialPublicationWriteRequest & Readonly<{ id: string }>, DraftErrors> {
+export function buildRequest(draft: SocialPublicationDraft): BuildResult<SocialPublicationWriteRequest> {
   const errors: { -readonly [Key in keyof DraftErrors]: DraftErrors[Key] } = {};
   if (draft.channel === "") errors.channel = "channelRequired";
   if (draft.contentType === "") errors.contentType = "typeRequired";
@@ -82,10 +82,16 @@ export function buildRequest(draft: SocialPublicationDraft, id: string): Result<
   return {
     success: true,
     data: {
-      id, channel: draft.channel, contentType: draft.contentType, startedOn: draft.day, startedTime: draft.time, durationMinutes, ...counts,
+      channel: draft.channel, contentType: draft.contentType, startedOn: draft.day, startedTime: draft.time, durationMinutes, ...counts,
       productIds: draft.products.map((product) => product.id).sort(),
     },
   };
+}
+
+/** The create request: the same body plus the id the create will use, so a repeat of it never saves twice. */
+export function buildCreateRequest(draft: SocialPublicationDraft, id: string): BuildResult<SocialPublicationWriteRequest & Readonly<{ id: string }>> {
+  const built = buildRequest(draft);
+  return built.success ? { success: true, data: { id, ...built.data } } : built;
 }
 
 /** «2000», and «8:05» are read as 20:00 and 08:05 when leaving the field; anything else is left as typed. */
@@ -107,8 +113,8 @@ export function normalizeDuration(draft: SocialPublicationDraft): SocialPublicat
 
 /** Compares what would be sent, so an equal value written differently («1 200», «1200») or a hidden field is not a change. */
 export function isDraftDirty(initial: SocialPublicationDraft, current: SocialPublicationDraft): boolean {
-  const before = buildRequest(initial, "");
-  const after = buildRequest(current, "");
+  const before = buildRequest(initial);
+  const after = buildRequest(current);
   if (before.success && after.success) return JSON.stringify(before.data) !== JSON.stringify(after.data);
   return JSON.stringify(initial) !== JSON.stringify(current);
 }
