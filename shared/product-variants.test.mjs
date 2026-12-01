@@ -6,7 +6,7 @@ import {
   adoptVariant, removeSavedVariant, addCombination, addOption, addValue, applyBulk, buildCreateProductBody, buildSaveProductBody, combinationLabel, copiedStockNotice, createDraft,
   draftFromProduct, hiddenSelectedCount, setValueForExistingVariants, inactiveSourceCount, isChipActive, moveOption, moveValue, orderedRows, removalOf, removeOption, removeRow,
   removeValue, renameOption, renameValue, rowLabel, setRow, toggleAll, toggleChip, uncreatedCombinations, uncreatedCount, undoRemoveRow,
-  undoRemoveValue, variantCounter,
+  undoRemoveValue, variantCounter, salePriceConflicts, clearOptions,
 } from "./product-variants.ts";
 
 const options = [
@@ -27,7 +27,7 @@ test("combinationLabel is empty for a product without options and skips unknown 
 
 // Fixtures. Ids are real UUIDs because the bodies are parsed with the request schemas.
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const base = { sku: null, salePrice: 39.9, purchasePrice: 20, stock: 4 };
+const base = { sku: null, salePrice: 39.9, purchasePrice: 20, stock: 4, volumePrices: [] };
 const optionSpec = (n, name, values) => ({ id: uuid(n * 100), name, values: values.map((valueName, index) => ({ id: uuid(n * 100 + index + 1), name: valueName })) });
 const must = (edit) => {
   assert.equal(edit.success, true, JSON.stringify(edit));
@@ -53,6 +53,7 @@ function savedProduct(optionList, variants, overrides = {}) {
       combination: optionList.map((option) => ({ optionId: option.id, valueId: valueId(option.name, entry.values[optionList.indexOf(option)]) })),
       sku: null, salePrice: money(entry.price ?? 30), purchasePrice: money(15), qrCode: uuid(6000 + index), status: entry.status ?? "active",
       stock: entry.stock ?? 0, hasOrders: entry.hasOrders ?? false,
+      volumePrices: (entry.tiers ?? []).map(([minQuantity, amount]) => ({ minQuantity, unitPrice: money(amount) })),
     })),
     ...overrides,
   };
@@ -514,4 +515,90 @@ test("removing the last variant of a value drops that saved value", () => {
   const draft = draftFromProduct(product);
   const next = removeSavedVariant(draft, draft.rows[0].id);
   assert.deepEqual(next.options[0].values.map((value) => value.name), ["M"]);
+});
+
+// Volume prices
+const tier = (minQuantity, unitPrice) => ({ minQuantity, unitPrice });
+const tiered = { sku: null, salePrice: 10, purchasePrice: 5, stock: 0, volumePrices: [tier(10, 8)] };
+
+test("combinations generated on create copy the base volume prices with the sale price", () => {
+  let draft = must(addOption(createDraft(tiered), optionSpec(1, "Talla", ["S", "M", "L"])));
+  assert.deepEqual(draft.rows.map((row) => row.volumePrices), [[tier(10, 8)], [tier(10, 8)], [tier(10, 8)]]);
+  draft = must(addOption(draft, optionSpec(2, "Color", ["Negro", "Azul"])));
+  assert.equal(draft.rows.length, 6);
+  assert.ok(draft.rows.every((row) => row.volumePrices.length === 1 && row.volumePrices[0].unitPrice === 8));
+  const body = buildCreateProductBody(draft, { id: uuid(9), name: "Polo", description: null, photos: { kind: "unchanged" }, currency: "PEN", hidden: false });
+  assert.ok(body.variants.every((variant) => variant.volumePrices?.[0].unitPrice === 8));
+  assert.equal(createProductRequestSchema.safeParse(body).success, true);
+});
+
+test("a combination created by adding a value copies the volume prices of the variant it takes its prices from", () => {
+  const { talla, color } = polo();
+  const product = savedProduct([talla, color], [
+    { values: ["S", "Negro"], price: 10, tiers: [[10, 8]] }, { values: ["S", "Azul"], price: 12, tiers: [[5, 9], [20, 7]] },
+    { values: ["M", "Negro"], price: 10, tiers: [[10, 8]] }, { values: ["M", "Azul"], price: 12, tiers: [[5, 9], [20, 7]] },
+  ]);
+  let draft = draftFromProduct(product);
+  const xl = { id: uuid(777), name: "XL" };
+  draft = must(addValue(draft, talla.id, xl));
+  assert.deepEqual(rowOf(draft, "XL / Negro").volumePrices, [tier(10, 8)]);
+  assert.deepEqual(rowOf(draft, "XL / Azul").volumePrices, [tier(5, 9), tier(20, 7)]);
+  assert.equal(rowOf(draft, "XL / Azul").salePrice, 12);
+  const body = buildSaveProductBody(draft, { name: "Polo", description: null, photos: { kind: "unchanged" }, structureVersion: 3, visibility: visibilityToSave({ hidden: false }, false) });
+  assert.deepEqual(body.newVariants.map((variant) => variant.volumePrices), [[tier(10, 8)], [tier(5, 9), tier(20, 7)]]);
+});
+
+test("Quitar opciones restores the volume prices typed before adding options", () => {
+  const draft = must(addOption(createDraft(tiered), optionSpec(1, "Talla", ["S", "M"])));
+  const back = clearOptions(setRow(draft, draft.rows[0].ref, { volumePrices: [] }));
+  assert.deepEqual(back.base.volumePrices, [tier(10, 8)]);
+  assert.equal(back.rows.length, 0);
+});
+
+test("existing variants keep their volume prices when an option is added, renamed or reordered", () => {
+  const { talla } = polo();
+  const product = savedProduct([talla], [{ values: ["S"], price: 10, tiers: [[10, 8]] }, { values: ["M"], price: 10, tiers: [[3, 9]] }]);
+  let draft = draftFromProduct(product);
+  draft = must(addOption(draft, optionSpec(5, "Color", ["Negro", "Azul"])));
+  draft = renameOption(draft, talla.id, "Tamaño");
+  draft = moveOption(draft, talla.id, 1);
+  const saved = draft.rows.filter((row) => row.id !== null);
+  assert.deepEqual(saved.map((row) => row.volumePrices), [[tier(10, 8)], [tier(3, 9)]]);
+  assert.deepEqual(draft.rows.filter((row) => row.id === null).map((row) => row.volumePrices), [[tier(10, 8)], [tier(3, 9)]]);
+});
+
+test("the save request sends volumePrices only for rows whose tiers changed", () => {
+  const product = fullPolo({ "S / Negro": { price: 10, tiers: [[10, 8]] }, "S / Azul": { price: 10, tiers: [[10, 8]] } });
+  let draft = draftFromProduct(product);
+  const meta = { name: "Polo", description: null, photos: { kind: "unchanged" }, structureVersion: 3, visibility: visibilityToSave({ hidden: false }, false) };
+  assert.deepEqual(buildSaveProductBody(draft, meta).variants, []);
+  const [first, second] = draft.rows;
+  draft = setRow(draft, first.ref, { salePrice: 11 });
+  draft = setRow(draft, second.ref, { volumePrices: [tier(10, 8), tier(50, 6)] });
+  const body = buildSaveProductBody(draft, meta);
+  assert.equal("volumePrices" in body.variants[0], false);
+  assert.deepEqual(body.variants[1].volumePrices, [tier(10, 8), tier(50, 6)]);
+  draft = setRow(draft, second.ref, { volumePrices: [] });
+  assert.deepEqual(buildSaveProductBody(draft, meta).variants[0].volumePrices, undefined);
+  assert.deepEqual(buildSaveProductBody(draft, meta).variants[1].volumePrices, []);
+  assert.equal(saveProductRequestSchema.safeParse(buildSaveProductBody(draft, meta)).success, true);
+});
+
+test("adopting a variant answer keeps the answered tiers as original", () => {
+  const product = fullPolo({ "S / Negro": { price: 10, tiers: [[10, 8]] } });
+  let draft = draftFromProduct(product);
+  draft = setRow(draft, draft.rows[0].ref, { volumePrices: [tier(10, 7)] });
+  const answered = { ...product, variants: product.variants.map((variant, index) => index === 0 ? { ...variant, volumePrices: [tier(10, 7)].map((entry) => ({ minQuantity: entry.minQuantity, unitPrice: money(entry.unitPrice) })) } : variant) };
+  const next = adoptVariant(draft, answered, draft.rows[0].id);
+  assert.deepEqual(next.rows[0].original.volumePrices, [tier(10, 7)]);
+  assert.deepEqual(buildSaveProductBody(next, { name: "P", description: null, photos: { kind: "unchanged" }, structureVersion: 3, visibility: visibilityToSave({ hidden: false }, false) }).variants, []);
+});
+
+test("salePriceConflicts lists the rows whose pending sale price is not above their first tier", () => {
+  let draft = must(addOption(createDraft(tiered), optionSpec(1, "Talla", ["S", "M", "L"])));
+  draft = setRow(draft, draft.rows[0].ref, { salePrice: 8 });
+  draft = setRow(draft, draft.rows[1].ref, { salePrice: 7 });
+  draft = dropRow(draft, draft.rows[1].ref);
+  assert.deepEqual(salePriceConflicts(draft).map((row) => row.ref), [draft.rows[0].ref]);
+  assert.deepEqual(salePriceConflicts(createDraft({ ...tiered, salePrice: 8 })), []);
 });

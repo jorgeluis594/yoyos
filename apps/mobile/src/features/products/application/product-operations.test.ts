@@ -7,7 +7,7 @@ import type { Product, ProductId } from "@mobile/features/products/domain/produc
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const productId = id(900) as ProductId;
-const base = { sku: "BASE-1", salePrice: 39.9, purchasePrice: 20, stock: 4 };
+const base = { sku: "BASE-1", salePrice: 39.9, purchasePrice: 20, stock: 4, volumePrices: [] };
 const must = <T,>(edit: { success: true; data: T } | { success: false; error: { code: string } }) => { if (!edit.success) throw new Error(edit.error.code); return edit.data; };
 
 test("creating a product without options sends its single variant from the base values", async () => {

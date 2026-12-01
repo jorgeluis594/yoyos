@@ -29,7 +29,7 @@ export type ProductFormSubmission = Readonly<{ values: ProductFormValues; photos
 const noFeedback: SaveFeedback = { errors: {}, issues: [] };
 const noTargets: FeedbackTargets = { rows: {}, cells: {}, options: {}, values: {}, blockedValues: new Set() };
 const noPhotos: readonly SavedPhoto[] = [];
-const emptyDraft = createDraft({ sku: null, salePrice: 0, purchasePrice: null, stock: 0 });
+const emptyDraft = createDraft({ sku: null, salePrice: 0, purchasePrice: null, stock: 0, volumePrices: [] });
 const amount = (text: string): number | null => text.trim() === "" ? null : Number(text);
 
 /** The form's own fields for a product without options go into the draft: the base of a new product, the single row of a saved one. */
@@ -37,7 +37,7 @@ export function syncValues(draft: EditorDraft, values: ProductFormValues): Edito
   const sku = values.sku.trim() === "" ? null : values.sku;
   const salePrice = Number(values.salePrice) || 0;
   const purchasePrice = amount(values.purchasePrice);
-  if (!draft.saved) return { ...draft, base: { sku, salePrice, purchasePrice, stock: Number(values.initialStock) || 0 } };
+  if (!draft.saved) return { ...draft, base: { sku, salePrice, purchasePrice, stock: Number(values.initialStock) || 0, volumePrices: draft.base.volumePrices } };
   const stock = values.initialStock.trim() === "" ? undefined : Number(values.initialStock);
   return draft.options.length === 0 && draft.rows[0] ? setRow(draft, draft.rows[0].ref, { sku, salePrice, purchasePrice, ...stock === undefined ? {} : { stock } }) : draft;
 }

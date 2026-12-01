@@ -24,7 +24,7 @@ function Seed({ draft, children }: { draft: EditorDraft; children: ReactNode }) 
 const renderOptions = (draft: EditorDraft) => render(<ProductEditorProvider><Seed draft={draft}><OptionsScreen /></Seed></ProductEditorProvider>);
 const must = (edit: ReturnType<typeof addOption>) => { if (!edit.success) throw new Error(edit.error.code); return edit.data; };
 const values = (prefix: number, names: string[]) => names.map((name, index) => ({ id: id(prefix + index), name }));
-const base = { sku: null, salePrice: 10, purchasePrice: null, stock: 0 };
+const base = { sku: null, salePrice: 10, purchasePrice: null, stock: 0, volumePrices: [] };
 const tallaColor = () => {
   const talla = must(addOption(createDraft(base), { id: id(1), name: "Talla", values: values(10, ["S", "M", "L"]) }));
   return must(addOption(talla, { id: id(2), name: "Color", values: values(20, ["Negro", "Azul"]) }));
@@ -104,7 +104,7 @@ test("the third option replaces the add button with the maximum notice", () => {
 });
 
 test("a saved product asks which value its current variants receive for a new option", () => {
-  const saved: EditorDraft = { ...tallaColor(), saved: true, rows: tallaColor().rows.map((row, index) => ({ ...row, id: id(100 + index), original: { sku: null, salePrice: 10, purchasePrice: null, stock: row.stock } })) };
+  const saved: EditorDraft = { ...tallaColor(), saved: true, rows: tallaColor().rows.map((row, index) => ({ ...row, id: id(100 + index), original: { sku: null, salePrice: 10, purchasePrice: null, stock: row.stock, volumePrices: [] } })) };
   renderOptions({ ...saved, options: saved.options.map((option) => ({ ...option, saved: true, values: option.values.map((value) => ({ ...value, saved: true })) })) });
   fireEvent.press(screen.getByRole("button", { name: "Agregar otra opción" }));
   fireEvent.changeText(screen.getByLabelText("Nombre de la opción"), "Manga");

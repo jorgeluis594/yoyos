@@ -12,7 +12,7 @@ const must = <T>(result: { success: true; data: T } | { success: false; error: {
 const poloDraft = (): EditorDraft => {
   const talla = { id: id(), name: "Talla", values: ["S", "M"].map((name) => ({ id: id(), name })) };
   const color = { id: id(), name: "Color", values: ["Negro", "Azul"].map((name) => ({ id: id(), name })) };
-  return must(addOption(must(addOption(createDraft({ sku: null, salePrice: 39.9, purchasePrice: null, stock: 4 }), talla)), color));
+  return must(addOption(must(addOption(createDraft({ sku: null, salePrice: 39.9, purchasePrice: null, stock: 4, volumePrices: [] }), talla)), color));
 };
 
 test("marks the new rows and totals the stock of the rows that remain", () => {
@@ -52,8 +52,8 @@ test("a saved variant refused for orders blocks the value that was marked", () =
 });
 
 test("a rejection on a product without options has no row to mark", () => {
-  const draft = createDraft({ sku: null, salePrice: 10, purchasePrice: null, stock: 0 });
-  const saved: EditorDraft = { ...draft, saved: true, rows: [{ ref: "v", id: id(), combination: {}, sku: "A", salePrice: 10, purchasePrice: null, stock: 0, status: "active", hasOrders: false, marked: false, copiedFromInactive: false, original: null }] };
+  const draft = createDraft({ sku: null, salePrice: 10, purchasePrice: null, stock: 0, volumePrices: [] });
+  const saved: EditorDraft = { ...draft, saved: true, rows: [{ ref: "v", id: id(), combination: {}, sku: "A", salePrice: 10, purchasePrice: null, stock: 0, volumePrices: [], status: "active", hasOrders: false, marked: false, copiedFromInactive: false, original: null }] };
   const targets = feedbackTargets(saved, [{ scope: "variant", variantId: saved.rows[0].id as string, field: "sku", reason: "DUPLICATE_SKU", message: "SKU en uso por otra variante" }]);
   expect(targets.rows).toEqual({});
 });
