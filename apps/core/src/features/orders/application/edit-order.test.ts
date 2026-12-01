@@ -266,3 +266,41 @@ test("refuses a request without parts and a missing or foreign order", async () 
   const stored = order();
   expect(await editOrder(request(stored, { customer: { value: null } }), access, deps)).toMatchObject({ success: false, error: { code: "ORDER_NOT_FOUND" } });
 });
+
+const lock = { receiptId: id(70), status: "issued" } as const;
+
+test("refuses an items edit of an order with a live receipt with ORDER_HAS_RECEIPT", async () => {
+  const stored = withHome({ receiptLock: lock });
+  const { deps, writes } = dependencies({ current: stored });
+  expect(await editOrder(request(stored, { items: { lines: deadpoolTwo } }), access, deps)).toMatchObject({ success: false, error: { code: "ORDER_HAS_RECEIPT" } });
+  expect(writes).toEqual([]);
+});
+
+test("refuses a delivery replacement of an order with a live receipt", async () => {
+  const stored = withHome({ receiptLock: lock });
+  const { deps, writes, resolveRatedDelivery } = dependencies({ current: stored });
+  expect(await editOrder(request(stored, { delivery: { change: replaceEdit() } }), access, deps)).toMatchObject({ success: false, error: { code: "ORDER_HAS_RECEIPT" } });
+  expect(writes).toEqual([]);
+  expect(resolveRatedDelivery).not.toHaveBeenCalled();
+});
+
+test("accepts a recipient and address amendment of an order with a live receipt", async () => {
+  const stored = withHome({ receiptLock: lock });
+  const { deps, writes } = dependencies({ current: stored });
+  const result = await editOrder(request(stored, { customer: { value: { name: "Marta", phone: "+51999000111" } }, delivery: { change: amendEdit } }), access, deps);
+  expect(result).toMatchObject({ success: true, data: { applied: ["customer", "delivery"], order: { receiptLock: lock, deliveryCharge: money(10), delivery: { recipient: { name: "Ana Pérez" } } } } });
+  expect(writes).toEqual(["customer", "delivery"]);
+});
+
+test("a replayed items edit of an order with a live receipt succeeds because the applied part is dropped first", async () => {
+  const stored = withHome({ receiptLock: lock });
+  const { deps, writes } = dependencies({ current: stored });
+  expect(await editOrder(request(stored, { items: { lines: lines(line(3, 1), line(4, 1), line(5, 1)) } }), access, deps)).toMatchObject({ success: true, data: { applied: [] } });
+  expect(writes).toEqual([]);
+});
+
+test("an order with a live receipt answers ORDER_CANCELLED to an items edit once cancelled", async () => {
+  const stored = withHome({ receiptLock: lock, cancelled: true, cancelledAt: new Date("2026-10-01") });
+  const { deps } = dependencies({ current: stored });
+  expect(await editOrder(request(stored, { items: { lines: deadpoolTwo } }), access, deps)).toMatchObject({ success: false, error: { code: "ORDER_CANCELLED" } });
+});

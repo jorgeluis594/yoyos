@@ -114,3 +114,10 @@ test("publishes nothing for a delivery-only edit of a deducted order and describ
   expect(deps.publishStockEvent).not.toHaveBeenCalled();
   expect(result).toMatchObject({ success: true, data: { outcome: null } });
 });
+
+test("refuses to plan an items edit of an order with a live receipt with ORDER_HAS_RECEIPT", async () => {
+  const frozen = order([item(3, 1)], { receiptLock: { receiptId: id(70), status: "issued" } });
+  const deps = planDeps();
+  expect(await planItemsEdit(frozen, [line(3, 2)], deps)).toMatchObject({ success: false, error: { code: "ORDER_HAS_RECEIPT" } });
+  expect(deps.findSellableVariants).not.toHaveBeenCalled();
+});

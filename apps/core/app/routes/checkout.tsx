@@ -190,17 +190,18 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
     const result = await orders.confirmCheckoutDelivery({ buyer: buyer.data, expectedTotal: parsed.data.expectedTotal, delivery }, access);
     if (result.success) return redirect(`/checkout/${access.orderId}`, { headers: privacyHeaders });
     if (result.error.code === "CHECKOUT_UNAVAILABLE") return response({ checkout: null, message: unavailable, unavailable: true }, 404);
-    if (result.error.code === "TOTAL_CHANGED" || result.error.code === "ORDER_CANCELLED") {
+    if (result.error.code === "TOTAL_CHANGED" || result.error.code === "ORDER_CANCELLED" || result.error.code === "ORDER_HAS_RECEIPT") {
       const latest = await orders.getCheckout(access);
       if (!latest.success) {
         const missing = latest.error.code === "CHECKOUT_UNAVAILABLE";
         bindRequestOperation({ operation: "confirm_checkout", outcome: missing ? "unavailable" : "technical_failure" });
         return response({ checkout: null, message: missing ? unavailable : retry, unavailable: missing }, missing ? 404 : 503);
       }
-      bindRequestOperation({ operation: "confirm_checkout", outcome: result.error.code === "TOTAL_CHANGED" ? "total_changed" : "cancelled" });
+      bindRequestOperation({ operation: "confirm_checkout", outcome: result.error.code === "TOTAL_CHANGED" ? "total_changed" : result.error.code === "ORDER_HAS_RECEIPT" ? "invalid_input" : "cancelled" });
       return response({ checkout: serialize(latest.data), code: result.error.code,
         ...("currentPrice" in result.error ? { currentPrice: result.error.currentPrice } : {}), message: result.error.code === "TOTAL_CHANGED"
-        ? "El total cambió. Revisa el nuevo importe y vuelve a confirmar." : null }, 409);
+        ? "El total cambió. Revisa el nuevo importe y vuelve a confirmar."
+        : result.error.code === "ORDER_HAS_RECEIPT" ? "La entrega de este pedido ya no se puede cambiar." : null }, 409);
     }
     if (["RATE_UNAVAILABLE", "INVALID_DELIVERY_RATE", "INVALID_DISTRICT", "DELIVERY_METHOD_DISABLED", "INVALID_CHECKOUT", "INVALID_ORDER", "DELIVERY_LOCKED"].includes(result.error.code))
       return response({ checkout: null, code: result.error.code, message: "Revisa la entrega y vuelve a confirmar." }, 422);
