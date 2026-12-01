@@ -10,7 +10,7 @@ import { findOrderAggregate, findOrderForUpdate, saveDelivery, saveItemChanges, 
 import { orderRevisions } from "@core/src/features/orders/domain/order-revisions";
 import { orderStateMachine, parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import type { DeliveryEdit, OrderLineQuantity, OrderLineRequest, OrderPart } from "@core/src/features/orders/domain/order-edit";
-import { findSellableVariants, findVariantStock } from "@core/src/features/products";
+import { findSellableVariants, findVariantPricing, findVariantStock } from "@core/src/features/products";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import { prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
@@ -445,6 +445,7 @@ test("answers VARIANT_NOT_FOUND when a new variant is deleted between the lookup
         await prisma.productVariant.delete({ where: { id: variantId } });
         return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message });
       },
+      findVariantPricing: async (ids) => { const found = await findVariantPricing(ids); return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message }); },
       resolveRatedDelivery: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "unused" }),
       saveItemChanges, saveOrderCustomer, saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
       publishStockIncreased: (variantIds) => publishStockEvent("product_stock_increased", { companyId: s.companyId, variantIds }),
@@ -543,6 +544,7 @@ test("rolls back items and customer when the transaction ends during stock deduc
     const { revisions } = await s.load(id);
     const deps: EditOrderDependencies = { transaction: (_companyId, work) => withinTransaction(work), findOrderForUpdate: (orderId, companyId) => findOrderForUpdate(orderId, companyId, "edit_order"),
       findSellableVariants: async (ids) => { const found = await findSellableVariants(ids); return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message }); },
+      findVariantPricing: async (ids) => { const found = await findVariantPricing(ids); return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message }); },
       resolveRatedDelivery: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "unused" }),
       saveItemChanges, saveOrderCustomer, saveDelivery,
       publishStockEvent: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "closed", transactionEnding: true as const }),

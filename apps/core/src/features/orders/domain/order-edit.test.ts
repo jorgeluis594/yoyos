@@ -151,13 +151,13 @@ describe("planItems and applyItems", () => {
 
   test("asks to look up only new and raised variants", () => {
     const lines = [line(variantOf(3), 1), line(variantOf(4), 1), line(variantOf(5), 3), line(variantOf(7), 1)];
-    expect(unwrap(orderEdit.planItems(order(), lines))).toEqual({ lookup: [variantOf(5), variantOf(7)] });
-    expect(unwrap(orderEdit.planItems(order(), [line(variantOf(3), 1)]))).toEqual({ lookup: [] });
+    expect(unwrap(orderEdit.planItems(order(), lines))).toEqual({ lookup: [variantOf(5), variantOf(7)], repriced: [] });
+    expect(unwrap(orderEdit.planItems(order(), [line(variantOf(3), 1)]))).toEqual({ lookup: [], repriced: [] });
   });
 
   test("raising Deadpool M from 1 to 2 gives an items total of 418.00 and keeps S/ 89.00 on the Traje lines", () => {
     const catalog = [{ ...sellable(5, 130, "Deadpool"), variantAttributes: { Talla: "M" } }, sellable(3, 95, "Traje"), sellable(4, 95, "Traje")];
-    const result = unwrap(orderEdit.applyItems(order(), [line(variantOf(3), 1), line(variantOf(4), 1), line(variantOf(5), 2)], catalog, newId));
+    const result = unwrap(orderEdit.applyItems(order(), [line(variantOf(3), 1), line(variantOf(4), 1), line(variantOf(5), 2)], catalog, new Map(), newId));
     expect(result.order.itemsTotal).toEqual(money(418));
     expect(result.order.total).toEqual(money(418));
     expect(result.order.items.filter((entry) => entry.productName === "Traje").map((entry) => entry.unitPrice)).toEqual([money(89), money(89)]);
@@ -168,24 +168,24 @@ describe("planItems and applyItems", () => {
   test("keeps the copied price, name and mentioned price of a kept line whose quantity changes", () => {
     const mentioned = { amount: money(70), units: 1 };
     const base = order({ items: [{ ...traje(3, "S"), mentionedPrice: mentioned }, traje(4, "M")] as never, itemsTotal: money(178), total: money(178) });
-    const result = unwrap(orderEdit.applyItems(base, [line(variantOf(3), 1), line(variantOf(4), 3)], [sellable(4, 95)], newId));
+    const result = unwrap(orderEdit.applyItems(base, [line(variantOf(3), 1), line(variantOf(4), 3)], [sellable(4, 95)], new Map(), newId));
     expect(result.order.items[1]).toMatchObject({ id: id(4), productName: "Traje", variantAttributes: { Talla: "M" }, sku: "SKU-4", unitPrice: money(89), quantity: 3, subtotal: money(267) });
     expect(result.order.items[0]!.mentionedPrice).toEqual(mentioned);
   });
 
   test("lowering a line never needs the catalog", () => {
-    const result = unwrap(orderEdit.applyItems(order({ items: [traje(3, "S"), item(4, "Traje", { Talla: "M" }, 3, 89)] as never }), [line(variantOf(3), 1), line(variantOf(4), 1)], [], newId));
+    const result = unwrap(orderEdit.applyItems(order({ items: [traje(3, "S"), item(4, "Traje", { Talla: "M" }, 3, 89)] as never }), [line(variantOf(3), 1), line(variantOf(4), 1)], [], new Map(), newId));
     expect(result.changes.updated).toEqual([expect.objectContaining({ id: id(4), quantity: 1, subtotal: money(89) })]);
   });
 
   test("keeps the item id of a variant removed and added back in the same request", () => {
-    const result = unwrap(orderEdit.applyItems(order(), keepAll, [], newId));
+    const result = unwrap(orderEdit.applyItems(order(), keepAll, [], new Map(), newId));
     expect(result.order.items.map((entry) => entry.id)).toEqual([id(3), id(4), id(5)]);
     expect(result.changes).toEqual({ added: [], updated: [], removedItemIds: [] });
   });
 
   test("prices a new line with the current catalog price", () => {
-    const result = unwrap(orderEdit.applyItems(order(), [...keepAll, line(variantOf(7), 2)], [sellable(7, 95)], () => id(700) as OrderItemId));
+    const result = unwrap(orderEdit.applyItems(order(), [...keepAll, line(variantOf(7), 2)], [sellable(7, 95)], new Map(), () => id(700) as OrderItemId));
     const added = result.order.items.find((entry) => entry.variantId === variantOf(7));
     expect(added).toMatchObject({ id: id(700), productName: "Nuevo", unitPrice: money(95), quantity: 2, subtotal: money(190), mentionedPrice: null });
     expect(result.changes.added).toEqual([added]);
@@ -193,35 +193,87 @@ describe("planItems and applyItems", () => {
   });
 
   test("reports removed items and refuses removing every kept line without a replacement", () => {
-    const result = unwrap(orderEdit.applyItems(order(), [line(variantOf(3), 1)], [], newId));
+    const result = unwrap(orderEdit.applyItems(order(), [line(variantOf(3), 1)], [], new Map(), newId));
     expect(result.changes.removedItemIds).toEqual([id(4), id(5)]);
     expect(result.order.items).toHaveLength(1);
-    expect(orderEdit.applyItems(order(), [], [], newId)).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
+    expect(orderEdit.applyItems(order(), [], [], new Map(), newId)).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
   });
 
   test("allows lowering a line whose variant is no longer sellable", () => {
-    const result = orderEdit.applyItems(order({ items: [traje(3, "S"), item(4, "Traje", { Talla: "M" }, 2, 89)] as never }), [line(variantOf(3), 1), line(variantOf(4), 1)], [], newId);
+    const result = orderEdit.applyItems(order({ items: [traje(3, "S"), item(4, "Traje", { Talla: "M" }, 2, 89)] as never }), [line(variantOf(3), 1), line(variantOf(4), 1)], [], new Map(), newId);
     expect(result).toMatchObject({ success: true });
   });
 
   test("refuses raising a line whose variant is no longer sellable with its variantId", () => {
-    expect(orderEdit.applyItems(order(), [line(variantOf(3), 1), line(variantOf(4), 5)], [], newId))
+    expect(orderEdit.applyItems(order(), [line(variantOf(3), 1), line(variantOf(4), 5)], [], new Map(), newId))
       .toMatchObject({ success: false, error: { code: "VARIANT_NOT_FOUND", variantId: variantOf(4) } });
   });
 
   test("refuses a new variant that is missing, naming the first one in request order", () => {
-    expect(orderEdit.applyItems(order(), [...keepAll, line(variantOf(8), 1), line(variantOf(7), 1)], [sellable(7, 10)], newId))
+    expect(orderEdit.applyItems(order(), [...keepAll, line(variantOf(8), 1), line(variantOf(7), 1)], [sellable(7, 10)], new Map(), newId))
       .toMatchObject({ success: false, error: { code: "VARIANT_NOT_FOUND", variantId: variantOf(8) } });
   });
 
   test("recalculates items total and total keeping the delivery charge", () => {
-    const result = unwrap(orderEdit.applyItems(withHome(), [line(variantOf(3), 2), line(variantOf(4), 1), line(variantOf(5), 1)], [sellable(3, 95)], newId));
+    const result = unwrap(orderEdit.applyItems(withHome(), [line(variantOf(3), 2), line(variantOf(4), 1), line(variantOf(5), 1)], [sellable(3, 95)], new Map(), newId));
     expect(result.order).toMatchObject({ itemsTotal: money(387), deliveryCharge: money(10), deliveryCost: money(10), total: money(397) });
   });
 
   test("refuses a new variant in another currency", () => {
     const usd = { ...sellable(7, 10), unitPrice: { amount: 10, currency: "USD" as const } };
-    expect(orderEdit.applyItems(order(), [...keepAll, line(variantOf(7), 1)], [usd], newId)).toMatchObject({ success: false, error: { code: "CURRENCY_MISMATCH" } });
+    expect(orderEdit.applyItems(order(), [...keepAll, line(variantOf(7), 1)], [usd], new Map(), newId)).toMatchObject({ success: false, error: { code: "CURRENCY_MISMATCH" } });
+  });
+});
+
+describe("volume prices", () => {
+  const tiers = (...rows: readonly [number, number][]) => rows.map(([minQuantity, unit]) => ({ minQuantity, unitPrice: money(unit) }));
+  const tiered = (n: number, unit: number, volumePrices: ReturnType<typeof tiers>): SellableVariant => ({ ...sellable(n, unit), volumePrices });
+  const pricingOf = (unit: number, volumePrices: ReturnType<typeof tiers>) => ({ salePrice: money(unit), volumePrices });
+  const sold = (quantity: number, unit: number) => order({ items: [traje(3, "S"), item(4, "Traje", { Talla: "M" }, quantity, unit)] as never, itemsTotal: money(89 + unit * quantity), total: money(89 + unit * quantity) });
+
+  test("plans the lowered kept lines for pricing and the new and raised ones as sellable", () => {
+    const base = sold(12, 8);
+    const plan = unwrap(orderEdit.planItems(base, [line(variantOf(3), 2), line(variantOf(4), 5), line(variantOf(7), 1)]));
+    expect(plan).toEqual({ lookup: [variantOf(3), variantOf(7)], repriced: [variantOf(4)] });
+  });
+
+  test("a kept line raised from 3 to 12 takes the tier price", () => {
+    const base = order({ items: [item(4, "Traje", { Talla: "M" }, 3, 10)] as never, itemsTotal: money(30), total: money(30) });
+    const result = unwrap(orderEdit.applyItems(base, [line(variantOf(4), 12)], [tiered(4, 10, tiers([10, 8]))], new Map(), newId));
+    expect(result.order.items[0]).toMatchObject({ quantity: 12, unitPrice: money(8), subtotal: money(96) });
+    expect(result.order.itemsTotal).toEqual(money(96));
+    expect(result.changes.updated).toEqual([expect.objectContaining({ id: id(4), unitPrice: money(8) })]);
+    expect(result.repricedLines).toBe(1);
+  });
+
+  test("a new line of 12 takes the tier price", () => {
+    const result = unwrap(orderEdit.applyItems(order(), [...keepAll, line(variantOf(7), 12)], [tiered(7, 10, tiers([10, 8]))], new Map(), newId));
+    expect(result.order.items.find((entry) => entry.variantId === variantOf(7))).toMatchObject({ unitPrice: money(8), subtotal: money(96) });
+    expect(result.repricedLines).toBe(1);
+  });
+
+  test("a kept line lowered from 12 to 5 of an inactive variant with tiers takes the sale price", () => {
+    const pricing = new Map([[variantOf(4), pricingOf(10, tiers([10, 8]))]]);
+    const result = unwrap(orderEdit.applyItems(sold(12, 8), [line(variantOf(3), 1), line(variantOf(4), 5)], [], pricing, newId));
+    expect(result.order.items[1]).toMatchObject({ quantity: 5, unitPrice: money(10), subtotal: money(50) });
+    expect(result.repricedLines).toBe(0);
+  });
+
+  test("a kept line whose quantity does not change keeps its stored price after the tiers changed", () => {
+    const result = unwrap(orderEdit.applyItems(sold(12, 8), [line(variantOf(3), 1), line(variantOf(4), 12)], [tiered(4, 11, tiers([10, 7]))], new Map(), newId));
+    expect(result.order.items[1]).toMatchObject({ unitPrice: money(8), subtotal: money(96) });
+    expect(result.changes.updated).toEqual([]);
+  });
+
+  test("a kept line of a variant without tiers keeps 10.00 when raised although the sale price is now 11.00", () => {
+    const base = order({ items: [item(4, "Traje", { Talla: "M" }, 3, 10)] as never, itemsTotal: money(30), total: money(30) });
+    const result = unwrap(orderEdit.applyItems(base, [line(variantOf(4), 12)], [sellable(4, 11)], new Map(), newId));
+    expect(result.order.items[0]).toMatchObject({ unitPrice: money(10), subtotal: money(120) });
+  });
+
+  test("a lowered kept line without a pricing entry keeps its stored price", () => {
+    const result = unwrap(orderEdit.applyItems(sold(12, 8), [line(variantOf(3), 1), line(variantOf(4), 5)], [], new Map(), newId));
+    expect(result.order.items[1]).toMatchObject({ unitPrice: money(8), subtotal: money(40) });
   });
 });
 
