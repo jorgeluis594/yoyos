@@ -128,6 +128,7 @@ model Company {
   productPhotos ProductPhoto[]
   productOptionValues ProductOptionValue[]
   productVariantOptionValues ProductVariantOptionValue[]
+  productVariantVolumePrices ProductVariantVolumePrice[]
   orders Order[]
   assistantConnections AssistantConnection[]
   customers Customer[]
@@ -439,11 +440,25 @@ model ProductVariant {
   stock ProductStock?
   orderItems OrderItem[]
   optionValues ProductVariantOptionValue[]
+  volumePrices ProductVariantVolumePrice[]
 
   @@unique([companyId, id])
   @@unique([companyId, productId, id])
   @@unique([companyId, productId, combinationKey])
   @@index([sku(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+model ProductVariantVolumePrice {
+  companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company Company @relation(fields: [companyId], references: [id])
+  productId String @db.Uuid
+  variantId String @db.Uuid
+  variant ProductVariant @relation(fields: [companyId, productId, variantId], references: [companyId, productId, id], onDelete: Cascade)
+  minQuantity Int
+  unitPrice Decimal @db.Decimal(11, 2)
+
+  @@id([companyId, variantId, minQuantity])
+  @@index([companyId, productId])
 }
 
 model ProductOption {
