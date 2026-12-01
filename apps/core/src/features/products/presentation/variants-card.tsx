@@ -18,9 +18,11 @@ import {
 } from "@shared/product-variants";
 import { applyOptionBuffer, bufferFromOption, newOptionBuffer, optionIssues, type OptionBuffer } from "@core/src/features/products/presentation/option-buffer";
 import { OptionEditor } from "@core/src/features/products/presentation/option-editor";
-import { rowViews, stockTotal, type FeedbackTargets, type RowView } from "@core/src/features/products/presentation/product-editor-model";
+import { rowViews, stockTotal, type FeedbackTargets, type RowView, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
 import { ReorderHandle, useReorder } from "@core/src/features/products/presentation/reorder";
-import { BulkDialog, ConfirmDialog, RowDialog, type BulkKind } from "@core/src/features/products/presentation/variant-dialogs";
+import { formatCurrency } from "@core/app/format-currency";
+import { BulkDialog, ConfirmDialog, type BulkKind } from "@core/src/features/products/presentation/variant-dialogs";
+import { RowDialog } from "@core/src/features/products/presentation/row-dialog";
 
 type Props = Readonly<{
   draft: EditorDraft;
@@ -30,6 +32,10 @@ type Props = Readonly<{
   /** The detail of a saved variant; rows without one are not links. */
   variantHref?: (variantId: string) => string;
   targets: FeedbackTargets;
+  /** Rows whose pending price is not above their first tier, marked after a stopped save. */
+  tableMarks?: Readonly<Record<string, TierConflict>>;
+  /** Changes on each stopped save: focus goes to the first mark. */
+  focusMarks?: number;
   /** Applies a buffer for an option that is not in the draft yet. The form syncs its own fields into the draft first. */
   commitOption: (buffer: OptionBuffer) => Edit;
   /** Back to a product without options, with the values the form had before the first one. */
@@ -39,11 +45,12 @@ type Props = Readonly<{
 }>;
 
 const { options: maxOptions, variants: maxVariants } = productOptionLimits;
+const noMarks: Readonly<Record<string, TierConflict>> = {};
 const itemClass = "py-3 first:pt-0 last:pb-0";
 const tagVariant = { new: "info", inactive: "secondary", removed: "warning", deleted: "destructive" } as const;
 
-export function VariantsCard({ draft, setDraft, variantHref, currency, originalNames, targets, commitOption, onClearOptions, onEditingChange }: Props) {
-  const { t } = useTranslation();
+export function VariantsCard({ draft, setDraft, variantHref, currency, originalNames, targets, tableMarks = noMarks, focusMarks = 0, commitOption, onClearOptions, onEditingChange }: Props) {
+  const { t, i18n } = useTranslation();
   const [editing, setEditing] = useState<OptionBuffer | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
   const editingKind = editing === null ? null : editing.isNew ? "new" : "saved";
@@ -67,6 +74,13 @@ export function VariantsCard({ draft, setDraft, variantHref, currency, originalN
     field.focus({ preventScroll: true });
     row.scrollIntoView?.({ block: "center" });
   }, [targets.rows]);
+
+  useEffect(() => {
+    if (focusMarks === 0) return;
+    const field = tableRef.current?.querySelector<HTMLElement>("[data-tier-mark]");
+    field?.focus({ preventScroll: true });
+    field?.scrollIntoView?.({ block: "center" });
+  }, [focusMarks]);
 
   const optionIds = draft.options.map((option) => option.id);
   const reorder = useReorder(optionIds, (id, to) => setDraft((current) => moveOption(current, id, to)));
@@ -159,6 +173,8 @@ export function VariantsCard({ draft, setDraft, variantHref, currency, originalN
     const { row, label, removal } = view;
     const active = removal === null && row.status === "active";
     const error = targets.rows[row.ref];
+    const mark = tableMarks[row.ref];
+    const priceMessage = mark ? t("volumePrices.tableMark", { minQuantity: mark.minQuantity, amount: formatCurrency(mark.minimum, currency, i18n.language) }) : targets.cells[row.ref]?.salePrice;
     const cells = targets.cells[row.ref];
     const unsaved = row.id === null;
     const priceId = `price-error-${row.ref}`, stockId = `stock-error-${row.ref}`;
@@ -177,9 +193,9 @@ export function VariantsCard({ draft, setDraft, variantHref, currency, originalN
         {error && !cells && <FieldError>{error}</FieldError>}
       </TableCell>
       <TableCell className="whitespace-normal px-1 align-top">{active
-        ? <Input key={`${row.ref}:${version}`} type="number" inputMode="decimal" step="0.01" min="0.01" defaultValue={row.salePrice.toFixed(2)} className="px-2" aria-label={t("productEditor.salePriceOf", { label })} aria-invalid={Boolean(cells?.salePrice) || undefined} aria-describedby={cells?.salePrice ? priceId : undefined} onChange={(event) => input(row.ref, "salePrice", event.target.value)} />
+        ? <Input key={`${row.ref}:${version}`} type="number" inputMode="decimal" step="0.01" min="0.01" defaultValue={row.salePrice.toFixed(2)} className="px-2" aria-label={t("productEditor.salePriceOf", { label })} data-tier-mark={mark ? "" : undefined} aria-invalid={Boolean(priceMessage) || undefined} aria-describedby={priceMessage ? priceId : undefined} onChange={(event) => input(row.ref, "salePrice", event.target.value)} />
         : <span>{row.salePrice.toFixed(2)}</span>}
-        {cells?.salePrice && <FieldError id={priceId} className="text-xs [overflow-wrap:anywhere]">{cells.salePrice}</FieldError>}</TableCell>
+        {priceMessage && <FieldError id={priceId} className="text-xs [overflow-wrap:anywhere]">{priceMessage}</FieldError>}</TableCell>
       <TableCell className="whitespace-normal px-1 align-top">{active
         ? <Input key={`${row.ref}:${version}`} type="number" inputMode="numeric" step="1" min="0" defaultValue={row.stock} className="px-2" aria-label={t("productEditor.stockOf", { label })} aria-invalid={Boolean(cells?.stock) || undefined} aria-describedby={cells?.stock ? stockId : undefined} onChange={(event) => input(row.ref, "stock", event.target.value)} />
         : <span>{row.stock}</span>}
