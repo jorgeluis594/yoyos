@@ -50,6 +50,14 @@ function tap(target: Element, at = { clientX: 40, clientY: 40 }) {
   pointer(target, "pointerdown", { pointerType: "touch", ...at });
   pointer(target, "pointerup", { pointerType: "touch", ...at });
 }
+/** What a browser does for a press: pointerdown, pointerup, then the focus change the press causes. */
+function press(target: Element, pointerType: "touch" | "mouse", focusChart: boolean) {
+  const at = { pointerType, clientX: 40, clientY: 40 };
+  pointer(target, "pointerdown", at);
+  pointer(target, "pointerup", at);
+  act(() => { if (focusChart) chart()!.focus(); else chart()!.blur(); });
+}
+const tab = () => { act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true })); chart()!.focus(); }); };
 const key = (name: string) => act(() => { chart()!.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })); });
 
 test("renders the week of 9 nov row as 5 (1 live · 1 video · 3 estados) | 4 600 | 19 | 9 | 47 % and the same values in its tooltip", async () => {
@@ -227,6 +235,39 @@ test("tapping a row selects its week in chart and table and tapping elsewhere cl
   expect(tooltip()).toBeNull();
 });
 
+test("a tap on a row after touching the chart keeps the row selected when the chart loses focus", async () => {
+  await show(weeksPayload());
+  press(hit(5), "touch", true);
+  expect(guide()!.getAttribute("data-week-index")).toBe("5");
+  press(rowOf("2 nov"), "touch", false);
+  expect(selectedRows().map((row) => text(row.querySelector("th")))).toEqual(["Semana del 2 nov"]);
+  expect(guide()!.getAttribute("data-week-index")).toBe("4");
+  expect(announcement()).toBe("");
+});
+
+test("a click on a row after clicking the chart keeps the row selected when the chart loses focus", async () => {
+  await show(weeksPayload());
+  press(hit(5), "mouse", true);
+  hover(rowOf("2 nov"));
+  press(rowOf("2 nov"), "mouse", false);
+  expect(selectedRows().map((row) => text(row.querySelector("th")))).toEqual(["Semana del 2 nov"]);
+});
+
+test("a tap on an axis label does not select or announce the newest week", async () => {
+  await show(weeksPayload());
+  press(chart()!.querySelector('[data-slot="week-axis"] text')!, "touch", true);
+  expect(selectedRows()).toHaveLength(0);
+  expect(tooltip()).toBeNull();
+  expect(announcement()).toBe("");
+});
+
+test("a fast click on a column selects that week, not the newest", async () => {
+  await show(weeksPayload());
+  press(hit(1), "mouse", true);
+  expect(selectedRows().map((row) => text(row.querySelector("th")))).toEqual(["Semana del 12 oct"]);
+  expect(announcement()).toBe("");
+});
+
 test("a horizontal swipe on the table selects no week", async () => {
   await show(weeksPayload());
   const row = rowOf("2 nov");
@@ -278,6 +319,17 @@ test("tabbing into the chart selects the newest week and tabbing out clears the 
   act(() => chart()!.blur());
   expect(selectedRows()).toHaveLength(0);
   expect(tooltip()).toBeNull();
+});
+
+test("tabbing into the chart while a pointer selection exists selects the newest week and announces it", async () => {
+  await show(weeksPayload());
+  hover(hit(2));
+  expect(selectedRows().map((row) => text(row.querySelector("th")))).toEqual(["Semana del 19 oct"]);
+  tab();
+  expect(selectedRows().map((row) => text(row.querySelector("th")))).toEqual(["Semana del 23 nov"]);
+  expect(announcement()).toContain("Semana del 23 nov: Vistas 9 100");
+  act(() => chart()!.blur());
+  expect(selectedRows()).toHaveLength(0);
 });
 
 test("shows each series' marker shape next to its colour in the legend and the tooltip", async () => {

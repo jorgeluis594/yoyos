@@ -109,9 +109,11 @@ type Props = Readonly<{
   selection: WeekSelection;
   onSelect: (index: number, via?: "pointer" | "keyboard") => void;
   onClear: () => void;
+  onEnter: (newest: number) => void;
+  onLeave: () => void;
 }>;
 
-export function PublicationWeeksChart({ weeks, viewsShown, selection, onSelect, onClear }: Props) {
+export function PublicationWeeksChart({ weeks, viewsShown, selection, onSelect, onClear, onEnter, onLeave }: Props) {
   const { t, i18n } = useTranslation();
   const helpId = useId();
   const [sizeRef, width] = useWidth();
@@ -145,8 +147,8 @@ export function PublicationWeeksChart({ weeks, viewsShown, selection, onSelect, 
         aria-label={t("publicationWeeks.chartLabel")}
         aria-describedby={helpId}
         onKeyDown={onKeyDown}
-        onFocus={() => { if (!selection) onSelect(weeks.length - 1, "keyboard"); }}
-        onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) onClear(); }}
+        onFocus={() => onEnter(weeks.length - 1)}
+        onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) onLeave(); }}
         className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         <span id={helpId} className="sr-only">{t("publicationWeeks.chartHelp")}</span>

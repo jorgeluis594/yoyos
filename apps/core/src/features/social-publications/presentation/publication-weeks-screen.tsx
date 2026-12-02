@@ -49,7 +49,7 @@ function Footnote({ viewsShown, linkNoticeShown }: Pick<Weeks, "viewsShown" | "l
 
 function WeeksView({ weeks, viewsShown, linkNoticeShown }: Weeks) {
   const { t } = useTranslation();
-  const { selection, select, clear } = useWeekSelection();
+  const { selection, select, clear, enter, leave } = useWeekSelection();
   return (
     <div className="flex flex-col gap-section">
       <section className="flex flex-col gap-4">
@@ -57,7 +57,7 @@ function WeeksView({ weeks, viewsShown, linkNoticeShown }: Weeks) {
           <h2 className="text-lg font-semibold">{t("publicationWeeks.chartTitle")}</h2>
           <p className="mt-1 text-sm text-muted-foreground">{t("publicationWeeks.chartNote")}</p>
         </div>
-        <PublicationWeeksChart weeks={weeks} viewsShown={viewsShown} selection={selection} onSelect={select} onClear={clear} />
+        <PublicationWeeksChart weeks={weeks} viewsShown={viewsShown} selection={selection} onSelect={select} onClear={clear} onEnter={enter} onLeave={leave} />
       </section>
       <PublicationWeeksTable weeks={weeks} viewsShown={viewsShown} selection={selection} onSelect={select} onClear={clear} />
       <Footnote viewsShown={viewsShown} linkNoticeShown={linkNoticeShown} />
