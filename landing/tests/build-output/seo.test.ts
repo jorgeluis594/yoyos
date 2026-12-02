@@ -29,7 +29,7 @@ describe("indexing modes", () => {
   });
 
   test("with indexing on every indexable page carries index, follow and robots.txt allows all and names the sitemap index", () => {
-    for (const file of ["index.html", "privacidad.html"] as const) {
+    for (const file of ["index.html", "privacidad.html", "terminos.html"] as const) {
       expect(meta(readPage("full", file), "name", "robots")).toBe("index, follow");
     }
     expect(readDist("full", "robots.txt")).toBe(`User-agent: *\nAllow: /\nSitemap: ${siteUrl}/sitemap-index.xml\n`);
@@ -39,10 +39,10 @@ describe("indexing modes", () => {
     for (const variant of variantNames) expect(meta(readPage(variant, "404.html"), "name", "robots")).toBe("noindex, nofollow");
   });
 
-  test("the sitemap lists / and /privacidad and not the 404", () => {
+  test("the sitemap lists /, /privacidad and /terminos and not the 404", () => {
     for (const variant of variantNames) {
       const urls = [...readDist(variant, "sitemap-0.xml").matchAll(/<loc>(.*?)<\/loc>/g)].map((match) => match[1]);
-      expect(urls).toEqual([`${siteUrl}/`, `${siteUrl}/privacidad`]);
+      expect(urls).toEqual([`${siteUrl}/`, `${siteUrl}/privacidad`, `${siteUrl}/terminos`]);
       expect(readDist(variant, "sitemap-index.xml")).toContain(`${siteUrl}/sitemap-0.xml`);
     }
   });
