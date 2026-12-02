@@ -1,4 +1,3 @@
-import type { Result } from "@shared/result";
 import type { ProviderRecord, SunatAnswer } from "@core/src/features/invoicing/domain/receipt";
 
 export type UnknownStage = "deadline" | "connection_cut" | "http_status" | "unreadable_body" | "number_mismatch" | "token_unreadable";

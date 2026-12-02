@@ -62,9 +62,9 @@ services:
       BETTER_AUTH_SECRET: local-development-secret-change-me-32chars
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
       CATALOG_BASE_URL: ${CATALOG_BASE_URL:-http://localhost:${WEB_PORT:-3000}}
-      # Test-only defaults (the same as scripts/run-tests.sh): a key that seals no real token and an address that answers nothing. Set both in the root .env to use a real Factpro account.
+      # Test-only defaults (the same as scripts/run-tests.sh): a key that seals no real token and the Factpro host lorito-killer uses (dev.factpro.la, API v2). Set the key in the root .env to issue with a real Factpro account.
       INVOICING_TOKEN_KEY: ${INVOICING_TOKEN_KEY:-dGVzdC1vbmx5LWludm9pY2luZy10b2tlbi1rZXktMzI=}
-      FACTPRO_API_URL: ${FACTPRO_API_URL:-http://127.0.0.1:9/api/v2}
+      FACTPRO_API_URL: ${FACTPRO_API_URL:-https://dev.factpro.la/api/v2}
       FACTPRO_API_VERSION: ${FACTPRO_API_VERSION:-v2}
       EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-smtp}
       EMAIL_FROM: ${EMAIL_FROM:-Yoyos <cuentas@yoyos.test>}

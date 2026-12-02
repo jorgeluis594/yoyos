@@ -13,7 +13,6 @@ type V3Body = Readonly<{ serie: string; numero: number; items: ReadonlyArray<{ c
 type V2Body = Readonly<{ serie: string; numero: string; items: ReadonlyArray<{ cantidad: number; precio_unitario: number }>; totales: Readonly<{ total_venta: number }> }>;
 /** What the fake registered, in either version's shape. */
 export type DocumentBody = V3Body | V2Body;
-const isV2 = (document: DocumentBody): document is V2Body => "totales" in document;
 const priceOf = (item: DocumentBody["items"][number]) => "precio" in item ? item.precio : item.precio_unitario;
 
 /** What an endpoint does with a request: answer, answer with a status, never answer, or cut the connection. */

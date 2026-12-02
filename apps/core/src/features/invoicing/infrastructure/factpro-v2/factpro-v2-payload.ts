@@ -2,20 +2,20 @@ import type { Money } from "@shared/money";
 import type { ReceiptBuyer, ReceiptDocument, ReceiptLine } from "@core/src/features/invoicing/domain/receipt";
 
 /**
- * The body of `POST {base}/documentos` of Factpro API v2, after the archived «Factura al contado» and «Boleta Gravada» examples
- * (docs.factpro.la, Wayback Machine snapshot of Dec 2024) and lorito-killer's production gateway.
+ * The body of `POST {base}/documentos` of Factpro API v2: lorito-killer's production body field for field (Yoyos shares its Factpro credential, founder decision of
+ * 2026-12-02), except the gravado IGV fields, which follow the archived «Factura al contado» and «Boleta Gravada» examples (docs.factpro.la, Wayback Machine, Dec 2024).
  * Every amount comes from the domain's cents split: the adapter never recomputes the IGV, and the totals are the sum of the lines.
  */
 export type FactproV2DocumentBody = Readonly<{
   tipo_documento: "01" | "03"; serie: string; numero: string; tipo_operacion: "0101"; fecha_de_emision: string; hora_de_emision: string; moneda: "PEN";
-  porcentaje_de_venta: 18; fecha_de_vencimiento: ""; enviar_automaticamente_al_cliente: false;
+  fecha_de_vencimiento: ""; enviar_automaticamente_al_cliente: false;
   datos_del_emisor: Readonly<{ codigo_establecimiento: string }>;
   cliente: Readonly<{ cliente_tipo_documento: string; cliente_numero_documento: string; cliente_denominacion: string; codigo_pais: "PE"; ubigeo: ""; cliente_direccion: string; cliente_email: ""; cliente_telefono: "" }>;
-  totales: Readonly<{ total_exportacion: 0; total_gravadas: number; total_inafectas: 0; total_exoneradas: 0; total_gratuitas: 0; total_otros_cargos: 0; total_tax: number; total_venta: number }>;
+  totales: Readonly<{ total_exportacion: 0; total_gravadas: number; total_inafectas: 0; total_exoneradas: 0; total_gratuitas: 0; total_tax: number; total_venta: number }>;
   items: readonly FactproV2Item[];
   acciones: Readonly<{ formato_pdf: "a4" }>;
   termino_de_pago: Readonly<{ descripcion: "Contado"; tipo: "0" }>;
-  metodo_de_pago: ""; canal_de_venta: ""; orden_de_compra: ""; almacen: ""; observaciones: "";
+  metodo_de_pago: "Efectivo"; canal_de_venta: ""; orden_de_compra: ""; almacen: ""; observaciones: "";
 }>;
 type FactproV2Item = Readonly<{
   unidad: "NIU" | "ZZ"; codigo: string; descripcion: string; codigo_producto_sunat: ""; codigo_producto_gsl: ""; cantidad: number;
@@ -58,13 +58,13 @@ export function limaTimeOf(now: Date): string {
 export function factproV2BodyOf(document: ReceiptDocument, now: Date): FactproV2DocumentBody {
   return {
     tipo_documento: document.documentType === "factura" ? "01" : "03", serie: document.series, numero: String(document.number), tipo_operacion: "0101",
-    fecha_de_emision: document.issuedOn, hora_de_emision: limaTimeOf(now), moneda: "PEN", porcentaje_de_venta: 18, fecha_de_vencimiento: "", enviar_automaticamente_al_cliente: false,
+    fecha_de_emision: document.issuedOn, hora_de_emision: limaTimeOf(now), moneda: "PEN", fecha_de_vencimiento: "", enviar_automaticamente_al_cliente: false,
     datos_del_emisor: { codigo_establecimiento: document.issuer.establishmentCode },
     cliente: clientOf(document.buyer),
-    totales: { total_exportacion: 0, total_gravadas: amount(document.totals.taxable), total_inafectas: 0, total_exoneradas: 0, total_gratuitas: 0, total_otros_cargos: 0,
+    totales: { total_exportacion: 0, total_gravadas: amount(document.totals.taxable), total_inafectas: 0, total_exoneradas: 0, total_gratuitas: 0,
       total_tax: amount(document.totals.igv), total_venta: amount(document.totals.total) },
     items: document.lines.map(itemOf),
     acciones: { formato_pdf: "a4" }, termino_de_pago: { descripcion: "Contado", tipo: "0" },
-    metodo_de_pago: "", canal_de_venta: "", orden_de_compra: "", almacen: "", observaciones: "",
+    metodo_de_pago: "Efectivo", canal_de_venta: "", orden_de_compra: "", almacen: "", observaciones: "",
   };
 }

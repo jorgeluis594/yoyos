@@ -18,7 +18,11 @@ const bodyOf = (buyer: ReceiptBuyer = { kind: "anonymous" }, extra: Partial<Rece
 describe("factproV2BodyOf", () => {
   test("a boleta is type 03 with a string number, operation 0101, the Lima date and time, and the establishment code", () => {
     expect(bodyOf()).toMatchObject({ tipo_documento: "03", serie: "B001", numero: "124", tipo_operacion: "0101", fecha_de_emision: "2026-12-01", hora_de_emision: "10:04:05", moneda: "PEN",
-      porcentaje_de_venta: 18, enviar_automaticamente_al_cliente: false, datos_del_emisor: { codigo_establecimiento: "0001" }, acciones: { formato_pdf: "a4" }, termino_de_pago: { descripcion: "Contado", tipo: "0" } });
+      enviar_automaticamente_al_cliente: false, datos_del_emisor: { codigo_establecimiento: "0001" }, acciones: { formato_pdf: "a4" }, termino_de_pago: { descripcion: "Contado", tipo: "0" }, metodo_de_pago: "Efectivo", canal_de_venta: "", orden_de_compra: "", almacen: "", observaciones: "", fecha_de_vencimiento: "" });
+  });
+  test("has lorito-killer's top-level keys and nothing else, so the shared Factpro credential sees the same document shape", () => {
+    expect(Object.keys(bodyOf()).sort()).toEqual(["acciones", "almacen", "canal_de_venta", "cliente", "datos_del_emisor", "enviar_automaticamente_al_cliente", "fecha_de_emision", "fecha_de_vencimiento", "hora_de_emision", "items", "metodo_de_pago", "moneda", "numero", "observaciones", "orden_de_compra", "serie", "termino_de_pago", "tipo_documento", "tipo_operacion", "totales"]);
+    expect(Object.keys(bodyOf().totales).sort()).toEqual(["total_exportacion", "total_gravadas", "total_gratuitas", "total_inafectas", "total_exoneradas", "total_tax", "total_venta"].sort());
   });
   test("a factura is type 01", () => {
     expect(bodyOf({ kind: "business", taxId: "20601234567" as TaxId, legalName: "Bodega", address: null }, { documentType: "factura", series: "F001" as Series }).tipo_documento).toBe("01");
@@ -30,7 +34,7 @@ describe("factproV2BodyOf", () => {
   });
   test("the totals are the document's, equal to the sum of the lines, and everything else is zero", () => {
     const body = bodyOf();
-    expect(body.totales).toEqual({ total_exportacion: 0, total_gravadas: 84.49, total_inafectas: 0, total_exoneradas: 0, total_gratuitas: 0, total_otros_cargos: 0, total_tax: 15.21, total_venta: 99.7 });
+    expect(body.totales).toEqual({ total_exportacion: 0, total_gravadas: 84.49, total_inafectas: 0, total_exoneradas: 0, total_gratuitas: 0, total_tax: 15.21, total_venta: 99.7 });
     const cents = (value: number) => Math.round(value * 100);
     expect(body.items.reduce((sum, item) => sum + cents(item.total_base_tax), 0)).toBe(cents(body.totales.total_gravadas));
     expect(body.items.reduce((sum, item) => sum + cents(item.total_tax), 0)).toBe(cents(body.totales.total_tax));
