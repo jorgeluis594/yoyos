@@ -60,6 +60,7 @@ const socialLinks = [
     <div class="legal">
       <ul>
         <li><a href="/privacidad">{footerContent.legal.privacy}</a></li>
+        <li><a href="/terminos">{footerContent.legal.terms}</a></li>
       </ul>
       <p>{footerContent.copyright}</p>
       <p class="small">{footerContent.trademarks}</p>
@@ -176,6 +177,12 @@ const socialLinks = [
       grid-template-columns: auto 1fr auto;
       align-items: center;
       gap: var(--space-6);
+    }
+
+    .legal ul {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-1) var(--space-6);
     }
 
     .legal .small {
