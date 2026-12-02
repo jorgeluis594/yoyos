@@ -371,4 +371,4 @@ Writes log `product_created` (with `hidden`) and `product_saved` (with `photoCou
 
 ## Shown in social publications
 
-A [social publication](social-publications.md) references the products it shows (not their variants). Products are never deleted, so those references never break, and the publication picker reuses the product list search.
+A [social publication](social-publications.md) references the products it shows (not their variants). Products are never deleted, so those references never break.
