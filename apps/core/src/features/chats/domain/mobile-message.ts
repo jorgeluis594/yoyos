@@ -29,3 +29,12 @@ export type MobileMessage = Omit<NewMobileMessage, "registeredBySessionId"> & Re
 export type StoreOutcome = Readonly<{ created: boolean; message: MobileMessage }>;
 export type RegisterOutcome = Readonly<{ status: "stored" | "duplicate"; messageId: ChatMessageId; eventId: ChatMessageId; receivedAt: Date }>;
 export type RegisterMobileMessageError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "EVENT_BUS_UNAVAILABLE" | "INVALID_STORED_DATA" | "INVALID_EVENT" | "IMAGE_NOT_FOUND"; message: string }>;
+
+/**
+ * When an incoming message was sent: WhatsApp's send time, or the stored time when the phone gave none. Never later than the stored time,
+ * because a message cannot be sent after Yoyos received it, so a device clock that runs ahead never moves a contact into a future week.
+ */
+export function incomingMessageTime(message: Pick<MobileMessage, "sentAt" | "receivedAt">): Date {
+  const sentAt = message.sentAt;
+  return sentAt !== null && sentAt.getTime() < message.receivedAt.getTime() ? sentAt : message.receivedAt;
+}
