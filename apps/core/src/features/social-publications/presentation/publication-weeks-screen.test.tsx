@@ -179,6 +179,17 @@ test("renders the error with Reintentar inside the page and keeps the title", as
   expect(onRetry).toHaveBeenCalledTimes(1);
 });
 
+test("renders a rejected promise as the failed state with Reintentar, title kept", async () => {
+  const onRetry = vi.fn();
+  await mount({ weeks: Promise.reject(new Error("stream timed out")), onRetry });
+  expect(text(container.querySelector("h1"))).toBe("Publicaciones en redes");
+  expect(text(container.querySelector('[role="alert"]'))).toContain("No pudimos cargar tus números. Inténtalo otra vez.");
+  expect(chart()).toBeNull();
+  const retry = [...container.querySelectorAll("button")].find((button) => text(button) === "Reintentar")!;
+  act(() => retry.click());
+  expect(onRetry).toHaveBeenCalledTimes(1);
+});
+
 test("keeps Reintentar disabled while retrying and shows the skeletons again", async () => {
   const onRetry = vi.fn();
   const failed = Promise.resolve(failedPayload);

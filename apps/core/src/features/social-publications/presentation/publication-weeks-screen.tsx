@@ -83,9 +83,18 @@ function Failed({ onRetry, retrying }: Pick<PublicationWeeksScreenProps, "onRetr
   );
 }
 
+// The stream's own timeout rejects the promise while the read budget is longer: a rejection is the failed state.
+// Cached per promise because a component that suspends on its first render keeps no state.
+const settled = new WeakMap<Promise<PublicationWeeksJson>, Promise<PublicationWeeksJson>>();
+function neverRejecting(weeks: Promise<PublicationWeeksJson>) {
+  let promise = settled.get(weeks);
+  if (!promise) { promise = weeks.catch((): PublicationWeeksJson => ({ state: "failed" })); settled.set(weeks, promise); }
+  return promise;
+}
+
 function WeeksContent({ weeks, onRetry, retrying }: PublicationWeeksScreenProps) {
   const { t, i18n } = useTranslation();
-  const data = use(weeks);
+  const data = use(neverRejecting(weeks));
   if (data.state === "failed") return <Failed onRetry={onRetry} retrying={retrying} />;
   if (data.state === "no_publications") return <Message>{t("publicationWeeks.noPublications")}</Message>;
   if (data.state === "no_messages") return <Message>{t("publicationWeeks.noMessages")}</Message>;
