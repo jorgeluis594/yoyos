@@ -114,7 +114,7 @@ Products, not variants. Reasons: size and colour are settled in the chat; record
 
 ## Screens
 
-There is no UI for now. The manual panel screens (list, register/edit form and shown-products picker) were removed on 2026-12-02: publications will arrive through integration (TikTok first) and the screen is redesigned. The model, use cases and rules in this document are kept and the new screen comes with that redesign and the TikTok import. The form-level rules above (default time, switching network or format, messages) describe the behavior the future screen must respect and are not built today.
+There is no UI for now: publications will arrive through integration (TikTok first) and the screen is being redesigned. The model, use cases and rules in this document are kept and the new screen comes with that redesign and the TikTok import. The form-level rules above (default time, switching network or format, messages) describe the behavior the future screen must respect and are not built today.
 
 ## Persistence
 
@@ -131,8 +131,7 @@ Prisma models `SocialPublication` and `SocialPublicationProduct` ([schema](../ap
 
 - `shared/social-publications.ts`: closed lists, formats per network, metrics per format, limits and the typed count and duration parsers. `shared/store-time.ts`: wall time ↔ instant for a zone. Pure; mobile will import them.
 - `apps/core/src/features/social-publications/`: `domain/` builds a publication from plain fields applying the rules in this order (id, known network and format, offered combination, start not after now, duration, metrics, products) and never repairs input; `application/` holds the use cases (record, edit, delete, list, get, find the page of a new row) with the clock and zone injected; `infrastructure/` holds the repository and row parser; `presentation/` holds only the wire schemas; `composition.ts` exposes `socialPublications` and is the only entry point for the analysis task, which adds its range read and optional list-row fields there.
-- Wire schemas live in the feature's `presentation/schemas.ts`, not in `shared/contracts/`, because only the web consumes them; the mobile task that adds an API moves them to `shared/contracts/` unchanged. Requests are strict, responses non-strict so a later optional field breaks no client. There is no `/api/social-publications` yet.
-- The unsaved-changes guard and the confirmation dialog the form uses are shared presentation (`apps/core/src/shared/presentation/use-unsaved-changes-guard.ts`, `confirm-dialog.tsx`).
+- Wire schemas live in the feature's `presentation/schemas.ts`, not in `shared/contracts/`, because no client consumes them yet; the task that adds an API (the redesigned screen, the TikTok import or mobile) moves them to `shared/contracts/` unchanged. Requests are strict, responses non-strict so a later optional field breaks no client. There is no `/api/social-publications` yet.
 
 ### Create, edit and delete
 
@@ -146,7 +145,7 @@ One info event `social_publication_changed` per committed write (logged after co
 
 ## Tests
 
-Rules are covered in `shared/*.test.mjs`, the domain and use case tests with fakes, the row parser, the form draft and display tests, the repository integration tests under the real `core_app` role (including that two companies never see each other's publications), route tests and one browser E2E of the happy path ([Testing conventions](testing-conventions.md)).
+Rules are covered in `shared/*.test.mjs`, the domain and use case tests with fakes, the row parser, the wire schema tests, the composition test and the repository integration tests under the real `core_app` role (including that two companies never see each other's publications) ([Testing conventions](testing-conventions.md)). There are no route, screen or browser tests because there is no screen.
 
 ## Meeting point with the analysis
 
@@ -165,7 +164,7 @@ Facts of the current code the analysis must account for:
 - `Chat` has no index for «chats of the company created between two instants»; the analysis adds one for its window read, built `CONCURRENTLY` in its own migration ([Persistence](persistence.md#retention-and-cross-company-reads)). `Order` already serves the read with `(companyId, createdAt, id)`.
 - `Chat.createdAt` and `Order.createdAt` are `timestamp(3)` holding UTC, while `startedAt` is `timestamptz(3)`; compare them explicitly as UTC instants.
 
-Whatever the analysis adds per publication to the list (chats or sales in its window) goes in the list row defined here.
+Whatever the analysis adds per publication (chats or sales in its window) is added as optional fields of the list result exposed by `composition.ts`.
 
 ## Out of scope
 
