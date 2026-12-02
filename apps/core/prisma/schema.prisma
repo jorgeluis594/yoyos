@@ -554,12 +554,16 @@ model Chat {
   contactId String   @db.Uuid
   contact   Contact  @relation(fields: [companyId, contactId], references: [companyId, id])
   createdAt DateTime @default(now())
+  /// The send time of the contact's earliest incoming message (never later than its stored time); null until the contact writes. Kept by `chats` in the message transaction and never part of a unique constraint.
+  firstIncomingAt DateTime? @db.Timestamptz(3)
   messages  ChatMessage[]
   orders    Order[]
   pendings  ChatPendings?
 
   @@unique([companyId, id])
   @@unique([companyId, contactId])
+  @@index([companyId, firstIncomingAt])
+  @@index([companyId, createdAt])
 }
 
 model ChatMessage {
