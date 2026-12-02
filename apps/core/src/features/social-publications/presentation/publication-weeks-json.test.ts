@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { publicationWeeksJsonSchema } from "./publication-weeks-json";
+import { publicationWeeksJsonSchema, toPublicationWeeksJson } from "./publication-weeks-json";
 
 const label = (week: string) => ({ week, withYear: false });
 const row = (week: string, overrides: Record<string, unknown> = {}) => ({
@@ -30,4 +30,12 @@ test("rejects a weeks payload with 9 rows or a row with negative sales", () => {
   const nine = Array.from({ length: 9 }, (_, i) => row(`2026-0${i + 1}-05`));
   expect(publicationWeeksJsonSchema.safeParse(weeks(nine)).success).toBe(false);
   expect(publicationWeeksJsonSchema.safeParse(weeks([row("2026-11-02"), row("2026-11-09", { sales: -1 })])).success).toBe(false);
+});
+
+test("maps the domain weeks to a payload the loader schema accepts, oldest week first", () => {
+  const empty = { live: 0, video: 0, photo: 0, story: 0, status: 0 };
+  const week = (day: string) => ({ label: { week: day as never, withYear: false }, publications: { total: 0, byKind: empty }, views: null, newChats: 0, sales: 0, salesPerChat: null });
+  const json = toPublicationWeeksJson({ state: "weeks", weeks: [week("2026-11-09"), week("2026-11-16")], viewsShown: false, linkNoticeShown: true });
+  expect(publicationWeeksJsonSchema.parse(json)).toMatchObject({ state: "weeks", linkNoticeShown: true, weeks: [{ label: { week: "2026-11-09" } }, { label: { week: "2026-11-16" } }] });
+  expect(toPublicationWeeksJson({ state: "no_messages" })).toEqual({ state: "no_messages" });
 });

@@ -14,6 +14,7 @@ import { recoverDueStockDeductions, STOCK_DEDUCTION_FAILURE_QUARANTINE_MINUTES, 
 import { containedDeductionOutcome, containedServeOutcome, deductDueOrderStock, serveWaitingOrders, type DeductDueStockDependencies, type DeductionOutcome, type ServeOutcome, type StockEvent } from "@core/src/features/orders/application/deduct-due-stock";
 import { getOrderAggregateByNumber } from "@core/src/features/orders/application/get-order-by-number";
 import { salesSnapshot, type SalesReadError } from "@core/src/features/orders/infrastructure/sales-read";
+import { countSalesPerBucket } from "@core/src/features/orders/infrastructure/sales-per-bucket-read";
 import { salesSummaryOperations } from "@core/src/features/orders/composition-sales-summary";
 import { soldVariantsOperations } from "@core/src/features/orders/composition-sold-variants";
 import { hasAnyOrder } from "@core/src/features/orders/application/has-any-order";
@@ -926,6 +927,8 @@ export const orders = {
   /** Runs `work` in the one budgeted repeatable-read snapshot of a sales call; every sales read below, and the storefront read, join it. Logs nothing: the caller owns the event. */
   readSalesForAssistant: <T, E extends AppError>(work: () => Promise<Result<T, E>>): Promise<Result<T, E | SalesReadError>> => salesSnapshot(work),
   ...salesSummaryOperations,
+  /** Per bucket [bounds[i], bounds[i+1]), the visible, not cancelled orders created in it; runs inside the caller's tenant scope and snapshot. */
+  countSalesPerBucket,
   ...soldVariantsOperations,
 };
 

@@ -7,7 +7,8 @@ import { socialPublicationNotFound, type KeyViolation, type NotFound, type Persi
 import type { SocialPublicationPosition } from "@core/src/features/social-publications/application/find-social-publication-page";
 import type { SocialPublication, SocialPublicationChange, SocialPublicationDetail, SocialPublicationId, SocialPublicationSummary } from "@core/src/features/social-publications/domain/social-publication";
 import type { ProductId } from "@core/src/features/products/domain/product";
-import { parseStoredPublication } from "@core/src/features/social-publications/infrastructure/social-publication-rows";
+import { parseStoredPublication, type PublicationRow } from "@core/src/features/social-publications/infrastructure/social-publication-rows";
+import type { PublicationFact } from "@core/src/features/social-publications/domain/publication-weeks";
 
 /** A database failure becomes an answer with the stage that failed; anything else is a bug and is rethrown. */
 function persistenceFailure(stage: string, cause: unknown): Result<never, PersistenceError> {
@@ -148,3 +149,32 @@ export async function countBefore(position: SocialPublicationPosition): Promise<
   } catch (cause) { return persistenceFailure("count_before", cause); }
 }
 
+
+/** The company's earliest publication start, or `null` without publications. Top-1 on `(companyId, startedAt DESC, id)`. */
+export async function firstPublicationStart(): Promise<Result<Date | null, PersistenceError>> {
+  try {
+    const [row] = await prisma.$queryRaw<{ first: Date | null }[]>(Prisma.sql`SELECT MIN("startedAt") AS "first" FROM "SocialPublication" WHERE "companyId" = ${getCompanyId()}::uuid`);
+    return ok(row?.first ?? null);
+  } catch (cause) { return persistenceFailure("first_publication", cause); }
+}
+
+/**
+ * The publications that started in `[from, before)`, with their own columns only: no product subqueries. The bounds are untyped parameters,
+ * never `::timestamptz`, so the forced RLS policy keeps the index. An invalid stored row fails the whole read with its id.
+ */
+export async function publicationsStartedBetween(from: Date, before: Date): Promise<Result<readonly PublicationFact[], PersistenceError | StoredDataError>> {
+  const companyId = getCompanyId();
+  try {
+    const rows = await prisma.$queryRaw<PublicationRow[]>(Prisma.sql`
+      SELECT "id", "channel", "contentType", "startedAt", "durationMinutes", "viewCount", "saveCount", "shareCount"
+      FROM "SocialPublication"
+      WHERE "companyId" = ${companyId}::uuid AND "startedAt" >= ${from} AND "startedAt" < ${before}`);
+    const facts: PublicationFact[] = [];
+    for (const row of rows) {
+      const stored = parseStoredPublication(row, companyId);
+      if (!stored.success) return stored;
+      facts.push({ startedAt: stored.data.startedAt, format: stored.data.format, viewCount: stored.data.metrics.viewCount });
+    }
+    return ok(facts);
+  } catch (cause) { return persistenceFailure("publications_between", cause); }
+}
