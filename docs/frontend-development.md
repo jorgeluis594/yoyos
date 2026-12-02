@@ -16,6 +16,8 @@ Use React Hook Form to manage form state. Zod defines validation rules, and
 - Use `formState.isDirty` to track unsaved changes instead of a separate flag.
   Reset the form after a confirmed successful save; preserve edits on failures
   and background data revalidation.
+- Guard leaving a dirty form with the shared `useUnsavedChangesGuard` and `ConfirmDialog`
+  (`apps/core/src/shared/presentation`), as in [Social publications](social-publications.md).
 - Submit through `handleSubmit`. For tabbed forms, reveal the tab containing an
   invalid field before focusing it.
 

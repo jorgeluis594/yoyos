@@ -40,7 +40,7 @@ import { OrderView, type ViewNotice } from "@core/src/features/orders/presentati
 import { clearSaleSaved, readSaleSaved } from "@core/src/features/orders/presentation/new-sale-outcome";
 import { saveChangesOutcome, type SaveChangesResult } from "@core/src/features/orders/presentation/save-changes-outcome";
 import { buildEditRequest, discardChanges, initialDraft, inDoubtOutcome, invalidFields, refreshFromLoader, reloadAll, unsavedParts, type LoadedOrder, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
-import { useUnsavedChangesGuard } from "@core/src/features/orders/presentation/use-unsaved-changes-guard";
+import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import { resolvePublicImages } from "@core/src/shared/images";
 import { Button } from "@core/app/components/ui/button";
 import { ErrorState } from "@core/app/components/ui/error-state";

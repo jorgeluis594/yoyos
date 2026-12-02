@@ -60,3 +60,25 @@ test("order view texts have the same nested keys in both languages and interpola
   expect(i18n.t("orderView.picker.results", { count: 3 })).toBe("3 resultados");
   expect(i18n.t("orderView.labels.shipped")).toBe("Enviada");
 });
+
+test("social publication texts exist in both languages with the same keys", async () => {
+  expect(keyPaths(resources.pt.translation.socialPublications).sort()).toEqual(keyPaths(resources.es.translation.socialPublications).sort());
+  expect(resources.pt.translation.nav.socialPublications).toBeTruthy();
+  const i18n = createInstance();
+  await i18n.init({ lng: "es", resources });
+  expect(i18n.t("nav.socialPublications")).toBe("Publicaciones en redes");
+  expect(i18n.t("socialPublications.register")).toBe("Registrar publicación");
+  expect(i18n.t("socialPublications.contentTypeByChannel.whatsapp.story")).toBe("Estado");
+  expect(i18n.t("socialPublications.metric.viewCount", { count: 1200, amount: "1 200" })).toBe("1 200 vistas");
+  expect(i18n.t("socialPublications.metric.saveCount", { count: 1, amount: "1" })).toBe("1 guardado");
+  expect(i18n.t("socialPublications.picker.done", { count: 3 })).toBe("Listo · 3 elegidos");
+  expect(i18n.t("socialPublications.picker.noResults", { query: "casaca" })).toBe('No encontramos "casaca"');
+  expect(i18n.t("socialPublications.metric.viewCount", { count: 1_000_000, amount: "1 000 000" })).toBe("1 000 000 vistas");
+  expect(i18n.t("socialPublications.metric.shareCount", { count: 0, amount: "0" })).toBe("0 compartidos");
+  await i18n.changeLanguage("pt");
+  expect(i18n.t("socialPublications.metric.viewCount", { count: 1_000_000, amount: "1 000 000" })).toBe("1 000 000 visualizações");
+  expect(i18n.t("socialPublications.metric.shareCount", { count: 0, amount: "0" })).toBe("0 compartilhamentos");
+  expect(i18n.t("socialPublications.metric.shareCount", { count: 1, amount: "1" })).toBe("1 compartilhamento");
+  expect(i18n.t("socialPublications.picker.done", { count: 1 })).toBe("Pronto · 1 escolhido");
+  expect(i18n.t("socialPublications.picker.done", { count: 3 })).toBe("Pronto · 3 escolhidos");
+});

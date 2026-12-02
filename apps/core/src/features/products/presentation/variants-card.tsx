@@ -21,7 +21,8 @@ import { OptionEditor } from "@core/src/features/products/presentation/option-ed
 import { rowViews, stockTotal, type FeedbackTargets, type RowView, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
 import { ReorderHandle, useReorder } from "@core/src/features/products/presentation/reorder";
 import { formatCurrency } from "@core/app/format-currency";
-import { BulkDialog, ConfirmDialog, type BulkKind } from "@core/src/features/products/presentation/variant-dialogs";
+import { BulkDialog, type BulkKind } from "@core/src/features/products/presentation/variant-dialogs";
+import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
 import { RowDialog } from "@core/src/features/products/presentation/row-dialog";
 
 type Props = Readonly<{
