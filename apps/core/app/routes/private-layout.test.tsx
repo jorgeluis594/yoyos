@@ -1,0 +1,54 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { createInstance } from "i18next";
+import { I18nextProvider, initReactI18next } from "react-i18next";
+import { createRoutesStub } from "react-router";
+import { afterEach, expect, test, vi } from "vitest";
+import resources from "@core/app/locales";
+
+vi.mock("@core/app/private-access", () => ({ middleware: [] }));
+vi.mock("@core/src/features/whatsapp-link/link-qr-dialog", () => ({ LinkQrDialog: () => null }));
+const { default: PrivateLayout } = await import("./private-layout");
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+globalThis.matchMedia ??= (() => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof matchMedia;
+
+const i18n = createInstance();
+await i18n.use(initReactI18next).init({ lng: "es", resources });
+let root: Root | undefined;
+let container: HTMLDivElement;
+afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); });
+
+async function mount(path: string, lng = "es") {
+  await i18n.changeLanguage(lng);
+  const Stub = createRoutesStub([{
+    path: "/",
+    Component: PrivateLayout,
+    loader: () => ({ company: "Tienda Lucía", home: "/es-PE/dashboard", name: "Lucía Ramos" }),
+    children: [{ path: "es-PE/*", Component: () => <p>Contenido</p> }],
+  }]);
+  container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  await act(async () => root!.render(<I18nextProvider i18n={i18n}><Stub initialEntries={[path]} /></I18nextProvider>));
+}
+const links = () => [...container.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Navegación principal"] a')];
+const breadcrumb = () => container.querySelector('nav[aria-label="Ruta de navegación"]')?.textContent;
+
+test("shows Publicaciones en redes right after Ventas with its breadcrumb when on the route", async () => {
+  await mount("/es-PE/social-publications");
+  expect(links().map((link) => link.textContent)).toEqual(["Inicio", "Productos", "Ventas", "Publicaciones en redes", "Modalidades de entrega", "Medios de cobro", "Apariencia de la tienda", "Catálogo", "Asistentes de IA"].map((name) => expect.stringContaining(name)));
+  const publications = links()[3]!;
+  expect(publications.getAttribute("href")).toBe("/es-PE/social-publications");
+  expect(publications.getAttribute("aria-current")).toBe("page");
+  expect(publications.querySelector("svg")).not.toBeNull();
+  expect(links().filter((link) => link.getAttribute("aria-current") === "page")).toHaveLength(1);
+  expect(breadcrumb()).toBe("Tienda LucíaPublicaciones en redes");
+});
+
+test("does not mark Publicaciones en redes elsewhere and does not take over Ventas", async () => {
+  await mount("/es-PE/orders");
+  expect(links()[3]!.getAttribute("aria-current")).toBeNull();
+  expect(links()[2]!.getAttribute("aria-current")).toBe("page");
+  expect(breadcrumb()).toBe("Tienda LucíaVentas");
+});
