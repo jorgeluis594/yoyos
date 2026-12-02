@@ -1,4 +1,4 @@
-import { browserExpect, expect, prepareVerifiedCompany, test } from "./fixtures";
+import { browserExpect, expect, prepareVerifiedCompany, test, waitForReactHydration } from "./fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 
 const day = 24 * 60 * 60 * 1000;
@@ -12,9 +12,12 @@ function currentMondayLima(now: Date) {
   return new Date(Date.UTC(lima.getUTCFullYear(), lima.getUTCMonth(), lima.getUTCDate() - sinceMonday) + limaOffsetMs);
 }
 
-const weekTitle = (monday: Date) => {
+/** The screen adds the year when the Monday's year in Lima differs from the current year in Lima. */
+const weekTitle = (monday: Date, now: Date) => {
   const lima = new Date(monday.getTime() - limaOffsetMs);
-  return `Semana del ${lima.getUTCDate()} ${months[lima.getUTCMonth()]}`;
+  const currentYear = new Date(now.getTime() - limaOffsetMs).getUTCFullYear();
+  const year = lima.getUTCFullYear() === currentYear ? "" : ` ${lima.getUTCFullYear()}`;
+  return `Semana del ${lima.getUTCDate()} ${months[lima.getUTCMonth()]}${year}`;
 };
 
 type Publication = { channel: string; contentType: string; viewCount: number | null; durationMinutes?: number };
@@ -34,7 +37,8 @@ test("a store with three weeks of publications, chats and sales sees the chart a
     companyId = await prepareVerifiedCompany(page, { email, name: "Vendedor Demo", companyName: "Publicaciones de prueba", country: "PE" });
     const tenantId = companyId;
     const user = await systemPrisma.user.findUniqueOrThrow({ where: { email } });
-    const mondays = [3, 2, 1].map((weeks) => new Date(currentMondayLima(new Date()).getTime() - weeks * 7 * day));
+    const now = new Date();
+    const mondays = [3, 2, 1].map((weeks) => new Date(currentMondayLima(now).getTime() - weeks * 7 * day));
     const at = (monday: Date, daysAfter: number, hourLima: number) => new Date(monday.getTime() + daysAfter * day + hourLima * 60 * 60 * 1000);
     let orderNumber = 1001;
     let contactNumber = 1;
@@ -69,11 +73,11 @@ test("a store with three weeks of publications, chats and sales sees the chart a
     await browserExpect(rows).toHaveCount(3);
     await browserExpect(table.getByRole("columnheader")).toHaveText(["Semana", "Publicaciones", "Vistas", "Chats nuevos", "Ventas", "Ventas por chat"]);
     // Newest first.
-    await browserExpect(rows.nth(0).getByRole("rowheader")).toHaveText(weekTitle(mondays[2]!));
+    await browserExpect(rows.nth(0).getByRole("rowheader")).toHaveText(weekTitle(mondays[2]!, now));
     await browserExpect(rows.nth(0).getByRole("cell")).toHaveText(["1 (1 video)", "4 600", "4", "3", "75 %"]);
-    await browserExpect(rows.nth(1).getByRole("rowheader")).toHaveText(weekTitle(mondays[1]!));
+    await browserExpect(rows.nth(1).getByRole("rowheader")).toHaveText(weekTitle(mondays[1]!, now));
     await browserExpect(rows.nth(1).getByRole("cell")).toHaveText(["4 (1 live · 1 video · 2 estados)", "3 100", "3", "2", "67 %"]);
-    await browserExpect(rows.nth(2).getByRole("rowheader")).toHaveText(weekTitle(mondays[0]!));
+    await browserExpect(rows.nth(2).getByRole("rowheader")).toHaveText(weekTitle(mondays[0]!, now));
     await browserExpect(rows.nth(2).getByRole("cell")).toHaveText(["2 (1 video · 1 foto)", "1 500", "2", "1", "50 %"]);
 
     const chart = page.locator('[data-slot="week-chart"]');
@@ -81,17 +85,16 @@ test("a store with three weeks of publications, chats and sales sees the chart a
     await browserExpect(page.locator('[data-slot="week-legend"] li')).toHaveCount(4);
     await browserExpect(page.locator('[data-slot="week-guide"]')).toHaveCount(0);
 
-    // Pointer events need a hydrated page: retry the hover until the row selects its week.
+    // React derives onPointerEnter from pointer events it listens to only after hydrating: hover once the row is hydrated.
     const middle = rows.nth(1);
-    await browserExpect(async () => {
-      await middle.hover();
-      await browserExpect(middle).toHaveAttribute("data-selected", "true", { timeout: 1000 });
-    }).toPass({ timeout: 10_000 });
+    await waitForReactHydration(page, 'tbody tr[data-week-index="1"]');
+    await middle.hover();
+    await browserExpect(middle).toHaveAttribute("data-selected", "true");
     const weekIndex = await middle.getAttribute("data-week-index");
     expect(weekIndex).toBe("1");
     await browserExpect(page.locator('[data-slot="week-guide"]')).toHaveAttribute("data-week-index", weekIndex!);
     const tooltip = page.locator('[data-slot="week-tooltip"]');
-    await browserExpect(tooltip.locator('[data-slot="week-tooltip-title"]')).toHaveText(weekTitle(mondays[1]!));
+    await browserExpect(tooltip.locator('[data-slot="week-tooltip-title"]')).toHaveText(weekTitle(mondays[1]!, now));
     await browserExpect(tooltip.locator('[data-slot="week-tooltip-row"][data-series="sales"]')).toContainText("2");
     await browserExpect(rows.nth(0)).not.toHaveAttribute("data-selected", "true");
 
