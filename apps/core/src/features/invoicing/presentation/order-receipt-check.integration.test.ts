@@ -30,7 +30,7 @@ const checked = async (company: Company, orderId: string, receiptId: string) => 
 const row = async (receiptId: string) => (await admin.query(`SELECT * FROM "ElectronicReceipt" WHERE id = $1`, [receiptId])).rows[0];
 const orderLock = async (orderId: string) => (await admin.query(`SELECT "receiptLock" FROM "Order" WHERE id = $1`, [orderId])).rows[0].receiptLock;
 /** The answer Factpro registered but never delivered: the document exists in the fake, the issue timed out. */
-const registerLost = () => { const sent = fake.requests.filter((request) => request.path === "/api/v3/documentos").at(-1)!.body as { serie: string; numero: number; items: never[]; condicion_de_pago: never[] };
+const registerLost = () => { const sent = fake.requests.filter((request) => request.path === "/api/v2/documentos").at(-1)!.body as { serie: string; numero: number; items: never[]; condicion_de_pago: never[] };
   fake.documents.set(`${sent.serie}-${sent.numero}`, sent as never); };
 
 beforeAll(async () => { await admin.connect(); });
@@ -53,7 +53,7 @@ test("a lost Factpro answer leaves the receipt unconfirmed and Comprobar ahora f
   expect((await admin.query(`SELECT count(*)::int AS n FROM "ElectronicReceiptXml" WHERE "receiptId" = $1`, [lost.receiptId])).rows[0].n).toBe(1);
   expect(await orderLock(orderId)).toEqual({ receiptId: lost.receiptId, status: "issued" });
   expect((await admin.query(`SELECT count(*)::int AS n FROM "ElectronicReceipt" WHERE "orderId" = $1 AND status IN ('pending','issued','unconfirmed')`, [orderId])).rows[0].n).toBe(1);
-  expect(fake.requests.filter((request) => request.path === "/api/v3/consulta")).toHaveLength(1);
+  expect(fake.requests.filter((request) => request.path === "/api/v2/consulta")).toHaveLength(1);
 });
 
 test("Comprobar ahora that cannot reach Factpro keeps the receipt unconfirmed", async () => {
@@ -96,7 +96,7 @@ test("two Comprobar ahora at once look the receipt up once and the other answers
   const both = await Promise.all([checked(company, orderId, lost.receiptId), checked(company, orderId, lost.receiptId)]);
   expect(both.map((result) => result.status).sort()).toEqual([200, 409]);
   expect(both.find((result) => result.status === 409)?.body.error.code).toBe("CHECK_IN_PROGRESS");
-  expect(fake.requests.filter((request) => request.path === "/api/v3/consulta")).toHaveLength(1);
+  expect(fake.requests.filter((request) => request.path === "/api/v2/consulta")).toHaveLength(1);
 });
 
 test("a rejected receipt needs no check", async () => {
@@ -106,7 +106,7 @@ test("a rejected receipt needs no check", async () => {
   const rejected = await issue(company, orderId);
   const result = await checked(company, orderId, rejected.receiptId);
   expect([result.status, result.body.error.code]).toEqual([409, "NOTHING_TO_CHECK"]);
-  expect(fake.requests.filter((request) => request.path === "/api/v3/consulta")).toHaveLength(0);
+  expect(fake.requests.filter((request) => request.path === "/api/v2/consulta")).toHaveLength(0);
 });
 
 test("a user of company A gets not found for company B's receipt, and another order's receipt is not found either", async () => {
@@ -118,7 +118,7 @@ test("a user of company A gets not found for company B's receipt, and another or
   const otherOrder = await newOrder(b);
   expect((await checked(b, otherOrder, issued.receiptId)).body.error.code).toBe("RECEIPT_NOT_FOUND");
   expect((await check(b, orderB, { receiptId: "not-a-uuid" }) as Response).status).toBe(400);
-  expect(fake.requests.filter((request) => request.path === "/api/v3/consulta")).toHaveLength(0);
+  expect(fake.requests.filter((request) => request.path === "/api/v2/consulta")).toHaveLength(0);
 });
 
 test("a company outside Peru gets not found for the check", async () => {

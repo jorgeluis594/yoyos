@@ -64,7 +64,8 @@ services:
       CATALOG_BASE_URL: ${CATALOG_BASE_URL:-http://localhost:${WEB_PORT:-3000}}
       # Test-only defaults (the same as scripts/run-tests.sh): a key that seals no real token and an address that answers nothing. Set both in the root .env to use a real Factpro account.
       INVOICING_TOKEN_KEY: ${INVOICING_TOKEN_KEY:-dGVzdC1vbmx5LWludm9pY2luZy10b2tlbi1rZXktMzI=}
-      FACTPRO_API_URL: ${FACTPRO_API_URL:-http://127.0.0.1:9/api/v3}
+      FACTPRO_API_URL: ${FACTPRO_API_URL:-http://127.0.0.1:9/api/v2}
+      FACTPRO_API_VERSION: ${FACTPRO_API_VERSION:-v2}
       EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-smtp}
       EMAIL_FROM: ${EMAIL_FROM:-Yoyos <cuentas@yoyos.test>}
       RESEND_API_KEY: ${RESEND_API_KEY:-}

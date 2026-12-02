@@ -45,6 +45,7 @@ services:
       # Electronic invoicing: `:-` and not `:?`, because Coolify stores the :? error text as the literal value (it would fail the URL check at startup). Empty = feature unconfigured.
       INVOICING_TOKEN_KEY: ${INVOICING_TOKEN_KEY:-}
       FACTPRO_API_URL: ${FACTPRO_API_URL:-}
+      FACTPRO_API_VERSION: ${FACTPRO_API_VERSION:-v2}
       EMAIL_TRANSPORT: resend
       EMAIL_FROM: ${EMAIL_FROM:-Yoyos <cuentas@yoyos.lat>}
       RESEND_API_KEY: ${RESEND_API_KEY:?Set the Resend API key in Coolify}

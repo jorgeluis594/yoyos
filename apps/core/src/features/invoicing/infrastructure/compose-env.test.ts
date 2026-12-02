@@ -9,5 +9,6 @@ test("both compose files hand the invoicing key and Factpro URL to the web servi
     const web = webService(compose(file));
     expect(web, file).toMatch(/INVOICING_TOKEN_KEY: \$\{INVOICING_TOKEN_KEY:-/);
     expect(web, file).toMatch(/FACTPRO_API_URL: \$\{FACTPRO_API_URL:-/);
+    expect(web, file).toMatch(/FACTPRO_API_VERSION: \$\{FACTPRO_API_VERSION:-v2\}/);
   }
 });

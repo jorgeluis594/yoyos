@@ -5,6 +5,8 @@ const positive = (initial: number) => z.coerce.number().int().positive().default
 const envSchema = z.object({
   INVOICING_TOKEN_KEY: z.string().optional(),
   FACTPRO_API_URL: z.string().url().optional(),
+  // The Factpro API the adapter speaks: v2 (the one in production use) or v3. The base URL above is used as given for either.
+  FACTPRO_API_VERSION: z.enum(["v2", "v3"]).default("v2"),
   // Deadlines of the calls to Factpro and of the issue request.
   INVOICING_SEND_TIMEOUT_MS: positive(22_000),
   INVOICING_REQUEST_BUDGET_MS: positive(28_000),
@@ -45,7 +47,8 @@ export type InvoicingLimits = Readonly<{
 }>;
 type Cadence = Readonly<{ fastSeconds: number; slowSeconds: number; fastWindowSeconds: number; giveUpSeconds: number }>;
 export type KeyProblem = "missing" | "wrong_length";
-export type InvoicingEnv = Readonly<{ tokenKey: Buffer | null; keyProblem: KeyProblem | null; factproApiUrl: string | null; limits: InvoicingLimits }>;
+export type FactproApiVersion = "v2" | "v3";
+export type InvoicingEnv = Readonly<{ tokenKey: Buffer | null; keyProblem: KeyProblem | null; factproApiUrl: string | null; factproApiVersion: FactproApiVersion; limits: InvoicingLimits }>;
 
 /**
  * Reads the environment as plain data. A malformed URL or limit throws, so a misconfigured deploy fails at startup (as `notifications-env.ts` does).
@@ -55,7 +58,7 @@ export function readInvoicingEnv(env: Record<string, string | undefined>): Invoi
   const parsed = envSchema.parse(Object.fromEntries(Object.entries(env).filter(([, value]) => value !== "" && value !== undefined)));
   const key = parsed.INVOICING_TOKEN_KEY ? Buffer.from(parsed.INVOICING_TOKEN_KEY, "base64") : null;
   const keyProblem: KeyProblem | null = key === null ? "missing" : key.length === 32 ? null : "wrong_length";
-  return { tokenKey: keyProblem === null ? key : null, keyProblem, factproApiUrl: parsed.FACTPRO_API_URL ?? null, limits: {
+  return { tokenKey: keyProblem === null ? key : null, keyProblem, factproApiUrl: parsed.FACTPRO_API_URL ?? null, factproApiVersion: parsed.FACTPRO_API_VERSION, limits: {
     sendTimeoutMs: parsed.INVOICING_SEND_TIMEOUT_MS, requestBudgetMs: parsed.INVOICING_REQUEST_BUDGET_MS, tx2ReserveMs: parsed.INVOICING_TX2_RESERVE_MS,
     lookupTimeoutMs: parsed.INVOICING_LOOKUP_TIMEOUT_MS, xmlFetchTimeoutMs: parsed.INVOICING_XML_FETCH_TIMEOUT_MS, probeTimeoutMs: parsed.INVOICING_PROBE_TIMEOUT_MS,
     pdfFirstByteTimeoutMs: parsed.INVOICING_PDF_FIRST_BYTE_TIMEOUT_MS, pdfIdleTimeoutMs: parsed.INVOICING_PDF_IDLE_TIMEOUT_MS,

@@ -28,3 +28,10 @@ test("a malformed URL or limit stops startup, while a missing key or URL does no
   expect(() => readInvoicingEnv({ INVOICING_SEND_TIMEOUT_MS: "abc" })).toThrow();
   expect(() => readInvoicingEnv({})).not.toThrow();
 });
+
+test("FACTPRO_API_VERSION defaults to v2, accepts v3 and rejects anything else", () => {
+  expect(readInvoicingEnv({}).factproApiVersion).toBe("v2");
+  expect(readInvoicingEnv({ FACTPRO_API_VERSION: "v3" }).factproApiVersion).toBe("v3");
+  expect(readInvoicingEnv({ FACTPRO_API_VERSION: "" }).factproApiVersion).toBe("v2");
+  expect(() => readInvoicingEnv({ FACTPRO_API_VERSION: "v4" })).toThrow();
+});

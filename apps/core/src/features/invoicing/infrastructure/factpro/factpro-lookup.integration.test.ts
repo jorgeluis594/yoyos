@@ -19,7 +19,7 @@ const document = (number: number): ReceiptDocument => ({ documentType: "boleta",
   issuer: { taxId: "20601234567" as never, legalName: "Kira Store SAC", establishmentCode: "0000" as never }, buyer: { kind: "anonymous" }, lines: built.data.lines, totals: built.data.totals, currency: "PEN", payment: "cash" });
 const key = (number: number) => ({ series: "B001" as Series, number: number as ReceiptNumber });
 
-beforeAll(async () => { fake = await startFakeFactpro(); });
+beforeAll(async () => { fake = await startFakeFactpro(0, "v3"); });
 afterAll(async () => { await fake.close(); });
 beforeEach(() => { fake.reset(); fake.script.token = token; logs.length = 0; });
 
