@@ -9,6 +9,8 @@ type Row = Extract<PublicationWeeksJson, { state: "weeks" }>["weeks"][number];
 
 /** The faint warm tint of the selected row; the fixed first cell takes the same solid colour. */
 const tint = "bg-[color-mix(in_oklab,var(--accent)_45%,var(--card))]";
+/** Keeps the whole selected row tinted while the pointer is on it (the base row hover would otherwise win). */
+const hoverTint = "hover:bg-[color-mix(in_oklab,var(--accent)_45%,var(--card))]";
 const numeric = "text-right tabular-nums";
 
 type Props = Readonly<{
@@ -41,7 +43,7 @@ export function PublicationWeeksTable({ weeks, viewsShown, selection, onSelect, 
           const selected = selection?.index === index;
           const breakdown = formatBreakdown(week.publications.byKind, t);
           return (
-            <TableRow key={week.label.week} data-week-index={index} data-selected={selected ? "true" : undefined} onPointerEnter={(event) => { if (event.pointerType !== "touch") onSelect(index); }} className={cn("hover:bg-transparent", selected && tint)}>
+            <TableRow key={week.label.week} data-week-index={index} data-selected={selected ? "true" : undefined} onPointerEnter={(event) => { if (event.pointerType !== "touch") onSelect(index); }} className={cn("hover:bg-transparent", selected && cn(tint, hoverTint))}>
               <TableHead scope="row" className={cn("sticky left-0 z-10", selected ? tint : "bg-card")}>{formatWeekTitle(week.label, t, i18n.language)}</TableHead>
               <TableCell>{week.publications.total}{breakdown && <>{" "}<span className="text-muted-foreground">({breakdown})</span></>}</TableCell>
               {viewsShown && <TableCell className={numeric}>{week.views === null ? noValue : formatCount(week.views, i18n.language)}</TableCell>}

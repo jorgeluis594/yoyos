@@ -234,6 +234,18 @@ test("hovering a week in the chart tints its row and hovering a row shows the gu
   expect(tooltip()).toBeNull();
 });
 
+test("the selected row keeps its warm tint when hovered and unselected rows have no hover tint", async () => {
+  await show(weeksPayload());
+  hover(rowOf("16 nov"));
+  const selected = rowOf("16 nov");
+  expect(selected.className).toContain("bg-[color-mix(");
+  expect(selected.className).toContain("hover:bg-[color-mix(");
+  expect(selected.className).not.toContain("hover:bg-transparent");
+  const other = rowOf("9 nov");
+  expect(other.className).toContain("hover:bg-transparent");
+  expect(other.className).not.toContain("color-mix");
+});
+
 test("tapping a row selects its week in chart and table and tapping elsewhere clears it", async () => {
   await show(weeksPayload());
   tap(rowOf("2 nov"));
