@@ -53,3 +53,39 @@ test("POST /api/messages stores the registering session and publishes message_cr
     });
   }
 });
+
+test("storing an incoming message sets the chat's first incoming time in the same transaction", async () => {
+  const companyId = randomUUID();
+  await withTenantIsolation(companyId, async () => await prisma.company.create({ data: { id: companyId, name: "First incoming time", country: "PE" } }));
+  const runtime = createEventBusRuntime();
+  events.__yoyosEvents = runtime;
+  await runtime.provider.start();
+  const app = express();
+  app.use((_request, response, next) => { response.locals.auth = { status: "ready", company: { id: companyId }, user: { id: "test-user" }, sessionId: "session-1" }; next(); });
+  app.use("/api/messages", mobileMessageParser, mobileMessageRoutes(registerMobileMessage));
+  const server = app.listen(0);
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  const post = (protocol: string, direction: "incoming" | "outgoing") => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/messages`, { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ version: 1, message: { id: nativeId(protocol), accountId: "123@lid", chatId: "456@lid", whatsappMessageId: protocol,
+      direction, timestamp: 1791417600123, content: { type: "text", text: "hola" } } }) });
+  const chat = () => withTenantIsolation(companyId, async () => await prisma.chat.findFirstOrThrow({ where: { companyId } }));
+  try {
+    expect((await post("out", "outgoing")).status).toBe(201);
+    expect((await chat()).firstIncomingAt).toBeNull();
+    expect((await post("in", "incoming")).status).toBe(201);
+    expect((await chat()).firstIncomingAt).toEqual(new Date(1791417600123));
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await runtime.provider.stop();
+    delete events.__yoyosEvents;
+    const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+    try { await pool.query("DELETE FROM pgboss.job WHERE data->>'name' = 'message_created' AND data->'payload'->>'companyId' = $1", [companyId]); }
+    finally { await pool.end(); }
+    await withTenantIsolation(companyId, async () => {
+      await prisma.chatMessage.deleteMany({ where: { companyId } });
+      await prisma.chat.deleteMany({ where: { companyId } });
+      await prisma.contact.deleteMany({ where: { companyId } });
+      await prisma.company.deleteMany({ where: { id: companyId } });
+    });
+  }
+});
