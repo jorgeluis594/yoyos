@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { expect, test } from "vitest";
-import { readInvoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
+import { factproVersionMismatch, readInvoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 
 test("reads a 32-byte base64 key and the Factpro URL", () => {
   const key = randomBytes(32);
@@ -34,4 +34,12 @@ test("FACTPRO_API_VERSION defaults to v2, accepts v3 and rejects anything else",
   expect(readInvoicingEnv({ FACTPRO_API_VERSION: "v3" }).factproApiVersion).toBe("v3");
   expect(readInvoicingEnv({ FACTPRO_API_VERSION: "" }).factproApiVersion).toBe("v2");
   expect(() => readInvoicingEnv({ FACTPRO_API_VERSION: "v4" })).toThrow();
+});
+
+test("a version that does not match the URL's /api/<version> is reported, and a URL without one is not", () => {
+  expect(factproVersionMismatch("https://dev.factpro.la/api/v2", "v3")).toBe("v2");
+  expect(factproVersionMismatch("https://api.factpro.la/api/v3/", "v2")).toBe("v3");
+  expect(factproVersionMismatch("https://dev.factpro.la/api/v2", "v2")).toBeNull();
+  expect(factproVersionMismatch("http://127.0.0.1:9", "v2")).toBeNull();
+  expect(factproVersionMismatch(null, "v2")).toBeNull();
 });

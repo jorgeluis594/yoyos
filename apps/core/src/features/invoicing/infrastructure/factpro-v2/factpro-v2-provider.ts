@@ -9,6 +9,9 @@ import { classifyV2Lookup, classifyV2Send, lookupStateOf, providerRecordOf, suna
 /** `now` also dates `hora_de_emision`. `probeTimeoutMs` is unused: v2 has no token check (A-v2-6). */
 export type FactproV2ProviderConfig = FactproGatewayConfig;
 
+/** The code Factpro answered, for the log (never the body). */
+const unknownCodeOf = (response: unknown): string | number => typeof response === "object" && response !== null && "code" in response && (typeof response.code === "string" || typeof response.code === "number") ? response.code : "";
+
 /** SUNAT series start with B (boleta, `03`) or F (factura, `01`): the domain's `parseSeries` guarantees it. */
 const documentTypeOf = (series: Series) => series.startsWith("F") ? "01" : "03";
 
@@ -40,7 +43,7 @@ export function createFactproV2Provider(config: FactproV2ProviderConfig): Receip
         const state = sunatStateOfResponse(classified.answer.response);
         if (state.kind === "rejected") return { outcome: "rejected", reason: "sunat_rejected", providerMessage: state.description || null, provider, providerStatusCode };
         if (state.kind === "unknown") {
-          config.log.warn({ event: "electronic_receipt_sunat_unknown_state", companyId, receiptId: null, sunatCode: "response" }, "electronic_receipt_sunat_unknown_state");
+          config.log.warn({ event: "electronic_receipt_sunat_unknown_state", companyId, receiptId: null, sunatCode: String(unknownCodeOf(classified.answer.response)) }, "electronic_receipt_sunat_unknown_state");
           return { outcome: "issued", provider, sunat: { kind: "pending", code: "19", description: "" }, providerDurationMs };
         }
         return { outcome: "issued", provider, sunat: state.answer, providerDurationMs };

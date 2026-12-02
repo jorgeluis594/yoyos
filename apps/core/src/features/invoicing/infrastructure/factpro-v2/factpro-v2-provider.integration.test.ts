@@ -41,6 +41,11 @@ describe("Factpro v2 provider against the fake server", () => {
     fake.script.documentos = () => ({ kind: "success", tipoEstado: "09" });
     expect(await provider().send("c1", document(125), signal())).toMatchObject({ outcome: "rejected", reason: "sunat_rejected", providerMessage: "Rechazado", provider: { hash: "hash-B001-125" } });
   });
+  test("a SUNAT code it does not know leaves the receipt pending and logs the code, never the body", async () => {
+    fake.script.documentos = () => ({ kind: "success", tipoEstado: "150" });
+    expect(await provider().send("c1", document(), signal())).toMatchObject({ outcome: "issued", sunat: { kind: "pending", code: "19" } });
+    expect(logs).toContainEqual(expect.objectContaining({ event: "electronic_receipt_sunat_unknown_state", sunatCode: "150" }));
+  });
   test("aborts at the deadline and reports unknown", async () => {
     fake.script.documentos = () => ({ kind: "hang" });
     const started = Date.now();

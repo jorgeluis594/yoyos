@@ -52,7 +52,9 @@ describe("the SUNAT answer of /documentos", () => {
     expect(sunatStateOfResponse({ code: "0", description: "ha sido aceptada" })).toEqual({ kind: "answer", answer: { kind: "accepted", code: "05", description: "ha sido aceptada" } });
     expect(sunatStateOfResponse({ code: "4002", description: "observada" })).toMatchObject({ kind: "answer", answer: { kind: "accepted" } });
     expect(sunatStateOfResponse({ code: 2335, description: "rechazada" })).toEqual({ kind: "rejected", description: "rechazada" });
-    expect(sunatStateOfResponse({ code: "x", description: "" })).toEqual({ kind: "unknown" });
+    expect(sunatStateOfResponse({ code: "x", description: "d" })).toEqual({ kind: "answer", answer: { kind: "pending", code: "19", description: "d" } });
+    expect(sunatStateOfResponse({ code: "", description: "" })).toMatchObject({ kind: "answer", answer: { kind: "pending", code: "19" } });
+    expect(sunatStateOfResponse({ code: "  ", description: "" })).toMatchObject({ kind: "answer", answer: { kind: "pending" } });
     expect(sunatStateOfResponse({ code: "150", description: "" })).toEqual({ kind: "unknown" });
   });
   test("parses the object and the empty-array forms of response", () => {

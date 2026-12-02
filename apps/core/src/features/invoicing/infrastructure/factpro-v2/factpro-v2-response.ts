@@ -48,13 +48,14 @@ export function isExpectedV2Document(number: string, series: Series, expected: R
 
 /**
  * A-v2-3: the SUNAT answer of `POST /documentos` is `response.code`, the CDR's ResponseCode: 0 accepted, 2000–3999 rejected, 4000 and above accepted with observations.
- * No `response` (absent, `null` or `[]`) means Factpro has not heard from SUNAT yet: registrado. Any other code is unknown.
+ * No `response` (absent, `null` or `[]`) means Factpro has not heard from SUNAT yet: registrado. A blank or non-numeric code is pending (never accepted), and any other code is unknown.
  */
 export function sunatStateOfResponse(response: SuccessAnswer["response"]): SunatState {
   if (response === undefined || response === null || Array.isArray(response)) return { kind: "answer", answer: { kind: "pending", code: "01", description: "REGISTRADO" } };
-  const code = Number(response.code);
+  const raw = String(response.code).trim();
   const description = response.description ?? "";
-  if (!Number.isInteger(code)) return { kind: "unknown" };
+  if (!/^\d+$/.test(raw)) return { kind: "answer", answer: { kind: "pending", code: "19", description } };
+  const code = Number(raw);
   if (code === 0 || code >= 4000) return { kind: "answer", answer: { kind: "accepted", code: "05", description } };
   if (code >= 2000) return { kind: "rejected", description };
   return { kind: "unknown" };

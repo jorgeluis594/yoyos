@@ -73,6 +73,16 @@ export function readInvoicingEnv(env: Record<string, string | undefined>): Invoi
   } };
 }
 
+/** The `/api/<version>` of the URL when it has one: a version that does not match it sends one API's bodies to the other's endpoints. */
+export function factproVersionMismatch(url: string | null, version: FactproApiVersion): string | null {
+  const pathVersion = url ? /\/api\/(v\d+)(?:\/|$)/.exec(new URL(url).pathname)?.[1] : undefined;
+  return pathVersion !== undefined && pathVersion !== version ? pathVersion : null;
+}
+
 // Read once at startup. The value is never logged: only the reason.
 export const invoicingEnv: InvoicingEnv = readInvoicingEnv(process.env);
 if (invoicingEnv.keyProblem) log.error({ event: "invoicing_token_key_invalid", reason: invoicingEnv.keyProblem }, "invoicing_token_key_invalid");
+{
+  const urlVersion = factproVersionMismatch(invoicingEnv.factproApiUrl, invoicingEnv.factproApiVersion);
+  if (urlVersion) log.warn({ event: "invoicing_factpro_version_mismatch", configuredVersion: invoicingEnv.factproApiVersion, urlVersion }, "invoicing_factpro_version_mismatch");
+}

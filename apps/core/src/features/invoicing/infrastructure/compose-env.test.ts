@@ -12,3 +12,10 @@ test("both compose files hand the invoicing key and Factpro URL to the web servi
     expect(web, file).toMatch(/FACTPRO_API_VERSION: \$\{FACTPRO_API_VERSION:-v2\}/);
   }
 });
+
+test("local development never defaults to a real Factpro host, and production defaults to lorito-killer's", () => {
+  const url = (file: string) => /FACTPRO_API_URL: \$\{FACTPRO_API_URL:-([^}]*)\}/.exec(webService(compose(file)))?.[1];
+  expect(url("compose.yaml")).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/api\/v2$/);
+  expect(url("compose.prod.yaml")).toBe("https://dev.factpro.la/api/v2");
+  expect(readFileSync(new URL("../../../../.env.example", import.meta.url), "utf8")).toMatch(/^FACTPRO_API_URL=$/m);
+});

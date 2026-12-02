@@ -94,7 +94,7 @@ export async function startFakeFactpro(port = 0, version: "v2" | "v3" = "v2"): P
     const state = behavior.tipoEstado ?? "01";
     const links = { pdf: `${origin}/files/${id}.pdf`, xml: `${origin}/files/${id}.xml`, cdr: "" };
     if (lookup) return { success: true, message: null, data: { number: behavior.numero ?? id, state_type_id: state, state_description: behavior.descripcionEstado ?? "REGISTRADO", hash: `hash-${id}`, qr: `qr-${id}` }, links, sunat_information: { description: "", notes: null } };
-    const response = state === "05" ? { code: "0", description: `La factura ${id}, ha sido aceptada`, notes: [] } : state === "09" ? { code: "2335", description: "Rechazado", notes: [] } : [];
+    const response = state === "05" ? { code: "0", description: `La factura ${id}, ha sido aceptada`, notes: [] } : state === "09" ? { code: "2335", description: "Rechazado", notes: [] } : state === "01" ? [] : { code: state, description: "" };
     return { success: true, data: { number: behavior.numero ?? id, filename: `20601234567-03-${id}`, external_id: `ext-${id}`, number_to_letter: "SON: CON 00/100 SOLES", hash: `hash-${id}`, qr: `qr-${id}` }, links, response };
   };
   const respondV2 = (response: ServerResponse, behavior: Behavior, document: DocumentBody | null, lookup: boolean) => {
