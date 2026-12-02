@@ -25,6 +25,7 @@ export async function storeOnce(input: NewMobileMessage): Promise<Result<StoreOu
           return result.success ? result : err(result.error.code === "PERSISTENCE_UNAVAILABLE" ? unavailable : invalidStoredData);
         },
         insertAndRead: mobileMessageRepository.insertAndRead,
+        recordIncomingTime: (chatId, at) => chatRepository.recordIncomingTime(chatId, at),
         transaction: withinTransaction,
       });
     } catch (cause) {

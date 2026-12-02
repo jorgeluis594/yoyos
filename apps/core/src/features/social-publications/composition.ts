@@ -15,6 +15,8 @@ import { listSocialPublications, type ListSocialPublicationsInput } from "@core/
 import { getSocialPublication } from "@core/src/features/social-publications/application/get-social-publication";
 import { findSocialPublicationPage, type SocialPublicationPosition } from "@core/src/features/social-publications/application/find-social-publication-page";
 import type { SocialFormat, SocialMetrics } from "@core/src/features/social-publications/domain/social-publication";
+import { readPublicationWeeks, type PublicationWeeksAccess, type ReadPublicationWeeksDependencies } from "@core/src/features/social-publications/application/read-publication-weeks";
+import { publicationWeeksSnapshot } from "@core/src/features/social-publications/infrastructure/publication-weeks-read";
 import * as repository from "@core/src/features/social-publications/infrastructure/social-publication-repository";
 
 type Operation = "record" | "edit" | "delete";
@@ -106,8 +108,22 @@ async function remove(input: Readonly<{ id: string }>, access: SocialPublication
   })));
 }
 
-/** The writes and reads of the seller's social publications. The analysis adds its range read beside these. */
+/** What the weekly read takes from the other features: their capabilities, wired in `src/composition/publication-weeks.ts`. */
+export type PublicationWeeksCapabilities = Pick<ReadPublicationWeeksDependencies, "firstMessageReceivedAt" | "countNewChatsPerBucket" | "countSalesPerBucket" | "clock" | "timeZone">;
+
+/** The weekly read: the publication reads, the budgeted snapshot and the use case. It runs inside the caller's tenant scope. */
+const weekReads = {
+  read: (access: PublicationWeeksAccess, capabilities: PublicationWeeksCapabilities) => readPublicationWeeks(access, {
+    snapshot: publicationWeeksSnapshot,
+    firstPublicationStart: repository.firstPublicationStart,
+    publicationsStartedBetween: repository.publicationsStartedBetween,
+    ...capabilities,
+  }),
+};
+
+/** The writes and reads of the seller's social publications. `weekReads` is the weekly view. */
 export const socialPublications = {
+  weekReads,
   record,
   edit,
   delete: remove,

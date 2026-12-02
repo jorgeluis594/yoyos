@@ -40,6 +40,7 @@ export default [
     route("settings/store-appearance", "routes/store-appearance-settings.tsx", { id: "public-store-appearance-settings" }),
     route("settings/catalog", "routes/catalog-settings.tsx", { id: "public-catalog-settings" }),
     route("settings/assistants", "routes/assistant-settings.tsx", { id: "public-assistant-settings" }),
+    route("social-publications", "routes/social-publications.tsx", { id: "public-social-publications" }),
   ]),
   route(":locale", "routes/locale-layout.tsx", [
     index("routes/home.ts"),
@@ -72,6 +73,7 @@ export default [
       route("settings/store-appearance", "routes/store-appearance-settings.tsx", { id: "localized-store-appearance-settings" }),
       route("settings/catalog", "routes/catalog-settings.tsx", { id: "localized-catalog-settings" }),
       route("settings/assistants", "routes/assistant-settings.tsx", { id: "localized-assistant-settings" }),
+      route("social-publications", "routes/social-publications.tsx", { id: "localized-social-publications" }),
     ]),
   ]),
   route("*", "routes/not-found.tsx"),

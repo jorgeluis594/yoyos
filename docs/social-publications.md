@@ -1,13 +1,13 @@
 # Social publications
 
-A social publication is a piece of content a seller published on a social network (a TikTok live, an Instagram reel, a WhatsApp status), also recorded after the fact. For now there is no UI to record it: see [Screens](#screens). It exists so Yoyos knows when each piece went out and can put the seller's chats and sales next to her content. The analysis that crosses publications with chats and orders belongs to the sister task «Publicaciones v1: qué formato trae chats y ventas» and is not described here; this document covers the record only.
+A social publication is a piece of content a seller published on a social network (a TikTok live, an Instagram reel, a WhatsApp status), also recorded after the fact. It exists so Yoyos knows when each piece went out and can put the seller's chats and sales next to her content. This document covers the record and the **weekly view**, the one screen that crosses publications with chats and sales: [The weekly view](#the-weekly-view).
 
-Every number about a publication (views, saves, shares) is typed by the seller. There is no TikTok or Meta integration. The sale never closes inside a network: it always goes through Yoyos (chat, catalog or manual sale).
+Views, saves and shares of a publication are typed by the seller or, for TikTok, imported (the import is not built yet). The sale never closes inside a network: it always goes through Yoyos (chat, catalog or manual sale).
 
 ## Scope
 
-- Surface: no UI for now (neither the seller panel nor the mobile app). The use cases and rules below are kept so the redesigned screen and the TikTok import only add over them.
-- Every user of the company with access to the seller panel can register, edit and delete every publication (once a screen exists) of the company. The buyer and the AI assistants (MCP) never see publications.
+- Surface: the seller panel has one read-only screen, the weekly view. No surface records, edits or deletes publications yet (neither the panel nor the mobile app); the use cases and rules below are kept so the recording screen and the TikTok import only add over them.
+- Every user of the company with access to the seller panel can register, edit and delete every publication (once a screen exists) of the company and sees the weekly view. The buyer and the AI assistants (MCP) never see publications or the weekly view.
 - The only protection is company isolation, so a store never sees a competitor's content plan.
 - There are no previous publications; every company starts with an empty list.
 
@@ -112,9 +112,9 @@ Products, not variants. Reasons: size and colour are settled in the chat; record
 | List order | By start, newest first, then by id, so pages stay stable. |
 | Any other rejection (a product that is not the company's, a malformed body) | «No pudimos guardar la publicación. Recarga la página e inténtalo otra vez.» Not reachable from a well-formed form. |
 
-## Screens
+## Recording screens
 
-There is no UI for now: publications will arrive through integration (TikTok first) and the screen is being redesigned. The model, use cases and rules in this document are kept and the new screen comes with that redesign and the TikTok import. The form-level rules above (default time, switching network or format, messages) describe the behavior the future screen must respect and are not built today.
+No screen records publications for now: they will arrive through integration (TikTok first) and a redesigned recording screen. The form-level rules above (default time, switching network or format, messages) describe the behavior that screen must respect and are not built today.
 
 ## Persistence
 
@@ -124,14 +124,14 @@ Prisma models `SocialPublication` and `SocialPublicationProduct` ([schema](../ap
 - The publication hangs directly off `Company`. Rejected: a social-account entity (nothing to say about an account without integration) and a campaign entity (nobody asked, the analysis groups by network and format).
 - The shown products are a child table with a composite key `(companyId, publicationId, productId)`, foreign keys that include `companyId` (so another company's product is rejected), cascade on the publication and restrict on the product. Rejected: an array or JSON of ids, which has no foreign key, no company check and no index for «where was this product shown».
 - Indexes: `(companyId, startedAt DESC, id)` serves the list and the analysis' date range; `(companyId, productId)` serves the product side. Network and format get none: a company publishes a handful of pieces per day.
-- No attribution is stored on `Chat` or `Order`. Reason: the analysis' signal is a time window computed when read; storing it would freeze today's window rule into data and would need to pick one publication when windows overlap. The analysis must compare `Chat.createdAt` and `Order.createdAt` (`timestamp(3)`, UTC) with `startedAt` (`timestamptz(3)`) as UTC instants.
+- No attribution is stored on `Chat` or `Order`: the weekly view compares numbers of the same week and never links a sale or a chat to a publication. Instants are compared as UTC: `Chat.createdAt` and `Order.createdAt` are `timestamp(3)` holding UTC, while `startedAt` and `Chat.firstIncomingAt` are `timestamptz(3)`.
 - A stored row is read through a strict parser (known codes, an offered combination, a duration only on a live, counts in range); a row that fails is reported as invalid stored data with the publication id and logged once.
 
 ## Code
 
 - `shared/social-publications.ts`: closed lists, formats per network, metrics per format, limits and the typed count and duration parsers. `shared/store-time.ts`: wall time ↔ instant for a zone. Pure; mobile will import them.
-- `apps/core/src/features/social-publications/`: `domain/` builds a publication from plain fields applying the rules in this order (id, known network and format, offered combination, start not after now, duration, metrics, products) and never repairs input; `application/` holds the use cases (record, edit, delete, list, get, find the page of a new row) with the clock and zone injected; `infrastructure/` holds the repository and row parser; `presentation/` holds only the wire schemas; `composition.ts` exposes `socialPublications` and is the only entry point for the analysis task, which adds its range read and optional list-row fields there.
-- Wire schemas live in the feature's `presentation/schemas.ts`, not in `shared/contracts/`, because no client consumes them yet; the task that adds an API (the redesigned screen, the TikTok import or mobile) moves them to `shared/contracts/` unchanged. Requests are strict, responses non-strict so a later optional field breaks no client. There is no `/api/social-publications` yet.
+- `apps/core/src/features/social-publications/`: `domain/` builds a publication from plain fields applying the rules in this order (id, known network and format, offered combination, start not after now, duration, metrics, products) and never repairs input; `application/` holds the use cases (record, edit, delete, list, get, find the page of a new row) with the clock and zone injected; `infrastructure/` holds the repository and row parser; `presentation/` holds only the wire schemas; `composition.ts` exposes `socialPublications`, including the reads of the weekly view (`weekReads`).
+- Wire schemas of the record live in the feature's `presentation/schemas.ts`, not in `shared/contracts/`, because no client consumes them yet; whatever adds an API (the recording screen, the TikTok import or mobile) moves them to `shared/contracts/` unchanged. The weekly view's loader JSON schema also stays in the feature's `presentation/`: only the web uses it. Requests are strict, responses non-strict so a later optional field breaks no client. There is no `/api/social-publications` yet.
 
 ### Create, edit and delete
 
@@ -145,27 +145,91 @@ One info event `social_publication_changed` per committed write (logged after co
 
 ## Tests
 
-Rules are covered in `shared/*.test.mjs`, the domain and use case tests with fakes, the row parser, the wire schema tests, the composition test and the repository integration tests under the real `core_app` role (including that two companies never see each other's publications) ([Testing conventions](testing-conventions.md)). There are no route, screen or browser tests because there is no screen.
+The weekly view's week, state, count and Vistas rules are pure domain tests; the read has use case tests with fakes, a budget test and integration tests under `core_app` (including isolation between companies and the statement count of the longest path); the chart geometry and the screen have unit tests, and one web journey covers the happy path. Rules of the record are covered in `shared/*.test.mjs`, the domain and use case tests with fakes, the row parser, the wire schema tests, the composition test and the repository integration tests under the real `core_app` role (including that two companies never see each other's publications) ([Testing conventions](testing-conventions.md)). The record has no route, screen or browser tests because it has no screen.
 
-## Meeting point with the analysis
+## The weekly view
 
-The analysis (sister task «Publicaciones v1: qué formato trae chats y ventas») reads publications as they are when it reads and compares instants; nothing is linked in the data. Decisions it relies on:
+The screen **Publicaciones en redes** in the seller panel (menu item right after «Ventas», megaphone icon; route `social-publications`, localized in `es` and `pt`). The unit of analysis is the week: the owner compares her last completed weeks, usually on Monday morning, to decide what to publish next. Reason: small sellers measure by week, and per-publication windows, a time-slot baseline or payday exclusion add precision nobody asked for. The screen is read-only, web only (no mobile version), and shows association between numbers of the same week, never cause: it never says a publication «brought», «caused» or «generated» chats or sales.
 
-- Main signal: the new chats that enter in a window after each publication. Window of a live: from its start until its end plus 24 h; of a video, photo or story: the 24 h after its start.
-- A new chat means a contact who writes for the first time. Returning customers who write because of a publication are a possible future metric, not part of this version. Reason: there is one chat per contact forever (unique `(companyId, contactId)`), so a returning customer creates no chat.
-- A live without duration windows 24 h from its start and is shown with a visible «sin duración registrada» warning. Reason: a default duration would be an invented number.
-- Overlapping windows: a chat counts in each publication's window; nothing is deduplicated, and the wording says «association», not «cause».
+### The week
 
-Facts of the current code the analysis must account for:
+| Aspect | Rule |
+| --- | --- |
+| Week | Monday 00:00 (inclusive) to the next Monday 00:00 (exclusive) in the store's zone (`salesTimeZone`, America/Lima), identified by its Monday and named «Semana del 9 nov» (year added when the Monday is not in the current year: «Semana del 28 dic 2026»). |
+| Which weeks | Completed weeks only. A half week always looks low, so the current week is never shown. |
+| First shown week | The later of the week of the first recorded publication and the week after the week in which the first WhatsApp message reached Yoyos. Earlier weeks are unknown, not zero, and the link week itself is partial. |
+| Enough data | At least 2 completed weeks from the first shown week; the page says from which Monday the numbers appear. |
+| Range | The latest 8 completed weeks. Older weeks are not shown. |
 
-- `Chat.createdAt` is when Yoyos stored the chat, not when the customer wrote. Linking WhatsApp syncs the whole history, so old conversations become chats «created» at that moment, and a phone that syncs late shifts chats the same way. The accurate instant is the first incoming message's `sentAt`; the analysis needs it stored on the chat (`Chat.firstMessageAt`) before it can count new chats reliably.
-- A chat is also created by the seller's own outgoing message, so not every new chat is a customer arriving.
-- A catalog order has no chat (`Order.chatId` is `NULL`), so a buyer who goes from a publication straight to the catalog is visible only through the orders in the window.
-- `Chat` has no index for «chats of the company created between two instants»; the analysis adds one for its window read, built `CONCURRENTLY` in its own migration ([Persistence](persistence.md#retention-and-cross-company-reads)). `Order` already serves the read with `(companyId, createdAt, id)`.
-- `Chat.createdAt` and `Order.createdAt` are `timestamp(3)` holding UTC, while `startedAt` is `timestamptz(3)`; compare them explicitly as UTC instants.
+The minimum, the maximum and the 4-week link notice below are named constants of the domain, adjustable.
 
-Whatever the analysis adds per publication (chats or sales in its window) is added as optional fields of the list result exposed by `composition.ts`.
+### The five numbers
+
+| Number | Definition |
+| --- | --- |
+| Publicaciones | Recorded publications whose start falls in the week, any network and format; a shown week with none reads 0. Breakdown by format, in this order: lives, videos, fotos, historias (Instagram and Facebook `story`), estados (WhatsApp `story`); zero formats omitted. Reason: one `story` code is stored, but the seller tells a status from a story. |
+| Vistas | Sum of `viewCount` of TikTok videos and photos that started in the week; a publication's views count in the week it was published even if they grow later. Publications without a count add nothing; a week where none has a count reads «—» and the line skips it. Lives and other networks add nothing. The whole series (line, legend, tooltip row, column, footnote line) is absent while no shown week has views. |
+| Chats nuevos | Contacts whose first incoming message was sent in the week ([Chat.firstIncomingAt](#chats-nuevos-and-chatfirstincomingat)). A contact never counts twice; a chat opened by the seller counts in the week the contact first replies. Only WhatsApp chats exist; Instagram, TikTok and Facebook direct messages are not counted. |
+| Ventas | Orders created in the week, from any source (chat, catalog, manual), not cancelled, paid or not, counted as orders not money; unconfirmed catalog orders never exist for it. An order cancelled later leaves the week. Same rule as [AI assistants](assistants.md). |
+| Ventas por chat | Ventas ÷ Chats nuevos of the week, as a whole percentage, half rounded up (9 ÷ 19 → 47 %); «—» with 0 new chats. It can exceed 100 % (catalog orders have no chat; returning customers buy without being new) and is shown as is. Not a conversion rate: no sale is traced to a chat. |
+
+### Chats nuevos and Chat.firstIncomingAt
+
+A new chat is a contact writing for the first time (one chat per contact forever, so a returning customer never creates a chat). `Chat.firstIncomingAt` (`timestamptz(3)`, nullable) holds the earliest incoming message time of the chat. `chats` writes it in the same transaction that stores each new incoming message, lowering it when an older message arrives later (a late sync), and never from outgoing messages; it is never part of a unique constraint, so the conditional update does not block the inserts that reference the chat. See [WhatsApp](whatsapp.md#core-registering-a-message).
+
+- Time of one message: `LEAST(COALESCE(sentAt, receivedAt), receivedAt)`: WhatsApp's send time, or the time core stored the message when the phone gave none, never later than that stored time. Reason: a message cannot be sent after Yoyos received it, so a device clock running ahead never moves a contact into a future week. A message sent Sunday 23:50 Lima and stored Monday 00:20 counts in the Sunday's week.
+- Reason for a column and not a read over `ChatMessage`: that read would scan every incoming message of the company on each load and grow with history; the column is written about once per chat and one index serves it.
+
+**First WhatsApp message reached Yoyos** is `MIN(Chat.createdAt)` of the company: a chat is created in the same transaction as its first stored message, so its earliest creation is the earliest stored message, read as top-1 through the index `(companyId, createdAt)`. A store whose only stored messages are outgoing already has a first message. `Chat.createdAt` is when Yoyos stored the chat, not when the customer wrote, which is why new chats do not use it.
+
+History before the link: the phone keeps live messages and history only when dated at or after the link cutoff, and drops history with an unknown date, so a returning customer counts as new the first time she writes after linking. Reason: the founder decided that messages from before the link are never imported. The footnote explains it.
+
+### States
+
+First match wins:
+
+| State | Shown |
+| --- | --- |
+| Load failure | Inside the page, under the subtitle, with **Reintentar** (progress, not pressable twice). Never an empty chart or zeros; no partial read is shown. |
+| No recorded publication (every store today) | «Todavía no hay publicaciones registradas…» naming the TikTok connection as the way publications arrive and saying it is not available yet. No chart, table or link; the TikTok import replaces that sentence with its **Conectar TikTok** action. Reason: hiding the menu item would need conditional navigation and the import must point to the screen. |
+| Publications but no WhatsApp message in Yoyos | Weeks are counted from the first WhatsApp message in Yoyos; WhatsApp is linked from the mobile app. No chart or table. |
+| Fewer than 2 completed weeks | «Aún no hay suficientes datos…» with the Monday from which numbers appear. |
+| 2 to 8 completed weeks | Chart, table and footnote. |
+
+Loading shows skeletons and announces «Cargando tus números». Title, subtitle, breadcrumb and menu stay in every state.
+
+### Chart, table and footnote
+
+- **Chart:** one line per series (Vistas circle, Publicaciones square, Chats nuevos triangle, Ventas diamond), each scaled from its own lowest to its own highest shown week, so it compares how numbers move, not their size; there are no numbers on the vertical axis, and the heading says so in the supporting text colour. Straight segments, never curves; a series with the same value every week is flat at mid height; the Vistas line stops at weeks without a value. Each line carries its name at its right end, separated vertically when they overlap and keeping the order of values; a narrow window drops those labels and the legend identifies the lines. Reason for per-series scaling: the four numbers have different magnitudes and only their movement is compared.
+- **Selection:** one week at a time, shared by the chart and the table (hover, tap, or arrow keys); a vertical guide and a tooltip with the week's absolute values and Ventas por chat («—» rows keep their place). The chart is a single focusable element (Left/Right, Home/End, Escape; tabbing in selects the newest week and the change is announced once in a polite live region); the table is the accessible equivalent, a real table with the week as row header, newest week first, no sorting or pagination, scrolling sideways with «Semana» fixed in a narrow window. A swipe is not a tap.
+- **Footnote:** one definition per line (Publicaciones: those registered in Yoyos; Vistas: TikTok videos and photos, updated daily; Chats nuevos: people who wrote to your WhatsApp for the first time; Ventas: non-cancelled orders, paid or not; Ventas por chat: may pass 100 %). A further line says that returning customers count as new after linking WhatsApp, shown while the oldest shown week is within the first 4 weeks after the link week. Reason for «registered in Yoyos»: with only the TikTok import a week of statuses would read 0 and look like nothing was posted.
+- The chart is hand-built SVG with no chart dependency: one chart with per-series scaling, marker shapes, label separation, a single focusable element and a shared selection would override almost every part of a library and add weight to the panel bundle. Its geometry is a pure function.
+- Four colour tokens `chart-views`, `chart-publications`, `chart-chats`, `chart-sales` ([design tokens](design-tokens.json), [core design system](design-system-core.md)) with light and dark values; lines and markers reach 3:1 against the background in both modes, text uses the text colours.
+- Texts in `es` and `pt` (the `publicationWeeks` namespace of the panel locales); numbers and dates use the panel's formatting for the language.
+
+### Known limitations
+
+None of these gets a mechanism; the first two are visible on screen.
+
+| Limitation | Effect |
+| --- | --- |
+| Messages sent before the link are never brought in. | In the first weeks after linking, returning customers count as new: Chats nuevos high, Ventas por chat low (footnote line). |
+| Only recorded publications count. | With only the TikTok import, lives and statuses do not appear (footnote). |
+| Chats come only from WhatsApp. | Direct messages on other networks are not counted (footnote). |
+| A contact is recognized per linked WhatsApp number. | Linking another number makes returning customers new again. |
+| Messages do not reach Yoyos while the seller is unlinked or signed out, an iPhone stays suspended, or the phone stays off longer than WhatsApp keeps undelivered messages. | Those weeks show Chats nuevos low or 0 and Ventas por chat high or «—»; late messages land in the week they were sent. |
+
+### The read
+
+- Owner: `social-publications` owns `readPublicationWeeks` and the week rules; `chats` (`firstMessageReceivedAt`, `countNewChatsPerBucket`) and `orders` (`countSalesPerBucket`) take part through capabilities of their `composition.ts`, wired in `src/composition/publication-weeks.ts`. No feature reads another's tables.
+- The domain computes the week boundaries as instants (the Monday 00:00 of each shown week plus the one that ends the range). Chats and sales are counted per bucket in SQL over those boundaries and come back as at most 8 counts whatever the volume; publications come back as rows and are bucketed in TypeScript. The zone rule lives in one pure function and SQL never sees a zone. Range bounds are untyped parameters, never cast, so the forced RLS policy keeps the indexes.
+- Indexes: `(companyId, firstIncomingAt)`, `(companyId, createdAt)` on `Chat` (the first message in the link brings the whole contact list, so a scan would grow forever), `(companyId, startedAt DESC, id)` and `Order (companyId, createdAt, id)`.
+- One repeatable-read budgeted snapshot under the company's isolation wraps all reads, so publications, chats and sales share one instant. A state that is not `weeks` stops after the first reads. Budget: 1 s statement timeout, 8 statements maximum for a 7-statement longest path, 9 s transaction, keeping `maxStatements × statementTimeout + maxWait ≤ timeout` with one statement of headroom; the budget and the path statement count live in `publication-weeks-read.ts` and are pinned by tests.
+- Failure: any failed step (tagged with its step), thrown error or loader payload that does not match its schema becomes the `failed` state and is logged once; the streamed promise never rejects, so the route error boundary never replaces the title. An invalid stored publication fails the read.
+- Cache: in-process, per company and current week, successful results only, `PUBLICATION_WEEKS_CACHE_SECONDS` (60 by default, 0 disables it). No single-flight and no shared cache: each core process keeps its own, so two may differ by up to the TTL, within the one minute of staleness the product accepts. Monday 00:00 in Lima changes the key. Views update once a day through the import.
+- Delivery: the SSR loader streams the result to the page under `Suspense`; **Reintentar** revalidates the loader. There is no HTTP endpoint and no shared contract.
+- Events: `publication_weeks_read` (info, uncached success: state, week count, duration), `publication_weeks_read_failed` (error, once per failed load, with the step or `unexpected`), `social_publication_invalid_stored_data`, `unable_to_record_chat_first_incoming`. Never logged: counts, views, sales, message times, contact identifiers or texts.
 
 ## Out of scope
 
-Analysis crossing chats and orders, best-time recommendations and per-sale attribution (later phases of the module); recording from the mobile app; AI assistants reading publications; importing metrics from the networks; a link or a free-text note per publication; filters or search in the list; more networks, metrics or accounts; showing a variant. Each is added only when the founder asks for it.
+Recording publications by hand on the weekly screen or any other (the recording screen); a cover grid (TikTok import); closing the cycle with «repetí / soltá / probá»; per-publication windows, a time-slot baseline and payday exclusion; best-time recommendations and attribution of each sale to a publication; an ad tag from a prefilled chat text; telling returning customers apart after linking WhatsApp or another number, or counting returning customers who write because of a publication; chats from Instagram, TikTok or Facebook direct messages; filtering the weekly view by network or format, choosing its range, more than 8 weeks or exporting; recording from the mobile app; AI assistants reading publications; importing metrics from the networks; a link or a free-text note per publication; filters or search in the record's list; more networks, metrics or accounts; showing a variant. Each is added only when the founder asks for it.

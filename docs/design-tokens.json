@@ -32,7 +32,11 @@
       "error": "#B33332",
       "error-surface": "#FBECE9",
       "info": "#315F82",
-      "info-surface": "#EAF0F6"
+      "info-surface": "#EAF0F6",
+      "chart-views": "#C2255C",
+      "chart-publications": "#D9480F",
+      "chart-chats": "#2563B8",
+      "chart-sales": "#0B7A5E"
     },
     "dark": {
       "background": "#1C1B1D",
@@ -65,7 +69,11 @@
       "error": "#F09A94",
       "error-surface": "#442B2D",
       "info": "#A4CAE8",
-      "info-surface": "#263746"
+      "info-surface": "#263746",
+      "chart-views": "#F2709C",
+      "chart-publications": "#F58A4B",
+      "chart-chats": "#6FA3F0",
+      "chart-sales": "#3FC9A0"
     }
   },
   "typography": {

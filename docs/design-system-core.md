@@ -94,6 +94,15 @@ Customization applied to everything taken from shadcn:
   layout, `DataTable`/`Table` for tables, and `FilterBar` for list searches
   (see [Frontend development](frontend-development.md#list-filters)).
 
+## Chart colors
+
+The weekly publications chart (`publication-weeks-chart.tsx`) uses four series
+tokens: `chart-views`, `chart-publications`, `chart-chats` and `chart-sales`, in
+`design-tokens.json` with light and dark values. Each reaches 3:1 against
+`background` in both modes (checked by `app/chart-tokens.test.ts`) and is always
+paired with a marker shape, so colour is never the only cue. Labels, tooltip and
+table text use the text colours, never a series colour.
+
 ## Not created
 
 | Component | Decision |
