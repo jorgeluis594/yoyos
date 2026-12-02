@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createMemoryRouter, Link, RouterProvider } from "react-router";
 import { afterEach, expect, test } from "vitest";
-import { useUnsavedChangesGuard } from "@core/src/features/orders/presentation/use-unsaved-changes-guard";
+import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 

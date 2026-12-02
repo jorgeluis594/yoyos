@@ -6,7 +6,7 @@ import { Field, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
 import type { EditorRow, EditorTier, RowPatch } from "@shared/product-variants";
 import { salePriceOf } from "@core/src/features/products/presentation/product-editor-model";
-import { ConfirmDialog } from "@core/src/features/products/presentation/variant-dialogs";
+import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
 import { useTierEditor, VolumePricesLink, VolumePricesRows } from "@core/src/features/products/presentation/volume-prices-panel";
 
 const amount = (text: string): number | null => text.trim() === "" ? null : Number(text);

@@ -14,7 +14,7 @@ import { CombinationDialog, DeactivateDialog, DeleteDialog } from "@core/src/fea
 import { deleteBlock, variantLabel, type VariantIntent, type VariantOutcome } from "@core/src/features/products/presentation/variant-detail-model";
 import { QrCode } from "@core/app/components/qr-code";
 import { VariantLabel, type LabelHandle } from "@core/src/features/products/presentation/variant-label";
-import { ConfirmDialog } from "@core/src/features/products/presentation/variant-dialogs";
+import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
 import { useDiscardGuard } from "@core/src/features/products/presentation/use-discard-guard";
 import { salePriceOf, tierConflict, tiersAtOrAbove } from "@core/src/features/products/presentation/product-editor-model";
 import { salePriceBelowTierText, VolumePricesField } from "@core/src/features/products/presentation/volume-prices-panel";

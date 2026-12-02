@@ -8,20 +8,6 @@ import type { RowPatch } from "@shared/product-variants";
 
 export type BulkKind = "salePrice" | "purchasePrice" | "stock";
 
-export function ConfirmDialog({ title, description, confirm, cancel, onConfirm, onCancel }: Readonly<{
-  title: string; description: string; confirm: string; cancel: string; onConfirm: () => void; onCancel: () => void;
-}>) {
-  return <Dialog open onOpenChange={(open) => { if (!open) onCancel(); }}>
-    <DialogContent>
-      <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>{description}</DialogDescription></DialogHeader>
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel}>{cancel}</Button>
-        <Button type="button" onClick={onConfirm}>{confirm}</Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>;
-}
-
 const amount = (text: string): number | null => text.trim() === "" ? null : Number(text);
 
 export function BulkDialog({ kind, selected, hidden, onApply, onClose }: Readonly<{

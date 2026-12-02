@@ -1,0 +1,24 @@
+---
+import TermsOfUse from "@landing/src/content/terms-of-use.astro";
+import { pageSeo, termsContent } from "@landing/src/content/site";
+import BaseLayout from "@landing/src/layouts/base-layout.astro";
+---
+
+<BaseLayout seo={pageSeo.terms}>
+  <article class="section reader">
+    <h1>{termsContent.title}</h1>
+    <TermsOfUse />
+  </article>
+</BaseLayout>
+
+<style>
+  .reader {
+    width: 100%;
+    max-width: calc(var(--reader-max-width) + 2 * var(--page-gutter-mobile));
+    margin-inline: auto;
+    padding-inline: var(--page-gutter-mobile);
+  }
+  h1 {
+    margin-block-end: var(--space-6);
+  }
+</style>

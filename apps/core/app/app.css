@@ -118,6 +118,7 @@
     text-align: right;
     overflow-wrap: anywhere;
   }
+  [data-mobile-table="true"] [data-mobile-role="description"]:empty { display: none; }
   [data-mobile-table="true"] [data-mobile-role="value"]::before,
   [data-mobile-table="true"] [data-mobile-role="description"]::before {
     content: attr(data-mobile-label);

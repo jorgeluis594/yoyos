@@ -24,7 +24,7 @@ import type { PaymentFormat } from "@core/src/features/orders/presentation/payme
 import { useOrderReviewSession, type ReviewViewProps } from "@core/src/features/orders/presentation/order-review-session";
 import { useKeptPricing } from "@core/src/features/orders/presentation/use-kept-pricing";
 import { useCatalogSearch } from "@core/src/features/orders/presentation/use-catalog-search";
-import type { LeaveGuard } from "@core/src/features/orders/presentation/use-unsaved-changes-guard";
+import type { LeaveGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import {
   clearCustomer, customerRequired, estimate, invalidFields, isEmptyDraft, screenLocks, setCustomer, unsavedParts,
   type DeliveryDraft, type InvalidField, type OrderViewState,

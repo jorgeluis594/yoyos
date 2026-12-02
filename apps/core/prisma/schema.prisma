@@ -129,6 +129,8 @@ model Company {
   productOptionValues ProductOptionValue[]
   productVariantOptionValues ProductVariantOptionValue[]
   productVariantVolumePrices ProductVariantVolumePrice[]
+  socialPublications SocialPublication[]
+  socialPublicationProducts SocialPublicationProduct[]
   orders Order[]
   assistantConnections AssistantConnection[]
   customers Customer[]
@@ -395,6 +397,7 @@ model Product {
   variants ProductVariant[]
   options ProductOption[]
   photos ProductPhoto[]
+  socialPublicationProducts SocialPublicationProduct[]
 
   @@unique([companyId, id])
   @@index([companyId])
@@ -1175,4 +1178,35 @@ model ElectronicReceiptXml {
   fetchedAt DateTime @db.Timestamptz(3)
 
   @@id([companyId, receiptId])
+}
+
+model SocialPublication {
+  id              String   @id @db.Uuid
+  companyId       String   @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company         Company  @relation(fields: [companyId], references: [id])
+  channel         String   @db.VarChar(40)
+  contentType     String   @db.VarChar(40)
+  startedAt       DateTime @db.Timestamptz(3)
+  durationMinutes Int?
+  viewCount       Int?
+  saveCount       Int?
+  shareCount      Int?
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+  products        SocialPublicationProduct[]
+
+  @@unique([companyId, id])
+  @@index([companyId, startedAt(sort: Desc), id])
+}
+
+model SocialPublicationProduct {
+  companyId     String            @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company       Company           @relation(fields: [companyId], references: [id])
+  publicationId String            @db.Uuid
+  publication   SocialPublication @relation(fields: [companyId, publicationId], references: [companyId, id], onDelete: Cascade)
+  productId     String            @db.Uuid
+  product       Product           @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Restrict)
+
+  @@id([companyId, publicationId, productId])
+  @@index([companyId, productId])
 }

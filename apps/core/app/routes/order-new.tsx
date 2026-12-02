@@ -20,7 +20,7 @@ import { OrderView, type ViewNotice } from "@core/src/features/orders/presentati
 import { checkOrderExists } from "@core/src/features/orders/presentation/order-existence";
 import { applyRateRecovery, markSaleSaved, saleOutcome, type SaleActionResult, type SaleOutcome } from "@core/src/features/orders/presentation/new-sale-outcome";
 import { buildCreateRequest, initialDraft, invalidFields, isEmptyDraft, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
-import { useUnsavedChangesGuard } from "@core/src/features/orders/presentation/use-unsaved-changes-guard";
+import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
   const access = context.get(privateUserContext);
