@@ -3,11 +3,17 @@ import type { AddressInfo } from "node:net";
 import { splitIgvIncluded } from "@core/src/features/invoicing/domain/peru/igv";
 
 /**
- * A scripted Factpro v3 HTTP server for integration and E2E tests only; CI makes no real network call.
- * It implements `/documentos`, `/consulta`, `/empresas` and the `archivos` links in the v3 shape: `data.numero` is the full «SERIE-NÚMERO» id and `mensaje` can be `null`.
+ * A scripted Factpro HTTP server for integration and E2E tests only; CI makes no real network call.
+ * It serves both API versions at once, each in its own shape and path: v3 `/api/v3/{documentos,consulta,empresas}` (`data.numero` is the full «SERIE-NÚMERO» id,
+ * `mensaje` can be `null`) and v2 `/api/v2/{documentos,consulta}` (`success`, `data.number`, `links`, `response`). `version` only picks which one `url` points at.
+ * The script's behaviors are version-neutral: the server renders them in the shape of the path that was called.
  */
 export type FakeRequest = Readonly<{ method: string; path: string; authorization: string | null; body: unknown }>;
-type DocumentBody = Readonly<{ serie: string; numero: number; items: ReadonlyArray<{ cantidad: number; precio: number }>; condicion_de_pago: ReadonlyArray<{ monto: number }> }>;
+type V3Body = Readonly<{ serie: string; numero: number; items: ReadonlyArray<{ cantidad: number; precio: number }>; condicion_de_pago: ReadonlyArray<{ monto: number }> }>;
+type V2Body = Readonly<{ serie: string; numero: string; items: ReadonlyArray<{ cantidad: number; precio_unitario: number }>; totales: Readonly<{ total_venta: number }> }>;
+/** What the fake registered, in either version's shape. */
+export type DocumentBody = V3Body | V2Body;
+const priceOf = (item: DocumentBody["items"][number]) => "precio" in item ? item.precio : item.precio_unitario;
 
 /** What an endpoint does with a request: answer, answer with a status, never answer, or cut the connection. */
 export type Behavior =
@@ -19,8 +25,10 @@ export type Behavior =
 export type FileBehavior = "ok" | "missing" | "hang" | "hang_after_first_byte" | Readonly<{ kind: "xml"; taxableDelta?: number; id?: string; ruc?: string }>;
 
 export type FakeFactpro = Readonly<{
-  /** `http://127.0.0.1:<port>/api/v3`, the value of FACTPRO_API_URL. */
+  /** `http://127.0.0.1:<port>/api/v2` (or `/api/v3`, per `version`): the value of FACTPRO_API_URL. */
   url: string;
+  /** Always the v3 base: the v2 adapter never calls it, the v3 adapter tests do. */
+  v3Url: string;
   requests: FakeRequest[];
   /** The documents it registered, by `SERIE-NÚMERO`. */
   documents: Map<string, DocumentBody>;
@@ -44,8 +52,8 @@ const money = (cents: bigint) => (Number(cents) / 100).toFixed(2);
 
 /** A trimmed UBL invoice with the document-level amounts Factpro would sign; `taxableDelta` moves the base by that many cents (the IGV compensates). */
 export function signedXmlFor(document: DocumentBody, options: Readonly<{ taxableDelta?: number; id?: string; ruc?: string }> = {}): string {
-  const total = document.items.reduce((sum, item) => sum + centsOf(item.precio) * BigInt(item.cantidad), 0n);
-  const split = document.items.reduce((sum, item) => { const part = splitIgvIncluded(centsOf(item.precio) * BigInt(item.cantidad)); return { base: sum.base + part.baseCents, igv: sum.igv + part.igvCents }; }, { base: 0n, igv: 0n });
+  const total = document.items.reduce((sum, item) => sum + centsOf(priceOf(item)) * BigInt(item.cantidad), 0n);
+  const split = document.items.reduce((sum, item) => { const part = splitIgvIncluded(centsOf(priceOf(item)) * BigInt(item.cantidad)); return { base: sum.base + part.baseCents, igv: sum.igv + part.igvCents }; }, { base: 0n, igv: 0n });
   const base = split.base + BigInt(options.taxableDelta ?? 0);
   const igv = total - base;
   return `<?xml version="1.0" encoding="UTF-8"?><Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
@@ -66,7 +74,8 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
   try { return text ? JSON.parse(text) : null; } catch { return text; }
 }
 
-export async function startFakeFactpro(port = 0): Promise<FakeFactpro> {
+/** `version` is the API the returned `url` points at; v2 is the default because it is the one Yoyos issues through. */
+export async function startFakeFactpro(port = 0, version: "v2" | "v3" = "v2"): Promise<FakeFactpro> {
   const requests: FakeRequest[] = [];
   const documents = new Map<string, DocumentBody>();
   const script = defaultScript();
@@ -78,6 +87,22 @@ export async function startFakeFactpro(port = 0): Promise<FakeFactpro> {
     return { exito: true, mensaje: "Documento registrado", data: { numero: behavior.numero ?? id, archivo: `20601234567-03-${id}`, letras: "SON: CON 00/100 SOLES", hash: `hash-${id}`, qr: `qr-${id}`,
       tipo_estado: behavior.tipoEstado ?? "01", descripcion_estado: behavior.descripcionEstado ?? "REGISTRADO" },
       archivos: { pdf: `${origin}/files/${id}.pdf`, xml: `${origin}/files/${id}.xml`, cdr: null }, eventos: [] };
+  };
+  /** `tipoEstado` as v2 says it: no `response` while registrado, the CDR's code once SUNAT answered. */
+  const answerV2 = (document: DocumentBody, behavior: Extract<Behavior, { kind: "success" }>, lookup: boolean) => {
+    const id = `${document.serie}-${document.numero}`;
+    const state = behavior.tipoEstado ?? "01";
+    const links = { pdf: `${origin}/files/${id}.pdf`, xml: `${origin}/files/${id}.xml`, cdr: "" };
+    if (lookup) return { success: true, message: null, data: { number: behavior.numero ?? id, state_type_id: state, state_description: behavior.descripcionEstado ?? "REGISTRADO", hash: `hash-${id}`, qr: `qr-${id}` }, links, sunat_information: { description: "", notes: null } };
+    const response = state === "05" ? { code: "0", description: `La factura ${id}, ha sido aceptada`, notes: [] } : state === "09" ? { code: "2335", description: "Rechazado", notes: [] } : state === "01" ? [] : { code: state, description: "" };
+    return { success: true, data: { number: behavior.numero ?? id, filename: `20601234567-03-${id}`, external_id: `ext-${id}`, number_to_letter: "SON: CON 00/100 SOLES", hash: `hash-${id}`, qr: `qr-${id}` }, links, response };
+  };
+  const respondV2 = (response: ServerResponse, behavior: Behavior, document: DocumentBody | null, lookup: boolean) => {
+    switch (behavior.kind) {
+      case "success": return document ? json(response, 200, answerV2(document, behavior, lookup)) : json(response, 404, { success: false, message: "Documento no encontrado" });
+      case "failure": return json(response, behavior.status ?? 200, { success: false, ...behavior.mensaje === null ? {} : { message: behavior.mensaje } });
+      default: return respond(response, behavior, document);
+    }
   };
   const respond = (response: ServerResponse, behavior: Behavior, document: DocumentBody | null) => {
     switch (behavior.kind) {
@@ -109,22 +134,24 @@ export async function startFakeFactpro(port = 0): Promise<FakeFactpro> {
       response.writeHead(200, { "content-type": "application/pdf" });
       return response.end(`%PDF-1.4 fake ${id}`);
     }
-    if (!path.startsWith("/api/v3/")) { response.writeHead(404); return response.end(); }
-    if (!authorized) return json(response, 401, { exito: false, mensaje: "Unauthenticated." });
+    if (!path.startsWith("/api/v3/") && !path.startsWith("/api/v2/")) { response.writeHead(404); return response.end(); }
+    const v2 = path.startsWith("/api/v2/");
+    if (!authorized) return json(response, 401, v2 ? { success: false, message: "Unauthenticated." } : { exito: false, mensaje: "Unauthenticated." });
     switch (`${request.method} ${path.slice("/api/v3".length)}`) {
       case "POST /documentos": {
         const document = body as DocumentBody;
         const behavior = await script.documentos(document);
         if (behavior.kind === "success") documents.set(`${document.serie}-${document.numero}`, document);
-        return respond(response, behavior, document);
+        return v2 ? respondV2(response, behavior, document, false) : respond(response, behavior, document);
       }
       case "POST /consulta": {
         const { serie, numero } = body as { serie: string; numero: number };
         if (script.consultaDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, script.consultaDelayMs));
         const override = script.consulta(serie, numero);
-        if (override) return respond(response, override, documents.get(`${serie}-${numero}`) ?? null);
+        const render = (behavior: Behavior, document: DocumentBody | null) => v2 ? respondV2(response, behavior, document, true) : respond(response, behavior, document);
+        if (override) return render(override, documents.get(`${serie}-${numero}`) ?? null);
         const found = documents.get(`${serie}-${numero}`);
-        return found ? respond(response, { kind: "success" }, found) : json(response, 200, { exito: false, mensaje: "No se encontró el documento" });
+        return found ? render({ kind: "success" }, found) : json(response, 200, v2 ? { success: false, message: "No se encontró el documento" } : { exito: false, mensaje: "No se encontró el documento" });
       }
       case "GET /empresas":
         if (script.empresas === "down") { response.writeHead(503); return response.end(); }
@@ -136,7 +163,7 @@ export async function startFakeFactpro(port = 0): Promise<FakeFactpro> {
   await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
-    url: `${origin}/api/v3`, requests, documents, script,
+    url: `${origin}/api/${version}`, v3Url: `${origin}/api/v3`, requests, documents, script,
     reset: () => { requests.length = 0; documents.clear(); Object.assign(script, defaultScript()); },
     close: () => new Promise<void>((resolve) => { for (const socket of sockets) socket.destroy(); server.close(() => resolve()); }),
   };

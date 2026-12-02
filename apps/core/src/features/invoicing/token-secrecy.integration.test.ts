@@ -138,7 +138,7 @@ test("no response or log line of the invoicing routes contains the Factpro token
   fake.script.documentos = () => ({ kind: "hang" });
   const sentBefore = fake.requests.length;
   const lost = await issue(company, unknownOrder);
-  const hungRequest = fake.requests.slice(sentBefore).find((request) => request.path === "/api/v3/documentos")!.body;
+  const hungRequest = fake.requests.slice(sentBefore).find((request) => request.path === "/api/v2/documentos")!.body;
   fake.script.documentos = () => ({ kind: "cut" });
   await issue(company, await newOrder(company));
   fake.script.documentos = () => ({ kind: "status", status: 500 });

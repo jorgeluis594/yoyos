@@ -10,6 +10,7 @@ import {
   issue, markUnconfirmed, reject, startReceipt, type Cadence, type DocumentType, type IssuedReceipt, type Receipt, type ReceiptDocument, type ReceiptId,
 } from "@core/src/features/invoicing/domain/receipt";
 import type { InvoicingLog, SendOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
+import type { ReceiptProvider } from "@core/src/features/invoicing/application/receipt-provider";
 import { previewOf, type ReceiptCountryRules, type ReceiptPreview } from "@core/src/features/invoicing/application/receipt-rules";
 import type { ReceiptStoreOps, ReceiptWithDocument } from "@core/src/features/invoicing/application/receipt-store";
 import { invoicingUnavailable, type InvalidStoredData, type InvoicingUnavailable, type PersistenceUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
@@ -32,7 +33,7 @@ export type IssueReceiptDeps = ReceiptStoreOps & Readonly<{
   setReceiptLock: (orderId: OrderId, lock: ReceiptLock | null) => Promise<Result<null, PersistenceUnavailable>>;
   findFiscalProfile: (companyId: string) => Promise<Result<FiscalProfileView | null, PersistenceUnavailable | InvalidStoredData>>;
   /** Never throws: every answer, including a deadline, is an outcome. */
-  sendReceipt: (companyId: string, document: ReceiptDocument, signal: AbortSignal) => Promise<SendOutcome>;
+  sendReceipt: ReceiptProvider["send"];
   /** Fetches, checks, reconciles and stores the XML (5.10). */
   storeReceiptXml: (receipt: IssuedReceipt, trigger: XmlTrigger, signal: AbortSignal) => Promise<Result<IssuedReceipt, XmlUnavailable>>;
   /** A signal that aborts after `ms`; tests pass their own to read the deadline. */

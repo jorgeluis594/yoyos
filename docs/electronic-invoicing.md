@@ -33,7 +33,35 @@ Deferred with real risk (to become Todoist tasks if the founder asks):
 - **Credit notes and voiding.** A mistaken receipt, or one of a cancelled order, is voided in the Factpro panel and Yoyos keeps showing it as «Emitida», with no way to record the voiding. A receipt Factpro reports as voided keeps its state and shows «SUNAT: anulada» with Factpro's text.
 - **Daily summary of boletas.** If Factpro requires it and nobody sends it, boletas are never confirmed by SUNAT and stay «SUNAT: por confirmar».
 
-## Factpro assumptions not yet verified
+## Factpro API versions: v2 is the one Yoyos issues through
+
+**Decision (founder, 2026-12-02):** Yoyos issues through Factpro **API v2**, with the same Factpro credential, host and version lorito-killer uses in production. Reason: lorito-killer moved to v3 on 2026-06-13 and went back to v2 three days later, because Factpro has no migration path from v2 to v3, the move needed manual steps and did not work well; v2 is the version proven in production. `FACTPRO_API_VERSION` (`v2` default, or `v3`) picks the adapter behind the `ReceiptProvider` port (`application/receipt-provider.ts`: `send`, `lookup`, `openFile`, `fetchXml`); `FACTPRO_API_URL` is the base URL used as given, default in `compose.prod.yaml` `https://dev.factpro.la/api/v2` (lorito-killer's production value). Local development never reaches a provider: `compose.yaml` defaults to a dead loopback address and `.env.example` leaves it empty, because that host is production for the shared credential. A startup warning (`invoicing_factpro_version_mismatch`) is logged when `FACTPRO_API_VERSION` does not match the URL's `/api/<version>`. The v3 adapter (`infrastructure/factpro/`) stays as the second implementation of the port, with its own tests against the v3 side of the fake server; the v2 adapter is `infrastructure/factpro-v2/`.
+
+**Risk: shared credential, shared numbering.** Because the credential is shared with lorito-killer, a series that lorito-killer already issues with would collide with Yoyos's numbers (Factpro rejects the duplicate, or worse, mixes both systems' numbering). Yoyos must be configured with series of its own, which only Yoyos issues from; the series help text already says so («Usa series que solo emitas desde Yoyos»). No code guards it.
+
+**Open question:** lorito-killer's production `FACTPRO_URL` is `https://dev.factpro.la/api/v2` (its deploy doc). Whether `https://api.factpro.la/api/v2` exists was not confirmed; the base URL is fully configurable for that reason.
+
+v2 endpoints used, after the archived v2 documentation (docs.factpro.la, Wayback Machine snapshot of Dec 2024: «Factura al contado», «Boleta Gravada», «Consultar documentos», «Estados de documentos») and lorito-killer's `src/document/factpro/gateway.ts`:
+
+- `POST {base}/documentos`, Bearer token. The body is lorito-killer's v2 body field for field (`tipo_documento` `01`/`03`, `serie`, `numero` as a string, `tipo_operacion` `0101`, `fecha_de_emision` and `hora_de_emision` in America/Lima, `datos_del_emisor.codigo_establecimiento`, `cliente` with SUNAT codes: 6 RUC, 1 DNI, 4 carné de extranjería, 7 passport, «Clientes Varios» as type 1 number 11111111, explicit `totales` and per-item values), except the gravado IGV fields: items `tipo_tax` `10`, `porcentaje_tax` 18, `total_base_tax` and `total_tax` from the domain's cents split, `precio_unitario` the unit price with IGV, `valor_unitario` the line base over its quantity; `totales.total_gravadas` = taxable, `total_tax` = IGV, `total_venta` = total, everything else 0. The adapter never recomputes the IGV: the totals are the sum of the lines. Answer `{ success, data: { number, filename, external_id, hash, qr, number_to_letter }, links: { xml, pdf, cdr }, response?: { code, description } }`.
+- `POST {base}/consulta { tipo_documento, serie, numero }`, answer `{ success, message, data: { number, state_type_id, state_description, hash, qr }, links, sunat_information }`; `state_type_id` is the same 01/03/05/09/11/13/19 list as v3's `tipo_estado`. The document type comes from the series prefix (B → `03`, F → `01`).
+- **No token probe.** The archived v2 docs show no token check, so the `GET /empresas` probe does not exist in v2: only a 401/403 on `/documentos` is `token_refused`, and `success: false` is a rejection (`duplicate_number` when its message says so).
+
+Assumptions of the v2 adapter, unverified against a real v2 account (each is also noted next to the code):
+
+| # | Assumption | If false |
+| --- | --- | --- |
+| A-v2-1 | The archived docs and lorito-killer's gateway describe the answers of the production host as they are today; `data.filename` is missing from the lookup, so the receipt's own `SERIE-NÚMERO` stands in | Adjust the schema in `factpro-v2-response.ts`; an unreadable body is «Sin confirmar», never a rejection |
+| A-v2-2 | `data.number` is the full `SERIE-NÚMERO` (the archived examples show `F001-5`); a zero-padded number is the same document | A different shape is `number_mismatch`: the receipt stays «Sin confirmar» with its checks stopped |
+| A-v2-3 | `response.code` is SUNAT's CDR code: 0 accepted, 2000–3999 rejected, 4000 and above accepted with observations; no `response` (absent, `null` or `[]`) means not answered yet | Any other code is logged and the receipt stays «SUNAT: por confirmar»; the lookup's `state_type_id` settles it |
+| A-v2-4 | `links` may be relative paths (`pdf/<id>?type=a4`) and an empty `cdr` is none; relative ones are resolved against the API's origin | A wrong link makes the PDF or XML download fail with the usual message; the stored XML is fetched again by the checks |
+| A-v2-5 | A missing document answers `/consulta` with `success: false` and a message about the document; a bare 404 is never read as «not found» (it is `unknown`) | «Not found» can never be concluded, and the receipt stays «Sin confirmar» until its checks stop |
+| A-v2-6 | The token is checked only by `/documentos` (401/403) | A refused token seen only as `success: false` is shown as a rejection with Factpro's text |
+| A-v2-7 | The v2 body takes `hora_de_emision` taken from the clock at send time (the document carries the date only), `valor_unitario` with up to 10 decimals, and an explicit `numero` | Adjust the payload mapping only |
+
+The v3 assumptions A1–A11 below apply to the v3 adapter only.
+
+## Factpro v3 assumptions not yet verified
 
 The v3 documentation does not settle these. Each has a fallback that never creates a second valid receipt; the only integration point is the Factpro adapter. All are on the final manual check against a real account or sandbox.
 
@@ -82,7 +110,7 @@ An order has at most one live receipt, of either type («una orden, un comproban
 ### Content of the receipt
 
 - **Lines:** one per order item (product name and combination joined by « · », quantity, unit price with IGV, line total) plus a line «Entrega» when the delivery charge is above S/ 0.00. Items at S/ 0.00 are left out (a taxed line at S/ 0.00 would be rejected). Everything at IGV 18 %, in soles, paid in cash («Contado»), dated today in Lima time.
-- **Amounts:** the order's stored amounts are the only authority; issuing never changes them, and every price already includes IGV. Yoyos sends IGV-inclusive `precio` with `incluye_tax: true` and no totals, so the total equals the order total to the cent. Its own split per line is `base = round half up(total × 100 / 118)`, `igv = total − base` (S/ 89.00 → 75.42 + 13.58; 3 × 29.90 plus 10.00 delivery → total 99.70 = 84.49 + 15.21). That split is the preview and the stored value until the signed XML is stored; then the XML's document-level amounts are compared: equal → `matches`; same payable but different base or IGV (and they add up) → the XML's values become the stored ones (`tax_adjusted`, warn log); a payable different from the order total → stored values kept (`total_differs`, error log; the receipt stays issued). Reason: the signed XML is the fiscal record and Factpro's rounding is undocumented (A9).
+- **Amounts:** the order's stored amounts are the only authority; issuing never changes them, and every price already includes IGV. Through v3 Yoyos sends IGV-inclusive `precio` with `incluye_tax: true` and no totals; through v2 it sends the same split as explicit item and document values (never recomputed in the adapter), so in both the total equals the order total to the cent. Its own split per line is `base = round half up(total × 100 / 118)`, `igv = total − base` (S/ 89.00 → 75.42 + 13.58; 3 × 29.90 plus 10.00 delivery → total 99.70 = 84.49 + 15.21). That split is the preview and the stored value until the signed XML is stored; then the XML's document-level amounts are compared: equal → `matches`; same payable but different base or IGV (and they add up) → the XML's values become the stored ones (`tax_adjusted`, warn log); a payable different from the order total → stored values kept (`total_differs`, error log; the receipt stays issued). Reason: the signed XML is the fiscal record and Factpro's rounding is undocumented (A9).
 - **Buyer**, typed per receipt and kept with it; it never changes the order's «Cliente», contact or recipient and nothing is prefilled from them. Boleta: type DNI (8 digits, preselected), carné de extranjería or pasaporte (1–12 letters or digits), number and name; both empty issue to «Clientes Varios»; only one of them is incomplete; above S/ 700.00 (exactly S/ 700.00 does not) both are required (SUNAT rule). Factura: RUC and razón social required, dirección fiscal optional (A6).
 - **What the seller saw:** the preview returns a digest of the lines, totals and type; issuing sends it back, core rebuilds the document under the order lock and, if it differs, answers `409 ORDER_CHANGED` with the fresh preview and nothing is issued.
 
@@ -107,7 +135,7 @@ An order has at most one live receipt, of either type («una orden, un comproban
 | Failure certainly before the request was written | deleted, number returned | none | «No se pudo enviar…», nothing recorded |
 | Deadline, connection cut after writing, 5xx, 429, unreadable body, another id | `unconfirmed` | `in_doubt` | «Sin confirmar» |
 
-**Token refused:** a 401 or 403 on `/documentos` is `token_refused` directly. The `GET /empresas` probe (3 s deadline, same token) runs only after an `exito: false` answer, to tell a refused token from a fiscal rejection: an authentication failure there is `token_refused`; a success or an unreachable probe leaves it a rejection. Reason: Factpro's failure answer does not say whether the token or the data was at fault (A4).
+**Token refused (v3):** in v2 only a 401 or 403 on `/documentos` is a refused token and no probe exists. In v3, a 401 or 403 on `/documentos` is `token_refused` directly. The `GET /empresas` probe (3 s deadline, same token) runs only after an `exito: false` answer, to tell a refused token from a fiscal rejection: an authentication failure there is `token_refused`; a success or an unreachable probe leaves it a rejection. Reason: Factpro's failure answer does not say whether the token or the data was at fault (A4).
 
 **Idempotency:** the browser generates the receipt id once per dialog attempt. A repeat with the same id returns the stored attempt in whatever state it has (an automatic replay after a lost answer); another id while one is live answers `409 RECEIPT_ALREADY_LIVE`; an id that exists in another company answers `RECEIPT_ID_CONFLICT`; **Emitir de nuevo** generates a new id.
 
@@ -126,7 +154,7 @@ Transitions: Pendiente → Emitida | Rechazada | Sin confirmar; Sin confirmar �
 
 ### Resolving doubt
 
-- An attempt in doubt keeps its series and number and is resolved only by `POST /consulta { serie, numero }`, never by issuing another one. A lookup that fails, is unreachable or is not definitive leaves it «Sin confirmar»; no fallback re-sends the document or allows a new number, so doubt can never produce a second valid receipt.
+- An attempt in doubt keeps its series and number and is resolved only by the provider's lookup (`POST /consulta`: v2 `{ tipo_documento, serie, numero }`, v3 `{ serie, numero }`), never by issuing another one. A lookup that fails, is unreachable or is not definitive leaves it «Sin confirmar»; no fallback re-sends the document or allows a new number, so doubt can never produce a second valid receipt.
 - «Not registered» (→ `rejected`, «Factpro no registró esta boleta. Puedes emitirla de nuevo.») is definitive only for an identifiable «not found» at least 10 minutes after sending (A2).
 - A pending older than 60 s (a crash between the two transactions, a lost Tx2) is treated as in doubt and looked up.
 - A found document moves to `issued` with `tipo_estado` as SUNAT line: `05` accepted, `09` rejected (releases the order), `11`/`13` voided in Factpro (the receipt stays issued and SUNAT checks stop), `01`, `03`, `19` pending; an unknown code leaves the state unchanged and is logged.
@@ -182,8 +210,8 @@ Only the answer to the visible attempt changes the dialog; a late answer only re
 ## Transport and structure
 
 - React Router routes, no `/api` JSON endpoints for invoicing: page `settings/invoicing` (loader/action) and resource routes `orders/:orderId/receipt` (read, preview, issue), `orders/:orderId/receipt/check` and `orders/:orderId/receipt/:receiptId/:file`. Every response is validated with its schema before sending; a receipt or profile of another company answers as if it did not exist.
-- Everything Peru-specific lives in `features/invoicing/domain/peru/` and `features/invoicing/infrastructure/factpro/`; the country is chosen only in `invoicing/composition.ts`. Invoicing depends on orders' public capabilities (`findOrderForReceipt`, `lockOrderReceiptLock`, `setReceiptLock`); orders never imports invoicing.
-- The Factpro base URL is `FACTPRO_API_URL` (v3, required in production). Integration and E2E tests run against a scripted fake Factpro HTTP server; CI makes no real network call.
+- Everything Peru-specific lives in `features/invoicing/domain/peru/` and `features/invoicing/infrastructure/factpro/` (v3) and `factpro-v2/` (v2), both behind the `ReceiptProvider` port; the country is chosen only in `invoicing/composition.ts`. Invoicing depends on orders' public capabilities (`findOrderForReceipt`, `lockOrderReceiptLock`, `setReceiptLock`); orders never imports invoicing.
+- The Factpro base URL is `FACTPRO_API_URL` and the adapter `FACTPRO_API_VERSION` (`v2` default; see «Factpro API versions»). Integration and E2E tests run against a scripted fake Factpro HTTP server that serves both versions (the E2E and the composition tests issue through v2; the v3 adapter tests use the v3 side); CI makes no real network call.
 - Company isolation is tested at route level; new tenant tables carry the standard RLS policy.
 
 ## Privacy and observability

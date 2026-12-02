@@ -3,17 +3,18 @@ import type { Result } from "@shared/result";
 import { reconcileAmounts } from "@core/src/features/invoicing/domain/peru/igv";
 import { recordXmlStored, type Cadence, type IssuedReceipt } from "@core/src/features/invoicing/domain/receipt";
 import { checkSignedXml, type SignedXmlRead, type XmlInvalid } from "@core/src/features/invoicing/domain/signed-xml";
-import type { InvoicingLog } from "@core/src/features/invoicing/application/provider-outcomes";
+import type { InvoicingLog, XmlFetchFailed } from "@core/src/features/invoicing/application/provider-outcomes";
+import type { ReceiptProvider } from "@core/src/features/invoicing/application/receipt-provider";
 import type { PersistenceUnavailable } from "@core/src/features/invoicing/application/seller-access";
 
-export type XmlFetchFailed = Readonly<{ code: "XML_FETCH_FAILED"; message: string; providerStatusCode?: number }>;
+export type { XmlFetchFailed };
 export type XmlUnavailable = XmlFetchFailed | XmlInvalid | PersistenceUnavailable;
 /** Why the step runs: issue, issue with the budget spent, a check, or a download. */
 export type XmlTrigger = "issue" | "issue_budget_spent" | "check" | "download";
 
 export type StoreReceiptXmlDeps = Readonly<{
   /** The bytes of the stored `provider.files.xml` link, read up to the limit. */
-  fetchXml: (companyId: string, link: string, signal: AbortSignal) => Promise<Result<Uint8Array, XmlFetchFailed>>;
+  fetchXml: ReceiptProvider["fetchXml"];
   readSignedXml: (bytes: Uint8Array) => Result<SignedXmlRead, XmlInvalid>;
   findIssuerTaxId: (companyId: string) => Promise<Result<string | null, PersistenceUnavailable>>;
   /** Inserts the copy once and, only when it was inserted, records `receipt`'s new totals, amounts check and `xmlStoredAt`, and its `nextCheckAt` only while the stored receipt is still issued with the same SUNAT answer. */

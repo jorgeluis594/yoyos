@@ -21,8 +21,9 @@ import { invoicingUnavailable, type InvoicingUnavailable, type SellerAccess } fr
 import { storeReceiptXml, type StoreReceiptXmlDeps } from "@core/src/features/invoicing/application/store-receipt-xml";
 import { invoicingCountryOf } from "@core/src/features/invoicing/composition";
 import { findFiscalProfile } from "@core/src/features/invoicing/infrastructure/fiscal-profile-repository";
-import { createFactproLookup } from "@core/src/features/invoicing/infrastructure/factpro/factpro-lookup";
-import { createFactproGateway } from "@core/src/features/invoicing/infrastructure/factpro/factpro-gateway";
+import { createFactproV3Provider } from "@core/src/features/invoicing/infrastructure/factpro/factpro-provider";
+import { createFactproV2Provider } from "@core/src/features/invoicing/infrastructure/factpro-v2/factpro-v2-provider";
+import type { ReceiptProvider } from "@core/src/features/invoicing/application/receipt-provider";
 import { invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { findSealedToken } from "@core/src/features/invoicing/infrastructure/provider-token-repository";
 import { claimNextDueReceipt, claimReceipt, deferCheck, listCompaniesWithDueChecks, releaseClaim, saveCheckResult } from "@core/src/features/invoicing/infrastructure/receipt-checks-repository";
@@ -58,9 +59,11 @@ async function openCompanyToken(companyId: string): Promise<Result<ProviderToken
   return openToken(sealed.data, invoicingEnv.tokenKey);
 }
 
-const gateway = invoicingEnv.factproApiUrl
-  ? createFactproGateway({ baseUrl: invoicingEnv.factproApiUrl, openToken: openCompanyToken, probeTimeoutMs: limits.probeTimeoutMs, xmlFetchTimeoutMs: limits.xmlFetchTimeoutMs, log })
+/** The provider adapter FACTPRO_API_VERSION picks: both implement the same port, so nothing else in the wiring knows the version. */
+const providerConfig = invoicingEnv.factproApiUrl
+  ? { baseUrl: invoicingEnv.factproApiUrl, openToken: openCompanyToken, probeTimeoutMs: limits.probeTimeoutMs, xmlFetchTimeoutMs: limits.xmlFetchTimeoutMs, log }
   : null;
+const provider: ReceiptProvider | null = providerConfig && (invoicingEnv.factproApiVersion === "v3" ? createFactproV3Provider(providerConfig) : createFactproV2Provider(providerConfig));
 
 /** Tx1 (`issue`: lock 2000 ms, statement 3000 ms) and Tx2 (`outcome`: the same plus a 4000 ms transaction timer, so a blocked Tx2 fails within about 4 s). */
 const issueTransaction: IssueReceiptDeps["transaction"] = async (companyId, work, stage) => {
@@ -73,8 +76,8 @@ const issueTransaction: IssueReceiptDeps["transaction"] = async (companyId, work
   }
 };
 
-const storeXmlDeps: StoreReceiptXmlDeps | null = gateway && {
-  fetchXml: gateway.fetchXml, readSignedXml, saveReceiptXml, sha256Hex, cadence: receiptCadence, log, clock,
+const storeXmlDeps: StoreReceiptXmlDeps | null = provider && {
+  fetchXml: provider.fetchXml, readSignedXml, saveReceiptXml, sha256Hex, cadence: receiptCadence, log, clock,
   findIssuerTaxId: async (companyId) => {
     const profile = await findFiscalProfile(companyId);
     return profile.success ? ok(profile.data?.issuer.taxId ?? null) : err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read the fiscal profile" });
@@ -87,16 +90,14 @@ const orderCapabilities = {
   setReceiptLock: orders.setReceiptLock,
 };
 
-const issueDeps: IssueReceiptDeps | null = gateway && storeXmlDeps && {
+const issueDeps: IssueReceiptDeps | null = provider && storeXmlDeps && {
   countryOf: invoicingCountryOf, transaction: issueTransaction, ...orderCapabilities, findFiscalProfile,
   findReceipt: receiptRepository.findReceipt, takeNextNumber, returnNumber, insertPendingReceipt: receiptRepository.insertPendingReceipt,
   saveReceiptOutcome: receiptRepository.saveReceiptOutcome, deleteReceipt: receiptRepository.deleteReceipt,
-  sendReceipt: gateway.send, storeReceiptXml: (receipt, trigger, signal) => storeReceiptXml(receipt, trigger, signal, storeXmlDeps),
+  sendReceipt: provider.send, storeReceiptXml: (receipt, trigger, signal) => storeReceiptXml(receipt, trigger, signal, storeXmlDeps),
   signalAfter: (ms) => AbortSignal.timeout(ms), sha256Hex, cadence: receiptCadence, log, clock,
   limits: { sendTimeoutMs: limits.sendTimeoutMs, requestBudgetMs: limits.requestBudgetMs, tx2ReserveMs: limits.tx2ReserveMs, xmlFetchTimeoutMs: limits.xmlFetchTimeoutMs },
 };
-
-const lookupReceipt = gateway && invoicingEnv.factproApiUrl ? createFactproLookup({ baseUrl: invoicingEnv.factproApiUrl, openToken: openCompanyToken, log }) : null;
 
 /** The check's write transaction: a scheduled check waits at most 1 s on a lock, a manual one (Comprobar ahora) as long as an issue's Tx2. */
 const checkTransaction: CheckReceiptDeps["transaction"] = async (companyId, trigger, work) => {
@@ -109,10 +110,10 @@ const checkTransaction: CheckReceiptDeps["transaction"] = async (companyId, trig
   }
 };
 
-const checkDeps: CheckReceiptDeps | null = gateway && storeXmlDeps && lookupReceipt && {
+const checkDeps: CheckReceiptDeps | null = provider && storeXmlDeps && {
   countryOf: invoicingCountryOf, transaction: checkTransaction, claimReceipt, findReceipt: receiptRepository.findReceipt,
   lockOrderReceiptLock: orders.lockOrderReceiptLock, setReceiptLock: orders.setReceiptLock,
-  saveCheckResult, deferCheck, releaseClaim, lookupReceipt, storeReceiptXml: (receipt, trigger, signal) => storeReceiptXml(receipt, trigger, signal, storeXmlDeps),
+  saveCheckResult, deferCheck, releaseClaim, lookupReceipt: provider.lookup, storeReceiptXml: (receipt, trigger, signal) => storeReceiptXml(receipt, trigger, signal, storeXmlDeps),
   signalAfter: (ms) => AbortSignal.timeout(ms), cadence: receiptCadence, log, clock,
   limits: { claimLeaseMs: seconds(limits.claimLeaseSeconds), lookupTimeoutMs: limits.lookupTimeoutMs, xmlFetchTimeoutMs: limits.xmlFetchTimeoutMs,
     notFoundGraceMs: seconds(limits.notFoundGraceSeconds), lockedDeferMs: 60_000 },
@@ -139,13 +140,13 @@ export const checkElectronicReceiptsJob: ScheduledJobHandler = async ({ signal }
   return result.success ? ok(undefined) : err({ ...result.error, retryable: false });
 };
 
-type Ready = Readonly<{ issue: IssueReceiptDeps; store: StoreReceiptXmlDeps; files: NonNullable<typeof gateway> }>;
+type Ready = Readonly<{ issue: IssueReceiptDeps; store: StoreReceiptXmlDeps; files: ReceiptProvider }>;
 
 /** A company outside Peru is `unavailable` whatever the configuration; a misconfigured server answers 503 only to Peru. */
 function ready(access: SellerAccess): Result<Ready, InvoicingUnavailable | Misconfigured> {
   if (!invoicingCountryOf(access.country)) return err(invoicingUnavailable());
-  if (!invoicingEnv.tokenKey || !issueDeps || !storeXmlDeps || !gateway) return misconfigured();
-  return ok({ issue: issueDeps, store: storeXmlDeps, files: gateway });
+  if (!invoicingEnv.tokenKey || !issueDeps || !storeXmlDeps || !provider) return misconfigured();
+  return ok({ issue: issueDeps, store: storeXmlDeps, files: provider });
 }
 
 const readDeps = { countryOf: invoicingCountryOf, findLatestReceiptCard: receiptRepository.findLatestReceiptCard, findFiscalProfile };

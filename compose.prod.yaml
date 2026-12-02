@@ -42,9 +42,10 @@ services:
       BETTER_AUTH_SECRET: ${SERVICE_PASSWORD_64_AUTH}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-https://app.yoyos.lat}
       CATALOG_BASE_URL: ${CATALOG_BASE_URL:?CATALOG_BASE_URL is required}
-      # Electronic invoicing: `:-` and not `:?`, because Coolify stores the :? error text as the literal value (it would fail the URL check at startup). Empty = feature unconfigured.
+      # Electronic invoicing: `:-` and not `:?`, because Coolify stores the :? error text as the literal value (it would fail the URL check at startup). Without INVOICING_TOKEN_KEY the feature is unconfigured.
       INVOICING_TOKEN_KEY: ${INVOICING_TOKEN_KEY:-}
-      FACTPRO_API_URL: ${FACTPRO_API_URL:-}
+      FACTPRO_API_URL: ${FACTPRO_API_URL:-https://dev.factpro.la/api/v2}
+      FACTPRO_API_VERSION: ${FACTPRO_API_VERSION:-v2}
       EMAIL_TRANSPORT: resend
       EMAIL_FROM: ${EMAIL_FROM:-Yoyos <cuentas@yoyos.lat>}
       RESEND_API_KEY: ${RESEND_API_KEY:?Set the Resend API key in Coolify}

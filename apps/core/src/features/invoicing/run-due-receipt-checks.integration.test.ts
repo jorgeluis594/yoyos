@@ -38,7 +38,7 @@ async function issue(company: Company, orderId: string): Promise<string> {
 }
 const row = async (id: string) => (await admin.query(`SELECT * FROM "ElectronicReceipt" WHERE id = $1`, [id])).rows[0];
 const orderLock = async (orderId: string) => (await admin.query(`SELECT "receiptLock" FROM "Order" WHERE id = $1`, [orderId])).rows[0].receiptLock;
-const consultas = () => fake.requests.filter((request) => request.path === "/api/v3/consulta");
+const consultas = () => fake.requests.filter((request) => request.path === "/api/v2/consulta");
 const keyOf = (request: { body: unknown }) => { const { serie, numero } = request.body as { serie: string; numero: number }; return `${serie}-${numero}`; };
 
 /** Puts an issued receipt back in the state a crash after Factpro's answer leaves: `unconfirmed` and due, with no provider record and no XML. */

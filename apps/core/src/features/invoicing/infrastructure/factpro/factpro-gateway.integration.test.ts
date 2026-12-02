@@ -20,7 +20,7 @@ const document = (number = 124): ReceiptDocument => ({ documentType: "boleta", s
   issuer: { taxId: "20601234567" as never, legalName: "Kira Store SAC", establishmentCode: "0000" as never }, buyer: { kind: "anonymous" }, lines: built.data.lines, totals: built.data.totals, currency: "PEN", payment: "cash" });
 const signal = (ms = 5000) => AbortSignal.timeout(ms);
 
-beforeAll(async () => { fake = await startFakeFactpro(); });
+beforeAll(async () => { fake = await startFakeFactpro(0, "v3"); });
 afterAll(async () => { await fake.close(); });
 beforeEach(() => { fake.reset(); fake.script.token = tokenOf; logs.length = 0; });
 
@@ -64,7 +64,7 @@ describe("Factpro gateway against the fake server", () => {
     expect(logs.some((entry) => entry.event === "electronic_receipt_number_mismatch")).toBe(true);
   });
   test("a server that is not listening was not reached, and an unreadable token is not reached either", async () => {
-    const closed = await startFakeFactpro();
+    const closed = await startFakeFactpro(0, "v3");
     const deadUrl = closed.url;
     await closed.close();
     expect(await gateway({ baseUrl: deadUrl }).send("c1", document(), signal())).toEqual({ outcome: "not_reached", stage: "connection" });
