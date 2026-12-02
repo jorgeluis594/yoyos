@@ -2,14 +2,15 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { IssuedReceipt, ReceiptId } from "@core/src/features/invoicing/domain/receipt";
-import type { InvoicingLog } from "@core/src/features/invoicing/application/provider-outcomes";
+import type { FileUnavailable, InvoicingLog, ReadableFile } from "@core/src/features/invoicing/application/provider-outcomes";
+import type { ReceiptProvider } from "@core/src/features/invoicing/application/receipt-provider";
+
+export type { FileUnavailable, ReadableFile };
 import type { ReceiptWithDocument } from "@core/src/features/invoicing/application/receipt-store";
 import { invoicingUnavailable, type InvalidStoredData, type InvoicingUnavailable, type PersistenceUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 import type { XmlTrigger, XmlUnavailable } from "@core/src/features/invoicing/application/store-receipt-xml";
 
 export type DownloadReceiptFileInput = Readonly<{ orderId: OrderId; receiptId: ReceiptId; file: "pdf" | "xml" }>;
-export type FileUnavailable = Readonly<{ code: "FILE_UNAVAILABLE"; message: string; stage: "first_byte_timeout" | "idle_timeout" | "status" | "unreachable" | "not_issued"; providerStatusCode: number | null }>;
-export type ReadableFile = Readonly<{ body: ReadableStream<Uint8Array>; contentType: string | null }>;
 export type DownloadedFile =
   | Readonly<{ kind: "xml"; filename: string; body: string }>
   | Readonly<{ kind: "pdf"; filename: string; body: ReadableStream<Uint8Array>; contentType: string }>;
@@ -22,7 +23,7 @@ export type DownloadReceiptFileDeps = Readonly<{
   findReceiptXml: (receiptId: ReceiptId) => Promise<Result<string | null, PersistenceUnavailable>>;
   storeReceiptXml: (receipt: IssuedReceipt, trigger: XmlTrigger, signal: AbortSignal) => Promise<Result<IssuedReceipt, XmlUnavailable>>;
   /** Streams a stored Factpro link: the first byte within `firstByteMs`, then no pause longer than `idleMs`. */
-  fetchProviderFile: (companyId: string, link: string, options: Readonly<{ firstByteMs: number; idleMs: number }>) => Promise<Result<ReadableFile, FileUnavailable>>;
+  fetchProviderFile: ReceiptProvider["openFile"];
   signalAfter: (ms: number) => AbortSignal;
   limits: Readonly<{ xmlFetchTimeoutMs: number; pdfFirstByteTimeoutMs: number; pdfIdleTimeoutMs: number }>;
   log: InvoicingLog;

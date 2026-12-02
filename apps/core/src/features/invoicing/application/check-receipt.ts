@@ -8,6 +8,7 @@ import {
   type Cadence, type IssuedReceipt, type Receipt, type ReceiptId, type ReceiptTransition,
 } from "@core/src/features/invoicing/domain/receipt";
 import type { InvoicingLog, LookupOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
+import type { ReceiptProvider } from "@core/src/features/invoicing/application/receipt-provider";
 import type { ReceiptChange, ReceiptStoreOps } from "@core/src/features/invoicing/application/receipt-store";
 import type { InvalidStoredData, InvoicingUnavailable, PersistenceUnavailable, SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 import { invoicingUnavailable } from "@core/src/features/invoicing/application/seller-access";
@@ -42,7 +43,7 @@ export type CheckReceiptDeps = Readonly<{
   deferCheck: (receiptId: ReceiptId, nextCheckAt: Date | null) => Promise<Result<null, PersistenceUnavailable>>;
   /** Clears the claim only, for a check whose own write already set the schedule. */
   releaseClaim: (receiptId: ReceiptId) => Promise<Result<null, PersistenceUnavailable>>;
-  lookupReceipt: (companyId: string, receipt: Readonly<{ series: Receipt["series"]; number: Receipt["number"] }>, signal: AbortSignal) => Promise<LookupOutcome>;
+  lookupReceipt: ReceiptProvider["lookup"];
   storeReceiptXml: (receipt: IssuedReceipt, trigger: XmlTrigger, signal: AbortSignal) => Promise<Result<IssuedReceipt, XmlUnavailable>>;
   signalAfter: (ms: number) => AbortSignal;
   limits: Readonly<{ claimLeaseMs: number; lookupTimeoutMs: number; xmlFetchTimeoutMs: number; notFoundGraceMs: number; lockedDeferMs: number }>;

@@ -73,14 +73,14 @@ export function isExpectedDocument(numero: string, series: Series, number: Recei
   return normalizeId(numero) === normalizeId(documentIdOf(series, number));
 }
 
-const authRefused = (status: number) => status === 401 || status === 403;
-const transient = (status: number) => status === 429 || status >= 500;
+export const authRefused = (status: number) => status === 401 || status === 403;
+export const transient = (status: number) => status === 429 || status >= 500;
 
 type Expected = Readonly<{ series: Series; number: ReceiptNumber }>;
-const duplicatePattern = /duplicad|ya existe|already exist|duplicate/i;
+export const duplicatePattern = /duplicad|ya existe|already exist|duplicate/i;
 const missing = "(no\\s+(se\\s+)?(encontr|existe|hall|registrad)|not\\s+found)";
 /** A «not found» about the document itself: «El RUC del cliente no existe» or «Token not found» must not read as one. */
-const notFoundPattern = new RegExp(`(documento|comprobante|document)[^.]{0,60}${missing}|${missing}[^.]{0,30}(documento|comprobante|document)`, "i");
+export const notFoundPattern = new RegExp(`(documento|comprobante|document)[^.]{0,60}${missing}|${missing}[^.]{0,30}(documento|comprobante|document)`, "i");
 
 /** True when the issue answer is an `exito: false` the gateway must probe with `GET /empresas` before classifying it. */
 export function sendNeedsProbe(transport: FactproTransport): boolean {
@@ -88,7 +88,7 @@ export function sendNeedsProbe(transport: FactproTransport): boolean {
   return parseFactproAnswer(transport.body).kind === "failure";
 }
 
-function unknownOfTransport(transport: Exclude<FactproTransport, { kind: "http" }>): Readonly<{ outcome: "unknown"; stage: UnknownStage }> {
+export function unknownOfTransport(transport: Exclude<FactproTransport, { kind: "http" }>): Readonly<{ outcome: "unknown"; stage: UnknownStage }> {
   return { outcome: "unknown", stage: transport.kind === "timeout" ? "deadline" : "connection_cut" };
 }
 
