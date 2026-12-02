@@ -5,6 +5,7 @@ import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/per
 import { log } from "@core/src/shared/infrastructure/logger";
 import { socialPublications } from "@core/src/features/social-publications/composition";
 import type { RecordSocialPublicationInput } from "@core/src/features/social-publications/application/record-social-publication";
+import * as repository from "@core/src/features/social-publications/infrastructure/social-publication-repository";
 import type { SocialPublicationId } from "@core/src/features/social-publications/domain/social-publication";
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-01T14:15:00Z") }); });
@@ -277,4 +278,51 @@ test("with publications of two companies, each company's list, detail, edit and 
     expect(await socialPublications.pageOf({ id: theirs as SocialPublicationId, startedAt: new Date("2026-12-01T01:00:00Z") }, a.access)).toEqual({ success: true, data: 1 });
     expect(await socialPublications.get({ id: theirs }, b.access)).toMatchObject({ success: true, data: { format: { durationMinutes: 120 }, products: [{ id: b.productIds[0] }] } });
   } finally { await a.cleanup(); await b.cleanup(); }
+});
+
+type Row = { channel: string; contentType: string; startedAt: string; viewCount?: number | null };
+async function seed(companyId: CompanyId, rows: readonly Row[]) {
+  await withTenantIsolation(companyId, async () => {
+    for (const row of rows) await prisma.socialPublication.create({ data: { id: randomUUID(), companyId, channel: row.channel, contentType: row.contentType, startedAt: new Date(row.startedAt), viewCount: row.viewCount ?? null } });
+  });
+}
+
+test("reads the first publication start and the publications between two boundaries", async () => {
+  const f = await fixture();
+  await inFixture(f, async () => {
+    await seed(f.companyId, [
+      { channel: "tiktok", contentType: "video", startedAt: "2026-11-02T14:00:00Z", viewCount: 10 },
+      { channel: "whatsapp", contentType: "story", startedAt: "2026-11-09T05:00:00Z" },       // exactly the first boundary: included
+      { channel: "instagram", contentType: "story", startedAt: "2026-11-16T04:59:59.999Z" },  // last millisecond: included
+      { channel: "tiktok", contentType: "photo", startedAt: "2026-11-16T05:00:00Z", viewCount: 5 }, // exactly the last boundary: excluded
+    ]);
+    const first = await withTenantIsolation(f.companyId, () => repository.firstPublicationStart());
+    expect(first).toEqual({ success: true, data: new Date("2026-11-02T14:00:00Z") });
+    const between = await withTenantIsolation(f.companyId, () => repository.publicationsStartedBetween(new Date("2026-11-09T05:00:00Z"), new Date("2026-11-16T05:00:00Z")));
+    expect(between).toMatchObject({ success: true, data: expect.arrayContaining([
+      { startedAt: new Date("2026-11-09T05:00:00Z"), format: { channel: "whatsapp", contentType: "story" }, viewCount: null },
+      { startedAt: new Date("2026-11-16T04:59:59.999Z"), format: { channel: "instagram", contentType: "story" }, viewCount: null },
+    ]) });
+    expect(between.success && between.data).toHaveLength(2);
+  });
+});
+
+test("answers a null first start for a store without publications and fails the read with the id of a stored publication that breaks the rules", async () => {
+  const f = await fixture();
+  await inFixture(f, async () => {
+    expect(await withTenantIsolation(f.companyId, () => repository.firstPublicationStart())).toEqual({ success: true, data: null });
+    await seed(f.companyId, [{ channel: "tiktok", contentType: "story", startedAt: "2026-11-10T10:00:00Z" }]);
+    const result = await withTenantIsolation(f.companyId, () => repository.publicationsStartedBetween(new Date("2026-11-09T05:00:00Z"), new Date("2026-11-16T05:00:00Z")));
+    expect(result).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });
+  });
+});
+
+test("never returns another company's publications", async () => {
+  const mine = await fixture(), other = await fixture();
+  try {
+    await seed(other.companyId, [{ channel: "tiktok", contentType: "video", startedAt: "2026-11-10T10:00:00Z" }]);
+    expect(await withTenantIsolation(mine.companyId, () => repository.firstPublicationStart())).toEqual({ success: true, data: null });
+    const between = await withTenantIsolation(mine.companyId, () => repository.publicationsStartedBetween(new Date("2026-11-09T05:00:00Z"), new Date("2026-11-16T05:00:00Z")));
+    expect(between).toEqual({ success: true, data: [] });
+  } finally { await mine.cleanup(); await other.cleanup(); }
 });

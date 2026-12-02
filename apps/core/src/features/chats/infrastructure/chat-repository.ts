@@ -4,6 +4,7 @@ import { getCompanyId, prisma } from "@core/src/shared/infrastructure/persistanc
 import type { Result } from "@shared/result";
 import type { Chat, ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import { Prisma } from "@prisma/client";
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 
 function isPersistenceFailure(cause: unknown) {
@@ -23,6 +24,9 @@ export type RecentChatMessage = Readonly<{
 /** The messages strictly before (`anchor`, `messageId`) in (sentAt, id) order, sent at most `windowHours` before the anchor. */
 export type RecentChatMessagesQuery = Readonly<{ chatId: string; anchor: Date; messageId: string; limit: number; windowHours: number }>;
 
+const dateOrNull = z.object({ first: z.date().nullable() });
+const bucketRow = z.object({ bucket: z.number().int().nonnegative(), count: z.number().int().nonnegative() });
+
 type ChatError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
 export const chatRepository = {
@@ -40,6 +44,62 @@ export const chatRepository = {
       if (!isPersistenceFailure(cause)) throw cause;
       log.error({ event: "unable_to_ensure_whatsapp_chat", err: cause }, "unable_to_ensure_whatsapp_chat");
       return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to ensure chat" });
+    }
+  },
+
+  /**
+   * Lowers the chat's `firstIncomingAt` to `at` when it is unset or later, never raising it. One conditional statement: it takes only a
+   * `FOR NO KEY UPDATE` row lock, so it does not block the inserts that take `FOR KEY SHARE` on the same chat. Runs in the caller's store transaction.
+   */
+  async recordIncomingTime(chatId: string, at: Date): Promise<Result<null, ChatError>> {
+    try {
+      await prisma.$executeRaw`
+        UPDATE "Chat" SET "firstIncomingAt" = ${at}::timestamptz
+        WHERE "companyId" = ${getCompanyId()}::uuid AND "id" = ${chatId}::uuid AND ("firstIncomingAt" IS NULL OR "firstIncomingAt" > ${at}::timestamptz)
+      `;
+      return ok(null);
+    } catch (cause) {
+      if (!isPersistenceFailure(cause)) throw cause;
+      log.error({ event: "unable_to_record_chat_first_incoming", companyId: getCompanyId(), chatId, err: cause }, "unable_to_record_chat_first_incoming");
+      return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to record the first incoming time" });
+    }
+  },
+
+  /** The earliest chat creation of the company, which is its first stored message; null when it has none. Top-1 on `(companyId, createdAt)`. */
+  async firstMessageReceivedAt(): Promise<Result<Date | null, ChatError>> {
+    try {
+      const rows = await prisma.$queryRaw<unknown[]>`SELECT MIN("createdAt") AS "first" FROM "Chat" WHERE "companyId" = ${getCompanyId()}::uuid`;
+      const parsed = z.tuple([dateOrNull]).safeParse(rows);
+      return parsed.success ? ok(parsed.data[0].first) : err({ code: "INVALID_STORED_DATA", message: "Invalid first message time" });
+    } catch (cause) {
+      if (!isPersistenceFailure(cause)) throw cause;
+      return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read the first message time" });
+    }
+  },
+
+  /**
+   * Per bucket [bounds[i], bounds[i+1]), the chats whose `firstIncomingAt` falls in it, as a dense array of length `bounds.length − 1`.
+   * The `WHERE` bounds are separate untyped parameters so the forced RLS policy keeps `(companyId, firstIncomingAt)`; `width_bucket` only labels rows already in range.
+   */
+  async countNewChatsPerBucket(bounds: readonly Date[]): Promise<Result<readonly number[], ChatError>> {
+    const buckets = bounds.length - 1;
+    if (buckets < 1) return ok([]);
+    const first = bounds[0]!, last = bounds[buckets]!;
+    try {
+      const rows = await prisma.$queryRaw<unknown[]>`
+        SELECT width_bucket("firstIncomingAt", ${[...bounds]}::timestamptz[])::int AS "bucket", count(*)::int AS "count"
+        FROM "Chat"
+        WHERE "companyId" = ${getCompanyId()}::uuid AND "firstIncomingAt" >= ${first} AND "firstIncomingAt" < ${last}
+        GROUP BY 1
+      `;
+      const parsed = z.array(bucketRow).safeParse(rows);
+      if (!parsed.success || parsed.data.some(({ bucket }) => bucket < 1 || bucket > buckets)) return err({ code: "INVALID_STORED_DATA", message: "Invalid new chats count" });
+      const counts = Array.from({ length: buckets }, () => 0);
+      for (const { bucket, count } of parsed.data) counts[bucket - 1] = count;
+      return ok(counts);
+    } catch (cause) {
+      if (!isPersistenceFailure(cause)) throw cause;
+      return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to count new chats" });
     }
   },
 
