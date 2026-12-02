@@ -90,7 +90,7 @@ test("renders the link notice footnote line only when linkNoticeShown", async ()
   await show(weeksPayload());
   expect(container.textContent).not.toContain("Al vincular tu WhatsApp");
   expect(container.textContent).toContain("Publicaciones: las que están registradas en Yoyos.");
-  expect(container.textContent).toContain("Ventas por chat: ventas entre chats nuevos de la semana; puede pasar de 100 % porque hay ventas sin chat nuevo.");
+  expect(text(container)).toContain("Ventas por chat: ventas entre chats nuevos de la semana; puede pasar de 100 % porque hay ventas sin chat nuevo.");
 });
 
 test("renders the no-publication text without chart, table, link or zeros", async () => {

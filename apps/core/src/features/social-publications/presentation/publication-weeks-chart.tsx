@@ -18,7 +18,7 @@ const colors: Record<SeriesKey, { stroke: string; fill: string }> = {
 
 const touchTarget = 48;
 const markerSize = 5;
-const plotPadding = { top: 16, left: 16, rightWide: 136, rightNarrow: 16, axis: 32 };
+const plotPadding = { top: 16, left: 16, rightWide: 136, rightNarrow: 24, axis: 32 };
 const narrowBelow = 520;
 const tooltipWidth = 208;
 const fallbackWidth = 640;
@@ -171,7 +171,7 @@ export function PublicationWeeksChart({ weeks, viewsShown, selection, onSelect, 
                 </g>
               ))}
               <g data-slot="week-axis">
-                {weeks.map((week, at) => (
+                {weeks.map((week, at) => (narrow && (weeks.length - 1 - at) % 2 === 1) ? null : (
                   <text key={week.label.week} x={layout.series[0]!.points[at]!.x} y={plotHeight + 24} textAnchor="middle" className={cn("fill-muted-foreground text-xs", selection?.index === at && "fill-foreground font-medium")}>{formatShortWeek(week.label, i18n.language)}</text>
                 ))}
               </g>

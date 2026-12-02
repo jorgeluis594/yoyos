@@ -131,7 +131,7 @@ const es = {
     loading: "Cargando tus números", failed: "No pudimos cargar tus números. Inténtalo otra vez.", retry: "Reintentar",
     footnote: {
       publications: "Publicaciones: las que están registradas en Yoyos.", views: "Vistas: videos y fotos de TikTok, actualizadas cada día.", newChats: "Chats nuevos: personas que te escribieron por primera vez a tu WhatsApp.", sales: "Ventas: pedidos no cancelados, pagados o no.",
-      salesPerChat: "Ventas por chat: ventas entre chats nuevos de la semana; puede pasar de 100 % porque hay ventas sin chat nuevo.",
+      salesPerChat: "Ventas por chat: ventas entre chats nuevos de la semana; puede pasar de 100 % porque hay ventas sin chat nuevo.",
       link: "Al vincular tu WhatsApp, tus clientes de siempre cuentan como chats nuevos la primera vez que te escriben.",
     },
   },
