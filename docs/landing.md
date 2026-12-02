@@ -71,7 +71,7 @@ The home is, in order: `#inicio` (hero, the only H1), the value strip (three ite
 
 - Content: who we are and acceptance, description of the service, account and user responsibility, price and payments, acceptable use, content and data, limitation of liability, suspension and termination, changes, governing law and contact. The service description and price only repeat what the home already claims («S/ 50 al mes + IGV», monthly, no commission per sale); no free trial and no unpublished feature is mentioned.
 - Bracketed uppercase values are placeholders kept visible until filled: `[FECHA DE PUBLICACIÓN]`, `[RAZÓN SOCIAL]`, `[RUC]`, `[DOMICILIO]` and `[CORREO]`. `[CORREO]` is replaced by `PUBLIC_CONTACT_EMAIL` when set; the WhatsApp number shown is `PUBLIC_PHONE_DISPLAY`.
-- It links `/privacidad` only for the landing form and states that the app's data treatment has its own policy. Reason: this document does not define the app's data policy.
+- It links `/privacidad` only for the landing form and makes no reference to an app data policy. Reason: no such public policy exists yet and this document does not define it.
 
 ## Configuration
 
