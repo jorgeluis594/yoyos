@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { PublicationWeeks } from "@core/src/features/social-publications/domain/publication-weeks";
 
 const count = z.number().int().min(0);
 const label = z.object({ week: z.iso.date(), withYear: z.boolean() });
@@ -20,3 +21,13 @@ export const publicationWeeksJsonSchema = z.discriminatedUnion("state", [
 ]);
 
 export type PublicationWeeksJson = z.infer<typeof publicationWeeksJsonSchema>;
+
+/** The domain answer as the loader's JSON: the weeks stay oldest to newest and the screen formats every number and date. The `failed` state never comes from the domain. */
+export function toPublicationWeeksJson(weeks: PublicationWeeks): PublicationWeeksJson {
+  if (weeks.state !== "weeks") return weeks;
+  return { state: "weeks", viewsShown: weeks.viewsShown, linkNoticeShown: weeks.linkNoticeShown, weeks: weeks.weeks.map((week) => ({
+    label: { week: week.label.week, withYear: week.label.withYear },
+    publications: { total: week.publications.total, byKind: { ...week.publications.byKind } },
+    views: week.views, newChats: week.newChats, sales: week.sales, salesPerChat: week.salesPerChat,
+  })) };
+}
