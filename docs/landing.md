@@ -1,6 +1,6 @@
 # Landing
 
-The public landing of Yoyos explains the product to sellers who sell through social media in Peru and leads them to write to sales on WhatsApp, call, or request a demo. It is a static site in Spanish (`es-PE`) with three pages: `/`, `/privacidad` and the 404, plus `robots.txt`, the sitemap and the web manifest.
+The public landing of Yoyos explains the product to sellers who sell through social media in Peru and leads them to write to sales on WhatsApp, call, or request a demo. It is a static site in Spanish (`es-PE`) with four pages: `/`, `/privacidad`, `/terminos` and the 404, plus `robots.txt`, the sitemap and the web manifest.
 
 Code: `landing/` (independent Astro package; how to install, run, build and test it is in [`landing/README.md`](../landing/README.md)). Brand rules: the "Landing" recipe in [`DESIGN.md`](../DESIGN.md) and the tokens in [`design-tokens.json`](design-tokens.json).
 
@@ -10,12 +10,13 @@ The literal copy approved by the founder and Marketing lives once, in typed modu
 
 | Content | Location |
 | --- | --- |
-| Navigation, header, footer, CTA labels, page metadata (title, description, Open Graph, Twitter) of `/`, `/privacidad` and the 404 | `landing/src/content/site.ts` |
+| Navigation, header, footer, CTA labels, page metadata (title, description, Open Graph, Twitter) of `/`, `/privacidad`, `/terminos` and the 404 | `landing/src/content/site.ts` |
 | Home sections (hero, value strip, problem, benefits, how it works, features, integrations, testimonials, pricing, final CTA) | `landing/src/content/sections/*.ts` |
 | FAQ questions, answers and visibility | `landing/src/content/faq.ts` |
 | Demo form labels, placeholders, options, error, success and notice texts | `landing/src/content/demo-form.ts` (contract values in `demo-form-values.ts`) |
 | 404 page | `landing/src/content/not-found.ts` |
 | Privacy policy prose | `landing/src/content/privacy-policy.astro` |
+| Terms of use prose | `landing/src/content/terms-of-use.astro` |
 | Approved JSON-LD graph for the example configuration | `landing/src/lib/json-ld.fixture.json` |
 | Open Graph image text and layout | `landing/assets-src/og-image.svg` |
 
@@ -44,14 +45,15 @@ These rules are non-negotiable for any new or changed text, metadata, Open Graph
 | Testimonials (`#testimonios`) | Not rendered while there are no real testimonials with permission. Each testimonial has quote, name, business, category, city and photo, without metrics. |
 | «Ingresar» (header and footer) | Rendered only when `PUBLIC_APP_LOGIN_URL` is set. |
 | Demo form | Rendered only when `PUBLIC_DEMO_FORM_ACTION` is set, together with the separator «o agenda una demo» and every «Agenda una demo» button (hero and pricing). Without it the final CTA keeps only WhatsApp and the call. |
-| Contact email, TikTok, Instagram | Each is rendered only when its variable is set. Without an email, the form notice says only «escribiéndonos por WhatsApp» and `/privacidad` keeps the placeholder «[CORREO]». |
-| Terms and conditions, Libro de Reclamaciones | Absent from the footer until their pages exist; they are added as content, not as variables. |
+| Contact email, TikTok, Instagram | Each is rendered only when its variable is set. Without an email, the form notice says only «escribiéndonos por WhatsApp» and `/privacidad` and `/terminos` keep the placeholder «[CORREO]». |
+| Privacy policy, Terms of use | Always linked in the footer legal line. |
+| Libro de Reclamaciones | Absent from the footer until its page exists; it is added as content, not as a variable. |
 | Footer legal line | «© 2026 Yoyos. Hecho en Perú.», without company name, RUC or opening hours. |
 | Section pill labels | Only sections reached from the navigation carry one, reusing the literal navigation label; the hero carries its eyebrow. Reason: the content defines no other labels and no copy is invented. |
 
 ### Page structure
 
-The home is, in order: `#inicio` (hero, the only H1), the value strip (three items, no H2), `#problema`, `#beneficios`, `#como-funciona` (five H3 steps), `#funciones` (six H3 cards), `#integraciones`, `#testimonios` (hidden), `#precio` (one featured card, no monthly/annual switch), `#preguntas` and `#demo` (final CTA with the form as H3). The navigation anchors are `#como-funciona`, `#funciones`, `#integraciones`, `#precio` and `#preguntas`. `/privacidad` has its own H1 and its twelve numbered sections as H2. Every page has exactly one H1 and no skipped heading level.
+The home is, in order: `#inicio` (hero, the only H1), the value strip (three items, no H2), `#problema`, `#beneficios`, `#como-funciona` (five H3 steps), `#funciones` (six H3 cards), `#integraciones`, `#testimonios` (hidden), `#precio` (one featured card, no monthly/annual switch), `#preguntas` and `#demo` (final CTA with the form as H3). The navigation anchors are `#como-funciona`, `#funciones`, `#integraciones`, `#precio` and `#preguntas`. `/privacidad` has its own H1 and its twelve numbered sections as H2; `/terminos` has its own H1 and eleven numbered sections as H2. Every page has exactly one H1 and no skipped heading level.
 
 ## Privacy policy
 
@@ -62,6 +64,14 @@ The home is, in order: `#inicio` (hero, the only H1), the value strip (three ite
 - `/privacidad` is published in production with its placeholders still visible (founder decision, 2026-10-22); they are filled after the founder's final review.
 - Any change to the policy text changes `consent_text_version` of the demo form.
 - Choosing an analytics tool that uses cookies requires a consent notice and an update of section 10 («Cookies y analítica») of the policy.
+
+## Terms of use
+
+`/terminos` holds the terms of use of the service (Peruvian law), written as a draft pending the founder's review. It uses the same layout and reader style as `/privacidad`, is in the sitemap and is linked in the footer next to the privacy policy. The TikTok for Developers app requires a public Terms of Service URL.
+
+- Content: who we are and acceptance, description of the service, account and user responsibility, price and payments, acceptable use, content and data, limitation of liability, suspension and termination, changes, governing law and contact. The service description and price only repeat what the home already claims («S/ 50 al mes + IGV», monthly, no commission per sale); no free trial and no unpublished feature is mentioned.
+- Bracketed uppercase values are placeholders kept visible until filled: `[FECHA DE PUBLICACIÓN]`, `[RAZÓN SOCIAL]`, `[RUC]`, `[DOMICILIO]` and `[CORREO]`. `[CORREO]` is replaced by `PUBLIC_CONTACT_EMAIL` when set; the WhatsApp number shown is `PUBLIC_PHONE_DISPLAY`.
+- It links `/privacidad` only for the landing form and makes no reference to an app data policy. Reason: no such public policy exists yet and this document does not define it.
 
 ## Configuration
 
@@ -74,10 +84,10 @@ Every contact value, URL and switch comes from `PUBLIC_*` variables, parsed once
 | `PUBLIC_WHATSAPP_NUMBER` | Yes | — | Digits only, country code without `+` (8–15 digits), for the `wa.me` link. |
 | `PUBLIC_WHATSAPP_DEMO_TEXT` | No | `wa.me` link without text | Prefilled chat text, URL-encoded. |
 | `PUBLIC_PHONE_NUMBER` | No | `+` and the WhatsApp number | International format (`internationalPhonePattern` of `shared/phone.ts`) for the `tel:` link and the JSON-LD `telephone`. |
-| `PUBLIC_PHONE_DISPLAY` | No | The call number as is | Number shown on the page, in `/privacidad` and in the «Llámanos» aria-label. |
+| `PUBLIC_PHONE_DISPLAY` | No | The call number as is | Number shown on the page, in `/privacidad`, in `/terminos` and in the «Llámanos» aria-label. |
 | `PUBLIC_APP_LOGIN_URL` | No | «Ingresar» hidden | App login link. |
 | `PUBLIC_DEMO_FORM_ACTION` | No | Form hidden (see visibility rules) | URL that receives the demo form `POST`. |
-| `PUBLIC_CONTACT_EMAIL` | No | Hidden | Footer, form notice, `/privacidad` and JSON-LD `email`. |
+| `PUBLIC_CONTACT_EMAIL` | No | Hidden | Footer, form notice, `/privacidad`, `/terminos` and JSON-LD `email`. |
 | `PUBLIC_TIKTOK_URL`, `PUBLIC_INSTAGRAM_URL` | No | Hidden | `https` URLs for the footer and JSON-LD `sameAs`. |
 | `PUBLIC_ANALYTICS_ENABLED` | No | `false` | `true` loads the analytics listener. |
 
@@ -85,9 +95,9 @@ Astro's `astro:env` schema is not used. Reason: it validates fields one by one, 
 
 ## SEO
 
-- Every page has `lang="es-PE"`, its own title and description, a self-referencing canonical without query parameters (`{SITE}/` for the home, `{SITE}/privacidad` without slash for subpages), hreflang `es-PE` and `x-default` to the same URL, Open Graph (`website`, `es_PE`, site name «Yoyos») and Twitter `summary_large_image` tags, both `theme-color` metas from the token background colors, favicon, apple-touch-icon and manifest.
+- Every page has `lang="es-PE"`, its own title and description, a self-referencing canonical without query parameters (`{SITE}/` for the home, `{SITE}/privacidad` or `{SITE}/terminos` without slash for subpages), hreflang `es-PE` and `x-default` to the same URL, Open Graph (`website`, `es_PE`, site name «Yoyos») and Twitter `summary_large_image` tags, both `theme-color` metas from the token background colors, favicon, apple-touch-icon and manifest.
 - **Indexing:** with `PUBLIC_INDEXING=true` pages carry `index, follow` and `robots.txt` allows all and names `{SITE}/sitemap-index.xml`; with `false` every page carries `noindex, nofollow` and `robots.txt` is `Disallow: /` with no sitemap line. The 404 is always `noindex, nofollow`.
-- **Sitemap:** `/sitemap-index.xml` lists `/` and `/privacidad`, never the 404, and is generated in both indexing modes.
+- **Sitemap:** `/sitemap-index.xml` lists `/`, `/privacidad` and `/terminos`, never the 404, and is generated in both indexing modes.
 - **Open Graph image:** `public/og/yoyos-1200x630.png` (1200×630, under 300 KB) with «Tus pedidos de WhatsApp, en orden» and the logo, rendered from `assets-src/og-image.svg` by `assets-src/render-assets.mjs`, which also renders the 192/512 icons and the JSON-LD logo.
 - **JSON-LD (home only):** one `@graph` with `Organization` (sales `ContactPoint` with the call number, `areaServed` PE, language es), `WebSite`, `SoftwareApplication` and `FAQPage`. Rules:
   - `FAQPage` is built from the same module as the visible FAQ, so its texts equal the page by construction; it holds only the published questions.
@@ -173,10 +183,10 @@ Events have fixed names and props. No event or log carries the name, phone, free
 Automated, in the `landing` CI job (install, lint, typecheck, unit tests, build, build-output tests):
 
 - **Unit tests** (Vitest, colocated) cover the configuration parser, contact links, SEO helpers, the JSON-LD graph against the approved fixture, the manifest, the analytics event mapping and the token adapter.
-- **Build-output tests** build two variants with explicit variables (`minimal`: required variables only, indexing off; `full`: indexing, analytics, login, form action, email and social set) and assert on `dist`: indexing modes and robots, sitemap, headings, canonical and hreflang, JSON-LD presence, referenced assets, alt and image dimensions, JavaScript and critical-byte budgets, visibility rules, the demo form contract and outcome blocks, the privacy page and its placeholders.
+- **Build-output tests** build two variants with explicit variables (`minimal`: required variables only, indexing off; `full`: indexing, analytics, login, form action, email and social set) and assert on `dist`: indexing modes and robots, sitemap, headings, canonical and hreflang, JSON-LD presence, referenced assets, alt and image dimensions, JavaScript and critical-byte budgets, visibility rules, the demo form contract and outcome blocks, the privacy and terms pages and their placeholders, and the footer legal links.
 - **Source scans** forbid the sales phone number and the site domain in source, color/radius/size literals in CSS outside the token adapter, and guard the text-zoom wrapping rule.
 
-Manual, with results in the pull request: Lighthouse mobile on the production build; Rich Results Test and validator.schema.org on the home JSON-LD; 360/768/1280 px in the light theme and the 200% text check; keyboard-only navigation; axe on `/`, `/privacidad` and the 404; the demo form without and with JavaScript against a stub endpoint answering the redirects above; the WhatsApp link preview of the Open Graph image once there is a public URL.
+Manual, with results in the pull request: Lighthouse mobile on the production build; Rich Results Test and validator.schema.org on the home JSON-LD; 360/768/1280 px in the light theme and the 200% text check; keyboard-only navigation; axe on `/`, `/privacidad`, `/terminos` and the 404; the demo form without and with JavaScript against a stub endpoint answering the redirects above; the WhatsApp link preview of the Open Graph image once there is a public URL.
 
 ## Known limits
 
@@ -188,4 +198,4 @@ Manual, with results in the pull request: Lighthouse mobile on the production bu
 The app screenshots (hero, the five steps, the six feature cards) are final: 12 PNG composed at the slot ratios (hero 4:5, steps 4:3, cards 16:10), 2160 px wide (hero 1728), in `landing/src/assets/screenshots/`, wired as `kind: "image"` slots in the content modules. Replacing one means replacing the file at the same ratio. These elements are placeholders, marked as such, until the founder or Marketing supplies the real ones:
 
 - The Open Graph image is rendered with a system font and awaits Marketing's approval or replacement.
-- Company data in `/privacidad` (bracketed placeholders), the contact email and the social URLs.
+- Company data in `/privacidad` and `/terminos` (bracketed placeholders), and the text of `/terminos` itself, the contact email and the social URLs.
