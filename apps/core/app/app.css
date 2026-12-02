@@ -37,6 +37,10 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-chart-views: var(--chart-views);
+  --color-chart-publications: var(--chart-publications);
+  --color-chart-chats: var(--chart-chats);
+  --color-chart-sales: var(--chart-sales);
   --radius-sm: var(--radius-control);
   --radius-md: var(--radius-card);
   --radius-lg: var(--radius-overlay);
