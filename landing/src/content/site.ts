@@ -10,6 +10,7 @@ export const navLinks = [
 ] as const;
 
 export const privacyContent = { title: "Política de privacidad" } as const;
+export const termsContent = { title: "Términos de uso" } as const;
 
 export const ctaLabels = {
   whatsapp: "Escríbenos por WhatsApp",
@@ -42,7 +43,7 @@ export const footerContent = {
     email: (email: string) => `Correo: ${email}`,
   },
   socialLabels: { tiktok: "TikTok", instagram: "Instagram" },
-  legal: { privacy: "Política de privacidad" },
+  legal: { privacy: "Política de privacidad", terms: "Términos de uso" },
   copyright: "© 2026 Yoyos. Hecho en Perú.",
   trademarks: "WhatsApp, Shalom, Olva, Yape y Plin son marcas de sus respectivos dueños.",
 } as const;
@@ -60,6 +61,9 @@ const homeDescription =
 const privacyTitle = "Política de privacidad | Yoyos";
 const privacyDescription =
   "Cómo Yoyos trata los datos que nos dejas en el formulario de demo: para qué los usamos, cuánto tiempo los guardamos y cómo ejercer tus derechos.";
+const termsTitle = "Términos de uso | Yoyos";
+const termsDescription =
+  "Las condiciones para usar Yoyos: tu cuenta, el precio de S/ 50 al mes + IGV, el uso aceptable, la responsabilidad y cómo contactarnos.";
 const notFoundTitle = "Esta página no existe | Yoyos";
 const notFoundDescription = "Puede que el link esté mal escrito o que la página se haya movido.";
 
@@ -82,6 +86,16 @@ export const pageSeo = {
     socialTitle: privacyTitle,
     twitterTitle: privacyTitle,
     twitterDescription: privacyDescription,
+    image: ogImage,
+    indexable: true,
+  },
+  terms: {
+    path: "/terminos",
+    title: termsTitle,
+    description: termsDescription,
+    socialTitle: termsTitle,
+    twitterTitle: termsTitle,
+    twitterDescription: termsDescription,
     image: ogImage,
     indexable: true,
   },
