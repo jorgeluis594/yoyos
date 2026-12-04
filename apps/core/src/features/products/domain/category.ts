@@ -13,7 +13,9 @@ export type Category = Readonly<{ id: CategoryId; name: CategoryName }>;
 /** The panel count is a read projection the `Category` value does not carry. */
 export type CategoryWithCount = Category & Readonly<{ productCount: number }>;
 /** One entry of a save: an existing category or a name to create or reuse. */
-export type CategoryDraftEntry = Readonly<{ kind: "existing"; id: CategoryId }> | Readonly<{ kind: "named"; name: CategoryName }>;
+export type CategoryDraftEntry = Readonly<{ kind: "existing"; id: CategoryId }> | Readonly<{ kind: "named"; name: CategoryName }>
+  /** A name the request carried that fails `parseCategoryName`: it becomes an issue of the save, not a lost entry. */
+  | Readonly<{ kind: "invalid"; reason: "REQUIRED" | "TOO_LONG" }>;
 export type CategoryDraft = readonly CategoryDraftEntry[];
 export type CategoryNameError = Readonly<{ code: "INVALID_CATEGORY_NAME"; message: string; reason: "REQUIRED" | "TOO_LONG"; maxLength?: number }>;
 

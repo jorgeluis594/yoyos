@@ -46,11 +46,14 @@ function setup(options: Readonly<{ product?: Product | null; skuOwners?: Readonl
     findOrderedVariantIds: async () => ok(options.ordered ?? new Set()),
     findSkuOwners: async (skus) => { skuLookups.push(skus); return ok(options.skuOwners ?? new Map()); },
     findForeignOptionIds: async () => ok(options.foreign ?? new Set()),
+    findCategoriesForAssignment: async () => ok({ byId: new Map(), byNormalizedName: new Map(), companyCount: 0 }),
+    insertCategories: async (rows) => ok(rows.map((row) => ({ id: row.id, name: row.name }))),
+    replaceProductCategories: async () => ok(undefined),
     findImages: async (ids) => { imageLookups.push(ids); return options.images ?? ok(new Set(options.known ?? ids)); },
     hasOtherOfferedProduct: async (id, currency) => { offeredLookups.push([id, currency]); return ok(options.otherOffered ?? true); },
     applyStructureChange: async (change) => { if (options.applyFails) return err(options.applyFails); order.push("structure"); applied.push(change); return ok(null); },
     setVariantStock: async (input) => { order.push("stock"); stockWrites.push(input); return ok(undefined); },
-    reload: async (id) => ok({ product: { ...(options.product ?? stored), id }, orderedVariantIds: new Set<VariantId>(), photos: [] }),
+    reload: async (id) => ok({ product: { ...(options.product ?? stored), id }, orderedVariantIds: new Set<VariantId>(), categories: [], photos: [] }),
     newId: () => `00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`,
     clock: () => new Date("2026-10-26T00:00:00.000Z"),
     publishProductPhotosAdded: async (id) => { published.push(id); return ok(undefined); },
@@ -91,7 +94,7 @@ describe("save product", () => {
     expect(context.applied).toHaveLength(1);
     expect(context.applied[0].product).toEqual({ name: "Polo básico", updatedAt: new Date("2026-10-26T00:00:00.000Z"), structureVersion: 4 });
     expect(context.applied[0].deleteVariantIds).toEqual(["b"]);
-    expect(context.saved).toEqual([{ productId, structureVersion: 4, optionCount: 1, variantCount: 1, createdVariants: 0, updatedVariants: 0, stockChanges: 0, deletedVariants: 1, rekeyedVariants: 0, removedValues: 1, photoCount: 0, photosChanged: false, hiddenChanged: false, hidden: false, hidLastOffered: false, volumePriceVariants: 0 }]);
+    expect(context.saved).toEqual([{ productId, structureVersion: 4, optionCount: 1, variantCount: 1, createdVariants: 0, updatedVariants: 0, stockChanges: 0, deletedVariants: 1, rekeyedVariants: 0, removedValues: 1, photoCount: 0, photosChanged: false, hiddenChanged: false, hidden: false, hidLastOffered: false, volumePriceVariants: 0, categoriesChanged: false, categoryCount: 0, createdCategories: 0 }]);
   });
 
   test("writes saved-variant stock through setVariantStock after the structure change", async () => {
@@ -347,5 +350,50 @@ describe("save product volume prices", () => {
       newVariants: [{ values: ["v-xl"], salePrice: 10, volumePrices: [{ minQuantity: 10, unitPrice: 12 }] }] };
     const result = await saveProduct(request2, access, context.deps);
     expect(result).toMatchObject({ success: false, error: { issues: [expect.objectContaining({ scope: "newVariant", index: 0, field: "volumePrices", tierIndex: 0, reason: "NOT_BELOW_SALE_PRICE" })] } });
+  });
+
+  describe("categories", () => {
+    const polos = { id: "00000000-0000-4000-8000-0000000000d1" as never, name: "Polos" as never };
+    const finder = async () => ok({ byId: new Map([[polos.id, polos]]), byNormalizedName: new Map([["polos" as never, polos]]), companyCount: 1 });
+
+    test("a save without categories leaves them untouched and writes no assignment", async () => {
+      const context = setup();
+      const replaced: unknown[] = [];
+      const result = await saveProduct({ ...unchanged(), name: "Otro" }, access, { ...context.deps, replaceProductCategories: async (...args) => { replaced.push(args); return ok(undefined); } });
+      expect(result.success).toBe(true);
+      expect(replaced).toEqual([]);
+    });
+
+    test("a save with categories replaces the stored list after the structure write and reports it", async () => {
+      const context = setup();
+      const replaced: unknown[] = [];
+      const deps = { ...context.deps, findCategoriesForAssignment: finder, replaceProductCategories: async (...args: unknown[]) => { context.order.push("categories"); replaced.push(args); return ok(undefined); } };
+      const result = await saveProduct({ ...unchanged(), name: "Otro", categories: [{ kind: "named", name: "polos" as never }, { kind: "named", name: "Liquidación" as never }] }, access, deps);
+      expect(result.success).toBe(true);
+      expect(context.order).toEqual(["structure", "stock", "categories"]);
+      expect(replaced).toEqual([[productId, [polos.id, "00000000-0000-4000-8000-000000000001"]]]);
+      expect(context.saved).toEqual([expect.objectContaining({ categoriesChanged: true, createdCategories: 1 })]);
+    });
+
+    test("category issues are returned together with the other issues and nothing is written", async () => {
+      const context = setup();
+      const inserts: unknown[] = [];
+      const deps = { ...context.deps, findCategoriesForAssignment: finder, insertCategories: async (rows: readonly unknown[]) => { inserts.push(rows); return ok([]); }, replaceProductCategories: async () => { throw new Error("must not write"); } };
+      const named = Array.from({ length: 11 }, (_, index) => ({ kind: "named" as const, name: `Nueva ${index}` as never }));
+      const result = await saveProduct({ ...unchanged(), name: " ", categories: named }, access, deps);
+      expect(result).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR" } });
+      if (!result.success && result.error.code === "VALIDATION_ERROR") expect(result.error.issues.map((issue) => issue.reason)).toEqual(expect.arrayContaining(["REQUIRED", "TOO_MANY_CATEGORIES"]));
+      expect(inserts).toEqual([]);
+      expect(context.applied).toEqual([]);
+    });
+
+    test("a categories-only save writes the list without a structure write", async () => {
+      const context = setup();
+      const replaced: unknown[] = [];
+      const result = await saveProduct({ ...unchanged(), categories: [{ kind: "existing", id: polos.id }] }, access, { ...context.deps, findCategoriesForAssignment: finder, replaceProductCategories: async (...args: unknown[]) => { replaced.push(args); return ok(undefined); } });
+      expect(result.success).toBe(true);
+      expect(context.applied).toEqual([]);
+      expect(replaced).toEqual([[productId, [polos.id]]]);
+    });
   });
 });

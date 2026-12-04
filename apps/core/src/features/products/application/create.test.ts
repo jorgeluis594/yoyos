@@ -28,6 +28,9 @@ function setup(options: Readonly<{ images?: Result<ReadonlySet<ImageId>, ImageLo
     findImages: async (ids) => { imageLookups.push(ids); return options.images ?? ok(new Set(options.known ?? ids)); },
     findSkuOwners: async (skus) => { skuLookups.push(skus); return ok(options.skuOwners ?? new Map()); },
     findForeignOptionIds: async () => ok(options.foreign ?? new Set()),
+    findCategoriesForAssignment: async () => ok({ byId: new Map(), byNormalizedName: new Map(), companyCount: 0 }),
+    insertCategories: async (rows) => ok(rows.map((row) => ({ id: row.id, name: row.name }))),
+    insertProductCategories: async () => ok(undefined),
     insertProduct: async (product) => { stored = product; writes++; return ok(product.id); },
     newId: () => `00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`,
     clock: () => new Date("2026-09-24T00:00:00.000Z"),
@@ -41,7 +44,7 @@ function setup(options: Readonly<{ images?: Result<ReadonlySet<ImageId>, ImageLo
 }
 
 const detailOf = (context: ReturnType<typeof setup>) => (id: ProductId) => getProduct(id, {
-  repository: { get: async () => ok(context.stored) }, findOrderedVariantIds: async () => ok(new Set()), snapshot: (read) => read(), resolveImages: async () => ok({ images: [], failures: [] }) });
+  repository: { get: async () => ok(context.stored) }, findOrderedVariantIds: async () => ok(new Set()), readProductCategories: async () => ok([]), snapshot: (read) => read(), resolveImages: async () => ok({ images: [], failures: [] }) });
 
 describe("create product", () => {
   test("rejects creating with a photo of another company, naming its index, together with other field issues", async () => {
@@ -106,7 +109,7 @@ describe("create product", () => {
     expect(context.stored?.variants[0].id).toBe("00000000-0000-4000-8000-000000000002");
     expect(context.stored?.variants[0].qrCode).toBe("00000000-0000-4000-8000-000000000003");
     expect(context.stored?.qrCode).toBe("00000000-0000-4000-8000-000000000004");
-    expect(context.created).toEqual([{ productId: context.stored?.id, optionCount: 0, variantCount: 1, photoCount: 0, hidden: false, volumePriceVariants: 0 }]);
+    expect(context.created).toEqual([{ productId: context.stored?.id, optionCount: 0, variantCount: 1, photoCount: 0, hidden: false, volumePriceVariants: 0, categoryCount: 0, createdCategories: 0 }]);
   });
 
   test("creates Talla and Color combinations in saved order without the unused S / Azul", async () => {
@@ -121,7 +124,7 @@ describe("create product", () => {
     expect(context.stored?.variants.map((variant) => Object.values(variant.combination))).toEqual(combos);
     expect(new Set(context.stored?.variants.map((variant) => variant.qrCode)).size).toBe(5);
     expect(context.stored?.variants.every((variant) => variant.status === "active" && variant.stock.quantity === 2)).toBe(true);
-    expect(context.created).toEqual([{ productId: context.stored?.id, optionCount: 2, variantCount: 5, photoCount: 0, hidden: false, volumePriceVariants: 0 }]);
+    expect(context.created).toEqual([{ productId: context.stored?.id, optionCount: 2, variantCount: 5, photoCount: 0, hidden: false, volumePriceVariants: 0, categoryCount: 0, createdCategories: 0 }]);
   });
 
   test("a create whose variants never use Azul stores Color without Azul", async () => {
@@ -253,7 +256,7 @@ describe("create product", () => {
     if (!created.success) return;
     expect(await detail(created.data)).toMatchObject({ success: true, data: { photos: [] } });
     const stored = context.stored!;
-    const deps = { findOrderedVariantIds: async () => ok(new Set<VariantId>()), snapshot: <T>(read: () => Promise<T>) => read() };
+    const deps = { findOrderedVariantIds: async () => ok(new Set<VariantId>()), readProductCategories: async () => ok([]), snapshot: <T>(read: () => Promise<T>) => read() };
     const [first, second] = [image(1), image(2)];
     const withPhotos = { get: async () => ok({ ...stored, photoIds: [second, first] as unknown as Product["photoIds"] }) };
     const resolved = { images: [{ id: first, url: "https://img.test/1.jpg" }, { id: second, url: "https://img.test/2.jpg" }], failures: [] };
@@ -335,5 +338,36 @@ describe("create product volume prices", () => {
     await createProduct({ ...base, variants: [row({ volumePrices: [] })] }, access, context.deps);
     expect(context.stored?.variants[0].volumePrices).toEqual([]);
     expect(context.created).toEqual([expect.objectContaining({ volumePriceVariants: 0 })]);
+  });
+
+  describe("categories", () => {
+    test("creates a product with two new categories and assigns them in order after the product", async () => {
+      const context = setup();
+      const assigned: unknown[] = [];
+      const inserted: string[][] = [];
+      const deps: CreateDependencies = { ...context.deps,
+        insertCategories: async (rows) => { inserted.push(rows.map((row) => row.name)); return ok(rows.map((row) => ({ id: row.id, name: row.name }))); },
+        insertProductCategories: async (...args) => { assigned.push([context.stored?.id, args[1]]); return ok(undefined); } };
+      const result = await createProduct({ ...base, categories: [{ kind: "named", name: "Polos" as never }, { kind: "named", name: "Liquidación" as never }] }, access, deps);
+      expect(result.success).toBe(true);
+      expect(inserted).toEqual([["Polos", "Liquidación"]]);
+      expect(assigned).toHaveLength(1);
+      expect((assigned[0] as [unknown, unknown[]])[1]).toHaveLength(2);
+      expect(context.created).toEqual([expect.objectContaining({ categoryCount: 2, createdCategories: 2 })]);
+    });
+
+    test("an invalid category joins the other issues and nothing is written", async () => {
+      const context = setup();
+      const result = await createProduct({ ...base, name: " ", categories: [{ kind: "invalid", reason: "TOO_LONG" }] }, access, { ...context.deps, insertCategories: async () => { throw new Error("must not write"); } });
+      expect(result).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR" } });
+      if (!result.success && result.error.code === "VALIDATION_ERROR") expect(result.error.issues.map((issue) => issue.reason)).toEqual(expect.arrayContaining(["REQUIRED", "TOO_LONG"]));
+      expect(context.writes).toBe(0);
+    });
+
+    test("a product without categories adds no category statement", async () => {
+      const context = setup();
+      const deps: CreateDependencies = { ...context.deps, findCategoriesForAssignment: async () => { throw new Error("must not read"); }, insertProductCategories: async () => { throw new Error("must not write"); } };
+      expect((await createProduct(base, access, deps)).success).toBe(true);
+    });
   });
 });

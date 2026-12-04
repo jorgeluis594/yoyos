@@ -15,6 +15,8 @@ import { listProducts, type ListInput } from "@core/src/features/products/applic
 import { findImages, listImages, publishProductPhotosAdded } from "@core/src/features/products/composition";
 import { applyStructureChange, findForeignOptionIds, findSkuOwners, insertProduct, hasOtherOfferedProduct, lockProduct, productExists, productRepository } from "@core/src/features/products/infrastructure/repository";
 import { transactionFailureStage } from "@core/src/shared/infrastructure/persistence-error";
+import { insertCategories } from "@core/src/features/products/infrastructure/category-repository";
+import { findCategoriesForAssignment, insertProductCategories, readProductCategories, replaceProductCategories } from "@core/src/features/products/infrastructure/product-category-assignments";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -57,10 +59,10 @@ const rejections: readonly CreateError["code"][] = ["VALIDATION_ERROR", "PRODUCT
 export function productCreateDependencies(companyId: string, started = performance.now()): CreateDependencies {
   return {
     transaction: (id, work) => productTransaction(id, work),
-    productExists, findImages, findSkuOwners, findForeignOptionIds, insertProduct, publishProductPhotosAdded,
+    productExists, findImages, findSkuOwners, findForeignOptionIds, insertProduct, publishProductPhotosAdded, findCategoriesForAssignment, insertCategories, insertProductCategories,
     newId: randomUUID, clock: () => new Date(),
     observe: {
-      created: ({ productId, optionCount, variantCount, photoCount, hidden, volumePriceVariants }) => afterTransactionCommit(() => log.info({ event: "product_created", companyId, productId, optionCount, variantCount, photoCount, hidden, volumePriceVariants,
+      created: ({ productId, optionCount, variantCount, photoCount, hidden, volumePriceVariants, categoryCount, createdCategories }) => afterTransactionCommit(() => log.info({ event: "product_created", companyId, productId, optionCount, variantCount, photoCount, hidden, volumePriceVariants, categoryCount, createdCategories,
         durationMs: Math.round(performance.now() - started) }, "product_created")),
       rejected: ({ productId, error }) => {
         if (!rejections.includes(error.code)) return;
@@ -72,7 +74,7 @@ export function productCreateDependencies(companyId: string, started = performan
 }
 
 /** The detail read wiring, exported for the same reason. */
-export const productGetDependencies: GetDependencies = { repository: productRepository, findOrderedVariantIds, snapshot: withinReadSnapshot, resolveImages: listImages.resolve };
+export const productGetDependencies: GetDependencies = { repository: productRepository, findOrderedVariantIds, snapshot: withinReadSnapshot, resolveImages: listImages.resolve, readProductCategories };
 
 const saveRejections: readonly SaveProductError["code"][] = ["VALIDATION_ERROR", "PRODUCT_CHANGED", "DUPLICATE_SKU", "DUPLICATE_COMBINATION", "ID_CONFLICT", "VARIANT_HAS_ORDERS"];
 
@@ -80,7 +82,7 @@ const saveRejections: readonly SaveProductError["code"][] = ["VALIDATION_ERROR",
 export function productSaveDependencies(companyId: string, productId: string, started = performance.now()): SaveProductDependencies {
   return {
     transaction: (id, work) => productTransaction(id, work, { productId }),
-    lockProduct, hasOtherOfferedProduct, findOrderedVariantIds, findSkuOwners, findForeignOptionIds, findImages, applyStructureChange,
+    lockProduct, hasOtherOfferedProduct, findOrderedVariantIds, findSkuOwners, findForeignOptionIds, findImages, applyStructureChange, findCategoriesForAssignment, insertCategories, replaceProductCategories,
     setVariantStock: (input) => setVariantStock(input, { companyId: companyId as CompanyId }, { writeStock }),
     reload: (id) => getProduct(id, productGetDependencies),
     newId: randomUUID, clock: () => new Date(), publishProductPhotosAdded,

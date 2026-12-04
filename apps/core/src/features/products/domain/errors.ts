@@ -1,4 +1,4 @@
-export type ProductField = "name" | "description" | "photoIds" | "currency" | "options" | "variants";
+export type ProductField = "name" | "description" | "photoIds" | "currency" | "options" | "variants" | "categories";
 export type OptionField = "id" | "name" | "values" | "valueForExistingVariants";
 export type ValueField = "id" | "name";
 export type VariantField = "id" | "values" | "sku" | "salePrice" | "purchasePrice" | "initialStock" | "stock" | "volumePrices";
@@ -17,6 +17,8 @@ export type ProductValidationReason =
   | { readonly reason: "TOO_MANY_PHOTOS"; readonly maximum: number }
   | { readonly reason: "DUPLICATE_PHOTO" }
   | { readonly reason: "PHOTO_NOT_FOUND" }
+  | { readonly reason: "TOO_MANY_CATEGORIES"; readonly maximum: number }
+  | { readonly reason: "CATEGORY_LIMIT_REACHED"; readonly maximum: number }
   | { readonly reason: "TOO_MANY_OPTIONS"; readonly maximum: number }
   | { readonly reason: "TOO_MANY_VALUES"; readonly maximum: number }
   | { readonly reason: "TOO_MANY_VARIANTS"; readonly maximum: number }
@@ -42,7 +44,7 @@ export type ProductValidationReason =
   /** The sale price is not above the tier `minQuantity` units reach, whose price is `minimum`; the tier is the stored one, so no tier index. */
   | { readonly reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE"; readonly minimum: number; readonly minQuantity: number };
 export type ValidationIssue = (
-  | { readonly scope: "product"; readonly field: ProductField; readonly message: string }
+  | { readonly scope: "product"; readonly field: ProductField; /** The category entry a name issue belongs to. */ readonly index?: number; readonly message: string }
   | { readonly scope: "option"; readonly optionIndex: number; readonly optionId?: string; readonly field: OptionField; readonly message: string }
   | { readonly scope: "value"; readonly optionIndex: number; readonly valueIndex: number; readonly valueId?: string; readonly field: ValueField; readonly message: string }
   | { readonly scope: "variant"; readonly variantId: string; readonly field: VariantField; readonly tierIndex?: number; readonly message: string }
