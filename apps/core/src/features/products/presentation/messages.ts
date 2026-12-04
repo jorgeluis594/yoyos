@@ -13,7 +13,7 @@ export type Language = "es" | "pt";
 /** The fixed translator the product texts of the server use; React escapes what it renders, so values are not escaped twice. */
 export const productText = (language: Language) => translations.getFixedT(language, "translation");
 
-export type FormErrors = Readonly<{ form?: string; photos?: string; changed?: string; inDoubt?: string; name?: string; description?: string; sku?: string; salePrice?: string; purchasePrice?: string; initialStock?: string }>;
+export type FormErrors = Readonly<{ form?: string; photos?: string; categories?: string; changed?: string; inDoubt?: string; name?: string; description?: string; sku?: string; salePrice?: string; purchasePrice?: string; initialStock?: string }>;
 
 /** One rejected part of an editor save, with the text to show next to its option, value or row. */
 export type FeedbackIssue = Readonly<{
@@ -33,6 +33,7 @@ function field(issue: ValidationIssue): keyof FormErrors | null {
   if (issue.scope === "photo") return null;
   // A tier issue marks the link, not a form text.
   if ((issue.scope === "variant" || issue.scope === "newVariant") && issue.field === "volumePrices") return null;
+  if (issue.scope === "product" && issue.field === "categories") return "categories";
   if (issue.scope === "product") return issue.reason === "TOO_MANY_PHOTOS" ? "photos" : issue.field === "name" || issue.field === "description" ? issue.field : "form";
   if (issue.scope === "variant" || issue.scope === "newVariant") return issue.field === "sku" || issue.field === "salePrice" || issue.field === "purchasePrice" || issue.field === "initialStock" ? issue.field : "form";
   return "form";
@@ -41,6 +42,13 @@ function field(issue: ValidationIssue): keyof FormErrors | null {
 function message(issue: ValidationIssue, language: Language, currency?: string): string {
   const t = translations.getFixedT(language, "translation");
   const generic = () => t("productErrors.invalidValue");
+  if (issue.field === "categories") switch (issue.reason) {
+    case "REQUIRED": return t("productCategories.nameRequired");
+    case "TOO_LONG": return t("productCategories.nameTooLong", { max: issue.maxLength });
+    case "TOO_MANY_CATEGORIES": return t("productCategories.productLimit", { max: issue.maximum });
+    case "CATEGORY_LIMIT_REACHED": return t("productCategories.companyLimitShort", { max: issue.maximum });
+    default: return generic();
+  }
   const names = isLabelled(issue.field) ? { label: t(`productErrors.label.${issue.field}`), subject: t(`productErrors.subject.${issue.field}`), field: issue.field } : null;
   switch (issue.reason) {
     case "REQUIRED": return !names ? generic() : names.field === "variants" ? t("productErrors.requiredVariant") : t(["description", "currency", "photoIds"].includes(names.field) ? "productErrors.requiredFeminine" : "productErrors.requiredMasculine", { subject: names.subject });
