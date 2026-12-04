@@ -45,7 +45,7 @@ test("buyer opens the brand host, adds two variants, continues to checkout on th
     }).toPass({ timeout: 10_000 });
     await buyerPage.getByRole("link", { name: /Polo básico/ }).click();
     await buyerPage.waitForURL(/\/productos\/[0-9a-f-]{36}$/);
-    await buyerPage.getByRole("navigation", { name: "Ruta del producto" }).getByRole("button", { name: "Catálogo" }).click();
+    await buyerPage.getByRole("button", { name: "Volver al catálogo" }).click();
     await buyerPage.waitForURL(/\?q=polo$/);
     await browserExpect(buyerPage.getByRole("searchbox", { name: "Buscar productos" })).toHaveValue("polo");
     await buyerPage.getByRole("link", { name: /Polo básico/ }).click();

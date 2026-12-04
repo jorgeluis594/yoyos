@@ -203,7 +203,7 @@ describe("catalog line and empty answers", () => {
 });
 
 describe("categories", () => {
-  test("a search item and the detail list the categories in order, the main one first, and leave the field out without categories", () => {
+  test("a search item and the detail list the categories in assignment order and leave the field out without categories", () => {
     expect(toAssistantProductSummary(summary({ categories: ["Polos", "Liquidación"] }), context)).toMatchObject({ categorias: "Categorías: Polos, Liquidación" });
     expect(toAssistantProduct(product({ categories: ["Polos", "Liquidación"] }), published, context)).toMatchObject({ categorias: "Categorías: Polos, Liquidación" });
     expect(toAssistantProductSummary(summary(), context)).not.toHaveProperty("categorias");
