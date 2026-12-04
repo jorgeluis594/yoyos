@@ -96,7 +96,7 @@ export function InvoicingSettingsForm({ profile: loaded }: Readonly<{ profile: P
   if (settled && rereadProfile !== undefined && reread.data !== seenReread) { setSeenReread(reread.data); setProfile(rereadProfile); }
   const failed = (answer !== undefined && "error" in answer && answer.error === "save_failed") || (settled && !saved);
   // The data is saved either way: only the setup at the provider is pending, and saving again retries it.
-  const setupError = answer !== undefined && "error" in answer && (answer.error === "company_exists" || answer.error === "setup_incomplete") ? answer.error : null;
+  const setupError = answer !== undefined && "error" in answer && answer.error === "setup_incomplete" ? answer.error : null;
   const verifying = inDoubt && !settled;
   const busy = fetcher.state !== "idle" || verifying;
   const blocker = useBlocker(isDirty && !busy);
@@ -106,7 +106,13 @@ export function InvoicingSettingsForm({ profile: loaded }: Readonly<{ profile: P
   useEffect(() => {
     if (!answer || handled.current === answer) return;
     handled.current = answer;
-    if ("saved" in answer || answer.error === "company_exists" || answer.error === "setup_incomplete") { reset(getValues()); }
+    if ("saved" in answer || answer.error === "setup_incomplete") { reset(getValues()); }
+    else if (answer.error === "company_exists") {
+      // The data is saved, so the form counts as clean; the RUC is the field to fix, and the error sits on it with the focus.
+      reset(getValues());
+      setError("issuer.taxId", { type: "server", message: "company_exists" });
+      focusFirstOf(["issuer.taxId"]);
+    }
     else if (answer.error === "invalid") {
       for (const issue of answer.issues) setError(issue.field as FieldName, { type: "server", message: issue.rule === "not_above_last_used" ? `not_above_last_used:${issue.lastUsed}` : issue.rule });
       focusFirstOf(answer.issues.map((issue) => issue.field));
@@ -124,6 +130,7 @@ export function InvoicingSettingsForm({ profile: loaded }: Readonly<{ profile: P
       const series = getValues(field.startsWith("series.consumer") ? "series.consumer.series" : "series.business.series").trim().toUpperCase();
       return tr("invoicingSettings.errors.notAboveLastUsed", { lastUsed: message.split(":")[1], series });
     }
+    if (message === "company_exists") return tr("invoicingSettings.companyExists");
     return tr(message === "required" ? "invoicingSettings.errors.required" : `invoicingSettings.errors.${errorKeys[field] ?? "required"}`);
   };
   const invalidField = (name: FieldName) => {
@@ -174,7 +181,7 @@ export function InvoicingSettingsForm({ profile: loaded }: Readonly<{ profile: P
     {verifying && <Alert role="status"><AlertDescription>{t("invoicingSettings.inDoubt")}</AlertDescription></Alert>}
     {saved && <Alert variant="success" role="status" aria-live="polite"><AlertDescription>{t("invoicingSettings.saved")}</AlertDescription></Alert>}
     {failed && <Alert variant="destructive" role="alert"><AlertDescription>{t("invoicingSettings.saveFailed")}</AlertDescription></Alert>}
-    {setupError && <Alert variant="destructive" role="alert"><AlertDescription>{t(setupError === "company_exists" ? "invoicingSettings.companyExists" : "invoicingSettings.setupIncomplete")}</AlertDescription></Alert>}
+    {setupError && <Alert variant="destructive" role="alert"><AlertDescription>{t("invoicingSettings.setupIncomplete")}</AlertDescription></Alert>}
     <Button type="submit" disabled={busy} className="self-start">{fetcher.state === "submitting" ? t("invoicingSettings.saving") : t("invoicingSettings.save")}</Button>
     <Dialog open={blocker.state === "blocked"} onOpenChange={(open) => { if (!open && blocker.state === "blocked") blocker.reset(); }}>
       <DialogContent className="sm:max-w-md" aria-describedby={undefined}>

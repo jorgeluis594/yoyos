@@ -23,12 +23,6 @@ export function receiptCancelParts(t: TFunction, label: ReceiptLockLabel | null)
   return { before: before.replace(/ $/, "\u00a0"), number: label.document.number, after };
 }
 
-/** The same note as one plain text. */
-export const receiptCancelText = (t: TFunction, label: ReceiptLockLabel | null): string => {
-  const { before, number, after } = receiptCancelParts(t, label);
-  return `${before}${number ?? ""}${after}`;
-};
-
 /**
  * The save confirmation of an order with a live receipt: what it says about the document, and that saving does not change it.
  * The title comes in two parts so the view can keep the number on one line: `lead` and, when known, `number`.

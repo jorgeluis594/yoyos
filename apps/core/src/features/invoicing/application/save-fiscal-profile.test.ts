@@ -98,6 +98,15 @@ describe("saveFiscalProfile", () => {
     expect(store.steps).toEqual([]);
   });
 
+  test("a failure to read or record the setup after the commit is a setup failure, never a lost save", async () => {
+    const { store, deps } = setup();
+    const lost = await saveFiscalProfile(access, input(), { ...deps, findProviderSetup: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "down" }) });
+    expect(lost).toMatchObject({ success: false, error: { code: "PROVIDER_SETUP_FAILED", reason: "unavailable" } });
+    expect(store.profile).not.toBeNull();
+    const unrecorded = await saveFiscalProfile(access, input(), { ...deps, recordSetupStep: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "down" }) });
+    expect(unrecorded).toMatchObject({ success: false, error: { code: "PROVIDER_SETUP_FAILED", reason: "unavailable" } });
+  });
+
   test("a tax id that already has a company is a clear failure, never a link to the existing one", async () => {
     const { store, deps, calls, failing } = setup();
     failing.set("company", "already_registered");

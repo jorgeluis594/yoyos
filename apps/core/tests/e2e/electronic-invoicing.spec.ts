@@ -132,7 +132,9 @@ test("a seller whose RUC already has electronic invoicing at the provider sees a
   // Another business with the same RUC is not linked to it.
   await prepareVerifiedCompany(page, { email: `invoicing-${crypto.randomUUID()}@example.test`, name: "Seller", companyName: "Invoicing RUC duplicate", country: "PE" });
   await fillAndSave();
-  await browserExpect(page.getByText("Este RUC ya tiene facturación electrónica con otro sistema. Escríbenos para revisarlo.")).toBeVisible();
+  // The error sits on the RUC field, which has the focus.
+  await browserExpect(page.locator("[id='issuer.taxId-error']")).toHaveText("Este RUC ya tiene facturación electrónica con otro sistema. Escríbenos para revisarlo.");
+  await browserExpect(page.getByLabel("RUC", { exact: true })).toBeFocused();
   expect(await page.content()).not.toMatch(/factpro/i);
   await screenshot(page, "settings-form-existing-ruc");
 });

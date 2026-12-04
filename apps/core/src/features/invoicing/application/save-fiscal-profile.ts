@@ -61,7 +61,9 @@ export async function saveFiscalProfile(access: SellerAccess, input: SaveFiscalP
   if (!saved.success) return saved;
   // The profile is committed. Only now the provider is called, so a provider failure never loses what the seller typed.
   const connected = await connect(access, valid, deps);
-  return connected.success ? ok({ ...valid, connected: true }) : connected;
+  if (connected.success) return ok({ ...valid, connected: true });
+  // Whatever fails after the commit (a refused step, the key, the database) leaves the profile saved: the seller is told the setup did not finish, never that nothing was saved.
+  return connected.error.code === "PROVIDER_SETUP_FAILED" ? connected : setupFailed("unavailable");
 }
 
 /** Runs the steps the provider is still missing, in order, recording each one as it finishes: a retry picks up where this stopped. */

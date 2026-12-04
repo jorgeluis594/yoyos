@@ -147,13 +147,19 @@ test("a saved profile whose setup did not finish says so and keeps Guardar enabl
   expect(button("Guardar")?.disabled).toBe(false);
 });
 
-test("a RUC that already has electronic invoicing is a clear error with no provider name, and the data counts as saved", async () => {
+test("a RUC that already has electronic invoicing is an error on the RUC field with focus there, no provider name, and the data counts as saved", async () => {
   await mount({ initial: null, answer: { error: "company_exists" }, persisted: () => null });
   await fillFirstSave();
   await save();
-  await expect.poll(() => container.textContent).toContain("Este RUC ya tiene facturación electrónica con otro sistema. Escríbenos para revisarlo.");
-  expect(container.textContent).not.toMatch(/Factpro/i);
-  expect(container.textContent).not.toContain("No se pudieron guardar los datos");
+  const message = "Este RUC ya tiene facturación electrónica con otro sistema. Escríbenos para revisarlo.";
+  await expect.poll(() => container.querySelector("[id='issuer.taxId-error']")?.textContent).toBe(message);
+  const taxId = container.querySelector("[id='issuer.taxId']") as HTMLInputElement;
+  expect(taxId.getAttribute("aria-invalid")).toBe("true");
+  expect(taxId.getAttribute("aria-describedby")).toBe("issuer.taxId-error");
+  await expect.poll(() => document.activeElement?.id).toBe("issuer.taxId");
+  // Only on the field: no form-level alert, no «No se guardó», and no provider name.
+  expect([...container.querySelectorAll("[role=alert]")].map((alert) => alert.id)).toEqual(["issuer.taxId-error"]);
+  expect(container.textContent).not.toMatch(/Factpro|No se guardó|No se pudieron guardar/);
   expect(button("Guardar")?.disabled).toBe(false);
   // The data is saved, so leaving the page does not ask to discard anything.
   expect(container.textContent).not.toContain("¿Descartar los cambios?");
