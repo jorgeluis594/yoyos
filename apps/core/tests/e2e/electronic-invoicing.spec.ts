@@ -75,4 +75,13 @@ test("a seller configures invoicing, issues a boleta for a paid order, downloads
   await unpaidCard.getByRole("button", { name: "Emitir boleta o factura" }).click();
   await page.getByRole("dialog", { name: "¿Emitir de todos modos?" }).getByRole("button", { name: "Emitir de todos modos" }).click();
   await browserExpect(page.getByRole("dialog", { name: "Emitir boleta o factura" })).toBeVisible();
+
+  // The country's formats are the server's to judge: a RUC of 10 digits is sent, refused with INVALID_BUYER and marked on its field.
+  const issueDialog = page.getByRole("dialog", { name: "Emitir boleta o factura" });
+  await issueDialog.getByRole("tab", { name: "Factura" }).click();
+  await issueDialog.getByLabel("RUC", { exact: true }).fill("2060123456");
+  await issueDialog.getByLabel("Razón social", { exact: true }).fill("Bodega Rosita S.A.C.");
+  await issueDialog.getByRole("button", { name: "Emitir factura", exact: true }).click();
+  await browserExpect(issueDialog.getByText("El RUC tiene 11 dígitos y empieza con 1 o 2.")).toBeVisible();
+  await browserExpect(issueDialog.getByText("No se emitió: revisa 1 campo marcado.")).toBeVisible();
 });
