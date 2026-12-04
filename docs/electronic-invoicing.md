@@ -2,13 +2,13 @@
 
 A company in Peru issues boletas and facturas from its orders through its own [Factpro](https://docs.factpro.la) account. Yoyos is not a PSE: each business issues with its own token, and Yoyos issues on nobody's behalf. Issuing, viewing and downloading are web only; mobile and checkout only learn that an order is frozen.
 
-Code: `apps/core/src/features/invoicing` (profile, series, receipts, Factpro adapter, checks). Orders owns the freeze ([Orders](orders.md#receipt-freeze)). Contracts and schemas: `shared/contracts/orders.ts` (`receiptLock`), `shared/contracts/order-checkout.ts` (`deliveryLocked`), the Prisma schema and `features/invoicing/presentation/schemas.ts`.
+Code: `apps/core/src/features/invoicing` (profile, series, receipts, Factpro adapter, checks). Orders owns `Order.receiptLock` ([Orders](orders.md#orders-with-a-receipt)). Contracts and schemas: `shared/contracts/orders.ts` (`receiptLock`), the Prisma schema and `features/invoicing/presentation/schemas.ts`.
 
 ## Vocabulary
 
 - **boleta o factura:** the electronic receipt issued from an order. Card title «Boleta o factura»; copy names the type («la boleta B001-124») when known; the generic noun is «comprobante electrónico». Bare «comprobante» is not used: it already names the buyer's payment proof in «Pagos» and checkout. Reason: two meanings on one screen.
 - **datos de facturación:** the company's fiscal profile. Page «Facturación electrónica»; link **Configurar facturación**.
-- **live:** «Pendiente», «Emitida» or «Sin confirmar». A live receipt freezes the order. Internal term, never shown.
+- **live:** «Pendiente», «Emitida» or «Sin confirmar». A live receipt does not freeze the order. Internal term, never shown.
 - **«Sin confirmar»:** Yoyos does not know whether Factpro issued it. Not a failure.
 - **«SUNAT: por confirmar»:** an issued receipt SUNAT has not confirmed; it can already be sent to the buyer.
 - **«Clientes Varios»:** the buyer of a boleta issued without a document.
@@ -16,7 +16,7 @@ Code: `apps/core/src/features/invoicing` (profile, series, receipts, Factpro ada
 
 ## Scope
 
-In: the fiscal profile per company (Peru only); one boleta or factura per order from the core web order view; typed buyer data; a visible state with PDF and XML; the order freeze; company isolation.
+In: the fiscal profile per company (Peru only); one boleta or factura per order from the core web order view; typed buyer data; a visible state with PDF and XML; the save confirmation of an order with a receipt; company isolation.
 
 Out, each with its trigger to revisit:
 
@@ -169,13 +169,15 @@ Transitions: Pendiente → Emitida | Rechazada | Sin confirmar; Sin confirmar �
 - **PDF:** not copied. **Descargar PDF** streams it from Factpro's stored link (10 s first byte, 15 s idle). If Factpro deletes the files it fails with «No se pudo descargar el PDF. Inténtalo de nuevo.» while the XML keeps working. Reason: the XML is the legal document; the PDF is its printable rendering.
 - Factpro's links, hash, QR, the payload, the XML content and the buyer's data never reach the browser's card projection or the logs.
 
-## Order freeze
+## Orders with a receipt
 
-While an order has a live receipt, `Order.receiptLock` is `{ receiptId, status: "issued" | "in_doubt" }` (`in_doubt` covers «Pendiente» and «Sin confirmar»), written only by invoicing through the orders capability `setReceiptLock` under the order lock; it carries no type, series or buyer. The rules are in [Orders · Receipt freeze](orders.md#receipt-freeze). A rejected receipt clears it; cancelling does not (the receipt stays live).
+While an order has a live receipt, `Order.receiptLock` is `{ receiptId, status: "issued" | "in_doubt" }` (`in_doubt` covers «Pendiente» and «Sin confirmar»), written only by invoicing through the orders capability `setReceiptLock` under the order lock; it carries no type, series or buyer. Invoicing uses it for one live receipt per order and to refuse issuing while one is in doubt; orders does not refuse any edit because of it (founder decision of 2026-12-03, replacing the earlier freeze; see [Orders · Orders with a receipt](orders.md#orders-with-a-receipt)). A rejected receipt clears it; cancelling does not (the receipt stays live).
+
+Changing the products or the delivery of an order that already has a receipt does not change the receipt. The only reaction is on the web saved order: **Guardar cambios** asks first with a small dialog that names the document and says the receipt does not change ([Order view](order-view.md#what-can-change-when)). Voiding or correcting the receipt after such a change is not built yet.
 
 Cancelling is allowed and does not void the receipt: it stays visible and downloadable on the cancelled order. Payments are their own process: approving, rejecting or voiding one never touches the receipt, even if the order stops being covered.
 
-**Mobile** reads `receiptLock: { status } | null` from the order aggregate it already loads, and gets the lock state, not the document type. Every mobile text is generic («boleta o factura»); only the cancel line varies by state. Mobile does not call invoicing. **Checkout** reads `deliveryLocked: boolean`; the buyer never sees the receipt.
+**Mobile** reads `receiptLock: { status } | null` from the order aggregate it already loads, only to add the cancel line («boleta o factura», varying by state). Mobile does not call invoicing and does not issue receipts. **Checkout** never sees the receipt.
 
 ## Web surfaces
 
@@ -207,7 +209,7 @@ Cancelling is allowed and does not void the receipt: it stays visible and downlo
 
 Only the answer to the visible attempt changes the dialog; a late answer only refreshes the card. **Descargar PDF/XML** failing shows «No se pudo descargar el PDF. Inténtalo de nuevo.» (or «el XML»).
 
-**Lock notes** (web, texts name the real type and number; «boleta B001-124» stands for either) and mobile are specified in [Order view](order-view.md#what-can-change-when) and [Orders](orders.md#receipt-freeze). Checkout hides the delivery choice and shows the current delivery read-only.
+**Save confirmation** (web, texts name the real type and number; «boleta B001-124» stands for either) and the cancel lines are specified in [Order view](order-view.md#what-can-change-when) and [Orders](orders.md#orders-with-a-receipt).
 
 ## Transport and structure
 
@@ -221,9 +223,8 @@ Only the answer to the visible attempt changes the dialog; a late answer only re
 
 - Buyer RUC, DNI, name and address are personal data: never written to logs, never sent to the assistants or MCP, which keep omitting receipts.
 - Never logged: the token (clear or sealed) and `Authorization`, the payload, the XML, Factpro's response body or message, the buyer's data, links, QR, hash and amounts. Only the HTTP status of Factpro is logged.
-- Events carry the `electronic_receipt_*` and `fiscal_profile_*` names in `features/invoicing`; business refusals (`ORDER_HAS_RECEIPT`, `RECEIPT_ALREADY_LIVE`, `ORDER_CHANGED`, `CHECK_IN_PROGRESS`, invalid buyer or profile) return a `Result` without a log.
+- Events carry the `electronic_receipt_*` and `fiscal_profile_*` names in `features/invoicing`; business refusals (`RECEIPT_ALREADY_LIVE`, `ORDER_CHANGED`, `CHECK_IN_PROGRESS`, invalid buyer or profile) return a `Result` without a log.
 
 ## Known limits
 
-- `messageOpenIntervals` does not read the receipt lock: a chat pending could join an order interval reopened by a voided payment while a receipt was live. Accepted: it needs a live receipt, a voided payment and a pending from that chat.
-- A rate whose price changed after the issue never changes a frozen charge.
+- An order changed after its receipt was issued disagrees with the document until the receipt is voided, which Yoyos does not do yet: the seller sees the confirmation, and the correction is made in Factpro.
