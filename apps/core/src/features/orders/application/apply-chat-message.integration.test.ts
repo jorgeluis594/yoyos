@@ -1034,8 +1034,8 @@ const onLine = (kindOfRequest: ItemRequestKind, productId: string, over: Partial
   const ref = input?.items.find((item) => item.productId === productId)?.ref;
   return {
     intent: { kind: "requests", requests: [{ id: "R1" as RequestRef, kind: kindOfRequest, quote: quote(text) }], language: "es", addresses: [] },
-    extraction: [{ request: "R1" as RequestRef, kind: kindOfRequest, target: { kind: "item", ref: ref as never, named: quote(text) }, values: [], quantity: null, price: null, changeVerb: null, ...over }],
-    resolutions: resolutionValues ? [{ request: "R1" as RequestRef, kind: "chosen", productId: productId as ProductId, values: resolutionValues.map((entry) => ({ ...entry, quote: quote(entry.value) })) }] : undefined,
+    extraction: [{ request: "R1" as RequestRef, kind: kindOfRequest, target: { kind: "item", ref: ref as never, named: quote(text) }, values: [], quantity: null, price: null, changeVerb: null, ...over, ...(over.quantity ? { quantity: { ...over.quantity, quote: quote(text) } } : {}) }],
+    resolutions: [{ request: "R1" as RequestRef, kind: "chosen", productId: productId as ProductId, values: (resolutionValues ?? []).map((entry) => ({ ...entry, quote: quote(entry.value) })) }],
   };
 };
 const decrease = (value: number): Partial<ExtractedRequest> => ({ quantity: { value, mode: "decrease", quote: quote("n") } });
@@ -1112,7 +1112,7 @@ test("raising a line adds the units, and raising it beyond the limit changes not
     const raised = await say(f, "dos polos más", onLine("change_quantity", catalog.polo.productId, increase(2)));
     expect(outcomeKindsOf(raised)).toEqual(["quantity_changed"]);
     expect(await lineQuantities(f)).toEqual({ [polo]: 5, [gorra]: 2 });
-    const above = await say(f, "noventa y cinco gorras más", onLine("change_quantity", catalog.gorra.productId, increase(95)));
+    const above = await say(f, "noventa y ocho gorras más", onLine("change_quantity", catalog.gorra.productId, increase(98)));
     expect(outcomeKindsOf(above)).toEqual(["quantity_above_limit"]);
     expect(await lineQuantities(f)).toEqual({ [polo]: 5, [gorra]: 2 });
   } finally { await f.cleanup(); }
