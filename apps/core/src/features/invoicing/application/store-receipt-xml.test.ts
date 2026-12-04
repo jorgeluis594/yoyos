@@ -1,10 +1,11 @@
 import { describe, expect, test } from "vitest";
 import { err, ok } from "@shared/functional";
+import type { Result } from "@shared/result";
 import { defaultCadence, type IssuedReceipt, type ReceiptId, type ReceiptNumber, type Series } from "@core/src/features/invoicing/domain/receipt";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
 import { storeReceiptXml, type StoreReceiptXmlDeps } from "@core/src/features/invoicing/application/store-receipt-xml";
 import { money, provider, registered, sha256Hex } from "@core/src/features/invoicing/application/receipt-test-support";
-import { readSignedXml } from "@core/src/features/invoicing/infrastructure/countries/peru/signed-xml-reader";
+import { decodeSignedXml, type SignedXmlRead } from "@core/src/features/invoicing/domain/signed-xml";
 
 const issuedAt = new Date("2026-12-01T15:00:00Z");
 const receipt: IssuedReceipt = { id: "r1" as ReceiptId, companyId: "c1" as CompanyId, orderId: "o1" as OrderId, receiptKind: "consumer", series: "B001" as Series, number: 124 as ReceiptNumber,
@@ -13,6 +14,16 @@ const ubl = (taxable: string, tax: string, payable: string, id = "B001-124", ruc
 <cac:AccountingSupplierParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID="6">${ruc}</cbc:ID></cac:PartyIdentification></cac:Party></cac:AccountingSupplierParty>
 <cac:TaxTotal><cbc:TaxAmount>${tax}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount>${taxable}</cbc:TaxableAmount></cac:TaxSubtotal></cac:TaxTotal>
 <cac:LegalMonetaryTotal><cbc:PayableAmount>${payable}</cbc:PayableAmount></cac:LegalMonetaryTotal></Invoice>`;
+
+/** A stand-in for a country's reader of its signed document: it reads the tags of the `ubl` template above. */
+function readSignedXml(bytes: Uint8Array): Result<SignedXmlRead, { code: "XML_INVALID"; message: string }> {
+  const decoded = decodeSignedXml(bytes);
+  if (!decoded.success) return decoded;
+  const pick = (pattern: RegExp) => pattern.exec(decoded.data)?.[1] ?? "";
+  const amount = (value: string) => ({ amount: Number(value), currency: "PEN" as const });
+  return ok({ xml: decoded.data, byteSize: bytes.byteLength, documentId: pick(/<cbc:ID>([^<]*)<\/cbc:ID>/), issuerTaxId: pick(/schemeID="6">([^<]*)</),
+    amounts: { taxable: amount(pick(/TaxableAmount>([^<]*)</)), tax: amount(pick(/<cbc:TaxAmount>([^<]*)</)), payable: amount(pick(/PayableAmount>([^<]*)</)) } });
+}
 
 function setup(body: string | Uint8Array | "fail", issuerTaxId: string | null = "20601234567") {
   const saved: Array<Parameters<StoreReceiptXmlDeps["saveReceiptXml"]>[0]> = [];
@@ -35,7 +46,7 @@ describe("storeReceiptXml", () => {
     expect(world.saved).toHaveLength(1);
     expect(world.saved[0]).toMatchObject({ byteSize: expect.any(Number), sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
   });
-  test("takes the signed document's base and IGV when they differ by a cent, and warns", async () => {
+  test("takes the signed document's base and tax when they differ by a cent, and warns", async () => {
     const world = setup(ubl("75.43", "13.57", "89.00"));
     expect(await run(world)).toMatchObject({ success: true, data: { amountsCheck: "tax_adjusted", totals: { taxable: { amount: 75.43 }, tax: { amount: 13.57 }, total: { amount: 89 } } } });
     expect(world.logs.map((entry) => entry.event)).toContain("electronic_receipt_tax_differs");
