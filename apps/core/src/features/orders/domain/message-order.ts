@@ -9,7 +9,7 @@ export type OrderChatSource = Readonly<{ chatId: ChatId; customerId: CustomerId 
 export function isOpenForMessageItems(order: OrderAggregate, chatId: ChatId): boolean {
   return order.chatId === chatId && !order.cancelled && order.completedAt === null
     && order.payments.every((payment) => payment.status === "voided")
-    && order.checkoutConfirmedAt === null && order.receiptLock === null && order.deliveryStatus === "pending" && !order.stockDeducted;
+    && order.checkoutConfirmedAt === null && order.deliveryStatus === "pending" && !order.stockDeducted;
 }
 
 /** A span during which the order was open for messages; `until` null means it still is. */

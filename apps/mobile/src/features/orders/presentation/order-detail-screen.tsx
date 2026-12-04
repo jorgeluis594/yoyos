@@ -284,13 +284,6 @@ export default function OrderDetailScreen() {
   async function itemsRefused(code: string, orderId: string, base: string, lines: readonly ItemsLine[]) {
     if (code === "ORDER_CHANGED") { setItemsNotice("conflict"); return; }
     if (code === "VARIANT_NOT_FOUND") { setItemsNotice("deactivated"); return; }
-    if (code === "ORDER_HAS_RECEIPT") {
-      const fresh = await orders.loadOrderAggregate(orderId);
-      if (!fresh.success) { setItemsNotice("checkFailed"); return; }
-      setOrder(fresh.data);
-      endItemsEdit(null);
-      return;
-    }
     if (code === "DELIVERY_LOCKED" || code === "ORDER_CANCELLED") {
       const fresh = await orders.loadOrderAggregate(orderId);
       if (!fresh.success) { setItemsNotice("checkFailed"); return; }
@@ -508,8 +501,8 @@ export default function OrderDetailScreen() {
   order.payments.flatMap(payment => payment.status === "confirmed" && payment.amount ? [{ id: payment.id, at: payment.data.confirmedAt, cents: Math.round(payment.amount.amount * 100) }] : [])
     .sort((a, b) => a.at.localeCompare(b.at))
     .reduce((running, payment) => { const next = running + payment.cents; if (next < Math.round(order.total.amount * 100)) advanceIds.add(payment.id); return next; }, 0);
-  const canEditItems = order.status === "active" && order.deliveryStatus === "pending" && !order.cancelled && !order.receiptLock;
-  const itemsLockedText = order.cancelled ? null : order.deliveryStatus === "pending" ? (order.receiptLock ? t("itemsEdit.lockedReceipt") : null) : t(order.deliveryStatus === "shipped" ? "itemsEdit.lockedShipped" : "itemsEdit.lockedDelivered");
+  const canEditItems = order.status === "active" && order.deliveryStatus === "pending" && !order.cancelled;
+  const itemsLockedText = order.cancelled ? null : order.deliveryStatus === "pending" ? null : t(order.deliveryStatus === "shipped" ? "itemsEdit.lockedShipped" : "itemsEdit.lockedDelivered");
   const canEditDelivery = order.status === "active" && order.deliveryStatus === "pending" && !order.cancelled;
   const checkoutState = order.cancelled ? t("checkoutCancelled") : order.checkoutConfirmedAt ? t("checkoutConfirmed")
     : order.status === "active" && checkoutLink.kind !== "subdomain_required" ? t("checkoutPending") : null;

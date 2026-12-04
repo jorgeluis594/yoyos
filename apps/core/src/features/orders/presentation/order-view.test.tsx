@@ -442,20 +442,6 @@ describe("OrderView (saved order)", () => {
     expect(button("Guardar solo el cliente")).toBeUndefined();
   });
 
-  test("a save refused because the order has a boleta or factura shows the lock text and offers Guardar solo el cliente with a customer edit", async () => {
-    const onSaveCustomerOnly = vi.fn();
-    const locked = savedState({ order: order1042({ receiptLock: { status: "issued" } }) });
-    await mountSaved(locked, { notice: { kind: "locked", code: "ORDER_HAS_RECEIPT" } }, { onSaveCustomerOnly });
-    expect(document.body.textContent).toContain("Este pedido ya tiene boleta o factura; los productos y la entrega ya no se pueden cambiar.");
-    expect(document.body.textContent).not.toContain("El pedido ya se envió");
-    expect(button("Guardar solo el cliente")).toBeUndefined();
-    act(() => root!.unmount());
-    const withName = { ...locked, draft: { ...locked.draft, customer: { name: "Ana", phone: "+51977909427" } } };
-    await mountSaved(withName, { notice: { kind: "locked", code: "ORDER_HAS_RECEIPT" } }, { onSaveCustomerOnly });
-    await click(button("Guardar solo el cliente"));
-    expect(onSaveCustomerOnly).toHaveBeenCalledOnce();
-  });
-
   test("announces the result of a save politely and moves focus to the heading", async () => {
     await mountSaved(savedState(), { notice: { kind: "success", text: "Cambios guardados." }, headingFocus: 0 });
     expect(container.querySelector('[role="status"]')?.textContent).toContain("Cambios guardados.");
@@ -478,5 +464,82 @@ describe("OrderView (saved order)", () => {
   test("does not let the seller save while a payment or fulfillment action is in flight", async () => {
     await mountSaved(edited(), {}, { actionBusy: true });
     expect(button("Guardar cambios")!.disabled).toBe(true);
+  });
+});
+
+describe("OrderView (save confirmation of an order with a receipt)", () => {
+  const issued = (patch: Parameters<typeof order1042>[0] = {}) => savedState({ order: order1042({ receiptLock: { status: "issued" }, ...patch }) });
+  const withReceiptLabel = { receiptLock: { status: "issued" as const, document: { type: "boleta" as const, number: "B001-124" } } };
+  const editedItems = (state: OrderViewState) => typeQuantity(state, deadpoolM, "2");
+  const editedDelivery = (state: OrderViewState): OrderViewState => ({ ...state, draft: { ...state.draft, delivery: { ...state.draft.delivery, fields: { ...state.draft.delivery.fields, address: "Av. Nueva 99" } } } });
+  const editedCustomer = (state: OrderViewState): OrderViewState => ({ ...state, draft: { ...state.draft, customer: { name: "Ana Pérez", phone: "+51977909427" }, delivery: { ...state.draft.delivery, sameAsCustomer: false } } });
+  const dialogText = () => document.body.querySelector("[role=dialog]")?.textContent ?? "";
+
+  test("asks first when the products change, names the boleta, and sends nothing until the seller continues", async () => {
+    const onSave = vi.fn();
+    await mountSaved(editedItems(issued()), { onSave }, withReceiptLabel);
+    await click(button("Guardar cambios"));
+    expect(dialogText()).toContain("Este pedido ya tiene la boleta B001-124");
+    expect(dialogText()).toContain("Si guardas los cambios, la boleta no cambia.");
+    expect(document.body.querySelector("[role=dialog] ul, [role=dialog] li")).toBeNull();
+    expect(onSave).not.toHaveBeenCalled();
+    await click(button("Guardar de todos modos"));
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(dialogText()).toBe("");
+  });
+
+  test("asks first when only the delivery changes", async () => {
+    const onSave = vi.fn();
+    await mountSaved(editedDelivery(issued()), { onSave }, withReceiptLabel);
+    await click(button("Guardar cambios"));
+    expect(dialogText()).toContain("Este pedido ya tiene la boleta B001-124");
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  test("says «boleta o factura» when the document is not known, for example in doubt", async () => {
+    await mountSaved(editedItems(issued({ receiptLock: { status: "in_doubt" } })));
+    await click(button("Guardar cambios"));
+    expect(dialogText()).toContain("Este pedido ya tiene boleta o factura");
+    expect(dialogText()).toContain("Si guardas los cambios, la boleta o factura no cambia.");
+  });
+
+  test("Volver sends nothing, keeps the edits and returns focus to the save button", async () => {
+    const onSave = vi.fn();
+    await mountSaved(editedItems(issued()), { onSave }, withReceiptLabel);
+    const save = button("Guardar cambios")!;
+    save.focus();
+    await click(save);
+    await click(button("Volver"));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(dialogText()).toBe("");
+    expect(latest.draft.items.find((line) => line.variantId === deadpoolM)?.quantityText).toBe("2");
+    await vi.waitFor(() => expect(document.activeElement).toBe(save));
+  });
+
+  test("Escape closes it like Volver and keeps focus inside the dialog while it is open", async () => {
+    const onSave = vi.fn();
+    await mountSaved(editedItems(issued()), { onSave }, withReceiptLabel);
+    const save = button("Guardar cambios")!;
+    save.focus();
+    await click(save);
+    expect(document.body.querySelector("[role=dialog]")?.contains(document.activeElement)).toBe(true);
+    await press("Escape", document.activeElement ?? document.body);
+    expect(dialogText()).toBe("");
+    expect(onSave).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(document.activeElement).toBe(save));
+  });
+
+  test("does not ask without a live receipt, or when only the customer changes", async () => {
+    const onSave = vi.fn();
+    await mountSaved(editedItems(savedState()), { onSave });
+    await click(button("Guardar cambios"));
+    expect(dialogText()).toBe("");
+    expect(onSave).toHaveBeenCalledOnce();
+    act(() => root!.unmount());
+    onSave.mockClear();
+    await mountSaved(editedCustomer(issued()), { onSave }, withReceiptLabel);
+    await click(button("Guardar cambios"));
+    expect(dialogText()).toBe("");
+    expect(onSave).toHaveBeenCalledOnce();
   });
 });

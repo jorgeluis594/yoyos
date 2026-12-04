@@ -247,7 +247,7 @@ describe("OrderReceiptCard", () => {
   test("a check in progress answers the same text, and an unconfirmed receipt whose checks ended says to review it in Factpro", async () => {
     const api = fakeApi({ check: vi.fn(async () => err({ code: "CHECK_IN_PROGRESS", message: "x" })) });
     await mount({ card: attempt({ status: "unconfirmed", issuedAt: null, sunat: null, checksStopped: true }), api });
-    expect(text()).toContain("Ya no lo comprobamos solos. Pulsa Comprobar ahora o revísala en Factpro. Mientras tanto, los productos del pedido siguen bloqueados.");
+    expect(text()).toContain("Ya no lo comprobamos solos. Pulsa Comprobar ahora o revísala en Factpro.");
     await click(button("Comprobar ahora"));
     expect(alerts()).toContain("No pudimos comprobarlo. Inténtalo en unos minutos.");
   });

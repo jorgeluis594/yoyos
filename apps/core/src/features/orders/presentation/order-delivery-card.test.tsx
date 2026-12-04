@@ -13,7 +13,6 @@ import { OrderDeliveryCard } from "@core/src/features/orders/presentation/order-
 import {
   buildCreateRequest, clearCustomer, initialDraft, invalidFields, refreshFromLoader, setCustomer, type DeliveryDraft, type OrderViewState,
 } from "@core/src/features/orders/presentation/order-view-state";
-import type { ReceiptLockLabel } from "@core/src/features/orders/presentation/receipt-lock-text";
 import { applyRateRecovery } from "@core/src/features/orders/presentation/new-sale-outcome";
 
 vi.mock("@core/src/features/delivery-settings/infrastructure/quotation-api", () => ({ requestDeliveryQuotation: vi.fn() }));
@@ -64,18 +63,18 @@ describe("OrderDeliveryCard", () => {
   });
   afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; vi.clearAllMocks(); });
 
-  function Harness({ initial, settings: provided, receiptLock }: { initial: OrderViewState; settings: DeliverySettingsResponse | null; receiptLock?: ReceiptLockLabel }) {
+  function Harness({ initial, settings: provided }: { initial: OrderViewState; settings: DeliverySettingsResponse | null }) {
     const [state, set] = useState(initial);
     latest = state; setState = (update) => set(update);
     return <I18nextProvider i18n={i18n}><MemoryRouter>
       <OrderDeliveryCard state={state} settings={provided} invalid={invalidFields(state)} settingsHref="/pe/settings/delivery"
         onChange={(delivery: DeliveryDraft) => set(current => ({ ...current, draft: { ...current.draft, delivery } }))}
-        onDeliverImmediatelyChange={(deliverImmediately) => set(current => ({ ...current, draft: { ...current.draft, deliverImmediately } }))} receiptLock={receiptLock} />
+        onDeliverImmediatelyChange={(deliverImmediately) => set(current => ({ ...current, draft: { ...current.draft, deliverImmediately } }))} />
     </MemoryRouter></I18nextProvider>;
   }
-  async function mount(initial: OrderViewState, provided: DeliverySettingsResponse | null = settings, receiptLock?: ReceiptLockLabel) {
+  async function mount(initial: OrderViewState, provided: DeliverySettingsResponse | null = settings) {
     root = createRoot(document.body.appendChild(document.createElement("div")));
-    await act(async () => root!.render(<Harness initial={initial} settings={provided} receiptLock={receiptLock} />));
+    await act(async () => root!.render(<Harness initial={initial} settings={provided} />));
   }
   const tab = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("[role=tab]")].find(node => node.textContent === name)!;
   const choose = (name: string) => act(async () => { tab(name).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); });
@@ -197,16 +196,13 @@ describe("OrderDeliveryCard", () => {
     expect(tab("Domicilio").disabled).toBe(true);
   });
 
-  test("a live boleta freezes the method and the place but leaves the recipient and the address editable", async () => {
-    await mount(savedState({ receiptLock: { status: "issued" } }), settings, { status: "issued", document: { type: "boleta", number: "B001-124" } });
-    expect(document.body.textContent).toContain("Este pedido tiene la boleta B001-124; la entrega solo admite cambios de destinatario y dirección.");
-    expect(tab("Domicilio").disabled).toBe(true);
-    expect(document.querySelector<HTMLButtonElement>("[data-testid=district]")!.disabled).toBe(true);
+  test("a live boleta freezes nothing of the delivery and says nothing of it", async () => {
+    await mount(savedState({ receiptLock: { status: "issued" } }));
+    expect(document.body.textContent).not.toMatch(/boleta|factura/);
+    expect(tab("Domicilio").disabled).toBe(false);
+    expect(document.querySelector<HTMLButtonElement>("[data-testid=district]")!.disabled).toBe(false);
     expect(field("name").matches(":disabled")).toBe(false);
     expect(field("address").matches(":disabled")).toBe(false);
-    await type("address", "Av. Lima 456");
-    expect(latest.draft.delivery.fields.address).toBe("Av. Lima 456");
-    expect(requestDeliveryQuotation).not.toHaveBeenCalled();
   });
 
   test("offers the configuration link when no method is enabled", async () => {

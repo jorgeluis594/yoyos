@@ -47,7 +47,7 @@ export function saveChangesOutcome(state: OrderViewState, result: SaveChangesRes
   switch (true) {
     case result.code === "ORDER_CHANGED": return stay({ kind: "conflict" });
     case result.code === "CUSTOMER_REQUIRED": return stay(alert(t("orderView.customer.requiredNote"), "customer-name"));
-    case result.code === "DELIVERY_LOCKED" || result.code === "ORDER_CANCELLED" || result.code === "ORDER_HAS_RECEIPT": return stay({ kind: "locked", code: result.code });
+    case result.code === "DELIVERY_LOCKED" || result.code === "ORDER_CANCELLED": return stay({ kind: "locked", code: result.code });
     case result.code === "VARIANT_NOT_FOUND" && result.variantId !== undefined: {
       const variantId = result.variantId;
       const saved = state.base?.items.saved.some((line) => line.variantId === variantId) ?? false;

@@ -585,13 +585,13 @@ export const saveChatItemChanges = async (order: OrderAggregate, changes: OrderI
   return err({ code: "PERSISTENCE_UNAVAILABLE", message: saved.error.message });
 };
 
-const conflictCodes = ["ORDER_CHANGED", "DELIVERY_LOCKED", "ORDER_CANCELLED", "ORDER_HAS_RECEIPT"];
+const conflictCodes = ["ORDER_CHANGED", "DELIVERY_LOCKED", "ORDER_CANCELLED"];
 const failureCodes = ["PERSISTENCE_UNAVAILABLE", "INVALID_STORED_DATA", "SERVICE_UNAVAILABLE"];
 
 /** The stage an edit stopped at: the use case's own checks are told apart by their error code, the others by the last capability the composition saw. */
 function editStage(code: string, observed: string): string {
   if (code === "ORDER_CHANGED") return "check_revisions";
-  if (code === "DELIVERY_LOCKED" || code === "ORDER_CANCELLED" || code === "ORDER_HAS_RECEIPT") return "check_locks";
+  if (code === "DELIVERY_LOCKED" || code === "ORDER_CANCELLED") return "check_locks";
   if (code === "CUSTOMER_REQUIRED") return "check_customer";
   if (code === "VARIANT_NOT_FOUND") return "resolve_variants";
   if (code === "INVALID_ORDER" || code === "CURRENCY_MISMATCH") return "check_applied"; // refused while applying the parts in memory, whatever capability ran before
