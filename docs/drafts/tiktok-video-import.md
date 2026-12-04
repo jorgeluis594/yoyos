@@ -1,6 +1,6 @@
 # TikTok video import: product definition
 
-**Status:** definition ready to implement; the questions decided by the review gate wait for the founder's confirmation in the pull request. Extends [Social publications](../social-publications.md): the record (server side only) and the read-only weekly view **Publicaciones en redes** exist in the seller panel; the manual recording screens were retired, so today no surface records publications and every store shows the empty state. Todoist task 6j6V98p2QMX4wcq3 «Publicaciones v1: importar los videos de TikTok por API», 04/12/2026. The technical design goes in `docs/drafts/tiktok-video-import-technical.md`.
+**Status:** definition ready to implement, approved by the review gate on 04/12/2026; the questions decided by the review gate wait for the founder's confirmation in the pull request. Extends [Social publications](../social-publications.md): the record (server side only) and the read-only weekly view **Publicaciones en redes** exist in the seller panel; the manual recording screens were retired, so today no surface records publications and every store shows the empty state. Todoist task 6j6V98p2QMX4wcq3 «Publicaciones v1: importar los videos de TikTok por API», 04/12/2026. The technical design goes in `docs/drafts/tiktok-video-import-technical.md`.
 
 ## Problem and situation
 
@@ -115,7 +115,7 @@ The connection state is read fresh on every page load (never cached). First matc
 
 - The connection block is a region labelled «Conexión con TikTok». Its state changes after an action (disconnect, reconnect) are announced politely; the first-import line is announced politely when the page loads in that state.
 - **Conectar TikTok**, **Reconectar TikTok**, **Desconectar**, **Reintentar** and **Cerrar** have touch targets of at least 44 px. In a narrow window the block's text stacks above its actions, and in Reconnect the two actions stack with **Reconectar TikTok** first.
-- The return result is announced once through its live region; focus is not moved to it, so it is not read twice. **Cerrar** returns focus to the connection block's region. Closing the disconnect modal returns focus to **Desconectar** (on **Mantener conectado** or failure) or to the block (on success).
+- The return result is announced once through its live region; focus is not moved to it, so it is not read twice. **Cerrar** returns focus to the connection block's region. Closing the disconnect modal returns focus to **Desconectar** (on **Mantener conectado** or failure) or to the block (on success). When the block is hidden because the empty state shows instead (Not connected, no publications), focus goes to the empty state's **Conectar TikTok**. When a result Alert is shown on return, the block's first-import line is not announced on that load, so the same news is not read twice.
 - All texts are keys in `es` and `pt` like the rest of the screen, including the announcements and the button progress labels.
 
 ## Rules
@@ -266,7 +266,7 @@ To be confirmed by the founder in the pull request.
 | --- | --- | --- | --- | --- |
 | What happens to imported publications on disconnect, or when a video is deleted or made private on TikTok? | They stay with their last known views and shares and stop updating. | Product and UX reviewers | Weeks already analyzed do not change after the fact; the chats and sales of those weeks did happen; a mistaken disconnect does not empty the screen. | Removing them, which rewrites past weeks and empties the screen on a mistaken disconnect. |
 | How many TikTok accounts can a store connect? | One. | Product and UX reviewers | The usual store has one account; one block and one state, no account picker. | Several accounts, with a block and states each and the weekly view adding them up, for a rare case. |
-| What does a store see while the TikTok app is in development mode? | **Conectar TikTok** is shown to every store with no flag or gate; a refused account returns through the cancelled path or TikTok's error page with nothing changed. | Coordinator | The portal and App Review are the founder's; a gate would be a mechanism to undo once TikTok approves. | Hiding the action until approval, which needs a flag and a second release step. |
+| What does a store see while the TikTok app is in development mode? | **Conectar TikTok** is shown to every store with no flag or gate; a refused account returns through the cancelled path or TikTok's error page with nothing changed. | Coordinator, agreed by the product and UX reviewers | The portal and App Review are the founder's; a gate would be a mechanism to undo once TikTok approves. | Hiding the action until approval, which needs a flag and a second release step. |
 
 ## Notes for the documentation step
 
