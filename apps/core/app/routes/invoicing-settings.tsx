@@ -32,7 +32,8 @@ export async function action({ context, request }: ActionFunctionArgs): Promise<
   if (saved.success) return { saved: true };
   switch (saved.error.code) {
     case "INVALID_FISCAL_PROFILE": return { error: "invalid", issues: saved.error.issues };
-    case "TOKEN_REQUIRED": return { error: "token_required" };
+    // The profile is saved in both: only the setup at the provider is missing, and the next save retries it.
+    case "PROVIDER_SETUP_FAILED": return { error: saved.error.reason === "already_registered" ? "company_exists" : "setup_incomplete" };
     case "INVOICING_UNAVAILABLE": throw new Response("Not found", { status: 404 });
     default: return { error: "save_failed" };
   }

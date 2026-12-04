@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch, type FieldErrors } from "react-hook-form";
 import { useTranslation } from "react-i18next";
@@ -18,19 +18,20 @@ type Profile = FiscalProfileResponse["profile"];
 export type SaveAnswer =
   | Readonly<{ saved: true }>
   | Readonly<{ error: "invalid"; issues: readonly Readonly<{ field: string; rule: string; lastUsed?: number }>[] }>
-  | Readonly<{ error: "token_required" | "save_failed" | "in_doubt" }>;
+  /** `company_exists` and `setup_incomplete`: the data is saved, but the business could not be set up at the provider (a tax id it already has, or any other failure). */
+  | Readonly<{ error: "company_exists" | "setup_incomplete" | "save_failed" | "in_doubt" }>;
 
 const emptyValues = (): FiscalProfileFormValues => ({
   issuer: { taxId: "", legalName: "", tradeName: "", address: "", districtCode: "", establishmentCode: "0000" },
-  series: { consumer: { series: "", nextNumber: "" }, business: { series: "", nextNumber: "" } }, token: "",
+  series: { consumer: { series: "", nextNumber: "" }, business: { series: "", nextNumber: "" } },
 });
 const valuesOf = (profile: Profile): FiscalProfileFormValues => profile ? {
   issuer: { ...profile.issuer, tradeName: profile.issuer.tradeName ?? "" },
   series: { consumer: { series: profile.series.consumer.series, nextNumber: String(profile.series.consumer.nextNumber) },
-    business: { series: profile.series.business.series, nextNumber: String(profile.series.business.nextNumber) } }, token: "",
+    business: { series: profile.series.business.series, nextNumber: String(profile.series.business.nextNumber) } },
 } : emptyValues();
 
-/** Whether the stored profile is what was sent (the token cannot be compared: it is never read back). */
+/** Whether the stored profile is what was sent. */
 function sameProfile(profile: Profile, sent: SaveFiscalProfileRequest): boolean {
   if (!profile) return false;
   const stored = valuesOf(profile);
@@ -44,12 +45,12 @@ const normalizedSeries = (series: SaveFiscalProfileRequest["series"]) => ({
 
 const errorKeys: Readonly<Record<string, string>> = { "issuer.taxId": "taxId", "issuer.districtCode": "districtCode", "series.consumer.series": "consumerSeries", "series.business.series": "businessSeries",
   "series.consumer.nextNumber": "nextNumber", "series.business.nextNumber": "nextNumber", "issuer.establishmentCode": "establishmentCode",
-  "issuer.legalName": "tooLong", "issuer.tradeName": "tooLong", "issuer.address": "tooLong", token: "tokenTooLong" };
+  "issuer.legalName": "tooLong", "issuer.tradeName": "tooLong", "issuer.address": "tooLong" };
 type FieldName = "issuer.taxId" | "issuer.legalName" | "issuer.tradeName" | "issuer.address" | "issuer.districtCode" | "issuer.establishmentCode"
-  | "series.consumer.series" | "series.consumer.nextNumber" | "series.business.series" | "series.business.nextNumber" | "token";
+  | "series.consumer.series" | "series.consumer.nextNumber" | "series.business.series" | "series.business.nextNumber";
 
 const fieldOrder: readonly FieldName[] = ["issuer.taxId", "issuer.legalName", "issuer.tradeName", "issuer.address", "issuer.districtCode", "issuer.establishmentCode",
-  "series.consumer.series", "series.consumer.nextNumber", "series.business.series", "series.business.nextNumber", "token"];
+  "series.consumer.series", "series.consumer.nextNumber", "series.business.series", "series.business.nextNumber"];
 
 /** After the server refuses fields, focus goes to the first one in page order: the formats are the server's, so the form's own submit never finds them. */
 function focusFirstOf(fields: readonly string[]) {
@@ -78,12 +79,8 @@ export function InvoicingSettingsForm({ profile: loaded }: Readonly<{ profile: P
   const [seenLoaded, setSeenLoaded] = useState(loaded);
   const [seenReread, setSeenReread] = useState<unknown>(undefined);
   if (loaded !== seenLoaded) { setSeenLoaded(loaded); setProfile(loaded); }
-  const tokenSaved = profile?.tokenSaved === true;
-  // Cambiar token opens the field; Cancelar, or a save that turns out saved, closes it. A later save never reopens it.
-  const [tokenOpen, setTokenOpen] = useState(false);
   const [sent, setSent] = useState<SaveFiscalProfileRequest | null>(null);
-  const resolver = useMemo(() => zodResolver(fiscalProfileFormSchema(!tokenSaved)), [tokenSaved]);
-  const form = useForm<FiscalProfileFormValues>({ resolver: resolver as never, defaultValues: valuesOf(profile) });
+  const form = useForm<FiscalProfileFormValues>({ resolver: zodResolver(fiscalProfileFormSchema) as never, defaultValues: valuesOf(profile) });
   const { register, handleSubmit, setValue, getValues, reset, setError, control, formState: { errors, isDirty, submitCount } } = form;
   const district = useWatch({ control, name: "issuer.districtCode" });
   const answer = fetcher.state === "idle" ? fetcher.data : undefined;
@@ -97,11 +94,10 @@ export function InvoicingSettingsForm({ profile: loaded }: Readonly<{ profile: P
   const savedFound = settled && rereadProfile !== undefined && sent !== null && sameProfile(rereadProfile, sent);
   const saved = (answer !== undefined && "saved" in answer) || savedFound;
   if (settled && rereadProfile !== undefined && reread.data !== seenReread) { setSeenReread(reread.data); setProfile(rereadProfile); }
-  const failed = (answer !== undefined && "error" in answer && (answer.error === "save_failed" || answer.error === "token_required")) || (settled && !saved);
+  const failed = (answer !== undefined && "error" in answer && answer.error === "save_failed") || (settled && !saved);
+  // The data is saved either way: only the setup at the provider is pending, and saving again retries it.
+  const setupError = answer !== undefined && "error" in answer && (answer.error === "company_exists" || answer.error === "setup_incomplete") ? answer.error : null;
   const verifying = inDoubt && !settled;
-  // Closed when an answer first turns out saved (adjusting state while rendering, once per answer).
-  const [closedFor, setClosedFor] = useState<unknown>(undefined);
-  if (saved && closedFor !== answer) { setClosedFor(answer); setTokenOpen(false); }
   const busy = fetcher.state !== "idle" || verifying;
   const blocker = useBlocker(isDirty && !busy);
 
@@ -110,7 +106,7 @@ export function InvoicingSettingsForm({ profile: loaded }: Readonly<{ profile: P
   useEffect(() => {
     if (!answer || handled.current === answer) return;
     handled.current = answer;
-    if ("saved" in answer) { reset({ ...getValues(), token: "" }); }
+    if ("saved" in answer || answer.error === "company_exists" || answer.error === "setup_incomplete") { reset(getValues()); }
     else if (answer.error === "invalid") {
       for (const issue of answer.issues) setError(issue.field as FieldName, { type: "server", message: issue.rule === "not_above_last_used" ? `not_above_last_used:${issue.lastUsed}` : issue.rule });
       focusFirstOf(answer.issues.map((issue) => issue.field));
@@ -118,7 +114,7 @@ export function InvoicingSettingsForm({ profile: loaded }: Readonly<{ profile: P
     else if (answer.error === "in_doubt") reread.load(pathname);
   }, [answer, getValues, reset, reread, pathname, setError]);
   // A save without answer that turns out saved leaves the form as the stored profile.
-  useEffect(() => { if (savedFound && rereadProfile) reset({ ...valuesOf(rereadProfile), token: "" }); }, [savedFound, rereadProfile, reset]);
+  useEffect(() => { if (savedFound && rereadProfile) reset(valuesOf(rereadProfile)); }, [savedFound, rereadProfile, reset]);
 
   // The error texts are chosen by field and rule, so their keys are built at run time.
   const tr = t as unknown as (key: string, options?: Record<string, unknown>) => string;
@@ -143,19 +139,16 @@ export function InvoicingSettingsForm({ profile: loaded }: Readonly<{ profile: P
 
   // The resolver validates; what is sent is what was typed (the server parses it again), not the resolver's normalized output.
   function submit() {
-    const request = toSaveRequest(getValues(), { tokenSaved });
+    const request = toSaveRequest(getValues());
     setSent(request);
     void fetcher.submit(request, { method: "post", encType: "application/json" });
   }
-  const tokenError = invalidField("token");
   const districtError = invalidField("issuer.districtCode");
   const failedCount = errorCount(errors);
-  const showTokenField = !tokenSaved || tokenOpen;
-  const tokenText = answer && "error" in answer && answer.error === "token_required" ? "invoicingSettings.tokenRequired" : "invoicingSettings.saveFailed";
-  const stateLine = profile ? <><p>{t("invoicingSettings.ready")}</p><p className="text-sm text-muted-foreground">{t("invoicingSettings.readyHint")}</p></> : <p>{t("invoicingSettings.neverConfigured")}</p>;
+  const stateLine = !profile ? <p>{t("invoicingSettings.neverConfigured")}</p> : profile.connected ? <p>{t("invoicingSettings.ready")}</p> : <p>{t("invoicingSettings.notActive")}</p>;
 
   return <form noValidate onSubmit={(event) => void handleSubmit(submit)(event)} className="flex flex-col gap-5" aria-busy={busy}>
-    <Alert variant={profile ? "success" : "default"}><AlertDescription>{stateLine}</AlertDescription></Alert>
+    <Alert variant={profile?.connected ? "success" : "default"}><AlertDescription>{stateLine}</AlertDescription></Alert>
     <Card><CardHeader><CardTitle>{t("invoicingSettings.business")}</CardTitle></CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="grid gap-4 sm:grid-cols-2">
@@ -177,20 +170,11 @@ export function InvoicingSettingsForm({ profile: loaded }: Readonly<{ profile: P
         {input("series.business.series", t("invoicingSettings.businessSeries"), { placeholder: "F001", maxLength: 4 })}
         {input("series.business.nextNumber", t("invoicingSettings.nextNumber"), { placeholder: "1", inputMode: "numeric" })}
       </CardContent></Card>
-    <Card><CardHeader><CardTitle>{t("invoicingSettings.connection")}</CardTitle></CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {showTokenField ? <Field data-invalid={!!tokenError}><FieldLabel htmlFor="token">{tokenSaved ? t("invoicingSettings.newToken") : t("invoicingSettings.token")}</FieldLabel>
-          <Input id="token" type="password" autoComplete="new-password" autoCapitalize="off" spellCheck={false} {...register("token")} aria-invalid={!!tokenError} aria-describedby={tokenError?.id ?? "token-hint"} />
-          {tokenError ? <FieldError id={tokenError.id}>{tokenError.message}</FieldError> : <FieldDescription id="token-hint">{t("invoicingSettings.tokenHint")}</FieldDescription>}
-          {tokenSaved && <Button type="button" variant="outline" className="self-start" onClick={() => { setTokenOpen(false); setValue("token", "", { shouldDirty: false }); }}>{t("invoicingSettings.cancelToken")}</Button>}
-        </Field>
-          : <div className="flex flex-wrap items-center gap-3"><span>{t("invoicingSettings.tokenSaved")}</span>
-            <Button type="button" variant="outline" onClick={() => setTokenOpen(true)}>{t("invoicingSettings.changeToken")}</Button></div>}
-      </CardContent></Card>
     {submitCount > 0 && failedCount > 0 && <Alert variant="destructive" role="alert"><AlertDescription>{t("invoicingSettings.notSaved", { count: failedCount })}</AlertDescription></Alert>}
     {verifying && <Alert role="status"><AlertDescription>{t("invoicingSettings.inDoubt")}</AlertDescription></Alert>}
     {saved && <Alert variant="success" role="status" aria-live="polite"><AlertDescription>{t("invoicingSettings.saved")}</AlertDescription></Alert>}
-    {failed && <Alert variant="destructive" role="alert"><AlertDescription>{t(tokenText)}</AlertDescription></Alert>}
+    {failed && <Alert variant="destructive" role="alert"><AlertDescription>{t("invoicingSettings.saveFailed")}</AlertDescription></Alert>}
+    {setupError && <Alert variant="destructive" role="alert"><AlertDescription>{t(setupError === "company_exists" ? "invoicingSettings.companyExists" : "invoicingSettings.setupIncomplete")}</AlertDescription></Alert>}
     <Button type="submit" disabled={busy} className="self-start">{fetcher.state === "submitting" ? t("invoicingSettings.saving") : t("invoicingSettings.save")}</Button>
     <Dialog open={blocker.state === "blocked"} onOpenChange={(open) => { if (!open && blocker.state === "blocked") blocker.reset(); }}>
       <DialogContent className="sm:max-w-md" aria-describedby={undefined}>

@@ -1,14 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { expect, test } from "vitest";
-import { parseProviderToken } from "@core/src/features/invoicing/domain/fiscal-profile";
+import type { ProviderToken } from "@core/src/features/invoicing/domain/fiscal-profile";
 import { openToken, sealToken } from "@core/src/features/invoicing/infrastructure/token-seal";
 
 const key = randomBytes(32);
-const token = (() => {
-  const parsed = parseProviderToken("factpro-secret-token-123");
-  if (!parsed.success) throw new Error("fixture");
-  return parsed.data;
-})();
+const token = "factpro-secret-token-123" as ProviderToken;
 const sealed = () => {
   const result = sealToken(token, key);
   if (!result.success) throw new Error("Expected the token to seal");

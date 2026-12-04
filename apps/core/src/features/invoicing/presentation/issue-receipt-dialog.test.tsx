@@ -238,16 +238,15 @@ describe("IssueReceiptDialog", () => {
     expect(text()).toContain("No se emitió: revisa 1 campo marcado.");
   });
 
-  test("a refused token keeps the dialog open with Configurar facturación", async () => {
+  test("a refused or missing token keeps the dialog open with a neutral text and no Configurar facturación", async () => {
     const api = fakeApi({ issue: vi.fn(async () => err({ code: "TOKEN_REFUSED", message: "refused" })) });
     const { onCancel, onIssued } = await mount(api);
     await type("receipt-document-number", "45678912");
     await type("receipt-name", "Rosa Quispe");
     await click(issueButton());
-    expect(text()).toContain("Factpro no aceptó tu token de conexión. Revísalo en Configurar facturación y vuelve a emitir.");
-    const link = [...dialog().querySelectorAll("a")].find((anchor) => anchor.textContent === "Configurar facturación")!;
-    expect(link.getAttribute("href")).toBe("/es-PE/settings/invoicing");
-    expect(link.getAttribute("target")).toBe("_blank");
+    expect(text()).toContain("La facturación electrónica no está disponible en este momento. Escríbenos para revisarlo.");
+    expect(text()).not.toMatch(/Factpro|token/i);
+    expect([...dialog().querySelectorAll("a")].some((anchor) => anchor.textContent === "Configurar facturación")).toBe(false);
     expect(onCancel).not.toHaveBeenCalled();
     expect(onIssued).not.toHaveBeenCalled();
     expect(field("receipt-name").value).toBe("Rosa Quispe");

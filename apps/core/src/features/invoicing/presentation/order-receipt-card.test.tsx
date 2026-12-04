@@ -204,7 +204,7 @@ describe("OrderReceiptCard", () => {
     expect(button("Comprobar ahora")).toBeDefined();
     act(() => root?.unmount()); document.body.innerHTML = "";
     await mount({ card: attempt({ taxAuthority: { kind: "stopped", description: null } }) });
-    expect(text()).toContain("SUNAT: por confirmar. Revísala en Factpro.");
+    expect(text()).toContain("SUNAT: por confirmar. Escríbenos para revisarla.");
     expect(button("Comprobar ahora")).toBeDefined();
     act(() => root?.unmount()); document.body.innerHTML = "";
     await mount({ card: attempt({ taxAuthority: { kind: "voided", description: "Anulada por comunicación de baja" } }) });
@@ -213,7 +213,7 @@ describe("OrderReceiptCard", () => {
 
   test("a pending receipt only says it is being sent, without actions", async () => {
     await mount({ card: attempt({ status: "pending", issuedAt: null, taxAuthority: null }) });
-    expect(text()).toContain("Enviando la boleta a Factpro…");
+    expect(text()).toContain("Enviando la boleta…");
     expect(buttons().filter((element) => element.textContent && element.textContent !== "Boleta o factura")).toHaveLength(0);
   });
 
@@ -222,7 +222,7 @@ describe("OrderReceiptCard", () => {
     const api = fakeApi({ check: vi.fn(async () => ok<ReceiptCardJson>(attempt({ taxAuthority: { kind: "pending", description: null } }))) });
     const { onChange } = await mount({ card: unconfirmed, api });
     expect(text()).toContain("Sin confirmar");
-    expect(text()).toContain("No sabemos si Factpro la emitió. Lo estamos comprobando; no la emitas en Factpro mientras tanto.");
+    expect(text()).toContain("No sabemos si se emitió. Lo estamos comprobando; no la emitas de nuevo mientras tanto.");
     expect(button("Emitir boleta o factura")).toBeUndefined();
     expect(button("Emitir de nuevo")).toBeUndefined();
     await click(button("Comprobar ahora"));
@@ -247,7 +247,7 @@ describe("OrderReceiptCard", () => {
   test("a check in progress answers the same text, and an unconfirmed receipt whose checks ended says to review it in the provider", async () => {
     const api = fakeApi({ check: vi.fn(async () => err({ code: "CHECK_IN_PROGRESS", message: "x" })) });
     await mount({ card: attempt({ status: "unconfirmed", issuedAt: null, taxAuthority: null, checksStopped: true }), api });
-    expect(text()).toContain("Ya no lo comprobamos solos. Pulsa Comprobar ahora o revísala en Factpro.");
+    expect(text()).toContain("Ya no lo comprobamos solos. Pulsa Comprobar ahora o escríbenos para revisarla.");
     await click(button("Comprobar ahora"));
     expect(alerts()).toContain("No pudimos comprobarlo. Inténtalo en unos minutos.");
   });
@@ -256,20 +256,20 @@ describe("OrderReceiptCard", () => {
     const rejected = attempt({ status: "rejected", issuedAt: null, taxAuthority: null, rejection: { reason: "provider_rejected", providerMessage: "El RUC del cliente no existe" } }, { canIssueAgain: true });
     await mount({ card: rejected });
     expect(text()).toContain("Rechazada");
-    expect(text()).toContain("Factpro rechazó la boleta. Corrige los datos y emítela de nuevo.");
-    expect(text()).toContain("Detalle de Factpro: El RUC del cliente no existe");
+    expect(text()).toContain("No se pudo emitir la boleta. Corrige los datos y emítela de nuevo.");
+    expect(text()).toContain("Detalle del rechazo: El RUC del cliente no existe");
     expect(button("Emitir de nuevo")).toBeDefined();
   });
 
   test("a rejection without the provider's message shows no detail line", async () => {
     await mount({ card: attempt({ status: "rejected", issuedAt: null, taxAuthority: null, rejection: { reason: "not_registered", providerMessage: null } }, { canIssueAgain: true }) });
-    expect(text()).toContain("Factpro no registró esta boleta. Puedes emitirla de nuevo.");
-    expect(text()).not.toContain("Detalle de Factpro");
+    expect(text()).toContain("No se registró esta boleta. Puedes emitirla de nuevo.");
+    expect(text()).not.toContain("Detalle del rechazo");
   });
 
   test("a used number points to the settings", async () => {
     await mount({ card: attempt({ status: "rejected", issuedAt: null, taxAuthority: null, rejection: { reason: "duplicate_number", providerMessage: "Documento duplicado" } }, { canIssueAgain: true }) });
-    expect(text()).toContain("Ese número ya se usó en Factpro. Sube el próximo número en Configurar facturación y emítela de nuevo.");
+    expect(text()).toContain("Ese número ya se usó. Sube el próximo número en Configurar facturación y emítela de nuevo.");
     const link = [...document.querySelectorAll("a")].find((anchor) => anchor.textContent === "Configurar facturación")!;
     expect(link.getAttribute("href")).toBe("/es-PE/settings/invoicing");
     expect(link.getAttribute("target")).toBe("_blank");
@@ -299,7 +299,7 @@ describe("OrderReceiptCard", () => {
 
   test("a cancelled order keeps showing its live receipt, with the downloads and the note that it stays valid", async () => {
     await mount({ card: attempt(), orderCancelled: true });
-    expect(text()).toContain("El pedido se canceló; esta boleta sigue vigente. Anúlala en Factpro si corresponde.");
+    expect(text()).toContain("El pedido se canceló; esta boleta sigue vigente. Escríbenos si necesitas anularla.");
     expect(button("Descargar PDF")).toBeDefined();
   });
 

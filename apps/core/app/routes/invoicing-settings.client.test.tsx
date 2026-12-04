@@ -15,7 +15,7 @@ await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { e
 
 const stored: NonNullable<FiscalProfileResponse["profile"]> = {
   issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
-  series: { consumer: { series: "B001", nextNumber: 124 }, business: { series: "F001", nextNumber: 1 } }, tokenSaved: true };
+  series: { consumer: { series: "B001", nextNumber: 124 }, business: { series: "F001", nextNumber: 1 } }, connected: true };
 let root: Root | undefined;
 let container: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); });
@@ -51,9 +51,7 @@ const button = (name: string) => [...container.querySelectorAll("button")].find(
 test.each<Lost>(["offline", "gateway"])("a save lost to %s, inside the private layout, keeps the form with what was typed", async (how) => {
   const page = await mount(1, how);
   await expect.poll(() => button("Guardar")).toBeTruthy();
-  await act(async () => { button("Cambiar token")?.click(); });
   await type("issuer.legalName", "Kira Perú SAC");
-  await type("token", "token-recien-pegado");
   await act(async () => { button("Guardar")?.click(); });
   await expect.poll(() => container.textContent).toContain("No se pudieron guardar los datos. Revisa tu conexión e inténtalo de nuevo.");
   expect(container.textContent).not.toContain("ROOT_BOUNDARY");
@@ -61,7 +59,6 @@ test.each<Lost>(["offline", "gateway"])("a save lost to %s, inside the private l
   expect(container.textContent).not.toContain("Datos guardados.");
   expect(page.layoutReads()).toBe(1);
   expect((container.querySelector("[id='issuer.legalName']") as HTMLInputElement).value).toBe("Kira Perú SAC");
-  expect((container.querySelector("#token") as HTMLInputElement).value).toBe("token-recien-pegado");
   expect(button("Guardar")?.disabled).toBe(false);
 });
 

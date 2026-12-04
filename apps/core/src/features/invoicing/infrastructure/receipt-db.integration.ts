@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { expect } from "vitest";
 import { Prisma } from "@prisma/client";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import type { ProviderToken } from "@core/src/features/invoicing/domain/fiscal-profile";
+import { sealToken } from "@core/src/features/invoicing/infrastructure/token-seal";
 import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
 
 /** Test-only database fixture of the invoicing integration tests: companies with a product, paid orders and their cleanup. */
@@ -14,6 +15,21 @@ const storePickup = { method: "store", recipient: { name: "Luis Soto", phone: "+
 export const contextOf = (company: Company) => ({ get: () => ({ company: { id: company.id, country: company.country }, user: { id: company.sellerId } }) });
 export const asSeller = <T>(company: Company, run: () => Promise<T>) => withTenantIsolation(company.id, run);
 
+/** A fiscal profile already set up at the provider, with the sentinel as its company token: what a company that completed the onboarding has. */
+export async function seedConnectedProfile(company: Company, taxId = "20601234567"): Promise<void> {
+  const key = Buffer.from(process.env.INVOICING_TOKEN_KEY ?? "", "base64");
+  const sealed = sealToken(sentinel as ProviderToken, key);
+  if (!sealed.success) throw new Error("The test token key is not configured");
+  await withTenantIsolation(company.id, async () => {
+    await prisma.fiscalProfile.create({ data: { companyId: company.id, taxId, legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000",
+      providerToken: sealed.data, providerDataSent: true, providerEstablishmentCreated: true, updatedAt: new Date(), updatedBy: company.sellerId } });
+    await prisma.receiptSeries.createMany({ data: [
+      { companyId: company.id, receiptKind: "consumer", series: "B001", nextNumber: 124n, providerCreated: true },
+      { companyId: company.id, receiptKind: "business", series: "F001", nextNumber: 1n, providerCreated: true },
+    ] });
+  });
+}
+
 export async function newCompany(country = "PE", withProfile = true): Promise<Company> {
   const company = { id: randomUUID(), country, productId: randomUUID(), variantId: randomUUID(), sellerId: randomUUID() };
   await withTenantIsolation(company.id, async () => {
@@ -22,13 +38,7 @@ export async function newCompany(country = "PE", withProfile = true): Promise<Co
     await seedProduct({ id: company.productId, name: "Traje de Príncipe Azul", qrCode: company.productId, variants: [{ id: company.variantId, attributes: { Talla: "M" }, sku: "TP-M", salePrice: 89, qrCode: company.variantId, stock: 50n }] });
   });
   companies.push(company);
-  if (withProfile) {
-    const { invoicing } = await import("@core/src/features/invoicing/composition");
-    const saved = await asSeller(company, () => invoicing.saveFiscalProfile({ companyId: company.id, userId: company.sellerId, country },
-      { issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: "", address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
-        series: { consumer: { series: "B001", nextNumber: "124" }, business: { series: "F001", nextNumber: "1" } }, token: { kind: "replace", value: sentinel } }));
-    expect(saved.success).toBe(true);
-  }
+  if (withProfile) await seedConnectedProfile(company);
   return company;
 }
 

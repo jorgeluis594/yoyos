@@ -84,7 +84,8 @@ export async function issueReceipt(input: IssueReceiptInput, access: SellerAcces
   const base = { companyId: access.companyId, orderId: input.orderId, receiptId: input.receiptId, receiptKind: input.receiptKind, series: pending.series, number: pending.number };
   switch (answer.kind) {
     case "refused":
-      if (answer.cause === "token_refused") {
+      // A company with no usable token (the setup at the provider never finished, or the sealed token cannot be read) is the same unavailable answer as a refused one.
+      if (answer.cause === "token_refused" || (outcome.outcome === "not_reached" && outcome.stage === "unreadable_token")) {
         deps.log.info({ event: "electronic_receipt_token_refused", companyId: access.companyId, orderId: input.orderId, receiptKind: input.receiptKind,
           numberReturned: answer.numberReturned, probe: outcome.outcome === "token_refused" ? outcome.probe : null }, "electronic_receipt_token_refused");
         return err({ code: "TOKEN_REFUSED", message: "The invoicing provider refused the connection token" });
