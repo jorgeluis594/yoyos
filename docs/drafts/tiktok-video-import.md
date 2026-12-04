@@ -61,6 +61,7 @@ Alternative paths:
 - Her TikTok account is not allowed to connect yet (the app is in development mode): TikTok refuses and either returns her as cancelled (previous point) or stays on its own error page; the browser's back button brings her to the panel with nothing changed.
 - She unticks the permission to see her videos on TikTok's screen: no connection is saved, «Para traer tus videos, Yoyos necesita permiso para verlos. Conecta TikTok otra vez y deja marcados todos los permisos.»
 - She removes Yoyos from her TikTok account settings, or TikTok ends the access: on the next update the block turns to «Reconecta TikTok»; she taps **Reconectar TikTok** and goes through steps 2 to 4; already imported videos stay and are not duplicated.
+- On a phone browser TikTok may hand off to the TikTok app; the return must land in the same panel session (checked in implementation). If it lands in another browser or in-app view, she sees the expired message below and connects again from the browser where she is signed in to Yoyos.
 - She leaves TikTok's screen open for more than 10 minutes before allowing: «El enlace para conectar TikTok venció. Inténtalo otra vez.»
 
 ## Screens
@@ -75,9 +76,9 @@ The connection state is read fresh on every page load (never cached). First matc
 | --- | --- | --- | --- |
 | Connection could not be read | Error Alert «No pudimos ver tu conexión con TikTok.» with **Reintentar** (reloads the page data, like the weekly view's **Reintentar**) | «Todavía no hay publicaciones.» with no action | Unchanged |
 | Not connected | Hidden when the body is the empty state; otherwise neutral Alert «TikTok no conectado» with «Tus videos ya importados se mantienen, pero no se agregan nuevos ni se actualizan sus vistas.» and **Conectar TikTok** | Empty state: «Todavía no hay publicaciones. Conecta tu cuenta de TikTok y tus videos llegarán aquí solos.» with **Conectar TikTok** and the supporting line «Yoyos solo ve tu nombre de perfil y tu lista de videos. No publica nada.» | Unchanged |
-| Connected, first import not finished | Info Alert «Trayendo tus videos de TikTok» with «Kira Store · Puede tardar unos minutos. Recarga la página para ver si terminó.» and **Desconectar** | «Tus videos aparecerán aquí cuando terminemos de traerlos.» | Unchanged (a first import that saved some pages already shows them) |
-| Connected, first import failed after its retries | Warning Alert «No pudimos traer tus videos» with «Kira Store · Lo intentaremos otra vez mañana. Si prefieres probar ahora, desconecta y vuelve a conectar TikTok.» and **Desconectar** | «Todavía no hay publicaciones.» | Unchanged |
-| Connected, first import done, the account has no videos | Neutral Alert «TikTok conectado» with «Kira Store · Actualizado hoy, 10:42» and **Desconectar** | «Tu cuenta de TikTok todavía no tiene videos publicados. Aparecerán aquí al día siguiente de publicarlos.» | — (cannot happen: no publications) |
+| Connected, import after connecting not finished (the first connection or any reconnect) | Info Alert «Trayendo tus videos de TikTok» with «Kira Store · Puede tardar unos minutos. Recarga la página para ver si terminó.» and **Desconectar** | «Tus videos aparecerán aquí cuando terminemos de traerlos.» | Unchanged (a first import that saved some pages already shows them) |
+| Connected, import after connecting failed after its retries | Warning Alert «No pudimos traer tus videos» with «Kira Store · Lo intentaremos otra vez mañana. Si prefieres probar ahora, desconecta y vuelve a conectar TikTok.» and **Desconectar** | «Todavía no hay publicaciones.» | Unchanged |
+| Connected, import after connecting done, the account has no videos | Neutral Alert «TikTok conectado» with «Kira Store · Actualizado hoy, 10:42» and **Desconectar** | «Tu cuenta de TikTok todavía no tiene videos publicados. Cuando publiques, Yoyos los traerá en su actualización diaria.» | Unchanged (possible when a previously connected account's publications remain) |
 | Connected, updated | Neutral Alert «TikTok conectado» with «Kira Store · Actualizado hoy, 06:10» and **Desconectar** | Same as the row above (an account whose videos were all imported always has publications) | Unchanged |
 | Connected, the last daily update failed after its retries | Warning Alert «No pudimos actualizar tus videos» with «Kira Store · Última actualización: 2 dic 2026, 06:10. Lo intentaremos otra vez mañana.» and **Desconectar** | «Tu cuenta de TikTok todavía no tiene videos publicados…» (the account had no videos at the last success) | Unchanged |
 | Reconnect | Warning Alert «Reconecta TikTok» with «Kira Store se desconectó de Yoyos. Tus videos ya importados se mantienen; reconéctala para traer los nuevos y actualizar sus vistas.», **Reconectar TikTok** (main) and **Desconectar** (secondary) | «Todavía no hay publicaciones.» | Unchanged |
@@ -86,6 +87,7 @@ The connection state is read fresh on every page load (never cached). First matc
 - Every block has the same shape: an existing panel Alert with an icon, a title, one line of text and its actions. Severity uses the existing Alert variants: neutral (default) for not connected, no videos and updated; info for the first import running; warning for first import failed, could not update and reconnect; destructive only for a connection that could not be read. The meaning is always in the title and text, never only in the colour.
 - «Kira Store» is the TikTok display name of the account at the last connection.
 - «Actualizado hoy, 06:10» when the last success was today, otherwise «Actualizado el 2 dic 2026, 06:10»; «today» and the times are in America/Lima, never the browser's zone, and dates use the panel's formatter for the language (es and pt), as the weekly view does.
+- After a reconnect the block shows «Trayendo tus videos de TikTok» again until that import ends, matching the success message; the videos already imported stay visible meanwhile.
 - The block does not refresh by itself. The owner learns the first import ended by reloading, as the text says. The weekly body keeps its per-store cache of up to 1 minute, so for at most one more minute after the block reads «Actualizado» the body can still show «Tus videos aparecerán aquí…»; reloading again shows the imported weeks. The first import of a few hundred videos usually ends within minutes; if it takes longer the block keeps «Trayendo tus videos de TikTok» until it ends or its retries run out (then «No pudimos traer tus videos»). There is no separate «slow» state.
 
 ### Result of returning from TikTok
@@ -100,6 +102,7 @@ The connection state is read fresh on every page load (never cached). First matc
 | Cancelled or refused by TikTok | Warning | «No se conectó TikTok. Puedes intentarlo cuando quieras.» |
 | Videos permission unticked | Warning | «Para traer tus videos, Yoyos necesita permiso para verlos. Conecta TikTok otra vez y deja marcados todos los permisos.» |
 | Request expired (more than 10 minutes, initial value) or opened from another session | Warning | «El enlace para conectar TikTok venció. Inténtalo otra vez.» |
+| Could not start (Yoyos failed before sending the owner to TikTok) | Destructive | «No pudimos abrir TikTok. Inténtalo otra vez.» |
 | Could not finish (TikTok or Yoyos did not answer while finishing) | Destructive | «No pudimos terminar de conectar TikTok. Revisa abajo si quedó conectado; si no, vuelve a conectarlo.» |
 
 ### Actions
@@ -112,6 +115,7 @@ The connection state is read fresh on every page load (never cached). First matc
 
 - The connection block is a region labelled «Conexión con TikTok». Its state changes after an action (disconnect, reconnect) are announced politely; the first-import line is announced politely when the page loads in that state.
 - **Conectar TikTok**, **Reconectar TikTok**, **Desconectar**, **Reintentar** and **Cerrar** have touch targets of at least 44 px. In a narrow window the block's text stacks above its actions, and in Reconnect the two actions stack with **Reconectar TikTok** first.
+- The return result is announced once through its live region; focus is not moved to it, so it is not read twice. **Cerrar** returns focus to the connection block's region. Closing the disconnect modal returns focus to **Desconectar** (on **Mantener conectado** or failure) or to the block (on success).
 - All texts are keys in `es` and `pt` like the rest of the screen, including the announcements and the button progress labels.
 
 ## Rules
@@ -135,7 +139,7 @@ The connection state is read fresh on every page load (never cached). First matc
 
 ### Release condition
 
-While TikTok has not approved the app, it runs in TikTok's development mode and only TikTok accounts with a role in the founder's TikTok developer portal can connect. **Conectar TikTok** is still shown to every store: no flag and no gate. A store whose account TikTok refuses comes back through the cancelled path («No se conectó TikTok…») or stays on TikTok's error page, from which the browser's back button returns to the panel with nothing changed. The TikTok portal (app, domain verification, privacy and terms, App Review) is handled by the founder.
+While TikTok has not approved the app, it runs in TikTok's development mode and only TikTok accounts with a role in the founder's TikTok developer portal can connect. **Conectar TikTok** is still shown to every store: no flag and no gate. A store whose account TikTok refuses comes back through the cancelled path («No se conectó TikTok…») or stays on TikTok's error page, from which the browser's back button returns to the panel with nothing changed. The TikTok portal (app, domain verification, privacy and terms, App Review) is handled by the founder. The feature is not announced to real stores until TikTok approves the app.
 
 ## States
 
@@ -161,10 +165,11 @@ Existing stores start Not connected; no publication exists yet, so nothing earli
 | Connect: videos permission unticked | Warning result «Para traer tus videos, Yoyos necesita permiso para verlos…» Nothing saved | **Conectar TikTok** |
 | Connect: request expired (more than 10 minutes on TikTok's screen, initial value) or opened in another session | Warning result «El enlace para conectar TikTok venció. Inténtalo otra vez.» Nothing saved | **Conectar TikTok** |
 | Connect: TikTok or Yoyos did not answer when finishing the connection | Destructive result «No pudimos terminar de conectar TikTok. Revisa abajo si quedó conectado; si no, vuelve a conectarlo.» The block below already shows the real state, which may be Connected | **Conectar TikTok** only if the block offers it; repeating never creates a second connection or duplicates videos |
+| Connect: Yoyos cannot prepare the request to TikTok (server error before leaving the panel) | The owner stays on the panel; destructive result Alert «No pudimos abrir TikTok. Inténtalo otra vez.» in the same place as return results, announced as an alert; the button is enabled again | **Conectar TikTok** |
 | Connect: the press does not reach TikTok (no internet) | The browser's own offline page; back returns to the panel with the button enabled | **Conectar TikTok** |
 | Disconnect: success | Block turns to «TikTok no conectado» (or the empty state), «Desconectaste TikTok.» announced | **Conectar TikTok** |
 | Disconnect: already disconnected in another tab | Same as success | — |
-| Disconnect: failed or no answer | «No pudimos desconectar TikTok. Inténtalo otra vez.» next to the block; the block reloads and shows the real state | **Desconectar** again if still offered |
+| Disconnect: failed or no answer | The modal closes; a destructive Alert «No pudimos desconectar TikTok. Inténtalo otra vez.» appears at the top of the block, announced as an alert, and the block reloads and shows the real state; focus returns to **Desconectar** if still offered | **Desconectar** again if still offered |
 | Connection state could not be read | Error block «No pudimos ver tu conexión con TikTok.»; the weekly body is unaffected | **Reintentar** |
 | First import fails after its retries | «No pudimos traer tus videos» block; videos already saved stay | Wait for the next day, or **Desconectar** then **Conectar TikTok** to try now |
 | Daily refresh fails after its retries | «No pudimos actualizar tus videos» block with the last success date; previous data intact | Nothing; it retries the next day |
@@ -201,17 +206,15 @@ Leaving TikTok's screen midway leaves the store as it was. A second **Conectar T
 
 ## Closed decisions
 
+Only the founder's decisions of 04/12/2026 (Todoist 6j6V98p2QMX4wcq3). Choices made while defining are in [Decided unless objected](#decided-unless-objected); the review gate's answers are in [Questions decided by the review gate](#questions-decided-by-the-review-gate).
+
 | Decision | Why |
 | --- | --- |
 | Publications arrive only through the TikTok import; no manual recording | Founder decision 04/12/2026: manual entry was not kept up. |
 | Only TikTok videos; no lives, stories or other networks; zero Meta API calls | Founder decision: what the API does not give does not exist in v1; Instagram is the next phase. |
 | Only TikTok's official API (Login Kit, videos list); no scraping or third-party APIs | Founder decision. |
-| Saves stay empty | The API does not expose them; they are never invented or typed. |
-| The connection lives on **Publicaciones en redes**, web only | The screen the import feeds; no new settings page. Mobile has no publications. |
-| Any account of the store connects and disconnects | Yoyos has no roles; same rule as AI assistants. |
-| A TikTok video is recognized by TikTok's video identifier | Refreshes and reconnects never duplicate. |
-| Video duration in seconds; live duration unchanged | Minutes would erase short videos. |
-| Daily refresh; no manual update button; the block does not refresh by itself | The weekly view shows completed weeks only; a reload is enough for the one-time first import. |
+| Saves stay empty | Founder decision: the API does not expose them; they are never invented or typed. |
+| History imported on connecting, then a daily refresh; «Reconecta TikTok» when the access ends; capped retries that never fail silently; **Conectar TikTok** in the empty state | Founder's task scope, 04/12/2026. |
 
 ## Acceptance criteria
 
@@ -219,11 +222,11 @@ Dates refer to 2026 and America/Lima; weeks run Monday to Monday and only comple
 
 1. A store with no publications and no connection opens **Publicaciones en redes** and sees «Todavía no hay publicaciones. Conecta tu cuenta de TikTok y tus videos llegarán aquí solos.» with **Conectar TikTok** and no connection block.
 2. On Wednesday 02/12 at 10:30 the owner connects the TikTok account «Kira Store», which has 47 videos, the first from 03/03/2025. She returns to the success result naming «Kira Store» and the block «Trayendo tus videos de TikTok». Reloading at 10:42, after the import ended, the store has 47 TikTok Video publications with their publication times to the second, lengths in seconds, views and shares and no saves, and the block reads «TikTok conectado» with «Kira Store · Actualizado hoy, 10:42».
-3. One of those videos was published Tuesday 24/11 at 21:15 and counts in «Semana del 23 nov» with 4 600 views. TikTok reports 5 200 views on Thursday 03/12; after the 06:00 refresh on Friday 04/12, the weekly view shows 5 200 views for «Semana del 23 nov» (at most one minute later, once the weekly cache expires), with still 47 publications.
+3. The store linked WhatsApp before Monday 02/11, so «Semana del 23 nov» is shown. One of those videos, the only one with views that week, was published Tuesday 24/11 at 21:15 and counts in «Semana del 23 nov» with 4 600 views. TikTok reports 5 200 views on Thursday 03/12; after the 06:00 refresh on Friday 04/12, the weekly view shows 5 200 views for «Semana del 23 nov» (at most one minute later, once the weekly cache expires), with still 47 publications.
 4. A 15-second video is stored with a duration of 15 seconds; a TikTok live never appears.
-5. The owner uploads a new video on Thursday 03/12; after the Friday 04/12 06:00 refresh the store has 48 publications. That video counts in «Semana del 30 nov», which appears on the screen from Monday 07/12.
+5. With the same store (WhatsApp linked before 02/11), the owner uploads a new video on Thursday 03/12; after the Friday 04/12 06:00 refresh the store has 48 publications. That video counts in «Semana del 30 nov», which appears on the screen from Monday 07/12.
 6. On Saturday 05/12 the 06:00 refresh and its 3 retries all find TikTok down (4 failed attempts): the publications keep their numbers, and the block shows «No pudimos actualizar tus videos» with «Kira Store · Última actualización: 4 dic 2026, 06:10. Lo intentaremos otra vez mañana.»
-7. The owner removes Yoyos from her TikTok settings; at the next refresh the block shows «Reconecta TikTok», the weekly view still shows the 48 publications, and **Reconectar TikTok** followed by TikTok's screen ends with 48 publications plus any new ones, none duplicated.
+7. The owner removes Yoyos from her TikTok settings; at the next refresh the block shows «Reconecta TikTok», the weekly view still shows the 48 publications, and **Reconectar TikTok** followed by TikTok's screen shows the block «Trayendo tus videos de TikTok» until that import ends, then ends with 48 publications plus any new ones, none duplicated.
 8. The owner unticks the videos permission on TikTok's screen: she comes back to the warning «Para traer tus videos, Yoyos necesita permiso para verlos…» and the store stays not connected.
 9. The owner cancels on TikTok's screen: «No se conectó TikTok…» and nothing changes. Reloading the page does not show the message again.
 10. A store whose TikTok account has no role while the app is in development mode taps **Conectar TikTok**: TikTok refuses; she returns through the cancelled result or, from TikTok's error page, with the back button to the panel, where nothing changed and **Conectar TikTok** is enabled.
@@ -233,6 +236,27 @@ Dates refer to 2026 and America/Lima; weeks run Monday to Monday and only comple
 14. The first import saves 20 videos and then fails its 4 attempts: the 20 videos show in the weekly view, the block shows «No pudimos traer tus videos»; the next day's run adds the remaining 27 without duplicates and the block turns to «TikTok conectado».
 15. Right after the first import, a store that linked WhatsApp on Wednesday 02/12 sees the block «TikTok conectado · Actualizado hoy» above «Aún no hay suficientes datos…».
 16. Another store never sees Kira Store's connection or publications, and the mobile app shows nothing new.
+
+## Decided unless objected
+
+Choices made by the agent while defining, open to the founder's objection in the pull request:
+
+- The connection block lives on **Publicaciones en redes** (web), not on a new settings page; the mobile app shows nothing.
+- Any account of the store can connect, reconnect and disconnect; the connection belongs to the store (Yoyos has no roles; same rule as AI assistants).
+- A TikTok video is recognized by TikTok's video identifier, so refreshes and reconnects never duplicate.
+- Reconnecting with a different TikTok account replaces the connection; the previous account's publications stay, and the success message names the new account.
+- The same TikTok account can be connected by two stores; it is not checked.
+- Duration of a TikTok video in whole seconds (1 s to 24 h); a live keeps minutes (1 min to 24 h). No screen shows it yet.
+- The imported start is kept to the second as TikTok gives it.
+- Start, duration and format are taken at first import; only views and shares are refreshed.
+- Refresh once a day from 06:00 Lima; a failure retries 3 times within an hour (4 attempts), then waits for the next day; previous numbers are never zeroed. Initial values, adjustable.
+- No **Actualizar ahora** button, and the block does not refresh by itself: the owner reloads, as the block's text says.
+- No notice outside the panel (push, email) when the access ends.
+- What a partial first import saved stays, and the next run completes it.
+- When the first import fails, the owner waits for the next day or disconnects and connects again; no new button.
+- The weekly view's Publicaciones footnote becomes «Publicaciones: tus videos de TikTok.»
+- The TikTok display name is shown; the username needs another TikTok permission and is not requested.
+- A photo post is recorded as Foto only if the API distinguishes it; otherwise every item is Video. The pull request reports what the API returned.
 
 ## Questions decided by the review gate
 
