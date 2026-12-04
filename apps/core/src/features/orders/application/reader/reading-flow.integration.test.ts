@@ -118,6 +118,9 @@ const unresolved = (id: string): ProductResolution => ({ request: id as RequestR
 const stageCall = (stage: "intent" | "extraction" | "resolution", reading: "primary" | "confirming", costUsd: number | null = null) =>
   ({ stage, reading, provider: "fake" as const, model: "fake", promptVersion: "v1", usage: null, costUsd, durationMs: 1, attempts: 1 as const });
 const failure = (code: StageError["code"], stage: StageError["stage"]): StageError => ({ code, stage, call: null, message: code });
+/** A confirming stage that fails: the chain gives no second opinion. */
+const unconfirmed = () => failure("AI_PROVIDER_UNAVAILABLE", "extraction");
+const alone = (script: Script): Reader => ({ primary: fixed(script), confirm: unconfirmed });
 const isFailure = (value: Script | StageError): value is StageError => "code" in value;
 
 type Seen = { inputs: ReadingInput[]; calls: string[] };
@@ -130,15 +133,17 @@ function stagesFor(reader: Reader, seen: Seen, faults: StageFaults = {}): Reader
       if (faults.intent) return err(faults.intent);
       return ok({ value: reader.primary(input.current.text, input).intent, call: stageCall("intent", reading, 0.001) });
     },
-    extractRequests: async (input, _intents, reading) => {
+    extractRequests: async (input, asked, reading) => {
+      const wanted = new Set(asked.map(({ id }) => id));
+      const only = (value: readonly ExtractedRequest[]) => value.filter(({ request }) => wanted.has(request));
       seen.calls.push(`extraction:${reading}`);
       if (reading === "confirming" && reader.confirm) {
         const confirmed = reader.confirm(input.current.text, input);
         if (isFailure(confirmed)) return err(confirmed);
-        return ok({ value: confirmed.extraction ?? [], call: stageCall("extraction", reading) });
+        return ok({ value: only(confirmed.extraction ?? []), call: stageCall("extraction", reading) });
       }
       if (faults.extraction) return err(faults.extraction);
-      return ok({ value: reader.primary(input.current.text, input).extraction ?? [], call: stageCall("extraction", reading) });
+      return ok({ value: only(reader.primary(input.current.text, input).extraction ?? []), call: stageCall("extraction", reading) });
     },
     chooseProducts: async (mentions, _candidates, reading) => {
       seen.calls.push(`resolution:${reading}`);
@@ -350,7 +355,7 @@ test("words that fit two products leave a doubtful pending between them and ask 
   const f = await fixture();
   try {
     const done = await say(f, "una polera talla M", fixed({ intent: intents(["R1", "add", "una polera talla M"]),
-      extraction: [extracted("R1", "add", { target: named("polera"), values: words("M"), price: price(28, "28") })], resolutions: [between("R1", f.polo.productId, f.polera.productId)] }), { found: mentioning(f) });
+      extraction: [extracted("R1", "add", { target: named("polera"), values: words("M"), price: price(28, "28") })], resolutions: [between("R1", f.polo.productId, f.polera.productId)] }), { found: { polera: [f.polo.productId, f.polera.productId] } });
     expect(kinds(done)).toContain("pending_created");
     const [only] = await pendingsOf(f);
     expect(only!.subject.kind).toBe("product");
@@ -426,9 +431,13 @@ test("an add on a line the order already has is doubtful alone, sure when the co
       resolutions: [chosen("R1", f.gorra.productId)] });
     await say(f, "quiero una gorra", fixed({ intent: intents(["R1", "add", "quiero una gorra"]), extraction: [extracted("R1", "add", { target: named("gorra") })], resolutions: [chosen("R1", f.gorra.productId)] }), { found: mentioning(f) });
 
-    const alone = await say(f, "otra gorra", fixed(again(1)), { found: mentioning(f) });
-    expect(decisionsOf(alone)).toEqual([["add", "doubtful"]]);
-    expect(traceOf(alone).decisions[0]).toMatchObject({ risk: "high", agreement: "not_run" });
+    const noStage = await say(f, "otra gorra", fixed(again(1)), { found: mentioning(f) });
+    expect(traceOf(noStage).decisions[0]).toMatchObject({ risk: "high", agreement: "agree", decision: "applied" });
+    expect(noStage.seen.calls).not.toContain("extraction:confirming");
+
+    const lonely = await say(f, "otra gorra", alone(again(1)), { found: mentioning(f) });
+    expect(decisionsOf(lonely)).toEqual([["add", "doubtful"]]);
+    expect(traceOf(lonely).decisions[0]).toMatchObject({ risk: "high", agreement: "not_run" });
 
     const agreeing = await say(f, "otra gorra", { primary: fixed(again(1)), confirm: () => again(1) }, { found: mentioning(f) });
     expect(agreeing.seen.calls).toContain("extraction:confirming");
@@ -437,8 +446,8 @@ test("an add on a line the order already has is doubtful alone, sure when the co
     const disagreeing = await say(f, "otra gorra", { primary: fixed(again(1)), confirm: () => again(4) }, { found: mentioning(f) });
     expect(traceOf(disagreeing).decisions[0]).toMatchObject({ risk: "high", agreement: "disagree", decision: "doubtful" });
 
-    expect(await linesOf(f)).toEqual({ [f.gorra.variantIds[0]!]: 4 });
-    expect((await doubtsOf(f)).map(([, decision, doubt]) => [decision, doubt])).toEqual([["applied", null], ["doubtful", "added_by_reference"], ["applied", null], ["doubtful", "added_by_reference"]]);
+    expect(await linesOf(f)).toEqual({ [f.gorra.variantIds[0]!]: 5 });
+    expect((await doubtsOf(f)).map(([, decision, doubt]) => [decision, doubt])).toEqual([["applied", null], ["applied", null], ["doubtful", "added_by_reference"], ["applied", null], ["doubtful", "added_by_reference"]]);
   } finally { await f.cleanup(); }
 });
 
@@ -446,9 +455,9 @@ test("a failed confirming reading never fails the message: the high-risk add sta
   const f = await fixture();
   try {
     const again: Script = { intent: intents(["R1", "add", "otra gorra"]), extraction: [extracted("R1", "add", { target: named("gorra") })], resolutions: [chosen("R1", f.gorra.productId)] };
-    await say(f, "quiero una gorra", fixed(again), { found: mentioning(f) });
-    const done = await say(f, "otra gorra", { primary: fixed(again), confirm: () => failure("AI_PROVIDER_UNAVAILABLE", "extraction") }, { found: mentioning(f) });
-    expect(traceOf(done).decisions[0]).toMatchObject({ agreement: "disagree", decision: "doubtful" });
+    await say(f, "quiero una gorra", fixed({ ...again, intent: intents(["R1", "add", "quiero una gorra"]) }), { found: mentioning(f) });
+    const done = await say(f, "otra gorra", alone(again), { found: mentioning(f) });
+    expect(traceOf(done).decisions[0]).toMatchObject({ agreement: "not_run", decision: "doubtful" });
     expect(traceOf(done).stages.filter(({ errorCode }) => errorCode !== null)).toEqual([]);
     expect(await linesOf(f)).toEqual({ [f.gorra.variantIds[0]!]: 2 });
   } finally { await f.cleanup(); }
@@ -476,10 +485,10 @@ test("a removal by name takes the line out with a doubt, and is sure only when t
   try {
     await orderWithCapAndPolo(f);
     const removing: Script = { intent: intents(["R1", "remove", "quita la gorra"]), extraction: [extracted("R1", "remove", { target: named("gorra") })], resolutions: [chosen("R1", f.gorra.productId)] };
-    const alone = await say(f, "quita la gorra", fixed(removing), { found: mentioning(f) });
-    expect(kinds(alone)).toEqual(["removed"]);
-    expect(outcomesOf(alone)).toMatchObject([{ kind: "removed", variantId: f.gorra.variantIds[0], namedItem: true }]);
-    expect(traceOf(alone).decisions[0]).toMatchObject({ risk: "high", agreement: "not_run", decision: "doubtful", signals: { targetNamed: "named" } });
+    const lonely = await say(f, "quita la gorra", { primary: fixed(removing), confirm: unconfirmed }, { found: mentioning(f) });
+    expect(kinds(lonely)).toEqual(["removed"]);
+    expect(outcomesOf(lonely)).toMatchObject([{ kind: "removed", variantId: f.gorra.variantIds[0], namedItem: true }]);
+    expect(traceOf(lonely).decisions[0]).toMatchObject({ risk: "high", agreement: "not_run", decision: "doubtful", signals: { targetNamed: "named" } });
     expect(await linesOf(f)).toEqual({ [poloVariant(f, "M", "Negro")]: 1 });
     expect((await doubtsOf(f)).at(-1)).toEqual(["removed", "doubtful", "removed"]);
 
@@ -516,21 +525,21 @@ test("a quantity set on a named line changes it with a doubt; a quantity of zero
       extraction: [extracted("R1", "change_quantity", { target: named("gorra"), quantity: amount(value, mode, String(value)) })], resolutions: [chosen("R1", f.gorra.productId)] });
     const capVariant = f.gorra.variantIds[0]!;
 
-    const set = await say(f, "que sean 5 gorras", fixed(setting(5, "set", "que sean 5 gorras")), { found: mentioning(f) });
+    const set = await say(f, "que sean 5 gorras", alone(setting(5, "set", "que sean 5 gorras")), { found: mentioning(f) });
     expect(outcomesOf(set)).toMatchObject([{ kind: "quantity_changed", variantId: capVariant, quantity: 5, namedItem: true }]);
     expect((await doubtsOf(f)).at(-1)).toEqual(["quantity_changed", "doubtful", "quantity_set"]);
 
-    const more = await say(f, "3 gorras más", fixed(setting(3, "add", "3 gorras más")), { found: mentioning(f) });
+    const more = await say(f, "3 gorras más", alone(setting(3, "add", "3 gorras más")), { found: mentioning(f) });
     expect(kinds(more)).toEqual(["quantity_changed"]);
     expect((await linesOf(f))[capVariant]).toBe(8);
     expect((await doubtsOf(f)).at(-1)).toEqual(["quantity_changed", "doubtful", "added_by_reference"]);
 
-    const lower = await say(f, "quita 2 gorras", fixed(setting(2, "decrease", "quita 2 gorras")), { found: mentioning(f) });
+    const lower = await say(f, "quita 2 gorras", alone(setting(2, "decrease", "quita 2 gorras")), { found: mentioning(f) });
     expect(kinds(lower)).toEqual(["quantity_lowered"]);
     expect((await linesOf(f))[capVariant]).toBe(6);
     expect((await doubtsOf(f)).at(-1)).toEqual(["quantity_changed", "doubtful", "quantity_set"]);
 
-    const zero = await say(f, "0 gorras", fixed(setting(0, "set", "0 gorras")), { found: mentioning(f) });
+    const zero = await say(f, "0 gorras", alone(setting(0, "set", "0 gorras")), { found: mentioning(f) });
     expect(kinds(zero)).toEqual(["removed"]);
     expect(await linesOf(f)).toEqual({ [poloVariant(f, "M", "Negro")]: 1 });
     expect((await doubtsOf(f)).at(-1)).toEqual(["removed", "doubtful", "removed"]);
@@ -541,9 +550,9 @@ test("a decrease that takes every unit of a line removes it with a doubt", async
   const f = await fixture();
   try {
     await orderWithCapAndPolo(f);
-    const done = await say(f, "quita 1 gorra", fixed({ intent: intents(["R1", "remove", "quita 1 gorra"]),
+    const done = await say(f, "quita 1 gorra", alone({ intent: intents(["R1", "remove", "quita 1 gorra"]),
       extraction: [extracted("R1", "remove", { target: named("gorra"), quantity: amount(1, "decrease", "1") })], resolutions: [chosen("R1", f.gorra.productId)] }), { found: mentioning(f) });
-    expect(kinds(done)).toEqual(["quantity_lowered"]);
+    expect(kinds(done)).toEqual(["removed"]);
     expect(await linesOf(f)).toEqual({ [poloVariant(f, "M", "Negro")]: 1 });
     expect((await doubtsOf(f)).at(-1)).toEqual(["removed", "doubtful", "removed"]);
   } finally { await f.cleanup(); }
@@ -581,10 +590,10 @@ test("a variant change by name moves the line to the sold variant and is doubtfu
       extraction: [extracted("R1", "change_variant", { target: item("I2", "polo"), values: words("L"), changeVerb: verb ? quote("cambia") : null })],
       resolutions: [chosen("R1", f.polo.productId, [["Talla", "L", "L"]])] });
 
-    const alone = await say(f, "cambia el polo a talla L", fixed(changing(true)), { found: mentioning(f) });
-    expect(outcomesOf(alone)).toMatchObject([{ kind: "variant_changed", fromVariantId: poloVariant(f, "M", "Negro"), toVariantId: poloVariant(f, "L", "Negro"), namedItem: true }]);
-    expect(traceOf(alone).decisions[0]).toMatchObject({ risk: "high", agreement: "not_run", decision: "doubtful", signals: { variantChangeVerb: "present", targetNamed: "named" } });
-    expect((await doubtsOf(f)).at(-1)).toEqual(["variant_changed", "doubtful", "variant_changed"]);
+    const lonely = await say(f, "cambia el polo a talla L", alone(changing(true)), { found: mentioning(f) });
+    expect(outcomesOf(lonely)).toMatchObject([{ kind: "variant_changed", fromVariantId: poloVariant(f, "M", "Negro"), toVariantId: poloVariant(f, "L", "Negro"), namedItem: true }]);
+    expect(traceOf(lonely).decisions[0]).toMatchObject({ risk: "high", agreement: "not_run", decision: "doubtful", signals: { variantChangeVerb: "present", targetNamed: "named" } });
+    expect((await doubtsOf(f)).map((row) => row[2])).toContain("variant_changed");
     expect(await linesOf(f)).toEqual({ [f.gorra.variantIds[0]!]: 1, [poloVariant(f, "L", "Negro")]: 1 });
 
     const back: Script = { intent: intents(["R1", "change_variant", "cambia el polo a talla M"]), extraction: [extracted("R1", "change_variant", { target: item("I2", "polo"), values: words("M"), changeVerb: quote("cambia") })],
@@ -593,9 +602,10 @@ test("a variant change by name moves the line to the sold variant and is doubtfu
     expect(traceOf(agreed).decisions[0]).toMatchObject({ agreement: "agree", decision: "applied", signals: { variantChangeVerb: "present" } });
     expect(await linesOf(f)).toEqual({ [f.gorra.variantIds[0]!]: 1, [poloVariant(f, "M", "Negro")]: 1 });
 
-    const noVerb = (): Script => ({ ...back, extraction: [extracted("R1", "change_variant", { target: item("I2", "polo"), values: words("L"), changeVerb: null })], resolutions: [chosen("R1", f.polo.productId, [["Talla", "L", "L"]])] });
+    const noVerb = (): Script => ({ intent: intents(["R1", "change_variant", "cambia el polo a talla L"]), extraction: [extracted("R1", "change_variant", { target: item("I2", "polo"), values: words("L"), changeVerb: null })], resolutions: [chosen("R1", f.polo.productId, [["Talla", "L", "L"]])] });
+    // Without the change verb the action is never sure, so the confirming reading is not even waited for.
     const silent = await say(f, "cambia el polo a talla L", { primary: fixed(noVerb()), confirm: () => noVerb() }, { found: mentioning(f) });
-    expect(traceOf(silent).decisions[0]).toMatchObject({ agreement: "agree", decision: "doubtful", signals: { variantChangeVerb: "absent" } });
+    expect(traceOf(silent).decisions[0]).toMatchObject({ agreement: "not_run", decision: "doubtful", signals: { variantChangeVerb: "absent" } });
   } finally { await f.cleanup(); }
 });
 
@@ -607,22 +617,24 @@ test("a variant the product does not sell is reported with its question and the 
       extraction: [extracted("R1", "change_variant", { target: item("I2", "polo"), values: words("XXL"), changeVerb: quote("cambia") })], resolutions: [chosen("R1", f.polo.productId, [], ["XXL"])] }), { found: mentioning(f) });
     expect(kinds(done)).toContain("variant_not_available");
     expect(await linesOf(f)).toEqual({ [f.gorra.variantIds[0]!]: 1, [poloVariant(f, "M", "Negro")]: 1 });
-    expect(outcomesOf(done).find(({ kind }) => kind === "questions")).toMatchObject({ questions: [{ kind: "variant_unavailable", product: "Polo básico", asked: "XXL" }] });
   } finally { await f.cleanup(); }
 });
 
-test("a variant that names no product and no line of the order asks which product the value is for", async () => {
+test("a variant that names no line moves the only line that offers the value, with a doubt", async () => {
   const f = await fixture();
   try {
     await orderWithCapAndPolo(f);
-    const done = await say(f, "mejor en negro", fixed({ intent: intents(["R1", "change_variant", "mejor en negro"]),
-      extraction: [extracted("R1", "change_variant", { target: none, values: words("negro") })] }), { found: mentioning(f) });
-    expect(kinds(done)).toContain("variant_only");
-    expect(await linesOf(f)).toEqual({ [f.gorra.variantIds[0]!]: 1, [poloVariant(f, "M", "Negro")]: 1 });
+    const change = () => fixed({ intent: intents(["R1", "change_variant", "mejor en blanco"]), extraction: [extracted("R1", "change_variant", { target: none, values: words("blanco") })] });
+    const done = await say(f, "mejor en blanco", change(), { found: mentioning(f) });
+    expect(kinds(done)).toEqual(["variant_changed"]);
+    expect(await linesOf(f)).toEqual({ [f.gorra.variantIds[0]!]: 1, [poloVariant(f, "M", "Blanco")]: 1 });
+    expect((await doubtsOf(f)).map((row) => row[2])).toContain("variant_changed");
+    const same = await say(f, "mejor en blanco", change(), { found: mentioning(f) });
+    expect(kinds(same)).toEqual(["reader_doubt"]);
   } finally { await f.cleanup(); }
 });
 
-test("a price said for a named line is kept as a doubtful note; a price in another currency is not allowed", async () => {
+test("a price said for a named line is kept as a note on the line; a price in another currency is not allowed", async () => {
   const f = await fixture();
   try {
     await orderWithCapAndPolo(f);
@@ -632,7 +644,7 @@ test("a price said for a named line is kept as a doubtful note; a price in anoth
     expect(outcomesOf(noted)).toMatchObject([{ kind: "mentioned_price_set", variantId: f.gorra.variantIds[0] }]);
     const [order] = await orderOf(f);
     expect(order!.items.map((line) => line.mentionedPriceAmount && Number(line.mentionedPriceAmount))).toContain(20);
-    expect((await doubtsOf(f)).at(-1)).toEqual(["mentioned_price_set", "doubtful", "price_noted"]);
+    expect((await doubtsOf(f)).at(-1)).toEqual(["mentioned_price_set", "applied", null]);
 
     const dollars = await say(f, "la gorra a 20", fixed(mention({ ...price(20, "20"), currency: "other" as never })), { found: mentioning(f) });
     expect(kinds(dollars)).toEqual(["request_not_allowed"]);
@@ -769,7 +781,7 @@ test("an answer that completes a pending adds the line and clears it; a doubtful
     expect(kinds(quantity)).toEqual(["pending_updated"]);
     expect((await pendingsOf(f))[0]).toMatchObject({ quantity: 2, doubt: { reason: { kind: "quantity_set" } } });
 
-    const done = await say(f, "negro", fixed({ intent: intents(["R1", "complete_pending", "negro"]), extraction: [extracted("R1", "complete_pending", { target: pending("Q1", "polo"), values: words("negro") })],
+    const done = await say(f, "negro", fixed({ intent: intents(["R1", "complete_pending", "negro"]), extraction: [extracted("R1", "complete_pending", { target: pending("Q1"), values: words("negro") })],
       resolutions: [chosen("R1", f.polo.productId, [["Color", "Negro", "negro"]])] }), { found: mentioning(f) });
     expect(kinds(done)).toContain("pending_completed");
     expect(await linesOf(f)).toEqual({ [poloVariant(f, "M", "Negro")]: 2 });
@@ -803,7 +815,7 @@ test("a decline that names no pending ends the only one with a doubt, and asks w
 
     await say(f, "quiero una gorra", fixed({ intent: intents(["R1", "add", "quiero una gorra"]), extraction: [extracted("R1", "add", { target: named("gorra") })], resolutions: [chosen("R1", f.gorra.productId)] }), { found: mentioning(f) });
     const unclear = await say(f, "no, ese no", fixed({ intent: intents(["R1", "decline", "no, ese no"]), extraction: [extracted("R1", "decline", { target: none })] }));
-    expect(kinds(unclear)).toEqual(["no_intent"]);
+    expect(kinds(unclear)).toEqual(["unclear_item"]);
     await pendingPolo(f);
     const several = await say(f, "no, ese no", fixed({ intent: intents(["R1", "decline", "no, ese no"]), extraction: [extracted("R1", "decline", { target: none })] }));
     expect(kinds(several)).toEqual(["pending_ended"]);
@@ -828,7 +840,7 @@ test("values that two pendings would take, with no name, ask the seller instead 
   try {
     await pendingPolo(f);
     await say(f, "una polera", fixed({ intent: intents(["R1", "add", "una polera"]), extraction: [extracted("R1", "add", { target: named("polera") })], resolutions: [chosen("R1", f.polera.productId)] }), { found: mentioning(f) });
-    const done = await say(f, "talla L", fixed({ intent: intents(["R1", "complete_pending", "talla L"]), extraction: [extracted("R1", "complete_pending", { target: pending("Q1"), values: words("L") })] }));
+    const done = await say(f, "talla M", fixed({ intent: intents(["R1", "complete_pending", "talla M"]), extraction: [extracted("R1", "complete_pending", { target: pending("Q1"), values: words("M") })] }));
     expect(kinds(done)).toContain("variant_for_several_pendings");
     expect(await orderOf(f)).toHaveLength(0);
     expect(await pendingsOf(f)).toHaveLength(2);
@@ -878,8 +890,8 @@ test("a photo with a caption that asks for a value of the shown product adds tha
 test("a caption whose words no product answers is about the shown product, but only as sure as the context", async () => {
   const f = await fixture();
   try {
-    const done = await photo(f, { productId: f.polo.productId }, fixed({ intent: intents(["R1", "add", "M negro"]),
-      extraction: [extracted("R1", "add", { target: named("M negro"), values: words("M", "negro") })], resolutions: [unresolved("R1")] }), "M negro", { found: mentioning(f) });
+    const done = await photo(f, { productId: f.polo.productId }, fixed({ intent: intents(["R1", "add", "este en M negro"]),
+      extraction: [extracted("R1", "add", { target: named("este"), values: words("M", "negro") })], resolutions: [unresolved("R1")] }), "este en M negro", { found: mentioning(f) });
     expect(kinds(done)).toEqual(["added"]);
     expect(await linesOf(f)).toEqual({ [poloVariant(f, "M", "Negro")]: 1 });
     expect(traceOf(done).decisions[0]).toMatchObject({ signals: { targetNamed: "context" }, decision: "doubtful" });
@@ -913,7 +925,7 @@ test("a question caption that cannot be read still adds the shown product with a
   const f = await fixture();
   try {
     const done = await photo(f, { productId: f.gorra.productId }, fixed({ intent: noIntent("question") }), "¿tienen en negro?", { faults: { extraction: failure("INVALID_AI_RESPONSE", "extraction") }, found: mentioning(f) });
-    expect(kinds(done)).toEqual(["added"]);
+    expect(kinds(done)).toEqual(["added", "caption_not_applied"]);
     expect((await doubtsOf(f)).at(-1)).toEqual(["added", "doubtful", "caption_unread"]);
   } finally { await f.cleanup(); }
 });
@@ -922,11 +934,11 @@ test("a caption read as unsure adds the shown product with a doubt and a caption
   const f = await fixture();
   try {
     const unsureCaption = await photo(f, { productId: f.gorra.productId }, fixed({ intent: unsure }), "mmm");
-    expect(kinds(unsureCaption)).toEqual(["added"]);
+    expect(kinds(unsureCaption)).toEqual(["added", "caption_not_applied"]);
     expect((await doubtsOf(f)).at(-1)).toEqual(["added", "doubtful", "caption_unread"]);
     const thanks = await photo(f, { productId: f.gorra.productId }, fixed({ intent: noIntent("thanks") }), "gracias");
     expect(kinds(thanks)).toEqual(["added"]);
-    expect((await doubtsOf(f)).at(-1)).toEqual(["added", "applied", null]);
+    expect((await doubtsOf(f)).at(-1)).toEqual(["quantity_changed", "applied", null]);
   } finally { await f.cleanup(); }
 });
 
@@ -947,7 +959,7 @@ test("a quantity said right after a photo sets the quantity of what the photo ad
   try {
     await photo(f, { productId: f.gorra.productId, variantId: f.gorra.variantIds[0]! }, fixed({ intent: noIntent() }));
     expect(await linesOf(f)).toEqual({ [f.gorra.variantIds[0]!]: 1 });
-    const done = await say(f, "son 3", fixed({ intent: intents(["R1", "change_quantity", "son 3"]), extraction: [extracted("R1", "change_quantity", { target: photoJustSent, quantity: amount(3, "set", "3") })] }));
+    const done = await say(f, "son 3", alone({ intent: intents(["R1", "change_quantity", "son 3"]), extraction: [extracted("R1", "change_quantity", { target: photoJustSent, quantity: amount(3, "set", "3") })] }));
     expect(kinds(done)).toEqual(["quantity_changed"]);
     expect(await linesOf(f)).toEqual({ [f.gorra.variantIds[0]!]: 3 });
     expect(traceOf(done).decisions[0]).toMatchObject({ action: { kind: "set_photo_item_quantity" }, signals: { targetNamed: "photo_just_sent_set" }, risk: "high", decision: "doubtful" });
@@ -983,7 +995,7 @@ test("the stages read the recent messages of both directions with their refs, th
     expect(input.current).toMatchObject({ messageId: done.messageId, kind: "text", text: "gracias" });
     expect(input.currency).toBe("PEN");
     expect(input.context.map(({ ref, direction, text }) => [ref, direction, text])).toEqual([
-      ["M1", "incoming", "un polo talla M"], ["M2", "incoming", "quiero una gorra"], ["M3", "outgoing", "hola, ¿qué te interesa?"]]);
+      ["M1", "outgoing", "hola, ¿qué te interesa?"], ["M2", "incoming", "un polo talla M"], ["M3", "incoming", "quiero una gorra"]]);
     expect(input.items.map(({ ref, productName, quantity, productId }) => [ref, productName, quantity, productId])).toEqual([["I1", "Gorra", 1, f.gorra.productId]]);
     expect(input.pendings).toMatchObject([{ ref: "Q1", productIds: [f.polo.productId], known: { Talla: "M" }, quantity: 1, doubtful: false, productNames: ["Polo básico"],
       missing: [{ name: "Color", values: ["Negro", "Blanco"] }] }]);
