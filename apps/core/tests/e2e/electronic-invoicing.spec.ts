@@ -5,7 +5,7 @@ import { productEditing } from "@core/src/features/products/product-editing";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 
 // The server of this suite talks to the fake Factpro that server-setup.ts starts: no outbound network. The fake answers `data.numero` as "B001-124", as v3 does.
-test("a seller configures invoicing, issues a boleta for a paid order and downloads its PDF", async ({ page }) => {
+test("a seller configures invoicing, issues a boleta for a paid order, downloads its PDF and confirms before issuing an unpaid one", async ({ page }) => {
   const email = `invoicing-${crypto.randomUUID()}@example.test`;
   const companyId = await prepareVerifiedCompany(page, { email, name: "Seller", companyName: "Invoicing", country: "PE" });
   const variantId = await withTenantIsolation(companyId, async () => {
@@ -57,4 +57,22 @@ test("a seller configures invoicing, issues a boleta for a paid order and downlo
   expect(download.suggestedFilename()).toBe("B001-124.pdf");
   expect((await readFile(await download.path())).toString()).toContain("%PDF-1.4 fake B001-124");
   expect(await page.content()).not.toContain("/files/");
+
+  // Issuing is the business's decision: with S/ 40.00 of S/ 89.00 confirmed, the button asks first and «Volver» changes nothing.
+  const unpaidId = crypto.randomUUID();
+  expect((await page.request.post("/api/orders", { data: { id: unpaidId, items: [{ variantId, quantity: 1 }] } })).status()).toBe(201);
+  expect((await page.request.put(`/api/orders/${unpaidId}/delivery`, { data: {
+    delivery: { method: "store", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } } }, expectedPrice: { amount: 0, currency: "PEN" } } })).ok()).toBe(true);
+  expect((await page.request.post(`/api/orders/${unpaidId}/payments`, { data: {
+    paymentId: crypto.randomUUID(), amount: { amount: 40, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false } })).ok()).toBe(true);
+  await page.goto(`/es-PE/orders/${unpaidId}`);
+  const unpaidCard = page.locator("#order-receipt");
+  await unpaidCard.getByRole("button", { name: "Emitir boleta o factura" }).click();
+  const confirmation = page.getByRole("dialog", { name: "¿Emitir de todos modos?" });
+  await browserExpect(confirmation.getByText(/no cubren el total del pedido/)).toBeVisible();
+  await confirmation.getByRole("button", { name: "Volver" }).click();
+  await browserExpect(confirmation).toBeHidden();
+  await unpaidCard.getByRole("button", { name: "Emitir boleta o factura" }).click();
+  await page.getByRole("dialog", { name: "¿Emitir de todos modos?" }).getByRole("button", { name: "Emitir de todos modos" }).click();
+  await browserExpect(page.getByRole("dialog", { name: "Emitir boleta o factura" })).toBeVisible();
 });
