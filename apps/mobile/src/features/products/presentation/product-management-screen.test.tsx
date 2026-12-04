@@ -13,6 +13,7 @@ import type { AdapterId, PrinterId } from "@mobile/features/printing/domain/prin
 import type { PrintWork } from "@mobile/features/printing/presentation/print-provider";
 
 const mockLoadProduct = jest.fn();
+const mockLoadCategories = jest.fn();
 const mockGuard = jest.fn();
 const mockSaveProduct = jest.fn();
 const mockStartAttempt = jest.fn();
@@ -20,7 +21,7 @@ const mockPrintProductLabel = jest.fn();
 const mockUpload = jest.fn();
 const productId = "00000000-0000-4000-8000-000000000001";
 const product = {
-  id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, hidden: false, options: [],
+  id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, hidden: false, categories: [], options: [],
   variants: [{ id: "variant-1", qrCode: "qr-1", combination: [], sku: "CAM-1", salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false }],
 };
 
@@ -36,7 +37,7 @@ jest.mock("@mobile/shared/infrastructure/jpeg-fitting", () => ({ fitJpeg: async 
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready" } }) }));
 jest.mock("@mobile/features/products/composition", () => ({
-  products: { loadProduct: (...args: unknown[]) => mockLoadProduct(...args), saveProduct: (...args: unknown[]) => mockSaveProduct(...args), uploadImage: (...args: unknown[]) => mockUpload(...args) },
+  products: { loadProduct: (...args: unknown[]) => mockLoadProduct(...args), loadCategories: (...args: unknown[]) => mockLoadCategories(...args), saveProduct: (...args: unknown[]) => mockSaveProduct(...args), uploadImage: (...args: unknown[]) => mockUpload(...args) },
   productPrinting: { printProductLabel: (...args: unknown[]) => mockPrintProductLabel(...args) },
 }));
 jest.mock("@mobile/features/printing/presentation/print-provider", () => ({ usePrint: () => ({ startAttempt: mockStartAttempt }) }));
@@ -44,7 +45,7 @@ jest.mock("@mobile/features/products/presentation/use-product-navigation-guard",
 let mockDiscardVersion = 0;
 jest.mock("@mobile/features/products/presentation/draft-guard", () => ({ useProductDraft: () => ({ discardVersion: mockDiscardVersion }) }));
 
-beforeEach(() => { jest.clearAllMocks(); mockOnline = true; mockDiscardVersion = 0; mockParams = { productId }; });
+beforeEach(() => { jest.clearAllMocks(); mockLoadCategories.mockResolvedValue(ok([])); mockOnline = true; mockDiscardVersion = 0; mockParams = { productId }; });
 
 test("printing with draft changes opens the print sheet and uses the saved product", async () => {
   mockLoadProduct.mockResolvedValue(ok(product));
@@ -509,4 +510,105 @@ test("opening the tiers keeps the review marks and new tiers on the variant clea
   act(() => editor.setDraft({ ...editor.draft!, rows: editor.draft!.rows.map((row) => ({ ...row, volumePrices: [{ minQuantity: 10, unitPrice: 10 }] })) }));
   expect(screen.getByText("Precios por volumen · 1 tramo")).toBeTruthy();
   expect(screen.queryByText(/Debe ser mayor que el precio desde/)).toBeNull();
+});
+
+describe("categories", () => {
+  const polos = { id: "00000000-0000-4000-8000-0000000000c1", name: "Polos" };
+  const liquidacion = { id: "00000000-0000-4000-8000-0000000000c2", name: "Liquidación" };
+  const stored = { ...product, categories: [polos, liquidacion] };
+  const savedAs = (categories: typeof stored.categories) => ok({ product: { ...stored, categories }, catalogEmptied: false });
+  const save = () => act(async () => { fireEvent.press(screen.getByRole("button", { name: "Guardar" })); });
+
+  test("the stored chips show in order and editing only the price sends the loaded chips unchanged", async () => {
+    mockLoadProduct.mockResolvedValue(ok(stored));
+    mockSaveProduct.mockResolvedValue(savedAs(stored.categories));
+    renderScreen();
+    expect(await screen.findByText("Polos")).toBeTruthy();
+    expect(screen.getByText("Liquidación")).toBeTruthy();
+    expect(mockGuard).toHaveBeenLastCalledWith(false);
+    fireEvent.changeText(screen.getByLabelText(/Precio de venta/), "25");
+    await save();
+    expect(mockSaveProduct.mock.calls[0][0].categories).toEqual([polos, liquidacion]);
+    expect(mockSaveProduct.mock.calls[0][0].current.categories).toEqual([polos, liquidacion]);
+  });
+
+  test("removing a chip names it, marks the form as changed and saving sends the remaining chips", async () => {
+    mockLoadProduct.mockResolvedValue(ok(stored));
+    mockSaveProduct.mockResolvedValue(savedAs([polos]));
+    renderScreen();
+    fireEvent.press(await screen.findByRole("button", { name: "Quitar Liquidación" }));
+    expect(mockGuard).toHaveBeenLastCalledWith(true);
+    await save();
+    expect(mockSaveProduct.mock.calls[0][0].categories).toEqual([polos]);
+  });
+
+  test("discarding restores the stored chips and keeping editing keeps the removal", async () => {
+    mockLoadProduct.mockResolvedValue(ok(stored));
+    const view = renderScreen();
+    fireEvent.press(await screen.findByRole("button", { name: "Quitar Liquidación" }));
+    view.rerender(<ProductEditorProvider><ProductManagementScreen /></ProductEditorProvider>);
+    expect(screen.queryByText("Liquidación")).toBeNull();
+    mockDiscardVersion = 1;
+    view.rerender(<ProductEditorProvider><ProductManagementScreen /></ProductEditorProvider>);
+    expect(screen.getByText("Liquidación")).toBeTruthy();
+    expect(screen.getByText("Polos")).toBeTruthy();
+    expect(mockGuard).toHaveBeenLastCalledWith(false);
+  });
+
+  test("a successful save shows the stored names, the form is no longer changed and the list reloads", async () => {
+    mockLoadProduct.mockResolvedValue(ok(stored));
+    mockLoadCategories.mockResolvedValue(ok([polos]));
+    mockSaveProduct.mockResolvedValue(savedAs([{ id: polos.id, name: "Polos" }]));
+    renderScreen();
+    await screen.findByText("Polos");
+    fireEvent.press(screen.getByRole("button", { name: "Agregar categoría" }));
+    await act(async () => {});
+    fireEvent.press(screen.getAllByRole("button", { name: "Cerrar" }).at(-1)!);
+    fireEvent.press(screen.getByRole("button", { name: "Quitar Liquidación" }));
+    expect(mockGuard).toHaveBeenLastCalledWith(true);
+    await save();
+    expect(screen.queryByText("Liquidación")).toBeNull();
+    expect(screen.getByText("Polos")).toBeTruthy();
+    expect(mockGuard).toHaveBeenLastCalledWith(false);
+    expect(mockLoadCategories).toHaveBeenCalledTimes(2);
+  });
+
+  test("a typed name that matched an existing category shows the stored name after the save", async () => {
+    mockLoadProduct.mockResolvedValue(ok(product));
+    mockLoadCategories.mockResolvedValue(ok([polos]));
+    mockSaveProduct.mockResolvedValue(savedAs([polos]));
+    renderScreen();
+    fireEvent.press(await screen.findByRole("button", { name: "Agregar categoría" }));
+    await act(async () => {});
+    fireEvent.changeText(screen.getByLabelText("Buscar o crear categoría"), "polos");
+    fireEvent.press(screen.getByRole("button", { name: "Polos" }));
+    await save();
+    expect(mockSaveProduct.mock.calls[0][0].categories).toEqual([{ id: polos.id, name: "Polos" }]);
+    expect(screen.getByText("Polos")).toBeTruthy();
+    expect(mockGuard).toHaveBeenLastCalledWith(false);
+  });
+
+  test("a save rejected for the company limit shows the text under the chips with the chips intact", async () => {
+    mockLoadProduct.mockResolvedValue(ok(stored));
+    mockSaveProduct.mockResolvedValue(err({ code: "VALIDATION_ERROR", message: "x", issues: [{ scope: "product", field: "categories", reason: "CATEGORY_LIMIT_REACHED", maximum: 100 }] }));
+    renderScreen();
+    fireEvent.press(await screen.findByRole("button", { name: "Quitar Liquidación" }));
+    await save();
+    expect(screen.getByText("Llegaste al máximo de 100 categorías. Para crear otra, elimina alguna desde la web en Productos › Gestionar categorías.")).toBeTruthy();
+    expect(screen.queryByText("Revisa los datos del producto.")).toBeNull();
+    expect(screen.getByText("Polos")).toBeTruthy();
+    expect(screen.queryByText("Liquidación")).toBeNull();
+  });
+
+  test("a save offline keeps the chips and shows the not-sent text", async () => {
+    mockLoadProduct.mockResolvedValue(ok(stored));
+    renderScreen();
+    fireEvent.press(await screen.findByRole("button", { name: "Quitar Liquidación" }));
+    mockOnline = false;
+    await save();
+    expect(screen.getByText("No se pudo guardar. Revisa tu conexión e inténtalo otra vez.")).toBeTruthy();
+    expect(mockSaveProduct).not.toHaveBeenCalled();
+    expect(screen.getByText("Polos")).toBeTruthy();
+    expect(screen.queryByText("Liquidación")).toBeNull();
+  });
 });

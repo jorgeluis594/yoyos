@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import * as Crypto from "expo-crypto";
 import { countryCurrencies } from "@shared/country";
 import { createDraft } from "@shared/product-variants";
+import type { CategoryChip } from "@shared/product-categories";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ThemedView } from "@/components/themed-view";
 import { products } from "@mobile/features/products/composition";
@@ -21,6 +22,7 @@ import { productPath, volumePricesHref } from "./product-routes";
 import { useProductNavigationGuard } from "./use-product-navigation-guard";
 import { useProductDraft } from "./draft-guard";
 import { messageTarget, usePhotoField } from "./use-photo-field";
+import { useCategorySource } from "./use-category-source";
 import { photoFormError, photoSaveBlocker, rejectedPhotoIndexes } from "./photo-save-errors";
 
 const emptyDraft = () => createDraft(baseOf(emptyProductForm));
@@ -38,11 +40,13 @@ export default function CreateProductScreen() {
   const productId = useRef<ProductId | null>(null);
   const editor = useProductEditor();
   const photos = usePhotoField({ upload: products.uploadImage, onAction: () => setErrors((current) => ({ ...current, form: undefined })) });
+  const [chips, setChips] = useState<readonly CategoryChip[]>([]);
+  const categorySource = useCategorySource(products.loadCategories);
   const [started, setStarted] = useState(false);
   const { discardVersion } = useProductDraft();
   const setDirty = useProductNavigationGuard(
     values.name !== emptyProductForm.name || values.description !== emptyProductForm.description || values.sku !== emptyProductForm.sku ||
-    values.salePrice !== emptyProductForm.salePrice || values.purchasePrice !== emptyProductForm.purchasePrice || values.stock !== emptyProductForm.stock || values.hidden !== emptyProductForm.hidden || photos.unsaved || editor.dirty,
+    values.salePrice !== emptyProductForm.salePrice || values.purchasePrice !== emptyProductForm.purchasePrice || values.stock !== emptyProductForm.stock || values.hidden !== emptyProductForm.hidden || chips.length > 0 || photos.unsaved || editor.dirty,
   );
   const discardVersionRef = useRef(discardVersion);
   useEffect(() => {
@@ -56,6 +60,7 @@ export default function CreateProductScreen() {
     if (discardVersionRef.current === discardVersion) return;
     discardVersionRef.current = discardVersion;
     setValues(emptyProductForm);
+    setChips([]);
     photos.reset([]);
     setErrors({});
     setConflict(false);
@@ -80,6 +85,10 @@ export default function CreateProductScreen() {
   const setValue = (field: Exclude<keyof ProductFormValues, "hidden">, value: string) => {
     setValues((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined, form: undefined, ...(field === "salePrice" ? { volumePrices: undefined } : {}) }));
+  };
+  const setCategories = (next: readonly CategoryChip[]) => {
+    setChips(next);
+    setErrors((current) => ({ ...current, categories: undefined }));
   };
   const openVolumePrices = () => {
     router.push(volumePricesHref(undefined, { target: "base", salePrice: values.salePrice }));
@@ -124,6 +133,7 @@ export default function CreateProductScreen() {
       ...(values.description === "" ? {} : { description: values.description }),
       photos: photos.toSave(),
       hidden: values.hidden,
+      categories: chips,
       draft: next,
     });
     setSaving(false);
@@ -154,6 +164,9 @@ export default function CreateProductScreen() {
       draft={draft}
       errorCount={rowErrorCount(editor.errors)}
       photos={photos}
+      categories={chips}
+      setCategories={setCategories}
+      categorySource={categorySource}
       errors={errors}
       disabled={saving || conflict}
       onSave={() => void save()}
