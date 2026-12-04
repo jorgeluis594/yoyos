@@ -250,6 +250,16 @@ function deliveryChangeOf(draft: DeliveryDraft, base: ViewBase): DeliveryChange 
   return now.districtCode !== before.districtCode || now.rateId !== before.rateId || (draft.tab === "agency" && now.agencyId !== before.agencyId) ? "replace" : "amend";
 }
 
+/**
+ * True when saving would change something a boleta or factura contains: the products, or a delivery replacement (method, district, rate or agency, so the delivery charge).
+ * The customer and the recipient, address, reference and document do not: the receipt carries none of them, also when «Igual que el cliente» copies a customer edit into the recipient.
+ */
+export function changesReceipt(state: OrderViewState): boolean {
+  if (state.base === null) return false;
+  const edited = unsavedParts(state);
+  return edited.includes("items") || (edited.includes("delivery") && deliveryChangeOf(state.draft.delivery, state.base) === "replace");
+}
+
 function deliveryCharge(state: OrderViewState, currency: Currency): Money {
   const { delivery } = state.draft;
   const savedCharge = state.loaded?.order.deliveryCharge ?? zero(currency);

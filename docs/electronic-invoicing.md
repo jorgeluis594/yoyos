@@ -1,6 +1,6 @@
 # Electronic invoicing
 
-A company in Peru issues boletas and facturas from its orders through its own [Factpro](https://docs.factpro.la) account. Yoyos is not a PSE: each business issues with its own token, and Yoyos issues on nobody's behalf. Issuing, viewing and downloading are web only; mobile and checkout only learn that an order is frozen.
+A company in Peru issues boletas and facturas from its orders through its own [Factpro](https://docs.factpro.la) account. Yoyos is not a PSE: each business issues with its own token, and Yoyos issues on nobody's behalf. Issuing, viewing and downloading are web only; mobile reads the receipt state only for the cancel line and checkout never sees the receipt.
 
 Code: `apps/core/src/features/invoicing` (profile, series, receipts, Factpro adapter, checks). Orders owns `Order.receiptLock` ([Orders](orders.md#orders-with-a-receipt)). Contracts and schemas: `shared/contracts/orders.ts` (`receiptLock`), the Prisma schema and `features/invoicing/presentation/schemas.ts`.
 
@@ -79,7 +79,7 @@ The v3 documentation does not settle these. Each has a fallback that never creat
 | A10 | «Clientes Varios» is client document type `1`, number `00000000` | Document type `2` (DNI) with `00000000`, changed in the payload mapping only |
 | A11 | `/documentos` takes the document type from the series prefix and accepts a body without `tipo_documento` and `cliente.codigo_pais` | The mapping adds `tipo_documento` (`03` boleta, `01` factura) and `codigo_pais` `PE` |
 
-Manual check list: one real boleta and one real factura (A11, A1, A9 with 3 × S/ 29.90, A8, PDF download and stored XML, A10); Factpro's answers to a wrong token, a duplicated number, a `/consulta` for a number that does not exist, and `tipo_estado` of a boleta after 1 hour and 1 day (A4, A3, A2, A5); a factura without address (A6); the card and dialog at phone width; mobile freeze notes on a device.
+Manual check list: one real boleta and one real factura (A11, A1, A9 with 3 × S/ 29.90, A8, PDF download and stored XML, A10); Factpro's answers to a wrong token, a duplicated number, a `/consulta` for a number that does not exist, and `tipo_estado` of a boleta after 1 hour and 1 day (A4, A3, A2, A5); a factura without address (A6); the card and dialog at phone width; the mobile cancel line on a device.
 
 ## Fiscal profile
 
@@ -173,7 +173,7 @@ Transitions: Pendiente → Emitida | Rechazada | Sin confirmar; Sin confirmar �
 
 While an order has a live receipt, `Order.receiptLock` is `{ receiptId, status: "issued" | "in_doubt" }` (`in_doubt` covers «Pendiente» and «Sin confirmar»), written only by invoicing through the orders capability `setReceiptLock` under the order lock; it carries no type, series or buyer. Invoicing uses it for one live receipt per order and to refuse issuing while one is in doubt; orders does not refuse any edit because of it (founder decision of 2026-12-03, replacing the earlier freeze; see [Orders · Orders with a receipt](orders.md#orders-with-a-receipt)). A rejected receipt clears it; cancelling does not (the receipt stays live).
 
-Changing the products or the delivery of an order that already has a receipt does not change the receipt. The only reaction is on the web saved order: **Guardar cambios** asks first with a small dialog that names the document and says the receipt does not change ([Order view](order-view.md#what-can-change-when)). Voiding or correcting the receipt after such a change is not built yet.
+Changing the products or the delivery of an order that already has a receipt does not change the receipt. The only reaction is on the web saved order: **Guardar cambios** asks first, when the save changes the products or replaces the delivery (method, district, rate or agency), with a small dialog that names the document and says the receipt does not change; customer, recipient and address changes do not ask ([Order view](order-view.md#what-can-change-when)). Voiding or correcting the receipt after such a change is not built yet.
 
 Cancelling is allowed and does not void the receipt: it stays visible and downloadable on the cancelled order. Payments are their own process: approving, rejecting or voiding one never touches the receipt, even if the order stops being covered.
 
@@ -188,7 +188,7 @@ Cancelling is allowed and does not void the receipt: it stays visible and downlo
 - **«Pendiente»:** «Enviando la boleta a Factpro…», no actions.
 - **«Emitida»:** date, buyer, «Op. gravada · IGV · Total», **Descargar PDF**, **Descargar XML** and one SUNAT line: «SUNAT: aceptada» (with SUNAT's text when given), «SUNAT: por confirmar. Puedes enviarla al comprador; te avisaremos aquí si SUNAT la rechaza.» with **Comprobar ahora**, «SUNAT: por confirmar. Revísala en Factpro.» once checks stopped, or «SUNAT: anulada».
 - **«Rechazada»:** a plain reason with its remedy and below «Detalle de Factpro: <verbatim>» (omitted when the message is `null`): data refused («Factpro rechazó la boleta. Corrige los datos y emítela de nuevo.»), number used («Ese número ya se usó en Factpro. Sube el próximo número en Configurar facturación y emítela de nuevo.»), SUNAT rejected an issued one (alert «SUNAT rechazó la boleta B001-124 después de emitida. No es válida: avísale al comprador y emite una nueva.»), never registered. The text stays until a new attempt replaces it. Main action **Emitir de nuevo**, reopening the dialog with the previous type and buyer data (with the same confirmation when it applies).
-- **«Sin confirmar»:** «No sabemos si Factpro la emitió. Lo estamos comprobando; no la emitas en Factpro mientras tanto.» with **Comprobar ahora**; after checks stop, «Ya no lo comprobamos solos. Pulsa Comprobar ahora o revísala en Factpro. Mientras tanto, los productos del pedido siguen bloqueados.». A receipt in doubt is never shown as issued and issuing again is not offered.
+- **«Sin confirmar»:** «No sabemos si Factpro la emitió. Lo estamos comprobando; no la emitas en Factpro mientras tanto.» with **Comprobar ahora**; after checks stop, «Ya no lo comprobamos solos. Pulsa Comprobar ahora o revísala en Factpro.». A receipt in doubt is never shown as issued and issuing again is not offered.
 - **Cancelled order with a live receipt:** the card keeps it with downloads and adds «El pedido se canceló; esta boleta sigue vigente. Anúlala en Factpro si corresponde.».
 - **Refresh:** every 10 s while «Pendiente», «Sin confirmar» or SUNAT pending, and on opening; paused while the tab is hidden and run once when shown. A live receipt's refresh reads one indexed row, without the document, provider data or the order. Changes are announced: politely for «Emitida» and SUNAT acceptance, as an alert for «Rechazada».
 - If only the card cannot be read: «No pudimos cargar la boleta o factura.» with **Reintentar**, never «no tiene boleta ni factura».

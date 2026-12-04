@@ -26,7 +26,7 @@ import { useKeptPricing } from "@core/src/features/orders/presentation/use-kept-
 import { useCatalogSearch } from "@core/src/features/orders/presentation/use-catalog-search";
 import type { LeaveGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import {
-  clearCustomer, customerRequired, estimate, invalidFields, isEmptyDraft, screenLocks, setCustomer, unsavedParts,
+  changesReceipt, clearCustomer, customerRequired, estimate, invalidFields, isEmptyDraft, screenLocks, setCustomer, unsavedParts,
   type DeliveryDraft, type InvalidField, type OrderViewState,
 } from "@core/src/features/orders/presentation/order-view-state";
 
@@ -221,10 +221,9 @@ export function OrderView(props: OrderViewProps) {
   const setDelivery = (delivery: DeliveryDraft) => change({ ...state, draft: { ...draft, delivery } });
   const total = totals.success ? money(totals.data.total.amount, totals.data.total.currency) : "—";
   const hasProducts = draft.items.length > 0;
-  // Saving products or delivery of an order with a live boleta or factura asks first: the receipt does not change. A customer-only save does not ask.
-  const changesReceiptPart = edits.includes("items") || edits.includes("delivery");
+  // Saving something the receipt contains (products, a delivery replacement) on an order with a live boleta or factura asks first: the receipt does not change. Customer, recipient and address saves do not ask.
   const requestSave = () => {
-    if (!(saved && order?.receiptLock && changesReceiptPart)) { props.onSave(); return; }
+    if (!(saved && order?.receiptLock && changesReceipt(state))) { props.onSave(); return; }
     saveOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setConfirmingSave(true);
   };
@@ -337,7 +336,7 @@ export function OrderView(props: OrderViewProps) {
 
     <Dialog open={confirmingSave} onOpenChange={(open) => { if (!open) setConfirmingSave(false); }}>
       <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); const opener = saveOpener.current; saveOpener.current = null; if (opener?.isConnected) opener.focus(); }}>
-        <DialogHeader><DialogTitle>{confirmCopy.title}</DialogTitle><DialogDescription>{confirmCopy.body}</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{confirmCopy.lead}{confirmCopy.number && <>{"\u00a0"}<span className="whitespace-nowrap" data-testid="receipt-number">{confirmCopy.number}</span></>}</DialogTitle><DialogDescription>{confirmCopy.body}</DialogDescription></DialogHeader>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setConfirmingSave(false)}>{t("receiptLock.saveConfirm.back")}</Button>
           <Button type="button" onClick={() => { saveOpener.current = null; setConfirmingSave(false); props.onSave(); }}>{t("receiptLock.saveConfirm.confirm")}</Button>

@@ -14,11 +14,15 @@ export function receiptCancelText(t: TFunction, label: ReceiptLockLabel | null):
   return t(label?.status === "in_doubt" ? "receiptLock.cancelInDoubt" : "receiptLock.cancelIssued", { document: documentOf(t, label) });
 }
 
-/** The save confirmation of an order with a live receipt: what it says about the document, and that saving does not change it. */
-export function receiptSaveConfirmText(t: TFunction, label: ReceiptLockLabel | null): Readonly<{ title: string; body: string }> {
+/**
+ * The save confirmation of an order with a live receipt: what it says about the document, and that saving does not change it.
+ * The title comes in two parts so the view can keep the number on one line: `lead` and, when known, `number`.
+ */
+export function receiptSaveConfirmText(t: TFunction, label: ReceiptLockLabel | null): Readonly<{ lead: string; number: string | null; body: string }> {
   const type = label?.document ? t(`receiptLock.type.${label.document.type}`) : null;
   return {
-    title: t("receiptLock.saveConfirm.title", { document: documentOf(t, label) }),
+    lead: t("receiptLock.saveConfirm.title", { document: type ? t("receiptLock.saveConfirm.theType", { type }) : t("receiptLock.generic") }),
+    number: label?.document?.number ?? null,
     body: t("receiptLock.saveConfirm.body", { document: type ? t("receiptLock.saveConfirm.theType", { type }) : t("receiptLock.saveConfirm.theGeneric") }),
   };
 }

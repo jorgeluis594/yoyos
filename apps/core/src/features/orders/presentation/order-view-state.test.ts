@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { EditOrderResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 import {
-  applySaveResult, buildCreateRequest, buildEditRequest, clearCustomer, customerRequired, draftPaymentChecks, estimate, inDoubtOutcome, initialDraft, invalidFields, isEmptyDraft, lineWarnings,
+  applySaveResult, buildCreateRequest, changesReceipt, buildEditRequest, clearCustomer, customerRequired, draftPaymentChecks, estimate, inDoubtOutcome, initialDraft, invalidFields, isEmptyDraft, lineWarnings,
   lineUnitPrice, refreshFromLoader, screenLocks, setCustomer, unsavedParts, withPricing, type DeliveryDraft, type DraftLine, type LoadedOrder, type OrderViewState,
 } from "@core/src/features/orders/presentation/order-view-state";
 
@@ -582,5 +582,35 @@ describe("estimate with volume prices", () => {
     expect(estimated.success && estimated.data.subtotal).toEqual(pen(96));
     const nine = { ...line, quantityText: "9" };
     expect(lineUnitPrice(state, nine)).toEqual(pen(10));
+  });
+});
+
+describe("changesReceipt", () => {
+  test("is true for a product edit and for a delivery replacement: method, district, rate or agency", () => {
+    expect(changesReceipt(typeQuantity(savedState(), deadpoolM, "2"))).toBe(true);
+    expect(changesReceipt(withDelivery(savedState(), { tab: "store" }))).toBe(true);
+    expect(changesReceipt(withDelivery(savedState(), { fields: { districtCode: "150101" } }))).toBe(true);
+    expect(changesReceipt(withDelivery(savedState(), { fields: { rateId: otherRateId } }))).toBe(true);
+    expect(changesReceipt(withDelivery(savedState({ order: order1042({ delivery: null }) }), { tab: "home", fields: { districtCode: "150122", rateId, ratePrice: pen(10), address: "Av. Lima 1", name: "Ana", phone: "+51977909427" } }))).toBe(true);
+  });
+
+  test("is false without changes and for a new sale", () => {
+    expect(changesReceipt(savedState())).toBe(false);
+    expect(changesReceipt(initialDraft({ kind: "new", orderId, currency: "PEN" }))).toBe(false);
+  });
+
+  test("is false for a recipient, address, reference or document edit: the receipt carries none of them", () => {
+    expect(changesReceipt(withDelivery(savedState(), { fields: { name: "Ana" } }))).toBe(false);
+    expect(changesReceipt(withDelivery(savedState(), { fields: { address: "Jr. Cusco 10" } }))).toBe(false);
+    expect(changesReceipt(withDelivery(savedState(), { fields: { instructions: "Timbre roto" } }))).toBe(false);
+  });
+
+  test("is false for a customer edit, also when «Igual que el cliente» copies it into the recipient", () => {
+    const state = savedState();
+    expect(state.draft.delivery.sameAsCustomer).toBe(true);
+    const mirrored = setCustomer(state, { name: "Marta", phone: "+51999000111" });
+    expect(mirrored.draft.delivery.fields.name).toBe("Marta");
+    expect(unsavedParts(mirrored)).toContain("delivery");
+    expect(changesReceipt(mirrored)).toBe(false);
   });
 });

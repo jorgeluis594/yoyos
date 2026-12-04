@@ -7,7 +7,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import { OrderView, type OrderViewProps, type SavedViewProps } from "@core/src/features/orders/presentation/order-view";
-import { initialDraft, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
+import { initialDraft, setCustomer, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 import { deadpoolM, order1042, savedState, trajeL, trajeM } from "@core/src/features/orders/presentation/order-1042.fixture";
 import type { LeaveGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import { catalogPaymentOptions } from "@core/src/features/orders/presentation/payment-options";
@@ -471,9 +471,10 @@ describe("OrderView (save confirmation of an order with a receipt)", () => {
   const issued = (patch: Parameters<typeof order1042>[0] = {}) => savedState({ order: order1042({ receiptLock: { status: "issued" }, ...patch }) });
   const withReceiptLabel = { receiptLock: { status: "issued" as const, document: { type: "boleta" as const, number: "B001-124" } } };
   const editedItems = (state: OrderViewState) => typeQuantity(state, deadpoolM, "2");
-  const editedDelivery = (state: OrderViewState): OrderViewState => ({ ...state, draft: { ...state.draft, delivery: { ...state.draft.delivery, fields: { ...state.draft.delivery.fields, address: "Av. Nueva 99" } } } });
-  const editedCustomer = (state: OrderViewState): OrderViewState => ({ ...state, draft: { ...state.draft, customer: { name: "Ana Pérez", phone: "+51977909427" }, delivery: { ...state.draft.delivery, sameAsCustomer: false } } });
-  const dialogText = () => document.body.querySelector("[role=dialog]")?.textContent ?? "";
+  const replacedDelivery = (state: OrderViewState): OrderViewState => ({ ...state, draft: { ...state.draft, delivery: { ...state.draft.delivery, tab: "store" } } });
+  const editedAddress = (state: OrderViewState): OrderViewState => ({ ...state, draft: { ...state.draft, delivery: { ...state.draft.delivery, fields: { ...state.draft.delivery.fields, address: "Av. Nueva 99" } } } });
+  const editedRecipient = (state: OrderViewState): OrderViewState => ({ ...state, draft: { ...state.draft, delivery: { ...state.draft.delivery, sameAsCustomer: false, fields: { ...state.draft.delivery.fields, name: "Rosa" } } } });
+  const dialogText = () => (document.body.querySelector("[role=dialog]")?.textContent ?? "").replace(/\u00a0/g, " ");
 
   test("asks first when the products change, names the boleta, and sends nothing until the seller continues", async () => {
     const onSave = vi.fn();
@@ -488,9 +489,16 @@ describe("OrderView (save confirmation of an order with a receipt)", () => {
     expect(dialogText()).toBe("");
   });
 
-  test("asks first when only the delivery changes", async () => {
+  test("keeps the receipt number on one line in the title", async () => {
+    await mountSaved(editedItems(issued()), {}, withReceiptLabel);
+    await click(button("Guardar cambios"));
+    const number = document.body.querySelector("[role=dialog] [data-slot=dialog-title] .whitespace-nowrap");
+    expect(number?.textContent).toBe("B001-124");
+  });
+
+  test("asks first when the delivery is replaced: its method, district, rate or agency change the delivery charge", async () => {
     const onSave = vi.fn();
-    await mountSaved(editedDelivery(issued()), { onSave }, withReceiptLabel);
+    await mountSaved(replacedDelivery(issued()), { onSave }, withReceiptLabel);
     await click(button("Guardar cambios"));
     expect(dialogText()).toContain("Este pedido ya tiene la boleta B001-124");
     expect(onSave).not.toHaveBeenCalled();
@@ -529,15 +537,32 @@ describe("OrderView (save confirmation of an order with a receipt)", () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(save));
   });
 
-  test("does not ask without a live receipt, or when only the customer changes", async () => {
+  test("does not ask when only the address or the recipient changes: the receipt carries neither", async () => {
+    for (const edit of [editedAddress, editedRecipient]) {
+      const onSave = vi.fn();
+      await mountSaved(edit(issued()), { onSave }, withReceiptLabel);
+      await click(button("Guardar cambios"));
+      expect(dialogText()).toBe("");
+      expect(onSave).toHaveBeenCalledOnce();
+      act(() => root!.unmount());
+    }
+  });
+
+  test("does not ask when only the customer changes, also with «Igual que el cliente» copying it into the recipient", async () => {
     const onSave = vi.fn();
-    await mountSaved(editedItems(savedState()), { onSave });
+    const state = issued();
+    expect(state.draft.delivery.sameAsCustomer).toBe(true);
+    const mirrored = setCustomer(state, { name: "Marta", phone: "+51999000111" });
+    expect(mirrored.draft.delivery.fields.name).toBe("Marta");
+    await mountSaved(mirrored, { onSave }, withReceiptLabel);
     await click(button("Guardar cambios"));
     expect(dialogText()).toBe("");
     expect(onSave).toHaveBeenCalledOnce();
-    act(() => root!.unmount());
-    onSave.mockClear();
-    await mountSaved(editedCustomer(issued()), { onSave }, withReceiptLabel);
+  });
+
+  test("does not ask without a live receipt", async () => {
+    const onSave = vi.fn();
+    await mountSaved(editedItems(savedState()), { onSave });
     await click(button("Guardar cambios"));
     expect(dialogText()).toBe("");
     expect(onSave).toHaveBeenCalledOnce();

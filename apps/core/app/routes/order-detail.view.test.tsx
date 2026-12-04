@@ -190,7 +190,7 @@ describe("saved order route", () => {
     receipt: { id: "00000000-0000-4000-8000-000000000124", documentType, series: documentType === "boleta" ? "B001" : "F001", number: 124, status, issuedAt: status === "issued" ? "2026-11-30T15:15:00.000Z" : null,
       buyer: { kind: "anonymous" }, totals: { taxable: 75.42, igv: 13.58, total: 89 }, sunat: status === "issued" ? { kind: "accepted", description: null } : null, rejection: null, checksStopped: false } });
 
-  const dialogText = () => document.body.querySelector("[role=dialog]")?.textContent ?? "";
+  const dialogText = () => (document.body.querySelector("[role=dialog]")?.textContent ?? "").replace(/\u00a0/g, " ");
 
   test("saving products of an order with a boleta asks first, and Guardar de todos modos sends the save", async () => {
     current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: issuedCard() });
@@ -230,15 +230,14 @@ describe("saved order route", () => {
     expect(bodies).toHaveLength(1);
   });
 
-  test("a customer-only save of an order with a receipt does not ask", async () => {
-    const other = homeDelivery;
-    current = loaderData({ order: order1042({ receiptLock: { status: "issued" }, delivery: { ...other, recipient: { ...other.recipient, name: "María Quispe", phone: "+51988111222" } } }), receiptCard: issuedCard() });
+  test("a customer-only save of an order with a receipt does not ask, also when «Igual que el cliente» copies it into the recipient", async () => {
+    current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: issuedCard() });
     await mount();
     await type(container.querySelector<HTMLInputElement>("#customer-name")!, "Ana Pérez");
     await click(button("Guardar cambios"));
     await settle();
     expect(dialogText()).toBe("");
-    expect(bodies[0]).toMatchObject({ customer: { value: { name: "Ana Pérez" } } });
+    expect(bodies[0]).toMatchObject({ customer: { value: { name: "Ana Pérez" } }, delivery: { change: { kind: "amend" } } });
   });
 
   test("the confirmation names the document in doubt generically when its card could not be read", async () => {

@@ -39,9 +39,9 @@ describe("receipt lock label", () => {
 
   test("the save confirmation names the document, or says boleta o factura when the number is not known", () => {
     expect(receiptSaveConfirmText(t, receiptLockLabelOf({ status: "issued" }, attempt("issued")))).toEqual({
-      title: "Este pedido ya tiene la boleta B001-124", body: "Si guardas los cambios, la boleta no cambia." });
-    expect(receiptSaveConfirmText(t, receiptLockLabelOf({ status: "issued" }, attempt("issued", "factura")))).toMatchObject({ title: "Este pedido ya tiene la factura F001-124" });
+      lead: "Este pedido ya tiene la boleta", number: "B001-124", body: "Si guardas los cambios, la boleta no cambia." });
+    expect(receiptSaveConfirmText(t, receiptLockLabelOf({ status: "issued" }, attempt("issued", "factura")))).toMatchObject({ lead: "Este pedido ya tiene la factura", number: "F001-124" });
     expect(receiptSaveConfirmText(t, receiptLockLabelOf({ status: "in_doubt" }, null))).toEqual({
-      title: "Este pedido ya tiene boleta o factura", body: "Si guardas los cambios, la boleta o factura no cambia." });
+      lead: "Este pedido ya tiene boleta o factura", number: null, body: "Si guardas los cambios, la boleta o factura no cambia." });
   });
 });
