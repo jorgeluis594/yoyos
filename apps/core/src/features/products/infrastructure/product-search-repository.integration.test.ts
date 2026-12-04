@@ -9,6 +9,9 @@ import type { ProductId } from "@core/src/features/products/domain/product";
 import { deleteSeededProducts, seedProduct, type SeedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { assistantReadBudget, assistantSnapshot, type AssistantSnapshot } from "@core/src/features/products/infrastructure/assistant-read";
 import { findSkuOwner, readVocabulary, searchPage } from "@core/src/features/products/infrastructure/product-search-repository";
+import { readAssistantCategories, readAssistantCategoryCounts, readAssistantProductCategories } from "@core/src/features/products/infrastructure/assistant-categories";
+import { listCategoriesForAssistant } from "@core/src/features/products/application/list-categories-for-assistant";
+import type { ProductSearchPage } from "@core/src/features/products/application/search-for-assistant";
 import { readProductInSnapshot } from "@core/src/features/products/infrastructure/repository";
 import { searchForAssistant, type AssistantProductSearch } from "@core/src/features/products/application/search-for-assistant";
 import { findForAssistant } from "@core/src/features/products/application/find-for-assistant";
@@ -17,8 +20,8 @@ const store = randomUUID();
 const otherStore = randomUUID();
 const extraStores: string[] = [];
 
-const searchDeps = { snapshot: assistantSnapshot("search"), readVocabulary, searchPage };
-const findDeps = { snapshot: assistantSnapshot("detail"), findSkuOwner, readProduct: readProductInSnapshot };
+const searchDeps = { snapshot: assistantSnapshot("search"), readCategories: readAssistantCategories, readVocabulary, searchPage };
+const findDeps = { snapshot: assistantSnapshot("detail"), findSkuOwner, readProduct: readProductInSnapshot, readCategories: readAssistantProductCategories };
 
 const search = (companyId: string, input: Partial<AssistantProductSearch> = {}) =>
   withTenantIsolation(companyId, () => searchForAssistant({ sort: "recent", page: 1, ...input }, searchDeps));
@@ -37,9 +40,10 @@ const variant = (talla: string, color: string, salePrice: number, stock: number,
   ({ attributes: { Talla: talla, Color: color }, salePrice, stock, sku: sku ?? null, status });
 
 const names = (page: { items: readonly { name: string }[] }) => page.items.map((item) => item.name);
-const pageOf = async (companyId: string, input: Partial<AssistantProductSearch> = {}) => {
+const pageOf = async (companyId: string, input: Partial<AssistantProductSearch> = {}): Promise<ProductSearchPage> => {
   const found = await search(companyId, input);
   if (!found.success) throw new Error(`search failed: ${found.error.code}`);
+  if ("kind" in found.data) throw new Error("unexpected unknown category");
   return found.data;
 };
 
@@ -361,7 +365,7 @@ test("issues the measured number of statements, within maxStatements, for the wo
   try {
     const worst = { text: "cien", values: ["T1", "Color: C2"], priceFromCents: 1000, priceToCents: 3000, stock: "low" as const, inCatalog: true };
     const searched = await withTenantIsolation(id, () => searchForAssistant({ sort: "recent", page: 1, ...worst }, { ...searchDeps, snapshot: unlimitedSnapshot }));
-    expect(searched.success && searched.data.total).toBe(1);
+    expect(searched.success && "total" in searched.data && searched.data.total).toBe(1);
     // The storefront read of the composition joins the same snapshot with one more statement.
     const storefront = 1;
     const searchCount = statements.length + storefront;
@@ -377,4 +381,107 @@ test("issues the measured number of statements, within maxStatements, for the wo
   } finally {
     spy.mockRestore();
   }
+});
+
+/** Counts the statements of `work` the way the worst-case test does: no transaction control, plus the storefront read the composition adds. */
+async function statementsOf(work: () => Promise<unknown>) {
+  const pg = await import("pg");
+  const original = pg.Client.prototype.query;
+  const statements: string[] = [];
+  const spy = vi.spyOn(pg.Client.prototype, "query").mockImplementation(function (this: unknown, ...args: unknown[]) {
+    const first = args[0];
+    const text = typeof first === "string" ? first : (first as { text?: string } | undefined)?.text ?? "";
+    if (!/^\s*(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|SET TRANSACTION)/i.test(text)) statements.push(text);
+    return (original as (...rest: unknown[]) => unknown).apply(this, args);
+  } as never);
+  try {
+    await work();
+  } finally {
+    spy.mockRestore();
+  }
+  return statements;
+}
+
+async function categorizedStore() {
+  const id = await newStore();
+  const tallas = Array.from({ length: 10 }, (_, index) => `T${index}`);
+  const colores = Array.from({ length: 10 }, (_, index) => `C${index}`);
+  const big = await seed(id, { name: "Cien variantes", variants: tallas.flatMap((talla) => colores.map((color) => variant(talla, color, 20, 2, `big-${talla}-${color}`))) });
+  const categoryIds = [randomUUID(), randomUUID()];
+  await withTenantIsolation(id, async () => {
+    await prisma.productCategory.createMany({ data: [{ id: categoryIds[0]!, name: "Polos", normalizedName: "polos" }, { id: categoryIds[1]!, name: "Liquidación", normalizedName: "liquidacion" }] });
+    await prisma.productCategoryAssignment.createMany({ data: categoryIds.map((categoryId, position) => ({ productId: big.productId, categoryId, position })) });
+  });
+  return { id, big };
+}
+
+test("issues the measured statements for a search with categoria, ver_producto by id and by SKU of a 100-variant product and ver_categorias, all within maxStatements", async () => {
+  const { id, big } = await categorizedStore();
+  const storefront = 1;
+  const worst = { text: "cien", values: ["T1", "Color: C2"], priceFromCents: 1000, priceToCents: 3000, stock: "low" as const, inCatalog: true };
+
+  const withCategory = await statementsOf(() => withTenantIsolation(id, () => searchForAssistant({ sort: "recent", page: 1, category: "polos", ...worst }, { ...searchDeps, snapshot: unlimitedSnapshot })));
+  expect(withCategory.length + storefront).toBe(8);
+
+  const unknown = await statementsOf(() => withTenantIsolation(id, () => searchForAssistant({ sort: "recent", page: 1, category: "poleras", ...worst }, { ...searchDeps, snapshot: unlimitedSnapshot })));
+  expect(unknown.length + storefront).toBeLessThan(7);
+
+  const byId = await statementsOf(() => withTenantIsolation(id, () => findForAssistant({ by: "id", id: big.productId as ProductId }, { ...findDeps, snapshot: unlimitedSnapshot })));
+  expect(byId.length + storefront).toBe(assistantReadBudget.maxStatements);
+
+  const bySku = await statementsOf(() => withTenantIsolation(id, () => findForAssistant({ by: "sku", sku: "BIG-T9-C9" }, { ...findDeps, snapshot: unlimitedSnapshot })));
+  expect(bySku.length + storefront).toBe(assistantReadBudget.maxStatements);
+
+  const listed = await statementsOf(() => withTenantIsolation(id, () => unlimitedSnapshot(() => listCategoriesForAssistant({ currency: "PEN" }, { readCategories: readAssistantCategoryCounts }))));
+  expect(listed.length + storefront).toBeLessThan(7);
+  expect(assistantReadBudget.maxStatements).toBe(12);
+});
+
+test("buscar_productos puts category names only in the summaries statement", async () => {
+  const { id } = await categorizedStore();
+  const statements = await statementsOf(() => withTenantIsolation(id, () => searchForAssistant({ sort: "recent", page: 1, category: "polos", stock: "in_stock" }, { ...searchDeps, snapshot: unlimitedSnapshot })));
+  const withNames = statements.filter((text) => /SELECT c\.name FROM "ProductCategoryAssignment"/.test(text));
+  expect(withNames).toHaveLength(1);
+  expect(withNames[0]).toContain('GROUP BY p.id');
+  const pageStatement = statements.find((text) => text.includes("WITH matching AS"))!;
+  expect(pageStatement).not.toContain("c.name");
+  expect(pageStatement).toContain('"ProductCategoryAssignment" ca');
+});
+
+test("lists the categories of a found product and of a search item in assignment order, and counts the catalog with the store currency", async () => {
+  const { id, big } = await categorizedStore();
+  const found = await withTenantIsolation(id, () => findForAssistant({ by: "sku", sku: "big-t0-c0" }, findDeps));
+  expect(found.success && found.data?.categories).toEqual(["Polos", "Liquidación"]);
+  const byId = await withTenantIsolation(id, () => findForAssistant({ by: "id", id: big.productId as ProductId }, findDeps));
+  expect(byId.success && byId.data?.categories).toEqual(["Polos", "Liquidación"]);
+  const page = await pageOf(id, { category: "LIQUIDACIÓN" });
+  expect(page.items.map((item) => [item.name, item.categories])).toEqual([["Cien variantes", ["Polos", "Liquidación"]]]);
+  const counts = await withTenantIsolation(id, () => listCategoriesForAssistant({ currency: "PEN" }, { readCategories: readAssistantCategoryCounts }));
+  expect(counts).toEqual(ok([{ name: "Liquidación", productCount: 1, catalogCount: 1 }, { name: "Polos", productCount: 1, catalogCount: 1 }]));
+  const otherCurrency = await withTenantIsolation(id, () => listCategoriesForAssistant({ currency: "USD" }, { readCategories: readAssistantCategoryCounts }));
+  expect(otherCurrency).toEqual(ok([{ name: "Liquidación", productCount: 1, catalogCount: 0 }, { name: "Polos", productCount: 1, catalogCount: 0 }]));
+});
+
+test("a failed category read answers the persistence failure, never an empty page", async () => {
+  const { id } = await categorizedStore();
+  const error = vi.spyOn(log, "error").mockImplementation(() => undefined);
+  const original = prisma.$queryRaw.bind(prisma) as (...args: unknown[]) => unknown;
+  const spy = vi.spyOn(prisma, "$queryRaw").mockImplementation(((...args: unknown[]) => {
+    const first = args[0] as { sql?: string; strings?: string[] } | undefined;
+    const text = Array.isArray(first) ? first.join("") : first?.sql ?? "";
+    if (text.includes('FROM "ProductCategory" WHERE')) return Promise.reject(new Prisma.PrismaClientKnownRequestError("boom", { code: "P2010", clientVersion: "test" }));
+    return original(...args);
+  }) as never);
+  try {
+    expect(await withTenantIsolation(id, () => searchForAssistant({ sort: "recent", page: 1, category: "polos" }, searchDeps))).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
+  } finally {
+    spy.mockRestore();
+    error.mockRestore();
+  }
+});
+
+test("another store's categories never match: «polos» in a store without categories is unknown", async () => {
+  await categorizedStore();
+  const found = await search(store, { category: "polos" });
+  expect(found).toEqual(ok({ kind: "unknown_category", categories: [] }));
 });

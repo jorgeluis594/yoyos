@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
-  appliedFiltersLine, catalogLine, combinationOf, emptySearchMessage, moreProductsLine, stockLine, toAssistantProduct, toAssistantProductSummary, vocabularyMessage,
+  appliedFiltersLine, catalogLine, categoryLine, combinationOf, emptySearchMessage, moreProductsLine, noCategoriesMessage, stockLine, toAssistantProduct, toAssistantProductSummary,
+  unknownCategoryMessage, vocabularyMessage,
   type ProjectableActive, type ProjectableProduct, type ProjectableProductSummary, type ProjectableStorefront, type ProjectableVariantLine,
 } from "@core/src/features/assistants/domain/product-projection";
 import { display } from "@core/src/features/assistants/presentation/display";
@@ -16,11 +17,11 @@ const some = (overrides: Partial<Extract<ProjectableActive, { kind: "some" }>> =
 const none: ProjectableActive = { kind: "none", sku: { kind: "single", sku: null } };
 const line = (overrides: Partial<ProjectableVariantLine> = {}): ProjectableVariantLine => ({ values: ["M", "Azul"], sku: "POL-M-AZ", salePrice: pen(39.9), stock: 2, level: "low", ...overrides });
 const summary = (overrides: Partial<ProjectableProductSummary> = {}): ProjectableProductSummary => ({
-  id, name: "Polo básico", hidden: false, variantCount: 6, inactiveCount: 1, active: some(), customerLink: "https://rosa.yoyos.lat/productos/x", matching: null, ...overrides,
+  id, name: "Polo básico", hidden: false, variantCount: 6, inactiveCount: 1, active: some(), customerLink: "https://rosa.yoyos.lat/productos/x", matching: null, categories: [], ...overrides,
 });
 const product = (overrides: Partial<ProjectableProduct> = {}): ProjectableProduct => ({
   id, name: "Polo básico", hidden: false, description: "Algodón pima", options: [{ name: "Talla", values: ["M", "L"] }, { name: "Color", values: ["Azul", "Rojo"] }], active: some(),
-  customerLink: null, variants: [{ ...line(), purchasePrice: pen(20), isActive: true, searched: false }], ...overrides,
+  customerLink: null, categories: [], variants: [{ ...line(), purchasePrice: pen(20), isActive: true, searched: false }], ...overrides,
 });
 
 describe("stock line", () => {
@@ -198,5 +199,31 @@ describe("catalog line and empty answers", () => {
   test("answers «Tu tienda todavía no tiene productos.» for a store without products and a generic line when no filter was applied", () => {
     expect(emptySearchMessage({ text: "polo" }, "PEN", false, display)).toBe("Tu tienda todavía no tiene productos.");
     expect(emptySearchMessage({}, "PEN", true, display)).toBe("No hay productos con esos filtros.");
+  });
+});
+
+describe("categories", () => {
+  test("a search item and the detail list the categories in order, the main one first, and leave the field out without categories", () => {
+    expect(toAssistantProductSummary(summary({ categories: ["Polos", "Liquidación"] }), context)).toMatchObject({ categorias: "Categorías: Polos, Liquidación" });
+    expect(toAssistantProduct(product({ categories: ["Polos", "Liquidación"] }), published, context)).toMatchObject({ categorias: "Categorías: Polos, Liquidación" });
+    expect(toAssistantProductSummary(summary(), context)).not.toHaveProperty("categorias");
+    expect(toAssistantProduct(product(), published, context)).not.toHaveProperty("categorias");
+  });
+
+  test("an empty answer repeats the category among the applied filters", () => {
+    expect(appliedFiltersLine({ category: "polos", stock: "low" }, "PEN", display)).toBe("categoría Polos, stock bajo");
+    expect(emptySearchMessage({ text: "azul", category: "Polos", stock: "low" }, "PEN", true, display)).toBe('No hay productos con esos filtros: texto "azul", categoría Polos, stock bajo.');
+  });
+
+  test('an unknown category answers the store\'s categories, or that it has none', () => {
+    expect(unknownCategoryMessage("Poleras", ["Casacas", "Gorras", "Polos"])).toBe('Tu tienda no tiene la categoría "Poleras". Categorías de tu tienda: Casacas, Gorras, Polos.');
+    expect(unknownCategoryMessage("Poleras", [])).toBe("Tu tienda todavía no tiene categorías. Busca con texto.");
+  });
+
+  test("lists a category with its product and catalog counts, in singular too", () => {
+    expect(categoryLine({ name: "Polos", productCount: 14, catalogCount: 12 })).toBe("Polos: 14 productos, 12 en el catálogo");
+    expect(categoryLine({ name: "Gorras", productCount: 1, catalogCount: 1 })).toBe("Gorras: 1 producto, 1 en el catálogo");
+    expect(categoryLine({ name: "Vacía", productCount: 0, catalogCount: 0 })).toBe("Vacía: 0 productos, 0 en el catálogo");
+    expect(noCategoriesMessage).toBe("Tu tienda todavía no tiene categorías.");
   });
 });

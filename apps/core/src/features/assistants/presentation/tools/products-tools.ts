@@ -6,15 +6,16 @@ import type { RegisteredTool, ToolRun, ToolRunError } from "@core/src/features/a
 import type { ToolModule } from "@core/src/features/assistants/presentation/tool-module";
 import { maxCombination, maxProductName, type Display } from "@core/src/features/assistants/domain/order-projection";
 import {
-  catalogLine, emptySearchMessage, maxDescription, maxSearchSku, moreProductsLine, toAssistantProduct, toAssistantProductSummary, vocabularyMessage,
-  type AssistantProduct, type AssistantProductSummary, type InCatalogLine, type AssistantVariantMatch, type ProductProjectionContext, type ProjectableProduct, type ProjectableProductSummary, type ProjectableStorefront,
+  catalogLine, categoryLine, emptySearchMessage, maxDescription, maxSearchSku, moreProductsLine, noCategoriesMessage, toAssistantProduct, toAssistantProductSummary,
+  unknownCategoryMessage, vocabularyMessage,
+  type AssistantProduct, type AssistantProductSummary, type InCatalogLine, type AssistantVariantMatch, type ProductProjectionContext, type ProjectableCategory, type ProjectableProduct, type ProjectableProductSummary, type ProjectableStorefront,
   type ProjectableValueRejection,
 } from "@core/src/features/assistants/domain/product-projection";
 import { page, unknownField } from "@core/src/features/assistants/presentation/tools/input-fields";
 import { display as defaultDisplay } from "@core/src/features/assistants/presentation/display";
 import {
   noProductMessage, pageOutOfRangeMessage, productReadFailureMessage, productToolsInstructions, reversedPriceMessage, searchProductsDescription,
-  viewProductDescription,
+  viewCategoriesDescription, viewProductDescription,
 } from "@core/src/features/assistants/presentation/tools/products-texts";
 
 type Failure = ToolRunError;
@@ -23,6 +24,7 @@ type Read<T> = Promise<Result<T, Failure>>;
 /** The plain request a search sends to the products feature, which parses it inside its own use case. */
 export type ProductSearchRequest = Readonly<{
   text?: string;                                  // trimmed, 1..120 characters
+  category?: string;                              // trimmed, 1..40 characters: a name the products feature resolves against the store's categories
   values?: readonly [string, ...string[]];        // raw «Azul» or «Color: Azul», at most 3, each trimmed
   priceFromCents?: number; priceToCents?: number; // safe non-negative integers, validated to two decimals by the input schema
   stock?: "in_stock" | "low" | "sold_out";
@@ -33,7 +35,8 @@ export type ProductSearchRequest = Readonly<{
 export type ProductSearchAnswer = Readonly<{ storefront: ProjectableStorefront }> & (
   | Readonly<{ kind: "page"; items: readonly ProjectableProductSummary[]; page: number; total: number; storeHasProducts: boolean }>
   | Readonly<{ kind: "price_range_reversed" }>
-  | Readonly<{ kind: "value_rejected"; rejection: ProjectableValueRejection }>);
+  | Readonly<{ kind: "value_rejected"; rejection: ProjectableValueRejection }>
+  | Readonly<{ kind: "unknown_category"; categories: readonly string[] }>);
 export type ProductReferenceRequest = Readonly<{ by: "id"; id: string }> | Readonly<{ by: "sku"; sku: string }>;
 
 /** What the product tools need of products and catalog; `src/composition/assistant-product-capabilities.ts` wires the composed operations. Refusals come back as tool errors. */
@@ -41,9 +44,11 @@ export type ProductToolsDependencies = Readonly<{
   appLink: (productId: string) => string;                                       // `${authIssuer}/products/<id>`
   search: (request: ProductSearchRequest, access: AssistantAccess) => Read<ProductSearchAnswer>;
   find: (reference: ProductReferenceRequest, access: AssistantAccess) => Read<Readonly<{ storefront: ProjectableStorefront; product: ProjectableProduct | null }>>;
+  listCategories: (access: AssistantAccess) => Read<Readonly<{ storefront: ProjectableStorefront; categories: readonly ProjectableCategory[] }>>;   // A–Z
 }>;
 
 const maxNameLength = 30;
+const maxCategoryName = 40;
 const maxAmount = 999_999_999.99;
 const valueEntry = z.string({ error: "valores debe ser una lista de textos, por ejemplo [\"Azul\", \"Talla: M\"]." }).trim().min(1, "Cada entrada de valores necesita un texto.")
   .refine((entry) => {
@@ -57,6 +62,8 @@ const amount = (field: string) => z.number({ error: `${field} debe ser un monto,
 
 const searchInput = z.strictObject({
   texto: z.string({ error: "texto debe ser un texto." }).trim().max(120, "texto admite como máximo 120 caracteres.").optional(),
+  categoria: z.string({ error: "categoria debe ser un texto." }).trim().min(1, "categoria no puede estar vacío.")
+    .max(maxCategoryName, `categoria admite como máximo ${maxCategoryName} caracteres.`).optional(),
   valores: z.array(valueEntry, { error: "valores debe ser una lista de textos, por ejemplo [\"Azul\", \"Talla: M\"]." })
     .min(1, "valores necesita al menos una entrada; quítalo si no filtras por valores.")
     .max(3, "valores admite como máximo 3 entradas. Envía los valores más específicos y filtra el resto al responder.").optional(),
@@ -81,17 +88,19 @@ const inCatalog = z.enum([
 ]) satisfies z.ZodType<InCatalogLine>;
 const matchSchema = z.strictObject({ combinacion: text, sku: text, precio: text, stock: z.number(), nivel: level.optional() });
 const summarySchema = z.strictObject({
-  id: text, nombre: text, sku: text, precio: text, stock: text.optional(), en_catalogo: inCatalog, variantes: text, enlace: text, enlace_cliente: text.optional(),
+  id: text, nombre: text, sku: text, precio: text, stock: text.optional(), en_catalogo: inCatalog, variantes: text, categorias: text.optional(), enlace: text, enlace_cliente: text.optional(),
   variantes_coincidentes: z.array(matchSchema).readonly().optional(), mas_variantes: text.optional(),
 }) satisfies z.ZodType<AssistantProductSummary>;
 const searchOutput = z.strictObject({ catalogo: text, pagina: z.number(), total: z.number(), hay_mas: text.optional(), mensaje: text.optional(), productos: z.array(summarySchema).readonly() });
 const productOutput = z.strictObject({
   catalogo: text, id: text, nombre: text, descripcion: text.optional(), opciones: z.array(z.strictObject({ nombre: text, valores: z.array(text).readonly() })).readonly(),
-  en_catalogo: inCatalog, stock: text.optional(), enlace: text, enlace_cliente: text.optional(),
+  en_catalogo: inCatalog, stock: text.optional(), categorias: text.optional(), enlace: text, enlace_cliente: text.optional(),
   variantes: z.array(z.strictObject({
     combinacion: text, sku: text, precio: text, precio_compra: text, stock: z.number(), nivel: level.optional(), estado: z.enum(["Activa", "Desactivada"]), buscada_por_sku: z.literal(true).optional(),
   })).readonly(),
 }) satisfies z.ZodType<AssistantProduct>;
+
+const categoriesOutput = z.strictObject({ catalogo: text, mensaje: text.optional(), categorias: z.array(text).readonly() });
 
 const invalid = (message: string): Failure => ({ code: "INVALID_INPUT", message });
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -103,6 +112,7 @@ function requestOf(input: SearchInput): ProductSearchRequest {
   const [first, ...rest] = input.valores ?? [];
   return {
     ...input.texto ? { text: input.texto } : {},
+    ...input.categoria === undefined ? {} : { category: input.categoria },
     ...first === undefined ? {} : { values: [first, ...rest] as const },
     ...input.precio_desde === undefined ? {} : { priceFromCents: Math.round(input.precio_desde * 100) },
     ...input.precio_hasta === undefined ? {} : { priceToCents: Math.round(input.precio_hasta * 100) },
@@ -132,6 +142,7 @@ export function createProductToolsModule(deps: ProductToolsDependencies, options
           return err(invalid(reversedPriceMessage(money(request.priceToCents), money(request.priceFromCents))));
         }
         case "value_rejected": return err(invalid(vocabularyMessage(answer.data.rejection)));
+        case "unknown_category": return err(invalid(unknownCategoryMessage(request.category ?? "", answer.data.categories)));
         case "page": {
           const { items, page: current, total, storeHasProducts } = answer.data;
           const frame = { catalogo: catalogLine(storefront), pagina: current, total };
@@ -166,18 +177,34 @@ export function createProductToolsModule(deps: ProductToolsDependencies, options
     },
   };
 
-  return { scopes: ["products:read"], access: "read", instructions: productToolsInstructions, readFailureMessage: productReadFailureMessage, tools: [searchProducts, viewProduct] };
+  const viewCategories: RegisteredTool<Record<string, never>, z.output<typeof categoriesOutput>> = {
+    name: "ver_categorias", title: "Ver categorías", description: viewCategoriesDescription, inputSchema: z.strictObject({}, unknownField), outputSchema: categoriesOutput,
+    sampleOutputs: [sampleCategoriesOutput()],
+    async run(_input, access) {
+      const answer = await deps.listCategories(access);
+      if (!answer.success) return answer;
+      const { storefront, categories } = answer.data;
+      const frame = { catalogo: catalogLine(storefront) };
+      if (categories.length === 0) return ok({ output: { ...frame, mensaje: noCategoriesMessage, categorias: [] }, empty: true });
+      return ok({ output: { ...frame, categorias: categories.map(categoryLine) }, empty: false });
+    },
+  };
+
+  return { scopes: ["products:read"], access: "read", instructions: productToolsInstructions, readFailureMessage: productReadFailureMessage, tools: [searchProducts, viewProduct, viewCategories] };
 }
 
 // Sample outputs for the static validator: maximum-length ASCII texts, so the 24 KB budget is checked on realistic worst cases.
 const long = (length: number, seed = "x") => seed.repeat(length).slice(0, length);
 const uuidSample = "0123abcd-0000-4000-8000-000000000000";
+// The ten categories of 40 characters that are the most a product holds. A page of 20 products with 3 matching variants each already fills the 24 KB budget, so that page
+// sample carries none: a product with categories can push such a page over it, and the answer is then sent complete, as with any larger answer.
+const sampleCategories = `Categorías: ${Array.from({ length: 10 }, (_, index) => long(maxCategoryName, `Cat${index} `)).join(", ")}`;
 const storeLink = "https://tienda-con-un-nombre-largo.yoyos.lat";
 
 function sampleSummary(withMatches: boolean): AssistantProductSummary {
   return {
     id: uuidSample, nombre: long(maxProductName, "Polo "), sku: long(maxSearchSku, "SKU"), precio: "Desde S/ 99,999,999.00", stock: "Stock: 99999 · 99 agotadas, 99 con stock bajo",
-    en_catalogo: "En el catálogo", variantes: "100 variantes, 99 desactivadas", enlace: `https://app.yoyos.lat/products/${uuidSample}`, enlace_cliente: `${storeLink}/productos/${uuidSample}`,
+    en_catalogo: "En el catálogo", variantes: "100 variantes, 99 desactivadas", ...withMatches ? {} : { categorias: sampleCategories }, enlace: `https://app.yoyos.lat/products/${uuidSample}`, enlace_cliente: `${storeLink}/productos/${uuidSample}`,
     ...withMatches ? { variantes_coincidentes: Array.from({ length: 3 }, (): AssistantVariantMatch => ({
       combinacion: long(maxCombination, "M / Azul "), sku: long(maxSearchSku, "SKU"), precio: "S/ 99,999,999.00", stock: 99999, nivel: "Stock bajo",
     })), mas_variantes: "y 97 variantes más: usa Ver producto" } : {},
@@ -194,10 +221,14 @@ function sampleProductOutput(variantCount: number): z.output<typeof productOutpu
     catalogo: `Tu catálogo está publicado en ${storeLink}/.`, id: uuidSample, nombre: long(maxProductName, "Polo "),
     descripcion: `${long(maxDescription, "Algodón pima ")}… (la descripción continúa en Yoyos)`,
     opciones: ["Talla", "Color", "Material"].map((name) => ({ nombre: long(maxNameLength, name), valores: Array.from({ length: 10 }, (_, index) => long(maxNameLength - 2, `${index}v`)) })),
-    en_catalogo: "En el catálogo", stock: "Stock: 99999 · 99 agotadas, 99 con stock bajo", enlace: `https://app.yoyos.lat/products/${uuidSample}`, enlace_cliente: `${storeLink}/productos/${uuidSample}`,
+    en_catalogo: "En el catálogo", stock: "Stock: 99999 · 99 agotadas, 99 con stock bajo", categorias: sampleCategories, enlace: `https://app.yoyos.lat/products/${uuidSample}`, enlace_cliente: `${storeLink}/productos/${uuidSample}`,
     variantes: Array.from({ length: variantCount }, (_, index) => ({
       combinacion: long(maxCombination, "M / Azul "), sku: long(100, `SKU${index}`), precio: "S/ 99,999,999.00", precio_compra: "S/ 99,999,999.00", stock: 99999, nivel: "Stock bajo" as const,
       estado: "Desactivada" as const, buscada_por_sku: true as const,
     })),
   };
+}
+function sampleCategoriesOutput(): z.output<typeof categoriesOutput> {
+  // The company limit is 100 categories.
+  return { catalogo: `Tu catálogo está publicado en ${storeLink}/.`, categorias: Array.from({ length: 100 }, (_, index) => categoryLine({ name: long(maxCategoryName, `Cat${index} `), productCount: 99999, catalogCount: 99999 })) };
 }

@@ -18,7 +18,7 @@ const published: StorefrontState = { currency: "PEN", catalog: { kind: "publishe
 const readFailure = { code: "PERSISTENCE_UNAVAILABLE", message: "down" } as const;
 
 const summary = (overrides: Partial<SearchedProduct> = {}): SearchedProduct => ({
-  id: productId, name: "Polo básico", hidden: false, currency: "PEN", variantCount: 2, inactiveCount: 0, matching: null,
+  id: productId, name: "Polo básico", hidden: false, currency: "PEN", variantCount: 2, inactiveCount: 0, matching: null, categories: ["Polos", "Liquidación"],
   active: { kind: "some", count: 2, minSalePrice: { amount: 39.9, currency: "PEN" }, hasDifferentPrices: true, totalStock: 12, soldOut: 0, low: 1, onlyLevel: null, sku: { kind: "several" } },
   ...overrides,
 });
@@ -35,7 +35,8 @@ function ports(overrides: Partial<ProductCapabilityPorts> = {}): ProductCapabili
     snapshot: async (work) => work(),
     describe: async () => ok(published),
     search: async () => ok({ items: [summary()], page: 1, total: 1, storeHasProducts: true }),
-    find: async () => ok({ product: product(), searchedVariantId: null }),
+    find: async () => ok({ product: product(), searchedVariantId: null, categories: ["Polos"] }),
+    listCategories: async () => ok([{ name: "Polos", productCount: 14, catalogCount: 12 }]),
     storeUrl: (subdomain, path = "/") => `https://${subdomain}.yoyos.lat${path}`,
     appLink: (id) => `https://app.yoyos.lat/products/${id}`,
     slotWaitMs: 300, slots: 3,
@@ -72,7 +73,7 @@ describe("assistant product capabilities", () => {
 
   test("marks the variant found by SKU and keeps the saved order", async () => {
     const found = product({ variants: [variant("v1", 2, "active", "POL-M"), variant("v2", 0, "inactive")] });
-    const deps = createProductToolsDependencies(ports({ find: async () => ok({ product: found, searchedVariantId: "v2" as VariantId }) }));
+    const deps = createProductToolsDependencies(ports({ find: async () => ok({ product: found, searchedVariantId: "v2" as VariantId, categories: [] }) }));
     const answer = await deps.find({ by: "sku", sku: "x" }, access);
     expect(answer.success && answer.data.product?.variants.map(({ searched, isActive, level }) => [searched, isActive, level])).toEqual([[false, true, "low"], [true, false, "sold_out"]]);
   });
@@ -125,5 +126,52 @@ describe("assistant product capabilities", () => {
     const deps = createProductToolsDependencies(ports({ search: async () => err(readFailure), slots: 1, slotWaitMs: 1 }));
     for (let call = 0; call < 3; call++) await deps.search({ sort: "recent", page: 1 }, access);
     expect((vi.mocked(log.error).mock.calls).length).toBe(3);
+  });
+
+  test("carries the categories of a search item and of the product, main first", async () => {
+    const deps = createProductToolsDependencies(ports());
+    const searched = await deps.search({ sort: "recent", page: 1 }, access);
+    expect(searched.success && searched.data.kind === "page" && searched.data.items[0]?.categories).toEqual(["Polos", "Liquidación"]);
+    const found = await deps.find({ by: "id", id: productId }, access);
+    expect(found.success && found.data.product?.categories).toEqual(["Polos"]);
+  });
+
+  test("answers an unknown category with the store's names", async () => {
+    const deps = createProductToolsDependencies(ports({ search: async () => ok({ kind: "unknown_category", categories: ["Casacas", "Polos"] }) }));
+    const answer = await deps.search({ category: "poleras", sort: "recent", page: 1 }, access);
+    expect(answer).toEqual(ok({ storefront: { currency: "PEN", catalog: { kind: "published", storeLink: "https://rosa.yoyos.lat/" } }, kind: "unknown_category", categories: ["Casacas", "Polos"] }));
+  });
+
+  test("ver_categorias reads the counts in the store currency inside a «categories» snapshot", async () => {
+    const operations: string[] = [];
+    const listCategories = vi.fn(async () => ok([{ name: "Polos", productCount: 14, catalogCount: 12 }]));
+    const deps = createProductToolsDependencies(ports({ listCategories, snapshot: async (work, operation) => { operations.push(operation); return work(); } }));
+    const answer = await deps.listCategories(access);
+    expect(listCategories).toHaveBeenCalledWith("PEN");
+    expect(operations).toEqual(["categories"]);
+    expect(answer).toEqual(ok({ storefront: { currency: "PEN", catalog: { kind: "published", storeLink: "https://rosa.yoyos.lat/" } }, categories: [{ name: "Polos", productCount: 14, catalogCount: 12 }] }));
+  });
+
+  test("a failed category read answers the products reading-failure text in ver_categorias and logs it once", async () => {
+    const error = vi.spyOn(log, "error").mockReturnValue(undefined as never);
+    const deps = createProductToolsDependencies(ports({ listCategories: async () => err(readFailure) }));
+    const answer = await deps.listCategories(access);
+    expect(!answer.success && answer.error).toEqual({ code: "FAILURE", message: expect.stringContaining("No pudimos leer tus productos") });
+    expect(error).toHaveBeenCalledWith({ event: "assistant_tool_failed", companyId: access.companyId, connectionId: access.connectionId, tool: "ver_categorias", errorCode: "PERSISTENCE_UNAVAILABLE" }, "assistant_tool_failed");
+  });
+
+  test("ver_categorias waits for a read slot and answers the reading-failure text when none frees up", async () => {
+    const warn = vi.spyOn(log, "warn").mockReturnValue(undefined as never);
+    const deps = createProductToolsDependencies(ports({ slots: 0, slotWaitMs: 1 }));
+    const answer = await deps.listCategories(access);
+    expect(!answer.success && answer.error).toEqual({ code: "FAILURE", message: expect.stringContaining("No pudimos leer tus productos") });
+    expect(warn).toHaveBeenCalledWith(expect.objectContaining({ event: "assistant_product_reads_busy", tool: "ver_categorias" }), "assistant_product_reads_busy");
+  });
+
+  test("a failed category lookup in a search answers the reading-failure text", async () => {
+    vi.spyOn(log, "error").mockReturnValue(undefined as never);
+    const deps = createProductToolsDependencies(ports({ search: async () => err(readFailure) }));
+    const answer = await deps.search({ category: "polos", sort: "recent", page: 1 }, access);
+    expect(!answer.success && answer.error).toEqual({ code: "FAILURE", message: expect.stringContaining("No pudimos leer tus productos") });
   });
 });

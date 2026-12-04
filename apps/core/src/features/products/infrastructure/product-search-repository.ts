@@ -13,7 +13,7 @@ import { productMatchesText } from "@core/src/features/products/infrastructure/p
 import type { AssistantReadError } from "@core/src/features/products/application/assistant-read";
 import type { ActiveSummary, ProductSearchPage, ProductSearchQuery, SearchedProduct, SearchedVariant, SkuSummary } from "@core/src/features/products/application/search-for-assistant";
 
-type Stage = "vocabulary" | "page" | "summaries" | "matching_variants" | "sku_owner";
+export type Stage = "vocabulary" | "page" | "summaries" | "matching_variants" | "sku_owner" | "categories" | "product_categories" | "category_counts";
 
 const uuid = z.uuid();
 const safeInteger = z.string().regex(/^-?\d+$/).transform(Number).pipe(z.number().int().refine(Number.isSafeInteger, "outside the supported range"));
@@ -25,13 +25,13 @@ export const summaryRowSchema = z.strictObject({
   id: uuid, name: z.string(), hidden: z.boolean(), currency: z.custom<Currency>(isCurrency, "Stored currency is invalid"),
   variantCount: z.number().int().min(1), activeCount: z.number().int().min(0), soldOut: z.number().int().min(0), low: z.number().int().min(0),
   minPrice: decimal.nullable(), hasDifferentPrices: z.boolean(), totalStock: safeInteger,
-  activeSku: z.string().nullable(), allSku: z.string().nullable(),
+  activeSku: z.string().nullable(), allSku: z.string().nullable(), categories: z.array(z.string()),
 });
 export const matchingVariantRowSchema = z.strictObject({
   productId: uuid, id: uuid, sku: z.string().nullable(), salePrice: decimal, stock: safeInteger,
   values: z.array(z.string()), total: z.number().int().min(1),
 });
-export const skuOwnerRowSchema = z.strictObject({ variantId: uuid, productId: uuid });
+export const skuOwnerRowSchema = z.strictObject({ variantId: uuid, productId: uuid, categories: z.array(z.string()) });
 
 const invalid = (stage: Stage, reason: string): Result<never, AssistantReadError> => {
   log.error({ event: "invalid_stored_product_data", companyId: getCompanyId(), stage, reason }, "invalid_stored_product_data");
@@ -39,7 +39,7 @@ const invalid = (stage: Stage, reason: string): Result<never, AssistantReadError
 };
 
 /** Runs one statement and parses its rows; transaction failures are rethrown for the snapshot to report. */
-async function read<Row>(stage: Stage, statement: Prisma.Sql, schema: z.ZodType<Row>): Promise<Result<Row[], AssistantReadError>> {
+export async function read<Row>(stage: Stage, statement: Prisma.Sql, schema: z.ZodType<Row>): Promise<Result<Row[], AssistantReadError>> {
   let rows: unknown[];
   try {
     rows = await prisma.$queryRaw<unknown[]>(statement);
@@ -93,6 +93,11 @@ export function vocabularySql(companyId: string): Prisma.Sql {
 }
 
 /** The ids of one page, the total of the filter and whether the store has any product, in one statement. */
+/** The category names of the product `p`, in assignment order. A scalar subquery, so it runs only for the rows the statement returns. */
+const categoryNames = (companyId: string, productId: Prisma.Sql) => Prisma.sql`ARRAY(SELECT c.name FROM "ProductCategoryAssignment" a
+      JOIN "ProductCategory" c ON c."companyId" = a."companyId" AND c.id = a."categoryId"
+      WHERE a."companyId" = ${companyId}::uuid AND a."productId" = ${productId} ORDER BY a.position)`;
+
 export function pageSql(companyId: string, query: ProductSearchQuery): Prisma.Sql {
   const product: Prisma.Sql[] = [Prisma.sql`p."companyId" = ${companyId}::uuid`];
   const text = query.text?.trim();
@@ -101,6 +106,10 @@ export function pageSql(companyId: string, query: ProductSearchQuery): Prisma.Sq
     product.push(Prisma.sql`EXISTS (SELECT 1 FROM "ProductVariant" v
       JOIN "ProductStock" s ON s."companyId" = v."companyId" AND s."variantId" = v.id
       WHERE ${and([Prisma.sql`v."companyId" = p."companyId"`, Prisma.sql`v."productId" = p.id`, Prisma.sql`v.status = 'active'`, ...variantConditions(query)])})`);
+  }
+  if (query.categoryId !== undefined) {
+    product.push(Prisma.sql`EXISTS (SELECT 1 FROM "ProductCategoryAssignment" ca
+      WHERE ca."companyId" = p."companyId" AND ca."productId" = p.id AND ca."categoryId" = ${query.categoryId}::uuid)`);
   }
   if (query.inCatalog !== undefined) {
     // Offered = not hidden and with an active variant; a variant filter already requires an active variant, so only the hidden test is left.
@@ -129,7 +138,8 @@ export function summariesSql(companyId: string, ids: readonly string[], lowStock
       coalesce((count(DISTINCT v."salePrice") FILTER (WHERE v.status = 'active')) > 1, false) AS "hasDifferentPrices",
       (coalesce(sum(s.quantity) FILTER (WHERE v.status = 'active'), 0))::text AS "totalStock",
       max(v.sku) FILTER (WHERE v.status = 'active') AS "activeSku",
-      max(v.sku) AS "allSku"
+      max(v.sku) AS "allSku",
+      ${categoryNames(companyId, Prisma.sql`p.id`)} AS categories
     FROM "Product" p
     JOIN "ProductVariant" v ON v."companyId" = p."companyId" AND v."productId" = p.id
     JOIN "ProductStock" s ON s."companyId" = v."companyId" AND s."variantId" = v.id
@@ -163,7 +173,7 @@ export function matchingVariantsSql(companyId: string, ids: readonly string[], q
 
 /** The variant and product that own a SKU, through the unique expression index. `normalizedSku` is already `lower(btrim(sku))`. */
 export function skuOwnerSql(companyId: string, normalizedSku: string): Prisma.Sql {
-  return Prisma.sql`SELECT id::text AS "variantId", "productId"::text AS "productId" FROM "ProductVariant"
+  return Prisma.sql`SELECT id::text AS "variantId", "productId"::text AS "productId", ${categoryNames(companyId, Prisma.sql`"productId"`)} AS categories FROM "ProductVariant"
     WHERE "companyId" = ${companyId}::uuid AND sku IS NOT NULL AND lower(btrim(sku)) = ${normalizedSku}`;
 }
 
@@ -202,15 +212,15 @@ export async function searchPage(query: ProductSearchQuery): Promise<Result<Prod
     if (!row) return invalid("summaries", "a page product has no variants");
     const currency = row.currency;
     const variants = matching?.data.filter((variant) => variant.productId === id) ?? [];
-    items.push({ id: id as ProductId, name: row.name, hidden: row.hidden, currency, variantCount: row.variantCount, inactiveCount: row.variantCount - row.activeCount, active: toActive(row),
+    items.push({ id: id as ProductId, name: row.name, hidden: row.hidden, currency, variantCount: row.variantCount, inactiveCount: row.variantCount - row.activeCount, active: toActive(row), categories: row.categories,
       matching: matching ? { variants: variants.map((variant) => toVariant(variant, currency)), total: variants[0]?.total ?? 0 } : null });
   }
   return ok({ items, page: pageNumber, total, storeHasProducts });
 }
 
-export async function findSkuOwner(normalizedSku: string): Promise<Result<Readonly<{ variantId: VariantId; productId: ProductId }> | null, AssistantReadError>> {
+export async function findSkuOwner(normalizedSku: string): Promise<Result<Readonly<{ variantId: VariantId; productId: ProductId; categories: readonly string[] }> | null, AssistantReadError>> {
   const rows = await read("sku_owner", skuOwnerSql(getCompanyId(), normalizedSku), skuOwnerRowSchema);
   if (!rows.success) return rows;
   const owner = rows.data[0];
-  return ok(owner ? { variantId: owner.variantId as VariantId, productId: owner.productId as ProductId } : null);
+  return ok(owner ? { variantId: owner.variantId as VariantId, productId: owner.productId as ProductId, categories: owner.categories } : null);
 }

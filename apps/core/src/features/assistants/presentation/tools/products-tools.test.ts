@@ -3,7 +3,7 @@ import { err, ok } from "@shared/functional";
 import type { CompanyId, UserId } from "@shared/identity";
 import type { AssistantConnectionId } from "@core/src/features/assistants/domain/assistant-connection";
 import type { AssistantAccess } from "@core/src/features/assistants/application/resolve-assistant-access";
-import type { ProjectableProduct, ProjectableProductSummary, ProjectableStorefront } from "@core/src/features/assistants/domain/product-projection";
+import type { ProjectableCategory, ProjectableProduct, ProjectableProductSummary, ProjectableStorefront } from "@core/src/features/assistants/domain/product-projection";
 import { checkToolModules, maxToolOutputBytes } from "@core/src/features/assistants/presentation/tool-registry";
 import { createProductToolsModule, type ProductSearchAnswer, type ProductToolsDependencies } from "@core/src/features/assistants/presentation/tools/products-tools";
 import { productReadFailureMessage } from "@core/src/features/assistants/presentation/tools/products-texts";
@@ -17,11 +17,11 @@ const published: ProjectableStorefront = { currency: "PEN", catalog: { kind: "pu
 const productId = "00000000-0000-4000-8000-000000000001";
 
 const summary = (overrides: Partial<ProjectableProductSummary> = {}): ProjectableProductSummary => ({
-  id: productId, name: "Polo básico", hidden: false, variantCount: 2, inactiveCount: 0, customerLink: `https://rosa.yoyos.lat/productos/${productId}`, matching: null,
+  id: productId, name: "Polo básico", hidden: false, variantCount: 2, inactiveCount: 0, categories: ["Polos", "Liquidación"], customerLink: `https://rosa.yoyos.lat/productos/${productId}`, matching: null,
   active: { kind: "some", minSalePrice: pen(39.9), hasDifferentPrices: true, totalStock: 12, soldOut: 0, low: 1, onlyLevel: null, sku: { kind: "several" } }, ...overrides,
 });
 const detail = (variantCount = 1, text = "x"): ProjectableProduct => ({
-  id: productId, name: text.repeat(100), hidden: false, description: text.repeat(1000), options: [{ name: "Talla", values: ["M", "L"] }], customerLink: null,
+  id: productId, name: text.repeat(100), hidden: false, description: text.repeat(1000), categories: [], options: [{ name: "Talla", values: ["M", "L"] }], customerLink: null,
   active: { kind: "some", minSalePrice: pen(39.9), hasDifferentPrices: false, totalStock: 99, soldOut: 0, low: 0, onlyLevel: null, sku: { kind: "several" } },
   variants: Array.from({ length: variantCount }, (_, index) => ({
     values: [text.repeat(24), text.repeat(25)], sku: text.repeat(95) + String(index).padStart(5, "0"), salePrice: pen(99_999_999), purchasePrice: pen(99_999_999), stock: 99_999,
@@ -29,10 +29,14 @@ const detail = (variantCount = 1, text = "x"): ProjectableProduct => ({
   })),
 });
 
+const polos: ProjectableCategory = { name: "Polos", productCount: 14, catalogCount: 12 };
+const gorras: ProjectableCategory = { name: "Gorras", productCount: 1, catalogCount: 0 };
+
 function dependencies(overrides: Partial<ProductToolsDependencies> = {}) {
   const search = vi.fn(async (): Promise<Awaited<ReturnType<ProductToolsDependencies["search"]>>> => ok({ storefront: published, kind: "page", items: [summary()], page: 1, total: 1, storeHasProducts: true }));
   const find = vi.fn(async (): Promise<Awaited<ReturnType<ProductToolsDependencies["find"]>>> => ok({ storefront: published, product: detail() }));
-  const deps: ProductToolsDependencies = { appLink: (id) => `https://app.yoyos.lat/products/${id}`, search, find, ...overrides };
+  const listCategories = vi.fn(async (): Promise<Awaited<ReturnType<ProductToolsDependencies["listCategories"]>>> => ok({ storefront: published, categories: [polos, gorras] }));
+  const deps: ProductToolsDependencies = { appLink: (id) => `https://app.yoyos.lat/products/${id}`, search, find, listCategories, ...overrides };
   const module = createProductToolsModule(deps);
   const tool = (name: string) => module.tools.find((candidate) => candidate.name === name)!;
   const run = async (name: string, raw: unknown) => {
@@ -41,7 +45,7 @@ function dependencies(overrides: Partial<ProductToolsDependencies> = {}) {
     if (!parsed.success) return { parsed } as const;
     return { parsed, run: await selected.run(parsed.data, access) } as const;
   };
-  return { module, search, find, run, tool };
+  return { module, search, find, listCategories, run, tool };
 }
 
 const messageOf = (parsed: { success: boolean; error?: { issues: { path: PropertyKey[]; message: string }[] } }) =>
@@ -60,6 +64,32 @@ describe("buscar_productos", () => {
     expect(search).toHaveBeenLastCalledWith({ stock: "sold_out", inCatalog: true, sort: "recent", page: 1 }, access);
   });
 
+  test("buscar_productos accepts categoria and rejects one over 40 characters", async () => {
+    const { run, search } = dependencies();
+    await run("buscar_productos", { categoria: "  Polos  ", stock: "con stock" });
+    expect(search).toHaveBeenLastCalledWith({ category: "Polos", stock: "in_stock", sort: "recent", page: 1 }, access);
+    expect((await run("buscar_productos", { categoria: "x".repeat(40) })).parsed.success).toBe(true);
+    expect(messageOf((await run("buscar_productos", { categoria: "x".repeat(41) })).parsed as never)).toContain("categoria admite como máximo 40 caracteres");
+    expect(messageOf((await run("buscar_productos", { categoria: "  " })).parsed as never)).toContain("categoria no puede estar vacío");
+  });
+
+  test("an unknown categoria answers the store's categories A–Z, or that there are none", async () => {
+    const answer = (categories: readonly string[]) => async () => ok({ storefront: published, kind: "unknown_category", categories } as ProductSearchAnswer);
+    const some = await dependencies({ search: answer(["Casacas", "Gorras", "Polos"]) }).run("buscar_productos", { categoria: "poleras" });
+    expect(some.run).toEqual(err({ code: "INVALID_INPUT", message: 'Tu tienda no tiene la categoría "Poleras". Categorías de tu tienda: Casacas, Gorras, Polos.' }));
+    const none = await dependencies({ search: answer([]) }).run("buscar_productos", { categoria: "poleras" });
+    expect(none.run).toEqual(err({ code: "INVALID_INPUT", message: "Tu tienda todavía no tiene categorías. Busca con texto." }));
+  });
+
+  test("each product of the answer lists its categories and an empty answer repeats the category filter", async () => {
+    const { run } = dependencies();
+    const { run: result } = await run("buscar_productos", { categoria: "polos" });
+    expect(result?.success && result.data.output).toMatchObject({ productos: [{ categorias: "Categorías: Polos, Liquidación" }] });
+    const empty = dependencies({ search: async () => ok({ storefront: published, kind: "page", items: [], page: 1, total: 0, storeHasProducts: true }) });
+    const { run: none } = await empty.run("buscar_productos", { categoria: "polos", stock: "stock bajo" });
+    expect(none?.success && none.data.output).toMatchObject({ mensaje: "No hay productos con esos filtros: categoría Polos, stock bajo." });
+  });
+
   test("refuses more than three values with the field and the remedy", async () => {
     const { run } = dependencies();
     const { parsed } = await run("buscar_productos", { valores: ["a", "b", "c", "d"] });
@@ -72,7 +102,7 @@ describe("buscar_productos", () => {
     expect(messageOf((await run("buscar_productos", { precio_desde: -1 })).parsed as never)).toContain("precio_desde no puede ser negativo");
     expect(messageOf((await run("buscar_productos", { precio_hasta: 10.005 })).parsed as never)).toContain("como máximo dos decimales");
     expect(messageOf((await run("buscar_productos", { precio_hasta: "barato" })).parsed as never)).toContain("debe ser un monto");
-    expect(messageOf((await run("buscar_productos", { categoria: "polos" })).parsed as never)).toContain("No existe el campo categoria");
+    expect(messageOf((await run("buscar_productos", { categoría: "polos" })).parsed as never)).toContain("No existe el campo categoría");
     expect(messageOf((await run("buscar_productos", { valores: ["x".repeat(31)] })).parsed as never)).toContain("30 caracteres");
     expect(messageOf((await run("buscar_productos", { valores: ["Color: " + "x".repeat(31)] })).parsed as never)).toContain("30 caracteres");
     expect((await run("buscar_productos", { valores: ["Color: " + "x".repeat(30)], precio_hasta: 39.9 })).parsed.success).toBe(true);
@@ -116,10 +146,11 @@ describe("buscar_productos", () => {
     expect((await dependencies({ search: async () => failure }).run("buscar_productos", {})).run).toBe(failure);
   });
 
-  test("says in the Buscar productos description that Yoyos has no categories, with «polo» and «casac» written literally", () => {
+  test("tells in the Buscar productos description to use categoria for a store category and text otherwise, with «polo» and «casac» written literally", () => {
     const { tool } = dependencies();
     const description = tool("buscar_productos").description;
-    expect(description).toContain("Yoyos no tiene categorías");
+    expect(description).toContain("categoria");
+    expect(description).toContain("ver_categorias");
     expect(description).toContain("«polo» para «polos»");
     expect(description).toContain("«casac» para «casacas»");
     expect(description).toContain("prueba con una más corta");
@@ -131,8 +162,46 @@ describe("buscar_productos", () => {
     expect(module.instructions).toContain("no calcules márgenes");
     expect(module.instructions).toContain("no una reserva");
     expect(module.instructions).toContain("una sola vez en la conversación");
-    expect(module.instructions).toContain("no tiene categorías");
+    expect(module.instructions).toContain("ver_categorias");
     expect(checkToolModules([module])).toEqual([]);
+  });
+});
+
+describe("ver_categorias", () => {
+  test("lists each category with all its products and those in the catalog", async () => {
+    const { run, listCategories, tool } = dependencies();
+    const { run: result } = await run("ver_categorias", {});
+    expect(listCategories).toHaveBeenCalledWith(access);
+    expect(result?.success && result.data).toEqual({ empty: false, output: {
+      catalogo: "Tu catálogo está publicado en https://rosa.yoyos.lat/.", categorias: ["Polos: 14 productos, 12 en el catálogo", "Gorras: 1 producto, 0 en el catálogo"],
+    } });
+    expect(tool("ver_categorias").inputSchema.safeParse({ extra: 1 }).success).toBe(false);
+  });
+
+  test("answers «Tu tienda todavía no tiene categorías.» for a store without categories", async () => {
+    const { run } = dependencies({ listCategories: async () => ok({ storefront: published, categories: [] }) });
+    const { run: result } = await run("ver_categorias", {});
+    expect(result?.success && result.data).toEqual({ empty: true, output: { catalogo: "Tu catálogo está publicado en https://rosa.yoyos.lat/.", mensaje: "Tu tienda todavía no tiene categorías.", categorias: [] } });
+  });
+
+  test("passes a failed read through", async () => {
+    const failure = err({ code: "FAILURE" as const, message: productReadFailureMessage });
+    expect((await dependencies({ listCategories: async () => failure }).run("ver_categorias", {})).run).toBe(failure);
+  });
+
+  test("is read only, needs the products scope and registers third in the products module", () => {
+    const { module } = dependencies();
+    expect(module.access).toBe("read");
+    expect(module.scopes).toEqual(["products:read"]);
+    expect(module.tools.map((tool) => tool.name)).toEqual(["buscar_productos", "ver_producto", "ver_categorias"]);
+  });
+});
+
+describe("the products texts", () => {
+  test("no tool text, instruction or example says Yoyos has no categories", () => {
+    const { module } = dependencies();
+    const texts = [module.instructions, ...module.tools.map((tool) => tool.description), ...module.tools.map((tool) => tool.title)];
+    for (const text of texts) expect(text).not.toMatch(/yoyos no tiene (ninguna )?categor|no existen? (las )?categor|categorías no existen|no hay categorías de producto/i);
   });
 });
 
@@ -167,6 +236,12 @@ describe("ver_producto", () => {
     expect((await run("ver_producto", { sku: "NO-EXISTE" })).run).toEqual(err({ code: "NOT_FOUND", message: "No encontré ese producto en tu tienda. Búscalo con Buscar productos." }));
   });
 
+  test("lists the categories of the product in order", async () => {
+    const { run } = dependencies({ find: async () => ok({ storefront: published, product: { ...detail(), categories: ["Polos", "Liquidación"] } }) });
+    const { run: result } = await run("ver_producto", { producto: productId });
+    expect(result?.success && result.data.output).toMatchObject({ categorias: "Categorías: Polos, Liquidación" });
+  });
+
   test("answers a product of 60 variants with two-byte text at maximum lengths complete", async () => {
     const { run, tool } = dependencies({ find: async () => ok({ storefront: published, product: detail(60, "ñ") }) });
     const { run: result } = await run("ver_producto", { producto: productId });
@@ -185,6 +260,6 @@ describe("the sample outputs", () => {
       expect(tool.outputSchema.safeParse(sample).success).toBe(true);
       expect(Buffer.byteLength(JSON.stringify(sample))).toBeLessThan(maxToolOutputBytes);
     });
-    expect(module.tools.map((tool) => tool.name)).toEqual(["buscar_productos", "ver_producto"]);
+    expect(module.tools.map((tool) => tool.name)).toEqual(["buscar_productos", "ver_producto", "ver_categorias"]);
   });
 });
