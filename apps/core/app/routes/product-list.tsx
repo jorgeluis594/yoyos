@@ -2,7 +2,8 @@ import { useTranslation } from "react-i18next";
 import { companyPath } from "@core/app/locale";
 import { formatCurrency } from "@core/app/format-currency";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { isRouteErrorResponse, Link, useLoaderData, useNavigation, type LoaderFunctionArgs } from "react-router";
+import { useRef } from "react";
+import { isRouteErrorResponse, Link, redirect, useLoaderData, useNavigation, useSubmit, type LoaderFunctionArgs } from "react-router";
 import { EyeOff } from "lucide-react";
 import { Badge } from "@core/app/components/ui/badge";
 import { Button } from "@core/app/components/ui/button";
@@ -12,6 +13,10 @@ import { FilterBar } from "@core/app/components/ui/filter-bar";
 import { Pagination, PaginationContent, PaginationItem, PaginationLink } from "@core/app/components/ui/pagination";
 import { PageHeader } from "@core/app/components/ui/page-header";
 import { TextLink } from "@core/app/components/ui/text-link";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
+import { Field, FieldLabel } from "@core/app/components/ui/field";
+import type { CategoryId } from "@core/src/features/products/domain/category";
+import { productCategories } from "@core/src/features/products/product-categories";
 import { privateUserContext } from "@core/app/private-user-context";
 import { productEditing } from "@core/src/features/products/product-editing";
 
@@ -19,15 +24,24 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   const company = context.get(privateUserContext).company;
   const query = new URL(request.url).searchParams;
   const numberParam = (key: string) => { const value = query.get(key); return value && /^[1-9]\d*$/.test(value) ? Number(value) : NaN; };
+  const categoryParam = query.get("category");
   const input = {
+    ...(categoryParam ? { categoryId: categoryParam as CategoryId } : {}),
     ...(query.has("search") ? { search: query.get("search")! } : {}),
     ...(query.has("page") ? { page: numberParam("page") } : {}),
     ...(query.has("pageSize") ? { pageSize: numberParam("pageSize") } : {}),
   };
   try {
+    const options = await productCategories.list();
+    if (!options.success) throw new Response("No se pudo cargar el catálogo.", { status: 503 });
+    const base = companyPath(new URL(request.url).pathname, company.country, "/products");
+    if (categoryParam && !options.data.some((category) => category.id === categoryParam)) {
+      query.delete("category");
+      throw redirect(query.size ? `${base}?${query}` : base);
+    }
     const result = await productEditing.list(input);
     if (!result.success) throw new Response("Criterios de búsqueda no válidos.", { status: 400 });
-    return { list: result.data, search: input.search?.trim() ?? "", base: companyPath(new URL(request.url).pathname, company.country, "/products") };
+    return { list: result.data, search: input.search?.trim() ?? "", base, categoryId: categoryParam ?? "", categories: options.data.map(({ id, name }) => ({ id, name })) };
   } catch (cause) {
     if (cause instanceof Response) throw cause;
     log.error({ event: "unable_to_list_products", err: cause }, "unable_to_list_products");
@@ -37,10 +51,19 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
 
 export default function ProductList() {
   const { t, i18n } = useTranslation();
-  const { list, search, base } = useLoaderData<typeof loader>();
+  const { list, search, base, categories, categoryId } = useLoaderData<typeof loader>();
+  const submit = useSubmit();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const categoryItems = [{ value: "all", label: t("productCategories.filterAll") }, ...categories.map((category) => ({ value: category.id, label: category.name }))];
+  const selected = categories.find((category) => category.id === categoryId);
+  // The new filter keeps the text typed in the search field and, having no page, starts at page 1.
+  const chooseCategory = (value: unknown) => {
+    const typed = trigger.current?.closest("form")?.querySelector<HTMLInputElement>('input[type="search"]')?.value.trim() ?? "";
+    submit({ ...(typed ? { search: typed } : {}), ...(typeof value === "string" && value !== "all" ? { category: value } : {}) }, { method: "get" });
+  };
   const navigation = useNavigation();
   const pages = Math.ceil(list.total / list.pageSize);
-  const pageUrl = (page: number) => `${base}?${new URLSearchParams({ ...(search ? { search } : {}), page: String(page), ...(list.pageSize === 20 ? {} : { pageSize: String(list.pageSize) }) })}`;
+  const pageUrl = (page: number) => `${base}?${new URLSearchParams({ ...(search ? { search } : {}), ...(categoryId ? { category: categoryId } : {}), page: String(page), ...(list.pageSize === 20 ? {} : { pageSize: String(list.pageSize) }) })}`;
 
   type Item = (typeof list.items)[number];
   const columns: TableColumn<Item>[] = [
@@ -54,6 +77,12 @@ export default function ProductList() {
           {item.hidden && <Badge id={`hidden-${item.id}`} variant="outline"><EyeOff aria-hidden="true" />{t("products.hiddenBadge")}</Badge>}
         </span>
       ),
+    },
+    {
+      id: "categories",
+      header: t("productCategories.listColumn"),
+      mobile: "description",
+      cell: (item) => item.categories.length ? item.categories.join(", ") : "—",
     },
     {
       id: "sku",
@@ -91,14 +120,24 @@ export default function ProductList() {
         <Button asChild><Link to={`${base}/new`}>{t("products.new")}</Link></Button>
       </PageHeader.Actions>
     </PageHeader>
-    <FilterBar searchName="search" searchValue={search} searchLabel={t("products.searchLabel")} submitLabel={t("products.search")} />
+    <FilterBar searchName="search" searchValue={search} searchLabel={t("products.searchLabel")} submitLabel={t("products.search")}
+      hiddenFields={categoryId ? [{ name: "category", value: categoryId }] : []}
+      filters={<Field className="sm:w-56">
+        <FieldLabel htmlFor="category-filter">{t("productCategories.filterLabel")}</FieldLabel>
+        <Select items={categoryItems} value={categoryId || "all"} onValueChange={chooseCategory}>
+          <SelectTrigger id="category-filter" ref={trigger}><SelectValue /></SelectTrigger>
+          <SelectContent>{categoryItems.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
+        </Select>
+      </Field>} />
     <DataTable
       className="mt-6"
       columns={columns}
       caption={t("products.caption")}
       getRowId={(item) => item.id}
       data={list.items}
-      emptyMessage={search
+      emptyMessage={selected
+        ? t(search ? "productCategories.listEmptySearch" : "productCategories.listEmpty", { name: selected.name, search })
+        : search
         ? t("products.emptySearch")
         : <>{t("products.empty")}<TextLink asChild><Link to={`${base}/new`}>{t("products.createFirst")}</Link></TextLink>.</>}
     />

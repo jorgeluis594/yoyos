@@ -11,16 +11,19 @@ type FilterBarProps = {
   searchLabel: string;
   submitLabel: string;
   hiddenFields?: { name: string; value: string }[];
+  /** Extra controls inside the search form, next to the search field. */
+  filters?: ReactNode;
   action?: ReactNode;
 };
 
-export function FilterBar({ searchName, searchValue, searchLabel, submitLabel, hiddenFields = [], action }: FilterBarProps) {
+export function FilterBar({ searchName, searchValue, searchLabel, submitLabel, hiddenFields = [], filters, action }: FilterBarProps) {
   const searchId = `${searchName}-search`;
 
   return <div className="mt-6 flex items-end gap-3">
     <Form method="get" role="search" className="min-w-0 flex-1">
       {hiddenFields.map(({ name, value }) => <input key={name} type="hidden" name={name} value={value} />)}
-      <Field className="min-w-0">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+      <Field className="min-w-0 flex-1">
         <FieldLabel htmlFor={searchId}>{searchLabel}</FieldLabel>
         <div className="relative">
           <Input id={searchId} name={searchName} type="search" defaultValue={searchValue} className="min-h-11 pl-12" />
@@ -29,6 +32,8 @@ export function FilterBar({ searchName, searchValue, searchLabel, submitLabel, h
           </Button>
         </div>
       </Field>
+      {filters}
+      </div>
     </Form>
     {action}
   </div>;
