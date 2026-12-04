@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { err, ok } from "@shared/functional";
+import { err, map, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
@@ -57,7 +57,7 @@ async function openCompanyToken(companyId: string): Promise<Result<ProviderToken
   const sealed = await findSealedToken(companyId);
   if (!sealed.success) return sealed;
   if (!sealed.data) return err({ code: "TOKEN_MISSING", message: "No token is saved" });
-  return openToken(sealed.data, invoicingEnv.tokenKey);
+  return map(openToken(sealed.data, invoicingEnv.tokenKey), (opened) => opened as string as ProviderToken);
 }
 
 /** The provider adapter FACTPRO_API_VERSION picks: both implement the same port, so nothing else in the wiring knows the version. */

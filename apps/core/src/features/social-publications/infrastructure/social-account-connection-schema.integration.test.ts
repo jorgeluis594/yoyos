@@ -43,6 +43,7 @@ test("migration: two connections of the same channel in one company are refused"
 });
 
 test("migration: a connection is invisible and unwritable under another company's isolation", async () => {
+  await connection(companyA, { channel: "facebook" });
   const visible = async (company: string) => {
     await app.query("BEGIN");
     try {

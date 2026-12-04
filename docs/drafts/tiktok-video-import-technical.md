@@ -462,7 +462,7 @@ Elsewhere:
 
 | File | Change |
 | --- | --- |
-| `src/shared/infrastructure/token-seal.ts` | Moved from `features/invoicing/infrastructure/token-seal.ts` with its test; types `PlainToken`, `SealedToken`, `TokenSealUnavailable`, `TokenUnreadable` declared there; invoicing imports them |
+| `src/shared/infrastructure/token-seal.ts` | Moved from `features/invoicing/infrastructure/token-seal.ts` with its test; types `PlainToken`, `SealedToken`, `TokenSealUnavailable`, `TokenUnreadable` declared there; invoicing's domain keeps its own `ProviderToken`, `SealedToken` and `TokenSealUnavailable` (the domain imports no infrastructure), and invoicing's composition files convert `ProviderToken` ↔ `PlainToken` when they call the seal |
 | `src/composition/event-handlers.ts` | Registers `import-social-account-videos` |
 | `src/composition/scheduled-jobs.ts`, `src/worker.ts` | Registers `request-social-account-imports` |
 | `app/routes.ts` | `route("tiktok/callback", "routes/social-account-callback.ts", { id: "social-account-callback" })` at the top level, **outside** both private layouts and outside `:locale` |
