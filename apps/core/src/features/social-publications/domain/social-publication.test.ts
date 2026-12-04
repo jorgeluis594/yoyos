@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { buildSocialPublication, buildSocialPublicationChange, type SocialPublicationFields } from "@core/src/features/social-publications/domain/social-publication";
+import { buildSocialPublication, buildSocialPublicationChange, parseStoredFormat, type SocialPublicationFields } from "@core/src/features/social-publications/domain/social-publication";
 import type { CompanyId } from "@shared/identity";
 
 const companyId = "11111111-1111-4111-8111-111111111111" as CompanyId;
@@ -21,18 +21,18 @@ function rejected(result: ReturnType<typeof buildSocialPublication>) {
 test("builds a publication with only channel, type and start", () => {
   const built = buildSocialPublication({ ...fields, contentType: "video", durationMinutes: null }, context);
   expect(built).toEqual({ success: true, data: {
-    id, companyId, format: { channel: "tiktok", contentType: "video" }, startedAt: new Date("2026-12-01T01:00:00Z"),
-    metrics: { viewCount: null, saveCount: null, shareCount: null }, productIds: [],
+    id, companyId, format: { channel: "tiktok", contentType: "video", durationSeconds: null }, startedAt: new Date("2026-12-01T01:00:00Z"),
+    metrics: { viewCount: null, saveCount: null, shareCount: null }, productIds: [], externalId: null,
   } });
 });
 
 test("builds a live with its duration, a typed zero and the product ids", () => {
   const built = buildSocialPublication({ ...fields, viewCount: 0, productIds: [productA] }, context);
-  expect(built).toMatchObject({ success: true, data: { format: { channel: "tiktok", contentType: "live", durationMinutes: 120 }, metrics: { viewCount: 0, saveCount: null }, productIds: [productA] } });
+  expect(built).toMatchObject({ success: true, data: { format: { channel: "tiktok", contentType: "live", durationSeconds: 7200 }, metrics: { viewCount: 0, saveCount: null }, productIds: [productA] } });
 });
 
 test("a live without a duration keeps it as not entered", () => {
-  expect(buildSocialPublication({ ...fields, durationMinutes: null }, context)).toMatchObject({ success: true, data: { format: { contentType: "live", durationMinutes: null } } });
+  expect(buildSocialPublication({ ...fields, durationMinutes: null }, context)).toMatchObject({ success: true, data: { format: { contentType: "live", durationSeconds: null } } });
 });
 
 test("rejects a start one minute after now and accepts the current minute", () => {
@@ -98,4 +98,20 @@ test("rejects an id that is not a uuid", () => {
 test("the change of an edit follows the same rules and carries no company", () => {
   expect(buildSocialPublicationChange(fields, { id, now, timeZone: "America/Lima" })).toMatchObject({ success: true, data: { id, format: { contentType: "live" } } });
   expect(buildSocialPublicationChange({ ...fields, durationMinutes: 0 }, { id, now, timeZone: "America/Lima" })).toMatchObject({ success: false, error: { issue: "DURATION_OUT_OF_RANGE" } });
+});
+
+test("a typed live duration in minutes is stored as seconds and read back as the same minutes", () => {
+  const built = buildSocialPublication({ ...fields, durationMinutes: 90 }, context);
+  if (!built.success || built.data.format.contentType !== "live") throw new Error("expected a live");
+  expect(built.data.format.durationSeconds).toBe(5400);
+  const stored = parseStoredFormat("tiktok", "live", built.data.format.durationSeconds);
+  expect(stored).toMatchObject({ success: true, data: { durationSeconds: 5400 } });
+  expect((stored.success && stored.data.contentType === "live" ? stored.data.durationSeconds ?? 0 : 0) / 60).toBe(90);
+});
+
+test("a stored live duration that is not whole minutes is invalid stored data", () => {
+  expect(parseStoredFormat("tiktok", "live", 90)).toMatchObject({ success: false, error: { issue: "DURATION_OUT_OF_RANGE" } });
+  expect(parseStoredFormat("tiktok", "video", 15)).toMatchObject({ success: true, data: { contentType: "video", durationSeconds: 15 } });
+  expect(parseStoredFormat("tiktok", "video", 86_401)).toMatchObject({ success: false });
+  expect(parseStoredFormat("instagram", "story", 60)).toMatchObject({ success: false });
 });

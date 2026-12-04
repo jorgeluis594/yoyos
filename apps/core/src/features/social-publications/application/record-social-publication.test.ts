@@ -25,7 +25,7 @@ function fakes(overrides: Partial<RecordSocialPublicationDependencies> = {}) {
 test("record saves the publication built from the fields and returns it", async () => {
   const deps = fakes();
   const result = await recordSocialPublication(input, access, deps);
-  expect(result).toMatchObject({ success: true, data: { id, companyId: access.companyId, startedAt: new Date("2026-12-01T01:00:00Z"), format: { durationMinutes: 120 } } });
+  expect(result).toMatchObject({ success: true, data: { id, companyId: access.companyId, startedAt: new Date("2026-12-01T01:00:00Z"), format: { durationSeconds: 7200 } } });
   expect(deps.insertPublication).toHaveBeenCalledTimes(1);
 });
 
