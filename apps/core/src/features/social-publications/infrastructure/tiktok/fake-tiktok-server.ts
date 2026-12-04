@@ -94,10 +94,11 @@ export async function startFakeTikTokServer(options: Readonly<{ port?: number }>
   const bearerOk = (request: FakeRequest) => request.authorization !== null && validAccessTokens.has(request.authorization.replace(/^Bearer /, ""));
 
   async function handle(raw: IncomingMessage, response: ServerResponse): Promise<void> {
+    const arrivedAt = performance.now();
     const url = new URL(raw.url ?? "/", "http://fake");
     const request: FakeRequest = {
       method: raw.method ?? "GET", path: url.pathname, query: Object.fromEntries(url.searchParams), authorization: raw.headers.authorization ?? null,
-      body: await readBody(raw), at: performance.now(),
+      body: await readBody(raw), at: arrivedAt,
     };
     requests.push(request);
     const behavior = fake.script.override(request);

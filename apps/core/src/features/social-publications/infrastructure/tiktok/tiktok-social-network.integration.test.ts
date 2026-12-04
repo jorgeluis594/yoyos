@@ -133,12 +133,17 @@ test("an aborted signal fails the call as unavailable without reaching the fake"
 
 test("the TikTok adapter keeps 47 pages of calls from one process at no more than one per interval against the fake server", async () => {
   fake.videos.push(...scriptedVideos(20));
-  const tiktok = network({ minCallIntervalMs: 250 }, 250);
+  // The pacer's grants are when calls start; the fake's arrival times also carry the host's load, so the gaps are measured at the grant.
+  const inner = createPacer(250);
+  const grants: number[] = [];
+  const pacer = { ...inner, acquire: async (signal: AbortSignal) => { const granted = await inner.acquire(signal); if (granted) grants.push(Date.now()); return granted; } };
+  const tiktok = createTikTokSocialNetwork(config({ minCallIntervalMs: 250 }), { pacer });
   const granted = await tiktok.exchangeCode("ok-code");
   if (!granted.success) throw new Error("unexpected");
   const loop = async (count: number) => { for (let i = 0; i < count; i += 1) await tiktok.listVideos(granted.data.accessToken, null, signal()); };
   await Promise.all([loop(24), loop(23)]);
-  const starts = fake.requests.filter((request) => request.path === "/v2/video/list/").map((request) => request.at);
-  expect(starts).toHaveLength(47);
-  starts.slice(1).forEach((at, index) => expect(at - starts[index]!).toBeGreaterThanOrEqual(240));
+  expect(fake.requests.filter((request) => request.path === "/v2/video/list/")).toHaveLength(47);
+  expect(grants).toHaveLength(48);
+  // A few ms of slack: the pacer stamps its slot and this wrapper stamps the grant a moment later, on a millisecond clock. A broken pacer is hundreds of ms off.
+  grants.slice(1).forEach((at, index) => expect(at - grants[index]!).toBeGreaterThanOrEqual(245));
 }, 40_000);
