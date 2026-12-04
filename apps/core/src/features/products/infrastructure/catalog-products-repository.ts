@@ -19,7 +19,7 @@ const storedSchema = z.object({
   photoIds: z.array(z.string().transform((value) => value as ImageId)), currency: z.enum(currencies),
   options: z.array(z.object({ name: z.string(), values: z.array(z.string()) })),
   variants: z.tuple([variantSchema], variantSchema),
-  mainCategory: z.object({ id: z.uuid().transform((value) => value as CategoryId), name: categoryNameSchema }).nullable(),
+  categories: z.array(z.object({ id: z.uuid().transform((value) => value as CategoryId), name: categoryNameSchema })).max(categoryLimits.perProduct),
 });
 const categoryRowSchema = z.object({ id: z.uuid().nullable(), name: categoryNameSchema.nullable(), count: z.number().int().nonnegative() });
 const cardSchema = z.object({
@@ -37,8 +37,8 @@ const include = {
 type Row = Prisma.ProductGetPayload<{ include: typeof include }>;
 type Option = Prisma.ProductOptionGetPayload<{ include: { values: true } }>;
 
-function parseRow(row: Row, attributes: VariantAttributes, options: readonly Option[], mainCategory: unknown): StoredCatalogProduct | null {
-  const parsed = storedSchema.safeParse({ ...row, mainCategory, photoIds: row.photos.map((photo) => photo.imageId), options: options.map(({ name, values }) => ({ name, values: values.map((value) => value.name) })), variants: row.variants.map((variant) => ({ id: variant.id, attributes: attributes.get(variant.id) ?? {},
+function parseRow(row: Row, attributes: VariantAttributes, options: readonly Option[], categories: unknown): StoredCatalogProduct | null {
+  const parsed = storedSchema.safeParse({ ...row, categories, photoIds: row.photos.map((photo) => photo.imageId), options: options.map(({ name, values }) => ({ name, values: values.map((value) => value.name) })), variants: row.variants.map((variant) => ({ id: variant.id, attributes: attributes.get(variant.id) ?? {},
     salePrice: variant.salePrice.toNumber(), stock: variant.stock && variant.stock.quantity <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(variant.stock.quantity) : null })) });
   return parsed.success ? parsed.data : null;
 }
@@ -114,26 +114,26 @@ export const catalogProductRepository: CatalogProductRepository = {
   },
   async find(id, currency) {
     let row: Row | null;
-    let mainCategory: { id: string; name: string } | null;
+    let categories: { id: string; name: string }[];
     let attributes: VariantAttributes;
     let options: Option[];
     try {
-      ({ row, attributes, options, mainCategory } = await withinReadSnapshot(async () => {
+      ({ row, attributes, options, categories } = await withinReadSnapshot(async () => {
         const row = await prisma.product.findFirst({ where: { id, currency, ...offered }, include });
-        if (!row) return { row, attributes: new Map<string, Record<string, string>>(), options: [], mainCategory: null };
+        if (!row) return { row, attributes: new Map<string, Record<string, string>>(), options: [], categories: [] };
         const options = await prisma.productOption.findMany({ where: { productId: row.id }, orderBy: { position: "asc" },
           include: { values: { orderBy: { position: "asc" } } } });
-        const [main] = await prisma.$queryRaw<{ id: string; name: string }[]>(Prisma.sql`SELECT c.id, c.name FROM "ProductCategoryAssignment" a
+        const categoryRows = await prisma.$queryRaw<{ id: string; name: string }[]>(Prisma.sql`SELECT c.id, c.name FROM "ProductCategoryAssignment" a
           JOIN "ProductCategory" c ON c."companyId" = a."companyId" AND c.id = a."categoryId"
-          WHERE a."companyId" = ${getCompanyId()}::uuid AND a."productId" = ${row.id}::uuid ORDER BY a.position LIMIT 1`);
+          WHERE a."companyId" = ${getCompanyId()}::uuid AND a."productId" = ${row.id}::uuid ORDER BY a.position`);
         const bySavedOrder = await savedVariantOrder([row.id]);
-        return { row: { ...row, variants: [...row.variants].sort(bySavedOrder) }, attributes: await loadAttributesOfProducts([row.id], true), options, mainCategory: main ?? null };
+        return { row: { ...row, variants: [...row.variants].sort(bySavedOrder) }, attributes: await loadAttributesOfProducts([row.id], true), options, categories: categoryRows };
       }));
     } catch (cause) {
       return unavailable("find_catalog_product", cause);
     }
     if (!row) return ok(null);
-    const parsed = parseRow(row, attributes, options, mainCategory);
+    const parsed = parseRow(row, attributes, options, categories);
     return parsed ? ok(parsed) : invalid("find_catalog_product");
   },
 };

@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { Fragment, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Link } from "react-router";
 import { Dialog } from "radix-ui";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronRight, Search, X } from "lucide-react";
+import { Check, Search, X } from "lucide-react";
 import { catalogCategoryRow } from "@core/src/features/catalog/presentation/category-row";
 import type { CatalogCategory } from "@core/src/features/products/application/catalog-products";
-import type { CatalogMainCategory } from "@core/src/features/products/domain/catalog-product";
+import type { CatalogProductCategory } from "@core/src/features/products/domain/catalog-product";
 import { normalizeCategoryName, type CategoryId } from "@core/src/features/products/domain/category";
 import { Input } from "@core/app/components/ui/input";
 import { cn } from "@core/app/lib/utils";
@@ -109,22 +109,17 @@ function CategoriesPanel({ opener, open, onOpenChange, host, categories, activeI
   </Dialog.Root>;
 }
 
-/** «Catálogo › Polos» above the product name; a product without category shows only «Catálogo». «Catálogo» goes back to the list entry when the buyer came from it, so search, page and scroll return as they were. */
-export function CatalogBreadcrumb({ category, className }: Readonly<{ category: CatalogMainCategory | null; className?: string }>) {
-  const text = useCatalogText();
-  const location = useLocation();
-  const navigate = useNavigate();
-  const fromCatalog = (location.state as { fromCatalog?: boolean } | null)?.fromCatalog === true;
-  const link = "text-muted-foreground underline-offset-4 hover:underline";
-  return <nav aria-label={text("catalogCategories.breadcrumbLabel")} className={cn("text-xs", className)}>
-    <ol className="flex flex-wrap items-center gap-1">
-      <li>{fromCatalog
-        ? <button type="button" className={link} onClick={() => navigate(-1)}>{text("catalogCategories.breadcrumbCatalog")}</button>
-        : <Link className={link} to="/">{text("catalogCategories.breadcrumbCatalog")}</Link>}</li>
-      {category && <>
-        <li aria-hidden="true"><ChevronRight className="size-3 text-muted-foreground" /></li>
-        <li><Link className={link} to={`/?${new URLSearchParams({ categoria: category.id })}`}>{category.name}</Link></li>
-      </>}
-    </ol>
-  </nav>;
+/** «Polos · Liquidación» between the product name and its price, in assignment order; each name links to the index filtered by it. A product without categories renders nothing. */
+export function CatalogProductCategories({ categories }: Readonly<{ categories: readonly CatalogProductCategory[] }>) {
+  if (categories.length === 0) return null;
+  return <p data-store-part="catalog-product-categories" className="text-sm text-muted-foreground">
+    {categories.map(({ id, name }, index) => {
+      const link = <Link to={`/?${new URLSearchParams({ categoria: id })}`} className="inline-block py-1 underline-offset-4 hover:underline [overflow-wrap:anywhere]">{name}</Link>;
+      // The dot stays with the name before it, so a wrapped line never starts with «·»; the space after the group is where the line may break.
+      return <Fragment key={id}>
+        {index < categories.length - 1 ? <span className="whitespace-nowrap">{link}<span aria-hidden="true">&nbsp;·</span></span> : link}
+        {index < categories.length - 1 && " "}
+      </Fragment>;
+    })}
+  </p>;
 }

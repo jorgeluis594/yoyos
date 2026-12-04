@@ -77,7 +77,7 @@ test("an unavailable catalog and a failed load show their own messages, never an
 test("a sold-out variant is not selectable and the quantity stops at the available stock", async () => {
   const variant = (talla: string, amount: number, maxQuantity: number) => ({ id: crypto.randomUUID(), attributes: { Talla: talla, Color: "Negro" }, price: pen(amount), maxQuantity });
   const product = { id: crypto.randomUUID(), name: "Polo básico", description: null, photoUrls: [], price: { kind: "from", amount: pen(45) }, soldOut: false,
-    attributes: [{ name: "Color", values: ["Negro"] }, { name: "Talla", values: ["M", "L"] }], variants: [variant("M", 45, 3), variant("L", 49, 0)] };
+    attributes: [{ name: "Color", values: ["Negro"] }, { name: "Talla", values: ["M", "L"] }], categories: [], variants: [variant("M", 45, 3), variant("L", 49, 0)] };
   await mount(`/productos/${product.id}`, [{ path: "/productos/:productId", Component: CatalogProductPage,
     loader: () => ({ kind: "found", storeName: "Moda Lucía", companyId, appearance: { logoUrl: null, theme: "classic" }, product }) }]);
   await shows("Polo básico");
@@ -92,7 +92,7 @@ test("a sold-out variant is not selectable and the quantity stops at the availab
 test("the catalog product page shows the primary of a product with three photos", async () => {
   const photoUrls = ["https://img.test/primary.jpg", "https://img.test/second.jpg", "https://img.test/third.jpg"];
   const product = { id: crypto.randomUUID(), name: "Polo básico", description: null, photoUrls, price: { kind: "single", amount: pen(45) }, soldOut: false,
-    attributes: [], variants: [{ id: crypto.randomUUID(), attributes: {}, price: pen(45), maxQuantity: 3 }] };
+    attributes: [], categories: [], variants: [{ id: crypto.randomUUID(), attributes: {}, price: pen(45), maxQuantity: 3 }] };
   await mount(`/productos/${product.id}`, [{ path: "/productos/:productId", Component: CatalogProductPage,
     loader: () => ({ kind: "found", storeName: "Moda Lucía", companyId, appearance: { logoUrl: null, theme: "classic" }, product }) }]);
   await shows("Polo básico");
@@ -105,7 +105,7 @@ test("the catalog product page shows the primary of a product with three photos"
 
 test("a product without photos keeps the neutral block with the initial in the product page", async () => {
   const product = { id: crypto.randomUUID(), name: "Polo básico", description: null, photoUrls: [], price: { kind: "single", amount: pen(45) }, soldOut: false,
-    attributes: [], variants: [{ id: crypto.randomUUID(), attributes: {}, price: pen(45), maxQuantity: 3 }] };
+    attributes: [], categories: [], variants: [{ id: crypto.randomUUID(), attributes: {}, price: pen(45), maxQuantity: 3 }] };
   await mount(`/productos/${product.id}`, [{ path: "/productos/:productId", Component: CatalogProductPage,
     loader: () => ({ kind: "found", storeName: "Moda Lucía", companyId, appearance: { logoUrl: null, theme: "classic" }, product }) }]);
   await shows("Polo básico");
@@ -191,16 +191,91 @@ test("the panel behind «Ver todas» lists every category and filters by search"
   expect([...panel.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["Ñandú7"]);
 });
 
-test("a product without categories shows only «Catálogo» in the breadcrumb and no «Volver al catálogo» link", async () => {
+const polosId = "6f0c8f54-2f5b-4b52-9d0c-0a4f2f6f9b01";
+const liquidacionId = "6f0c8f54-2f5b-4b52-9d0c-0a4f2f6f9b02";
+const productPage = (categories: readonly { id: string; name: string }[]) => {
   const product = { id: crypto.randomUUID(), name: "Polo básico", description: null, photoUrls: [], price: { kind: "single", amount: pen(45) }, soldOut: false, attributes: [],
-    variants: [{ id: crypto.randomUUID(), attributes: {}, price: pen(45), maxQuantity: 3 }], mainCategory: null };
-  await mount(`/productos/${product.id}`, [{ path: "/productos/:productId", Component: CatalogProductPage,
-    loader: () => ({ kind: "found", storeName: "Moda Lucía", companyId, appearance: { logoUrl: null, theme: "classic" }, product }) }]);
+    variants: [{ id: crypto.randomUUID(), attributes: {}, price: pen(45), maxQuantity: 3 }], categories };
+  return { product, routes: [{ path: "/productos/:productId", Component: CatalogProductPage,
+    loader: () => ({ kind: "found", storeName: "Moda Lucía", companyId, appearance: { logoUrl: null, theme: "classic" }, product }) }] satisfies Parameters<typeof createRoutesStub>[0] };
+};
+const categoriesLine = () => container.querySelector('[data-store-part="catalog-product-categories"]');
+
+test("the product page lists «Polos · Liquidación» under the name and above the price", async () => {
+  const { product, routes } = productPage([{ id: polosId, name: "Polos" }, { id: liquidacionId, name: "Liquidación" }]);
+  await mount(`/productos/${product.id}`, routes);
   await shows("Polo básico");
-  const crumb = container.querySelector('nav[aria-label="Ruta del producto"]')!;
-  expect(crumb.textContent).toBe("Catálogo");
-  expect(crumb.querySelector("a")?.getAttribute("href")).toBe("/");
-  expect(container.textContent).not.toContain("Volver al catálogo");
+  const line = categoriesLine()!;
+  expect(line.textContent?.replace(/\s/g, " ")).toBe("Polos · Liquidación");
+  const title = container.querySelector("h1")!;
+  const price = line.nextElementSibling!;
+  expect(price.textContent).toContain("45");
+  expect(title.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(line.compareDocumentPosition(price) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(container.querySelector('nav[aria-label="Ruta del producto"]')).toBeNull();
+  expect(container.textContent).not.toContain("Catálogo ›");
+});
+
+test("one category shows alone and no category renders no line", async () => {
+  const one = productPage([{ id: polosId, name: "Polos" }]);
+  await mount(`/productos/${one.product.id}`, one.routes);
+  await shows("Polo básico");
+  expect(categoriesLine()!.textContent?.replace(/\s/g, "")).toBe("Polos");
+  expect(categoriesLine()!.textContent).not.toContain("·");
+  act(() => root!.unmount());
+  container.remove();
+  const none = productPage([]);
+  await mount(`/productos/${none.product.id}`, none.routes);
+  await shows("Polo básico");
+  expect(categoriesLine()).toBeNull();
+});
+
+test("each category links to the index filtered by it without search or page", async () => {
+  const { product, routes } = productPage([{ id: polosId, name: "Polos" }, { id: liquidacionId, name: "Liquidación" }]);
+  await mount(`/productos/${product.id}?q=polo&page=2`, routes);
+  await shows("Polo básico");
+  const links = [...categoriesLine()!.querySelectorAll("a")];
+  expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([["Polos", `/?categoria=${polosId}`], ["Liquidación", `/?categoria=${liquidacionId}`]]);
+});
+
+test("the middle dots are hidden from screen readers", async () => {
+  const { product, routes } = productPage([{ id: polosId, name: "Polos" }, { id: liquidacionId, name: "Liquidación" }]);
+  await mount(`/productos/${product.id}`, routes);
+  await shows("Polo básico");
+  const dots = [...categoriesLine()!.querySelectorAll("[aria-hidden=true]")];
+  expect(dots.map((dot) => dot.textContent?.replace(/\s/g, ""))).toEqual(["·"]);
+});
+
+test("a wrapped categories line never starts with a middle dot", async () => {
+  // The dot sits in the same non-wrapping group as the name before it, so a break can only fall after the dot.
+  const { product, routes } = productPage([{ id: polosId, name: "Polos" }, { id: liquidacionId, name: "Liquidación" }]);
+  await mount(`/productos/${product.id}`, routes);
+  await shows("Polo básico");
+  const first = categoriesLine()!.querySelector("a")!;
+  expect(first.parentElement?.className).toContain("whitespace-nowrap");
+  expect(first.parentElement?.textContent).toContain("·");
+  expect(first.parentElement?.nextSibling?.textContent).toBe(" ");
+});
+
+test("«Volver al catálogo» goes back when the buyer came from the index and links to / otherwise", async () => {
+  const { product, routes } = productPage([]);
+  await mount(`/productos/${product.id}`, routes);
+  await shows("Polo básico");
+  const link = [...container.querySelectorAll("a")].find((element) => element.textContent === "Volver al catálogo")!;
+  expect(link.getAttribute("href")).toBe("/");
+  act(() => root!.unmount());
+  container.remove();
+  const loader = vi.fn(({ request }: { request: Request }) => categoryPage({ page: Number(new URL(request.url).searchParams.get("page") ?? 1) }));
+  function ToProduct() {
+    const navigate = useNavigate();
+    return <button type="button" onClick={() => navigate(`/productos/${product.id}`, { state: { fromCatalog: true } })}>abrir</button>;
+  }
+  await mount("/?page=2", [{ path: "/", Component: ToProduct, loader }, routes[0]]);
+  await act(async () => button("abrir").click());
+  await shows("Polo básico");
+  expect([...container.querySelectorAll("a")].some((element) => element.textContent === "Volver al catálogo")).toBe(false);
+  await act(async () => button("Volver al catálogo").click());
+  await vi.waitFor(() => expect(button("abrir")).toBeTruthy());
 });
 
 test("going back after searching inside a category shows the address's products and an empty search field", async () => {

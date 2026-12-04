@@ -3,7 +3,7 @@ import { toCatalogCard, toCatalogProduct, type StoredCatalogProduct } from "@cor
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 
 const product = (variants: StoredCatalogProduct["variants"], options: StoredCatalogProduct["options"] = []): StoredCatalogProduct =>
-  ({ id: "p1" as ProductId, name: "Polo básico", description: null, photoIds: [], currency: "PEN", options, variants, mainCategory: null });
+  ({ id: "p1" as ProductId, name: "Polo básico", description: null, photoIds: [], currency: "PEN", options, variants, categories: [] });
 const variant = (id: string, attributes: Record<string, string>, salePrice: number, stock: number) => ({ id: id as VariantId, attributes, salePrice, stock });
 
 test("shows «Desde» price when variants of a product have different prices", () => {

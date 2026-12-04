@@ -257,8 +257,7 @@ const es = {
     emptyCategory: "Todavía no hay productos en {{name}}.",
     seeAllProducts: "Ver todos los productos",
     emptySearch: "No encontramos productos con \"{{search}}\" en {{name}}",
-    breadcrumbLabel: "Ruta del producto",
-    breadcrumbCatalog: "Catálogo",
+    backToCatalog: "Volver al catálogo",
   },
   orderDetail: { mentionedPrice_one: "El cliente mencionó {{amount}} por unidad", mentionedPrice_other: "El cliente mencionó {{amount}} por {{count}}" },
   orderLink: {
@@ -844,8 +843,7 @@ const pt = {
     emptyCategory: "Ainda não há produtos em {{name}}.",
     seeAllProducts: "Ver todos os produtos",
     emptySearch: "Não encontramos produtos com \"{{search}}\" em {{name}}",
-    breadcrumbLabel: "Caminho do produto",
-    breadcrumbCatalog: "Catálogo",
+    backToCatalog: "Voltar ao catálogo",
   },
   orderDetail: { mentionedPrice_one: "O cliente mencionou {{amount}} por unidade", mentionedPrice_other: "O cliente mencionou {{amount}} por {{count}}" },
   orderLink: {

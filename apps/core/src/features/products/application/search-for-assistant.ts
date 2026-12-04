@@ -15,7 +15,7 @@ export type ActiveSummary =
 export type SearchedVariant = Readonly<{ id: VariantId; values: readonly string[]; sku: string | null; salePrice: Money; stock: number; level: StockLevel }>;
 export type SearchedProduct = Readonly<{
   id: ProductId; name: string; hidden: boolean; currency: Currency; variantCount: number; inactiveCount: number; active: ActiveSummary;
-  categories: readonly string[];                                       // names in assignment order, the main one first
+  categories: readonly string[];                                       // names in assignment order
   matching: Readonly<{ variants: readonly SearchedVariant[]; total: number }> | null;  // null without variant filters; at most 10 variants
 }>;
 export type ProductSearchPage = Readonly<{ items: readonly SearchedProduct[]; page: number; total: number; storeHasProducts: boolean }>;
