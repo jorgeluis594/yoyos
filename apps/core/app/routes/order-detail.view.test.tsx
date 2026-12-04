@@ -186,9 +186,9 @@ describe("saved order route", () => {
     expect(bodies[1]).toMatchObject({ customer: { value: { name: "Ana Pérez" } } });
   });
 
-  const issuedCard = (documentType: "boleta" | "factura" = "boleta", status: "issued" | "unconfirmed" = "issued"): ReceiptCardJson => ({ kind: "attempt", blocking: null, canIssueAgain: false,
-    receipt: { id: "00000000-0000-4000-8000-000000000124", documentType, series: documentType === "boleta" ? "B001" : "F001", number: 124, status, issuedAt: status === "issued" ? "2026-11-30T15:15:00.000Z" : null,
-      buyer: { kind: "anonymous" }, totals: { taxable: 75.42, igv: 13.58, total: 89 }, taxAuthority: status === "issued" ? { kind: "accepted", description: null } : null, rejection: null, checksStopped: false } });
+  const issuedCard = (receiptKind: "consumer" | "business" = "consumer", status: "issued" | "unconfirmed" = "issued"): ReceiptCardJson => ({ kind: "attempt", blocking: null, canIssueAgain: false,
+    receipt: { id: "00000000-0000-4000-8000-000000000124", receiptKind, series: receiptKind === "consumer" ? "B001" : "F001", number: 124, status, issuedAt: status === "issued" ? "2026-11-30T15:15:00.000Z" : null,
+      buyer: { kind: "anonymous" }, totals: { taxable: 75.42, tax: 13.58, total: 89 }, taxAuthority: status === "issued" ? { kind: "accepted", description: null } : null, rejection: null, checksStopped: false } });
 
   const dialogText = () => (document.body.querySelector("[role=dialog]")?.textContent ?? "").replace(/\u00a0/g, " ");
 
@@ -267,13 +267,13 @@ describe("saved order route", () => {
   });
 
   test("the cancel confirmation of an order with a receipt says it is not voided, in its issued and in-doubt variants", async () => {
-    current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: issuedCard("factura"), lineCatalog: null });
+    current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: issuedCard("business"), lineCatalog: null });
     await mount();
     await click(button("Cancelar pedido"));
     await vi.waitFor(() => expect(document.body.textContent).toContain("Este pedido tiene la factura F001-124. Cancelarlo no la anula: anúlala en Factpro."));
     act(() => root!.unmount());
     document.body.innerHTML = "";
-    current = loaderData({ order: order1042({ receiptLock: { status: "in_doubt" } }), receiptCard: issuedCard("boleta", "unconfirmed"), lineCatalog: null });
+    current = loaderData({ order: order1042({ receiptLock: { status: "in_doubt" } }), receiptCard: issuedCard("consumer", "unconfirmed"), lineCatalog: null });
     await mount();
     await click(button("Cancelar pedido"));
     await vi.waitFor(() => expect(document.body.textContent).toContain("Este pedido tiene la boleta B001-124 sin confirmar. Cancelarlo no la anula: revísala en Factpro y anúlala si se emitió."));

@@ -1,0 +1,54 @@
+import { err, ok } from "@shared/functional";
+import type { Currency, Money } from "@shared/money";
+import type { Result } from "@shared/result";
+import type { OrderForReceipt } from "@core/src/features/orders/domain/order-state-machine";
+import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/receipt-rules";
+import type { AmountsCheck, ReceiptLine, ReceiptTotals } from "@core/src/features/invoicing/domain/receipt";
+
+export type BuildLinesError = Readonly<{ code: "NOTHING_TO_INVOICE" | "INVALID_STORED_DATA"; message: string }>;
+
+type Splitter = InvoicingCountryRules["splitTaxIncluded"];
+const moneyOf = (cents: bigint, currency: Currency): Money => ({ amount: Number(cents) / 100, currency });
+const centsOf = (money: Money): bigint => BigInt(Math.round(money.amount * 100));
+
+const lineOf = (split: Splitter, currency: Currency, description: string, unit: ReceiptLine["unit"], quantity: number, unitPrice: Money, totalCents: bigint, code: string | null): ReceiptLine => {
+  const { baseCents, taxCents } = split(totalCents);
+  return { description, unit, quantity, unitPrice, total: moneyOf(totalCents, currency), base: moneyOf(baseCents, currency), tax: moneyOf(taxCents, currency), code };
+};
+
+const invalidStored = (message: string): Result<never, BuildLinesError> => err({ code: "INVALID_STORED_DATA", message });
+
+/** The lines and totals of the receipt for an order, in the country's currency and with its tax split. */
+export function buildReceiptLines(order: OrderForReceipt, rules: Pick<InvoicingCountryRules, "currency" | "splitTaxIncluded">): Result<Readonly<{ lines: readonly ReceiptLine[]; totals: ReceiptTotals }>, BuildLinesError> {
+  const { currency, splitTaxIncluded } = rules;
+  if (order.total.currency !== currency) return invalidStored("The order currency is not the receipt currency");
+  const totalCents = centsOf(order.total);
+  if (totalCents === 0n) return err({ code: "NOTHING_TO_INVOICE", message: "The order total is zero" });
+  const lines: ReceiptLine[] = [];
+  for (const item of order.items) {
+    const subtotal = centsOf(item.subtotal);
+    if (subtotal === 0n) continue;
+    if (item.subtotal.currency !== currency || item.unitPrice.currency !== currency) return invalidStored("The order currency is not the receipt currency");
+    // The provider's total is Σ price × quantity, so the line must be exactly its quantity times its price.
+    if (centsOf(item.unitPrice) * BigInt(item.quantity) !== subtotal) return invalidStored("An item subtotal is not its quantity times its unit price");
+    const description = [item.productName, ...Object.values(item.variantAttributes)].join(" · ");
+    lines.push(lineOf(splitTaxIncluded, currency, description, "product", item.quantity, item.unitPrice, subtotal, item.sku));
+  }
+  const delivery = order.deliveryCharge;
+  if (centsOf(delivery) > 0n) lines.push(lineOf(splitTaxIncluded, currency, "Entrega", "service", 1, delivery, centsOf(delivery), null));
+  const sum = (pick: (line: ReceiptLine) => Money) => lines.reduce((acc, line) => acc + centsOf(pick(line)), 0n);
+  const totals: ReceiptTotals = { taxable: moneyOf(sum((line) => line.base), currency), tax: moneyOf(sum((line) => line.tax), currency), total: moneyOf(sum((line) => line.total), currency) };
+  if (centsOf(totals.total) !== totalCents) return invalidStored("The lines do not add up to the order total");
+  return ok({ lines, totals });
+}
+
+/** The signed document is the fiscal record: its taxable and tax amounts replace ours when they add up to the same payable. */
+export function reconcileAmounts(stored: ReceiptTotals, signed: Readonly<{ taxable: Money; tax: Money; payable: Money }>): Readonly<{ check: AmountsCheck; totals: ReceiptTotals }> {
+  const payable = centsOf(signed.payable);
+  if (payable !== centsOf(stored.total)) return { check: "total_differs", totals: stored };
+  const taxable = centsOf(signed.taxable);
+  const tax = centsOf(signed.tax);
+  if (taxable === centsOf(stored.taxable) && tax === centsOf(stored.tax)) return { check: "matches", totals: stored };
+  if (taxable + tax !== payable) return { check: "total_differs", totals: stored };
+  return { check: "tax_adjusted", totals: { taxable: signed.taxable, tax: signed.tax, total: stored.total } };
+}

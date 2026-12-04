@@ -1,38 +1,39 @@
 import { err, ok } from "@shared/functional";
-import type { Money } from "@shared/money";
+import type { Currency, Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
 
 export type ReceiptId = string & { readonly __brand: "ReceiptId" };
-/** Proper names of the Peru module, like Yape and Plin. */
-export type DocumentType = "boleta" | "factura";
+/** The two kinds of receipt: «consumer» goes to a person (the buyer may stay anonymous below the country's limit), «business» to a business with a tax id. A country module maps them to its own documents. */
+export type ReceiptKind = "consumer" | "business";
+export const receiptKinds: readonly ReceiptKind[] = ["consumer", "business"];
 export type Series = string & { readonly __brand: "Series" };
 export type ReceiptNumber = number & { readonly __brand: "ReceiptNumber" };
 export type TaxId = string & { readonly __brand: "TaxId" };
 export type EstablishmentCode = string & { readonly __brand: "EstablishmentCode" };
+export type DistrictCode = string & { readonly __brand: "DistrictCode" };
+/** The identity document of a person: the same values orders use for a delivery recipient. */
+export type BuyerDocumentType = "national_id" | "foreign_id" | "passport";
+export const buyerDocumentTypes: readonly BuyerDocumentType[] = ["national_id", "foreign_id", "passport"];
 
-const seriesPrefix: Readonly<Record<DocumentType, string>> = { boleta: "B", factura: "F" };
-/** the tax authority format: the type's letter followed by three letters or digits. */
-export function parseSeries(documentType: DocumentType, value: string): Result<Series, { code: "INVALID_SERIES"; message: string }> {
-  return new RegExp(`^${seriesPrefix[documentType]}[A-Z0-9]{3}$`).test(value) ? ok(value as Series) : err({ code: "INVALID_SERIES", message: "Invalid series" });
-}
+/** The domain only knows a receipt number is a positive integer; the country's rules bound it. */
 export function parseReceiptNumber(value: number): Result<ReceiptNumber, { code: "INVALID_NUMBER"; message: string }> {
-  return Number.isInteger(value) && value >= 1 && value <= 99_999_999 ? ok(value as ReceiptNumber) : err({ code: "INVALID_NUMBER", message: "Invalid receipt number" });
+  return Number.isSafeInteger(value) && value >= 1 ? ok(value as ReceiptNumber) : err({ code: "INVALID_NUMBER", message: "Invalid receipt number" });
 }
 
 export type ReceiptBuyer =
   | Readonly<{ kind: "anonymous" }>
-  | Readonly<{ kind: "person"; document: Readonly<{ type: "dni" | "foreign_id" | "passport"; number: string }>; name: string }>
+  | Readonly<{ kind: "person"; document: Readonly<{ type: BuyerDocumentType; number: string }>; name: string }>
   | Readonly<{ kind: "business"; taxId: TaxId; legalName: string; address: string | null }>;
 
-export type ReceiptLine = Readonly<{ description: string; unit: "product" | "service"; quantity: number; unitPrice: Money; total: Money; base: Money; igv: Money; code: string | null }>;
-export type ReceiptTotals = Readonly<{ taxable: Money; igv: Money; total: Money }>;
+export type ReceiptLine = Readonly<{ description: string; unit: "product" | "service"; quantity: number; unitPrice: Money; total: Money; base: Money; tax: Money; code: string | null }>;
+export type ReceiptTotals = Readonly<{ taxable: Money; tax: Money; total: Money }>;
 
 /** The frozen snapshot of what is sent. The issuer is what the receipt was issued with; later profile changes do not alter it. */
 export type ReceiptDocument = Readonly<{
-  documentType: DocumentType; series: Series; number: ReceiptNumber; issuedOn: string;
+  receiptKind: ReceiptKind; series: Series; number: ReceiptNumber; issuedOn: string;
   issuer: Readonly<{ taxId: TaxId; legalName: string; establishmentCode: EstablishmentCode }>;
-  buyer: ReceiptBuyer; lines: readonly ReceiptLine[]; totals: ReceiptTotals; currency: "PEN"; payment: "cash";
+  buyer: ReceiptBuyer; lines: readonly ReceiptLine[]; totals: ReceiptTotals; currency: Currency; payment: "cash";
 }>;
 
 export type ProviderRecord = Readonly<{ filename: string; hash: string; qr: string; amountInWords: string | null;
@@ -44,7 +45,7 @@ export type TaxAuthorityAnswer = Readonly<{ kind: "pending" | "accepted" | "void
 export type AmountsCheck = "matches" | "tax_adjusted" | "total_differs";
 export type RejectionReason = "provider_rejected" | "duplicate_number" | "tax_authority_rejected" | "not_registered";
 
-type ReceiptBase = Readonly<{ id: ReceiptId; companyId: CompanyId; orderId: OrderId; documentType: DocumentType; series: Series; number: ReceiptNumber;
+type ReceiptBase = Readonly<{ id: ReceiptId; companyId: CompanyId; orderId: OrderId; receiptKind: ReceiptKind; series: Series; number: ReceiptNumber;
   requestedAt: Date; totals: ReceiptTotals; amountsCheck: AmountsCheck | null; nextCheckAt: Date | null }>;
 export type PendingReceipt = ReceiptBase & Readonly<{ status: "pending" }>;
 export type UnconfirmedReceipt = ReceiptBase & Readonly<{ status: "unconfirmed"; unconfirmedAt: Date }>;
@@ -124,7 +125,7 @@ export function nextCheckAt(receipt: Receipt, now: Date, cadence: Cadence = defa
   }
 }
 
-export type NewReceipt = Readonly<Pick<ReceiptBase, "id" | "companyId" | "orderId" | "documentType" | "series" | "number" | "totals">>;
+export type NewReceipt = Readonly<Pick<ReceiptBase, "id" | "companyId" | "orderId" | "receiptKind" | "series" | "number" | "totals">>;
 
 export function startReceipt(input: NewReceipt, requestedAt: Date, cadence: Cadence = defaultCadence): ReceiptTransition {
   const receipt: PendingReceipt = { ...input, status: "pending", requestedAt, amountsCheck: null, nextCheckAt: after(requestedAt, cadence.pendingRecoveryMs) };
@@ -141,8 +142,8 @@ function transition(receipt: Receipt): Result<ReceiptTransition, ReceiptTransiti
 
 /** The fields every status shares, so a transition never carries the previous status's fields along. */
 function baseOf(receipt: Receipt): ReceiptBase {
-  const { id, companyId, orderId, documentType, series, number, requestedAt, totals, amountsCheck } = receipt;
-  return { id, companyId, orderId, documentType, series, number, requestedAt, totals, amountsCheck, nextCheckAt: null };
+  const { id, companyId, orderId, receiptKind, series, number, requestedAt, totals, amountsCheck } = receipt;
+  return { id, companyId, orderId, receiptKind, series, number, requestedAt, totals, amountsCheck, nextCheckAt: null };
 }
 
 function withNextCheck<R extends Receipt>(receipt: R, now: Date, cadence: Cadence): R {

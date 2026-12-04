@@ -469,7 +469,7 @@ describe("OrderView (saved order)", () => {
 
 describe("OrderView (save confirmation of an order with a receipt)", () => {
   const issued = (patch: Parameters<typeof order1042>[0] = {}) => savedState({ order: order1042({ receiptLock: { status: "issued" }, ...patch }) });
-  const withReceiptLabel = { receiptLock: { status: "issued" as const, document: { type: "boleta" as const, number: "B001-124" } } };
+  const withReceiptLabel = { receiptLock: { status: "issued" as const, document: { type: "consumer" as const, number: "B001-124" } } };
   const editedItems = (state: OrderViewState) => typeQuantity(state, deadpoolM, "2");
   const replacedDelivery = (state: OrderViewState): OrderViewState => ({ ...state, draft: { ...state.draft, delivery: { ...state.draft.delivery, tab: "store" } } });
   const editedAddress = (state: OrderViewState): OrderViewState => ({ ...state, draft: { ...state.draft, delivery: { ...state.draft.delivery, fields: { ...state.draft.delivery.fields, address: "Av. Nueva 99" } } } });

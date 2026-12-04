@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { spawn, type ChildProcess } from "node:child_process";
 import { systemPrisma } from "@core/src/shared/infrastructure/persistance";
-import { startFakeFactpro, type FakeFactpro } from "@core/src/features/invoicing/infrastructure/factpro/fake-factpro-server";
+import { startFakeFactpro, type FakeFactpro } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/fake-factpro-server";
 
 let server: ChildProcess;
 let factpro: FakeFactpro | undefined;

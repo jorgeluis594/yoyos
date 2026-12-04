@@ -3,7 +3,7 @@ import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
-import type { SealedToken } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
+import type { SealedToken } from "@core/src/features/invoicing/domain/fiscal-profile";
 import type { PersistenceUnavailable } from "@core/src/features/invoicing/application/seller-access";
 
 /** The only read of the sealed token column: the Factpro gateway opens it per call, right before the request. */

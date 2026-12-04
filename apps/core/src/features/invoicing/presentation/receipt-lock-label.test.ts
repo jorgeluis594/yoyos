@@ -9,10 +9,10 @@ const i18n = createInstance();
 await i18n.init({ lng: "es", resources });
 const t = i18n.t.bind(i18n);
 
-const attempt = (status: "pending" | "unconfirmed" | "issued" | "rejected", documentType: "boleta" | "factura" = "boleta"): ReceiptCardJson => ({
+const attempt = (status: "pending" | "unconfirmed" | "issued" | "rejected", receiptKind: "consumer" | "business" = "consumer"): ReceiptCardJson => ({
   kind: "attempt", blocking: null, canIssueAgain: false,
-  receipt: { id: "r1", documentType, series: documentType === "boleta" ? "B001" : "F001", number: 124, status, issuedAt: null, buyer: { kind: "anonymous" },
-    totals: { taxable: 7542, igv: 1358, total: 8900 }, taxAuthority: null, rejection: null, checksStopped: false },
+  receipt: { id: "r1", receiptKind, series: receiptKind === "consumer" ? "B001" : "F001", number: 124, status, issuedAt: null, buyer: { kind: "anonymous" },
+    totals: { taxable: 7542, tax: 1358, total: 8900 }, taxAuthority: null, rejection: null, checksStopped: false },
 });
 
 describe("receipt lock label", () => {
@@ -21,8 +21,8 @@ describe("receipt lock label", () => {
   });
 
   test("names the live document by its type and number", () => {
-    expect(receiptLockLabelOf({ status: "issued" }, attempt("issued"))).toEqual({ status: "issued", document: { type: "boleta", number: "B001-124" } });
-    expect(receiptLockLabelOf({ status: "in_doubt" }, attempt("unconfirmed", "factura"))).toEqual({ status: "in_doubt", document: { type: "factura", number: "F001-124" } });
+    expect(receiptLockLabelOf({ status: "issued" }, attempt("issued"))).toEqual({ status: "issued", document: { type: "consumer", number: "B001-124" } });
+    expect(receiptLockLabelOf({ status: "in_doubt" }, attempt("unconfirmed", "business"))).toEqual({ status: "in_doubt", document: { type: "business", number: "F001-124" } });
   });
 
   test("a lock whose card is unreadable or rejected keeps only its state", () => {
@@ -40,7 +40,7 @@ describe("receipt lock label", () => {
   test("the save confirmation names the document, or says boleta o factura when the number is not known", () => {
     expect(receiptSaveConfirmText(t, receiptLockLabelOf({ status: "issued" }, attempt("issued")))).toEqual({
       lead: "Este pedido ya tiene la boleta", number: "B001-124", body: "Si guardas los cambios, la boleta no cambia." });
-    expect(receiptSaveConfirmText(t, receiptLockLabelOf({ status: "issued" }, attempt("issued", "factura")))).toMatchObject({ lead: "Este pedido ya tiene la factura", number: "F001-124" });
+    expect(receiptSaveConfirmText(t, receiptLockLabelOf({ status: "issued" }, attempt("issued", "business")))).toMatchObject({ lead: "Este pedido ya tiene la factura", number: "F001-124" });
     expect(receiptSaveConfirmText(t, receiptLockLabelOf({ status: "in_doubt" }, null))).toEqual({
       lead: "Este pedido ya tiene boleta o factura", number: null, body: "Si guardas los cambios, la boleta o factura no cambia." });
   });

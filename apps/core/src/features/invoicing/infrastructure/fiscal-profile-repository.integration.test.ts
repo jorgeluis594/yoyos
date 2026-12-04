@@ -2,7 +2,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { parseFiscalProfile, type SealedToken, type ValidFiscalProfile } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
+import type { SealedToken, ValidFiscalProfile } from "@core/src/features/invoicing/domain/fiscal-profile";
+import { parseFiscalProfile } from "@core/src/features/invoicing/infrastructure/countries/peru/fiscal-profile";
 import { findFiscalProfile, findLastUsedNumber, lockFiscalProfile, saveFiscalProfile } from "@core/src/features/invoicing/infrastructure/fiscal-profile-repository";
 
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
@@ -13,10 +14,10 @@ const companyB = randomUUID();
 const orderA = randomUUID();
 const sentinel = "factpro-sentinel-token-9f8e7d";
 
-const profile = (overrides: { legalName?: string; boletaNext?: string } = {}): ValidFiscalProfile => {
+const profile = (overrides: { legalName?: string; consumerNext?: string } = {}): ValidFiscalProfile => {
   const parsed = parseFiscalProfile({
     issuer: { taxId: "20601234567", legalName: overrides.legalName ?? "Kira Store SAC", tradeName: "", address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
-    series: { boleta: { series: "B001", nextNumber: overrides.boletaNext ?? "124" }, factura: { series: "F001", nextNumber: "1" } },
+    series: { consumer: { series: "B001", nextNumber: overrides.consumerNext ?? "124" }, business: { series: "F001", nextNumber: "1" } },
   });
   if (!parsed.success) throw new Error("fixture");
   return parsed.data;
@@ -44,7 +45,7 @@ afterAll(async () => {
 const storedToken = async (company: string) => Buffer.from((await admin.query(`SELECT "providerToken" FROM "FiscalProfile" WHERE "companyId" = $1`, [company])).rows[0].providerToken);
 
 test("answers null for a company that never saved a profile", async () => {
-  expect(await asCompany(companyB, () => findFiscalProfile(companyB))).toEqual({ success: true, data: null });
+  expect(await asCompany(companyB, () => findFiscalProfile(companyB, parseFiscalProfile))).toEqual({ success: true, data: null });
   expect(await asCompany(companyB, () => withinTransaction(() => lockFiscalProfile(companyB)))).toEqual({ success: true, data: null });
 });
 
@@ -52,22 +53,22 @@ test("stores the token sealed and never returns it on read", async () => {
   const token = sealed();
   expect(await save(companyA, profile(), { kind: "replace", sealed: token })).toEqual({ success: true, data: null });
   expect((await storedToken(companyA)).equals(Buffer.from(token))).toBe(true);
-  const read = await asCompany(companyA, () => findFiscalProfile(companyA));
+  const read = await asCompany(companyA, () => findFiscalProfile(companyA, parseFiscalProfile));
   expect(read).toEqual({ success: true, data: { ...profile(), tokenSaved: true } });
   const text = JSON.stringify(read) + JSON.stringify(Object.keys(read.success ? read.data ?? {} : {}));
   expect(text).not.toContain(Buffer.from(token).toString("base64"));
   expect(text.toLowerCase()).not.toContain("providertoken");
   expect(text).not.toContain(sentinel);
-  const rows = await admin.query(`SELECT "documentType", series, "nextNumber" FROM "ReceiptSeries" WHERE "companyId" = $1 ORDER BY "documentType"`, [companyA]);
-  expect(rows.rows).toEqual([{ documentType: "boleta", series: "B001", nextNumber: "124" }, { documentType: "factura", series: "F001", nextNumber: "1" }]);
+  const rows = await admin.query(`SELECT "receiptKind", series, "nextNumber" FROM "ReceiptSeries" WHERE "companyId" = $1 ORDER BY "receiptKind"`, [companyA]);
+  expect(rows.rows).toEqual([{ receiptKind: "business", series: "F001", nextNumber: "1" }, { receiptKind: "consumer", series: "B001", nextNumber: "124" }]);
 });
 
 test("keeping the token leaves the sealed bytes unchanged while the rest is saved", async () => {
   const before = await storedToken(companyA);
-  expect(await save(companyA, profile({ legalName: "Kira Store Perú SAC", boletaNext: "130" }), { kind: "keep" })).toEqual({ success: true, data: null });
+  expect(await save(companyA, profile({ legalName: "Kira Store Perú SAC", consumerNext: "130" }), { kind: "keep" })).toEqual({ success: true, data: null });
   expect((await storedToken(companyA)).equals(before)).toBe(true);
-  const read = await asCompany(companyA, () => findFiscalProfile(companyA));
-  expect(read).toMatchObject({ success: true, data: { issuer: { legalName: "Kira Store Perú SAC" }, series: { boleta: { nextNumber: 130 } } } });
+  const read = await asCompany(companyA, () => findFiscalProfile(companyA, parseFiscalProfile));
+  expect(read).toMatchObject({ success: true, data: { issuer: { legalName: "Kira Store Perú SAC" }, series: { consumer: { nextNumber: 130 } } } });
 });
 
 test("replacing the token changes the sealed bytes", async () => {
@@ -87,8 +88,8 @@ test("a first save that keeps a token that does not exist fails and stores nothi
 });
 
 test("finds the highest number any attempt used with a series, in this company only", async () => {
-  const insert = `INSERT INTO "ElectronicReceipt" (id, "companyId", "orderId", "documentType", series, number, status, "requestedAt", "rejectedAt", "rejectionReason", "taxableAmount", "igvAmount", "totalAmount", document)
-    VALUES ($1, $2, $3, 'boleta', 'B001', $4, $5, now(), $6, $7, 8.47, 1.53, 10, '{}')`;
+  const insert = `INSERT INTO "ElectronicReceipt" (id, "companyId", "orderId", "receiptKind", series, number, status, "requestedAt", "rejectedAt", "rejectionReason", "taxableAmount", "taxAmount", "totalAmount", currency, document)
+    VALUES ($1, $2, $3, 'consumer', 'B001', $4, $5, now(), $6, $7, 8.47, 1.53, 10, 'PEN', '{}')`;
   await admin.query(insert, [randomUUID(), companyA, orderA, 124, "rejected", new Date(), "provider_rejected"]);
   await admin.query(insert, [randomUUID(), companyA, orderA, 125, "unconfirmed", null, null]);
   expect(await asCompany(companyA, () => findLastUsedNumber("B001" as never))).toEqual({ success: true, data: 125 });
@@ -98,6 +99,6 @@ test("finds the highest number any attempt used with a series, in this company o
 
 test("reports stored data that breaks the rules as INVALID_STORED_DATA", async () => {
   await admin.query(`UPDATE "FiscalProfile" SET "districtCode" = '999999' WHERE "companyId" = $1`, [companyA]);
-  expect(await asCompany(companyA, () => findFiscalProfile(companyA))).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });
+  expect(await asCompany(companyA, () => findFiscalProfile(companyA, parseFiscalProfile))).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });
   await admin.query(`UPDATE "FiscalProfile" SET "districtCode" = '150122' WHERE "companyId" = $1`, [companyA]);
 });

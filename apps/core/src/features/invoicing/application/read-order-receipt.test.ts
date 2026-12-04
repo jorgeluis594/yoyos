@@ -1,17 +1,17 @@
 import { describe, expect, test } from "vitest";
 import { ok } from "@shared/functional";
 import { readOrderReceipt, readReceiptCard, type ReadReceiptCardDeps, type ReceiptCardRow } from "@core/src/features/invoicing/application/read-order-receipt";
-import { access, money, paidOrder, peruRules, profile } from "@core/src/features/invoicing/application/receipt-test-support";
+import { access, money, paidOrder, fakeRules, profile } from "@core/src/features/invoicing/application/receipt-test-support";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { ReceiptId, ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
 
-const row = (status: ReceiptCardRow["status"]): ReceiptCardRow => ({ id: "r1" as ReceiptId, documentType: "boleta", series: "B001" as Series, number: 124 as ReceiptNumber, status,
-  requestedAt: new Date(), issuedAt: status === "issued" ? new Date() : null, totals: { taxable: money(75.42), igv: money(13.58), total: money(89) }, taxAuthority: null, nextCheckAt: null,
+const row = (status: ReceiptCardRow["status"]): ReceiptCardRow => ({ id: "r1" as ReceiptId, receiptKind: "consumer", series: "B001" as Series, number: 124 as ReceiptNumber, status,
+  requestedAt: new Date(), issuedAt: status === "issued" ? new Date() : null, totals: { taxable: money(75.42), tax: money(13.58), total: money(89) }, taxAuthority: null, nextCheckAt: null,
   rejection: status === "rejected" ? { reason: "provider_rejected", providerMessage: null } : null, buyer: { kind: "anonymous" } });
 function setup(latest: ReceiptCardRow | null, order = paidOrder(), hasProfile = true) {
   const calls: string[] = [];
   const deps: ReadReceiptCardDeps = {
-    countryOf: (country) => country === "PE" ? peruRules : null,
+    countryOf: (country) => country === "PE" ? fakeRules : null,
     findLatestReceiptCard: async () => { calls.push("card"); return ok(latest); },
     findFiscalProfile: async () => { calls.push("profile"); return ok(hasProfile ? profile : null); },
     findOrderForReceipt: async () => { calls.push("order"); return ok(order); },

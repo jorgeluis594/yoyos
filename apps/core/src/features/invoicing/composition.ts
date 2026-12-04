@@ -3,27 +3,22 @@ import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
-import { anonymousBoletaLimit, parseReceiptBuyer } from "@core/src/features/invoicing/domain/peru/buyer";
-import { receiptDigest } from "@core/src/features/invoicing/domain/peru/digest";
-import { checkNextNumber, parseFiscalProfile } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
-import { buildReceiptLines } from "@core/src/features/invoicing/domain/peru/igv";
-import { canIssue } from "@core/src/features/invoicing/domain/peru/issue-rules";
-import { issueDateOf } from "@core/src/features/invoicing/domain/peru/issue-date";
 import { getFiscalProfile } from "@core/src/features/invoicing/application/get-fiscal-profile";
 import { saveFiscalProfile, type SaveFiscalProfileDeps, type SaveFiscalProfileInput } from "@core/src/features/invoicing/application/save-fiscal-profile";
 import type { SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 import { findFiscalProfile, findLastUsedNumber, lockFiscalProfile, saveFiscalProfile as persistFiscalProfile } from "@core/src/features/invoicing/infrastructure/fiscal-profile-repository";
+import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/receipt-rules";
+import { peruRules } from "@core/src/features/invoicing/infrastructure/countries/peru/peru-rules";
 import { invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { sealToken } from "@core/src/features/invoicing/infrastructure/token-seal";
 
-/** The rules of the one country invoicing serves today. Everything specific to Peru is behind this choice. */
-const peru = { parseFiscalProfile, checkNextNumber, canIssue, buildReceiptLines, parseReceiptBuyer, issueDateOf, receiptDigest, buyerRequiredAbove: anonymousBoletaLimit } as const;
-export type InvoicingCountry = typeof peru;
-
 /** The only place that picks the country: `null` makes every invoicing operation answer INVOICING_UNAVAILABLE. */
-export function invoicingCountryOf(country: string): InvoicingCountry | null {
-  return country === "PE" ? peru : null;
+export function invoicingCountryOf(country: string): InvoicingCountryRules | null {
+  return country === "PE" ? peruRules : null;
 }
+
+/** The company's profile, validated with the rules of the company's country (the use cases pass the ones `invoicingCountryOf` selected). */
+export const findCompanyFiscalProfile = (companyId: string, rules: InvoicingCountryRules) => findFiscalProfile(companyId, rules.parseFiscalProfile);
 
 type Misconfigured = Readonly<{ code: "INVOICING_MISCONFIGURED"; message: string }>;
 const misconfigured = (): Result<never, Misconfigured> => err({ code: "INVOICING_MISCONFIGURED", message: "Electronic invoicing is not configured" });
@@ -50,7 +45,7 @@ const saveDeps: SaveFiscalProfileDeps = {
 
 export const invoicing = {
   getFiscalProfile: async (access: SellerAccess) => invoicingEnv.tokenKey
-    ? getFiscalProfile(access, { countryOf: invoicingCountryOf, findFiscalProfile }) : misconfigured(),
+    ? getFiscalProfile(access, { countryOf: invoicingCountryOf, findFiscalProfile: findCompanyFiscalProfile }) : misconfigured(),
   saveFiscalProfile: async (access: SellerAccess, input: SaveFiscalProfileInput) => {
     if (!invoicingEnv.tokenKey) return misconfigured();
     const startedAt = performance.now();

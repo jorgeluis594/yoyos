@@ -13,8 +13,8 @@ import { access, money, provider, registered } from "@core/src/features/invoicin
 
 const t0 = new Date("2026-12-01T15:00:00Z");
 const minute = 60_000;
-const totals = { taxable: money(75.42), igv: money(13.58), total: money(89) };
-const base = { id: "00000000-0000-4000-8000-000000000001" as ReceiptId, companyId: "company-1" as never, orderId: "order-1" as OrderId, documentType: "boleta" as const,
+const totals = { taxable: money(75.42), tax: money(13.58), total: money(89) };
+const base = { id: "00000000-0000-4000-8000-000000000001" as ReceiptId, companyId: "company-1" as never, orderId: "order-1" as OrderId, receiptKind: "consumer" as const,
   series: "B001" as Series, number: 125 as ReceiptNumber, requestedAt: t0, totals, amountsCheck: null, nextCheckAt: null };
 const pending = (overrides: Partial<PendingReceipt> = {}): PendingReceipt => ({ ...(startReceipt(base, t0).receipt as PendingReceipt), ...overrides });
 const marked = markUnconfirmed(pending(), t0);
@@ -140,7 +140,7 @@ describe("checkReceipt", () => {
     expect(code(await run(world))).toBe("CHECK_INCONCLUSIVE");
     expect(world.state.receipt.status).toBe("unconfirmed");
   });
-  test("an unreachable the provider answers CHECK_INCONCLUSIVE and keeps the state", async () => {
+  test("an unreachable provider answers CHECK_INCONCLUSIVE and keeps the state", async () => {
     const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: { outcome: "unknown", stage: "deadline", providerStatusCode: null } });
     expect(code(await run(world))).toBe("CHECK_INCONCLUSIVE");
     expect(world.state).toMatchObject({ receipt: { status: "unconfirmed", nextCheckAt: new Date(world.clock.now.getTime() + 5 * minute) }, claimed: false, lock: { receiptId: base.id, status: "in_doubt" } });
@@ -189,7 +189,7 @@ describe("checkReceipt", () => {
     expect(await run(world)).toMatchObject({ success: true, data: { receipt: { taxAuthority: { kind: "accepted" }, nextCheckAt: null } } });
     expect(world.state.receipt).toMatchObject({ taxAuthority: { kind: "accepted" }, nextCheckAt: null });
   });
-  test("a the tax authority check that keeps the order lock does not lock the order", async () => {
+  test("a tax authority check that keeps the order lock does not lock the order", async () => {
     const world = createWorld({ receipt: issuedReceipt({ xmlStoredAt: t0 }), lookup: found("accepted", "ACEPTADO") });
     await run(world, scheduled(world.state.receipt));
     expect(world.calls.filter((call) => call.startsWith("lockOrder") || call.startsWith("setLock"))).toEqual([]);

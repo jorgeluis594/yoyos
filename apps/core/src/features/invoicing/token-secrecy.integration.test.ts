@@ -4,11 +4,11 @@ import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { asSeller, cleanupCompanies, contextOf, newCompany, newOrder, sentinel, type Company } from "@core/src/features/invoicing/infrastructure/receipt-db.integration";
-import { startFakeFactpro } from "@core/src/features/invoicing/infrastructure/factpro/fake-factpro-server";
+import { startFakeFactpro } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/fake-factpro-server";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 
 /**
- * CI guard of product criterion 27: no API response and no log line of the invoicing routes contains the the provider token.
+ * CI guard of product criterion 27: no API response and no log line of the invoicing routes contains the provider token.
  * The logger is spied before the routes load, so every call of the process logger is captured with its raw arguments (stricter than the redaction of the real destination).
  */
 const fake = await startFakeFactpro();
@@ -50,14 +50,14 @@ const download = (company: Company, orderId: string, receiptId: string, file: st
 const saveProfile = (company: Company, body: unknown) => capture(() => asSeller(company, () => settingsAction({ context: contextOf(company), request: json("/settings/invoicing", body) } as unknown as ActionFunctionArgs)));
 const readProfile = (company: Company) => capture(() => asSeller(company, () => settingsLoader({ context: contextOf(company) } as unknown as LoaderFunctionArgs)));
 const profileBody = (token: unknown) => ({ issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: "", address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
-  series: { boleta: { series: "B001", nextNumber: "124" }, factura: { series: "F001", nextNumber: "1" } }, token });
+  series: { consumer: { series: "B001", nextNumber: "124" }, business: { series: "F001", nextNumber: "1" } }, token });
 
 async function issue(company: Company, orderId: string, overrides: Record<string, unknown> = {}) {
-  const documentType = (overrides.documentType as string | undefined) ?? "boleta";
-  const preview = await post(company, orderId, { intent: "preview", documentType });
+  const receiptKind = (overrides.receiptKind as string | undefined) ?? "consumer";
+  const preview = await post(company, orderId, { intent: "preview", receiptKind });
   const { digest } = (await preview?.clone().json().catch(() => ({ digest: "x" })) ?? { digest: "x" }) as { digest: string };
   const receiptId = randomUUID();
-  await post(company, orderId, { intent: "issue", receiptId, documentType: "boleta", buyer: {}, expectedDigest: digest, ...overrides });
+  await post(company, orderId, { intent: "issue", receiptId, receiptKind: "consumer", buyer: {}, expectedDigest: digest, ...overrides });
   return receiptId;
 }
 
@@ -80,7 +80,7 @@ beforeEach(() => { fake.reset(); fake.script.token = sentinel; responses.length 
 afterEach(() => { responses.length = 0; logged.length = 0; });
 afterAll(async () => { vi.restoreAllMocks(); await cleanupCompanies(); await admin.end(); await fake.close(); });
 
-test("no response or log line of the invoicing routes contains the the provider token", async () => {
+test("no response or log line of the invoicing routes contains the provider token", async () => {
   // The detector sees a leak: a logged sentinel and a returned base64 sentinel are both found.
   log.info({ leaked: sentinel }); seen(Buffer.from(sentinel).toString("base64"));
   expect(everything()).toContain(sentinel);
@@ -154,9 +154,9 @@ test("no response or log line of the invoicing routes contains the the provider 
   await check(company, unknownOrder, { receiptId: lost });
   fake.script.consulta = () => null;
 
-  await issue(company, await newOrder(company), { documentType: "factura", buyer: factura });
-  await issue(company, await newOrder(company), { documentType: "factura", buyer: { taxId: "12" } });
-  await issue(company, await newOrder(company), { documentType: "boleta", buyer: { documentType: "dni", documentNumber: "45678912", name: "Rosa Quispe" } });
+  await issue(company, await newOrder(company), { receiptKind: "business", buyer: factura });
+  await issue(company, await newOrder(company), { receiptKind: "business", buyer: { taxId: "12" } });
+  await issue(company, await newOrder(company), { receiptKind: "consumer", buyer: { documentType: "national_id", documentNumber: "45678912", name: "Rosa Quispe" } });
   await issue(company, await newOrder(company, { paid: 10 }), { expectedDigest: "x" });
   await issue(company, await newOrder(company, { delivery: false }), { expectedDigest: "x" });
   await issue(company, await newOrder(company), { expectedDigest: "stale" });
@@ -168,7 +168,7 @@ test("no response or log line of the invoicing routes contains the the provider 
   await check(other, paid, { receiptId: issued });
   await download(other, paid, issued, "pdf");
   await post(company, paid, { intent: "nope" });
-  await post(company, "not-an-order", { intent: "preview", documentType: "boleta" });
+  await post(company, "not-an-order", { intent: "preview", receiptKind: "consumer" });
   await check(company, paid, { receiptId: "not-a-uuid" });
   await download(company, paid, "not-a-uuid", "pdf");
 
@@ -182,10 +182,10 @@ test("no response or log line of the invoicing routes contains the the provider 
   expect(output).not.toMatch(/authorization/i);
 });
 
-test("the the provider gateway never passes the payload or the response body to the logger", async () => {
+test("the provider gateway never passes the payload or the response body to the logger", async () => {
   const company = await newCompany();
   const marker = "MENSAJE-FACTPRO-MARCADOR";
-  const buyer = { documentType: "dni", documentNumber: "45678912", name: "Rosa Quispe Marcador" };
+  const buyer = { documentType: "national_id", documentNumber: "45678912", name: "Rosa Quispe Marcador" };
   const orders = [await newOrder(company), await newOrder(company), await newOrder(company), await newOrder(company)];
   await issue(company, orders[0]!, { buyer });
   fake.script.documentos = () => ({ kind: "failure", mensaje: marker });

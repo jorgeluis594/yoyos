@@ -112,8 +112,8 @@ test("PATCH items of an order with an issued receipt saves, and the receipt row 
   const seller = await openOrder();
   const loaded = await seller.aggregate();
   const receiptId = randomUUID();
-  const receipt = { id: receiptId, orderId: seller.orderId, documentType: "boleta", series: "B001", number: 124, status: "issued", requestedAt: new Date(), issuedAt: new Date(),
-    taxableAmount: 8.47, igvAmount: 1.53, totalAmount: 10, document: {} };
+  const receipt = { id: receiptId, orderId: seller.orderId, receiptKind: "consumer", series: "B001", number: 124, status: "issued", requestedAt: new Date(), issuedAt: new Date(),
+    taxableAmount: 8.47, taxAmount: 1.53, totalAmount: 10, currency: "PEN", document: {} };
   await withTenantIsolation(seller.companyId, async () => {
     await prisma.electronicReceipt.create({ data: receipt });
     await prisma.order.update({ where: { id: seller.orderId }, data: { receiptLock: { receiptId, status: "issued" } } });

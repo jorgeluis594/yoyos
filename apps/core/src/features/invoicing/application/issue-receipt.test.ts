@@ -5,7 +5,7 @@ import { access, createWorld, digestOf, issuedOutcome, paidOrder, receiptId, typ
 import type { OrderId } from "@core/src/features/orders/domain/order";
 
 const inputOf = (world: World, overrides: Partial<IssueReceiptInput> = {}): IssueReceiptInput =>
-  ({ receiptId: receiptId(), orderId: "order-1" as OrderId, documentType: "boleta", buyer: { documentType: "dni", documentNumber: "", name: "" },
+  ({ receiptId: receiptId(), orderId: "order-1" as OrderId, receiptKind: "consumer", buyer: { documentType: "national_id", documentNumber: "", name: "" },
     expectedDigest: digestOf(world.state.order), ...overrides });
 const issue = (world: World, overrides: Partial<IssueReceiptInput> = {}, country = "PE") => issueReceipt(inputOf(world, overrides), { ...access, country }, world.deps);
 const stored = (world: World, id = receiptId()) => world.state.receipts.get(id);
@@ -16,7 +16,7 @@ describe("issueReceipt", () => {
     const world = createWorld();
     const result = await issue(world);
     expect(result).toMatchObject({ success: true, data: { receipt: { status: "issued", series: "B001", number: 124, xmlStoredAt: world.clock.now, amountsCheck: "matches",
-      totals: { taxable: { amount: 75.42 }, igv: { amount: 13.58 }, total: { amount: 89 } },
+      totals: { taxable: { amount: 75.42 }, tax: { amount: 13.58 }, total: { amount: 89 } },
       provider: { hash: "abc=", qr: "qr-data", files: { pdf: "https://files.test/b001-124.pdf", xml: "https://files.test/b001-124.xml" } }, taxAuthority: { code: "01" } } } });
     expect(world.state.order.receiptLock).toEqual({ receiptId: receiptId(), status: "issued" });
     expect(world.calls).toEqual(expect.arrayContaining(["tx:issue", "send", "tx:outcome", "xml"]));
@@ -62,7 +62,7 @@ describe("issueReceipt", () => {
     world.script.insertFailure = "RECEIPT_ID_CONFLICT";
     expect(code(await issue(world))).toBe("RECEIPT_ID_CONFLICT");
     expect(world.calls).not.toContain("send");
-    expect(world.state.next.boleta).toBe(124);
+    expect(world.state.next.consumer).toBe(124);
   });
   test("a receipt id that belongs to another order of the company answers RECEIPT_ID_CONFLICT", async () => {
     const world = createWorld();
@@ -98,7 +98,7 @@ describe("issueReceipt", () => {
     const result = await issue(world, { expectedDigest: "stale" });
     expect(result).toMatchObject({ success: false, error: { code: "ORDER_CHANGED", preview: { digest: digestOf(world.state.order), totals: { total: { amount: 89 } } } } });
     expect(world.state.receipts.size).toBe(0);
-    expect(world.state.next.boleta).toBe(124);
+    expect(world.state.next.consumer).toBe(124);
   });
   test("issues for an order without delivery, a cancelled one and one with payments pending", async () => {
     for (const change of [{ delivery: null }, { cancelled: true }, { delivery: null, cancelled: true }]) {
@@ -126,7 +126,7 @@ describe("issueReceipt", () => {
     world.script.send = async () => ({ outcome: "token_refused", probe: "status_code" });
     expect(code(await issue(world))).toBe("TOKEN_REFUSED");
     expect(world.state.receipts.size).toBe(0);
-    expect(world.state.next.boleta).toBe(124);
+    expect(world.state.next.consumer).toBe(124);
     expect(world.state.order.receiptLock).toBeNull();
     expect(world.logs.find((entry) => entry.event === "electronic_receipt_token_refused")?.fields).toMatchObject({ numberReturned: true, probe: "status_code" });
   });
@@ -135,14 +135,14 @@ describe("issueReceipt", () => {
     world.script.send = async () => ({ outcome: "not_reached", stage: "connection" });
     expect(code(await issue(world))).toBe("PROVIDER_UNREACHABLE");
     expect(world.state.receipts.size).toBe(0);
-    expect(world.state.next.boleta).toBe(124);
+    expect(world.state.next.consumer).toBe(124);
     expect(world.state.order.receiptLock).toBeNull();
   });
   test("keeps the gap when another issue took the next number before the token was refused", async () => {
     const world = createWorld();
-    world.script.send = async () => { world.state.next.boleta = 126; return { outcome: "token_refused", probe: "account_check" }; };
+    world.script.send = async () => { world.state.next.consumer = 126; return { outcome: "token_refused", probe: "account_check" }; };
     expect(code(await issue(world))).toBe("TOKEN_REFUSED");
-    expect(world.state.next.boleta).toBe(126);
+    expect(world.state.next.consumer).toBe(126);
     expect(world.logs.find((entry) => entry.event === "electronic_receipt_token_refused")?.fields).toMatchObject({ numberReturned: false });
   });
   test("a deadline after sending leaves the receipt unconfirmed and the order locked", async () => {

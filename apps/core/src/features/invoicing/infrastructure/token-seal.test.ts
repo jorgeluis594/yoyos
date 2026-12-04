@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { expect, test } from "vitest";
-import { parseProviderToken } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
+import { parseProviderToken } from "@core/src/features/invoicing/domain/fiscal-profile";
 import { openToken, sealToken } from "@core/src/features/invoicing/infrastructure/token-seal";
 
 const key = randomBytes(32);

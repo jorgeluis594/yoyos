@@ -1,23 +1,36 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { OrderForReceipt, ReceiptLock } from "@core/src/features/orders/domain/order-state-machine";
-import { parseReceiptBuyer, anonymousBoletaLimit } from "@core/src/features/invoicing/domain/peru/buyer";
-import type { FiscalProfileView } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
-import { buildReceiptLines } from "@core/src/features/invoicing/domain/peru/igv";
-import { canIssue } from "@core/src/features/invoicing/domain/peru/issue-rules";
-import { receiptDigest } from "@core/src/features/invoicing/domain/peru/digest";
-import { issueDateOf } from "@core/src/features/invoicing/domain/peru/issue-date";
+import type { FiscalProfileView } from "@core/src/features/invoicing/domain/fiscal-profile";
+import { receiptDigest } from "@core/src/features/invoicing/domain/receipt-digest";
+import { buildReceiptLines } from "@core/src/features/invoicing/domain/receipt-lines";
+import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/receipt-rules";
 import {
   defaultCadence, type IssuedReceipt, type ProviderRecord, type Receipt, type ReceiptDocument, type ReceiptId, type ReceiptNumber, type Series, type TaxAuthorityAnswer,
 } from "@core/src/features/invoicing/domain/receipt";
 import type { InvoicingLog, SendOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
-import type { ReceiptCountryRules } from "@core/src/features/invoicing/application/receipt-rules";
 import type { ReceiptWithDocument } from "@core/src/features/invoicing/application/receipt-store";
 import type { IssueReceiptDeps, IssueReceiptError } from "@core/src/features/invoicing/application/issue-receipt";
 import { createHash } from "node:crypto";
 
 export const money = (amount: number) => ({ amount, currency: "PEN" as const });
-export const peruRules: ReceiptCountryRules = { canIssue, buildReceiptLines, parseReceiptBuyer, issueDateOf, receiptDigest, buyerRequiredAbove: anonymousBoletaLimit };
+/** A small stand-in for a country's rules: an 18 % tax included in the total, a buyer limit of 700 and no format checks. */
+export const fakeRules: InvoicingCountryRules = {
+  currency: "PEN",
+  splitTaxIncluded: (totalCents) => { const baseCents = (200n * totalCents + 118n) / 236n; return { baseCents, taxCents: totalCents - baseCents }; },
+  parseReceiptBuyer: (kind, total, input) => {
+    const fields = typeof input === "object" && input !== null ? input as Record<string, unknown> : {};
+    const name = typeof fields.name === "string" ? fields.name.trim() : "";
+    if (kind === "business") return ok({ kind: "business", taxId: String(fields.taxId ?? "") as never, legalName: String(fields.legalName ?? ""), address: null });
+    if (name) return ok({ kind: "person", document: { type: "national_id", number: String(fields.documentNumber ?? "") }, name });
+    return total.amount > 700 ? err({ code: "INVALID_BUYER", message: "Invalid buyer data", issues: [{ field: "name", rule: "buyer_required" }] }) : ok({ kind: "anonymous" });
+  },
+  buyerRequiredAbove: { amount: 700, currency: "PEN" },
+  parseSeries: (_kind, value) => ok(value as Series),
+  maxReceiptNumber: 99_999_999 as ReceiptNumber,
+  parseFiscalProfile: () => err({ code: "INVALID_FISCAL_PROFILE", message: "Invalid fiscal profile", issues: [] }),
+  issueDateOf: (now) => now.toISOString().slice(0, 10),
+};
 export const sha256Hex = (text: string) => createHash("sha256").update(text).digest("hex");
 export const access = { companyId: "company-1", userId: "user-1", country: "PE" };
 
@@ -28,7 +41,7 @@ export const issuedOutcome: SendOutcome = { outcome: "issued", provider, taxAuth
 
 export const profile: FiscalProfileView = {
   issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
-  series: { boleta: { series: "B001", nextNumber: 124 }, factura: { series: "F001", nextNumber: 1 } }, tokenSaved: true,
+  series: { consumer: { series: "B001", nextNumber: 124 }, business: { series: "F001", nextNumber: 1 } }, tokenSaved: true,
 } as unknown as FiscalProfileView;
 
 export const paidOrder = (overrides: Partial<OrderForReceipt> = {}): OrderForReceipt => ({
@@ -45,7 +58,7 @@ export function createWorld(setup: Readonly<{ order?: OrderForReceipt; profile?:
     order: setup.order ?? paidOrder(),
     profile: setup.profile === undefined ? profile : setup.profile,
     receipts: new Map<string, ReceiptWithDocument>(),
-    next: { boleta: 124, factura: 1 } as Record<string, number>,
+    next: { consumer: 124, business: 1 } as Record<string, number>,
     deleted: [] as string[],
   };
   const clock = { now: new Date("2026-12-01T15:00:00Z") };
@@ -70,7 +83,7 @@ export function createWorld(setup: Readonly<{ order?: OrderForReceipt; profile?:
   const restore = (saved: ReturnType<typeof snapshot>) => { state.order = saved.order; state.receipts = new Map(saved.receipts); state.next = saved.next; };
 
   const deps: IssueReceiptDeps = {
-    countryOf: (country) => country === "PE" ? peruRules : null,
+    countryOf: (country) => country === "PE" ? fakeRules : null,
     transaction: async (_companyId, work, stage) => {
       calls.push(`tx:${stage}`);
       const saved = snapshot();
@@ -84,13 +97,13 @@ export function createWorld(setup: Readonly<{ order?: OrderForReceipt; profile?:
     setReceiptLock: async (_id, lock) => { calls.push(`setLock:${lock?.status ?? "null"}`); state.order = { ...state.order, receiptLock: lock }; return ok(null); },
     findFiscalProfile: async () => { calls.push("findProfile"); return ok(state.profile); },
     findReceipt: async (id) => ok(state.receipts.get(id) ?? null),
-    takeNextNumber: async (documentType) => {
-      const number = state.next[documentType] as number; state.next[documentType] = number + 1;
-      return ok({ series: (documentType === "boleta" ? "B001" : "F001") as Series, number: number as ReceiptNumber });
+    takeNextNumber: async (receiptKind) => {
+      const number = state.next[receiptKind] as number; state.next[receiptKind] = number + 1;
+      return ok({ series: (receiptKind === "consumer" ? "B001" : "F001") as Series, number: number as ReceiptNumber });
     },
-    returnNumber: async (documentType, _series, number) => {
-      if (state.next[documentType] !== number + 1) return ok(false);
-      state.next[documentType] = number; return ok(true);
+    returnNumber: async (receiptKind, _series, number) => {
+      if (state.next[receiptKind] !== number + 1) return ok(false);
+      state.next[receiptKind] = number; return ok(true);
     },
     insertPendingReceipt: async (receipt, document) => {
       if (script.insertFailure) return err({ code: script.insertFailure, message: script.insertFailure });
@@ -124,10 +137,10 @@ export function createWorld(setup: Readonly<{ order?: OrderForReceipt; profile?:
 }
 
 /** The digest the seller would have seen for the world's order. */
-export function digestOf(order: OrderForReceipt, documentType: "boleta" | "factura" = "boleta"): string {
-  const built = peruRules.buildReceiptLines(order);
+export function digestOf(order: OrderForReceipt, receiptKind: "consumer" | "business" = "consumer"): string {
+  const built = buildReceiptLines(order, fakeRules);
   if (!built.success) throw new Error("cannot build");
-  return peruRules.receiptDigest(documentType, built.data.lines, built.data.totals, sha256Hex);
+  return receiptDigest(receiptKind, built.data.lines, built.data.totals, sha256Hex);
 }
 
 export const receiptId = (suffix = "1") => `00000000-0000-4000-8000-00000000000${suffix}` as ReceiptId;

@@ -1,10 +1,11 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import {
-  parseProviderToken, type FieldIssue, type FiscalProfileView, type InvalidFiscalProfile, type ProviderToken, type ValidFiscalProfile, type FiscalProfileInput,
-  type NotAboveLastUsed, type SealedToken, type TokenSealUnavailable,
-} from "@core/src/features/invoicing/domain/peru/fiscal-profile";
-import type { DocumentType, ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
+  checkNextNumber, parseProviderToken, type FieldIssue, type FiscalProfileView, type InvalidFiscalProfile, type ProviderToken, type ValidFiscalProfile, type FiscalProfileInput,
+  type SealedToken, type TokenSealUnavailable,
+} from "@core/src/features/invoicing/domain/fiscal-profile";
+import { receiptKinds, type Series } from "@core/src/features/invoicing/domain/receipt";
+import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/receipt-rules";
 import { invoicingUnavailable, type InvoicingUnavailable, type PersistenceUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 
 export type SaveFiscalProfileInput = Readonly<{
@@ -16,14 +17,10 @@ export type StoredProfileState = Readonly<{ tokenSaved: boolean }>;
 export type TokenChange = Readonly<{ kind: "keep" }> | Readonly<{ kind: "replace"; sealed: SealedToken }>;
 type TokenRequired = Readonly<{ code: "TOKEN_REQUIRED"; message: string }>;
 
-export type FiscalCountryRules = Readonly<{
-  parseFiscalProfile: (input: unknown) => Result<ValidFiscalProfile, InvalidFiscalProfile>;
-  checkNextNumber: (next: number, lastUsed: number | null) => Result<ReceiptNumber, NotAboveLastUsed>;
-}>;
 type TransactionError = Readonly<{ message: string; code?: string }>;
 
 export type SaveFiscalProfileDeps = Readonly<{
-  countryOf: (country: string) => FiscalCountryRules | null;
+  countryOf: (country: string) => Pick<InvoicingCountryRules, "parseFiscalProfile"> | null;
   transaction: <T, E extends TransactionError>(companyId: string, work: () => Promise<Result<T, E>>) => Promise<Result<T, E | PersistenceUnavailable>>;
   /** Locks the profile row and both series rows; `null` when the company has no profile yet. A profile exists only with its token. */
   lockFiscalProfile: (companyId: string) => Promise<Result<StoredProfileState | null, PersistenceUnavailable>>;
@@ -35,8 +32,6 @@ export type SaveFiscalProfileDeps = Readonly<{
 }>;
 
 export type SaveFiscalProfileError = InvalidFiscalProfile | TokenRequired | TokenSealUnavailable | PersistenceUnavailable | InvoicingUnavailable;
-
-const documentTypes: readonly DocumentType[] = ["boleta", "factura"];
 
 export async function saveFiscalProfile(access: SellerAccess, input: SaveFiscalProfileInput, deps: SaveFiscalProfileDeps): Promise<Result<FiscalProfileView, SaveFiscalProfileError>> {
   const rules = deps.countryOf(access.country);
@@ -58,12 +53,12 @@ export async function saveFiscalProfile(access: SellerAccess, input: SaveFiscalP
     if (!state.success) return state;
     if (change.kind === "keep" && !state.data?.tokenSaved) return err({ code: "TOKEN_REQUIRED", message: "A token is required" });
     const refused: FieldIssue[] = [];
-    for (const documentType of documentTypes) {
-      const { series, nextNumber } = valid.series[documentType];
+    for (const receiptKind of receiptKinds) {
+      const { series, nextNumber } = valid.series[receiptKind];
       const lastUsed = await deps.findLastUsedNumber(series);
       if (!lastUsed.success) return lastUsed;
-      const checked = rules.checkNextNumber(nextNumber, lastUsed.data);
-      if (!checked.success) refused.push({ field: `series.${documentType}.nextNumber`, rule: "not_above_last_used", lastUsed: checked.error.lastUsed });
+      const checked = checkNextNumber(nextNumber, lastUsed.data);
+      if (!checked.success) refused.push({ field: `series.${receiptKind}.nextNumber`, rule: "not_above_last_used", lastUsed: checked.error.lastUsed });
     }
     if (refused.length > 0) return err({ code: "INVALID_FISCAL_PROFILE", message: "Invalid fiscal profile", issues: refused });
     return deps.saveFiscalProfile(valid, change, { userId: access.userId, at: deps.now() });

@@ -214,7 +214,7 @@ async function storeXml(receipt: IssuedReceipt, deps: CheckReceiptDeps, signal: 
 }
 
 function logTransition(before: Receipt, after: Receipt, trigger: CheckTrigger, deps: CheckReceiptDeps, base: Readonly<{ companyId: string; orderId: OrderId; receiptId: ReceiptId }>): void {
-  const identity = { ...base, documentType: after.documentType, series: after.series, number: after.number };
+  const identity = { ...base, receiptKind: after.receiptKind, series: after.series, number: after.number };
   if (after.status === "issued" && before.status !== "issued") {
     deps.log.info({ event: "electronic_receipt_issued", ...identity, trigger, taxAuthorityCode: after.taxAuthority.code, xmlStored: false, providerDurationMs: null, durationMs: null }, "electronic_receipt_issued");
   }

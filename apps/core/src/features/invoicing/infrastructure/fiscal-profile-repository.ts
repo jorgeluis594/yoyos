@@ -3,8 +3,8 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
-import { parseFiscalProfile, type FiscalProfileView, type ValidFiscalProfile } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
-import type { Series } from "@core/src/features/invoicing/domain/receipt";
+import type { FiscalProfileView, InvalidFiscalProfile, ValidFiscalProfile } from "@core/src/features/invoicing/domain/fiscal-profile";
+import { receiptKinds, type Series } from "@core/src/features/invoicing/domain/receipt";
 import type { InvalidStoredData, PersistenceUnavailable } from "@core/src/features/invoicing/application/seller-access";
 import type { StoredProfileState, TokenChange } from "@core/src/features/invoicing/application/save-fiscal-profile";
 
@@ -14,20 +14,20 @@ const persistenceFailure = (event: string, companyId: string, cause: unknown): R
   return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to use the fiscal profile" });
 };
 
-/** The profile with its series. The sealed token column is never selected. */
-export async function findFiscalProfile(companyId: string): Promise<Result<FiscalProfileView | null, PersistenceUnavailable | InvalidStoredData>> {
+/** The profile with its series, checked by the country's `parseFiscalProfile`. The sealed token column is never selected. */
+export async function findFiscalProfile(companyId: string, parseFiscalProfile: (input: unknown) => Result<ValidFiscalProfile, InvalidFiscalProfile>): Promise<Result<FiscalProfileView | null, PersistenceUnavailable | InvalidStoredData>> {
   try {
     const row = await prisma.fiscalProfile.findUnique({ where: { companyId }, select: {
       taxId: true, legalName: true, tradeName: true, address: true, districtCode: true, establishmentCode: true,
-      series: { select: { documentType: true, series: true, nextNumber: true } },
+      series: { select: { receiptKind: true, series: true, nextNumber: true } },
     } });
     if (!row) return ok(null);
-    const seriesOf = (documentType: string) => row.series.find((entry) => entry.documentType === documentType);
-    const boleta = seriesOf("boleta");
-    const factura = seriesOf("factura");
-    const parsed = boleta && factura ? parseFiscalProfile({
+    const seriesOf = (receiptKind: string) => row.series.find((entry) => entry.receiptKind === receiptKind);
+    const consumer = seriesOf("consumer");
+    const business = seriesOf("business");
+    const parsed = consumer && business ? parseFiscalProfile({
       issuer: { taxId: row.taxId, legalName: row.legalName, tradeName: row.tradeName, address: row.address, districtCode: row.districtCode, establishmentCode: row.establishmentCode },
-      series: { boleta: { series: boleta.series, nextNumber: String(boleta.nextNumber) }, factura: { series: factura.series, nextNumber: String(factura.nextNumber) } },
+      series: { consumer: { series: consumer.series, nextNumber: String(consumer.nextNumber) }, business: { series: business.series, nextNumber: String(business.nextNumber) } },
     }) : null;
     if (!parsed?.success) {
       log.error({ event: "invalid_stored_fiscal_profile", companyId, errorCode: "INVALID_STORED_DATA" }, "invalid_stored_fiscal_profile");
@@ -39,13 +39,23 @@ export async function findFiscalProfile(companyId: string): Promise<Result<Fisca
   }
 }
 
+/** The issuer's tax id as stored, with no country rule applied: the signed XML check only compares it. */
+export async function findIssuerTaxId(companyId: string): Promise<Result<string | null, PersistenceUnavailable>> {
+  try {
+    const row = await prisma.fiscalProfile.findUnique({ where: { companyId }, select: { taxId: true } });
+    return ok(row?.taxId ?? null);
+  } catch (cause) {
+    return persistenceFailure("find_tax_id", companyId, cause);
+  }
+}
+
 /** Requires an active transaction. Locks the profile row and both series rows, so a save waits for an issue that is taking a number. */
 export async function lockFiscalProfile(companyId: string): Promise<Result<StoredProfileState | null, PersistenceUnavailable>> {
   try {
     requireActiveTransaction(companyId);
     const profiles = await prisma.$queryRaw<{ companyId: string }[]>(Prisma.sql`SELECT "companyId" FROM "FiscalProfile" WHERE "companyId" = ${companyId}::uuid FOR UPDATE`);
     if (profiles.length === 0) return ok(null);
-    await prisma.$queryRaw(Prisma.sql`SELECT "documentType" FROM "ReceiptSeries" WHERE "companyId" = ${companyId}::uuid ORDER BY "documentType" FOR UPDATE`);
+    await prisma.$queryRaw(Prisma.sql`SELECT "receiptKind" FROM "ReceiptSeries" WHERE "companyId" = ${companyId}::uuid ORDER BY "receiptKind" FOR UPDATE`);
     // A profile exists only once saved complete, with its token.
     return ok({ tokenSaved: true });
   } catch (cause) {
@@ -74,9 +84,9 @@ export async function saveFiscalProfile(profile: ValidFiscalProfile, token: Toke
     if (token.kind === "replace") await prisma.fiscalProfile.upsert({ where: { companyId }, create: { companyId, ...fields, providerToken: token.sealed },
       update: { ...fields, providerToken: token.sealed } });
     else await prisma.fiscalProfile.update({ where: { companyId }, data: fields });
-    for (const documentType of ["boleta", "factura"] as const) {
-      const row = { series: series[documentType].series, nextNumber: BigInt(series[documentType].nextNumber) };
-      await prisma.receiptSeries.upsert({ where: { companyId_documentType: { companyId, documentType } }, create: { companyId, documentType, ...row }, update: row });
+    for (const receiptKind of receiptKinds) {
+      const row = { series: series[receiptKind].series, nextNumber: BigInt(series[receiptKind].nextNumber) };
+      await prisma.receiptSeries.upsert({ where: { companyId_receiptKind: { companyId, receiptKind } }, create: { companyId, receiptKind, ...row }, update: row });
     }
     return ok(null);
   } catch (cause) {

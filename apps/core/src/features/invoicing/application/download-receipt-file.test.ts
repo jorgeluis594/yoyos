@@ -9,7 +9,7 @@ import type { OrderId } from "@core/src/features/orders/domain/order";
 async function issued() {
   const world = createWorld();
   world.script.xml = "fail";
-  await issueReceipt({ receiptId: receiptId(), orderId: "order-1" as OrderId, documentType: "boleta", buyer: {}, expectedDigest: digestOf(world.state.order) }, access, world.deps);
+  await issueReceipt({ receiptId: receiptId(), orderId: "order-1" as OrderId, receiptKind: "consumer", buyer: {}, expectedDigest: digestOf(world.state.order) }, access, world.deps);
   void issuedOutcome;
   const xmlCopies = new Map<string, string>();
   const calls: string[] = [];

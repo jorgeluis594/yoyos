@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { prisma } from "@core/src/shared/infrastructure/persistance";
 import { asSeller, cleanupCompanies, contextOf, newCompany, newOrder, sentinel, type Company } from "@core/src/features/invoicing/infrastructure/receipt-db.integration";
-import { startFakeFactpro } from "@core/src/features/invoicing/infrastructure/factpro/fake-factpro-server";
+import { startFakeFactpro } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/fake-factpro-server";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 
 // The routes read the invoicing environment once, when they load: point it at the fake the provider first.
@@ -26,16 +26,16 @@ const download = (company: Company, orderId: string, receiptId: string, file: st
   try { return await fileLoader({ context: contextOf(company), params: { orderId, receiptId, file }, request: new Request("http://localhost/x") } as unknown as LoaderFunctionArgs); }
   catch (thrown) { if (thrown instanceof Response) return thrown; throw thrown; }
 });
-const preview = async (company: Company, orderId: string, documentType = "boleta") => (await post(company, orderId, { intent: "preview", documentType }) as Response).json() as Promise<{ digest: string }>;
+const preview = async (company: Company, orderId: string, receiptKind = "consumer") => (await post(company, orderId, { intent: "preview", receiptKind }) as Response).json() as Promise<{ digest: string }>;
 async function issue(company: Company, orderId: string, overrides: Record<string, unknown> = {}) {
-  const { digest } = await preview(company, orderId, (overrides.documentType as string | undefined) ?? "boleta");
+  const { digest } = await preview(company, orderId, (overrides.receiptKind as string | undefined) ?? "consumer");
   const receiptId = (overrides.receiptId as string | undefined) ?? randomUUID();
-  const response = await post(company, orderId, { intent: "issue", receiptId, documentType: "boleta", buyer: {}, expectedDigest: digest, ...overrides }) as Response;
+  const response = await post(company, orderId, { intent: "issue", receiptId, receiptKind: "consumer", buyer: {}, expectedDigest: digest, ...overrides }) as Response;
   return { receiptId, response, body: await response.json() as Body };
 }
 const row = async (receiptId: string) => (await admin.query(`SELECT * FROM "ElectronicReceipt" WHERE id = $1`, [receiptId])).rows[0];
 const orderLock = async (orderId: string) => (await admin.query(`SELECT "receiptLock", total FROM "Order" WHERE id = $1`, [orderId])).rows[0];
-const nextNumber = async (company: Company, type = "boleta") => Number((await admin.query(`SELECT "nextNumber" FROM "ReceiptSeries" WHERE "companyId" = $1 AND "documentType" = $2`, [company.id, type])).rows[0].nextNumber);
+const nextNumber = async (company: Company, type = "consumer") => Number((await admin.query(`SELECT "nextNumber" FROM "ReceiptSeries" WHERE "companyId" = $1 AND "receiptKind" = $2`, [company.id, type])).rows[0].nextNumber);
 
 beforeAll(async () => { await admin.connect(); });
 beforeEach(() => { fake.reset(); fake.script.token = sentinel; });
@@ -46,11 +46,11 @@ test("issues a boleta for a paid order of S/ 89.00, stores its XML and the order
   const orderId = await newOrder(company);
   const { receiptId, response, body } = await issue(company, orderId);
   expect(response.status).toBe(200);
-  expect(body).toMatchObject({ kind: "attempt", receipt: { status: "issued", series: "B001", number: 124, totals: { taxable: 75.42, igv: 13.58, total: 89 }, taxAuthority: { kind: "pending" } } });
+  expect(body).toMatchObject({ kind: "attempt", receipt: { status: "issued", series: "B001", number: 124, totals: { taxable: 75.42, tax: 13.58, total: 89 }, taxAuthority: { kind: "pending" } } });
   const stored = await row(receiptId);
   expect(stored).toMatchObject({ status: "issued", series: "B001", amountsCheck: "matches", taxAuthorityStatus: "pending", taxAuthorityCode: "01" });
   expect(Number(stored.number)).toBe(124);
-  expect([Number(stored.taxableAmount), Number(stored.igvAmount), Number(stored.totalAmount)]).toEqual([75.42, 13.58, 89]);
+  expect([Number(stored.taxableAmount), Number(stored.taxAmount), Number(stored.totalAmount)]).toEqual([75.42, 13.58, 89]);
   expect(stored.provider).toMatchObject({ hash: "hash-B001-124", qr: "qr-B001-124", files: { pdf: expect.stringContaining("B001-124.pdf") } });
   expect(stored.document.issuer).toEqual({ taxId: "20601234567", legalName: "Kira Store SAC", establishmentCode: "0000" });
   expect(stored.xmlStoredAt).not.toBeNull();
@@ -67,7 +67,7 @@ test("when the XML carries a base one cent different, the stored base and IGV ar
   const { receiptId } = await issue(company, orderId);
   const stored = await row(receiptId);
   expect(stored.amountsCheck).toBe("tax_adjusted");
-  expect([Number(stored.taxableAmount), Number(stored.igvAmount), Number(stored.totalAmount)]).toEqual([75.43, 13.57, 89]);
+  expect([Number(stored.taxableAmount), Number(stored.taxAmount), Number(stored.totalAmount)]).toEqual([75.43, 13.57, 89]);
 });
 
 test("Descargar XML serves the stored copy after the provider's XML link stops answering, and the PDF streams from the provider without exposing links", async () => {
@@ -104,7 +104,7 @@ test("the XML fetched on demand when the first fetch failed is stored once and D
 test("issues a boleta for an order with S/ 50.00 of S/ 89.00 confirmed: payments do not block", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company, { paid: 50 });
-  expect((await post(company, orderId, { intent: "preview", documentType: "boleta" }) as Response).status).toBe(200);
+  expect((await post(company, orderId, { intent: "preview", receiptKind: "consumer" }) as Response).status).toBe(200);
   const { receiptId, response, body } = await issue(company, orderId);
   expect(response.status).toBe(200);
   expect(body).toMatchObject({ kind: "attempt", receipt: { status: "issued", totals: { total: 89 } } });
@@ -148,7 +148,7 @@ test("a refused token keeps no attempt and the next issue uses B001-124", async 
   expect((await issue(company, orderId)).body).toMatchObject({ receipt: { number: 124, status: "issued" } });
 });
 
-test("a the provider answer lost at the deadline leaves B001-125 unconfirmed, the order locked and a second issue refused", async () => {
+test("a provider answer lost at the deadline leaves B001-125 unconfirmed, the order locked and a second issue refused", async () => {
   const company = await newCompany();
   await newOrder(company);
   const first = await newOrder(company);
@@ -183,7 +183,7 @@ test("changing the order's total between preview and issue answers ORDER_CHANGED
     await prisma.payment.updateMany({ where: { orderId }, data: { amount: new Prisma.Decimal(90) } });
     await prisma.order.update({ where: { id: orderId }, data: { total: new Prisma.Decimal(90), itemsTotal: new Prisma.Decimal(90) } }); });
   const receiptId = randomUUID();
-  const response = await post(company, orderId, { intent: "issue", receiptId, documentType: "boleta", buyer: {}, expectedDigest: digest }) as Response;
+  const response = await post(company, orderId, { intent: "issue", receiptId, receiptKind: "consumer", buyer: {}, expectedDigest: digest }) as Response;
   const body = await response.json() as Body;
   expect([response.status, body.error.code, body.error.preview.totals.total]).toEqual([409, "ORDER_CHANGED", 90]);
   expect(await row(receiptId)).toBeUndefined();
@@ -195,11 +195,11 @@ test("a factura rejected for its RUC stores the message and issuing again uses F
   const orderId = await newOrder(company);
   fake.script.documentos = () => ({ kind: "failure", mensaje: "El RUC del cliente no existe" });
   const buyer = { taxId: "20100070970", legalName: "Cliente SAC", address: "" };
-  const rejected = await issue(company, orderId, { documentType: "factura", buyer });
+  const rejected = await issue(company, orderId, { receiptKind: "business", buyer });
   expect(rejected.body).toMatchObject({ receipt: { status: "rejected", rejection: { reason: "provider_rejected", providerMessage: "El RUC del cliente no existe" } }, canIssueAgain: true });
   expect((await orderLock(orderId)).receiptLock).toBeNull();
   fake.script.documentos = () => ({ kind: "success" });
-  const again = await issue(company, orderId, { documentType: "factura", buyer });
+  const again = await issue(company, orderId, { receiptKind: "business", buyer });
   expect(again.body).toMatchObject({ receipt: { status: "issued", series: "F001", number: 2 } });
 });
 
@@ -241,8 +241,8 @@ test("a user of company A gets not found for company B's order, receipt and down
   const orderB = await newOrder(b);
   const issued = await issue(b, orderB);
   expect((await readCard(a, orderB) as Response).status).toBe(404);
-  expect((await post(a, orderB, { intent: "preview", documentType: "boleta" }) as Response).status).toBe(404);
-  expect((await post(a, orderB, { intent: "issue", receiptId: randomUUID(), documentType: "boleta", buyer: {}, expectedDigest: "x" }) as Response).status).toBe(404);
+  expect((await post(a, orderB, { intent: "preview", receiptKind: "consumer" }) as Response).status).toBe(404);
+  expect((await post(a, orderB, { intent: "issue", receiptId: randomUUID(), receiptKind: "consumer", buyer: {}, expectedDigest: "x" }) as Response).status).toBe(404);
   expect((await download(a, orderB, issued.receiptId, "xml")).status).toBe(404);
   expect((await download(a, orderB, issued.receiptId, "pdf")).status).toBe(404);
 });
@@ -251,13 +251,13 @@ test("a company outside Peru gets an unavailable card and not found elsewhere", 
   const co = await newCompany("CO", false);
   const orderId = await newOrder(co);
   expect(await (await readCard(co, orderId) as Response).json()).toEqual({ kind: "unavailable" });
-  expect((await post(co, orderId, { intent: "preview", documentType: "boleta" }) as Response).status).toBe(404);
+  expect((await post(co, orderId, { intent: "preview", receiptKind: "consumer" }) as Response).status).toBe(404);
 });
 
 test("an invalid buyer answers 400 with its field issues and creates nothing", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company);
-  const { response, body } = await issue(company, orderId, { buyer: { documentType: "dni", documentNumber: "123", name: "Ana" } });
+  const { response, body } = await issue(company, orderId, { buyer: { documentType: "national_id", documentNumber: "123", name: "Ana" } });
   expect([response.status, body.error.code, body.error.issues]).toEqual([400, "INVALID_BUYER", [{ field: "documentNumber", rule: "format" }]]);
   expect(await nextNumber(company)).toBe(124);
 });

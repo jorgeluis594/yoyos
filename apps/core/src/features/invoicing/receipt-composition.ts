@@ -10,7 +10,7 @@ import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { ReceiptId } from "@core/src/features/invoicing/domain/receipt";
 import type { ScheduledJobHandler } from "@core/src/shared/events/application/contracts";
 import type { Cadence } from "@core/src/features/invoicing/domain/receipt";
-import type { ProviderToken } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
+import type { ProviderToken } from "@core/src/features/invoicing/domain/fiscal-profile";
 import { downloadReceiptFile, type DownloadReceiptFileInput } from "@core/src/features/invoicing/application/download-receipt-file";
 import { issueReceipt, type IssueReceiptDeps, type IssueReceiptInput } from "@core/src/features/invoicing/application/issue-receipt";
 import { runDueReceiptChecks, type RunDueReceiptChecksDependencies } from "@core/src/features/invoicing/application/run-due-receipt-checks";
@@ -19,19 +19,19 @@ import { checkReceipt, type CheckReceiptDeps } from "@core/src/features/invoicin
 import { readOrderReceipt, readReceiptCard } from "@core/src/features/invoicing/application/read-order-receipt";
 import { invoicingUnavailable, type InvoicingUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 import { storeReceiptXml, type StoreReceiptXmlDeps } from "@core/src/features/invoicing/application/store-receipt-xml";
-import { invoicingCountryOf } from "@core/src/features/invoicing/composition";
-import { findFiscalProfile } from "@core/src/features/invoicing/infrastructure/fiscal-profile-repository";
-import { createFactproV3Provider } from "@core/src/features/invoicing/infrastructure/factpro/factpro-provider";
-import { createFactproV2Provider } from "@core/src/features/invoicing/infrastructure/factpro-v2/factpro-v2-provider";
+import { findCompanyFiscalProfile, invoicingCountryOf } from "@core/src/features/invoicing/composition";
+import { createFactproV3Provider } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-provider";
+import { createFactproV2Provider } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v2/factpro-v2-provider";
 import type { ReceiptProvider } from "@core/src/features/invoicing/application/receipt-provider";
 import { warnIfReceiptChecksUnconfigured as warnUnconfigured } from "@core/src/features/invoicing/infrastructure/receipt-checks-warning";
 import { invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
+import { findIssuerTaxId } from "@core/src/features/invoicing/infrastructure/fiscal-profile-repository";
 import { findSealedToken } from "@core/src/features/invoicing/infrastructure/provider-token-repository";
 import { claimNextDueReceipt, claimReceipt, deferCheck, listCompaniesWithDueChecks, releaseClaim, saveCheckResult } from "@core/src/features/invoicing/infrastructure/receipt-checks-repository";
 import { receiptRepository } from "@core/src/features/invoicing/infrastructure/receipt-repository";
 import { returnNumber, takeNextNumber } from "@core/src/features/invoicing/infrastructure/receipt-series-repository";
 import { findReceiptXml, saveReceiptXml } from "@core/src/features/invoicing/infrastructure/receipt-xml-repository";
-import { readSignedXml } from "@core/src/features/invoicing/infrastructure/signed-xml-reader";
+import { readSignedXml } from "@core/src/features/invoicing/infrastructure/countries/peru/signed-xml-reader";
 import { openToken } from "@core/src/features/invoicing/infrastructure/token-seal";
 
 type Misconfigured = Readonly<{ code: "INVOICING_MISCONFIGURED"; message: string }>;
@@ -79,10 +79,7 @@ const issueTransaction: IssueReceiptDeps["transaction"] = async (companyId, work
 
 const storeXmlDeps: StoreReceiptXmlDeps | null = provider && {
   fetchXml: provider.fetchXml, readSignedXml, saveReceiptXml, sha256Hex, cadence: receiptCadence, log, clock,
-  findIssuerTaxId: async (companyId) => {
-    const profile = await findFiscalProfile(companyId);
-    return profile.success ? ok(profile.data?.issuer.taxId ?? null) : err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read the fiscal profile" });
-  },
+  findIssuerTaxId,
 };
 
 const orderCapabilities = {
@@ -92,7 +89,7 @@ const orderCapabilities = {
 };
 
 const issueDeps: IssueReceiptDeps | null = provider && storeXmlDeps && {
-  countryOf: invoicingCountryOf, transaction: issueTransaction, ...orderCapabilities, findFiscalProfile,
+  countryOf: invoicingCountryOf, transaction: issueTransaction, ...orderCapabilities, findFiscalProfile: findCompanyFiscalProfile,
   findReceipt: receiptRepository.findReceipt, takeNextNumber, returnNumber, insertPendingReceipt: receiptRepository.insertPendingReceipt,
   saveReceiptOutcome: receiptRepository.saveReceiptOutcome, deleteReceipt: receiptRepository.deleteReceipt,
   sendReceipt: provider.send, storeReceiptXml: (receipt, trigger, signal) => storeReceiptXml(receipt, trigger, signal, storeXmlDeps),
@@ -153,13 +150,13 @@ function ready(access: SellerAccess): Result<Ready, InvoicingUnavailable | Misco
   return ok({ issue: issueDeps, store: storeXmlDeps, files: provider });
 }
 
-const readDeps = { countryOf: invoicingCountryOf, findLatestReceiptCard: receiptRepository.findLatestReceiptCard, findFiscalProfile };
+const readDeps = { countryOf: invoicingCountryOf, findLatestReceiptCard: receiptRepository.findLatestReceiptCard, findFiscalProfile: findCompanyFiscalProfile };
 
 /** The receipt use cases, wired. The routes call these; they run inside the request's company context. */
 export const receipts = {
   previewReceipt: async (access: SellerAccess, input: PreviewReceiptInput) => {
     const wired = ready(access);
-    return wired.success ? previewReceipt(input, access, { countryOf: invoicingCountryOf, ...orderCapabilities, findFiscalProfile, sha256Hex, clock }) : wired;
+    return wired.success ? previewReceipt(input, access, { countryOf: invoicingCountryOf, ...orderCapabilities, findFiscalProfile: findCompanyFiscalProfile, sha256Hex, clock }) : wired;
   },
   issueReceipt: async (access: SellerAccess, input: IssueReceiptInput) => {
     const wired = ready(access);

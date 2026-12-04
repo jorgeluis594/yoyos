@@ -30,8 +30,8 @@ export async function listCompaniesWithDueChecks(now: Date): Promise<Result<read
 }
 
 /** The receipt's columns without `document`, which a check never needs, and without the lease. */
-const returned = Prisma.sql`id, "companyId", "orderId", "documentType", series, number, status, "requestedAt", "issuedAt", "unconfirmedAt", "rejectedAt", "amountsCheck", "nextCheckAt",
-  "xmlStoredAt", provider, "taxAuthorityStatus", "taxAuthorityCode", "taxAuthorityDescription", "rejectionReason", "providerMessage", "taxableAmount", "igvAmount", "totalAmount"`;
+const returned = Prisma.sql`id, "companyId", "orderId", "receiptKind", series, number, status, "requestedAt", "issuedAt", "unconfirmedAt", "rejectedAt", "amountsCheck", "nextCheckAt",
+  "xmlStoredAt", provider, "taxAuthorityStatus", "taxAuthorityCode", "taxAuthorityDescription", "rejectionReason", "providerMessage", "taxableAmount", "taxAmount", "totalAmount", currency`;
 
 type ClaimedRow = Parameters<typeof receiptFromRow>[0];
 
@@ -73,7 +73,7 @@ export async function claimReceipt(receiptId: ReceiptId, orderId: OrderId, now: 
 }
 
 /** The columns a check owns. The XML copy's (`xmlStoredAt`, `amountsCheck`, the reconciled amounts) belong to the write that inserts the copy: a check holds only a snapshot taken before its lookup. */
-const copyColumns = new Set(["xmlStoredAt", "amountsCheck", "taxableAmount", "igvAmount", "totalAmount", "checkClaimedUntil"]);
+const copyColumns = new Set(["xmlStoredAt", "amountsCheck", "taxableAmount", "taxAmount", "totalAmount", "checkClaimedUntil"]);
 function checkColumns(receipt: Receipt) {
   return Object.fromEntries(Object.entries(outcomeColumns(receipt)).filter(([column]) => !copyColumns.has(column)));
 }

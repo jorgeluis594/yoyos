@@ -26,7 +26,7 @@ export async function newCompany(country = "PE", withProfile = true): Promise<Co
     const { invoicing } = await import("@core/src/features/invoicing/composition");
     const saved = await asSeller(company, () => invoicing.saveFiscalProfile({ companyId: company.id, userId: company.sellerId, country },
       { issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: "", address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
-        series: { boleta: { series: "B001", nextNumber: "124" }, factura: { series: "F001", nextNumber: "1" } }, token: { kind: "replace", value: sentinel } }));
+        series: { consumer: { series: "B001", nextNumber: "124" }, business: { series: "F001", nextNumber: "1" } }, token: { kind: "replace", value: sentinel } }));
     expect(saved.success).toBe(true);
   }
   return company;

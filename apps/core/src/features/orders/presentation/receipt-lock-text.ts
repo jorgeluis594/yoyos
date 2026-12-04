@@ -3,7 +3,7 @@ import type { TFunction } from "i18next";
 /** What the order's parts say about its live boleta or factura: the aggregate's lock state and, when the card could be read, the document's type and number. */
 export type ReceiptLockLabel = Readonly<{
   status: "issued" | "in_doubt";
-  document: Readonly<{ type: "boleta" | "factura"; number: string }> | null;
+  document: Readonly<{ type: "consumer" | "business"; number: string }> | null;
 }>;
 
 const documentOf = (t: TFunction, label: ReceiptLockLabel | null) =>

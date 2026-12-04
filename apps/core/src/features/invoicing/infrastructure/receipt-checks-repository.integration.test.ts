@@ -27,12 +27,12 @@ async function seedReceipt(company: Company, seed: Seed = {}): Promise<{ id: str
   const id = randomUUID();
   const number = sequence++;
   const money = (amount: number) => ({ amount, currency: "PEN" });
-  const document = { documentType: "boleta", series: "B001", number, issuedOn: "2026-12-01", issuer: { taxId: "20601234567", legalName: "Kira Store SAC", establishmentCode: "0000" },
-    buyer: { kind: "anonymous" }, lines: [], totals: { taxable: money(75.42), igv: money(13.58), total: money(89) }, currency: "PEN", payment: "cash" };
+  const document = { receiptKind: "consumer", series: "B001", number, issuedOn: "2026-12-01", issuer: { taxId: "20601234567", legalName: "Kira Store SAC", establishmentCode: "0000" },
+    buyer: { kind: "anonymous" }, lines: [], totals: { taxable: money(75.42), tax: money(13.58), total: money(89) }, currency: "PEN", payment: "cash" };
   const issued = seed.status === "issued";
   const provider = { filename: `f-${number}`, hash: "h", qr: "q", amountInWords: null, files: { pdf: null, xml: null, cdr: null } };
-  await admin.query(`INSERT INTO "ElectronicReceipt" (id, "companyId", "orderId", "documentType", series, number, status, "requestedAt", "unconfirmedAt", "issuedAt", "taxableAmount", "igvAmount", "totalAmount",
-    document, provider, "taxAuthorityStatus", "taxAuthorityCode", "taxAuthorityDescription", "nextCheckAt", "checkClaimedUntil") VALUES ($1, $2, $3, 'boleta', 'B001', $4, $5, $6, $7, $8, 75.42, 13.58, 89, $9, $10, $11, $12, $13, $14, $15)`,
+  await admin.query(`INSERT INTO "ElectronicReceipt" (id, "companyId", "orderId", "receiptKind", series, number, status, "requestedAt", "unconfirmedAt", "issuedAt", "taxableAmount", "taxAmount", "totalAmount", currency,
+    document, provider, "taxAuthorityStatus", "taxAuthorityCode", "taxAuthorityDescription", "nextCheckAt", "checkClaimedUntil") VALUES ($1, $2, $3, 'consumer', 'B001', $4, $5, $6, $7, $8, 75.42, 13.58, 89, 'PEN', $9, $10, $11, $12, $13, $14, $15)`,
   [id, company.id, orderId, number, issued ? "issued" : "unconfirmed", at(-30 * minute), issued ? null : at(-29 * minute), issued ? at(-20 * minute) : null, document, issued ? provider : null,
     issued ? "pending" : null, issued ? "C1" : null, issued ? "REGISTRADO" : null, seed.nextCheckAt === undefined ? at(-1000) : seed.nextCheckAt, seed.claimedUntil ?? null]);
   return { id, orderId };
@@ -142,7 +142,7 @@ async function claimIssued(company: Company) {
   return { id, orderId, snapshot: claimed.data as IssuedReceipt };
 }
 const withXml = (snapshot: IssuedReceipt, next: Date | null): IssuedReceipt => {
-  const stored = recordXmlStored(snapshot, { totals: { taxable: { amount: 75.43, currency: "PEN" }, igv: { amount: 13.57, currency: "PEN" }, total: snapshot.totals.total }, amountsCheck: "tax_adjusted" }, now);
+  const stored = recordXmlStored(snapshot, { totals: { taxable: { amount: 75.43, currency: "PEN" }, tax: { amount: 13.57, currency: "PEN" }, total: snapshot.totals.total }, amountsCheck: "tax_adjusted" }, now);
   if (!stored.success || stored.data.receipt.status !== "issued") throw new Error("transition");
   return { ...stored.data.receipt, nextCheckAt: next };
 };
@@ -157,7 +157,7 @@ test("a check result never overwrites the XML copy's columns", async () => {
   expect(await asSeller(company, () => saveCheckResult({ receipt: answered.data.receipt, expected: ["issued"] }))).toEqual({ success: true, data: true });
   const stored = await row(id);
   expect(stored).toMatchObject({ taxAuthorityCode: "05", xmlStoredAt: now, amountsCheck: "tax_adjusted", checkClaimedUntil: null });
-  expect([Number(stored.taxableAmount), Number(stored.igvAmount), Number(stored.totalAmount)]).toEqual([75.43, 13.57, 89]);
+  expect([Number(stored.taxableAmount), Number(stored.taxAmount), Number(stored.totalAmount)]).toEqual([75.43, 13.57, 89]);
 });
 
 test("a check result saved for the XML step keeps the lease", async () => {

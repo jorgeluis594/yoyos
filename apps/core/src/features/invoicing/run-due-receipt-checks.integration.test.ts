@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { asSeller, cleanupCompanies, contextOf, newCompany as createCompany, newOrder, sentinel, type Company } from "@core/src/features/invoicing/infrastructure/receipt-db.integration";
-import { startFakeFactpro } from "@core/src/features/invoicing/infrastructure/factpro/fake-factpro-server";
+import { startFakeFactpro } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/fake-factpro-server";
 import type { ActionFunctionArgs } from "react-router";
 
 // The wiring reads the invoicing environment once, when it loads: point it at the fake the provider first.
@@ -30,9 +30,9 @@ const run = async (overrides: Parameters<typeof runReceiptChecks>[1] = {}, signa
 const post = (company: Company, orderId: string, body: unknown) => asSeller(company, () => receiptAction({ context: contextOf(company), params: { orderId },
   request: new Request(`http://localhost/orders/${orderId}/receipt`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) } as unknown as ActionFunctionArgs));
 async function issue(company: Company, orderId: string): Promise<string> {
-  const { digest } = await (await post(company, orderId, { intent: "preview", documentType: "boleta" }) as Response).json() as { digest: string };
+  const { digest } = await (await post(company, orderId, { intent: "preview", receiptKind: "consumer" }) as Response).json() as { digest: string };
   const receiptId = randomUUID();
-  const response = await post(company, orderId, { intent: "issue", receiptId, documentType: "boleta", buyer: {}, expectedDigest: digest }) as Response;
+  const response = await post(company, orderId, { intent: "issue", receiptId, receiptKind: "consumer", buyer: {}, expectedDigest: digest }) as Response;
   expect((await response.json() as { receipt: { status: string } }).receipt.status).toBe("issued");
   return receiptId;
 }

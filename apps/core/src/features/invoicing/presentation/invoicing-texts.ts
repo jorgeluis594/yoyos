@@ -6,7 +6,7 @@ export const invoicingTextsEs = {
   business: "Datos del negocio", taxId: "RUC", legalName: "Razón social", tradeName: "Nombre comercial (opcional)", address: "Dirección fiscal",
   addressTitle: "Distrito de la dirección fiscal",
   establishmentCode: "Código de establecimiento", establishmentHint: "Lo ves en Factpro o en tu ficha RUC. Si tienes un solo local, suele ser 0000.",
-  seriesCard: "Series", boletaSeries: "Serie de boletas", facturaSeries: "Serie de facturas", nextNumber: "Próximo número",
+  seriesCard: "Series", consumerSeries: "Serie de boletas", businessSeries: "Serie de facturas", nextNumber: "Próximo número",
   seriesHint: "Usa series que solo emitas desde Yoyos. Si ya emitiste con ellas en Factpro, escribe el número que sigue.",
   connection: "Conexión con Factpro", token: "Token de Factpro", tokenHint: "Lo encuentras en Factpro, en la configuración de tu empresa.",
   tokenSaved: "Token guardado", changeToken: "Cambiar token", cancelToken: "Cancelar", newToken: "Nuevo token de Factpro",
@@ -20,9 +20,9 @@ export const invoicingTextsEs = {
   loadError: "No pudimos cargar tus datos de facturación.", retry: "Reintentar",
   leaveTitle: "¿Descartar los cambios?", leaveConfirm: "Descartar cambios", leaveStay: "Seguir editando",
   errors: {
-    required: "Completa este campo.", taxId: "El RUC tiene 11 dígitos y empieza con 1 o 2.",
-    boletaSeries: "La serie de boletas empieza con B y tiene 4 caracteres, por ejemplo B001.",
-    facturaSeries: "La serie de facturas empieza con F y tiene 4 caracteres, por ejemplo F001.",
+    required: "Completa este campo.", districtCode: "Elige un distrito válido.", taxId: "El RUC tiene 11 dígitos y empieza con 1 o 2.",
+    consumerSeries: "La serie de boletas empieza con B y tiene 4 caracteres, por ejemplo B001.",
+    businessSeries: "La serie de facturas empieza con F y tiene 4 caracteres, por ejemplo F001.",
     nextNumber: "Escribe un número de 1 o más.", establishmentCode: "El código de establecimiento tiene 4 dígitos.",
     tooLong: "Usa hasta 200 caracteres.", tokenTooLong: "El token tiene hasta 500 caracteres.",
     notAboveLastUsed: "Debe ser mayor que {{lastUsed}}, el último que emitiste con {{series}}.",
@@ -36,7 +36,7 @@ export const invoicingTextsPt = {
   business: "Dados do negócio", taxId: "RUC", legalName: "Razão social", tradeName: "Nome comercial (opcional)", address: "Endereço fiscal",
   addressTitle: "Distrito do endereço fiscal",
   establishmentCode: "Código de estabelecimento", establishmentHint: "Você o vê no Factpro ou na sua ficha RUC. Se tem um só local, costuma ser 0000.",
-  seriesCard: "Séries", boletaSeries: "Série de boletas", facturaSeries: "Série de faturas", nextNumber: "Próximo número",
+  seriesCard: "Séries", consumerSeries: "Série de boletas", businessSeries: "Série de faturas", nextNumber: "Próximo número",
   seriesHint: "Use séries que você só emita pelo Yoyos. Se já emitiu com elas no Factpro, escreva o número seguinte.",
   connection: "Conexão com o Factpro", token: "Token do Factpro", tokenHint: "Você o encontra no Factpro, nas configurações da sua empresa.",
   tokenSaved: "Token salvo", changeToken: "Trocar token", cancelToken: "Cancelar", newToken: "Novo token do Factpro",
@@ -50,9 +50,9 @@ export const invoicingTextsPt = {
   loadError: "Não foi possível carregar seus dados de faturamento.", retry: "Tentar novamente",
   leaveTitle: "Descartar as alterações?", leaveConfirm: "Descartar alterações", leaveStay: "Continuar editando",
   errors: {
-    required: "Preencha este campo.", taxId: "O RUC tem 11 dígitos e começa com 1 ou 2.",
-    boletaSeries: "A série de boletas começa com B e tem 4 caracteres, por exemplo B001.",
-    facturaSeries: "A série de faturas começa com F e tem 4 caracteres, por exemplo F001.",
+    required: "Preencha este campo.", districtCode: "Escolha um distrito válido.", taxId: "O RUC tem 11 dígitos e começa com 1 ou 2.",
+    consumerSeries: "A série de boletas começa com B e tem 4 caracteres, por exemplo B001.",
+    businessSeries: "A série de faturas começa com F e tem 4 caracteres, por exemplo F001.",
     nextNumber: "Escreva um número de 1 ou mais.", establishmentCode: "O código de estabelecimento tem 4 dígitos.",
     tooLong: "Use até 200 caracteres.", tokenTooLong: "O token tem até 500 caracteres.",
     notAboveLastUsed: "Deve ser maior que {{lastUsed}}, o último que você emitiu com {{series}}.",
@@ -61,7 +61,7 @@ export const invoicingTextsPt = {
 
 /** The seller texts of the order's boleta or factura: the lock notes on the order's parts. `{{document}}` is «la boleta B001-124» or, when the card could not be read, «boleta o factura». */
 export const receiptLockTextsEs = {
-  named: "la {{type}} {{number}}", generic: "boleta o factura", type: { boleta: "boleta", factura: "factura" },
+  named: "la {{type}} {{number}}", generic: "boleta o factura", type: { consumer: "boleta", business: "factura" },
   cancelIssued: "Este pedido tiene {{document}}. Cancelarlo no la anula: anúlala en Factpro.",
   cancelInDoubt: "Este pedido tiene {{document}} sin confirmar. Cancelarlo no la anula: revísala en Factpro y anúlala si se emitió.",
   saveConfirm: { title: "Este pedido ya tiene {{document}}", body: "Si guardas los cambios, {{document}} no cambia.", theType: "la {{type}}", theGeneric: "la boleta o factura",
@@ -69,7 +69,7 @@ export const receiptLockTextsEs = {
 } as const;
 
 export const receiptLockTextsPt = {
-  named: "a {{type}} {{number}}", generic: "boleta ou fatura", type: { boleta: "boleta", factura: "fatura" },
+  named: "a {{type}} {{number}}", generic: "boleta ou fatura", type: { consumer: "boleta", business: "fatura" },
   cancelIssued: "Este pedido tem {{document}}. Cancelá-lo não a anula: anule-a no Factpro.",
   cancelInDoubt: "Este pedido tem {{document}} sem confirmação. Cancelá-lo não a anula: confira no Factpro e anule se foi emitida.",
   saveConfirm: { title: "Este pedido já tem {{document}}", body: "Se você salvar as alterações, {{document}} não muda.", theType: "a {{type}}", theGeneric: "a boleta ou fatura",
@@ -78,7 +78,7 @@ export const receiptLockTextsPt = {
 
 /** The seller texts of the order's «Boleta o factura» card and its issue dialog. `{{type}}` is «boleta» or «factura». */
 export const orderReceiptTextsEs = {
-  title: "Boleta o factura", type: { boleta: "boleta", factura: "factura" }, typeTitle: { boleta: "Boleta", factura: "Factura" },
+  title: "Boleta o factura", type: { consumer: "boleta", business: "factura" }, typeTitle: { consumer: "Boleta", business: "Factura" },
   noProfile: "Para emitir boletas y facturas, completa tus datos de facturación.", configure: "Configurar facturación",
   none: "Este pedido no tiene boleta ni factura.", issue: "Emitir boleta o factura", issueAgain: "Emitir de nuevo",
   confirm: { title: "¿Emitir de todos modos?", unpaid: "Los pagos confirmados ({{paid}}) no cubren el total del pedido ({{total}}). La boleta o factura se emite por el total.",
@@ -86,8 +86,8 @@ export const orderReceiptTextsEs = {
   unsaved: "Tienes cambios sin guardar. Guarda o descarta los cambios primero.", nothingToInvoice: "Este pedido no tiene importe para emitir.",
   status: { pending: "Pendiente", issued: "Emitida", rejected: "Rechazada", unconfirmed: "Sin confirmar" },
   heading: "{{type}} {{number}}", sending: "Enviando la {{type}} a Factpro…", issuedOn: "Emitida el {{date}}",
-  buyer: { anonymous: "Clientes Varios", person: "{{document}} {{number}} · {{name}}", business: "RUC {{taxId}} · {{legalName}}", dni: "DNI", foreign_id: "CE", passport: "Pasaporte" },
-  totals: "Op. gravada {{taxable}} · IGV {{igv}} · Total {{total}}",
+  buyer: { anonymous: "Clientes Varios", person: "{{document}} {{number}} · {{name}}", business: "RUC {{taxId}} · {{legalName}}", national_id: "DNI", foreign_id: "CE", passport: "Pasaporte" },
+  totals: "Op. gravada {{taxable}} · IGV {{tax}} · Total {{total}}",
   downloadPdf: "Descargar PDF", downloadXml: "Descargar XML", downloadFailed: "No se pudo descargar el {{file}}. Inténtalo de nuevo.",
   taxAuthority: { accepted: "SUNAT: aceptada", pending: "SUNAT: por confirmar. Puedes enviarla al comprador; te avisaremos aquí si SUNAT la rechaza.",
     stopped: "SUNAT: por confirmar. Revísala en Factpro.", voided: "SUNAT: anulada" },
@@ -105,14 +105,14 @@ export const orderReceiptTextsEs = {
   dialog: {
     title: "Emitir boleta o factura", description: "Revisa el detalle y los datos del comprador antes de emitir.", close: "Cerrar", cancel: "Cancelar",
     tabs: "Tipo de comprobante", buyer: "Comprador", detail: "Detalle", loading: "Cargando detalle…", loadFailed: "No pudimos cargar el detalle del comprobante.",
-    issueBoleta: "Emitir boleta", issueFactura: "Emitir factura", issuing: "Emitiendo…",
-    documentType: "Tipo de documento", documentNumber: "Número de documento", name: "Nombre", boletaHint: "Déjalo vacío para emitirla a Clientes Varios.",
+    issueConsumer: "Emitir boleta", issueBusiness: "Emitir factura", issuing: "Emitiendo…",
+    documentType: "Tipo de documento", documentNumber: "Número de documento", name: "Nombre", consumerHint: "Déjalo vacío para emitirla a Clientes Varios.",
     requiredHint: "Para boletas de más de S/ 700.00 se necesita el documento y el nombre del comprador.",
     taxId: "RUC", legalName: "Razón social", address: "Dirección fiscal (opcional)",
-    documentTypes: { dni: "DNI", foreign_id: "Carné de extranjería", passport: "Pasaporte" },
-    lineQuantity: "{{quantity}} × {{price}}", taxable: "Op. gravada", igv: "IGV (18 %)", total: "Total",
+    documentTypes: { national_id: "DNI", foreign_id: "Carné de extranjería", passport: "Pasaporte" },
+    lineQuantity: "{{quantity}} × {{price}}", taxable: "Op. gravada", tax: "IGV (18 %)", total: "Total",
     series: "Se emitirá con la serie {{series}}.", issueDate: "Fecha de emisión: {{date}}",
-    errors: { incomplete: "Completa documento y nombre, o deja ambos vacíos.", required: "Completa este campo.", dni: "El DNI tiene 8 dígitos.",
+    errors: { incomplete: "Completa documento y nombre, o deja ambos vacíos.", required: "Completa este campo.", national_id: "El DNI tiene 8 dígitos.",
       foreign_id: "El carné de extranjería tiene hasta 12 letras o números.", passport: "El pasaporte tiene hasta 12 letras o números.",
       taxId: "El RUC tiene 11 dígitos y empieza con 1 o 2.", tooLong: "Usa hasta 200 caracteres.", buyerRequired: "Completa este campo." },
     invalid_one: "No se emitió: revisa {{count}} campo marcado.", invalid_other: "No se emitió: revisa {{count}} campos marcados.",
@@ -124,7 +124,7 @@ export const orderReceiptTextsEs = {
 } as const;
 
 export const orderReceiptTextsPt = {
-  title: "Boleta ou fatura", type: { boleta: "boleta", factura: "fatura" }, typeTitle: { boleta: "Boleta", factura: "Fatura" },
+  title: "Boleta ou fatura", type: { consumer: "boleta", business: "fatura" }, typeTitle: { consumer: "Boleta", business: "Fatura" },
   noProfile: "Para emitir boletas e faturas, complete seus dados de faturamento.", configure: "Configurar faturamento",
   none: "Este pedido não tem boleta nem fatura.", issue: "Emitir boleta ou fatura", issueAgain: "Emitir novamente",
   confirm: { title: "Emitir mesmo assim?", unpaid: "Os pagamentos confirmados ({{paid}}) não cobrem o total do pedido ({{total}}). A boleta ou fatura é emitida pelo total.",
@@ -132,8 +132,8 @@ export const orderReceiptTextsPt = {
   unsaved: "Você tem alterações não salvas. Salve ou descarte as alterações primeiro.", nothingToInvoice: "Este pedido não tem valor para emitir.",
   status: { pending: "Pendente", issued: "Emitida", rejected: "Rejeitada", unconfirmed: "Sem confirmação" },
   heading: "{{type}} {{number}}", sending: "Enviando a {{type}} ao Factpro…", issuedOn: "Emitida em {{date}}",
-  buyer: { anonymous: "Clientes Varios", person: "{{document}} {{number}} · {{name}}", business: "RUC {{taxId}} · {{legalName}}", dni: "DNI", foreign_id: "CE", passport: "Passaporte" },
-  totals: "Op. tributada {{taxable}} · IGV {{igv}} · Total {{total}}",
+  buyer: { anonymous: "Clientes Varios", person: "{{document}} {{number}} · {{name}}", business: "RUC {{taxId}} · {{legalName}}", national_id: "DNI", foreign_id: "CE", passport: "Passaporte" },
+  totals: "Op. tributada {{taxable}} · IGV {{tax}} · Total {{total}}",
   downloadPdf: "Baixar PDF", downloadXml: "Baixar XML", downloadFailed: "Não foi possível baixar o {{file}}. Tente de novo.",
   taxAuthority: { accepted: "SUNAT: aceita", pending: "SUNAT: por confirmar. Você pode enviá-la ao comprador; avisaremos aqui se a SUNAT a rejeitar.",
     stopped: "SUNAT: por confirmar. Confira no Factpro.", voided: "SUNAT: anulada" },
@@ -151,14 +151,14 @@ export const orderReceiptTextsPt = {
   dialog: {
     title: "Emitir boleta ou fatura", description: "Revise o detalhe e os dados do comprador antes de emitir.", close: "Fechar", cancel: "Cancelar",
     tabs: "Tipo de comprovante", buyer: "Comprador", detail: "Detalhe", loading: "Carregando detalhe…", loadFailed: "Não foi possível carregar o detalhe do comprovante.",
-    issueBoleta: "Emitir boleta", issueFactura: "Emitir fatura", issuing: "Emitindo…",
-    documentType: "Tipo de documento", documentNumber: "Número do documento", name: "Nome", boletaHint: "Deixe vazio para emitir para Clientes Varios.",
+    issueConsumer: "Emitir boleta", issueBusiness: "Emitir fatura", issuing: "Emitindo…",
+    documentType: "Tipo de documento", documentNumber: "Número do documento", name: "Nome", consumerHint: "Deixe vazio para emitir para Clientes Varios.",
     requiredHint: "Para boletas acima de S/ 700,00 são necessários o documento e o nome do comprador.",
     taxId: "RUC", legalName: "Razão social", address: "Endereço fiscal (opcional)",
-    documentTypes: { dni: "DNI", foreign_id: "Carteira de estrangeiro", passport: "Passaporte" },
-    lineQuantity: "{{quantity}} × {{price}}", taxable: "Op. tributada", igv: "IGV (18 %)", total: "Total",
+    documentTypes: { national_id: "DNI", foreign_id: "Carteira de estrangeiro", passport: "Passaporte" },
+    lineQuantity: "{{quantity}} × {{price}}", taxable: "Op. tributada", tax: "IGV (18 %)", total: "Total",
     series: "Será emitida com a série {{series}}.", issueDate: "Data de emissão: {{date}}",
-    errors: { incomplete: "Preencha documento e nome, ou deixe ambos vazios.", required: "Preencha este campo.", dni: "O DNI tem 8 dígitos.",
+    errors: { incomplete: "Preencha documento e nome, ou deixe ambos vazios.", required: "Preencha este campo.", national_id: "O DNI tem 8 dígitos.",
       foreign_id: "A carteira de estrangeiro tem até 12 letras ou números.", passport: "O passaporte tem até 12 letras ou números.",
       taxId: "O RUC tem 11 dígitos e começa com 1 ou 2.", tooLong: "Use até 200 caracteres.", buyerRequired: "Preencha este campo." },
     invalid_one: "Não foi emitida: revise {{count}} campo marcado.", invalid_other: "Não foi emitida: revise {{count}} campos marcados.",

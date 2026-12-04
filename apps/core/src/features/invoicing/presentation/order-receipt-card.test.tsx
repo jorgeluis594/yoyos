@@ -17,15 +17,15 @@ void i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { es
 type Attempt = Extract<ReceiptCardJson, { kind: "attempt" }>;
 const attempt = (receipt: Partial<Attempt["receipt"]> = {}, over: Partial<Omit<Attempt, "receipt">> = {}): Attempt => ({
   kind: "attempt", blocking: null, canIssueAgain: false,
-  receipt: { id: "00000000-0000-4000-8000-000000000124", documentType: "boleta", series: "B001", number: 124, status: "issued", issuedAt: "2026-11-30T15:15:00.000Z", buyer: { kind: "anonymous" },
-    totals: { taxable: 75.42, igv: 13.58, total: 89 }, taxAuthority: { kind: "accepted", description: null }, rejection: null, checksStopped: false, ...receipt }, ...over });
+  receipt: { id: "00000000-0000-4000-8000-000000000124", receiptKind: "consumer", series: "B001", number: 124, status: "issued", issuedAt: "2026-11-30T15:15:00.000Z", buyer: { kind: "anonymous" },
+    totals: { taxable: 75.42, tax: 13.58, total: 89 }, taxAuthority: { kind: "accepted", description: null }, rejection: null, checksStopped: false, ...receipt }, ...over });
 const none = (blocking: Extract<ReceiptCardJson, { kind: "none" }>["blocking"] = null): ReceiptCardJson => ({ kind: "none", blocking });
 
 function fakeApi(over: Partial<ReceiptApi> = {}): ReceiptApi {
   return {
     read: vi.fn(async () => ok<ReceiptCardJson>(none())),
-    preview: vi.fn(async (documentType) => ok({ documentType, series: documentType === "boleta" ? "B001" : "F001", issueDate: "2026-11-30", buyerRequiredAbove: 700, digest: "d",
-      lines: [{ description: "Traje", unit: "product" as const, quantity: 1, unitPrice: 89, total: 89, base: 75.42, igv: 13.58 }], totals: { taxable: 75.42, igv: 13.58, total: 89 } })),
+    preview: vi.fn(async (receiptKind) => ok({ receiptKind, series: receiptKind === "consumer" ? "B001" : "F001", issueDate: "2026-11-30", buyerRequiredAbove: 700, digest: "d",
+      lines: [{ description: "Traje", unit: "product" as const, quantity: 1, unitPrice: 89, total: 89, base: 75.42, tax: 13.58 }], totals: { taxable: 75.42, tax: 13.58, total: 89 } })),
     issue: vi.fn(async () => ok(attempt())),
     check: vi.fn(async () => ok(attempt())),
     download: vi.fn(async () => ok(null)),
@@ -82,7 +82,7 @@ describe("OrderReceiptCard", () => {
     expect(button("Emitir boleta o factura")!.getAttribute("aria-disabled")).toBeNull();
     await click(button("Emitir boleta o factura"));
     await settle();
-    expect(api.preview).toHaveBeenCalledWith("boleta");
+    expect(api.preview).toHaveBeenCalledWith("consumer");
     expect(document.querySelector('[role=dialog]')?.textContent).toContain("Emitir boleta");
   });
 
@@ -123,7 +123,7 @@ describe("OrderReceiptCard", () => {
       await click(button("Emitir boleta o factura"));
       await click(button("Emitir de todos modos"));
       await settle();
-      expect(api.preview).toHaveBeenCalledWith("boleta");
+      expect(api.preview).toHaveBeenCalledWith("consumer");
       expect(dialog()?.textContent).not.toContain("¿Emitir de todos modos?");
       expect(dialog()?.textContent).toContain("Emitir boleta");
     });
@@ -133,7 +133,7 @@ describe("OrderReceiptCard", () => {
       await click(button("Emitir boleta o factura"));
       await settle();
       expect(document.body.textContent).not.toContain("¿Emitir de todos modos?");
-      expect(api.preview).toHaveBeenCalledWith("boleta");
+      expect(api.preview).toHaveBeenCalledWith("consumer");
     });
 
     test("an order without delivery is no longer blocked: it asks first and says the receipt carries no delivery", async () => {
@@ -144,7 +144,7 @@ describe("OrderReceiptCard", () => {
       expect(dialog()?.textContent).not.toContain("no cubren el total");
       await click(button("Emitir de todos modos"));
       await settle();
-      expect(api.preview).toHaveBeenCalledWith("boleta");
+      expect(api.preview).toHaveBeenCalledWith("consumer");
     });
 
     test("every reason that applies is its own sentence in one dialog, with no bullets", async () => {
@@ -179,7 +179,7 @@ describe("OrderReceiptCard", () => {
   });
 
   test("an issued boleta shows its number, date, buyer, amounts, downloads and the tax authority's answer", async () => {
-    await mount({ card: attempt({ buyer: { kind: "person", document: { type: "dni", number: "45678912" }, name: "Rosa Quispe" }, taxAuthority: { kind: "accepted", description: "La boleta B001-124 ha sido aceptada" } }) });
+    await mount({ card: attempt({ buyer: { kind: "person", document: { type: "national_id", number: "45678912" }, name: "Rosa Quispe" }, taxAuthority: { kind: "accepted", description: "La boleta B001-124 ha sido aceptada" } }) });
     expect(text()).toContain("Boleta B001-124");
     expect(text()).toContain("Emitida");
     expect(text()).toContain("Emitida el 30 nov, 10:15");
@@ -193,7 +193,7 @@ describe("OrderReceiptCard", () => {
   });
 
   test("a factura is shown with the buyer's RUC and razón social", async () => {
-    await mount({ card: attempt({ documentType: "factura", series: "F001", number: 12, buyer: { kind: "business", taxId: "20601234567", legalName: "Bodega Rosita S.A.C.", address: null } }) });
+    await mount({ card: attempt({ receiptKind: "business", series: "F001", number: 12, buyer: { kind: "business", taxId: "20601234567", legalName: "Bodega Rosita S.A.C.", address: null } }) });
     expect(text()).toContain("Factura F001-12");
     expect(text()).toContain("RUC 20601234567 · Bodega Rosita S.A.C.");
   });
@@ -276,13 +276,13 @@ describe("OrderReceiptCard", () => {
   });
 
   test("the tax authority rejecting an issued factura shows the alert, and Emitir de nuevo reopens the dialog on Factura with the previous data and address", async () => {
-    const rejected = attempt({ documentType: "factura", series: "F001", number: 7, status: "rejected", issuedAt: null, taxAuthority: null,
+    const rejected = attempt({ receiptKind: "business", series: "F001", number: 7, status: "rejected", issuedAt: null, taxAuthority: null,
       buyer: { kind: "business", taxId: "20601234567", legalName: "Bodega Rosita S.A.C.", address: "Av. Lima 123" }, rejection: { reason: "tax_authority_rejected", providerMessage: "RUC dado de baja" } }, { canIssueAgain: true });
     const { api } = await mount({ card: rejected });
     expect(alerts()).toContain("SUNAT rechazó la factura F001-7 después de emitida. No es válida: avísale al comprador y emite una nueva.");
     await click(button("Emitir de nuevo"));
     await settle();
-    expect(api.preview).toHaveBeenCalledWith("factura");
+    expect(api.preview).toHaveBeenCalledWith("business");
     const dialog = document.querySelector('[role=dialog]')!;
     expect(dialog.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe("Factura");
     expect((document.getElementById("receipt-tax-id") as HTMLInputElement).value).toBe("20601234567");

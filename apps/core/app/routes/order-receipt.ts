@@ -34,12 +34,12 @@ export async function action({ context, params, request }: ActionFunctionArgs) {
   if (!parsed.success) return refusal({ code: "INVALID_REQUEST", message: "Invalid request" });
   const access = sellerOf(context);
   if (parsed.data.intent === "preview") {
-    const preview = await receipts.previewReceipt(access, { orderId: params.orderId, documentType: parsed.data.documentType });
+    const preview = await receipts.previewReceipt(access, { orderId: params.orderId, receiptKind: parsed.data.receiptKind });
     if (!preview.success) return refusal(preview.error);
     return Response.json(toPreviewJson(preview.data), { headers: noStore });
   }
-  const { receiptId, documentType, buyer, expectedDigest } = parsed.data;
-  const issued = await receipts.issueReceipt(access, { receiptId: receiptId as never, orderId: params.orderId, documentType, buyer, expectedDigest });
+  const { receiptId, receiptKind, buyer, expectedDigest } = parsed.data;
+  const issued = await receipts.issueReceipt(access, { receiptId: receiptId as never, orderId: params.orderId, receiptKind, buyer, expectedDigest });
   if (!issued.success) return refusal(issued.error);
   return Response.json(toReceiptCardJson({ kind: "attempt", receipt: cardRowOf(issued.data), blocking: null }), { headers: noStore });
 }
