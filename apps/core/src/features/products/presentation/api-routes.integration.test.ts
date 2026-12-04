@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
-import { createProductRequestSchema, productApiErrorSchema, productDetailResponseSchema, productListResponseSchema, productIssueReasonSchema, saveProductResponseSchema } from "@shared/contracts/products";
+import { createProductRequestSchema, productApiErrorSchema, productCategoryListResponseSchema, productDetailResponseSchema, productListResponseSchema, productIssueReasonSchema, saveProductResponseSchema } from "@shared/contracts/products";
 import { orderCatalogSchema } from "@shared/contracts/orders";
 import { combinationLabel } from "@shared/product-variants";
 import { app } from "@core/src/app";
@@ -568,4 +568,81 @@ test("POST /api/products with eleven categories answers 422 TOO_MANY_CATEGORIES 
   expect(response.status).toBe(422);
   expect(JSON.stringify(await response.json())).toContain("TOO_MANY_CATEGORIES");
   expect((await call(`/api/products/${body.id}`, cookie)).status).toBe(404);
+});
+
+const categoriesOf = (companyId: string) => withTenantIsolation(companyId, async () => (await prisma.productCategory.findMany({ select: { name: true } })).map((row) => row.name));
+
+test("GET /api/products/categories answers the company's categories A–Z with id and name only", async () => {
+  const { cookie } = await seller();
+  for (const name of ["Polos", "Casacas"]) expect((await call("/api/products", cookie, request({ categories: [{ name }] }))).status).toBe(201);
+  const response = await call("/api/products/categories", cookie);
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(productCategoryListResponseSchema.parse(body).categories.map((category) => category.name)).toEqual(["Casacas", "Polos"]);
+  expect(Object.keys(body.categories[0]).sort()).toEqual(["id", "name"]);
+});
+
+test("GET /api/products/categories never returns another company's categories", async () => {
+  const mine = await seller();
+  const other = await seller();
+  expect((await call("/api/products", other.cookie, request({ categories: [{ name: "Ajenas" }] }))).status).toBe(201);
+  const response = await call("/api/products/categories", mine.cookie);
+  expect(response.status).toBe(200);
+  expect((await response.json()).categories).toEqual([]);
+});
+
+test("GET /api/products/categories without a session answers 401 and is not taken as a product id", async () => {
+  const response = await fetch(`${base}/api/products/categories`, { headers: { origin } });
+  expect(response.status).toBe(401);
+});
+
+test("GET /api/products/:id and the PUT response carry the product's categories in assignment order", async () => {
+  const { cookie } = await seller();
+  const body = request({ categories: [{ name: "Polos" }, { name: "Liquidación" }] });
+  expect((await call("/api/products", cookie, body)).status).toBe(201);
+  const before = await detail(cookie, body.id);
+  expect(before.product.categories.map((category) => category.name)).toEqual(["Polos", "Liquidación"]);
+  const reversed = [before.product.categories[1], before.product.categories[0]].map(({ id }) => ({ id }));
+  const response = await put(cookie, body.id, { ...formOf(before), categories: reversed });
+  expect(response.status).toBe(200);
+  expect(saveProductResponseSchema.parse(await response.json()).product.categories.map((category) => category.name)).toEqual(["Liquidación", "Polos"]);
+  expect((await detail(cookie, body.id)).product.categories.map((category) => category.name)).toEqual(["Liquidación", "Polos"]);
+});
+
+test("a PUT body from an installed build without categories keeps them and its response parses", async () => {
+  const { cookie } = await seller();
+  const body = request({ categories: [{ name: "Polos" }] });
+  expect((await call("/api/products", cookie, body)).status).toBe(201);
+  const before = await detail(cookie, body.id);
+  const form = formOf(before) as Record<string, unknown>;
+  delete form.categories;
+  const response = await put(cookie, body.id, { ...form, variants: before.product.variants.map((variant) => ({ id: variant.id, sku: null, salePrice: 40, purchasePrice: null })) });
+  expect(response.status).toBe(200);
+  const json = await response.json();
+  const installedBuild = saveProductResponseSchema.shape.product.omit({ categories: true });
+  expect(installedBuild.safeParse(json.product).success).toBe(true);
+  const parsed = saveProductResponseSchema.parse(json);
+  expect(parsed.product.categories.map((category) => category.name)).toEqual(["Polos"]);
+  expect(parsed.product.variants[0].salePrice.amount).toBe(40);
+});
+
+test("a POST with categories by name from the API creates and assigns them in order", async () => {
+  const { cookie } = await seller();
+  const body = request({ categories: [{ name: "Polos" }, { name: "Liquidación" }] });
+  expect((await call("/api/products", cookie, body)).status).toBe(201);
+  expect((await detail(cookie, body.id)).product.categories.map((category) => category.name)).toEqual(["Polos", "Liquidación"]);
+});
+
+test("repeating an in-doubt save with the same new name on the same product ends with one category assigned once", async () => {
+  const { companyId, cookie } = await seller();
+  const body = request();
+  expect((await call("/api/products", cookie, body)).status).toBe(201);
+  const before = await detail(cookie, body.id);
+  const retry = { ...formOf(before), categories: [{ name: "polos" }] };
+  const first = await put(cookie, body.id, retry);
+  expect(first.status).toBe(200);
+  const second = await put(cookie, body.id, { ...retry, structureVersion: saveProductResponseSchema.parse(await first.json()).product.structureVersion });
+  expect(second.status).toBe(200);
+  expect((await detail(cookie, body.id)).product.categories.map((category) => category.name)).toEqual(["polos"]);
+  expect(await categoriesOf(companyId)).toEqual(["polos"]);
 });

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { currencies } from "@shared/money";
+import { categoryLimits } from "@shared/product-categories";
 
 const productIdSchema = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
 const uuidSchema = z.uuid();
@@ -29,11 +30,12 @@ const newVariantSchema = z.strictObject({
   volumePrices: volumePricesRequestSchema,
 });
 
-// Web only. Omitted on create = none; omitted on save = untouched; present = the whole ordered list.
+// Both apps send it. Omitted on create = none; omitted on save = untouched; present = the whole ordered list.
 // The bounds only cap the work of a forged body: 50 entries (above 10, so repeats still reach the typed TOO_MANY_CATEGORIES issue)
 // and 200 characters per raw name (above 40, so a long name still reaches the typed TOO_LONG issue with its index).
 const categoryEntrySchema = z.union([z.strictObject({ id: uuidSchema }), z.strictObject({ name: z.string().max(200) })]);
 const categoriesRequestSchema = z.array(categoryEntrySchema).max(50).optional();
+const productCategoryResponseSchema = z.object({ id: uuidSchema, name: z.string().min(1).max(categoryLimits.nameLength) });
 
 export const createProductRequestSchema = z.strictObject({
   id: productIdSchema,
@@ -141,6 +143,8 @@ const productDetailBaseSchema = z.object({
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
     structureVersion: z.number().int().nonnegative(),
+    // In the product's position order.
+    categories: z.array(productCategoryResponseSchema).max(categoryLimits.perProduct),
     options: z.array(optionResponseSchema),
     variants: z.array(variantResponseSchema).min(1),
   }),
@@ -184,6 +188,10 @@ function checkProductDetail(response: z.infer<typeof productDetailBaseSchema>, c
 export const productDetailResponseSchema = productDetailBaseSchema.superRefine(checkProductDetail);
 // The PUT response: the saved product and whether this save hid the published catalog's last offered product.
 export const saveProductResponseSchema = productDetailBaseSchema.extend({ catalogEmptied: z.boolean() }).superRefine(checkProductDetail);
+
+// The company's categories A–Z, for the category picker of the mobile form.
+export const productCategoryListResponseSchema = z.object({ categories: z.array(productCategoryResponseSchema).max(categoryLimits.perCompany) });
+export type ProductCategoryListResponse = z.infer<typeof productCategoryListResponseSchema>;
 
 export const productIdResponseSchema = z.object({ id: uuidSchema });
 export const productApiErrorCodeSchema = z.enum([
