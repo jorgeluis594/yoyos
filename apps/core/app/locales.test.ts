@@ -60,3 +60,22 @@ test("order view texts have the same nested keys in both languages and interpola
   expect(i18n.t("orderView.picker.results", { count: 3 })).toBe("3 resultados");
   expect(i18n.t("orderView.labels.shipped")).toBe("Enviada");
 });
+
+test("product and catalog category texts exist in both languages with plurals and interpolation", async () => {
+  for (const namespace of ["productCategories", "catalogCategories"] as const) {
+    expect(Object.keys(resources.es.translation[namespace]).length).toBeGreaterThan(0);
+    expect(keyPaths(resources.pt.translation[namespace]).sort()).toEqual(keyPaths(resources.es.translation[namespace]).sort());
+  }
+  const i18n = createInstance();
+  await i18n.init({ lng: "es", resources, interpolation: { escapeValue: false } });
+  expect(i18n.t("productCategories.productCount", { count: 1 })).toBe("1 producto");
+  expect(i18n.t("productCategories.productCount", { count: 8 })).toBe("8 productos");
+  expect(i18n.t("productCategories.nameTaken", { name: "Polos" })).toBe("Ya tienes otra categoría llamada «Polos».");
+  expect(i18n.t("productCategories.deleteBody", { count: 1 })).toBe("Se quitará de 1 producto. Los productos no se eliminan.");
+  expect(i18n.t("catalogCategories.chipLabel", { name: "Polos", count: 3 })).toBe("Polos, 3 productos");
+  const catalog = i18n.getFixedT("es");
+  await i18n.changeLanguage("pt");
+  expect(catalog("catalogCategories.allLabel", { count: 2 })).toBe("Todos, 2 productos");
+  expect(i18n.t("productCategories.productCount", { count: 1 })).toBe("1 produto");
+  expect(i18n.t("productCategories.companyLimit", { max: 100 })).toBe("Você chegou ao máximo de 100 categorias. Para criar outra, exclua alguma em Produtos › Categorias.");
+});
