@@ -174,3 +174,25 @@ test("the issue reasons include every tier reason and the issue carries the tier
   assert.deepEqual([conflict.minQuantity, conflict.minimum, conflict.tierIndex], [10, 8, undefined]);
   assert.equal(productApiIssueSchema.safeParse({ field: "volumePrices", reason: "X", tierIndex: -1 }).success, false);
 });
+
+test("category entries are optional on create and save, an id or a name and never both", () => {
+  const save = { structureVersion: 2, name: "Polo", description: null, options: [], variants: [], newVariants: [], deletedVariantIds: [] };
+  // A body from an installed mobile build never sends categories.
+  assert.equal(saveProductRequestSchema.parse(save).categories, undefined);
+  assert.deepEqual(saveProductRequestSchema.parse({ ...save, categories: [{ id: id(50) }, { name: "Polos" }] }).categories, [{ id: id(50) }, { name: "Polos" }]);
+  assert.deepEqual(saveProductRequestSchema.parse({ ...save, categories: [] }).categories, []);
+  assert.equal(saveProductRequestSchema.safeParse({ ...save, categories: [{ id: id(50), name: "Polos" }] }).success, false);
+  assert.equal(saveProductRequestSchema.safeParse({ ...save, categories: [{ id: "not-a-uuid" }] }).success, false);
+  assert.equal(saveProductRequestSchema.safeParse({ ...save, categories: [{}] }).success, false);
+  assert.equal(saveProductRequestSchema.safeParse({ ...save, categories: [{ name: "x".repeat(201) }] }).success, false);
+  assert.equal(saveProductRequestSchema.safeParse({ ...save, categories: Array.from({ length: 51 }, () => ({ name: "a" })) }).success, false);
+  const create = {
+    id: id(1), name: "Polo", description: null, photoIds: [], hidden: false, currency: "PEN", options: [],
+    variants: [{ values: [], sku: null, salePrice: 10, purchasePrice: null, initialStock: 0 }],
+  };
+  assert.equal(createProductRequestSchema.parse(create).categories, undefined);
+  assert.ok(createProductRequestSchema.safeParse({ ...create, categories: [{ name: "Polos" }] }).success);
+  assert.equal(createProductRequestSchema.safeParse({ ...create, categories: [{ id: id(50), extra: 1 }] }).success, false);
+  assert.ok(productIssueReasonSchema.safeParse("TOO_MANY_CATEGORIES").success);
+  assert.ok(productIssueReasonSchema.safeParse("CATEGORY_LIMIT_REACHED").success);
+});
