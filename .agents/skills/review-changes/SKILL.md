@@ -19,7 +19,6 @@ The reviewer validates and plans; it does not edit, commit or push. The fix is a
    - Security: company isolation, RLS and restricted database roles, Zod validation at JSON boundaries.
    - Declared deviations: each one is justified or is a finding.
    - Design: [docs/architecture.md](../../../docs/architecture.md) and [docs/programming-style.md](../../../docs/programming-style.md) (pure domain, explicit dependencies, infrastructure adapters, `Result`); contracts between web and mobile live in `shared/`; transactions and idempotency.
-   - Naming: no external organization, agency or vendor name in domain, application, ports, contracts, tables, columns, state or reason values, log events or fields, or UI identifiers, and no provider code branched on outside its adapter or constrained by value in the database, per [Naming External Parties](../../../docs/architecture.md#naming-external-parties). Adapters, composition, identifying values (`provider: "factpro"`) and comments may carry the name.
    - Performance: N+1 queries, missing indexes for each filter, join, sort and uniqueness rule, unbounded lists, work that holds locks inside transactions.
    - Migrations, when present, per the [Database Migrations](../database-migrations/SKILL.md) skill.
    - Tests: they cover the task's test titles and the meaningful failures, per the [Testing](../testing/SKILL.md) skill.
