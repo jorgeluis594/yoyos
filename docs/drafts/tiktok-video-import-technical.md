@@ -1,6 +1,6 @@
 # TikTok video import: technical design
 
-**Status:** draft under the architecture review gate (round 2); not closed until the gate approves. No open questions with the founder. Based on `docs/drafts/tiktok-video-import.md`. Base: `jorgeluis594/publicaciones-v1-importar-los-videos-de` at `523011ca`.
+**Status:** design closed, pending implementation. Approved by the architecture review gate in round 2 (04/12/2026); see [Questions decided by the review gate](#17-questions-decided-by-the-review-gate). Based on `docs/drafts/tiktok-video-import.md`. Base: `jorgeluis594/publicaciones-v1-importar-los-videos-de` at `523011ca`.
 
 ## 1. Technical goal
 
@@ -24,7 +24,7 @@ worker handler import-social-account-videos (ordered per company):
 | --- | --- |
 | Owning feature | `social-publications`. The connection exists only to feed publications and its block lives on the publications screen; a separate feature would only forward calls. |
 | Naming | The network is named by its role in the core: port `SocialNetwork`, table `SocialAccountConnection`, events and log fields `social_account_*`. `tiktok` appears only as the identifying value `channel = "tiktok"`, in the adapter folder `infrastructure/tiktok/`, its own environment variables, composition and user-facing text. |
-| Callback path | `GET /tiktok/callback`, the only path that carries the party's name: TikTok accepts only registered redirect URIs and the founder registered exactly `https://app.yoyos.lat/tiktok/callback`. The route file is named by role (`app/routes/social-account-callback.ts`) and calls the general use case. It is registered **outside both private layouts**, next to the other top-level routes (`route("tiktok/callback", "routes/social-account-callback.ts", { id: "social-account-callback" })`): `app/private-access.ts` redirects every private path without a locale segment to `/<locale>/…` (`companyPath`), so inside a private layout the exact registered path would never be served. The loader resolves the session itself with the same calls the middleware uses (`resolveCurrentAccess`, `requireCompany`, `withTenantIsolation`); without a session it redirects to `/login` and nothing is stored. It never redirects to a localized copy of itself. |
+| Callback path | `GET /tiktok/callback`, the only path that carries the party's name: TikTok accepts only registered redirect URIs and the founder registered exactly `https://app.yoyos.lat/tiktok/callback`. The route file is named by role (`app/routes/social-account-callback.ts`) and calls the general use case. It is registered **outside both private layouts**, next to the other top-level routes (`route("tiktok/callback", "routes/social-account-callback.ts", { id: "social-account-callback" })`): `app/private-access.ts` redirects every private path without a locale segment to `/<locale>/…` (`companyPath`), so inside a private layout the exact registered path would never be served. The loader resolves the session itself and mirrors every outcome of the middleware: `resolveCurrentAccess` answering `UNAUTHENTICATED` → redirect to `/login`; `AUTH_SERVICE_UNAVAILABLE` or `PERSISTENCE_UNAVAILABLE` → 503, other failures → 500; `requireCompany` failing → redirect to `/check-email` (`EMAIL_VERIFICATION_REQUIRED`) or `/register`; then `bindCompanyToRequest(companyId)` so the request log carries the company, and the work runs in `withTenantIsolation`. In every non-success outcome nothing is stored. It never redirects to a localized copy of itself. |
 | Redirect URI per environment | `TIKTOK_REDIRECT_URI`, default `https://app.yoyos.lat/tiktok/callback`. The authorize request and the token exchange both send it, unchanged. Tests and E2E set it to the fake server flow (§15). Local development with a real TikTok account keeps the production URI and the developer replays the callback query on `localhost` (§14, manual checks). |
 | Credential storage | The repository's pattern for a per-company third-party credential: sealed with AES-256-GCM (`sealToken`/`openToken`, today in `features/invoicing/infrastructure/token-seal.ts`) in a `BYTEA` column never selected by the screen read. The seal moves unchanged to `src/shared/infrastructure/token-seal.ts` because two features now use it. |
 | Seal key | `SOCIAL_ACCOUNT_TOKEN_KEY` (base64 of 32 bytes), separate from `INVOICING_TOKEN_KEY`, so leaking or rotating one does not expose the other. Missing or wrong length: connecting answers «No pudimos abrir TikTok», imports fail retryably and log `TOKEN_KEY_MISSING`. |
@@ -35,11 +35,11 @@ worker handler import-social-account-videos (ordered per company):
 | Disconnect | Deletes the row (no history). No revoke call: the stored access token is usually already expired by the time of a disconnect (it is refreshed once a day and lives 2–24 h), so a revoke would mostly fail; deleting the sealed access is what «Yoyos discards its access» means. The only revoke is on the callback's permission-missing path, where the token is fresh (best effort, 5 s, accepted on that rare path). |
 | Background import | One event `social_account_import_requested { companyId, connectionId }`, published after connecting and by the daily job; one handler `import-social-account-videos` in the worker. |
 | Retries | Handler policy: 3 retries, 1 200 s apart, no backoff (4 attempts within one hour), `expireInSeconds` 900, heartbeat 30 s, concurrency 2 per worker process (both loops share the process's call pacing, below). Ordering key = `companyId`, so one import per store runs at a time; dead letter `record-social-account-import-failure` (3 retries, 30 s) marks the failed import on the connection. Initial values, adjustable through `SOCIAL_IMPORT_RETRIES` and `SOCIAL_IMPORT_RETRY_DELAY_SECONDS`. |
-| Daily run | Scheduled job `request-social-account-imports`, cron `SOCIAL_IMPORT_CRON` = `0 6 * * *`, `America/Lima` (initial value, adjustable), default scheduled-job policy (3 retries, 300 s). It only publishes one event per connected account, each inside `withTenantIsolation(companyId)` (the publisher refuses a payload whose `companyId` differs from the current company context); the import runs in the handler. A handler whose connection's `lastImportSucceededAt` is at or after the event's `occurredAt` completes without calling TikTok, so a retried daily job, or two events queued for one store, never run a second full import. |
+| Daily run | Scheduled job `request-social-account-imports`, cron `SOCIAL_IMPORT_CRON` = `0 6 * * *`, `America/Lima` (initial value, adjustable), default scheduled-job policy (3 retries, 300 s). It only publishes one event per connected account that has not imported successfully since the start of the current day in America/Lima (`lastImportSucceededAt IS NULL OR < today 00:00 Lima`), each inside `withTenantIsolation(companyId)` (the publisher refuses a payload whose `companyId` differs from the current company context); the import runs in the handler. Because of that filter, a retry of the daily job (300 s later) publishes again only for stores that have not finished today, never for those already imported. `SOCIAL_IMPORT_CRON` must fire once a day; a store that connected earlier the same day is refreshed the next day (its first import is that day's update). Separately, a handler whose connection's `lastImportSucceededAt` is at or after the event's `occurredAt` completes without calling TikTok: that covers two events queued for one store (a connect and the daily run, or a retry's event waiting behind the original one under the ordering key). No state is kept between job attempts. |
 | Scheduled token refresh | Done by the daily run: each import first refreshes the access when it expires within 10 minutes. TikTok's documentation gives 2 h for the access token in text and 24 h in its examples, so a run 24 h after the previous one practically always refreshes, and each refresh returns a new refresh token that replaces the old one. Assumption (not stated by TikTok): a rotated refresh token gets a fresh lifetime; the text only says it is valid «180 days after the initial issuance». If it does not, the store falls to «Reconecta TikTok» when it expires, which the product covers; the observed `refresh_expires_in` after a refresh is a manual check. No separate refresh job: it would be a second writer of the same rotating token. |
 | What each run reads | The whole public video list, newest first, 20 per page (`max_count` 20, `cursor` in ms, `fields=id,create_time,duration,view_count,share_count` and nothing else), so every run adds new videos and updates the counts of all listed ones. Every attempt starts from the first page; upserts make it idempotent. |
 | Call rate | Every TikTok API call of a process (token, user info, video list, revoke) goes through one in-process pacer in the adapter: at most one call starts every `TIKTOK_MIN_CALL_INTERVAL_MS` = 250 ms (initial value, adjustable), so a process makes at most 240 calls per minute whatever its concurrency. Replicas multiply it: the bound for the app is 240 × worker replicas (+ the web process's connects, a handful per day). Production runs one worker replica; up to two stay under TikTok's 600 per minute; a third replica requires raising the interval to `60 000 × replicas ÷ 550` ms. No distributed limiter: today a handful of accounts are connected and one replica runs. |
-| 429 inside the page loop | The loop does not fail the attempt on the first 429. The adapter answers `SOCIAL_NETWORK_RATE_LIMITED` with a wait (`Retry-After` when present, otherwise 60 s, the length of TikTok's sliding window) and also pushes the pacer's next slot to that moment, so the process's other loop pauses too. The use case waits and asks for the **same page** again, at most 2 times per attempt; a third 429 in the same attempt fails it retryably (pages already saved stay). |
+| 429 inside the page loop | The loop does not fail the attempt on the first 429. The adapter answers `SOCIAL_NETWORK_RATE_LIMITED` with a wait (`Retry-After` when present, otherwise 60 s, the length of TikTok's sliding window; TikTok does not document the header, so 60 s is the operative value), capped at 120 s, and pushes the pacer's next slot to that moment (never more than 120 s ahead), so the process's other loop pauses too. The use case waits and asks for the **same page** again, at most 2 times per attempt; a third 429 in the same attempt, or a wait longer than the time left before the attempt deadline, fails the attempt at once and retryably with `SOCIAL_NETWORK_RATE_LIMITED` and its log (pages already saved stay), so a wait never outlives the attempt into a silent pg-boss expiry. |
 | Attempt deadline | The handler stops starting calls at 840 s (60 s under `expireInSeconds` 900) and fails the attempt retryably with `ATTEMPT_DEADLINE`, logged with `stage: "deadline"`, distinct from TikTok being down. At the 250 ms pacing and a typical 300–500 ms call, one attempt reads about 1 600 pages (≈ 33 000 videos); in the worst case of every call hitting the 10 s timeout it reads 84 pages (≈ 1 680 videos). An account larger than what one attempt reads never completes (every attempt restarts at page 1); stores have hundreds of videos, so this is a documented limit, not a mechanism. |
 | Per-page transactions | Each page is written in its own short tenant transaction after its HTTP call. No transaction is open during an HTTP call. A failed run keeps the pages already saved (product rule «Partial first import»). |
 | Photo posts | TikTok's video object has no field that tells a photo post from a video (verified, §15). Every imported item is `contentType = "video"`. |
@@ -171,7 +171,7 @@ type SocialNetworkError = Readonly<{
   1. Load the connection by id. Missing (disconnected or replaced by a reconnect) or status `reconnect` → `ok`, logged as skipped. `lastImportSucceededAt ≥ occurredAt` (a run that started after this event was produced already succeeded) → `ok`, logged as skipped with reason `already_imported`.
   2. Open the access. Unreadable with a configured key (rotated key, corrupted bytes) → `markAccessEnded`, `ok`.
   3. If `accessExpiresAt ≤ now + 10 min`, refresh: `ACCESS_REJECTED` (`invalid_grant`) → `markAccessEnded`, `ok`; other failure → retryable error; success → seal and `saveRefreshedAccess` in its own short transaction immediately.
-  4. Page loop with `cursor = null`, stopping before each call when `deadlineMs` has elapsed since the attempt started (`ATTEMPT_DEADLINE`): `listVideos`. `SOCIAL_NETWORK_RATE_LIMITED` → `wait(retryAfterSeconds)` and request the same page again, at most 2 waits per attempt, then retryable error. `ACCESS_REJECTED` (`access_token_invalid` after one refresh-and-retry, or `scope_not_authorized`) → `markAccessEnded`, `ok`. Other failure → retryable error (pages already saved stay). Each item goes through `importedPublication(item)` (§6.2); valid ones are upserted in one transaction per page; invalid ones are counted and logged. Stop when `hasMore` is false. A page whose `cursor` does not move below the previous one is `SOCIAL_NETWORK_INVALID_RESPONSE`.
+  4. Page loop with `cursor = null`, stopping before each call when `deadlineMs` has elapsed since the attempt started (`ATTEMPT_DEADLINE`): `listVideos`. `SOCIAL_NETWORK_RATE_LIMITED` → if `retryAfterSeconds` fits in the time left before `deadlineMs` and fewer than 2 waits were made, `wait(retryAfterSeconds)` and request the same page again; otherwise retryable error at once. A page with no valid item issues no upsert (an empty `VALUES` list is a SQL error). `ACCESS_REJECTED` (`access_token_invalid` after one refresh-and-retry, or `scope_not_authorized`) → `markAccessEnded`, `ok`. Other failure → retryable error (pages already saved stay). Each item goes through `importedPublication(item)` (§6.2); valid ones are upserted in one transaction per page; invalid ones are counted and logged. Stop when `hasMore` is false. A page whose `cursor` does not move below the previous one is `SOCIAL_NETWORK_INVALID_RESPONSE`.
   5. `markImportSucceeded(connectionId, now)`: `firstImportCompletedAt = COALESCE(firstImportCompletedAt, now)`, `lastImportSucceededAt = now`, `lastImportFailedAt = NULL`, by id.
   6. Log the summary.
 
@@ -182,8 +182,8 @@ type SocialNetworkError = Readonly<{
 
 ### 5.7 `requestSocialAccountImports` (scheduled job)
 
-- Deps: `listConnectedAccounts: () => Promise<Result<readonly { companyId; connectionId }[], PersistenceError>>` (the `SECURITY DEFINER` function, through `systemPrisma`); `requestImport`.
-- Flow: list, then publish one event per connection, each publish inside `withTenantIsolation(companyId)` (the pg-boss publisher refuses a payload whose `companyId` differs from the current company context); publication failures are counted and logged per connection; if any failed, the job returns `retryable: true`. Its retry publishes again for every connection; for the stores already imported in the meantime the new job is skipped at step 1 of §5.5 (`lastImportSucceededAt ≥ occurredAt`), so the retry costs one read per store, not a second import. Chosen over remembering which publishes failed, which would need state between job attempts.
+- Deps: `clock`; `dayStart: (at: Date) => Date` (00:00 America/Lima of that day, from `shared/store-time.ts`); `listConnectedAccounts: (notImportedSince: Date) => Promise<Result<readonly { companyId; connectionId }[], PersistenceError>>` (the `SECURITY DEFINER` function, through `systemPrisma`); `requestImport`.
+- Flow: list the connected accounts not imported since `dayStart(now)`, then publish one event per connection, each publish inside `withTenantIsolation(companyId)` (the pg-boss publisher refuses a payload whose `companyId` differs from the current company context); publication failures are counted and logged per connection; if any failed, the job returns `retryable: true`. Its retry lists again with the same day start, so stores whose import already succeeded today are not published again; stores still importing get a second event that waits behind the first under the ordering key and is skipped at step 1 of §5.5 once the first succeeds. Chosen over remembering which publishes failed, which would need state between job attempts.
 
 ### Existing use cases that change
 
@@ -287,7 +287,7 @@ export type SocialNetwork = Readonly<{
 }>;
 ```
 
-TikTok error mapping (in the adapter only): OAuth `invalid_grant` → `ACCESS_REJECTED` (`reason: "expired"`); API `access_token_invalid` (401) → `ACCESS_REJECTED` (`"revoked"`) after the use case's single refresh-and-retry; `scope_not_authorized` (401) → `ACCESS_REJECTED` (`"permission_missing"`); `rate_limit_exceeded` (429) → `SOCIAL_NETWORK_RATE_LIMITED` with `retryAfterSeconds` (`Retry-After` header, else 60), and the pacer's next slot moves to that moment; `internal_error`, 5xx, timeouts, network errors, OAuth `server_error`/`temporarily_unavailable` → `SOCIAL_NETWORK_UNAVAILABLE`; a body that fails its schema, `invalid_params`, `scope_permission_missed` → `SOCIAL_NETWORK_INVALID_RESPONSE`; missing client key or secret → `SOCIAL_NETWORK_UNCONFIGURED`. The raw TikTok code travels only as `providerErrorCode` for logs.
+TikTok error mapping (in the adapter only): OAuth `invalid_grant` → `ACCESS_REJECTED` (`reason: "expired"`); API `access_token_invalid` (401) → `ACCESS_REJECTED` (`"revoked"`) after the use case's single refresh-and-retry; `scope_not_authorized` (401) → `ACCESS_REJECTED` (`"permission_missing"`); `rate_limit_exceeded` (429) → `SOCIAL_NETWORK_RATE_LIMITED` with `retryAfterSeconds` (`Retry-After` header, else 60, capped at 120), and the pacer's next slot moves to that moment; `internal_error`, 5xx, timeouts, network errors, OAuth `server_error`/`temporarily_unavailable` → `SOCIAL_NETWORK_UNAVAILABLE`; a body that fails its schema, `invalid_params`, `scope_permission_missed` → `SOCIAL_NETWORK_INVALID_RESPONSE`; missing client key or secret → `SOCIAL_NETWORK_UNCONFIGURED`. The raw TikTok code travels only as `providerErrorCode` for logs.
 
 The adapter owns the process-wide pacer (§2 «Call rate»): a module-level promise chain that lets one call start every `TIKTOK_MIN_CALL_INTERVAL_MS`; the call's own timeout starts when its slot comes, and an aborted `signal` leaves the queue. It is per process by design; it is shared by every caller of the adapter in that process (both import loops, and the web process's connects in its own process).
 
@@ -332,12 +332,13 @@ Listing function, created in the same migration:
 
 ```sql
 -- Connected accounts for the daily import: only ids, so each import runs under its company's isolation.
-CREATE FUNCTION public.list_connected_social_accounts()
+CREATE FUNCTION public.list_connected_social_accounts(not_imported_since timestamptz)
 RETURNS TABLE ("companyId" uuid, "connectionId" uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
-AS $$ SELECT c."companyId", c.id FROM public."SocialAccountConnection" c WHERE c.status = 'connected' $$;
-REVOKE ALL ON FUNCTION public.list_connected_social_accounts() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.list_connected_social_accounts() TO core_app;
+AS $$ SELECT c."companyId", c.id FROM public."SocialAccountConnection" c
+      WHERE c.status = 'connected' AND (c."lastImportSucceededAt" IS NULL OR c."lastImportSucceededAt" < not_imported_since) $$;
+REVOKE ALL ON FUNCTION public.list_connected_social_accounts(timestamptz) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.list_connected_social_accounts(timestamptz) TO core_app;
 ```
 
 Same `REVOKE`/`GRANT` as `list_companies_with_overdue_stock_deductions`.
@@ -363,13 +364,13 @@ WHERE (COALESCE(EXCLUDED."viewCount", "SocialPublication"."viewCount"), COALESCE
 RETURNING (xmax = 0) AS inserted;
 ```
 
-The `WHERE` skips rows whose counts did not change, so the daily re-list of the whole history writes a new row version only for new videos and videos whose numbers moved. `RETURNING` then returns inserted and changed rows only: `inserted` and `updated` count them, and `unchanged = page size − returned`.
+The `WHERE` skips rows whose counts did not change, so the daily re-list of the whole history writes a new row version only for new videos and videos whose numbers moved. `RETURNING` then returns inserted and changed rows only: `inserted` and `updated` count them, and `unchanged = valid rows of the page − returned` (skipped invalid items are counted apart as `skipped`). A page with no valid row does not issue the statement.
 
 Start, duration and format are never updated after the first insert. `saveCount` is never written. `companyId` comes from the column default under the tenant setting.
 
 ### 7.3 Row parser and repository
 
-`social-publication-rows.ts` reads `durationSeconds` and `externalId`. `social-publication-repository.ts` writes `durationSeconds`, and its `publicationsStartedBetween` (the weekly read's publication query) selects `"durationSeconds"` instead of `"durationMinutes"`, because it parses each row with `parseStoredPublication`; `offersDuration` in `shared/social-publications.ts` allows a duration on `video` too. All in T0.
+`social-publication-rows.ts` reads `durationSeconds` and `externalId`. `social-publication-repository.ts` writes `durationSeconds`, and its `publicationsStartedBetween` (the weekly read's publication query) selects `"durationSeconds"` instead of `"durationMinutes"`, because it parses each row with `parseStoredPublication`; `offersDuration` in `shared/social-publications.ts` stays unchanged (only a live offers a typed duration); the stored-row rule (a live in whole minutes, a video in `1..86 400` seconds, nothing else) lives in the row parser, which stops calling `offersDuration`. All in T0.
 
 ## 8. Contracts between applications
 
@@ -413,7 +414,7 @@ declare module "@core/src/shared/events/application/app-events" {
 | Disconnect while an import runs | Running attempt keeps upserting its pages; final mark finds no row | Some videos may be added once more after disconnecting; they stay, as every imported video does |
 | Reconnect while an old job is queued | Old job's `connectionId` no longer exists → skipped | None |
 | Reconnect while an old job of the same store is waiting to retry | Under `key_strict_fifo` a job in `retry` blocks the company's key: the new first import waits until the old job wakes (up to 20 min per pending attempt), finds no row and completes; if the old job ends in the dead letter, the new import waits until the dead letter succeeds | Block «Trayendo tus videos de TikTok» for up to about 20 minutes longer; expected, not a bug |
-| 429 from TikTok during a page | The loop waits (`Retry-After` or 60 s) and asks for the same page again, at most twice; the process's pacer pauses its other loop too | None, unless a third 429 fails the attempt (then as «Attempt fails mid-history») |
+| 429 from TikTok during a page | The loop waits (`Retry-After` or 60 s, at most 120 s and never past the attempt deadline) and asks for the same page again, at most twice; the process's pacer pauses its other loop too | None, unless a third 429 fails the attempt (then as «Attempt fails mid-history») |
 | Attempt reaches 840 s | Fails retryably with `ATTEMPT_DEADLINE`; pages saved stay | Partial; an account too large for one attempt never completes (§15) |
 
 ## 10. Mobile
@@ -465,8 +466,8 @@ Elsewhere:
 | `src/composition/event-handlers.ts` | Registers `import-social-account-videos` |
 | `src/composition/scheduled-jobs.ts`, `src/worker.ts` | Registers `request-social-account-imports` |
 | `app/routes.ts` | `route("tiktok/callback", "routes/social-account-callback.ts", { id: "social-account-callback" })` at the top level, **outside** both private layouts and outside `:locale` |
-| `app/routes/social-account-callback.ts` | New loader-only route: resolve the session (`resolveCurrentAccess`, `requireCompany`, `withTenantIsolation`; no session → `/login`), complete, clear the cookie (`Path=/`), redirect to `/<locale>/social-publications?connection=…` |
-| `app/routes/social-publications.tsx` | Loader adds `connection` (awaited, fresh); action handles `intent=connect` (redirect with `Set-Cookie`) and `intent=disconnect` |
+| `app/routes/social-account-callback.ts` | New loader-only route: resolve the session mirroring the middleware's outcomes (§2 «Callback path»: `/login`, 503/500, `/check-email` or `/register`, `bindCompanyToRequest`, `withTenantIsolation`), complete, clear the cookie (`Path=/`), redirect to `/<locale>/social-publications?connection=…` |
+| `app/routes/social-publications.tsx` | Loader first starts the weekly read (its promise is returned unawaited, as today), then awaits only the connection read (fresh, never cached), so the weekly queries never wait a round trip for it; action handles `intent=connect` (redirect with `Set-Cookie`) and `intent=disconnect` |
 | `app/locales.ts` | `socialConnection.*` keys in `es` and `pt`; `publicationWeeks.noPublications` and the Publicaciones footnote line changed |
 | `prisma/schema.prisma`, `prisma/migrations/<ts>_add_social_account_connections/` | §7 |
 | `apps/core/.env.example`, `compose.yaml`, `compose.prod.yaml`, `apps/core/scripts/run-tests.sh` | §12.1 |
@@ -559,18 +560,21 @@ Use cases (fakes):
 - `test("importing fails retryably on unavailable network, invalid response or a missing key, keeping the pages already saved")`
 - `test("importing stops starting calls at the attempt deadline and fails retryably with ATTEMPT_DEADLINE")`
 - `test("importing skips an event older than the connection's last successful import")`
+- `test("importing fails at once with rate limited when the requested wait does not fit before the attempt deadline")`
+- `test("importing a page whose items are all invalid writes nothing and continues")`
 - `test("importing skips a connection that no longer exists or is in reconnect")`
 - `test("importing fails retryably when the cursor does not move")`
 - `test("importing marks the first import completed and the last success on the last page")`
 - `test("the dead letter records the failed import on the connection")`
-- `test("the daily run requests one import per connected account, each inside that company's context, and fails retryably when a publication fails")`
+- `test("the daily run requests one import per connected account not imported since the start of the day in Lima, each inside that company's context, and fails retryably when a publication fails")`
+- `test("a retried daily run does not re-import a store that already succeeded that day")`
 
 Adapter mapping (pure):
 - `test("maps TikTok's video object to a network video with create_time in seconds")`
 - `test("maps invalid_grant, access_token_invalid, scope_not_authorized, rate_limit_exceeded and internal_error to their neutral codes")`
 - `test("a token response without video.list in scope reports the granted scopes as returned")`
 - `test("the video list asks only for id, create_time, duration, view_count and share_count")`
-- `test("a 429 carries the Retry-After seconds, or 60 without the header")`
+- `test("a 429 carries the Retry-After seconds capped at 120, or 60 without the header")`
 - `test("the pacer starts at most one call per interval across concurrent callers and moves its next slot after a 429")`
 - `test("revoking sends client_key, client_secret and token")`
 - `test("the authorize URL carries client_key, scope, response_type code, the configured redirect_uri and state")`
@@ -580,6 +584,8 @@ Presentation:
 - `test("each connection state renders its title, text and actions from the product table")`
 - `test("the updated time reads today or the date in Lima, never the browser's zone")`
 - `test("the return result renders once and is removed from the address")`
+- `test("the return result is announced politely for success, warning and info and as an alert for could-not-finish, focus is not moved to it, and Cerrar returns focus to the connection block")`
+- `test("the loader starts the weekly read before awaiting the connection read")`
 - `test("Conectar TikTok shows progress and cannot be pressed twice")`
 - `test("the disconnect modal is plain text and returns focus as specified")`
 - `test("a successful disconnect announces Desconectaste TikTok and shows the block's new state")`
@@ -600,7 +606,7 @@ Composition and configuration:
 
 - `test("migration: a connection row cannot be connected without access nor reconnect with access")`
 - `test("migration: two connections of the same channel in one company are refused")`
-- `test("the connected-accounts function lists only connected rows and returns only ids")`
+- `test("the connected-accounts function lists only connected rows not imported since the given instant and returns only ids")`
 - `test("the screen read never selects the sealed access")`
 - `test("connecting twice from two tabs leaves one connection with the last grant")`
 - `test("importing the same video twice updates views and shares and keeps start, duration and format")`
@@ -615,7 +621,7 @@ Composition and configuration:
 - `test("the TikTok adapter sends redirect_uri unchanged in the authorize URL and the token exchange")`
 - `test("GET /tiktok/callback is served at that exact path, without a locale redirect")`
 - `test("the callback route clears the request cookie with Path=/ and redirects to the starting locale with the result for each outcome that needs no network")` (expired, cancelled, unconfigured → failed; the connected outcome is covered by the use case tests with a fake network and by the E2E)
-- `test("the callback without a session redirects to login and stores nothing")`
+- `test("the callback without a session redirects to login, without a verified company to check-email or register, and on an auth outage answers 503, storing nothing")`
 - `test("the request cookie is set with Path=/, HttpOnly and SameSite=Lax")`
 - `test("the weekly read reads publications after the duration rename")`
 - `test("the connect action answers start_failed when the network is unconfigured")`
@@ -623,7 +629,7 @@ Composition and configuration:
 
 ### Web E2E (happy path)
 
-- `test("an owner connects TikTok, the first import brings her videos and the block reads TikTok conectado after reloading")` (fake TikTok authorize page redirects to the test server's `/tiktok/callback`; the spec runs a consuming event runtime as `message-to-order.spec.ts` does)
+- `test("an owner connects TikTok, the first import brings her videos and the block reads TikTok conectado after reloading")` (fake TikTok authorize page redirects to the test server's `/tiktok/callback`; the spec runs a consuming event runtime as `message-to-order.spec.ts` does; the E2E server runs with `PUBLICATION_WEEKS_CACHE_SECONDS=0`)
 
 ### Pending manual checks
 
@@ -648,7 +654,7 @@ Verified against TikTok's official documentation on 04/12/2026 (developers.tikto
 - Rate limits: 600 requests per minute (sliding window) on `/v2/user/info/` and `/v2/video/list/`; whether per app or per user is not documented. The per-process pacer (§2 «Call rate») keeps one process at 240 calls per minute whatever its concurrency, under the limit with up to two worker replicas, and also under it if the limit turns out to be per user (one store's loop is one of the process's callers).
 - Sandbox: up to 10 target users can authorize; the Display API is not listed among sandbox restrictions.
 
-Capacity of the daily run: time ≈ connected stores × average pages per store × time per call ÷ (concurrency × worker replicas), with time per call at least the 250 ms pacing. Example: 200 stores × 15 pages × 0.4 s ÷ 2 ≈ 10 minutes, so the 06:00 run ends well before the morning; the pacer, not the concurrency, is the ceiling (about 3 600 pages per process per 15 minutes). Fields to watch: `social_account_import_completed.durationMs` and `pages`, `rateLimitWaits`, and the depth of the pg-boss queue `import-social-account-videos` after 06:00; when the queue is still non-empty at 08:00, add a worker replica (and adjust the interval) or move the cron earlier.
+Capacity of the daily run: time ≈ max(total pages × time per call ÷ (concurrency × worker replicas), total pages × 0.25 s ÷ worker replicas), where total pages = connected stores × average pages per store; the second term is the pacer's ceiling. Example: 200 stores × 15 pages = 3 000 pages; latency gives 3 000 × 0.4 s ÷ 2 = 10 minutes, the pacer gives 3 000 × 0.25 s = 12.5 minutes, so the run takes about 12.5 minutes and ends well before the morning (one process reads at most 3 600 pages per 15 minutes). Fields to watch: `social_account_import_completed.durationMs` and `pages`, `rateLimitWaits`, and the depth of the pg-boss queue `import-social-account-videos` after 06:00; when the queue is still non-empty at 08:00, add a worker replica (and adjust the interval) or move the cron earlier.
 
 Checks while implementing:
 - The `SameSite=Lax` request cookie reaches `/tiktok/callback` on the top-level redirect from TikTok in Chromium, Firefox and Safari.
@@ -672,7 +678,7 @@ T1, T2 and T3 touch disjoint files: T1 owns `infrastructure/tiktok/`, `infrastru
 
 ### T0. Schema, contracts and shared seal
 
-**Scope:** migration `add_social_account_connections` (§7: new table with CHECKs and forced RLS, `durationSeconds` with the ordered hand edit of §7.2, `externalId` and its unique index, `list_connected_social_accounts`); `schema.prisma`; duration and `externalId` changes in `domain/social-publication.ts`, `offersDuration` in `shared/social-publications.ts`, row parser, repository including the weekly read's `publicationsStartedBetween` query, presentation schemas and their existing tests; new domain types (`social-account-connection.ts` with `connectionState`, `imported-video.ts` with `importedPublication`); port `application/social-network.ts`; `application/events.ts` and `infrastructure/event-payloads.ts`; `infrastructure/social-account-env.ts` and `infrastructure/access-seal.ts`; `infrastructure/social-network.ts` returning the unconfigured implementation; move `token-seal.ts` to `src/shared/infrastructure/` and update invoicing imports; the test-only `SOCIAL_ACCOUNT_TOKEN_KEY` in `scripts/run-tests.sh` and as a default in `compose.yaml` (web and worker), so wave 2 never needs it from T1.
+**Scope:** migration `add_social_account_connections` (§7: new table with CHECKs and forced RLS, `durationSeconds` with the ordered hand edit of §7.2, `externalId` and its unique index, `list_connected_social_accounts`); `schema.prisma`; duration and `externalId` changes in `domain/social-publication.ts` (with `offersDuration` in `shared/social-publications.ts` unchanged), row parser, repository including the weekly read's `publicationsStartedBetween` query, presentation schemas and their existing tests, and `tests/e2e/social-publications.spec.ts` (it seeds `durationMinutes` through Prisma; it seeds `durationSeconds = minutes × 60`), so wave 1 leaves CI green; new domain types (`social-account-connection.ts` with `connectionState`, `imported-video.ts` with `importedPublication`); port `application/social-network.ts`; `application/events.ts` and `infrastructure/event-payloads.ts`; `infrastructure/social-account-env.ts` and `infrastructure/access-seal.ts`; `infrastructure/social-network.ts` returning the unconfigured implementation; move `token-seal.ts` to `src/shared/infrastructure/` and update invoicing imports; the test-only `SOCIAL_ACCOUNT_TOKEN_KEY` in `scripts/run-tests.sh` and as a default in `compose.yaml` (web and worker), so wave 2 never needs it from T1.
 **Out of scope:** any HTTP call, route, screen, handler, job; the `TIKTOK_*` variables and `.env.example`/`compose.prod.yaml` (T1).
 **Acceptance criteria:**
 1. On a fresh database the migration applies; inserting a `connected` row without access, or two `tiktok` rows for one company, is refused.
@@ -719,13 +725,13 @@ T1, T2 and T3 touch disjoint files: T1 owns `infrastructure/tiktok/`, `infrastru
 3. A page answered once with a rate limit of 5 s is requested again after the wait and the run completes; a third rate limit in one attempt fails it retryably.
 4. A second run where no count changed writes no publication row (`unchanged` = 47).
 5. A refresh answering `invalid_grant` turns the connection to `reconnect` with no access, keeps every publication, and the next daily run skips it.
-6. The daily run publishes one event per connected row of every company, each inside that company's context, and none for `reconnect` rows; an event older than the connection's last success completes without calling the network.
+6. The daily run publishes one event per connected row of every company, each inside that company's context, and none for `reconnect` rows or rows already imported since 00:00 Lima that day; a retry of the job republishes only for the stores not yet imported; an event older than the connection's last success completes without calling the network.
 **Tests:** the import use case, dead letter, daily run and registration tests of §14; integration tests for the upsert (changed and unchanged), isolation of the same video id across companies, partial pages and the retry policy.
 **Depends on:** T0.
 
 ### T4. Web journey
 
-**Scope:** fake TikTok in `tests/e2e/server-setup.ts` (its authorize page redirects to the test server's `/tiktok/callback`, with `TIKTOK_REDIRECT_URI` set to that URL); `tests/e2e/social-account-import.spec.ts`.
+**Scope:** fake TikTok in `tests/e2e/server-setup.ts` (its authorize page redirects to the test server's `/tiktok/callback`, with `TIKTOK_REDIRECT_URI` set to that URL) and `PUBLICATION_WEEKS_CACHE_SECONDS=0` for the E2E server, so the reload after the import does not see the «no publications» body cached by the return's load; `tests/e2e/social-account-import.spec.ts`.
 **Out of scope:** behavior changes (fixes found by the journey go back to the task that owns the file); promoting the drafts into `docs/` or deleting them, which a separate documentation step does after verification.
 **Acceptance criteria:**
 1. The E2E journey connects through the fake, runs the import, reloads and sees «TikTok conectado» with the imported weeks.
@@ -736,3 +742,19 @@ T1, T2 and T3 touch disjoint files: T1 owns `infrastructure/tiktok/`, `infrastru
 ### Final verification
 
 The pending manual checks of §14, run with the founder's development-mode app; results (including whether a photo post appeared and the observed token lifetimes) go in the pull request description.
+
+## 17. Questions decided by the review gate
+
+No question was open with the founder in any round; the «Decided unless objected» list (§2) was accepted by the gate. To be confirmed by the founder in the pull request.
+
+| Round | Reviewer | Verdict | Outcome |
+| --- | --- | --- | --- |
+| 1 (04/12/2026) | Architecture (design) | Rejected, 1 blocker | The callback inside the private layouts was redirected to `/<locale>/tiktok/callback` and answered 404. Decided: a top-level route that resolves its own session, `Path=/` cookie carrying the starting locale. Discarded: registering it in both private layouts (the middleware still rewrites the non-localized path). |
+| 1 (04/12/2026) | Performance | Rejected, 1 blocker | No bound on TikTok's call rate. Decided: an in-process pacer of 250 ms per process plus wait-and-retry of the same page on 429. Discarded: a distributed limiter, too much machinery for a handful of accounts and one worker replica. |
+| 2 (04/12/2026) | Architecture (design) | Approved | Suggestions applied: corrected daily-run retry claim, T0 owns `tests/e2e/social-publications.spec.ts`, `offersDuration` unchanged, callback mirrors the middleware's failure paths, test of the return result's announcements and focus. |
+| 2 (04/12/2026) | Performance | Approved | Suggestions applied: daily run filters stores already imported since 00:00 Lima (discarded: per-attempt state of failed publishes), `Retry-After` capped at 120 s and never past the attempt deadline, E2E disables the weekly cache, loader starts the weekly read first, capacity formula with the pacer term, upsert skips empty pages and counts unchanged from valid rows. |
+
+Deferred items with real risk, for the founder to decide whether they get a Todoist task (none created):
+- An account whose whole history does not fit one 840 s attempt never completes its import (§15); stores have hundreds of videos today.
+- A rotated refresh token that fails to save sends the store to «Reconecta TikTok» (§15).
+- No notice outside the panel when the access ends (product draft, «Out of this version»).
