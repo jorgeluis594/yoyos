@@ -1024,3 +1024,136 @@ test("a new line whose variant vanished before the lock is retryable and writes 
     expect(await inTenant(f, () => prisma.chatMessageOutcome.count())).toBe(0);
   } finally { await f.cleanup(); }
 });
+
+
+// ---- Item actions of the order lines: remove, lower, raise, set, price and variant, read from the buyer's text. ----
+
+type ItemRequestKind = "remove" | "change_quantity" | "mention_price" | "change_variant";
+/** A request on the order line of `productId`, found by the reference the reading context gave it. */
+const onLine = (kindOfRequest: ItemRequestKind, productId: string, over: Partial<ExtractedRequest> = {}, resolutionValues: { attribute: string; value: string }[] | null = null): Reader => (text, input) => {
+  const ref = input?.items.find((item) => item.productId === productId)?.ref;
+  return {
+    intent: { kind: "requests", requests: [{ id: "R1" as RequestRef, kind: kindOfRequest, quote: quote(text) }], language: "es", addresses: [] },
+    extraction: [{ request: "R1" as RequestRef, kind: kindOfRequest, target: { kind: "item", ref: ref as never, named: quote(text) }, values: [], quantity: null, price: null, changeVerb: null, ...over }],
+    resolutions: resolutionValues ? [{ request: "R1" as RequestRef, kind: "chosen", productId: productId as ProductId, values: resolutionValues.map((entry) => ({ ...entry, quote: quote(entry.value) })) }] : undefined,
+  };
+};
+const decrease = (value: number): Partial<ExtractedRequest> => ({ quantity: { value, mode: "decrease", quote: quote("n") } });
+const increase = (value: number): Partial<ExtractedRequest> => ({ quantity: { value, mode: "add", quote: quote("n") } });
+const setTo = (value: number): Partial<ExtractedRequest> => ({ quantity: { value, mode: "set", quote: quote("n") } });
+const addPolo = (productId: string, talla: string, color: string, quantity: number): Reader => (text, input) => ({ ...addProduct(productId, { Talla: talla, Color: color }, quantity)(text, input),
+  resolutions: [{ request: "R1" as RequestRef, kind: "chosen", productId: productId as ProductId, values: [{ attribute: "Talla", value: talla, quote: quote(talla) }, { attribute: "Color", value: color, quote: quote(color) }] }] });
+const lineQuantities = async (f: Fixture) => quantities((await chatOrders(f))[0]!);
+
+/** An order with three «Polo básico M Negro» and two «Gorra». */
+async function orderWithTwoLines(f: Fixture) {
+  const catalog = await seedCatalog(f);
+  setNow("2026-10-01T10:00:00Z");
+  await say(f, "tres polos M negro", addPolo(catalog.polo.productId, "M", "Negro", 3), mentionsOf(catalog.polo.productId));
+  await say(f, "dos gorras", addProduct(catalog.gorra.productId, {}, 2), mentionsOf(catalog.gorra.productId));
+  const polo = variantOf(catalog.polo, "M", "Negro");
+  const gorra = catalog.gorra.variantIds[0]!;
+  expect(await lineQuantities(f)).toEqual({ [polo]: 3, [gorra]: 2 });
+  return { catalog, polo, gorra };
+}
+
+test("«quita la gorra» removes that line only and undoing the message brings it back", async () => {
+  const f = await fixture();
+  try {
+    const { catalog, polo, gorra } = await orderWithTwoLines(f);
+    const done = await say(f, "quita la gorra", onLine("remove", catalog.gorra.productId));
+    expect(outcomeKindsOf(done)).toEqual(["removed"]);
+    expect(await lineQuantities(f)).toEqual({ [polo]: 3 });
+    const [order] = await chatOrders(f);
+    expect(Number(order!.total)).toBe(120);
+    expect(await undo(f, order!.id, done.messageId)).toMatchObject({ success: true, data: { undone: true } });
+    expect(await lineQuantities(f)).toEqual({ [polo]: 3, [gorra]: 2 });
+  } finally { await f.cleanup(); }
+});
+
+test("removing the only line keeps it and tells the seller", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    await say(f, "dos gorras", addProduct(catalog.gorra.productId, {}, 2), mentionsOf(catalog.gorra.productId));
+    const done = await say(f, "quita la gorra", onLine("remove", catalog.gorra.productId));
+    expect(outcomeKindsOf(done)).toEqual(["only_item_kept"]);
+    expect(await lineQuantities(f)).toEqual({ [catalog.gorra.variantIds[0]!]: 2 });
+  } finally { await f.cleanup(); }
+});
+
+test("lowering a line by some units keeps the rest and lowering it to zero removes the line", async () => {
+  const f = await fixture();
+  try {
+    const { catalog, polo, gorra } = await orderWithTwoLines(f);
+    const lowered = await say(f, "quítame un polo", onLine("remove", catalog.polo.productId, decrease(1)));
+    expect(outcomeKindsOf(lowered)).toEqual(["quantity_lowered"]);
+    expect(await lineQuantities(f)).toEqual({ [polo]: 2, [gorra]: 2 });
+    const gone = await say(f, "quítame las dos gorras", onLine("remove", catalog.gorra.productId, decrease(2)));
+    expect(outcomeKindsOf(gone)).toEqual(["removed"]);
+    expect(await lineQuantities(f)).toEqual({ [polo]: 2 });
+  } finally { await f.cleanup(); }
+});
+
+test("lowering a line by more units than it has reports an invalid action and changes nothing", async () => {
+  const f = await fixture();
+  try {
+    const { catalog, polo, gorra } = await orderWithTwoLines(f);
+    const done = await say(f, "quítame cinco gorras", onLine("remove", catalog.gorra.productId, decrease(5)));
+    expect(outcomeKindsOf(done)).toEqual(["invalid_action"]);
+    expect(await lineQuantities(f)).toEqual({ [polo]: 3, [gorra]: 2 });
+  } finally { await f.cleanup(); }
+});
+
+test("raising a line adds the units, and raising it beyond the limit changes nothing", async () => {
+  const f = await fixture();
+  try {
+    const { catalog, polo, gorra } = await orderWithTwoLines(f);
+    const raised = await say(f, "dos polos más", onLine("change_quantity", catalog.polo.productId, increase(2)));
+    expect(outcomeKindsOf(raised)).toEqual(["quantity_changed"]);
+    expect(await lineQuantities(f)).toEqual({ [polo]: 5, [gorra]: 2 });
+    const above = await say(f, "noventa y cinco gorras más", onLine("change_quantity", catalog.gorra.productId, increase(95)));
+    expect(outcomeKindsOf(above)).toEqual(["quantity_above_limit"]);
+    expect(await lineQuantities(f)).toEqual({ [polo]: 5, [gorra]: 2 });
+  } finally { await f.cleanup(); }
+});
+
+test("setting a line to a number replaces its quantity and setting it to zero removes it", async () => {
+  const f = await fixture();
+  try {
+    const { catalog, polo, gorra } = await orderWithTwoLines(f);
+    const set = await say(f, "que sean 7 polos", onLine("change_quantity", catalog.polo.productId, setTo(7)));
+    expect(outcomeKindsOf(set)).toEqual(["quantity_changed"]);
+    expect(await lineQuantities(f)).toEqual({ [polo]: 7, [gorra]: 2 });
+    const zero = await say(f, "ya no quiero gorras", onLine("change_quantity", catalog.gorra.productId, setTo(0)));
+    expect(outcomeKindsOf(zero)).toEqual(["removed"]);
+    expect(await lineQuantities(f)).toEqual({ [polo]: 7 });
+  } finally { await f.cleanup(); }
+});
+
+test("a price the buyer mentions for a line is noted on it without changing the line's price", async () => {
+  const f = await fixture();
+  try {
+    const { catalog, polo } = await orderWithTwoLines(f);
+    const done = await say(f, "el polo a 35 cada uno", onLine("mention_price", catalog.polo.productId, { price: { amount: 35, currency: "order", basis: "unit", quote: quote("35") } }));
+    expect(outcomeKindsOf(done)).toEqual(["mentioned_price_set"]);
+    const [order] = await chatOrders(f);
+    const line = order!.items.find((item) => item.variantId === polo)!;
+    expect(Number(line.unitPrice)).toBe(40);
+    expect(line.mentionedPriceAmount).not.toBeNull();
+    expect(order!.items.find((item) => item.variantId !== polo)!.mentionedPriceAmount).toBeNull();
+  } finally { await f.cleanup(); }
+});
+
+test("«mejor en blanco» changes the variant of the line keeping its quantity, and undoing restores the black one", async () => {
+  const f = await fixture();
+  try {
+    const { catalog, polo, gorra } = await orderWithTwoLines(f);
+    const white = variantOf(catalog.polo, "M", "Blanco");
+    const done = await say(f, "mejor en blanco", onLine("change_variant", catalog.polo.productId, { values: valuesOf({ Color: "Blanco" }), changeVerb: quote("mejor") }, [{ attribute: "Color", value: "Blanco" }]));
+    expect(await lineQuantities(f)).toEqual({ [white]: 3, [gorra]: 2 });
+    const [order] = await chatOrders(f);
+    expect(await undo(f, order!.id, done.messageId)).toMatchObject({ success: true, data: { undone: true } });
+    expect(await lineQuantities(f)).toEqual({ [polo]: 3, [gorra]: 2 });
+  } finally { await f.cleanup(); }
+});
