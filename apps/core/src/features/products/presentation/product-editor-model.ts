@@ -135,7 +135,8 @@ export function tableConflicts(draft: EditorDraft): Readonly<Record<string, Tier
 export type CategoryChip = Readonly<{ id: string | null; name: string }>;
 export type CategoryOption = Readonly<{ kind: "existing"; id: string; name: string }> | Readonly<{ kind: "create"; name: string }>;
 export type CategorySearch =
-  | Readonly<{ kind: "idle" }>
+  /** Nothing typed: the categories the product does not have, A–Z, none highlighted. */
+  | Readonly<{ kind: "browse"; options: readonly CategoryOption[] }>
   | Readonly<{ kind: "invalid"; reason: "TOO_LONG" }>
   | Readonly<{ kind: "assigned" }>
   | Readonly<{ kind: "options"; options: readonly CategoryOption[]; /** The company is at its limit: a new name cannot be created. */ limit: boolean }>;
@@ -156,14 +157,20 @@ export function categoriesToSend(stored: readonly Readonly<{ id: string }>[], ch
  * What the search offers for the typed text: the categories that contain it (ignoring case, accents and repeated spaces) that the product does not have yet,
  * A–Z, then «Crear» unless the text is the exact name of one. The name of a chip the product already has offers nothing.
  */
+const byName = (a: Readonly<{ name: string }>, b: Readonly<{ name: string }>) => a.name.localeCompare(b.name, "es", { sensitivity: "base" });
+
 export function searchCategories(text: string, chips: readonly CategoryChip[], categories: readonly Readonly<{ id: string; name: string }>[]): CategorySearch {
   const name = parseCategoryName(text);
-  if (!name.success) return name.error.reason === "TOO_LONG" ? { kind: "invalid", reason: "TOO_LONG" } : { kind: "idle" };
+  if (!name.success) {
+    if (name.error.reason === "TOO_LONG") return { kind: "invalid", reason: "TOO_LONG" };
+    const taken = new Set(chips.flatMap((chip) => chip.id === null ? [] : [chip.id]));
+    return { kind: "browse", options: categories.filter((category) => !taken.has(category.id)).sort(byName).map((category) => ({ kind: "existing", id: category.id, name: category.name })) };
+  }
   const key = normalizeCategoryName(name.data);
   if (chips.some((chip) => normalizeCategoryName(chip.name) === key)) return { kind: "assigned" };
   const taken = new Set(chips.flatMap((chip) => chip.id === null ? [] : [chip.id]));
   const matches = categories.filter((category) => !taken.has(category.id) && normalizeCategoryName(category.name).includes(key))
-    .sort((a, b) => a.name.localeCompare(b.name, "es", { sensitivity: "base" }));
+    .sort((a, b) => Number(normalizeCategoryName(b.name) === key) - Number(normalizeCategoryName(a.name) === key) || byName(a, b));
   const exact = categories.some((category) => normalizeCategoryName(category.name) === key);
   const options: CategoryOption[] = matches.map((category) => ({ kind: "existing", id: category.id, name: category.name }));
   const limit = !exact && categories.length + chips.filter((chip) => chip.id === null).length >= categoryLimits.perCompany;

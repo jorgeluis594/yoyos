@@ -122,3 +122,47 @@ test("shows the loading text, the retry on a failed load and the first-category 
   open();
   expect(container.textContent).toContain("Escribe el nombre de tu primera categoría.");
 });
+
+test("an exact match is first and highlighted even when another name sorts before it, and Enter assigns it", () => {
+  mount([], { categories: [{ id: "c9", name: "Mini polos" }, ...listed] });
+  open();
+  type("polos");
+  expect(options()).toEqual(["Polos", "Mini polos"]);
+  expect(container.querySelector("[role=option][aria-selected=true]")?.textContent).toBe("Polos");
+  key("Enter");
+  expect(changes.at(-1)).toEqual([{ id: "c1", name: "Polos" }]);
+});
+
+test("opening the search with nothing typed lists the categories A–Z, none highlighted, and Enter does nothing", () => {
+  changes.length = 0;
+  mount();
+  open();
+  expect(options()).toEqual(["Casacas", "Polos"]);
+  expect(container.querySelector("[role=option][aria-selected=true]")).toBeNull();
+  key("Enter");
+  expect(changes).toEqual([]);
+  key("ArrowDown");
+  expect(container.querySelector("[role=option][aria-selected=true]")?.textContent).toBe("Casacas");
+});
+
+test("after a failed load a typed name can still be created, and the error text and Reintentar stay", () => {
+  changes.length = 0;
+  mount([], { status: "error", categories: [] });
+  open();
+  type("Liquidación");
+  expect(options()).toEqual(["Crear «Liquidación»"]);
+  expect(container.textContent).toContain("No pudimos cargar tus categorías.");
+  key("Enter");
+  expect(changes.at(-1)).toEqual([{ id: null, name: "Liquidación" }]);
+});
+
+test("focus returns to «Agregar categoría» after Esc and after picking an option", () => {
+  mount();
+  open();
+  key("Escape");
+  expect(document.activeElement).toBe(addLink());
+  open();
+  type("polos");
+  key("Enter");
+  expect(document.activeElement).toBe(addLink());
+});

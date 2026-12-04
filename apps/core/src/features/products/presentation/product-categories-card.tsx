@@ -35,36 +35,44 @@ export function ProductCategoriesCard({ chips, onChange, source, error, disabled
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
-  const [active, setActive] = useState(0);
+  /** The highlighted option; none while nothing is typed, so Enter does nothing until the seller moves or types. */
+  const [active, setActive] = useState<number | null>(null);
+  const restoreFocus = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const addLink = useRef<HTMLButtonElement>(null);
   const listId = useId();
   const full = chips.length >= categoryLimits.perProduct;
-  const search = source.status === "ready" ? searchCategories(text, chips, source.categories) : null;
-  const options: readonly CategoryOption[] = search?.kind === "options" ? search.options : [];
+  // After a failed load the list is empty, but a typed name can still be created: the save resolves names.
+  const search = source.status === "ready" || source.status === "error" ? searchCategories(text, chips, source.categories) : null;
+  const options: readonly CategoryOption[] = search?.kind === "options" || search?.kind === "browse" ? search.options : [];
   const optionId = (index: number) => `${listId}-option-${index}`;
 
-  useEffect(() => { if (open) input.current?.focus(); }, [open]);
+  useEffect(() => {
+    if (open) input.current?.focus();
+    else if (restoreFocus.current) { restoreFocus.current = false; addLink.current?.focus(); }
+  }, [open]);
 
   function openSearch() {
     setOpen(true);
     if (source.status === "idle") source.load();
   }
-  function close() {
+  /** `returnFocus`: Esc and picking an option put focus back on the add link once it is rendered again; a click elsewhere keeps its own focus. */
+  function close(returnFocus: boolean) {
+    restoreFocus.current = returnFocus;
     setOpen(false);
     setText("");
-    addLink.current?.focus();
+    setActive(null);
   }
   function pick(option: CategoryOption | undefined) {
     if (!option || full) return;
     onChange([...chips, option.kind === "existing" ? { id: option.id, name: option.name } : { id: null, name: option.name }]);
-    close();
+    close(true);
   }
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === "ArrowDown") { event.preventDefault(); setActive((current) => Math.min(current + 1, Math.max(options.length - 1, 0))); }
-    else if (event.key === "ArrowUp") { event.preventDefault(); setActive((current) => Math.max(current - 1, 0)); }
-    else if (event.key === "Enter") { event.preventDefault(); pick(options[active]); }
-    else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
+    if (event.key === "ArrowDown") { event.preventDefault(); setActive((current) => Math.min((current ?? -1) + 1, Math.max(options.length - 1, 0))); }
+    else if (event.key === "ArrowUp") { event.preventDefault(); setActive((current) => Math.max((current ?? 0) - 1, 0)); }
+    else if (event.key === "Enter") { event.preventDefault(); pick(active === null ? undefined : options[active]); }
+    else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(true); }
   }
 
   const optionLabel = (option: CategoryOption) => option.kind === "create" ? t("productCategories.createOption", { name: option.name }) : option.name;
@@ -93,9 +101,9 @@ export function ProductCategoriesCard({ chips, onChange, source, error, disabled
             : <button ref={addLink} type="button" disabled={disabled} onClick={openSearch} className="inline-flex items-center gap-1 rounded-sm text-xs text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring">
                 <Plus className="size-3" aria-hidden />{t("productCategories.add")}</button>)}
         </div>
-        {open && <div className="grid gap-1" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) close(); }}>
-          <input ref={input} role="combobox" aria-expanded={options.length > 0} aria-controls={listId} aria-autocomplete="list" aria-activedescendant={options.length ? optionId(active) : undefined}
-            value={text} onChange={(event) => { setText(event.target.value); setActive(0); }} onKeyDown={onKeyDown} placeholder={t("productCategories.searchPlaceholder")} aria-label={t("productCategories.searchPlaceholder")}
+        {open && <div className="grid gap-1" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) close(false); }}>
+          <input ref={input} role="combobox" aria-expanded={options.length > 0} aria-controls={listId} aria-autocomplete="list" aria-activedescendant={active !== null && options[active] ? optionId(active) : undefined}
+            value={text} onChange={(event) => { setText(event.target.value); setActive(event.target.value.trim() === "" ? null : 0); }} onKeyDown={onKeyDown} placeholder={t("productCategories.searchPlaceholder")} aria-label={t("productCategories.searchPlaceholder")}
             className="h-9 w-full rounded-[var(--radius-control)] border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
           <ul id={listId} role="listbox" className="grid">
             {options.map((option, index) => <li key={option.kind === "existing" ? option.id : "create"} id={optionId(index)} role="option" aria-selected={index === active}

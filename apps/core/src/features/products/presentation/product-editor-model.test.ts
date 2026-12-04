@@ -112,7 +112,7 @@ test("a name already on the product offers nothing and the assigned category is 
 
 test("a name over 40 characters and an empty text offer nothing; at 100 categories a new name cannot be created", () => {
   expect(searchCategories("x".repeat(41), [], [])).toEqual({ kind: "invalid", reason: "TOO_LONG" });
-  expect(searchCategories("   ", [], [])).toEqual({ kind: "idle" });
+  expect(searchCategories("   ", [], [])).toEqual({ kind: "browse", options: [] });
   const many = Array.from({ length: 100 }, (_, n) => ({ id: `k${n}`, name: `Cat ${n}` }));
   expect(searchCategories("nueva", [], many)).toEqual({ kind: "options", options: [], limit: true });
   expect(searchCategories("cat 7", [], many)).toMatchObject({ limit: false, options: expect.arrayContaining([{ kind: "existing", id: "k7", name: "Cat 7" }]) });
@@ -126,4 +126,14 @@ test("the form sends categories only when they differ from the loaded ones", () 
   expect(categoriesToSend([], [{ id: null, name: "Nueva" }])).toEqual([{ name: "Nueva" }]);
   expect(categoriesToSend([], [])).toBeUndefined();
   expect(categoriesChanged(stored, [{ id: "c1", name: "Polos" }, { id: null, name: "x" }])).toBe(true);
+});
+
+test("an exact match comes first even when another name sorts before it", () => {
+  const mini = { id: "c9", name: "Mini polos" };
+  expect(searchCategories("polos", [], [mini, polos])).toEqual({ kind: "options", limit: false, options: [{ kind: "existing", id: "c1", name: "Polos" }, { kind: "existing", id: "c9", name: "Mini polos" }] });
+});
+
+test("with nothing typed it lists the categories the product lacks, A–Z, without a create option", () => {
+  expect(searchCategories("", [{ id: "c1", name: "Polos" }], [polos, casacas, polerones])).toEqual({ kind: "browse", options: [
+    { kind: "existing", id: "c2", name: "Casacas" }, { kind: "existing", id: "c3", name: "Polerones" }] });
 });
