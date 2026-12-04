@@ -509,44 +509,13 @@ describe("order terminal times", () => {
 });
 
 describe("order for receipt", () => {
-  const reported: ReportedPayment = { id: id(8) as PaymentId, orderId: id(1) as OrderId, status: "reported", currency: "PEN", amount: null, method: null,
-    data: { receiptImageId: id(90) as ReportedPayment["data"]["receiptImageId"], reportedAt: paymentAt } };
-  const rejected: RejectedPayment = { ...reported, id: id(9) as PaymentId, status: "rejected",
-    data: { report: reported.data, rejectedBy: "seller" as UserId, rejectedAt: paymentAt, reason: "No coincide" as RejectionReason } };
-  const voided = () => {
-    const covered = orderStateMachine.registerPayment(order(), payment(7, 10));
-    if (!covered.success) throw new Error("Expected payment");
-    const result = orderStateMachine.voidConfirmedPayment(covered.data, id(7) as PaymentId, "seller" as UserId, paymentAt);
-    if (!result.success) throw new Error("Expected void");
-    return result.data;
-  };
-
-  test.each([
-    ["no payments", order()],
-    ["a partial confirmed payment", worth(10, [payment(5, 4)])],
-    ["a confirmed payment that covers the total", worth(10, [payment(5, 10)])],
-    ["an overpayment", worth(10, [payment(5, 12)])],
-    ["only reported and rejected payments", worth(10, [reported, rejected])],
-    ["a voided payment", voided()],
-    ["a voided payment next to a reported and a rejected one", { ...voided(), payments: [...voided().payments, reported, rejected] }],
-    ["a payment that covers the total next to a reported one", worth(10, [payment(5, 10), reported])],
-  ])("reports paid exactly when paymentSummary does with %s", (_title, aggregate) => {
-    const summary = orderStateMachine.getPaymentSummary(aggregate);
-    const view = orderForReceiptOf(aggregate);
-    if (!summary.success || !view.success) throw new Error("Expected a valid order");
-    expect(view.data.paymentStatus).toBe(summary.data.status);
-  });
-
   test("takes only the fields invoicing reads and never the payments", () => {
     const aggregate = { ...worth(10, [payment(5, 10)]), delivery: home, deliveryCharge: money(0),
       receiptLock: { receiptId: id(70), status: "issued" as const } };
     const view = orderForReceiptOf(aggregate);
     if (!view.success) throw new Error("Expected a valid order");
-    expect(Object.keys(view.data).sort()).toEqual(["cancelled", "delivery", "deliveryCharge", "id", "items", "number", "paymentStatus", "receiptLock", "total"]);
-    expect(view.data).toMatchObject({ id: id(1), paymentStatus: "paid", receiptLock: { receiptId: id(70), status: "issued" } });
+    expect(Object.keys(view.data).sort()).toEqual(["cancelled", "delivery", "deliveryCharge", "id", "items", "number", "receiptLock", "total"]);
+    expect(view.data).toMatchObject({ id: id(1), receiptLock: { receiptId: id(70), status: "issued" } });
   });
 
-  test("fails like paymentSummary when the aggregate is invalid", () => {
-    expect(orderForReceiptOf({ ...order(), total: money(99) })).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
-  });
 });

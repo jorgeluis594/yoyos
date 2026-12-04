@@ -7,7 +7,7 @@ import { isLive, type DocumentType, type ReceiptBuyer, type ReceiptId, type Rece
 import type { ReceiptCountryRules } from "@core/src/features/invoicing/application/receipt-rules";
 import type { InvalidStoredData, PersistenceUnavailable, SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 
-export type IssueBlock = "order_cancelled" | "not_paid" | "delivery_undefined" | "nothing_to_invoice";
+export type IssueBlock = "nothing_to_invoice";
 
 /** One indexed row: the columns plus `document->'buyer'`. It carries no document, provider record, link, hash or amounts check. */
 export type ReceiptCardRow = Readonly<{
@@ -33,7 +33,7 @@ export type ReadReceiptCardDeps = ReadOrderReceiptDeps & Readonly<{
 }>;
 export type ReadReceiptCardError = PersistenceUnavailable | InvalidStoredData | Readonly<{ code: "ORDER_NOT_FOUND"; message: string }>;
 
-const blockOf: Readonly<Record<string, IssueBlock>> = { ORDER_CANCELLED: "order_cancelled", ORDER_NOT_PAID: "not_paid", DELIVERY_UNDEFINED: "delivery_undefined", NOTHING_TO_INVOICE: "nothing_to_invoice" };
+const blockOf: Readonly<Record<string, IssueBlock>> = { NOTHING_TO_INVOICE: "nothing_to_invoice" };
 
 /** Why the order cannot be issued now; `null` when it can. A live receipt is not a block: the card shows that attempt. */
 export function blockingOf(order: OrderForReceipt, rules: ReceiptCountryRules): IssueBlock | null {

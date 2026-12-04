@@ -1795,7 +1795,7 @@ test("locking the order for a scheduled check skips a row another transaction ho
       expect(await withinTransaction(() => orders.lockOrderReceiptLock(order.id, { skipLocked: false }))).toEqual(ok(lock));
       expect(await withinTransaction(() => orders.lockOrderReceiptLock(randomUUID() as OrderId, { skipLocked: true }))).toEqual(ok(null));
       const forReceipt = await orders.findOrderForReceipt(order.id);
-      expect(forReceipt).toMatchObject({ success: true, data: { id: order.id, receiptLock: lock, paymentStatus: "pending" } });
+      expect(forReceipt).toMatchObject({ success: true, data: { id: order.id, receiptLock: lock } });
       expect(await withinTransaction(() => orders.setReceiptLock(order.id, null))).toEqual(ok(null));
       expect(await withinTransaction(() => orders.lockOrderReceiptLock(order.id, { skipLocked: false }))).toEqual(ok(null));
     });

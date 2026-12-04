@@ -78,9 +78,8 @@ export type OrderAggregate = Readonly<{
   /** null for every order built here; only invoicing sets it, through the orders capability. */
   receiptLock: ReceiptLock | null;
 }>;
-/** What invoicing reads of an order. `paymentStatus` comes from the payment summary, so the coverage rule stays in orders. */
-export type OrderForReceipt = Pick<OrderAggregate, "id" | "number" | "cancelled" | "items" | "delivery" | "deliveryCharge" | "total" | "receiptLock">
-  & Readonly<{ paymentStatus: PaymentStatus }>;
+/** What invoicing reads of an order. Payments are not part of it: they never block issuing. */
+export type OrderForReceipt = Pick<OrderAggregate, "id" | "number" | "cancelled" | "items" | "delivery" | "deliveryCharge" | "total" | "receiptLock">;
 export type PaymentSummary = Readonly<{ status: PaymentStatus; paidAmount: Money; balanceDue: Money; overpaidAmount: Money }>;
 export type OrderLifecycle =
   | Readonly<{ status: "active"; completedAt: null }>
@@ -487,10 +486,8 @@ function registerDelivery(order: OrderAggregate, completedAt: Date): Result<Orde
 }
 
 export function orderForReceiptOf(order: OrderAggregate): Result<OrderForReceipt, AggregateValidationError> {
-  const summary = paymentSummary(order);
-  if (!summary.success) return summary;
   const { id, number, cancelled, items, delivery, deliveryCharge, total, receiptLock } = order;
-  return ok({ id, number, cancelled, items, delivery, deliveryCharge, total, receiptLock, paymentStatus: summary.data.status });
+  return ok({ id, number, cancelled, items, delivery, deliveryCharge, total, receiptLock });
 }
 
 function cancel(order: OrderAggregate, now: Date): Result<CancellationPlan, CancellationDomainError> {

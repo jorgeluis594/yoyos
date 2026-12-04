@@ -11,7 +11,7 @@ const buyerSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("business"), taxId: z.string(), legalName: z.string(), address: z.string().nullable() }),
 ]);
 const sunatLineSchema = z.strictObject({ kind: z.enum(["accepted", "pending", "stopped", "voided"]), description: z.string().nullable() });
-const blockSchema = z.enum(["order_cancelled", "not_paid", "delivery_undefined", "nothing_to_invoice"]).nullable();
+const blockSchema = z.enum(["nothing_to_invoice"]).nullable();
 const attemptSchema = z.strictObject({
   id: z.string(), documentType: z.enum(["boleta", "factura"]), series: z.string(), number: z.number(), status: z.enum(["pending", "unconfirmed", "issued", "rejected"]),
   issuedAt: z.string().nullable(), buyer: buyerSchema, totals: z.strictObject({ taxable: amount, igv: amount, total: amount }),
@@ -61,7 +61,7 @@ export function toPreviewJson(preview: ReceiptPreview): ReceiptPreviewJson {
 export const receiptErrorStatus: Readonly<Record<string, number>> = {
   INVALID_BUYER: 400, INVALID_REQUEST: 400,
   ORDER_NOT_FOUND: 404, RECEIPT_NOT_FOUND: 404, INVOICING_UNAVAILABLE: 404,
-  ORDER_CHANGED: 409, RECEIPT_ALREADY_LIVE: 409, RECEIPT_ID_CONFLICT: 409, ORDER_NOT_PAID: 409, DELIVERY_UNDEFINED: 409, ORDER_CANCELLED: 409, NOTHING_TO_INVOICE: 409, PROFILE_INCOMPLETE: 409,
+  ORDER_CHANGED: 409, RECEIPT_ALREADY_LIVE: 409, RECEIPT_ID_CONFLICT: 409, NOTHING_TO_INVOICE: 409, PROFILE_INCOMPLETE: 409,
   CHECK_IN_PROGRESS: 409, NOTHING_TO_CHECK: 409,
   TOKEN_REFUSED: 422,
   PROVIDER_UNREACHABLE: 503, CHECK_INCONCLUSIVE: 503, FILE_UNAVAILABLE: 503, PERSISTENCE_UNAVAILABLE: 503, INVALID_STORED_DATA: 503, INVOICING_MISCONFIGURED: 503,

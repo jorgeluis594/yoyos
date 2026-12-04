@@ -37,9 +37,9 @@ let root: Root | undefined;
 afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; vi.useRealTimers(); vi.restoreAllMocks(); });
 
 const base = { orderCancelled: false, unsavedChanges: false, settingsHref: "/es-PE/settings/invoicing", money: (amount: number) => `S/ ${amount.toFixed(2)}`, date: () => "30 nov, 10:15",
-  onAddPayment: vi.fn(), onChooseDelivery: vi.fn() };
+  payments: { confirmed: 89, total: 89 }, deliveryUndefined: false };
 async function mount(props: Partial<OrderReceiptCardProps> & { card: ReceiptCardJson | null }) {
-  const full = { ...base, api: fakeApi(), onAddPayment: vi.fn(), onChooseDelivery: vi.fn(), onChange: vi.fn(), ...props };
+  const full = { ...base, api: fakeApi(), onChange: vi.fn(), ...props };
   root = createRoot(document.body.appendChild(document.createElement("div")));
   await act(async () => root!.render(<I18nextProvider i18n={i18n}><OrderReceiptCard {...full} /></I18nextProvider>));
   return full;
@@ -58,21 +58,22 @@ describe("OrderReceiptCard", () => {
     expect(document.body.textContent).toBe("");
   });
 
-  test("without a complete profile it only invites to configure the invoicing, and a cancelled order only says so", async () => {
+  test("without a complete profile it only invites to configure the invoicing, cancelled or not", async () => {
     await mount({ card: { kind: "no_profile" } });
     expect(text()).toContain("Para emitir boletas y facturas, completa tus datos de facturación.");
     expect(document.querySelector("a")?.getAttribute("href")).toBe("/es-PE/settings/invoicing");
     expect(button("Emitir boleta o factura")).toBeUndefined();
     act(() => root?.unmount()); document.body.innerHTML = "";
     await mount({ card: { kind: "no_profile" }, orderCancelled: true });
-    expect(text()).toContain("Pedido cancelado");
-    expect(document.querySelector("a")).toBeNull();
+    expect(document.querySelector("a")?.getAttribute("href")).toBe("/es-PE/settings/invoicing");
   });
 
-  test("a cancelled order without a receipt shows Pedido cancelado and no button", async () => {
-    await mount({ card: none("order_cancelled"), orderCancelled: true });
-    expect(text()).toContain("Pedido cancelado");
-    expect(button("Emitir boleta o factura")).toBeUndefined();
+  test("a cancelled order without a receipt shows the button again, and issuing asks first", async () => {
+    const { api } = await mount({ card: none(), orderCancelled: true });
+    expect(button("Emitir boleta o factura")!.getAttribute("aria-disabled")).toBeNull();
+    await click(button("Emitir boleta o factura"));
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain("El pedido está cancelado; la boleta o factura se emitirá igual.");
+    expect(api.preview).not.toHaveBeenCalled();
   });
 
   test("nothing issued: the button is enabled and opens the dialog on Boleta", async () => {
@@ -85,24 +86,74 @@ describe("OrderReceiptCard", () => {
     expect(document.querySelector('[role=dialog]')?.textContent).toContain("Emitir boleta");
   });
 
-  test("an order not covered by payments disables the button under its note, and Agregar pago leads to Pagos", async () => {
-    const { api, onAddPayment } = await mount({ card: none("not_paid") });
-    const issue = button("Emitir boleta o factura")!;
-    expect(issue.getAttribute("aria-disabled")).toBe("true");
-    expect(text()).toContain("Para emitir, registra los pagos hasta cubrir el total.");
-    await click(issue);
-    expect(document.querySelector('[role=dialog]')).toBeNull();
-    expect(api.preview).not.toHaveBeenCalled();
-    await click(button("Agregar pago"));
-    expect(onAddPayment).toHaveBeenCalledOnce();
-  });
+  describe("the confirmation before issuing", () => {
+    const unpaid = { payments: { confirmed: 40, total: 89 } };
+    const dialog = () => document.querySelector('[role=dialog]');
 
-  test("a paid order without delivery asks to choose it first", async () => {
-    const { onChooseDelivery } = await mount({ card: none("delivery_undefined") });
-    expect(text()).toContain("Para emitir, elige primero la entrega: el total debe ser el final.");
-    expect(button("Emitir boleta o factura")!.getAttribute("aria-disabled")).toBe("true");
-    await click(button("Elegir entrega"));
-    expect(onChooseDelivery).toHaveBeenCalledOnce();
+    test("the button is enabled and asks for confirmation before the issue dialog, with no note", async () => {
+      const { api } = await mount({ card: none(), ...unpaid });
+      expect(button("Emitir boleta o factura")!.getAttribute("aria-disabled")).toBeNull();
+      expect(text()).not.toContain("registra los pagos");
+      await click(button("Emitir boleta o factura"));
+      expect(dialog()?.textContent).toContain("¿Emitir de todos modos?");
+      expect(dialog()?.textContent).toContain("Los pagos confirmados (S/ 40.00) no cubren el total del pedido (S/ 89.00). La boleta o factura se emite por el total.");
+      expect(api.preview).not.toHaveBeenCalled();
+    });
+
+    test("Volver cancels, the issue dialog never opens and the focus returns to the button", async () => {
+      const { api } = await mount({ card: none(), ...unpaid });
+      await click(button("Emitir boleta o factura"));
+      await click(button("Volver"));
+      await settle();
+      expect(dialog()).toBeNull();
+      expect(api.preview).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(button("Emitir boleta o factura"));
+    });
+
+    test("Escape cancels like Volver", async () => {
+      await mount({ card: none(), ...unpaid });
+      await click(button("Emitir boleta o factura"));
+      await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+      await settle();
+      expect(dialog()).toBeNull();
+    });
+
+    test("Emitir de todos modos opens the issue dialog", async () => {
+      const { api } = await mount({ card: none(), ...unpaid });
+      await click(button("Emitir boleta o factura"));
+      await click(button("Emitir de todos modos"));
+      await settle();
+      expect(api.preview).toHaveBeenCalledWith("boleta");
+      expect(dialog()?.textContent).not.toContain("¿Emitir de todos modos?");
+      expect(dialog()?.textContent).toContain("Emitir boleta");
+    });
+
+    test("covered payments, a defined delivery and a live order open the issue dialog directly", async () => {
+      const { api } = await mount({ card: none() });
+      await click(button("Emitir boleta o factura"));
+      await settle();
+      expect(document.body.textContent).not.toContain("¿Emitir de todos modos?");
+      expect(api.preview).toHaveBeenCalledWith("boleta");
+    });
+
+    test("an order without delivery is no longer blocked: it asks first and says the receipt carries no delivery", async () => {
+      const { api } = await mount({ card: none(), deliveryUndefined: true });
+      expect(button("Emitir boleta o factura")!.getAttribute("aria-disabled")).toBeNull();
+      await click(button("Emitir boleta o factura"));
+      expect(dialog()?.textContent).toContain("El pedido no tiene entrega definida; el comprobante no incluirá entrega.");
+      expect(dialog()?.textContent).not.toContain("no cubren el total");
+      await click(button("Emitir de todos modos"));
+      await settle();
+      expect(api.preview).toHaveBeenCalledWith("boleta");
+    });
+
+    test("every reason that applies is its own sentence in one dialog, with no bullets", async () => {
+      await mount({ card: none(), ...unpaid, deliveryUndefined: true, orderCancelled: true });
+      await click(button("Emitir boleta o factura"));
+      expect(dialog()?.querySelectorAll("p")).toHaveLength(3);
+      expect(dialog()?.querySelector("ul, li")).toBeNull();
+      expect(dialog()?.textContent).toContain("El pedido está cancelado; la boleta o factura se emitirá igual.");
+    });
   });
 
   test("an order without amount cannot be issued, and unsaved changes block the button under their note", async () => {
@@ -239,23 +290,17 @@ describe("OrderReceiptCard", () => {
     expect((document.getElementById("receipt-address") as HTMLInputElement).value).toBe("Av. Lima 123");
   });
 
-  test("a rejected receipt of a cancelled order shows its reason and Pedido cancelado, with no Emitir de nuevo", async () => {
-    await mount({ card: attempt({ status: "rejected", issuedAt: null, sunat: null, rejection: { reason: "sunat_rejected", providerMessage: "x" } }, { blocking: "order_cancelled" }), orderCancelled: true });
+  test("a rejected receipt of a cancelled order shows its reason and Emitir de nuevo, which asks first", async () => {
+    await mount({ card: attempt({ status: "rejected", issuedAt: null, sunat: null, rejection: { reason: "sunat_rejected", providerMessage: "x" } }, { canIssueAgain: true }), orderCancelled: true });
     expect(alerts()).toContain("SUNAT rechazó la boleta B001-124 después de emitida.");
-    expect(text()).toContain("Pedido cancelado");
-    expect(button("Emitir de nuevo")).toBeUndefined();
+    await click(button("Emitir de nuevo"));
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain("El pedido está cancelado; la boleta o factura se emitirá igual.");
   });
 
   test("a cancelled order keeps showing its live receipt, with the downloads and the note that it stays valid", async () => {
     await mount({ card: attempt(), orderCancelled: true });
     expect(text()).toContain("El pedido se canceló; esta boleta sigue vigente. Anúlala en Factpro si corresponde.");
     expect(button("Descargar PDF")).toBeDefined();
-  });
-
-  test("a rejected receipt blocked by the payments keeps its button disabled under the note", async () => {
-    await mount({ card: attempt({ status: "rejected", issuedAt: null, sunat: null, rejection: { reason: "provider_rejected", providerMessage: null } }, { blocking: "not_paid" }) });
-    expect(button("Emitir de nuevo")!.getAttribute("aria-disabled")).toBe("true");
-    expect(text()).toContain("Para emitir, registra los pagos hasta cubrir el total.");
   });
 
   test("Descargar PDF hands the file to the browser, and a failed download says so and leaves the card unchanged", async () => {
