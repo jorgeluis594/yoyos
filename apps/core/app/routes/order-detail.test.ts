@@ -83,7 +83,7 @@ test("the loader reads the receipt card with the aggregate it already loaded and
   const read = vi.spyOn(receipts, "readOrderReceipt").mockResolvedValue(ok({ kind: "none", blocking: null }));
   const loaded = await loader(loaderArgs());
   expect(read).toHaveBeenCalledTimes(1);
-  expect(read).toHaveBeenCalledWith({ companyId, userId: "authenticated-seller", country: "PE" }, expect.objectContaining({ id: orderId, number: 1042, paymentStatus: "pending", receiptLock: null }));
+  expect(read).toHaveBeenCalledWith({ companyId, userId: "authenticated-seller", country: "PE" }, expect.objectContaining({ id: orderId, number: 1042, receiptLock: null }));
   expect(loaded).toMatchObject({ receiptCard: { kind: "none", blocking: null }, receiptPath: `/es-PE/orders/${orderId}/receipt`, invoicingSettingsPath: "/es-PE/settings/invoicing" });
 });
 

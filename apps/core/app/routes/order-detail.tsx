@@ -44,7 +44,7 @@ import type { OrderId, PaymentId, CompanyId, UserId } from "@core/src/features/o
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
 import { salePaymentOptions } from "@core/app/routes/sale-payment-options";
-import { OrderView, focusTarget, type ViewNotice } from "@core/src/features/orders/presentation/order-view";
+import { OrderView, type ViewNotice } from "@core/src/features/orders/presentation/order-view";
 import { clearSaleSaved, readSaleSaved } from "@core/src/features/orders/presentation/new-sale-outcome";
 import { saveChangesOutcome, type SaveChangesResult } from "@core/src/features/orders/presentation/save-changes-outcome";
 import { buildEditRequest, discardChanges, initialDraft, inDoubtOutcome, invalidFields, refreshFromLoader, reloadAll, unsavedParts, type LoadedOrder, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
@@ -493,8 +493,8 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   const receiptLock = receiptLockLabelOf(order.receiptLock, receiptCard);
   const receiptCardView = <OrderReceiptCard card={receiptCard} api={receiptApi} orderCancelled={order.cancelled} unsavedChanges={unsaved} settingsHref={invoicingSettingsPath}
     money={(amount) => formatCurrency(amount, "PEN", i18n.language)} date={date} onChange={() => void revalidator.revalidate()}
-    onAddPayment={() => { const panel = document.getElementById("order-payments"); panel?.scrollIntoView({ block: "center" }); panel?.focus(); }}
-    onChooseDelivery={() => { focusTarget("order-delivery"); }} />;
+    payments={{ confirmed: order.paidAmount.amount, total: order.total.amount }}
+    deliveryUndefined={order.delivery === null} />;
 
   const underHeader = <div className="flex flex-col gap-4">
     {!order.cancelled && <StockDueNotice order={order} />}

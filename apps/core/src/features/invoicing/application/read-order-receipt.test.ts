@@ -29,8 +29,9 @@ describe("order receipt card", () => {
   test("an order without attempts and without a profile asks to configure invoicing", async () => {
     expect(await readOrderReceipt({ order: paidOrder() }, access, setup(null, paidOrder(), false).deps)).toEqual({ success: true, data: { kind: "no_profile" } });
   });
-  test("an unpaid order shows why it cannot be issued", async () => {
-    expect(await readOrderReceipt({ order: paidOrder({ paymentStatus: "pending" }) }, access, setup(null).deps)).toEqual({ success: true, data: { kind: "none", blocking: "not_paid" } });
+  test("an order without delivery or cancelled or unpaid is not blocked, and one without amount is", async () => {
+    expect(await readOrderReceipt({ order: paidOrder({ delivery: null, cancelled: true }) }, access, setup(null).deps)).toEqual({ success: true, data: { kind: "none", blocking: null } });
+    expect(await readOrderReceipt({ order: paidOrder({ total: { amount: 0, currency: "PEN" } }) }, access, setup(null).deps)).toEqual({ success: true, data: { kind: "none", blocking: "nothing_to_invoice" } });
   });
   test("the loader reads the card from the order it already has, without reading the order again", async () => {
     const { deps, calls } = setup(null);

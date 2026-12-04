@@ -101,21 +101,29 @@ test("the XML fetched on demand when the first fetch failed is stored once and D
   expect((await row(receiptId)).xmlStoredAt).not.toBeNull();
 });
 
-test("refuses to issue for an order with S/ 50.00 of S/ 89.00 confirmed", async () => {
+test("issues a boleta for an order with S/ 50.00 of S/ 89.00 confirmed: payments do not block", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company, { paid: 50 });
-  expect((await post(company, orderId, { intent: "preview", documentType: "boleta" }) as Response).status).toBe(409);
-  const { response, body } = await issue(company, orderId, { expectedDigest: "x" });
-  expect(response.status).toBe(409);
-  expect(body.error.code).toBe("ORDER_NOT_PAID");
-  expect(fake.requests).toHaveLength(0);
+  expect((await post(company, orderId, { intent: "preview", documentType: "boleta" }) as Response).status).toBe(200);
+  const { receiptId, response, body } = await issue(company, orderId);
+  expect(response.status).toBe(200);
+  expect(body).toMatchObject({ kind: "attempt", receipt: { status: "issued", totals: { total: 89 } } });
+  expect(await orderLock(orderId)).toMatchObject({ receiptLock: { receiptId, status: "issued" } });
+  expect(fake.requests.length).toBeGreaterThan(0);
 });
 
-test("refuses to issue for a paid order with undefined delivery", async () => {
+test("issues for an order with undefined delivery", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company, { delivery: false });
-  const { response, body } = await issue(company, orderId, { expectedDigest: "x" });
-  expect([response.status, body.error.code]).toEqual([409, "DELIVERY_UNDEFINED"]);
+  const { response, body } = await issue(company, orderId);
+  expect([response.status, body]).toMatchObject([200, { kind: "attempt", receipt: { status: "issued", totals: { total: 89 } } }]);
+});
+
+test("issues for a cancelled order", async () => {
+  const company = await newCompany();
+  const orderId = await newOrder(company, { cancelled: true });
+  const { response, body } = await issue(company, orderId);
+  expect([response.status, body]).toMatchObject([200, { kind: "attempt", receipt: { status: "issued" } }]);
 });
 
 test("refuses to issue without a complete fiscal profile and creates nothing", async () => {

@@ -100,6 +100,14 @@ describe("issueReceipt", () => {
     expect(world.state.receipts.size).toBe(0);
     expect(world.state.next.boleta).toBe(124);
   });
+  test("issues for an order without delivery, a cancelled one and one with payments pending", async () => {
+    for (const change of [{ delivery: null }, { cancelled: true }, { delivery: null, cancelled: true }]) {
+      const world = createWorld({ order: paidOrder(change) });
+      const result = await issue(world);
+      expect(result.success).toBe(true);
+      expect(world.calls).toContain("send");
+    }
+  });
   test("refuses when the company has no fiscal profile and calls nothing", async () => {
     const world = createWorld({ profile: null });
     expect(code(await issue(world))).toBe("PROFILE_INCOMPLETE");
@@ -107,8 +115,8 @@ describe("issueReceipt", () => {
     expect(world.calls).not.toContain("send");
   });
   test("refuses an order the rules do not allow, and a boleta above S/ 700.00 without a buyer", async () => {
-    const unpaid = createWorld({ order: paidOrder({ paymentStatus: "pending" }) });
-    expect(code(await issue(unpaid))).toBe("ORDER_NOT_PAID");
+    const empty = createWorld({ order: paidOrder({ total: { amount: 0, currency: "PEN" } }) });
+    expect(code(await issueReceipt(inputOf(createWorld()), access, empty.deps))).toBe("NOTHING_TO_INVOICE");
     const big = createWorld({ order: paidOrder({ total: { amount: 700.01, currency: "PEN" }, items: [{ ...paidOrder().items[0]!, unitPrice: { amount: 700.01, currency: "PEN" }, subtotal: { amount: 700.01, currency: "PEN" } }] }) });
     expect(code(await issue(big, { expectedDigest: digestOf(big.state.order) }))).toBe("INVALID_BUYER");
     expect(big.calls).not.toContain("send");

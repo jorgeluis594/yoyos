@@ -32,7 +32,7 @@ export const profile: FiscalProfileView = {
 } as unknown as FiscalProfileView;
 
 export const paidOrder = (overrides: Partial<OrderForReceipt> = {}): OrderForReceipt => ({
-  id: "order-1", number: 1042, cancelled: false, delivery: { method: "store" }, deliveryCharge: money(0), total: money(89), receiptLock: null, paymentStatus: "paid",
+  id: "order-1", number: 1042, cancelled: false, delivery: { method: "store" }, deliveryCharge: money(0), total: money(89), receiptLock: null,
   items: [{ id: "i1", variantId: "v1", productName: "Traje de Príncipe Azul", variantAttributes: { Talla: "M" }, sku: "TP-M", quantity: 1, unitPrice: money(89), subtotal: money(89), stockDeductedQuantity: 0 }],
   ...overrides,
 } as unknown as OrderForReceipt);

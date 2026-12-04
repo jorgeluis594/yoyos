@@ -147,9 +147,6 @@ export function IssueReceiptDialog({ api, initialType = "boleta", initialBuyer =
         return;
       }
       case "RECEIPT_ALREADY_LIVE": onAlreadyLive(); return;
-      case "ORDER_NOT_PAID": alertFocus({ text: t("orderReceipt.dialog.notPaid") }); return;
-      case "DELIVERY_UNDEFINED": alertFocus({ text: t("orderReceipt.dialog.deliveryUndefined") }); return;
-      case "ORDER_CANCELLED": alertFocus({ text: t("orderReceipt.dialog.orderCancelled") }); return;
       case "NOTHING_TO_INVOICE": alertFocus({ text: t("orderReceipt.dialog.nothingToInvoice") }); return;
       case "PROFILE_INCOMPLETE": alertFocus({ text: t("orderReceipt.dialog.profileIncomplete"), tokenLink: true }); return;
       case "TOKEN_REFUSED": alertFocus({ text: t("orderReceipt.dialog.tokenRefused"), tokenLink: true }); return;

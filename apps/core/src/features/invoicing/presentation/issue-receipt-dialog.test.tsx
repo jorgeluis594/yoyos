@@ -248,8 +248,8 @@ describe("IssueReceiptDialog", () => {
     expect(api.issue).toHaveBeenCalledTimes(2);
   });
 
-  test("the order is no longer paid, has no delivery or was cancelled: nothing issued and the dialog stays", async () => {
-    for (const [code, message] of [["ORDER_NOT_PAID", "No se emitió: el pedido ya no está pagado."], ["DELIVERY_UNDEFINED", "No se emitió: el pedido ya no tiene entrega."], ["ORDER_CANCELLED", "No se emitió: el pedido se canceló."]] as const) {
+  test("the order has no amount any more: nothing issued and the dialog stays", async () => {
+    for (const [code, message] of [["NOTHING_TO_INVOICE", "Este pedido no tiene importe para emitir."]] as const) {
       const api = fakeApi({ issue: vi.fn(async () => err({ code, message: code })) });
       await mount(api);
       await click(issueButton());
