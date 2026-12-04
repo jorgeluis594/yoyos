@@ -154,6 +154,32 @@ Dependency rules apply to types and schemas as well as executable code. Domain a
 
 Export only what other features or application entry points actually need. Do not expose repositories or technical clients through public exports just to bypass a boundary.
 
+## Naming External Parties
+
+Name every external party by the role it plays for the business, never by who it is: `taxAuthority`, `invoicingProvider`, `courier`, `paymentProvider`, `messagingChannel`. This covers government agencies, vendors, providers, platforms, and their codes, catalogs and field names. Reason: the business concept outlives the party; a name in a type, a column or a log field turns a provider change or a second country into a rename across every layer instead of one new adapter.
+
+The external name must not appear in:
+
+- Domain and application identifiers, including country modules, ports, outcomes, error codes and messages.
+- Contracts, API schemas, JSON fields and routes.
+- Tables, columns, constraint names, and stored state or reason values.
+- Log event names and log field names, in every layer.
+- UI identifiers and i18n keys.
+- Environment variables that configure a core rule.
+
+It may appear in:
+
+- The infrastructure adapter named after the party, its wire schemas, tests, fakes and fixtures, and its own environment variables.
+- Composition, where the adapter is chosen.
+- Identifying values: a catalog row, a value of a role-named field (`source: "whatsapp"`, `provider: "factpro"`), and user-facing text from i18n or configuration.
+- Comments and documents that explain a mapping.
+
+A value may say which party it is, never what happened in that party's terms: `provider: "factpro"` identifies; a state or reason such as `sunat_rejected` does not, and is written by role (`tax_authority_rejected`).
+
+A country module (`domain/<country>/`) owns that country's rules and legal vocabulary, but names its agencies by role and never holds a provider's codes.
+
+When the core must reason about a provider code, the adapter maps it to a neutral status (`taxAuthorityStatus: "pending" | "accepted" | "voided"`) and the core decides only on that status. The raw code is kept only when display or audit needs it, as opaque data (`taxAuthorityCode`): never branched on outside the adapter and never constrained by value in the database.
+
 ## Shared Code
 
 Use a root-level `shared/`, alongside `apps/`, for types and code shared across applications. Each application's `src/shared/` holds code shared only within that app. Keep code in its owning feature whenever possible; move it to `shared/` only when multiple features or apps use it and it has no business owner. Generic UI primitives belong in `components/ui/`; feature-specific components stay in feature presentation.

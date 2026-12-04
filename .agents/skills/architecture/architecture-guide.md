@@ -149,6 +149,12 @@ An encrypted session lives in the phone's secure storage, is persisted before co
 **5.7 Country rules live in one module per country, behind a country-agnostic interface.**
 Geography, phone formats, tax identifiers, currency and documents vary by country. A component, use case or contract consumes a general interface (`LocationHierarchy`, `PhoneCountry`), and the country's data and rules live in its own module that implements it (`shared/geography/peru.ts`). Branches like `if (country === "PE")`, ubigeo codes or the levels «Departamento → Provincia → Distrito» written inside a component or use case are not designed. The design names the single place where the country is chosen. Supporting only Peru today is no exception: there is one implementation, not a design for Peru.
 
+**5.8 External parties are named by their role, and their codes are mapped at the edge.**
+A tax authority, an invoicing provider, a courier, a payment provider or a platform appears in types, ports, contracts, tables, columns, events and log fields by its role (`taxAuthority`, `courier`), following "Naming External Parties" in `docs/architecture.md`. The party's name lives in its adapter, in composition and in identifying values (a catalog row, a `provider` field, user-facing text); a state or reason value never carries it. A provider code the core decides on is mapped by the adapter to a neutral status; the raw code is stored only as opaque data when display or audit needs it.
+- Example: `courierStatus: "in_transit" | "failed_attempt" | "delivered"` with `courierStatusCode: string | null`; the mapping from the courier's codes is in `infrastructure/olva/`. `Courier.code = "olva"` identifies the party and is fine.
+- Do not: `olvaStatus: "MOTIVADO"`, a `sunatCode` column, a reason `sunat_rejected`, a log field `factproStatus`, a `CHECK` on a provider's code values.
+- Check before delivering: no type, field, column, state or reason value, event or log field in the draft carries the name of an organization, agency or vendor.
+
 ---
 
 ## Step 6. Guarantee consistency
