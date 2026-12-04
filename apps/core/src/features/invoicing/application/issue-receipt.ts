@@ -63,6 +63,13 @@ export async function issueReceipt(input: IssueReceiptInput, access: SellerAcces
   if (!replay.success) return replay;
   if (replay.data) return replay.data.receipt.orderId === input.orderId ? ok(replay.data) : err({ code: "RECEIPT_ID_CONFLICT", message: "The receipt id belongs to another order" });
 
+  // A profile saved before the business is set up at the provider (or whose new series is not created there yet) cannot issue: nothing is numbered or sent.
+  // After the replay lookup, so a retried receipt id still returns the attempt already stored.
+  if (!profile.data.connected) {
+    deps.log.info({ event: "electronic_receipt_not_connected", companyId: access.companyId, orderId: input.orderId, receiptKind: input.receiptKind }, "electronic_receipt_not_connected");
+    return err({ code: "TOKEN_REFUSED", message: "The business is not set up at the invoicing provider" });
+  }
+
   const recorded = await deps.transaction(access.companyId, () => record(input, access, profile.data as FiscalProfileView, rules, deps), "issue");
   if (!recorded.success) return recorded;
   const { receipt: pending, document } = recorded.data;
@@ -84,7 +91,8 @@ export async function issueReceipt(input: IssueReceiptInput, access: SellerAcces
   const base = { companyId: access.companyId, orderId: input.orderId, receiptId: input.receiptId, receiptKind: input.receiptKind, series: pending.series, number: pending.number };
   switch (answer.kind) {
     case "refused":
-      if (answer.cause === "token_refused") {
+      // A company with no usable token (the setup at the provider never finished, or the sealed token cannot be read) is the same unavailable answer as a refused one.
+      if (answer.cause === "token_refused" || (outcome.outcome === "not_reached" && outcome.stage === "unreadable_token")) {
         deps.log.info({ event: "electronic_receipt_token_refused", companyId: access.companyId, orderId: input.orderId, receiptKind: input.receiptKind,
           numberReturned: answer.numberReturned, probe: outcome.outcome === "token_refused" ? outcome.probe : null }, "electronic_receipt_token_refused");
         return err({ code: "TOKEN_REFUSED", message: "The invoicing provider refused the connection token" });

@@ -20,7 +20,7 @@ await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { e
 
 const stored: NonNullable<FiscalProfileResponse["profile"]> = {
   issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
-  series: { consumer: { series: "B001", nextNumber: 124 }, business: { series: "F001", nextNumber: 1 } }, tokenSaved: true };
+  series: { consumer: { series: "B001", nextNumber: 124 }, business: { series: "F001", nextNumber: 1 } }, connected: true };
 let root: Root | undefined;
 let container: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); });
@@ -29,7 +29,7 @@ function Page() { return <InvoicingSettingsForm profile={useLoaderData<FiscalPro
 
 const profileOf = (sent: SaveFiscalProfileRequest): NonNullable<FiscalProfileResponse["profile"]> => ({
   issuer: { ...sent.issuer, tradeName: sent.issuer.tradeName || null },
-  series: { consumer: { series: sent.series.consumer.series, nextNumber: Number(sent.series.consumer.nextNumber) }, business: { series: sent.series.business.series, nextNumber: Number(sent.series.business.nextNumber) } }, tokenSaved: true });
+  series: { consumer: { series: sent.series.consumer.series, nextNumber: Number(sent.series.consumer.nextNumber) }, business: { series: sent.series.business.series, nextNumber: Number(sent.series.business.nextNumber) } }, connected: true });
 
 /** The settings route with an action that answers as scripted; `persisted` says what the next read of the profile finds. */
 async function mount(options: { initial?: FiscalProfileResponse["profile"]; answer?: SaveAnswer; answers?: SaveAnswer[]; gate?: Promise<void>; persisted?: (sent: SaveFiscalProfileRequest) => FiscalProfileResponse["profile"] } = {}) {
@@ -61,7 +61,7 @@ const type = async (id: string, value: string) => act(async () => {
 });
 async function fillFirstSave() {
   for (const [id, value] of [["issuer.taxId", "20601234567"], ["issuer.legalName", "Kira Store SAC"], ["issuer.address", "Av. Larco 123"], ["series.consumer.series", "B001"],
-    ["series.consumer.nextNumber", "124"], ["series.business.series", "F001"], ["series.business.nextNumber", "1"], ["token", "factpro-token"]] as const) await type(id, value);
+    ["series.consumer.nextNumber", "124"], ["series.business.series", "F001"], ["series.business.nextNumber", "1"]] as const) await type(id, value);
   await act(async () => { button("Elegir distrito")?.click(); });
 }
 
@@ -130,34 +130,45 @@ test("a lost first save that was applied shows Datos guardados", async () => {
   await fillFirstSave();
   await save();
   await expect.poll(() => container.textContent).toContain("Datos guardados.");
-  expect(container.textContent).toContain("Token guardado");
+  expect(container.textContent).not.toContain("Token");
 });
 
-test("Cambiar token stays open after a successful save", async () => {
-  await mount({ answer: { saved: true } });
-  await save();
-  await expect.poll(() => container.textContent).toContain("Datos guardados.");
-  await act(async () => { button("Cambiar token")?.click(); });
-  expect(container.querySelector("#token")).toBeTruthy();
-  await type("issuer.address", "Av. Arequipa 456");
-  expect(container.querySelector("#token")).toBeTruthy();
-  expect(button("Cancelar")).toBeTruthy();
+test("the form has no token field and says it is ready once the business is connected", async () => {
+  await mount();
+  expect(container.querySelector("#token")).toBeNull();
+  expect(container.textContent).not.toMatch(/token|Factpro/i);
+  expect(container.textContent).toContain("Listo para emitir boletas y facturas.");
 });
 
-test("Cambiar token closes after a successful save and does not reopen on later saves", async () => {
-  let release = () => {};
-  await mount({ answers: [{ saved: true }, { error: "save_failed" }], gate: new Promise<void>((resolve) => { release = resolve; }) });
-  await act(async () => { button("Cambiar token")?.click(); });
-  expect(container.querySelector("#token")).toBeTruthy();
-  await type("token", "nuevo-token");
+test("a saved profile whose setup did not finish says so and keeps Guardar enabled", async () => {
+  await mount({ initial: { ...stored, connected: false } });
+  expect(container.textContent).toContain("Guardamos tus datos, pero la facturación electrónica aún no está activa.");
+  expect(container.textContent).not.toContain("Listo para emitir");
+  expect(button("Guardar")?.disabled).toBe(false);
+});
+
+test("a RUC that already has electronic invoicing is an error on the RUC field with focus there, no provider name, and the data counts as saved", async () => {
+  await mount({ initial: null, answer: { error: "company_exists" }, persisted: () => null });
+  await fillFirstSave();
   await save();
-  await expect.poll(() => container.textContent).toContain("Datos guardados.");
-  expect(container.querySelector("#token")).toBeNull();
-  expect(container.textContent).toContain("Token guardado");
+  const message = "Este RUC ya tiene facturación electrónica con otro sistema. Escríbenos para revisarlo.";
+  await expect.poll(() => container.querySelector("[id='issuer.taxId-error']")?.textContent).toBe(message);
+  const taxId = container.querySelector("[id='issuer.taxId']") as HTMLInputElement;
+  expect(taxId.getAttribute("aria-invalid")).toBe("true");
+  expect(taxId.getAttribute("aria-describedby")).toBe("issuer.taxId-error");
+  await expect.poll(() => document.activeElement?.id).toBe("issuer.taxId");
+  // Only on the field: no form-level alert, no «No se guardó», and no provider name.
+  expect([...container.querySelectorAll("[role=alert]")].map((alert) => alert.id)).toEqual(["issuer.taxId-error"]);
+  expect(container.textContent).not.toMatch(/Factpro|No se guardó|No se pudieron guardar/);
+  expect(button("Guardar")?.disabled).toBe(false);
+  // The data is saved, so leaving the page does not ask to discard anything.
+  expect(container.textContent).not.toContain("¿Descartar los cambios?");
+});
+
+test("a setup that failed says the data is saved and that saving again retries", async () => {
+  await mount({ initial: null, answer: { error: "setup_incomplete" }, persisted: () => null });
+  await fillFirstSave();
   await save();
-  expect(container.querySelector("#token")).toBeNull();
-  release();
-  await expect.poll(() => container.textContent).toContain("No se pudieron guardar los datos");
-  expect(container.querySelector("#token")).toBeNull();
-  expect(button("Cambiar token")).toBeTruthy();
+  await expect.poll(() => container.textContent).toContain("Guardamos tus datos, pero no pudimos activar la facturación electrónica. Inténtalo de nuevo en unos minutos.");
+  expect(button("Guardar")?.disabled).toBe(false);
 });

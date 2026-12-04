@@ -6,7 +6,6 @@ import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared
 import type { FiscalProfileView, InvalidFiscalProfile, ValidFiscalProfile } from "@core/src/features/invoicing/domain/fiscal-profile";
 import { receiptKinds, type Series } from "@core/src/features/invoicing/domain/receipt";
 import type { InvalidStoredData, PersistenceUnavailable } from "@core/src/features/invoicing/application/seller-access";
-import type { StoredProfileState, TokenChange } from "@core/src/features/invoicing/application/save-fiscal-profile";
 
 const persistenceFailure = (event: string, companyId: string, cause: unknown): Result<never, PersistenceUnavailable> => {
   if (!(cause instanceof Prisma.PrismaClientKnownRequestError || cause instanceof Prisma.PrismaClientUnknownRequestError || cause instanceof Prisma.PrismaClientInitializationError)) throw cause;
@@ -33,7 +32,9 @@ export async function findFiscalProfile(companyId: string, parseFiscalProfile: (
       log.error({ event: "invalid_stored_fiscal_profile", companyId, errorCode: "INVALID_STORED_DATA" }, "invalid_stored_fiscal_profile");
       return err({ code: "INVALID_STORED_DATA", message: "Invalid stored fiscal profile" });
     }
-    return ok({ ...parsed.data, tokenSaved: true });
+    // The sealed token is never read here: only whether the company exists at the provider, and every step is done.
+    const connected = (await prisma.fiscalProfile.count({ where: { companyId, providerToken: { not: null }, providerDataSent: true, providerEstablishmentCreated: true, series: { every: { providerCreated: true } } } })) === 1;
+    return ok({ ...parsed.data, connected });
   } catch (cause) {
     return persistenceFailure("find", companyId, cause);
   }
@@ -50,14 +51,13 @@ export async function findIssuerTaxId(companyId: string): Promise<Result<string 
 }
 
 /** Requires an active transaction. Locks the profile row and both series rows, so a save waits for an issue that is taking a number. */
-export async function lockFiscalProfile(companyId: string): Promise<Result<StoredProfileState | null, PersistenceUnavailable>> {
+export async function lockFiscalProfile(companyId: string): Promise<Result<null, PersistenceUnavailable>> {
   try {
     requireActiveTransaction(companyId);
     const profiles = await prisma.$queryRaw<{ companyId: string }[]>(Prisma.sql`SELECT "companyId" FROM "FiscalProfile" WHERE "companyId" = ${companyId}::uuid FOR UPDATE`);
     if (profiles.length === 0) return ok(null);
     await prisma.$queryRaw(Prisma.sql`SELECT "receiptKind" FROM "ReceiptSeries" WHERE "companyId" = ${companyId}::uuid ORDER BY "receiptKind" FOR UPDATE`);
-    // A profile exists only once saved complete, with its token.
-    return ok({ tokenSaved: true });
+    return ok(null);
   } catch (cause) {
     return persistenceFailure("lock", companyId, cause);
   }
@@ -74,18 +74,20 @@ export async function findLastUsedNumber(series: Series): Promise<Result<number 
   }
 }
 
-/** Requires an active transaction. A replaced token is written sealed; a kept one is not touched, so saving without it needs an existing profile. */
-export async function saveFiscalProfile(profile: ValidFiscalProfile, token: TokenChange, savedBy: Readonly<{ userId: string; at: Date }>): Promise<Result<null, PersistenceUnavailable>> {
+/**
+ * Requires an active transaction. Saves the fiscal data and both series; it never touches the provider token or the setup flags of the profile.
+ * A series whose code changed is marked as not created at the provider again (the new one still has to be created there).
+ */
+export async function saveFiscalProfile(profile: ValidFiscalProfile, savedBy: Readonly<{ userId: string; at: Date }>): Promise<Result<null, PersistenceUnavailable>> {
   const companyId = getCompanyId();
   const { issuer, series } = profile;
   const fields = { taxId: issuer.taxId, legalName: issuer.legalName, tradeName: issuer.tradeName, address: issuer.address, districtCode: issuer.districtCode,
     establishmentCode: issuer.establishmentCode, updatedAt: savedBy.at, updatedBy: savedBy.userId };
   try {
-    if (token.kind === "replace") await prisma.fiscalProfile.upsert({ where: { companyId }, create: { companyId, ...fields, providerToken: token.sealed },
-      update: { ...fields, providerToken: token.sealed } });
-    else await prisma.fiscalProfile.update({ where: { companyId }, data: fields });
+    await prisma.fiscalProfile.upsert({ where: { companyId }, create: { companyId, ...fields }, update: fields });
     for (const receiptKind of receiptKinds) {
       const row = { series: series[receiptKind].series, nextNumber: BigInt(series[receiptKind].nextNumber) };
+      await prisma.receiptSeries.updateMany({ where: { companyId, receiptKind, NOT: { series: row.series } }, data: { providerCreated: false } });
       await prisma.receiptSeries.upsert({ where: { companyId_receiptKind: { companyId, receiptKind } }, create: { companyId, receiptKind, ...row }, update: row });
     }
     return ok(null);

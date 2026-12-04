@@ -4,6 +4,8 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import type { SealedToken, ValidFiscalProfile } from "@core/src/features/invoicing/domain/fiscal-profile";
 import { parseFiscalProfile } from "@core/src/features/invoicing/infrastructure/countries/peru/fiscal-profile";
+import { findProviderSetup, recordSetupStep } from "@core/src/features/invoicing/infrastructure/provider-setup-repository";
+import type { SetupStep } from "@core/src/features/invoicing/application/provider-onboarding";
 import { findFiscalProfile, findLastUsedNumber, lockFiscalProfile, saveFiscalProfile } from "@core/src/features/invoicing/infrastructure/fiscal-profile-repository";
 
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
@@ -12,7 +14,6 @@ const admin = new pg.Client({ connectionString: adminUrl });
 const companyA = randomUUID();
 const companyB = randomUUID();
 const orderA = randomUUID();
-const sentinel = "factpro-sentinel-token-9f8e7d";
 
 const profile = (overrides: { legalName?: string; consumerNext?: string } = {}): ValidFiscalProfile => {
   const parsed = parseFiscalProfile({
@@ -22,10 +23,10 @@ const profile = (overrides: { legalName?: string; consumerNext?: string } = {}):
   if (!parsed.success) throw new Error("fixture");
   return parsed.data;
 };
-const sealed = () => new Uint8Array(randomBytes(40)) as SealedToken;
 const asCompany = <T>(company: string, run: () => Promise<T>) => withTenantIsolation(company, run);
-const save = (company: string, value: ValidFiscalProfile, token: { kind: "keep" } | { kind: "replace"; sealed: SealedToken }) =>
-  asCompany(company, () => withinTransaction(() => saveFiscalProfile(value, token, { userId: "user-1", at: new Date("2026-12-01T12:00:00Z") })));
+const save = (company: string, value: ValidFiscalProfile) =>
+  asCompany(company, () => withinTransaction(() => saveFiscalProfile(value, { userId: "user-1", at: new Date("2026-12-01T12:00:00Z") })));
+const record = (company: string, step: SetupStep) => asCompany(company, () => withinTransaction(() => recordSetupStep(step)));
 
 beforeAll(async () => {
   await admin.connect();
@@ -42,49 +43,60 @@ afterAll(async () => {
   await admin.end();
 });
 
-const storedToken = async (company: string) => Buffer.from((await admin.query(`SELECT "providerToken" FROM "FiscalProfile" WHERE "companyId" = $1`, [company])).rows[0].providerToken);
+const storedToken = async (company: string) => (await admin.query(`SELECT "providerToken" FROM "FiscalProfile" WHERE "companyId" = $1`, [company])).rows[0].providerToken as Buffer | null;
+const sealed = () => new Uint8Array(randomBytes(40)) as SealedToken;
 
 test("answers null for a company that never saved a profile", async () => {
   expect(await asCompany(companyB, () => findFiscalProfile(companyB, parseFiscalProfile))).toEqual({ success: true, data: null });
   expect(await asCompany(companyB, () => withinTransaction(() => lockFiscalProfile(companyB)))).toEqual({ success: true, data: null });
 });
 
-test("stores the token sealed and never returns it on read", async () => {
+test("saves the profile with no token and reports it as not connected, without ever reading a token", async () => {
+  expect(await save(companyA, profile())).toEqual({ success: true, data: null });
+  expect(await storedToken(companyA)).toBeNull();
+  const read = await asCompany(companyA, () => findFiscalProfile(companyA, parseFiscalProfile));
+  expect(read).toEqual({ success: true, data: { ...profile(), connected: false } });
+  expect(JSON.stringify(read).toLowerCase()).not.toContain("providertoken");
+  const rows = await admin.query(`SELECT "receiptKind", series, "nextNumber", "providerCreated" FROM "ReceiptSeries" WHERE "companyId" = $1 ORDER BY "receiptKind"`, [companyA]);
+  expect(rows.rows).toEqual([{ receiptKind: "business", series: "F001", nextNumber: "1", providerCreated: false }, { receiptKind: "consumer", series: "B001", nextNumber: "124", providerCreated: false }]);
+  expect(await asCompany(companyA, () => findProviderSetup(companyA))).toEqual({ success: true, data: { token: null, dataSent: false, establishmentCreated: false, seriesCreated: { consumer: false, business: false } } });
+});
+
+test("records each setup step, stores the company token sealed and reports connected only when every step is done", async () => {
   const token = sealed();
-  expect(await save(companyA, profile(), { kind: "replace", sealed: token })).toEqual({ success: true, data: null });
-  expect((await storedToken(companyA)).equals(Buffer.from(token))).toBe(true);
-  const read = await asCompany(companyA, () => findFiscalProfile(companyA, parseFiscalProfile));
-  expect(read).toEqual({ success: true, data: { ...profile(), tokenSaved: true } });
-  const text = JSON.stringify(read) + JSON.stringify(Object.keys(read.success ? read.data ?? {} : {}));
-  expect(text).not.toContain(Buffer.from(token).toString("base64"));
-  expect(text.toLowerCase()).not.toContain("providertoken");
-  expect(text).not.toContain(sentinel);
-  const rows = await admin.query(`SELECT "receiptKind", series, "nextNumber" FROM "ReceiptSeries" WHERE "companyId" = $1 ORDER BY "receiptKind"`, [companyA]);
-  expect(rows.rows).toEqual([{ receiptKind: "business", series: "F001", nextNumber: "1" }, { receiptKind: "consumer", series: "B001", nextNumber: "124" }]);
+  expect(await record(companyA, { kind: "company", token })).toEqual({ success: true, data: null });
+  expect((await storedToken(companyA))?.equals(Buffer.from(token))).toBe(true);
+  expect(await asCompany(companyA, () => findFiscalProfile(companyA, parseFiscalProfile))).toMatchObject({ data: { connected: false } });
+  await record(companyA, { kind: "data" });
+  await record(companyA, { kind: "establishment" });
+  await record(companyA, { kind: "series", receiptKind: "consumer", series: "B001" as never });
+  expect(await asCompany(companyA, () => findFiscalProfile(companyA, parseFiscalProfile))).toMatchObject({ data: { connected: false } });
+  await record(companyA, { kind: "series", receiptKind: "business", series: "F001" as never });
+  const setup = await asCompany(companyA, () => findProviderSetup(companyA));
+  expect(setup).toMatchObject({ success: true, data: { dataSent: true, establishmentCreated: true, seriesCreated: { consumer: true, business: true } } });
+  expect(await asCompany(companyA, () => findFiscalProfile(companyA, parseFiscalProfile))).toMatchObject({ data: { connected: true } });
+  const read = JSON.stringify(await asCompany(companyA, () => findFiscalProfile(companyA, parseFiscalProfile)));
+  expect(read).not.toContain(Buffer.from(token).toString("base64"));
 });
 
-test("keeping the token leaves the sealed bytes unchanged while the rest is saved", async () => {
+test("saving again leaves the token and the setup alone, while a changed series code is not created at the provider any more", async () => {
   const before = await storedToken(companyA);
-  expect(await save(companyA, profile({ legalName: "Kira Store Perú SAC", consumerNext: "130" }), { kind: "keep" })).toEqual({ success: true, data: null });
-  expect((await storedToken(companyA)).equals(before)).toBe(true);
-  const read = await asCompany(companyA, () => findFiscalProfile(companyA, parseFiscalProfile));
-  expect(read).toMatchObject({ success: true, data: { issuer: { legalName: "Kira Store Perú SAC" }, series: { consumer: { nextNumber: 130 } } } });
+  expect(await save(companyA, profile({ legalName: "Kira Store Perú SAC", consumerNext: "130" }))).toEqual({ success: true, data: null });
+  expect((await storedToken(companyA))?.equals(before ?? Buffer.alloc(0))).toBe(true);
+  expect(await asCompany(companyA, () => findFiscalProfile(companyA, parseFiscalProfile))).toMatchObject({ success: true, data: { issuer: { legalName: "Kira Store Perú SAC" }, series: { consumer: { nextNumber: 130 } }, connected: true } });
+  const changed = parseFiscalProfile({ issuer: profile().issuer, series: { consumer: { series: "B002", nextNumber: "1" }, business: { series: "F001", nextNumber: "1" } } });
+  if (!changed.success) throw new Error("fixture");
+  await save(companyA, changed.data);
+  expect(await asCompany(companyA, () => findProviderSetup(companyA))).toMatchObject({ data: { dataSent: true, seriesCreated: { consumer: false, business: true } } });
+  // A step recorded for a code that was replaced meanwhile does not count for the new one.
+  await record(companyA, { kind: "series", receiptKind: "consumer", series: "B001" as never });
+  expect(await asCompany(companyA, () => findProviderSetup(companyA))).toMatchObject({ data: { seriesCreated: { consumer: false } } });
+  await record(companyA, { kind: "series", receiptKind: "consumer", series: "B002" as never });
+  expect(await asCompany(companyA, () => findProviderSetup(companyA))).toMatchObject({ data: { seriesCreated: { consumer: true } } });
 });
 
-test("replacing the token changes the sealed bytes", async () => {
-  const before = await storedToken(companyA);
-  await save(companyA, profile(), { kind: "replace", sealed: sealed() });
-  expect((await storedToken(companyA)).equals(before)).toBe(false);
-});
-
-test("locks the profile and reports that its token is saved", async () => {
-  expect(await asCompany(companyA, () => withinTransaction(() => lockFiscalProfile(companyA))))
-    .toEqual({ success: true, data: { tokenSaved: true } });
-});
-
-test("a first save that keeps a token that does not exist fails and stores nothing", async () => {
-  expect(await save(companyB, profile(), { kind: "keep" })).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
-  expect((await admin.query(`SELECT 1 FROM "FiscalProfile" WHERE "companyId" = $1`, [companyB])).rowCount).toBe(0);
+test("locks the profile row of a company that has one", async () => {
+  expect(await asCompany(companyA, () => withinTransaction(() => lockFiscalProfile(companyA)))).toEqual({ success: true, data: null });
 });
 
 test("finds the highest number any attempt used with a series, in this company only", async () => {

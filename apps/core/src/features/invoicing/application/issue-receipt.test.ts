@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { issueReceipt, type IssueReceiptInput } from "@core/src/features/invoicing/application/issue-receipt";
 import type { SendOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
-import { access, createWorld, digestOf, issuedOutcome, paidOrder, receiptId, type World } from "@core/src/features/invoicing/application/receipt-test-support";
+import { access, createWorld, profile, digestOf, issuedOutcome, paidOrder, receiptId, type World } from "@core/src/features/invoicing/application/receipt-test-support";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 
 const inputOf = (world: World, overrides: Partial<IssueReceiptInput> = {}): IssueReceiptInput =>
@@ -113,6 +113,24 @@ describe("issueReceipt", () => {
     expect(code(await issue(world))).toBe("PROFILE_INCOMPLETE");
     expect(world.calls).not.toContain("tx:issue");
     expect(world.calls).not.toContain("send");
+  });
+  test("a profile not connected at the provider answers TOKEN_REFUSED and takes no number", async () => {
+    const world = createWorld({ profile: { ...profile, connected: false } });
+    expect(code(await issue(world))).toBe("TOKEN_REFUSED");
+    expect(world.calls).not.toContain("tx:issue");
+    expect(world.calls).not.toContain("send");
+    expect(world.state.next.consumer).toBe(124);
+    expect(world.state.receipts.size).toBe(0);
+    expect(world.state.order.receiptLock).toBeNull();
+    expect(world.logs.find((entry) => entry.event === "electronic_receipt_not_connected")?.fields).toMatchObject({ companyId: access.companyId, orderId: "order-1", receiptKind: "consumer" });
+    expect(world.logs.some((entry) => entry.level === "error")).toBe(false);
+  });
+  test("a replayed receipt id still returns the stored attempt when the profile is not connected", async () => {
+    const world = createWorld();
+    await issue(world);
+    world.state.profile = { ...profile, connected: false };
+    expect(await issue(world)).toMatchObject({ success: true, data: { receipt: { status: "issued", number: 124 } } });
+    expect(world.calls.filter((call) => call === "send")).toHaveLength(1);
   });
   test("refuses an order the rules do not allow, and a boleta above S/ 700.00 without a buyer", async () => {
     const empty = createWorld({ order: paidOrder({ total: { amount: 0, currency: "PEN" } }) });

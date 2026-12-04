@@ -2,7 +2,7 @@ import { createInstance } from "i18next";
 import { describe, expect, test } from "vitest";
 import resources from "@core/app/locales";
 import { receiptLockLabelOf } from "@core/src/features/invoicing/presentation/receipt-lock-label";
-import { receiptCancelText, receiptSaveConfirmText } from "@core/src/features/orders/presentation/receipt-lock-text";
+import { receiptCancelParts, receiptSaveConfirmText } from "@core/src/features/orders/presentation/receipt-lock-text";
 import type { ReceiptCardJson } from "@core/src/features/invoicing/presentation/receipt-card-json";
 
 const i18n = createInstance();
@@ -32,9 +32,10 @@ describe("receipt lock label", () => {
 
   test("the cancel line carries the document and follows the state", () => {
     const issued = receiptLockLabelOf({ status: "issued" }, attempt("issued"));
-    expect(receiptCancelText(t, issued)).toBe("Este pedido tiene la boleta B001-124. Cancelarlo no la anula: anúlala en Factpro.");
+    expect(receiptCancelParts(t, issued)).toEqual({ before: "Este pedido tiene la boleta\u00a0", number: "B001-124", after: ". Cancelarlo no la anula. Escríbenos si necesitas anularla." });
     const doubt = receiptLockLabelOf({ status: "in_doubt" }, attempt("unconfirmed"));
-    expect(receiptCancelText(t, doubt)).toBe("Este pedido tiene la boleta B001-124 sin confirmar. Cancelarlo no la anula: revísala en Factpro y anúlala si se emitió.");
+    expect(receiptCancelParts(t, doubt)).toEqual({ before: "Este pedido tiene la boleta\u00a0", number: "B001-124", after: " sin confirmar. Cancelarlo no la anula. Si se emitió, escríbenos para anularla." });
+    expect(receiptCancelParts(t, null)).toEqual({ before: "Este pedido tiene boleta o factura. Cancelarlo no la anula. Escríbenos si necesitas anularla.", number: null, after: "" });
   });
 
   test("the save confirmation names the document, or says boleta o factura when the number is not known", () => {

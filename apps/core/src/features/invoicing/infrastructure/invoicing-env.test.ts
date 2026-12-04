@@ -43,3 +43,9 @@ test("a version that does not match the URL's /api/<version> is reported, and a 
   expect(factproVersionMismatch("http://127.0.0.1:9", "v2")).toBeNull();
   expect(factproVersionMismatch(null, "v2")).toBeNull();
 });
+
+test("FACTPRO_ACCOUNT_TOKEN is read as plain data, trimmed, and an empty one is not configured", () => {
+  expect(readInvoicingEnv({ FACTPRO_ACCOUNT_TOKEN: " account-token " }).factproAccountToken).toBe("account-token");
+  expect(readInvoicingEnv({ FACTPRO_ACCOUNT_TOKEN: "" }).factproAccountToken).toBeNull();
+  expect(readInvoicingEnv({}).factproAccountToken).toBeNull();
+});

@@ -270,13 +270,18 @@ describe("saved order route", () => {
     current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: issuedCard("business"), lineCatalog: null });
     await mount();
     await click(button("Cancelar pedido"));
-    await vi.waitFor(() => expect(document.body.textContent).toContain("Este pedido tiene la factura F001-124. Cancelarlo no la anula: anúlala en Factpro."));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Este pedido tiene la factura\u00a0F001-124. Cancelarlo no la anula. Escríbenos si necesitas anularla."));
+    // The number cannot break across lines: a no-break space before it and a nowrap span around it, as in the save dialog.
+    const number = document.body.querySelector("[role=dialog] [data-testid=receipt-number]");
+    expect(number?.textContent).toBe("F001-124");
+    expect(number?.className).toContain("whitespace-nowrap");
+    expect(number?.previousSibling?.textContent?.endsWith("\u00a0")).toBe(true);
     act(() => root!.unmount());
     document.body.innerHTML = "";
     current = loaderData({ order: order1042({ receiptLock: { status: "in_doubt" } }), receiptCard: issuedCard("consumer", "unconfirmed"), lineCatalog: null });
     await mount();
     await click(button("Cancelar pedido"));
-    await vi.waitFor(() => expect(document.body.textContent).toContain("Este pedido tiene la boleta B001-124 sin confirmar. Cancelarlo no la anula: revísala en Factpro y anúlala si se emitió."));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Este pedido tiene la boleta\u00a0B001-124 sin confirmar. Cancelarlo no la anula. Si se emitió, escríbenos para anularla."));
   });
 
   test("an order without a receipt shows no receipt line in its cancel confirmation, and an order whose card could not be read keeps the generic line", async () => {

@@ -27,7 +27,7 @@ import { toReceiptCardJson, type ReceiptCardJson } from "@core/src/features/invo
 import { OrderReceiptCard } from "@core/src/features/invoicing/presentation/order-receipt-card";
 import { webReceiptApi } from "@core/src/features/invoicing/presentation/receipt-client";
 import { receiptLockLabelOf } from "@core/src/features/invoicing/presentation/receipt-lock-label";
-import { receiptCancelText } from "@core/src/features/orders/presentation/receipt-lock-text";
+import { receiptCancelParts } from "@core/src/features/orders/presentation/receipt-lock-text";
 import { sellerOf } from "@core/app/routes/invoicing-seller";
 import { orderForReceiptOf } from "@core/src/features/orders/domain/order-state-machine";
 import { checkoutLinkOf } from "@core/src/features/orders/application/checkout-url";
@@ -501,7 +501,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
       <DialogContent>
         <DialogHeader><DialogTitle>{t("orderCancellation.confirm")}</DialogTitle><DialogDescription>{t(order.stockDeducted ? "orderCancellation.effectsWithStock" : "orderCancellation.effects")}</DialogDescription>
-          {order.receiptLock && <p className="text-sm text-muted-foreground">{receiptCancelText(t, receiptLock)}</p>}</DialogHeader>
+          {order.receiptLock && <ReceiptCancelNote note={receiptCancelParts(t, receiptLock)} />}</DialogHeader>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setCancelOpen(false)}>{t("orderCancellation.keep")}</Button>
           <Form method="post" onSubmit={event => { if (blocked) event.preventDefault(); else setCancelOpen(false); }}>
@@ -540,4 +540,9 @@ export function ErrorBoundary({ error }: { error: unknown }) {
   const { t } = useTranslation();
   const missing = isRouteErrorResponse(error) && error.status === 404;
   return <ErrorState title={missing ? t("orders.missing") : t("orders.loadError")} description={missing ? t("orders.missingHint") : t("common.retry")} action={<Button asChild variant="outline"><a href="../">{t("orders.view")}</a></Button>} />;
+}
+
+/** The cancel note of an order with a live receipt; the number stays on one line, as in the save dialog. */
+function ReceiptCancelNote({ note }: Readonly<{ note: ReturnType<typeof receiptCancelParts> }>) {
+  return <p className="text-sm text-muted-foreground">{note.before}{note.number && <span className="whitespace-nowrap" data-testid="receipt-number">{note.number}</span>}{note.after}</p>;
 }

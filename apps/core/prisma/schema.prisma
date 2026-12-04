@@ -1117,8 +1117,11 @@ model FiscalProfile {
   address String
   districtCode String
   establishmentCode String
-  /// Sealed with AES-256-GCM; never selected by the profile read.
-  providerToken Bytes
+  /// The company token the provider returned when the company was created, sealed with AES-256-GCM; never selected by the profile read. Null until the company exists there.
+  providerToken Bytes?
+  /// Onboarding steps done at the provider (the company's data sent, its establishment created); the series' own step is on ReceiptSeries. A step is never repeated once true.
+  providerDataSent Boolean @default(false)
+  providerEstablishmentCreated Boolean @default(false)
   updatedAt DateTime @db.Timestamptz(3)
   /// The id of the user who saved it (a text id, like User.id).
   updatedBy String
@@ -1130,6 +1133,8 @@ model ReceiptSeries {
   receiptKind String
   series String
   nextNumber BigInt
+  /// The series exists at the provider; false again when the seller changes the series code.
+  providerCreated Boolean @default(false)
   profile FiscalProfile @relation(fields: [companyId], references: [companyId], onDelete: Restrict, onUpdate: NoAction)
 
   @@id([companyId, receiptKind])

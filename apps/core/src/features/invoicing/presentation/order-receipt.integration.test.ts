@@ -148,6 +148,20 @@ test("a refused token keeps no attempt and the next issue uses B001-124", async 
   expect((await issue(company, orderId)).body).toMatchObject({ receipt: { number: 124, status: "issued" } });
 });
 
+test("a profile whose new series is not created at the provider refuses with TOKEN_REFUSED and keeps B001-124", async () => {
+  const company = await newCompany();
+  const orderId = await newOrder(company);
+  await admin.query(`UPDATE "ReceiptSeries" SET "providerCreated" = false WHERE "companyId" = $1 AND "receiptKind" = 'consumer'`, [company.id]);
+  const refused = await issue(company, orderId);
+  expect([refused.response.status, refused.body.error.code]).toEqual([422, "TOKEN_REFUSED"]);
+  expect(await row(refused.receiptId)).toBeUndefined();
+  expect(await nextNumber(company)).toBe(124);
+  expect((await orderLock(orderId)).receiptLock).toBeNull();
+  expect(fake.requests).toEqual([]);
+  await admin.query(`UPDATE "ReceiptSeries" SET "providerCreated" = true WHERE "companyId" = $1`, [company.id]);
+  expect((await issue(company, orderId)).body).toMatchObject({ receipt: { number: 124, status: "issued" } });
+});
+
 test("a provider answer lost at the deadline leaves B001-125 unconfirmed, the order locked and a second issue refused", async () => {
   const company = await newCompany();
   await newOrder(company);

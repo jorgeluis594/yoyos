@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 const compose = (file: string) => readFileSync(new URL(`../../../../../../${file}`, import.meta.url), "utf8");
 const webService = (text: string) => text.slice(text.indexOf("\n  web:"), text.indexOf("\n  worker:") > 0 ? text.indexOf("\n  worker:") : undefined);
 const workerService = (text: string) => text.slice(text.indexOf("\n  worker:"), text.indexOf("\nvolumes:"));
-const invoicingVariables = (service: string) => service.split("\n").filter((line) => /^\s+(INVOICING_TOKEN_KEY|FACTPRO_API_URL|FACTPRO_API_VERSION):/.test(line)).map((line) => line.trim());
+const invoicingVariables = (service: string) => service.split("\n").filter((line) => /^\s+(INVOICING_TOKEN_KEY|FACTPRO_API_URL|FACTPRO_ACCOUNT_TOKEN|FACTPRO_API_VERSION):/.test(line)).map((line) => line.trim());
 
 test("both compose files hand the invoicing key and Factpro URL to the web service", () => {
   for (const file of ["compose.yaml", "compose.prod.yaml"]) {
@@ -25,7 +25,14 @@ test("local development never defaults to a real Factpro host, and production de
 test("the worker, which runs the receipt checks job, carries the same invoicing variables and defaults as web in both compose files", () => {
   for (const file of ["compose.yaml", "compose.prod.yaml"]) {
     const web = invoicingVariables(webService(compose(file)));
-    expect(web, file).toHaveLength(3);
+    expect(web, file).toHaveLength(4);
     expect(invoicingVariables(workerService(compose(file))), file).toEqual(web);
+  }
+});
+
+test("the account token has a dead default in development and an empty one in production, for web and worker", () => {
+  for (const service of [webService, workerService]) {
+    expect(/FACTPRO_ACCOUNT_TOKEN: \$\{FACTPRO_ACCOUNT_TOKEN:-([^}]*)\}/.exec(service(compose("compose.yaml")))?.[1]).toBe("dev-account-token-unused");
+    expect(/FACTPRO_ACCOUNT_TOKEN: \$\{FACTPRO_ACCOUNT_TOKEN:-([^}]*)\}/.exec(service(compose("compose.prod.yaml")))?.[1]).toBe("");
   }
 });

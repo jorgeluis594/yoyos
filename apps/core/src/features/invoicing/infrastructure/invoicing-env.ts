@@ -5,6 +5,8 @@ const positive = (initial: number) => z.coerce.number().int().positive().default
 const envSchema = z.object({
   INVOICING_TOKEN_KEY: z.string().optional(),
   FACTPRO_API_URL: z.string().url().optional(),
+  // The platform's own Factpro account token, used only to create each business's company. Read by the Factpro adapter alone; never stored, returned or logged.
+  FACTPRO_ACCOUNT_TOKEN: z.string().optional(),
   // The Factpro API the adapter speaks: v2 (the one in production use) or v3. The base URL above is used as given for either.
   FACTPRO_API_VERSION: z.enum(["v2", "v3"]).default("v2"),
   // Deadlines of the calls to Factpro and of the issue request.
@@ -13,6 +15,7 @@ const envSchema = z.object({
   INVOICING_TX2_RESERVE_MS: positive(4_000),
   INVOICING_LOOKUP_TIMEOUT_MS: positive(10_000),
   INVOICING_XML_FETCH_TIMEOUT_MS: positive(5_000),
+  INVOICING_ONBOARDING_TIMEOUT_MS: positive(8_000),
   INVOICING_PROBE_TIMEOUT_MS: positive(3_000),
   INVOICING_PDF_FIRST_BYTE_TIMEOUT_MS: positive(10_000),
   INVOICING_PDF_IDLE_TIMEOUT_MS: positive(15_000),
@@ -40,7 +43,7 @@ const envSchema = z.object({
 });
 
 export type InvoicingLimits = Readonly<{
-  sendTimeoutMs: number; requestBudgetMs: number; tx2ReserveMs: number; lookupTimeoutMs: number; xmlFetchTimeoutMs: number; probeTimeoutMs: number;
+  sendTimeoutMs: number; requestBudgetMs: number; tx2ReserveMs: number; lookupTimeoutMs: number; xmlFetchTimeoutMs: number; onboardingTimeoutMs: number; probeTimeoutMs: number;
   pdfFirstByteTimeoutMs: number; pdfIdleTimeoutMs: number; pendingRecoverySeconds: number; notFoundGraceSeconds: number; claimLeaseSeconds: number;
   checkRunBudgetMs: number; checkRunHardEndMs: number; checksPerCompanyRound: number; cardRefreshMs: number;
   unconfirmed: Cadence; taxAuthority: Readonly<{ firstCheckSeconds: number; slowSeconds: number; giveUpSeconds: number }>; xml: Cadence;
@@ -48,7 +51,7 @@ export type InvoicingLimits = Readonly<{
 type Cadence = Readonly<{ fastSeconds: number; slowSeconds: number; fastWindowSeconds: number; giveUpSeconds: number }>;
 export type KeyProblem = "missing" | "wrong_length";
 export type FactproApiVersion = "v2" | "v3";
-export type InvoicingEnv = Readonly<{ tokenKey: Buffer | null; keyProblem: KeyProblem | null; factproApiUrl: string | null; factproApiVersion: FactproApiVersion; limits: InvoicingLimits }>;
+export type InvoicingEnv = Readonly<{ tokenKey: Buffer | null; keyProblem: KeyProblem | null; factproApiUrl: string | null; factproAccountToken: string | null; factproApiVersion: FactproApiVersion; limits: InvoicingLimits }>;
 
 /**
  * Reads the environment as plain data. A malformed URL or limit throws, so a misconfigured deploy fails at startup (as `notifications-env.ts` does).
@@ -58,9 +61,9 @@ export function readInvoicingEnv(env: Record<string, string | undefined>): Invoi
   const parsed = envSchema.parse(Object.fromEntries(Object.entries(env).filter(([, value]) => value !== "" && value !== undefined)));
   const key = parsed.INVOICING_TOKEN_KEY ? Buffer.from(parsed.INVOICING_TOKEN_KEY, "base64") : null;
   const keyProblem: KeyProblem | null = key === null ? "missing" : key.length === 32 ? null : "wrong_length";
-  return { tokenKey: keyProblem === null ? key : null, keyProblem, factproApiUrl: parsed.FACTPRO_API_URL ?? null, factproApiVersion: parsed.FACTPRO_API_VERSION, limits: {
+  return { tokenKey: keyProblem === null ? key : null, keyProblem, factproApiUrl: parsed.FACTPRO_API_URL ?? null, factproAccountToken: parsed.FACTPRO_ACCOUNT_TOKEN?.trim() || null, factproApiVersion: parsed.FACTPRO_API_VERSION, limits: {
     sendTimeoutMs: parsed.INVOICING_SEND_TIMEOUT_MS, requestBudgetMs: parsed.INVOICING_REQUEST_BUDGET_MS, tx2ReserveMs: parsed.INVOICING_TX2_RESERVE_MS,
-    lookupTimeoutMs: parsed.INVOICING_LOOKUP_TIMEOUT_MS, xmlFetchTimeoutMs: parsed.INVOICING_XML_FETCH_TIMEOUT_MS, probeTimeoutMs: parsed.INVOICING_PROBE_TIMEOUT_MS,
+    lookupTimeoutMs: parsed.INVOICING_LOOKUP_TIMEOUT_MS, xmlFetchTimeoutMs: parsed.INVOICING_XML_FETCH_TIMEOUT_MS, onboardingTimeoutMs: parsed.INVOICING_ONBOARDING_TIMEOUT_MS, probeTimeoutMs: parsed.INVOICING_PROBE_TIMEOUT_MS,
     pdfFirstByteTimeoutMs: parsed.INVOICING_PDF_FIRST_BYTE_TIMEOUT_MS, pdfIdleTimeoutMs: parsed.INVOICING_PDF_IDLE_TIMEOUT_MS,
     pendingRecoverySeconds: parsed.INVOICING_PENDING_RECOVERY_SECONDS, notFoundGraceSeconds: parsed.INVOICING_NOT_FOUND_GRACE_SECONDS,
     claimLeaseSeconds: parsed.INVOICING_CLAIM_LEASE_SECONDS, checkRunBudgetMs: parsed.INVOICING_CHECK_RUN_BUDGET_MS,
@@ -81,6 +84,7 @@ export function factproVersionMismatch(url: string | null, version: FactproApiVe
 
 // Read once at startup. The value is never logged: only the reason.
 export const invoicingEnv: InvoicingEnv = readInvoicingEnv(process.env);
+if (!invoicingEnv.factproAccountToken) log.warn({ event: "invoicing_account_token_missing" }, "invoicing_account_token_missing");
 if (invoicingEnv.keyProblem) log.error({ event: "invoicing_token_key_invalid", reason: invoicingEnv.keyProblem }, "invoicing_token_key_invalid");
 {
   const urlVersion = factproVersionMismatch(invoicingEnv.factproApiUrl, invoicingEnv.factproApiVersion);

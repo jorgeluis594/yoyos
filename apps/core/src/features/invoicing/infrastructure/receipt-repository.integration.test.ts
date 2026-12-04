@@ -110,7 +110,7 @@ test("a profile save waiting on an issue refuses a next number at or below the n
   const access = { companyId: company.id, userId: company.sellerId, country: "PE" };
   const saving = asSeller(company, () => invoicing.saveFiscalProfile(access, {
     issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: "", address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
-    series: { consumer: { series: "B001", nextNumber: "124" }, business: { series: "F001", nextNumber: "1" } }, token: { kind: "keep" } }));
+    series: { consumer: { series: "B001", nextNumber: "124" }, business: { series: "F001", nextNumber: "1" } } }));
   await new Promise((resolve) => setTimeout(resolve, 300));
   release();
   expect(await issuing).toMatchObject({ success: true });

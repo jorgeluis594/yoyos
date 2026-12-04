@@ -29,7 +29,7 @@ function errorCodeOf(cause: unknown): string {
 
 
 /** The adapter's only network call: never throws, every failure is data. */
-export async function transportOf(url: string, init: Readonly<{ method: "GET" | "POST"; token: string; body?: unknown; signal: AbortSignal }>): Promise<FactproTransport> {
+export async function transportOf(url: string, init: Readonly<{ method: "GET" | "POST" | "PUT"; token: string; body?: unknown; signal: AbortSignal }>): Promise<FactproTransport> {
   try {
     const response = await fetch(url, { method: init.method, signal: init.signal, redirect: "error",
       headers: { ...bearer(init.token), accept: "application/json", ...init.body === undefined ? {} : { "content-type": "application/json" } },

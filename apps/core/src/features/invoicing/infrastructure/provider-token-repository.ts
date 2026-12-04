@@ -10,7 +10,7 @@ import type { PersistenceUnavailable } from "@core/src/features/invoicing/applic
 export async function findSealedToken(companyId: string): Promise<Result<SealedToken | null, PersistenceUnavailable>> {
   try {
     const row = await prisma.fiscalProfile.findUnique({ where: { companyId }, select: { providerToken: true } });
-    return ok(row ? new Uint8Array(row.providerToken) as SealedToken : null);
+    return ok(row?.providerToken ? new Uint8Array(row.providerToken) as SealedToken : null);
   } catch (cause) {
     if (!isPersistenceFailure(cause)) throw cause;
     log.error({ event: "fiscal_profile_save_failed", operation: "find_token", companyId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "fiscal_profile_save_failed");

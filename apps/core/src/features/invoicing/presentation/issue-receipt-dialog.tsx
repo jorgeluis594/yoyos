@@ -163,7 +163,7 @@ export function IssueReceiptDialog({ api, initialType = "consumer", initialBuyer
       case "RECEIPT_ALREADY_LIVE": onAlreadyLive(); return;
       case "NOTHING_TO_INVOICE": alertFocus({ text: t("orderReceipt.dialog.nothingToInvoice") }); return;
       case "PROFILE_INCOMPLETE": alertFocus({ text: t("orderReceipt.dialog.profileIncomplete"), tokenLink: true }); return;
-      case "TOKEN_REFUSED": alertFocus({ text: t("orderReceipt.dialog.tokenRefused"), tokenLink: true }); return;
+      case "TOKEN_REFUSED": alertFocus({ text: t("orderReceipt.dialog.tokenRefused") }); return;
       case "INVALID_BUYER": {
         const issues = (error.issues ?? []) as readonly BuyerIssue[];
         const next = show(issues);

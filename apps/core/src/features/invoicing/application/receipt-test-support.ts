@@ -41,7 +41,7 @@ export const issuedOutcome: SendOutcome = { outcome: "issued", provider, taxAuth
 
 export const profile: FiscalProfileView = {
   issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
-  series: { consumer: { series: "B001", nextNumber: 124 }, business: { series: "F001", nextNumber: 1 } }, tokenSaved: true,
+  series: { consumer: { series: "B001", nextNumber: 124 }, business: { series: "F001", nextNumber: 1 } }, connected: true,
 } as unknown as FiscalProfileView;
 
 export const paidOrder = (overrides: Partial<OrderForReceipt> = {}): OrderForReceipt => ({

@@ -13,6 +13,9 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
  */
 const fake = await startFakeFactpro();
 process.env.FACTPRO_API_URL = fake.url;
+/** The platform's Factpro account token: like each company's token, it must reach no response and no log line. */
+const accountSentinel = "factpro-account-sentinel-8e2f10";
+process.env.FACTPRO_ACCOUNT_TOKEN = accountSentinel;
 process.env.INVOICING_SEND_TIMEOUT_MS = "700";
 const logged: unknown[][] = [];
 const levels = ["trace", "debug", "info", "warn", "error", "fatal"] as const;
@@ -49,8 +52,8 @@ const check = (company: Company, orderId: string, body: unknown) => capture(() =
 const download = (company: Company, orderId: string, receiptId: string, file: string) => capture(() => asSeller(company, () => fileLoader({ context: contextOf(company), params: { orderId, receiptId, file }, request: new Request("http://localhost/x") } as unknown as LoaderFunctionArgs)));
 const saveProfile = (company: Company, body: unknown) => capture(() => asSeller(company, () => settingsAction({ context: contextOf(company), request: json("/settings/invoicing", body) } as unknown as ActionFunctionArgs)));
 const readProfile = (company: Company) => capture(() => asSeller(company, () => settingsLoader({ context: contextOf(company) } as unknown as LoaderFunctionArgs)));
-const profileBody = (token: unknown) => ({ issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: "", address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
-  series: { consumer: { series: "B001", nextNumber: "124" }, business: { series: "F001", nextNumber: "1" } }, token });
+const profileBody = (taxId = "20601234567") => ({ issuer: { taxId, legalName: "Kira Store SAC", tradeName: "", address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
+  series: { consumer: { series: "B001", nextNumber: "124" }, business: { series: "F001", nextNumber: "1" } } });
 
 async function issue(company: Company, orderId: string, overrides: Record<string, unknown> = {}) {
   const receiptKind = (overrides.receiptKind as string | undefined) ?? "consumer";
@@ -65,6 +68,11 @@ async function issue(company: Company, orderId: string, overrides: Record<string
 async function secretsOf(company: Company): Promise<string[]> {
   const sealed = (await admin.query(`SELECT "providerToken" FROM "FiscalProfile" WHERE "companyId" = $1`, [company.id])).rows[0].providerToken as Buffer;
   return [sentinel, Buffer.from(sentinel).toString("base64"), Buffer.from(sentinel).toString("hex"), sealed.toString("base64"), sealed.toString("hex")];
+}
+/** The account token and the company token the provider handed out at onboarding, clear, base64 and hex, plus the sealed bytes stored for that company. */
+async function onboardingSecretsOf(company: Company, companyToken: string): Promise<string[]> {
+  const sealed = (await admin.query(`SELECT "providerToken" FROM "FiscalProfile" WHERE "companyId" = $1`, [company.id])).rows[0].providerToken as Buffer;
+  return [accountSentinel, companyToken, ...[accountSentinel, companyToken].flatMap((value) => [Buffer.from(value).toString("base64"), Buffer.from(value).toString("hex")]), sealed.toString("base64"), sealed.toString("hex")];
 }
 const everything = () => [...responses, ...logged.map((args) => inspect(args, { depth: 12, maxStringLength: null }))].join("\n");
 
@@ -90,18 +98,31 @@ test("no response or log line of the invoicing routes contains the provider toke
   const company = await newCompany();
   const factura = { taxId: "20100070970", legalName: "Cliente SAC", address: "" };
 
-  // Settings: read, save with a replaced and a kept token, invalid save, missing token.
+  // Settings: read, save again, a request that carries a token, an invalid save.
   await readProfile(company);
-  await saveProfile(company, profileBody({ kind: "replace", value: sentinel }));
-  await saveProfile(company, profileBody({ kind: "keep" }));
-  await saveProfile(company, profileBody({ kind: "replace", value: "x".repeat(501) }));
-  await saveProfile(company, { ...profileBody({ kind: "keep" }), issuer: { ...profileBody(null).issuer, taxId: "123" } });
+  await saveProfile(company, profileBody());
+  await saveProfile(company, { ...profileBody(), token: { kind: "replace", value: sentinel } });
+  await saveProfile(company, { ...profileBody(), issuer: { ...profileBody().issuer, taxId: "123" } });
   await saveProfile(company, "not a profile");
   await readProfile(company);
   const withoutProfile = await newCompany("PE", false);
-  await saveProfile(withoutProfile, profileBody({ kind: "keep" }));
   const outsidePeru = await newCompany("CO", false);
   await readProfile(outsidePeru);
+
+  // Onboarding: the first save creates the business with the account token; a failure in the middle and its retry; a refused account token; a RUC the provider already has.
+  fake.script.accountToken = accountSentinel;
+  const onboarded = await newCompany("PE", false);
+  fake.script.onboarding = ({ method, path }) => method === "POST" && path.startsWith("/series/") ? { kind: "failure", mensaje: `rechazo con ${accountSentinel}` } : null;
+  await saveProfile(onboarded, profileBody("20100070970"));
+  fake.script.onboarding = () => null;
+  await saveProfile(onboarded, profileBody("20100070970"));
+  await readProfile(onboarded);
+  const duplicate = await newCompany("PE", false);
+  await saveProfile(duplicate, profileBody("20100070970"));
+  fake.script.accountToken = "not-the-account-token";
+  await saveProfile(duplicate, profileBody("20100070971"));
+  fake.script.accountToken = accountSentinel;
+  const onboardedToken = fake.companies.get("20100070970")!.token;
 
   // Issue: success, the provider rejection, refused token with the /empresas probe, unknown, invalid buyer, changed order.
   const paid = await newOrder(company);
@@ -177,7 +198,10 @@ test("no response or log line of the invoicing routes contains the provider toke
   expect(responses.length).toBeGreaterThan(40);
   expect(logged.length).toBeGreaterThan(5);
   const output = everything();
-  for (const secret of await secretsOf(company)) expect(output, `leaked ${secret.slice(0, 12)}…`).not.toContain(secret);
+  for (const secret of [...await secretsOf(company), ...await onboardingSecretsOf(onboarded, onboardedToken)]) expect(output, `leaked ${secret.slice(0, 12)}…`).not.toContain(secret);
+  // The provider did get both: the account token on the company creation, the company's own token afterwards.
+  expect(fake.requests.some((request) => request.authorization === `Bearer ${accountSentinel}`)).toBe(true);
+  expect(fake.requests.some((request) => request.authorization === `Bearer ${onboardedToken}`)).toBe(true);
   expect(output).not.toMatch(/Bearer\s/i);
   expect(output).not.toMatch(/authorization/i);
 });
