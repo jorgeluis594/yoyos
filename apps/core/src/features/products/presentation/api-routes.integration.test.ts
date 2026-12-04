@@ -181,6 +181,22 @@ test("list reports active variants and no minimum price when every variant is in
   expect(list.items).toEqual([expect.objectContaining({ id: seeded.productId, variantCount: 2, activeVariantCount: 0, minSalePrice: null, totalStock: 0 })]);
 });
 
+test("the API list response is unchanged and still parses with the shared schema when products have categories", async () => {
+  const { companyId, cookie } = await seller();
+  const seeded = await withTenantIsolation(companyId, async () => {
+    const product = await seedProduct({ name: "Con categoría", variants: [{ salePrice: 8, stock: 2 }] });
+    const category = await prisma.productCategory.create({ data: { id: randomUUID(), name: "Polos", normalizedName: "polos" } });
+    await prisma.productCategoryAssignment.create({ data: { productId: product.productId, categoryId: category.id, position: 0 } });
+    return product;
+  });
+  const response = await call("/api/products?search=Con%20categor", cookie);
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(productListResponseSchema.parse(body).items).toHaveLength(1);
+  expect(Object.keys(body.items[0]).sort()).toEqual(["activeVariantCount", "hasDifferentPrices", "hidden", "id", "minSalePrice", "name", "totalStock", "variantCount"].concat(body.items[0].sku === undefined ? [] : ["sku"]).sort());
+  expect(body.items[0].id).toBe(seeded.productId);
+});
+
 test("a product of another company answers 404 like a missing one", async () => {
   const mine = await seller();
   const other = await seller();
