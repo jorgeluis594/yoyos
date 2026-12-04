@@ -6,9 +6,9 @@ const url = "http://127.0.0.1:9/api/v2";
 
 describe("warnIfReceiptChecksUnconfigured", () => {
   test.each([
-    ["neither the key nor the URL", null, null, { hasTokenKey: false, hasFactproApiUrl: false }],
-    ["only the key", key, null, { hasTokenKey: true, hasFactproApiUrl: false }],
-    ["only the URL (the likely production mistake)", null, url, { hasTokenKey: false, hasFactproApiUrl: true }],
+    ["neither the key nor the URL", null, null, { hasTokenKey: false, hasProviderUrl: false }],
+    ["only the key", key, null, { hasTokenKey: true, hasProviderUrl: false }],
+    ["only the URL (the likely production mistake)", null, url, { hasTokenKey: false, hasProviderUrl: true }],
   ])("warns once with the event invoicing_checks_unconfigured when %s is set", (_title, tokenKey, factproApiUrl, fields) => {
     const warn = vi.fn();
     expect(warnIfReceiptChecksUnconfigured({ tokenKey, factproApiUrl }, warn)).toBe(true);

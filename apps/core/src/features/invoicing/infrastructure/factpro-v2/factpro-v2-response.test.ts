@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { classifyV2Lookup, classifyV2Send, isExpectedV2Document, lookupStateOf, parseV2Answer, providerRecordOf, resolveLink, sunatStateOfResponse } from "@core/src/features/invoicing/infrastructure/factpro-v2/factpro-v2-response";
+import { classifyV2Lookup, classifyV2Send, isExpectedV2Document, lookupStateOf, parseV2Answer, providerRecordOf, resolveLink, taxAuthorityStateOfResponse } from "@core/src/features/invoicing/infrastructure/factpro-v2/factpro-v2-response";
 import type { FactproTransport } from "@core/src/features/invoicing/infrastructure/factpro/factpro-response";
 import type { ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
 
@@ -46,16 +46,16 @@ describe("send classification", () => {
 
 describe("the SUNAT answer of /documentos", () => {
   test("no response (absent, null or []) is registrado", () => {
-    for (const response of [undefined, null, []]) expect(sunatStateOfResponse(response)).toEqual({ kind: "answer", answer: { kind: "pending", code: "01", description: "REGISTRADO" } });
+    for (const response of [undefined, null, []]) expect(taxAuthorityStateOfResponse(response)).toEqual({ kind: "answer", answer: { kind: "pending", code: "01", description: "REGISTRADO" } });
   });
   test("code 0 and 4000 or above are accepted, 2000 to 3999 a rejection, anything else unknown", () => {
-    expect(sunatStateOfResponse({ code: "0", description: "ha sido aceptada" })).toEqual({ kind: "answer", answer: { kind: "accepted", code: "05", description: "ha sido aceptada" } });
-    expect(sunatStateOfResponse({ code: "4002", description: "observada" })).toMatchObject({ kind: "answer", answer: { kind: "accepted" } });
-    expect(sunatStateOfResponse({ code: 2335, description: "rechazada" })).toEqual({ kind: "rejected", description: "rechazada" });
-    expect(sunatStateOfResponse({ code: "x", description: "d" })).toEqual({ kind: "answer", answer: { kind: "pending", code: "19", description: "d" } });
-    expect(sunatStateOfResponse({ code: "", description: "" })).toMatchObject({ kind: "answer", answer: { kind: "pending", code: "19" } });
-    expect(sunatStateOfResponse({ code: "  ", description: "" })).toMatchObject({ kind: "answer", answer: { kind: "pending" } });
-    expect(sunatStateOfResponse({ code: "150", description: "" })).toEqual({ kind: "unknown" });
+    expect(taxAuthorityStateOfResponse({ code: "0", description: "ha sido aceptada" })).toEqual({ kind: "answer", answer: { kind: "accepted", code: "05", description: "ha sido aceptada" } });
+    expect(taxAuthorityStateOfResponse({ code: "4002", description: "observada" })).toMatchObject({ kind: "answer", answer: { kind: "accepted" } });
+    expect(taxAuthorityStateOfResponse({ code: 2335, description: "rechazada" })).toEqual({ kind: "rejected", description: "rechazada" });
+    expect(taxAuthorityStateOfResponse({ code: "x", description: "d" })).toEqual({ kind: "answer", answer: { kind: "pending", code: "19", description: "d" } });
+    expect(taxAuthorityStateOfResponse({ code: "", description: "" })).toMatchObject({ kind: "answer", answer: { kind: "pending", code: "19" } });
+    expect(taxAuthorityStateOfResponse({ code: "  ", description: "" })).toMatchObject({ kind: "answer", answer: { kind: "pending" } });
+    expect(taxAuthorityStateOfResponse({ code: "150", description: "" })).toEqual({ kind: "unknown", code: "150", fallback: { kind: "pending", code: "19", description: "" } });
   });
   test("parses the object and the empty-array forms of response", () => {
     const parsed = parseV2Answer(JSON.stringify(success("B001-124", { response: { code: "0", description: "ok", notes: [] } })));
@@ -68,7 +68,7 @@ describe("lookup classification", () => {
     const classified = classifyV2Lookup(http(200, looked("B001-124", "05")), sent);
     expect(classified.outcome).toBe("found");
     if (classified.outcome !== "found") return;
-    expect(lookupStateOf(classified.answer)).toMatchObject({ tipoEstado: "05", description: "Aceptado" });
+    expect(lookupStateOf(classified.answer)).toEqual({ kind: "answer", answer: { kind: "accepted", code: "05", description: "Aceptado" } });
     expect(providerRecordOf(classified.answer, "https://dev.factpro.la", "B001-124")).toEqual({ filename: "B001-124", hash: "abc=", qr: "qr", amountInWords: null,
       files: { pdf: "https://dev.factpro.la/pdf/6752?type=a4", xml: "https://dev.factpro.la/xml/47e2", cdr: null } });
   });

@@ -20,7 +20,7 @@ export const defaultRefreshMs = 10000;
 
 const isUnresolved = (card: ReceiptCardJson | null): boolean => card?.kind === "attempt"
   // «Sin confirmar» whose checks ended says so: nothing the card reads again can change that.
-  && (card.receipt.status === "pending" || (card.receipt.status === "unconfirmed" && !card.receipt.checksStopped) || (card.receipt.status === "issued" && card.receipt.sunat?.kind === "pending"));
+  && (card.receipt.status === "pending" || (card.receipt.status === "unconfirmed" && !card.receipt.checksStopped) || (card.receipt.status === "issued" && card.receipt.taxAuthority?.kind === "pending"));
 
 export type OrderReceiptCardProps = Readonly<{
   /** What the order-detail loader read; `null` when only this card could not be read. */
@@ -92,7 +92,7 @@ export function OrderReceiptCard(props: OrderReceiptCardProps) {
     const params = { type: t(`orderReceipt.type.${receipt.documentType}`), number: receiptNumberOf(receipt) };
     if (receipt.status === "rejected" && was?.status !== "rejected") announce("alert", t("orderReceipt.announce.rejected", params));
     else if (receipt.status === "issued" && was?.status !== "issued") announce("polite", t("orderReceipt.announce.issued", { type: t(`orderReceipt.typeTitle.${receipt.documentType}`) }));
-    else if (receipt.status === "issued" && receipt.sunat?.kind === "accepted" && was?.sunat?.kind !== "accepted" && was !== null) announce("polite", t("orderReceipt.announce.accepted", params));
+    else if (receipt.status === "issued" && receipt.taxAuthority?.kind === "accepted" && was?.taxAuthority?.kind !== "accepted" && was !== null) announce("polite", t("orderReceipt.announce.accepted", params));
   }
 
   async function refresh(silent = false) {
@@ -196,12 +196,12 @@ export function OrderReceiptCard(props: OrderReceiptCardProps) {
   const buyer = receipt.buyer.kind === "anonymous" ? t("orderReceipt.buyer.anonymous")
     : receipt.buyer.kind === "person" ? t("orderReceipt.buyer.person", { document: t(`orderReceipt.buyer.${receipt.buyer.document.type}`), number: receipt.buyer.document.number, name: receipt.buyer.name })
     : t("orderReceipt.buyer.business", { taxId: receipt.buyer.taxId, legalName: receipt.buyer.legalName });
-  const sunat = receipt.sunat;
-  const sunatLine = sunat === null ? null : sunat.kind === "accepted" ? t("orderReceipt.sunat.accepted") : sunat.kind === "pending" ? t("orderReceipt.sunat.pending")
-    : sunat.kind === "stopped" ? t("orderReceipt.sunat.stopped") : t("orderReceipt.sunat.voided");
+  const taxAuthority = receipt.taxAuthority;
+  const taxAuthorityLine = taxAuthority === null ? null : taxAuthority.kind === "accepted" ? t("orderReceipt.taxAuthority.accepted") : taxAuthority.kind === "pending" ? t("orderReceipt.taxAuthority.pending")
+    : taxAuthority.kind === "stopped" ? t("orderReceipt.taxAuthority.stopped") : t("orderReceipt.taxAuthority.voided");
   const checkButton = <Button type="button" variant="outline" className="min-h-touch w-fit" disabled={checking} aria-busy={checking || undefined} onClick={() => void check(receipt)}>
     {t(checking ? "orderReceipt.checking" : "orderReceipt.checkNow")}</Button>;
-  const showCheck = receipt.status === "unconfirmed" || (receipt.status === "issued" && (sunat?.kind === "pending" || sunat?.kind === "stopped"));
+  const showCheck = receipt.status === "unconfirmed" || (receipt.status === "issued" && (taxAuthority?.kind === "pending" || taxAuthority?.kind === "stopped"));
   const canDownload = receipt.status === "issued";
   const typeOf = (file: ReceiptFile) => file.toUpperCase();
 
@@ -219,11 +219,11 @@ export function OrderReceiptCard(props: OrderReceiptCardProps) {
     {receipt.status === "issued" && <>
       <p className="text-sm">{buyer}</p>
       <p className="text-sm tabular-nums">{t("orderReceipt.totals", { taxable: money(receipt.totals.taxable), igv: money(receipt.totals.igv), total: money(receipt.totals.total) })}</p>
-      {sunatLine && <p className="text-sm">{sunatLine}{sunat && sunat.description && sunat.kind !== "pending" && sunat.kind !== "stopped" ? <span className="text-muted-foreground"> · {sunat.description}</span> : null}</p>}
+      {taxAuthorityLine && <p className="text-sm">{taxAuthorityLine}{taxAuthority && taxAuthority.description && taxAuthority.kind !== "pending" && taxAuthority.kind !== "stopped" ? <span className="text-muted-foreground"> · {taxAuthority.description}</span> : null}</p>}
     </>}
     {receipt.status === "rejected" && receipt.rejection && <>
-      {receipt.rejection.reason === "sunat_rejected"
-        ? <Alert variant="destructive"><AlertDescription>{t("orderReceipt.rejection.sunat_rejected", typeParams)}</AlertDescription></Alert>
+      {receipt.rejection.reason === "tax_authority_rejected"
+        ? <Alert variant="destructive"><AlertDescription>{t("orderReceipt.rejection.tax_authority_rejected", typeParams)}</AlertDescription></Alert>
         : <p className="text-sm">{t(`orderReceipt.rejection.${receipt.rejection.reason}`, typeParams)}</p>}
       {receipt.rejection.providerMessage && <p className="text-sm text-muted-foreground">{t("orderReceipt.detail", { message: receipt.rejection.providerMessage })}</p>}
       {receipt.rejection.reason === "duplicate_number" && <TextLink asChild><a href={settingsHref} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-touch w-fit items-center">{t("orderReceipt.configure")}</a></TextLink>}

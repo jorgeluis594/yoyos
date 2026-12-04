@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { orders } from "@core/src/features/orders/composition";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
-import { applySunatAnswer, recordXmlStored, reject, type IssuedReceipt, type ReceiptId } from "@core/src/features/invoicing/domain/receipt";
+import { applyTaxAuthorityAnswer, recordXmlStored, reject, type IssuedReceipt, type ReceiptId } from "@core/src/features/invoicing/domain/receipt";
 import { asSeller, cleanupCompanies, newCompany, newOrder, type Company } from "@core/src/features/invoicing/infrastructure/receipt-db.integration";
 import { saveReceiptXml } from "@core/src/features/invoicing/infrastructure/receipt-xml-repository";
 import { claimNextDueReceipt, claimReceipt, deferCheck, listCompaniesWithDueChecks, releaseClaim, saveCheckResult } from "@core/src/features/invoicing/infrastructure/receipt-checks-repository";
@@ -32,9 +32,9 @@ async function seedReceipt(company: Company, seed: Seed = {}): Promise<{ id: str
   const issued = seed.status === "issued";
   const provider = { filename: `f-${number}`, hash: "h", qr: "q", amountInWords: null, files: { pdf: null, xml: null, cdr: null } };
   await admin.query(`INSERT INTO "ElectronicReceipt" (id, "companyId", "orderId", "documentType", series, number, status, "requestedAt", "unconfirmedAt", "issuedAt", "taxableAmount", "igvAmount", "totalAmount",
-    document, provider, "sunatCode", "sunatDescription", "nextCheckAt", "checkClaimedUntil") VALUES ($1, $2, $3, 'boleta', 'B001', $4, $5, $6, $7, $8, 75.42, 13.58, 89, $9, $10, $11, $12, $13, $14)`,
+    document, provider, "taxAuthorityStatus", "taxAuthorityCode", "taxAuthorityDescription", "nextCheckAt", "checkClaimedUntil") VALUES ($1, $2, $3, 'boleta', 'B001', $4, $5, $6, $7, $8, 75.42, 13.58, 89, $9, $10, $11, $12, $13, $14, $15)`,
   [id, company.id, orderId, number, issued ? "issued" : "unconfirmed", at(-30 * minute), issued ? null : at(-29 * minute), issued ? at(-20 * minute) : null, document, issued ? provider : null,
-    issued ? "01" : null, issued ? "REGISTRADO" : null, seed.nextCheckAt === undefined ? at(-1000) : seed.nextCheckAt, seed.claimedUntil ?? null]);
+    issued ? "pending" : null, issued ? "C1" : null, issued ? "REGISTRADO" : null, seed.nextCheckAt === undefined ? at(-1000) : seed.nextCheckAt, seed.claimedUntil ?? null]);
   return { id, orderId };
 }
 const row = async (id: string) => (await admin.query(`SELECT * FROM "ElectronicReceipt" WHERE id = $1`, [id])).rows[0];
@@ -103,15 +103,15 @@ test("deferring or releasing a claim clears the lease and keeps or moves the sch
   expect(await row(id)).toMatchObject({ checkClaimedUntil: null, nextCheckAt: at(minute) });
 });
 
-test("an unconfirmed receipt found with SUNAT rejection is stored as rejected without issuedAt", async () => {
+test("an unconfirmed receipt found rejected by the tax authority is stored as rejected without issuedAt", async () => {
   const company = await newCompany("PE", false);
   const { id } = await seedReceipt(company);
   const claimed = await asSeller(company, () => claimNextDueReceipt(company.id as CompanyId, now, at(2 * minute)));
   if (!claimed.success || !claimed.data) throw new Error("claim");
-  const rejected = reject(claimed.data, { reason: "sunat_rejected", providerMessage: "RECHAZADO", provider: null }, now);
+  const rejected = reject(claimed.data, { reason: "tax_authority_rejected", providerMessage: "RECHAZADO", provider: null }, now);
   if (!rejected.success) throw new Error("transition");
   expect(await asSeller(company, () => saveCheckResult({ receipt: rejected.data.receipt, expected: ["unconfirmed"] }))).toEqual({ success: true, data: true });
-  expect(await row(id)).toMatchObject({ status: "rejected", rejectionReason: "sunat_rejected", providerMessage: "RECHAZADO", issuedAt: null, nextCheckAt: null, checkClaimedUntil: null });
+  expect(await row(id)).toMatchObject({ status: "rejected", rejectionReason: "tax_authority_rejected", providerMessage: "RECHAZADO", issuedAt: null, nextCheckAt: null, checkClaimedUntil: null });
   expect(await asSeller(company, () => saveCheckResult({ receipt: rejected.data.receipt, expected: ["unconfirmed"] }))).toEqual({ success: true, data: false });
 });
 
@@ -152,18 +152,18 @@ test("a check result never overwrites the XML copy's columns", async () => {
   const company = await newCompany("PE", false);
   const { id, snapshot } = await claimIssued(company);
   expect(await asSeller(company, () => saveReceiptXml(xmlOf(withXml(snapshot, null))))).toEqual({ success: true, data: null });
-  const answered = applySunatAnswer(snapshot, accepted, at(minute));
+  const answered = applyTaxAuthorityAnswer(snapshot, accepted, at(minute));
   if (!answered.success) throw new Error("transition");
   expect(await asSeller(company, () => saveCheckResult({ receipt: answered.data.receipt, expected: ["issued"] }))).toEqual({ success: true, data: true });
   const stored = await row(id);
-  expect(stored).toMatchObject({ sunatCode: "05", xmlStoredAt: now, amountsCheck: "tax_adjusted", checkClaimedUntil: null });
+  expect(stored).toMatchObject({ taxAuthorityCode: "05", xmlStoredAt: now, amountsCheck: "tax_adjusted", checkClaimedUntil: null });
   expect([Number(stored.taxableAmount), Number(stored.igvAmount), Number(stored.totalAmount)]).toEqual([75.43, 13.57, 89]);
 });
 
 test("a check result saved for the XML step keeps the lease", async () => {
   const company = await newCompany("PE", false);
   const { id, orderId, snapshot } = await claimIssued(company);
-  const kept = applySunatAnswer(snapshot, accepted, at(minute));
+  const kept = applyTaxAuthorityAnswer(snapshot, accepted, at(minute));
   if (!kept.success) throw new Error("transition");
   await asSeller(company, () => saveCheckResult({ receipt: kept.data.receipt, expected: ["issued"] }, { keepClaim: true }));
   expect(await asSeller(company, () => claimReceipt(id as ReceiptId, orderId as OrderId, at(minute), at(3 * minute)))).toEqual({ success: true, data: "claimed_elsewhere" });

@@ -10,7 +10,7 @@ export const headers = () => noStore;
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Descargar PDF and Descargar XML. The links of Factpro never reach the browser: the XML comes from Yoyos's copy and the PDF is streamed through here. */
+/** Descargar PDF and Descargar XML. The links of the provider never reach the browser: the XML comes from Yoyos's copy and the PDF is streamed through here. */
 export async function loader({ context, params }: LoaderFunctionArgs) {
   const { orderId, receiptId, file } = params;
   if (!orderId || !isOrderId(orderId) || !receiptId || !uuid.test(receiptId) || (file !== "pdf" && file !== "xml")) throw new Response("Not found", { status: 404, headers: noStore });

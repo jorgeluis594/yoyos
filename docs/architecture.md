@@ -8,6 +8,7 @@ Organize the core backend and web app (`apps/core`) and the Expo mobile app (`ap
 
 ```text
 shared/                              # Cross-app contracts, Result, money and other helpers
+└── countries/                       # Country data shared by features or apps, one folder per country
 apps/
 ├── core/
 │   ├── app/                         # React Router web routes and components
@@ -50,7 +51,9 @@ features/
     │   └── ports/
     │       └── order-repository.ts
     ├── infrastructure/              # Feature-specific data and service adapters
-    │   └── order-repository.ts
+    │   ├── order-repository.ts
+    │   └── countries/               # Country rules and providers, only when the feature has them
+    │       └── peru/
     ├── presentation/                # Platform input and output
     │   └── schemas.ts
     └── index.ts                     # Public feature exports, when consumed externally
@@ -121,6 +124,31 @@ features/orders/presentation/
 
 Screens, hooks, and handlers must invoke application operations for business behavior. They must not query databases, call business endpoints directly, or implement domain rules. UI-only behavior, such as expanding a panel, stays in presentation and does not need a use case.
 
+### Country Modules
+
+Domain and application are country-agnostic. They own the general concept (a tax, a tax identifier, a receipt kind, a currency that comes from the company or configuration) and declare, as plain types, the interface for what varies by country: validating a tax identifier, computing the tax of a line, the receipt kinds and their rules, legal limits, geography levels. No country name, country literal, legal term of one country or branch on the country appears in `domain/`, `application/`, contracts, tables or columns.
+
+Each country's data and rules implement those interfaces in the feature's infrastructure, grouped by country. The providers that serve only that country sit under it:
+
+```text
+features/invoicing/infrastructure/
+├── receipt-repository.ts            # Country-independent adapters stay at this level
+└── countries/
+    └── peru/
+        ├── tax.ts                   # Implements the domain's tax interface
+        ├── buyer.ts                 # Tax identifier formats and legal limits
+        └── factpro/                 # Adapters of a provider that serves only this country
+
+shared/countries/                    # Country data several features or both apps use
+├── index.ts                         # Selects a country's shared data
+└── peru/
+    └── geography.ts
+```
+
+A country module is infrastructure: it implements contracts declared by `domain/` and `application/` and may import their types, general `shared/` code and `shared/countries/` of the same country. The files that hold rules stay pure, with no I/O, so they are tested as plain functions; the provider adapters under the country do the remote calls. A provider that serves several countries stays directly under `infrastructure/`. Root `shared/` has no layers, so country data with no single owner (geography, dial codes, time zone, wallets) lives in `shared/countries/<country>/`, behind a general interface declared in `shared/`.
+
+Composition is the single place where the country is selected, by the company's country: the feature's composition file imports the country folders, returns the general interface (or nothing when the country is not supported) and supplies it to the use cases. Presentation receives it from composition; when browser code needs the rules, a separate composition file that imports no server code selects them. Nothing else imports a country folder, and `shared/countries/<country>/` is reached only through `shared/countries/index.ts`, from composition or from a feature's country module. Supporting one country today is no exception: there is one implementation, selected in one place.
+
 ### Application Entry Points and Composition
 
 Core `app.ts` creates the application, configures infrastructure, and registers feature routes. `server.ts` owns process lifecycle. Framework plugins may implement registration and resource lifecycle without moving business logic into plugins.
@@ -145,6 +173,7 @@ The arrows describe allowed source dependencies, not runtime flow (entry point �
 - Application may depend on domain.
 - Infrastructure implements application contracts and may use domain types for mapping.
 - Presentation consumes application operations and their data contracts.
+- A country module (`infrastructure/countries/<country>/`) implements domain and application contracts. Domain and application never import a country module or `shared/countries/`; only composition files import a country folder.
 - A feature must not import another feature's internal files. Cross-feature access goes through the feature's `composition.ts` or a capability supplied from `src/composition/`. `index.ts` barrels that re-export internals are debt to remove, not a pattern to extend.
 - Feature dependencies must remain acyclic. The feature owning an operation coordinates its dependencies.
 
@@ -154,11 +183,39 @@ Dependency rules apply to types and schemas as well as executable code. Domain a
 
 Export only what other features or application entry points actually need. Do not expose repositories or technical clients through public exports just to bypass a boundary.
 
+## Naming External Parties
+
+Name every external party by the role it plays for the business, never by who it is: `taxAuthority`, `invoicingProvider`, `courier`, `paymentProvider`, `messagingChannel`. This covers government agencies, vendors, providers, platforms, and their codes, catalogs and field names. Reason: the business concept outlives the party; a name in a type, a column or a log field turns a provider change or a second country into a rename across every layer instead of one new adapter.
+
+The external name must not appear in:
+
+- Domain, application and country module identifiers, including ports, outcomes, error codes and messages.
+- Contracts, API schemas, JSON fields and routes.
+- Tables, columns, constraint names, and stored state or reason values.
+- Log event names and log field names, in every layer.
+- UI identifiers and i18n keys.
+- Environment variables that configure a core rule.
+
+It may appear in:
+
+- The infrastructure adapter named after the party, its wire schemas, tests, fakes and fixtures, and its own environment variables. An adapter that serves one country sits under that country (`infrastructure/countries/peru/factpro/`).
+- Composition, where the adapter is chosen.
+- Identifying values: a catalog row, a value of a role-named field (`source: "whatsapp"`, `provider: "factpro"`), and user-facing text from i18n or configuration.
+- Comments and documents that explain a mapping.
+
+A value may say which party it is, never what happened in that party's terms: `provider: "factpro"` identifies; a state or reason such as `sunat_rejected` does not, and is written by role (`tax_authority_rejected`).
+
+A country module (`infrastructure/countries/<country>/`, see "Country Modules") owns that country's rules and legal vocabulary, but names its agencies by role and never holds a provider's codes.
+
+When the core must reason about a provider code, the adapter maps it to a neutral status (`taxAuthorityStatus: "pending" | "accepted" | "voided"`) and the core decides only on that status. The raw code is kept only when display or audit needs it, as opaque data (`taxAuthorityCode`): never branched on outside the adapter and never constrained by value in the database.
+
 ## Shared Code
 
 Use a root-level `shared/`, alongside `apps/`, for types and code shared across applications. Each application's `src/shared/` holds code shared only within that app. Keep code in its owning feature whenever possible; move it to `shared/` only when multiple features or apps use it and it has no business owner. Generic UI primitives belong in `components/ui/`; feature-specific components stay in feature presentation.
 
 In both `apps/core` and `apps/mobile`, shared authentication infrastructure and client setup belong in `src/shared/infrastructure/`. Core keeps Better Auth and Prisma there; mobile keeps its auth client, secure storage setup, and shared HTTP transport there. Feature-specific adapters remain in `features/<feature>/infrastructure/`. The `User` entity belongs in its own `features/users/` module.
+
+Country data used by several features or by both apps lives in `shared/countries/<country>/`, behind a general interface in `shared/` and selected in `shared/countries/index.ts` (see "Country Modules"). A general `shared/` module or contract carries no country name.
 
 Do not use shared folders as a destination for unclassified code. Result types live in the root `shared/result.ts`; both apps import them with `import type { Result } from "@shared/result"`. Shared types use `import type` and must not depend on an application's framework or persistence models. Neither app imports the other's source. Feature entities remain in their owning feature.
 

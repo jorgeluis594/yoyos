@@ -5,7 +5,7 @@ import { asSeller, cleanupCompanies, contextOf, newCompany as createCompany, new
 import { startFakeFactpro } from "@core/src/features/invoicing/infrastructure/factpro/fake-factpro-server";
 import type { ActionFunctionArgs } from "react-router";
 
-// The wiring reads the invoicing environment once, when it loads: point it at the fake Factpro first.
+// The wiring reads the invoicing environment once, when it loads: point it at the fake the provider first.
 const fake = await startFakeFactpro();
 process.env.FACTPRO_API_URL = fake.url;
 const { action: receiptAction } = await import("@core/app/routes/order-receipt");
@@ -41,10 +41,10 @@ const orderLock = async (orderId: string) => (await admin.query(`SELECT "receipt
 const consultas = () => fake.requests.filter((request) => request.path === "/api/v2/consulta");
 const keyOf = (request: { body: unknown }) => { const { serie, numero } = request.body as { serie: string; numero: number }; return `${serie}-${numero}`; };
 
-/** Puts an issued receipt back in the state a crash after Factpro's answer leaves: `unconfirmed` and due, with no provider record and no XML. */
+/** Puts an issued receipt back in the state a crash after the provider's answer leaves: `unconfirmed` and due, with no provider record and no XML. */
 async function makeUnconfirmed(id: string, orderId: string, status: "unconfirmed" | "pending" = "unconfirmed") {
   await admin.query(`DELETE FROM "ElectronicReceiptXml" WHERE "receiptId" = $1`, [id]);
-  await admin.query(`UPDATE "ElectronicReceipt" SET status = $2, "issuedAt" = NULL, provider = NULL, "sunatCode" = NULL, "sunatDescription" = NULL, "xmlStoredAt" = NULL, "amountsCheck" = NULL,
+  await admin.query(`UPDATE "ElectronicReceipt" SET status = $2, "issuedAt" = NULL, provider = NULL, "taxAuthorityStatus" = NULL, "taxAuthorityCode" = NULL, "taxAuthorityDescription" = NULL, "xmlStoredAt" = NULL, "amountsCheck" = NULL,
     "unconfirmedAt" = ${status === "unconfirmed" ? `now() - interval '10 minutes'` : "NULL"}, "requestedAt" = now() - interval '${status === "pending" ? "61 seconds" : "20 minutes"}', "nextCheckAt" = now() - interval '1 second' WHERE id = $1`, [id, status]);
   await admin.query(`UPDATE "Order" SET "receiptLock" = $2 WHERE id = $1`, [orderId, { receiptId: id, status: "in_doubt" }]);
 }
@@ -65,7 +65,7 @@ test("the scheduled check turns a stuck pending receipt unconfirmed and resolves
   expect(await orderLock(orderId)).toEqual({ receiptId: id, status: "issued" });
 });
 
-test("a pending receipt Factpro does not answer for becomes unconfirmed and keeps its order frozen", async () => {
+test("a pending receipt the provider does not answer for becomes unconfirmed and keeps its order frozen", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company);
   const id = await issue(company, orderId);
@@ -114,14 +114,14 @@ test("a receipt whose XML copy exists without xmlStoredAt is fetched once per du
   expect(xmlRequests()).toHaveLength(1);
 });
 
-test("an issued factura that SUNAT rejects in a later check releases the order", async () => {
+test("an issued factura that the tax authority rejects in a later check releases the order", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company);
   const id = await issue(company, orderId);
   await admin.query(`UPDATE "ElectronicReceipt" SET "nextCheckAt" = now() - interval '1 second' WHERE id = $1`, [id]);
   fake.script.consulta = () => ({ kind: "success", tipoEstado: "09", descripcionEstado: "RECHAZADO" });
   await run();
-  expect(await row(id)).toMatchObject({ status: "rejected", rejectionReason: "sunat_rejected", nextCheckAt: null });
+  expect(await row(id)).toMatchObject({ status: "rejected", rejectionReason: "tax_authority_rejected", nextCheckAt: null });
   expect(await orderLock(orderId)).toBeNull();
 });
 
@@ -202,7 +202,7 @@ test("a company whose receipts are checked last in one run goes first in a later
   const idA = await issue(a, orderA);
   const idB = await issue(b, orderB);
   const due = async () => { for (const [id, orderId] of [[idA, orderA], [idB, orderB]] as const) await makeUnconfirmed(id, orderId); };
-  // Both documents exist in Factpro (registered by the issues above); only the order of the lookups is under test.
+  // Both documents exist in the provider (registered by the issues above); only the order of the lookups is under test.
   const orderOf = async (sequence: number) => { fake.requests.length = 0; await due(); await run({ passSequence: () => sequence }); return consultas().map(keyOf); };
   const zero = await orderOf(0);
   const one = await orderOf(1);

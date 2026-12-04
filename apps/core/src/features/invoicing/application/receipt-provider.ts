@@ -3,7 +3,7 @@ import type { ReceiptDocument, ReceiptNumber, Series } from "@core/src/features/
 import type { FileUnavailable, LookupOutcome, ProviderFileOptions, ReadableFile, SendOutcome, XmlFetchFailed } from "@core/src/features/invoicing/application/provider-outcomes";
 
 /**
- * What the use cases need from the electronic-receipt provider (Factpro). Every adapter (API v2, API v3) implements it:
+ * What the use cases need from the electronic-receipt provider (the provider). Every adapter (API v2, API v3) implements it:
  * none of the four operations throws, and the clear token never leaves the adapter. Outcomes are in `provider-outcomes.ts`.
  */
 export type ReceiptProvider = Readonly<{

@@ -6,7 +6,7 @@ import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { ReceiptId, ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
 
 const row = (status: ReceiptCardRow["status"]): ReceiptCardRow => ({ id: "r1" as ReceiptId, documentType: "boleta", series: "B001" as Series, number: 124 as ReceiptNumber, status,
-  requestedAt: new Date(), issuedAt: status === "issued" ? new Date() : null, totals: { taxable: money(75.42), igv: money(13.58), total: money(89) }, sunat: null, nextCheckAt: null,
+  requestedAt: new Date(), issuedAt: status === "issued" ? new Date() : null, totals: { taxable: money(75.42), igv: money(13.58), total: money(89) }, taxAuthority: null, nextCheckAt: null,
   rejection: status === "rejected" ? { reason: "provider_rejected", providerMessage: null } : null, buyer: { kind: "anonymous" } });
 function setup(latest: ReceiptCardRow | null, order = paidOrder(), hasProfile = true) {
   const calls: string[] = [];

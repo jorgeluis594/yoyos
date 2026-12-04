@@ -4,13 +4,12 @@ import type { ReceiptProvider } from "@core/src/features/invoicing/application/r
 import { createProviderFiles } from "@core/src/features/invoicing/infrastructure/factpro/factpro-files";
 import { transportOf, type FactproGatewayConfig } from "@core/src/features/invoicing/infrastructure/factpro/factpro-gateway";
 import { factproV2BodyOf } from "@core/src/features/invoicing/infrastructure/factpro-v2/factpro-v2-payload";
-import { classifyV2Lookup, classifyV2Send, lookupStateOf, providerRecordOf, sunatStateOfResponse } from "@core/src/features/invoicing/infrastructure/factpro-v2/factpro-v2-response";
+import { classifyV2Lookup, classifyV2Send, lookupStateOf, providerRecordOf, taxAuthorityStateOfResponse } from "@core/src/features/invoicing/infrastructure/factpro-v2/factpro-v2-response";
 
 /** `now` also dates `hora_de_emision`. `probeTimeoutMs` is unused: v2 has no token check (A-v2-6). */
 export type FactproV2ProviderConfig = FactproGatewayConfig;
 
 /** The code Factpro answered, for the log (never the body). */
-const unknownCodeOf = (response: unknown): string | number => typeof response === "object" && response !== null && "code" in response && (typeof response.code === "string" || typeof response.code === "number") ? response.code : "";
 
 /** SUNAT series start with B (boleta, `03`) or F (factura, `01`): the domain's `parseSeries` guarantees it. */
 const documentTypeOf = (series: Series) => series.startsWith("F") ? "01" : "03";
@@ -40,13 +39,13 @@ export function createFactproV2Provider(config: FactproV2ProviderConfig): Receip
     switch (classified.outcome) {
       case "issued": {
         const provider = providerRecordOf(classified.answer, origin, `${document.series}-${document.number}`);
-        const state = sunatStateOfResponse(classified.answer.response);
-        if (state.kind === "rejected") return { outcome: "rejected", reason: "sunat_rejected", providerMessage: state.description || null, provider, providerStatusCode };
+        const state = taxAuthorityStateOfResponse(classified.answer.response);
+        if (state.kind === "rejected") return { outcome: "rejected", reason: "tax_authority_rejected", providerMessage: state.description || null, provider, providerStatusCode };
         if (state.kind === "unknown") {
-          config.log.warn({ event: "electronic_receipt_sunat_unknown_state", companyId, receiptId: null, sunatCode: String(unknownCodeOf(classified.answer.response)) }, "electronic_receipt_sunat_unknown_state");
-          return { outcome: "issued", provider, sunat: { kind: "pending", code: "19", description: "" }, providerDurationMs };
+          config.log.warn({ event: "electronic_receipt_tax_authority_unknown_state", companyId, receiptId: null, taxAuthorityCode: state.code }, "electronic_receipt_tax_authority_unknown_state");
+          return { outcome: "issued", provider, taxAuthority: state.fallback, providerDurationMs };
         }
-        return { outcome: "issued", provider, sunat: state.answer, providerDurationMs };
+        return { outcome: "issued", provider, taxAuthority: state.answer, providerDurationMs };
       }
       case "rejected": return { outcome: "rejected", reason: classified.reason, providerMessage: classified.providerMessage, provider: null, providerStatusCode };
       case "token_refused": return { outcome: "token_refused", probe: "status_code" };
@@ -68,8 +67,7 @@ export function createFactproV2Provider(config: FactproV2ProviderConfig): Receip
     const providerStatusCode = transport.kind === "http" ? transport.status : null;
     switch (classified.outcome) {
       case "found": {
-        const { tipoEstado, description } = lookupStateOf(classified.answer);
-        return { outcome: "found", provider: providerRecordOf(classified.answer, origin, `${receipt.series}-${receipt.number}`), tipoEstado, description };
+        return { outcome: "found", provider: providerRecordOf(classified.answer, origin, `${receipt.series}-${receipt.number}`), taxAuthority: lookupStateOf(classified.answer) };
       }
       case "not_found": return { outcome: "not_found" };
       case "unknown":

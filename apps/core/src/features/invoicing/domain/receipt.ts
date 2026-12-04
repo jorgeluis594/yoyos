@@ -12,7 +12,7 @@ export type TaxId = string & { readonly __brand: "TaxId" };
 export type EstablishmentCode = string & { readonly __brand: "EstablishmentCode" };
 
 const seriesPrefix: Readonly<Record<DocumentType, string>> = { boleta: "B", factura: "F" };
-/** SUNAT format: the type's letter followed by three letters or digits. */
+/** the tax authority format: the type's letter followed by three letters or digits. */
 export function parseSeries(documentType: DocumentType, value: string): Result<Series, { code: "INVALID_SERIES"; message: string }> {
   return new RegExp(`^${seriesPrefix[documentType]}[A-Z0-9]{3}$`).test(value) ? ok(value as Series) : err({ code: "INVALID_SERIES", message: "Invalid series" });
 }
@@ -38,19 +38,17 @@ export type ReceiptDocument = Readonly<{
 export type ProviderRecord = Readonly<{ filename: string; hash: string; qr: string; amountInWords: string | null;
   files: Readonly<{ pdf: string | null; xml: string | null; cdr: string | null }> }>;
 
-export type SunatAnswer =
-  | Readonly<{ kind: "pending"; code: "01" | "03" | "19"; description: string }>
-  | Readonly<{ kind: "accepted"; code: "05"; description: string }>
-  | Readonly<{ kind: "voided"; code: "11" | "13"; description: string }>;
+/** What the tax authority last said about an issued receipt. The code and the text are the provider's own, kept only for display and audit: nothing branches on them. */
+export type TaxAuthorityAnswer = Readonly<{ kind: "pending" | "accepted" | "voided"; code: string | null; description: string }>;
 
 export type AmountsCheck = "matches" | "tax_adjusted" | "total_differs";
-export type RejectionReason = "provider_rejected" | "duplicate_number" | "sunat_rejected" | "not_registered";
+export type RejectionReason = "provider_rejected" | "duplicate_number" | "tax_authority_rejected" | "not_registered";
 
 type ReceiptBase = Readonly<{ id: ReceiptId; companyId: CompanyId; orderId: OrderId; documentType: DocumentType; series: Series; number: ReceiptNumber;
   requestedAt: Date; totals: ReceiptTotals; amountsCheck: AmountsCheck | null; nextCheckAt: Date | null }>;
 export type PendingReceipt = ReceiptBase & Readonly<{ status: "pending" }>;
 export type UnconfirmedReceipt = ReceiptBase & Readonly<{ status: "unconfirmed"; unconfirmedAt: Date }>;
-export type IssuedReceipt = ReceiptBase & Readonly<{ status: "issued"; issuedAt: Date; provider: ProviderRecord; sunat: SunatAnswer; xmlStoredAt: Date | null }>;
+export type IssuedReceipt = ReceiptBase & Readonly<{ status: "issued"; issuedAt: Date; provider: ProviderRecord; taxAuthority: TaxAuthorityAnswer; xmlStoredAt: Date | null }>;
 export type RejectedReceipt = ReceiptBase & Readonly<{ status: "rejected"; rejectedAt: Date; reason: RejectionReason; providerMessage: string | null; provider: ProviderRecord | null }>;
 export type Receipt = PendingReceipt | UnconfirmedReceipt | IssuedReceipt | RejectedReceipt;
 
@@ -59,7 +57,7 @@ export type ReceiptTransitionError = Readonly<{ code: "INVALID_TRANSITION"; mess
 /** The next receipt and the order lock to write: `null` releases the order. */
 export type ReceiptTransition = Readonly<{ receipt: Receipt; lock: OrderLockStatus | null }>;
 
-/** documentIdOf("B001", 124) = "B001-124": the id Factpro answers in data.numero and the XML carries in cbc:ID. */
+/** documentIdOf("B001", 124) = "B001-124": the id the provider answers in data.numero and the XML carries in cbc:ID. */
 export function documentIdOf(series: Series, number: ReceiptNumber): string {
   return `${series}-${number}`;
 }
@@ -72,13 +70,13 @@ const hour = 60 * minute;
 export type Cadence = Readonly<{
   pendingRecoveryMs: number;
   unconfirmedFastEveryMs: number; unconfirmedFastForMs: number; unconfirmedSlowEveryMs: number; unconfirmedUntilMs: number;
-  sunatFirstMs: number; sunatEveryMs: number; sunatUntilMs: number;
+  taxAuthorityFirstMs: number; taxAuthorityEveryMs: number; taxAuthorityUntilMs: number;
   xmlFastEveryMs: number; xmlFastForMs: number; xmlSlowEveryMs: number; xmlUntilMs: number;
 }>;
 export const defaultCadence: Cadence = {
   pendingRecoveryMs: minute,
   unconfirmedFastEveryMs: 5 * minute, unconfirmedFastForMs: hour, unconfirmedSlowEveryMs: hour, unconfirmedUntilMs: 24 * hour,
-  sunatFirstMs: 10 * minute, sunatEveryMs: hour, sunatUntilMs: 72 * hour,
+  taxAuthorityFirstMs: 10 * minute, taxAuthorityEveryMs: hour, taxAuthorityUntilMs: 72 * hour,
   xmlFastEveryMs: 5 * minute, xmlFastForMs: hour, xmlSlowEveryMs: hour, xmlUntilMs: 72 * hour,
 };
 
@@ -118,10 +116,10 @@ export function nextCheckAt(receipt: Receipt, now: Date, cadence: Cadence = defa
     case "issued": {
       const xml = receipt.xmlStoredAt === null
         ? retryAt(receipt.issuedAt, now, cadence.xmlFastEveryMs, cadence.xmlFastForMs, cadence.xmlSlowEveryMs, cadence.xmlUntilMs) : null;
-      const first = after(receipt.issuedAt, cadence.sunatFirstMs);
-      const sunatNext = now < first ? first : after(now, cadence.sunatEveryMs);
-      const sunat = receipt.sunat.kind === "pending" && sunatNext.getTime() - receipt.issuedAt.getTime() <= cadence.sunatUntilMs ? sunatNext : null;
-      return earliest([xml, sunat]);
+      const first = after(receipt.issuedAt, cadence.taxAuthorityFirstMs);
+      const taxAuthorityNext = now < first ? first : after(now, cadence.taxAuthorityEveryMs);
+      const taxAuthority = receipt.taxAuthority.kind === "pending" && taxAuthorityNext.getTime() - receipt.issuedAt.getTime() <= cadence.taxAuthorityUntilMs ? taxAuthorityNext : null;
+      return earliest([xml, taxAuthority]);
     }
   }
 }
@@ -151,17 +149,17 @@ function withNextCheck<R extends Receipt>(receipt: R, now: Date, cadence: Cadenc
   return { ...receipt, nextCheckAt: nextCheckAt(receipt, now, cadence) };
 }
 
-/** pending or unconfirmed becomes issued: Factpro answered a success, or a lookup found the document. */
-export function issue(receipt: Receipt, input: Readonly<{ provider: ProviderRecord; sunat: SunatAnswer }>, now: Date, cadence: Cadence = defaultCadence): Result<ReceiptTransition, ReceiptTransitionError> {
+/** pending or unconfirmed becomes issued: the provider answered a success, or a lookup found the document. */
+export function issue(receipt: Receipt, input: Readonly<{ provider: ProviderRecord; taxAuthority: TaxAuthorityAnswer }>, now: Date, cadence: Cadence = defaultCadence): Result<ReceiptTransition, ReceiptTransitionError> {
   if (receipt.status !== "pending" && receipt.status !== "unconfirmed") return invalid(`A ${receipt.status} receipt cannot be issued`);
-  const issued: IssuedReceipt = { ...baseOf(receipt), status: "issued", issuedAt: now, provider: input.provider, sunat: input.sunat, xmlStoredAt: null };
+  const issued: IssuedReceipt = { ...baseOf(receipt), status: "issued", issuedAt: now, provider: input.provider, taxAuthority: input.taxAuthority, xmlStoredAt: null };
   return transition(withNextCheck(issued, now, cadence));
 }
 
-/** pending or unconfirmed becomes rejected, or an issued receipt that SUNAT rejected (`sunat_rejected`, which keeps the provider record). */
+/** pending or unconfirmed becomes rejected, or an issued receipt that the tax authority rejected (`tax_authority_rejected`, which keeps the provider record). */
 export function reject(receipt: Receipt, input: Readonly<{ reason: RejectionReason; providerMessage: string | null; provider?: ProviderRecord | null }>, now: Date): Result<ReceiptTransition, ReceiptTransitionError> {
   if (receipt.status === "rejected") return invalid("A rejected receipt accepts no transition");
-  if (receipt.status === "issued" && (input.reason !== "sunat_rejected" || receipt.sunat.kind !== "pending")) return invalid("Only an issued receipt with SUNAT pending can be rejected by SUNAT");
+  if (receipt.status === "issued" && (input.reason !== "tax_authority_rejected" || receipt.taxAuthority.kind !== "pending")) return invalid("Only an issued receipt with the tax authority pending can be rejected by it");
   const provider = input.provider ?? (receipt.status === "issued" ? receipt.provider : null);
   return transition({ ...baseOf(receipt), status: "rejected", rejectedAt: now, reason: input.reason, providerMessage: input.providerMessage, provider });
 }
@@ -173,10 +171,10 @@ export function markUnconfirmed(receipt: Receipt, now: Date, options: Readonly<{
   return transition(options.numberMismatch === true ? unconfirmed : withNextCheck(unconfirmed, now, cadence));
 }
 
-/** A SUNAT answer on an issued receipt that is not a rejection: it updates the SUNAT line and reschedules. */
-export function applySunatAnswer(receipt: Receipt, sunat: SunatAnswer, now: Date, cadence: Cadence = defaultCadence): Result<ReceiptTransition, ReceiptTransitionError> {
-  if (receipt.status !== "issued") return invalid(`A ${receipt.status} receipt has no SUNAT state`);
-  return transition(withNextCheck({ ...receipt, sunat }, now, cadence));
+/** A tax authority answer on an issued receipt that is not a rejection: it updates its answer and reschedules. */
+export function applyTaxAuthorityAnswer(receipt: Receipt, taxAuthority: TaxAuthorityAnswer, now: Date, cadence: Cadence = defaultCadence): Result<ReceiptTransition, ReceiptTransitionError> {
+  if (receipt.status !== "issued") return invalid(`A ${receipt.status} receipt has no tax authority state`);
+  return transition(withNextCheck({ ...receipt, taxAuthority }, now, cadence));
 }
 
 /** The signed XML was stored: records the reconciled totals and the amounts check. */
@@ -190,7 +188,7 @@ export function rescheduleCheck(receipt: Receipt, now: Date, cadence: Cadence = 
   return withNextCheck(receipt, now, cadence);
 }
 
-/** Ends the automatic checks without changing the state: a lookup that answered another number (A1) leaves the receipt for the seller to review in Factpro. */
+/** Ends the automatic checks without changing the state: a lookup that answered another number (A1) leaves the receipt for the seller to review in the provider. */
 export function stopChecks(receipt: Receipt): Receipt {
   return { ...receipt, nextCheckAt: null };
 }

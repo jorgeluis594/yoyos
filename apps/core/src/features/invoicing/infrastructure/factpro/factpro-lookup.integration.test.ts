@@ -27,7 +27,7 @@ describe("Factpro lookup against the fake server", () => {
   test("looks a document up through /consulta by series and number", async () => {
     await gateway().send("c1", document(125), AbortSignal.timeout(2000));
     const found = await lookup()("c1", key(125), AbortSignal.timeout(2000));
-    expect(found).toMatchObject({ outcome: "found", tipoEstado: "01", provider: { hash: "hash-B001-125" } });
+    expect(found).toMatchObject({ outcome: "found", taxAuthority: { kind: "answer", answer: { kind: "pending", code: "01" } }, provider: { hash: "hash-B001-125" } });
     expect(fake.requests.at(-1)).toMatchObject({ method: "POST", path: "/api/v3/consulta", authorization: `Bearer ${token}`, body: { serie: "B001", numero: 125 } });
   });
   test("a document Factpro does not know is not found", async () => {

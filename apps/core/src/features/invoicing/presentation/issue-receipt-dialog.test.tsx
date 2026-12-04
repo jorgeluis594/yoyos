@@ -21,7 +21,7 @@ const preview = (over: Partial<ReceiptPreviewJson> = {}, total = 89): ReceiptPre
   totals: { taxable: 75.42, igv: 13.58, total }, ...over,
 });
 const attempt = (id: string, status: "issued" | "rejected" = "issued"): ReceiptCardJson => ({ kind: "attempt", blocking: null, canIssueAgain: false,
-  receipt: { id, documentType: "boleta", series: "B001", number: 124, status, issuedAt: "2026-11-30T15:15:00.000Z", buyer: { kind: "anonymous" }, totals: { taxable: 75.42, igv: 13.58, total: 89 }, sunat: null, rejection: null, checksStopped: false } });
+  receipt: { id, documentType: "boleta", series: "B001", number: 124, status, issuedAt: "2026-11-30T15:15:00.000Z", buyer: { kind: "anonymous" }, totals: { taxable: 75.42, igv: 13.58, total: 89 }, taxAuthority: null, rejection: null, checksStopped: false } });
 
 function fakeApi(over: Partial<ReceiptApi> = {}): ReceiptApi {
   return {

@@ -21,8 +21,11 @@ const marked = markUnconfirmed(pending(), t0);
 if (!marked.success) throw new Error("fixture");
 const unconfirmedAt = (now: Date): Receipt => ({ ...marked.data.receipt, unconfirmedAt: now, nextCheckAt: now } as Receipt);
 const issuedReceipt = (overrides: Partial<IssuedReceipt> = {}): IssuedReceipt =>
-  ({ ...base, status: "issued", issuedAt: t0, provider, sunat: registered, xmlStoredAt: null, nextCheckAt: new Date(t0.getTime() + 10 * minute), ...overrides });
-const found = (tipoEstado: string, description = "ESTADO"): LookupOutcome => ({ outcome: "found", provider, tipoEstado, description });
+  ({ ...base, status: "issued", issuedAt: t0, provider, taxAuthority: registered, xmlStoredAt: null, nextCheckAt: new Date(t0.getTime() + 10 * minute), ...overrides });
+const found = (kind: "pending" | "accepted" | "voided" | "rejected" | "unknown", description = "ESTADO"): LookupOutcome => ({ outcome: "found", provider, taxAuthority:
+  kind === "rejected" ? { kind, description }
+    : kind === "unknown" ? { kind, code: "77", fallback: { kind: "pending", code: "19", description } }
+      : { kind: "answer", answer: { kind, code: "C", description } } });
 
 const lockOf = (receipt: Receipt): ReceiptLock | null => { const lock = lockFor(receipt); return lock ? { receiptId: receipt.id, status: lock.status } : null; };
 
@@ -96,20 +99,30 @@ describe("checkReceipt", () => {
     expect(world.calls).not.toContain("lookup");
     expect(world.state).toMatchObject({ claimed: false, nextCheckAt: new Date(t0.getTime() + minute) });
   });
-  test("an unconfirmed receipt found in Factpro becomes issued", async () => {
-    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("01", "REGISTRADO") });
+  test("an unconfirmed receipt found by the provider becomes issued", async () => {
+    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("pending", "REGISTRADO") });
     const result = await run(world);
     expect(result).toMatchObject({ success: true, data: { kind: "resolved", receipt: { status: "issued" } } });
     expect(world.state.lock).toEqual({ receiptId: base.id, status: "issued" });
     expect(world.calls).toEqual(expect.arrayContaining(["lockOrder:wait", "save:issued", "setLock:issued"]));
     expect(events(world)).toContain("electronic_receipt_issued");
   });
-  test("an unconfirmed receipt found with SUNAT rejection becomes rejected and releases the order", async () => {
-    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("09", "RECHAZADO") });
-    expect(await run(world)).toMatchObject({ success: true, data: { receipt: { status: "rejected", reason: "sunat_rejected", providerMessage: "RECHAZADO" } } });
+  test("an unconfirmed receipt found rejected by the tax authority becomes rejected and releases the order", async () => {
+    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("rejected", "RECHAZADO") });
+    expect(await run(world)).toMatchObject({ success: true, data: { receipt: { status: "rejected", reason: "tax_authority_rejected", providerMessage: "RECHAZADO" } } });
     expect(world.state.lock).toBeNull();
     expect(world.calls).toContain("setLock:null");
     expect(events(world)).toContain("electronic_receipt_rejected");
+  });
+  test("an unknown state issues an unconfirmed receipt as pending with the fallback answer and logs the code", async () => {
+    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("unknown", "RARO") });
+    expect(await run(world)).toMatchObject({ success: true, data: { receipt: { status: "issued", taxAuthority: { kind: "pending", code: "19", description: "RARO" } } } });
+    expect(world.logs).toContainEqual(expect.objectContaining({ level: "warn", event: "electronic_receipt_tax_authority_unknown_state", fields: expect.objectContaining({ taxAuthorityCode: "77" }) }));
+  });
+  test("an unknown state leaves an issued receipt's answer unchanged", async () => {
+    const world = createWorld({ receipt: issuedReceipt({ xmlStoredAt: t0 }), lookup: found("unknown") });
+    expect(await run(world)).toMatchObject({ success: false, error: { code: "CHECK_INCONCLUSIVE" } });
+    expect(world.state.receipt).toMatchObject({ status: "issued", taxAuthority: registered });
   });
   test("an unconfirmed receipt not found within the grace stays unconfirmed", async () => {
     const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: { outcome: "not_found" }, now: new Date(t0.getTime() + 9 * minute) });
@@ -127,7 +140,7 @@ describe("checkReceipt", () => {
     expect(code(await run(world))).toBe("CHECK_INCONCLUSIVE");
     expect(world.state.receipt.status).toBe("unconfirmed");
   });
-  test("an unreachable Factpro answers CHECK_INCONCLUSIVE and keeps the state", async () => {
+  test("an unreachable the provider answers CHECK_INCONCLUSIVE and keeps the state", async () => {
     const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: { outcome: "unknown", stage: "deadline", providerStatusCode: null } });
     expect(code(await run(world))).toBe("CHECK_INCONCLUSIVE");
     expect(world.state).toMatchObject({ receipt: { status: "unconfirmed", nextCheckAt: new Date(world.clock.now.getTime() + 5 * minute) }, claimed: false, lock: { receiptId: base.id, status: "in_doubt" } });
@@ -152,7 +165,7 @@ describe("checkReceipt", () => {
     expect(world.state.receipt).toMatchObject({ status: "unconfirmed", nextCheckAt: null });
     expect(events(world)).toContain("electronic_receipt_checks_stopped");
   });
-  test("Comprobar ahora on a receipt another check holds answers CHECK_IN_PROGRESS without calling Factpro", async () => {
+  test("Comprobar ahora on a receipt another check holds answers CHECK_IN_PROGRESS without calling the provider", async () => {
     const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), claimedElsewhere: true });
     expect(code(await run(world))).toBe("CHECK_IN_PROGRESS");
     expect(world.calls).not.toContain("lookup");
@@ -163,7 +176,7 @@ describe("checkReceipt", () => {
     expect(code(await run(world, { ...manual(world), access: { ...access, country: "CO" } } as CheckReceiptInput))).toBe("INVOICING_UNAVAILABLE");
   });
   test("a scheduled check skips an order a seller holds and retries a minute later", async () => {
-    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("01"), seller: "holds" });
+    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("pending"), seller: "holds" });
     const result = await run(world, scheduled(world.state.receipt));
     expect(result).toMatchObject({ success: true, data: { kind: "deferred" } });
     expect(world.state).toMatchObject({ receipt: { status: "unconfirmed" }, nextCheckAt: new Date(world.clock.now.getTime() + minute), claimed: false });
@@ -171,59 +184,59 @@ describe("checkReceipt", () => {
     expect(world.calls).not.toContain("save:issued");
     expect(events(world)).toContain("electronic_receipt_check_deferred");
   });
-  test("records SUNAT acceptance on an issued receipt and stops checking once the XML is stored", async () => {
-    const world = createWorld({ receipt: issuedReceipt({ xmlStoredAt: new Date(t0.getTime() + 5000), amountsCheck: "matches" }), lookup: found("05", "ACEPTADO") });
-    expect(await run(world)).toMatchObject({ success: true, data: { receipt: { sunat: { kind: "accepted" }, nextCheckAt: null } } });
-    expect(world.state.receipt).toMatchObject({ sunat: { kind: "accepted" }, nextCheckAt: null });
+  test("records the tax authority acceptance on an issued receipt and stops checking once the XML is stored", async () => {
+    const world = createWorld({ receipt: issuedReceipt({ xmlStoredAt: new Date(t0.getTime() + 5000), amountsCheck: "matches" }), lookup: found("accepted", "ACEPTADO") });
+    expect(await run(world)).toMatchObject({ success: true, data: { receipt: { taxAuthority: { kind: "accepted" }, nextCheckAt: null } } });
+    expect(world.state.receipt).toMatchObject({ taxAuthority: { kind: "accepted" }, nextCheckAt: null });
   });
-  test("a SUNAT check that keeps the order lock does not lock the order", async () => {
-    const world = createWorld({ receipt: issuedReceipt({ xmlStoredAt: t0 }), lookup: found("05", "ACEPTADO") });
+  test("a the tax authority check that keeps the order lock does not lock the order", async () => {
+    const world = createWorld({ receipt: issuedReceipt({ xmlStoredAt: t0 }), lookup: found("accepted", "ACEPTADO") });
     await run(world, scheduled(world.state.receipt));
     expect(world.calls.filter((call) => call.startsWith("lockOrder") || call.startsWith("setLock"))).toEqual([]);
   });
-  test("an issued receipt that SUNAT rejects becomes rejected and releases the order", async () => {
-    const world = createWorld({ receipt: issuedReceipt({ xmlStoredAt: t0 }), lookup: found("09", "RECHAZADO POR SUNAT") });
-    expect(await run(world)).toMatchObject({ success: true, data: { receipt: { status: "rejected", reason: "sunat_rejected", providerMessage: "RECHAZADO POR SUNAT" } } });
+  test("an issued receipt that the tax authority rejects becomes rejected and releases the order", async () => {
+    const world = createWorld({ receipt: issuedReceipt({ xmlStoredAt: t0 }), lookup: found("rejected", "RECHAZADO POR SUNAT") });
+    expect(await run(world)).toMatchObject({ success: true, data: { receipt: { status: "rejected", reason: "tax_authority_rejected", providerMessage: "RECHAZADO POR SUNAT" } } });
     expect(world.state.lock).toBeNull();
   });
-  test("a receipt voided in Factpro stays issued and stops its SUNAT checks", async () => {
-    const world = createWorld({ receipt: issuedReceipt({ xmlStoredAt: t0 }), lookup: found("11", "ANULADO") });
+  test("a receipt voided by the tax authority stays issued and stops its checks", async () => {
+    const world = createWorld({ receipt: issuedReceipt({ xmlStoredAt: t0 }), lookup: found("voided", "ANULADO") });
     await run(world);
-    expect(world.state.receipt).toMatchObject({ status: "issued", sunat: { kind: "voided" }, nextCheckAt: null });
+    expect(world.state.receipt).toMatchObject({ status: "issued", taxAuthority: { kind: "voided" }, nextCheckAt: null });
   });
   test("an issued receipt without XML stores it on the next check", async () => {
-    const world = createWorld({ receipt: issuedReceipt({ sunat: { kind: "accepted", code: "05", description: "OK" } }) });
+    const world = createWorld({ receipt: issuedReceipt({ taxAuthority: { kind: "accepted", code: "05", description: "OK" } }) });
     expect(await run(world, scheduled(world.state.receipt))).toMatchObject({ success: true, data: { receipt: { xmlStoredAt: world.clock.now } } });
     expect(world.calls).not.toContain("lookup");
     expect(world.state.claimed).toBe(false);
   });
   test("an XML that still cannot be fetched is rescheduled and releases the claim", async () => {
-    const world = createWorld({ receipt: issuedReceipt({ sunat: { kind: "accepted", code: "05", description: "OK" } }), xml: "fail" });
+    const world = createWorld({ receipt: issuedReceipt({ taxAuthority: { kind: "accepted", code: "05", description: "OK" } }), xml: "fail" });
     expect(await run(world, scheduled(world.state.receipt))).toMatchObject({ success: true });
     expect(world.state).toMatchObject({ claimed: false, nextCheckAt: new Date(world.clock.now.getTime() + 5 * minute) });
   });
   test("an issued receipt whose XML was never fetched logs the stop with xmlStored false after 3 days", async () => {
-    const receipt = issuedReceipt({ sunat: { kind: "accepted", code: "05", description: "OK" }, nextCheckAt: new Date(t0.getTime() + 71 * 60 * minute) });
+    const receipt = issuedReceipt({ taxAuthority: { kind: "accepted", code: "05", description: "OK" }, nextCheckAt: new Date(t0.getTime() + 71 * 60 * minute) });
     const world = createWorld({ receipt, xml: "fail", now: new Date(t0.getTime() + 72 * 60 * minute) });
     await run(world, scheduled(receipt));
     expect(world.state.receipt.nextCheckAt).toBeNull();
     expect(world.logs).toContainEqual(expect.objectContaining({ event: "electronic_receipt_checks_stopped", fields: expect.objectContaining({ xmlStored: false, status: "issued" }) }));
   });
   test("a receipt resolved from unconfirmed to issued gets its XML in the same check", async () => {
-    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("01", "REGISTRADO") });
+    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("pending", "REGISTRADO") });
     expect(await run(world)).toMatchObject({ success: true, data: { receipt: { status: "issued", xmlStoredAt: world.clock.now } } });
     expect(world.calls.indexOf("xml")).toBeGreaterThan(world.calls.indexOf("save:issued"));
   });
   test("a concurrent issue answer that already resolved the receipt makes the check return it unchanged", async () => {
-    const world = createWorld({ receipt: pending({ nextCheckAt: new Date(t0.getTime() + minute) }), now: new Date(t0.getTime() + 61_000), lookup: found("01") });
+    const world = createWorld({ receipt: pending({ nextCheckAt: new Date(t0.getTime() + minute) }), now: new Date(t0.getTime() + 61_000), lookup: found("pending") });
     const claimed = world.state.receipt;
-    world.script.lookupHook = () => { world.state.receipt = issuedReceipt({ xmlStoredAt: t0, sunat: { kind: "accepted", code: "05", description: "OK" } }); };
+    world.script.lookupHook = () => { world.state.receipt = issuedReceipt({ xmlStoredAt: t0, taxAuthority: { kind: "accepted", code: "05", description: "OK" } }); };
     const result = await run(world, scheduled(claimed));
     expect(result).toMatchObject({ success: true, data: { kind: "unchanged", receipt: { status: "issued" } } });
     expect(world.calls).not.toContain("xml");
   });
   test("a failed result save is a persistence error and keeps the claim until its lease ends", async () => {
-    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("01") });
+    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("pending") });
     world.deps = { ...world.deps, saveCheckResult: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "down" }) } as never;
     const result = await checkReceipt(manual(world), new AbortController().signal, world.deps);
     expect(code(result)).toBe("PERSISTENCE_UNAVAILABLE");
@@ -233,7 +246,7 @@ describe("checkReceipt", () => {
     expect(world.state.claimed).toBe(true);
   });
   test("a scheduled check whose result is not saved keeps its claim", async () => {
-    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("01") });
+    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("pending") });
     world.deps = { ...world.deps, transaction: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "lock timeout" }) } as never;
     const result = await checkReceipt(scheduled(world.state.receipt), new AbortController().signal, world.deps);
     expect(code(result)).toBe("PERSISTENCE_UNAVAILABLE");
@@ -241,7 +254,7 @@ describe("checkReceipt", () => {
     expect(world.calls.filter((call) => call === "lookup")).toHaveLength(1);
   });
   test("a lookup that leaves the receipt issued without XML keeps the claim until the XML step ends", async () => {
-    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("01") });
+    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("pending") });
     world.state.claimed = true;
     await run(world);
     expect(world.state.claimedAtXml).toBe(true);

@@ -27,7 +27,7 @@ export async function loader({ context, params }: LoaderFunctionArgs) {
   return Response.json(toReceiptCardJson(card.data), { headers: noStore });
 }
 
-/** `preview` shows the document; `issue` sends it to Factpro and answers the attempt's card. */
+/** `preview` shows the document; `issue` sends it to the provider and answers the attempt's card. */
 export async function action({ context, params, request }: ActionFunctionArgs) {
   if (!params.orderId || !isOrderId(params.orderId)) return notFound();
   const parsed = receiptActionSchema.safeParse(await request.json().catch(() => null));

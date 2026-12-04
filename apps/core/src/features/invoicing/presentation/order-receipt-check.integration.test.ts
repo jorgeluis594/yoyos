@@ -5,7 +5,7 @@ import { asSeller, cleanupCompanies, contextOf, newCompany, newOrder, sentinel, 
 import { startFakeFactpro } from "@core/src/features/invoicing/infrastructure/factpro/fake-factpro-server";
 import type { ActionFunctionArgs } from "react-router";
 
-// The routes read the invoicing environment once, when they load: point it at the fake Factpro first.
+// The routes read the invoicing environment once, when they load: point it at the fake the provider first.
 const fake = await startFakeFactpro();
 process.env.FACTPRO_API_URL = fake.url;
 process.env.INVOICING_SEND_TIMEOUT_MS = "700";
@@ -15,7 +15,7 @@ const { action: checkAction } = await import("@core/app/routes/order-receipt-che
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
 if (!adminUrl) throw new Error("Route tests require administrative test credentials");
 const admin = new pg.Client({ connectionString: adminUrl });
-type Body = { error: { code: string }; kind: string; receipt: { status: string; number: number; series: string; rejection: { reason: string } | null; sunat: { kind: string } | null; checksStopped: boolean }; canIssueAgain: boolean };
+type Body = { error: { code: string }; kind: string; receipt: { status: string; number: number; series: string; rejection: { reason: string } | null; taxAuthority: { kind: string } | null; checksStopped: boolean }; canIssueAgain: boolean };
 const request = (path: string, body: unknown) => new Request(`http://localhost${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const post = (company: Company, orderId: string, body: unknown) => asSeller(company, () => receiptAction({ context: contextOf(company), params: { orderId }, request: request(`/orders/${orderId}/receipt`, body) } as unknown as ActionFunctionArgs));
 const check = (company: Company, orderId: string, body: unknown) => asSeller(company, () => checkAction({ context: contextOf(company), params: { orderId }, request: request(`/orders/${orderId}/receipt/check`, body) } as unknown as ActionFunctionArgs));
@@ -29,7 +29,7 @@ async function issue(company: Company, orderId: string, overrides: Record<string
 const checked = async (company: Company, orderId: string, receiptId: string) => { const response = await check(company, orderId, { receiptId }) as Response; return { status: response.status, body: await response.json() as Body }; };
 const row = async (receiptId: string) => (await admin.query(`SELECT * FROM "ElectronicReceipt" WHERE id = $1`, [receiptId])).rows[0];
 const orderLock = async (orderId: string) => (await admin.query(`SELECT "receiptLock" FROM "Order" WHERE id = $1`, [orderId])).rows[0].receiptLock;
-/** The answer Factpro registered but never delivered: the document exists in the fake, the issue timed out. */
+/** The answer the provider registered but never delivered: the document exists in the fake, the issue timed out. */
 const registerLost = () => { const sent = fake.requests.filter((request) => request.path === "/api/v2/documentos").at(-1)!.body as { serie: string; numero: number; items: never[]; condicion_de_pago: never[] };
   fake.documents.set(`${sent.serie}-${sent.numero}`, sent as never); };
 
@@ -37,7 +37,7 @@ beforeAll(async () => { await admin.connect(); });
 beforeEach(() => { fake.reset(); fake.script.token = sentinel; });
 afterAll(async () => { await cleanupCompanies(); await admin.end(); await fake.close(); });
 
-test("a lost Factpro answer leaves the receipt unconfirmed and Comprobar ahora finds it issued with its XML", async () => {
+test("a lost the provider answer leaves the receipt unconfirmed and Comprobar ahora finds it issued with its XML", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company);
   fake.script.documentos = () => ({ kind: "hang" });
@@ -45,7 +45,7 @@ test("a lost Factpro answer leaves the receipt unconfirmed and Comprobar ahora f
   expect(lost.body.receipt).toMatchObject({ status: "unconfirmed", number: 124 });
   registerLost();
   const result = await checked(company, orderId, lost.receiptId);
-  expect(result).toMatchObject({ status: 200, body: { kind: "attempt", receipt: { status: "issued", number: 124, sunat: { kind: "pending" } } } });
+  expect(result).toMatchObject({ status: 200, body: { kind: "attempt", receipt: { status: "issued", number: 124, taxAuthority: { kind: "pending" } } } });
   const stored = await row(lost.receiptId);
   expect(stored).toMatchObject({ status: "issued", checkClaimedUntil: null });
   expect(stored.provider.files.xml).toContain("B001-124.xml");
@@ -56,7 +56,7 @@ test("a lost Factpro answer leaves the receipt unconfirmed and Comprobar ahora f
   expect(fake.requests.filter((request) => request.path === "/api/v2/consulta")).toHaveLength(1);
 });
 
-test("Comprobar ahora that cannot reach Factpro keeps the receipt unconfirmed", async () => {
+test("Comprobar ahora that cannot reach the provider keeps the receipt unconfirmed", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company);
   fake.script.documentos = () => ({ kind: "hang" });
@@ -70,7 +70,7 @@ test("Comprobar ahora that cannot reach Factpro keeps the receipt unconfirmed", 
   expect(await orderLock(orderId)).toMatchObject({ status: "in_doubt" });
 });
 
-test("SUNAT rejecting an issued factura releases the order and allows issuing F001-2", async () => {
+test("the tax authority rejecting an issued factura releases the order and allows issuing F001-2", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company);
   const buyer = { taxId: "20100070970", legalName: "Cliente SAC", address: "" };
@@ -78,7 +78,7 @@ test("SUNAT rejecting an issued factura releases the order and allows issuing F0
   expect(first.body.receipt).toMatchObject({ status: "issued", series: "F001", number: 1 });
   fake.script.consulta = () => ({ kind: "success", tipoEstado: "09", descripcionEstado: "RECHAZADO POR SUNAT" });
   const result = await checked(company, orderId, first.receiptId);
-  expect(result.body).toMatchObject({ receipt: { status: "rejected", rejection: { reason: "sunat_rejected", providerMessage: "RECHAZADO POR SUNAT" } }, canIssueAgain: true });
+  expect(result.body).toMatchObject({ receipt: { status: "rejected", rejection: { reason: "tax_authority_rejected", providerMessage: "RECHAZADO POR SUNAT" } }, canIssueAgain: true });
   expect(await orderLock(orderId)).toBeNull();
   expect((await row(first.receiptId)).issuedAt).not.toBeNull();
   fake.script.consulta = () => null;

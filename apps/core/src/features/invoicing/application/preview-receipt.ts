@@ -22,7 +22,7 @@ export type PreviewReceiptDeps = Readonly<{
   clock: () => Date;
 }>;
 
-/** Shows the seller the document Yoyos would issue. It says nothing about reconciliation: the split is SUNAT's rule applied to the order. */
+/** Shows the seller the document Yoyos would issue. It says nothing about reconciliation: the split is the tax authority's rule applied to the order. */
 export async function previewReceipt(input: PreviewReceiptInput, access: SellerAccess, deps: PreviewReceiptDeps): Promise<Result<ReceiptPreview, PreviewReceiptError>> {
   const rules = deps.countryOf(access.country);
   if (!rules) return err(invoicingUnavailable());
