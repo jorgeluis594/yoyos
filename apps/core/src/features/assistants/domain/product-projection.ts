@@ -14,9 +14,9 @@ export type ProjectableActive =
   | Readonly<{ kind: "some"; minSalePrice: Money; hasDifferentPrices: boolean; totalStock: number; soldOut: number; low: number;
       onlyLevel: ProjectableLevel | null; sku: ProjectableSku }>;
 export type ProjectableVariantLine = Readonly<{ values: readonly string[]; sku: string | null; salePrice: Money; stock: number; level: ProjectableLevel }>;
-export type ProjectableProductSummary = Readonly<{ id: string; name: string; hidden: boolean; variantCount: number; inactiveCount: number;
+export type ProjectableProductSummary = Readonly<{ id: string; name: string; hidden: boolean; variantCount: number; inactiveCount: number; categories: readonly string[];
   active: ProjectableActive; customerLink: string | null; matching: Readonly<{ variants: readonly ProjectableVariantLine[]; total: number }> | null }>;
-export type ProjectableProduct = Readonly<{ id: string; name: string; hidden: boolean; description: string | null;
+export type ProjectableProduct = Readonly<{ id: string; name: string; hidden: boolean; description: string | null; categories: readonly string[];
   options: readonly Readonly<{ name: string; values: readonly string[] }>[]; active: ProjectableActive; customerLink: string | null;
   variants: readonly (ProjectableVariantLine & Readonly<{ purchasePrice: Money | null; isActive: boolean; searched: boolean }>)[] }>;
 export type ProjectableStorefront = Readonly<{ currency: Currency; catalog:
@@ -28,11 +28,13 @@ export type ProjectableValueRejection =
   | Readonly<{ kind: "value_in_other_option"; written: string; option: string; vocabulary: ProjectableVocabulary }>
   | Readonly<{ kind: "unknown_option"; option: string; vocabulary: ProjectableVocabulary }>;
 
+export type ProjectableCategory = Readonly<{ name: string; productCount: number; catalogCount: number }>;
+
 export type ProductProjectionContext = Readonly<{ display: Display; appLink: (productId: string) => string }>;
 
 /** What the agent asked for, as plain data; only the filters that narrow a search are described in an empty answer. */
 export type AppliedFilters = Readonly<{
-  text?: string; values?: readonly string[]; priceFromCents?: number; priceToCents?: number; stock?: "in_stock" | "low" | "sold_out"; inCatalog?: boolean;
+  text?: string; category?: string; values?: readonly string[]; priceFromCents?: number; priceToCents?: number; stock?: "in_stock" | "low" | "sold_out"; inCatalog?: boolean;
 }>;
 
 type Level = "Agotado" | "Stock bajo";
@@ -40,7 +42,7 @@ export type InCatalogLine =
   | "En el catálogo" | "No está en el catálogo: producto oculto" | "No está en el catálogo: producto oculto y sin variantes activas" | "No está en el catálogo: sin variantes activas";
 export type AssistantVariantMatch = Readonly<{ combinacion: string; sku: string; precio: string; stock: number; nivel?: Level }>;
 export type AssistantProductSummary = Readonly<{
-  id: string; nombre: string; sku: string; precio: string; stock?: string; en_catalogo: InCatalogLine; variantes: string; enlace: string; enlace_cliente?: string;
+  id: string; nombre: string; sku: string; precio: string; stock?: string; en_catalogo: InCatalogLine; variantes: string; categorias?: string; enlace: string; enlace_cliente?: string;
   variantes_coincidentes?: readonly AssistantVariantMatch[]; mas_variantes?: string;
 }>;
 export type AssistantProductVariant = Readonly<{
@@ -48,7 +50,7 @@ export type AssistantProductVariant = Readonly<{
 }>;
 export type AssistantProduct = Readonly<{
   catalogo: string; id: string; nombre: string; descripcion?: string; opciones: readonly Readonly<{ nombre: string; valores: readonly string[] }>[];
-  en_catalogo: InCatalogLine; stock?: string; enlace: string; enlace_cliente?: string; variantes: readonly AssistantProductVariant[];
+  en_catalogo: InCatalogLine; stock?: string; categorias?: string; enlace: string; enlace_cliente?: string; variantes: readonly AssistantProductVariant[];
 }>;
 
 /** SKUs of a search item are shortened to this length; Ver producto shows them whole. */
@@ -60,6 +62,8 @@ const noSku = "Sin SKU";
 const noPurchasePrice = "Sin precio de compra";
 const noOptions = "Sin opciones";
 
+/** The category the agent wrote, with its first letter in capitals as the store writes category names. */
+const capitalized = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
@@ -105,6 +109,9 @@ const levelLabel = (level: ProjectableLevel): Level | undefined => level === "so
 const withLevel = (level: ProjectableLevel) => { const label = levelLabel(level); return label ? { nivel: label } : {}; };
 const customerLinkField = (link: string | null) => link === null ? {} : { enlace_cliente: link };
 
+/** «Categorías: Polos, Liquidación» in the product's order; `undefined` without categories. */
+const categoriesField = (categories: readonly string[]) => categories.length === 0 ? {} : { categorias: `Categorías: ${categories.join(", ")}` };
+
 const variantCountLine = (count: number, inactive: number) =>
   `${count} ${plural(count, "variante", "variantes")}${inactive > 0 ? `, ${inactive} ${plural(inactive, "desactivada", "desactivadas")}` : ""}`;
 
@@ -117,7 +124,7 @@ export function toAssistantProductSummary(product: ProjectableProductSummary, co
   return {
     id: product.id, nombre: clip(product.name, maxProductName), sku: skuLabel(product.active.sku, maxSearchSku), precio: priceLabel(product.active, display),
     ...stock === undefined ? {} : { stock }, en_catalogo: inCatalogLine(product), variantes: variantCountLine(product.variantCount, product.inactiveCount),
-    enlace: appLink(product.id), ...customerLinkField(product.customerLink),
+    ...categoriesField(product.categories), enlace: appLink(product.id), ...customerLinkField(product.customerLink),
     ...matching === null ? {} : { variantes_coincidentes: matching.variants.map((variant): AssistantVariantMatch => ({
       combinacion: combinationOf(variant.values), sku: variant.sku === null ? noSku : clip(variant.sku, maxSearchSku), precio: display.money(variant.salePrice),
       stock: variant.stock, ...withLevel(variant.level),
@@ -136,7 +143,7 @@ export function toAssistantProduct(product: ProjectableProduct, storefront: Proj
     catalogo: catalogLine(storefront), id: product.id, nombre: clip(product.name, maxProductName),
     ...description === "" ? {} : { descripcion: characters.length > maxDescription ? `${characters.slice(0, maxDescription).join("")}${descriptionContinues}` : description },
     opciones: product.options.map((option) => ({ nombre: option.name, valores: [...option.values] })),
-    en_catalogo: inCatalogLine(product), ...stock === undefined ? {} : { stock }, enlace: appLink(product.id), ...customerLinkField(product.customerLink),
+    en_catalogo: inCatalogLine(product), ...stock === undefined ? {} : { stock }, ...categoriesField(product.categories), enlace: appLink(product.id), ...customerLinkField(product.customerLink),
     variantes: product.variants.map((variant): AssistantProductVariant => ({
       combinacion: combinationOf(variant.values), sku: variant.sku ?? noSku, precio: display.money(variant.salePrice),
       precio_compra: variant.purchasePrice === null ? noPurchasePrice : display.money(variant.purchasePrice), stock: variant.stock,
@@ -168,6 +175,17 @@ export function vocabularyMessage(rejection: ProjectableValueRejection): string 
   }
 }
 
+/** The unknown-category answer: the store's category names so the agent can retry, or that it has none. */
+export function unknownCategoryMessage(written: string, categories: readonly string[]): string {
+  if (categories.length === 0) return "Tu tienda todavía no tiene categorías. Busca con texto.";
+  return `Tu tienda no tiene la categoría "${capitalized(written)}". Categorías de tu tienda: ${categories.join(", ")}.`;
+}
+
+export const noCategoriesMessage = "Tu tienda todavía no tiene categorías.";
+/** «Polos: 14 productos, 12 en el catálogo»: every product of the category, then the ones offered in the catalog. */
+export const categoryLine = (category: ProjectableCategory): string =>
+  `${category.name}: ${category.productCount} ${plural(category.productCount, "producto", "productos")}, ${category.catalogCount} en el catálogo`;
+
 const stockNames = { in_stock: "con stock", low: "stock bajo", sold_out: "agotado" } as const;
 
 /** «texto "polos", stock bajo, precio hasta S/ 30.00»: every filter the agent applied, in a fixed order. */
@@ -175,6 +193,7 @@ export function appliedFiltersLine(filters: AppliedFilters, currency: Currency, 
   const money = (cents: number) => display.money({ amount: cents / 100, currency });
   return [
     ...filters.text === undefined ? [] : [`texto "${filters.text}"`],
+    ...filters.category === undefined ? [] : [`categoría ${capitalized(filters.category)}`],
     ...filters.values === undefined ? [] : [`valores ${filters.values.map((value) => `"${value}"`).join(", ")}`],
     ...filters.priceFromCents === undefined ? [] : [`precio desde ${money(filters.priceFromCents)}`],
     ...filters.priceToCents === undefined ? [] : [`precio hasta ${money(filters.priceToCents)}`],

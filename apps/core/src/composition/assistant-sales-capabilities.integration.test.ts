@@ -110,7 +110,7 @@ describe("the sales slots", () => {
     const inFlight = [1, 2].map(() => guard("summary", access, 30, async () => { await hold.wait; return ok(1); }));
     const products = createProductToolsDependencies({
       snapshot: async (work) => work(), describe: async () => ok({ currency: "PEN", catalog: { kind: "hidden", subdomain: "rosa" as never } }),
-      search: async () => ok({ items: [], page: 1, total: 0, storeHasProducts: false }), find: async () => ok(null),
+      search: async () => ok({ items: [], page: 1, total: 0, storeHasProducts: false }), find: async () => ok(null), listCategories: async () => ok([]),
       storeUrl: () => "", appLink: () => "", slots: 1, slotWaitMs: 20,
     });
     expect((await products.search({ sort: "recent", page: 1 }, access)).success).toBe(true);

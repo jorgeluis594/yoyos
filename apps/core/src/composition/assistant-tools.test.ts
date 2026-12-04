@@ -68,23 +68,23 @@ describe("the registered tool modules", () => {
     await close();
   });
 
-  test("lists the six existing tools plus the tools of the sales module, all read only, for a connection with both scopes", async () => {
+  test("lists the seven order and product tools plus the tools of the sales module, all read only, for a connection with both scopes", async () => {
     const { client, close } = await connect(toolModules, { ...access, scopes: ["orders:read", "products:read"] });
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name)).toEqual(["buscar_pedidos", "ver_pedido", "pedidos_por_cobrar", "pedidos_por_despachar_hoy", "buscar_productos", "ver_producto", ...salesToolNames]);
+    expect(tools.map((tool) => tool.name)).toEqual(["buscar_pedidos", "ver_pedido", "pedidos_por_cobrar", "pedidos_por_despachar_hoy", "buscar_productos", "ver_producto", "ver_categorias", ...salesToolNames]);
     for (const tool of tools) expect(tool.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     expect(client.getInstructions()).toContain("productos");
     await close();
   });
 
-  test("lists exactly the nine tools, all read only, for a connection with both scopes", async () => {
+  test("lists exactly the ten tools, all read only, for a connection with both scopes", async () => {
     const { client, close } = await connect(toolModules, { ...access, scopes: ["orders:read", "products:read"] });
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toEqual([
-      "buscar_pedidos", "ver_pedido", "pedidos_por_cobrar", "pedidos_por_despachar_hoy", "buscar_productos", "ver_producto",
+      "buscar_pedidos", "ver_pedido", "pedidos_por_cobrar", "pedidos_por_despachar_hoy", "buscar_productos", "ver_producto", "ver_categorias",
       "resumen_de_ventas", "lo_mas_vendido", "productos_sin_ventas",
     ]);
-    expect(tools).toHaveLength(9);
+    expect(tools).toHaveLength(10);
     for (const tool of tools) expect(tool.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     await close();
   });
@@ -107,9 +107,9 @@ describe("the registered tool modules", () => {
     expect(orderToolsInstructions).not.toContain("finanzas");
   });
 
-  test("a connection with only the products scope lists the two product tools", async () => {
+  test("a connection with only the products scope lists the three product tools", async () => {
     const { client, close } = await connect(toolModules, { ...access, scopes: ["products:read"] });
-    expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(["buscar_productos", "ver_producto"]);
+    expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(["buscar_productos", "ver_producto", "ver_categorias"]);
     await close();
   });
 

@@ -42,6 +42,8 @@ import { defaultMentionPairBudget, defaultTextMatchLimits } from "@core/src/feat
 import type { AppError, Result } from "@shared/result";
 import { searchForAssistant, type AssistantProductSearch } from "@core/src/features/products/application/search-for-assistant";
 import { findForAssistant, type AssistantProductReference } from "@core/src/features/products/application/find-for-assistant";
+import { listCategoriesForAssistant } from "@core/src/features/products/application/list-categories-for-assistant";
+import { readAssistantCategories, readAssistantCategoryCounts, readAssistantProductCategories } from "@core/src/features/products/infrastructure/assistant-categories";
 import { assistantSnapshot, type AssistantReadError, type AssistantReadOperation } from "@core/src/features/products/infrastructure/assistant-read";
 
 export type { AssistantReadOperation };
@@ -216,11 +218,14 @@ export const products = {
     assistantSnapshot(operation)(work),
   /** Products by text, variant values, price, stock and catalog membership, 20 per page; joins the open snapshot or opens its own. */
   searchForAssistant: (input: AssistantProductSearch) =>
-    searchForAssistant(input, { snapshot: assistantSnapshot("search"), readVocabulary, searchPage }),
+    searchForAssistant(input, { snapshot: assistantSnapshot("search"), readCategories: readAssistantCategories, readVocabulary, searchPage }),
   /** One product by identifier or SKU with its variants in saved order; `null` when it does not exist. */
   findForAssistant: (reference: AssistantProductReference) =>
-    findForAssistant(reference, { snapshot: assistantSnapshot("detail"), findSkuOwner, readProduct: readProductInSnapshot }),
+    findForAssistant(reference, { snapshot: assistantSnapshot("detail"), findSkuOwner, readProduct: readProductInSnapshot, readCategories: readAssistantProductCategories }),
   /** Current names, combinations and the text match of the given variants, or of one product; joins the snapshot of the sales read that is open. */
+  listCategoriesForAssistant: (input: Parameters<typeof listCategoriesForAssistant>[0]) =>
+    listCategoriesForAssistant(input, { readCategories: readAssistantCategoryCounts }),
+
   describeVariantsForAssistant: (input: DescribeVariantsInput) => describeVariantsForAssistant(input, { readVariants: readDescribedVariants }),
   /** Products matching a text with stock today and created before a date, with their variants, and the counts that tell the empty answers apart; joins the open snapshot. */
   listStockedForAssistant: (input: ListStockedInput) => listStockedForAssistant(input, { readStocked: readStockedProducts }),

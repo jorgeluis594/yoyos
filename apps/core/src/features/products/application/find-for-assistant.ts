@@ -6,11 +6,12 @@ import type { AssistantReadError, AssistantSnapshot } from "@core/src/features/p
 import type { ProductReadError } from "@core/src/features/products/application/repository";
 
 export type AssistantProductReference = Readonly<{ by: "id"; id: ProductId }> | Readonly<{ by: "sku"; sku: string }>;
-export type FoundProduct = Readonly<{ product: Product; searchedVariantId: VariantId | null }>; // product.variants in saved order
+export type FoundProduct = Readonly<{ product: Product; searchedVariantId: VariantId | null; categories: readonly string[] }>; // product.variants in saved order; categories in assignment order
 export type FindForAssistantDependencies = Readonly<{
   snapshot: AssistantSnapshot;
-  findSkuOwner: (normalizedSku: string) => Promise<Result<Readonly<{ variantId: VariantId; productId: ProductId }> | null, AssistantReadError>>;
+  findSkuOwner: (normalizedSku: string) => Promise<Result<Readonly<{ variantId: VariantId; productId: ProductId; categories: readonly string[] }> | null, AssistantReadError>>;
   readProduct: (id: ProductId) => Promise<Result<Product | null, ProductReadError>>;
+  readCategories: (id: ProductId) => Promise<Result<readonly string[], AssistantReadError>>;   // used by id only; by SKU the owner statement carries them
 }>;
 
 /** The SKU the way the unique index stores it, `lower(btrim(sku))`: lower case, surrounding spaces (and only spaces) removed. */
@@ -21,18 +22,26 @@ export async function findForAssistant(reference: AssistantProductReference, dep
   return deps.snapshot(async () => {
     let productId: ProductId;
     let searchedVariantId: VariantId | null = null;
+    let ownerCategories: readonly string[] | null = null;
     if (reference.by === "sku") {
       const owner = await deps.findSkuOwner(normalizeSku(reference.sku));
       if (!owner.success) return owner;
       if (!owner.data) return ok(null);
       productId = owner.data.productId;
       searchedVariantId = owner.data.variantId;
+      ownerCategories = owner.data.categories;
     } else {
       productId = reference.id;
     }
     const read = await deps.readProduct(productId);
     if (!read.success) return read;
     if (!read.data) return ok(null);
-    return ok({ product: { ...read.data, variants: sortVariants(read.data) }, searchedVariantId });
+    let categories = ownerCategories;
+    if (categories === null) {
+      const names = await deps.readCategories(productId);
+      if (!names.success) return names;
+      categories = names.data;
+    }
+    return ok({ product: { ...read.data, variants: sortVariants(read.data) }, searchedVariantId, categories });
   });
 }

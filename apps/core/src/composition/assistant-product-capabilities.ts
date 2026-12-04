@@ -6,7 +6,8 @@ import { products, type AssistantReadOperation } from "@core/src/features/produc
 import { catalogStorefront, storeUrl, type StorefrontState } from "@core/src/features/catalog";
 import type { Product, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { stockLevelOf } from "@core/src/features/products/domain/stock-level";
-import type { ProductSearchPage, SearchedProduct, SearchForAssistantError } from "@core/src/features/products/application/search-for-assistant";
+import type { AssistantSearchOutcome, SearchedProduct, SearchForAssistantError } from "@core/src/features/products/application/search-for-assistant";
+import type { AssistantCategory } from "@core/src/features/products/application/list-categories-for-assistant";
 import type { FoundProduct } from "@core/src/features/products/application/find-for-assistant";
 import type { AssistantReadError } from "@core/src/features/products/application/assistant-read";
 import { authIssuer } from "@core/src/shared/infrastructure/auth";
@@ -29,8 +30,9 @@ type Snapshot = <T, E extends ReadError>(work: () => Promise<Result<T, E>>, oper
 export type ProductCapabilityPorts = Readonly<{
   snapshot: Snapshot;
   describe: (companyId: AssistantAccess["companyId"]) => Promise<Result<StorefrontState, ReadError>>;
-  search: (request: ProductSearchRequest) => Promise<Result<ProductSearchPage, SearchForAssistantError>>;
+  search: (request: ProductSearchRequest) => Promise<Result<AssistantSearchOutcome, SearchForAssistantError>>;
   find: (reference: ProductReferenceRequest) => Promise<Result<FoundProduct | null, AssistantReadError>>;
+  listCategories: (currency: StorefrontState["currency"]) => Promise<Result<readonly AssistantCategory[], AssistantReadError>>;
   storeUrl: (subdomain: string, path?: string) => string;
   appLink: (productId: string) => string;
   slots: number;                                // product reads in flight at once, per process
@@ -76,17 +78,17 @@ export function createProductToolsDependencies(ports: ProductCapabilityPorts): P
 
   function summaryOf(item: SearchedProduct, state: StorefrontState): ProjectableProductSummary {
     return {
-      id: item.id, name: item.name, hidden: item.hidden, variantCount: item.variantCount, inactiveCount: item.inactiveCount, active: item.active,
+      id: item.id, name: item.name, hidden: item.hidden, categories: item.categories, variantCount: item.variantCount, inactiveCount: item.inactiveCount, active: item.active,
       customerLink: customerLink(state, item.id, item.currency, !item.hidden && item.active.kind === "some"),
       matching: item.matching && { total: item.matching.total, variants: item.matching.variants.map(({ values, sku, salePrice, stock, level }) => ({ values, sku, salePrice, stock, level })) },
     };
   }
 
-  function productOf(found: Product, searchedVariantId: VariantId | null, state: StorefrontState): ProjectableProduct {
+  function productOf(found: Product, searchedVariantId: VariantId | null, categories: readonly string[], state: StorefrontState): ProjectableProduct {
     const active = activeOf(found);
     const valueName = (variant: Product["variants"][number]) => found.options.map((option) => option.values.find((value) => value.id === variant.combination[option.id])?.name ?? "");
     return {
-      id: found.id, name: found.name, hidden: found.hidden, description: found.description ?? null,
+      id: found.id, name: found.name, hidden: found.hidden, description: found.description ?? null, categories,
       options: found.options.map((option) => ({ name: option.name, values: option.values.map((value) => value.name) })),
       active, customerLink: customerLink(state, found.id, found.currency, !found.hidden && active.kind === "some"),
       variants: found.variants.map((variant) => ({
@@ -117,6 +119,15 @@ export function createProductToolsDependencies(ports: ProductCapabilityPorts): P
 
   return {
     appLink: ports.appLink,
+    async listCategories(access) {
+      return guarded("ver_categorias", "categories", access, async () => {
+        const described = await ports.describe(access.companyId);
+        if (!described.success) return described;
+        const categories = await ports.listCategories(described.data.currency);
+        if (!categories.success) return categories;
+        return ok({ storefront: projectStorefront(described.data, ports.storeUrl), categories: categories.data });
+      });
+    },
     async search(request, access) {
       return guarded<ProductSearchAnswer>("buscar_productos", "search", access, async () => {
         const described = await ports.describe(access.companyId);
@@ -125,6 +136,7 @@ export function createProductToolsDependencies(ports: ProductCapabilityPorts): P
         const storefront = projectStorefront(state, ports.storeUrl);
         const found = await ports.search(request);
         if (found.success) {
+          if ("kind" in found.data) return ok({ storefront, kind: "unknown_category", categories: found.data.categories });
           const { items, page, total, storeHasProducts } = found.data;
           return ok({ storefront, kind: "page", items: items.map((item) => summaryOf(item, state)), page, total, storeHasProducts });
         }
@@ -143,7 +155,7 @@ export function createProductToolsDependencies(ports: ProductCapabilityPorts): P
         const found = await ports.find(reference);
         if (!found.success) return found;
         const storefront = projectStorefront(state, ports.storeUrl);
-        return ok({ storefront, product: found.data === null ? null : productOf(found.data.product, found.data.searchedVariantId, state) });
+        return ok({ storefront, product: found.data === null ? null : productOf(found.data.product, found.data.searchedVariantId, found.data.categories, state) });
       });
     },
   };
@@ -153,6 +165,7 @@ export const productToolsDependencies: ProductToolsDependencies = createProductT
   snapshot: (work, operation) => products.readForAssistant(work, operation),
   describe: (companyId) => catalogStorefront.describe(companyId),
   search: (request) => products.searchForAssistant(request),
+  listCategories: (currency) => products.listCategoriesForAssistant({ currency }),
   find: (reference) => products.findForAssistant(reference.by === "id" ? { by: "id", id: reference.id as ProductId } : reference),
   storeUrl: (subdomain, path) => storeUrl(subdomain as CatalogSubdomain, path).toString(),
   appLink: (productId) => `${authIssuer}/products/${productId}`,
