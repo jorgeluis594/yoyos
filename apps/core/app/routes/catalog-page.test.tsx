@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { createRoutesStub, data, RouterContextProvider, type LoaderFunctionArgs } from "react-router";
+import { createRoutesStub, data, RouterContextProvider, useNavigate, type LoaderFunctionArgs } from "react-router";
 import { storefrontContext } from "@core/app/storefront-context";
 import { ok } from "@shared/functional";
 import { catalogBrowse } from "@core/src/features/catalog/browse-composition";
@@ -28,11 +28,11 @@ let root: Root | undefined;
 let container: HTMLDivElement;
 afterEach(() => { vi.restoreAllMocks(); act(() => root?.unmount()); root = undefined; container.remove(); localStorage.clear(); });
 
-async function mount(path: string, routes: Parameters<typeof createRoutesStub>[0]) {
+async function mount(path: string, routes: Parameters<typeof createRoutesStub>[0], history: string[] = [path]) {
   const Stub = createRoutesStub(routes);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><Stub initialEntries={[path]} /></I18nextProvider>));
+  await act(async () => root!.render(<I18nextProvider i18n={i18n}><Stub initialEntries={history} initialIndex={history.length - 1} /></I18nextProvider>));
 }
 const button = (name: string) => [...container.querySelectorAll("button")].find((element) => element.textContent === name || element.getAttribute("aria-label") === name)!;
 const shows = (text: string) => vi.waitFor(() => expect(container.textContent).toContain(text));
@@ -198,4 +198,26 @@ test("a product without categories shows only «Catálogo» in the breadcrumb an
   expect(crumb.textContent).toBe("Catálogo");
   expect(crumb.querySelector("a")?.getAttribute("href")).toBe("/");
   expect(container.textContent).not.toContain("Volver al catálogo");
+});
+
+test("going back after searching inside a category shows the address's products and an empty search field", async () => {
+  const loader = vi.fn(({ request }: { request: Request }) => {
+    const params = new URL(request.url).searchParams;
+    return categoryPage({ q: params.get("q") ?? "", categoryId: params.get("categoria"), active: params.get("categoria") ? polosCategory : null });
+  });
+  function WithBack() {
+    const navigate = useNavigate();
+    return <><Catalog /><button type="button" onClick={() => navigate(-1)}>atrás</button></>;
+  }
+  // The address before the category is a history entry of the same mounted route.
+  await mount(`/?categoria=${polosCategory.id}`, [{ path: "/", Component: WithBack, loader, ErrorBoundary }], ["/", `/?categoria=${polosCategory.id}`]);
+  await shows("Polo básico");
+  const search = container.querySelector("input[type=search]") as HTMLInputElement;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "polo"); search.dispatchEvent(new Event("input", { bubbles: true })); });
+  await vi.waitFor(() => expect(new URL(loader.mock.lastCall![0].request.url).searchParams.get("q")).toBe("polo"), { timeout: 2000 });
+  await act(async () => button("atrás").click());
+  await vi.waitFor(() => expect(search.value).toBe(""));
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(search.value).toBe("");
+  expect(new URL(loader.mock.lastCall![0].request.url).searchParams.get("q")).toBeNull();
 });

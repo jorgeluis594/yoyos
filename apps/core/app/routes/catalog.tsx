@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { data, isRouteErrorResponse, Link, redirect, useLoaderData, useLocation, useNavigation, useSubmit, type LoaderFunctionArgs, type MetaArgs } from "react-router";
+import { data, isRouteErrorResponse, Link, redirect, useLoaderData, useLocation, useNavigation, useNavigationType, useSubmit, type LoaderFunctionArgs, type MetaArgs } from "react-router";
 import { catalogBrowse } from "@core/src/features/catalog/browse-composition";
 import { catalogAddress, parseCatalogQuery } from "@core/src/features/catalog/presentation/browse-schemas";
 import { bindRequestOperation } from "@core/src/shared/infrastructure/logger";
@@ -59,8 +59,15 @@ export default function Catalog() {
   const text = useCatalogText();
   const navigation = useNavigation();
   const location = useLocation();
+  const navigationType = useNavigationType();
   const submit = useSubmit();
   const [typed, setText] = useState(q);
+  // Back or Forward lands on another address of this mounted route (a chip pushes entries): the field shows that address's search, so the debounce never resubmits the old text.
+  const [syncedKey, setSyncedKey] = useState(location.key);
+  if (syncedKey !== location.key) {
+    setSyncedKey(location.key);
+    if (navigationType === "POP") setText(q);
+  }
   const active = searchTerm(q);
   useEffect(() => {
     const term = searchTerm(typed);
