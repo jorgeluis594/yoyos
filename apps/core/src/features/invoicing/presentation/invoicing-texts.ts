@@ -20,7 +20,7 @@ export const invoicingTextsEs = {
   loadError: "No pudimos cargar tus datos de facturación.", retry: "Reintentar",
   leaveTitle: "¿Descartar los cambios?", leaveConfirm: "Descartar cambios", leaveStay: "Seguir editando",
   errors: {
-    required: "Completa este campo.", taxId: "El RUC tiene 11 dígitos y empieza con 1 o 2.",
+    required: "Completa este campo.", districtCode: "Elige un distrito válido.", taxId: "El RUC tiene 11 dígitos y empieza con 1 o 2.",
     consumerSeries: "La serie de boletas empieza con B y tiene 4 caracteres, por ejemplo B001.",
     businessSeries: "La serie de facturas empieza con F y tiene 4 caracteres, por ejemplo F001.",
     nextNumber: "Escribe un número de 1 o más.", establishmentCode: "El código de establecimiento tiene 4 dígitos.",
@@ -50,7 +50,7 @@ export const invoicingTextsPt = {
   loadError: "Não foi possível carregar seus dados de faturamento.", retry: "Tentar novamente",
   leaveTitle: "Descartar as alterações?", leaveConfirm: "Descartar alterações", leaveStay: "Continuar editando",
   errors: {
-    required: "Preencha este campo.", taxId: "O RUC tem 11 dígitos e começa com 1 ou 2.",
+    required: "Preencha este campo.", districtCode: "Escolha um distrito válido.", taxId: "O RUC tem 11 dígitos e começa com 1 ou 2.",
     consumerSeries: "A série de boletas começa com B e tem 4 caracteres, por exemplo B001.",
     businessSeries: "A série de faturas começa com F e tem 4 caracteres, por exemplo F001.",
     nextNumber: "Escreva um número de 1 ou mais.", establishmentCode: "O código de estabelecimento tem 4 dígitos.",

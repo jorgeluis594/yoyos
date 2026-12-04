@@ -167,6 +167,8 @@ export function IssueReceiptDialog({ api, initialType = "consumer", initialBuyer
       case "INVALID_BUYER": {
         const issues = (error.issues ?? []) as readonly BuyerIssue[];
         const next = show(issues);
+        // Issues that land on no field of the dialog would leave it silent: say the send failed instead.
+        if (Object.keys(next).length === 0) { alertFocus({ text: t("orderReceipt.dialog.sendFailed") }); return; }
         setAlert(null);
         setMarkCount(Object.keys(next).length);
         focusFirst(next);

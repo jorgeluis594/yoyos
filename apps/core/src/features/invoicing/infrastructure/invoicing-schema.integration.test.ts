@@ -131,33 +131,38 @@ test.each([
   ["a tax authority code that is too long", { taxAuthorityCode: "x".repeat(51) }, "ElectronicReceipt_taxAuthorityCode_check"],
   ["an unknown amounts check", { amountsCheck: "fine" }, "ElectronicReceipt_amountsCheck_check"],
   ["an unknown rejection reason", { rejectionReason: "bored" }, "ElectronicReceipt_rejectionReason_check"],
-  ["a number out of range", { number: 100000000 }, "ElectronicReceipt_number_check"],
+  ["a number below 1", { number: 0 }, "ElectronicReceipt_number_check"],
 ])("the receipt table refuses %s", async (_title, overrides, constraint) => {
   const refused = await failure(asTenant(companyA, (query) => query(receipt(randomUUID(), orderA, overrides))));
   expect(refused.code).toBe("23514");
   expect(refused.constraint).toMatch(constraint instanceof RegExp ? constraint : new RegExp(`^${constraint}$`));
 });
 
-test("the fiscal profile and its series keep the tax authority formats, and a series only a general bound", async () => {
+test("the fiscal profile and its series keep general bounds, not a country's formats", async () => {
   const profile = { taxId: "20123456789", legalName: "Kira SAC", address: "Av. Lima 123", districtCode: "150101", establishmentCode: "0000" };
   const insertProfile = (overrides: Record<string, unknown> = {}) => {
     const row = { ...profile, providerToken: Buffer.from([1]), updatedAt: new Date(), updatedBy: "user-1", ...overrides };
     const columns = Object.keys(row);
     return { text: `INSERT INTO "FiscalProfile" (${columns.map((column) => `"${column}"`).join(", ")}) VALUES (${columns.map((_, index) => `$${index + 1}`).join(", ")})`, values: Object.values(row) };
   };
-  for (const [overrides, constraint] of [[{ taxId: "30123456789" }, "FiscalProfile_taxId_check"], [{ taxId: "2012345678" }, "FiscalProfile_taxId_check"],
+  for (const [overrides, constraint] of [[{ taxId: "" }, "FiscalProfile_taxId_check"], [{ taxId: "x".repeat(21) }, "FiscalProfile_taxId_check"],
     [{ legalName: "" }, "FiscalProfile_legalName_check"], [{ address: "x".repeat(201) }, "FiscalProfile_address_check"], [{ tradeName: "x".repeat(201) }, "FiscalProfile_tradeName_check"],
-    [{ districtCode: "1501" }, "FiscalProfile_districtCode_check"], [{ establishmentCode: "00" }, "FiscalProfile_establishmentCode_check"]] as const)
+    [{ districtCode: "" }, "FiscalProfile_districtCode_check"], [{ establishmentCode: "" }, "FiscalProfile_establishmentCode_check"],
+    [{ establishmentCode: "x".repeat(11) }, "FiscalProfile_establishmentCode_check"]] as const)
     expect(await failure(asTenant(companyA, (query) => query(insertProfile(overrides))))).toMatchObject({ code: "23514", constraint });
   const series = (receiptKind: string, value: string, next: number) => ({ text: `INSERT INTO "ReceiptSeries" ("receiptKind", series, "nextNumber") VALUES ($1, $2, $3)`, values: [receiptKind, value, next] });
   await asTenant(companyA, async (query) => {
+    // A tax id, district and establishment code of another country's shape are accepted: their formats are the country module's.
+    await query("SAVEPOINT foreign_profile");
+    await query(insertProfile({ taxId: "12345678-K", districtCode: "SP-01", establishmentCode: "A1" }));
+    await query("ROLLBACK TO foreign_profile");
     await query(insertProfile());
     await query(series("consumer", "B001", 1));
-    await query(series("business", "F001", 100000000));
+    await query(series("business", "F001", 100000000)); // no upper bound: the country's module owns the limit
     // The series format is the country module's; the table only bounds it to 1 to 8 capital letters or digits.
     for (const [args, constraint] of [[["consumer", "b001", 1], "ReceiptSeries_series_check"], [["business", "", 1], "ReceiptSeries_series_check"],
       [["consumer", "ABCDEFGHI", 1], "ReceiptSeries_series_check"], [["ticket", "B001", 1], "ReceiptSeries_receiptKind_check"],
-      [["business", "F002", 0], "ReceiptSeries_nextNumber_check"], [["business", "F002", 100000001], "ReceiptSeries_nextNumber_check"]] as const) {
+      [["business", "F002", 0], "ReceiptSeries_nextNumber_check"]] as const) {
       await query("SAVEPOINT series");
       expect(await failure(query(series(args[0], args[1], args[2])))).toMatchObject({ code: "23514", constraint });
       await query("ROLLBACK TO series");

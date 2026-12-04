@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { splitTaxIncluded } from "@core/src/features/invoicing/infrastructure/countries/peru/tax";
 
 describe("splitTaxIncluded", () => {
-  test("splits S/ 89.00 into a base of 75.42 and an tax of 13.58", () => {
+  test("splits S/ 89.00 into a base of 75.42 and a tax of 13.58", () => {
     expect(splitTaxIncluded(8900n)).toEqual({ baseCents: 7542n, taxCents: 1358n });
   });
   test("rounds the base half up from the third decimal", () => {

@@ -17,8 +17,8 @@ export function invoicingCountryOf(country: string): InvoicingCountryRules | nul
   return country === "PE" ? peruRules : null;
 }
 
-/** The company's profile, validated with the rules of the country that serves invoicing. */
-export const findCompanyFiscalProfile = (companyId: string) => findFiscalProfile(companyId, peruRules.parseFiscalProfile);
+/** The company's profile, validated with the rules of the company's country (the use cases pass the ones `invoicingCountryOf` selected). */
+export const findCompanyFiscalProfile = (companyId: string, rules: InvoicingCountryRules) => findFiscalProfile(companyId, rules.parseFiscalProfile);
 
 type Misconfigured = Readonly<{ code: "INVOICING_MISCONFIGURED"; message: string }>;
 const misconfigured = (): Result<never, Misconfigured> => err({ code: "INVOICING_MISCONFIGURED", message: "Electronic invoicing is not configured" });

@@ -25,6 +25,7 @@ import { createFactproV2Provider } from "@core/src/features/invoicing/infrastruc
 import type { ReceiptProvider } from "@core/src/features/invoicing/application/receipt-provider";
 import { warnIfReceiptChecksUnconfigured as warnUnconfigured } from "@core/src/features/invoicing/infrastructure/receipt-checks-warning";
 import { invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
+import { findIssuerTaxId } from "@core/src/features/invoicing/infrastructure/fiscal-profile-repository";
 import { findSealedToken } from "@core/src/features/invoicing/infrastructure/provider-token-repository";
 import { claimNextDueReceipt, claimReceipt, deferCheck, listCompaniesWithDueChecks, releaseClaim, saveCheckResult } from "@core/src/features/invoicing/infrastructure/receipt-checks-repository";
 import { receiptRepository } from "@core/src/features/invoicing/infrastructure/receipt-repository";
@@ -78,10 +79,7 @@ const issueTransaction: IssueReceiptDeps["transaction"] = async (companyId, work
 
 const storeXmlDeps: StoreReceiptXmlDeps | null = provider && {
   fetchXml: provider.fetchXml, readSignedXml, saveReceiptXml, sha256Hex, cadence: receiptCadence, log, clock,
-  findIssuerTaxId: async (companyId) => {
-    const profile = await findCompanyFiscalProfile(companyId);
-    return profile.success ? ok(profile.data?.issuer.taxId ?? null) : err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read the fiscal profile" });
-  },
+  findIssuerTaxId,
 };
 
 const orderCapabilities = {

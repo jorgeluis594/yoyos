@@ -12,8 +12,9 @@ allowlist=(
   # The in-memory stand-in for the country rules: a company in "PE" selects it, the way composition does.
   invoicing/application/receipt-test-support.ts
 )
-terms='\b(Peru|Perú|peru|PEN|SUNAT|Sunat|Factpro|factpro|IGV|RUC|DNI|boleta|Boleta|factura|Factura)\b|"PE"'
-paths='(^|/)([Pp]eru|[Pp]erú)(/|-|\.|$)'
+# Case-insensitive: igv, dni or sunat in lowercase are as country-specific as their capitals.
+terms='\b(peru|perú|PEN|SUNAT|Factpro|IGV|RUC|DNI|boleta|factura|ubigeo|Lima)\b|["'"'"']PE["'"'"']'
+paths='(^|/)(peru|perú)(/|-|\.|$)'
 
 bad=0
 for feature in "${features[@]}"; do
@@ -23,8 +24,8 @@ for feature in "${features[@]}"; do
       skip=0
       for allowed in "${allowlist[@]}"; do [ "$file" = "$allowed" ] && skip=1; done
       [ "$skip" = 1 ] && continue
-      if grep -qE "$paths" <<<"$file"; then echo "country name in the path: $file"; bad=1; fi
-      hits="$(grep -nE "$terms" "$file" || true)"
+      if grep -qiE "$paths" <<<"$file"; then echo "country name in the path: $file"; bad=1; fi
+      hits="$(grep -niE "$terms" "$file" || true)"
       if [ -n "$hits" ]; then sed "s#^#country term in $file:#" <<<"$hits"; bad=1; fi
     done < <(find "$feature/$layer" -type f \( -name '*.ts' -o -name '*.tsx' \) ! -name '*.test.ts' ! -name '*.test.tsx' | sort)
   done

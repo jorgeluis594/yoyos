@@ -220,6 +220,12 @@ describe("IssueReceiptDialog", () => {
     expect(field("receipt-document-number").getAttribute("aria-invalid")).toBe("true");
   });
 
+  test("an INVALID_BUYER without issues says the send failed instead of staying silent", async () => {
+    await mount(fakeApi({ issue: vi.fn(async () => err({ code: "INVALID_BUYER", message: "x", issues: [] })) }));
+    await click(issueButton());
+    expect(text()).toContain("No se pudo enviar.");
+  });
+
   test("the field errors of INVALID_BUYER replace an earlier alert", async () => {
     const issue = vi.fn().mockResolvedValueOnce(err({ code: "no_answer", message: "x" }))
       .mockResolvedValueOnce(err({ code: "INVALID_BUYER", message: "x", issues: [{ field: "documentNumber", rule: "incomplete" }] }));

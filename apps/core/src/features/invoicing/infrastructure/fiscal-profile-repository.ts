@@ -39,6 +39,16 @@ export async function findFiscalProfile(companyId: string, parseFiscalProfile: (
   }
 }
 
+/** The issuer's tax id as stored, with no country rule applied: the signed XML check only compares it. */
+export async function findIssuerTaxId(companyId: string): Promise<Result<string | null, PersistenceUnavailable>> {
+  try {
+    const row = await prisma.fiscalProfile.findUnique({ where: { companyId }, select: { taxId: true } });
+    return ok(row?.taxId ?? null);
+  } catch (cause) {
+    return persistenceFailure("find_tax_id", companyId, cause);
+  }
+}
+
 /** Requires an active transaction. Locks the profile row and both series rows, so a save waits for an issue that is taking a number. */
 export async function lockFiscalProfile(companyId: string): Promise<Result<StoredProfileState | null, PersistenceUnavailable>> {
   try {

@@ -31,7 +31,7 @@ export type IssueReceiptDeps = ReceiptStoreOps & Readonly<{
   findOrderForReceipt: (orderId: OrderId) => Promise<Result<OrderForReceipt | null, PersistenceUnavailable | InvalidStoredData>>; // FOR UPDATE inside a transaction
   lockOrderReceiptLock: (orderId: OrderId, options: Readonly<{ skipLocked: false }>) => Promise<Result<ReceiptLock | null, PersistenceUnavailable | InvalidStoredData>>;
   setReceiptLock: (orderId: OrderId, lock: ReceiptLock | null) => Promise<Result<null, PersistenceUnavailable>>;
-  findFiscalProfile: (companyId: string) => Promise<Result<FiscalProfileView | null, PersistenceUnavailable | InvalidStoredData>>;
+  findFiscalProfile: (companyId: string, rules: InvoicingCountryRules) => Promise<Result<FiscalProfileView | null, PersistenceUnavailable | InvalidStoredData>>;
   /** Never throws: every answer, including a deadline, is an outcome. */
   sendReceipt: ReceiptProvider["send"];
   /** Fetches, checks, reconciles and stores the XML (5.10). */
@@ -56,7 +56,7 @@ export async function issueReceipt(input: IssueReceiptInput, access: SellerAcces
   // Without I/O: the shape of the buyer. The rule that requires the buyer above a total needs the order's total and is applied under the order lock.
   const shape = rules.parseReceiptBuyer(input.receiptKind, { amount: 0, currency: rules.currency }, input.buyer);
   if (!shape.success) return shape;
-  const profile = await deps.findFiscalProfile(access.companyId);
+  const profile = await deps.findFiscalProfile(access.companyId, rules);
   if (!profile.success) return profile;
   if (!profile.data) return err({ code: "PROFILE_INCOMPLETE", message: "The fiscal profile is not configured" });
   const replay = await deps.findReceipt(input.receiptId);

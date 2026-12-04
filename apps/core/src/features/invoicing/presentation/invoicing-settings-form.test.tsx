@@ -102,6 +102,19 @@ test("a tax id the server refuses is marked with the server's issue", async () =
   expect(container.textContent).toContain("No se guardó: revisa 1 campo marcado.");
 });
 
+test("after the server refuses several fields, focus goes to the first one in page order", async () => {
+  await mount({ answer: { error: "invalid", issues: [{ field: "series.business.series", rule: "format" }, { field: "issuer.establishmentCode", rule: "format" }, { field: "series.consumer.nextNumber", rule: "format" }] } });
+  await save();
+  await expect.poll(() => document.activeElement?.id).toBe("issuer.establishmentCode");
+  expect(container.textContent).toContain("No se guardó: revisa 3 campos marcados.");
+});
+
+test("a district the server refuses moves focus into the district picker", async () => {
+  await mount({ answer: { error: "invalid", issues: [{ field: "issuer.districtCode", rule: "format" }, { field: "series.consumer.series", rule: "format" }] } });
+  await save();
+  await expect.poll(() => container.querySelector("#issuer\\.districtCode-field")?.contains(document.activeElement)).toBe(true);
+});
+
 test("a lost first save that was not applied shows the failure and leaves Guardar enabled", async () => {
   const { reads } = await mount({ initial: null, persisted: () => null });
   await fillFirstSave();

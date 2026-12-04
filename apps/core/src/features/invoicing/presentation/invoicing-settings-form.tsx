@@ -42,11 +42,24 @@ const normalizedSeries = (series: SaveFiscalProfileRequest["series"]) => ({
   consumer: { series: series.consumer.series.trim().toUpperCase(), nextNumber: String(Number(series.consumer.nextNumber)) },
   business: { series: series.business.series.trim().toUpperCase(), nextNumber: String(Number(series.business.nextNumber)) } });
 
-const errorKeys: Readonly<Record<string, string>> = { "issuer.taxId": "taxId", "series.consumer.series": "consumerSeries", "series.business.series": "businessSeries",
+const errorKeys: Readonly<Record<string, string>> = { "issuer.taxId": "taxId", "issuer.districtCode": "districtCode", "series.consumer.series": "consumerSeries", "series.business.series": "businessSeries",
   "series.consumer.nextNumber": "nextNumber", "series.business.nextNumber": "nextNumber", "issuer.establishmentCode": "establishmentCode",
   "issuer.legalName": "tooLong", "issuer.tradeName": "tooLong", "issuer.address": "tooLong", token: "tokenTooLong" };
 type FieldName = "issuer.taxId" | "issuer.legalName" | "issuer.tradeName" | "issuer.address" | "issuer.districtCode" | "issuer.establishmentCode"
   | "series.consumer.series" | "series.consumer.nextNumber" | "series.business.series" | "series.business.nextNumber" | "token";
+
+const fieldOrder: readonly FieldName[] = ["issuer.taxId", "issuer.legalName", "issuer.tradeName", "issuer.address", "issuer.districtCode", "issuer.establishmentCode",
+  "series.consumer.series", "series.consumer.nextNumber", "series.business.series", "series.business.nextNumber", "token"];
+
+/** After the server refuses fields, focus goes to the first one in page order: the formats are the server's, so the form's own submit never finds them. */
+function focusFirstOf(fields: readonly string[]) {
+  const first = fieldOrder.find((name) => fields.includes(name));
+  if (!first) return;
+  setTimeout(() => {
+    const target = first === "issuer.districtCode" ? document.getElementById("issuer.districtCode-field")?.querySelector<HTMLElement>("button, input") : document.getElementById(first);
+    target?.focus();
+  }, 0);
+}
 
 function errorCount(errors: FieldErrors<FiscalProfileFormValues>): number {
   const find = (node: unknown): number => !node || typeof node !== "object" ? 0 : "message" in node || "type" in node ? 1 : Object.values(node).reduce<number>((sum, child) => sum + find(child), 0);
@@ -98,7 +111,10 @@ export function InvoicingSettingsForm({ profile: loaded }: Readonly<{ profile: P
     if (!answer || handled.current === answer) return;
     handled.current = answer;
     if ("saved" in answer) { reset({ ...getValues(), token: "" }); }
-    else if (answer.error === "invalid") for (const issue of answer.issues) setError(issue.field as FieldName, { type: "server", message: issue.rule === "not_above_last_used" ? `not_above_last_used:${issue.lastUsed}` : issue.rule });
+    else if (answer.error === "invalid") {
+      for (const issue of answer.issues) setError(issue.field as FieldName, { type: "server", message: issue.rule === "not_above_last_used" ? `not_above_last_used:${issue.lastUsed}` : issue.rule });
+      focusFirstOf(answer.issues.map((issue) => issue.field));
+    }
     else if (answer.error === "in_doubt") reread.load(pathname);
   }, [answer, getValues, reset, reread, pathname, setError]);
   // A save without answer that turns out saved leaves the form as the stored profile.
@@ -148,8 +164,8 @@ export function InvoicingSettingsForm({ profile: loaded }: Readonly<{ profile: P
           {input("issuer.tradeName", t("invoicingSettings.tradeName"), { maxLength: 200 })}
           {input("issuer.address", t("invoicingSettings.address"), { maxLength: 200 })}
         </div>
-        <PeruDistrictSelect title={t("invoicingSettings.addressTitle")} value={(district || null) as PeruDistrictCode | null} invalid={!!districtError}
-          onChange={(code) => { setValue("issuer.districtCode", code ?? "", { shouldDirty: true, shouldValidate: submitCount > 0 }); }} />
+        <div id="issuer.districtCode-field"><PeruDistrictSelect title={t("invoicingSettings.addressTitle")} value={(district || null) as PeruDistrictCode | null} invalid={!!districtError}
+          onChange={(code) => { setValue("issuer.districtCode", code ?? "", { shouldDirty: true, shouldValidate: submitCount > 0 }); }} /></div>
         {districtError && <FieldError id={districtError.id}>{districtError.message}</FieldError>}
         <div className="sm:max-w-xs">{input("issuer.establishmentCode", t("invoicingSettings.establishmentCode"), { inputMode: "numeric", maxLength: 4 })}
           <FieldDescription>{t("invoicingSettings.establishmentHint")}</FieldDescription></div>

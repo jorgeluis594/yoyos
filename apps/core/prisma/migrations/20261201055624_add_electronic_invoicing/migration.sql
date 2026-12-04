@@ -105,23 +105,24 @@ ALTER TABLE "ElectronicReceiptXml" ADD CONSTRAINT "ElectronicReceiptXml_companyI
 -- Order.receiptLock is { receiptId, status } or null; orders parses it strictly on read.
 
 -- Constraints
+-- General bounds only: the country's module validates the formats (tax id, district, establishment code, receipt number).
 ALTER TABLE "FiscalProfile"
-  ADD CONSTRAINT "FiscalProfile_taxId_check" CHECK ("taxId" ~ '^[12][0-9]{10}$'),
+  ADD CONSTRAINT "FiscalProfile_taxId_check" CHECK (length("taxId") BETWEEN 1 AND 20),
   ADD CONSTRAINT "FiscalProfile_legalName_check" CHECK (length("legalName") BETWEEN 1 AND 200),
   ADD CONSTRAINT "FiscalProfile_address_check" CHECK (length("address") BETWEEN 1 AND 200),
   ADD CONSTRAINT "FiscalProfile_tradeName_check" CHECK ("tradeName" IS NULL OR length("tradeName") <= 200),
-  ADD CONSTRAINT "FiscalProfile_districtCode_check" CHECK ("districtCode" ~ '^[0-9]{6}$'),
-  ADD CONSTRAINT "FiscalProfile_establishmentCode_check" CHECK ("establishmentCode" ~ '^[0-9]{4}$');
+  ADD CONSTRAINT "FiscalProfile_districtCode_check" CHECK (length("districtCode") BETWEEN 1 AND 20),
+  ADD CONSTRAINT "FiscalProfile_establishmentCode_check" CHECK (length("establishmentCode") BETWEEN 1 AND 10);
 
 ALTER TABLE "ReceiptSeries"
   ADD CONSTRAINT "ReceiptSeries_receiptKind_check" CHECK ("receiptKind" IN ('consumer', 'business')),
   -- A general bound: the country's module validates the format.
   ADD CONSTRAINT "ReceiptSeries_series_check" CHECK ("series" ~ '^[A-Z0-9]{1,8}$'),
-  ADD CONSTRAINT "ReceiptSeries_nextNumber_check" CHECK ("nextNumber" BETWEEN 1 AND 100000000);
+  ADD CONSTRAINT "ReceiptSeries_nextNumber_check" CHECK ("nextNumber" >= 1);
 
 ALTER TABLE "ElectronicReceipt"
   ADD CONSTRAINT "ElectronicReceipt_receiptKind_check" CHECK ("receiptKind" IN ('consumer', 'business')),
-  ADD CONSTRAINT "ElectronicReceipt_number_check" CHECK ("number" BETWEEN 1 AND 99999999),
+  ADD CONSTRAINT "ElectronicReceipt_number_check" CHECK ("number" >= 1),
   ADD CONSTRAINT "ElectronicReceipt_status_check" CHECK ("status" IN ('pending', 'issued', 'rejected', 'unconfirmed')),
   -- A rejected receipt may keep issuedAt: the tax authority rejected it after the issue. An unconfirmed one found rejected by the tax authority, or never registered, has none.
   ADD CONSTRAINT "ElectronicReceipt_issuedAt_check" CHECK (

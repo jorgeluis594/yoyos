@@ -3,6 +3,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { type FiscalProfileInput, type SealedToken, type ValidFiscalProfile } from "@core/src/features/invoicing/domain/fiscal-profile";
 import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/receipt-rules";
+import { fakeRules } from "@core/src/features/invoicing/application/receipt-test-support";
 import { getFiscalProfile } from "@core/src/features/invoicing/application/get-fiscal-profile";
 import { saveFiscalProfile, type SaveFiscalProfileDeps, type SaveFiscalProfileInput } from "@core/src/features/invoicing/application/save-fiscal-profile";
 
@@ -112,7 +113,7 @@ describe("getFiscalProfile", () => {
     const parsed = parseFiscalProfile({ issuer, series: input().series });
     if (!parsed.success) throw new Error("fixture");
     const view = { ...parsed.data, tokenSaved: true as const };
-    const countryOf = (country: string) => country === "PE" ? { parseFiscalProfile } : null;
+    const countryOf = (country: string) => country === "PE" ? fakeRules : null;
     expect(await getFiscalProfile(access, { countryOf, findFiscalProfile: async () => ok(view) })).toEqual({ success: true, data: view });
     expect(await getFiscalProfile(access, { countryOf, findFiscalProfile: async () => ok(null) })).toEqual({ success: true, data: null });
     const findFiscalProfile = vi.fn();

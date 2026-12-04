@@ -18,7 +18,7 @@ export type PreviewReceiptDeps = Readonly<{
   countryOf: (country: string) => InvoicingCountryRules | null;
   /** Without a transaction it reads without a lock. */
   findOrderForReceipt: (orderId: OrderId) => Promise<Result<OrderForReceipt | null, PersistenceUnavailable | InvalidStoredData>>;
-  findFiscalProfile: (companyId: string) => Promise<Result<FiscalProfileView | null, PersistenceUnavailable | InvalidStoredData>>;
+  findFiscalProfile: (companyId: string, rules: InvoicingCountryRules) => Promise<Result<FiscalProfileView | null, PersistenceUnavailable | InvalidStoredData>>;
   sha256Hex: (text: string) => string;
   clock: () => Date;
 }>;
@@ -27,7 +27,7 @@ export type PreviewReceiptDeps = Readonly<{
 export async function previewReceipt(input: PreviewReceiptInput, access: SellerAccess, deps: PreviewReceiptDeps): Promise<Result<ReceiptPreview, PreviewReceiptError>> {
   const rules = deps.countryOf(access.country);
   if (!rules) return err(invoicingUnavailable());
-  const profile = await deps.findFiscalProfile(access.companyId);
+  const profile = await deps.findFiscalProfile(access.companyId, rules);
   if (!profile.success) return profile;
   if (!profile.data) return err({ code: "PROFILE_INCOMPLETE", message: "The fiscal profile is not configured" });
   const order = await deps.findOrderForReceipt(input.orderId);
