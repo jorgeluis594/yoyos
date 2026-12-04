@@ -179,7 +179,7 @@ test("after a save that moves C first, catalog cards, cart lines and the checkou
   expect((await put(cookie, body.id, formOf(read, { photoIds: [c, a, b] }))).status).toBe(200);
   const variantId = read.product.variants[0].id;
   await withTenantIsolation(companyId, async () => {
-    const cards = await products.listForCatalog({ currency: "PEN", search: null, offset: 0, limit: 10 });
+    const cards = await products.listForCatalog({ currency: "PEN", search: null, categoryId: null, offset: 0, limit: 10 });
     expect(cards.success && cards.data.items.map((card) => card.imageUrl)).toEqual([urlOf(c)]);
     const found = await products.findForCatalog(body.id as never, "PEN");
     expect(found.success && found.data?.photoUrls).toEqual([c, a, b].map(urlOf));
@@ -196,7 +196,7 @@ test("product list, catalog cards and checkout thumbnails show no photo for a pr
   const { companyId } = await seller();
   const seeded = await withTenantIsolation(companyId, () => seedProduct({ name: "Sin foto" }));
   await withTenantIsolation(companyId, async () => {
-    const cards = await products.listForCatalog({ currency: "PEN", search: null, offset: 0, limit: 10 });
+    const cards = await products.listForCatalog({ currency: "PEN", search: null, categoryId: null, offset: 0, limit: 10 });
     expect(cards.success && cards.data.items.map((card) => card.imageUrl)).toEqual([null]);
     const found = await products.findForCatalog(seeded.productId as never, "PEN");
     expect(found.success && found.data?.photoUrls).toEqual([]);

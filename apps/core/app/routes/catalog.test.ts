@@ -26,6 +26,8 @@ const args = (params: Record<string, string>, search = "", state: StorefrontStat
   return { params, context, request: new Request(`http://fantasio.localhost:3000/${search}`) } as unknown as LoaderFunctionArgs;
 };
 afterEach(() => vi.restoreAllMocks());
+/** The page the browse use case answers, with no categories unless the test gives them. */
+const page = (extra: object = {}) => ({ kind: "page" as const, storeName: "Moda Lucía", items: [] as never, hasMore: false, categories: [], total: 0, active: null, ...extra });
 const noche = { logoUrl: null, theme: "noche" } as const;
 beforeEach(() => {
   vi.mocked(bindRequestOperation).mockClear();
@@ -34,24 +36,50 @@ beforeEach(() => {
 
 test("the grid on fantasio.localhost shows Fantasio products and sends noindex and no-referrer", async () => {
   const item = { id: "00000000-0000-4000-8000-000000000009", name: "Polo", imageUrl: null, price: { kind: "single" as const, amount: { amount: 45, currency: "PEN" as const } }, soldOut: false };
-  const browse = vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok({ storeName: "Moda Lucía", items: [item] as never, hasMore: false }));
+  const browse = vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok(page({ items: [item] })));
   const loaded = await loader(args({}, "?q=%20polo%20&page=2"));
   expect(loaded).toMatchObject({ data: { storeName: "Moda Lucía", companyId, q: "polo", page: 2 }, init: { headers: { "Referrer-Policy": "no-referrer" } } });
-  expect(browse).toHaveBeenLastCalledWith({ search: "polo", page: 2 }, published);
+  expect(browse).toHaveBeenLastCalledWith({ search: "polo", page: 2, categoryId: null }, published);
   await loader(args({}, "?q=p&page=-1"));
-  expect(browse).toHaveBeenLastCalledWith({ search: null, page: 1 }, published);
+  expect(browse).toHaveBeenLastCalledWith({ search: null, page: 1, categoryId: null }, published);
   await loader(args({}, "?page=21"));
-  expect(browse).toHaveBeenLastCalledWith({ search: null, page: 20 }, published);
+  expect(browse).toHaveBeenLastCalledWith({ search: null, page: 20, categoryId: null }, published);
   expect(meta({ data: { storeName: "Moda Lucía" } } as never)).toContainEqual({ name: "robots", content: "noindex, nofollow" });
 });
 
 test("a page past the last one goes back to the first page of the same search", async () => {
-  vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok({ storeName: "Moda Lucía", items: [], hasMore: false }));
+  vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok(page()));
   const location = (search: string) => loader(args({}, search)).then(() => null, (thrown: Response) => thrown.headers.get("Location"));
   expect(await location("?q=polo&page=4")).toBe("/?q=polo");
   expect(await location("?page=4")).toBe("/");
   // An empty first page is the empty store, not a redirect.
   expect(await location("")).toBeNull();
+});
+
+const polos = "6f0c8f54-2f5b-4b52-9d0c-0a4f2f6f9a11";
+const redirectsTo = (search: string) => loader(args({}, search)).then(() => null, (thrown: Response) => thrown.headers.get("Location"));
+
+test("an address with a deleted or another company's category redirects to the same search on page 1", async () => {
+  const browse = vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok({ kind: "unknown_category" }));
+  expect(await redirectsTo(`?categoria=${polos}&q=polo&page=3`)).toBe("/?q=polo");
+  expect(await redirectsTo(`?categoria=${polos}`)).toBe("/");
+  expect(browse).toHaveBeenLastCalledWith({ search: null, page: 1, categoryId: polos }, published);
+  expect(bindRequestOperation).toHaveBeenCalledWith({ categoryFilter: true });
+  expect(bindRequestOperation).toHaveBeenCalledWith({ outcome: "unknown_category" });
+  // A malformed id never reaches the use case.
+  browse.mockClear();
+  vi.mocked(bindRequestOperation).mockClear();
+  expect(await redirectsTo("?categoria=polos&q=polo&page=2")).toBe("/?q=polo");
+  expect(browse).not.toHaveBeenCalled();
+  expect(bindRequestOperation).toHaveBeenCalledWith({ outcome: "unknown_category" });
+});
+
+test("an old «Polos» page 3 link with one page left redirects to «Polos» page 1", async () => {
+  vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok(page()));
+  expect(await redirectsTo(`?categoria=${polos}&page=3`)).toBe(`/?categoria=${polos}`);
+  expect(await redirectsTo(`?categoria=${polos}&q=polo&page=3`)).toBe(`/?categoria=${polos}&q=polo`);
+  // An empty first page of an existing category is the empty category, not a redirect.
+  expect(await redirectsTo(`?categoria=${polos}`)).toBeNull();
 });
 
 test("an unavailable storefront and a failed read are never an empty catalog", async () => {
@@ -130,9 +158,10 @@ test("legacy cart POST answers CATALOG_UNAVAILABLE", () => {
 });
 
 test("the catalog loader returns the store appearance and binds how it was resolved on the request log", async () => {
-  vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok({ storeName: "Moda Lucía", items: [], hasMore: false }));
+  vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok(page()));
   expect(await loader(args({}))).toMatchObject({ data: { storeName: "Moda Lucía", appearance: noche } });
   expect(bindRequestOperation).toHaveBeenCalledWith({ storeAppearance: "custom", storeTheme: "noche" });
+  expect(bindRequestOperation).toHaveBeenCalledWith({ categoryFilter: false });
 });
 
 test("the catalog page declares the fixed color scheme when the store loaded and the system scheme when unavailable", () => {

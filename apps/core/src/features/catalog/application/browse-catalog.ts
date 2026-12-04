@@ -3,15 +3,16 @@ import type { CompanyId } from "@shared/identity";
 import type { Currency } from "@shared/money";
 import type { Result } from "@shared/result";
 import { catalogPageSize, maxCatalogPages, type CatalogSearch } from "@core/src/features/catalog/domain/catalog";
-import type { CatalogCriteria, CatalogPage } from "@core/src/features/products/application/catalog-products";
+import type { CatalogCategories, CatalogCategoriesInput, CatalogCategory, CatalogCriteria, CatalogPage } from "@core/src/features/products/application/catalog-products";
 import type { ProductReadError } from "@core/src/features/products/application/repository";
 import type { CatalogProduct } from "@core/src/features/products/domain/catalog-product";
+import type { CategoryId } from "@core/src/features/products/domain/category";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
 export type CatalogAccess = Readonly<{ companyId: CompanyId }>;
 export type CatalogStore = Readonly<{ name: string; currency: Currency }>;
 /** `page` is the one page shown, counted from 1, so a reload or a return from a product shows the same products. */
-export type BrowseCatalogInput = Readonly<{ search: CatalogSearch | null; page: number }>;
+export type BrowseCatalogInput = Readonly<{ search: CatalogSearch | null; page: number; categoryId: CategoryId | null }>;
 export type BrowseCatalogError =
   | Readonly<{ code: "CATALOG_UNAVAILABLE"; message: string }>
   | Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>
@@ -22,6 +23,7 @@ type StoreDependencies = Readonly<{
 }>;
 export type BrowseCatalogDependencies = StoreDependencies & Readonly<{
   listCatalogProducts: (criteria: CatalogCriteria) => Promise<Result<CatalogPage, BrowseCatalogError>>;
+  listCatalogCategories: (input: CatalogCategoriesInput) => Promise<Result<CatalogCategories, BrowseCatalogError>>;
 }>;
 export type GetCatalogProductDependencies = StoreDependencies & Readonly<{
   findCatalogProduct: (id: ProductId, currency: Currency) => Promise<Result<CatalogProduct | null, BrowseCatalogError>>;
@@ -35,13 +37,24 @@ async function publishedStore(companyId: CompanyId, deps: StoreDependencies): Pr
   return store.data ? ok(store.data) : catalogUnavailable;
 }
 
+/** `unknown_category` means the requested id has no category in this store; the page is not listed. */
+export type BrowseCatalogResult =
+  | Readonly<{ kind: "unknown_category" }>
+  | (CatalogPage & Readonly<{ kind: "page"; storeName: string; categories: readonly CatalogCategory[]; total: number; active: CatalogCategory | null }>);
+
 export async function browseCatalog(input: BrowseCatalogInput, access: CatalogAccess, deps: BrowseCatalogDependencies):
-  Promise<Result<CatalogPage & Readonly<{ storeName: string }>, BrowseCatalogError>> {
+  Promise<Result<BrowseCatalogResult, BrowseCatalogError>> {
   const store = await publishedStore(access.companyId, deps);
   if (!store.success) return store;
-  const page = await deps.listCatalogProducts({ currency: store.data.currency, search: input.search, offset: (input.page - 1) * catalogPageSize, limit: catalogPageSize });
+  const counted = await deps.listCatalogCategories({ currency: store.data.currency, requestedId: input.categoryId });
+  if (!counted.success) return counted;
+  if (input.categoryId !== null && !counted.data.requested) return ok({ kind: "unknown_category" });
+  const page = await deps.listCatalogProducts({ currency: store.data.currency, search: input.search, categoryId: input.categoryId,
+    offset: (input.page - 1) * catalogPageSize, limit: catalogPageSize });
+  if (!page.success) return page;
   // The page cap stops «Siguiente» from linking past what the query accepts.
-  return page.success ? ok({ ...page.data, hasMore: page.data.hasMore && input.page < maxCatalogPages, storeName: store.data.name }) : page;
+  return ok({ kind: "page", ...page.data, hasMore: page.data.hasMore && input.page < maxCatalogPages, storeName: store.data.name,
+    categories: counted.data.categories, total: counted.data.total, active: counted.data.requested });
 }
 
 /** The product page keeps the store it already read when the product is gone, so it can still be shown in the store's theme. */
