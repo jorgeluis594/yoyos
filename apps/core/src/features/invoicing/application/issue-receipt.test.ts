@@ -17,7 +17,7 @@ describe("issueReceipt", () => {
     const result = await issue(world);
     expect(result).toMatchObject({ success: true, data: { receipt: { status: "issued", series: "B001", number: 124, xmlStoredAt: world.clock.now, amountsCheck: "matches",
       totals: { taxable: { amount: 75.42 }, igv: { amount: 13.58 }, total: { amount: 89 } },
-      provider: { hash: "abc=", qr: "qr-data", files: { pdf: "https://files.test/b001-124.pdf", xml: "https://files.test/b001-124.xml" } }, sunat: { code: "01" } } } });
+      provider: { hash: "abc=", qr: "qr-data", files: { pdf: "https://files.test/b001-124.pdf", xml: "https://files.test/b001-124.xml" } }, taxAuthority: { code: "01" } } } });
     expect(world.state.order.receiptLock).toEqual({ receiptId: receiptId(), status: "issued" });
     expect(world.calls).toEqual(expect.arrayContaining(["tx:issue", "send", "tx:outcome", "xml"]));
     expect(world.logs.map((entry) => entry.event)).toContain("electronic_receipt_issued");
@@ -140,7 +140,7 @@ describe("issueReceipt", () => {
   });
   test("keeps the gap when another issue took the next number before the token was refused", async () => {
     const world = createWorld();
-    world.script.send = async () => { world.state.next.boleta = 126; return { outcome: "token_refused", probe: "empresas" }; };
+    world.script.send = async () => { world.state.next.boleta = 126; return { outcome: "token_refused", probe: "account_check" }; };
     expect(code(await issue(world))).toBe("TOKEN_REFUSED");
     expect(world.state.next.boleta).toBe(126);
     expect(world.logs.find((entry) => entry.event === "electronic_receipt_token_refused")?.fields).toMatchObject({ numberReturned: false });

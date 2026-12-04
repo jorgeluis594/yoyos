@@ -29,9 +29,9 @@ const envSchema = z.object({
   INVOICING_UNCONFIRMED_SLOW_SECONDS: positive(3_600),
   INVOICING_UNCONFIRMED_FAST_WINDOW_SECONDS: positive(3_600),
   INVOICING_UNCONFIRMED_GIVE_UP_SECONDS: positive(86_400),
-  INVOICING_SUNAT_FIRST_CHECK_SECONDS: positive(600),
-  INVOICING_SUNAT_SLOW_SECONDS: positive(3_600),
-  INVOICING_SUNAT_GIVE_UP_SECONDS: positive(259_200),
+  INVOICING_TAX_AUTHORITY_FIRST_CHECK_SECONDS: positive(600),
+  INVOICING_TAX_AUTHORITY_SLOW_SECONDS: positive(3_600),
+  INVOICING_TAX_AUTHORITY_GIVE_UP_SECONDS: positive(259_200),
   INVOICING_XML_FAST_SECONDS: positive(300),
   INVOICING_XML_SLOW_SECONDS: positive(3_600),
   INVOICING_XML_FAST_WINDOW_SECONDS: positive(3_600),
@@ -43,7 +43,7 @@ export type InvoicingLimits = Readonly<{
   sendTimeoutMs: number; requestBudgetMs: number; tx2ReserveMs: number; lookupTimeoutMs: number; xmlFetchTimeoutMs: number; probeTimeoutMs: number;
   pdfFirstByteTimeoutMs: number; pdfIdleTimeoutMs: number; pendingRecoverySeconds: number; notFoundGraceSeconds: number; claimLeaseSeconds: number;
   checkRunBudgetMs: number; checkRunHardEndMs: number; checksPerCompanyRound: number; cardRefreshMs: number;
-  unconfirmed: Cadence; sunat: Readonly<{ firstCheckSeconds: number; slowSeconds: number; giveUpSeconds: number }>; xml: Cadence;
+  unconfirmed: Cadence; taxAuthority: Readonly<{ firstCheckSeconds: number; slowSeconds: number; giveUpSeconds: number }>; xml: Cadence;
 }>;
 type Cadence = Readonly<{ fastSeconds: number; slowSeconds: number; fastWindowSeconds: number; giveUpSeconds: number }>;
 export type KeyProblem = "missing" | "wrong_length";
@@ -67,7 +67,7 @@ export function readInvoicingEnv(env: Record<string, string | undefined>): Invoi
     checkRunHardEndMs: parsed.INVOICING_CHECK_RUN_HARD_END_MS, checksPerCompanyRound: parsed.INVOICING_CHECKS_PER_COMPANY_ROUND, cardRefreshMs: parsed.INVOICING_CARD_REFRESH_MS,
     unconfirmed: { fastSeconds: parsed.INVOICING_UNCONFIRMED_FAST_SECONDS, slowSeconds: parsed.INVOICING_UNCONFIRMED_SLOW_SECONDS,
       fastWindowSeconds: parsed.INVOICING_UNCONFIRMED_FAST_WINDOW_SECONDS, giveUpSeconds: parsed.INVOICING_UNCONFIRMED_GIVE_UP_SECONDS },
-    sunat: { firstCheckSeconds: parsed.INVOICING_SUNAT_FIRST_CHECK_SECONDS, slowSeconds: parsed.INVOICING_SUNAT_SLOW_SECONDS, giveUpSeconds: parsed.INVOICING_SUNAT_GIVE_UP_SECONDS },
+    taxAuthority: { firstCheckSeconds: parsed.INVOICING_TAX_AUTHORITY_FIRST_CHECK_SECONDS, slowSeconds: parsed.INVOICING_TAX_AUTHORITY_SLOW_SECONDS, giveUpSeconds: parsed.INVOICING_TAX_AUTHORITY_GIVE_UP_SECONDS },
     xml: { fastSeconds: parsed.INVOICING_XML_FAST_SECONDS, slowSeconds: parsed.INVOICING_XML_SLOW_SECONDS,
       fastWindowSeconds: parsed.INVOICING_XML_FAST_WINDOW_SECONDS, giveUpSeconds: parsed.INVOICING_XML_GIVE_UP_SECONDS },
   } };
@@ -84,5 +84,5 @@ export const invoicingEnv: InvoicingEnv = readInvoicingEnv(process.env);
 if (invoicingEnv.keyProblem) log.error({ event: "invoicing_token_key_invalid", reason: invoicingEnv.keyProblem }, "invoicing_token_key_invalid");
 {
   const urlVersion = factproVersionMismatch(invoicingEnv.factproApiUrl, invoicingEnv.factproApiVersion);
-  if (urlVersion) log.warn({ event: "invoicing_factpro_version_mismatch", configuredVersion: invoicingEnv.factproApiVersion, urlVersion }, "invoicing_factpro_version_mismatch");
+  if (urlVersion) log.warn({ event: "invoicing_provider_version_mismatch", configuredVersion: invoicingEnv.factproApiVersion, urlVersion }, "invoicing_provider_version_mismatch");
 }

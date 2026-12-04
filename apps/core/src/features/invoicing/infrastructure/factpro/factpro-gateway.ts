@@ -1,5 +1,5 @@
 import type { Result } from "@shared/result";
-import { sunatStateOf } from "@core/src/features/invoicing/domain/peru/sunat-state";
+import { taxAuthorityStateOf } from "@core/src/features/invoicing/infrastructure/factpro/factpro-state";
 import type { ProviderToken } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
 import type { ReceiptDocument } from "@core/src/features/invoicing/domain/receipt";
 import type { InvoicingLog, SendOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
@@ -69,16 +69,16 @@ export function createFactproGateway(config: FactproGatewayConfig) {
     const providerStatusCode = transport.kind === "http" ? transport.status : null;
     switch (classified.outcome) {
       case "issued": {
-        const state = sunatStateOf(classified.tipoEstado, classified.description);
-        if (state.kind === "rejected") return { outcome: "rejected", reason: "sunat_rejected", providerMessage: state.description || null, provider: classified.provider, providerStatusCode };
+        const state = taxAuthorityStateOf(classified.tipoEstado, classified.description);
+        if (state.kind === "rejected") return { outcome: "rejected", reason: "tax_authority_rejected", providerMessage: state.description || null, provider: classified.provider, providerStatusCode };
         if (state.kind === "unknown") {
-          config.log.warn({ event: "electronic_receipt_sunat_unknown_state", companyId, receiptId: null, sunatCode: classified.tipoEstado }, "electronic_receipt_sunat_unknown_state");
-          return { outcome: "issued", provider: classified.provider, sunat: { kind: "pending", code: "19", description: classified.description }, providerDurationMs };
+          config.log.warn({ event: "electronic_receipt_tax_authority_unknown_state", companyId, receiptId: null, taxAuthorityCode: state.code }, "electronic_receipt_tax_authority_unknown_state");
+          return { outcome: "issued", provider: classified.provider, taxAuthority: state.fallback, providerDurationMs };
         }
-        return { outcome: "issued", provider: classified.provider, sunat: state.answer, providerDurationMs };
+        return { outcome: "issued", provider: classified.provider, taxAuthority: state.answer, providerDurationMs };
       }
       case "rejected": return { outcome: "rejected", reason: classified.reason, providerMessage: classified.providerMessage, provider: null, providerStatusCode };
-      case "token_refused": return { outcome: "token_refused", probe: transport.kind === "http" && authRefused(transport.status) ? "status_code" : "empresas" };
+      case "token_refused": return { outcome: "token_refused", probe: transport.kind === "http" && authRefused(transport.status) ? "status_code" : "account_check" };
       case "not_reached": return { outcome: "not_reached", stage: "connection" };
       case "unknown":
         if (classified.stage === "number_mismatch") config.log.error({ event: "electronic_receipt_number_mismatch", companyId, receiptId: null, series: document.series, number: document.number }, "electronic_receipt_number_mismatch");

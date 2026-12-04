@@ -3,7 +3,7 @@ import type { Result } from "@shared/result";
 import type { OrderForReceipt } from "@core/src/features/orders/domain/order-state-machine";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { FiscalProfileView } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
-import { isLive, type DocumentType, type ReceiptBuyer, type ReceiptId, type ReceiptNumber, type ReceiptTotals, type RejectionReason, type Series, type SunatAnswer, type Receipt } from "@core/src/features/invoicing/domain/receipt";
+import { isLive, type DocumentType, type ReceiptBuyer, type ReceiptId, type ReceiptNumber, type ReceiptTotals, type RejectionReason, type Series, type TaxAuthorityAnswer, type Receipt } from "@core/src/features/invoicing/domain/receipt";
 import type { ReceiptCountryRules } from "@core/src/features/invoicing/application/receipt-rules";
 import type { InvalidStoredData, PersistenceUnavailable, SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 
@@ -12,7 +12,7 @@ export type IssueBlock = "nothing_to_invoice";
 /** One indexed row: the columns plus `document->'buyer'`. It carries no document, provider record, link, hash or amounts check. */
 export type ReceiptCardRow = Readonly<{
   id: ReceiptId; documentType: DocumentType; series: Series; number: ReceiptNumber; status: Receipt["status"]; requestedAt: Date; issuedAt: Date | null;
-  totals: ReceiptTotals; sunat: SunatAnswer | null; nextCheckAt: Date | null; rejection: Readonly<{ reason: RejectionReason; providerMessage: string | null }> | null; buyer: ReceiptBuyer;
+  totals: ReceiptTotals; taxAuthority: TaxAuthorityAnswer | null; nextCheckAt: Date | null; rejection: Readonly<{ reason: RejectionReason; providerMessage: string | null }> | null; buyer: ReceiptBuyer;
 }>;
 
 export type OrderReceiptCard =

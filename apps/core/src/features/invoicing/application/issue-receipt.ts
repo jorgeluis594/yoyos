@@ -87,11 +87,11 @@ export async function issueReceipt(input: IssueReceiptInput, access: SellerAcces
       if (answer.cause === "token_refused") {
         deps.log.info({ event: "electronic_receipt_token_refused", companyId: access.companyId, orderId: input.orderId, documentType: input.documentType,
           numberReturned: answer.numberReturned, probe: outcome.outcome === "token_refused" ? outcome.probe : null }, "electronic_receipt_token_refused");
-        return err({ code: "TOKEN_REFUSED", message: "Factpro refused the connection token" });
+        return err({ code: "TOKEN_REFUSED", message: "The invoicing provider refused the connection token" });
       }
       deps.log.warn({ event: "electronic_receipt_not_sent", companyId: access.companyId, orderId: input.orderId, documentType: input.documentType,
         stage: outcome.outcome === "not_reached" ? outcome.stage : null, numberReturned: answer.numberReturned }, "electronic_receipt_not_sent");
-      return err({ code: "PROVIDER_UNREACHABLE", message: "Factpro could not be reached" });
+      return err({ code: "PROVIDER_UNREACHABLE", message: "The invoicing provider could not be reached" });
     case "stored": break;
   }
   const result = answer.receipt;
@@ -109,7 +109,7 @@ export async function issueReceipt(input: IssueReceiptInput, access: SellerAcces
     ? await skipXml(result, deps)
     : await deps.storeReceiptXml(result, "issue", deps.signalAfter(Math.min(deps.limits.xmlFetchTimeoutMs, left)));
   const final = withXml.success ? withXml.data : result;
-  deps.log.info({ event: "electronic_receipt_issued", ...base, trigger: "issue", sunatCode: final.sunat.code, xmlStored: final.xmlStoredAt !== null, providerDurationMs,
+  deps.log.info({ event: "electronic_receipt_issued", ...base, trigger: "issue", taxAuthorityCode: final.taxAuthority.code, xmlStored: final.xmlStoredAt !== null, providerDurationMs,
     durationMs: elapsed() }, "electronic_receipt_issued");
   return ok({ receipt: final, document });
 }
@@ -182,7 +182,7 @@ async function applyOutcome(pending: Extract<Receipt, { status: "pending" }>, do
 
   let next: Receipt;
   if (outcome.outcome === "issued") {
-    const moved = issue(stored, { provider: outcome.provider, sunat: outcome.sunat }, now, deps.cadence);
+    const moved = issue(stored, { provider: outcome.provider, taxAuthority: outcome.taxAuthority }, now, deps.cadence);
     if (!moved.success) return err(unavailable(moved.error.message));
     next = moved.data.receipt;
   } else if (outcome.outcome === "rejected") {

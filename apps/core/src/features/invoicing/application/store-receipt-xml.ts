@@ -17,7 +17,7 @@ export type StoreReceiptXmlDeps = Readonly<{
   fetchXml: ReceiptProvider["fetchXml"];
   readSignedXml: (bytes: Uint8Array) => Result<SignedXmlRead, XmlInvalid>;
   findIssuerTaxId: (companyId: string) => Promise<Result<string | null, PersistenceUnavailable>>;
-  /** Inserts the copy once and, only when it was inserted, records `receipt`'s new totals, amounts check and `xmlStoredAt`, and its `nextCheckAt` only while the stored receipt is still issued with the same SUNAT answer. */
+  /** Inserts the copy once and, only when it was inserted, records `receipt`'s new totals, amounts check and `xmlStoredAt`, and its `nextCheckAt` only while the stored receipt is still issued with the same tax authority answer. */
   saveReceiptXml: (stored: Readonly<{ receipt: IssuedReceipt; xml: string; sha256: string; byteSize: number; fetchedAt: Date }>) => Promise<Result<null, PersistenceUnavailable>>;
   sha256Hex: (text: string) => string;
   cadence: Cadence;
@@ -33,7 +33,7 @@ export async function storeReceiptXml(receipt: IssuedReceipt, trigger: XmlTrigge
     return err(error);
   };
   const link = receipt.provider.files.xml;
-  if (!link) return failed({ code: "XML_FETCH_FAILED", message: "Factpro gave no XML link" });
+  if (!link) return failed({ code: "XML_FETCH_FAILED", message: "The invoicing provider gave no XML link" });
   const fetched = await deps.fetchXml(receipt.companyId, link, signal);
   if (!fetched.success) return failed(fetched.error);
   const read = deps.readSignedXml(fetched.data);

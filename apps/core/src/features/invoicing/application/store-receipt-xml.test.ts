@@ -8,7 +8,7 @@ import { readSignedXml } from "@core/src/features/invoicing/infrastructure/signe
 
 const issuedAt = new Date("2026-12-01T15:00:00Z");
 const receipt: IssuedReceipt = { id: "r1" as ReceiptId, companyId: "c1" as CompanyId, orderId: "o1" as OrderId, documentType: "boleta", series: "B001" as Series, number: 124 as ReceiptNumber,
-  requestedAt: issuedAt, totals: { taxable: money(75.42), igv: money(13.58), total: money(89) }, amountsCheck: null, nextCheckAt: null, status: "issued", issuedAt, provider, sunat: registered, xmlStoredAt: null };
+  requestedAt: issuedAt, totals: { taxable: money(75.42), igv: money(13.58), total: money(89) }, amountsCheck: null, nextCheckAt: null, status: "issued", issuedAt, provider, taxAuthority: registered, xmlStoredAt: null };
 const ubl = (taxable: string, igv: string, payable: string, id = "B001-124", ruc = "20601234567") => `<?xml version="1.0"?><Invoice xmlns:cac="x" xmlns:cbc="y"><cbc:ID>${id}</cbc:ID>
 <cac:AccountingSupplierParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID="6">${ruc}</cbc:ID></cac:PartyIdentification></cac:Party></cac:AccountingSupplierParty>
 <cac:TaxTotal><cbc:TaxAmount>${igv}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount>${taxable}</cbc:TaxableAmount></cac:TaxSubtotal></cac:TaxTotal>
