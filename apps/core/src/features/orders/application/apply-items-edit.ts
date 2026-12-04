@@ -35,8 +35,6 @@ export type PlanItemsEditDependencies<E extends AppError> = Readonly<{
 /** Plans and applies the final lines to the locked order in memory. It only reads. */
 export async function planItemsEdit<E extends AppError>(order: OrderAggregate, lines: readonly OrderLineRequest[], deps: PlanItemsEditDependencies<E>):
   Promise<Result<PlannedItemsEdit, E | OrderDomainError | VariantNotFound>> {
-  // The lock is also checked by `checkLocks` in the callers; this keeps any other caller from planning an edit of an order a receipt priced.
-  if (order.receiptLock !== null) return err({ code: "ORDER_HAS_RECEIPT", message: "Order has a receipt" });
   const plan = orderEdit.planItems(order, lines);
   if (!plan.success) return plan;
   let variants: readonly SellableVariant[] = [];

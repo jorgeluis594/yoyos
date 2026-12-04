@@ -88,15 +88,12 @@ function isApplied(order: OrderAggregate, input: OrderEditParts, part: OrderPart
   return input.delivery !== undefined && isDeliveryApplied(order, input.delivery.change);
 }
 
-/** A cancelled order refuses every edit, a delivery that left pending refuses items and delivery, and a live receipt refuses items and a delivery replacement. Deducted stock does not lock items: the stock listener settles the difference. */
-function checkLocks(order: OrderAggregate, parts: ReadonlySet<OrderPart>, deliveryKind: DeliveryEdit["kind"] | null): Result<null, OrderDomainError> {
+/** A cancelled order refuses every edit and a delivery that left pending refuses items and delivery. A live receipt does not: changing the order is the business's decision. Deducted stock does not lock items: the stock listener settles the difference. */
+function checkLocks(order: OrderAggregate, parts: ReadonlySet<OrderPart>): Result<null, OrderDomainError> {
   if (parts.size === 0) return ok(null);
   if (order.cancelled) return failure("ORDER_CANCELLED", "Order is cancelled");
   const touchesFulfillment = parts.has("items") || parts.has("delivery");
   if (touchesFulfillment && order.deliveryStatus !== "pending") return failure("DELIVERY_LOCKED", "Delivery has progressed");
-  // A live receipt freezes what it priced: the items and the delivery choice. Customer and delivery amendments stay editable.
-  if (order.receiptLock !== null && (parts.has("items") || (parts.has("delivery") && deliveryKind === "replace")))
-    return failure("ORDER_HAS_RECEIPT", "Order has a receipt");
   return ok(null);
 }
 
@@ -197,20 +194,4 @@ function amendDelivery(order: OrderAggregate, amendment: DeliveryAmendment, auth
   return parsed.success ? ok({ ...order, delivery: parsed.data }) : parsed;
 }
 
-/**
- * Null when the selection changes anything priced. The web form's `amendmentOf` (order-view-state) decides the same thing for its draft;
- * a test runs both on the same cases so web and mobile cannot drift.
- */
-export function deliveryAmendmentOf(stored: OrderAggregate["delivery"], selection: RatedDeliverySelection): DeliveryAmendment | null {
-  if (!stored || stored.method !== selection.method) return null;
-  if (stored.method === "store" && selection.method === "store") return { method: "store", recipient: selection.recipient };
-  if (stored.method === "home" && selection.method === "home")
-    return stored.pricing.rateId === selection.rateId && stored.destination.districtCode === selection.destination.districtCode
-      ? { method: "home", recipient: selection.recipient, address: selection.destination.address, instructions: selection.destination.instructions || null } : null;
-  if (stored.method === "agency" && selection.method === "agency")
-    return stored.pricing.rateId === selection.rateId && stored.destination.districtCode === selection.districtCode && stored.agency.id === selection.agencyId
-      ? { method: "agency", recipient: selection.recipient } : null;
-  return null;
-}
-
-export const orderEdit = { isApplied, checkLocks, deliveryAmendmentOf, checkCustomerRequired, planItems, applyItems, applyCustomer, amendDelivery } as const;
+export const orderEdit = { isApplied, checkLocks, checkCustomerRequired, planItems, applyItems, applyCustomer, amendDelivery } as const;

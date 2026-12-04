@@ -2,7 +2,7 @@ import { createInstance } from "i18next";
 import { describe, expect, test } from "vitest";
 import resources from "@core/app/locales";
 import { receiptLockLabelOf } from "@core/src/features/invoicing/presentation/receipt-lock-label";
-import { receiptLockText } from "@core/src/features/orders/presentation/receipt-lock-text";
+import { receiptCancelText, receiptSaveConfirmText } from "@core/src/features/orders/presentation/receipt-lock-text";
 import type { ReceiptCardJson } from "@core/src/features/invoicing/presentation/receipt-card-json";
 
 const i18n = createInstance();
@@ -30,13 +30,18 @@ describe("receipt lock label", () => {
     expect(receiptLockLabelOf({ status: "issued" }, attempt("rejected"))).toEqual({ status: "issued", document: null });
   });
 
-  test("the texts carry the document and the cancel line follows the state", () => {
+  test("the cancel line carries the document and follows the state", () => {
     const issued = receiptLockLabelOf({ status: "issued" }, attempt("issued"));
-    expect(receiptLockText(t, "products", issued)).toBe("Este pedido tiene la boleta B001-124; los productos ya no se pueden cambiar.");
-    expect(receiptLockText(t, "delivery", issued)).toBe("Este pedido tiene la boleta B001-124; la entrega solo admite cambios de destinatario y dirección.");
-    expect(receiptLockText(t, "cancel", issued)).toBe("Este pedido tiene la boleta B001-124. Cancelarlo no la anula: anúlala en Factpro.");
+    expect(receiptCancelText(t, issued)).toBe("Este pedido tiene la boleta B001-124. Cancelarlo no la anula: anúlala en Factpro.");
     const doubt = receiptLockLabelOf({ status: "in_doubt" }, attempt("unconfirmed"));
-    expect(receiptLockText(t, "cancel", doubt)).toBe("Este pedido tiene la boleta B001-124 sin confirmar. Cancelarlo no la anula: revísala en Factpro y anúlala si se emitió.");
-    expect(receiptLockText(t, "products", null)).toBe("Este pedido tiene boleta o factura; los productos ya no se pueden cambiar.");
+    expect(receiptCancelText(t, doubt)).toBe("Este pedido tiene la boleta B001-124 sin confirmar. Cancelarlo no la anula: revísala en Factpro y anúlala si se emitió.");
+  });
+
+  test("the save confirmation names the document, or says boleta o factura when the number is not known", () => {
+    expect(receiptSaveConfirmText(t, receiptLockLabelOf({ status: "issued" }, attempt("issued")))).toEqual({
+      lead: "Este pedido ya tiene la boleta", number: "B001-124", body: "Si guardas los cambios, la boleta no cambia." });
+    expect(receiptSaveConfirmText(t, receiptLockLabelOf({ status: "issued" }, attempt("issued", "factura")))).toMatchObject({ lead: "Este pedido ya tiene la factura", number: "F001-124" });
+    expect(receiptSaveConfirmText(t, receiptLockLabelOf({ status: "in_doubt" }, null))).toEqual({
+      lead: "Este pedido ya tiene boleta o factura", number: null, body: "Si guardas los cambios, la boleta o factura no cambia." });
   });
 });

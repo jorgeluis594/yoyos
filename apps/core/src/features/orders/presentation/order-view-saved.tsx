@@ -6,7 +6,6 @@ import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { PageHeader } from "@core/app/components/ui/page-header";
-import { receiptLockText } from "@core/src/features/orders/presentation/receipt-lock-text";
 import { orderOriginKey, orderStatusLabels, OrderStatusIcon } from "@core/src/features/orders/presentation/order-status-labels";
 import type { PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
 
@@ -74,13 +73,12 @@ function PrintButton({ blocked, onPrint }: Readonly<{ blocked: boolean; onPrint:
 
 /** The alerts under the header that only a saved order has: the conflict, the order that moved on, and the result of the last save. */
 export function SavedNotices({ notice, order, hasCustomerEdit, onReload, onSaveCustomerOnly, alertRef }: Readonly<{
-  notice: Readonly<{ kind: "success"; text: string }> | Readonly<{ kind: "conflict" }> | Readonly<{ kind: "locked"; code: "DELIVERY_LOCKED" | "ORDER_CANCELLED" | "ORDER_HAS_RECEIPT" }>;
+  notice: Readonly<{ kind: "success"; text: string }> | Readonly<{ kind: "conflict" }> | Readonly<{ kind: "locked"; code: "DELIVERY_LOCKED" | "ORDER_CANCELLED" }>;
   order: Order; hasCustomerEdit: boolean; onReload: () => void; onSaveCustomerOnly: () => void; alertRef: RefObject<HTMLDivElement | null>;
 }>): ReactNode {
   const { t } = useTranslation();
   if (notice.kind === "success") return <p role="status" className="text-sm text-[var(--success)]">{notice.text}</p>;
-  const lockedText = notice.kind !== "locked" ? null : notice.code === "ORDER_HAS_RECEIPT" && !order.cancelled ? receiptLockText(t, "refused", null)
-    : t(`orderView.failure.${notice.code === "ORDER_CANCELLED" || order.cancelled ? "cancelled" : order.deliveryStatus === "delivered" ? "delivered" : "shipped"}`);
+  const lockedText = notice.kind !== "locked" ? null : t(`orderView.failure.${notice.code === "ORDER_CANCELLED" || order.cancelled ? "cancelled" : order.deliveryStatus === "delivered" ? "delivered" : "shipped"}`);
   const text = notice.kind === "conflict" ? t("orderView.failure.conflict") : lockedText;
   return <Alert ref={alertRef} role="alert" variant="destructive" tabIndex={-1} className="outline-none">
     <AlertDescription className="flex flex-wrap items-center gap-3">

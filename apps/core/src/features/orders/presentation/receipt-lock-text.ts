@@ -6,11 +6,23 @@ export type ReceiptLockLabel = Readonly<{
   document: Readonly<{ type: "boleta" | "factura"; number: string }> | null;
 }>;
 
-export type ReceiptLockNote = "products" | "delivery" | "cancel" | "refused" | "undo";
+const documentOf = (t: TFunction, label: ReceiptLockLabel | null) =>
+  label?.document ? t("receiptLock.named", { type: t(`receiptLock.type.${label.document.type}`), number: label.document.number }) : t("receiptLock.generic");
 
-/** The text of one lock note. «Cancelar» says whether the document was confirmed; the others read the same in both states. */
-export function receiptLockText(t: TFunction, note: ReceiptLockNote, label: ReceiptLockLabel | null): string {
-  const document = label?.document ? t("receiptLock.named", { type: t(`receiptLock.type.${label.document.type}`), number: label.document.number }) : t("receiptLock.generic");
-  if (note === "cancel") return t(label?.status === "in_doubt" ? "receiptLock.cancelInDoubt" : "receiptLock.cancelIssued", { document });
-  return t(`receiptLock.${note}`, { document });
+/** The note of **Cancelar pedido**: cancelling does not void the receipt. It says whether the document was confirmed. */
+export function receiptCancelText(t: TFunction, label: ReceiptLockLabel | null): string {
+  return t(label?.status === "in_doubt" ? "receiptLock.cancelInDoubt" : "receiptLock.cancelIssued", { document: documentOf(t, label) });
+}
+
+/**
+ * The save confirmation of an order with a live receipt: what it says about the document, and that saving does not change it.
+ * The title comes in two parts so the view can keep the number on one line: `lead` and, when known, `number`.
+ */
+export function receiptSaveConfirmText(t: TFunction, label: ReceiptLockLabel | null): Readonly<{ lead: string; number: string | null; body: string }> {
+  const type = label?.document ? t(`receiptLock.type.${label.document.type}`) : null;
+  return {
+    lead: t("receiptLock.saveConfirm.title", { document: type ? t("receiptLock.saveConfirm.theType", { type }) : t("receiptLock.generic") }),
+    number: label?.document?.number ?? null,
+    body: t("receiptLock.saveConfirm.body", { document: type ? t("receiptLock.saveConfirm.theType", { type }) : t("receiptLock.saveConfirm.theGeneric") }),
+  };
 }

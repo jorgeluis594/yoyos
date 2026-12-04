@@ -332,19 +332,16 @@ test("a shipped order opens a read-only review with the lock text", async () => 
   expect(sentConfirmation()).toMatchObject({ origin: "detail", corrections: [] });
 });
 
-test("an order with a live receipt opens a read-only review with the receipt lock text", async () => {
+test("an order with a live receipt keeps its review editable", async () => {
   mockOrder = { ...baseOrder, receiptLock: { status: "issued" } };
-  showReview(doubtfulReview({ status: { openForMessages: false, toReview: true, doubtfulCount: 1, pointCount: 0, entry: "detail", hasPreviousReview: false },
-    messageRows: [{ messageId: doubtChange.messageId, at: "2026-10-31T20:42:00.000Z", changes: [doubtChange], pendings: noPendings, undo: { kind: "refused", reason: "order_moved_on" } }] }));
+  showReview(doubtfulReview({ status: { openForMessages: true, toReview: true, doubtfulCount: 1, pointCount: 0, entry: "detail", hasPreviousReview: false } }));
   const screen = await openScreen();
   fireEvent.press(screen.getByRole("button", { name: "Revisar pedido" }));
   await screen.findByText("Revisa el pedido #1001");
   const modal = within(screen.getByTestId("order-review-modal"));
-  expect(modal.getByText("Este pedido tiene boleta o factura; los productos ya no se pueden cambiar.")).toBeTruthy();
-  expect(modal.queryByLabelText("Cantidad de Polera gris")).toBeNull();
-  expect(modal.queryByRole("button", { name: "Deshacer mensaje" })).toBeNull();
+  expect(modal.queryByText(/boleta o factura/)).toBeNull();
+  expect(modal.getByLabelText("Cantidad de Polera gris")).toBeTruthy();
 });
-
 test("a cancelled order shows no marks and no review", async () => {
   mockOrder = { ...baseOrder, status: "cancelled", cancelled: true, cancelledAt: "2026-10-31T15:00:00.000Z" };
   showReview(doubtfulReview({ status: { openForMessages: false, toReview: true, doubtfulCount: 1, pointCount: 1, entry: "none", hasPreviousReview: false }, points: [pointFor] }));

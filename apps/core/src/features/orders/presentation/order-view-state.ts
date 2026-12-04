@@ -172,7 +172,7 @@ export function unsavedParts(state: OrderViewState): readonly OrderPart[] {
 /** While «Igual que el cliente» is checked, the recipient mirrors the customer. A locked delivery never mirrors, whatever the box says. */
 export function setCustomer(state: OrderViewState, customer: CustomerDraft): OrderViewState {
   const { delivery } = state.draft;
-  const next = delivery.sameAsCustomer && !deliveryFrozen(screenLocks(state)) ? { ...delivery, fields: { ...delivery.fields, name: customer.name, phone: customer.phone } } : delivery;
+  const next = delivery.sameAsCustomer && screenLocks(state).delivery === null ? { ...delivery, fields: { ...delivery.fields, name: customer.name, phone: customer.phone } } : delivery;
   return { ...state, draft: { ...state.draft, customer, delivery: next } };
 }
 
@@ -191,9 +191,9 @@ export function clearCustomer(state: OrderViewState): OrderViewState {
 // ---------------------------------------------------------------------------------------------------------------------
 // Locks and line warnings
 
-/** `receipt`: a live boleta or factura freezes the products and the delivery's place (method, district, rate, agency); the recipient and the address text stay editable. A cancelled, shipped or delivered order's lock wins. */
-export type ProductsLock = "cancelled" | "delivered" | "shipped" | "receipt";
-export type ScreenLocks = Readonly<{ products: ProductsLock | null; customer: "cancelled" | null; delivery: "cancelled" | "delivered" | "shipped" | "receipt" | null }>;
+/** A live boleta or factura locks nothing: changing the order is the business's decision. */
+export type ProductsLock = "cancelled" | "delivered" | "shipped";
+export type ScreenLocks = Readonly<{ products: ProductsLock | null; customer: "cancelled" | null; delivery: "cancelled" | "delivered" | "shipped" | null }>;
 
 /** What the screen disables; core enforces cancelled and delivery not pending too. */
 export function screenLocks(state: OrderViewState): ScreenLocks {
@@ -201,12 +201,8 @@ export function screenLocks(state: OrderViewState): ScreenLocks {
   if (!order) return { products: null, customer: null, delivery: null };
   if (order.cancelled) return { products: "cancelled", customer: "cancelled", delivery: "cancelled" };
   const delivery = order.deliveryStatus === "pending" ? null : order.deliveryStatus;
-  const receipt = order.receiptLock ? "receipt" as const : null;
-  return { products: delivery ?? receipt, customer: null, delivery: delivery ?? receipt };
+  return { products: delivery, customer: null, delivery };
 }
-
-/** The whole delivery is frozen (cancelled, shipped, delivered); a receipt lock freezes only its place and leaves the recipient and the address text editable. */
-export const deliveryFrozen = (locks: ScreenLocks) => locks.delivery !== null && locks.delivery !== "receipt";
 
 /** The stock warning applies when the quantity exceeds a known stock; the note applies when raising a line the catalog no longer sells. */
 export function lineWarnings(state: OrderViewState, line: DraftLine): Readonly<{ availableStock: number | null; noLongerSold: boolean }> {
@@ -252,6 +248,16 @@ function deliveryChangeOf(draft: DeliveryDraft, base: ViewBase): DeliveryChange 
   if (draft.tab === "store") return "amend";
   const [now, before] = [draft.fields, saved.fields];
   return now.districtCode !== before.districtCode || now.rateId !== before.rateId || (draft.tab === "agency" && now.agencyId !== before.agencyId) ? "replace" : "amend";
+}
+
+/**
+ * True when saving would change something a boleta or factura contains: the products, or a delivery replacement (method, district, rate or agency, so the delivery charge).
+ * The customer and the recipient, address, reference and document do not: the receipt carries none of them, also when «Igual que el cliente» copies a customer edit into the recipient.
+ */
+export function changesReceipt(state: OrderViewState): boolean {
+  if (state.base === null) return false;
+  const edited = unsavedParts(state);
+  return edited.includes("items") || (edited.includes("delivery") && deliveryChangeOf(state.draft.delivery, state.base) === "replace");
 }
 
 function deliveryCharge(state: OrderViewState, currency: Currency): Money {
@@ -374,7 +380,7 @@ export function invalidFields(state: OrderViewState): readonly InvalidField[] {
   const payments = draft.payments.filter((payment) => checks?.get(payment.paymentId)?.problem != null)
     .map((payment): InvalidField => ({ section: "payments", field: "amount", id: payment.paymentId, reason: "amount_invalid" }));
   const customer = locks.customer === null && (base === null || edited.includes("customer")) ? invalidCustomer(draft.customer, customerRequired(state)) : [];
-  const delivery = !deliveryFrozen(locks) && (base === null || edited.includes("delivery")) ? invalidDelivery(draft.delivery, base) : [];
+  const delivery = locks.delivery === null && (base === null || edited.includes("delivery")) ? invalidDelivery(draft.delivery, base) : [];
   const unpaid = base === null && draft.deliverImmediately && !(estimated.success && estimated.data.paid.amount > 0);
   const deliverNow: readonly InvalidField[] = unpaid ? [{ section: "delivery", field: "deliverImmediately", reason: "deliver_needs_payment" }] : [];
   return [...invalidItems(state), ...payments, ...customer, ...delivery, ...deliverNow];

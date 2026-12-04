@@ -104,7 +104,7 @@ export async function confirmOrderReview(input: ConfirmOrderReviewInput, access:
     if (input.corrections.length > 0) {
       const lines = linesAfter(order, input.corrections);
       if (!lines.success) return lines;
-      const locked = orderEdit.checkLocks(order, new Set(["items"]), null);
+      const locked = orderEdit.checkLocks(order, new Set(["items"]));
       if (!locked.success) return locked;
       if (lines.data.length === 0) return err({ code: "LAST_ITEM", message: "The order keeps at least one item" });
       const unchanged = order.items.length === lines.data.length && order.items.every((item) => lines.data.some((line) => line.variantId === item.variantId && Number(line.quantity) === Number(item.quantity)));

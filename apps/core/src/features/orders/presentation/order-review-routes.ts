@@ -81,7 +81,6 @@ function confirmFailure(response: Response<unknown, PrivateLocals>, input: Confi
       return refusal(response, 409, { code: "ORDER_CHANGED", error: "The order changed since it was loaded" });
     case "DELIVERY_LOCKED": return refusal(response, 409, { code: "DELIVERY_LOCKED", error: "The order can no longer be edited" });
     case "ORDER_CANCELLED": return refusal(response, 409, { code: "ORDER_CANCELLED", error: "Order is cancelled" });
-    case "ORDER_HAS_RECEIPT": return apiError(response, 409, "ORDER_HAS_RECEIPT", "Order has a receipt");
     case "LAST_ITEM": return refusal(response, 422, { code: "LAST_ITEM", error: "The order keeps at least one item" });
     case "VARIANT_NOT_FOUND": return refusal(response, 422, { code: "VARIANT_NOT_FOUND", error: "Variant not found", variantId: error.variantId });
     case "INVALID_INPUT":

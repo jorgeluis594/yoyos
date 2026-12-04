@@ -161,7 +161,7 @@ test("serializes the order source and defaults to manual", () => {
   expect(orderSchema.shape.source.safeParse("telegram").success).toBe(false);
 });
 
-test("the aggregate contract exposes the receipt lock status only and ORDER_HAS_RECEIPT is a shared error code", () => {
+test("the aggregate contract exposes the receipt lock status only and ORDER_HAS_RECEIPT is no longer an error code", () => {
   const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   const built = buildPendingOrder({ number: 1001 as OrderNumber, id: id(2) as OrderId, companyId: id(1) as CompanyId, sellerId: "seller" as UserId,
     customer: { kind: "general_public" }, createdAt: new Date("2026-10-01"), items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId,
@@ -173,5 +173,5 @@ test("the aggregate contract exposes the receipt lock status only and ORDER_HAS_
   expect(JSON.stringify(locked)).not.toContain(id(9));
   for (const invalid of [{ status: "x" }, { receiptId: id(9), status: "issued" }, undefined])
     expect(orderAggregateSchema.safeParse({ ...locked, receiptLock: invalid }).success).toBe(false);
-  expect(orderApiErrorSchema.safeParse({ code: "ORDER_HAS_RECEIPT", error: "Locked" }).success).toBe(true);
+  expect(orderApiErrorSchema.safeParse({ code: "ORDER_HAS_RECEIPT", error: "Locked" }).success).toBe(false);
 });

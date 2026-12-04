@@ -116,42 +116,38 @@ describe("checkLocks", () => {
   const all = new Set<OrderPart>(["items", "customer", "delivery"]);
   test("refuses any edit of a cancelled order", () => {
     const cancelled = order({ cancelled: true, cancelledAt: at });
-    for (const part of all) expect(orderEdit.checkLocks(cancelled, new Set([part]), null)).toMatchObject({ success: false, error: { code: "ORDER_CANCELLED" } });
+    for (const part of all) expect(orderEdit.checkLocks(cancelled, new Set([part]))).toMatchObject({ success: false, error: { code: "ORDER_CANCELLED" } });
   });
 
   test("refuses items and delivery edits once the delivery left pending but allows a customer edit", () => {
     const shipped = order({ deliveryStatus: "shipped", shippedAt: at, stockDeducted: true, stockDeductedAt: at });
-    expect(orderEdit.checkLocks(shipped, new Set(["items"]), null)).toMatchObject({ success: false, error: { code: "DELIVERY_LOCKED" } });
-    expect(orderEdit.checkLocks(shipped, new Set(["delivery"]), null)).toMatchObject({ success: false, error: { code: "DELIVERY_LOCKED" } });
-    expect(orderEdit.checkLocks(shipped, new Set(["customer"]), null)).toEqual({ success: true, data: null });
+    expect(orderEdit.checkLocks(shipped, new Set(["items"]))).toMatchObject({ success: false, error: { code: "DELIVERY_LOCKED" } });
+    expect(orderEdit.checkLocks(shipped, new Set(["delivery"]))).toMatchObject({ success: false, error: { code: "DELIVERY_LOCKED" } });
+    expect(orderEdit.checkLocks(shipped, new Set(["customer"]))).toEqual({ success: true, data: null });
   });
 
   test("allows items, customer and delivery edits once stock is deducted: the stock listener settles the difference", () => {
     const deducted = order({ stockDeducted: true, stockDeductedAt: at });
-    expect(orderEdit.checkLocks(deducted, new Set(["items"]), null)).toEqual({ success: true, data: null });
-    expect(orderEdit.checkLocks(deducted, all, null)).toEqual({ success: true, data: null });
+    expect(orderEdit.checkLocks(deducted, new Set(["items"]))).toEqual({ success: true, data: null });
+    expect(orderEdit.checkLocks(deducted, all)).toEqual({ success: true, data: null });
   });
 
-  test("refuses an items edit and a delivery replacement of an order with a live receipt", () => {
-    const frozen = withHome({ receiptLock: { receiptId: id(70), status: "issued" } });
-    expect(orderEdit.checkLocks(frozen, new Set(["items"]), null)).toMatchObject({ success: false, error: { code: "ORDER_HAS_RECEIPT" } });
-    expect(orderEdit.checkLocks(frozen, new Set(["customer", "delivery"]), "replace")).toMatchObject({ success: false, error: { code: "ORDER_HAS_RECEIPT" } });
+  test("allows items, customer and delivery edits of an order with a live receipt: changing it is the business's decision", () => {
+    for (const status of ["issued", "in_doubt"] as const) {
+      const withReceipt = withHome({ receiptLock: { receiptId: id(70), status } });
+      expect(orderEdit.checkLocks(withReceipt, all)).toEqual({ success: true, data: null });
+    }
   });
 
-  test("accepts customer and delivery amendments of an order with a live receipt", () => {
-    const frozen = withHome({ receiptLock: { receiptId: id(70), status: "in_doubt" } });
-    expect(orderEdit.checkLocks(frozen, new Set(["customer", "delivery"]), "amend")).toEqual({ success: true, data: null });
-  });
-
-  test("answers ORDER_CANCELLED and DELIVERY_LOCKED before ORDER_HAS_RECEIPT", () => {
+  test("answers ORDER_CANCELLED and DELIVERY_LOCKED on an order with a live receipt as on any other", () => {
     const lock = { receiptId: id(70), status: "issued" } as const;
-    expect(orderEdit.checkLocks(order({ cancelled: true, cancelledAt: at, receiptLock: lock }), new Set(["items"]), null)).toMatchObject({ error: { code: "ORDER_CANCELLED" } });
-    expect(orderEdit.checkLocks(order({ deliveryStatus: "shipped", shippedAt: at, stockDeducted: true, stockDeductedAt: at, receiptLock: lock }), new Set(["items"]), null)).toMatchObject({ error: { code: "DELIVERY_LOCKED" } });
+    expect(orderEdit.checkLocks(order({ cancelled: true, cancelledAt: at, receiptLock: lock }), new Set(["items"]))).toMatchObject({ error: { code: "ORDER_CANCELLED" } });
+    expect(orderEdit.checkLocks(order({ deliveryStatus: "shipped", shippedAt: at, stockDeducted: true, stockDeductedAt: at, receiptLock: lock }), new Set(["items"]))).toMatchObject({ error: { code: "DELIVERY_LOCKED" } });
   });
 
   test("allows everything on an open order and nothing to check when no part remains", () => {
-    expect(orderEdit.checkLocks(order(), all, null)).toEqual({ success: true, data: null });
-    expect(orderEdit.checkLocks(order({ cancelled: true, cancelledAt: at }), new Set(), null)).toEqual({ success: true, data: null });
+    expect(orderEdit.checkLocks(order(), all)).toEqual({ success: true, data: null });
+    expect(orderEdit.checkLocks(order({ cancelled: true, cancelledAt: at }), new Set())).toEqual({ success: true, data: null });
   });
 });
 
@@ -343,30 +339,5 @@ describe("amendDelivery", () => {
 
   test("refuses an amendment that breaks the snapshot rules", () => {
     expect(orderEdit.amendDelivery(withHome(), amendHome({ address: "  " }), seller)).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
-  });
-});
-
-describe("deliveryAmendmentOf", () => {
-  const ratedHome = (overrides: Record<string, unknown> = {}, destination: Record<string, unknown> = {}) => ({ method: "home", recipient: { ...ana, name: "Rosa" }, rateId: pricing.rateId,
-    destination: { districtCode: district.districtCode, address: "Av. Nueva 9", instructions: "", ...destination }, ...overrides }) as unknown as RatedDeliverySelection;
-  const storedAgency = { method: "agency", recipient: { ...ana, identity: { kind: "document", documentType: "dni", document: "12345678" } }, destination: district, pricing, courier: { id: "c" },
-    agency: { id: id(30), name: "A", address: "x", location: district }, recordedBy: { kind: "buyer" } } as unknown as DeliverySnapshot;
-  const ratedAgency = (overrides: Record<string, unknown> = {}) => ({ method: "agency", recipient: { name: "Rosa", phone: "999", identity: { kind: "document", documentType: "dni", document: "12345678" } },
-    rateId: pricing.rateId, districtCode: district.districtCode, agencyId: id(30), ...overrides }) as unknown as RatedDeliverySelection;
-  const storedStore = { method: "store", recipient: ana, pickupPoint: {}, settingsVersion: 1, recordedBy: { kind: "buyer" } } as unknown as DeliverySnapshot;
-
-  test("deliveryAmendmentOf returns the recipient change when method, rate, district and agency are kept", () => {
-    expect(orderEdit.deliveryAmendmentOf(home, ratedHome())).toEqual({ method: "home", recipient: { ...ana, name: "Rosa" }, address: "Av. Nueva 9", instructions: null });
-    expect(orderEdit.deliveryAmendmentOf(storedAgency, ratedAgency())).toMatchObject({ method: "agency" });
-    expect(orderEdit.deliveryAmendmentOf(storedStore, { method: "store", recipient: ana })).toEqual({ method: "store", recipient: ana });
-  });
-
-  test("deliveryAmendmentOf returns null when the district, rate or agency changes", () => {
-    expect(orderEdit.deliveryAmendmentOf(home, ratedHome({}, { districtCode: "150102" }))).toBeNull();
-    expect(orderEdit.deliveryAmendmentOf(home, ratedHome({ rateId: id(99) }))).toBeNull();
-    expect(orderEdit.deliveryAmendmentOf(storedAgency, ratedAgency({ agencyId: id(31) }))).toBeNull();
-    expect(orderEdit.deliveryAmendmentOf(storedAgency, ratedAgency({ districtCode: "150102" }))).toBeNull();
-    expect(orderEdit.deliveryAmendmentOf(home, { method: "store", recipient: ana })).toBeNull();
-    expect(orderEdit.deliveryAmendmentOf(null, { method: "store", recipient: ana })).toBeNull();
   });
 });

@@ -58,6 +58,21 @@ test("a seller configures invoicing, issues a boleta for a paid order, downloads
   expect((await readFile(await download.path())).toString()).toContain("%PDF-1.4 fake B001-124");
   expect(await page.content()).not.toContain("/files/");
 
+  // Changing an order that has a receipt is the business's decision: saving the products asks first, «Volver» keeps the edit and sends nothing.
+  const quantity = page.locator("input[data-quantity]").first();
+  await quantity.fill("2");
+  await page.getByRole("button", { name: "Guardar cambios" }).first().click();
+  const saveConfirmation = page.getByRole("dialog", { name: "Este pedido ya tiene la boleta B001-124" });
+  await browserExpect(saveConfirmation.getByText("Si guardas los cambios, la boleta no cambia.")).toBeVisible();
+  await saveConfirmation.getByRole("button", { name: "Volver" }).click();
+  await browserExpect(saveConfirmation).toBeHidden();
+  await browserExpect(quantity).toHaveValue("2");
+  await page.getByRole("button", { name: "Guardar cambios" }).first().click();
+  await page.getByRole("dialog", { name: "Este pedido ya tiene la boleta B001-124" }).getByRole("button", { name: "Guardar de todos modos" }).click();
+  await browserExpect(page.getByText("Cambios guardados.")).toBeVisible();
+  await browserExpect(card.getByText("Boleta B001-124")).toBeVisible();
+  await browserExpect(card.getByText("Emitida", { exact: true })).toBeVisible();
+
   // Issuing is the business's decision: with S/ 40.00 of S/ 89.00 confirmed, the button asks first and «Volver» changes nothing.
   const unpaidId = crypto.randomUUID();
   expect((await page.request.post("/api/orders", { data: { id: unpaidId, items: [{ variantId, quantity: 1 }] } })).status()).toBe(201);

@@ -190,16 +190,64 @@ describe("saved order route", () => {
     receipt: { id: "00000000-0000-4000-8000-000000000124", documentType, series: documentType === "boleta" ? "B001" : "F001", number: 124, status, issuedAt: status === "issued" ? "2026-11-30T15:15:00.000Z" : null,
       buyer: { kind: "anonymous" }, totals: { taxable: 75.42, igv: 13.58, total: 89 }, taxAuthority: status === "issued" ? { kind: "accepted", description: null } : null, rejection: null, checksStopped: false } });
 
-  test("maps ORDER_HAS_RECEIPT to the lock text and reloads the order with its controls locked", async () => {
-    await mount();
-    refuse("ORDER_HAS_RECEIPT");
-    await raiseDeadpool();
+  const dialogText = () => (document.body.querySelector("[role=dialog]")?.textContent ?? "").replace(/\u00a0/g, " ");
+
+  test("saving products of an order with a boleta asks first, and Guardar de todos modos sends the save", async () => {
     current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: issuedCard() });
+    await mount();
+    await raiseDeadpool();
     await click(button("Guardar cambios"));
-    await vi.waitFor(() => expect(container.textContent).toContain("Este pedido ya tiene boleta o factura; los productos y la entrega ya no se pueden cambiar."));
-    await vi.waitFor(() => expect(loads).toBe(2));
-    await vi.waitFor(() => expect(container.textContent).toContain("Este pedido tiene la boleta B001-124; los productos ya no se pueden cambiar."));
-    expect(button("Agregar producto")!.disabled).toBe(true);
+    await vi.waitFor(() => expect(dialogText()).toContain("Este pedido ya tiene la boleta B001-124"));
+    expect(dialogText()).toContain("Si guardas los cambios, la boleta no cambia.");
+    expect(bodies).toHaveLength(0);
+    await click(button("Guardar de todos modos"));
+    await settle();
+    expect(bodies[0]).toMatchObject({ operation: "save_changes", items: expect.anything() });
+    expect(dialogText()).toBe("");
+  });
+
+  test("Volver sends nothing and keeps the edits and the focus on the save button", async () => {
+    current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: issuedCard() });
+    await mount();
+    await raiseDeadpool();
+    const save = button("Guardar cambios")!;
+    save.focus();
+    await click(save);
+    await vi.waitFor(() => expect(dialogText()).toContain("Este pedido ya tiene la boleta B001-124"));
+    await click(button("Volver"));
+    expect(bodies).toHaveLength(0);
+    expect(dialogText()).toBe("");
+    expect(quantityInputs()[2]!.value).toBe("2");
+    await vi.waitFor(() => expect(document.activeElement).toBe(save));
+  });
+
+  test("a save of an order without a receipt does not ask", async () => {
+    await mount();
+    await raiseDeadpool();
+    await click(button("Guardar cambios"));
+    await settle();
+    expect(dialogText()).toBe("");
+    expect(bodies).toHaveLength(1);
+  });
+
+  test("a customer-only save of an order with a receipt does not ask, also when «Igual que el cliente» copies it into the recipient", async () => {
+    current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: issuedCard() });
+    await mount();
+    await type(container.querySelector<HTMLInputElement>("#customer-name")!, "Ana Pérez");
+    await click(button("Guardar cambios"));
+    await settle();
+    expect(dialogText()).toBe("");
+    expect(bodies[0]).toMatchObject({ customer: { value: { name: "Ana Pérez" } }, delivery: { change: { kind: "amend" } } });
+  });
+
+  test("the confirmation names the document in doubt generically when its card could not be read", async () => {
+    current = loaderData({ order: order1042({ receiptLock: { status: "in_doubt" } }), receiptCard: null });
+    await mount();
+    await raiseDeadpool();
+    await click(button("Guardar cambios"));
+    await vi.waitFor(() => expect(dialogText()).toContain("Este pedido ya tiene boleta o factura"));
+    expect(dialogText()).toContain("Si guardas los cambios, la boleta o factura no cambia.");
+    expect(dialogText()).not.toMatch(/•|<li/);
   });
 
   test("a company outside Peru gets no receipt card and no empty wrapper in the column", async () => {
@@ -208,13 +256,13 @@ describe("saved order route", () => {
     expect(container.querySelector("div.min-w-0:empty")).toBeNull();
   });
 
-  test("an order with an issued boleta shows its card and the lock notes of the products and the delivery", async () => {
+  test("an order with an issued boleta shows its card and keeps products and delivery editable without lock notes", async () => {
     current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: issuedCard(), lineCatalog: null });
     await mount();
     expect(container.textContent).toContain("Boleta B001-124");
-    expect(container.textContent).toContain("Este pedido tiene la boleta B001-124; los productos ya no se pueden cambiar.");
-    expect(container.textContent).toContain("Este pedido tiene la boleta B001-124; la entrega solo admite cambios de destinatario y dirección.");
-    expect(button("Agregar producto")!.disabled).toBe(true);
+    expect(container.textContent).not.toContain("los productos ya no se pueden cambiar");
+    expect(container.textContent).not.toContain("la entrega solo admite cambios");
+    expect(button("Agregar producto")!.disabled).toBe(false);
     expect(button("Descargar PDF")).toBeDefined();
   });
 
@@ -231,7 +279,7 @@ describe("saved order route", () => {
     await vi.waitFor(() => expect(document.body.textContent).toContain("Este pedido tiene la boleta B001-124 sin confirmar. Cancelarlo no la anula: revísala en Factpro y anúlala si se emitió."));
   });
 
-  test("an order without a receipt shows no lock text in its cancel confirmation, and a locked order whose card could not be read keeps the generic text", async () => {
+  test("an order without a receipt shows no receipt line in its cancel confirmation, and an order whose card could not be read keeps the generic line", async () => {
     await mount();
     await click(button("Cancelar pedido"));
     await vi.waitFor(() => expect(document.body.textContent).toContain("¿Cancelar este pedido?"));
@@ -240,7 +288,8 @@ describe("saved order route", () => {
     document.body.innerHTML = "";
     current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: null, lineCatalog: null });
     await mount();
-    expect(container.textContent).toContain("Este pedido tiene boleta o factura; los productos ya no se pueden cambiar.");
+    await click(button("Cancelar pedido"));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Este pedido tiene boleta o factura. Cancelarlo no la anula"));
     expect(container.textContent).toContain("No pudimos cargar la boleta o factura.");
   });
 

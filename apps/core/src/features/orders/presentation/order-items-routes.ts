@@ -46,7 +46,6 @@ orderItemsRoutes.patch("/:orderId/items", async (request, response: Response<unk
         case "ORDER_CHANGED": return refusal(response, 409, { code: "ORDER_CHANGED", error: "The order changed since it was loaded" });
         case "DELIVERY_LOCKED": return refusal(response, 409, { code: "DELIVERY_LOCKED", error: "The order can no longer be edited" });
         case "ORDER_CANCELLED": return refusal(response, 409, { code: "ORDER_CANCELLED", error: "Order is cancelled" });
-        case "ORDER_HAS_RECEIPT": return apiError(response, 409, "ORDER_HAS_RECEIPT", "Order has a receipt");
         case "VARIANT_NOT_FOUND": return refusal(response, 422, { code: "VARIANT_NOT_FOUND", error: "Variant not found", variantId: error.variantId });
         case "INVALID_ORDER":
         case "INVALID_INPUT": return refusal(response, 400, { code: "INVALID_INPUT", error: "Invalid items edit" });

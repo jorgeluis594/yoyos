@@ -245,7 +245,6 @@ Items go to the most recent order of the chat that is still open (`isOpenForMess
 | No confirmed or reported payment (only voided ones). | Changing items would change a total already covered or reported. |
 | Checkout not confirmed. | The buyer already confirmed another total. |
 | Delivery `pending` and stock not deducted. | The order was not prepared or dispatched. |
-| No live boleta or factura (`receiptLock` is `null`). | The receipt fixed the items and delivery charge, even if its payments are voided later ([Orders · Receipt freeze](orders.md#receipt-freeze)). |
 
 An order with checkout enabled but not confirmed stays open. If its total changes, checkout confirmation detects it under lock and returns `TOTAL_CHANGED`.
 

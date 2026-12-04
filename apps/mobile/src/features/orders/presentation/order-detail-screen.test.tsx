@@ -1570,18 +1570,16 @@ test("the detail badge reads «Pago parcial · falta S/ 60.00»", async () => {
 });
 
 describe("an order with a live receipt", () => {
-  const lockText = "Este pedido tiene boleta o factura; los productos ya no se pueden cambiar.";
-  test("hides Editar productos and shows the receipt note when the order has a live receipt", async () => {
+  test("keeps Editar productos available: a receipt does not freeze the products", async () => {
     mockOrder = { ...editableOrder(), receiptLock: { status: "issued" } };
     const screen = render(<OrderDetailScreen />);
-    expect(await screen.findByText(lockText)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Editar productos" })).toBeNull();
+    expect(await screen.findByRole("button", { name: "Editar productos" })).toBeTruthy();
+    expect(screen.queryByText(/boleta o factura; los productos/)).toBeNull();
   });
-  test("a shipped order shows its own note instead of the receipt note", async () => {
+  test("a shipped order shows its own note", async () => {
     mockOrder = { ...editableOrder(), receiptLock: { status: "issued" }, deliveryStatus: "shipped", shippedAt: "2026-09-29T13:00:00.000Z" };
     const screen = render(<OrderDetailScreen />);
     expect(await screen.findByText("El pedido ya se envió; los productos ya no se pueden cambiar.")).toBeTruthy();
-    expect(screen.queryByText(lockText)).toBeNull();
   });
   test.each([
     ["issued", "Este pedido tiene boleta o factura. Cancelarlo no la anula: anúlala en Factpro."],
@@ -1603,16 +1601,6 @@ describe("an order with a live receipt", () => {
     fireEvent.press(screen.getByRole("button", { name: "Cancelar pedido" }));
     expect(alert.mock.calls.at(-1)?.[1]).not.toContain("Factpro");
     alert.mockRestore();
-  });
-  test("a save refused with ORDER_HAS_RECEIPT shows the lock text and reloads the order", async () => {
-    mockEditItems.mockResolvedValue({ success: false, error: { code: "ORDER_HAS_RECEIPT", message: "locked" } });
-    const screen = await startEditing();
-    fireEvent.press(screen.getByRole("button", { name: "Disminuir cantidad de Polo básico" }));
-    mockOrder = { ...editableOrder(), receiptLock: { status: "issued" } };
-    fireEvent.press(screen.getByRole("button", { name: "Guardar cambios" }));
-    expect(await screen.findByText(lockText)).toBeTruthy();
-    expect(screen.queryByLabelText("Cantidad de Polo básico")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Editar productos" })).toBeNull();
   });
 });
 

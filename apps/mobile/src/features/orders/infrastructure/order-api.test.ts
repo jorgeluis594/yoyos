@@ -130,8 +130,6 @@ test("delivery API rejects forged snapshots and preserves applicable errors with
   expect(await api.setDelivery(id(1), input)).toMatchObject({ success: false, error: { code: "DELIVERY_METHOD_DISABLED" } });
   expect(request).toHaveBeenCalledTimes(1);
   expect(request).toHaveBeenCalledWith(`/api/orders/${id(1)}/delivery`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
-  const locked = createOrderApi(async () => err({ code: "API_ERROR", message: "Failed", http: { status: 409, body: { code: "ORDER_HAS_RECEIPT", error: "Locked" } } }));
-  expect(await locked.setDelivery(id(1), input)).toMatchObject({ success: false, error: { code: "ORDER_HAS_RECEIPT" } });
   const mismatch = createOrderApi(async () => err({ code: "API_ERROR", message: "Failed", http: { status: 409, body: { code: "DELIVERY_METHOD_DISABLED", error: "Disabled" } } }));
   expect(await mismatch.setDelivery(id(1), input)).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } });
 });
@@ -375,7 +373,6 @@ test("order API sends the items edit with its base revision and keeps the refusa
   expect(calls[0][1]?.method).toBe("PATCH");
   expect(JSON.parse(String(calls[0][1]?.body))).toEqual({ version: 1, ...edit });
   expect(await refused(409, { code: "DELIVERY_LOCKED", error: "locked" }).editOrderItems(id(1), edit)).toMatchObject({ error: { code: "DELIVERY_LOCKED" } });
-  expect(await refused(409, { code: "ORDER_HAS_RECEIPT", error: "locked" }).editOrderItems(id(1), edit)).toMatchObject({ error: { code: "ORDER_HAS_RECEIPT" } });
   expect(await refused(422, { code: "VARIANT_NOT_FOUND", error: "gone", variantId: id(2) }).editOrderItems(id(1), edit)).toMatchObject({ error: { code: "VARIANT_NOT_FOUND", variantId: id(2) } });
   // A code with the wrong status is not trusted.
   expect(await refused(200, { code: "ORDER_CHANGED", error: "changed" }).editOrderItems(id(1), edit)).toMatchObject({ error: { code: "INVALID_RESPONSE" } });

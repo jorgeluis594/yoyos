@@ -1,10 +1,8 @@
 import { describe, expect, test } from "vitest";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
-import { deliveryAmendmentOf } from "@core/src/features/orders/domain/order-edit";
-import type { DeliverySnapshot, RatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import type { EditOrderResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 import {
-  applySaveResult, buildCreateRequest, buildEditRequest, clearCustomer, customerRequired, draftPaymentChecks, estimate, inDoubtOutcome, initialDraft, invalidFields, isEmptyDraft, lineWarnings,
+  applySaveResult, buildCreateRequest, changesReceipt, buildEditRequest, clearCustomer, customerRequired, draftPaymentChecks, estimate, inDoubtOutcome, initialDraft, invalidFields, isEmptyDraft, lineWarnings,
   lineUnitPrice, refreshFromLoader, screenLocks, setCustomer, unsavedParts, withPricing, type DeliveryDraft, type DraftLine, type LoadedOrder, type OrderViewState,
 } from "@core/src/features/orders/presentation/order-view-state";
 
@@ -159,25 +157,6 @@ describe("edit request", () => {
     expect(expectRequest(buildEditRequest(store)).delivery?.change).toMatchObject({ kind: "replace", expectedPrice: pen(0), selection: { method: "store" } });
     const agency = withDelivery(base, { tab: "agency", fields: { agencyId: "00000000-0000-4000-8000-0000000000a9", ratePrice: pen(8), documentType: "national_id", document: "12345678" } });
     expect(expectRequest(buildEditRequest(agency)).delivery?.change).toMatchObject({ kind: "replace", selection: { method: "agency", agencyId: "00000000-0000-4000-8000-0000000000a9" } });
-  });
-
-  test("deliveryAmendmentOf and the web form's amendmentOf agree on the same cases", () => {
-    const stored = homeDelivery as unknown as DeliverySnapshot;
-    const typed = { name: "Ana", phone: "+51977909427", identity: { kind: "absent" as const } };
-    const selection = (overrides: Record<string, unknown>, destination: Record<string, unknown> = {}) => ({ method: "home", recipient: typed, rateId,
-      destination: { districtCode: "150122", address: "Av. Lima 123", instructions: "Puerta azul", ...destination }, ...overrides }) as unknown as RatedDeliverySelection;
-    const cases: ReadonlyArray<Readonly<{ draft: Partial<DeliveryDraft["fields"]>; selection: RatedDeliverySelection; amends: boolean }>> = [
-      { draft: { name: "Ana" }, selection: selection({}), amends: true },
-      { draft: { name: "Ana", address: "Jr. Cusco 10", instructions: "" }, selection: selection({}, { address: "Jr. Cusco 10", instructions: "" }), amends: true },
-      { draft: { name: "Ana", districtCode: "150101", ratePrice: pen(12) }, selection: selection({}, { districtCode: "150101" }), amends: false },
-      { draft: { name: "Ana", rateId: otherRateId, ratePrice: pen(12) }, selection: selection({ rateId: otherRateId }), amends: false },
-    ];
-    for (const { draft, selection: candidate, amends } of cases) {
-      const change = expectRequest(buildEditRequest(withDelivery(savedState(), { fields: draft }))).delivery?.change;
-      expect(change?.kind).toBe(amends ? "amend" : "replace");
-      expect(deliveryAmendmentOf(stored, candidate) !== null).toBe(amends);
-    }
-    expect(deliveryAmendmentOf(stored, { method: "store", recipient: typed })).toBeNull();
   });
 
   test("replaces a missing delivery with a quoted one on an order without delivery", () => {
@@ -336,9 +315,9 @@ describe("screen locks", () => {
     expect(lock({ stockDeducted: true, deliveryStatus: "delivered", deliveredAt: "2026-10-31T10:00:00.000Z", status: "completed", completedAt: "2026-10-31T16:40:00.000Z" }).products).toBe("delivered");
   });
 
-  test("a live receipt locks the products and the delivery's place, and a shipped order's lock wins", () => {
+  test("a live receipt locks nothing, and a shipped or cancelled order's lock still applies", () => {
     const lock = (patch: Partial<OrderAggregateResponse>) => screenLocks(savedState({ order: order1042({ receiptLock: { status: "issued" }, ...patch }) }));
-    expect(lock({})).toEqual({ products: "receipt", customer: null, delivery: "receipt" });
+    expect(lock({})).toEqual({ products: null, customer: null, delivery: null });
     expect(lock({ stockDeducted: true, deliveryStatus: "shipped", shippedAt: "2026-10-31T10:00:00.000Z" })).toEqual({ products: "shipped", customer: null, delivery: "shipped" });
     expect(lock({ cancelled: true, status: "cancelled" })).toEqual({ products: "cancelled", customer: "cancelled", delivery: "cancelled" });
   });
@@ -603,5 +582,35 @@ describe("estimate with volume prices", () => {
     expect(estimated.success && estimated.data.subtotal).toEqual(pen(96));
     const nine = { ...line, quantityText: "9" };
     expect(lineUnitPrice(state, nine)).toEqual(pen(10));
+  });
+});
+
+describe("changesReceipt", () => {
+  test("is true for a product edit and for a delivery replacement: method, district, rate or agency", () => {
+    expect(changesReceipt(typeQuantity(savedState(), deadpoolM, "2"))).toBe(true);
+    expect(changesReceipt(withDelivery(savedState(), { tab: "store" }))).toBe(true);
+    expect(changesReceipt(withDelivery(savedState(), { fields: { districtCode: "150101" } }))).toBe(true);
+    expect(changesReceipt(withDelivery(savedState(), { fields: { rateId: otherRateId } }))).toBe(true);
+    expect(changesReceipt(withDelivery(savedState({ order: order1042({ delivery: null }) }), { tab: "home", fields: { districtCode: "150122", rateId, ratePrice: pen(10), address: "Av. Lima 1", name: "Ana", phone: "+51977909427" } }))).toBe(true);
+  });
+
+  test("is false without changes and for a new sale", () => {
+    expect(changesReceipt(savedState())).toBe(false);
+    expect(changesReceipt(initialDraft({ kind: "new", orderId, currency: "PEN" }))).toBe(false);
+  });
+
+  test("is false for a recipient, address, reference or document edit: the receipt carries none of them", () => {
+    expect(changesReceipt(withDelivery(savedState(), { fields: { name: "Ana" } }))).toBe(false);
+    expect(changesReceipt(withDelivery(savedState(), { fields: { address: "Jr. Cusco 10" } }))).toBe(false);
+    expect(changesReceipt(withDelivery(savedState(), { fields: { instructions: "Timbre roto" } }))).toBe(false);
+  });
+
+  test("is false for a customer edit, also when «Igual que el cliente» copies it into the recipient", () => {
+    const state = savedState();
+    expect(state.draft.delivery.sameAsCustomer).toBe(true);
+    const mirrored = setCustomer(state, { name: "Marta", phone: "+51999000111" });
+    expect(mirrored.draft.delivery.fields.name).toBe("Marta");
+    expect(unsavedParts(mirrored)).toContain("delivery");
+    expect(changesReceipt(mirrored)).toBe(false);
   });
 });

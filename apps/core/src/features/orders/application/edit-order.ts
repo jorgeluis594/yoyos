@@ -93,7 +93,7 @@ export async function editOrder(input: EditOrderInput, access: EditOrderAccess, 
       const described = await describeOrderStockDue([order], { readStock: deps.findVariantStock, inSnapshot: (read) => read() });
       return described.success ? ok({ order, stockDue: described.data.get(order.id) ?? null, outcome: null, applied: [], repricedLines: 0 }) : described;
     }
-    const locked = orderEdit.checkLocks(order, new Set(parts), input.delivery?.change.kind ?? null);
+    const locked = orderEdit.checkLocks(order, new Set(parts));
     if (!locked.success) return locked;
     const required = parts.includes("customer") ? orderEdit.checkCustomerRequired(order, input) : ok(null);
     if (!required.success) return required;

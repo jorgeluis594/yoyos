@@ -33,7 +33,7 @@ const hostContext = (host: string | null = companyId) => {
 };
 const context = hostContext();
 const total = { amount: 10, currency: "PEN" as const };
-const view: CheckoutView = { companyName: "Store", number: 1001 as OrderNumber, buyer: null, itemsTotal: total, total, delivery: null, deliveryCharge: { amount: 0, currency: "PEN" }, deliveryLocked: false,
+const view: CheckoutView = { companyName: "Store", number: 1001 as OrderNumber, buyer: null, itemsTotal: total, total, delivery: null, deliveryCharge: { amount: 0, currency: "PEN" },
   items: [{ variantId: "00000000-0000-4000-8000-000000000004" as VariantId, productName: "Product", sku: null, variantAttributes: {}, quantity: 1 as PositiveInteger, unitPrice: total, subtotal: total }], state: { kind: "pending" } };
 const page = (checkout: CheckoutView, photos: CheckoutPage["photos"] = new Map()): CheckoutPage => ({ checkout, photos });
 const publicView = { ...view, items: [{ productName: "Product", sku: null, variantAttributes: {}, imageUrl: null, quantity: 1, unitPrice: total, subtotal: total }] };
@@ -236,16 +236,6 @@ test("delivery price conflict preserves current checkout and returns the price f
   vi.spyOn(orders, "getCheckout").mockResolvedValue(ok(page(view)));
   expect(await action(args({ ...body, delivery: { kind: "keep" } }))).toMatchObject({ init: { status: 409 },
     data: { checkout: publicView, code: "TOTAL_CHANGED", currentPrice: { amount: 12, currency: "PEN" }, message: expect.stringContaining("vuelve a confirmar") } });
-});
-
-test("a refused delivery replacement in the checkout shows the store text and refreshes", async () => {
-  vi.spyOn(orders, "confirmCheckoutDelivery").mockResolvedValue(err({ code: "ORDER_HAS_RECEIPT", message: "Private reason" }));
-  const latest = vi.spyOn(orders, "getCheckout").mockResolvedValue(ok(page({ ...view, deliveryLocked: true })));
-  const answered = await action(args({ ...body, delivery: { kind: "keep" } }));
-  expect(answered).toMatchObject({ init: { status: 409 },
-    data: { checkout: { deliveryLocked: true }, code: "ORDER_HAS_RECEIPT", message: "La entrega de este pedido ya no se puede cambiar. Si necesitas otra, escríbele a la tienda." } });
-  expect(latest).toHaveBeenCalledTimes(1);
-  expect(JSON.stringify(answered)).not.toContain("Private reason");
 });
 
 test("delivery business failures do not redirect or falsely confirm", async () => {

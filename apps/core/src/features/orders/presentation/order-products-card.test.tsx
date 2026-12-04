@@ -8,7 +8,6 @@ import resources from "@core/app/locales";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { OrderProductsCard } from "@core/src/features/orders/presentation/order-products-card";
 import { initialDraft, type LoadedOrder, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
-import type { ReceiptLockLabel } from "@core/src/features/orders/presentation/receipt-lock-text";
 import type { CatalogSearch } from "@core/src/features/orders/presentation/use-catalog-search";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -53,17 +52,17 @@ describe("OrderProductsCard", () => {
   let latest: OrderViewState;
   afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; });
 
-  function Harness({ start, search, initiallyOpen, receiptLock }: Readonly<{ start: OrderViewState; search: CatalogSearch; initiallyOpen: boolean; receiptLock?: ReceiptLockLabel }>) {
+  function Harness({ start, search, initiallyOpen }: Readonly<{ start: OrderViewState; search: CatalogSearch; initiallyOpen: boolean }>) {
     const [state, setState] = useState(start);
     const [open, setOpen] = useState(initiallyOpen);
     latest = state;
     return <I18nextProvider i18n={i18n}>
-      <OrderProductsCard state={state} onChange={setState} search={search} pickerOpen={open} onPickerOpenChange={setOpen} createProductHref="/pe/products/new" receiptLock={receiptLock} />
+      <OrderProductsCard state={state} onChange={setState} search={search} pickerOpen={open} onPickerOpenChange={setOpen} createProductHref="/pe/products/new" />
     </I18nextProvider>;
   }
-  async function mount(start: OrderViewState, { search = catalogSearch(), open = false, receiptLock }: { search?: CatalogSearch; open?: boolean; receiptLock?: ReceiptLockLabel } = {}) {
+  async function mount(start: OrderViewState, { search = catalogSearch(), open = false }: { search?: CatalogSearch; open?: boolean } = {}) {
     root = createRoot(document.body.appendChild(document.createElement("div")));
-    await act(async () => root!.render(<Harness start={start} search={search} initiallyOpen={open} receiptLock={receiptLock} />));
+    await act(async () => root!.render(<Harness start={start} search={search} initiallyOpen={open} />));
   }
   const text = () => (document.body.textContent ?? "").replaceAll("\u00a0", " ");
   const fields = () => [...document.querySelectorAll<HTMLInputElement>("input[data-quantity]")];
@@ -93,21 +92,18 @@ describe("OrderProductsCard", () => {
     expect(text()).toContain("S/ 302.00");
   });
 
-  test("freezes the products of an order with a live boleta and names it in the note", async () => {
-    await mount(saved({ order: order({ receiptLock: { status: "issued" } }) }), { receiptLock: { status: "issued", document: { type: "boleta", number: "B001-124" } } });
-    expect(text()).toContain("Este pedido tiene la boleta B001-124; los productos ya no se pueden cambiar.");
-    expect(button("Agregar producto").disabled).toBe(true);
-    expect(fields().every((field) => field.disabled)).toBe(true);
-    expect(button("Aumentar cantidad").disabled).toBe(true);
+  test("keeps the products of an order with a live boleta editable and says nothing of it", async () => {
+    await mount(saved({ order: order({ receiptLock: { status: "issued" } }) }));
+    expect(text()).not.toMatch(/boleta|factura/);
+    expect(button("Agregar producto").disabled).toBe(false);
+    expect(fields().every((field) => !field.disabled)).toBe(true);
+    expect(button("Aumentar cantidad").disabled).toBe(false);
   });
 
-  test("a shipped order's note wins over the receipt note, and an unreadable card keeps the generic text", async () => {
+  test("a shipped order's note still locks the products when it has a receipt", async () => {
     await mount(saved({ order: order({ receiptLock: { status: "issued" }, deliveryStatus: "shipped", stockDeducted: true, shippedAt: "2026-10-31T10:00:00.000Z" }) }));
     expect(text()).toContain("El pedido ya se envió; los productos ya no se pueden cambiar.");
-    expect(text()).not.toContain("boleta");
-    act(() => root?.unmount()); document.body.innerHTML = "";
-    await mount(saved({ order: order({ receiptLock: { status: "in_doubt" } }) }));
-    expect(text()).toContain("Este pedido tiene boleta o factura; los productos ya no se pueden cambiar.");
+    expect(button("Agregar producto").disabled).toBe(true);
   });
 
   test("shows the mentioned-price note on a line that has one", async () => {

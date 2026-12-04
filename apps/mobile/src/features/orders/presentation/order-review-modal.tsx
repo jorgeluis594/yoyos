@@ -70,8 +70,8 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
     void loadVariantPricing(order.items.map((item) => item.variantId)).then((prices) => { if (current) setPricing(prices); });
     return () => { current = false; };
   }, [order.id]); // eslint-disable-line react-hooks/exhaustive-deps -- read once when the review opens, like the edit
-  const readOnly = order.cancelled || order.deliveryStatus !== "pending" || !!order.receiptLock;
-  const lockText = readOnly ? t(order.cancelled ? "itemsEdit.saveCancelled" : order.deliveryStatus === "pending" ? "itemsEdit.lockedReceipt" : order.deliveryStatus === "shipped" ? "itemsEdit.lockedShipped" : "itemsEdit.lockedDelivered") : null;
+  const readOnly = order.cancelled || order.deliveryStatus !== "pending";
+  const lockText = readOnly ? t(order.cancelled ? "itemsEdit.saveCancelled" : order.deliveryStatus === "shipped" ? "itemsEdit.lockedShipped" : "itemsEdit.lockedDelivered") : null;
   const marks = doubtsByItem(review);
   const controlled = (item: Order["items"][number]) => !readOnly && marks.has(item.id);
   const corrected = hasCorrections(draft, order.items);

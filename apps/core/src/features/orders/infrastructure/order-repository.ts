@@ -764,7 +764,7 @@ export async function findOpenChatOrderCandidate(chatId: ChatId) {
   try {
     const rows = await prisma.$queryRaw<Array<{ id: string }>>`SELECT o.id FROM "Order" o
       WHERE o."companyId" = ${companyId}::uuid AND o."chatId" = ${chatId}::uuid
-        AND o.cancelled = false AND o."completedAt" IS NULL AND o."checkoutConfirmedAt" IS NULL AND o."receiptLock" IS NULL
+        AND o.cancelled = false AND o."completedAt" IS NULL AND o."checkoutConfirmedAt" IS NULL
         AND o."deliveryStatus" = 'pending' AND o."stockDeducted" = false
         AND NOT EXISTS (SELECT 1 FROM "Payment" p WHERE p."orderId" = o.id AND p."companyId" = o."companyId" AND p.status IN ('confirmed', 'reported'))
       ORDER BY o."createdAt" DESC, o.number DESC LIMIT 1`;

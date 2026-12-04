@@ -6,9 +6,9 @@ import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settin
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Badge } from "@core/app/components/ui/badge";
 import { Button } from "@core/app/components/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { PageHeader } from "@core/app/components/ui/page-header";
-import type { ReceiptLockLabel } from "@core/src/features/orders/presentation/receipt-lock-text";
+import { receiptSaveConfirmText, type ReceiptLockLabel } from "@core/src/features/orders/presentation/receipt-lock-text";
 import { OrderLinkCard, orderLinkState, type OrderLink } from "@core/app/components/order-link-card";
 import { formatCurrency } from "@core/app/format-currency";
 import { cn } from "@core/app/lib/utils";
@@ -26,7 +26,7 @@ import { useKeptPricing } from "@core/src/features/orders/presentation/use-kept-
 import { useCatalogSearch } from "@core/src/features/orders/presentation/use-catalog-search";
 import type { LeaveGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import {
-  clearCustomer, customerRequired, estimate, invalidFields, isEmptyDraft, screenLocks, setCustomer, unsavedParts,
+  changesReceipt, clearCustomer, customerRequired, estimate, invalidFields, isEmptyDraft, screenLocks, setCustomer, unsavedParts,
   type DeliveryDraft, type InvalidField, type OrderViewState,
 } from "@core/src/features/orders/presentation/order-view-state";
 
@@ -39,7 +39,7 @@ export type ViewNotice =
   /** A part changed elsewhere while the seller edited: the edits stay until **Recargar pedido**. */
   | Readonly<{ kind: "conflict" }>
   /** The order shipped, was delivered or was cancelled meanwhile; the text follows the order the view shows. */
-  | Readonly<{ kind: "locked"; code: "DELIVERY_LOCKED" | "ORDER_CANCELLED" | "ORDER_HAS_RECEIPT" }>;
+  | Readonly<{ kind: "locked"; code: "DELIVERY_LOCKED" | "ORDER_CANCELLED" }>;
 
 export type OrderViewLinks = Readonly<{ sales: string; deliverySettings: string; paymentSettings: string; createProduct: string }>;
 
@@ -64,7 +64,7 @@ export type SavedViewProps = Readonly<{
   onSaveCustomerOnly: () => void;
   /** The seller's review of a chat order: its marks, points, message rows and the dialog. Absent when the order has none. */
   review?: ReviewViewProps;
-  /** The live boleta or factura the lock notes of the products and the delivery name; absent when the order has none or its card could not be read. */
+  /** The live boleta or factura the save confirmation names; absent when the card could not be read (the confirmation then uses the generic text). */
   receiptLock?: ReceiptLockLabel | null;
   /** The «Boleta o factura» card, right after «Pagos». Absent outside Peru. */
   receiptCard?: ReactNode;
@@ -174,6 +174,9 @@ export function OrderView(props: OrderViewProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [reloading, setReloading] = useState(false);
+  const [confirmingSave, setConfirmingSave] = useState(false);
+  /** The save button that opened the confirmation: **Volver** returns focus to it; **Guardar de todos modos** leaves focus to the save's own landing on the heading. */
+  const saveOpener = useRef<HTMLElement | null>(null);
   const search = useCatalogSearch({ catalogEpoch: props.catalogEpoch });
   const [headerRef, headerOutOfView] = useHeaderOutOfView();
   const narrow = useNarrowLayout();
@@ -218,6 +221,13 @@ export function OrderView(props: OrderViewProps) {
   const setDelivery = (delivery: DeliveryDraft) => change({ ...state, draft: { ...draft, delivery } });
   const total = totals.success ? money(totals.data.total.amount, totals.data.total.currency) : "—";
   const hasProducts = draft.items.length > 0;
+  // Saving something the receipt contains (products, a delivery replacement) on an order with a live boleta or factura asks first: the receipt does not change. Customer, recipient and address saves do not ask.
+  const requestSave = () => {
+    if (!(saved && order?.receiptLock && changesReceipt(state))) { props.onSave(); return; }
+    saveOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setConfirmingSave(true);
+  };
+  const confirmCopy = receiptSaveConfirmText(t, saved?.receiptLock ?? null);
   const canSave = !busy && (saved ? unsaved : hasProducts);
   const saveLabel = t(saving ? "orderView.header.saving" : saved ? "orderView.header.saveChanges" : "orderView.header.save");
   const zero = { amount: 0, currency: draft.currency };
@@ -231,12 +241,12 @@ export function OrderView(props: OrderViewProps) {
   const headerSave = !(narrow && headerOutOfView && stickySaves);
   const stickyActions = saved ? unsaved && !order?.cancelled && <>
     <Button type="button" variant="outline" disabled={busy} onClick={() => setDiscarding(true)}>{t("orderView.header.discardChanges")}</Button>
-    <Button type="button" disabled={!canSave} onClick={props.onSave}>{saveLabel}</Button></>
-    : hasProducts && <Button type="button" disabled={!canSave} onClick={props.onSave}>{saveLabel}</Button>;
+    <Button type="button" disabled={!canSave} onClick={requestSave}>{saveLabel}</Button></>
+    : hasProducts && <Button type="button" disabled={!canSave} onClick={requestSave}>{saveLabel}</Button>;
 
   return <section className={cn("flex flex-col gap-6 pb-24 xl:pb-0", touchTargets)} aria-labelledby="order-view-title">
     {saved && order ? <SavedHeader order={order} salesHref={links.sales} format={format} headerRef={headerRef} unsaved={unsaved} busy={busy} saving={saving} showSave={headerSave}
-      onPrint={saved.onPrint} onDiscard={() => setDiscarding(true)} onSave={props.onSave} />
+      onPrint={saved.onPrint} onDiscard={() => setDiscarding(true)} onSave={requestSave} />
       : <div ref={headerRef} className="flex flex-col gap-3">
         <nav aria-label={t("orderView.header.breadcrumb")}>
           <ol className="flex items-center gap-1 text-sm text-muted-foreground">
@@ -254,7 +264,7 @@ export function OrderView(props: OrderViewProps) {
           <PageHeader.Actions>
             <Button asChild variant="ghost" className="text-muted-foreground"><Link to={links.sales}>{t("orderView.header.viewSales")}</Link></Button>
             <Button type="button" variant="outline" disabled={empty || busy} onClick={() => setDiscarding(true)}>{t("orderView.header.discard")}</Button>
-            {headerSave && <Button type="button" disabled={!canSave} aria-busy={saving || undefined} onClick={props.onSave}>{saveLabel}</Button>}
+            {headerSave && <Button type="button" disabled={!canSave} aria-busy={saving || undefined} onClick={requestSave}>{saveLabel}</Button>}
           </PageHeader.Actions>
         </PageHeader>
       </div>}
@@ -281,7 +291,7 @@ export function OrderView(props: OrderViewProps) {
       <div className="flex min-w-0 flex-col gap-6 max-xl:contents">
         <div className="min-w-0 max-xl:order-1">
           <OrderProductsCard state={state} onChange={change} search={search} pickerOpen={pickerOpen} onPickerOpenChange={setPickerOpen}
-            createProductHref={links.createProduct} unavailableVariantId={unavailableVariantId} doubts={reviewSession.marks} receiptLock={saved?.receiptLock ?? null} />
+            createProductHref={links.createProduct} unavailableVariantId={unavailableVariantId} doubts={reviewSession.marks} />
         </div>
         {reviewSession.panel && <div className="grid min-w-0 gap-6 max-xl:order-1">{reviewSession.panel}</div>}
         {reviewSession.changes && <div className="grid min-w-0 gap-3 max-xl:order-1">{reviewSession.changes}</div>}
@@ -302,7 +312,7 @@ export function OrderView(props: OrderViewProps) {
         {saved && order ? <OrderLinkCard state={orderLinkState(order)} link={saved.link} review={reviewSession.linkReview} /> : <OrderLinkCard pendingSave state={null} link={{ kind: "unavailable" }} />}
         <div className="min-w-0 max-xl:order-5">
           <OrderDeliveryCard state={state} settings={settings} invalid={deliveryMarks} settingsHref={links.deliverySettings} onChange={setDelivery}
-            onDeliverImmediatelyChange={(deliverImmediately) => change({ ...state, draft: { ...draft, deliverImmediately } })} receiptLock={saved?.receiptLock ?? null} />
+            onDeliverImmediatelyChange={(deliverImmediately) => change({ ...state, draft: { ...draft, deliverImmediately } })} />
         </div>
       </div>
     </div>
@@ -320,6 +330,16 @@ export function OrderView(props: OrderViewProps) {
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setDiscarding(false)}>{t("orderView.discard.keepEditing")}</Button>
           <Button type="button" onClick={confirmDiscard}>{t(discardConfirm)}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog open={confirmingSave} onOpenChange={(open) => { if (!open) setConfirmingSave(false); }}>
+      <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); const opener = saveOpener.current; saveOpener.current = null; if (opener?.isConnected) opener.focus(); }}>
+        <DialogHeader><DialogTitle>{confirmCopy.lead}{confirmCopy.number && <>{"\u00a0"}<span className="whitespace-nowrap" data-testid="receipt-number">{confirmCopy.number}</span></>}</DialogTitle><DialogDescription>{confirmCopy.body}</DialogDescription></DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => setConfirmingSave(false)}>{t("receiptLock.saveConfirm.back")}</Button>
+          <Button type="button" onClick={() => { saveOpener.current = null; setConfirmingSave(false); props.onSave(); }}>{t("receiptLock.saveConfirm.confirm")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
