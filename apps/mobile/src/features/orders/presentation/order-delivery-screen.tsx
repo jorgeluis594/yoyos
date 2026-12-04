@@ -61,7 +61,7 @@ export default function OrderDeliveryScreen() {
     const [aggregate, config] = await Promise.all([orders.loadOrderAggregate(id), deliverySettings.get()]);
     if (aggregate.success && config.success) {
       const current = aggregate.data;
-      setOrder(current); setSettings(config.data); setError("");
+      setOrder(current); setSettings(config.data); setError(""); setEditingDistrict(false);
       setLocked(current.status !== "active" || current.cancelled || current.deliveryStatus !== "pending");
       const { name, phone, documentType, document, method, address, instructions } = deliveryDraftFromOrder(current, config.data);
       const destination = current.delivery && "pricing" in current.delivery ? current.delivery.destination : null;
@@ -84,7 +84,7 @@ export default function OrderDeliveryScreen() {
     if (focused.current) void refreshSettings();
     else focused.current = true;
   }, [companyId, refreshSettings]));
-  const enabled = method === "store" ? settings?.store.enabled : method === "home" ? settings?.home.enabled : method === "agency" ? settings?.agency.enabled : false;
+  const enabled = (method === "store" ? settings?.store.enabled : method === "home" ? settings?.home.enabled : method === "agency" ? settings?.agency.enabled : false);
   const canQuote = !!order && (method === "home" || method === "agency") && !!districtCode && !!enabled && !locked;
   const requestKey = `${companyId}/${id}/${method}/${districtCode}/${quoteAttempt}/${settings?.version}`;
   const quotation = canQuote && quoteResult?.key === requestKey ? quoteResult.quotation : null;

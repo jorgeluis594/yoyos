@@ -88,7 +88,7 @@ function isApplied(order: OrderAggregate, input: OrderEditParts, part: OrderPart
   return input.delivery !== undefined && isDeliveryApplied(order, input.delivery.change);
 }
 
-/** A cancelled order refuses every edit and a delivery that left pending refuses items and delivery. Deducted stock does not lock items: the stock listener settles the difference. */
+/** A cancelled order refuses every edit and a delivery that left pending refuses items and delivery. A live receipt does not: changing the order is the business's decision. Deducted stock does not lock items: the stock listener settles the difference. */
 function checkLocks(order: OrderAggregate, parts: ReadonlySet<OrderPart>): Result<null, OrderDomainError> {
   if (parts.size === 0) return ok(null);
   if (order.cancelled) return failure("ORDER_CANCELLED", "Order is cancelled");

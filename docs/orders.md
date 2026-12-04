@@ -241,7 +241,20 @@ Web shows «Marcar enviado», «Entregar directamente» and «Marcar entregado»
 | Delivery shipped or delivered | `DELIVERY_LOCKED` | Editable | `DELIVERY_LOCKED` |
 | Stock deducted, delivery pending | Editable: the stock listener settles the difference ([Stock after an edit](#stock-after-an-edit)) | Editable | Editable |
 
+A live boleta or factura locks nothing: see [Orders with a receipt](#orders-with-a-receipt).
+
 «Descontando stock» is not enforced by core: it is derived and can appear or vanish while the seller edits. A save accepted in that state is harmless, because the items are replaced under the lock and the listener then deducts the new ones. Reason: a lock that depends on a moment would refuse saves for a state the seller cannot see change.
+
+### Orders with a receipt
+
+Changing an order that has a live boleta or factura ([Electronic invoicing](electronic-invoicing.md)) is the business's decision (founder, 2026-12-03, replacing the earlier freeze). Core does not refuse any edit because of a receipt: web save, `PATCH /api/orders/:id/items`, review corrections, `PUT /api/orders/:id/delivery`, buyer checkout, chat messages and **Deshacer mensaje** work as on an order without one. The code `ORDER_HAS_RECEIPT` no longer exists. A receipt does not change when the order does: it keeps the document it issued, and voiding it is out of scope for now.
+
+- **State:** `Order.receiptLock` is `{ receiptId, status: "issued" | "in_doubt" }` while a receipt is live and `null` otherwise; orders owns the column and exposes `ReceiptLock`, `OrderForReceipt` and the capabilities `findOrderForReceipt`, `lockOrderReceiptLock` and `setReceiptLock`. Invoicing writes it only through `setReceiptLock`, under the order lock, and uses it for one live receipt per order and to refuse issuing while one is in doubt. Orders never imports invoicing.
+- **Issuing condition:** `orderForReceiptOf` projects the order for invoicing without its payments: issuing does not read them, and the business decides ([When it can be issued](electronic-invoicing.md#when-it-can-be-issued)).
+- **Delivery:** a delivery replacement is quoted again like on any order, and an order issued without a delivery can get one from web, mobile and checkout. An amendment (recipient, address text, reference, identity document) is never quoted.
+- **Web confirmation:** the only place that reacts to the receipt is the saved order view: **Guardar cambios** asks first when the save changes something the receipt contains: the products, or a delivery replacement (method, district, rate or agency, so the delivery charge). A customer, recipient, address, reference or document change does not ask, also when «Igual que el cliente» copies a customer edit into the recipient ([Order view](order-view.md#what-can-change-when)). Every other path just saves.
+- **Cancelling** stays allowed and restores stock; `receiptLock` stays and the cancel confirmations say that cancelling does not void the receipt. Payments never touch it.
+- **Mobile** reads `receiptLock: { status } | null` from the order aggregate it already loads (`orderAggregateSchema`) only for the cancel line: **Cancelar pedido** adds «Este pedido tiene boleta o factura. Cancelarlo no la anula. Escríbenos si necesitas anularla.» (in doubt: «Este pedido tiene boleta o factura sin confirmar. Cancelarlo no la anula. Si se emitió, escríbenos para anularla.»). Mobile has no receipt number to show (the contract carries only the state), so its note names none. Mobile never issues receipts and shows no confirmation when saving.
 
 ### Conflicts
 

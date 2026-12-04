@@ -1,15 +1,19 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { spawn, type ChildProcess } from "node:child_process";
 import { systemPrisma } from "@core/src/shared/infrastructure/persistance";
+import { startFakeFactpro, type FakeFactpro } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/fake-factpro-server";
 
 let server: ChildProcess;
+let factpro: FakeFactpro | undefined;
 const port = process.env.CORE_E2E_PORT ?? "4173";
 
 export async function setup() {
   mkdirSync("test-results", { recursive: true });
   writeFileSync("test-results/server.jsonl", "");
+  // The fake Factpro the invoicing journey issues against: E2E makes no outbound call. It accepts any token and registers every document.
+  factpro = await startFakeFactpro();
   server = spawn("node", ["--import", "tsx", "tests/e2e/server.ts"], { env: {
-    ...process.env, PORT: port,
+    ...process.env, PORT: port, FACTPRO_API_URL: factpro.url,
     R2_ENDPOINT: process.env.R2_ENDPOINT ?? `http://127.0.0.1:${Number(port) + 1000}`, // message-to-order.spec.ts serves a fake S3 here
     R2_BUCKET: process.env.R2_BUCKET ?? "test-images",
     R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID ?? "test",
@@ -18,7 +22,7 @@ export async function setup() {
   }, stdio: ["ignore", "pipe", "inherit"] });
   server.stdout?.on("data", (chunk) => { appendFileSync("test-results/server.jsonl", chunk); process.stdout.write(chunk); });
   for (let attempt = 0; attempt < 240; attempt++) {
-    if (server.exitCode !== null) throw new Error(`Core server exited with code ${server.exitCode}`);
+    if (server.exitCode !== null) { await factpro.close(); throw new Error(`Core server exited with code ${server.exitCode}`); }
     try {
       const response = await fetch(`http://127.0.0.1:${port}/login`);
       if (response.ok) return;
@@ -26,10 +30,12 @@ export async function setup() {
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   server.kill();
+  await factpro.close();
   throw new Error("Core server did not start within 120 seconds");
 }
 
 export async function teardown() {
+  await factpro?.close();
   server?.kill();
   if (server && server.exitCode === null) await new Promise<void>((resolve) => server.once("exit", () => resolve()));
   await systemPrisma.$disconnect();

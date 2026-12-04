@@ -78,13 +78,13 @@ export function SavedNotices({ notice, order, hasCustomerEdit, onReload, onSaveC
 }>): ReactNode {
   const { t } = useTranslation();
   if (notice.kind === "success") return <p role="status" className="text-sm text-[var(--success)]">{notice.text}</p>;
-  const lockedText = notice.kind === "locked" ? t(`orderView.failure.${notice.code === "ORDER_CANCELLED" || order.cancelled ? "cancelled" : order.deliveryStatus === "delivered" ? "delivered" : "shipped"}`) : null;
+  const lockedText = notice.kind !== "locked" ? null : t(`orderView.failure.${notice.code === "ORDER_CANCELLED" || order.cancelled ? "cancelled" : order.deliveryStatus === "delivered" ? "delivered" : "shipped"}`);
   const text = notice.kind === "conflict" ? t("orderView.failure.conflict") : lockedText;
   return <Alert ref={alertRef} role="alert" variant="destructive" tabIndex={-1} className="outline-none">
     <AlertDescription className="flex flex-wrap items-center gap-3">
       <span>{text}</span>
       {(notice.kind === "conflict" || notice.kind === "locked") && <Button type="button" variant="outline" onClick={onReload}>{t("orderView.failure.reload")}</Button>}
-      {notice.kind === "locked" && notice.code === "DELIVERY_LOCKED" && !order.cancelled && hasCustomerEdit
+      {notice.kind === "locked" && notice.code !== "ORDER_CANCELLED" && !order.cancelled && hasCustomerEdit
         && <Button type="button" variant="outline" onClick={onSaveCustomerOnly}>{t("orderView.failure.saveOnlyCustomer")}</Button>}
     </AlertDescription>
   </Alert>;

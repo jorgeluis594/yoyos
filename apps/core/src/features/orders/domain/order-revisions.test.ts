@@ -21,7 +21,7 @@ const order = (): OrderAggregate => ({
   buyer: { contactId: id(50) as ContactId, name: "Luis", phone: "+51999111222" }, checkoutEnabledAt: null, checkoutConfirmedAt: null,
   createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
   items: [item(3, 1, 89), item(4, 2, 30)], payments: [], delivery: home, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
-  itemsTotal: money(149), deliveryCost: money(10), deliveryCharge: money(10), total: money(159),
+  itemsTotal: money(149), deliveryCost: money(10), deliveryCharge: money(10), total: money(159), receiptLock: null,
 });
 const payment = (n: number, status: "confirmed" = "confirmed"): ConfirmedPayment => ({ id: id(n) as PaymentId, orderId: id(1) as OrderId, status, amount: money(50),
   method: "digital_wallet", deductStockIfPartial: false, data: { confirmedAt: at, confirmedBy: seller, evidence: { kind: "manual" } } });

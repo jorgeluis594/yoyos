@@ -131,6 +131,8 @@ export const orderAggregateSchema = z.strictObject({ checkoutEnabledAt: z.iso.da
     variantAttributes: z.record(z.string(), z.string()), sku: z.string().nullable(), quantity: z.number().int().positive().safe(),
     unitPrice: moneySchema, subtotal: moneySchema, mentionedPrice: mentionedPriceSchema.nullable() })).min(1), payments: z.array(paymentSchema),
   itemsTotal: moneySchema, deliveryCost: moneySchema, deliveryCharge: moneySchema, total: moneySchema,
+  /** Set while the order has a live boleta or factura; items and priced delivery changes are refused meanwhile. `in_doubt` covers a receipt that is pending or unconfirmed. */
+  receiptLock: z.strictObject({ status: z.enum(["issued", "in_doubt"]) }).nullable(),
   /** The items revision, the base a mobile edit sends back. */
   revisions: z.strictObject({ items: orderRevisionSchema }),
   /** Only sent by GET /api/orders/:id/aggregate. Missing means unknown, never "no link": the client falls back to POST /checkout-link. */

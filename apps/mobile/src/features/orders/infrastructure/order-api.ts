@@ -73,7 +73,7 @@ const errorSchemas = {
   shipping: httpErrorSchema(["ORDER_NOT_FOUND", "INVALID_ORDER", "INVALID_TRANSITION", "PAYMENT_REQUIRED", "STOCK_NOT_DEDUCTED", "INSUFFICIENT_STOCK", "ORDER_CANCELLED",
     "CURRENCY_MISMATCH", "UNSUPPORTED_MEDIA_TYPE", "PAYLOAD_TOO_LARGE"]),
   get: getErrorSchema,
-  aggregate: getErrorSchema,
+  aggregate: httpErrorSchema(["ORDER_NOT_FOUND"]),
   list: commonErrorSchema,
   mixed: commonErrorSchema,
   catalog: commonErrorSchema,

@@ -22,6 +22,14 @@ import { privateUserContext } from "@core/app/private-user-context";
 import { deliverySettings, toDeliverySettingsResponse } from "@core/src/features/delivery-settings";
 import { parseRatedDeliverySelection, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import { orders } from "@core/src/features/orders/composition";
+import { receipts } from "@core/src/features/invoicing/receipt-composition";
+import { toReceiptCardJson, type ReceiptCardJson } from "@core/src/features/invoicing/presentation/receipt-card-json";
+import { OrderReceiptCard } from "@core/src/features/invoicing/presentation/order-receipt-card";
+import { webReceiptApi } from "@core/src/features/invoicing/presentation/receipt-client";
+import { receiptLockLabelOf } from "@core/src/features/invoicing/presentation/receipt-lock-label";
+import { receiptCancelParts } from "@core/src/features/orders/presentation/receipt-lock-text";
+import { sellerOf } from "@core/app/routes/invoicing-seller";
+import { orderForReceiptOf } from "@core/src/features/orders/domain/order-state-machine";
 import { checkoutLinkOf } from "@core/src/features/orders/application/checkout-url";
 import { toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
 import { toOrderReviewJson } from "@core/src/features/orders/presentation/order-review-json";
@@ -55,6 +63,20 @@ async function lineCatalogOf(order: OrderAggregate, entryPoint: "detail_loader" 
   }
 }
 
+/** The «Boleta o factura» card, read with the aggregate the page already has. Only this card fails when it cannot be read: `null` shows its own error, never «no tiene boleta». */
+async function receiptCardOf(order: OrderAggregate, context: LoaderFunctionArgs["context"]): Promise<ReceiptCardJson | null> {
+  try {
+    const forReceipt = orderForReceiptOf(order);
+    if (!forReceipt.success) return null;
+    const card = await receipts.readOrderReceipt(sellerOf(context), forReceipt.data);
+    if (card.success) return toReceiptCardJson(card.data);
+    log.warn({ event: "order_receipt_card_unavailable", orderId: order.id, errorCode: card.error.code }, "order_receipt_card_unavailable");
+  } catch (cause) {
+    log.warn({ event: "order_receipt_card_unavailable", orderId: order.id, errorCode: "INTERNAL_ERROR", err: cause }, "order_receipt_card_unavailable");
+  }
+  return null;
+}
+
 async function receiptUrlsOf(order: OrderAggregate) {
   const receiptIds = new Map<string, string>();
   for (const payment of order.payments) {
@@ -82,9 +104,10 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
   const appearancePath = `${companyPath(pathname, access.company.country, "/settings/store-appearance")}#${catalogPublicationAnchor}`;
   // The aggregate comes first: the line catalog needs its variants. The rest reads in parallel.
   const seller = { companyId: access.company.id, userId: access.user.id };
-  const [described, receiptUrls, settings, link, lineCatalog, review, paymentOptions] = await Promise.all([
+  const [described, receiptUrls, settings, link, lineCatalog, review, paymentOptions, receiptCard] = await Promise.all([
     orders.describeStockDue([order]), receiptUrlsOf(order), deliverySettings.get({ companyId: access.company.id, userId: access.user.id }),
     orderLink(order, access.company.id, appearancePath), lineCatalogOf(order, "detail_loader"), orders.loadOrderReview({ orderId: order.id }, seller), salePaymentOptions(access.company.id),
+    receiptCardOf(order, context),
   ]);
   if (!described.success) throw new Response(described.error.message, { status: 503 });
   // The review loads with the detail and fails with it, like the message rows it shows.
@@ -95,7 +118,8 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
     settings: settings.success ? toDeliverySettingsResponse(settings.data) : null,
     settingsPath: companyPath(pathname, access.company.country, "/settings/delivery"),
     paymentOptions, paymentSettingsPath: companyPath(pathname, access.company.country, "/settings/payments"),
-    link, review: toOrderReviewJson(review.data) };
+    link, review: toOrderReviewJson(review.data),
+    receiptCard, receiptPath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/receipt`, invoicingSettingsPath: companyPath(pathname, access.company.country, "/settings/invoicing") };
 }
 
 /** The link is built here from the company's current subdomain, so the page needs no request of its own to show it. A cancelled order has none. */
@@ -318,7 +342,9 @@ export default function OrderDetail() {
 
 function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   const { t, i18n } = useTranslation();
-  const { base, manualPaymentId, receiptUrls, settings, settingsPath, paymentOptions, paymentSettingsPath, link } = loaded;
+  const { base, manualPaymentId, receiptUrls, settings, settingsPath, paymentOptions, paymentSettingsPath, link, receiptPath, invoicingSettingsPath } = loaded;
+  const receiptCard = loaded.receiptCard as ReceiptCardJson | null;
+  const receiptApi = useMemo(() => webReceiptApi(receiptPath), [receiptPath]);
   const rawAction = useActionData<typeof clientAction>();
   const submit = useSubmit();
   const revalidator = useRevalidator();
@@ -463,11 +489,19 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     void revalidator.revalidate();
   }
 
+  // The cancel note and the save confirmation name the live document; an order whose card could not be read has the generic text.
+  const receiptLock = receiptLockLabelOf(order.receiptLock, receiptCard);
+  const receiptCardView = <OrderReceiptCard card={receiptCard} api={receiptApi} orderCancelled={order.cancelled} unsavedChanges={unsaved} settingsHref={invoicingSettingsPath}
+    money={(amount) => formatCurrency(amount, "PEN", i18n.language)} date={date} onChange={() => void revalidator.revalidate()}
+    payments={{ confirmed: order.paidAmount.amount, total: order.total.amount }}
+    deliveryUndefined={order.delivery === null} />;
+
   const underHeader = <div className="flex flex-col gap-4">
     {!order.cancelled && <StockDueNotice order={order} />}
     <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
       <DialogContent>
-        <DialogHeader><DialogTitle>{t("orderCancellation.confirm")}</DialogTitle><DialogDescription>{t(order.stockDeducted ? "orderCancellation.effectsWithStock" : "orderCancellation.effects")}</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{t("orderCancellation.confirm")}</DialogTitle><DialogDescription>{t(order.stockDeducted ? "orderCancellation.effectsWithStock" : "orderCancellation.effects")}</DialogDescription>
+          {order.receiptLock && <ReceiptCancelNote note={receiptCancelParts(t, receiptLock)} />}</DialogHeader>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setCancelOpen(false)}>{t("orderCancellation.keep")}</Button>
           <Form method="post" onSubmit={event => { if (blocked) event.preventDefault(); else setCancelOpen(false); }}>
@@ -499,11 +533,16 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")}
     saved={{ link, receiptUrls, manualPaymentId, voidResult, actionBusy: blocked && !saving && doubt === null, underHeader, statusCard,
       onPrint: () => setPrintOpen(true), onDiscardChanges: discard, onReload: reload, onSaveCustomerOnly: saveOnlyCustomer,
-      review: { review: loaded.review, onChanged: () => void revalidator.revalidate() } }} />;
+      review: { review: loaded.review, onChanged: () => void revalidator.revalidate() }, receiptLock, receiptCard: receiptCard?.kind === "unavailable" ? undefined : receiptCardView }} />;
 }
 
 export function ErrorBoundary({ error }: { error: unknown }) {
   const { t } = useTranslation();
   const missing = isRouteErrorResponse(error) && error.status === 404;
   return <ErrorState title={missing ? t("orders.missing") : t("orders.loadError")} description={missing ? t("orders.missingHint") : t("common.retry")} action={<Button asChild variant="outline"><a href="../">{t("orders.view")}</a></Button>} />;
+}
+
+/** The cancel note of an order with a live receipt; the number stays on one line, as in the save dialog. */
+function ReceiptCancelNote({ note }: Readonly<{ note: ReturnType<typeof receiptCancelParts> }>) {
+  return <p className="text-sm text-muted-foreground">{note.before}{note.number && <span className="whitespace-nowrap" data-testid="receipt-number">{note.number}</span>}{note.after}</p>;
 }

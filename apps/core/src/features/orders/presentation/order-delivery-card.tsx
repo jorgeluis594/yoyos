@@ -70,6 +70,7 @@ export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onCh
   const { delivery, customer } = draft;
   const { fields, tab } = delivery;
   const lock = screenLocks(state).delivery;
+  const frozen = lock !== null;
   const isNew = base === null;
   const savedHasDelivery = base !== null && base.delivery.saved.tab !== "none";
   const savedMethod = savedHasDelivery ? base.delivery.saved.tab : null;
@@ -104,7 +105,7 @@ export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onCh
       {methods.length === 0 && !savedHasDelivery
         ? <div className="flex flex-col gap-2 text-sm"><p className="text-muted-foreground">{t(settings ? "orderDelivery.disabled" : "deliverySettings.loadError")}</p>
           <TextLink asChild><Link to={settingsHref}>{t("orderDelivery.configure")}</Link></TextLink></div>
-        : <FieldSet disabled={lock !== null} className="flex min-w-0 flex-col gap-4">
+        : <FieldSet disabled={frozen} className="flex min-w-0 flex-col gap-4">
           <Tabs value={tab} onValueChange={value => { if (value !== tab) onChange(withTab(delivery, value as DeliveryTab, customer, saved)); }}>
             <TabsList className="w-full flex-wrap group-data-horizontal/tabs:h-auto">{tabs.map(item => <TabsTrigger key={item.value} value={item.value} className="min-h-touch" disabled={item.disabled || lock !== null}>{item.label}</TabsTrigger>)}</TabsList>
           </Tabs>
@@ -112,7 +113,7 @@ export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onCh
           {recordedByBuyer && <p className="text-sm text-muted-foreground">{t("orderView.delivery.chosenByBuyer")}</p>}
           {tab === "none" ? <p className="text-sm text-muted-foreground">{t("orderView.delivery.pendingHint")}</p> : <>
             {showSaved && loaded && <SavedDelivery order={loaded.order} fieldsShown={settings !== null && tab !== "store"} />}
-            {settings && !(showSaved && tab === "store") && <QuotedPlaceFields method={tab} place={fields} settings={settings} disabled={lock !== null} invalid={marked} idPrefix={idPrefix} quoting={!untouched} requote={state.quoteEpoch} onChange={place => set(place)} />}
+            {settings && !(showSaved && tab === "store") && <QuotedPlaceFields method={tab} place={fields} settings={settings} disabled={frozen} invalid={marked} idPrefix={idPrefix} quoting={!untouched} requote={state.quoteEpoch} onChange={place => set(place)} />}
             <h3 className="text-sm font-medium">{t("orderView.delivery.recipient")}</h3>
             <Field orientation="horizontal" className="min-h-touch items-center">
               <Checkbox id={`${idPrefix}-same`} checked={delivery.sameAsCustomer}

@@ -19,7 +19,7 @@ const order = (items: readonly OrderItem[], overrides: Partial<OrderAggregate> =
   sellerId: "seller" as UserId, fromCatalog: false, buyer: null, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null,
   completedAt: null, cancelled: false, cancelledAt: null, items: items as never, payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
   itemsTotal: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), deliveryCost: money(0), deliveryCharge: money(0),
-  total: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), ...overrides });
+  total: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), receiptLock: null, ...overrides });
 const line = (n: number, quantity: number): OrderLineRequest => ({ variantId: variantOf(n), quantity: quantity as OrderLineQuantity });
 const sellable = (n: number): SellableVariant => ({ variantId: variantOf(n), productName: `P${n}`, variantAttributes: {}, sku: null, unitPrice: money(10), available: 9, volumePrices: [] });
 const planDeps = () => ({ findSellableVariants: vi.fn(async () => ok([sellable(3), sellable(4), sellable(9)])),
@@ -115,6 +115,11 @@ test("publishes nothing for a delivery-only edit of a deducted order and describ
   const result = await settleEditStock(stored, stored, { items: false, delivery: true }, [], deps);
   expect(deps.publishStockEvent).not.toHaveBeenCalled();
   expect(result).toMatchObject({ success: true, data: { outcome: null } });
+});
+
+test("plans an items edit of an order with a live receipt like any other", async () => {
+  const withReceipt = order([item(3, 1)], { receiptLock: { receiptId: id(70), status: "issued" } });
+  expect(await planItemsEdit(withReceipt, [line(3, 2)], planDeps())).toMatchObject({ success: true });
 });
 
 test("reads pricing only when some kept line is lowered", async () => {

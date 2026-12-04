@@ -39,7 +39,7 @@ async function openOrder() {
   });
   cleanups.push(async () => {
     await withTenantIsolation(companyId, async () => {
-      await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany(); await deleteSeededProducts();
+      await prisma.electronicReceipt.deleteMany(); await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany(); await deleteSeededProducts();
       await systemPrisma.user.delete({ where: { id: userId } }); await prisma.company.delete({ where: { id: companyId } });
     });
   });
@@ -106,4 +106,24 @@ test("PATCH items answers ORDER_CHANGED when a message changed the items meanwhi
   const after = await seller.aggregate();
   expect(after.items.map((item) => [item.productName, item.quantity])).toEqual([["Polo básico", 3], ["Gorra trucker", 2]]);
   expect(after.revisions?.items).not.toBe(loaded.revisions?.items);
+});
+
+test("PATCH items of an order with an issued receipt saves, and the receipt row and its lock stay as they were", async () => {
+  const seller = await openOrder();
+  const loaded = await seller.aggregate();
+  const receiptId = randomUUID();
+  const receipt = { id: receiptId, orderId: seller.orderId, receiptKind: "consumer", series: "B001", number: 124, status: "issued", requestedAt: new Date(), issuedAt: new Date(),
+    taxableAmount: 8.47, taxAmount: 1.53, totalAmount: 10, currency: "PEN", document: {} };
+  await withTenantIsolation(seller.companyId, async () => {
+    await prisma.electronicReceipt.create({ data: receipt });
+    await prisma.order.update({ where: { id: seller.orderId }, data: { receiptLock: { receiptId, status: "issued" } } });
+  });
+  const readReceipt = () => withTenantIsolation(seller.companyId, async () => prisma.electronicReceipt.findUniqueOrThrow({ where: { id: receiptId } }));
+  const before = await readReceipt();
+  const saved = await call(`/api/orders/${seller.orderId}/items`, seller.cookie, { version: 1, base: loaded.revisions.items, lines: [{ variantId: seller.poloId, quantity: 2 }, { variantId: seller.gorraId, quantity: 1 }] }, "PATCH");
+  expect(saved.status).toBe(200);
+  const after = await seller.aggregate();
+  expect(after.items.map((item) => [item.productName, item.quantity])).toEqual([["Polo básico", 2], ["Gorra trucker", 1]]);
+  expect(after.receiptLock).toEqual({ status: "issued" });
+  expect(await readReceipt()).toEqual(before);
 });

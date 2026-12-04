@@ -17,7 +17,7 @@ test("public response validates confirmed buyers and excludes private aggregate 
   const view = { companyName: "Store", number: 1001, buyer: null, delivery: null, deliveryCharge: { amount: 0, currency: "PEN" }, itemsTotal: valid.expectedTotal, total: valid.expectedTotal,
     items: [{ productName: "Product", variantAttributes: {}, sku: null, imageUrl: null, quantity: 1, unitPrice: valid.expectedTotal, subtotal: valid.expectedTotal }], state: { kind: "pending" } };
   expect(publicCheckoutSchema.safeParse(view).success).toBe(true);
-  for (const response of [{ ...view, sellerId: "seller" }, { ...view, payments: [] }, { ...view, deliveryCost: valid.expectedTotal },
+  for (const response of [{ ...view, sellerId: "seller" }, { ...view, deliveryLocked: false }, { ...view, receiptLock: { status: "issued" } }, { ...view, payments: [] }, { ...view, deliveryCost: valid.expectedTotal },
     { ...view, buyer: { ...valid.buyer, contactId: "contact" } }, { ...view, state: { kind: "confirmed", confirmedAt: "2026-01-01T00:00:00.000Z" } }])
     expect(publicCheckoutSchema.safeParse(response).success).toBe(false);
 });

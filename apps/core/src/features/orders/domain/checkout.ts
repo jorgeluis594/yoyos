@@ -3,7 +3,7 @@ import { ok, err } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { compare, currencies, type Money } from "@shared/money";
 import { internationalPhonePattern } from "@shared/phone";
-import type { DeliverySnapshot } from "@core/src/features/orders/domain/order-state-machine";
+import type { DeliverySnapshot, ReceiptLock } from "@core/src/features/orders/domain/order-state-machine";
 import type { CompanyId, ContactId, OrderId, OrderItem } from "@core/src/features/orders/domain/order";
 
 export type OrderNumber = number & { readonly __brand: "OrderNumber" };
@@ -33,6 +33,7 @@ export type CheckoutOrder = Readonly<{
   checkoutEnabledAt: Date | null;
   checkoutConfirmedAt: Date | null;
   fromCatalog: boolean;
+  receiptLock: ReceiptLock | null;
 }>;
 export type CheckoutState =
   | Readonly<{ kind: "not_enabled" }>

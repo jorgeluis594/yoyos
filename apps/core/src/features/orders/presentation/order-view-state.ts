@@ -191,6 +191,7 @@ export function clearCustomer(state: OrderViewState): OrderViewState {
 // ---------------------------------------------------------------------------------------------------------------------
 // Locks and line warnings
 
+/** A live boleta or factura locks nothing: changing the order is the business's decision. */
 export type ProductsLock = "cancelled" | "delivered" | "shipped";
 export type ScreenLocks = Readonly<{ products: ProductsLock | null; customer: "cancelled" | null; delivery: "cancelled" | "delivered" | "shipped" | null }>;
 
@@ -247,6 +248,16 @@ function deliveryChangeOf(draft: DeliveryDraft, base: ViewBase): DeliveryChange 
   if (draft.tab === "store") return "amend";
   const [now, before] = [draft.fields, saved.fields];
   return now.districtCode !== before.districtCode || now.rateId !== before.rateId || (draft.tab === "agency" && now.agencyId !== before.agencyId) ? "replace" : "amend";
+}
+
+/**
+ * True when saving would change something a boleta or factura contains: the products, or a delivery replacement (method, district, rate or agency, so the delivery charge).
+ * The customer and the recipient, address, reference and document do not: the receipt carries none of them, also when «Igual que el cliente» copies a customer edit into the recipient.
+ */
+export function changesReceipt(state: OrderViewState): boolean {
+  if (state.base === null) return false;
+  const edited = unsavedParts(state);
+  return edited.includes("items") || (edited.includes("delivery") && deliveryChangeOf(state.draft.delivery, state.base) === "replace");
 }
 
 function deliveryCharge(state: OrderViewState, currency: Currency): Money {

@@ -27,7 +27,7 @@ const order = (overrides: Partial<OrderAggregate> = {}): OrderAggregate => ({
   buyer: { contactId: id(50) as ContactId, name: "Luis", phone: "+51999111222" }, checkoutEnabledAt: null, checkoutConfirmedAt: null,
   createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
   items: [traje(3, "S"), traje(4, "M"), deadpool], payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
-  itemsTotal: money(298), deliveryCost: money(0), deliveryCharge: money(0), total: money(298), ...overrides,
+  itemsTotal: money(298), deliveryCost: money(0), deliveryCharge: money(0), total: money(298), receiptLock: null, ...overrides,
 });
 const withHome = (overrides: Partial<OrderAggregate> = {}) => order({ delivery: home, deliveryCost: money(10), deliveryCharge: money(10), total: money(308), ...overrides });
 const line = (variantId: VariantId, quantity: number): OrderLineRequest => ({ variantId, quantity: quantity as OrderLineQuantity });
@@ -130,6 +130,19 @@ describe("checkLocks", () => {
     const deducted = order({ stockDeducted: true, stockDeductedAt: at });
     expect(orderEdit.checkLocks(deducted, new Set(["items"]))).toEqual({ success: true, data: null });
     expect(orderEdit.checkLocks(deducted, all)).toEqual({ success: true, data: null });
+  });
+
+  test("allows items, customer and delivery edits of an order with a live receipt: changing it is the business's decision", () => {
+    for (const status of ["issued", "in_doubt"] as const) {
+      const withReceipt = withHome({ receiptLock: { receiptId: id(70), status } });
+      expect(orderEdit.checkLocks(withReceipt, all)).toEqual({ success: true, data: null });
+    }
+  });
+
+  test("answers ORDER_CANCELLED and DELIVERY_LOCKED on an order with a live receipt as on any other", () => {
+    const lock = { receiptId: id(70), status: "issued" } as const;
+    expect(orderEdit.checkLocks(order({ cancelled: true, cancelledAt: at, receiptLock: lock }), new Set(["items"]))).toMatchObject({ error: { code: "ORDER_CANCELLED" } });
+    expect(orderEdit.checkLocks(order({ deliveryStatus: "shipped", shippedAt: at, stockDeducted: true, stockDeductedAt: at, receiptLock: lock }), new Set(["items"]))).toMatchObject({ error: { code: "DELIVERY_LOCKED" } });
   });
 
   test("allows everything on an open order and nothing to check when no part remains", () => {

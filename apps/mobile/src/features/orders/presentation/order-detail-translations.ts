@@ -21,6 +21,8 @@ export const orderDetailTranslations = {
     orderCancellation: {
       title: '¿Cancelar este pedido?', cancel: 'Cancelar pedido', keep: 'Conservar pedido',
       description: 'La devolución del stock descontado se procesará después de cancelar. Los pagos registrados se conservarán; cancelar no realiza un reembolso. No podrás reabrir este pedido.',
+      receiptIssued: 'Este pedido tiene boleta o factura. Cancelarlo no la anula. Escríbenos si necesitas anularla.',
+      receiptInDoubt: 'Este pedido tiene boleta o factura sin confirmar. Cancelarlo no la anula. Si se emitió, escríbenos para anularla.',
       cancelled: 'Pedido cancelado. Los pagos se conservan; no se realizó un reembolso. No se puede reabrir.',
       submitting: 'Cancelando pedido…', verifying: 'Consultando estado…', check: 'Consultar estado',
       uncertain: 'No pudimos confirmar si se canceló. Consulta el estado antes de continuar.',
@@ -77,6 +79,8 @@ export const orderDetailTranslations = {
     orderCancellation: {
       title: 'Cancelar este pedido?', cancel: 'Cancelar pedido', keep: 'Manter pedido',
       description: 'A devolução do estoque descontado será processada após cancelar. Os pagamentos registrados serão mantidos; cancelar não realiza um reembolso. Você não poderá reabrir este pedido.',
+      receiptIssued: 'Este pedido tem nota fiscal. Cancelá-lo não a anula. Escreva-nos se precisar anulá-la.',
+      receiptInDoubt: 'Este pedido tem nota fiscal sem confirmação. Cancelá-lo não a anula. Se foi emitida, escreva-nos para anulá-la.',
       cancelled: 'Pedido cancelado. Os pagamentos são mantidos; nenhum reembolso foi realizado. Não é possível reabrir.',
       submitting: 'Cancelando pedido…', verifying: 'Consultando status…', check: 'Consultar status',
       uncertain: 'Não conseguimos confirmar se foi cancelado. Consulte o status antes de continuar.',

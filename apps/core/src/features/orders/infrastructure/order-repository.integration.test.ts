@@ -13,6 +13,7 @@ import { ok, err } from "@shared/functional";
 import { orders, createConfiguredOrder, publishStockEvent } from "@core/src/features/orders/composition";
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { buildPendingOrder, orderStateMachine, parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
+import { findOrderQuestionFacts } from "@core/src/features/orders/infrastructure/open-question-repository";
 import { findOpenChatOrderCandidate, findOrderAggregate, findOrderAggregates, findOrders, findOrderForUpdate, findChatOrderTarget, findChatOrderTargetForUpdate, findChatOrdersOpenedSince, recordProcessedMessage, saveItemChanges, saveOrderCustomer, saveDelivery, savePendingOrder, saveStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
 import { storefrontConfig } from "@core/src/features/catalog/infrastructure/storefront-config";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
@@ -1116,6 +1117,30 @@ test("a corrupt persisted delivery snapshot fails explicitly without inventing a
   } finally { failure.mockRestore(); await f.cleanup(); }
 });
 
+test("the aggregate maps a stored receiptLock and refuses an invalid one without leaking it", async () => {
+  const f = await fixture();
+  const failure = vi.spyOn(log, "error").mockImplementation(() => {});
+  try {
+    await withTenantIsolation(f.companyId, async () => {
+      const orderId = randomUUID() as OrderId;
+      const receiptId = randomUUID();
+      const context = { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId };
+      expect(await orders.create({ id: orderId, items: [{ variantId: f.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }] }, context)).toMatchObject({ success: true });
+      expect(await orderDetail(orderId, f)).toMatchObject({ success: true, data: { receiptLock: null } });
+      await prisma.order.update({ where: { id: orderId }, data: { receiptLock: { receiptId, status: "in_doubt" } } });
+      expect(await orderDetail(orderId, f)).toMatchObject({ success: true, data: { receiptLock: { receiptId, status: "in_doubt" } } });
+      expect(failure).not.toHaveBeenCalled();
+      for (const invalid of [{ status: "x" }, { receiptId, status: "x" }, { status: "issued" }, { receiptId: "not-a-uuid", status: "issued" }, { receiptId, status: "issued", extra: 1 }, [], "issued"]) {
+        failure.mockClear();
+        await prisma.order.update({ where: { id: orderId }, data: { receiptLock: invalid } });
+        expect(await orderDetail(orderId, f)).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
+        expect(failure.mock.calls[0][0]).toMatchObject({ event: "order_receipt_lock_stored_data_invalid", orderId, reason: "invalid_receipt_lock" });
+        expect(JSON.stringify(failure.mock.calls)).not.toContain(receiptId);
+      }
+    });
+  } finally { failure.mockRestore(); await f.cleanup(); }
+});
+
 test("public checkout checks company, live cancellation, enablement and complete stored data", async () => {
   const f = await fixture();
   const other = await fixture();
@@ -1709,7 +1734,7 @@ test("findOpenChatOrderCandidate returns the most recent open order of the chat"
   } finally { await chatCleanup(f); await f.cleanup(); }
 });
 
-test("findOpenChatOrderCandidate ignores manual orders, other chats and orders that are not open", async () => {
+test("findOpenChatOrderCandidate and findOrderQuestionFacts ignore manual orders, other chats and orders that are not open", async () => {
   const f = await fixture();
   try {
     const chat = await chatFixture(f);
@@ -1725,11 +1750,15 @@ test("findOpenChatOrderCandidate ignores manual orders, other chats and orders t
         data: { receiptImageId: randomUUID(), reportedAt: new Date().toISOString() } } }),
     };
     await withTenantIsolation(f.companyId, async () => {
+      const closedIds: OrderId[] = [];
       for (const change of Object.values(states)) {
         const order = chatOrder(f);
         await withinTransaction(() => savePendingOrder(order, chat.source));
         await change(order);
+        closedIds.push(order.id);
       }
+      const facts = await findOrderQuestionFacts(closedIds);
+      expect(facts.success && closedIds.map((orderId) => facts.data.get(orderId)?.open)).toEqual(closedIds.map(() => false));
       await savePendingOrder(chatOrder(f)); // manual
       expect(await findOpenChatOrderCandidate(chat.chatId)).toEqual(ok(null));
       expect(await findOpenChatOrderCandidate(randomUUID() as ChatId)).toEqual(ok(null));
@@ -1738,8 +1767,43 @@ test("findOpenChatOrderCandidate ignores manual orders, other chats and orders t
       await prisma.payment.create({ data: { id: randomUUID(), orderId: open.id, status: "voided", amount: new Prisma.Decimal("1"), currency: "PEN", method: "digital_wallet",
         data: { confirmedAt: new Date().toISOString(), confirmedBy: { kind: "legacy" }, evidence: { kind: "manual" }, voidedAt: new Date().toISOString(), voidedBy: "x" } } });
       expect(await findOpenChatOrderCandidate(chat.chatId)).toEqual(ok(open.id));
+      const openFacts = await findOrderQuestionFacts([open.id]);
+      expect(openFacts.success && openFacts.data.get(open.id)?.open).toBe(true);
+      // A live receipt does not close an order to chat messages.
+      await prisma.order.update({ where: { id: open.id }, data: { receiptLock: { receiptId: randomUUID(), status: "issued" } } });
+      expect(await findOpenChatOrderCandidate(chat.chatId)).toEqual(ok(open.id));
+      const receiptFacts = await findOrderQuestionFacts([open.id]);
+      expect(receiptFacts.success && receiptFacts.data.get(open.id)?.open).toBe(true);
     });
   } finally { await chatCleanup(f); await f.cleanup(); }
+});
+
+test("locking the order for a scheduled check skips a row another transaction holds", async () => {
+  const f = await fixture();
+  const holder = new pg.Client({ connectionString: process.env.MIGRATION_TEST_DATABASE_URL });
+  try {
+    const chat = await chatFixture(f);
+    const order = chatOrder(f);
+    await withTenantIsolation(f.companyId, async () => { await withinTransaction(() => savePendingOrder(order, chat.source)); });
+    await holder.connect();
+    await holder.query("BEGIN");
+    await holder.query("SELECT id FROM \"Order\" WHERE id = $1 FOR UPDATE", [order.id]);
+    await withTenantIsolation(f.companyId, async () => {
+      expect(await withinTransaction(() => orders.lockOrderReceiptLock(order.id, { skipLocked: true }))).toEqual(ok("skipped"));
+    });
+    await holder.query("ROLLBACK");
+    await withTenantIsolation(f.companyId, async () => {
+      expect(await withinTransaction(() => orders.lockOrderReceiptLock(order.id, { skipLocked: true }))).toEqual(ok(null));
+      const lock = { receiptId: randomUUID(), status: "in_doubt" as const };
+      expect(await withinTransaction(() => orders.setReceiptLock(order.id, lock))).toEqual(ok(null));
+      expect(await withinTransaction(() => orders.lockOrderReceiptLock(order.id, { skipLocked: false }))).toEqual(ok(lock));
+      expect(await withinTransaction(() => orders.lockOrderReceiptLock(randomUUID() as OrderId, { skipLocked: true }))).toEqual(ok(null));
+      const forReceipt = await orders.findOrderForReceipt(order.id);
+      expect(forReceipt).toMatchObject({ success: true, data: { id: order.id, receiptLock: lock } });
+      expect(await withinTransaction(() => orders.setReceiptLock(order.id, null))).toEqual(ok(null));
+      expect(await withinTransaction(() => orders.lockOrderReceiptLock(order.id, { skipLocked: false }))).toEqual(ok(null));
+    });
+  } finally { await holder.end().catch(() => undefined); await chatCleanup(f); await f.cleanup(); }
 });
 
 test("saves removed items, changed quantities and mentioned prices and recalculates the total", async () => {

@@ -412,7 +412,7 @@ export default function OrderDetailScreen() {
     if (!order || writeBusy || cancellationLock.current) return;
     const requestScope = scope;
     const generation = checkoutGeneration.current;
-    showConfirmation({ title: t("orderCancellation.title"), description: t("orderCancellation.description"),
+    showConfirmation({ title: t("orderCancellation.title"), description: [t("orderCancellation.description"), ...(order.receiptLock ? [t(order.receiptLock.status === "issued" ? "orderCancellation.receiptIssued" : "orderCancellation.receiptInDoubt")] : [])].join("\n\n"),
       confirmLabel: t("orderCancellation.cancel"), cancelLabel: t("orderCancellation.keep"), destructive: true,
       onConfirm: () => { if (generation === checkoutGeneration.current && requestScope === currentScope.current) void runCancellation(false); } });
   }
@@ -502,7 +502,7 @@ export default function OrderDetailScreen() {
     .sort((a, b) => a.at.localeCompare(b.at))
     .reduce((running, payment) => { const next = running + payment.cents; if (next < Math.round(order.total.amount * 100)) advanceIds.add(payment.id); return next; }, 0);
   const canEditItems = order.status === "active" && order.deliveryStatus === "pending" && !order.cancelled;
-  const itemsLockedText = order.cancelled || order.deliveryStatus === "pending" ? null : t(order.deliveryStatus === "shipped" ? "itemsEdit.lockedShipped" : "itemsEdit.lockedDelivered");
+  const itemsLockedText = order.cancelled ? null : order.deliveryStatus === "pending" ? null : t(order.deliveryStatus === "shipped" ? "itemsEdit.lockedShipped" : "itemsEdit.lockedDelivered");
   const canEditDelivery = order.status === "active" && order.deliveryStatus === "pending" && !order.cancelled;
   const checkoutState = order.cancelled ? t("checkoutCancelled") : order.checkoutConfirmedAt ? t("checkoutConfirmed")
     : order.status === "active" && checkoutLink.kind !== "subdomain_required" ? t("checkoutPending") : null;

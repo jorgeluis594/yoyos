@@ -42,6 +42,14 @@ services:
       BETTER_AUTH_SECRET: ${SERVICE_PASSWORD_64_AUTH}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-https://app.yoyos.lat}
       CATALOG_BASE_URL: ${CATALOG_BASE_URL:?CATALOG_BASE_URL is required}
+      # Electronic invoicing: `:-` and not `:?`, because Coolify stores the :? error text as the literal value (it would fail the URL check at startup). Without INVOICING_TOKEN_KEY the feature is unconfigured.
+      # Electronic invoicing is off until INVOICING_ENABLED is exactly "true" in the environment.
+      INVOICING_ENABLED: ${INVOICING_ENABLED:-false}
+      INVOICING_TOKEN_KEY: ${INVOICING_TOKEN_KEY:-}
+      FACTPRO_API_URL: ${FACTPRO_API_URL:-https://dev.factpro.la/api/v2}
+      # The founder's Factpro account token (never stored, returned or logged). Empty on purpose, like the key: without it a business cannot be set up at the provider.
+      FACTPRO_ACCOUNT_TOKEN: ${FACTPRO_ACCOUNT_TOKEN:-}
+      FACTPRO_API_VERSION: ${FACTPRO_API_VERSION:-v2}
       EMAIL_TRANSPORT: resend
       EMAIL_FROM: ${EMAIL_FROM:-Yoyos <cuentas@yoyos.lat>}
       RESEND_API_KEY: ${RESEND_API_KEY:?Set the Resend API key in Coolify}
@@ -103,6 +111,12 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: postgresql://core_app:${SERVICE_PASSWORD_64_APPDB}@db:5432/core
+      # The worker runs the receipt checks job: same invoicing variables and defaults as web, or the job does nothing.
+      INVOICING_ENABLED: ${INVOICING_ENABLED:-false}
+      INVOICING_TOKEN_KEY: ${INVOICING_TOKEN_KEY:-}
+      FACTPRO_API_URL: ${FACTPRO_API_URL:-https://dev.factpro.la/api/v2}
+      FACTPRO_ACCOUNT_TOKEN: ${FACTPRO_ACCOUNT_TOKEN:-}
+      FACTPRO_API_VERSION: ${FACTPRO_API_VERSION:-v2}
       R2_ENDPOINT: ${R2_ENDPOINT:-}
       R2_BUCKET: ${R2_BUCKET:-}
       R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}

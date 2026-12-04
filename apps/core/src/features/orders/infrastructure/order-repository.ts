@@ -10,9 +10,9 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { isCurrency, type Money } from "@shared/money";
 import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
-import { getCompanyId, prisma, systemPrisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
+import { getCompanyId, inActiveTransaction, prisma, systemPrisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { buildOrder, type OrderItem, type OrderItemId, type OrderId, type ContactId, type CompanyId, type UserId, type PositiveInteger } from "@core/src/features/orders/domain/order";
-import { orderSource, orderStateMachine, parseDeliverySnapshot, type DispatchScheduleChange, type FulfillmentChange, type OrderAggregate, type Payment } from "@core/src/features/orders/domain/order-state-machine";
+import { orderForReceiptOf, orderSource, orderStateMachine, parseDeliverySnapshot, parseReceiptLock, type OrderForReceipt, type ReceiptLock, type DispatchScheduleChange, type FulfillmentChange, type OrderAggregate, type Payment } from "@core/src/features/orders/domain/order-state-machine";
 import { parsePayment } from "@core/src/features/orders/domain/payment";
 import type { OrderCriteria } from "@core/src/features/orders/application/read-orders";
 import type { AggregateCriteria, AggregatePage } from "@core/src/features/orders/application/list-order-aggregates";
@@ -139,6 +139,12 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
     throw new InvalidStoredDeliveryError("Invalid stored order delivery");
   }
   if (row.deliveryStatus !== "pending" && row.deliveryStatus !== "shipped" && row.deliveryStatus !== "delivered") throw new InvalidStoredOrderError("Invalid stored delivery state");
+  const receiptLock = row.receiptLock === null ? null : parseReceiptLock(row.receiptLock);
+  if (receiptLock !== null && !receiptLock.success) {
+    log.error({ event: "order_receipt_lock_stored_data_invalid", orderId: row.id, operation,
+      stage: "load_order", errorCode: "INVALID_ORDER", reason: "invalid_receipt_lock" }, "Stored order receipt lock is invalid");
+    throw new InvalidStoredOrderError("Invalid stored order receipt lock");
+  }
   const items = row.items.map((item) => {
     const attributes = item.variantAttributes;
     if (!attributes || typeof attributes !== "object" || Array.isArray(attributes) || Object.values(attributes).some((value) => typeof value !== "string"))
@@ -164,7 +170,7 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
     itemsTotal: { amount: row.itemsTotal.toNumber(), currency: row.currency },
     deliveryCost: { amount: row.deliveryCost.toNumber(), currency: row.currency },
     deliveryCharge: { amount: row.deliveryCharge.toNumber(), currency: row.currency },
-    total: { amount: row.total.toNumber(), currency: row.currency } };
+    total: { amount: row.total.toNumber(), currency: row.currency }, receiptLock: receiptLock === null ? null : receiptLock.data };
   const rebuilt = buildOrder({ id: order.id, companyId: order.companyId, sellerId: order.sellerId,
     customer: order.buyer?.contactId ? { kind: "contact", contactId: order.buyer.contactId, name: order.buyer.name, phone: order.buyer.phone } : { kind: "general_public" }, createdAt: order.createdAt, items: order.items });
   if (!rebuilt.success || rebuilt.data.total.amount !== order.itemsTotal.amount ||
@@ -317,6 +323,64 @@ export async function findOrderForUpdate(id: OrderId, companyId: CompanyId, oper
     if (!knownFailure(cause)) throw cause;
     log.error({ event: "unable_to_lock_order", operation, orderId: id, stage: "lock_order", errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_lock_order");
     return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to lock order" });
+  }
+}
+
+type ReceiptReadFailure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
+
+/**
+ * What invoicing reads of an order. Inside a transaction it locks the row like `findOrderForUpdate`; without one (the preview) it reads without a lock.
+ */
+export async function findOrderForReceipt(id: OrderId, companyId: CompanyId): Promise<Result<OrderForReceipt | null, ReceiptReadFailure>> {
+  const found = inActiveTransaction() ? await findOrderForUpdate(id, companyId, "find_order_for_receipt") : await findOrderAggregate(id, companyId, "find_order_for_receipt");
+  if (!found.success) return err({ code: found.error.code === "INVALID_ORDER" ? "INVALID_STORED_DATA" : "PERSISTENCE_UNAVAILABLE", message: found.error.message });
+  if (!found.data) return ok(null);
+  const forReceipt = orderForReceiptOf(found.data);
+  return forReceipt.success ? ok(forReceipt.data) : err({ code: "INVALID_STORED_DATA", message: "Invalid stored order" });
+}
+
+/**
+ * Locks the order row only (no items, payments or buyer) and answers its `receiptLock`. With `skipLocked`, a row another transaction holds answers `"skipped"`
+ * instead of waiting. An order that does not exist answers null.
+ */
+export async function lockOrderReceiptLock(id: OrderId, companyId: CompanyId, options: Readonly<{ skipLocked: boolean }>):
+  Promise<Result<ReceiptLock | null | "skipped", ReceiptReadFailure>> {
+  requireActiveTransaction(companyId);
+  try {
+    const rows = options.skipLocked
+      ? await prisma.$queryRaw<Array<{ receiptLock: unknown }>>`SELECT id, "receiptLock" FROM "Order" WHERE id = ${id}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE SKIP LOCKED`
+      : await prisma.$queryRaw<Array<{ receiptLock: unknown }>>`SELECT id, "receiptLock" FROM "Order" WHERE id = ${id}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
+    if (!rows[0]) {
+      if (!options.skipLocked) return ok(null);
+      const exists = await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM "Order" WHERE id = ${id}::uuid AND "companyId" = ${companyId}::uuid`;
+      return ok(exists.length > 0 ? "skipped" : null);
+    }
+    if (rows[0].receiptLock === null) return ok(null);
+    const lock = parseReceiptLock(rows[0].receiptLock);
+    if (!lock.success) {
+      log.error({ event: "invalid_stored_receipt_lock", orderId: id, errorCode: "INVALID_STORED_DATA" }, "Invalid stored order receipt lock");
+      return err({ code: "INVALID_STORED_DATA", message: "Invalid stored order receipt lock" });
+    }
+    return ok(lock.data);
+  } catch (cause) {
+    if (!knownFailure(cause)) throw cause;
+    log.error({ event: "unable_to_lock_order_receipt_lock", orderId: id, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_lock_order_receipt_lock");
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to lock order" });
+  }
+}
+
+/** Writes only `Order.receiptLock`. Invoicing owns when; it needs the order's company transaction. */
+export async function setReceiptLock(id: OrderId, companyId: CompanyId, lock: ReceiptLock | null): Promise<Result<null, Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>> {
+  requireActiveTransaction(companyId);
+  try {
+    const value = lock === null ? Prisma.DbNull : { receiptId: lock.receiptId, status: lock.status };
+    const updated = await prisma.order.updateMany({ where: { id, companyId }, data: { receiptLock: value } });
+    if (updated.count !== 1) throw new Error("Locked order was not available for its receipt lock");
+    return ok<null>(null);
+  } catch (cause) {
+    if (!knownFailure(cause)) throw cause;
+    log.error({ event: "unable_to_set_receipt_lock", orderId: id, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_set_receipt_lock");
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to save the order receipt lock" });
   }
 }
 

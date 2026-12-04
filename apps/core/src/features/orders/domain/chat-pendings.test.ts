@@ -124,7 +124,7 @@ const orderOf = (n: number, createdAt: Date, changes: Partial<OrderAggregate> = 
   completedAt: null, cancelled: false, cancelledAt: null,
   items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId, productName: "Item", variantAttributes: {}, sku: null, quantity: 1 as PositiveInteger, unitPrice: money(10), subtotal: money(10), stockDeductedQuantity: 0 }],
   payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
-  itemsTotal: money(10), deliveryCost: money(0), deliveryCharge: money(0), total: money(10), ...changes,
+  itemsTotal: money(10), deliveryCost: money(0), deliveryCharge: money(0), total: money(10), receiptLock: null, ...changes,
 });
 const confirmed = (order: OrderAggregate, paymentId: number, at: Date): ConfirmedPayment => ({ id: id(paymentId) as PaymentId, orderId: order.id, status: "confirmed", amount: money(4), method: "digital_wallet", deductStockIfPartial: false,
   data: { confirmedAt: at, confirmedBy: { kind: "seller", userId: "seller" as UserId }, evidence: { kind: "manual" } } });

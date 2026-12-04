@@ -24,7 +24,7 @@ const orderOf = (items: readonly OrderItem[], overrides: Partial<OrderAggregate>
   const total = items.reduce((sum, entry) => sum + entry.subtotal.amount, 0);
   return { number: 1042 as OrderNumber, id: id(1) as OrderId, companyId: access.companyId, sellerId: "seller" as UserId, fromCatalog: false, chatId, buyer: null, checkoutEnabledAt: null,
     checkoutConfirmedAt: null, createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null, items: items as never,
-    payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null, itemsTotal: money(total), deliveryCost: money(0), deliveryCharge: money(0),
+    payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, receiptLock: null, stockDeductedAt: null, itemsTotal: money(total), deliveryCost: money(0), deliveryCharge: money(0),
     total: money(total), ...overrides } as OrderAggregate;
 };
 const snapshotOf = (entry: OrderItem, position: number) => ({ itemId: entry.id, variantId: entry.variantId, productName: entry.productName, variantAttributes: entry.variantAttributes, sku: entry.sku,

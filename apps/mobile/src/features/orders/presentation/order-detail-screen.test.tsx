@@ -35,7 +35,7 @@ const mockFindPrices = jest.fn();
 const mockCheckCancellation = jest.fn();
 let mockUserId = "seller";
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
-const initialOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43) }, number: 1001, id: mockId, companyId: "00000000-0000-4000-8000-000000000001", sellerId: "seller",
+const initialOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43) }, receiptLock: null, number: 1001, id: mockId, companyId: "00000000-0000-4000-8000-000000000001", sellerId: "seller",
   buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, createdAt: "2026-09-29T11:00:00.000Z", deliveredAt: "2026-09-29T12:00:00.000Z", completedAt: "2026-09-29T12:00:00.000Z", cancelledAt: null, stockDeductedAt: null,
   status: "completed", paymentStatus: "paid", paidAmount: { amount: 12, currency: "PEN" },
   balanceDue: { amount: 0, currency: "PEN" }, overpaidAmount: { amount: 0, currency: "PEN" }, cancelled: false,
@@ -1567,6 +1567,41 @@ test("the detail badge reads «Pago parcial · falta S/ 60.00»", async () => {
   const screen = render(<OrderDetailScreen />);
   await screen.findByText("Total");
   expect(screen.getByLabelText(/^Pago parcial · falta S\/\s*60\.00$/)).toBeTruthy();
+});
+
+describe("an order with a live receipt", () => {
+  test("keeps Editar productos available: a receipt does not freeze the products", async () => {
+    mockOrder = { ...editableOrder(), receiptLock: { status: "issued" } };
+    const screen = render(<OrderDetailScreen />);
+    expect(await screen.findByRole("button", { name: "Editar productos" })).toBeTruthy();
+    expect(screen.queryByText(/boleta o factura; los productos/)).toBeNull();
+  });
+  test("a shipped order shows its own note", async () => {
+    mockOrder = { ...editableOrder(), receiptLock: { status: "issued" }, deliveryStatus: "shipped", shippedAt: "2026-09-29T13:00:00.000Z" };
+    const screen = render(<OrderDetailScreen />);
+    expect(await screen.findByText("El pedido ya se envió; los productos ya no se pueden cambiar.")).toBeTruthy();
+  });
+  test.each([
+    ["issued", "Este pedido tiene boleta o factura. Cancelarlo no la anula. Escríbenos si necesitas anularla."],
+    ["in_doubt", "Este pedido tiene boleta o factura sin confirmar. Cancelarlo no la anula. Si se emitió, escríbenos para anularla."],
+  ] as const)("the cancel confirmation says the receipt is not voided, with the in-doubt variant (%s)", async (status, line) => {
+    mockOrder = { ...pendingCancellationOrder(), receiptLock: { status } };
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const screen = render(<OrderDetailScreen />);
+    await screen.findByText("Orden activa");
+    fireEvent.press(screen.getByRole("button", { name: "Cancelar pedido" }));
+    expect(alert.mock.calls.at(-1)?.[1]).toContain(`reabrir este pedido.\n\n${line}`);
+    alert.mockRestore();
+  });
+  test("without a receipt the cancel confirmation has no receipt line", async () => {
+    pendingCancellationOrder();
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    const screen = render(<OrderDetailScreen />);
+    await screen.findByText("Orden activa");
+    fireEvent.press(screen.getByRole("button", { name: "Cancelar pedido" }));
+    expect(alert.mock.calls.at(-1)?.[1]).not.toContain("Factpro");
+    alert.mockRestore();
+  });
 });
 
 const pricingOf = (sale: number, tiers: [number, number][]) => ({ salePrice: money(sale), volumePrices: tiers.map(([minQuantity, price]) => ({ minQuantity, unitPrice: money(price) })) });

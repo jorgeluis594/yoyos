@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import type { ConfirmOrderReviewResponse, OrderReviewResponse } from "@shared/contracts/order-review";
@@ -41,8 +42,9 @@ function groupMarks(review: OrderReviewResponse, items: readonly Item[]): readon
     changes: group.changes, quote: group.quote, messageIds: [...new Set(group.changes.map((change) => change.messageId))] }));
 }
 
-const lockKeyOf = (order: OrderAggregateResponse) => order.cancelled ? "orderView.failure.cancelled" : order.deliveryStatus === "delivered" ? "orderView.products.lockedDelivered"
-  : order.deliveryStatus === "shipped" ? "orderView.products.lockedShipped" : null;
+/** Why the review is read-only: cancelled, delivered or shipped; the first one that applies. */
+const lockTextOf = (order: OrderAggregateResponse, t: TFunction) => order.cancelled ? t("orderView.failure.cancelled") : order.deliveryStatus === "delivered" ? t("orderView.products.lockedDelivered")
+  : order.deliveryStatus === "shipped" ? t("orderView.products.lockedShipped") : null;
 
 type Props = Readonly<{
   origin: ReviewOrigin; orderId: string; orderNumber: number;
@@ -78,8 +80,8 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
   const marks = useMemo(() => groupMarks(review, order.items), [review, order.items]);
   const markedIds = new Set(marks.flatMap((mark) => mark.item ? [mark.itemId] : []));
   const products = order.items.filter((item) => !markedIds.has(item.id));
-  const lockKey = lockKeyOf(order);
-  const editable = lockKey === null;
+  const lockText = lockTextOf(order, t);
+  const editable = lockText === null;
   const corrected = hasCorrections(corrections);
   const busy = phase !== "idle";
   const changedSince = new Map(review.products.map((product) => [product.itemId, product.changedSinceLastReview]));
@@ -229,7 +231,7 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
             <Button type="button" variant="outline" onClick={() => void refresh()}>{t("orderReview.retry")}</Button></div>}
           {alert && <div ref={alertRef} role="alert" tabIndex={-1} className="rounded-md border border-destructive/40 p-3 text-sm text-destructive outline-none">{alert.text}</div>}
           {phase === "in_doubt" && <p role="status" className="text-sm">{t("orderReview.inDoubt")}</p>}
-          {lockKey && <p role="note" className="text-sm text-muted-foreground">{t(lockKey)}</p>}
+          {lockText && <p role="note" className="text-sm text-muted-foreground">{lockText}</p>}
           {marks.length > 0 && section("review-doubtful", t("orderReview.sections.doubtful"), <>
             {allCorrected && <p className="text-sm">{t("orderReview.allReviewed")}</p>}
             <ul className="divide-y">{marks.map(markedRow)}</ul>

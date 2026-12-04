@@ -3,6 +3,8 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { deleteConfiguredExpiredCatalogOrders, deleteConfiguredExpiredMessageTraces } from "@core/src/features/orders/composition";
 import { STOCK_DEDUCTION_RECOVERY_CRON } from "@core/src/features/orders/application/recover-due-stock-deductions";
+import { invoicingEnabled } from "@core/src/features/invoicing/infrastructure/invoicing-env";
+import { checkElectronicReceiptsJob } from "@core/src/features/invoicing/receipt-composition";
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
 import { log } from "@core/src/shared/infrastructure/logger";
 import type {
@@ -86,13 +88,18 @@ export function reportBlockedChatKeysJob(reader: BlockedKeysReader, handlerIds: 
  */
 export const stockDeductionRecoveryPolicy: ScheduledJobPolicy = { retryLimit: 0, expireInSeconds: 58, queuePolicy: "standard" };
 
+/** Checks of the receipts in doubt, of SUNAT and of the missing XML: once a minute, no retry (the next minute is the retry), expiry below the slot, standard queue. A run stops starting checks at 45 s. */
+export const receiptChecksPolicy: ScheduledJobPolicy = { retryLimit: 0, expireInSeconds: 58, queuePolicy: "standard" };
+
 export function scheduledJobs(
   catalogOrderTtl: number,
   blockedKeys: Readonly<{ reader: BlockedKeysReader; handlerIds: readonly string[] }>,
   recoverStockDeductions: ScheduledJobHandler,
   deleteMessageTraces: ScheduledJobHandler = deleteExpiredMessageTracesJob(),
+  checkReceipts: ScheduledJobHandler = checkElectronicReceiptsJob,
+  invoicing: boolean = invoicingEnabled,
 ): readonly ScheduledJob[] {
-  return [
+  const jobs: readonly ScheduledJob[] = [
     { name: "delete-expired-catalog-orders", cron: "0 4 * * *", tz: "America/Lima",
       handler: deleteExpiredCatalogOrdersJob(catalogOrderTtl) },
     { name: "report-blocked-chat-keys", cron: "*/5 * * * *", tz: "America/Lima",
@@ -101,6 +108,8 @@ export function scheduledJobs(
       handler: recoverStockDeductions, policy: stockDeductionRecoveryPolicy },
     { name: "delete-expired-message-traces", cron: "0 * * * *", tz: "America/Lima", handler: deleteMessageTraces },
   ];
+  // With invoicing off (INVOICING_ENABLED) there is nothing to check, so the job is not registered at all.
+  return invoicing ? [...jobs, { name: "check-electronic-receipts", cron: "* * * * *", tz: "America/Lima", handler: checkReceipts, policy: receiptChecksPolicy }] : jobs;
 }
 
 /** Worker only; the web process never schedules. Registered jobs are released when a later one fails. */

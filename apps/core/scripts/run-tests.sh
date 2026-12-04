@@ -6,6 +6,9 @@ case "${1:-}" in
   *) echo "Usage: $0 unit|integration|e2e|mobile" >&2; exit 2 ;;
 esac
 
+# The suites exercise electronic invoicing, which is off unless this is exactly "true"; the tests of the off case set their own value.
+export INVOICING_ENABLED=true
+
 test_log=$(mktemp)
 trap 'rm -f "$test_log"' EXIT
 trap 'exit 130' INT
@@ -46,6 +49,11 @@ export EMAIL_TRANSPORT=smtp
 export EMAIL_FROM='Yoyos <cuentas@yoyos.test>'
 export SMTP_HOST=localhost
 export SMTP_PORT=${MAILPIT_SMTP_PORT:-1025}
+# Test-only values: a key that seals no real token and the fake Factpro server's address.
+export INVOICING_TOKEN_KEY=dGVzdC1vbmx5LWludm9pY2luZy10b2tlbi1rZXktMzI=
+export FACTPRO_API_URL=${FACTPRO_API_URL:-http://127.0.0.1:${FACTPRO_FAKE_PORT:-4930}/api/v2}
+export FACTPRO_ACCOUNT_TOKEN=${FACTPRO_ACCOUNT_TOKEN:-test-account-token} # the fake server's account token (the founder's real one is never used in tests)
+export FACTPRO_API_VERSION=v2 # pinned: the fake server and the default URL speak v2, whatever the shell exports
 export MAILPIT_URL=http://127.0.0.1:${MAILPIT_UI_PORT:-8025}
 if [ "$1" = e2e ]; then
   export BETTER_AUTH_URL=http://127.0.0.1:${CORE_E2E_PORT:-4173}

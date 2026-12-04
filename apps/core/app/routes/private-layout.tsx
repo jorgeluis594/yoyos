@@ -12,16 +12,17 @@ import { TextLink } from "@core/app/components/ui/text-link";
 import { privateUserContext } from "@core/app/private-user-context";
 import { authClient } from "@core/src/shared/infrastructure/auth-client";
 import { companyPath, localizedPath } from "@core/app/locale";
+import { invoicingCountryOf } from "@core/src/features/invoicing/composition";
 import { LinkQrDialog } from "@core/src/features/whatsapp-link/link-qr-dialog";
 
 export { middleware } from "@core/app/private-access";
 
 export function loader({ context, request }: LoaderFunctionArgs) {
   const { company, user } = context.get(privateUserContext);
-  return { company: company.name, home: companyPath(new URL(request.url).pathname, company.country, "/dashboard"), name: user.name };
+  return { company: company.name, home: companyPath(new URL(request.url).pathname, company.country, "/dashboard"), name: user.name, invoicing: invoicingCountryOf(company.country) !== null };
 }
 
-function Navigation({ name, home, productPath, orderPath, publicationsPath, settingsPath, paymentPath, appearancePath, catalogPath, assistantsPath, active, dark, pending, error, onTheme, onSignOut, onNavigate }: {
+function Navigation({ name, home, productPath, orderPath, publicationsPath, settingsPath, paymentPath, invoicingPath, appearancePath, catalogPath, assistantsPath, invoicing, active, dark, pending, error, onTheme, onSignOut, onNavigate }: {
   name: string;
   home: string;
   productPath: string;
@@ -29,10 +30,12 @@ function Navigation({ name, home, productPath, orderPath, publicationsPath, sett
   publicationsPath: string;
   settingsPath: string;
   paymentPath: string;
+  invoicingPath: string;
+  invoicing: boolean;
   appearancePath: string;
   catalogPath: string;
   assistantsPath: string;
-  active: "home" | "products" | "new" | "detail" | "orders" | "publications" | "settings" | "payments" | "appearance" | "catalog" | "assistants";
+  active: "home" | "products" | "new" | "detail" | "orders" | "publications" | "settings" | "payments" | "invoicing" | "appearance" | "catalog" | "assistants";
   dark: boolean;
   pending: boolean;
   error: string;
@@ -59,6 +62,7 @@ function Navigation({ name, home, productPath, orderPath, publicationsPath, sett
         <Link to={publicationsPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "publications" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "publications" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Megaphone className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.socialPublications")}{active === "publications" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
         <Link to={settingsPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "settings" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "settings" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Truck className="size-icon-navigation shrink-0" aria-hidden="true" />{t("deliverySettings.title")}{active === "settings" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
         <Link to={paymentPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "payments" ? "page" : undefined} className={`mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-background max-md:min-h-touch ${active === "payments" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent"}`}><CreditCard className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.paymentSettings")}{active === "payments" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
+        {invoicing && <Link to={invoicingPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "invoicing" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "invoicing" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><ReceiptText className="size-icon-navigation shrink-0" aria-hidden="true" />{t("invoicingSettings.nav")}{active === "invoicing" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>}
         <Link to={appearancePath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "appearance" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "appearance" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Palette className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.storeAppearance")}{active === "appearance" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
         <Link to={catalogPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "catalog" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "catalog" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Store className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.catalogSettings")}{active === "catalog" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
         <Link to={assistantsPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "assistants" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "assistants" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Bot className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.assistants")}{active === "assistants" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
@@ -83,7 +87,7 @@ function Navigation({ name, home, productPath, orderPath, publicationsPath, sett
 
 export default function PrivateLayout() {
   const { t } = useTranslation();
-  const { company, home, name } = useLoaderData<typeof loader>();
+  const { company, home, name, invoicing } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -129,12 +133,13 @@ export default function PrivateLayout() {
   const orderPath = home.replace(/\/dashboard$/, "/orders");
   const publicationsPath = home.replace(/\/dashboard$/, "/social-publications");
   const paymentPath = home.replace(/\/dashboard$/, "/settings/payments");
+  const invoicingPath = home.replace(/\/dashboard$/, "/settings/invoicing");
   const settingsPath = home.replace(/\/dashboard$/, "/settings/delivery");
   const appearancePath = home.replace(/\/dashboard$/, "/settings/store-appearance");
   const catalogPath = home.replace(/\/dashboard$/, "/settings/catalog");
   const assistantsPath = home.replace(/\/dashboard$/, "/settings/assistants");
-  const active: "home" | "products" | "new" | "detail" | "orders" | "publications" | "settings" | "payments" | "appearance" | "catalog" | "assistants" = location.pathname.includes("/social-publications") ? "publications" : location.pathname.includes("/settings/assistants") ? "assistants" : location.pathname.includes("/settings/catalog") ? "catalog" : location.pathname.includes("/settings/store-appearance") ? "appearance" : location.pathname.includes("/settings/payments") ? "payments" : location.pathname.includes("/settings/delivery") ? "settings" : location.pathname.includes("/orders") ? "orders" : location.pathname.endsWith("/products") ? "products" : location.pathname.endsWith("/products/new") ? "new" : location.pathname.includes("/products/") ? "detail" : "home";
-  const navigation = { name, home, productPath, orderPath, publicationsPath, settingsPath, paymentPath, appearancePath, catalogPath, assistantsPath, active, dark, pending, error, onTheme: toggleTheme, onSignOut: signOut };
+  const active: "home" | "products" | "new" | "detail" | "orders" | "publications" | "settings" | "payments" | "invoicing" | "appearance" | "catalog" | "assistants" = location.pathname.includes("/social-publications") ? "publications" : location.pathname.includes("/settings/assistants") ? "assistants" : location.pathname.includes("/settings/catalog") ? "catalog" : location.pathname.includes("/settings/store-appearance") ? "appearance" : location.pathname.includes("/settings/payments") ? "payments" : location.pathname.includes("/settings/invoicing") ? "invoicing" : location.pathname.includes("/settings/delivery") ? "settings" : location.pathname.includes("/orders") ? "orders" : location.pathname.endsWith("/products") ? "products" : location.pathname.endsWith("/products/new") ? "new" : location.pathname.includes("/products/") ? "detail" : "home";
+  const navigation = { name, home, productPath, orderPath, publicationsPath, settingsPath, paymentPath, invoicingPath, invoicing, appearancePath, catalogPath, assistantsPath, active, dark, pending, error, onTheme: toggleTheme, onSignOut: signOut };
 
   return (
     <div className="flex min-h-dvh flex-col md:flex-row">
@@ -155,7 +160,7 @@ export default function PrivateLayout() {
               <li className="min-w-0 truncate text-muted-foreground" title={company}>{company}</li>
               <li className="flex shrink-0 items-center gap-3" aria-current="page">
                 <ChevronRight className="size-icon-inline text-muted-foreground" aria-hidden="true" />
-                <span className="font-medium">{active === "settings" ? t("deliverySettings.title") : active === "payments" ? t("nav.paymentSettings") : active === "appearance" ? t("nav.storeAppearance") : active === "catalog" ? t("nav.catalogSettings") : active === "assistants" ? t("nav.assistants") : active === "home" ? t("nav.home") : active === "products" ? t("nav.products") : active === "new" ? t("nav.newProduct") : active === "orders" ? t("nav.orders") : active === "publications" ? t("nav.socialPublications") : t("nav.product")}</span>
+                <span className="font-medium">{active === "settings" ? t("deliverySettings.title") : active === "payments" ? t("nav.paymentSettings") : active === "invoicing" ? t("invoicingSettings.nav") : active === "appearance" ? t("nav.storeAppearance") : active === "catalog" ? t("nav.catalogSettings") : active === "assistants" ? t("nav.assistants") : active === "home" ? t("nav.home") : active === "products" ? t("nav.products") : active === "new" ? t("nav.newProduct") : active === "orders" ? t("nav.orders") : active === "publications" ? t("nav.socialPublications") : t("nav.product")}</span>
               </li>
             </ol>
           </nav>

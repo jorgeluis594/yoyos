@@ -29,7 +29,7 @@ let writeText: ReturnType<typeof vi.fn>;
 beforeEach(() => { writeText = vi.fn(async () => undefined); Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true }); });
 afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); vi.unstubAllGlobals(); });
 
-type Over = Readonly<{ review: OrderReviewResponse; api: ReturnType<typeof fakeApi>; order: ReturnType<typeof order1042>; state: OrderViewState; onChanged: () => void; afterChange: OrderReviewResponse; retryDelaysMs: readonly number[] }>;
+type Over = Readonly<{ review: OrderReviewResponse; api: ReturnType<typeof fakeApi>; order: ReturnType<typeof order1042>; state: OrderViewState; onChanged: () => void; afterChange: OrderReviewResponse; retryDelaysMs: readonly number[]}>;
 async function mount(over: Partial<Over> = {}) {
   const review = over.review ?? reviewJson();
   const api = over.api ?? fakeApi();
@@ -292,6 +292,30 @@ describe("the review dialog", () => {
     await click(button("Confirmar revisión"));
     await gone();
     expect(api.confirm).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ corrections: [] }));
+  });
+
+  const lockedOrder = () => whatsappOrder({ paymentStatus: "paid", receiptLock: { status: "issued" } });
+
+  test("Deshacer on a message row of an order with a live receipt still acts: the receipt does not freeze the order", async () => {
+    const review = reviewJson({ messageRows: [
+      { messageId: messageOne, at: "2026-10-30T20:42:00.000Z", changes: [doubtfulChange()], undo: { kind: "available" }, pendings: noPendings },
+    ] });
+    const api = fakeApi();
+    await mount({ order: lockedOrder(), review, api });
+    const block = container.querySelector<HTMLElement>('[aria-labelledby="message-changes-title"]')!;
+    expect(block.querySelectorAll("button[aria-label^='Deshacer mensaje de las']")).toHaveLength(1);
+    expect(block.textContent).not.toMatch(/boleta|factura/);
+  });
+
+  test("the review of an order with a live receipt stays editable and says nothing of the receipt", async () => {
+    const order = lockedOrder();
+    const detail = reviewJson({ status: { ...reviewJson().status, openForMessages: true, entry: "detail" } });
+    const api = fakeApi({ load: vi.fn(async () => ok({ review: detail, order })) });
+    await mount({ order, review: detail, api });
+    await click(button("Revisar pedido"));
+    await settle();
+    expect(dialog()!.textContent).not.toMatch(/boleta|factura/);
+    expect(input(quantityLabel)).not.toBeNull();
   });
 
   test("a review confirmation without connection keeps corrections and takes no link", async () => {

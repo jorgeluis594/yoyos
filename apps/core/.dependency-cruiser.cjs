@@ -36,6 +36,20 @@ module.exports = {
       to: { path: "^src/features/[^/]+/presentation/" },
     },
     {
+      name: "inner-layer-imports-country-module",
+      comment: "Domain and application are country-agnostic: they declare the interface a country module implements.",
+      severity: "error",
+      from: { path: "^src/features/[^/]+/(domain|application)/", pathNot: TEST_FILE },
+      to: { path: "(^|/)countries/" },
+    },
+    {
+      name: "country-module-imported-outside-composition",
+      comment: "Only composition selects the country: a country folder is imported from composition files and from other country modules.",
+      severity: "error",
+      from: { pathNot: ["(^|/)countries/", "(^|/)[a-z-]*composition\\.ts$", "^src/composition/", "^tests/e2e/server-setup\\.ts$", TEST_FILE] },
+      to: { path: "(^|/)countries/[^/]+/" },
+    },
+    {
       name: "inner-layer-imports-package",
       comment: "Domain and application must not import frameworks, database clients or SDKs; Zod is allowed.",
       severity: "error",

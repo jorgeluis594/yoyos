@@ -9,6 +9,7 @@ import resources from "@core/app/locales";
 import OrderDetail, { shouldRevalidate } from "@core/app/routes/order-detail";
 import { homeDelivery, order1042, orderId, pen, revisions, yape } from "@core/src/features/orders/presentation/order-1042.fixture";
 import { deadpoolM, lineCatalog } from "@core/src/features/orders/presentation/order-1042.fixture";
+import type { ReceiptCardJson } from "@core/src/features/invoicing/presentation/receipt-card-json";
 import { catalogPaymentOptions } from "@core/src/features/orders/presentation/payment-options";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -19,9 +20,10 @@ const i18n = createInstance();
 void i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
 
 type Order = ReturnType<typeof order1042>;
-type LoaderData = { order: Order; revisions: typeof revisions; lineCatalog: typeof lineCatalog | null };
+type LoaderData = { order: Order; revisions: typeof revisions; lineCatalog: typeof lineCatalog | null; receiptCard: ReceiptCardJson | null };
 const loaderData = (patch: Partial<LoaderData> = {}) => ({ order: order1042(), revisions, lineCatalog, base: "/es-PE/orders", manualPaymentId: "00000000-0000-4000-8000-0000000000f2",
-  receiptUrls: {}, settings: null, settingsPath: "/es-PE/settings/delivery", paymentOptions: catalogPaymentOptions, paymentSettingsPath: "/es-PE/settings/payments", link: { kind: "unavailable" as const }, ...patch });
+  receiptUrls: {}, settings: null, settingsPath: "/es-PE/settings/delivery", paymentOptions: catalogPaymentOptions, paymentSettingsPath: "/es-PE/settings/payments", link: { kind: "unavailable" as const },
+  receiptCard: { kind: "unavailable" } as ReceiptCardJson | null, receiptPath: `/es-PE/orders/${orderId}/receipt`, invoicingSettingsPath: "/es-PE/settings/invoicing", ...patch });
 const raisedDeadpool = (order: Order, quantity = 2): Order => ({ ...order, total: pen(298 + 120 * (quantity - 1)), itemsTotal: pen(298 + 120 * (quantity - 1)), balanceDue: pen(148 + 120 * (quantity - 1)),
   items: order.items.map((item) => item.variantId === deadpoolM ? { ...item, quantity, subtotal: pen(120 * quantity) } : item) });
 
@@ -182,6 +184,118 @@ describe("saved order route", () => {
     await vi.waitFor(() => expect(bodies.length).toBe(2));
     expect(Object.keys(bodies[1]!).sort()).toEqual(["customer", "operation"]);
     expect(bodies[1]).toMatchObject({ customer: { value: { name: "Ana Pérez" } } });
+  });
+
+  const issuedCard = (receiptKind: "consumer" | "business" = "consumer", status: "issued" | "unconfirmed" = "issued"): ReceiptCardJson => ({ kind: "attempt", blocking: null, canIssueAgain: false,
+    receipt: { id: "00000000-0000-4000-8000-000000000124", receiptKind, series: receiptKind === "consumer" ? "B001" : "F001", number: 124, status, issuedAt: status === "issued" ? "2026-11-30T15:15:00.000Z" : null,
+      buyer: { kind: "anonymous" }, totals: { taxable: 75.42, tax: 13.58, total: 89 }, taxAuthority: status === "issued" ? { kind: "accepted", description: null } : null, rejection: null, checksStopped: false } });
+
+  const dialogText = () => (document.body.querySelector("[role=dialog]")?.textContent ?? "").replace(/\u00a0/g, " ");
+
+  test("saving products of an order with a boleta asks first, and Guardar de todos modos sends the save", async () => {
+    current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: issuedCard() });
+    await mount();
+    await raiseDeadpool();
+    await click(button("Guardar cambios"));
+    await vi.waitFor(() => expect(dialogText()).toContain("Este pedido ya tiene la boleta B001-124"));
+    expect(dialogText()).toContain("Si guardas los cambios, la boleta no cambia.");
+    expect(bodies).toHaveLength(0);
+    await click(button("Guardar de todos modos"));
+    await settle();
+    expect(bodies[0]).toMatchObject({ operation: "save_changes", items: expect.anything() });
+    expect(dialogText()).toBe("");
+  });
+
+  test("Volver sends nothing and keeps the edits and the focus on the save button", async () => {
+    current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: issuedCard() });
+    await mount();
+    await raiseDeadpool();
+    const save = button("Guardar cambios")!;
+    save.focus();
+    await click(save);
+    await vi.waitFor(() => expect(dialogText()).toContain("Este pedido ya tiene la boleta B001-124"));
+    await click(button("Volver"));
+    expect(bodies).toHaveLength(0);
+    expect(dialogText()).toBe("");
+    expect(quantityInputs()[2]!.value).toBe("2");
+    await vi.waitFor(() => expect(document.activeElement).toBe(save));
+  });
+
+  test("a save of an order without a receipt does not ask", async () => {
+    await mount();
+    await raiseDeadpool();
+    await click(button("Guardar cambios"));
+    await settle();
+    expect(dialogText()).toBe("");
+    expect(bodies).toHaveLength(1);
+  });
+
+  test("a customer-only save of an order with a receipt does not ask, also when «Igual que el cliente» copies it into the recipient", async () => {
+    current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: issuedCard() });
+    await mount();
+    await type(container.querySelector<HTMLInputElement>("#customer-name")!, "Ana Pérez");
+    await click(button("Guardar cambios"));
+    await settle();
+    expect(dialogText()).toBe("");
+    expect(bodies[0]).toMatchObject({ customer: { value: { name: "Ana Pérez" } }, delivery: { change: { kind: "amend" } } });
+  });
+
+  test("the confirmation names the document in doubt generically when its card could not be read", async () => {
+    current = loaderData({ order: order1042({ receiptLock: { status: "in_doubt" } }), receiptCard: null });
+    await mount();
+    await raiseDeadpool();
+    await click(button("Guardar cambios"));
+    await vi.waitFor(() => expect(dialogText()).toContain("Este pedido ya tiene boleta o factura"));
+    expect(dialogText()).toContain("Si guardas los cambios, la boleta o factura no cambia.");
+    expect(dialogText()).not.toMatch(/•|<li/);
+  });
+
+  test("a company outside Peru gets no receipt card and no empty wrapper in the column", async () => {
+    await mount();
+    expect(container.querySelector("#order-receipt")).toBeNull();
+    expect(container.querySelector("div.min-w-0:empty")).toBeNull();
+  });
+
+  test("an order with an issued boleta shows its card and keeps products and delivery editable without lock notes", async () => {
+    current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: issuedCard(), lineCatalog: null });
+    await mount();
+    expect(container.textContent).toContain("Boleta B001-124");
+    expect(container.textContent).not.toContain("los productos ya no se pueden cambiar");
+    expect(container.textContent).not.toContain("la entrega solo admite cambios");
+    expect(button("Agregar producto")!.disabled).toBe(false);
+    expect(button("Descargar PDF")).toBeDefined();
+  });
+
+  test("the cancel confirmation of an order with a receipt says it is not voided, in its issued and in-doubt variants", async () => {
+    current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: issuedCard("business"), lineCatalog: null });
+    await mount();
+    await click(button("Cancelar pedido"));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Este pedido tiene la factura\u00a0F001-124. Cancelarlo no la anula. Escríbenos si necesitas anularla."));
+    // The number cannot break across lines: a no-break space before it and a nowrap span around it, as in the save dialog.
+    const number = document.body.querySelector("[role=dialog] [data-testid=receipt-number]");
+    expect(number?.textContent).toBe("F001-124");
+    expect(number?.className).toContain("whitespace-nowrap");
+    expect(number?.previousSibling?.textContent?.endsWith("\u00a0")).toBe(true);
+    act(() => root!.unmount());
+    document.body.innerHTML = "";
+    current = loaderData({ order: order1042({ receiptLock: { status: "in_doubt" } }), receiptCard: issuedCard("consumer", "unconfirmed"), lineCatalog: null });
+    await mount();
+    await click(button("Cancelar pedido"));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Este pedido tiene la boleta\u00a0B001-124 sin confirmar. Cancelarlo no la anula. Si se emitió, escríbenos para anularla."));
+  });
+
+  test("an order without a receipt shows no receipt line in its cancel confirmation, and an order whose card could not be read keeps the generic line", async () => {
+    await mount();
+    await click(button("Cancelar pedido"));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("¿Cancelar este pedido?"));
+    expect(document.body.textContent).not.toContain("Cancelarlo no la anula");
+    act(() => root!.unmount());
+    document.body.innerHTML = "";
+    current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: null, lineCatalog: null });
+    await mount();
+    await click(button("Cancelar pedido"));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Este pedido tiene boleta o factura. Cancelarlo no la anula"));
+    expect(container.textContent).toContain("No pudimos cargar la boleta o factura.");
   });
 
   test("tells a shipped or delivered order that the step already happened instead of the transition rule", async () => {

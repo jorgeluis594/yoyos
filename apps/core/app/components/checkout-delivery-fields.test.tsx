@@ -152,3 +152,9 @@ test("every text field and select of the delivery step sits in a field group, so
     expect(control.closest("[data-store-part=field]"), control.id).not.toBeNull();
   }
 });
+
+test("a delivery that is not locked keeps offering its choice", () => {
+  const html = render(savedHome, { home: offered, agency: offered, store: pickup });
+  expect(html).toContain("Forma de entrega");
+  expect(html).toContain("Conservar entrega actual");
+});

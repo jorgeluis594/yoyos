@@ -196,6 +196,15 @@ describe("OrderDeliveryCard", () => {
     expect(tab("Domicilio").disabled).toBe(true);
   });
 
+  test("a live boleta freezes nothing of the delivery and says nothing of it", async () => {
+    await mount(savedState({ receiptLock: { status: "issued" } }));
+    expect(document.body.textContent).not.toMatch(/boleta|factura/);
+    expect(tab("Domicilio").disabled).toBe(false);
+    expect(document.querySelector<HTMLButtonElement>("[data-testid=district]")!.disabled).toBe(false);
+    expect(field("name").matches(":disabled")).toBe(false);
+    expect(field("address").matches(":disabled")).toBe(false);
+  });
+
   test("offers the configuration link when no method is enabled", async () => {
     await mount(newState(), { ...settings, home: { enabled: false }, store: { enabled: false, pickupPoint: null } } as DeliverySettingsResponse);
     expect(document.body.textContent).toContain("Configurar modalidades de entrega");
