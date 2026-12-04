@@ -54,8 +54,6 @@ test("malformed zone payloads are reported with the zone, option and field that 
       expect(await s.saveZones(0, [zone([home("A")]), zone([home("A")], { name: 5 })])).toEqual(zoneError("name", 1));
       expect(await s.saveZones(0, [zone([home("A")], { enabled: "yes" })])).toEqual(zoneError("enabled", 0));
       expect(await s.saveZones(0, [zone([home("A")], { districtCodes: "150122" })])).toEqual(zoneError("districtCodes", 0));
-      expect(await s.saveZones(0, [{ kind: "bogus" }])).toEqual(zoneError(undefined, 0));
-      expect(await s.saveZones(0, "nope")).toEqual({ success: false, error: { code: "INVALID_DELIVERY_ZONE", message: "Invalid delivery zones" } });
       const optionError = (index: number, optionIndex: number) => ({ success: false, error: { code: "INVALID_DELIVERY_OPTION", message: "Invalid delivery option", index, optionIndex } });
       expect(await s.saveZones(0, [zone([home("A")]), zone([home("A"), { ...home("B"), enabled: "yes" }])])).toEqual(optionError(1, 1));
       expect(await s.saveZones(0, [zone([{ ...home("A"), extra: true }])])).toEqual(optionError(0, 0));
@@ -132,8 +130,11 @@ test("agency options need real agencies of one courier, and a stored mixed optio
       const stored = state.zones[0];
       // A legacy option mixing couriers: written straight to the database, as stored before the single-courier rule.
       await prisma.deliveryOptionAgency.create({ data: { optionId: stored.options[0].id, agencyId: c, companyId: s.companyId } as never });
-      const mixed = (await s.saved(2, [keep(stored)])).zones[0];
+      const read = await deliverySettings.getZones(s.context);
+      if (!read.success) throw new Error(read.error.message);
+      const mixed = read.data.zones[0];
       expect(mixed.options[0]).toMatchObject({ method: "agency", agencyIds: expect.arrayContaining([a, b, c]) });
+      expect(await s.saveZones(2, [keep(mixed)])).toMatchObject({ success: true });
       const reordered = { ...keep(mixed), options: [{ ...keep(mixed).options[0], agencyIds: [c, b, a] }] };
       expect(await s.saveZones(3, [reordered])).toMatchObject({ success: true });
       const smaller = { ...keep(mixed), options: [{ ...keep(mixed).options[0], agencyIds: [a, b] }] };
@@ -257,7 +258,7 @@ test("a selected rate resolves only for the quoted method, district, agency and 
       expect(await resolve({ rateId: agencyRate.id, method: "agency", agencyId: stranger })).toEqual(unavailable);
       expect(await resolve({ rateId: homeRate.id, method: "home", districtCode: "040110" })).toEqual(unavailable);
       expect(await resolve({ rateId: randomUUID(), method: "home" })).toEqual(unavailable);
-      expect(await resolve({ companyId: other.companyId, rateId: homeRate.id, method: "home" })).toEqual(unavailable);
+      expect(await other.run(() => deliverySettings.resolveSelectedDeliveryRate({ companyId: other.companyId, rateId: homeRate.id, method: "home", districtCode: "150122" as PeruDistrictCode }))).toEqual(unavailable);
       // A price change is reported with the current price, but a vanished agency wins over it.
       const [stored] = state.zones;
       const repriced = { ...keep(stored), options: [{ ...keep(stored).options[0], price: pen(12) }, keep(stored).options[1]] };

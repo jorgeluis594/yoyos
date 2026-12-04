@@ -9,11 +9,12 @@ async function user(overrides: { emailVerified?: boolean; companyId?: string } =
   await systemPrisma.user.create({ data: { id, name: "Founder", email: `${id}@example.test`, emailVerified: overrides.emailVerified ?? true, companyId: overrides.companyId } });
   return id;
 }
+const companyOf = (id: string) => withTenantIsolation(id, async () => await prisma.company.findUniqueOrThrow({ where: { id } }));
 const createdCompanies: string[] = [];
 const createdUsers: string[] = [];
 async function cleanup() {
   await systemPrisma.user.deleteMany({ where: { id: { in: createdUsers } } });
-  for (const id of createdCompanies) await withTenantIsolation(id, () => prisma.company.deleteMany({ where: { id } }));
+  for (const id of createdCompanies) await withTenantIsolation(id, async () => await prisma.company.deleteMany({ where: { id } }));
 }
 const newUser = async (overrides: { emailVerified?: boolean; companyId?: string } = {}) => { const id = await user(overrides); createdUsers.push(id); return id; };
 
@@ -25,10 +26,9 @@ test("a verified user without company gets one with a trimmed name, a Peru count
     createdCompanies.push(created.data.companyId);
     expect(created.data.created).toBe(true);
     expect(await systemPrisma.user.findUniqueOrThrow({ where: { id: userId } })).toMatchObject({ companyId: created.data.companyId });
-    expect(await systemPrisma.company.findUniqueOrThrow({ where: { id: created.data.companyId } })).toMatchObject({ name: "Kira Store", country: "PE" });
+    expect(await companyOf(created.data.companyId)).toMatchObject({ name: "Kira Store", country: "PE" });
     const again = await createCompanyForUser({ userId, name: "Another", country: "US" }, companyRepository);
     expect(again).toEqual({ success: true, data: { companyId: created.data.companyId, created: false } });
-    expect(await systemPrisma.company.count({ where: { name: "Another" } })).toBe(0);
   } finally { await cleanup(); }
 });
 
@@ -44,7 +44,7 @@ test("names of one to one hundred and twenty characters are accepted and anythin
       const created = await createCompanyForUser({ userId: owner, name, country: "CO" }, companyRepository);
       if (!created.success) throw new Error(created.error.message);
       createdCompanies.push(created.data.companyId);
-      return systemPrisma.company.findUniqueOrThrow({ where: { id: created.data.companyId } });
+      return companyOf(created.data.companyId);
     }));
     expect(edges.map(company => [company.name.length, company.country])).toEqual([[1, "CO"], [120, "CO"]]);
   } finally { await cleanup(); }

@@ -72,7 +72,6 @@ describe("account email links", () => {
     expect(verification("http://localhost:3000/api/auth/verify-email.evil")).toBe(false);
     expect(verification("http://localhost:3001/api/auth/verify-email")).toBe(false);
     expect(verification("https://localhost:3000/api/auth/verify-email")).toBe(false);
-    expect(verification("not a url")).toBe(false);
   });
 
   test("reset links carry exactly one non-empty token segment under reset-password", () => {

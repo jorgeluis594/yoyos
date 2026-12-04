@@ -61,9 +61,8 @@ describe("publication weeks", () => {
     expect(parseWeekStart("2026-11-30")).toEqual({ success: true, data: "2026-11-30" });
     expect(parseWeekStart("2026-12-01")).toEqual({ success: false, error: { code: "INVALID_WEEK_START", message: "A week starts on a Monday." } });
     expect(parseWeekStart("nope")).toMatchObject({ success: false, error: { code: "INVALID_WEEK_START" } });
-    const kinds = [["whatsapp", "story"], ["instagram", "story"], ["whatsapp", "video"]].map(([channel, contentType]) => publicationKind({ channel, contentType } as never));
-    expect(new Set(kinds).size).toBe(2);
-    expect(kinds[0]).not.toBe(kinds[1]);
-    expect(kinds[1]).toBe(kinds[2]);
+    expect(publicationKind({ channel: "whatsapp", contentType: "story" } as never)).toBe("status");
+    expect(publicationKind({ channel: "instagram", contentType: "story" } as never)).toBe("story");
+    expect(publicationKind({ channel: "whatsapp", contentType: "video" } as never)).toBe("video");
   });
 });
