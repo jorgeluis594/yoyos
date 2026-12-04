@@ -94,7 +94,7 @@ describe("OrderProductsCard", () => {
   });
 
   test("freezes the products of an order with a live boleta and names it in the note", async () => {
-    await mount(saved({ order: order({ receiptLock: { status: "issued" } }) }), { receiptLock: { status: "issued", document: { type: "boleta", number: "B001-124" } } });
+    await mount(saved({ order: order({ receiptLock: { status: "issued" } }) }), { receiptLock: { status: "issued", document: { type: "consumer", number: "B001-124" } } });
     expect(text()).toContain("Este pedido tiene la boleta B001-124; los productos ya no se pueden cambiar.");
     expect(button("Agregar producto").disabled).toBe(true);
     expect(fields().every((field) => field.disabled)).toBe(true);

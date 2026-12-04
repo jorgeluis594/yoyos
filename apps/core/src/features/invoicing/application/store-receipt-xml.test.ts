@@ -4,14 +4,14 @@ import { defaultCadence, type IssuedReceipt, type ReceiptId, type ReceiptNumber,
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
 import { storeReceiptXml, type StoreReceiptXmlDeps } from "@core/src/features/invoicing/application/store-receipt-xml";
 import { money, provider, registered, sha256Hex } from "@core/src/features/invoicing/application/receipt-test-support";
-import { readSignedXml } from "@core/src/features/invoicing/infrastructure/signed-xml-reader";
+import { readSignedXml } from "@core/src/features/invoicing/infrastructure/countries/peru/signed-xml-reader";
 
 const issuedAt = new Date("2026-12-01T15:00:00Z");
-const receipt: IssuedReceipt = { id: "r1" as ReceiptId, companyId: "c1" as CompanyId, orderId: "o1" as OrderId, documentType: "boleta", series: "B001" as Series, number: 124 as ReceiptNumber,
-  requestedAt: issuedAt, totals: { taxable: money(75.42), igv: money(13.58), total: money(89) }, amountsCheck: null, nextCheckAt: null, status: "issued", issuedAt, provider, taxAuthority: registered, xmlStoredAt: null };
-const ubl = (taxable: string, igv: string, payable: string, id = "B001-124", ruc = "20601234567") => `<?xml version="1.0"?><Invoice xmlns:cac="x" xmlns:cbc="y"><cbc:ID>${id}</cbc:ID>
+const receipt: IssuedReceipt = { id: "r1" as ReceiptId, companyId: "c1" as CompanyId, orderId: "o1" as OrderId, receiptKind: "consumer", series: "B001" as Series, number: 124 as ReceiptNumber,
+  requestedAt: issuedAt, totals: { taxable: money(75.42), tax: money(13.58), total: money(89) }, amountsCheck: null, nextCheckAt: null, status: "issued", issuedAt, provider, taxAuthority: registered, xmlStoredAt: null };
+const ubl = (taxable: string, tax: string, payable: string, id = "B001-124", ruc = "20601234567") => `<?xml version="1.0"?><Invoice xmlns:cac="x" xmlns:cbc="y"><cbc:ID>${id}</cbc:ID>
 <cac:AccountingSupplierParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID="6">${ruc}</cbc:ID></cac:PartyIdentification></cac:Party></cac:AccountingSupplierParty>
-<cac:TaxTotal><cbc:TaxAmount>${igv}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount>${taxable}</cbc:TaxableAmount></cac:TaxSubtotal></cac:TaxTotal>
+<cac:TaxTotal><cbc:TaxAmount>${tax}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount>${taxable}</cbc:TaxableAmount></cac:TaxSubtotal></cac:TaxTotal>
 <cac:LegalMonetaryTotal><cbc:PayableAmount>${payable}</cbc:PayableAmount></cac:LegalMonetaryTotal></Invoice>`;
 
 function setup(body: string | Uint8Array | "fail", issuerTaxId: string | null = "20601234567") {
@@ -37,7 +37,7 @@ describe("storeReceiptXml", () => {
   });
   test("takes the signed document's base and IGV when they differ by a cent, and warns", async () => {
     const world = setup(ubl("75.43", "13.57", "89.00"));
-    expect(await run(world)).toMatchObject({ success: true, data: { amountsCheck: "tax_adjusted", totals: { taxable: { amount: 75.43 }, igv: { amount: 13.57 }, total: { amount: 89 } } } });
+    expect(await run(world)).toMatchObject({ success: true, data: { amountsCheck: "tax_adjusted", totals: { taxable: { amount: 75.43 }, tax: { amount: 13.57 }, total: { amount: 89 } } } });
     expect(world.logs.map((entry) => entry.event)).toContain("electronic_receipt_tax_differs");
   });
   test("keeps the stored amounts and logs an error when the payable differs from the total", async () => {

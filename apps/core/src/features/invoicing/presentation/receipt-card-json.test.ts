@@ -4,8 +4,8 @@ import type { ReceiptCardRow } from "@core/src/features/invoicing/application/re
 import type { ReceiptId, ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
 
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
-const row = (overrides: Partial<ReceiptCardRow> = {}): ReceiptCardRow => ({ id: "r1" as ReceiptId, documentType: "boleta", series: "B001" as Series, number: 124 as ReceiptNumber, status: "issued",
-  requestedAt: new Date("2026-12-01T15:00:00Z"), issuedAt: new Date("2026-12-01T15:00:05Z"), totals: { taxable: money(75.42), igv: money(13.58), total: money(89) },
+const row = (overrides: Partial<ReceiptCardRow> = {}): ReceiptCardRow => ({ id: "r1" as ReceiptId, receiptKind: "consumer", series: "B001" as Series, number: 124 as ReceiptNumber, status: "issued",
+  requestedAt: new Date("2026-12-01T15:00:00Z"), issuedAt: new Date("2026-12-01T15:00:05Z"), totals: { taxable: money(75.42), tax: money(13.58), total: money(89) },
   taxAuthority: { kind: "pending", code: "01", description: "REGISTRADO" }, nextCheckAt: new Date(), rejection: null, buyer: { kind: "anonymous" }, ...overrides });
 
 describe("receipt card projection", () => {

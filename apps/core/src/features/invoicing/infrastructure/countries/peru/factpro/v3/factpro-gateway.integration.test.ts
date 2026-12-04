@@ -1,9 +1,11 @@
+import { buildReceiptLines } from "@core/src/features/invoicing/domain/receipt-lines";
+import { peruRules } from "@core/src/features/invoicing/infrastructure/countries/peru/peru-rules";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { err, ok } from "@shared/functional";
 import { createFactproGateway } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-gateway";
 import { startFakeFactpro, type FakeFactpro } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/fake-factpro-server";
-import { money, peruRules, provider, paidOrder } from "@core/src/features/invoicing/application/receipt-test-support";
-import type { ProviderToken } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
+import { money, provider, paidOrder } from "@core/src/features/invoicing/application/receipt-test-support";
+import type { ProviderToken } from "@core/src/features/invoicing/domain/fiscal-profile";
 import type { ReceiptDocument, ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
 
 let fake: FakeFactpro;
@@ -14,9 +16,9 @@ const gateway = (overrides: Partial<{ baseUrl: string; token: boolean }> = {}) =
   openToken: async () => overrides.token === false ? err({ code: "TOKEN_UNREADABLE", message: "x" }) : ok(tokenOf as ProviderToken),
   log: { info: (f) => logs.push(f), warn: (f) => logs.push(f), error: (f) => logs.push(f) },
 });
-const built = peruRules.buildReceiptLines(paidOrder());
+const built = buildReceiptLines(paidOrder(), peruRules);
 if (!built.success) throw new Error("fixture");
-const document = (number = 124): ReceiptDocument => ({ documentType: "boleta", series: "B001" as Series, number: number as ReceiptNumber, issuedOn: "2026-12-01",
+const document = (number = 124): ReceiptDocument => ({ receiptKind: "consumer", series: "B001" as Series, number: number as ReceiptNumber, issuedOn: "2026-12-01",
   issuer: { taxId: "20601234567" as never, legalName: "Kira Store SAC", establishmentCode: "0000" as never }, buyer: { kind: "anonymous" }, lines: built.data.lines, totals: built.data.totals, currency: "PEN", payment: "cash" });
 const signal = (ms = 5000) => AbortSignal.timeout(ms);
 

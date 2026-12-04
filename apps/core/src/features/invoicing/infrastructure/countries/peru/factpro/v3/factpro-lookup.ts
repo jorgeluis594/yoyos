@@ -1,5 +1,5 @@
 import type { Result } from "@shared/result";
-import type { ProviderToken } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
+import type { ProviderToken } from "@core/src/features/invoicing/domain/fiscal-profile";
 import type { ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
 import type { InvoicingLog, LookupOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
 import { transportOf } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-gateway";

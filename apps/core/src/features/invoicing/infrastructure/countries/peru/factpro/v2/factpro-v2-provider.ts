@@ -9,9 +9,7 @@ import { classifyV2Lookup, classifyV2Send, lookupStateOf, providerRecordOf, taxA
 /** `now` also dates `hora_de_emision`. `probeTimeoutMs` is unused: v2 has no token check (A-v2-6). */
 export type FactproV2ProviderConfig = FactproGatewayConfig;
 
-/** The code Factpro answered, for the log (never the body). */
-
-/** SUNAT series start with B (boleta, `03`) or F (factura, `01`): the domain's `parseSeries` guarantees it. */
+/** SUNAT series start with B (boleta, `03`) or F (factura, `01`): the Peru module's `parseSeries` guarantees it. */
 const documentTypeOf = (series: Series) => series.startsWith("F") ? "01" : "03";
 
 /**

@@ -1,0 +1,15 @@
+import type { ReceiptKind, ReceiptLine, ReceiptTotals } from "@core/src/features/invoicing/domain/receipt";
+
+/** What the seller saw: type, lines and totals, in a fixed key order so equal documents give equal text. */
+export function canonicalReceiptJson(receiptKind: ReceiptKind, lines: readonly ReceiptLine[], totals: ReceiptTotals): string {
+  return JSON.stringify({
+    receiptKind,
+    lines: lines.map((line) => [line.description, line.unit, line.quantity, line.unitPrice.amount, line.total.amount, line.base.amount, line.tax.amount, line.code]),
+    totals: [totals.taxable.amount, totals.tax.amount, totals.total.amount],
+  });
+}
+
+/** SHA-256 hex in production; the hasher is injected so the domain stays free of Node crypto. */
+export function receiptDigest(receiptKind: ReceiptKind, lines: readonly ReceiptLine[], totals: ReceiptTotals, sha256Hex: (text: string) => string): string {
+  return sha256Hex(canonicalReceiptJson(receiptKind, lines, totals));
+}

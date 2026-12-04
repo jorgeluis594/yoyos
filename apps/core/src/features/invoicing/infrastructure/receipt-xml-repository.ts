@@ -27,7 +27,7 @@ export async function saveReceiptXml(stored: Readonly<{ receipt: IssuedReceipt; 
       // The facts of the signed document that now exists: only the insert that wins writes them.
       if (inserted.length > 0) {
         await prisma.electronicReceipt.updateMany({ where: { id: receipt.id, companyId }, data: { xmlStoredAt: receipt.xmlStoredAt, amountsCheck: receipt.amountsCheck,
-          taxableAmount: receipt.totals.taxable.amount, igvAmount: receipt.totals.igv.amount, totalAmount: receipt.totals.total.amount } });
+          taxableAmount: receipt.totals.taxable.amount, taxAmount: receipt.totals.tax.amount, totalAmount: receipt.totals.total.amount } });
       }
       // The schedule was computed from the state read before the fetch: it applies only while the receipt is still in that state, so a concurrent check's tax authority answer keeps its own.
       await prisma.electronicReceipt.updateMany({ where: { id: receipt.id, companyId, status: "issued", taxAuthorityStatus: receipt.taxAuthority.kind, taxAuthorityCode: receipt.taxAuthority.code }, data: { nextCheckAt: receipt.nextCheckAt } });

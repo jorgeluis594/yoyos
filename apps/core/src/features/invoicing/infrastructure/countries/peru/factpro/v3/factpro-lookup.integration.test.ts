@@ -1,10 +1,12 @@
+import { buildReceiptLines } from "@core/src/features/invoicing/domain/receipt-lines";
+import { peruRules } from "@core/src/features/invoicing/infrastructure/countries/peru/peru-rules";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { err, ok } from "@shared/functional";
 import { createFactproGateway } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-gateway";
 import { createFactproLookup } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-lookup";
 import { startFakeFactpro, type FakeFactpro } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/fake-factpro-server";
-import { paidOrder, peruRules } from "@core/src/features/invoicing/application/receipt-test-support";
-import type { ProviderToken } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
+import { paidOrder } from "@core/src/features/invoicing/application/receipt-test-support";
+import type { ProviderToken } from "@core/src/features/invoicing/domain/fiscal-profile";
 import type { ReceiptDocument, ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
 
 let fake: FakeFactpro;
@@ -13,9 +15,9 @@ const token = "clear-token-123";
 const log = { info: (f: Record<string, unknown>) => logs.push(f), warn: (f: Record<string, unknown>) => logs.push(f), error: (f: Record<string, unknown>) => logs.push(f) };
 const lookup = (unreadable = false) => createFactproLookup({ baseUrl: fake.url, log, openToken: async () => unreadable ? err({ code: "TOKEN_UNREADABLE", message: "x" }) : ok(token as ProviderToken) });
 const gateway = () => createFactproGateway({ baseUrl: fake.url, probeTimeoutMs: 500, xmlFetchTimeoutMs: 400, log, openToken: async () => ok(token as ProviderToken) });
-const built = peruRules.buildReceiptLines(paidOrder());
+const built = buildReceiptLines(paidOrder(), peruRules);
 if (!built.success) throw new Error("fixture");
-const document = (number: number): ReceiptDocument => ({ documentType: "boleta", series: "B001" as Series, number: number as ReceiptNumber, issuedOn: "2026-12-01",
+const document = (number: number): ReceiptDocument => ({ receiptKind: "consumer", series: "B001" as Series, number: number as ReceiptNumber, issuedOn: "2026-12-01",
   issuer: { taxId: "20601234567" as never, legalName: "Kira Store SAC", establishmentCode: "0000" as never }, buyer: { kind: "anonymous" }, lines: built.data.lines, totals: built.data.totals, currency: "PEN", payment: "cash" });
 const key = (number: number) => ({ series: "B001" as Series, number: number as ReceiptNumber });
 

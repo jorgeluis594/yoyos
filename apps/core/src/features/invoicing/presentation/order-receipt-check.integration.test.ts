@@ -20,10 +20,10 @@ const request = (path: string, body: unknown) => new Request(`http://localhost${
 const post = (company: Company, orderId: string, body: unknown) => asSeller(company, () => receiptAction({ context: contextOf(company), params: { orderId }, request: request(`/orders/${orderId}/receipt`, body) } as unknown as ActionFunctionArgs));
 const check = (company: Company, orderId: string, body: unknown) => asSeller(company, () => checkAction({ context: contextOf(company), params: { orderId }, request: request(`/orders/${orderId}/receipt/check`, body) } as unknown as ActionFunctionArgs));
 async function issue(company: Company, orderId: string, overrides: Record<string, unknown> = {}) {
-  const type = (overrides.documentType as string | undefined) ?? "boleta";
-  const { digest } = await (await post(company, orderId, { intent: "preview", documentType: type }) as Response).json() as { digest: string };
+  const type = (overrides.receiptKind as string | undefined) ?? "consumer";
+  const { digest } = await (await post(company, orderId, { intent: "preview", receiptKind: type }) as Response).json() as { digest: string };
   const receiptId = randomUUID();
-  const response = await post(company, orderId, { intent: "issue", receiptId, documentType: "boleta", buyer: {}, expectedDigest: digest, ...overrides }) as Response;
+  const response = await post(company, orderId, { intent: "issue", receiptId, receiptKind: "consumer", buyer: {}, expectedDigest: digest, ...overrides }) as Response;
   return { receiptId, response, body: await response.json() as Body };
 }
 const checked = async (company: Company, orderId: string, receiptId: string) => { const response = await check(company, orderId, { receiptId }) as Response; return { status: response.status, body: await response.json() as Body }; };
@@ -74,7 +74,7 @@ test("the tax authority rejecting an issued factura releases the order and allow
   const company = await newCompany();
   const orderId = await newOrder(company);
   const buyer = { taxId: "20100070970", legalName: "Cliente SAC", address: "" };
-  const first = await issue(company, orderId, { documentType: "factura", buyer });
+  const first = await issue(company, orderId, { receiptKind: "business", buyer });
   expect(first.body.receipt).toMatchObject({ status: "issued", series: "F001", number: 1 });
   fake.script.consulta = () => ({ kind: "success", tipoEstado: "09", descripcionEstado: "RECHAZADO POR SUNAT" });
   const result = await checked(company, orderId, first.receiptId);
@@ -82,7 +82,7 @@ test("the tax authority rejecting an issued factura releases the order and allow
   expect(await orderLock(orderId)).toBeNull();
   expect((await row(first.receiptId)).issuedAt).not.toBeNull();
   fake.script.consulta = () => null;
-  const again = await issue(company, orderId, { documentType: "factura", buyer });
+  const again = await issue(company, orderId, { receiptKind: "business", buyer });
   expect(again.body.receipt).toMatchObject({ status: "issued", series: "F001", number: 2 });
 });
 

@@ -1,6 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { splitIgvIncluded } from "@core/src/features/invoicing/domain/peru/igv";
 
 /**
  * A scripted Factpro HTTP server for integration and E2E tests only; CI makes no real network call.
@@ -48,18 +47,20 @@ export type FakeFactpro = Readonly<{
 }>;
 
 const centsOf = (amount: number) => BigInt(Math.round(amount * 100));
+/** The provider's own 18 % split, computed here so the fake does not borrow the module's rules. */
+const splitIncluded = (cents: bigint) => { const baseCents = (200n * cents + 118n) / 236n; return { baseCents, taxCents: cents - baseCents }; };
 const money = (cents: bigint) => (Number(cents) / 100).toFixed(2);
 
 /** A trimmed UBL invoice with the document-level amounts Factpro would sign; `taxableDelta` moves the base by that many cents (the IGV compensates). */
 export function signedXmlFor(document: DocumentBody, options: Readonly<{ taxableDelta?: number; id?: string; ruc?: string }> = {}): string {
   const total = document.items.reduce((sum, item) => sum + centsOf(priceOf(item)) * BigInt(item.cantidad), 0n);
-  const split = document.items.reduce((sum, item) => { const part = splitIgvIncluded(centsOf(priceOf(item)) * BigInt(item.cantidad)); return { base: sum.base + part.baseCents, igv: sum.igv + part.igvCents }; }, { base: 0n, igv: 0n });
+  const split = document.items.reduce((sum, item) => { const part = splitIncluded(centsOf(priceOf(item)) * BigInt(item.cantidad)); return { base: sum.base + part.baseCents, tax: sum.tax + part.taxCents }; }, { base: 0n, tax: 0n });
   const base = split.base + BigInt(options.taxableDelta ?? 0);
-  const igv = total - base;
+  const tax = total - base;
   return `<?xml version="1.0" encoding="UTF-8"?><Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
 <cbc:ID>${options.id ?? `${document.serie}-${document.numero}`}</cbc:ID>
 <cac:AccountingSupplierParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID="6">${options.ruc ?? "20601234567"}</cbc:ID></cac:PartyIdentification></cac:Party></cac:AccountingSupplierParty>
-<cac:TaxTotal><cbc:TaxAmount currencyID="PEN">${money(igv)}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID="PEN">${money(base)}</cbc:TaxableAmount><cbc:TaxAmount currencyID="PEN">${money(igv)}</cbc:TaxAmount><cac:TaxCategory><cac:TaxScheme><cbc:ID>1000</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>
+<cac:TaxTotal><cbc:TaxAmount currencyID="PEN">${money(tax)}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID="PEN">${money(base)}</cbc:TaxableAmount><cbc:TaxAmount currencyID="PEN">${money(tax)}</cbc:TaxAmount><cac:TaxCategory><cac:TaxScheme><cbc:ID>1000</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>
 <cac:LegalMonetaryTotal><cbc:PayableAmount currencyID="PEN">${money(total)}</cbc:PayableAmount></cac:LegalMonetaryTotal></Invoice>`;
 }
 

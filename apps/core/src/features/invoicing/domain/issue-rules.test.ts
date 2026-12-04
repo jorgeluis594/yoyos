@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { OrderForReceipt } from "@core/src/features/orders/domain/order-state-machine";
-import { canIssue } from "@core/src/features/invoicing/domain/peru/issue-rules";
+import { canIssue } from "@core/src/features/invoicing/domain/issue-rules";
 
 const base = { cancelled: false, delivery: { method: "store" }, total: { amount: 89, currency: "PEN" }, receiptLock: null } as unknown as OrderForReceipt;
 const code = (order: OrderForReceipt) => { const result = canIssue(order); return result.success ? "ok" : result.error.code; };

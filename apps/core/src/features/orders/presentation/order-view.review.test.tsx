@@ -295,7 +295,7 @@ describe("the review dialog", () => {
     expect(api.confirm).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ corrections: [] }));
   });
 
-  const boleta: ReceiptLockLabel = { status: "issued", document: { type: "boleta", number: "B001-124" } };
+  const boleta: ReceiptLockLabel = { status: "issued", document: { type: "consumer", number: "B001-124" } };
   const lockedOrder = () => whatsappOrder({ paymentStatus: "paid", receiptLock: { status: "issued" } });
 
   test("Deshacer on a message row of an order with a live receipt shows the lock reason instead of acting", async () => {

@@ -22,12 +22,12 @@ export type SaveAnswer =
 
 const emptyValues = (): FiscalProfileFormValues => ({
   issuer: { taxId: "", legalName: "", tradeName: "", address: "", districtCode: "", establishmentCode: "0000" },
-  series: { boleta: { series: "", nextNumber: "" }, factura: { series: "", nextNumber: "" } }, token: "",
+  series: { consumer: { series: "", nextNumber: "" }, business: { series: "", nextNumber: "" } }, token: "",
 });
 const valuesOf = (profile: Profile): FiscalProfileFormValues => profile ? {
   issuer: { ...profile.issuer, tradeName: profile.issuer.tradeName ?? "" },
-  series: { boleta: { series: profile.series.boleta.series, nextNumber: String(profile.series.boleta.nextNumber) },
-    factura: { series: profile.series.factura.series, nextNumber: String(profile.series.factura.nextNumber) } }, token: "",
+  series: { consumer: { series: profile.series.consumer.series, nextNumber: String(profile.series.consumer.nextNumber) },
+    business: { series: profile.series.business.series, nextNumber: String(profile.series.business.nextNumber) } }, token: "",
 } : emptyValues();
 
 /** Whether the stored profile is what was sent (the token cannot be compared: it is never read back). */
@@ -39,14 +39,14 @@ function sameProfile(profile: Profile, sent: SaveFiscalProfileRequest): boolean 
 const normalized = (issuer: SaveFiscalProfileRequest["issuer"]) => ({ taxId: issuer.taxId.trim(), legalName: issuer.legalName.trim(), tradeName: issuer.tradeName.trim(),
   address: issuer.address.trim(), districtCode: issuer.districtCode.trim(), establishmentCode: issuer.establishmentCode.trim() });
 const normalizedSeries = (series: SaveFiscalProfileRequest["series"]) => ({
-  boleta: { series: series.boleta.series.trim().toUpperCase(), nextNumber: String(Number(series.boleta.nextNumber)) },
-  factura: { series: series.factura.series.trim().toUpperCase(), nextNumber: String(Number(series.factura.nextNumber)) } });
+  consumer: { series: series.consumer.series.trim().toUpperCase(), nextNumber: String(Number(series.consumer.nextNumber)) },
+  business: { series: series.business.series.trim().toUpperCase(), nextNumber: String(Number(series.business.nextNumber)) } });
 
-const errorKeys: Readonly<Record<string, string>> = { "issuer.taxId": "taxId", "series.boleta.series": "boletaSeries", "series.factura.series": "facturaSeries",
-  "series.boleta.nextNumber": "nextNumber", "series.factura.nextNumber": "nextNumber", "issuer.establishmentCode": "establishmentCode",
+const errorKeys: Readonly<Record<string, string>> = { "issuer.taxId": "taxId", "series.consumer.series": "consumerSeries", "series.business.series": "businessSeries",
+  "series.consumer.nextNumber": "nextNumber", "series.business.nextNumber": "nextNumber", "issuer.establishmentCode": "establishmentCode",
   "issuer.legalName": "tooLong", "issuer.tradeName": "tooLong", "issuer.address": "tooLong", token: "tokenTooLong" };
 type FieldName = "issuer.taxId" | "issuer.legalName" | "issuer.tradeName" | "issuer.address" | "issuer.districtCode" | "issuer.establishmentCode"
-  | "series.boleta.series" | "series.boleta.nextNumber" | "series.factura.series" | "series.factura.nextNumber" | "token";
+  | "series.consumer.series" | "series.consumer.nextNumber" | "series.business.series" | "series.business.nextNumber" | "token";
 
 function errorCount(errors: FieldErrors<FiscalProfileFormValues>): number {
   const find = (node: unknown): number => !node || typeof node !== "object" ? 0 : "message" in node || "type" in node ? 1 : Object.values(node).reduce<number>((sum, child) => sum + find(child), 0);
@@ -109,7 +109,7 @@ export function InvoicingSettingsForm({ profile: loaded }: Readonly<{ profile: P
   const text = (field: string, message: string | undefined) => {
     if (!message) return undefined;
     if (message.startsWith("not_above_last_used:")) {
-      const series = getValues(field.startsWith("series.boleta") ? "series.boleta.series" : "series.factura.series").trim().toUpperCase();
+      const series = getValues(field.startsWith("series.consumer") ? "series.consumer.series" : "series.business.series").trim().toUpperCase();
       return tr("invoicingSettings.errors.notAboveLastUsed", { lastUsed: message.split(":")[1], series });
     }
     return tr(message === "required" ? "invoicingSettings.errors.required" : `invoicingSettings.errors.${errorKeys[field] ?? "required"}`);
@@ -156,10 +156,10 @@ export function InvoicingSettingsForm({ profile: loaded }: Readonly<{ profile: P
       </CardContent></Card>
     <Card><CardHeader><CardTitle>{t("invoicingSettings.seriesCard")}</CardTitle><CardDescription>{t("invoicingSettings.seriesHint")}</CardDescription></CardHeader>
       <CardContent className="grid gap-4 sm:grid-cols-2">
-        {input("series.boleta.series", t("invoicingSettings.boletaSeries"), { placeholder: "B001", maxLength: 4 })}
-        {input("series.boleta.nextNumber", t("invoicingSettings.nextNumber"), { placeholder: "1", inputMode: "numeric" })}
-        {input("series.factura.series", t("invoicingSettings.facturaSeries"), { placeholder: "F001", maxLength: 4 })}
-        {input("series.factura.nextNumber", t("invoicingSettings.nextNumber"), { placeholder: "1", inputMode: "numeric" })}
+        {input("series.consumer.series", t("invoicingSettings.consumerSeries"), { placeholder: "B001", maxLength: 4 })}
+        {input("series.consumer.nextNumber", t("invoicingSettings.nextNumber"), { placeholder: "1", inputMode: "numeric" })}
+        {input("series.business.series", t("invoicingSettings.businessSeries"), { placeholder: "F001", maxLength: 4 })}
+        {input("series.business.nextNumber", t("invoicingSettings.nextNumber"), { placeholder: "1", inputMode: "numeric" })}
       </CardContent></Card>
     <Card><CardHeader><CardTitle>{t("invoicingSettings.connection")}</CardTitle></CardHeader>
       <CardContent className="flex flex-col gap-3">

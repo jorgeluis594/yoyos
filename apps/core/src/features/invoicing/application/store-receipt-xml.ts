@@ -1,6 +1,6 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { reconcileAmounts } from "@core/src/features/invoicing/domain/peru/igv";
+import { reconcileAmounts } from "@core/src/features/invoicing/domain/receipt-lines";
 import { recordXmlStored, type Cadence, type IssuedReceipt } from "@core/src/features/invoicing/domain/receipt";
 import { checkSignedXml, type SignedXmlRead, type XmlInvalid } from "@core/src/features/invoicing/domain/signed-xml";
 import type { InvoicingLog, XmlFetchFailed } from "@core/src/features/invoicing/application/provider-outcomes";

@@ -1,6 +1,6 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { ProviderToken } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
+import type { ProviderToken } from "@core/src/features/invoicing/domain/fiscal-profile";
 import type { FileUnavailable, ProviderFileOptions, ReadableFile, XmlFetchFailed } from "@core/src/features/invoicing/application/provider-outcomes";
 import { maxSignedXmlBytes } from "@core/src/features/invoicing/domain/signed-xml";
 

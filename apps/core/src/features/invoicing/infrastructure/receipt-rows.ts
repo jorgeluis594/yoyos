@@ -1,29 +1,30 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
-import type { Money } from "@shared/money";
+import { currencies, isCurrency, type Currency, type Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
-import type {
-  DocumentType, EstablishmentCode, ProviderRecord, Receipt, ReceiptBuyer, ReceiptDocument, ReceiptId, ReceiptNumber, ReceiptTotals, Series, TaxAuthorityAnswer, TaxId,
+import {
+  buyerDocumentTypes, receiptKinds, type EstablishmentCode, type ProviderRecord, type Receipt, type ReceiptBuyer, type ReceiptDocument, type ReceiptId, type ReceiptNumber, type ReceiptTotals, type Series,
+  type TaxAuthorityAnswer, type TaxId,
 } from "@core/src/features/invoicing/domain/receipt";
 import type { InvalidStoredData } from "@core/src/features/invoicing/application/seller-access";
 
-const pen = z.strictObject({ amount: z.number(), currency: z.literal("PEN") });
+const moneySchema = z.strictObject({ amount: z.number(), currency: z.enum(currencies) });
 const buyerSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("anonymous") }),
-  z.strictObject({ kind: z.literal("person"), document: z.strictObject({ type: z.enum(["dni", "foreign_id", "passport"]), number: z.string() }), name: z.string() }),
+  z.strictObject({ kind: z.literal("person"), document: z.strictObject({ type: z.enum(buyerDocumentTypes), number: z.string() }), name: z.string() }),
   z.strictObject({ kind: z.literal("business"), taxId: z.string(), legalName: z.string(), address: z.string().nullable() }),
 ]);
 const lineSchema = z.strictObject({
-  description: z.string(), unit: z.enum(["product", "service"]), quantity: z.number(), unitPrice: pen, total: pen, base: pen, igv: pen, code: z.string().nullable(),
+  description: z.string(), unit: z.enum(["product", "service"]), quantity: z.number(), unitPrice: moneySchema, total: moneySchema, base: moneySchema, tax: moneySchema, code: z.string().nullable(),
 });
-const totalsSchema = z.strictObject({ taxable: pen, igv: pen, total: pen });
+const totalsSchema = z.strictObject({ taxable: moneySchema, tax: moneySchema, total: moneySchema });
 /** Strict schema of `ElectronicReceipt.document`, on write and on read. */
 export const documentSchema = z.strictObject({
-  documentType: z.enum(["boleta", "factura"]), series: z.string(), number: z.number().int(), issuedOn: z.string(),
+  receiptKind: z.enum(receiptKinds), series: z.string(), number: z.number().int(), issuedOn: z.string(),
   issuer: z.strictObject({ taxId: z.string(), legalName: z.string(), establishmentCode: z.string() }),
-  buyer: buyerSchema, lines: z.array(lineSchema), totals: totalsSchema, currency: z.literal("PEN"), payment: z.literal("cash"),
+  buyer: buyerSchema, lines: z.array(lineSchema), totals: totalsSchema, currency: z.enum(currencies), payment: z.literal("cash"),
 });
 /** Strict schema of `ElectronicReceipt.provider`. */
 export const providerSchema = z.strictObject({
@@ -37,9 +38,9 @@ export const providerJson = (provider: ProviderRecord | null): Prisma.InputJsonV
 export type ReceiptRow = Prisma.ElectronicReceiptGetPayload<Record<string, never>>;
 
 const invalid = (message: string): Result<never, InvalidStoredData> => err({ code: "INVALID_STORED_DATA", message });
-export const penOf = (value: Prisma.Decimal | number | string): Money => ({ amount: Number(value), currency: "PEN" });
-export function totalsOf(row: Readonly<{ taxableAmount: unknown; igvAmount: unknown; totalAmount: unknown }>): ReceiptTotals {
-  return { taxable: penOf(row.taxableAmount as number), igv: penOf(row.igvAmount as number), total: penOf(row.totalAmount as number) };
+const moneyOf = (value: Prisma.Decimal | number | string, currency: Currency): Money => ({ amount: Number(value), currency });
+export function totalsOf(row: Readonly<{ taxableAmount: unknown; taxAmount: unknown; totalAmount: unknown }>, currency: Currency): ReceiptTotals {
+  return { taxable: moneyOf(row.taxableAmount as number, currency), tax: moneyOf(row.taxAmount as number, currency), total: moneyOf(row.totalAmount as number, currency) };
 }
 
 const answerKinds = ["pending", "accepted", "voided"] as const;
@@ -51,10 +52,10 @@ export function taxAuthorityOf(status: string | null, code: string | null, descr
 }
 
 type Columns = Readonly<{
-  id: string; companyId: string; orderId: string; documentType: string; series: string; number: bigint | number; status: string; requestedAt: Date;
+  id: string; companyId: string; orderId: string; receiptKind: string; series: string; number: bigint | number; status: string; requestedAt: Date;
   issuedAt: Date | null; unconfirmedAt: Date | null; rejectedAt: Date | null; amountsCheck: string | null; nextCheckAt: Date | null; xmlStoredAt: Date | null;
   provider: unknown; taxAuthorityStatus: string | null; taxAuthorityCode: string | null; taxAuthorityDescription: string | null; rejectionReason: string | null; providerMessage: string | null;
-  taxableAmount: unknown; igvAmount: unknown; totalAmount: unknown;
+  taxableAmount: unknown; taxAmount: unknown; totalAmount: unknown; currency: string;
 }>;
 
 export const rejectionReasons = ["provider_rejected", "duplicate_number", "tax_authority_rejected", "not_registered"] as const;
@@ -63,11 +64,12 @@ const checks = ["matches", "tax_adjusted", "total_differs"] as const;
 
 /** Validates a stored row; anything that does not fit its status is invalid stored data, never a guess. */
 export function receiptFromRow(row: Columns): Result<Receipt, InvalidStoredData> {
-  const documentType: DocumentType | null = row.documentType === "boleta" ? "boleta" : row.documentType === "factura" ? "factura" : null;
+  const receiptKind = receiptKinds.find((candidate) => candidate === row.receiptKind);
+  const currency = isCurrency(row.currency) ? row.currency : null;
   const amountsCheck = row.amountsCheck === null ? null : checks.find((check) => check === row.amountsCheck) ?? "invalid";
-  if (!documentType || amountsCheck === "invalid") return invalid("Invalid stored receipt");
-  const base = { id: row.id as ReceiptId, companyId: row.companyId as CompanyId, orderId: row.orderId as OrderId, documentType, series: row.series as Series, number: Number(row.number) as ReceiptNumber,
-    requestedAt: row.requestedAt, totals: totalsOf(row), amountsCheck, nextCheckAt: row.nextCheckAt };
+  if (!receiptKind || !currency || amountsCheck === "invalid") return invalid("Invalid stored receipt");
+  const base = { id: row.id as ReceiptId, companyId: row.companyId as CompanyId, orderId: row.orderId as OrderId, receiptKind, series: row.series as Series, number: Number(row.number) as ReceiptNumber,
+    requestedAt: row.requestedAt, totals: totalsOf(row, currency), amountsCheck, nextCheckAt: row.nextCheckAt };
   switch (row.status) {
     case "pending": return ok({ ...base, status: "pending" });
     case "unconfirmed": return row.unconfirmedAt ? ok({ ...base, status: "unconfirmed", unconfirmedAt: row.unconfirmedAt }) : invalid("Invalid stored receipt");
@@ -100,7 +102,7 @@ export function outcomeColumns(receipt: Receipt) {
   const taxAuthority = receipt.status === "issued" ? { taxAuthorityStatus: receipt.taxAuthority.kind, taxAuthorityCode: receipt.taxAuthority.code, taxAuthorityDescription: receipt.taxAuthority.description } : {};
   return {
     status: receipt.status, nextCheckAt: receipt.nextCheckAt, checkClaimedUntil: null, amountsCheck: receipt.amountsCheck,
-    taxableAmount: receipt.totals.taxable.amount, igvAmount: receipt.totals.igv.amount, totalAmount: receipt.totals.total.amount,
+    taxableAmount: receipt.totals.taxable.amount, taxAmount: receipt.totals.tax.amount, totalAmount: receipt.totals.total.amount,
     ...receipt.status === "issued" ? { issuedAt: receipt.issuedAt, provider: providerJson(receipt.provider), xmlStoredAt: receipt.xmlStoredAt } : {},
     ...receipt.status === "unconfirmed" ? { unconfirmedAt: receipt.unconfirmedAt } : {},
     ...receipt.status === "rejected" ? { rejectedAt: receipt.rejectedAt, rejectionReason: receipt.reason, providerMessage: receipt.providerMessage, provider: providerJson(receipt.provider) } : {},

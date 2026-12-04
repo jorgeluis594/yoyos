@@ -20,7 +20,7 @@ await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { e
 
 const stored: NonNullable<FiscalProfileResponse["profile"]> = {
   issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
-  series: { boleta: { series: "B001", nextNumber: 124 }, factura: { series: "F001", nextNumber: 1 } }, tokenSaved: true };
+  series: { consumer: { series: "B001", nextNumber: 124 }, business: { series: "F001", nextNumber: 1 } }, tokenSaved: true };
 let root: Root | undefined;
 let container: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); });
@@ -29,7 +29,7 @@ function Page() { return <InvoicingSettingsForm profile={useLoaderData<FiscalPro
 
 const profileOf = (sent: SaveFiscalProfileRequest): NonNullable<FiscalProfileResponse["profile"]> => ({
   issuer: { ...sent.issuer, tradeName: sent.issuer.tradeName || null },
-  series: { boleta: { series: sent.series.boleta.series, nextNumber: Number(sent.series.boleta.nextNumber) }, factura: { series: sent.series.factura.series, nextNumber: Number(sent.series.factura.nextNumber) } }, tokenSaved: true });
+  series: { consumer: { series: sent.series.consumer.series, nextNumber: Number(sent.series.consumer.nextNumber) }, business: { series: sent.series.business.series, nextNumber: Number(sent.series.business.nextNumber) } }, tokenSaved: true });
 
 /** The settings route with an action that answers as scripted; `persisted` says what the next read of the profile finds. */
 async function mount(options: { initial?: FiscalProfileResponse["profile"]; answer?: SaveAnswer; answers?: SaveAnswer[]; gate?: Promise<void>; persisted?: (sent: SaveFiscalProfileRequest) => FiscalProfileResponse["profile"] } = {}) {
@@ -60,8 +60,8 @@ const type = async (id: string, value: string) => act(async () => {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 });
 async function fillFirstSave() {
-  for (const [id, value] of [["issuer.taxId", "20601234567"], ["issuer.legalName", "Kira Store SAC"], ["issuer.address", "Av. Larco 123"], ["series.boleta.series", "B001"],
-    ["series.boleta.nextNumber", "124"], ["series.factura.series", "F001"], ["series.factura.nextNumber", "1"], ["token", "factpro-token"]] as const) await type(id, value);
+  for (const [id, value] of [["issuer.taxId", "20601234567"], ["issuer.legalName", "Kira Store SAC"], ["issuer.address", "Av. Larco 123"], ["series.consumer.series", "B001"],
+    ["series.consumer.nextNumber", "124"], ["series.business.series", "F001"], ["series.business.nextNumber", "1"], ["token", "factpro-token"]] as const) await type(id, value);
   await act(async () => { button("Elegir distrito")?.click(); });
 }
 
@@ -81,18 +81,25 @@ test("a save without answer whose reload does not match keeps the form and offer
   expect(container.textContent).not.toContain("Datos guardados.");
 });
 
-test("a form with invalid fields sends nothing and says how many fields to review", async () => {
+test("a form with an empty field sends nothing and says how many fields to review", async () => {
   const { reads } = await mount({ persisted: () => stored });
   const taxId = container.querySelector("#issuer\\.taxId") as HTMLInputElement;
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(taxId, "123");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(taxId, "");
     taxId.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await save();
   await expect.poll(() => container.textContent).toContain("No se guardó: revisa 1 campo marcado.");
-  expect(container.textContent).toContain("El RUC tiene 11 dígitos y empieza con 1 o 2.");
+  expect(container.textContent).toContain("Completa este campo.");
   expect(reads.length).toBe(1);
   expect(container.textContent).not.toContain("Verificando");
+});
+
+test("a tax id the server refuses is marked with the server's issue", async () => {
+  await mount({ answer: { error: "invalid", issues: [{ field: "issuer.taxId", rule: "format" }] } });
+  await save();
+  await expect.poll(() => container.textContent).toContain("El RUC tiene 11 dígitos y empieza con 1 o 2.");
+  expect(container.textContent).toContain("No se guardó: revisa 1 campo marcado.");
 });
 
 test("a lost first save that was not applied shows the failure and leaves Guardar enabled", async () => {

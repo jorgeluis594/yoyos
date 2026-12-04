@@ -30,9 +30,9 @@ const run = async (overrides: Parameters<typeof runReceiptChecks>[1] = {}, signa
 const post = (company: Company, orderId: string, body: unknown) => asSeller(company, () => receiptAction({ context: contextOf(company), params: { orderId },
   request: new Request(`http://localhost/orders/${orderId}/receipt`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) } as unknown as ActionFunctionArgs));
 async function issue(company: Company, orderId: string): Promise<string> {
-  const { digest } = await (await post(company, orderId, { intent: "preview", documentType: "boleta" }) as Response).json() as { digest: string };
+  const { digest } = await (await post(company, orderId, { intent: "preview", receiptKind: "consumer" }) as Response).json() as { digest: string };
   const receiptId = randomUUID();
-  const response = await post(company, orderId, { intent: "issue", receiptId, documentType: "boleta", buyer: {}, expectedDigest: digest }) as Response;
+  const response = await post(company, orderId, { intent: "issue", receiptId, receiptKind: "consumer", buyer: {}, expectedDigest: digest }) as Response;
   expect((await response.json() as { receipt: { status: string } }).receipt.status).toBe("issued");
   return receiptId;
 }

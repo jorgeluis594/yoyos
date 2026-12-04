@@ -1,9 +1,9 @@
-import type { Money } from "@shared/money";
+import type { Currency, Money } from "@shared/money";
 import type { ReceiptBuyer, ReceiptDocument, ReceiptLine } from "@core/src/features/invoicing/domain/receipt";
 
 /** The body of `POST /api/v3/documentos`. No issuer, no totals, no `tipo_documento`, no `codigo_pais` (A11): Factpro takes the type from the series. */
 export type FactproDocumentBody = Readonly<{
-  serie: string; numero: number; tipo_operacion: "1"; fecha_de_emision: string; moneda: "PEN";
+  serie: string; numero: number; tipo_operacion: "1"; fecha_de_emision: string; moneda: Currency;
   enviar_automaticamente_al_cliente: false; formato_pdf: "a4";
   cliente: Readonly<{ cliente_tipo_documento: string; cliente_numero_documento: string; cliente_denominacion: string; cliente_direccion: string; cliente_email: ""; cliente_telefono: "" }>;
   items: readonly FactproItem[];
@@ -15,7 +15,7 @@ type FactproClient = FactproDocumentBody["cliente"];
 const client = (type: string, number: string, name: string, address: string): FactproClient =>
   ({ cliente_tipo_documento: type, cliente_numero_documento: number, cliente_denominacion: name, cliente_direccion: address, cliente_email: "", cliente_telefono: "" });
 
-const personTypeCodes = { dni: "2", foreign_id: "3", passport: "5" } as const;
+const personTypeCodes = { national_id: "2", foreign_id: "3", passport: "5" } as const;
 
 /** Factpro document types: 1 no document (A10), 2 DNI, 3 CE, 4 RUC, 5 passport. */
 function clientOf(buyer: ReceiptBuyer): FactproClient {
@@ -33,7 +33,7 @@ const amount = (money: Money): number => money.amount;
 
 export function factproBodyOf(document: ReceiptDocument): FactproDocumentBody {
   return {
-    serie: document.series, numero: document.number, tipo_operacion: "1", fecha_de_emision: document.issuedOn, moneda: "PEN",
+    serie: document.series, numero: document.number, tipo_operacion: "1", fecha_de_emision: document.issuedOn, moneda: document.currency,
     enviar_automaticamente_al_cliente: false, formato_pdf: "a4",
     cliente: clientOf(document.buyer), items: document.lines.map(itemOf),
     condicion_de_pago: [{ tipo_de_condicion: "0", forma_de_pago: "0", monto: amount(document.totals.total) }],

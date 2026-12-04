@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { ProviderToken, SealedToken, TokenSealUnavailable } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
+import type { ProviderToken, SealedToken, TokenSealUnavailable } from "@core/src/features/invoicing/domain/fiscal-profile";
 
 /** Layout of a sealed token: version (1 byte) | iv (12) | tag (16) | ciphertext. */
 export type TokenUnreadable = Readonly<{ code: "TOKEN_UNREADABLE"; message: string }>;

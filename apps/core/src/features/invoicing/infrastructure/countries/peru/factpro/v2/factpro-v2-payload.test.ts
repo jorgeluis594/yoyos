@@ -1,16 +1,17 @@
 import { describe, expect, test } from "vitest";
 import { factproV2BodyOf, limaTimeOf } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v2/factpro-v2-payload";
 import type { EstablishmentCode, ReceiptBuyer, ReceiptDocument, ReceiptNumber, Series, TaxId } from "@core/src/features/invoicing/domain/receipt";
-import { buildReceiptLines } from "@core/src/features/invoicing/domain/peru/igv";
+import { buildReceiptLines } from "@core/src/features/invoicing/domain/receipt-lines";
+import { peruRules } from "@core/src/features/invoicing/infrastructure/countries/peru/peru-rules";
 import type { OrderForReceipt } from "@core/src/features/orders/domain/order-state-machine";
 
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const order = { items: [{ productName: "Polo", variantAttributes: { Talla: "M" }, sku: "P-M", quantity: 3, unitPrice: money(29.9), subtotal: money(89.7) }], deliveryCharge: money(10), total: money(99.7) } as unknown as OrderForReceipt;
-const built = buildReceiptLines(order);
+const built = buildReceiptLines(order, peruRules);
 if (!built.success) throw new Error("fixture");
 const now = new Date("2026-12-01T15:04:05Z"); // 10:04:05 in Lima (UTC-5)
 const documentFor = (buyer: ReceiptBuyer, extra: Partial<ReceiptDocument> = {}): ReceiptDocument => ({
-  documentType: "boleta", series: "B001" as Series, number: 124 as ReceiptNumber, issuedOn: "2026-12-01",
+  receiptKind: "consumer", series: "B001" as Series, number: 124 as ReceiptNumber, issuedOn: "2026-12-01",
   issuer: { taxId: "20601234567" as TaxId, legalName: "Kira Store", establishmentCode: "0001" as EstablishmentCode },
   buyer, lines: built.data.lines, totals: built.data.totals, currency: "PEN", payment: "cash", ...extra });
 const bodyOf = (buyer: ReceiptBuyer = { kind: "anonymous" }, extra: Partial<ReceiptDocument> = {}) => factproV2BodyOf(documentFor(buyer, extra), now);
@@ -25,7 +26,7 @@ describe("factproV2BodyOf", () => {
     expect(Object.keys(bodyOf().totales).sort()).toEqual(["total_exportacion", "total_gravadas", "total_gratuitas", "total_inafectas", "total_exoneradas", "total_tax", "total_venta"].sort());
   });
   test("a factura is type 01", () => {
-    expect(bodyOf({ kind: "business", taxId: "20601234567" as TaxId, legalName: "Bodega", address: null }, { documentType: "factura", series: "F001" as Series }).tipo_documento).toBe("01");
+    expect(bodyOf({ kind: "business", taxId: "20601234567" as TaxId, legalName: "Bodega", address: null }, { receiptKind: "business", series: "F001" as Series }).tipo_documento).toBe("01");
   });
   test("every line is gravada: tipo_tax 10, 18 %, base and IGV from the cents split, price with IGV, unit value without it", () => {
     expect(bodyOf().items).toEqual([
@@ -44,8 +45,8 @@ describe("factproV2BodyOf", () => {
     expect(bodyOf().cliente).toEqual({ cliente_tipo_documento: "1", cliente_numero_documento: "11111111", cliente_denominacion: "Clientes Varios", codigo_pais: "PE", ubigeo: "", cliente_direccion: "-", cliente_email: "", cliente_telefono: "" });
   });
   test("buyers carry SUNAT codes: DNI 1, carné de extranjería 4, passport 7 and RUC 6", () => {
-    const person = (type: "dni" | "foreign_id" | "passport") => bodyOf({ kind: "person", document: { type, number: "45678912" }, name: "Rosa" }).cliente.cliente_tipo_documento;
-    expect([person("dni"), person("foreign_id"), person("passport")]).toEqual(["1", "4", "7"]);
+    const person = (type: "national_id" | "foreign_id" | "passport") => bodyOf({ kind: "person", document: { type, number: "45678912" }, name: "Rosa" }).cliente.cliente_tipo_documento;
+    expect([person("national_id"), person("foreign_id"), person("passport")]).toEqual(["1", "4", "7"]);
     expect(bodyOf({ kind: "business", taxId: "20601234567" as TaxId, legalName: "Bodega", address: "Av. Lima 1" }).cliente).toMatchObject({ cliente_tipo_documento: "6", cliente_numero_documento: "20601234567", cliente_denominacion: "Bodega", cliente_direccion: "Av. Lima 1" });
     expect(bodyOf({ kind: "business", taxId: "20601234567" as TaxId, legalName: "Bodega", address: null }).cliente.cliente_direccion).toBe("-");
   });

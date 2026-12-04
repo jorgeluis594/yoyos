@@ -6,7 +6,7 @@ import {
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
 
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
-const totals = { taxable: money(75.42), igv: money(13.58), total: money(89) };
+const totals = { taxable: money(75.42), tax: money(13.58), total: money(89) };
 const t0 = new Date("2026-11-30T15:00:00Z");
 const at = (ms: number, from = t0) => new Date(from.getTime() + ms);
 const minute = 60_000;
@@ -15,7 +15,7 @@ const provider: ProviderRecord = { filename: "B001-124", hash: "h", qr: "q", amo
 const pendingAnswer: TaxAuthorityAnswer = { kind: "pending", code: "01", description: "REGISTRADO" };
 const accepted: TaxAuthorityAnswer = { kind: "accepted", code: "05", description: "ACEPTADO" };
 const pending = (): PendingReceipt => {
-  const started = startReceipt({ id: "r1" as ReceiptId, companyId: "c" as CompanyId, orderId: "o" as OrderId, documentType: "boleta", series: "B001" as Series, number: 124 as ReceiptNumber, totals }, t0);
+  const started = startReceipt({ id: "r1" as ReceiptId, companyId: "c" as CompanyId, orderId: "o" as OrderId, receiptKind: "consumer", series: "B001" as Series, number: 124 as ReceiptNumber, totals }, t0);
   return started.receipt as PendingReceipt;
 };
 const ok = <T>(result: { success: boolean; data?: T }): T => { if (!result.success) throw new Error("expected success"); return result.data as T; };
@@ -103,8 +103,8 @@ describe("receipt state machine", () => {
     expect(nextCheckAt(rec, at(72 * hour, issuedAt))).toBeNull();
   });
   test("storing the XML records the reconciled amounts and ends the checks once the tax authority is final", () => {
-    const stored = ok(recordXmlStored(ok(applyTaxAuthorityAnswer(issued(), accepted, at(10 * minute))).receipt, { totals: { ...totals, igv: money(13.59), taxable: money(75.41) }, amountsCheck: "tax_adjusted" }, at(11 * minute))).receipt as Receipt;
-    expect(stored).toMatchObject({ xmlStoredAt: at(11 * minute), amountsCheck: "tax_adjusted", nextCheckAt: null, totals: { igv: money(13.59) } });
+    const stored = ok(recordXmlStored(ok(applyTaxAuthorityAnswer(issued(), accepted, at(10 * minute))).receipt, { totals: { ...totals, tax: money(13.59), taxable: money(75.41) }, amountsCheck: "tax_adjusted" }, at(11 * minute))).receipt as Receipt;
+    expect(stored).toMatchObject({ xmlStoredAt: at(11 * minute), amountsCheck: "tax_adjusted", nextCheckAt: null, totals: { tax: money(13.59) } });
   });
   test("stopping the checks keeps the state and clears the schedule", () => {
     const stopped = stopChecks(unconfirmed());

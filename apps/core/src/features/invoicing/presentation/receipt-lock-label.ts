@@ -6,5 +6,5 @@ export const receiptNumberOf = (receipt: Readonly<{ series: string; number: numb
 export function receiptLockLabelOf(lock: Readonly<{ status: "issued" | "in_doubt" }> | null, card: ReceiptCardJson | null) {
   if (!lock) return null;
   const live = card?.kind === "attempt" && card.receipt.status !== "rejected" ? card.receipt : null;
-  return { status: lock.status, document: live ? { type: live.documentType, number: receiptNumberOf(live) } : null };
+  return { status: lock.status, document: live ? { type: live.receiptKind, number: receiptNumberOf(live) } : null };
 }

@@ -5,7 +5,8 @@ import type { OrderId } from "@core/src/features/orders/domain/order";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
-import type { PendingReceipt, ReceiptDocument, ReceiptId, ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
+import { isCurrency } from "@shared/money";
+import { receiptKinds, type PendingReceipt, type ReceiptDocument, type ReceiptId, type ReceiptNumber, type Series } from "@core/src/features/invoicing/domain/receipt";
 import type { ReceiptCardRow } from "@core/src/features/invoicing/application/read-order-receipt";
 import type { ReceiptChange, ReceiptCode, ReceiptStoreOps, ReceiptWithDocument } from "@core/src/features/invoicing/application/receipt-store";
 import type { InvalidStoredData, PersistenceUnavailable } from "@core/src/features/invoicing/application/seller-access";
@@ -35,8 +36,8 @@ async function insertPendingReceipt(receipt: PendingReceipt, document: ReceiptDo
   const companyId = getCompanyId();
   requireActiveTransaction(companyId);
   try {
-    await prisma.electronicReceipt.create({ data: { id: receipt.id, companyId, orderId: receipt.orderId, documentType: receipt.documentType, series: receipt.series, number: BigInt(receipt.number),
-      status: "pending", requestedAt: receipt.requestedAt, taxableAmount: receipt.totals.taxable.amount, igvAmount: receipt.totals.igv.amount, totalAmount: receipt.totals.total.amount,
+    await prisma.electronicReceipt.create({ data: { id: receipt.id, companyId, orderId: receipt.orderId, receiptKind: receipt.receiptKind, series: receipt.series, number: BigInt(receipt.number),
+      status: "pending", requestedAt: receipt.requestedAt, taxableAmount: receipt.totals.taxable.amount, taxAmount: receipt.totals.tax.amount, totalAmount: receipt.totals.total.amount, currency: receipt.totals.total.currency,
       document: documentJson(document), nextCheckAt: receipt.nextCheckAt } });
     return ok(null);
   } catch (cause) {
@@ -90,30 +91,31 @@ async function deleteReceipt(receiptId: ReceiptId): Promise<Result<null, Persist
 }
 
 type CardRecord = Readonly<{
-  id: string; documentType: string; series: string; number: bigint; status: string; requestedAt: Date; issuedAt: Date | null; taxableAmount: Prisma.Decimal; igvAmount: Prisma.Decimal;
-  totalAmount: Prisma.Decimal; taxAuthorityStatus: string | null; taxAuthorityCode: string | null; taxAuthorityDescription: string | null; nextCheckAt: Date | null; rejectionReason: string | null; providerMessage: string | null; buyer: unknown;
+  id: string; receiptKind: string; series: string; number: bigint; status: string; requestedAt: Date; issuedAt: Date | null; taxableAmount: Prisma.Decimal; taxAmount: Prisma.Decimal;
+  totalAmount: Prisma.Decimal; currency: string; taxAuthorityStatus: string | null; taxAuthorityCode: string | null; taxAuthorityDescription: string | null; nextCheckAt: Date | null; rejectionReason: string | null; providerMessage: string | null; buyer: unknown;
 }>;
 
 /** One indexed row of the latest attempt: the columns plus `document->'buyer'`, with no document, provider record or order. It filters `"companyId"` explicitly. */
 async function findLatestReceiptCard(orderId: OrderId): Promise<Result<ReceiptCardRow | null, PersistenceUnavailable | InvalidStoredData>> {
   const companyId = getCompanyId();
   try {
-    const rows = await prisma.$queryRaw<CardRecord[]>(Prisma.sql`SELECT id, "documentType", series, number, status, "requestedAt", "issuedAt", "taxableAmount", "igvAmount", "totalAmount",
+    const rows = await prisma.$queryRaw<CardRecord[]>(Prisma.sql`SELECT id, "receiptKind", series, number, status, "requestedAt", "issuedAt", "taxableAmount", "taxAmount", "totalAmount", currency,
       "taxAuthorityStatus", "taxAuthorityCode", "taxAuthorityDescription", "nextCheckAt", "rejectionReason", "providerMessage", document->'buyer' AS buyer
       FROM "ElectronicReceipt" WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid ORDER BY "requestedAt" DESC LIMIT 1`);
     const row = rows[0];
     if (!row) return ok(null);
     const buyer = buyerFromJson(row.buyer);
-    const documentType = row.documentType === "boleta" || row.documentType === "factura" ? row.documentType : null;
+    const receiptKind = receiptKinds.find((candidate) => candidate === row.receiptKind);
+    const currency = isCurrency(row.currency) ? row.currency : null;
     const status = ["pending", "unconfirmed", "issued", "rejected"].find((candidate) => candidate === row.status) as ReceiptCardRow["status"] | undefined;
     const reason = row.rejectionReason === null ? null : rejectionReasons.find((candidate) => candidate === row.rejectionReason) ?? "invalid";
-    if (!buyer.success || !documentType || !status || reason === "invalid") {
+    if (!buyer.success || !receiptKind || !currency || !status || reason === "invalid") {
       log.error({ event: "invalid_stored_electronic_receipt", companyId, receiptId: row.id, errorCode: "INVALID_STORED_DATA" }, "invalid_stored_electronic_receipt");
       return err({ code: "INVALID_STORED_DATA", message: "Invalid stored receipt" });
     }
     return ok({
-      id: row.id as ReceiptId, documentType, series: row.series as Series, number: Number(row.number) as ReceiptNumber, status, requestedAt: row.requestedAt, issuedAt: row.issuedAt,
-      totals: totalsOf(row), taxAuthority: taxAuthorityOf(row.taxAuthorityStatus, row.taxAuthorityCode, row.taxAuthorityDescription), nextCheckAt: row.nextCheckAt,
+      id: row.id as ReceiptId, receiptKind, series: row.series as Series, number: Number(row.number) as ReceiptNumber, status, requestedAt: row.requestedAt, issuedAt: row.issuedAt,
+      totals: totalsOf(row, currency), taxAuthority: taxAuthorityOf(row.taxAuthorityStatus, row.taxAuthorityCode, row.taxAuthorityDescription), nextCheckAt: row.nextCheckAt,
       rejection: reason === null ? null : { reason, providerMessage: row.providerMessage }, buyer: buyer.data,
     });
   } catch (cause) {

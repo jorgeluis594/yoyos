@@ -861,14 +861,14 @@ test("the aggregate carries receiptLock while the receipt is live and null after
   const setLock = (receiptLock: Prisma.InputJsonValue | typeof Prisma.DbNull) =>
     withTenantIsolation(seller.companyId, async () => await prisma.order.update({ where: { id: orderId }, data: { receiptLock } }));
   expect(await (await read()).json()).toMatchObject({ receiptLock: null });
-  await withTenantIsolation(seller.companyId, async () => await prisma.electronicReceipt.create({ data: { id: receiptId, orderId, documentType: "boleta",
-    series: "B001", number: 1, status: "issued", requestedAt: new Date(), issuedAt: new Date(), taxableAmount: 8.47, igvAmount: 1.53, totalAmount: 10, document: {} } }));
+  await withTenantIsolation(seller.companyId, async () => await prisma.electronicReceipt.create({ data: { id: receiptId, orderId, receiptKind: "consumer",
+    series: "B001", number: 1, status: "issued", requestedAt: new Date(), issuedAt: new Date(), taxableAmount: 8.47, taxAmount: 1.53, totalAmount: 10, currency: "PEN", document: {} } }));
   await setLock({ receiptId, status: "issued" });
   const issued = orderAggregateSchema.parse(await (await read()).json());
   expect(issued.receiptLock).toEqual({ status: "issued" });
   await setLock({ receiptId, status: "in_doubt" });
   expect(orderAggregateSchema.parse(await (await read()).json()).receiptLock).toEqual({ status: "in_doubt" });
-  for (const invalid of [{ status: "x" }, { receiptId, status: "x" }, { status: "issued" }, { receiptId, status: "issued", documentType: "boleta" }, "issued"]) {
+  for (const invalid of [{ status: "x" }, { receiptId, status: "x" }, { status: "issued" }, { receiptId, status: "issued", receiptKind: "consumer" }, "issued"]) {
     await setLock(invalid);
     expect((await read()).status).toBe(422);
   }

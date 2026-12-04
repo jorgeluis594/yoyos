@@ -11,7 +11,7 @@ import { invoicing } from "@core/src/features/invoicing/composition";
 
 const access = { companyId: "00000000-0000-4000-8000-000000000001", userId: "user-1", country: "PE" };
 const input = { issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: "", address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
-  series: { boleta: { series: "B001", nextNumber: "124" }, factura: { series: "F001", nextNumber: "1" } }, token: { kind: "replace" as const, value: "factpro-token" } };
+  series: { consumer: { series: "B001", nextNumber: "124" }, business: { series: "F001", nextNumber: "1" } }, token: { kind: "replace" as const, value: "factpro-token" } };
 
 beforeEach(() => withinTransaction.mockReset());
 

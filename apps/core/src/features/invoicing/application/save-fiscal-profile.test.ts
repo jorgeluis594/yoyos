@@ -1,21 +1,30 @@
 import { describe, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { checkNextNumber, parseFiscalProfile, type SealedToken, type ValidFiscalProfile } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
+import { type FiscalProfileInput, type SealedToken, type ValidFiscalProfile } from "@core/src/features/invoicing/domain/fiscal-profile";
+import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/receipt-rules";
 import { getFiscalProfile } from "@core/src/features/invoicing/application/get-fiscal-profile";
 import { saveFiscalProfile, type SaveFiscalProfileDeps, type SaveFiscalProfileInput } from "@core/src/features/invoicing/application/save-fiscal-profile";
+
+/** A stand-in for a country's rules: it refuses a tax id shorter than 5 characters and otherwise only reshapes the typed texts. */
+const parseFiscalProfile: InvoicingCountryRules["parseFiscalProfile"] = (value) => {
+  const { issuer, series } = value as FiscalProfileInput;
+  if (issuer.taxId.length < 5) return err({ code: "INVALID_FISCAL_PROFILE", message: "Invalid fiscal profile", issues: [{ field: "issuer.taxId", rule: "format" }] });
+  const numbered = (kind: "consumer" | "business") => ({ series: series[kind].series as never, nextNumber: Number(series[kind].nextNumber) as never });
+  return ok({ issuer: { ...issuer, tradeName: issuer.tradeName || null } as unknown as ValidFiscalProfile["issuer"], series: { consumer: numbered("consumer"), business: numbered("business") } });
+};
 
 const access = { companyId: "company-1", userId: "user-1", country: "PE" };
 const issuer = { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" };
 const input = (overrides: Partial<SaveFiscalProfileInput> = {}): SaveFiscalProfileInput => ({ issuer,
-  series: { boleta: { series: "B001", nextNumber: "124" }, factura: { series: "F001", nextNumber: "1" } }, token: { kind: "replace", value: "factpro-token" }, ...overrides });
+  series: { consumer: { series: "B001", nextNumber: "124" }, business: { series: "F001", nextNumber: "1" } }, token: { kind: "replace", value: "factpro-token" }, ...overrides });
 
 /** An in-memory company: one profile row and the series already used by attempts. */
 function setup(initial: { saved?: ValidFiscalProfile; sealed?: SealedToken; lastUsed?: Record<string, number> } = {}) {
   const store = { profile: initial.saved ?? null as ValidFiscalProfile | null, sealed: initial.sealed ?? null as SealedToken | null, writes: 0 };
   const sealToken = vi.fn((token: string) => ok(new TextEncoder().encode(`sealed:${token}`) as SealedToken));
   const deps: SaveFiscalProfileDeps = {
-    countryOf: (country) => country === "PE" ? { parseFiscalProfile, checkNextNumber } : null,
+    countryOf: (country) => country === "PE" ? { parseFiscalProfile } : null,
     transaction: async <T, E extends { message: string }>(_: string, work: () => Promise<Result<T, E>>) => work(),
     lockFiscalProfile: async () => ok(store.profile ? { tokenSaved: store.sealed !== null } : null),
     findLastUsedNumber: async (series) => ok(initial.lastUsed?.[series] ?? null),
@@ -34,8 +43,8 @@ describe("saveFiscalProfile", () => {
   test("saves a complete profile and seals the token", async () => {
     const { store, deps } = setup();
     const saved = await saveFiscalProfile(access, input(), deps);
-    expect(saved).toMatchObject({ success: true, data: { issuer: { taxId: "20601234567" }, series: { boleta: { series: "B001", nextNumber: 124 } }, tokenSaved: true } });
-    expect(store.profile?.series.factura).toEqual({ series: "F001", nextNumber: 1 });
+    expect(saved).toMatchObject({ success: true, data: { issuer: { taxId: "20601234567" }, series: { consumer: { series: "B001", nextNumber: 124 } }, tokenSaved: true } });
+    expect(store.profile?.series.business).toEqual({ series: "F001", nextNumber: 1 });
     expect(new TextDecoder().decode(store.sealed ?? new Uint8Array())).toBe("sealed:factpro-token");
   });
 
@@ -61,8 +70,8 @@ describe("saveFiscalProfile", () => {
 
   test("refuses B001 next 100 after B001-125 was used", async () => {
     const { store, deps } = setup({ lastUsed: { B001: 125 } });
-    const refused = await saveFiscalProfile(access, input({ series: { boleta: { series: "B001", nextNumber: "100" }, factura: { series: "F001", nextNumber: "1" } } }), deps);
-    expect(refused).toMatchObject({ success: false, error: { code: "INVALID_FISCAL_PROFILE", issues: [{ field: "series.boleta.nextNumber", rule: "not_above_last_used", lastUsed: 125 }] } });
+    const refused = await saveFiscalProfile(access, input({ series: { consumer: { series: "B001", nextNumber: "100" }, business: { series: "F001", nextNumber: "1" } } }), deps);
+    expect(refused).toMatchObject({ success: false, error: { code: "INVALID_FISCAL_PROFILE", issues: [{ field: "series.consumer.nextNumber", rule: "not_above_last_used", lastUsed: 125 }] } });
     expect(store.writes).toBe(0);
   });
 
@@ -78,7 +87,7 @@ describe("saveFiscalProfile", () => {
     const { store, deps } = setup();
     expect((await saveFiscalProfile(access, input(), deps)).success).toBe(true);
     expect((await saveFiscalProfile(access, input({ token: { kind: "keep" } }), deps)).success).toBe(true);
-    expect(store.profile?.series.boleta.nextNumber).toBe(124);
+    expect(store.profile?.series.consumer.nextNumber).toBe(124);
     expect(store.writes).toBe(2);
   });
 
@@ -103,7 +112,7 @@ describe("getFiscalProfile", () => {
     const parsed = parseFiscalProfile({ issuer, series: input().series });
     if (!parsed.success) throw new Error("fixture");
     const view = { ...parsed.data, tokenSaved: true as const };
-    const countryOf = (country: string) => country === "PE" ? { parseFiscalProfile, checkNextNumber } : null;
+    const countryOf = (country: string) => country === "PE" ? { parseFiscalProfile } : null;
     expect(await getFiscalProfile(access, { countryOf, findFiscalProfile: async () => ok(view) })).toEqual({ success: true, data: view });
     expect(await getFiscalProfile(access, { countryOf, findFiscalProfile: async () => ok(null) })).toEqual({ success: true, data: null });
     const findFiscalProfile = vi.fn();

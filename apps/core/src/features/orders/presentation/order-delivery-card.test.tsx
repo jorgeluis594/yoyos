@@ -198,7 +198,7 @@ describe("OrderDeliveryCard", () => {
   });
 
   test("a live boleta freezes the method and the place but leaves the recipient and the address editable", async () => {
-    await mount(savedState({ receiptLock: { status: "issued" } }), settings, { status: "issued", document: { type: "boleta", number: "B001-124" } });
+    await mount(savedState({ receiptLock: { status: "issued" } }), settings, { status: "issued", document: { type: "consumer", number: "B001-124" } });
     expect(document.body.textContent).toContain("Este pedido tiene la boleta B001-124; la entrega solo admite cambios de destinatario y dirección.");
     expect(tab("Domicilio").disabled).toBe(true);
     expect(document.querySelector<HTMLButtonElement>("[data-testid=district]")!.disabled).toBe(true);

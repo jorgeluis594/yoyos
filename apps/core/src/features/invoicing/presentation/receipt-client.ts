@@ -10,7 +10,7 @@ export type ReceiptFile = "pdf" | "xml";
 /** The seller's calls to the order's receipt routes. The card and the dialog take it as a prop so their tests run on fakes. */
 export type ReceiptApi = Readonly<{
   read: () => Promise<Result<ReceiptCardJson, ReceiptApiError>>;
-  preview: (documentType: "boleta" | "factura") => Promise<Result<ReceiptPreviewJson, ReceiptApiError>>;
+  preview: (receiptKind: "consumer" | "business") => Promise<Result<ReceiptPreviewJson, ReceiptApiError>>;
   issue: (request: Omit<IssueRequest, "intent">) => Promise<Result<ReceiptCardJson, ReceiptApiError>>;
   check: (receiptId: string) => Promise<Result<ReceiptCardJson, ReceiptApiError>>;
   /** Fetches the file and hands it to the browser; fails without side effects. */
@@ -49,8 +49,8 @@ const post = (url: string, body: unknown) => send(url, { method: "POST", headers
 export function webReceiptApi(receiptPath: string): ReceiptApi {
   return {
     read: async () => readCard(await send(receiptPath, {})),
-    preview: async (documentType) => {
-      const response = await post(receiptPath, { intent: "preview", documentType });
+    preview: async (receiptKind) => {
+      const response = await post(receiptPath, { intent: "preview", receiptKind });
       if (!response) return err(noAnswer());
       if (!response.ok) return err(await refusal(response));
       const parsed = receiptPreviewSchema.safeParse(await json(response));

@@ -24,8 +24,8 @@ export function checkSignedXml(facts: SignedXmlFacts, expected: Readonly<{ serie
   return ok(facts.xml as SignedXml);
 }
 
-/** What reading a signed UBL document yields: its identity facts, the issuer's RUC and the document-level amounts. */
-export type SignedXmlRead = SignedXmlFacts & Readonly<{ issuerTaxId: string; amounts: Readonly<{ taxable: Money; igv: Money; payable: Money }> }>;
+/** What reading a signed signed document yields: its identity facts, the issuer's tax id and the document-level amounts. */
+export type SignedXmlRead = SignedXmlFacts & Readonly<{ issuerTaxId: string; amounts: Readonly<{ taxable: Money; tax: Money; payable: Money }> }>;
 
 /** The XML bytes as text. Bytes that are not UTF-8 are refused, never repaired: the stored copy is the fiscal record. A UTF-8 BOM is dropped. */
 export function decodeSignedXml(bytes: Uint8Array): Result<string, XmlInvalid> {

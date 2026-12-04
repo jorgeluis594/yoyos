@@ -19,10 +19,10 @@ const pen = (value: unknown): Money | null => {
 };
 
 /** The IGV tax total (scheme 1000) among the document-level `cac:TaxTotal`s; a document with a single one uses it. */
-function igvTaxTotal(invoice: Node): unknown {
+function igvTotalOf(invoice: Node): unknown {
   const totals = all(invoice["cac:TaxTotal"]);
-  const igv = totals.find((total) => all(child(total, "cac:TaxSubtotal")).some((subtotal) => textOf(child(child(child(subtotal, "cac:TaxCategory"), "cac:TaxScheme"), "cbc:ID")) === "1000"));
-  return igv ?? totals[0];
+  const tax = totals.find((total) => all(child(total, "cac:TaxSubtotal")).some((subtotal) => textOf(child(child(child(subtotal, "cac:TaxCategory"), "cac:TaxScheme"), "cbc:ID")) === "1000"));
+  return tax ?? totals[0];
 }
 
 /**
@@ -40,11 +40,11 @@ export function readSignedXml(bytes: Uint8Array): Result<SignedXmlRead, XmlInval
   const documentId = textOf(invoice["cbc:ID"]);
   const issuer = textOf(child(child(child(child(invoice["cac:AccountingSupplierParty"], "cac:Party"), "cac:PartyIdentification"), "cbc:ID"), "#text"))
     ?? textOf(child(child(child(invoice["cac:AccountingSupplierParty"], "cac:Party"), "cac:PartyIdentification"), "cbc:ID"));
-  const taxTotal = igvTaxTotal(invoice);
+  const taxTotal = igvTotalOf(invoice);
   const subtotal = all(child(taxTotal, "cac:TaxSubtotal"))[0];
-  const igv = pen(child(taxTotal, "cbc:TaxAmount"));
+  const tax = pen(child(taxTotal, "cbc:TaxAmount"));
   const taxable = pen(child(subtotal, "cbc:TaxableAmount"));
   const payable = pen(child(invoice["cac:LegalMonetaryTotal"], "cbc:PayableAmount"));
-  if (documentId === null || issuer === null || !igv || !taxable || !payable) return invalid("The XML lacks its identity or amounts");
-  return ok({ xml, byteSize: bytes.byteLength, documentId, issuerTaxId: issuer, amounts: { taxable, igv, payable } });
+  if (documentId === null || issuer === null || !tax || !taxable || !payable) return invalid("The XML lacks its identity or amounts");
+  return ok({ xml, byteSize: bytes.byteLength, documentId, issuerTaxId: issuer, amounts: { taxable, tax: tax, payable } });
 }

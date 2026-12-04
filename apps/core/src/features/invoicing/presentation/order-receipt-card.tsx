@@ -52,8 +52,8 @@ export function OrderReceiptCard(props: OrderReceiptCardProps) {
   const { t } = useTranslation();
   const [card, setCard] = useState<ReceiptCardJson | null>(props.card);
   const [seen, setSeen] = useState(props.card);
-  const [dialog, setDialog] = useState<Readonly<{ type: "boleta" | "factura"; buyer: Attempt["buyer"] | null }> | null>(null);
-  const [confirming, setConfirming] = useState<Readonly<{ type: "boleta" | "factura"; buyer: Attempt["buyer"] | null }> | null>(null);
+  const [dialog, setDialog] = useState<Readonly<{ type: "consumer" | "business"; buyer: Attempt["buyer"] | null }> | null>(null);
+  const [confirming, setConfirming] = useState<Readonly<{ type: "consumer" | "business"; buyer: Attempt["buyer"] | null }> | null>(null);
   const [checking, setChecking] = useState(false);
   const [checkFailed, setCheckFailed] = useState(false);
   const [downloadFailed, setDownloadFailed] = useState<ReceiptFile | null>(null);
@@ -89,9 +89,9 @@ export function OrderReceiptCard(props: OrderReceiptCardProps) {
     if (next.kind !== "attempt") return;
     const was = before?.kind === "attempt" && before.receipt.id === next.receipt.id ? before.receipt : null;
     const { receipt } = next;
-    const params = { type: t(`orderReceipt.type.${receipt.documentType}`), number: receiptNumberOf(receipt) };
+    const params = { type: t(`orderReceipt.type.${receipt.receiptKind}`), number: receiptNumberOf(receipt) };
     if (receipt.status === "rejected" && was?.status !== "rejected") announce("alert", t("orderReceipt.announce.rejected", params));
-    else if (receipt.status === "issued" && was?.status !== "issued") announce("polite", t("orderReceipt.announce.issued", { type: t(`orderReceipt.typeTitle.${receipt.documentType}`) }));
+    else if (receipt.status === "issued" && was?.status !== "issued") announce("polite", t("orderReceipt.announce.issued", { type: t(`orderReceipt.typeTitle.${receipt.receiptKind}`) }));
     else if (receipt.status === "issued" && receipt.taxAuthority?.kind === "accepted" && was?.taxAuthority?.kind !== "accepted" && was !== null) announce("polite", t("orderReceipt.announce.accepted", params));
   }
 
@@ -155,7 +155,7 @@ export function OrderReceiptCard(props: OrderReceiptCardProps) {
     ...(orderCancelled ? [t("orderReceipt.confirm.cancelled")] : []),
   ];
   const issueDisabled = blockedBy !== null || unsavedChanges;
-  const issueButton = (label: string, type: "boleta" | "factura" = "boleta", buyer: Attempt["buyer"] | null = null) => <>
+  const issueButton = (label: string, type: "consumer" | "business" = "consumer", buyer: Attempt["buyer"] | null = null) => <>
     <Button ref={issueRef} type="button" className="min-h-touch w-fit aria-disabled:cursor-not-allowed aria-disabled:opacity-50" aria-disabled={issueDisabled || undefined}
       aria-describedby={issueDisabled ? "order-receipt-note" : undefined} onClick={() => { if (issueDisabled) return; if (reasons.length > 0) setConfirming({ type, buyer }); else setDialog({ type, buyer }); }}>{label}</Button>
     {issueDisabled && <div id="order-receipt-note">{blockNote(blockedBy)}</div>}
@@ -190,7 +190,7 @@ export function OrderReceiptCard(props: OrderReceiptCardProps) {
 
   const { receipt } = card;
   const badge = badgeOf[receipt.status];
-  const type = t(`orderReceipt.type.${receipt.documentType}`);
+  const type = t(`orderReceipt.type.${receipt.receiptKind}`);
   const number = receiptNumberOf(receipt);
   const typeParams = { type, number };
   const buyer = receipt.buyer.kind === "anonymous" ? t("orderReceipt.buyer.anonymous")
@@ -207,7 +207,7 @@ export function OrderReceiptCard(props: OrderReceiptCardProps) {
 
   return shell(<>
     <div className="flex flex-wrap items-center gap-2">
-      <p className="font-medium">{t("orderReceipt.heading", { type: t(`orderReceipt.typeTitle.${receipt.documentType}`), number })}</p>
+      <p className="font-medium">{t("orderReceipt.heading", { type: t(`orderReceipt.typeTitle.${receipt.receiptKind}`), number })}</p>
       <span aria-hidden="true">·</span>
       <Badge variant={badge.variant}><badge.icon aria-hidden="true" />{t(`orderReceipt.status.${receipt.status}`)}</Badge>
       {receipt.status === "issued" && receipt.issuedAt && <span className="text-sm text-muted-foreground">{t("orderReceipt.issuedOn", { date: date(receipt.issuedAt) })}</span>}
@@ -218,7 +218,7 @@ export function OrderReceiptCard(props: OrderReceiptCardProps) {
     </>}
     {receipt.status === "issued" && <>
       <p className="text-sm">{buyer}</p>
-      <p className="text-sm tabular-nums">{t("orderReceipt.totals", { taxable: money(receipt.totals.taxable), igv: money(receipt.totals.igv), total: money(receipt.totals.total) })}</p>
+      <p className="text-sm tabular-nums">{t("orderReceipt.totals", { taxable: money(receipt.totals.taxable), tax: money(receipt.totals.tax), total: money(receipt.totals.total) })}</p>
       {taxAuthorityLine && <p className="text-sm">{taxAuthorityLine}{taxAuthority && taxAuthority.description && taxAuthority.kind !== "pending" && taxAuthority.kind !== "stopped" ? <span className="text-muted-foreground"> · {taxAuthority.description}</span> : null}</p>}
     </>}
     {receipt.status === "rejected" && receipt.rejection && <>
@@ -236,7 +236,7 @@ export function OrderReceiptCard(props: OrderReceiptCardProps) {
     {checkFailed && <p role="alert" className="text-sm text-destructive">{t("orderReceipt.checkFailed")}</p>}
     {orderCancelled && receipt.status !== "rejected" && <p className="text-sm text-muted-foreground">{t("orderReceipt.cancelledLive", { type })}</p>}
     {receipt.status === "rejected" && (card.canIssueAgain || blockedBy !== null || unsavedChanges
-      ? issueButton(t("orderReceipt.issueAgain"), receipt.documentType, receipt.buyer) : null)}
+      ? issueButton(t("orderReceipt.issueAgain"), receipt.receiptKind, receipt.buyer) : null)}
     {dialogView}
   </>);
 }

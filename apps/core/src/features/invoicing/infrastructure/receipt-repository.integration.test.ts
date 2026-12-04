@@ -19,12 +19,12 @@ beforeAll(async () => { await admin.connect(); });
 afterAll(async () => { await cleanupCompanies(); await admin.end(); });
 
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
-const totals = { taxable: money(75.42), igv: money(13.58), total: money(89) };
+const totals = { taxable: money(75.42), tax: money(13.58), total: money(89) };
 const provider: ProviderRecord = { filename: "f", hash: "h", qr: "q", amountInWords: null, files: { pdf: null, xml: null, cdr: null } };
-const document = (series: Series, number: ReceiptNumber): ReceiptDocument => ({ documentType: "boleta", series, number, issuedOn: "2026-12-01",
+const document = (series: Series, number: ReceiptNumber): ReceiptDocument => ({ receiptKind: "consumer", series, number, issuedOn: "2026-12-01",
   issuer: { taxId: "20601234567" as never, legalName: "Kira Store SAC", establishmentCode: "0000" as never }, buyer: { kind: "anonymous" }, lines: [], totals, currency: "PEN", payment: "cash" });
 const pending = (company: Company, orderId: string, number: number, id: string = randomUUID()): PendingReceipt =>
-  startReceipt({ id: id as ReceiptId, companyId: company.id as CompanyId, orderId: orderId as OrderId, documentType: "boleta", series: "B001" as Series, number: number as ReceiptNumber, totals }, new Date()).receipt as PendingReceipt;
+  startReceipt({ id: id as ReceiptId, companyId: company.id as CompanyId, orderId: orderId as OrderId, receiptKind: "consumer", series: "B001" as Series, number: number as ReceiptNumber, totals }, new Date()).receipt as PendingReceipt;
 const insert = (company: Company, receipt: PendingReceipt) => asSeller(company, () => withinTransaction(() => receiptRepository.insertPendingReceipt(receipt, document(receipt.series, receipt.number))));
 /** The pending receipt after the provider answered a success. */
 function issuedOf(base: PendingReceipt): IssuedReceipt {
@@ -68,18 +68,18 @@ test("a receipt id that exists in another company maps to RECEIPT_ID_CONFLICT", 
 
 test("gives a number back only when it is still the last one taken", async () => {
   const company = await newCompany();
-  const take = () => asSeller(company, () => withinTransaction(() => takeNextNumber("boleta")));
+  const take = () => asSeller(company, () => withinTransaction(() => takeNextNumber("consumer")));
   const first = await take();
   expect(first).toMatchObject({ success: true, data: { series: "B001", number: 124 } });
-  expect(await asSeller(company, () => withinTransaction(() => returnNumber("boleta", "B001" as Series, 124 as ReceiptNumber)))).toEqual({ success: true, data: true });
+  expect(await asSeller(company, () => withinTransaction(() => returnNumber("consumer", "B001" as Series, 124 as ReceiptNumber)))).toEqual({ success: true, data: true });
   await take(); await take();
-  expect(await asSeller(company, () => withinTransaction(() => returnNumber("boleta", "B001" as Series, 124 as ReceiptNumber)))).toEqual({ success: true, data: false });
-  expect((await admin.query(`SELECT "nextNumber" FROM "ReceiptSeries" WHERE "companyId" = $1 AND "documentType" = 'boleta'`, [company.id])).rows[0].nextNumber).toBe("126");
+  expect(await asSeller(company, () => withinTransaction(() => returnNumber("consumer", "B001" as Series, 124 as ReceiptNumber)))).toEqual({ success: true, data: false });
+  expect((await admin.query(`SELECT "nextNumber" FROM "ReceiptSeries" WHERE "companyId" = $1 AND "receiptKind" = 'consumer'`, [company.id])).rows[0].nextNumber).toBe("126");
 });
 
 test("two simultaneous issues of the same series get consecutive numbers", async () => {
   const company = await newCompany();
-  const take = () => asSeller(company, () => withinTransaction(async () => { const taken = await takeNextNumber("boleta"); await new Promise((resolve) => setTimeout(resolve, 50)); return taken; }));
+  const take = () => asSeller(company, () => withinTransaction(async () => { const taken = await takeNextNumber("consumer"); await new Promise((resolve) => setTimeout(resolve, 50)); return taken; }));
   const taken = await Promise.all([take(), take()]);
   expect(taken.map((result) => result.success && result.data.number).sort()).toEqual([124, 125]);
 });
@@ -100,7 +100,7 @@ test("a profile save waiting on an issue refuses a next number at or below the n
   let release!: () => void;
   const mayCommit = new Promise<void>((resolve) => { release = resolve; });
   const issuing = asSeller(company, () => withinTransaction(async () => {
-    const taken = await takeNextNumber("boleta");
+    const taken = await takeNextNumber("consumer");
     if (!taken.success) return taken;
     const done = await receiptRepository.insertPendingReceipt(pending(company, orderId, taken.data.number), document(taken.data.series, taken.data.number));
     inserted(); await mayCommit;
@@ -110,11 +110,11 @@ test("a profile save waiting on an issue refuses a next number at or below the n
   const access = { companyId: company.id, userId: company.sellerId, country: "PE" };
   const saving = asSeller(company, () => invoicing.saveFiscalProfile(access, {
     issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: "", address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
-    series: { boleta: { series: "B001", nextNumber: "124" }, factura: { series: "F001", nextNumber: "1" } }, token: { kind: "keep" } }));
+    series: { consumer: { series: "B001", nextNumber: "124" }, business: { series: "F001", nextNumber: "1" } }, token: { kind: "keep" } }));
   await new Promise((resolve) => setTimeout(resolve, 300));
   release();
   expect(await issuing).toMatchObject({ success: true });
-  expect(await saving).toMatchObject({ success: false, error: { code: "INVALID_FISCAL_PROFILE", issues: [{ field: "series.boleta.nextNumber", rule: "not_above_last_used", lastUsed: 124 }] } });
+  expect(await saving).toMatchObject({ success: false, error: { code: "INVALID_FISCAL_PROFILE", issues: [{ field: "series.consumer.nextNumber", rule: "not_above_last_used", lastUsed: 124 }] } });
 });
 
 test("stores the XML once with xmlStoredAt and keeps the first copy on a repeat", async () => {
@@ -141,10 +141,10 @@ test("storing an XML with another IGV split updates the stored base and IGV and 
   await insert(company, base);
   const issued = issuedOf(base);
   await asSeller(company, () => receiptRepository.saveReceiptOutcome({ receipt: issued, expected: ["pending"] }));
-  const adjusted: IssuedReceipt = { ...issued, xmlStoredAt: new Date(), amountsCheck: "tax_adjusted", totals: { taxable: money(75.43), igv: money(13.57), total: money(89) } };
+  const adjusted: IssuedReceipt = { ...issued, xmlStoredAt: new Date(), amountsCheck: "tax_adjusted", totals: { taxable: money(75.43), tax: money(13.57), total: money(89) } };
   await asSeller(company, () => saveReceiptXml({ receipt: adjusted, xml: "<x/>", sha256: "b".repeat(64), byteSize: 4, fetchedAt: new Date() }));
   const row = await stored(base.id);
-  expect([row.amountsCheck, Number(row.taxableAmount), Number(row.igvAmount), Number(row.totalAmount)]).toEqual(["tax_adjusted", 75.43, 13.57, 89]);
+  expect([row.amountsCheck, Number(row.taxableAmount), Number(row.taxAmount), Number(row.totalAmount)]).toEqual(["tax_adjusted", 75.43, 13.57, 89]);
 });
 
 test("the XML table never lets another company read a copy", async () => {

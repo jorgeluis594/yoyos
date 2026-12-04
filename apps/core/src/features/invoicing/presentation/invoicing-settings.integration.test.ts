@@ -14,7 +14,7 @@ const companyCo = randomUUID();
 const sentinel = "factpro-sentinel-token-5d4c3b";
 const request = (token: unknown, overrides: Record<string, unknown> = {}) => ({
   issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: "", address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
-  series: { boleta: { series: "B001", nextNumber: "124" }, factura: { series: "F001", nextNumber: "1" } }, token, ...overrides });
+  series: { consumer: { series: "B001", nextNumber: "124" }, business: { series: "F001", nextNumber: "1" } }, token, ...overrides });
 
 const contextOf = (company: string, country: string) => ({ get: () => ({ company: { id: company, country }, user: { id: "seller-1" } }) });
 const asSeller = <T>(company: string, country: string, run: (context: ReturnType<typeof contextOf>) => Promise<T>) => withTenantIsolation(company, () => run(contextOf(company, country)));
@@ -41,7 +41,7 @@ test("a company that never saved reads no profile", async () => {
 test("saves the profile and reloads it with Token guardado", async () => {
   expect(await save(companyA, request({ kind: "replace", value: sentinel }))).toEqual({ saved: true });
   const loaded = await read(companyA);
-  expect(loaded.profile).toMatchObject({ tokenSaved: true, issuer: { taxId: "20601234567", districtCode: "150122" }, series: { boleta: { series: "B001", nextNumber: 124 }, factura: { series: "F001", nextNumber: 1 } } });
+  expect(loaded.profile).toMatchObject({ tokenSaved: true, issuer: { taxId: "20601234567", districtCode: "150122" }, series: { consumer: { series: "B001", nextNumber: 124 }, business: { series: "F001", nextNumber: 1 } } });
   const bytes = await stored(companyA);
   expect(bytes?.[0]).toBe(1);
   for (const shown of [JSON.stringify(loaded), JSON.stringify({ saved: true })]) {
@@ -60,8 +60,8 @@ test("leaving the token empty keeps the sealed bytes", async () => {
 
 test("invalid fields come back marked and nothing is saved", async () => {
   const before = await read(companyA);
-  const answer = await save(companyA, request({ kind: "keep" }, { issuer: { ...request(null).issuer, taxId: "123" }, series: { boleta: { series: "F001", nextNumber: "0" }, factura: { series: "F001", nextNumber: "1" } } }));
-  expect(answer).toEqual({ error: "invalid", issues: [{ field: "issuer.taxId", rule: "format" }, { field: "series.boleta.series", rule: "format" }, { field: "series.boleta.nextNumber", rule: "format" }] });
+  const answer = await save(companyA, request({ kind: "keep" }, { issuer: { ...request(null).issuer, taxId: "123" }, series: { consumer: { series: "F001", nextNumber: "0" }, business: { series: "F001", nextNumber: "1" } } }));
+  expect(answer).toEqual({ error: "invalid", issues: [{ field: "issuer.taxId", rule: "format" }, { field: "series.consumer.series", rule: "format" }, { field: "series.consumer.nextNumber", rule: "format" }] });
   expect(await read(companyA)).toEqual(before);
 });
 

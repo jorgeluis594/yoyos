@@ -24,11 +24,11 @@ CREATE TABLE "FiscalProfile" (
 -- CreateTable
 CREATE TABLE "ReceiptSeries" (
     "companyId" UUID NOT NULL DEFAULT (NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid,
-    "documentType" TEXT NOT NULL,
+    "receiptKind" TEXT NOT NULL,
     "series" TEXT NOT NULL,
     "nextNumber" BIGINT NOT NULL,
 
-    CONSTRAINT "ReceiptSeries_pkey" PRIMARY KEY ("companyId","documentType")
+    CONSTRAINT "ReceiptSeries_pkey" PRIMARY KEY ("companyId","receiptKind")
 );
 
 -- CreateTable
@@ -36,7 +36,7 @@ CREATE TABLE "ElectronicReceipt" (
     "id" UUID NOT NULL,
     "companyId" UUID NOT NULL DEFAULT (NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid,
     "orderId" UUID NOT NULL,
-    "documentType" TEXT NOT NULL,
+    "receiptKind" TEXT NOT NULL,
     "series" TEXT NOT NULL,
     "number" BIGINT NOT NULL,
     "status" TEXT NOT NULL,
@@ -45,8 +45,9 @@ CREATE TABLE "ElectronicReceipt" (
     "unconfirmedAt" TIMESTAMPTZ(3),
     "rejectedAt" TIMESTAMPTZ(3),
     "taxableAmount" DECIMAL(15,2) NOT NULL,
-    "igvAmount" DECIMAL(15,2) NOT NULL,
+    "taxAmount" DECIMAL(15,2) NOT NULL,
     "totalAmount" DECIMAL(15,2) NOT NULL,
+    "currency" TEXT NOT NULL,
     "amountsCheck" TEXT,
     "document" JSONB NOT NULL,
     "provider" JSONB,
@@ -113,19 +114,20 @@ ALTER TABLE "FiscalProfile"
   ADD CONSTRAINT "FiscalProfile_establishmentCode_check" CHECK ("establishmentCode" ~ '^[0-9]{4}$');
 
 ALTER TABLE "ReceiptSeries"
-  ADD CONSTRAINT "ReceiptSeries_documentType_check" CHECK ("documentType" IN ('boleta', 'factura')),
-  ADD CONSTRAINT "ReceiptSeries_series_check" CHECK (
-    "series" ~ '^[BF][A-Z0-9]{3}$' AND left("series", 1) = CASE "documentType" WHEN 'boleta' THEN 'B' ELSE 'F' END),
+  ADD CONSTRAINT "ReceiptSeries_receiptKind_check" CHECK ("receiptKind" IN ('consumer', 'business')),
+  -- A general bound: the country's module validates the format.
+  ADD CONSTRAINT "ReceiptSeries_series_check" CHECK ("series" ~ '^[A-Z0-9]{1,8}$'),
   ADD CONSTRAINT "ReceiptSeries_nextNumber_check" CHECK ("nextNumber" BETWEEN 1 AND 100000000);
 
 ALTER TABLE "ElectronicReceipt"
-  ADD CONSTRAINT "ElectronicReceipt_documentType_check" CHECK ("documentType" IN ('boleta', 'factura')),
+  ADD CONSTRAINT "ElectronicReceipt_receiptKind_check" CHECK ("receiptKind" IN ('consumer', 'business')),
   ADD CONSTRAINT "ElectronicReceipt_number_check" CHECK ("number" BETWEEN 1 AND 99999999),
   ADD CONSTRAINT "ElectronicReceipt_status_check" CHECK ("status" IN ('pending', 'issued', 'rejected', 'unconfirmed')),
   -- A rejected receipt may keep issuedAt: the tax authority rejected it after the issue. An unconfirmed one found rejected by the tax authority, or never registered, has none.
   ADD CONSTRAINT "ElectronicReceipt_issuedAt_check" CHECK (
     ("status" = 'issued' AND "issuedAt" IS NOT NULL) OR ("status" IN ('pending', 'unconfirmed') AND "issuedAt" IS NULL) OR "status" = 'rejected'),
-  ADD CONSTRAINT "ElectronicReceipt_amounts_check" CHECK ("taxableAmount" + "igvAmount" = "totalAmount"),
+  ADD CONSTRAINT "ElectronicReceipt_currency_supported" CHECK ("currency" IN ('PEN', 'USD', 'COP', 'ARS', 'CLP', 'BRL')),
+  ADD CONSTRAINT "ElectronicReceipt_amounts_check" CHECK ("taxableAmount" + "taxAmount" = "totalAmount"),
   ADD CONSTRAINT "ElectronicReceipt_amountsCheck_check" CHECK ("amountsCheck" IS NULL OR "amountsCheck" IN ('matches', 'tax_adjusted', 'total_differs')),
   -- The status is the core's own vocabulary and is constrained; the provider's code and text are opaque data (the code is bounded in length only).
   ADD CONSTRAINT "ElectronicReceipt_taxAuthorityStatus_check" CHECK ("taxAuthorityStatus" IS NULL OR "taxAuthorityStatus" IN ('pending', 'accepted', 'voided')),

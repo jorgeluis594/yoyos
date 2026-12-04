@@ -2,21 +2,21 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { OrderForReceipt, ReceiptLock } from "@core/src/features/orders/domain/order-state-machine";
 import type { OrderId } from "@core/src/features/orders/domain/order";
-import type { BuyerError } from "@core/src/features/invoicing/domain/peru/buyer";
-import type { FiscalProfileView } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
-import type { BuildLinesError } from "@core/src/features/invoicing/domain/peru/igv";
-import type { IssueRefusal } from "@core/src/features/invoicing/domain/peru/issue-rules";
+import type { FiscalProfileView } from "@core/src/features/invoicing/domain/fiscal-profile";
+import { canIssue, type IssueRefusal } from "@core/src/features/invoicing/domain/issue-rules";
+import type { BuildLinesError } from "@core/src/features/invoicing/domain/receipt-lines";
+import type { BuyerError, InvoicingCountryRules } from "@core/src/features/invoicing/domain/receipt-rules";
 import {
-  issue, markUnconfirmed, reject, startReceipt, type Cadence, type DocumentType, type IssuedReceipt, type Receipt, type ReceiptDocument, type ReceiptId,
+  issue, markUnconfirmed, reject, startReceipt, type Cadence, type ReceiptKind, type IssuedReceipt, type Receipt, type ReceiptDocument, type ReceiptId,
 } from "@core/src/features/invoicing/domain/receipt";
 import type { InvoicingLog, SendOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
 import type { ReceiptProvider } from "@core/src/features/invoicing/application/receipt-provider";
-import { previewOf, type ReceiptCountryRules, type ReceiptPreview } from "@core/src/features/invoicing/application/receipt-rules";
+import { previewOf, type ReceiptPreview } from "@core/src/features/invoicing/application/receipt-rules";
 import type { ReceiptStoreOps, ReceiptWithDocument } from "@core/src/features/invoicing/application/receipt-store";
 import { invoicingUnavailable, type InvalidStoredData, type InvoicingUnavailable, type PersistenceUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 import type { XmlTrigger, XmlUnavailable } from "@core/src/features/invoicing/application/store-receipt-xml";
 
-export type IssueReceiptInput = Readonly<{ receiptId: ReceiptId; orderId: OrderId; documentType: DocumentType; buyer: unknown; expectedDigest: string }>;
+export type IssueReceiptInput = Readonly<{ receiptId: ReceiptId; orderId: OrderId; receiptKind: ReceiptKind; buyer: unknown; expectedDigest: string }>;
 
 export type IssueReceiptError = InvoicingUnavailable | PersistenceUnavailable | InvalidStoredData | IssueRefusal | BuildLinesError | BuyerError
   | Readonly<{ code: "ORDER_NOT_FOUND" | "PROFILE_INCOMPLETE" | "RECEIPT_ALREADY_LIVE" | "RECEIPT_ID_CONFLICT" | "TOKEN_REFUSED" | "PROVIDER_UNREACHABLE"; message: string }>
@@ -25,7 +25,7 @@ export type IssueReceiptError = InvoicingUnavailable | PersistenceUnavailable | 
 export type IssueTransaction = <T>(companyId: string, work: () => Promise<Result<T, IssueReceiptError>>, stage: "issue" | "outcome") => Promise<Result<T, IssueReceiptError>>;
 
 export type IssueReceiptDeps = ReceiptStoreOps & Readonly<{
-  countryOf: (country: string) => ReceiptCountryRules | null;
+  countryOf: (country: string) => InvoicingCountryRules | null;
   /** Tx1 (`issue`: lock 2000 ms, statement 3000 ms) and Tx2 (`outcome`: the same plus a 4000 ms transaction timer). A persistence failure is PERSISTENCE_UNAVAILABLE. */
   transaction: IssueTransaction;
   findOrderForReceipt: (orderId: OrderId) => Promise<Result<OrderForReceipt | null, PersistenceUnavailable | InvalidStoredData>>; // FOR UPDATE inside a transaction
@@ -53,8 +53,8 @@ export async function issueReceipt(input: IssueReceiptInput, access: SellerAcces
   if (!rules) return err(invoicingUnavailable());
   const started = deps.clock();
   const elapsed = () => deps.clock().getTime() - started.getTime();
-  // Without I/O: the shape of the buyer. The S/ 700.00 rule needs the order's total and is applied under the order lock.
-  const shape = rules.parseReceiptBuyer(input.documentType, { amount: 0, currency: "PEN" }, input.buyer);
+  // Without I/O: the shape of the buyer. The rule that requires the buyer above a total needs the order's total and is applied under the order lock.
+  const shape = rules.parseReceiptBuyer(input.receiptKind, { amount: 0, currency: rules.currency }, input.buyer);
   if (!shape.success) return shape;
   const profile = await deps.findFiscalProfile(access.companyId);
   if (!profile.success) return profile;
@@ -81,15 +81,15 @@ export async function issueReceipt(input: IssueReceiptInput, access: SellerAcces
     return ok({ receipt: pending, document });
   }
   const answer = stored.data;
-  const base = { companyId: access.companyId, orderId: input.orderId, receiptId: input.receiptId, documentType: input.documentType, series: pending.series, number: pending.number };
+  const base = { companyId: access.companyId, orderId: input.orderId, receiptId: input.receiptId, receiptKind: input.receiptKind, series: pending.series, number: pending.number };
   switch (answer.kind) {
     case "refused":
       if (answer.cause === "token_refused") {
-        deps.log.info({ event: "electronic_receipt_token_refused", companyId: access.companyId, orderId: input.orderId, documentType: input.documentType,
+        deps.log.info({ event: "electronic_receipt_token_refused", companyId: access.companyId, orderId: input.orderId, receiptKind: input.receiptKind,
           numberReturned: answer.numberReturned, probe: outcome.outcome === "token_refused" ? outcome.probe : null }, "electronic_receipt_token_refused");
         return err({ code: "TOKEN_REFUSED", message: "The invoicing provider refused the connection token" });
       }
-      deps.log.warn({ event: "electronic_receipt_not_sent", companyId: access.companyId, orderId: input.orderId, documentType: input.documentType,
+      deps.log.warn({ event: "electronic_receipt_not_sent", companyId: access.companyId, orderId: input.orderId, receiptKind: input.receiptKind,
         stage: outcome.outcome === "not_reached" ? outcome.stage : null, numberReturned: answer.numberReturned }, "electronic_receipt_not_sent");
       return err({ code: "PROVIDER_UNREACHABLE", message: "The invoicing provider could not be reached" });
     case "stored": break;
@@ -122,29 +122,29 @@ async function skipXml(receipt: IssuedReceipt, deps: IssueReceiptDeps): Promise<
 }
 
 /** Tx1: under the order row lock, applies the rules, takes the number, records the pending attempt and freezes the order. */
-async function record(input: IssueReceiptInput, access: SellerAccess, profile: FiscalProfileView, rules: ReceiptCountryRules, deps: IssueReceiptDeps):
+async function record(input: IssueReceiptInput, access: SellerAccess, profile: FiscalProfileView, rules: InvoicingCountryRules, deps: IssueReceiptDeps):
   Promise<Result<ReceiptWithDocument & Readonly<{ receipt: Extract<Receipt, { status: "pending" }> }>, IssueReceiptError>> {
   const found = await deps.findOrderForReceipt(input.orderId);
   if (!found.success) return found;
   const order = found.data;
   if (!order) return err({ code: "ORDER_NOT_FOUND", message: "Order not found" });
-  const allowed = rules.canIssue(order);
+  const allowed = canIssue(order);
   if (!allowed.success) return allowed;
   const now = deps.clock();
-  const previewed = previewOf(order, input.documentType, profile.series[input.documentType].series, now, rules, deps.sha256Hex);
+  const previewed = previewOf(order, input.receiptKind, profile.series[input.receiptKind].series, now, rules, deps.sha256Hex);
   if (!previewed.success) return previewed;
   if (previewed.data.digest !== input.expectedDigest) return err({ code: "ORDER_CHANGED", message: "The order changed after the preview", preview: previewed.data });
-  const buyer = rules.parseReceiptBuyer(input.documentType, order.total, input.buyer);
+  const buyer = rules.parseReceiptBuyer(input.receiptKind, order.total, input.buyer);
   if (!buyer.success) return buyer;
-  const taken = await deps.takeNextNumber(input.documentType);
+  const taken = await deps.takeNextNumber(input.receiptKind);
   if (!taken.success) return taken;
   const { lines, totals } = previewed.data;
   const document: ReceiptDocument = {
-    documentType: input.documentType, series: taken.data.series, number: taken.data.number, issuedOn: previewed.data.issueDate,
+    receiptKind: input.receiptKind, series: taken.data.series, number: taken.data.number, issuedOn: previewed.data.issueDate,
     issuer: { taxId: profile.issuer.taxId as ReceiptDocument["issuer"]["taxId"], legalName: profile.issuer.legalName, establishmentCode: profile.issuer.establishmentCode },
-    buyer: buyer.data, lines, totals, currency: "PEN", payment: "cash",
+    buyer: buyer.data, lines, totals, currency: rules.currency, payment: "cash",
   };
-  const started = startReceipt({ id: input.receiptId, companyId: access.companyId as Receipt["companyId"], orderId: input.orderId, documentType: input.documentType,
+  const started = startReceipt({ id: input.receiptId, companyId: access.companyId as Receipt["companyId"], orderId: input.orderId, receiptKind: input.receiptKind,
     series: taken.data.series, number: taken.data.number, totals }, now, deps.cadence);
   if (started.receipt.status !== "pending") return err(unavailable("A new receipt must start pending"));
   const inserted = await deps.insertPendingReceipt(started.receipt, document);
@@ -173,7 +173,7 @@ async function applyOutcome(pending: Extract<Receipt, { status: "pending" }>, do
   if (outcome.outcome === "token_refused" || outcome.outcome === "not_reached") {
     const removed = await deps.deleteReceipt(pending.id);
     if (!removed.success) return removed;
-    const returned = await deps.returnNumber(document.documentType, document.series, document.number);
+    const returned = await deps.returnNumber(document.receiptKind, document.series, document.number);
     if (!returned.success) return returned;
     const released = await deps.setReceiptLock(pending.orderId, null);
     if (!released.success) return released;
