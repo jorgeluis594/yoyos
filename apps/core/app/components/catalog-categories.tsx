@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Dialog } from "radix-ui";
 import { useTranslation } from "react-i18next";
@@ -22,7 +22,7 @@ export function useCatalogText() {
 /** More categories than this and the panel offers its own search. */
 const panelSearchThreshold = 12;
 
-const chipClass = "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] border border-input px-3 text-sm font-medium outline-offset-2 hover:bg-accent/60 aria-[current=true]:border-transparent aria-[current=true]:bg-accent aria-[current=true]:text-accent-foreground";
+const chipClass = "inline-flex h-8 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-[var(--radius-control)] border border-input px-3 text-sm font-medium outline-offset-2 hover:bg-accent/60 aria-[current=true]:border-transparent aria-[current=true]:bg-accent aria-[current=true]:text-accent-foreground";
 
 type CategoryRowProps = Readonly<{
   categories: readonly CatalogCategory[];
@@ -38,22 +38,29 @@ export function CatalogCategoryRow({ categories, total, activeId, linkFor }: Cat
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const row = useMemo(() => catalogCategoryRow(categories, activeId), [categories, activeId]);
+  const list = useRef<HTMLUListElement>(null);
+  // The row is one line that scrolls within itself: bring the active chip into view without moving the page (scrollIntoView can).
+  useEffect(() => {
+    const element = list.current;
+    const active = element?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (element && active) element.scrollLeft = Math.max(0, active.offsetLeft - 8);
+  }, [activeId, categories]);
   if (categories.length === 0) return null;
-  return <nav data-store-part="catalog-categories" aria-label={text("catalogCategories.rowLabel")}>
-    <ul className="flex flex-wrap items-center gap-2">
+  return <nav data-store-part="catalog-categories" aria-label={text("catalogCategories.rowLabel")} className="min-w-0">
+    <ul ref={list} className="relative flex flex-nowrap items-center gap-2 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <li><Link data-store-part="catalog-chip" to={linkFor(null)} aria-current={activeId === null} aria-label={text("catalogCategories.allLabel", { count: total })} preventScrollReset className={chipClass}>
         {activeId === null && <Check aria-hidden="true" className="size-3.5" />}
         {text("catalogCategories.all")}<span className="text-xs font-normal tabular-nums text-muted-foreground">{total}</span>
       </Link></li>
       {row.visible.map((chip) => <li key={chip.id}>
-        <Link data-store-part="catalog-chip" to={linkFor(chip.id)} aria-current={chip.id === activeId} aria-label={text("catalogCategories.chipLabel", { name: chip.name, count: chip.count })} preventScrollReset className={chipClass}>
+        <Link data-store-part="catalog-chip" to={linkFor(chip.id)} aria-current={chip.id === activeId} aria-label={text("catalogCategories.chipLabel", { name: chip.name, count: chip.count })} title={chip.label === chip.name ? undefined : chip.name} preventScrollReset className={chipClass}>
           {chip.id === activeId && <Check aria-hidden="true" className="size-3.5" />}
           {chip.label}<span className="text-xs font-normal tabular-nums text-muted-foreground">{chip.count}</span>
         </Link>
       </li>)}
       {row.overflow !== null && <li>
         <button type="button" data-store-part="catalog-chip" aria-label={text("catalogCategories.seeAllLabel", { count: row.overflow })} onClick={() => setPanelOpen(true)}
-          className="inline-flex h-8 items-center gap-1 px-2 text-sm font-medium underline-offset-4 outline-offset-2 hover:underline">
+          className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap px-2 text-sm font-medium underline-offset-4 outline-offset-2 hover:underline">
           {text("catalogCategories.seeAll")}<span className="text-xs font-normal tabular-nums text-muted-foreground">{row.overflow}</span>
         </button>
       </li>}
@@ -69,7 +76,7 @@ function CategoriesPanel({ open, onOpenChange, host, categories, total, activeId
   const ordered = useMemo(() => [...categories].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "es", { sensitivity: "base" })), [categories]);
   const wanted = normalizeCategoryName(search);
   const shown = wanted ? ordered.filter(({ name }) => normalizeCategoryName(name).includes(wanted)) : ordered;
-  const rowClass = "flex h-11 w-full items-center justify-between gap-3 rounded-[var(--radius-control)] px-3 text-left text-sm outline-offset-2 hover:bg-accent/60 aria-[current=true]:bg-accent aria-[current=true]:text-accent-foreground";
+  const rowClass = "flex min-h-11 w-full items-start justify-between gap-3 py-3 rounded-[var(--radius-control)] px-3 text-left text-sm outline-offset-2 hover:bg-accent/60 aria-[current=true]:bg-accent aria-[current=true]:text-accent-foreground";
   return <Dialog.Root open={open} onOpenChange={(next) => { onOpenChange(next); if (!next) setSearch(""); }}>
     <Dialog.Portal container={host}>
       <Dialog.Overlay className="fixed inset-0 z-50 bg-foreground/20 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
@@ -83,12 +90,12 @@ function CategoriesPanel({ open, onOpenChange, host, categories, total, activeId
           placeholder={text("catalogCategories.panelSearch")} aria-label={text("catalogCategories.panelSearch")} className="h-9" />}
         <ul className="flex min-h-0 flex-col gap-0.5 overflow-y-auto">
           {!wanted && <li><Link to={linkFor(null)} aria-current={activeId === null} aria-label={text("catalogCategories.allLabel", { count: total })} className={rowClass} onClick={() => onOpenChange(false)}>
-            <span>{text("catalogCategories.all")}</span><span className="flex items-center gap-2 tabular-nums text-muted-foreground">{total}{activeId === null && <Check aria-hidden="true" className="size-4" />}</span>
+            <span>{text("catalogCategories.all")}</span><span className="flex shrink-0 items-center gap-2 tabular-nums text-muted-foreground">{total}{activeId === null && <Check aria-hidden="true" className="size-4" />}</span>
           </Link></li>}
           {shown.map((category) => <li key={category.id}>
             <Link to={linkFor(category.id)} aria-current={category.id === activeId} aria-label={text("catalogCategories.chipLabel", { name: category.name, count: category.count })} className={rowClass} onClick={() => onOpenChange(false)}>
-              <span className="min-w-0 truncate">{category.name}</span>
-              <span className="flex items-center gap-2 tabular-nums text-muted-foreground">{category.count}{category.id === activeId && <Check aria-hidden="true" className="size-4" />}</span>
+              <span className="min-w-0 break-words [overflow-wrap:anywhere]">{category.name}</span>
+              <span className="flex shrink-0 items-center gap-2 tabular-nums text-muted-foreground">{category.count}{category.id === activeId && <Check aria-hidden="true" className="size-4" />}</span>
             </Link>
           </li>)}
           {shown.length === 0 && <li className="px-3 py-4 text-sm text-muted-foreground">{text("catalogCategories.panelNoMatches", { search: search.trim() })}</li>}

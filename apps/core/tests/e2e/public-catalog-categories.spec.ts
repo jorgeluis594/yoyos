@@ -70,3 +70,64 @@ test("a buyer filters by a category, pages inside it, opens a product and return
     await buyer.close();
   }
 });
+
+test("on a phone the category row stays one line, scrolls within itself and shows the active chip, and the panel wraps long names", async ({ page }) => {
+  const companyId = await prepareVerifiedCompany(page, { email: `catalog-categories-phone-${randomUUID()}@example.test`, name: "Seller", companyName: "Tienda móvil", country: "PE" });
+  const longName = "Camisetas de manga larga para niños";
+  const names = ["Polos", "Casacas", "Pantalones", "Zapatillas", "Gorras", "Medias", "Bolsos", longName];
+  const ids: string[] = [];
+  for (const name of names) ids.push(await addCategory(companyId, name));
+  await withTenantIsolation(companyId, async () => {
+    // Category k (1-based) holds 9 - k products: counts 8, 7, … 1, so the long name is the smallest and sits outside the top five.
+    for (let product = 1; product <= 8; product++) {
+      const { productId } = await seedProduct({ name: `Producto ${product}`, variants: [{ salePrice: 45, stock: 5 }] });
+      await prisma.productCategoryAssignment.createMany({ data: ids.slice(0, 9 - product).map((categoryId, position) => ({ productId, categoryId, position })) });
+    }
+  });
+  const storeAddress = await publishCatalog(companyId);
+  const buyer = await page.context().browser()!.newContext({ baseURL, viewport: { width: 375, height: 800 } });
+  const buyerPage = await buyer.newPage();
+  try {
+    await buyerPage.goto(`${storeAddress}?categoria=${ids[7]}`);
+    const row = buyerPage.getByRole("navigation", { name: "Categorías" });
+    const list = row.getByRole("list");
+    await browserExpect(row.getByRole("link", { name: `${longName}, 1 producto` })).toHaveAttribute("aria-current", "true");
+    // The cut chip keeps its full name in a native tooltip.
+    await browserExpect(row.getByRole("link", { name: `${longName}, 1 producto` })).toHaveAttribute("title", longName);
+    const measure = () => buyerPage.evaluate(() => {
+      const element = document.querySelector('[data-store-part="catalog-categories"] ul')!;
+      const box = element.getBoundingClientRect();
+      const items = [...element.querySelectorAll("li")].map((item) => item.getBoundingClientRect());
+      const active = element.querySelector('[aria-current="true"]')!.getBoundingClientRect();
+      return { pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, scrolls: element.scrollWidth > element.clientWidth,
+        tops: new Set(items.map((item) => Math.round(item.top))).size, gaps: items.slice(1).map((item, index) => item.left - items[index]!.right),
+        activeInside: active.left >= box.left - 0.5 && active.right <= box.right + 0.5 };
+    });
+    // The active chip is scrolled into view once React hydrates.
+    await browserExpect(async () => expect((await measure()).activeInside).toBe(true)).toPass({ timeout: 10_000 });
+    const metrics = await measure();
+    expect(metrics.pageOverflow).toBeLessThanOrEqual(0);
+    expect(metrics.scrolls).toBe(true);
+    expect(metrics.tops).toBe(1);
+    expect(metrics.activeInside).toBe(true);
+    for (const gap of metrics.gaps) expect(gap).toBeGreaterThanOrEqual(8);
+    await browserExpect(list).toBeVisible();
+
+    // The panel wraps a long name over several lines and keeps its count on the first one.
+    await buyerPage.goto(storeAddress);
+    await browserExpect(async () => {
+      await row.getByRole("button", { name: "Ver todas las categorías, 8" }).click();
+      await browserExpect(buyerPage.getByRole("dialog")).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10_000 });
+    const panel = await buyerPage.evaluate(() => {
+      const link = [...document.querySelectorAll('[role="dialog"] a')].find((anchor) => anchor.getAttribute("aria-label")?.startsWith("Camisetas"))!;
+      const [name, count] = [...link.querySelectorAll(":scope > span")].map((span) => span.getBoundingClientRect());
+      return { height: link.getBoundingClientRect().height, nameHeight: name!.height, countTop: count!.top, nameTop: name!.top };
+    });
+    // 35 characters do not fit one line in 375 px minus the paddings, so the row grows and the count stays level with the first line.
+    expect(panel.height).toBeGreaterThanOrEqual(44);
+    expect(Math.abs(panel.countTop - panel.nameTop)).toBeLessThanOrEqual(2);
+  } finally {
+    await buyer.close();
+  }
+});

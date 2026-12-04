@@ -221,3 +221,11 @@ test("going back after searching inside a category shows the address's products 
   expect(search.value).toBe("");
   expect(new URL(loader.mock.lastCall![0].request.url).searchParams.get("q")).toBeNull();
 });
+
+test("a cut chip carries its full name in a native tooltip", async () => {
+  const long = "Camisetas de manga larga para niños";
+  await mount("/", [{ path: "/", Component: Catalog, loader: () => categoryPage({ categories: [{ id: "6f0c8f54-2f5b-4b52-9d0c-0a4f2f6f9a13", name: long, count: 3 }, polosCategory] }), ErrorBoundary }]);
+  await shows("Polo básico");
+  expect(container.querySelector(`a[aria-label="${long}, 3 productos"]`)?.getAttribute("title")).toBe(long);
+  expect(container.querySelector('a[aria-label="Polos, 4 productos"]')?.hasAttribute("title")).toBe(false);
+});
