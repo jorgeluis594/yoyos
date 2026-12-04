@@ -1,4 +1,4 @@
-import type { Result } from "@shared/result";
+import type { AppError, Result } from "@shared/result";
 import type { Category, CategoryId, CategoryName, NormalizedCategoryName } from "@core/src/features/products/domain/category";
 import type { ProductAccess } from "@core/src/features/products/application/repository";
 
@@ -9,5 +9,5 @@ export type StoredCategory = Category & Readonly<{ normalizedName: NormalizedCat
 export const stored = (id: string, name: string, normalizedName: string): StoredCategory => ({ id: id as CategoryId, name: name as CategoryName, normalizedName: normalizedName as NormalizedCategoryName });
 
 /** The transaction of the fakes simply runs the work. */
-export const transaction = <T, E>(_companyId: unknown, work: () => Promise<Result<T, E>>) => work();
+export const transaction = <T, E extends AppError>(_companyId: unknown, work: () => Promise<Result<T, E>>) => work();
 

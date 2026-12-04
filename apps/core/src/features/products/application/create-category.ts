@@ -30,7 +30,7 @@ async function run(input: Readonly<{ name: string }>, access: ProductAccess, dep
   const name = parseCategoryName(input.name);
   if (!name.success) return name;
   const normalizedName = normalizeCategoryName(name.data);
-  return deps.transaction(access.companyId, async () => {
+  return deps.transaction<CreateCategoryOutput>(access.companyId, async () => {
     const current = await deps.findByNormalizedName(normalizedName);
     if (!current.success) return current;
     if (current.data) return ok({ kind: "existing" as const, category: current.data });

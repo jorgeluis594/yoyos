@@ -30,7 +30,7 @@ async function run(input: Readonly<{ categoryId: string; name: string }>, access
   if (!name.success) return name;
   const id = input.categoryId as CategoryId;
   const normalizedName = normalizeCategoryName(name.data);
-  return deps.transaction(access.companyId, async () => {
+  return deps.transaction<Category>(access.companyId, async () => {
     const other = await deps.findOtherByNormalizedName(normalizedName, id);
     if (!other.success) return other;
     if (other.data) return err<CategoryNameTaken>({ code: "CATEGORY_NAME_TAKEN", message: "Category name is already used", name: other.data.name });
