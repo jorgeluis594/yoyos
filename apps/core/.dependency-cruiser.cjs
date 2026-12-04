@@ -36,10 +36,31 @@ module.exports = {
       to: { path: "^src/features/[^/]+/presentation/" },
     },
     {
-      name: "inner-layer-imports-package",
-      comment: "Domain and application must not import frameworks, database clients or SDKs; Zod is allowed.",
+      name: "inner-layer-imports-country-module",
+      comment: "Domain and application are country-agnostic: they declare the interface a country module implements.",
       severity: "error",
       from: { path: "^src/features/[^/]+/(domain|application)/", pathNot: TEST_FILE },
+      to: { path: "(^|/)countries/" },
+    },
+    {
+      name: "country-module-imported-outside-selection",
+      comment: "A country folder is reached only through countries/index.ts, the one place that selects the country.",
+      severity: "error",
+      from: { pathNot: ["(^|/)countries/", TEST_FILE] },
+      to: { path: "(^|/)countries/[^/]+/" },
+    },
+    {
+      name: "country-module-imports-adapter",
+      comment: "A country module is pure: it implements domain and application contracts and imports no adapters or presentation.",
+      severity: "error",
+      from: { path: "^src/features/[^/]+/countries/", pathNot: TEST_FILE },
+      to: { path: "^src/features/[^/]+/(infrastructure|presentation)/" },
+    },
+    {
+      name: "inner-layer-imports-package",
+      comment: "Domain, application and country modules must not import frameworks, database clients or SDKs; Zod is allowed.",
+      severity: "error",
+      from: { path: "^src/features/[^/]+/(domain|application|countries)/", pathNot: TEST_FILE },
       to: {
         dependencyTypes: ["npm", "npm-dev", "npm-optional", "npm-peer", "npm-no-pkg", "npm-unknown"],
         pathNot: "(^|/)node_modules/zod/",
