@@ -98,6 +98,7 @@ if [ "$core" = 1 ]; then
   step "core: lint (${#core_lint[@]} files)" apps/core lint "${core_lint[@]}"
   step "core: typecheck" apps/core pnpm typecheck
   step "core: dependency rules (${#core_deps[@]} files)" apps/core deps "${core_deps[@]}"
+  step "core: country-agnostic domain and application" . scripts/check-country-agnostic.sh
   step "core: unused files and dependencies" apps/core pnpm knip --no-progress
   step "core: unit tests" apps/core sh scripts/run-tests.sh unit --changed "$base" --maxWorkers="${CI_MAX_WORKERS:-50%}"
   if [ "$fast" = 1 ]; then

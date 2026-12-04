@@ -19,7 +19,7 @@ describe("receipt card projection", () => {
     expect(toReceiptCardJson({ kind: "attempt", receipt: row({ buyer, status: "rejected", issuedAt: null, taxAuthority: null, rejection: { reason: "provider_rejected", providerMessage: null } }), blocking: null }))
       .toMatchObject({ canIssueAgain: true, receipt: { buyer, rejection: { providerMessage: null } } });
   });
-  test("an unconfirmed receipt whose checks ended says so, and a the tax authority line with no next check is stopped", () => {
+  test("an unconfirmed receipt whose checks ended says so, and a tax authority line with no next check is stopped", () => {
     expect(toReceiptCardJson({ kind: "attempt", receipt: row({ status: "unconfirmed", issuedAt: null, taxAuthority: null, nextCheckAt: null }), blocking: null })).toMatchObject({ receipt: { checksStopped: true } });
     expect(toReceiptCardJson({ kind: "attempt", receipt: row({ nextCheckAt: null }), blocking: null })).toMatchObject({ receipt: { taxAuthority: { kind: "stopped" } } });
   });

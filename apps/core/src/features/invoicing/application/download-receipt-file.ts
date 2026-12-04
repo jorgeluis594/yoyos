@@ -22,7 +22,7 @@ export type DownloadReceiptFileDeps = Readonly<{
   findReceipt: (receiptId: ReceiptId) => Promise<Result<ReceiptWithDocument | null, PersistenceUnavailable | InvalidStoredData>>;
   findReceiptXml: (receiptId: ReceiptId) => Promise<Result<string | null, PersistenceUnavailable>>;
   storeReceiptXml: (receipt: IssuedReceipt, trigger: XmlTrigger, signal: AbortSignal) => Promise<Result<IssuedReceipt, XmlUnavailable>>;
-  /** Streams a stored the provider link: the first byte within `firstByteMs`, then no pause longer than `idleMs`. */
+  /** Streams a stored provider link: the first byte within `firstByteMs`, then no pause longer than `idleMs`. */
   fetchProviderFile: ReceiptProvider["openFile"];
   signalAfter: (ms: number) => AbortSignal;
   limits: Readonly<{ xmlFetchTimeoutMs: number; pdfFirstByteTimeoutMs: number; pdfIdleTimeoutMs: number }>;

@@ -138,7 +138,7 @@ test.each([
   expect(refused.constraint).toMatch(constraint instanceof RegExp ? constraint : new RegExp(`^${constraint}$`));
 });
 
-test("the fiscal profile and its series keep the tax authority formats and a series only a general bound", async () => {
+test("the fiscal profile and its series keep the tax authority formats, and a series only a general bound", async () => {
   const profile = { taxId: "20123456789", legalName: "Kira SAC", address: "Av. Lima 123", districtCode: "150101", establishmentCode: "0000" };
   const insertProfile = (overrides: Record<string, unknown> = {}) => {
     const row = { ...profile, providerToken: Buffer.from([1]), updatedAt: new Date(), updatedBy: "user-1", ...overrides };

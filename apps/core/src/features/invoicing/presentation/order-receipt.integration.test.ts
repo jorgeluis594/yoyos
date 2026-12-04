@@ -148,7 +148,7 @@ test("a refused token keeps no attempt and the next issue uses B001-124", async 
   expect((await issue(company, orderId)).body).toMatchObject({ receipt: { number: 124, status: "issued" } });
 });
 
-test("a the provider answer lost at the deadline leaves B001-125 unconfirmed, the order locked and a second issue refused", async () => {
+test("a provider answer lost at the deadline leaves B001-125 unconfirmed, the order locked and a second issue refused", async () => {
   const company = await newCompany();
   await newOrder(company);
   const first = await newOrder(company);

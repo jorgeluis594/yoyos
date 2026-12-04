@@ -75,7 +75,7 @@ export async function issueReceipt(input: IssueReceiptInput, access: SellerAcces
   const stored = await deps.transaction(access.companyId, () => applyOutcome(pending, document, outcome, deps), "outcome");
   if (!stored.success) {
     if (stored.error.code !== "PERSISTENCE_UNAVAILABLE") return stored;
-    // the provider's answer is lost, but the series and number are not: the recovery check finds the attempt through its `nextCheckAt`.
+    // The provider's answer is lost, but the series and number are not: the recovery check finds the attempt through its `nextCheckAt`.
     deps.log.error({ event: "electronic_receipt_result_not_saved", companyId: access.companyId, orderId: input.orderId, receiptId: input.receiptId, outcome: outcome.outcome,
       errorCode: stored.error.code }, "electronic_receipt_result_not_saved");
     return ok({ receipt: pending, document });

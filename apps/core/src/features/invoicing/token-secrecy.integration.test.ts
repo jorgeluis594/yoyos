@@ -8,7 +8,7 @@ import { startFakeFactpro } from "@core/src/features/invoicing/infrastructure/co
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 
 /**
- * CI guard of product criterion 27: no API response and no log line of the invoicing routes contains the the provider token.
+ * CI guard of product criterion 27: no API response and no log line of the invoicing routes contains the provider token.
  * The logger is spied before the routes load, so every call of the process logger is captured with its raw arguments (stricter than the redaction of the real destination).
  */
 const fake = await startFakeFactpro();
@@ -80,7 +80,7 @@ beforeEach(() => { fake.reset(); fake.script.token = sentinel; responses.length 
 afterEach(() => { responses.length = 0; logged.length = 0; });
 afterAll(async () => { vi.restoreAllMocks(); await cleanupCompanies(); await admin.end(); await fake.close(); });
 
-test("no response or log line of the invoicing routes contains the the provider token", async () => {
+test("no response or log line of the invoicing routes contains the provider token", async () => {
   // The detector sees a leak: a logged sentinel and a returned base64 sentinel are both found.
   log.info({ leaked: sentinel }); seen(Buffer.from(sentinel).toString("base64"));
   expect(everything()).toContain(sentinel);
@@ -182,7 +182,7 @@ test("no response or log line of the invoicing routes contains the the provider 
   expect(output).not.toMatch(/authorization/i);
 });
 
-test("the the provider gateway never passes the payload or the response body to the logger", async () => {
+test("the provider gateway never passes the payload or the response body to the logger", async () => {
   const company = await newCompany();
   const marker = "MENSAJE-FACTPRO-MARCADOR";
   const buyer = { documentType: "national_id", documentNumber: "45678912", name: "Rosa Quispe Marcador" };

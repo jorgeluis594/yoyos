@@ -33,6 +33,7 @@ jobs:
         working-directory: apps/core
       - run: pnpm deps:check
         working-directory: apps/core
+      - run: scripts/check-country-agnostic.sh
       - run: pnpm knip
         working-directory: apps/core
       - run: pnpm test:unit

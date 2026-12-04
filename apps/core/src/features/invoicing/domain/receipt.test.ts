@@ -49,13 +49,13 @@ describe("receipt state machine", () => {
     expect(next.receipt).not.toHaveProperty("issuedAt");
     expect(next.lock).toBeNull();
   });
-  test("a receipt voided in the provider stays issued and stops its the tax authority checks", () => {
+  test("a receipt voided in the provider stays issued and stops its tax authority checks", () => {
     const voided: TaxAuthorityAnswer = { kind: "voided", code: "11", description: "ANULADO" };
     const next = ok(applyTaxAuthorityAnswer(recordXmlStoredOk(issued()), voided, at(2 * hour))).receipt as IssuedReceipt;
     expect(next).toMatchObject({ status: "issued", taxAuthority: voided, nextCheckAt: null });
     expect(lockFor(next)).toEqual({ status: "issued" });
   });
-  test("the tax authority rejects only an issued receipt whose the tax authority answer is pending", () => {
+  test("the tax authority rejects only an issued receipt whose tax authority answer is pending", () => {
     for (const taxAuthority of [accepted, { kind: "voided", code: "11", description: "ANULADO" } as TaxAuthorityAnswer]) {
       const settled = ok(applyTaxAuthorityAnswer(issued(), taxAuthority, at(20 * minute))).receipt;
       expect(reject(settled, { reason: "tax_authority_rejected", providerMessage: "x" }, at(30 * minute))).toMatchObject({ success: false });
@@ -87,7 +87,7 @@ describe("receipt state machine", () => {
   test("an answer with another number stops the checks at once", () => {
     expect(ok(markUnconfirmed(pending(), at(30_000), { numberMismatch: true })).receipt.nextCheckAt).toBeNull();
   });
-  test("schedules the first the tax authority check 10 minutes after the issue, then hourly for 3 days", () => {
+  test("schedules the first tax authority check 10 minutes after the issue, then hourly for 3 days", () => {
     const rec = recordXmlStoredOk(issued());
     expect(rec.nextCheckAt).toEqual(at(5000 + 10 * minute));
     expect(nextCheckAt(rec, at(5000 + 10 * minute))).toEqual(at(5000 + 70 * minute));
