@@ -48,7 +48,7 @@ test("issues a boleta for a paid order of S/ 89.00, stores its XML and the order
   expect(response.status).toBe(200);
   expect(body).toMatchObject({ kind: "attempt", receipt: { status: "issued", series: "B001", number: 124, totals: { taxable: 75.42, igv: 13.58, total: 89 }, taxAuthority: { kind: "pending" } } });
   const stored = await row(receiptId);
-  expect(stored).toMatchObject({ status: "issued", series: "B001", amountsCheck: "matches", taxAuthorityCode: "01" });
+  expect(stored).toMatchObject({ status: "issued", series: "B001", amountsCheck: "matches", taxAuthorityStatus: "pending", taxAuthorityCode: "01" });
   expect(Number(stored.number)).toBe(124);
   expect([Number(stored.taxableAmount), Number(stored.igvAmount), Number(stored.totalAmount)]).toEqual([75.42, 13.58, 89]);
   expect(stored.provider).toMatchObject({ hash: "hash-B001-124", qr: "qr-B001-124", files: { pdf: expect.stringContaining("B001-124.pdf") } });
