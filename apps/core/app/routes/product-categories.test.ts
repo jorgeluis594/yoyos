@@ -51,3 +51,11 @@ test("the list reloads after a missing category and an answer in doubt, not afte
   expect(result("CATEGORY_NAME_TAKEN", false)).toBe(false);
   expect(shouldRevalidate({ actionResult: { ok: true, intent: "delete" }, defaultShouldRevalidate: true })).toBe(true);
 });
+
+test("the form's category search gets a failed flag instead of an error, and the screen still gets the error", async () => {
+  vi.spyOn(productCategories, "list").mockResolvedValue({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE", message: "x" } });
+  const { loader } = await import("@core/app/routes/product-categories");
+  const call = (url: string) => loader({ request: new Request(url) } as never);
+  expect(await call("http://localhost/es-PE/products/categories?form=1")).toEqual({ categories: [], failed: true });
+  await expect(call("http://localhost/es-PE/products/categories")).rejects.toMatchObject({ status: 503 });
+});

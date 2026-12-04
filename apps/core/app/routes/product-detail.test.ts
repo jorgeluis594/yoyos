@@ -85,7 +85,7 @@ test("a save that left the catalog as it was redirects without the last-visible 
 });
 
 test("the loader exposes the saved and last-visible flags from the query", async () => {
-  vi.spyOn(productEditing, "get").mockResolvedValue({ success: true, data: {} } as never);
+  vi.spyOn(productEditing, "get").mockResolvedValue({ success: true, data: { categories: [] } } as never);
   vi.spyOn(presenter, "toProductDetailResponse").mockReturnValue({ product: { id, name: "Casaca", hidden: true } } as never);
   const load = (query: string) => loader({ context, params: { productId: id }, request: new Request(`http://localhost/es-PE/products/${id}${query}`) } as unknown as LoaderFunctionArgs);
   expect(await load("?saved=1&catalogEmptied=1")).toMatchObject({ saved: true, catalogEmptied: true });

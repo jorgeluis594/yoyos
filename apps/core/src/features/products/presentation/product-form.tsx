@@ -16,16 +16,24 @@ import type { Edit } from "@shared/product-variants";
 import type { FormErrors, SaveFeedback } from "@core/src/features/products/presentation/messages";
 import type { OptionBuffer } from "@core/src/features/products/presentation/option-buffer";
 import { applyOptionBuffer } from "@core/src/features/products/presentation/option-buffer";
-import { draftSnapshot, feedbackTargets, hasOptions, salePriceOf, stockTotal, tableConflicts, tierConflict, tiersAtOrAbove, type FeedbackTargets, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
+import { categoriesToSend, chipsOf, draftSnapshot, feedbackTargets, hasOptions, salePriceOf, stockTotal, tableConflicts, tierConflict, tiersAtOrAbove, type CategoryChip, type FeedbackTargets, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
 import { useDiscardGuard } from "@core/src/features/products/presentation/use-discard-guard";
 import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
 import { salePriceBelowTierText, VolumePricesField } from "@core/src/features/products/presentation/volume-prices-panel";
+import { ProductCategoriesCard, useCategoryFetcher } from "@core/src/features/products/presentation/product-categories-card";
 import { VariantsCard } from "@core/src/features/products/presentation/variants-card";
 
 export type ProductFormValues = Readonly<{ name: string; description: string; sku: string; salePrice: string; purchasePrice: string; initialStock: string }>;
 export const emptyProductFormValues: ProductFormValues = { name: "", description: "", sku: "", salePrice: "", purchasePrice: "", initialStock: "" };
 
-export type ProductFormSubmission = Readonly<{ values: ProductFormValues; photos: PhotosToSave; draft: EditorDraft; hidden: boolean }>;
+/** `categories` is the whole ordered list, present only when it differs from the loaded one (omitted = untouched). */
+export type ProductFormSubmission = Readonly<{ values: ProductFormValues; photos: PhotosToSave; draft: EditorDraft; hidden: boolean; categories?: readonly ({ id: string } | { name: string })[] }>;
+const noCategories: readonly Readonly<{ id: string; name: string }>[] = [];
+
+function ConnectedCategories({ href, chips, onChange, error, disabled }: Readonly<{ href: string; chips: readonly CategoryChip[]; onChange: (chips: readonly CategoryChip[]) => void; error?: string; disabled: boolean }>) {
+  const source = useCategoryFetcher(href);
+  return <ProductCategoriesCard chips={chips} onChange={onChange} source={source} error={error} disabled={disabled} />;
+}
 
 const noFeedback: SaveFeedback = { errors: {}, issues: [] };
 const noTargets: FeedbackTargets = { rows: {}, cells: {}, options: {}, values: {}, blockedValues: new Set() };
@@ -73,14 +81,19 @@ export type ProductFormProps = {
   photos?: readonly SavedPhoto[];
   /** The stored visibility of the product; a new product starts visible. */
   hidden?: boolean;
+  /** The categories the product has, main first. */
+  categories?: readonly Readonly<{ id: string; name: string }>[];
+  /** The Categorías route that lists the seller's categories; without it the form has no categories card. */
+  categoriesHref?: string;
 };
 
-export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending, onSave, onReload, variantHref, values: initialValues = emptyProductFormValues, draft: initialDraft = emptyDraft, originalNames = {}, submitLabel, photos: savedPhotos = noPhotos, hidden: storedHidden = false }: ProductFormProps) {
+export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending, onSave, onReload, variantHref, values: initialValues = emptyProductFormValues, draft: initialDraft = emptyDraft, originalNames = {}, submitLabel, photos: savedPhotos = noPhotos, hidden: storedHidden = false, categories: storedCategories = noCategories, categoriesHref }: ProductFormProps) {
   const { t, i18n } = useTranslation();
   const errors: FormErrors = feedback.errors;
   const [values, setValues] = useState<ProductFormValues>(initialValues);
   const [draft, setDraft] = useState<EditorDraft>(initialDraft);
   const [hidden, setHidden] = useState(storedHidden);
+  const [chips, setChips] = useState<readonly CategoryChip[]>(() => chipsOf(storedCategories));
   const photos = useProductPhotos(savedPhotos);
   const [photosUnusable, setPhotosUnusable] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
@@ -95,13 +108,13 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   const [bulkPriced, setBulkPriced] = useState(false);
   const salePriceField = useRef<HTMLInputElement>(null);
   const submitted = useRef<EditorDraft>(initialDraft);
-  const [opened] = useState(() => draftSnapshot([initialValues, initialDraft, "keep", storedHidden]));
+  const [opened] = useState(() => draftSnapshot([initialValues, initialDraft, "keep", storedHidden, chipsOf(storedCategories)]));
   // The form submits only through React, so a click before hydration would navigate with a native GET.
   const ready = useClientReady();
   const withOptions = hasOptions(draft);
   const saved = draft.saved;
   const fields: readonly (keyof ProductFormValues)[] = withOptions ? ["name", "description"] : ["name", "description", "sku", "salePrice", "purchasePrice", "initialStock"];
-  const dirty = draftSnapshot([values, draft, "keep", hidden]) !== opened || photos.dirty;
+  const dirty = draftSnapshot([values, draft, "keep", hidden, chips]) !== opened || photos.dirty;
   const guard = useDiscardGuard(dirty);
   // Volume prices live on the only variant: the base of a new product, the single row of a saved one.
   const tiers = withOptions ? noTiers : saved ? draft.rows[0]?.volumePrices ?? noTiers : draft.base.volumePrices;
@@ -148,7 +161,8 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
     setPhotosUnusable(false);
     submitted.current = final;
     guard.allowLeaving();
-    onSave({ values, photos: toSave, draft: final, hidden });
+    const categories = categoriesHref === undefined ? undefined : categoriesToSend(storedCategories, chips);
+    onSave({ values, photos: toSave, draft: final, hidden, ...categories === undefined ? {} : { categories } });
   }
 
   const commitOption = (buffer: OptionBuffer): Edit => applyOptionBuffer(withOptions ? draft : syncValues(draft, values), buffer);
@@ -195,6 +209,7 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
       </div>
       <aside className="grid gap-5 lg:col-start-2 lg:row-start-2">
       <ProductPhotosField photos={photos} error={errors.photos ?? (photosUnusable ? t("productPhotos.unusableField") : undefined)} />
+      {categoriesHref !== undefined && <ConnectedCategories href={categoriesHref} chips={chips} onChange={setChips} error={errors.categories} disabled={pending} />}
       </aside>
     </div>
     {(localMark || markedCells > 0) && <Alert variant="destructive"><AlertDescription>{t("volumePrices.reviewFields", { count: localMark ? 1 : markedCells })}</AlertDescription></Alert>}

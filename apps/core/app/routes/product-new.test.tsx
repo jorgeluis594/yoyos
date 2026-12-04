@@ -37,7 +37,7 @@ const click = (element: Element) => act(() => (element as HTMLElement).click());
 
 test("creating a hidden product opens its page with the switch on and no last-visible notice", async () => {
   const create = vi.spyOn(productEditing, "create").mockResolvedValue({ success: true, data: createdId });
-  vi.spyOn(productEditing, "get").mockResolvedValue({ success: true, data: {} } as never);
+  vi.spyOn(productEditing, "get").mockResolvedValue({ success: true, data: { categories: [] } } as never);
   vi.spyOn(presenter, "toProductDetailResponse").mockReturnValue({ product: {
     id: createdId, name: "Muestra polo", description: null, hidden: true, photos: [], currency: "PEN", structureVersion: 1, updatedAt: "2026-10-31T00:00:00.000Z",
     options: [], variants: [{ id: "00000000-0000-4000-8000-000000000003", combination: [], sku: null, salePrice: { amount: 10, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: "q", status: "active", stock: 0, hasOrders: false }],
