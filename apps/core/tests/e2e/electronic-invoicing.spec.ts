@@ -126,11 +126,11 @@ test("a seller whose RUC already has electronic invoicing at the provider sees a
     await page.getByRole("button", { name: "Guardar", exact: true }).click();
   };
   // The first business with that RUC is set up.
-  await prepareVerifiedCompany(page, { email: `invoicing-${crypto.randomUUID()}@example.test`, name: "Seller", companyName: "First", country: "PE" });
+  await prepareVerifiedCompany(page, { email: `invoicing-${crypto.randomUUID()}@example.test`, name: "Seller", companyName: "Invoicing RUC owner", country: "PE" });
   await fillAndSave();
   await browserExpect(page.getByText("Listo para emitir boletas y facturas.")).toBeVisible();
   // Another business with the same RUC is not linked to it.
-  await prepareVerifiedCompany(page, { email: `invoicing-${crypto.randomUUID()}@example.test`, name: "Seller", companyName: "Second", country: "PE" });
+  await prepareVerifiedCompany(page, { email: `invoicing-${crypto.randomUUID()}@example.test`, name: "Seller", companyName: "Invoicing RUC duplicate", country: "PE" });
   await fillAndSave();
   await browserExpect(page.getByText("Este RUC ya tiene facturación electrónica con otro sistema. Escríbenos para revisarlo.")).toBeVisible();
   expect(await page.content()).not.toMatch(/factpro/i);
