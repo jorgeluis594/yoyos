@@ -841,3 +841,48 @@ test("a restock that reaches an order whose other variant row is held by another
   expect(await s.deducted(id)).toBe(true);
   expect([await s.stock(0), await s.stock(1)]).toEqual([1, 4]);
 });
+
+const restore = (s: Shop, orderId: string) => restoreCancelledStock.handler({ orderId, companyId: s.companyId } as never, {} as never, {} as never);
+
+test("cancelling an order that never deducted stock restores nothing and publishes no restock", async () => {
+  const s = await shop([3]);
+  const waitingOrder = await s.create([[0, 5]]);
+  await s.pay(waitingOrder, 50);
+  const unpaid = await s.create([[0, 2]]);
+  expect(await s.run(() => orders.cancel(unpaid, s.context))).toMatchObject({ success: true });
+  expect(await restore(s, unpaid)).toMatchObject({ success: true });
+  expect(await s.stock()).toBe(3);
+  expect(await s.deducted(waitingOrder)).toBe(false);
+});
+
+test("restoring a cancelled order gives back exactly the deducted units once, even if the event is delivered twice", async () => {
+  const s = await shop([5, 5]);
+  const id = await s.create([[0, 2], [1, 3]]);
+  await s.pay(id, 50);
+  expect([await s.stock(0), await s.stock(1)]).toEqual([3, 2]);
+  await s.cancelAndRestore(id);
+  expect([await s.stock(0), await s.stock(1)]).toEqual([5, 5]);
+  expect(await restore(s, id)).toMatchObject({ success: true });
+  expect([await s.stock(0), await s.stock(1)]).toEqual([5, 5]);
+});
+
+test("restoring an order that is not cancelled or does not exist fails permanently and changes no stock", async () => {
+  const s = await shop([5]);
+  const id = await s.create([[0, 2]]);
+  await s.pay(id, 20);
+  expect(await restore(s, id)).toMatchObject({ success: false, error: { code: "INVALID_ORDER", message: "Cancelled order is not available", retryable: false } });
+  expect(await restore(s, randomUUID())).toMatchObject({ success: false, error: { code: "INVALID_ORDER", retryable: false } });
+  expect(await s.stock()).toBe(3);
+});
+
+test("a restoration serves the waiting order the returned units cover in the same transaction", async () => {
+  const s = await shop([2]);
+  const first = await s.create([[0, 2]], new Date("2026-10-01"));
+  const waiter = await s.create([[0, 2]], new Date("2026-10-02"));
+  await s.pay(first, 20);
+  await s.pay(waiter, 20);
+  expect(await s.deducted(waiter)).toBe(false);
+  await s.cancelAndRestore(first);
+  expect(await s.deducted(waiter)).toBe(true);
+  expect(await s.stock()).toBe(0);
+});
