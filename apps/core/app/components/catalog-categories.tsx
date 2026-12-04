@@ -22,7 +22,8 @@ export function useCatalogText() {
 /** More categories than this and the panel offers its own search. */
 const panelSearchThreshold = 12;
 
-const chipClass = "inline-flex h-8 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-[var(--radius-control)] border border-input px-3 text-sm font-medium outline-offset-2 not-aria-[current=true]:hover:bg-accent/60 aria-[current=true]:border-transparent aria-[current=true]:bg-[var(--accent-strong,var(--primary))] aria-[current=true]:text-[var(--input-surface,var(--primary-foreground))]";
+// The chip keeps the 6 px control radius in every theme: `--radius-control` follows the theme and can become a pill.
+const chipClass = "inline-flex h-8 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-[6px] border border-input px-3 text-sm font-medium outline-offset-2 not-aria-[current=true]:hover:bg-accent/60 aria-[current=true]:border-transparent aria-[current=true]:bg-[var(--accent-strong,var(--primary))] aria-[current=true]:text-[var(--input-surface,var(--primary-foreground))]";
 
 type CategoryRowProps = Readonly<{
   categories: readonly CatalogCategory[];

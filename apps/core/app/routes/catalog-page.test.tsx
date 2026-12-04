@@ -155,6 +155,17 @@ test("catalog category texts render in Spanish when the request language is pt-B
   expect(row.querySelector('a[aria-label="Polos, 4 productos"]')?.getAttribute("href")).toBe(`/?categoria=${polosCategory.id}`);
 });
 
+test("the category chips keep a 6 px radius whatever the theme sets for controls", async () => {
+  await mount("/", [{ path: "/", Component: Catalog, loader: () => categoryPage(), ErrorBoundary }]);
+  await shows("Polo básico");
+  const chips = [...container.querySelectorAll('[data-store-part="catalog-chip"]')];
+  expect(chips.length).toBeGreaterThan(1);
+  for (const chip of chips) {
+    expect(chip.className).toContain("rounded-[6px]");
+    expect(chip.className).not.toContain("--radius-control");
+  }
+});
+
 test("the «Todos» chip's accessible name includes its count", async () => {
   await mount("/", [{ path: "/", Component: Catalog, loader: () => categoryPage(), ErrorBoundary }]);
   await shows("Polo básico");
