@@ -44,7 +44,7 @@ const keyOf = (request: { body: unknown }) => { const { serie, numero } = reques
 /** Puts an issued receipt back in the state a crash after Factpro's answer leaves: `unconfirmed` and due, with no provider record and no XML. */
 async function makeUnconfirmed(id: string, orderId: string, status: "unconfirmed" | "pending" = "unconfirmed") {
   await admin.query(`DELETE FROM "ElectronicReceiptXml" WHERE "receiptId" = $1`, [id]);
-  await admin.query(`UPDATE "ElectronicReceipt" SET status = $2, "issuedAt" = NULL, provider = NULL, "sunatCode" = NULL, "sunatDescription" = NULL, "xmlStoredAt" = NULL, "amountsCheck" = NULL,
+  await admin.query(`UPDATE "ElectronicReceipt" SET status = $2, "issuedAt" = NULL, provider = NULL, "taxAuthorityCode" = NULL, "taxAuthorityDescription" = NULL, "xmlStoredAt" = NULL, "amountsCheck" = NULL,
     "unconfirmedAt" = ${status === "unconfirmed" ? `now() - interval '10 minutes'` : "NULL"}, "requestedAt" = now() - interval '${status === "pending" ? "61 seconds" : "20 minutes"}', "nextCheckAt" = now() - interval '1 second' WHERE id = $1`, [id, status]);
   await admin.query(`UPDATE "Order" SET "receiptLock" = $2 WHERE id = $1`, [orderId, { receiptId: id, status: "in_doubt" }]);
 }
@@ -121,7 +121,7 @@ test("an issued factura that SUNAT rejects in a later check releases the order",
   await admin.query(`UPDATE "ElectronicReceipt" SET "nextCheckAt" = now() - interval '1 second' WHERE id = $1`, [id]);
   fake.script.consulta = () => ({ kind: "success", tipoEstado: "09", descripcionEstado: "RECHAZADO" });
   await run();
-  expect(await row(id)).toMatchObject({ status: "rejected", rejectionReason: "sunat_rejected", nextCheckAt: null });
+  expect(await row(id)).toMatchObject({ status: "rejected", rejectionReason: "tax_authority_rejected", nextCheckAt: null });
   expect(await orderLock(orderId)).toBeNull();
 });
 

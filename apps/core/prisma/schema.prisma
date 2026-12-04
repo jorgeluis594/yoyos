@@ -1156,8 +1156,9 @@ model ElectronicReceipt {
   amountsCheck String?
   document Json
   provider Json?
-  sunatCode String?
-  sunatDescription String?
+  taxAuthorityStatus String?
+  taxAuthorityCode String?
+  taxAuthorityDescription String?
   rejectionReason String?
   providerMessage String?
   nextCheckAt DateTime? @db.Timestamptz(3)

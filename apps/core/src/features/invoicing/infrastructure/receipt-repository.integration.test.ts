@@ -28,7 +28,7 @@ const pending = (company: Company, orderId: string, number: number, id: string =
 const insert = (company: Company, receipt: PendingReceipt) => asSeller(company, () => withinTransaction(() => receiptRepository.insertPendingReceipt(receipt, document(receipt.series, receipt.number))));
 /** The pending receipt after Factpro answered a success. */
 function issuedOf(base: PendingReceipt): IssuedReceipt {
-  const moved = issue(base, { provider, sunat: { kind: "pending", code: "01", description: "R" } }, new Date());
+  const moved = issue(base, { provider, taxAuthority: { kind: "pending", code: "01", description: "R" } }, new Date());
   if (!moved.success || moved.data.receipt.status !== "issued") throw new Error("transition");
   return moved.data.receipt;
 }
@@ -179,7 +179,7 @@ test("an XML stored on an unmoved receipt writes its schedule", async () => {
 
 test("an XML stored after a concurrent SUNAT rejection keeps the receipt rejected with no next check", async () => {
   const { company, base, save } = await issuedWithXmlSave();
-  await admin.query(`UPDATE "ElectronicReceipt" SET status = 'rejected', "rejectedAt" = now(), "rejectionReason" = 'sunat_rejected', "nextCheckAt" = NULL WHERE id = $1`, [base.id]);
+  await admin.query(`UPDATE "ElectronicReceipt" SET status = 'rejected', "rejectedAt" = now(), "rejectionReason" = 'tax_authority_rejected', "nextCheckAt" = NULL WHERE id = $1`, [base.id]);
   expect(await save()).toEqual({ success: true, data: null });
   const row = await stored(base.id);
   expect([row.status, row.nextCheckAt, row.amountsCheck]).toEqual(["rejected", null, "matches"]);
@@ -190,7 +190,7 @@ test("an XML stored after a concurrent SUNAT rejection keeps the receipt rejecte
 test("an XML stored after a concurrent SUNAT acceptance keeps the check's nextCheckAt", async () => {
   const { base, save } = await issuedWithXmlSave();
   const checkNext = new Date("2026-12-05T10:00:00Z");
-  await admin.query(`UPDATE "ElectronicReceipt" SET "sunatCode" = '05', "sunatDescription" = 'ACEPTADO', "nextCheckAt" = $2 WHERE id = $1`, [base.id, checkNext]);
+  await admin.query(`UPDATE "ElectronicReceipt" SET "taxAuthorityCode" = '05', "taxAuthorityDescription" = 'ACEPTADO', "nextCheckAt" = $2 WHERE id = $1`, [base.id, checkNext]);
   await save();
   const row = await stored(base.id);
   expect(new Date(row.nextCheckAt).getTime()).toBe(checkNext.getTime());

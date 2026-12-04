@@ -31,7 +31,7 @@ export async function listCompaniesWithDueChecks(now: Date): Promise<Result<read
 
 /** The receipt's columns without `document`, which a check never needs, and without the lease. */
 const returned = Prisma.sql`id, "companyId", "orderId", "documentType", series, number, status, "requestedAt", "issuedAt", "unconfirmedAt", "rejectedAt", "amountsCheck", "nextCheckAt",
-  "xmlStoredAt", provider, "sunatCode", "sunatDescription", "rejectionReason", "providerMessage", "taxableAmount", "igvAmount", "totalAmount"`;
+  "xmlStoredAt", provider, "taxAuthorityStatus", "taxAuthorityCode", "taxAuthorityDescription", "rejectionReason", "providerMessage", "taxableAmount", "igvAmount", "totalAmount"`;
 
 type ClaimedRow = Parameters<typeof receiptFromRow>[0];
 
