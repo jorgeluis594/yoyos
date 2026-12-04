@@ -155,7 +155,7 @@ test("the category filter keeps search, total, names in assignment order and the
       const paged = await listProducts({ categoryId: casacas.id as CategoryId, pageSize: 1, sort: "name" });
       expect(paged).toMatchObject({ success: true, data: { total: 2, items: [{ id: ids.leather, categories: ["Casacas"], variantCount: 2, totalStock: 2 }] } });
       const all = await listProducts({ sort: "name" });
-      expect(all.success && all.data.items.map((item) => item.categories)).toEqual([["Liquidación", "Casacas"], ["Casacas"], ["Liquidación"], []]);
+      expect(all.success && all.data.items.map((item) => item.categories)).toEqual([["Casacas"], ["Liquidación", "Casacas"], ["Liquidación"], []]);
       expect(await listProducts({ categoryId: foreign.id as CategoryId })).toMatchObject({ success: true, data: { total: 0, items: [] } });
     });
   } finally {

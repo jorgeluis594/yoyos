@@ -195,6 +195,7 @@ test("the API list response is unchanged and still parses with the shared schema
   expect(productListResponseSchema.parse(body).items).toHaveLength(1);
   expect(Object.keys(body.items[0]).sort()).toEqual(["activeVariantCount", "hasDifferentPrices", "hidden", "id", "minSalePrice", "name", "totalStock", "variantCount"].concat(body.items[0].sku === undefined ? [] : ["sku"]).sort());
   expect(body.items[0].id).toBe(seeded.productId);
+  await withTenantIsolation(companyId, async () => { await prisma.productCategory.deleteMany(); });
 });
 
 test("a product of another company answers 404 like a missing one", async () => {
