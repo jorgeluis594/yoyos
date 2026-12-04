@@ -43,6 +43,18 @@ test("the seller creates, renames and deletes a category from Productos › Cate
     await browserExpect(page.getByRole("status")).toHaveText("Categoría renombrada.");
     await browserExpect(rows.filter({ hasText: "CASACAS" })).toBeVisible();
 
+    // Offline, the create is not sent: the dialog stays with its text and Reintentar; back online it goes through.
+    await page.getByRole("button", { name: "Nueva categoría" }).click();
+    await page.getByLabel("Nombre").fill("Gorras");
+    await page.context().setOffline(true);
+    await page.getByRole("button", { name: "Guardar" }).click();
+    await browserExpect(page.getByRole("alert")).toHaveText("No pudimos guardar el cambio. Revisa tu conexión.");
+    await browserExpect(page.getByLabel("Nombre")).toHaveValue("Gorras");
+    await page.context().setOffline(false);
+    await page.getByRole("button", { name: "Reintentar" }).click();
+    await browserExpect(page.getByRole("status")).toHaveText("Categoría creada.");
+    await browserExpect(rows.filter({ hasText: "Gorras" })).toBeVisible();
+
     // Deleting a category in use removes it from its products and keeps the products.
     await withTenantIsolation(companyId, async () => {
       const category = await prisma.productCategory.findFirstOrThrow({ where: { name: "Polos" } });
@@ -54,7 +66,7 @@ test("the seller creates, renames and deletes a category from Productos › Cate
     await browserExpect(page.getByText("Se quitará de 1 producto. Los productos no se eliminan.")).toBeVisible();
     await page.getByRole("button", { name: "Eliminar categoría" }).click();
     await browserExpect(page.getByRole("status")).toHaveText("Categoría eliminada.");
-    await browserExpect(rows).toHaveCount(1);
+    await browserExpect(rows).toHaveCount(2);
     await withTenantIsolation(companyId, async () => {
       browserExpect(await prisma.product.count({ where: { id: sold.productId } })).toBe(1);
     });

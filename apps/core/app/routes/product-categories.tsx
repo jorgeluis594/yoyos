@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
-import { data, isRouteErrorResponse, useLoaderData, type ActionFunctionArgs, type ClientActionFunctionArgs } from "react-router";
+import { data, useLoaderData, type ActionFunctionArgs, type ClientActionFunctionArgs } from "react-router";
+import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { ErrorState } from "@core/app/components/ui/error-state";
 import { Button } from "@core/app/components/ui/button";
@@ -57,14 +58,25 @@ export async function action({ request }: ActionFunctionArgs) {
   }
 }
 
-/** Offline before sending is «not sent»; a lost response is «in doubt»: the change may have been applied. Client errors keep their usual handling. */
-export async function clientAction({ serverAction }: ClientActionFunctionArgs): Promise<CategoryActionResult | Awaited<ReturnType<typeof action>>> {
-  if (typeof navigator !== "undefined" && navigator.onLine === false) return { ok: false, code: "NOT_SENT" };
+// A request that never reached the server is «not sent»; a gateway failure after it left is «in doubt». Redirects and client errors keep their usual handling.
+// The lost answers carry `lostResponseStatus` so the offline one does not revalidate the loader (it would fail and replace the dialog with the load error).
+export async function clientAction({ serverAction }: ClientActionFunctionArgs) {
   try { return await serverAction<typeof action>(); }
   catch (cause) {
-    if ((cause instanceof Response && cause.status < 500) || isRouteErrorResponse(cause)) throw cause;
-    return { ok: false, code: "IN_DOUBT" };
+    const lost = lostResponse(cause);
+    if (!lost) throw cause;
+    return reply({ ok: false, code: lost === "offline" ? "NOT_SENT" : "IN_DOUBT" }, lostResponseStatus);
   }
+}
+
+const reloadsList: readonly string[] = ["CATEGORY_NOT_FOUND", "PERSISTENCE_UNAVAILABLE", "IN_DOUBT"];
+
+/** The list reloads after a success, a missing category and an answer in doubt (the screen asks the seller to check it); a rejection or an unsent request leaves it as it is. */
+export function shouldRevalidate({ actionResult, defaultShouldRevalidate }: { actionResult?: unknown; defaultShouldRevalidate: boolean }) {
+  const code = actionResult && typeof actionResult === "object" && "code" in actionResult ? (actionResult as { code: unknown }).code : undefined;
+  if (typeof code === "string" && reloadsList.includes(code)) return true;
+  if (code === "NOT_SENT") return false;
+  return defaultShouldRevalidate;
 }
 
 export default function ProductCategories() {

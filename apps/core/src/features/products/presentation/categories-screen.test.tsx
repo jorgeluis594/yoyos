@@ -3,9 +3,10 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter, data, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
+import { shouldRevalidate } from "@core/app/routes/product-categories";
 import { CategoriesScreen } from "@core/src/features/products/presentation/categories-screen";
 import type { CategoryActionBody, CategoryActionResult } from "@core/src/features/products/presentation/category-schemas";
 import type { CategoryWithCount } from "@core/src/features/products/domain/category";
@@ -110,4 +111,34 @@ test("the pt-BR screen shows the Portuguese texts", async () => {
   expect(text()).toContain("2 produtos");
   await click("Excluir Polos");
   expect(text()).toContain("Será removida de 2 produtos. Os produtos não são excluídos.");
+});
+
+async function openRouted(answer: CategoryActionResult, status: number, loaderCalls: { count: number }, failReload = false) {
+  const i18n = createInstance();
+  await i18n.use(initReactI18next).init({ lng: "es", resources });
+  const router = createMemoryRouter([{ path: "/es-PE/products/categories", element: <CategoriesScreen categories={[row("2", "Casacas", 0)]} />, shouldRevalidate,
+    errorElement: <p>Pantalla de error</p>,
+    loader: () => { loaderCalls.count += 1; if (failReload && loaderCalls.count > 1) throw new Response("down", { status: 503 }); return null; },
+    action: () => data(answer, { status }) }], { initialEntries: ["/es-PE/products/categories"] });
+  await act(async () => { root.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>); });
+}
+
+test("a not-sent answer keeps the dialog and its text without reloading the list, so offline the load error never replaces it", async () => {
+  const loaderCalls = { count: 0 };
+  await openRouted({ ok: false, code: "NOT_SENT" }, 503, loaderCalls, true);
+  await click("Nueva categoría"); await type("Polos"); await click("Guardar");
+  expect(loaderCalls.count).toBe(1);
+  expect(text()).not.toContain("Pantalla de error");
+  expect(document.querySelector("#category-name-error")?.textContent).toBe("No pudimos guardar el cambio. Revisa tu conexión.");
+  expect(document.querySelector<HTMLInputElement>("#category-name")!.value).toBe("Polos");
+});
+
+test("a missing category and an in-doubt answer reload the list even with an error status", async () => {
+  for (const [answer, status] of [[{ ok: false, code: "CATEGORY_NOT_FOUND" }, 404], [{ ok: false, code: "IN_DOUBT" }, 503], [{ ok: false, code: "PERSISTENCE_UNAVAILABLE" }, 503]] as const) {
+    act(() => root.unmount()); root = createRoot(container);
+    const loaderCalls = { count: 0 };
+    await openRouted(answer, status, loaderCalls);
+    await click("Renombrar Casacas"); await type("Otra"); await click("Guardar");
+    expect(loaderCalls.count, answer.code).toBe(2);
+  }
 });

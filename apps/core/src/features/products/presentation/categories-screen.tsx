@@ -51,7 +51,7 @@ export function CategoriesScreen({ categories }: Readonly<{ categories: readonly
     } else if (result.code === "CATEGORY_NOT_FOUND") setDialog(null);
     else if (fieldMessage(t, result, name)) setFailure(result);
     else {
-      // In doubt: the list reloads after every action; the seller is told to check it.
+      // In doubt: the route reloads the list (shouldRevalidate); the seller is told to check it.
       setDialog(null);
       setNotice({ tone: "warning", text: t("productCategories.inDoubt") });
     }

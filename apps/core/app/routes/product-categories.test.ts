@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import type { ActionFunctionArgs } from "react-router";
-import { action } from "@core/app/routes/product-categories";
+import { action, clientAction, shouldRevalidate } from "@core/app/routes/product-categories";
 import { productCategories } from "@core/src/features/products/product-categories";
 
 afterEach(() => vi.restoreAllMocks());
@@ -28,4 +28,26 @@ test("maps the use case answers to stable codes and statuses", async () => {
   expect(bodyOf(await send({ intent: "rename", categoryId: id, name: "polos" }))).toMatchObject({ data: { ok: false, code: "CATEGORY_NAME_TAKEN", name: "Polos" }, init: { status: 409 } });
   vi.spyOn(productCategories, "delete").mockResolvedValueOnce({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE", message: "x" } });
   expect(bodyOf(await send({ intent: "delete", categoryId: id }))).toMatchObject({ data: { ok: false, code: "PERSISTENCE_UNAVAILABLE" }, init: { status: 503 } });
+});
+
+const serverAction = (outcome: () => unknown) => ({ serverAction: async () => outcome() }) as unknown as Parameters<typeof clientAction>[0];
+
+test("a request that never left is NOT_SENT and a gateway failure is IN_DOUBT, both with the status that keeps the loader from reloading", async () => {
+  const offline = await clientAction(serverAction(() => { throw new TypeError("Failed to fetch"); }));
+  expect(offline).toMatchObject({ data: { ok: false, code: "NOT_SENT" }, init: { status: 503 } });
+  const gateway = await clientAction(serverAction(() => { throw new Response("bad gateway", { status: 502 }); }));
+  expect(gateway).toMatchObject({ data: { ok: false, code: "IN_DOUBT" }, init: { status: 503 } });
+});
+
+test("a client error answer is rethrown", async () => {
+  const notFound = new Response("nope", { status: 404 });
+  await expect(clientAction(serverAction(() => { throw notFound; }))).rejects.toBe(notFound);
+});
+
+test("the list reloads after a missing category and an answer in doubt, not after an unsent request, and follows the default otherwise", () => {
+  const result = (code: string, defaultShouldRevalidate: boolean) => shouldRevalidate({ actionResult: { ok: false, code }, defaultShouldRevalidate });
+  for (const code of ["CATEGORY_NOT_FOUND", "PERSISTENCE_UNAVAILABLE", "IN_DOUBT"]) expect(result(code, false)).toBe(true);
+  expect(result("NOT_SENT", true)).toBe(false);
+  expect(result("CATEGORY_NAME_TAKEN", false)).toBe(false);
+  expect(shouldRevalidate({ actionResult: { ok: true, intent: "delete" }, defaultShouldRevalidate: true })).toBe(true);
 });
