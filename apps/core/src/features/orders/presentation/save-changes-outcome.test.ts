@@ -68,10 +68,6 @@ describe("a refused save_changes", () => {
     expect(saveChangesOutcome(edited(), refuse("ORDER_CANCELLED"), context).notice).toEqual({ kind: "locked", code: "ORDER_CANCELLED" });
   });
 
-  test("maps a save refused with ORDER_HAS_RECEIPT to the locked notice", () => {
-    expect(saveChangesOutcome(edited(), refuse("ORDER_HAS_RECEIPT"), context).notice).toEqual({ kind: "locked", code: "ORDER_HAS_RECEIPT" });
-  });
-
   test("clears the stale rate and asks the place fields to quote again on TOTAL_CHANGED, without clearing the district", () => {
     const home = savedState();
     const state = { ...home, draft: { ...home.draft, delivery: { ...home.draft.delivery, fields: { ...home.draft.delivery.fields, districtCode: "150101" } } } };

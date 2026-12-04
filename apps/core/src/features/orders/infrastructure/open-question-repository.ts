@@ -71,7 +71,7 @@ type OrderRow = Readonly<{ id: string; sellerActedAt: Date | null; open: boolean
 export function findOrderQuestionFacts(orderIds: readonly OrderId[]): Promise<Result<ReadonlyMap<OrderId, OrderQuestionFacts>, Failure>> {
   return read("unable_to_find_order_question_facts", async () => {
     const rows = await prisma.$queryRaw<OrderRow[]>`SELECT o.id, o."sellerActedAt",
-        (o.cancelled = false AND o."completedAt" IS NULL AND o."checkoutConfirmedAt" IS NULL AND o."receiptLock" IS NULL AND o."deliveryStatus" = 'pending' AND o."stockDeducted" = false
+        (o.cancelled = false AND o."completedAt" IS NULL AND o."checkoutConfirmedAt" IS NULL AND o."deliveryStatus" = 'pending' AND o."stockDeducted" = false
           AND NOT EXISTS (SELECT 1 FROM "Payment" p WHERE p."orderId" = o.id AND p."companyId" = o."companyId" AND p.status <> 'voided')) AS open
       FROM "Order" o WHERE o."companyId" = ${getCompanyId()}::uuid AND o.id = ANY(${[...orderIds]}::uuid[])`;
     return ok(new Map(rows.map((row) => [row.id as OrderId, { open: row.open, sellerActedAt: row.sellerActedAt }])));

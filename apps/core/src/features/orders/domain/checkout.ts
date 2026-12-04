@@ -49,7 +49,6 @@ export type CheckoutView = Readonly<{
   total: Money;
   delivery: CheckoutDelivery | null;
   deliveryCharge: Money;
-  deliveryLocked: boolean;
   state: Exclude<CheckoutState, { kind: "not_enabled" }>;
 }>;
 
@@ -92,7 +91,7 @@ export function checkoutView(order: CheckoutOrder): Result<CheckoutView, Checkou
   return ok({ companyName: order.companyName, number: order.number,
     buyer: order.buyer ? { name: order.buyer.name, phone: order.buyer.phone } : null,
     items: order.items.map(({ variantId, productName, variantAttributes, sku, quantity, unitPrice, subtotal }) => ({ variantId, productName, variantAttributes, sku, quantity, unitPrice, subtotal })),
-    itemsTotal: order.itemsTotal, delivery, deliveryCharge: order.deliveryCharge, deliveryLocked: order.receiptLock !== null, total: order.total, state: state.data });
+    itemsTotal: order.itemsTotal, delivery, deliveryCharge: order.deliveryCharge, total: order.total, state: state.data });
 }
 
 export function canAccessBuyerPayment(order: Pick<CheckoutOrder, "checkoutEnabledAt" | "checkoutConfirmedAt" | "cancelled" | "buyer">): Result<null, CheckoutError> {

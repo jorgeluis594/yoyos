@@ -269,19 +269,26 @@ test("refuses a request without parts and a missing or foreign order", async () 
 
 const lock = { receiptId: id(70), status: "issued" } as const;
 
-test("refuses an items edit of an order with a live receipt with ORDER_HAS_RECEIPT", async () => {
+test("saves an items edit of an order with a live receipt and keeps its receipt lock", async () => {
   const stored = withHome({ receiptLock: lock });
   const { deps, writes } = dependencies({ current: stored });
-  expect(await editOrder(request(stored, { items: { lines: deadpoolTwo } }), access, deps)).toMatchObject({ success: false, error: { code: "ORDER_HAS_RECEIPT" } });
-  expect(writes).toEqual([]);
+  expect(await editOrder(request(stored, { items: { lines: deadpoolTwo } }), access, deps)).toMatchObject({ success: true, data: { applied: ["items"], order: { receiptLock: lock } } });
+  expect(writes).toEqual(["items"]);
 });
 
-test("refuses a delivery replacement of an order with a live receipt", async () => {
+test("saves a delivery replacement of an order with a live receipt with a new quote", async () => {
   const stored = withHome({ receiptLock: lock });
   const { deps, writes, resolveRatedDelivery } = dependencies({ current: stored });
-  expect(await editOrder(request(stored, { delivery: { change: replaceEdit() } }), access, deps)).toMatchObject({ success: false, error: { code: "ORDER_HAS_RECEIPT" } });
-  expect(writes).toEqual([]);
-  expect(resolveRatedDelivery).not.toHaveBeenCalled();
+  expect(await editOrder(request(stored, { delivery: { change: replaceEdit() } }), access, deps)).toMatchObject({ success: true, data: { applied: ["delivery"], order: { receiptLock: lock } } });
+  expect(writes).toEqual(["delivery"]);
+  expect(resolveRatedDelivery).toHaveBeenCalledTimes(1);
+});
+
+test("an order issued without a delivery gets one through the web edit", async () => {
+  const stored = order({ receiptLock: lock });
+  const { deps, writes } = dependencies({ current: stored });
+  expect(await editOrder(request(stored, { delivery: { change: replaceEdit() } }), access, deps)).toMatchObject({ success: true, data: { applied: ["delivery"], order: { receiptLock: lock } } });
+  expect(writes).toEqual(["delivery"]);
 });
 
 test("accepts a recipient and address amendment of an order with a live receipt", async () => {
@@ -292,7 +299,7 @@ test("accepts a recipient and address amendment of an order with a live receipt"
   expect(writes).toEqual(["customer", "delivery"]);
 });
 
-test("a replayed items edit of an order with a live receipt succeeds because the applied part is dropped first", async () => {
+test("a replayed items edit of an order with a live receipt writes nothing because the applied part is dropped first", async () => {
   const stored = withHome({ receiptLock: lock });
   const { deps, writes } = dependencies({ current: stored });
   expect(await editOrder(request(stored, { items: { lines: lines(line(3, 1), line(4, 1), line(5, 1)) } }), access, deps)).toMatchObject({ success: true, data: { applied: [] } });

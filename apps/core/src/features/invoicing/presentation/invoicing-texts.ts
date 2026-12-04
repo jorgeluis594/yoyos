@@ -62,22 +62,18 @@ export const invoicingTextsPt = {
 /** The seller texts of the order's boleta or factura: the lock notes on the order's parts. `{{document}}` is «la boleta B001-124» or, when the card could not be read, «boleta o factura». */
 export const receiptLockTextsEs = {
   named: "la {{type}} {{number}}", generic: "boleta o factura", type: { consumer: "boleta", business: "factura" },
-  products: "Este pedido tiene {{document}}; los productos ya no se pueden cambiar.",
-  delivery: "Este pedido tiene {{document}}; la entrega solo admite cambios de destinatario y dirección.",
   cancelIssued: "Este pedido tiene {{document}}. Cancelarlo no la anula: anúlala en Factpro.",
   cancelInDoubt: "Este pedido tiene {{document}} sin confirmar. Cancelarlo no la anula: revísala en Factpro y anúlala si se emitió.",
-  refused: "Este pedido ya tiene boleta o factura; los productos y la entrega ya no se pueden cambiar.",
-  undo: "Este pedido tiene {{document}}; los cambios por mensajes ya no se pueden deshacer.",
+  saveConfirm: { title: "Este pedido ya tiene {{document}}", body: "Si guardas los cambios, {{document}} no cambia.", theType: "la {{type}}", theGeneric: "la boleta o factura",
+    confirm: "Guardar de todos modos", back: "Volver" },
 } as const;
 
 export const receiptLockTextsPt = {
   named: "a {{type}} {{number}}", generic: "boleta ou fatura", type: { consumer: "boleta", business: "fatura" },
-  products: "Este pedido tem {{document}}; os produtos não podem mais ser alterados.",
-  delivery: "Este pedido tem {{document}}; a entrega só admite alterações de destinatário e endereço.",
   cancelIssued: "Este pedido tem {{document}}. Cancelá-lo não a anula: anule-a no Factpro.",
   cancelInDoubt: "Este pedido tem {{document}} sem confirmação. Cancelá-lo não a anula: confira no Factpro e anule se foi emitida.",
-  refused: "Este pedido já tem boleta ou fatura; os produtos e a entrega não podem mais ser alterados.",
-  undo: "Este pedido tem {{document}}; as alterações por mensagens não podem mais ser desfeitas.",
+  saveConfirm: { title: "Este pedido já tem {{document}}", body: "Se você salvar as alterações, {{document}} não muda.", theType: "a {{type}}", theGeneric: "a boleta ou fatura",
+    confirm: "Salvar mesmo assim", back: "Voltar" },
 } as const;
 
 /** The seller texts of the order's «Boleta o factura» card and its issue dialog. `{{type}}` is «boleta» or «factura». */
@@ -97,7 +93,7 @@ export const orderReceiptTextsEs = {
     stopped: "SUNAT: por confirmar. Revísala en Factpro.", voided: "SUNAT: anulada" },
   checkNow: "Comprobar ahora", checking: "Comprobando…", checkFailed: "No pudimos comprobarlo. Inténtalo en unos minutos.",
   unconfirmed: "No sabemos si Factpro la emitió. Lo estamos comprobando; no la emitas en Factpro mientras tanto.",
-  checksStopped: "Ya no lo comprobamos solos. Pulsa Comprobar ahora o revísala en Factpro. Mientras tanto, los productos del pedido siguen bloqueados.",
+  checksStopped: "Ya no lo comprobamos solos. Pulsa Comprobar ahora o revísala en Factpro.",
   cancelledLive: "El pedido se canceló; esta {{type}} sigue vigente. Anúlala en Factpro si corresponde.",
   rejection: { provider_rejected: "Factpro rechazó la {{type}}. Corrige los datos y emítela de nuevo.",
     duplicate_number: "Ese número ya se usó en Factpro. Sube el próximo número en Configurar facturación y emítela de nuevo.",
@@ -143,7 +139,7 @@ export const orderReceiptTextsPt = {
     stopped: "SUNAT: por confirmar. Confira no Factpro.", voided: "SUNAT: anulada" },
   checkNow: "Verificar agora", checking: "Verificando…", checkFailed: "Não foi possível verificar. Tente em alguns minutos.",
   unconfirmed: "Não sabemos se o Factpro a emitiu. Estamos verificando; não a emita no Factpro enquanto isso.",
-  checksStopped: "Não verificamos mais sozinhos. Toque em Verificar agora ou confira no Factpro. Enquanto isso, os produtos do pedido continuam bloqueados.",
+  checksStopped: "Não verificamos mais sozinhos. Toque em Verificar agora ou confira no Factpro.",
   cancelledLive: "O pedido foi cancelado; esta {{type}} continua válida. Anule-a no Factpro se for o caso.",
   rejection: { provider_rejected: "O Factpro rejeitou a {{type}}. Corrija os dados e emita novamente.",
     duplicate_number: "Esse número já foi usado no Factpro. Aumente o próximo número em Configurar faturamento e emita novamente.",

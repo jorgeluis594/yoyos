@@ -122,7 +122,6 @@ export async function confirmCheckoutDelivery(input: ConfirmCheckoutDeliveryInpu
       if (who && orderStateMachine.canSetDelivery(order).success && (order.delivery.recipient.name !== who.name || order.delivery.recipient.phone !== who.phone))
         next = { ...order, delivery: { ...order.delivery, recipient: { ...order.delivery.recipient, name: who.name, phone: who.phone } } as typeof order.delivery };
     } else {
-      if (order.receiptLock !== null) return err({ code: "ORDER_HAS_RECEIPT", message: "Order has a receipt" });
       const allowed = orderStateMachine.canSetDelivery(order);
       if (!allowed.success) return allowed;
       const resolved = await resolveShippingCost(input.delivery.selection, { companyId: access.companyId, author: { kind: "buyer" } },

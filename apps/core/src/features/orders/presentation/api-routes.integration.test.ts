@@ -1566,32 +1566,47 @@ test("a queued sale with the old deferral option is saved as a plain save", asyn
   expect(await created.json()).toMatchObject({ id, paymentStatus: "paid", stockDeducted: false, stockDue: { kind: "waiting", shortItems: [{ available: 3 }] } });
 });
 
-test("PUT delivery on an order with a live receipt amends the recipient, keeps the charge and refuses a priced change with ORDER_HAS_RECEIPT", async () => {
+test("PUT delivery on an order with a live receipt replaces the delivery, an order issued without a delivery gets one, and the receipt stays", async () => {
   const seller = await fixture("PE");
-  const orderId = randomUUID();
   const store = { enabled: true, pickupPoint: { name: "Tienda", address: "Av. Lima 1", instructions: null } };
   expect((await call("/api/delivery-settings", seller.cookie, { expectedVersion: 0, agency: { enabled: false }, home: { enabled: false }, store }, "PUT")).status).toBe(200);
-  expect((await call("/api/orders/pending", seller.cookie, { id: orderId, items: [{ variantId: seller.variantId, quantity: 2 }] })).status).toBe(201);
   const recipient = (name: string) => ({ name, phone: "987", identity: { kind: "absent" } });
   const storeInput = (name: string) => ({ delivery: { method: "store", recipient: recipient(name) }, expectedPrice: { amount: 0, currency: "PEN" } });
-  expect((await call(`/api/orders/${orderId}/delivery`, seller.cookie, storeInput("Ana"), "PUT")).status).toBe(200);
-  await withTenantIsolation(seller.companyId, async () => {
-    await prisma.order.update({ where: { id: orderId }, data: { receiptLock: { receiptId: randomUUID(), status: "issued" } } });
-  });
-  const locked = orderAggregateSchema.parse(await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json());
-  expect(locked.receiptLock).toEqual({ status: "issued" });
+  const issue = async (orderId: string) => {
+    const receiptId = randomUUID();
+    await withTenantIsolation(seller.companyId, async () => {
+      await prisma.electronicReceipt.create({ data: { id: receiptId, orderId, receiptKind: "consumer", series: "B001", number: Math.floor(Math.random() * 1e6) + 1, status: "issued",
+        requestedAt: new Date(), issuedAt: new Date(), taxableAmount: 8.47, taxAmount: 1.53, totalAmount: 10, currency: "PEN", document: {} } });
+      await prisma.order.update({ where: { id: orderId }, data: { receiptLock: { receiptId, status: "issued" } } });
+    });
+    return receiptId;
+  };
+  const aggregate = async (orderId: string) => orderAggregateSchema.parse(await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json());
 
-  const amended = await call(`/api/orders/${orderId}/delivery`, seller.cookie, storeInput("Rosa"), "PUT");
-  expect(amended.status).toBe(200);
-  expect(orderAggregateSchema.parse(await amended.json())).toMatchObject({ delivery: { recipient: { name: "Rosa" } }, deliveryCharge: locked.deliveryCharge, total: locked.total, receiptLock: { status: "issued" } });
+  // Issued without a delivery: the seller can still give it one.
+  const bare = randomUUID();
+  expect((await call("/api/orders/pending", seller.cookie, { id: bare, items: [{ variantId: seller.variantId, quantity: 2 }] })).status).toBe(201);
+  const bareReceipt = await issue(bare);
+  expect((await aggregate(bare)).delivery).toBeNull();
+  const assigned = await call(`/api/orders/${bare}/delivery`, seller.cookie, storeInput("Ana"), "PUT");
+  expect(assigned.status).toBe(200);
+  expect(orderAggregateSchema.parse(await assigned.json())).toMatchObject({ delivery: { method: "store", recipient: { name: "Ana" } }, receiptLock: { status: "issued" } });
 
-  const priced = await call(`/api/orders/${orderId}/delivery`, seller.cookie, { delivery: { method: "home", rateId: randomUUID(), recipient: recipient("Rosa"),
-    destination: { districtCode: "150122", address: "Calle 1", instructions: null } }, expectedPrice: { amount: 5, currency: "PEN" } }, "PUT");
-  expect(priced.status).toBe(409);
-  expect(await priced.json()).toMatchObject({ code: "ORDER_HAS_RECEIPT" });
+  // Issued with a delivery: replacing it is allowed too.
+  const withDelivery = randomUUID();
+  expect((await call("/api/orders/pending", seller.cookie, { id: withDelivery, items: [{ variantId: seller.variantId, quantity: 2 }] })).status).toBe(201);
+  expect((await call(`/api/orders/${withDelivery}/delivery`, seller.cookie, storeInput("Ana"), "PUT")).status).toBe(200);
+  const receiptId = await issue(withDelivery);
+  const replaced = await call(`/api/orders/${withDelivery}/delivery`, seller.cookie, storeInput("Rosa"), "PUT");
+  expect(replaced.status).toBe(200);
+  expect(orderAggregateSchema.parse(await replaced.json())).toMatchObject({ delivery: { recipient: { name: "Rosa" } }, receiptLock: { status: "issued" } });
+  for (const id of [bareReceipt, receiptId]) {
+    const row = await withTenantIsolation(seller.companyId, async () => prisma.electronicReceipt.findUniqueOrThrow({ where: { id } }));
+    expect(row.status).toBe("issued");
+  }
 
-  expect((await call(`/api/orders/${orderId}/cancel`, seller.cookie, undefined, "POST")).status).toBe(200);
-  const cancelled = await withTenantIsolation(seller.companyId, async () => prisma.order.findUniqueOrThrow({ where: { id: orderId } }));
+  expect((await call(`/api/orders/${withDelivery}/cancel`, seller.cookie, undefined, "POST")).status).toBe(200);
+  const cancelled = await withTenantIsolation(seller.companyId, async () => prisma.order.findUniqueOrThrow({ where: { id: withDelivery } }));
   expect(cancelled.cancelled).toBe(true);
   expect(cancelled.receiptLock).toMatchObject({ status: "issued" });
 });

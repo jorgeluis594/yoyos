@@ -23,13 +23,11 @@ type BlockProps = Readonly<{
   rows: readonly MessageRow[]; moreRows: number; moreLoading: boolean; moreFailed: boolean;
   /** Unsaved edits of the order: undo would change the saved order they were made against. */
   blocked: boolean; time: (at: string) => string;
-  /** The order has a live boleta or factura: its text replaces **Deshacer** and any other refusal of an undo. */
-  lockReason?: string | null;
   onUndo: (row: MessageRow) => void; onMore: () => void;
 }>;
 
 /** «Cambios por mensajes»: one row per message that changed the order, newest first, with Deshacer or the reason it cannot be undone. */
-export function MessageChangesBlock({ rows, moreRows, moreLoading, moreFailed, blocked, time, lockReason = null, onUndo, onMore }: BlockProps) {
+export function MessageChangesBlock({ rows, moreRows, moreLoading, moreFailed, blocked, time, onUndo, onMore }: BlockProps) {
   const { t } = useTranslation();
   if (rows.length === 0) return null;
   return <Card role="region" aria-labelledby="message-changes-title">
@@ -40,13 +38,12 @@ export function MessageChangesBlock({ rows, moreRows, moreLoading, moreFailed, b
         const label = `${time(row.at)} · ${summary}`;
         return <li key={row.messageId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
           <p className="min-w-0 flex-1 text-sm">{label}</p>
-          {lockReason && row.undo.kind !== "undone" && <p className="basis-full text-sm text-muted-foreground">{lockReason}</p>}
-          {!lockReason && row.undo.kind === "available" && <>
+          {row.undo.kind === "available" && <>
             <Button type="button" variant="outline" size="sm" className="min-h-control max-md:min-h-touch aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               aria-label={t("orderReview.changes.undoRow", { time: time(row.at), summary })} aria-disabled={blocked || undefined} aria-describedby={blocked ? "message-changes-blocked" : undefined}
               onClick={() => { if (!blocked) onUndo(row); }}>{t("orderReview.changes.undo")}</Button>
           </>}
-          {!lockReason && row.undo.kind === "refused" && <p className="basis-full text-sm text-muted-foreground">{refusalText(row, t)}</p>}
+          {row.undo.kind === "refused" && <p className="basis-full text-sm text-muted-foreground">{refusalText(row, t)}</p>}
           {row.undo.kind === "undone" && <p className="text-sm font-medium text-muted-foreground">{t("orderReview.changes.undone")}</p>}
         </li>;
       })}</ul>

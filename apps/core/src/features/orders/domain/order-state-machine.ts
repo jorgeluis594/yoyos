@@ -86,7 +86,7 @@ export type OrderLifecycle =
   | Readonly<{ status: "cancelled"; completedAt: null }>
   | Readonly<{ status: "completed"; completedAt: Date }>;
 export type OrderDomainError =
-  | Readonly<{ code: "INVALID_ORDER" | "INVALID_PAYMENT" | "CURRENCY_MISMATCH" | "PAYMENT_CONFLICT" | "INVALID_TRANSITION" | "DELIVERY_LOCKED" | "PAYMENT_REQUIRED" | "STOCK_NOT_DEDUCTED" | "ORDER_CANCELLED" | "ORDER_HAS_RECEIPT"; message: string }>
+  | Readonly<{ code: "INVALID_ORDER" | "INVALID_PAYMENT" | "CURRENCY_MISMATCH" | "PAYMENT_CONFLICT" | "INVALID_TRANSITION" | "DELIVERY_LOCKED" | "PAYMENT_REQUIRED" | "STOCK_NOT_DEDUCTED" | "ORDER_CANCELLED"; message: string }>
   /** Money above the pending balance is settled with the buyer outside Yoyos; the client needs the balance to say how much is left. */
   | Readonly<{ code: "PAYMENT_EXCEEDS_BALANCE"; message: string; balanceDue: Money }>;
 export type ResolvedDelivery = Readonly<{ delivery: DeliverySnapshot; cost: Money }>;

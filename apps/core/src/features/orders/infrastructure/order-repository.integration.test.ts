@@ -1740,7 +1740,6 @@ test("findOpenChatOrderCandidate and findOrderQuestionFacts ignore manual orders
     const chat = await chatFixture(f);
     const states: Record<string, (order: ReturnType<typeof chatOrder>) => Promise<unknown>> = {
       cancelled: (order) => prisma.order.update({ where: { id: order.id }, data: { cancelled: true, cancelledAt: new Date() } }),
-      receiptLocked: (order) => prisma.order.update({ where: { id: order.id }, data: { receiptLock: { receiptId: randomUUID(), status: "issued" } } }),
       completed: (order) => prisma.order.update({ where: { id: order.id }, data: { completedAt: new Date() } }),
       checkoutConfirmed: (order) => prisma.order.update({ where: { id: order.id }, data: { checkoutEnabledAt: new Date(), checkoutConfirmedAt: new Date() } }),
       stockDeducted: (order) => prisma.order.update({ where: { id: order.id }, data: { stockDeducted: true, stockDeductedAt: new Date() } }),
@@ -1770,6 +1769,11 @@ test("findOpenChatOrderCandidate and findOrderQuestionFacts ignore manual orders
       expect(await findOpenChatOrderCandidate(chat.chatId)).toEqual(ok(open.id));
       const openFacts = await findOrderQuestionFacts([open.id]);
       expect(openFacts.success && openFacts.data.get(open.id)?.open).toBe(true);
+      // A live receipt does not close an order to chat messages.
+      await prisma.order.update({ where: { id: open.id }, data: { receiptLock: { receiptId: randomUUID(), status: "issued" } } });
+      expect(await findOpenChatOrderCandidate(chat.chatId)).toEqual(ok(open.id));
+      const receiptFacts = await findOrderQuestionFacts([open.id]);
+      expect(receiptFacts.success && receiptFacts.data.get(open.id)?.open).toBe(true);
     });
   } finally { await chatCleanup(f); await f.cleanup(); }
 });

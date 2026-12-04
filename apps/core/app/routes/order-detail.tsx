@@ -27,7 +27,7 @@ import { toReceiptCardJson, type ReceiptCardJson } from "@core/src/features/invo
 import { OrderReceiptCard } from "@core/src/features/invoicing/presentation/order-receipt-card";
 import { webReceiptApi } from "@core/src/features/invoicing/presentation/receipt-client";
 import { receiptLockLabelOf } from "@core/src/features/invoicing/presentation/receipt-lock-label";
-import { receiptLockText } from "@core/src/features/orders/presentation/receipt-lock-text";
+import { receiptCancelText } from "@core/src/features/orders/presentation/receipt-lock-text";
 import { sellerOf } from "@core/app/routes/invoicing-seller";
 import { orderForReceiptOf } from "@core/src/features/orders/domain/order-state-machine";
 import { checkoutLinkOf } from "@core/src/features/orders/application/checkout-url";
@@ -250,7 +250,7 @@ export async function clientAction({ request, params, serverAction }: ClientActi
   return { operation: "cancellation", orderId: id, outcome: { kind: "failed", error: result.error } } satisfies CancellationClientResult;
 }
 
-const revalidatedRefusals = ["DELIVERY_LOCKED", "ORDER_CANCELLED", "ORDER_HAS_RECEIPT", "CUSTOMER_REQUIRED"];
+const revalidatedRefusals = ["DELIVERY_LOCKED", "ORDER_CANCELLED", "CUSTOMER_REQUIRED"];
 
 export function shouldRevalidate({ actionResult, defaultShouldRevalidate }: { actionResult: unknown; defaultShouldRevalidate: boolean }) {
   // The save's own answer is the new state; only the refusals that mean the order moved on reload it.
@@ -489,7 +489,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     void revalidator.revalidate();
   }
 
-  // The lock texts name the live document; an order whose card could not be read still locks, with the generic text.
+  // The cancel note and the save confirmation name the live document; an order whose card could not be read has the generic text.
   const receiptLock = receiptLockLabelOf(order.receiptLock, receiptCard);
   const receiptCardView = <OrderReceiptCard card={receiptCard} api={receiptApi} orderCancelled={order.cancelled} unsavedChanges={unsaved} settingsHref={invoicingSettingsPath}
     money={(amount) => formatCurrency(amount, "PEN", i18n.language)} date={date} onChange={() => void revalidator.revalidate()}
@@ -501,7 +501,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
       <DialogContent>
         <DialogHeader><DialogTitle>{t("orderCancellation.confirm")}</DialogTitle><DialogDescription>{t(order.stockDeducted ? "orderCancellation.effectsWithStock" : "orderCancellation.effects")}</DialogDescription>
-          {order.receiptLock && <p className="text-sm text-muted-foreground">{receiptLockText(t, "cancel", receiptLock)}</p>}</DialogHeader>
+          {order.receiptLock && <p className="text-sm text-muted-foreground">{receiptCancelText(t, receiptLock)}</p>}</DialogHeader>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setCancelOpen(false)}>{t("orderCancellation.keep")}</Button>
           <Form method="post" onSubmit={event => { if (blocked) event.preventDefault(); else setCancelOpen(false); }}>
@@ -533,7 +533,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")}
     saved={{ link, receiptUrls, manualPaymentId, voidResult, actionBusy: blocked && !saving && doubt === null, underHeader, statusCard,
       onPrint: () => setPrintOpen(true), onDiscardChanges: discard, onReload: reload, onSaveCustomerOnly: saveOnlyCustomer,
-      review: { review: loaded.review, onChanged: () => void revalidator.revalidate(), receiptLock }, receiptLock, receiptCard: receiptCard?.kind === "unavailable" ? undefined : receiptCardView }} />;
+      review: { review: loaded.review, onChanged: () => void revalidator.revalidate() }, receiptLock, receiptCard: receiptCard?.kind === "unavailable" ? undefined : receiptCardView }} />;
 }
 
 export function ErrorBoundary({ error }: { error: unknown }) {
