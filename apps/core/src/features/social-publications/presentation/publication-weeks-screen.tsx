@@ -1,4 +1,4 @@
-import { Suspense, use } from "react";
+import { Suspense, use, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
@@ -10,11 +10,28 @@ import { PublicationWeeksChart } from "./publication-weeks-chart";
 import { PublicationWeeksTable } from "./publication-weeks-table";
 import { useWeekSelection } from "./use-week-selection";
 import { formatAvailableFrom } from "./week-labels";
+import { ConnectResultAlert } from "./connect-result-alert";
+import { ConnectButton, SocialConnectionBlock, type DisconnectOutcome } from "./social-connection-block";
+import type { ConnectResultCode, SocialConnectionJson } from "./social-connection-json";
+
+/** What the screen needs to show and drive the store's connection; the route owns the requests. */
+export type ConnectionControls = {
+  state: SocialConnectionJson;
+  /** The return from the network, or the connect action's own failure; shown once and closed with Cerrar. */
+  result: ConnectResultCode | null;
+  onConnect: () => void;
+  connecting: boolean;
+  onDisconnect: () => void;
+  disconnecting: boolean;
+  disconnectOutcome: DisconnectOutcome | null;
+  now?: Date;
+};
 
 export type PublicationWeeksScreenProps = {
   weeks: Promise<PublicationWeeksJson>;
   onRetry: () => void;
   retrying: boolean;
+  connection: ConnectionControls;
 };
 
 type Weeks = Extract<PublicationWeeksJson, { state: "weeks" }>;
@@ -92,19 +109,61 @@ function neverRejecting(weeks: Promise<PublicationWeeksJson>) {
   return promise;
 }
 
-function WeeksContent({ weeks, onRetry, retrying }: PublicationWeeksScreenProps) {
-  const { t, i18n } = useTranslation();
-  const data = use(neverRejecting(weeks));
-  if (data.state === "failed") return <Failed onRetry={onRetry} retrying={retrying} />;
-  if (data.state === "no_publications") return <Message>{t("publicationWeeks.noPublications")}</Message>;
-  if (data.state === "no_messages") return <Message>{t("publicationWeeks.noMessages")}</Message>;
-  if (data.state === "not_enough_weeks") return <Message>{t("publicationWeeks.notEnoughWeeks", { date: formatAvailableFrom(data.availableFrom, i18n.language) })}</Message>;
-  return <WeeksView {...data} />;
+function EmptyState({ connection }: { connection: ConnectionControls }) {
+  const { t } = useTranslation();
+  const state = connection.state;
+  if (state.state === "not_connected") {
+    return (
+      <div className="flex flex-col items-start gap-3">
+        <Message>{t("publicationWeeks.noPublications")}</Message>
+        <ConnectButton label={t("socialConnection.connect")} connecting={connection.connecting} onConnect={connection.onConnect} focusAfterDisconnect />
+        <p className="max-w-reader text-sm text-muted-foreground">{t("socialConnection.empty.privacy")}</p>
+      </div>
+    );
+  }
+  if (state.state === "connected" && state.import.kind === "first_running") return <Message>{t("socialConnection.empty.firstRunning")}</Message>;
+  if (state.state === "connected" && (state.import.kind === "updated" || state.import.kind === "update_failed")) return <Message>{t("socialConnection.empty.noVideos")}</Message>;
+  return <Message>{t("socialConnection.empty.plain")}</Message>;
 }
 
-/** The weekly view: title and subtitle stay in every state; the loader's promise suspends only the body. */
+function WeeksContent({ weeks, onRetry, retrying, connection }: PublicationWeeksScreenProps) {
+  const { t, i18n } = useTranslation();
+  const data = use(neverRejecting(weeks));
+  if (data.state === "no_publications") return <EmptyState connection={connection} />;
+  const notConnectedBlock = connection.state.state === "not_connected" && (
+    <SocialConnectionBlock {...blockProps(connection, onRetry, retrying)} />
+  );
+  return (
+    <>
+      {notConnectedBlock}
+      {data.state === "failed" && <Failed onRetry={onRetry} retrying={retrying} />}
+      {data.state === "no_messages" && <Message>{t("publicationWeeks.noMessages")}</Message>}
+      {data.state === "not_enough_weeks" && <Message>{t("publicationWeeks.notEnoughWeeks", { date: formatAvailableFrom(data.availableFrom, i18n.language) })}</Message>}
+      {data.state === "weeks" && <WeeksView {...data} />}
+    </>
+  );
+}
+
+function blockProps(connection: ConnectionControls, onRetry: () => void, retrying: boolean) {
+  return {
+    connection: connection.state, announce: connection.result === null, connecting: connection.connecting, onConnect: connection.onConnect,
+    disconnecting: connection.disconnecting, disconnectOutcome: connection.disconnectOutcome, onDisconnect: connection.onDisconnect, onRetry, retrying, now: connection.now,
+  };
+}
+
+/** The weekly view: title and subtitle stay in every state; the loader's promise suspends only the body, never the connection block. */
 export function PublicationWeeksScreen(props: PublicationWeeksScreenProps) {
   const { t } = useTranslation();
+  const { connection } = props;
+  const [shown, setShown] = useState<ConnectResultCode | null>(connection.result);
+  // A new result replaces the one on screen (state adjusted while rendering, not in an effect).
+  const [seen, setSeen] = useState(connection.result);
+  if (connection.result !== seen) { setSeen(connection.result); if (connection.result !== null) setShown(connection.result); }
+  const close = () => {
+    setShown(null);
+    document.querySelector<HTMLElement>('[data-slot="social-connection"]')?.focus();
+  };
+  const name = connection.state.state === "connected" ? connection.state.displayName : null;
   return (
     <div className="flex flex-col gap-section">
       <PageHeader>
@@ -113,6 +172,9 @@ export function PublicationWeeksScreen(props: PublicationWeeksScreenProps) {
           <PageHeader.Description>{t("publicationWeeks.subtitle")}</PageHeader.Description>
         </PageHeader.Heading>
       </PageHeader>
+      {shown !== null && <ConnectResultAlert result={shown} displayName={name} onClose={close} />}
+      <div role="status" className="sr-only" data-slot="connection-announcement">{connection.disconnectOutcome === "disconnected" ? t("socialConnection.disconnected") : ""}</div>
+      {connection.state.state !== "not_connected" && <SocialConnectionBlock {...blockProps(connection, props.onRetry, props.retrying)} announce={shown === null} />}
       <Suspense fallback={<WeeksSkeleton />}>
         <WeeksContent {...props} />
       </Suspense>
