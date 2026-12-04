@@ -17,7 +17,7 @@ for (const language of ["es", "pt"] as const) {
     const spec = texts[language];
     let release: (() => void) | null = null;
     try {
-      await page.setViewportSize({ width: 1280, height: 1000 });
+      await page.setViewportSize({ width: 1100, height: 1000 });
       await page.route("**/test-images/*", (route) => route.fulfill({ status: 200, contentType: "image/png", body: png }));
       await page.route("**/api/images", async (route) => {
         if (route.request().method() !== "POST") return route.continue();
@@ -107,7 +107,7 @@ for (const language of ["es", "pt"] as const) {
     const expected = language === "es" ? ["Se eliminará"] : ["Será excluída"];
     const remove = (n: number) => language === "es" ? `Quitar la foto ${n} de 4` : `Remover a foto ${n} de 4`;
     try {
-      await page.setViewportSize({ width: 1280, height: 1000 });
+      await page.setViewportSize({ width: 1100, height: 1000 });
       const ids = new Map<string, string>();
       await mockImages(page, ids);
       const tenantId = await prepareVerifiedCompany(page, { email, name: "Ana Foto", companyName: "Empresa Foto", country: "PE" });

@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import type { ActionFunctionArgs } from "react-router";
-import { action, clientAction, shouldRevalidate } from "@core/app/routes/product-categories";
+import { action, clientAction, clientLoader, shouldRevalidate } from "@core/app/routes/product-categories";
 import { productCategories } from "@core/src/features/products/product-categories";
 
 afterEach(() => vi.restoreAllMocks());
@@ -58,4 +58,27 @@ test("the form's category search gets a failed flag instead of an error, and the
   const call = (url: string) => loader({ request: new Request(url) } as never);
   expect(await call("http://localhost/es-PE/products/categories?form=1")).toEqual({ categories: [], failed: true });
   await expect(call("http://localhost/es-PE/products/categories")).rejects.toMatchObject({ status: 503 });
+});
+
+const formRequest = (search: string) => new Request(`http://localhost/es-PE/products/categories${search}`);
+const loadClient = (search: string, serverLoader: () => Promise<unknown>) => clientLoader({ request: formRequest(search), serverLoader } as never);
+
+test("the form's category load that never reaches the server or gets a gateway error answers failed instead of an error", async () => {
+  const failed = { categories: [], failed: true };
+  expect(await loadClient("?form=1", () => Promise.reject(new TypeError("Failed to fetch")))).toEqual(failed);
+  expect(await loadClient("?form=1", () => Promise.reject(new Response("bad gateway", { status: 502 })))).toEqual(failed);
+});
+
+test("the form's category load still rethrows a redirect and a client error, and a call without form=1 rethrows everything", async () => {
+  const redirect = new Response(null, { status: 302, headers: { location: "/login" } });
+  await expect(loadClient("?form=1", () => Promise.reject(redirect))).rejects.toBe(redirect);
+  const missing = new Response("nope", { status: 404 });
+  await expect(loadClient("?form=1", () => Promise.reject(missing))).rejects.toBe(missing);
+  const offline = new TypeError("Failed to fetch");
+  await expect(loadClient("", () => Promise.reject(offline))).rejects.toBe(offline);
+});
+
+test("a successful category load passes through unchanged", async () => {
+  const answer = { categories: [{ id: "c1", name: "Polos", productCount: 2 }], failed: false };
+  expect(await loadClient("?form=1", () => Promise.resolve(answer))).toBe(answer);
 });

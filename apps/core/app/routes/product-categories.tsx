@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { data, useLoaderData, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { data, useLoaderData, type ActionFunctionArgs, type ClientActionFunctionArgs, type ClientLoaderFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { ErrorState } from "@core/app/components/ui/error-state";
@@ -59,6 +59,19 @@ export async function action({ request }: ActionFunctionArgs) {
   } catch (cause) {
     log.error({ event: "product_category_request_failed", entryPoint: "web_action", intent: body.data.intent, errorCode: "INTERNAL_ERROR", err: cause }, "product_category_request_failed");
     return reply({ ok: false, code: "PERSISTENCE_UNAVAILABLE" }, 503);
+  }
+}
+
+/**
+ * The form's category search asks for `?form=1` through a fetcher, and a fetcher error replaces the whole product page with its error state, wiping the open form.
+ * A request that never reached the server (offline) or a gateway failure becomes the same `failed` answer as the server loader's. Redirects (an expired session),
+ * client errors and every call without `form=1` keep their usual handling. No `hydrate`: the Categorías screen's server render is unchanged.
+ */
+export async function clientLoader({ request, serverLoader }: ClientLoaderFunctionArgs) {
+  try { return await serverLoader<typeof loader>(); }
+  catch (cause) {
+    if (new URL(request.url).searchParams.get("form") !== "1" || !lostResponse(cause)) throw cause;
+    return { categories: [], failed: true };
   }
 }
 
