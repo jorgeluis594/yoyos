@@ -26,9 +26,9 @@ const document = (series: Series, number: ReceiptNumber): ReceiptDocument => ({ 
 const pending = (company: Company, orderId: string, number: number, id: string = randomUUID()): PendingReceipt =>
   startReceipt({ id: id as ReceiptId, companyId: company.id as CompanyId, orderId: orderId as OrderId, documentType: "boleta", series: "B001" as Series, number: number as ReceiptNumber, totals }, new Date()).receipt as PendingReceipt;
 const insert = (company: Company, receipt: PendingReceipt) => asSeller(company, () => withinTransaction(() => receiptRepository.insertPendingReceipt(receipt, document(receipt.series, receipt.number))));
-/** The pending receipt after Factpro answered a success. */
+/** The pending receipt after the provider answered a success. */
 function issuedOf(base: PendingReceipt): IssuedReceipt {
-  const moved = issue(base, { provider, sunat: { kind: "pending", code: "01", description: "R" } }, new Date());
+  const moved = issue(base, { provider, taxAuthority: { kind: "pending", code: "01", description: "R" } }, new Date());
   if (!moved.success || moved.data.receipt.status !== "issued") throw new Error("transition");
   return moved.data.receipt;
 }
@@ -177,9 +177,9 @@ test("an XML stored on an unmoved receipt writes its schedule", async () => {
   expect(new Date((await stored(base.id)).nextCheckAt).getTime()).toBe(nextCheckAt.getTime());
 });
 
-test("an XML stored after a concurrent SUNAT rejection keeps the receipt rejected with no next check", async () => {
+test("an XML stored after a concurrent the tax authority rejection keeps the receipt rejected with no next check", async () => {
   const { company, base, save } = await issuedWithXmlSave();
-  await admin.query(`UPDATE "ElectronicReceipt" SET status = 'rejected', "rejectedAt" = now(), "rejectionReason" = 'sunat_rejected', "nextCheckAt" = NULL WHERE id = $1`, [base.id]);
+  await admin.query(`UPDATE "ElectronicReceipt" SET status = 'rejected', "rejectedAt" = now(), "rejectionReason" = 'tax_authority_rejected', "nextCheckAt" = NULL WHERE id = $1`, [base.id]);
   expect(await save()).toEqual({ success: true, data: null });
   const row = await stored(base.id);
   expect([row.status, row.nextCheckAt, row.amountsCheck]).toEqual(["rejected", null, "matches"]);
@@ -187,10 +187,10 @@ test("an XML stored after a concurrent SUNAT rejection keeps the receipt rejecte
   expect(await asSeller(company, () => findReceiptXml(base.id))).toEqual({ success: true, data: "<x/>" });
 });
 
-test("an XML stored after a concurrent SUNAT acceptance keeps the check's nextCheckAt", async () => {
+test("an XML stored after a concurrent the tax authority acceptance keeps the check's nextCheckAt", async () => {
   const { base, save } = await issuedWithXmlSave();
   const checkNext = new Date("2026-12-05T10:00:00Z");
-  await admin.query(`UPDATE "ElectronicReceipt" SET "sunatCode" = '05', "sunatDescription" = 'ACEPTADO', "nextCheckAt" = $2 WHERE id = $1`, [base.id, checkNext]);
+  await admin.query(`UPDATE "ElectronicReceipt" SET "taxAuthorityCode" = '05', "taxAuthorityDescription" = 'ACEPTADO', "nextCheckAt" = $2 WHERE id = $1`, [base.id, checkNext]);
   await save();
   const row = await stored(base.id);
   expect(new Date(row.nextCheckAt).getTime()).toBe(checkNext.getTime());

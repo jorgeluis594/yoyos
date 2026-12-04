@@ -4,9 +4,8 @@ import { err, ok } from "@shared/functional";
 import type { Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
-import { sunatStateOf } from "@core/src/features/invoicing/domain/peru/sunat-state";
 import type {
-  DocumentType, EstablishmentCode, ProviderRecord, Receipt, ReceiptBuyer, ReceiptDocument, ReceiptId, ReceiptNumber, ReceiptTotals, Series, SunatAnswer, TaxId,
+  DocumentType, EstablishmentCode, ProviderRecord, Receipt, ReceiptBuyer, ReceiptDocument, ReceiptId, ReceiptNumber, ReceiptTotals, Series, TaxAuthorityAnswer, TaxId,
 } from "@core/src/features/invoicing/domain/receipt";
 import type { InvalidStoredData } from "@core/src/features/invoicing/application/seller-access";
 
@@ -43,21 +42,22 @@ export function totalsOf(row: Readonly<{ taxableAmount: unknown; igvAmount: unkn
   return { taxable: penOf(row.taxableAmount as number), igv: penOf(row.igvAmount as number), total: penOf(row.totalAmount as number) };
 }
 
-/** The SUNAT line of an issued receipt: `09` is never stored as an answer. */
-export function sunatOf(code: string | null, description: string | null): SunatAnswer | null {
-  if (code === null) return null;
-  const state = sunatStateOf(code, description ?? "");
-  return state.kind === "answer" ? state.answer : null;
+const answerKinds = ["pending", "accepted", "voided"] as const;
+
+/** The tax authority's answer on an issued receipt, from the stored status; a rejection is never stored as an answer. The code and text are opaque. */
+export function taxAuthorityOf(status: string | null, code: string | null, description: string | null): TaxAuthorityAnswer | null {
+  const kind = answerKinds.find((candidate) => candidate === status);
+  return kind === undefined ? null : { kind, code, description: description ?? "" };
 }
 
 type Columns = Readonly<{
   id: string; companyId: string; orderId: string; documentType: string; series: string; number: bigint | number; status: string; requestedAt: Date;
   issuedAt: Date | null; unconfirmedAt: Date | null; rejectedAt: Date | null; amountsCheck: string | null; nextCheckAt: Date | null; xmlStoredAt: Date | null;
-  provider: unknown; sunatCode: string | null; sunatDescription: string | null; rejectionReason: string | null; providerMessage: string | null;
+  provider: unknown; taxAuthorityStatus: string | null; taxAuthorityCode: string | null; taxAuthorityDescription: string | null; rejectionReason: string | null; providerMessage: string | null;
   taxableAmount: unknown; igvAmount: unknown; totalAmount: unknown;
 }>;
 
-export const rejectionReasons = ["provider_rejected", "duplicate_number", "sunat_rejected", "not_registered"] as const;
+export const rejectionReasons = ["provider_rejected", "duplicate_number", "tax_authority_rejected", "not_registered"] as const;
 const reasons = rejectionReasons;
 const checks = ["matches", "tax_adjusted", "total_differs"] as const;
 
@@ -73,8 +73,8 @@ export function receiptFromRow(row: Columns): Result<Receipt, InvalidStoredData>
     case "unconfirmed": return row.unconfirmedAt ? ok({ ...base, status: "unconfirmed", unconfirmedAt: row.unconfirmedAt }) : invalid("Invalid stored receipt");
     case "issued": {
       const provider = providerSchema.safeParse(row.provider);
-      const sunat = sunatOf(row.sunatCode, row.sunatDescription);
-      return row.issuedAt && provider.success && sunat ? ok({ ...base, status: "issued", issuedAt: row.issuedAt, provider: provider.data, sunat, xmlStoredAt: row.xmlStoredAt }) : invalid("Invalid stored receipt");
+      const taxAuthority = taxAuthorityOf(row.taxAuthorityStatus, row.taxAuthorityCode, row.taxAuthorityDescription);
+      return row.issuedAt && provider.success && taxAuthority ? ok({ ...base, status: "issued", issuedAt: row.issuedAt, provider: provider.data, taxAuthority, xmlStoredAt: row.xmlStoredAt }) : invalid("Invalid stored receipt");
     }
     case "rejected": {
       const reason = reasons.find((candidate) => candidate === row.rejectionReason);
@@ -95,16 +95,16 @@ export function documentFromJson(value: unknown): Result<ReceiptDocument, Invali
     buyer: document.buyer as ReceiptBuyer });
 }
 
-/** The mutable columns of `receipt`, written by every outcome. `issuedAt` and `unconfirmedAt` are set only with their status, so a SUNAT rejection keeps the issue date. */
+/** The mutable columns of `receipt`, written by every outcome. `issuedAt` and `unconfirmedAt` are set only with their status, so a tax authority rejection keeps the issue date. */
 export function outcomeColumns(receipt: Receipt) {
-  const sunat = receipt.status === "issued" ? { sunatCode: receipt.sunat.code, sunatDescription: receipt.sunat.description } : {};
+  const taxAuthority = receipt.status === "issued" ? { taxAuthorityStatus: receipt.taxAuthority.kind, taxAuthorityCode: receipt.taxAuthority.code, taxAuthorityDescription: receipt.taxAuthority.description } : {};
   return {
     status: receipt.status, nextCheckAt: receipt.nextCheckAt, checkClaimedUntil: null, amountsCheck: receipt.amountsCheck,
     taxableAmount: receipt.totals.taxable.amount, igvAmount: receipt.totals.igv.amount, totalAmount: receipt.totals.total.amount,
     ...receipt.status === "issued" ? { issuedAt: receipt.issuedAt, provider: providerJson(receipt.provider), xmlStoredAt: receipt.xmlStoredAt } : {},
     ...receipt.status === "unconfirmed" ? { unconfirmedAt: receipt.unconfirmedAt } : {},
     ...receipt.status === "rejected" ? { rejectedAt: receipt.rejectedAt, rejectionReason: receipt.reason, providerMessage: receipt.providerMessage, provider: providerJson(receipt.provider) } : {},
-    ...sunat,
+    ...taxAuthority,
   };
 }
 

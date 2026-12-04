@@ -14,7 +14,7 @@ function refusal(error: Readonly<{ code: string; message: string }>): Response {
   return Response.json({ error: { code: error.code, message: error.message } }, { status: receiptErrorStatus[error.code] ?? 500, headers: noStore });
 }
 
-/** Comprobar ahora: looks the receipt up in Factpro now, through the same claim as the scheduled job, and answers the order's card as stored. */
+/** Comprobar ahora: looks the receipt up in the provider now, through the same claim as the scheduled job, and answers the order's card as stored. */
 export async function action({ context, params, request }: ActionFunctionArgs) {
   if (!params.orderId || !isOrderId(params.orderId)) return refusal({ code: "ORDER_NOT_FOUND", message: "Order not found" });
   const parsed = receiptCheckSchema.safeParse(await request.json().catch(() => null));

@@ -125,7 +125,8 @@ test.each([
   ["a pending receipt with an issue date", { issuedAt: new Date() }, "ElectronicReceipt_issuedAt_check"],
   ["an issued receipt without an issue date", { status: "issued" }, "ElectronicReceipt_issuedAt_check"],
   ["an XML date on a pending receipt", { xmlStoredAt: new Date() }, "ElectronicReceipt_xmlStoredAt_check"],
-  ["an unknown SUNAT code", { sunatCode: "99" }, "ElectronicReceipt_sunatCode_check"],
+  ["an unknown tax authority status", { taxAuthorityStatus: "rejected" }, "ElectronicReceipt_taxAuthorityStatus_check"],
+  ["a tax authority code that is too long", { taxAuthorityCode: "x".repeat(51) }, "ElectronicReceipt_taxAuthorityCode_check"],
   ["an unknown amounts check", { amountsCheck: "fine" }, "ElectronicReceipt_amountsCheck_check"],
   ["an unknown rejection reason", { rejectionReason: "bored" }, "ElectronicReceipt_rejectionReason_check"],
   ["a number out of range", { number: 100000000 }, "ElectronicReceipt_number_check"],
@@ -135,7 +136,7 @@ test.each([
   expect(refused.constraint).toMatch(constraint instanceof RegExp ? constraint : new RegExp(`^${constraint}$`));
 });
 
-test("the fiscal profile and its series keep the SUNAT formats", async () => {
+test("the fiscal profile and its series keep the the tax authority formats", async () => {
   const profile = { taxId: "20123456789", legalName: "Kira SAC", address: "Av. Lima 123", districtCode: "150101", establishmentCode: "0000" };
   const insertProfile = (overrides: Record<string, unknown> = {}) => {
     const row = { ...profile, providerToken: Buffer.from([1]), updatedAt: new Date(), updatedBy: "user-1", ...overrides };

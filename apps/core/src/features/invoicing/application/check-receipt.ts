@@ -2,9 +2,8 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { ReceiptLock } from "@core/src/features/orders/domain/order-state-machine";
-import { sunatStateOf } from "@core/src/features/invoicing/domain/peru/sunat-state";
 import {
-  applySunatAnswer, changesLock, isStuckPending, issue, lockFor, markUnconfirmed, nextCheckAt, reject, rescheduleCheck, stopChecks,
+  applyTaxAuthorityAnswer, changesLock, isStuckPending, issue, lockFor, markUnconfirmed, nextCheckAt, reject, rescheduleCheck, stopChecks,
   type Cadence, type IssuedReceipt, type Receipt, type ReceiptId, type ReceiptTransition,
 } from "@core/src/features/invoicing/domain/receipt";
 import type { InvoicingLog, LookupOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
@@ -17,7 +16,7 @@ import type { XmlTrigger, XmlUnavailable } from "@core/src/features/invoicing/ap
 /** The receipt a claim returned: the receipt without its `document`, which a check never needs. */
 export type ClaimedReceipt = Receipt;
 export type CheckTrigger = "manual" | "scheduled";
-/** What the check did: `resolved` (the status changed), `updated` (SUNAT line or XML), `deferred` (a seller held the order), `unchanged` (someone else moved it first). */
+/** What the check did: `resolved` (the status changed), `updated` (the tax authority answer or XML), `deferred` (a seller held the order), `unchanged` (someone else moved it first). */
 export type CheckSummary = Readonly<{ receipt: Receipt; kind: "resolved" | "updated" | "deferred" | "unchanged" }>;
 type Refusal<C extends string> = Readonly<{ code: C; message: string }>;
 export type CheckReceiptError =
@@ -67,7 +66,7 @@ function runsXmlStep(after: Receipt, inconclusive: Extract<Next, { kind: "inconc
 
 /** True while the receipt still has something the checks are meant to settle. */
 function isUnresolved(receipt: Receipt): boolean {
-  return receipt.status === "unconfirmed" || (receipt.status === "issued" && (receipt.sunat.kind === "pending" || receipt.xmlStoredAt === null));
+  return receipt.status === "unconfirmed" || (receipt.status === "issued" && (receipt.taxAuthority.kind === "pending" || receipt.xmlStoredAt === null));
 }
 
 /**
@@ -93,7 +92,7 @@ export async function checkReceipt(input: CheckReceiptInput, signal: AbortSignal
 
   // Decide what is needed, without I/O.
   const stuck = isStuckPending(receipt, started, deps.cadence);
-  const needsLookup = stuck || receipt.status === "unconfirmed" || (receipt.status === "issued" && receipt.sunat.kind === "pending");
+  const needsLookup = stuck || receipt.status === "unconfirmed" || (receipt.status === "issued" && receipt.taxAuthority.kind === "pending");
   const needsXml = receipt.status === "issued" && receipt.xmlStoredAt === null;
   if (!needsLookup && !needsXml) {
     await deps.deferCheck(receipt.id, nextCheckAt(receipt, started, deps.cadence));
@@ -132,7 +131,7 @@ export async function checkReceipt(input: CheckReceiptInput, signal: AbortSignal
 
   const stoppedNow = current.nextCheckAt === null && receipt.nextCheckAt !== null && isUnresolved(current);
   if (stoppedNow) {
-    deps.log.warn({ event: "electronic_receipt_checks_stopped", ...base, status: current.status, sunatCode: current.status === "issued" ? current.sunat.code : null,
+    deps.log.warn({ event: "electronic_receipt_checks_stopped", ...base, status: current.status, taxAuthorityCode: current.status === "issued" ? current.taxAuthority.code : null,
       xmlStored: current.status === "issued" && current.xmlStoredAt !== null }, "electronic_receipt_checks_stopped");
   }
   if (inconclusive) {
@@ -140,7 +139,7 @@ export async function checkReceipt(input: CheckReceiptInput, signal: AbortSignal
     const level = trigger === "scheduled" && current.nextCheckAt !== null ? "info" : "warn";
     deps.log[level]({ event: "electronic_receipt_check_inconclusive", companyId, receiptId: receipt.id, trigger, stage: inconclusive.stage,
       providerStatusCode: inconclusive.providerStatusCode }, "electronic_receipt_check_inconclusive");
-    return err({ code: "CHECK_INCONCLUSIVE", message: "Factpro could not confirm the receipt" });
+    return err({ code: "CHECK_INCONCLUSIVE", message: "The invoicing provider could not confirm the receipt" });
   }
   return ok({ receipt: current, kind: current.status !== receipt.status ? "resolved" : "updated" });
 }
@@ -155,23 +154,23 @@ function decide(receipt: Receipt, stuck: boolean, lookup: LookupOutcome, deps: C
   if (lookup.outcome === "unknown") return unsettled(lookup.stage, lookup.providerStatusCode, lookup.stage === "number_mismatch");
   if (lookup.outcome === "not_found") {
     const graceEnds = receipt.requestedAt.getTime() + deps.limits.notFoundGraceMs;
-    // «Not found» is definitive only for a receipt that was never registered: an issued one that Factpro does not show is inconclusive.
+    // «Not found» is definitive only for a receipt that was never registered: an issued one that the provider does not show is inconclusive.
     if (receipt.status === "issued" || now.getTime() <= graceEnds) return unsettled("not_found", null);
     const rejected = reject(receipt, { reason: "not_registered", providerMessage: null }, now);
     return rejected.success ? { kind: "transition", transition: rejected.data } : unsettled("not_found", null);
   }
-  const state = sunatStateOf(lookup.tipoEstado, lookup.description);
+  const state = lookup.taxAuthority;
   if (state.kind === "unknown") {
-    deps.log.warn({ event: "electronic_receipt_sunat_unknown_state", companyId: base.companyId, receiptId: base.receiptId, sunatCode: lookup.tipoEstado }, "electronic_receipt_sunat_unknown_state");
-    // A found document exists: an unconfirmed one is issued with SUNAT pending (19); an issued one keeps its answer.
+    deps.log.warn({ event: "electronic_receipt_tax_authority_unknown_state", companyId: base.companyId, receiptId: base.receiptId, taxAuthorityCode: state.code }, "electronic_receipt_tax_authority_unknown_state");
+    // A found document exists: an unconfirmed one is issued with the state's fallback (pending); an issued one keeps its answer.
     if (receipt.status === "issued") return unsettled("unknown_state", null);
   }
   if (state.kind === "rejected") {
-    const rejected = reject(receipt, { reason: "sunat_rejected", providerMessage: state.description || null, ...receipt.status === "issued" ? {} : { provider: lookup.provider } }, now);
+    const rejected = reject(receipt, { reason: "tax_authority_rejected", providerMessage: state.description || null, ...receipt.status === "issued" ? {} : { provider: lookup.provider } }, now);
     return rejected.success ? { kind: "transition", transition: rejected.data } : unsettled("invalid_transition", null);
   }
-  const sunat = state.kind === "answer" ? state.answer : { kind: "pending" as const, code: "19" as const, description: lookup.description };
-  const moved = receipt.status === "issued" ? applySunatAnswer(receipt, sunat, now, deps.cadence) : issue(receipt, { provider: lookup.provider, sunat }, now, deps.cadence);
+  const taxAuthority = state.kind === "answer" ? state.answer : state.fallback;
+  const moved = receipt.status === "issued" ? applyTaxAuthorityAnswer(receipt, taxAuthority, now, deps.cadence) : issue(receipt, { provider: lookup.provider, taxAuthority }, now, deps.cadence);
   return moved.success ? { kind: "transition", transition: moved.data } : unsettled("invalid_transition", null);
 }
 
@@ -217,7 +216,7 @@ async function storeXml(receipt: IssuedReceipt, deps: CheckReceiptDeps, signal: 
 function logTransition(before: Receipt, after: Receipt, trigger: CheckTrigger, deps: CheckReceiptDeps, base: Readonly<{ companyId: string; orderId: OrderId; receiptId: ReceiptId }>): void {
   const identity = { ...base, documentType: after.documentType, series: after.series, number: after.number };
   if (after.status === "issued" && before.status !== "issued") {
-    deps.log.info({ event: "electronic_receipt_issued", ...identity, trigger, sunatCode: after.sunat.code, xmlStored: false, providerDurationMs: null, durationMs: null }, "electronic_receipt_issued");
+    deps.log.info({ event: "electronic_receipt_issued", ...identity, trigger, taxAuthorityCode: after.taxAuthority.code, xmlStored: false, providerDurationMs: null, durationMs: null }, "electronic_receipt_issued");
   }
   if (after.status === "rejected") {
     deps.log.info({ event: "electronic_receipt_rejected", ...identity, reason: after.reason, providerStatusCode: null, trigger }, "electronic_receipt_rejected");

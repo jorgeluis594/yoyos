@@ -8,7 +8,7 @@ import { canIssue } from "@core/src/features/invoicing/domain/peru/issue-rules";
 import { receiptDigest } from "@core/src/features/invoicing/domain/peru/digest";
 import { issueDateOf } from "@core/src/features/invoicing/domain/peru/issue-date";
 import {
-  defaultCadence, type IssuedReceipt, type ProviderRecord, type Receipt, type ReceiptDocument, type ReceiptId, type ReceiptNumber, type Series, type SunatAnswer,
+  defaultCadence, type IssuedReceipt, type ProviderRecord, type Receipt, type ReceiptDocument, type ReceiptId, type ReceiptNumber, type Series, type TaxAuthorityAnswer,
 } from "@core/src/features/invoicing/domain/receipt";
 import type { InvoicingLog, SendOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
 import type { ReceiptCountryRules } from "@core/src/features/invoicing/application/receipt-rules";
@@ -23,8 +23,8 @@ export const access = { companyId: "company-1", userId: "user-1", country: "PE" 
 
 export const provider: ProviderRecord = { filename: "20601234567-03-B001-124", hash: "abc=", qr: "qr-data", amountInWords: "OCHENTA Y NUEVE CON 00/100 SOLES",
   files: { pdf: "https://files.test/b001-124.pdf", xml: "https://files.test/b001-124.xml", cdr: null } };
-export const registered: SunatAnswer = { kind: "pending", code: "01", description: "REGISTRADO" };
-export const issuedOutcome: SendOutcome = { outcome: "issued", provider, sunat: registered, providerDurationMs: 40 };
+export const registered: TaxAuthorityAnswer = { kind: "pending", code: "01", description: "REGISTRADO" };
+export const issuedOutcome: SendOutcome = { outcome: "issued", provider, taxAuthority: registered, providerDurationMs: 40 };
 
 export const profile: FiscalProfileView = {
   issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },

@@ -50,8 +50,9 @@ CREATE TABLE "ElectronicReceipt" (
     "amountsCheck" TEXT,
     "document" JSONB NOT NULL,
     "provider" JSONB,
-    "sunatCode" TEXT,
-    "sunatDescription" TEXT,
+    "taxAuthorityStatus" TEXT,
+    "taxAuthorityCode" TEXT,
+    "taxAuthorityDescription" TEXT,
     "rejectionReason" TEXT,
     "providerMessage" TEXT,
     "nextCheckAt" TIMESTAMPTZ(3),
@@ -121,16 +122,18 @@ ALTER TABLE "ElectronicReceipt"
   ADD CONSTRAINT "ElectronicReceipt_documentType_check" CHECK ("documentType" IN ('boleta', 'factura')),
   ADD CONSTRAINT "ElectronicReceipt_number_check" CHECK ("number" BETWEEN 1 AND 99999999),
   ADD CONSTRAINT "ElectronicReceipt_status_check" CHECK ("status" IN ('pending', 'issued', 'rejected', 'unconfirmed')),
-  -- A rejected receipt may keep issuedAt: SUNAT rejected it after the issue. An unconfirmed one found with 09, or never registered, has none.
+  -- A rejected receipt may keep issuedAt: the tax authority rejected it after the issue. An unconfirmed one found rejected by the tax authority, or never registered, has none.
   ADD CONSTRAINT "ElectronicReceipt_issuedAt_check" CHECK (
     ("status" = 'issued' AND "issuedAt" IS NOT NULL) OR ("status" IN ('pending', 'unconfirmed') AND "issuedAt" IS NULL) OR "status" = 'rejected'),
   ADD CONSTRAINT "ElectronicReceipt_amounts_check" CHECK ("taxableAmount" + "igvAmount" = "totalAmount"),
   ADD CONSTRAINT "ElectronicReceipt_amountsCheck_check" CHECK ("amountsCheck" IS NULL OR "amountsCheck" IN ('matches', 'tax_adjusted', 'total_differs')),
-  ADD CONSTRAINT "ElectronicReceipt_sunatCode_check" CHECK ("sunatCode" IS NULL OR "sunatCode" IN ('01', '03', '05', '09', '11', '13', '19')),
+  -- The status is the core's own vocabulary and is constrained; the provider's code and text are opaque data (the code is bounded in length only).
+  ADD CONSTRAINT "ElectronicReceipt_taxAuthorityStatus_check" CHECK ("taxAuthorityStatus" IS NULL OR "taxAuthorityStatus" IN ('pending', 'accepted', 'voided')),
+  ADD CONSTRAINT "ElectronicReceipt_taxAuthorityCode_check" CHECK ("taxAuthorityCode" IS NULL OR length("taxAuthorityCode") <= 50),
   ADD CONSTRAINT "ElectronicReceipt_rejectionReason_check" CHECK (
-    "rejectionReason" IS NULL OR "rejectionReason" IN ('provider_rejected', 'duplicate_number', 'sunat_rejected', 'not_registered')),
+    "rejectionReason" IS NULL OR "rejectionReason" IN ('provider_rejected', 'duplicate_number', 'tax_authority_rejected', 'not_registered')),
   ADD CONSTRAINT "ElectronicReceipt_providerMessage_check" CHECK ("providerMessage" IS NULL OR length("providerMessage") <= 2000),
-  -- A receipt SUNAT rejects later keeps its XML.
+  -- A receipt the tax authority rejects later keeps its XML.
   ADD CONSTRAINT "ElectronicReceipt_xmlStoredAt_check" CHECK ("xmlStoredAt" IS NULL OR "status" IN ('issued', 'rejected'));
 
 ALTER TABLE "ElectronicReceiptXml"

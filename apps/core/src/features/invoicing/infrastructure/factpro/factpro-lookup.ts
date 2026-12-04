@@ -3,6 +3,7 @@ import type { ProviderToken } from "@core/src/features/invoicing/domain/peru/fis
 import type { ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
 import type { InvoicingLog, LookupOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
 import { transportOf } from "@core/src/features/invoicing/infrastructure/factpro/factpro-gateway";
+import { taxAuthorityStateOf } from "@core/src/features/invoicing/infrastructure/factpro/factpro-state";
 import { classifyLookup } from "@core/src/features/invoicing/infrastructure/factpro/factpro-response";
 
 export type FactproLookupConfig = Readonly<{
@@ -26,7 +27,7 @@ export function createFactproLookup(config: FactproLookupConfig) {
     const classified = classifyLookup(transport, receipt);
     const providerStatusCode = transport.kind === "http" ? transport.status : null;
     switch (classified.outcome) {
-      case "found": return { outcome: "found", provider: classified.provider, tipoEstado: classified.tipoEstado, description: classified.description };
+      case "found": return { outcome: "found", provider: classified.provider, taxAuthority: taxAuthorityStateOf(classified.tipoEstado, classified.description) };
       case "not_found": return { outcome: "not_found" };
       case "unknown":
         if (classified.stage === "number_mismatch") {

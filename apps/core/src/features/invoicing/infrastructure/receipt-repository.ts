@@ -9,7 +9,7 @@ import type { PendingReceipt, ReceiptDocument, ReceiptId, ReceiptNumber, Series 
 import type { ReceiptCardRow } from "@core/src/features/invoicing/application/read-order-receipt";
 import type { ReceiptChange, ReceiptCode, ReceiptStoreOps, ReceiptWithDocument } from "@core/src/features/invoicing/application/receipt-store";
 import type { InvalidStoredData, PersistenceUnavailable } from "@core/src/features/invoicing/application/seller-access";
-import { buyerFromJson, documentFromJson, documentJson, outcomeColumns, receiptFromRow, rejectionReasons, sunatOf, totalsOf } from "@core/src/features/invoicing/infrastructure/receipt-rows";
+import { buyerFromJson, documentFromJson, documentJson, outcomeColumns, receiptFromRow, rejectionReasons, taxAuthorityOf, totalsOf } from "@core/src/features/invoicing/infrastructure/receipt-rows";
 
 const unavailable = (): PersistenceUnavailable => ({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to use electronic receipts" });
 
@@ -91,7 +91,7 @@ async function deleteReceipt(receiptId: ReceiptId): Promise<Result<null, Persist
 
 type CardRecord = Readonly<{
   id: string; documentType: string; series: string; number: bigint; status: string; requestedAt: Date; issuedAt: Date | null; taxableAmount: Prisma.Decimal; igvAmount: Prisma.Decimal;
-  totalAmount: Prisma.Decimal; sunatCode: string | null; sunatDescription: string | null; nextCheckAt: Date | null; rejectionReason: string | null; providerMessage: string | null; buyer: unknown;
+  totalAmount: Prisma.Decimal; taxAuthorityStatus: string | null; taxAuthorityCode: string | null; taxAuthorityDescription: string | null; nextCheckAt: Date | null; rejectionReason: string | null; providerMessage: string | null; buyer: unknown;
 }>;
 
 /** One indexed row of the latest attempt: the columns plus `document->'buyer'`, with no document, provider record or order. It filters `"companyId"` explicitly. */
@@ -99,7 +99,7 @@ async function findLatestReceiptCard(orderId: OrderId): Promise<Result<ReceiptCa
   const companyId = getCompanyId();
   try {
     const rows = await prisma.$queryRaw<CardRecord[]>(Prisma.sql`SELECT id, "documentType", series, number, status, "requestedAt", "issuedAt", "taxableAmount", "igvAmount", "totalAmount",
-      "sunatCode", "sunatDescription", "nextCheckAt", "rejectionReason", "providerMessage", document->'buyer' AS buyer
+      "taxAuthorityStatus", "taxAuthorityCode", "taxAuthorityDescription", "nextCheckAt", "rejectionReason", "providerMessage", document->'buyer' AS buyer
       FROM "ElectronicReceipt" WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid ORDER BY "requestedAt" DESC LIMIT 1`);
     const row = rows[0];
     if (!row) return ok(null);
@@ -113,7 +113,7 @@ async function findLatestReceiptCard(orderId: OrderId): Promise<Result<ReceiptCa
     }
     return ok({
       id: row.id as ReceiptId, documentType, series: row.series as Series, number: Number(row.number) as ReceiptNumber, status, requestedAt: row.requestedAt, issuedAt: row.issuedAt,
-      totals: totalsOf(row), sunat: sunatOf(row.sunatCode, row.sunatDescription), nextCheckAt: row.nextCheckAt,
+      totals: totalsOf(row), taxAuthority: taxAuthorityOf(row.taxAuthorityStatus, row.taxAuthorityCode, row.taxAuthorityDescription), nextCheckAt: row.nextCheckAt,
       rejection: reason === null ? null : { reason, providerMessage: row.providerMessage }, buyer: buyer.data,
     });
   } catch (cause) {

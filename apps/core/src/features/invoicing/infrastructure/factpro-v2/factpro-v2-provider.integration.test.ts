@@ -28,7 +28,7 @@ beforeEach(() => { fake.reset(); fake.script.token = tokenOf; logs.length = 0; }
 describe("Factpro v2 provider against the fake server", () => {
   test("posts the v2 payload with the bearer token to /api/v2/documentos and reads a registrado answer", async () => {
     const outcome = await provider().send("c1", document(), signal());
-    expect(outcome).toMatchObject({ outcome: "issued", sunat: { kind: "pending", code: "01" }, provider: { hash: "hash-B001-124", qr: "qr-B001-124", filename: "20601234567-03-B001-124" } });
+    expect(outcome).toMatchObject({ outcome: "issued", taxAuthority: { kind: "pending", code: "01" }, provider: { hash: "hash-B001-124", qr: "qr-B001-124", filename: "20601234567-03-B001-124" } });
     const request = fake.requests[0]!;
     expect(request).toMatchObject({ method: "POST", path: "/api/v2/documentos", authorization: `Bearer ${tokenOf}` });
     expect(request.body).toMatchObject({ tipo_documento: "03", serie: "B001", numero: "124", tipo_operacion: "0101", totales: { total_gravadas: 75.42, total_tax: 13.58, total_venta: 89 },
@@ -37,14 +37,14 @@ describe("Factpro v2 provider against the fake server", () => {
   });
   test("SUNAT's answer on the issue: accepted with code 0, a rejection with a 2000 code that keeps the record", async () => {
     fake.script.documentos = () => ({ kind: "success", tipoEstado: "05" });
-    expect(await provider().send("c1", document(), signal())).toMatchObject({ outcome: "issued", sunat: { kind: "accepted", code: "05" } });
+    expect(await provider().send("c1", document(), signal())).toMatchObject({ outcome: "issued", taxAuthority: { kind: "accepted", code: "05" } });
     fake.script.documentos = () => ({ kind: "success", tipoEstado: "09" });
-    expect(await provider().send("c1", document(125), signal())).toMatchObject({ outcome: "rejected", reason: "sunat_rejected", providerMessage: "Rechazado", provider: { hash: "hash-B001-125" } });
+    expect(await provider().send("c1", document(125), signal())).toMatchObject({ outcome: "rejected", reason: "tax_authority_rejected", providerMessage: "Rechazado", provider: { hash: "hash-B001-125" } });
   });
   test("a SUNAT code it does not know leaves the receipt pending and logs the code, never the body", async () => {
     fake.script.documentos = () => ({ kind: "success", tipoEstado: "150" });
-    expect(await provider().send("c1", document(), signal())).toMatchObject({ outcome: "issued", sunat: { kind: "pending", code: "19" } });
-    expect(logs).toContainEqual(expect.objectContaining({ event: "electronic_receipt_sunat_unknown_state", sunatCode: "150" }));
+    expect(await provider().send("c1", document(), signal())).toMatchObject({ outcome: "issued", taxAuthority: { kind: "pending", code: "19" } });
+    expect(logs).toContainEqual(expect.objectContaining({ event: "electronic_receipt_tax_authority_unknown_state", taxAuthorityCode: "150" }));
   });
   test("aborts at the deadline and reports unknown", async () => {
     fake.script.documentos = () => ({ kind: "hang" });
@@ -82,7 +82,7 @@ describe("Factpro v2 provider against the fake server", () => {
   test("looks a document up through POST /api/v2/consulta with its type, series and number", async () => {
     await provider().send("c1", document(125), signal());
     const found = await provider().lookup("c1", key(125), signal());
-    expect(found).toMatchObject({ outcome: "found", tipoEstado: "01", provider: { hash: "hash-B001-125" } });
+    expect(found).toMatchObject({ outcome: "found", taxAuthority: { kind: "answer", answer: { kind: "pending", code: "01" } }, provider: { hash: "hash-B001-125" } });
     expect(fake.requests.at(-1)).toMatchObject({ method: "POST", path: "/api/v2/consulta", authorization: `Bearer ${tokenOf}`, body: { tipo_documento: "03", serie: "B001", numero: 125 } });
     expect(await provider().lookup("c1", { series: "F001" as Series, number: 7 as ReceiptNumber }, signal())).toEqual({ outcome: "not_found" });
     expect(fake.requests.at(-1)).toMatchObject({ body: { tipo_documento: "01", serie: "F001", numero: 7 } });

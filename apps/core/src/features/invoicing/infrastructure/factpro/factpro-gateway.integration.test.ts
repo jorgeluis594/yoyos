@@ -27,7 +27,7 @@ beforeEach(() => { fake.reset(); fake.script.token = tokenOf; logs.length = 0; }
 describe("Factpro gateway against the fake server", () => {
   test("sends the bearer token and the v3 payload to /documentos and reads a success answer", async () => {
     const outcome = await gateway().send("c1", document(), signal());
-    expect(outcome).toMatchObject({ outcome: "issued", sunat: { kind: "pending", code: "01" }, provider: { hash: "hash-B001-124", qr: "qr-B001-124" } });
+    expect(outcome).toMatchObject({ outcome: "issued", taxAuthority: { kind: "pending", code: "01" }, provider: { hash: "hash-B001-124", qr: "qr-B001-124" } });
     const request = fake.requests[0]!;
     expect(request).toMatchObject({ method: "POST", path: "/api/v3/documentos", authorization: `Bearer ${tokenOf}` });
     expect(request.body).toMatchObject({ serie: "B001", numero: 124, items: [{ precio: 89, incluye_tax: true }] });
@@ -45,7 +45,7 @@ describe("Factpro gateway against the fake server", () => {
     expect(await gateway().send("c1", document(), signal())).toEqual({ outcome: "token_refused", probe: "status_code" });
     fake.script.token = tokenOf; fake.script.empresas = "unauthorized";
     fake.script.documentos = () => ({ kind: "failure", mensaje: null });
-    expect(await gateway().send("c1", document(), signal())).toEqual({ outcome: "token_refused", probe: "empresas" });
+    expect(await gateway().send("c1", document(), signal())).toEqual({ outcome: "token_refused", probe: "account_check" });
   });
   test("probes /empresas after exito false to tell a refused token apart", async () => {
     fake.script.documentos = () => ({ kind: "failure", mensaje: "El RUC del cliente no existe" });
@@ -73,7 +73,7 @@ describe("Factpro gateway against the fake server", () => {
   });
   test("SUNAT 09 on the issue answer is a rejection by SUNAT that keeps the provider record", async () => {
     fake.script.documentos = () => ({ kind: "success", tipoEstado: "09", descripcionEstado: "RECHAZADO" });
-    expect(await gateway().send("c1", document(), signal())).toMatchObject({ outcome: "rejected", reason: "sunat_rejected", providerMessage: "RECHAZADO", provider: { hash: "hash-B001-124" } });
+    expect(await gateway().send("c1", document(), signal())).toMatchObject({ outcome: "rejected", reason: "tax_authority_rejected", providerMessage: "RECHAZADO", provider: { hash: "hash-B001-124" } });
   });
   test("fetches the PDF from the stored link", async () => {
     await gateway().send("c1", document(), signal());

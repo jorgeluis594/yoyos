@@ -44,7 +44,7 @@ export const receiptCadence: Cadence = {
   pendingRecoveryMs: seconds(limits.pendingRecoverySeconds),
   unconfirmedFastEveryMs: seconds(limits.unconfirmed.fastSeconds), unconfirmedFastForMs: seconds(limits.unconfirmed.fastWindowSeconds),
   unconfirmedSlowEveryMs: seconds(limits.unconfirmed.slowSeconds), unconfirmedUntilMs: seconds(limits.unconfirmed.giveUpSeconds),
-  sunatFirstMs: seconds(limits.sunat.firstCheckSeconds), sunatEveryMs: seconds(limits.sunat.slowSeconds), sunatUntilMs: seconds(limits.sunat.giveUpSeconds),
+  taxAuthorityFirstMs: seconds(limits.taxAuthority.firstCheckSeconds), taxAuthorityEveryMs: seconds(limits.taxAuthority.slowSeconds), taxAuthorityUntilMs: seconds(limits.taxAuthority.giveUpSeconds),
   xmlFastEveryMs: seconds(limits.xml.fastSeconds), xmlFastForMs: seconds(limits.xml.fastWindowSeconds), xmlSlowEveryMs: seconds(limits.xml.slowSeconds), xmlUntilMs: seconds(limits.xml.giveUpSeconds),
 };
 

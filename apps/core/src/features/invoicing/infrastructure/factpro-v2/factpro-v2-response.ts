@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ProviderRecord, ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
-import { sunatStateOf, type SunatState } from "@core/src/features/invoicing/domain/peru/sunat-state";
+import type { TaxAuthorityState } from "@core/src/features/invoicing/application/provider-outcomes";
+import { pendingWithoutAnswer, taxAuthorityStateOf } from "@core/src/features/invoicing/infrastructure/factpro/factpro-state";
 import {
   authRefused, duplicatePattern, notFoundPattern, transient, unknownOfTransport,
   type FactproTransport, type UnknownStage,
@@ -50,7 +51,7 @@ export function isExpectedV2Document(number: string, series: Series, expected: R
  * A-v2-3: the SUNAT answer of `POST /documentos` is `response.code`, the CDR's ResponseCode: 0 accepted, 2000–3999 rejected, 4000 and above accepted with observations.
  * No `response` (absent, `null` or `[]`) means Factpro has not heard from SUNAT yet: registrado. A blank or non-numeric code is pending (never accepted), and any other code is unknown.
  */
-export function sunatStateOfResponse(response: SuccessAnswer["response"]): SunatState {
+export function taxAuthorityStateOfResponse(response: SuccessAnswer["response"]): TaxAuthorityState {
   if (response === undefined || response === null || Array.isArray(response)) return { kind: "answer", answer: { kind: "pending", code: "01", description: "REGISTRADO" } };
   const raw = String(response.code).trim();
   const description = response.description ?? "";
@@ -58,7 +59,7 @@ export function sunatStateOfResponse(response: SuccessAnswer["response"]): Sunat
   const code = Number(raw);
   if (code === 0 || code >= 4000) return { kind: "answer", answer: { kind: "accepted", code: "05", description } };
   if (code >= 2000) return { kind: "rejected", description };
-  return { kind: "unknown" };
+  return { kind: "unknown", code: raw, fallback: pendingWithoutAnswer("") };
 }
 
 /** A-v2-4: `links` can be relative paths («pdf/<id>?type=a4»); they are resolved against the API's origin. An empty link is none. */
@@ -116,8 +117,4 @@ export function classifyV2Lookup(transport: FactproTransport, expected: V2Expect
 }
 
 /** The lookup's state: `state_type_id` is the same 01/03/05/09/11/13/19 list as v3's `tipo_estado` (archived «Estados de documentos»). */
-export const lookupStateOf = (answer: SuccessAnswer): Readonly<{ tipoEstado: string; description: string; state: SunatState }> => {
-  const tipoEstado = answer.data.state_type_id ?? "";
-  const description = answer.data.state_description ?? "";
-  return { tipoEstado, description, state: sunatStateOf(tipoEstado, description) };
-};
+export const lookupStateOf = (answer: SuccessAnswer): TaxAuthorityState => taxAuthorityStateOf(answer.data.state_type_id ?? "", answer.data.state_description ?? "");
