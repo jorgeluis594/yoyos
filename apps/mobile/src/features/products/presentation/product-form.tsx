@@ -14,18 +14,21 @@ import { messageTarget, type PhotoFieldController } from "@mobile/features/produ
 import { ProductTopBar } from "@mobile/features/products/presentation/product-top-bar";
 import { QuantityStepper } from "@mobile/components/ui/quantity-stepper";
 import type { Product } from "@mobile/features/products/domain/product";
+import type { CategoryChip } from "@shared/product-categories";
+import { ProductCategoriesCard } from "./product-categories-card";
+import type { CategorySource } from "./use-category-source";
 import { VariantsCard } from "./variants-card";
 import { VolumePricesLink } from "./volume-prices-link";
 import { editorSummary } from "./product-editor-summary";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 export type ProductFormValues = Readonly<{ name: string; description: string; sku: string; salePrice: string; purchasePrice: string; stock: string; hidden: boolean }>;
-export type ProductFormField = Exclude<keyof ProductFormValues, "hidden"> | "form" | "volumePrices";
+export type ProductFormField = Exclude<keyof ProductFormValues, "hidden"> | "form" | "volumePrices" | "categories";
 
 export { formEdges } from "./form-edges";
 
 export function ProductForm({
-  title, headerAction, notice, values, setValue, setHidden, currency, current, draft, errorCount, photos, errors, disabled, onSave, onClose, onReviewCatalog, onReload, onEditOptions, onOpenVariants, volumeCount, onOpenVolumePrices, saving, conflict, uncertain, changed,
+  title, headerAction, notice, values, setValue, setHidden, currency, current, draft, errorCount, photos, categories, setCategories, categorySource, errors, disabled, onSave, onClose, onReviewCatalog, onReload, onEditOptions, onOpenVariants, volumeCount, onOpenVolumePrices, saving, conflict, uncertain, changed,
 }: {
   title: string;
   headerAction?: ReactNode;
@@ -40,6 +43,10 @@ export function ProductForm({
   /** Rows the last rejected save marked. */
   errorCount: number;
   photos: PhotoFieldController;
+  /** The chips of the «Categorías» card, as typed; a name without id is created when the product is saved. */
+  categories: readonly CategoryChip[];
+  setCategories: (chips: readonly CategoryChip[]) => void;
+  categorySource: CategorySource;
   errors: Partial<Record<ProductFormField, string>>;
   disabled: boolean;
   onSave: () => void;
@@ -145,6 +152,7 @@ export function ProductForm({
           </Field>
         </FieldGroup>}
       </View>
+      <ProductCategoriesCard chips={categories} onChange={setCategories} source={categorySource} error={errors.categories} disabled={disabled} />
       {conflict ? <Button variant="secondary" onPress={onReviewCatalog}>{t('backToCatalog')}</Button> : null}
       {(uncertain || changed) && onReload ? <Button variant="secondary" onPress={onReload}>{t('reloadProduct')}</Button> : null}
       <SafeAreaView edges={["bottom"]} />

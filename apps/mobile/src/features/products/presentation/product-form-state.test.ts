@@ -32,3 +32,19 @@ test('rowErrors marks a row whose price is not above its first tier, and a neste
   expect(productErrors(nested).volumePrices).toBeTruthy();
   expect(productErrors(nested, true)).toEqual({ form: 'Revisa los datos del producto.' });
 });
+
+test('category rejections read under the chips and never as the generic review message', async () => {
+  await i18n.changeLanguage('es');
+  expect(productErrors({ code: 'VALIDATION_ERROR', issues: [{ field: 'categories', reason: 'TOO_MANY_CATEGORIES' }] }))
+    .toEqual({ categories: 'Llegaste al máximo de 10 categorías.' });
+  expect(productErrors({ code: 'VALIDATION_ERROR', issues: [{ field: 'categories', reason: 'CATEGORY_LIMIT_REACHED' }] }))
+    .toEqual({ categories: 'Llegaste al máximo de 100 categorías. Para crear otra, elimina alguna desde la web en Productos › Gestionar categorías.' });
+  expect(productErrors({ code: 'VALIDATION_ERROR', issues: [{ field: 'categories', reason: 'INVALID_NAME' }] }))
+    .toEqual({ categories: 'Revisa las categorías del producto.' });
+  expect(productErrors({ code: 'INVALID_INPUT', issues: [{ field: 'categories.0.name', reason: 'TOO_LONG' }] }))
+    .toEqual({ categories: 'Revisa las categorías del producto.' });
+  await i18n.changeLanguage('pt-BR');
+  expect(productErrors({ code: 'VALIDATION_ERROR', issues: [{ field: 'categories', reason: 'TOO_MANY_CATEGORIES' }] }))
+    .toEqual({ categories: 'Você chegou ao máximo de 10 categorias.' });
+  await i18n.changeLanguage('es');
+});

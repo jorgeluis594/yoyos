@@ -5,6 +5,8 @@ export type VariantId = string & { readonly __brand: "VariantId" };
 export type VariantQrCode = string & { readonly __brand: "VariantQrCode" };
 export type ImageId = string & { readonly __brand: "ImageId" };
 
+export type CategoryId = string & { readonly __brand: "CategoryId" };
+
 export type OptionId = string & { readonly __brand: "OptionId" };
 export type OptionValueId = string & { readonly __brand: "OptionValueId" };
 
@@ -13,6 +15,9 @@ export type ProductOption = Readonly<{ id: OptionId; name: string; values: reado
 export type VolumePrice = Readonly<{ minQuantity: number; unitPrice: Money }>;
 /** Core sends any string; only "active" is on sale, so every other value reads as deactivated. */
 export type VariantStatus = "active" | "inactive";
+
+/** A company category as the seller named it. */
+export type ProductCategory = Readonly<{ id: CategoryId; name: string }>;
 
 export type ProductVariant = Readonly<{
   id: VariantId;
@@ -39,6 +44,8 @@ export type Product = Readonly<{
   structureVersion: number;
   /** The seller keeps it out of the public catalog and out of chat orders; she still sells it by hand. */
   hidden: boolean;
+  /** In assignment order; empty when the product has none. */
+  categories: readonly ProductCategory[];
   options: readonly ProductOption[];
   variants: readonly ProductVariant[];
 }>;

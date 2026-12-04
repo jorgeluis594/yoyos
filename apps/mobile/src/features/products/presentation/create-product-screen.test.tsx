@@ -29,7 +29,9 @@ function Flow() {
   </>;
 }
 const renderFlow = () => render(<ProductEditorProvider><Flow /></ProductEditorProvider>);
+const mockGuard = jest.fn();
 const mockCreate = jest.fn();
+const mockLoadCategories = jest.fn();
 const mockStartAttempt = jest.fn();
 const productId = "00000000-0000-4000-8000-000000000001";
 
@@ -48,10 +50,10 @@ jest.mock("@mobile/features/users/presentation/access-provider", () => ({
   useAccess: () => ({ state: { status: "ready", company: { country: "PE" } } }),
 }));
 jest.mock("@mobile/features/products/composition", () => ({
-  products: { createProduct: (...args: unknown[]) => mockCreate(...args), uploadImage: jest.fn() },
+  products: { createProduct: (...args: unknown[]) => mockCreate(...args), loadCategories: (...args: unknown[]) => mockLoadCategories(...args), uploadImage: jest.fn() },
 }));
 jest.mock("@mobile/features/printing/presentation/print-provider", () => ({ usePrint: () => ({ startAttempt: mockStartAttempt }) }));
-jest.mock("@mobile/features/products/presentation/use-product-navigation-guard", () => ({ useProductNavigationGuard: () => jest.fn() }));
+jest.mock("@mobile/features/products/presentation/use-product-navigation-guard", () => ({ useProductNavigationGuard: (dirty: boolean) => { mockGuard(dirty); return jest.fn(); } }));
 jest.mock("@mobile/features/products/presentation/draft-guard", () => ({ useProductDraft: () => ({ discardVersion: 0 }) }));
 
 const fillForm = () => {
@@ -59,7 +61,7 @@ const fillForm = () => {
   fireEvent.changeText(screen.getByLabelText(/Precio de venta/), "20");
 };
 
-beforeEach(() => { jest.clearAllMocks(); mockUuid = 0; mockOnline = true; mockParams = {}; });
+beforeEach(() => { jest.clearAllMocks(); mockLoadCategories.mockResolvedValue(ok([{ id: "00000000-0000-4000-8000-0000000000c2", name: "Liquidación" }])); mockUuid = 0; mockOnline = true; mockParams = {}; });
 
 test("save waits for confirmed creation, then opens the persisted product without printing", async () => {
   let confirm!: (value: ReturnType<typeof ok<string>>) => void;
@@ -285,4 +287,44 @@ test("looking at the tiers and leaving without changes keeps the review marks; c
   fireEvent.press(screen.getByRole("button", { name: "Listo" }));
   expect(screen.getByText("Precios por volumen · 1 tramo")).toBeTruthy();
   expect(screen.queryByText(/Debe ser mayor que el precio desde/)).toBeNull();
+});
+
+test("a new product saves its chips and opens its page with them", async () => {
+  mockCreate.mockResolvedValue(ok(productId));
+  renderScreen();
+  fillForm();
+  expect(screen.getByRole("header", { name: "Categorías" })).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "Agregar categoría" }));
+  await act(async () => {});
+  fireEvent.press(screen.getByRole("button", { name: "Liquidación" }));
+  fireEvent.press(screen.getByRole("button", { name: "Agregar categoría" }));
+  fireEvent.changeText(screen.getByLabelText("Buscar o crear categoría"), "polos");
+  fireEvent.press(screen.getByRole("button", { name: "Crear «polos»" }));
+  expect(screen.getByText("Liquidación")).toBeTruthy();
+  expect(screen.getByText("polos")).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "Guardar" }));
+  await act(async () => {});
+  expect(mockLoadCategories).toHaveBeenCalledTimes(1);
+  expect(mockCreate.mock.calls[0][0].categories).toEqual([{ id: "00000000-0000-4000-8000-0000000000c2", name: "Liquidación" }, { id: null, name: "polos" }]);
+  expect(mockReplace).toHaveBeenCalledWith({ pathname: "/products/[productId]", params: { productId, created: "1" } });
+});
+
+test("a product without chips is created without categories and a category refusal reads under the chips", async () => {
+  mockCreate.mockResolvedValueOnce(err({ code: "VALIDATION_ERROR", message: "x", issues: [{ field: "categories", reason: "CATEGORY_LIMIT_REACHED", maximum: 100 }] }));
+  renderScreen();
+  fillForm();
+  fireEvent.press(screen.getByRole("button", { name: "Guardar" }));
+  await act(async () => {});
+  expect(mockCreate.mock.calls[0][0].categories).toEqual([]);
+  expect(screen.getByRole("alert", { name: /Llegaste al máximo de 100 categorías/ })).toBeTruthy();
+  expect(screen.queryByText("Revisa los datos del producto.")).toBeNull();
+});
+
+test("choosing a category makes the form dirty", async () => {
+  renderScreen();
+  expect(mockGuard).toHaveBeenLastCalledWith(false);
+  fireEvent.press(screen.getByRole("button", { name: "Agregar categoría" }));
+  await act(async () => {});
+  fireEvent.press(screen.getByRole("button", { name: "Liquidación" }));
+  expect(mockGuard).toHaveBeenLastCalledWith(true);
 });

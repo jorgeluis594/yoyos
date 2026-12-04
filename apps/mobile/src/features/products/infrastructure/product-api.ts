@@ -4,6 +4,7 @@ import {
   productApiErrorSchema,
   productDetailResponseSchema,
   productIdResponseSchema,
+  productCategoryListResponseSchema,
   productListResponseSchema,
   saveProductRequestSchema,
   saveProductResponseSchema,
@@ -17,7 +18,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { uploadImage, type UploadImageError, type UploadImageOptions } from "@mobile/shared/infrastructure/image-api";
 import type { TransportError } from "@mobile/shared/application/transport-error";
-import type { ImageId, OptionId, OptionValueId, Product, ProductId, ProductListCriteria, ProductPage, VariantId, VariantQrCode } from "@mobile/features/products/domain/product";
+import type { CategoryId, ImageId, OptionId, OptionValueId, Product, ProductCategory, ProductId, ProductListCriteria, ProductPage, VariantId, VariantQrCode } from "@mobile/features/products/domain/product";
 import type { GetProductError } from "@mobile/features/products/application/product-printing";
 
 export type ProductIssue = Readonly<{ field: string; reason: string; message?: string; scope?: string; index?: number; optionIndex?: number; optionId?: string; valueIndex?: number; valueId?: string; variantId?: string; maximum?: number; maxLength?: number; tierIndex?: number; minQuantity?: number; minimum?: number }>;
@@ -56,6 +57,8 @@ type VariantNotFound = "PRODUCT_NOT_FOUND" | "VARIANT_NOT_FOUND";
 export type UpdateVariantError = ProductTransportFailure | Extract<ApiFailure, { code: "INVALID_INPUT" | "VALIDATION_ERROR" | "DUPLICATE_SKU" | VariantNotFound }>;
 export type ChangeVariantStatusError = ProductTransportFailure | Extract<ApiFailure, { code: "INVALID_INPUT" | "PRODUCT_WITHOUT_OPTIONS" | VariantNotFound }>;
 export type DeleteVariantError = ProductTransportFailure | Extract<ApiFailure, { code: "VARIANT_HAS_ORDERS" | "VARIANT_HAS_STOCK" | "LAST_VARIANT" | VariantNotFound }>;
+/** Only transport failures: the list has no input to refuse. */
+export type ListCategoriesError = ProductTransportFailure;
 export type UploadProductImageError = UploadImageError;
 
 type Request = (path: string, init?: RequestInit) => Promise<Result<unknown, TransportError>>;
@@ -154,6 +157,7 @@ function productDetail(dto: ReturnType<typeof productDetailResponseSchema.parse>
     photos: dto.product.photos.map((photo) => ({ id: photo.id as ImageId, url: photo.url })),
     structureVersion: dto.product.structureVersion,
     hidden: dto.product.hidden,
+    categories: dto.product.categories.map((category) => ({ id: category.id as CategoryId, name: category.name })),
     options: dto.product.options.map((option) => ({ id: option.id as OptionId, name: option.name, values: option.values.map((value) => ({ id: value.id as OptionValueId, name: value.name })) })),
     variants: dto.product.variants.map((variant) => ({
       id: variant.id as VariantId,
@@ -217,6 +221,13 @@ export function createProductApi(request: Request, sessionGeneration: () => numb
       const read = readProduct(id).finally(() => pendingProducts.delete(key));
       pendingProducts.set(key, read);
       return read;
+    },
+    /** The company's categories A–Z, for the category sheet of the form. */
+    async listCategories(): Promise<Result<readonly ProductCategory[], ListCategoriesError>> {
+      const result = restrictFailure(await run("/api/products/categories", {}, ["UNAUTHENTICATED", "COMPANY_REQUIRED", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR"]), [] as const);
+      if (!result.success) return err(result.error as ListCategoriesError);
+      const parsed = productCategoryListResponseSchema.safeParse(result.data);
+      return parsed.success ? ok(parsed.data.categories.map((category) => ({ id: category.id as CategoryId, name: category.name }))) : err(fieldFailure("INVALID_RESPONSE", "Server returned invalid categories"));
     },
     async create(input: CreateProductRequest): Promise<Result<ProductId, CreateProductError>> {
       const body = createProductRequestSchema.safeParse(input);

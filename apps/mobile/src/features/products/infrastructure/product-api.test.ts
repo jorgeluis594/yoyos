@@ -202,3 +202,33 @@ test("maps each variant's volume prices from the detail and keeps the tier index
     .updateVariant(productId, variantId as never, { volumePrices: [{ minQuantity: 10, unitPrice: 9 }] });
   expect(refused).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", issues: [{ minQuantity: 10, minimum: 8 }, { tierIndex: 1 }] } });
 });
+
+const polos = { id: "00000000-0000-4000-8000-0000000000c1", name: "Polos" };
+const liquidacion = { id: "00000000-0000-4000-8000-0000000000c2", name: "Liquidación" };
+
+test("maps the detail's categories in order", async () => {
+  const result = await createProductApi(async () => ok({ ...detail, product: { ...detail.product, categories: [polos, liquidacion] } }), () => 0).get(productId);
+  expect(result.success && result.data.categories).toEqual([polos, liquidacion]);
+});
+
+test("lists the company's categories and rejects an invalid list as INVALID_RESPONSE", async () => {
+  const request = jest.fn().mockResolvedValueOnce(ok({ categories: [liquidacion, polos] })).mockResolvedValueOnce(ok({ categories: [{ id: "no-uuid", name: "Polos" }] }));
+  const api = createProductApi(request, () => 0);
+  expect(await api.listCategories()).toEqual(ok([liquidacion, polos]));
+  expect(request.mock.calls[0][0]).toBe("/api/products/categories");
+  expect(await api.listCategories()).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } });
+});
+
+test("a failed category list answers the transport failure", async () => {
+  const api = createProductApi(async () => err({ code: "NETWORK_ERROR" as const, message: "offline" }), () => 0);
+  expect(await api.listCategories()).toMatchObject({ success: false, error: { code: "NETWORK_ERROR" } });
+  const unavailable = createProductApi(async () => failure(503, "SERVICE_UNAVAILABLE"), () => 0);
+  expect(await unavailable.listCategories()).toMatchObject({ success: false, error: { code: "SERVICE_UNAVAILABLE" } });
+});
+
+test("the category list response rejects more than 100 categories and a name over 40 characters", async () => {
+  const many = Array.from({ length: 101 }, (_, n) => ({ id: `00000000-0000-4000-8000-${String(n + 1).padStart(12, "0")}`, name: `C${n}` }));
+  const api = (body: unknown) => createProductApi(async () => ok(body), () => 0).listCategories();
+  expect(await api({ categories: many })).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } });
+  expect(await api({ categories: [{ id: polos.id, name: "x".repeat(41) }] })).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } });
+});
