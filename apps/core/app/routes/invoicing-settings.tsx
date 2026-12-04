@@ -58,9 +58,11 @@ export async function clientLoader({ serverLoader }: ClientLoaderFunctionArgs): 
   }
 }
 
-// A failed or doubtful save leaves the form as typed; the form asks for the reload itself when it needs it.
+// A failed or doubtful save leaves the form as typed; the form asks for the reload itself when it needs it. A save whose data was stored but whose setup at the provider
+// did not finish is read again: the page then shows the stored profile, not yet active.
 export function shouldRevalidate({ actionResult, defaultShouldRevalidate }: { actionResult?: unknown; defaultShouldRevalidate: boolean }) {
-  return actionResult && typeof actionResult === "object" && "error" in actionResult ? false : defaultShouldRevalidate;
+  if (!actionResult || typeof actionResult !== "object" || !("error" in actionResult)) return defaultShouldRevalidate;
+  return actionResult.error === "company_exists" || actionResult.error === "setup_incomplete" ? defaultShouldRevalidate : false;
 }
 
 function LoadError() {

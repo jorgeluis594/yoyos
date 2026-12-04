@@ -140,7 +140,7 @@ test("the form has no token field and says it is ready once the business is conn
   expect(container.textContent).toContain("Listo para emitir boletas y facturas.");
 });
 
-test("a saved profile whose setup did not finish says so and keeps Guardar enabled to retry", async () => {
+test("a saved profile whose setup did not finish says so and keeps Guardar enabled", async () => {
   await mount({ initial: { ...stored, connected: false } });
   expect(container.textContent).toContain("Guardamos tus datos, pero la facturación electrónica aún no está activa.");
   expect(container.textContent).not.toContain("Listo para emitir");

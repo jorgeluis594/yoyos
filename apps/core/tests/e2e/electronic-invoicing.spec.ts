@@ -4,6 +4,11 @@ import { chooseDistrict } from "@core/tests/e2e/district-combobox";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 
+/** Screenshots of the settings form for the review: only when the run asks for them (`E2E_SCREENSHOT_DIR`), never committed. */
+async function screenshot(page: import("@playwright/test").Page, name: string) {
+  if (process.env.E2E_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/${name}.png`, fullPage: true });
+}
+
 // The server of this suite talks to the fake Factpro that server-setup.ts starts: no outbound network. The fake answers `data.numero` as "B001-124", as v3 does.
 test("a seller configures invoicing, issues a boleta for a paid order, downloads its PDF and confirms before issuing an unpaid one", async ({ page }) => {
   const email = `invoicing-${crypto.randomUUID()}@example.test`;
@@ -14,7 +19,7 @@ test("a seller configures invoicing, issues a boleta for a paid order, downloads
     return (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id;
   });
 
-  // Configuración → Facturación electrónica: the business, the series and the token.
+  // Configuración → Facturación electrónica: the business and the series.
   await page.goto("/es-PE/settings/invoicing");
   await page.getByLabel("RUC", { exact: true }).fill("20601234567");
   await page.getByLabel("Razón social", { exact: true }).fill("Kira Store SAC");
@@ -24,11 +29,15 @@ test("a seller configures invoicing, issues a boleta for a paid order, downloads
   await page.getByLabel("Próximo número", { exact: true }).first().fill("124");
   await page.getByLabel("Serie de facturas", { exact: true }).fill("F001");
   await page.getByLabel("Próximo número", { exact: true }).last().fill("1");
-  await page.getByLabel("Token de Factpro", { exact: true }).fill("e2e-factpro-token");
+  await screenshot(page, "settings-form-empty");
   await page.getByRole("button", { name: "Guardar", exact: true }).click();
+  // The first save sets the business up at the provider: there is no token to enter, and nothing on the page names the provider or shows a token.
   await browserExpect(page.getByText("Datos guardados.")).toBeVisible();
-  await browserExpect(page.getByText("Token guardado")).toBeVisible();
-  expect(await page.content()).not.toContain("e2e-factpro-token");
+  await browserExpect(page.getByText("Listo para emitir boletas y facturas.")).toBeVisible();
+  await screenshot(page, "settings-form-saved");
+  const settingsPage = await page.content();
+  expect(settingsPage).not.toMatch(/factpro|token/i);
+  expect(await page.getByLabel(/token/i).count()).toBe(0);
 
   // A paid order with its delivery defined.
   expect((await page.request.put("/api/delivery-settings", { data: { expectedVersion: 0, agency: { enabled: false },
@@ -99,4 +108,31 @@ test("a seller configures invoicing, issues a boleta for a paid order, downloads
   await issueDialog.getByRole("button", { name: "Emitir factura", exact: true }).click();
   await browserExpect(issueDialog.getByText("El RUC tiene 11 dígitos y empieza con 1 o 2.")).toBeVisible();
   await browserExpect(issueDialog.getByText("No se emitió: revisa 1 campo marcado.")).toBeVisible();
+});
+
+// The fake provider keeps the companies it created, so a second business with the same RUC meets the existing-RUC answer.
+test("a seller whose RUC already has electronic invoicing at the provider sees a clear error, with the data saved and no provider name", async ({ page }) => {
+  const taxId = "20512345678";
+  const fillAndSave = async () => {
+    await page.goto("/es-PE/settings/invoicing");
+    await page.getByLabel("RUC", { exact: true }).fill(taxId);
+    await page.getByLabel("Razón social", { exact: true }).fill("Otra Tienda SAC");
+    await page.getByLabel("Dirección fiscal", { exact: true }).fill("Av. Larco 456");
+    await chooseDistrict(page, "150122");
+    await page.getByLabel("Serie de boletas", { exact: true }).fill("B001");
+    await page.getByLabel("Próximo número", { exact: true }).first().fill("1");
+    await page.getByLabel("Serie de facturas", { exact: true }).fill("F001");
+    await page.getByLabel("Próximo número", { exact: true }).last().fill("1");
+    await page.getByRole("button", { name: "Guardar", exact: true }).click();
+  };
+  // The first business with that RUC is set up.
+  await prepareVerifiedCompany(page, { email: `invoicing-${crypto.randomUUID()}@example.test`, name: "Seller", companyName: "First", country: "PE" });
+  await fillAndSave();
+  await browserExpect(page.getByText("Listo para emitir boletas y facturas.")).toBeVisible();
+  // Another business with the same RUC is not linked to it.
+  await prepareVerifiedCompany(page, { email: `invoicing-${crypto.randomUUID()}@example.test`, name: "Seller", companyName: "Second", country: "PE" });
+  await fillAndSave();
+  await browserExpect(page.getByText("Este RUC ya tiene facturación electrónica con otro sistema. Escríbenos para revisarlo.")).toBeVisible();
+  expect(await page.content()).not.toMatch(/factpro/i);
+  await screenshot(page, "settings-form-existing-ruc");
 });

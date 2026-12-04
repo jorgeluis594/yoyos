@@ -89,3 +89,11 @@ test("a profile read that fails on a client navigation shows the load error with
   expect(container.textContent).toContain("Reintentar");
   expect(button("Guardar")).toBeUndefined();
 });
+
+test("the profile is read again after a save, and also after one whose setup at the provider did not finish, but not after other failures", () => {
+  const revalidates = (actionResult?: unknown) => shouldRevalidate({ actionResult, defaultShouldRevalidate: true });
+  expect(revalidates({ saved: true })).toBe(true);
+  expect(revalidates({ error: "company_exists" })).toBe(true);
+  expect(revalidates({ error: "setup_incomplete" })).toBe(true);
+  for (const error of ["save_failed", "in_doubt", "invalid"]) expect(revalidates({ error })).toBe(false);
+});
