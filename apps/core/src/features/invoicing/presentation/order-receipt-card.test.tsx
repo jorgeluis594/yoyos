@@ -72,7 +72,7 @@ describe("OrderReceiptCard", () => {
     const { api } = await mount({ card: none(), orderCancelled: true });
     expect(button("Emitir boleta o factura")!.getAttribute("aria-disabled")).toBeNull();
     await click(button("Emitir boleta o factura"));
-    expect(document.querySelector('[role=dialog]')?.textContent).toContain("El pedido está cancelado.");
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain("El pedido está cancelado; la boleta o factura se emitirá igual.");
     expect(api.preview).not.toHaveBeenCalled();
   });
 
@@ -152,7 +152,7 @@ describe("OrderReceiptCard", () => {
       await click(button("Emitir boleta o factura"));
       expect(dialog()?.querySelectorAll("p")).toHaveLength(3);
       expect(dialog()?.querySelector("ul, li")).toBeNull();
-      expect(dialog()?.textContent).toContain("El pedido está cancelado.");
+      expect(dialog()?.textContent).toContain("El pedido está cancelado; la boleta o factura se emitirá igual.");
     });
   });
 
@@ -294,7 +294,7 @@ describe("OrderReceiptCard", () => {
     await mount({ card: attempt({ status: "rejected", issuedAt: null, sunat: null, rejection: { reason: "sunat_rejected", providerMessage: "x" } }, { canIssueAgain: true }), orderCancelled: true });
     expect(alerts()).toContain("SUNAT rechazó la boleta B001-124 después de emitida.");
     await click(button("Emitir de nuevo"));
-    expect(document.querySelector('[role=dialog]')?.textContent).toContain("El pedido está cancelado.");
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain("El pedido está cancelado; la boleta o factura se emitirá igual.");
   });
 
   test("a cancelled order keeps showing its live receipt, with the downloads and the note that it stays valid", async () => {

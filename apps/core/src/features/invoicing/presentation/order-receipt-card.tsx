@@ -128,6 +128,7 @@ export function OrderReceiptCard(props: OrderReceiptCardProps) {
     if (!answer.success) setDownloadFailed(file);
   }
 
+  const closeConfirm = () => { setConfirming(null); setTimeout(() => issueRef.current?.focus(), 0); };
   const closeDialog = () => { setDialog(null); setTimeout(() => issueRef.current?.focus(), 0); };
   const issued = (next: ReceiptCardJson) => { setDialog(null); adopt(next, ++started.current); setTimeout(() => headingRef.current?.focus(), 0); };
   const alreadyLive = () => { setDialog(null); announce("alert", t("orderReceipt.announce.live")); void refresh(true); setTimeout(() => headingRef.current?.focus(), 0); };
@@ -164,12 +165,12 @@ export function OrderReceiptCard(props: OrderReceiptCardProps) {
     if (block === null && unsavedChanges) return <p className="text-sm text-muted-foreground">{t("orderReceipt.unsaved")}</p>;
     return null;
   }
-  const unpaidView = confirming && <Dialog open onOpenChange={(open) => { if (!open) { setConfirming(null); setTimeout(() => issueRef.current?.focus(), 0); } }}>
+  const unpaidView = confirming && <Dialog open onOpenChange={(open) => { if (!open) closeConfirm(); }}>
     <DialogContent className="max-w-md">
       <DialogHeader><DialogTitle>{t("orderReceipt.confirm.title")}</DialogTitle>
         <DialogDescription asChild><div className="grid gap-2">{reasons.map((reason) => <p key={reason}>{reason}</p>)}</div></DialogDescription></DialogHeader>
       <DialogFooter>
-        <Button type="button" variant="outline" className="min-h-touch" onClick={() => { setConfirming(null); setTimeout(() => issueRef.current?.focus(), 0); }}>{t("orderReceipt.confirm.back")}</Button>
+        <Button type="button" variant="outline" className="min-h-touch" onClick={closeConfirm}>{t("orderReceipt.confirm.back")}</Button>
         <Button type="button" className="min-h-touch" onClick={() => { setDialog(confirming); setConfirming(null); }}>{t("orderReceipt.confirm.confirm")}</Button>
       </DialogFooter>
     </DialogContent>
