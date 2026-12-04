@@ -98,8 +98,8 @@ function CategoriesPanel({ open, onOpenChange, host, categories, total, activeId
   </Dialog.Root>;
 }
 
-/** «Catálogo › Polos» above the product name. «Catálogo» goes back to the list entry when the buyer came from it, so search, page and scroll return as they were. */
-export function CatalogBreadcrumb({ category, className }: Readonly<{ category: CatalogMainCategory; className?: string }>) {
+/** «Catálogo › Polos» above the product name; a product without category shows only «Catálogo». «Catálogo» goes back to the list entry when the buyer came from it, so search, page and scroll return as they were. */
+export function CatalogBreadcrumb({ category, className }: Readonly<{ category: CatalogMainCategory | null; className?: string }>) {
   const text = useCatalogText();
   const location = useLocation();
   const navigate = useNavigate();
@@ -110,8 +110,10 @@ export function CatalogBreadcrumb({ category, className }: Readonly<{ category: 
       <li>{fromCatalog
         ? <button type="button" className={link} onClick={() => navigate(-1)}>{text("catalogCategories.breadcrumbCatalog")}</button>
         : <Link className={link} to="/">{text("catalogCategories.breadcrumbCatalog")}</Link>}</li>
-      <li aria-hidden="true"><ChevronRight className="size-3 text-muted-foreground" /></li>
-      <li><Link className={link} to={`/?${new URLSearchParams({ categoria: category.id })}`}>{category.name}</Link></li>
+      {category && <>
+        <li aria-hidden="true"><ChevronRight className="size-3 text-muted-foreground" /></li>
+        <li><Link className={link} to={`/?${new URLSearchParams({ categoria: category.id })}`}>{category.name}</Link></li>
+      </>}
     </ol>
   </nav>;
 }

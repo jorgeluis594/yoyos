@@ -187,3 +187,15 @@ test("the panel behind «Ver todas» lists every category and filters by search"
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "nandu"); search.dispatchEvent(new Event("input", { bubbles: true })); });
   expect([...panel.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["Ñandú7"]);
 });
+
+test("a product without categories shows only «Catálogo» in the breadcrumb and no «Volver al catálogo» link", async () => {
+  const product = { id: crypto.randomUUID(), name: "Polo básico", description: null, photoUrls: [], price: { kind: "single", amount: pen(45) }, soldOut: false, attributes: [],
+    variants: [{ id: crypto.randomUUID(), attributes: {}, price: pen(45), maxQuantity: 3 }], mainCategory: null };
+  await mount(`/productos/${product.id}`, [{ path: "/productos/:productId", Component: CatalogProductPage,
+    loader: () => ({ kind: "found", storeName: "Moda Lucía", companyId, appearance: { logoUrl: null, theme: "classic" }, product }) }]);
+  await shows("Polo básico");
+  const crumb = container.querySelector('nav[aria-label="Ruta del producto"]')!;
+  expect(crumb.textContent).toBe("Catálogo");
+  expect(crumb.querySelector("a")?.getAttribute("href")).toBe("/");
+  expect(container.textContent).not.toContain("Volver al catálogo");
+});
