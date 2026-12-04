@@ -15,7 +15,7 @@ const { action: checkAction } = await import("@core/app/routes/order-receipt-che
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
 if (!adminUrl) throw new Error("Route tests require administrative test credentials");
 const admin = new pg.Client({ connectionString: adminUrl });
-type Body = { error: { code: string }; kind: string; receipt: { status: string; number: number; series: string; rejection: { reason: string } | null; sunat: { kind: string } | null; checksStopped: boolean }; canIssueAgain: boolean };
+type Body = { error: { code: string }; kind: string; receipt: { status: string; number: number; series: string; rejection: { reason: string } | null; taxAuthority: { kind: string } | null; checksStopped: boolean }; canIssueAgain: boolean };
 const request = (path: string, body: unknown) => new Request(`http://localhost${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const post = (company: Company, orderId: string, body: unknown) => asSeller(company, () => receiptAction({ context: contextOf(company), params: { orderId }, request: request(`/orders/${orderId}/receipt`, body) } as unknown as ActionFunctionArgs));
 const check = (company: Company, orderId: string, body: unknown) => asSeller(company, () => checkAction({ context: contextOf(company), params: { orderId }, request: request(`/orders/${orderId}/receipt/check`, body) } as unknown as ActionFunctionArgs));
@@ -45,7 +45,7 @@ test("a lost Factpro answer leaves the receipt unconfirmed and Comprobar ahora f
   expect(lost.body.receipt).toMatchObject({ status: "unconfirmed", number: 124 });
   registerLost();
   const result = await checked(company, orderId, lost.receiptId);
-  expect(result).toMatchObject({ status: 200, body: { kind: "attempt", receipt: { status: "issued", number: 124, sunat: { kind: "pending" } } } });
+  expect(result).toMatchObject({ status: 200, body: { kind: "attempt", receipt: { status: "issued", number: 124, taxAuthority: { kind: "pending" } } } });
   const stored = await row(lost.receiptId);
   expect(stored).toMatchObject({ status: "issued", checkClaimedUntil: null });
   expect(stored.provider.files.xml).toContain("B001-124.xml");
@@ -78,7 +78,7 @@ test("SUNAT rejecting an issued factura releases the order and allows issuing F0
   expect(first.body.receipt).toMatchObject({ status: "issued", series: "F001", number: 1 });
   fake.script.consulta = () => ({ kind: "success", tipoEstado: "09", descripcionEstado: "RECHAZADO POR SUNAT" });
   const result = await checked(company, orderId, first.receiptId);
-  expect(result.body).toMatchObject({ receipt: { status: "rejected", rejection: { reason: "sunat_rejected", providerMessage: "RECHAZADO POR SUNAT" } }, canIssueAgain: true });
+  expect(result.body).toMatchObject({ receipt: { status: "rejected", rejection: { reason: "tax_authority_rejected", providerMessage: "RECHAZADO POR SUNAT" } }, canIssueAgain: true });
   expect(await orderLock(orderId)).toBeNull();
   expect((await row(first.receiptId)).issuedAt).not.toBeNull();
   fake.script.consulta = () => null;

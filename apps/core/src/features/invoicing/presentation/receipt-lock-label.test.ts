@@ -12,7 +12,7 @@ const t = i18n.t.bind(i18n);
 const attempt = (status: "pending" | "unconfirmed" | "issued" | "rejected", documentType: "boleta" | "factura" = "boleta"): ReceiptCardJson => ({
   kind: "attempt", blocking: null, canIssueAgain: false,
   receipt: { id: "r1", documentType, series: documentType === "boleta" ? "B001" : "F001", number: 124, status, issuedAt: null, buyer: { kind: "anonymous" },
-    totals: { taxable: 7542, igv: 1358, total: 8900 }, sunat: null, rejection: null, checksStopped: false },
+    totals: { taxable: 7542, igv: 1358, total: 8900 }, taxAuthority: null, rejection: null, checksStopped: false },
 });
 
 describe("receipt lock label", () => {

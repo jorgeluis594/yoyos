@@ -188,7 +188,7 @@ describe("saved order route", () => {
 
   const issuedCard = (documentType: "boleta" | "factura" = "boleta", status: "issued" | "unconfirmed" = "issued"): ReceiptCardJson => ({ kind: "attempt", blocking: null, canIssueAgain: false,
     receipt: { id: "00000000-0000-4000-8000-000000000124", documentType, series: documentType === "boleta" ? "B001" : "F001", number: 124, status, issuedAt: status === "issued" ? "2026-11-30T15:15:00.000Z" : null,
-      buyer: { kind: "anonymous" }, totals: { taxable: 75.42, igv: 13.58, total: 89 }, sunat: status === "issued" ? { kind: "accepted", description: null } : null, rejection: null, checksStopped: false } });
+      buyer: { kind: "anonymous" }, totals: { taxable: 75.42, igv: 13.58, total: 89 }, taxAuthority: status === "issued" ? { kind: "accepted", description: null } : null, rejection: null, checksStopped: false } });
 
   test("maps ORDER_HAS_RECEIPT to the lock text and reloads the order with its controls locked", async () => {
     await mount();

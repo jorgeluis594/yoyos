@@ -10,12 +10,12 @@ const buyerSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("person"), document: z.strictObject({ type: z.enum(["dni", "foreign_id", "passport"]), number: z.string() }), name: z.string() }),
   z.strictObject({ kind: z.literal("business"), taxId: z.string(), legalName: z.string(), address: z.string().nullable() }),
 ]);
-const sunatLineSchema = z.strictObject({ kind: z.enum(["accepted", "pending", "stopped", "voided"]), description: z.string().nullable() });
+const taxAuthorityLineSchema = z.strictObject({ kind: z.enum(["accepted", "pending", "stopped", "voided"]), description: z.string().nullable() });
 const blockSchema = z.enum(["nothing_to_invoice"]).nullable();
 const attemptSchema = z.strictObject({
   id: z.string(), documentType: z.enum(["boleta", "factura"]), series: z.string(), number: z.number(), status: z.enum(["pending", "unconfirmed", "issued", "rejected"]),
   issuedAt: z.string().nullable(), buyer: buyerSchema, totals: z.strictObject({ taxable: amount, igv: amount, total: amount }),
-  sunat: sunatLineSchema.nullable(), rejection: z.strictObject({ reason: z.enum(["provider_rejected", "duplicate_number", "sunat_rejected", "not_registered"]), providerMessage: z.string().nullable() }).nullable(),
+  taxAuthority: taxAuthorityLineSchema.nullable(), rejection: z.strictObject({ reason: z.enum(["provider_rejected", "duplicate_number", "tax_authority_rejected", "not_registered"]), providerMessage: z.string().nullable() }).nullable(),
   /** «Sin confirmar» whose automatic checks ended: the card says to review it in Factpro. */
   checksStopped: z.boolean(),
 });
@@ -29,12 +29,12 @@ export const receiptCardSchema = z.discriminatedUnion("kind", [
 export type ReceiptCardJson = z.infer<typeof receiptCardSchema>;
 export type ReceiptBuyerJson = z.infer<typeof buyerSchema>;
 
-function sunatLineOf(row: ReceiptCardRow): z.infer<typeof sunatLineSchema> | null {
-  if (row.status !== "issued" || !row.sunat) return null;
-  switch (row.sunat.kind) {
-    case "accepted": return { kind: "accepted", description: row.sunat.description || null };
-    case "voided": return { kind: "voided", description: row.sunat.description || null };
-    case "pending": return { kind: row.nextCheckAt === null ? "stopped" : "pending", description: row.sunat.description || null };
+function taxAuthorityLineOf(row: ReceiptCardRow): z.infer<typeof taxAuthorityLineSchema> | null {
+  if (row.status !== "issued" || !row.taxAuthority) return null;
+  switch (row.taxAuthority.kind) {
+    case "accepted": return { kind: "accepted", description: row.taxAuthority.description || null };
+    case "voided": return { kind: "voided", description: row.taxAuthority.description || null };
+    case "pending": return { kind: row.nextCheckAt === null ? "stopped" : "pending", description: row.taxAuthority.description || null };
   }
 }
 
@@ -44,7 +44,7 @@ export function toReceiptCardJson(card: OrderReceiptCard): ReceiptCardJson {
   return receiptCardSchema.parse({
     kind: "attempt", blocking: card.blocking, canIssueAgain: row.status === "rejected" && card.blocking === null,
     receipt: { id: row.id, documentType: row.documentType, series: row.series, number: row.number, status: row.status, issuedAt: row.issuedAt?.toISOString() ?? null, buyer: row.buyer,
-      totals: { taxable: row.totals.taxable.amount, igv: row.totals.igv.amount, total: row.totals.total.amount }, sunat: sunatLineOf(row), rejection: row.rejection,
+      totals: { taxable: row.totals.taxable.amount, igv: row.totals.igv.amount, total: row.totals.total.amount }, taxAuthority: taxAuthorityLineOf(row), rejection: row.rejection,
       checksStopped: row.status === "unconfirmed" && row.nextCheckAt === null },
   });
 }
@@ -72,7 +72,7 @@ export function cardRowOf(stored: ReceiptWithDocument): ReceiptCardRow {
   const { receipt, document } = stored;
   return {
     id: receipt.id, documentType: receipt.documentType, series: receipt.series, number: receipt.number, status: receipt.status, requestedAt: receipt.requestedAt,
-    issuedAt: receipt.status === "issued" ? receipt.issuedAt : null, totals: receipt.totals, sunat: receipt.status === "issued" ? receipt.sunat : null, nextCheckAt: receipt.nextCheckAt,
+    issuedAt: receipt.status === "issued" ? receipt.issuedAt : null, totals: receipt.totals, taxAuthority: receipt.status === "issued" ? receipt.taxAuthority : null, nextCheckAt: receipt.nextCheckAt,
     rejection: receipt.status === "rejected" ? { reason: receipt.reason, providerMessage: receipt.providerMessage } : null, buyer: document.buyer,
   };
 }

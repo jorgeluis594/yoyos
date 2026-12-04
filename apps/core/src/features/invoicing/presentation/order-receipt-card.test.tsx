@@ -18,7 +18,7 @@ type Attempt = Extract<ReceiptCardJson, { kind: "attempt" }>;
 const attempt = (receipt: Partial<Attempt["receipt"]> = {}, over: Partial<Omit<Attempt, "receipt">> = {}): Attempt => ({
   kind: "attempt", blocking: null, canIssueAgain: false,
   receipt: { id: "00000000-0000-4000-8000-000000000124", documentType: "boleta", series: "B001", number: 124, status: "issued", issuedAt: "2026-11-30T15:15:00.000Z", buyer: { kind: "anonymous" },
-    totals: { taxable: 75.42, igv: 13.58, total: 89 }, sunat: { kind: "accepted", description: null }, rejection: null, checksStopped: false, ...receipt }, ...over });
+    totals: { taxable: 75.42, igv: 13.58, total: 89 }, taxAuthority: { kind: "accepted", description: null }, rejection: null, checksStopped: false, ...receipt }, ...over });
 const none = (blocking: Extract<ReceiptCardJson, { kind: "none" }>["blocking"] = null): ReceiptCardJson => ({ kind: "none", blocking });
 
 function fakeApi(over: Partial<ReceiptApi> = {}): ReceiptApi {
@@ -179,7 +179,7 @@ describe("OrderReceiptCard", () => {
   });
 
   test("an issued boleta shows its number, date, buyer, amounts, downloads and SUNAT's answer", async () => {
-    await mount({ card: attempt({ buyer: { kind: "person", document: { type: "dni", number: "45678912" }, name: "Rosa Quispe" }, sunat: { kind: "accepted", description: "La boleta B001-124 ha sido aceptada" } }) });
+    await mount({ card: attempt({ buyer: { kind: "person", document: { type: "dni", number: "45678912" }, name: "Rosa Quispe" }, taxAuthority: { kind: "accepted", description: "La boleta B001-124 ha sido aceptada" } }) });
     expect(text()).toContain("Boleta B001-124");
     expect(text()).toContain("Emitida");
     expect(text()).toContain("Emitida el 30 nov, 10:15");
@@ -199,27 +199,27 @@ describe("OrderReceiptCard", () => {
   });
 
   test("SUNAT not confirmed yet says it can be sent and offers Comprobar ahora, then stops and says to review it in Factpro", async () => {
-    await mount({ card: attempt({ sunat: { kind: "pending", description: null } }) });
+    await mount({ card: attempt({ taxAuthority: { kind: "pending", description: null } }) });
     expect(text()).toContain("SUNAT: por confirmar. Puedes enviarla al comprador; te avisaremos aquí si SUNAT la rechaza.");
     expect(button("Comprobar ahora")).toBeDefined();
     act(() => root?.unmount()); document.body.innerHTML = "";
-    await mount({ card: attempt({ sunat: { kind: "stopped", description: null } }) });
+    await mount({ card: attempt({ taxAuthority: { kind: "stopped", description: null } }) });
     expect(text()).toContain("SUNAT: por confirmar. Revísala en Factpro.");
     expect(button("Comprobar ahora")).toBeDefined();
     act(() => root?.unmount()); document.body.innerHTML = "";
-    await mount({ card: attempt({ sunat: { kind: "voided", description: "Anulada por comunicación de baja" } }) });
+    await mount({ card: attempt({ taxAuthority: { kind: "voided", description: "Anulada por comunicación de baja" } }) });
     expect(text()).toContain("SUNAT: anulada · Anulada por comunicación de baja");
   });
 
   test("a pending receipt only says it is being sent, without actions", async () => {
-    await mount({ card: attempt({ status: "pending", issuedAt: null, sunat: null }) });
+    await mount({ card: attempt({ status: "pending", issuedAt: null, taxAuthority: null }) });
     expect(text()).toContain("Enviando la boleta a Factpro…");
     expect(buttons().filter((element) => element.textContent && element.textContent !== "Boleta o factura")).toHaveLength(0);
   });
 
   test("an unconfirmed receipt shows Sin confirmar without issue button and Emitida after Comprobar ahora", async () => {
-    const unconfirmed = attempt({ status: "unconfirmed", issuedAt: null, sunat: null });
-    const api = fakeApi({ check: vi.fn(async () => ok<ReceiptCardJson>(attempt({ sunat: { kind: "pending", description: null } }))) });
+    const unconfirmed = attempt({ status: "unconfirmed", issuedAt: null, taxAuthority: null });
+    const api = fakeApi({ check: vi.fn(async () => ok<ReceiptCardJson>(attempt({ taxAuthority: { kind: "pending", description: null } }))) });
     const { onChange } = await mount({ card: unconfirmed, api });
     expect(text()).toContain("Sin confirmar");
     expect(text()).toContain("No sabemos si Factpro la emitió. Lo estamos comprobando; no la emitas en Factpro mientras tanto.");
@@ -235,7 +235,7 @@ describe("OrderReceiptCard", () => {
   test("Comprobar ahora reads «Comprobando…» while it runs and says it could not check when Factpro is unreachable", async () => {
     let finish: (value: Awaited<ReturnType<ReceiptApi["check"]>>) => void = () => {};
     const api = fakeApi({ check: vi.fn(() => new Promise<Awaited<ReturnType<ReceiptApi["check"]>>>((resolve) => { finish = resolve; })) });
-    await mount({ card: attempt({ status: "unconfirmed", issuedAt: null, sunat: null }), api });
+    await mount({ card: attempt({ status: "unconfirmed", issuedAt: null, taxAuthority: null }), api });
     await click(button("Comprobar ahora"));
     expect(button("Comprobando…")!.disabled).toBe(true);
     await act(async () => finish(err({ code: "CHECK_INCONCLUSIVE", message: "x" })));
@@ -246,14 +246,14 @@ describe("OrderReceiptCard", () => {
 
   test("a check in progress answers the same text, and an unconfirmed receipt whose checks ended says to review it in Factpro", async () => {
     const api = fakeApi({ check: vi.fn(async () => err({ code: "CHECK_IN_PROGRESS", message: "x" })) });
-    await mount({ card: attempt({ status: "unconfirmed", issuedAt: null, sunat: null, checksStopped: true }), api });
+    await mount({ card: attempt({ status: "unconfirmed", issuedAt: null, taxAuthority: null, checksStopped: true }), api });
     expect(text()).toContain("Ya no lo comprobamos solos. Pulsa Comprobar ahora o revísala en Factpro. Mientras tanto, los productos del pedido siguen bloqueados.");
     await click(button("Comprobar ahora"));
     expect(alerts()).toContain("No pudimos comprobarlo. Inténtalo en unos minutos.");
   });
 
   test("a rejection shows its plain reason, Factpro's detail and Emitir de nuevo", async () => {
-    const rejected = attempt({ status: "rejected", issuedAt: null, sunat: null, rejection: { reason: "provider_rejected", providerMessage: "El RUC del cliente no existe" } }, { canIssueAgain: true });
+    const rejected = attempt({ status: "rejected", issuedAt: null, taxAuthority: null, rejection: { reason: "provider_rejected", providerMessage: "El RUC del cliente no existe" } }, { canIssueAgain: true });
     await mount({ card: rejected });
     expect(text()).toContain("Rechazada");
     expect(text()).toContain("Factpro rechazó la boleta. Corrige los datos y emítela de nuevo.");
@@ -262,13 +262,13 @@ describe("OrderReceiptCard", () => {
   });
 
   test("a rejection without Factpro's message shows no detail line", async () => {
-    await mount({ card: attempt({ status: "rejected", issuedAt: null, sunat: null, rejection: { reason: "not_registered", providerMessage: null } }, { canIssueAgain: true }) });
+    await mount({ card: attempt({ status: "rejected", issuedAt: null, taxAuthority: null, rejection: { reason: "not_registered", providerMessage: null } }, { canIssueAgain: true }) });
     expect(text()).toContain("Factpro no registró esta boleta. Puedes emitirla de nuevo.");
     expect(text()).not.toContain("Detalle de Factpro");
   });
 
   test("a used number points to the settings", async () => {
-    await mount({ card: attempt({ status: "rejected", issuedAt: null, sunat: null, rejection: { reason: "duplicate_number", providerMessage: "Documento duplicado" } }, { canIssueAgain: true }) });
+    await mount({ card: attempt({ status: "rejected", issuedAt: null, taxAuthority: null, rejection: { reason: "duplicate_number", providerMessage: "Documento duplicado" } }, { canIssueAgain: true }) });
     expect(text()).toContain("Ese número ya se usó en Factpro. Sube el próximo número en Configurar facturación y emítela de nuevo.");
     const link = [...document.querySelectorAll("a")].find((anchor) => anchor.textContent === "Configurar facturación")!;
     expect(link.getAttribute("href")).toBe("/es-PE/settings/invoicing");
@@ -276,8 +276,8 @@ describe("OrderReceiptCard", () => {
   });
 
   test("SUNAT rejecting an issued factura shows the alert, and Emitir de nuevo reopens the dialog on Factura with the previous data and address", async () => {
-    const rejected = attempt({ documentType: "factura", series: "F001", number: 7, status: "rejected", issuedAt: null, sunat: null,
-      buyer: { kind: "business", taxId: "20601234567", legalName: "Bodega Rosita S.A.C.", address: "Av. Lima 123" }, rejection: { reason: "sunat_rejected", providerMessage: "RUC dado de baja" } }, { canIssueAgain: true });
+    const rejected = attempt({ documentType: "factura", series: "F001", number: 7, status: "rejected", issuedAt: null, taxAuthority: null,
+      buyer: { kind: "business", taxId: "20601234567", legalName: "Bodega Rosita S.A.C.", address: "Av. Lima 123" }, rejection: { reason: "tax_authority_rejected", providerMessage: "RUC dado de baja" } }, { canIssueAgain: true });
     const { api } = await mount({ card: rejected });
     expect(alerts()).toContain("SUNAT rechazó la factura F001-7 después de emitida. No es válida: avísale al comprador y emite una nueva.");
     await click(button("Emitir de nuevo"));
@@ -291,7 +291,7 @@ describe("OrderReceiptCard", () => {
   });
 
   test("a rejected receipt of a cancelled order shows its reason and Emitir de nuevo, which asks first", async () => {
-    await mount({ card: attempt({ status: "rejected", issuedAt: null, sunat: null, rejection: { reason: "sunat_rejected", providerMessage: "x" } }, { canIssueAgain: true }), orderCancelled: true });
+    await mount({ card: attempt({ status: "rejected", issuedAt: null, taxAuthority: null, rejection: { reason: "tax_authority_rejected", providerMessage: "x" } }, { canIssueAgain: true }), orderCancelled: true });
     expect(alerts()).toContain("SUNAT rechazó la boleta B001-124 después de emitida.");
     await click(button("Emitir de nuevo"));
     expect(document.querySelector('[role=dialog]')?.textContent).toContain("El pedido está cancelado; la boleta o factura se emitirá igual.");
@@ -330,7 +330,7 @@ describe("OrderReceiptCard", () => {
   });
 
   test("issuing from the dialog closes it, shows the receipt, announces it and moves focus to the heading", async () => {
-    const issued = attempt({ sunat: { kind: "pending", description: null } });
+    const issued = attempt({ taxAuthority: { kind: "pending", description: null } });
     const api = fakeApi({ issue: vi.fn(async () => ok<ReceiptCardJson>(issued)) });
     const { onChange } = await mount({ card: none(), api });
     await click(button("Emitir boleta o factura"));
@@ -346,9 +346,9 @@ describe("OrderReceiptCard", () => {
 
   test("a rejection that arrives by the card's refresh is announced as an alert", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-    const rejected = attempt({ status: "rejected", issuedAt: null, sunat: null, rejection: { reason: "sunat_rejected", providerMessage: null } }, { canIssueAgain: true });
+    const rejected = attempt({ status: "rejected", issuedAt: null, taxAuthority: null, rejection: { reason: "tax_authority_rejected", providerMessage: null } }, { canIssueAgain: true });
     const api = fakeApi({ read: vi.fn(async () => ok<ReceiptCardJson>(rejected)) });
-    await mount({ card: attempt({ sunat: { kind: "pending", description: null } }), api });
+    await mount({ card: attempt({ taxAuthority: { kind: "pending", description: null } }), api });
     await act(async () => { vi.advanceTimersByTime(10000); });
     expect(api.read).toHaveBeenCalledTimes(1);
     expect(alerts()).toContain("La boleta B001-124 fue rechazada.");
@@ -358,8 +358,8 @@ describe("OrderReceiptCard", () => {
   test("the card stops refreshing while the tab is hidden and refreshes once when shown", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const visibility = vi.spyOn(document, "visibilityState", "get");
-    const api = fakeApi({ read: vi.fn(async () => ok<ReceiptCardJson>(attempt({ status: "pending", issuedAt: null, sunat: null }))) });
-    await mount({ card: attempt({ status: "pending", issuedAt: null, sunat: null }), api });
+    const api = fakeApi({ read: vi.fn(async () => ok<ReceiptCardJson>(attempt({ status: "pending", issuedAt: null, taxAuthority: null }))) });
+    await mount({ card: attempt({ status: "pending", issuedAt: null, taxAuthority: null }), api });
     visibility.mockReturnValue("visible");
     await act(async () => { vi.advanceTimersByTime(10000); });
     expect(api.read).toHaveBeenCalledTimes(1);
@@ -376,11 +376,11 @@ describe("OrderReceiptCard", () => {
     let finishPoll: (value: Awaited<ReturnType<ReceiptApi["read"]>>) => void = () => {};
     const api = fakeApi({ read: vi.fn(() => new Promise<Awaited<ReturnType<ReceiptApi["read"]>>>((resolve) => { finishPoll = resolve; })),
       check: vi.fn(async () => ok<ReceiptCardJson>(attempt())) });
-    const { onChange } = await mount({ card: attempt({ status: "unconfirmed", issuedAt: null, sunat: null }), api });
+    const { onChange } = await mount({ card: attempt({ status: "unconfirmed", issuedAt: null, taxAuthority: null }), api });
     await act(async () => { vi.advanceTimersByTime(10000); });
     await click(button("Comprobar ahora"));
     expect(text()).toContain("Emitida el 30 nov, 10:15");
-    await act(async () => finishPoll(ok<ReceiptCardJson>(attempt({ status: "unconfirmed", issuedAt: null, sunat: null }))));
+    await act(async () => finishPoll(ok<ReceiptCardJson>(attempt({ status: "unconfirmed", issuedAt: null, taxAuthority: null }))));
     expect(text()).toContain("Emitida el 30 nov, 10:15");
     expect(text()).not.toContain("No sabemos si Factpro la emitió");
     expect(onChange).toHaveBeenCalledOnce();
@@ -389,7 +389,7 @@ describe("OrderReceiptCard", () => {
   test("an unconfirmed receipt whose checks ended does not refresh", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const api = fakeApi();
-    await mount({ card: attempt({ status: "unconfirmed", issuedAt: null, sunat: null, checksStopped: true }), api });
+    await mount({ card: attempt({ status: "unconfirmed", issuedAt: null, taxAuthority: null, checksStopped: true }), api });
     await act(async () => { vi.advanceTimersByTime(60000); });
     expect(api.read).not.toHaveBeenCalled();
   });
@@ -404,8 +404,8 @@ describe("OrderReceiptCard", () => {
 
   test("SUNAT accepting a receipt by the refresh is announced politely", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-    const api = fakeApi({ read: vi.fn(async () => ok<ReceiptCardJson>(attempt({ sunat: { kind: "accepted", description: null } }))) });
-    await mount({ card: attempt({ sunat: { kind: "pending", description: null } }), api });
+    const api = fakeApi({ read: vi.fn(async () => ok<ReceiptCardJson>(attempt({ taxAuthority: { kind: "accepted", description: null } }))) });
+    await mount({ card: attempt({ taxAuthority: { kind: "pending", description: null } }), api });
     await act(async () => { vi.advanceTimersByTime(10000); });
     expect(polite()).toBe("SUNAT aceptó la boleta B001-124.");
   });
