@@ -20,6 +20,7 @@ const rosa: Store = { companyId: randomUUID(), userId: `rosa-${suffix}`, connect
 const luis: Store = { companyId: randomUUID(), userId: `luis-${suffix}`, connectionId: randomUUID(), subdomain: `luis${suffix.slice(0, 8)}` };
 
 const mara: Store = { companyId: randomUUID(), userId: `mara-${suffix}`, connectionId: randomUUID(), subdomain: `mara${suffix.slice(0, 8)}` };
+const sara: Store = { companyId: randomUUID(), userId: `sara-${suffix}`, connectionId: randomUUID(), subdomain: `sara${suffix.slice(0, 8)}` };
 const tara: Store = { companyId: randomUUID(), userId: `tara-${suffix}`, connectionId: randomUUID(), subdomain: `tara${suffix.slice(0, 8)}` };
 
 const servers: Server[] = [];
@@ -92,7 +93,7 @@ let poloId: string;
 let casacaId: string;
 let luisProductId: string;
 let luisCategories: Map<string, string>;
-const assignLuis = () => withTenantIsolation(luis.companyId, () => prisma.productCategoryAssignment.createMany({
+const assignLuis = () => withTenantIsolation(luis.companyId, async () => await prisma.productCategoryAssignment.createMany({
   data: [{ productId: luisProductId, categoryId: luisCategories.get("Exclusiva Luis")!, position: 0 }, { productId: luisProductId, categoryId: luisCategories.get("Polos")!, position: 1 }],
 }));
 
@@ -102,6 +103,7 @@ beforeAll(async () => {
   await createStore(rosa, "Tienda Rosa", { published: true, linked: true });
   await createStore(luis, "Tienda Luis", { published: false, linked: true });
   await createStore(mara, "Tienda Mara", { published: false, linked: false });
+  await createStore(sara, "Tienda Sara", { published: false, linked: false });
   poloId = (await seed(rosa, { name: "Polo básico", createdAt: new Date("2026-10-01"), variants: [variant("M", "Azul", 39.9, 2, "POL-M-AZ", 20), variant("L", "Rojo", 45, 10, "POL-L-RJ")] })).productId;
   casacaId = (await seed(rosa, { name: "Casaca", createdAt: new Date("2026-10-02"), variants: [variant("M", "Azul", 120, 0, "CAS-M-AZ")] })).productId;
   luisProductId = (await seed(luis, { name: "Polo de Luis", variants: [variant("M", "Azul", 10, 5, "LUIS-1")] })).productId;
@@ -112,7 +114,7 @@ beforeAll(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 afterAll(async () => {
-  for (const store of [rosa, luis, mara, tara]) {
+  for (const store of [rosa, luis, mara, sara, tara]) {
     await withTenantIsolation(store.companyId, async () => {
       await deleteSeededProducts();
       await prisma.productCategory.deleteMany();
@@ -255,7 +257,7 @@ describe("product tools through the MCP server", () => {
     const unknown = await call(rosa, "buscar_productos", { categoria: "poleras" });
     expect(unknown.isError).toBe(true);
     expect(unknown.content[0]!.text).toBe('Tu tienda no tiene la categoría "Poleras". Categorías de tu tienda: Casacas, Gorras, Liquidación, Polos.');
-    const without = await call(mara, "buscar_productos", { categoria: "polos" });
+    const without = await call(sara, "buscar_productos", { categoria: "polos" });
     expect(without.isError).toBe(true);
     expect(without.content[0]!.text).toBe("Tu tienda todavía no tiene categorías. Busca con texto.");
   });
@@ -273,7 +275,7 @@ describe("product tools through the MCP server", () => {
       "Casacas: 1 producto, 1 en el catálogo", "Gorras: 0 productos, 0 en el catálogo", "Liquidación: 1 producto, 1 en el catálogo", "Polos: 1 producto, 1 en el catálogo",
     ]);
     expect(listed.catalogo).toMatch(/^Tu catálogo está publicado en /);
-    const empty = (await call(mara, "ver_categorias")).structuredContent!;
+    const empty = (await call(sara, "ver_categorias")).structuredContent!;
     expect(empty).toMatchObject({ mensaje: "Tu tienda todavía no tiene categorías.", categorias: [] });
   });
 

@@ -173,8 +173,9 @@ export function matchingVariantsSql(companyId: string, ids: readonly string[], q
 
 /** The variant and product that own a SKU, through the unique expression index. `normalizedSku` is already `lower(btrim(sku))`. */
 export function skuOwnerSql(companyId: string, normalizedSku: string): Prisma.Sql {
-  return Prisma.sql`SELECT id::text AS "variantId", "productId"::text AS "productId", ${categoryNames(companyId, Prisma.sql`"productId"`)} AS categories FROM "ProductVariant"
-    WHERE "companyId" = ${companyId}::uuid AND sku IS NOT NULL AND lower(btrim(sku)) = ${normalizedSku}`;
+  // The outer columns are qualified: inside the subquery an unqualified "productId" would be the assignment's own.
+  return Prisma.sql`SELECT v.id::text AS "variantId", v."productId"::text AS "productId", ${categoryNames(companyId, Prisma.sql`v."productId"`)} AS categories FROM "ProductVariant" v
+    WHERE v."companyId" = ${companyId}::uuid AND v.sku IS NOT NULL AND lower(btrim(v.sku)) = ${normalizedSku}`;
 }
 
 export async function readVocabulary(): Promise<Result<readonly VocabularyRow[], AssistantReadError>> {
