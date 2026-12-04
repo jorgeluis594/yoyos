@@ -727,8 +727,8 @@ test("budget a company does not use goes to the company that had more, and a qui
   for (let index = 0; index < 5; index += 1) ids.push(await dueOrder(busy, [[0, 1]], new Date(`2026-10-0${index + 1}`)));
   const only = await dueOrder(quiet, [[0, 1]], new Date("2026-10-01"));
   const recovery = recoveryFor([busy.companyId, quiet.companyId], { passBudget: { maxOrders: 6, maxMs: 10_000 } });
-  // Each company's share is 3: the quiet one uses 1 and the busy one takes the other 2 from the leftover.
-  expect(await recovery.run()).toMatchObject({ success: true, data: [{ companies: 2, candidates: 6, deducted: 6, budgetExhausted: false }] });
+  // Each company's share is 3: the quiet one uses 1 and the busy one takes the other 2 from the leftover; spending the whole budget marks the pass exhausted because a company may have had more.
+  expect(await recovery.run()).toMatchObject({ success: true, data: [{ companies: 2, candidates: 6, deducted: 6, budgetExhausted: true }] });
   expect(await Promise.all([...ids.map((id) => busy.deducted(id)), quiet.deducted(only)])).toEqual([true, true, true, true, true, true]);
 });
 
