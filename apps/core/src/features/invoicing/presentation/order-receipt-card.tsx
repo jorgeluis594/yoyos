@@ -165,9 +165,9 @@ export function OrderReceiptCard(props: OrderReceiptCardProps) {
     return null;
   }
   const unpaidView = confirming && <Dialog open onOpenChange={(open) => { if (!open) { setConfirming(null); setTimeout(() => issueRef.current?.focus(), 0); } }}>
-    <DialogContent closeLabel={undefined} className="max-w-md">
+    <DialogContent className="max-w-md">
       <DialogHeader><DialogTitle>{t("orderReceipt.confirm.title")}</DialogTitle>
-        <DialogDescription asChild><ul className="grid list-disc gap-1 pl-5">{reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul></DialogDescription></DialogHeader>
+        <DialogDescription asChild><div className="grid gap-2">{reasons.map((reason) => <p key={reason}>{reason}</p>)}</div></DialogDescription></DialogHeader>
       <DialogFooter>
         <Button type="button" variant="outline" className="min-h-touch" onClick={() => { setConfirming(null); setTimeout(() => issueRef.current?.focus(), 0); }}>{t("orderReceipt.confirm.back")}</Button>
         <Button type="button" className="min-h-touch" onClick={() => { setDialog(confirming); setConfirming(null); }}>{t("orderReceipt.confirm.confirm")}</Button>

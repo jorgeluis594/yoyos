@@ -24,6 +24,7 @@ import { findFiscalProfile } from "@core/src/features/invoicing/infrastructure/f
 import { createFactproV3Provider } from "@core/src/features/invoicing/infrastructure/factpro/factpro-provider";
 import { createFactproV2Provider } from "@core/src/features/invoicing/infrastructure/factpro-v2/factpro-v2-provider";
 import type { ReceiptProvider } from "@core/src/features/invoicing/application/receipt-provider";
+import { warnIfReceiptChecksUnconfigured as warnUnconfigured } from "@core/src/features/invoicing/infrastructure/receipt-checks-warning";
 import { invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { findSealedToken } from "@core/src/features/invoicing/infrastructure/provider-token-repository";
 import { claimNextDueReceipt, claimReceipt, deferCheck, listCompaniesWithDueChecks, releaseClaim, saveCheckResult } from "@core/src/features/invoicing/infrastructure/receipt-checks-repository";
@@ -133,13 +134,8 @@ const runDeps: RunDueReceiptChecksDependencies | null = checkDeps && {
 /** One run of the checks with the wiring above; `overrides` lets tests scale the budget. `null` when invoicing is not configured. */
 export const runReceiptChecks = (signal: AbortSignal, overrides: Partial<RunDueReceiptChecksDependencies> = {}) => runDeps ? runDueReceiptChecks(signal, { ...runDeps, ...overrides }) : null;
 
-/** The worker registers the checks job; a process without the invoicing configuration would run it as a no-op, so it says so once at startup. `true` when it warned. */
-export function warnIfReceiptChecksUnconfigured(): boolean {
-  if (runDeps) return false;
-  log.warn({ event: "invoicing_checks_unconfigured", hasTokenKey: invoicingEnv.tokenKey !== null, hasFactproApiUrl: invoicingEnv.factproApiUrl !== null },
-    "invoicing_checks_unconfigured: the check-electronic-receipts job is registered but INVOICING_TOKEN_KEY or FACTPRO_API_URL is missing, so it does nothing");
-  return true;
-}
+/** Called once by the worker at startup, with the real environment and logger. */
+export const warnIfReceiptChecksUnconfigured = (): boolean => warnUnconfigured(invoicingEnv, (fields, message) => log.warn(fields, message));
 
 /** The job `check-electronic-receipts`. A deployment without the Factpro configuration has nothing to check. */
 export const checkElectronicReceiptsJob: ScheduledJobHandler = async ({ signal }) => {

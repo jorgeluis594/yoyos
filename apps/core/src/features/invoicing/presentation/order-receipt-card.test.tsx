@@ -147,10 +147,11 @@ describe("OrderReceiptCard", () => {
       expect(api.preview).toHaveBeenCalledWith("boleta");
     });
 
-    test("every reason that applies is listed in one dialog", async () => {
+    test("every reason that applies is its own sentence in one dialog, with no bullets", async () => {
       await mount({ card: none(), ...unpaid, deliveryUndefined: true, orderCancelled: true });
       await click(button("Emitir boleta o factura"));
-      expect(dialog()?.querySelectorAll("li")).toHaveLength(3);
+      expect(dialog()?.querySelectorAll("p")).toHaveLength(3);
+      expect(dialog()?.querySelector("ul, li")).toBeNull();
       expect(dialog()?.textContent).toContain("El pedido está cancelado.");
     });
   });
