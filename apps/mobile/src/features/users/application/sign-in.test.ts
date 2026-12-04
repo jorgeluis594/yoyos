@@ -43,7 +43,7 @@ test("restore treats an expired session as signed out but surfaces other access 
 });
 
 test("registration describes invalid input and authentication failures with stable codes and messages", async () => {
-  const account = { name: "Ana", email: "ana@example.com", password: "secret" };
+  const account = { name: "Ana", email: "ana@example.com", password: " pass word " };
   expect(await register({ ...account, name: "" }, { registerAccount: async () => ok(undefined) })).toEqual(err({
     code: "REGISTRATION_FAILED", message: "Invalid registration input", cause: { code: "INVALID_INPUT", message: "Invalid registration input" },
   }));

@@ -24,7 +24,8 @@ function setup(overrides: Partial<PrinterAdapter> = {}, stored: PrinterSelection
   const operations = createPrintingOperations(deps);
   const print = async (req: PrintRequest, execution: PrintExecution = liveExecution(), ops = operations) => {
     const reserved = await ops.withPrinter((session) => session.printDocument(req, execution));
-    return reserved.success ? reserved.data : reserved;
+    if (!reserved.success) return reserved;
+    return reserved.data.success ? reserved.data.data : reserved.data;
   };
   return { operations, print, send, remove, read, write, reportDiagnostic, deps };
 }
@@ -67,7 +68,7 @@ describe("printer preference", () => {
     const operations = createPrintingOperations({ ...deps, preferences: { read, write: async () => ok(undefined) } });
     expect(await operations.loadPrinterPreference()).toEqual(err(failure));
     const reserved = await operations.withPrinter((session) => session.printDocument(request(), liveExecution()));
-    expect(reserved).toMatchObject({ success: true, data: { status: "completed" } });
+    expect(reserved).toMatchObject({ success: true, data: { success: true, data: { status: "completed" } } });
     expect(read).toHaveBeenCalledTimes(2);
   });
 
