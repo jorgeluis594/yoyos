@@ -7,9 +7,11 @@ import { getCompanyId, prisma, withinReadSnapshot } from "@core/src/shared/infra
 import { loadAttributesOfProducts, savedVariantOrder, type VariantAttributes } from "@core/src/features/products/infrastructure/variant-combinations";
 import type { CatalogProductRepository } from "@core/src/features/products/application/catalog-products";
 import type { StoredCatalogCard, StoredCatalogProduct } from "@core/src/features/products/domain/catalog-product";
-import type { CategoryId } from "@core/src/features/products/domain/category";
+import { categoryLimits, type CategoryId } from "@core/src/features/products/domain/category";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 
+/** Counts code points like the domain parser and the database check, not UTF-16 units: a name with an emoji must still read. */
+const categoryNameSchema = z.string().min(1).refine((name) => [...name].length <= categoryLimits.nameLength);
 const variantSchema = z.object({ id: z.string().transform((value) => value as VariantId), attributes: z.record(z.string(), z.string()),
   salePrice: z.number().nonnegative(), stock: z.number().int().nonnegative() });
 const storedSchema = z.object({
@@ -17,9 +19,9 @@ const storedSchema = z.object({
   photoIds: z.array(z.string().transform((value) => value as ImageId)), currency: z.enum(currencies),
   options: z.array(z.object({ name: z.string(), values: z.array(z.string()) })),
   variants: z.tuple([variantSchema], variantSchema),
-  mainCategory: z.object({ id: z.uuid().transform((value) => value as CategoryId), name: z.string().min(1).max(40) }).nullable(),
+  mainCategory: z.object({ id: z.uuid().transform((value) => value as CategoryId), name: categoryNameSchema }).nullable(),
 });
-const categoryRowSchema = z.object({ id: z.uuid().nullable(), name: z.string().min(1).max(40).nullable(), count: z.number().int().nonnegative() });
+const categoryRowSchema = z.object({ id: z.uuid().nullable(), name: categoryNameSchema.nullable(), count: z.number().int().nonnegative() });
 const cardSchema = z.object({
   id: z.string().transform((value) => value as ProductId), name: z.string(),
   imageId: z.string().transform((value) => value as ImageId).nullable(), currency: z.enum(currencies),

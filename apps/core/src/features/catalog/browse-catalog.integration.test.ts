@@ -399,3 +399,15 @@ test("the catalog index runs one statement more than before with a category filt
   expect(sent.filter((text) => /"Product"/.test(text))).toHaveLength(2);
   expect(sent.filter((text) => /"ProductCategory"/.test(text))).toHaveLength(1);
 });
+
+test("a 40-character category name with an emoji lists in the row and shows in the breadcrumb", async () => {
+  const companyId = await createCompany(true);
+  const name = `${"a".repeat(39)}🌞`;
+  expect([...name]).toHaveLength(40);
+  const sunny = await addCategory(companyId, name);
+  const polo = await addProduct(companyId, "Polo básico", [{ price: 45, stock: 3 }]);
+  await assign(companyId, polo, [sunny]);
+  expect(await browse(companyId)).toMatchObject({ success: true, data: { categories: [{ id: sunny, name, count: 1 }] } });
+  const detail = await catalogBrowse.getProduct(polo, await storefront(companyId));
+  expect(detail).toMatchObject({ success: true, data: { kind: "found", product: { mainCategory: { id: sunny, name } } } });
+});
