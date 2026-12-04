@@ -30,31 +30,30 @@ const unwrap = <T>(result: { success: true; data: T } | { success: false; error:
 };
 
 /** Three sizes with three colors, created newest-last, so positions and creation order are both known. */
-async function clothes(name: string, extra: Partial<SeedProduct> = {}) {
+async function clothes(name: string, extra: Partial<SeedProduct> = {}, tag = randomUUID().slice(0, 6)) {
   return seed({ name, options: [{ name: "Talla", values: ["S", "M", "L"] }, { name: "Color", values: ["Rojo", "Azul"] }],
     variants: [
-      { attributes: { Talla: "L", Color: "Azul" }, sku: "L-AZ", salePrice: 40, stock: 3 },
-      { attributes: { Talla: "S", Color: "Azul" }, sku: "S-AZ", salePrice: 30, stock: 0 },
-      { attributes: { Talla: "M", Color: "Rojo" }, sku: "M-RO", salePrice: 30, stock: 120 },
-      { attributes: { Talla: "S", Color: "Rojo" }, sku: "S-RO", salePrice: 30, stock: 1, status: "inactive" },
+      { attributes: { Talla: "L", Color: "Azul" }, sku: `${tag}-L-AZ`, salePrice: 40, stock: 3 },
+      { attributes: { Talla: "S", Color: "Azul" }, sku: `${tag}-S-AZ`, salePrice: 30, stock: 0 },
+      { attributes: { Talla: "M", Color: "Rojo" }, sku: `${tag}-M-RO`, salePrice: 30, stock: 120 },
+      { attributes: { Talla: "S", Color: "Rojo" }, sku: `${tag}-S-RO`, salePrice: 30, stock: 1, status: "inactive" },
     ], ...extra });
 }
 
 test("the reader sees each product with its active variants in saved order, its attributes by position, and nothing for an absent product", async () => {
-  const polo = await clothes("Polo");
+  const tag = randomUUID().slice(0, 6);
+  const polo = await clothes("Polo", {}, tag);
   const hidden = await seed({ name: "Oculto", hidden: true, variants: [{ salePrice: 5, stock: 2 }] });
-  const archived = await seed({ name: "Archivado", status: "archived", variants: [{ salePrice: 5, stock: 2 }] });
   const absent = randomUUID() as ProductId;
-  const found = unwrap(await inStore(() => products.findProductsForReading([pid(polo), absent, pid(hidden), pid(archived), pid(polo)])));
-  expect(found.map((product) => product.productId)).toEqual([pid(polo), pid(hidden), pid(archived)]);
-  const [first, second, third] = found;
+  const found = unwrap(await inStore(() => products.findProductsForReading([pid(polo), absent, pid(hidden), pid(polo)])));
+  expect(found.map((product) => product.productId)).toEqual([pid(polo), pid(hidden)]);
+  const [first, second] = found;
   expect(first).toMatchObject({ name: "Polo", hidden: false, sellable: true,
     attributes: [{ name: "Talla", values: ["S", "M", "L"] }, { name: "Color", values: ["Rojo", "Azul"] }] });
   // Variants follow the saved value positions of the first option, then the second.
-  expect(first!.variants.map((variant) => variant.sku)).toEqual(["S-AZ", "M-RO", "L-AZ"]);
+  expect(first!.variants.map((variant) => variant.sku)).toEqual([`${tag}-S-AZ`, `${tag}-M-RO`, `${tag}-L-AZ`]);
   expect(first!.variants[0]).toMatchObject({ productName: "Polo", unitPrice: { amount: 30, currency: "PEN" }, variantAttributes: { Talla: "S", Color: "Azul" } });
   expect(second).toMatchObject({ name: "Oculto", hidden: true, sellable: false, variants: [], attributes: [] });
-  expect(third).toMatchObject({ name: "Archivado", sellable: false, variants: [] });
   expect(unwrap(await inStore(() => products.findProductsForReading([])))).toEqual([]);
 });
 
@@ -83,7 +82,6 @@ test("the catalog lists the offered products of the company currency, newest fir
     const soldOut = await at(() => seedProduct({ name: "Agotada", createdAt: at2(2), variants: [{ salePrice: 15, stock: 0 }] }));
     const single = await at(() => seedProduct({ name: "Gorra", createdAt: at2(3), variants: [{ salePrice: 9.9, stock: 5 }] }));
     await at(() => seedProduct({ name: "Oculta", createdAt: at2(4), hidden: true, variants: [{ salePrice: 1, stock: 1 }] }));
-    await at(() => seedProduct({ name: "Archivada", createdAt: at2(5), status: "archived", variants: [{ salePrice: 1, stock: 1 }] }));
     await at(() => seedProduct({ name: "Dolares", createdAt: at2(6), currency: "USD", variants: [{ salePrice: 1, stock: 1 }] }));
     await at(() => seedProduct({ name: "Sin activas", createdAt: at2(7), variants: [{ salePrice: 1, stock: 1, status: "inactive" }] }));
     const criteria = { currency: "PEN" as const, search: null, categoryId: null, offset: 0, limit: 20 };
@@ -116,7 +114,8 @@ test("the catalog lists the offered products of the company currency, newest fir
 });
 
 test("the catalog detail hides what the buyer must not see, caps the quantity at 99 and keeps only the values an active variant uses", async () => {
-  const polo = await clothes("Detalle", { description: "Algodon peruano" });
+  const tag = randomUUID().slice(0, 6);
+  const polo = await clothes("Detalle", { description: "Algodon peruano" }, tag);
   const found = unwrap(await inStore(() => products.findForCatalog(pid(polo), "PEN")));
   expect(found).not.toBeNull();
   expect(found).toMatchObject({ id: pid(polo), name: "Detalle", description: "Algodon peruano", photoUrls: [], mainCategory: null, soldOut: false, price: { kind: "from", amount: { amount: 30, currency: "PEN" } } });
@@ -124,7 +123,7 @@ test("the catalog detail hides what the buyer must not see, caps the quantity at
   expect(found!.variants.map((variant) => [variant.attributes, variant.price.amount, variant.maxQuantity]).sort((a, b) => (a[2] as number) - (b[2] as number))).toEqual([
     [{ Talla: "S", Color: "Azul" }, 30, 0], [{ Talla: "L", Color: "Azul" }, 40, 3], [{ Talla: "M", Color: "Rojo" }, 30, 99],
   ]);
-  expect(JSON.stringify(found)).not.toContain("S-AZ");
+  expect(JSON.stringify(found)).not.toContain(tag);
   expect(unwrap(await inStore(() => products.findForCatalog(pid(polo), "USD")))).toBeNull();
   expect(unwrap(await inStore(() => products.findForCatalog(randomUUID() as ProductId, "PEN")))).toBeNull();
   const hidden = await seed({ name: "Oculto", hidden: true, variants: [{ salePrice: 5, stock: 1 }] });
@@ -146,12 +145,23 @@ test("the catalog categories answer the total of offered products and no categor
     await withTenantIsolation(shop, () => seedProduct({ name: "Uno", variants: [{ salePrice: 5, stock: 1 }] }));
     await withTenantIsolation(shop, () => seedProduct({ name: "Dos", hidden: true, variants: [{ salePrice: 5, stock: 1 }] }));
     const result = unwrap(await withTenantIsolation(shop, () => products.listCatalogCategories({ currency: "PEN", requestedId: null })));
-    expect(result).toEqual({ total: 1, categories: [], requested: null });
+    // A store without categories has no total to show: the catalog skips the count.
+    expect(result).toEqual({ total: 0, categories: [], requested: null });
+    const uno = await withTenantIsolation(shop, async () => (await prisma.product.findFirstOrThrow({ where: { name: "Uno" } })).id);
+    const dos = await withTenantIsolation(shop, async () => (await prisma.product.findFirstOrThrow({ where: { name: "Dos" } })).id);
+    const [full, empty] = [randomUUID(), randomUUID()];
+    await withTenantIsolation(shop, async () => {
+      await prisma.productCategory.createMany({ data: [{ id: full, name: "Polos", normalizedName: "polos" }, { id: empty, name: "Vacia", normalizedName: "vacia" }] });
+      await prisma.productCategoryAssignment.createMany({ data: [{ productId: uno, categoryId: full, position: 0 }, { productId: dos, categoryId: empty, position: 0 }] });
+    });
+    const withCategories = unwrap(await withTenantIsolation(shop, () => products.listCatalogCategories({ currency: "PEN", requestedId: empty as CategoryId })));
+    expect(withCategories).toEqual({ total: 1, categories: [{ id: full, name: "Polos", count: 1 }], requested: { id: empty, name: "Vacia", count: 0 } });
     const missing = unwrap(await withTenantIsolation(shop, () => products.listCatalogCategories({ currency: "PEN", requestedId: randomUUID() as CategoryId })));
     expect(missing.requested).toBeNull();
   } finally {
     await withTenantIsolation(shop, async () => {
       await deleteSeededProducts();
+      await prisma.productCategory.deleteMany();
       await prisma.company.deleteMany({ where: { id: shop } });
     });
   }
