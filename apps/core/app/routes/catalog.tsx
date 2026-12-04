@@ -2,14 +2,16 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { data, isRouteErrorResponse, Link, redirect, useLoaderData, useLocation, useNavigation, useSubmit, type LoaderFunctionArgs, type MetaArgs } from "react-router";
 import { catalogBrowse } from "@core/src/features/catalog/browse-composition";
-import { parseCatalogQuery } from "@core/src/features/catalog/presentation/browse-schemas";
+import { catalogAddress, parseCatalogQuery } from "@core/src/features/catalog/presentation/browse-schemas";
 import { bindRequestOperation } from "@core/src/shared/infrastructure/logger";
 import type { ColorSchemeHandle } from "@core/app/color-scheme";
 import { storefrontContext } from "@core/app/storefront-context";
 import { CatalogGrid, CatalogLoadError, CatalogMessage, CatalogProductCard, CatalogSearchField, CatalogShell, ProductGridSkeleton, catalogHeaders, catalogMeta } from "@core/app/components/catalog-sections";
+import { CatalogCategoryRow, useCatalogText } from "@core/app/components/catalog-categories";
 import { CatalogCartButton } from "@core/app/components/catalog-cart";
 import { Button } from "@core/app/components/ui/button";
 import { cn } from "@core/app/lib/utils";
+import type { CategoryId } from "@core/src/features/products/domain/category";
 
 const unavailableTitle = "Catálogo no disponible";
 export const headers = () => catalogHeaders;
@@ -22,50 +24,56 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   const storefront = context.get(storefrontContext);
   if (storefront?.kind !== "published") throw data(null, { status: 404, headers: catalogHeaders });
   const query = parseCatalogQuery(new URL(request.url).searchParams);
+  // A malformed category id is dropped: the same search on its first page.
+  if (query.category.kind === "invalid") throw redirect(catalogAddress({ q: query.search ? query.q : "", categoryId: null, page: 1 }), { headers: catalogHeaders });
+  const categoryId = query.category.kind === "id" ? query.category.id : null;
   // Appearance never fails and is only returned on success, so it can load alongside the products.
   const look = catalogBrowse.storeAppearance(storefront.companyId);
-  const result = await catalogBrowse.browse({ search: query.search, page: query.page }, storefront);
+  const result = await catalogBrowse.browse({ search: query.search, page: query.page, categoryId }, storefront);
   if (!result.success) {
     const missing = result.error.code === "CATALOG_UNAVAILABLE";
     bindRequestOperation({ outcome: missing ? "unavailable" : "technical_failure" });
     throw data(null, { status: missing ? 404 : 503, headers: catalogHeaders });
   }
+  // A deleted or foreign category (an old link) shows the same search without it.
+  if (result.data.kind === "unknown_category") throw redirect(catalogAddress({ q: query.search ? query.q : "", categoryId: null, page: 1 }), { headers: catalogHeaders });
   // A page past the last one (an old link, or products hidden since) goes back to the first instead of showing an empty store.
-  if (query.page > 1 && !result.data.items.length) {
-    const first = new URLSearchParams(query.search ? { q: query.q } : {});
-    throw redirect(first.size ? `/?${first}` : "/", { headers: catalogHeaders });
-  }
+  if (query.page > 1 && !result.data.items.length) throw redirect(catalogAddress({ q: query.search ? query.q : "", categoryId, page: 1 }), { headers: catalogHeaders });
   const { kind, appearance } = await look;
   bindRequestOperation({ storeAppearance: kind, storeTheme: appearance.theme });
   // The company id keys the buyer's cart, so a subdomain another company takes later reads another cart.
-  return data({ ...result.data, companyId: storefront.companyId, appearance, q: query.q, page: query.page }, { headers: catalogHeaders });
+  return data({ ...result.data, companyId: storefront.companyId, appearance, q: query.q, page: query.page, categoryId }, { headers: catalogHeaders });
 }
 
 const searchTerm = (value: string) => (value.trim().length >= 2 ? value.trim() : "");
 
 export default function Catalog() {
-  const { storeName, companyId, appearance, items, hasMore, q, page } = useLoaderData<typeof loader>();
+  const { storeName, companyId, appearance, items, hasMore, q, page, categories, total, active: activeCategory, categoryId } = useLoaderData<typeof loader>();
+  const text = useCatalogText();
   const navigation = useNavigation();
   const location = useLocation();
   const submit = useSubmit();
-  const [text, setText] = useState(q);
+  const [typed, setText] = useState(q);
   const active = searchTerm(q);
   useEffect(() => {
-    const term = searchTerm(text);
+    const term = searchTerm(typed);
     if (term === active) return;
-    const timer = setTimeout(() => submit(term ? { q: term } : {}, { method: "get", replace: true, preventScrollReset: true }), 300);
+    const timer = setTimeout(() => submit({ ...(categoryId ? { categoria: categoryId } : {}), ...(term ? { q: term } : {}) }, { method: "get", replace: true, preventScrollReset: true }), 300);
     return () => clearTimeout(timer);
-  }, [text, active, submit]);
+  }, [typed, active, categoryId, submit]);
   const pending = navigation.state === "loading" && navigation.location.pathname === location.pathname ? navigation.location : null;
   const searching = pending !== null && (new URLSearchParams(pending.search).get("q") ?? "") !== active;
   // The first page carries no `page`, so it is the same address the store link opens.
-  const pageLink = (target: number) => `?${new URLSearchParams({ ...(active ? { q: active } : {}), ...(target > 1 ? { page: String(target) } : {}) })}`;
+  const pageLink = (target: number) => `?${new URLSearchParams({ ...(categoryId ? { categoria: categoryId } : {}), ...(active ? { q: active } : {}), ...(target > 1 ? { page: String(target) } : {}) })}`;
+  // A category keeps the search and drops the page.
+  const categoryLink = (target: CategoryId | null) => `?${new URLSearchParams({ ...(target ? { categoria: target } : {}), ...(active ? { q: active } : {}) })}`;
   const turning = pending !== null && !searching;
 
   return <CatalogShell appearance={appearance} storeName={storeName} cart={<CatalogCartButton companyId={companyId} />}>
     <form role="search" onSubmit={(event) => event.preventDefault()}>
-      <CatalogSearchField name="q" value={text} onChange={(event) => setText(event.target.value)} />
+      <CatalogSearchField name="q" value={typed} onChange={(event) => setText(event.target.value)} />
     </form>
+    <CatalogCategoryRow categories={categories} total={total} activeId={categoryId} linkFor={categoryLink} />
     {searching ? <ProductGridSkeleton /> : items.length ? <>
       <CatalogGrid>
         {items.map((item) => <li key={item.id}><CatalogProductCard item={item} to={`/productos/${item.id}`} /></li>)}
@@ -76,8 +84,11 @@ export default function Catalog() {
         <PageLink to={hasMore && !turning ? pageLink(page + 1) : null} className="justify-self-end">Siguiente<ChevronRight aria-hidden="true" /></PageLink>
       </nav>}
     </> : active ? <div data-store-part="catalog-empty" className="flex flex-col items-center gap-3 py-12 text-center">
-      <p>{`No encontramos productos con "${active}"`}</p>
+      <p>{activeCategory ? text("catalogCategories.emptySearch", { search: active, name: activeCategory.name }) : `No encontramos productos con "${active}"`}</p>
       <Button variant="outline" onClick={() => setText("")}>Borrar búsqueda</Button>
+    </div> : activeCategory ? <div data-store-part="catalog-empty" className="flex flex-col items-center gap-3 py-12 text-center">
+      <p>{text("catalogCategories.emptyCategory", { name: activeCategory.name })}</p>
+      <Button variant="outline" asChild><Link to={categoryLink(null)}>{text("catalogCategories.seeAllProducts")}</Link></Button>
     </div> : <p data-store-part="catalog-empty" className="py-12 text-center text-muted-foreground">Esta tienda todavía no tiene productos publicados</p>}
   </CatalogShell>;
 }

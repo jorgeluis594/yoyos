@@ -6,7 +6,10 @@ import { storefrontContext } from "@core/app/storefront-context";
 import { ok } from "@shared/functional";
 import { catalogBrowse } from "@core/src/features/catalog/browse-composition";
 import { bindRequestOperation } from "@core/src/shared/infrastructure/logger";
+import { createInstance } from "i18next";
+import { I18nextProvider, initReactI18next } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
+import resources from "@core/app/locales";
 import Catalog, { ErrorBoundary } from "@core/app/routes/catalog";
 import CatalogProductPage, { ErrorBoundary as ProductErrorBoundary, loader as productLoader } from "@core/app/routes/catalog-product";
 
@@ -18,6 +21,9 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const companyId = "00000000-0000-4000-8000-000000000001";
 const pen = (amount: number) => ({ amount, currency: "PEN" });
 const card = (name: string, extra: object = {}) => ({ id: crypto.randomUUID(), name, imageUrl: null, price: { kind: "single", amount: pen(45) }, soldOut: false, ...extra });
+// The request language is pt-BR: the catalog texts must stay Spanish.
+const i18n = createInstance();
+await i18n.use(initReactI18next).init({ lng: "pt", fallbackLng: "es", resources, interpolation: { escapeValue: false } });
 let root: Root | undefined;
 let container: HTMLDivElement;
 afterEach(() => { vi.restoreAllMocks(); act(() => root?.unmount()); root = undefined; container.remove(); localStorage.clear(); });
@@ -26,13 +32,13 @@ async function mount(path: string, routes: Parameters<typeof createRoutesStub>[0
   const Stub = createRoutesStub(routes);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<Stub initialEntries={[path]} />));
+  await act(async () => root!.render(<I18nextProvider i18n={i18n}><Stub initialEntries={[path]} /></I18nextProvider>));
 }
 const button = (name: string) => [...container.querySelectorAll("button")].find((element) => element.textContent === name || element.getAttribute("aria-label") === name)!;
 const shows = (text: string) => vi.waitFor(() => expect(container.textContent).toContain(text));
 
 test("catalog page shows cards with initial, «Desde» and «Agotado», and an empty search offers «Borrar búsqueda» back to the empty store", async () => {
-  const page = (q: string, items: object[] = [], hasMore = false) => ({ storeName: "Moda Lucía", companyId, appearance: { logoUrl: null, theme: "classic" }, items, hasMore, q, page: 1 });
+  const page = (q: string, items: object[] = [], hasMore = false) => ({ storeName: "Moda Lucía", companyId, appearance: { logoUrl: null, theme: "classic" }, items, hasMore, q, page: 1, categories: [], total: 0, active: null, categoryId: null });
   const loader = vi.fn(({ request }: { request: Request }) => page(new URL(request.url).searchParams.get("q") ?? ""));
   loader.mockReturnValueOnce(page("", [
     card("polo básico", { price: { kind: "from", amount: pen(45) } }), card("Casaca negra", { soldOut: true })], true));
@@ -134,4 +140,50 @@ test("Catálogo no disponible and the catalog load error render without a theme 
     act(() => root!.unmount());
     container.remove();
   }
+});
+
+const polosCategory = { id: "6f0c8f54-2f5b-4b52-9d0c-0a4f2f6f9a11", name: "Polos", count: 4 };
+const categoryPage = (extra: object = {}) => ({ storeName: "Moda Lucía", companyId, appearance: { logoUrl: null, theme: "classic" }, items: [card("Polo básico")], hasMore: false, q: "", page: 1,
+  categories: [polosCategory, { id: "6f0c8f54-2f5b-4b52-9d0c-0a4f2f6f9a12", name: "Casacas", count: 2 }], total: 5, active: null, categoryId: null, ...extra });
+
+test("catalog category texts render in Spanish when the request language is pt-BR", async () => {
+  await mount("/", [{ path: "/", Component: Catalog, loader: () => categoryPage(), ErrorBoundary }]);
+  await shows("Polo básico");
+  const row = container.querySelector('nav[aria-label="Categorías"]')!;
+  expect(row.textContent).toContain("Todos");
+  expect(i18n.language).toBe("pt");
+  expect(row.querySelector('a[aria-label="Polos, 4 productos"]')?.getAttribute("href")).toBe(`/?categoria=${polosCategory.id}`);
+});
+
+test("the «Todos» chip's accessible name includes its count", async () => {
+  await mount("/", [{ path: "/", Component: Catalog, loader: () => categoryPage(), ErrorBoundary }]);
+  await shows("Polo básico");
+  const all = container.querySelector('a[aria-label="Todos, 5 productos"]')!;
+  expect(all.getAttribute("aria-current")).toBe("true");
+  expect(container.querySelector(`a[aria-label="Polos, 4 productos"]`)?.getAttribute("aria-current")).toBe("false");
+});
+
+test("a store without categories renders no row", async () => {
+  await mount("/", [{ path: "/", Component: Catalog, loader: () => categoryPage({ categories: [], total: 0 }), ErrorBoundary }]);
+  await shows("Polo básico");
+  expect(container.querySelector('[data-store-part="catalog-categories"]')).toBeNull();
+});
+
+test("an existing category without offered products shows its empty text and a way back to every product", async () => {
+  await mount(`/?categoria=${polosCategory.id}`, [{ path: "/", Component: Catalog, loader: () => categoryPage({ items: [], active: { ...polosCategory, count: 0 }, categoryId: polosCategory.id }), ErrorBoundary }]);
+  await shows("Todavía no hay productos en Polos.");
+  expect([...container.querySelectorAll("a")].find((link) => link.textContent === "Ver todos los productos")?.getAttribute("href")).toBe("/");
+});
+
+test("the panel behind «Ver todas» lists every category and filters by search", async () => {
+  const many = Array.from({ length: 14 }, (_, index) => ({ id: `6f0c8f54-2f5b-4b52-9d0c-0a4f2f6f9b${String(index).padStart(2, "0")}`, name: index === 13 ? "Ñandú" : `Categoría ${index}`, count: 20 - index }));
+  await mount("/", [{ path: "/", Component: Catalog, loader: () => categoryPage({ categories: many, total: 48 }), ErrorBoundary }]);
+  await shows("Polo básico");
+  expect(container.querySelectorAll('nav[aria-label="Categorías"] ul > li')).toHaveLength(1 + 5 + 1);
+  await act(async () => (container.querySelector('button[aria-label="Ver todas las categorías, 14"]') as HTMLButtonElement).click());
+  const panel = container.querySelector('[role="dialog"]')!;
+  expect(panel.querySelectorAll("li")).toHaveLength(15);
+  const search = panel.querySelector("input[type=search]") as HTMLInputElement;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "nandu"); search.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect([...panel.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["Ñandú7"]);
 });

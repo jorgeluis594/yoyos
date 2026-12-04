@@ -1,4 +1,5 @@
 import type { Currency, Money } from "@shared/money";
+import type { CategoryId } from "@core/src/features/products/domain/category";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 
 /** Public read model: never carries SKU, purchase price, stock quantity or QR. */
@@ -14,7 +15,10 @@ export type CatalogProduct = Readonly<{
   soldOut: boolean;
   attributes: readonly CatalogAttribute[];
   variants: readonly CatalogVariant[];
+  /** The assignment with the lowest position; null when the product has no category. */
+  mainCategory: CatalogMainCategory | null;
 }>;
+export type CatalogMainCategory = Readonly<{ id: CategoryId; name: string }>;
 /** List card: the list never sends variants, so no stock-derived quantity reaches it. */
 export type CatalogCard = Pick<CatalogProduct, "id" | "name" | "price" | "soldOut"> & Readonly<{ imageUrl: string | null }>;
 
@@ -26,6 +30,7 @@ export type StoredCatalogProduct = Readonly<{
   options: readonly StoredCatalogOption[];
   /** Active variants only. */
   variants: readonly [StoredCatalogVariant, ...StoredCatalogVariant[]];
+  mainCategory: CatalogMainCategory | null;
 }>;
 /** List card computed in SQL over active variants, so the list never loads variant rows. */
 export type StoredCatalogCard = Readonly<{
@@ -49,6 +54,7 @@ export function toCatalogProduct(product: StoredCatalogProduct, photoUrls: reado
     soldOut: variants.every((variant) => variant.maxQuantity === 0),
     attributes,
     variants,
+    mainCategory: product.mainCategory,
   };
 }
 

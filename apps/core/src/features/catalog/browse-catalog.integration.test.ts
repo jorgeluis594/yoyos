@@ -7,6 +7,9 @@ import { catalogBrowse } from "@core/src/features/catalog/browse-composition";
 import { catalogStorefront } from "@core/src/features/catalog/composition";
 import type { PublishedStorefront } from "@core/src/features/catalog/application/resolve-storefront";
 import type { CatalogSearch } from "@core/src/features/catalog/domain/catalog";
+import type { Result } from "@shared/result";
+import type { BrowseCatalogError, BrowseCatalogResult } from "@core/src/features/catalog/application/browse-catalog";
+import type { CategoryId } from "@core/src/features/products/domain/category";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
 
@@ -41,8 +44,13 @@ function addProduct(companyId: string, name: string, variants: VariantSeed[], op
   });
 }
 
-const browse = async (companyId: CompanyId, search: string | null = null, page = 1) =>
-  catalogBrowse.browse({ search: search as CatalogSearch | null, page }, await storefront(companyId));
+type BrowsedPage = Extract<BrowseCatalogResult, { kind: "page" }>;
+/** The page of the store; a result that is not a page fails the test. */
+const browse = async (companyId: CompanyId, search: string | null = null, page = 1, categoryId: CategoryId | null = null) => {
+  const result = await catalogBrowse.browse({ search: search as CatalogSearch | null, page, categoryId }, await storefront(companyId));
+  if (result.success && result.data.kind !== "page") throw new Error(`Expected a page, got ${result.data.kind}`);
+  return result as Result<BrowsedPage, BrowseCatalogError>;
+};
 
 afterAll(async () => {
   for (const id of companies) await withTenantIsolation(id, async () => {
