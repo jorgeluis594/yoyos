@@ -47,7 +47,7 @@ export type IssueReceiptDeps = ReceiptStoreOps & Readonly<{
 
 const unavailable = (message: string): PersistenceUnavailable => ({ code: "PERSISTENCE_UNAVAILABLE", message });
 
-/** Numbers the attempt and records it (Tx1), sends it to Factpro outside any transaction, and stores Factpro's answer (Tx2). An attempt in doubt keeps its number. */
+/** Numbers the attempt and records it (Tx1), sends it to the provider outside any transaction, and stores the provider's answer (Tx2). An attempt in doubt keeps its number. */
 export async function issueReceipt(input: IssueReceiptInput, access: SellerAccess, deps: IssueReceiptDeps): Promise<Result<ReceiptWithDocument, IssueReceiptError>> {
   const rules = deps.countryOf(access.country);
   if (!rules) return err(invoicingUnavailable());
@@ -75,7 +75,7 @@ export async function issueReceipt(input: IssueReceiptInput, access: SellerAcces
   const stored = await deps.transaction(access.companyId, () => applyOutcome(pending, document, outcome, deps), "outcome");
   if (!stored.success) {
     if (stored.error.code !== "PERSISTENCE_UNAVAILABLE") return stored;
-    // Factpro's answer is lost, but the series and number are not: the recovery check finds the attempt through its `nextCheckAt`.
+    // the provider's answer is lost, but the series and number are not: the recovery check finds the attempt through its `nextCheckAt`.
     deps.log.error({ event: "electronic_receipt_result_not_saved", companyId: access.companyId, orderId: input.orderId, receiptId: input.receiptId, outcome: outcome.outcome,
       errorCode: stored.error.code }, "electronic_receipt_result_not_saved");
     return ok({ receipt: pending, document });
@@ -158,7 +158,7 @@ type Applied =
   | Readonly<{ kind: "stored"; receipt: Receipt; resolvedByOther: boolean }>
   | Readonly<{ kind: "refused"; cause: "token_refused" | "not_reached"; numberReturned: boolean }>;
 
-/** Tx2: takes the order row only (no aggregate), applies Factpro's answer with the receipt state machine and writes it conditionally. */
+/** Tx2: takes the order row only (no aggregate), applies the provider's answer with the receipt state machine and writes it conditionally. */
 async function applyOutcome(pending: Extract<Receipt, { status: "pending" }>, document: ReceiptDocument, outcome: SendOutcome, deps: IssueReceiptDeps): Promise<Result<Applied, IssueReceiptError>> {
   const held = await deps.lockOrderReceiptLock(pending.orderId, { skipLocked: false });
   if (!held.success) return held;

@@ -28,7 +28,7 @@ async function issued() {
 const input = (file: "pdf" | "xml", receipt = receiptId()) => ({ orderId: "order-1" as OrderId, receiptId: receipt, file });
 
 describe("downloadReceiptFile", () => {
-  test("serves the stored XML without calling Factpro", async () => {
+  test("serves the stored XML without calling the provider", async () => {
     const { deps, xmlCopies, calls } = await issued();
     xmlCopies.set(receiptId(), "<Invoice>stored</Invoice>");
     expect(await downloadReceiptFile(input("xml"), access, deps)).toMatchObject({ success: true, data: { kind: "xml", filename: "B001-124.xml", body: "<Invoice>stored</Invoice>" } });
@@ -40,7 +40,7 @@ describe("downloadReceiptFile", () => {
     expect(await downloadReceiptFile(input("xml"), access, deps)).toMatchObject({ success: true, data: { kind: "xml", body: "<Invoice/>" } });
     expect(calls).toEqual(["fetch-xml"]);
   });
-  test("answers FILE_UNAVAILABLE when the XML is missing and Factpro fails", async () => {
+  test("answers FILE_UNAVAILABLE when the XML is missing and the provider fails", async () => {
     const { deps } = await issued();
     expect(await downloadReceiptFile(input("xml"), access, deps)).toMatchObject({ success: false, error: { code: "FILE_UNAVAILABLE" } });
   });

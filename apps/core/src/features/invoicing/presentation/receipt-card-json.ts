@@ -16,7 +16,7 @@ const attemptSchema = z.strictObject({
   id: z.string(), documentType: z.enum(["boleta", "factura"]), series: z.string(), number: z.number(), status: z.enum(["pending", "unconfirmed", "issued", "rejected"]),
   issuedAt: z.string().nullable(), buyer: buyerSchema, totals: z.strictObject({ taxable: amount, igv: amount, total: amount }),
   taxAuthority: taxAuthorityLineSchema.nullable(), rejection: z.strictObject({ reason: z.enum(["provider_rejected", "duplicate_number", "tax_authority_rejected", "not_registered"]), providerMessage: z.string().nullable() }).nullable(),
-  /** «Sin confirmar» whose automatic checks ended: the card says to review it in Factpro. */
+  /** «Sin confirmar» whose automatic checks ended: the card says to review it in the provider. */
   checksStopped: z.boolean(),
 });
 /** What the card reads. It never carries links, hash, QR, the token, the stored document or the amounts check. */

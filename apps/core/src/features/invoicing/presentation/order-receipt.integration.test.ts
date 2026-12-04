@@ -7,7 +7,7 @@ import { asSeller, cleanupCompanies, contextOf, newCompany, newOrder, sentinel, 
 import { startFakeFactpro } from "@core/src/features/invoicing/infrastructure/factpro/fake-factpro-server";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 
-// The routes read the invoicing environment once, when they load: point it at the fake Factpro first.
+// The routes read the invoicing environment once, when they load: point it at the fake the provider first.
 const fake = await startFakeFactpro();
 process.env.FACTPRO_API_URL = fake.url;
 process.env.INVOICING_SEND_TIMEOUT_MS = "700";
@@ -70,7 +70,7 @@ test("when the XML carries a base one cent different, the stored base and IGV ar
   expect([Number(stored.taxableAmount), Number(stored.igvAmount), Number(stored.totalAmount)]).toEqual([75.43, 13.57, 89]);
 });
 
-test("Descargar XML serves the stored copy after Factpro's XML link stops answering, and the PDF streams from Factpro without exposing links", async () => {
+test("Descargar XML serves the stored copy after the provider's XML link stops answering, and the PDF streams from the provider without exposing links", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company);
   const { receiptId } = await issue(company, orderId);
@@ -148,7 +148,7 @@ test("a refused token keeps no attempt and the next issue uses B001-124", async 
   expect((await issue(company, orderId)).body).toMatchObject({ receipt: { number: 124, status: "issued" } });
 });
 
-test("a Factpro answer lost at the deadline leaves B001-125 unconfirmed, the order locked and a second issue refused", async () => {
+test("a the provider answer lost at the deadline leaves B001-125 unconfirmed, the order locked and a second issue refused", async () => {
   const company = await newCompany();
   await newOrder(company);
   const first = await newOrder(company);

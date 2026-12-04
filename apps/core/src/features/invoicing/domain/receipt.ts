@@ -12,7 +12,7 @@ export type TaxId = string & { readonly __brand: "TaxId" };
 export type EstablishmentCode = string & { readonly __brand: "EstablishmentCode" };
 
 const seriesPrefix: Readonly<Record<DocumentType, string>> = { boleta: "B", factura: "F" };
-/** SUNAT format: the type's letter followed by three letters or digits. */
+/** the tax authority format: the type's letter followed by three letters or digits. */
 export function parseSeries(documentType: DocumentType, value: string): Result<Series, { code: "INVALID_SERIES"; message: string }> {
   return new RegExp(`^${seriesPrefix[documentType]}[A-Z0-9]{3}$`).test(value) ? ok(value as Series) : err({ code: "INVALID_SERIES", message: "Invalid series" });
 }
@@ -57,7 +57,7 @@ export type ReceiptTransitionError = Readonly<{ code: "INVALID_TRANSITION"; mess
 /** The next receipt and the order lock to write: `null` releases the order. */
 export type ReceiptTransition = Readonly<{ receipt: Receipt; lock: OrderLockStatus | null }>;
 
-/** documentIdOf("B001", 124) = "B001-124": the id Factpro answers in data.numero and the XML carries in cbc:ID. */
+/** documentIdOf("B001", 124) = "B001-124": the id the provider answers in data.numero and the XML carries in cbc:ID. */
 export function documentIdOf(series: Series, number: ReceiptNumber): string {
   return `${series}-${number}`;
 }
@@ -149,7 +149,7 @@ function withNextCheck<R extends Receipt>(receipt: R, now: Date, cadence: Cadenc
   return { ...receipt, nextCheckAt: nextCheckAt(receipt, now, cadence) };
 }
 
-/** pending or unconfirmed becomes issued: Factpro answered a success, or a lookup found the document. */
+/** pending or unconfirmed becomes issued: the provider answered a success, or a lookup found the document. */
 export function issue(receipt: Receipt, input: Readonly<{ provider: ProviderRecord; taxAuthority: TaxAuthorityAnswer }>, now: Date, cadence: Cadence = defaultCadence): Result<ReceiptTransition, ReceiptTransitionError> {
   if (receipt.status !== "pending" && receipt.status !== "unconfirmed") return invalid(`A ${receipt.status} receipt cannot be issued`);
   const issued: IssuedReceipt = { ...baseOf(receipt), status: "issued", issuedAt: now, provider: input.provider, taxAuthority: input.taxAuthority, xmlStoredAt: null };
@@ -188,7 +188,7 @@ export function rescheduleCheck(receipt: Receipt, now: Date, cadence: Cadence = 
   return withNextCheck(receipt, now, cadence);
 }
 
-/** Ends the automatic checks without changing the state: a lookup that answered another number (A1) leaves the receipt for the seller to review in Factpro. */
+/** Ends the automatic checks without changing the state: a lookup that answered another number (A1) leaves the receipt for the seller to review in the provider. */
 export function stopChecks(receipt: Receipt): Receipt {
   return { ...receipt, nextCheckAt: null };
 }

@@ -22,7 +22,7 @@ export type DownloadReceiptFileDeps = Readonly<{
   findReceipt: (receiptId: ReceiptId) => Promise<Result<ReceiptWithDocument | null, PersistenceUnavailable | InvalidStoredData>>;
   findReceiptXml: (receiptId: ReceiptId) => Promise<Result<string | null, PersistenceUnavailable>>;
   storeReceiptXml: (receipt: IssuedReceipt, trigger: XmlTrigger, signal: AbortSignal) => Promise<Result<IssuedReceipt, XmlUnavailable>>;
-  /** Streams a stored Factpro link: the first byte within `firstByteMs`, then no pause longer than `idleMs`. */
+  /** Streams a stored the provider link: the first byte within `firstByteMs`, then no pause longer than `idleMs`. */
   fetchProviderFile: ReceiptProvider["openFile"];
   signalAfter: (ms: number) => AbortSignal;
   limits: Readonly<{ xmlFetchTimeoutMs: number; pdfFirstByteTimeoutMs: number; pdfIdleTimeoutMs: number }>;
@@ -31,7 +31,7 @@ export type DownloadReceiptFileDeps = Readonly<{
 
 const unavailable = (stage: FileUnavailable["stage"], message: string): FileUnavailable => ({ code: "FILE_UNAVAILABLE", message, stage, providerStatusCode: null });
 
-/** The XML comes from Yoyos's own copy, fetched and stored on demand while missing; the PDF is streamed from Factpro and never copied. */
+/** The XML comes from Yoyos's own copy, fetched and stored on demand while missing; the PDF is streamed from the provider and never copied. */
 export async function downloadReceiptFile(input: DownloadReceiptFileInput, access: SellerAccess, deps: DownloadReceiptFileDeps): Promise<Result<DownloadedFile, DownloadReceiptFileError>> {
   if (!deps.countryOf(access.country)) return err(invoicingUnavailable());
   const found = await deps.findReceipt(input.receiptId);

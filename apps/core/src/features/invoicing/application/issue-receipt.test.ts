@@ -12,7 +12,7 @@ const stored = (world: World, id = receiptId()) => world.state.receipts.get(id);
 const code = (result: { success: boolean; error?: { code: string } }) => result.success ? "ok" : result.error?.code;
 
 describe("issueReceipt", () => {
-  test("issues a boleta and stores series, number, base, IGV, total, hash, QR, file links, Factpro's answer and the XML", async () => {
+  test("issues a boleta and stores series, number, base, IGV, total, hash, QR, file links, the provider's answer and the XML", async () => {
     const world = createWorld();
     const result = await issue(world);
     expect(result).toMatchObject({ success: true, data: { receipt: { status: "issued", series: "B001", number: 124, xmlStoredAt: world.clock.now, amountsCheck: "matches",
@@ -45,7 +45,7 @@ describe("issueReceipt", () => {
     expect(slow.script.signalMs[0]).toBe(14_000);
     expect(slow.script.signalMs[0]! + 10_000 + 4_000).toBeLessThanOrEqual(28_000);
   });
-  test("records the attempt as pending with its number before calling Factpro", async () => {
+  test("records the attempt as pending with its number before calling the provider", async () => {
     const world = createWorld();
     let seen: unknown;
     world.script.send = async () => { seen = { receipt: stored(world)?.receipt.status, number: stored(world)?.receipt.number, lock: world.state.order.receiptLock?.status }; return issuedOutcome; };
@@ -130,7 +130,7 @@ describe("issueReceipt", () => {
     expect(world.state.order.receiptLock).toBeNull();
     expect(world.logs.find((entry) => entry.event === "electronic_receipt_token_refused")?.fields).toMatchObject({ numberReturned: true, probe: "status_code" });
   });
-  test("a failure before reaching Factpro deletes the attempt and gives the number back", async () => {
+  test("a failure before reaching the provider deletes the attempt and gives the number back", async () => {
     const world = createWorld();
     world.script.send = async () => ({ outcome: "not_reached", stage: "connection" });
     expect(code(await issue(world))).toBe("PROVIDER_UNREACHABLE");
@@ -158,7 +158,7 @@ describe("issueReceipt", () => {
     world.script.send = async () => ({ outcome: "unknown", stage: "number_mismatch", providerStatusCode: 200 });
     expect(await issue(world)).toMatchObject({ success: true, data: { receipt: { status: "unconfirmed", nextCheckAt: null } } });
   });
-  test("a rejection by Factpro stores the verbatim message and releases the order", async () => {
+  test("a rejection by the provider stores the verbatim message and releases the order", async () => {
     const world = createWorld();
     const rejection: SendOutcome = { outcome: "rejected", reason: "provider_rejected", providerMessage: "El RUC del cliente no existe", provider: null, providerStatusCode: 200 };
     world.script.send = async () => rejection;
