@@ -32,7 +32,7 @@ import { receiptRepository } from "@core/src/features/invoicing/infrastructure/r
 import { returnNumber, takeNextNumber } from "@core/src/features/invoicing/infrastructure/receipt-series-repository";
 import { findReceiptXml, saveReceiptXml } from "@core/src/features/invoicing/infrastructure/receipt-xml-repository";
 import { readSignedXml } from "@core/src/features/invoicing/infrastructure/countries/peru/signed-xml-reader";
-import { openToken } from "@core/src/features/invoicing/infrastructure/token-seal";
+import { openToken } from "@core/src/shared/infrastructure/token-seal";
 
 type Misconfigured = Readonly<{ code: "INVOICING_MISCONFIGURED"; message: string }>;
 const misconfigured = (): Result<never, Misconfigured> => err({ code: "INVOICING_MISCONFIGURED", message: "Electronic invoicing is not configured" });

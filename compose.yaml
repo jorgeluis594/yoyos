@@ -65,6 +65,7 @@ services:
       # Local development never reaches a provider: a key that seals no real token and a Factpro address that answers nothing (the production host is dev.factpro.la). To use a real account, set INVOICING_TOKEN_KEY, FACTPRO_API_URL and FACTPRO_ACCOUNT_TOKEN in the root .env.
       INVOICING_ENABLED: ${INVOICING_ENABLED:-false}
       INVOICING_TOKEN_KEY: ${INVOICING_TOKEN_KEY:-dGVzdC1vbmx5LWludm9pY2luZy10b2tlbi1rZXktMzI=}
+      SOCIAL_ACCOUNT_TOKEN_KEY: ${SOCIAL_ACCOUNT_TOKEN_KEY:-dGVzdC1vbmx5LXNvY2lhbC1hY2NvdW50LXRva2VuLWs=}
       FACTPRO_API_URL: ${FACTPRO_API_URL:-http://127.0.0.1:9/api/v2}
       # The founder's Factpro account token creates each business's company there. Local development never reaches a provider, so this default is dead: set FACTPRO_ACCOUNT_TOKEN in the root .env only to test against a real account.
       FACTPRO_ACCOUNT_TOKEN: ${FACTPRO_ACCOUNT_TOKEN:-dev-account-token-unused}
@@ -104,6 +105,7 @@ services:
       # The worker runs the receipt checks job: same invoicing variables and defaults as web, or the job does nothing.
       INVOICING_ENABLED: ${INVOICING_ENABLED:-false}
       INVOICING_TOKEN_KEY: ${INVOICING_TOKEN_KEY:-dGVzdC1vbmx5LWludm9pY2luZy10b2tlbi1rZXktMzI=}
+      SOCIAL_ACCOUNT_TOKEN_KEY: ${SOCIAL_ACCOUNT_TOKEN_KEY:-dGVzdC1vbmx5LXNvY2lhbC1hY2NvdW50LXRva2VuLWs=}
       FACTPRO_API_URL: ${FACTPRO_API_URL:-http://127.0.0.1:9/api/v2}
       FACTPRO_ACCOUNT_TOKEN: ${FACTPRO_ACCOUNT_TOKEN:-dev-account-token-unused}
       FACTPRO_API_VERSION: ${FACTPRO_API_VERSION:-v2}

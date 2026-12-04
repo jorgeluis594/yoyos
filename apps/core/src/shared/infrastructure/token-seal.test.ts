@@ -1,10 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { expect, test } from "vitest";
-import type { ProviderToken } from "@core/src/features/invoicing/domain/fiscal-profile";
-import { openToken, sealToken } from "@core/src/features/invoicing/infrastructure/token-seal";
+import type { PlainToken } from "@core/src/shared/infrastructure/token-seal";
+import { openToken, sealToken } from "@core/src/shared/infrastructure/token-seal";
 
 const key = randomBytes(32);
-const token = "factpro-secret-token-123" as ProviderToken;
+const token = "factpro-secret-token-123" as PlainToken;
 const sealed = () => {
   const result = sealToken(token, key);
   if (!result.success) throw new Error("Expected the token to seal");
@@ -38,4 +38,10 @@ test("a tampered sealed token does not open", () => {
 test("refuses a key that is not 32 bytes", () => {
   expect(sealToken(token, randomBytes(16))).toMatchObject({ success: false, error: { code: "TOKEN_SEAL_UNAVAILABLE" } });
   expect(openToken(sealed(), randomBytes(31))).toMatchObject({ success: false, error: { code: "TOKEN_UNREADABLE" } });
+});
+
+test("a token sealed before the move to shared still opens", () => {
+  // Produced by the invoicing implementation before the file moved: key = 32 × 0x07, iv = 00..0b.
+  const legacy = new Uint8Array(Buffer.from("AQABAgMEBQYHCAkKC+NlNM2v6qmhEZgZPu6VxD505I4RfnD0LxbRkeyQN0GOjlfT4A==", "base64")) as never;
+  expect(openToken(legacy, Buffer.alloc(32, 7))).toEqual({ success: true, data: "legacy-factpro-token" });
 });

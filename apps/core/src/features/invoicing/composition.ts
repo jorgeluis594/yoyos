@@ -12,7 +12,7 @@ import { createFactproOnboarding } from "@core/src/features/invoicing/infrastruc
 import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/receipt-rules";
 import { peruRules } from "@core/src/features/invoicing/infrastructure/countries/peru/peru-rules";
 import { invoicingEnabled, invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
-import { openToken, sealToken } from "@core/src/features/invoicing/infrastructure/token-seal";
+import { openToken, sealToken } from "@core/src/shared/infrastructure/token-seal";
 
 /** The only place that picks the country: `null` makes every invoicing operation answer INVOICING_UNAVAILABLE. It is also where the INVOICING_ENABLED switch is checked: with it off, every company is «unavailable». */
 export function invoicingCountryOf(country: string, enabled: boolean = invoicingEnabled): InvoicingCountryRules | null {

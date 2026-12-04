@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import type { ProviderToken } from "@core/src/features/invoicing/domain/fiscal-profile";
-import { sealToken } from "@core/src/features/invoicing/infrastructure/token-seal";
+import { sealToken } from "@core/src/shared/infrastructure/token-seal";
 import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
 
 /** Test-only database fixture of the invoicing integration tests: companies with a product, paid orders and their cleanup. */
