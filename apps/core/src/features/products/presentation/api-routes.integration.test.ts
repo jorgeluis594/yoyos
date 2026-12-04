@@ -646,3 +646,18 @@ test("repeating an in-doubt save with the same new name on the same product ends
   expect((await detail(cookie, body.id)).product.categories.map((category) => category.name)).toEqual(["polos"]);
   expect(await categoriesOf(companyId)).toEqual(["polos"]);
 });
+
+test("a category named with emojis in code points within the limit opens the product, saves and lists", async () => {
+  const { cookie } = await seller();
+  const name = "🔥".repeat(21);
+  const body = request({ categories: [{ name }] });
+  expect((await call("/api/products", cookie, body)).status).toBe(201);
+  const before = await detail(cookie, body.id);
+  expect(before.product.categories.map((category) => category.name)).toEqual([name]);
+  const saved = await put(cookie, body.id, formOf(before));
+  expect(saved.status).toBe(200);
+  expect(saveProductResponseSchema.parse(await saved.json()).product.categories[0].name).toBe(name);
+  const list = await call("/api/products/categories", cookie);
+  expect(list.status).toBe(200);
+  expect(productCategoryListResponseSchema.parse(await list.json()).categories.map((category) => category.name)).toEqual([name]);
+});

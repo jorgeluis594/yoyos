@@ -224,3 +224,13 @@ test("the category list response keeps id and name and caps at the company limit
   assert.equal(productCategoryListResponseSchema.safeParse({ categories: Array.from({ length: 101 }, (_, n) => ({ id: id(100 + n), name: `C${n}` })) }).success, false);
   assert.equal(productCategoryListResponseSchema.safeParse({ categories: [{ id: "x", name: "Casacas" }] }).success, false);
 });
+
+test("a category name is counted in code points: 40 emojis parse and 41 or an empty name do not", () => {
+  const withName = (name) => { const body = detail(); body.product.categories = [{ id: id(60), name }]; return body; };
+  assert.ok(productDetailResponseSchema.safeParse(withName("🔥".repeat(40))).success);
+  assert.ok(saveProductResponseSchema.safeParse({ ...withName("🔥".repeat(40)), catalogEmptied: false }).success);
+  assert.ok(productCategoryListResponseSchema.safeParse({ categories: [{ id: id(60), name: "🔥".repeat(40) }] }).success);
+  assert.equal(productDetailResponseSchema.safeParse(withName("🔥".repeat(41))).success, false);
+  assert.equal(productCategoryListResponseSchema.safeParse({ categories: [{ id: id(60), name: "🔥".repeat(41) }] }).success, false);
+  assert.equal(productDetailResponseSchema.safeParse(withName("")).success, false);
+});

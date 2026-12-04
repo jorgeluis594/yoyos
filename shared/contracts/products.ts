@@ -35,7 +35,11 @@ const newVariantSchema = z.strictObject({
 // and 200 characters per raw name (above 40, so a long name still reaches the typed TOO_LONG issue with its index).
 const categoryEntrySchema = z.union([z.strictObject({ id: uuidSchema }), z.strictObject({ name: z.string().max(200) })]);
 const categoriesRequestSchema = z.array(categoryEntrySchema).max(50).optional();
-const productCategoryResponseSchema = z.object({ id: uuidSchema, name: z.string().min(1).max(categoryLimits.nameLength) });
+const productCategoryResponseSchema = z.object({
+  id: uuidSchema,
+  // Code points, as the domain and the database count them (a UTF-16 `.max` would reject a valid emoji name).
+  name: z.string().min(1).refine((name) => [...name].length <= categoryLimits.nameLength),
+});
 
 export const createProductRequestSchema = z.strictObject({
   id: productIdSchema,
