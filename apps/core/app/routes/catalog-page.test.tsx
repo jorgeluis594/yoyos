@@ -229,3 +229,20 @@ test("a cut chip carries its full name in a native tooltip", async () => {
   expect(container.querySelector(`a[aria-label="${long}, 3 productos"]`)?.getAttribute("title")).toBe(long);
   expect(container.querySelector('a[aria-label="Polos, 4 productos"]')?.hasAttribute("title")).toBe(false);
 });
+
+const fourteen = () => Array.from({ length: 14 }, (_, index) => ({ id: `6f0c8f54-2f5b-4b52-9d0c-0a4f2f6f9b${String(index).padStart(2, "0")}`, name: `Categoría ${index}`, count: 20 - index }));
+
+test("closing the «Ver todas» panel returns focus to «Ver todas»", async () => {
+  await mount("/", [{ path: "/", Component: Catalog, loader: () => categoryPage({ categories: fourteen(), total: 48 }), ErrorBoundary }]);
+  await shows("Polo básico");
+  const opener = () => container.querySelector('button[aria-label="Ver todas las categorías, 14"]') as HTMLButtonElement;
+  await act(async () => opener().click());
+  expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+  await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  await vi.waitFor(() => expect(container.querySelector('[role="dialog"]')).toBeNull());
+  expect(document.activeElement).toBe(opener());
+  await act(async () => opener().click());
+  await act(async () => (container.querySelector('[role="dialog"] button[aria-label="Cerrar"]') as HTMLButtonElement).click());
+  await vi.waitFor(() => expect(container.querySelector('[role="dialog"]')).toBeNull());
+  expect(document.activeElement).toBe(opener());
+});

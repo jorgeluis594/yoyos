@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Dialog } from "radix-ui";
 import { useTranslation } from "react-i18next";
@@ -39,6 +39,7 @@ export function CatalogCategoryRow({ categories, total, activeId, linkFor }: Cat
   const [panelOpen, setPanelOpen] = useState(false);
   const row = useMemo(() => catalogCategoryRow(categories, activeId), [categories, activeId]);
   const list = useRef<HTMLUListElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
   // The row is one line that scrolls within itself: bring the active chip into view without moving the page (scrollIntoView can).
   useEffect(() => {
     const element = list.current;
@@ -59,18 +60,18 @@ export function CatalogCategoryRow({ categories, total, activeId, linkFor }: Cat
         </Link>
       </li>)}
       {row.overflow !== null && <li>
-        <button type="button" data-store-part="catalog-chip" aria-label={text("catalogCategories.seeAllLabel", { count: row.overflow })} onClick={() => setPanelOpen(true)}
+        <button ref={opener} type="button" data-store-part="catalog-chip" aria-label={text("catalogCategories.seeAllLabel", { count: row.overflow })} onClick={() => setPanelOpen(true)}
           className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap px-2 text-sm font-medium underline-offset-4 outline-offset-2 hover:underline">
           {text("catalogCategories.seeAll")}<span className="text-xs font-normal tabular-nums text-muted-foreground">{row.overflow}</span>
         </button>
       </li>}
     </ul>
     <div ref={setHost} data-store-part="catalog-categories-panel" />
-    {row.overflow !== null && <CategoriesPanel open={panelOpen} onOpenChange={setPanelOpen} host={host} categories={categories} total={total} activeId={activeId} linkFor={linkFor} />}
+    {row.overflow !== null && <CategoriesPanel opener={opener} open={panelOpen} onOpenChange={setPanelOpen} host={host} categories={categories} total={total} activeId={activeId} linkFor={linkFor} />}
   </nav>;
 }
 
-function CategoriesPanel({ open, onOpenChange, host, categories, total, activeId, linkFor }: CategoryRowProps & Readonly<{ open: boolean; onOpenChange: (open: boolean) => void; host: HTMLElement | null }>) {
+function CategoriesPanel({ opener, open, onOpenChange, host, categories, total, activeId, linkFor }: CategoryRowProps & Readonly<{ opener: RefObject<HTMLButtonElement | null>; open: boolean; onOpenChange: (open: boolean) => void; host: HTMLElement | null }>) {
   const text = useCatalogText();
   const [search, setSearch] = useState("");
   const ordered = useMemo(() => [...categories].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "es", { sensitivity: "base" })), [categories]);
@@ -80,7 +81,7 @@ function CategoriesPanel({ open, onOpenChange, host, categories, total, activeId
   return <Dialog.Root open={open} onOpenChange={(next) => { onOpenChange(next); if (!next) setSearch(""); }}>
     <Dialog.Portal container={host}>
       <Dialog.Overlay className="fixed inset-0 z-50 bg-foreground/20 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
-      <Dialog.Content className="fixed inset-x-0 bottom-0 z-50 flex max-h-[80vh] flex-col gap-3 rounded-t-[12px] border bg-background p-5 text-foreground shadow-lg outline-none sm:inset-x-auto sm:inset-y-4 sm:right-4 sm:max-h-none sm:w-[380px] sm:rounded-[12px]">
+      <Dialog.Content onCloseAutoFocus={(event) => { event.preventDefault(); opener.current?.focus(); }} className="fixed inset-x-0 bottom-0 z-50 flex max-h-[80vh] flex-col gap-3 rounded-t-[12px] border bg-background p-5 text-foreground shadow-lg outline-none sm:inset-x-auto sm:inset-y-4 sm:right-4 sm:max-h-none sm:w-[380px] sm:rounded-[12px]">
         <header className="flex items-center justify-between gap-4">
           <Dialog.Title className="text-lg font-semibold">{text("catalogCategories.panelTitle")}</Dialog.Title>
           <Dialog.Close className="inline-flex size-9 items-center justify-center rounded-[var(--radius-control)] outline-offset-2 hover:bg-accent/60" aria-label={text("catalogCategories.close")}><X aria-hidden="true" className="size-5" /></Dialog.Close>
