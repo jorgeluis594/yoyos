@@ -55,7 +55,7 @@ test("a store with three weeks of publications, chats and sales sees the chart a
       for (const [index, week] of plan.entries()) {
         const monday = mondays[index]!;
         for (const publication of week.publications) {
-          await prisma.socialPublication.create({ data: { id: crypto.randomUUID(), channel: publication.channel, contentType: publication.contentType, startedAt: at(monday, 2, 12), viewCount: publication.viewCount, durationMinutes: publication.durationMinutes ?? null } });
+          await prisma.socialPublication.create({ data: { id: crypto.randomUUID(), channel: publication.channel, contentType: publication.contentType, startedAt: at(monday, 2, 12), viewCount: publication.viewCount, durationSeconds: publication.durationMinutes === undefined ? null : publication.durationMinutes * 60 } });
         }
         for (let chat = 0; chat < week.newChats; chat += 1) await chatFor(at(monday, 2, 14), at(monday, 2, 14));
         for (let sale = 0; sale < week.sales; sale += 1) {

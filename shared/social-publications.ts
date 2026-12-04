@@ -30,7 +30,7 @@ export function offeredMetrics(channel: SocialChannel, contentType: SocialConten
 export const offersDuration = (contentType: SocialContentType) => contentType === "live";
 
 /** Initial values, adjustable. */
-export const socialPublicationLimits = { maxProducts: 100, minDurationMinutes: 1, maxDurationMinutes: 1440, maxCount: 999_999_999, pageSize: 20 } as const;
+export const socialPublicationLimits = { maxProducts: 100, minDurationMinutes: 1, maxDurationMinutes: 1440, minDurationSeconds: 1, maxDurationSeconds: 86_400, maxCount: 999_999_999, pageSize: 20 } as const;
 
 type TypedCountError = Readonly<{ code: "NOT_WHOLE" | "NOT_DIGITS" | "TOO_LARGE"; message: string }>;
 type TypedDurationError = Readonly<{ code: "NOT_WHOLE" | "OUT_OF_RANGE"; message: string }>;

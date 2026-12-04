@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import type { ProviderToken } from "@core/src/features/invoicing/domain/fiscal-profile";
-import { sealToken } from "@core/src/features/invoicing/infrastructure/token-seal";
+import { sealToken, type PlainToken } from "@core/src/shared/infrastructure/token-seal";
 import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
 
 /** Test-only database fixture of the invoicing integration tests: companies with a product, paid orders and their cleanup. */
@@ -18,7 +17,7 @@ export const asSeller = <T>(company: Company, run: () => Promise<T>) => withTena
 /** A fiscal profile already set up at the provider, with the sentinel as its company token: what a company that completed the onboarding has. */
 export async function seedConnectedProfile(company: Company, taxId = "20601234567"): Promise<void> {
   const key = Buffer.from(process.env.INVOICING_TOKEN_KEY ?? "", "base64");
-  const sealed = sealToken(sentinel as ProviderToken, key);
+  const sealed = sealToken(sentinel as PlainToken, key);
   if (!sealed.success) throw new Error("The test token key is not configured");
   await withTenantIsolation(company.id, async () => {
     await prisma.fiscalProfile.create({ data: { companyId: company.id, taxId, legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000",
