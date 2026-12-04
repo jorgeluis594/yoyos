@@ -79,3 +79,14 @@ test("product and catalog category texts exist in both languages with plurals an
   expect(i18n.t("productCategories.productCount", { count: 1 })).toBe("1 produto");
   expect(i18n.t("productCategories.companyLimit", { max: 100 })).toBe("Você chegou ao máximo de 100 categorias. Para criar outra, exclua alguma em Produtos › Categorias.");
 });
+
+const leafKeys = (value: unknown, prefix = ""): string[] => typeof value === "object" && value !== null
+  ? Object.entries(value).flatMap(([key, inner]) => leafKeys(inner, `${prefix}${key}.`))
+  : [prefix.slice(0, -1)];
+
+test("every new connection text exists in es and pt", () => {
+  const spanish = (resources.es.translation as Record<string, unknown>).socialConnection;
+  const portuguese = (resources.pt.translation as Record<string, unknown>).socialConnection;
+  expect(leafKeys(portuguese).sort()).toEqual(leafKeys(spanish).sort());
+  expect(leafKeys(spanish).length).toBeGreaterThan(30);
+});

@@ -144,3 +144,17 @@ test("a failed disconnect closes the modal, shows the alert and reloads the bloc
   expect(document.querySelector('[data-slot="disconnect-failed"]')?.textContent).toContain("No pudimos desconectar TikTok. Inténtalo otra vez.");
   expect(pageLoader.mock.calls.length).toBeGreaterThanOrEqual(2);
 });
+
+test("Conectar TikTok is enabled again when the page is restored with the back button", async () => {
+  const submit = vi.spyOn(HTMLFormElement.prototype, "requestSubmit").mockImplementation(() => undefined);
+  await mount(() => ({ weeks: Promise.resolve({ state: "no_publications" } as PublicationWeeksJson) }));
+  await flush();
+  const connect = () => [...container.querySelectorAll("button")].find((button) => button.textContent?.includes("TikTok") && button.hasAttribute("data-connect"))!;
+  act(() => connect().click());
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(connect().disabled).toBe(true);
+  act(() => { window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })); });
+  expect(connect().disabled).toBe(false);
+  expect(connect().textContent).toBe("Conectar TikTok");
+  submit.mockRestore();
+});

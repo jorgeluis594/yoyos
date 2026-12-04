@@ -21,7 +21,7 @@ afterEach(async () => {
 async function company() {
   const companyId = randomUUID() as CompanyId;
   companies.push(companyId);
-  await withTenantIsolation(companyId, () => prisma.company.create({ data: { id: companyId, name: "Connections", country: "PE" } }));
+  await withTenantIsolation(companyId, async () => { await prisma.company.create({ data: { id: companyId, name: "Connections", country: "PE" } }); });
   return { companyId, access: { companyId, userId: randomUUID() as UserId } };
 }
 
@@ -51,7 +51,7 @@ test("reconnecting replaces the row with a new id, a connected status and a fres
   const { companyId } = await company();
   const old = connection();
   await save(companyId, old);
-  await withTenantIsolation(companyId, () => prisma.socialAccountConnection.update({ where: { id: old.id }, data: { status: "reconnect", access: null, firstImportCompletedAt: new Date(), lastImportSucceededAt: new Date(), lastImportFailedAt: new Date() } }));
+  await withTenantIsolation(companyId, async () => { await prisma.socialAccountConnection.update({ where: { id: old.id }, data: { status: "reconnect", access: null, firstImportCompletedAt: new Date(), lastImportSucceededAt: new Date(), lastImportFailedAt: new Date() } }); });
   const fresh = connection({ displayName: "Other account" });
   await save(companyId, fresh);
   await withTenantIsolation(companyId, async () => {
