@@ -2,7 +2,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 const { resolveCurrentAccess, requireCompany, bindCompanyToRequest, complete } = vi.hoisted(() => ({ resolveCurrentAccess: vi.fn(), requireCompany: vi.fn(), bindCompanyToRequest: vi.fn(), complete: vi.fn() }));
 vi.mock("@core/src/shared/infrastructure/current-user", () => ({ resolveCurrentAccess }));
-vi.mock("@core/src/shared/infrastructure/logger", () => ({ bindCompanyToRequest }));
+vi.mock("@core/src/shared/infrastructure/logger", () => ({ bindCompanyToRequest, log: { error: vi.fn() } }));
 vi.mock("@core/src/features/users", () => ({ requireCompany }));
 vi.mock("@core/src/features/social-publications/composition", () => ({ socialAccounts: { complete } }));
 const { loader } = await import("./social-account-callback");
@@ -54,4 +54,11 @@ test("the callback without a session redirects to login, without a verified comp
   resolveCurrentAccess.mockResolvedValue({ success: false, error: { code: "SOMETHING_ELSE" } });
   expect((await redirected(call("/tiktok/callback"))).status).toBe(500);
   expect(complete).not.toHaveBeenCalled();
+});
+
+test("the callback still clears the cookie and redirects to the failed result when completing throws", async () => {
+  signedIn();
+  complete.mockRejectedValue(new Error("check violation"));
+  const answer = await redirected(call("/tiktok/callback?state=s&code=c"));
+  expect(answer).toEqual({ status: 302, location: "/es-PE/social-publications?connection=failed", cookie: expect.stringContaining("social_connect_request=; Path=/; Max-Age=0") });
 });

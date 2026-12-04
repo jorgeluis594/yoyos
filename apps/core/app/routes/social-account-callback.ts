@@ -2,7 +2,7 @@ import { redirect, type LoaderFunctionArgs } from "react-router";
 import type { CompanyId } from "@shared/identity";
 import { z } from "zod";
 import { resolveCurrentAccess } from "@core/src/shared/infrastructure/current-user";
-import { bindCompanyToRequest } from "@core/src/shared/infrastructure/logger";
+import { bindCompanyToRequest, log } from "@core/src/shared/infrastructure/logger";
 import { requireCompany } from "@core/src/features/users";
 import { socialAccounts } from "@core/src/features/social-publications/composition";
 import { companyPath } from "@core/app/locale";
@@ -33,7 +33,15 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
   const params = new URL(request.url).searchParams;
   const query = callbackQuerySchema.parse({ state: params.get("state") || null, code: params.get("code") || null, error: params.get("error") || null });
-  const completion = await socialAccounts.complete({ requestCookie: readConnectRequestCookie(request.headers.get("cookie")), ...query }, { companyId: company.id as CompanyId, userId: user.id });
+  // A thrown error is a bug or a refused write: the owner still returns to the panel, the cookie is still cleared and nothing is claimed as connected.
+  const completeInput = { requestCookie: readConnectRequestCookie(request.headers.get("cookie")), ...query };
+  const completion = await (async () => {
+    try { return await socialAccounts.complete(completeInput, { companyId: company.id as CompanyId, userId: user.id }); }
+    catch (cause) {
+      log.error({ event: "social_account_connect_failed", companyId: company.id, userId: user.id, channel: "tiktok", stage: "complete", errorCode: "UNEXPECTED", err: cause }, "social_account_connect_failed");
+      return { outcome: { success: false, error: { code: "UNEXPECTED", message: "The connection could not be completed." } }, locale: null } as const;
+    }
+  })();
   const result: ReturnResult = completion.outcome.success ? "connected" : resultOf(completion.outcome.error.code ?? "");
   const home = completion.locale === null ? companyPath("/", company.country, "") : `/${completion.locale}`;
   return redirect(`${home}/social-publications?connection=${result}`, { headers: { "Set-Cookie": clearedConnectRequestCookie() } });

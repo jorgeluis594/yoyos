@@ -11,6 +11,8 @@ export type DisconnectOutcome = "disconnected" | "failed";
 
 export type SocialConnectionBlockProps = {
   connection: SocialConnectionJson;
+  /** Where focus lands after a successful disconnect or Cerrar: the screen owns it because this block may unmount. */
+  focusRef?: (node: HTMLElement | null) => void;
   /** False on a load that shows a return result: the same news is not read twice. */
   announce: boolean;
   connecting: boolean;
@@ -43,10 +45,10 @@ function useLook(connection: SocialConnectionJson, now: Date): Look {
     text: update.today ? t("socialConnection.block.updatedToday", { name, time: update.time }) : t("socialConnection.block.updatedOn", { name, date: update.date, time: update.time }) };
 }
 
-export function ConnectButton({ label, connecting, onConnect, variant = "default", focusAfterDisconnect = false }: { label: string; connecting: boolean; onConnect: () => void; variant?: "default" | "outline"; focusAfterDisconnect?: boolean }) {
+export function ConnectButton({ label, connecting, onConnect, variant = "default", focusRef }: { label: string; connecting: boolean; onConnect: () => void; variant?: "default" | "outline"; focusRef?: (node: HTMLElement | null) => void }) {
   const { t } = useTranslation();
   return (
-    <Button type="button" variant={variant} className="min-h-touch" disabled={connecting} aria-busy={connecting} data-connect {...(focusAfterDisconnect ? { "data-focus-after-disconnect": "" } : {})} onClick={onConnect}>
+    <Button type="button" variant={variant} className="min-h-touch" disabled={connecting} aria-busy={connecting} data-connect ref={focusRef} onClick={onConnect}>
       {connecting && <Loader2 className="animate-spin" aria-hidden="true" />}
       {connecting ? t("socialConnection.connecting") : label}
     </Button>
@@ -54,27 +56,24 @@ export function ConnectButton({ label, connecting, onConnect, variant = "default
 }
 
 /** The connection block: one panel Alert with its icon, title, one line of text and its actions, plus the disconnect confirmation. */
-export function SocialConnectionBlock({ connection, announce, connecting, onConnect, disconnecting, disconnectOutcome, onDisconnect, onRetry, retrying, now = new Date() }: SocialConnectionBlockProps) {
+export function SocialConnectionBlock({ connection, focusRef, announce, connecting, onConnect, disconnecting, disconnectOutcome, onDisconnect, onRetry, retrying, now = new Date() }: SocialConnectionBlockProps) {
   const { t } = useTranslation();
   const look = useLook(connection, now);
   const [asking, setAsking] = useState(false);
-  const region = useRef<HTMLElement>(null);
   const disconnectButton = useRef<HTMLButtonElement>(null);
-  const succeeded = useRef(false);
+  const confirmed = useRef(false);
 
-  // The answer closes the confirmation (state adjusted while rendering); a failure returns focus to Desconectar, a success to the block (the loader then shows the new state).
+  // The answer closes the confirmation (state adjusted while rendering). A failure returns focus to Desconectar; after a success the screen focuses its destination.
   const [handled, setHandled] = useState(disconnectOutcome);
   if (disconnectOutcome !== handled) { setHandled(disconnectOutcome); if (disconnectOutcome !== null) setAsking(false); }
   useEffect(() => {
-    if (disconnectOutcome === null) return;
-    succeeded.current = disconnectOutcome === "disconnected";
     if (disconnectOutcome === "failed") queueMicrotask(() => disconnectButton.current?.focus());
   }, [disconnectOutcome]);
 
   const canDisconnect = connection.state === "connected" || connection.state === "reconnect";
   const Icon = look.Icon;
   return (
-    <section ref={region} tabIndex={-1} aria-label={t("socialConnection.region")} data-slot="social-connection" data-focus-after-disconnect="" className="flex flex-col gap-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <section ref={focusRef} tabIndex={-1} aria-label={t("socialConnection.region")} data-slot="social-connection" className="flex flex-col gap-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
       {disconnectOutcome === "failed" && (
         <Alert variant="destructive" data-slot="disconnect-failed">
           <CircleAlert aria-hidden="true" />
@@ -100,14 +99,19 @@ export function SocialConnectionBlock({ connection, announce, connecting, onConn
         </div>
       </Alert>
       <Dialog open={asking} onOpenChange={(open) => { if (!open && !disconnecting) setAsking(false); }}>
-        <DialogContent onCloseAutoFocus={(event) => { if (succeeded.current) { event.preventDefault(); succeeded.current = false; document.querySelector<HTMLElement>("[data-focus-after-disconnect]")?.focus(); } }}>
+        <DialogContent onCloseAutoFocus={(event) => {
+          // No trigger element owns this dialog, so Radix would leave focus on the body: Mantener conectado and Escape return it to Desconectar; a confirmed disconnect is the screen's to focus.
+          event.preventDefault();
+          if (!confirmed.current) disconnectButton.current?.focus();
+          confirmed.current = false;
+        }}>
           <DialogHeader>
             <DialogTitle>{t("socialConnection.modal.title")}</DialogTitle>
             <DialogDescription>{t("socialConnection.modal.body")}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button type="button" variant="outline" className="min-h-touch" disabled={disconnecting} onClick={() => setAsking(false)}>{t("socialConnection.modal.keep")}</Button>
-            <Button type="button" variant="destructive" className="min-h-touch" disabled={disconnecting} aria-busy={disconnecting} onClick={onDisconnect}>
+            <Button type="button" variant="destructive" className="min-h-touch" disabled={disconnecting} aria-busy={disconnecting} onClick={() => { confirmed.current = true; onDisconnect(); }}>
               {disconnecting && <Loader2 className="animate-spin" aria-hidden="true" />}
               {disconnecting ? t("socialConnection.modal.disconnecting") : t("socialConnection.modal.confirm")}
             </Button>

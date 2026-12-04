@@ -1,4 +1,4 @@
-import { Suspense, use, useState } from "react";
+import { Suspense, use, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
@@ -109,14 +109,14 @@ function neverRejecting(weeks: Promise<PublicationWeeksJson>) {
   return promise;
 }
 
-function EmptyState({ connection }: { connection: ConnectionControls }) {
+function EmptyState({ connection, focusRef }: { connection: ConnectionControls; focusRef: FocusRef }) {
   const { t } = useTranslation();
   const state = connection.state;
   if (state.state === "not_connected") {
     return (
       <div className="flex flex-col items-start gap-3">
         <Message>{t("publicationWeeks.noPublications")}</Message>
-        <ConnectButton label={t("socialConnection.connect")} connecting={connection.connecting} onConnect={connection.onConnect} focusAfterDisconnect />
+        <ConnectButton label={t("socialConnection.connect")} connecting={connection.connecting} onConnect={connection.onConnect} focusRef={focusRef} />
         <p className="max-w-reader text-sm text-muted-foreground">{t("socialConnection.empty.privacy")}</p>
       </div>
     );
@@ -126,12 +126,12 @@ function EmptyState({ connection }: { connection: ConnectionControls }) {
   return <Message>{t("socialConnection.empty.plain")}</Message>;
 }
 
-function WeeksContent({ weeks, onRetry, retrying, connection }: PublicationWeeksScreenProps) {
+function WeeksContent({ weeks, onRetry, retrying, connection, focusRef, announce }: PublicationWeeksScreenProps & { focusRef: FocusRef; announce: boolean }) {
   const { t, i18n } = useTranslation();
   const data = use(neverRejecting(weeks));
-  if (data.state === "no_publications") return <EmptyState connection={connection} />;
+  if (data.state === "no_publications") return <EmptyState connection={connection} focusRef={focusRef} />;
   const notConnectedBlock = connection.state.state === "not_connected" && (
-    <SocialConnectionBlock {...blockProps(connection, onRetry, retrying)} />
+    <SocialConnectionBlock {...blockProps(connection, announce, focusRef, onRetry, retrying)} />
   );
   return (
     <>
@@ -144,9 +144,11 @@ function WeeksContent({ weeks, onRetry, retrying, connection }: PublicationWeeks
   );
 }
 
-function blockProps(connection: ConnectionControls, onRetry: () => void, retrying: boolean) {
+type FocusRef = (node: HTMLElement | null) => void;
+
+function blockProps(connection: ConnectionControls, announce: boolean, focusRef: FocusRef, onRetry: () => void, retrying: boolean) {
   return {
-    connection: connection.state, announce: connection.result === null, connecting: connection.connecting, onConnect: connection.onConnect,
+    connection: connection.state, announce, focusRef, connecting: connection.connecting, onConnect: connection.onConnect,
     disconnecting: connection.disconnecting, disconnectOutcome: connection.disconnectOutcome, onDisconnect: connection.onDisconnect, onRetry, retrying, now: connection.now,
   };
 }
@@ -156,13 +158,33 @@ export function PublicationWeeksScreen(props: PublicationWeeksScreenProps) {
   const { t } = useTranslation();
   const { connection } = props;
   const [shown, setShown] = useState<ConnectResultCode | null>(connection.result);
-  // A new result replaces the one on screen (state adjusted while rendering, not in an effect).
-  const [seen, setSeen] = useState(connection.result);
-  if (connection.result !== seen) { setSeen(connection.result); if (connection.result !== null) setShown(connection.result); }
+  // A new result replaces the one on screen, and a successful disconnect removes a «Conectaste» that would contradict the block
+  // (state adjusted while rendering, not in an effect).
+  const [seen, setSeen] = useState({ result: connection.result, outcome: connection.disconnectOutcome });
+  if (connection.result !== seen.result || connection.disconnectOutcome !== seen.outcome) {
+    setSeen({ result: connection.result, outcome: connection.disconnectOutcome });
+    if (connection.result !== seen.result && connection.result !== null) setShown(connection.result);
+    else if (connection.disconnectOutcome === "disconnected" && seen.outcome !== "disconnected") setShown(null);
+  }
+
+  // Focus after a disconnect or Cerrar goes to whichever destination is mounted: the block, or the empty state's Conectar TikTok when the block is hidden.
+  // The destination may mount only after the loader reloads (or after the weeks resolve), so a pending disconnect focuses it on mount.
+  const focusTarget = useRef<HTMLElement | null>(null);
+  const focusOnMount = useRef(false);
+  const focusRef = useCallback((node: HTMLElement | null) => {
+    focusTarget.current = node;
+    if (node !== null && focusOnMount.current) { focusOnMount.current = false; node.focus(); }
+  }, []);
+  useEffect(() => {
+    if (connection.disconnectOutcome === "failed") focusOnMount.current = false;
+    else if (connection.disconnectOutcome === "disconnected" && focusOnMount.current && focusTarget.current !== null) { focusOnMount.current = false; focusTarget.current.focus(); }
+  }, [connection.disconnectOutcome]);
+  const controls: ConnectionControls = { ...connection, onDisconnect: () => { focusOnMount.current = true; connection.onDisconnect(); } };
   const close = () => {
     setShown(null);
-    document.querySelector<HTMLElement>('[data-slot="social-connection"]')?.focus();
+    focusTarget.current?.focus();
   };
+  const announce = shown === null;
   const name = connection.state.state === "connected" ? connection.state.displayName : null;
   return (
     <div className="flex flex-col gap-section">
@@ -174,9 +196,9 @@ export function PublicationWeeksScreen(props: PublicationWeeksScreenProps) {
       </PageHeader>
       {shown !== null && <ConnectResultAlert result={shown} displayName={name} onClose={close} />}
       <div role="status" className="sr-only" data-slot="connection-announcement">{connection.disconnectOutcome === "disconnected" ? t("socialConnection.disconnected") : ""}</div>
-      {connection.state.state !== "not_connected" && <SocialConnectionBlock {...blockProps(connection, props.onRetry, props.retrying)} announce={shown === null} />}
+      {connection.state.state !== "not_connected" && <SocialConnectionBlock {...blockProps(controls, announce, focusRef, props.onRetry, props.retrying)} />}
       <Suspense fallback={<WeeksSkeleton />}>
-        <WeeksContent {...props} />
+        <WeeksContent {...props} connection={controls} focusRef={focusRef} announce={announce} />
       </Suspense>
     </div>
   );

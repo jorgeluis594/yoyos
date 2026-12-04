@@ -127,9 +127,10 @@ test("Conectar TikTok shows progress and cannot be pressed twice", async () => {
   expect((button("Conectar TikTok") as HTMLButtonElement).disabled).toBe(false);
 });
 
-test("the disconnect modal is plain text and Mantener conectado closes it without disconnecting", async () => {
+test("the disconnect modal is plain text and returns focus as specified", async () => {
   const onDisconnect = vi.fn();
   await mount(weeksPayload(), { state: connected({ kind: "updated", at: "2026-12-04T15:10:00.000Z" }), onDisconnect });
+  act(() => button("Desconectar").focus());
   act(() => button("Desconectar").click());
   const dialog = document.querySelector('[role="dialog"]')!;
   expect(text(dialog.querySelector('[data-slot="dialog-title"]'))).toBe("¿Desconectar TikTok?");
@@ -137,8 +138,10 @@ test("the disconnect modal is plain text and Mantener conectado closes it withou
   expect(dialog.querySelector("ul, ol, li")).toBeNull();
   expect([...dialog.querySelectorAll("button")].map((candidate) => text(candidate)).filter((label) => label !== "Close" && label !== "")).toEqual(["Mantener conectado", "Desconectar TikTok"]);
   act(() => button("Mantener conectado").click());
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(onDisconnect).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(button("Desconectar"));
 });
 
 test("confirming disconnects once and shows progress while it runs", async () => {
@@ -152,14 +155,46 @@ test("confirming disconnects once and shows progress while it runs", async () =>
   expect((button("Desconectando…") as HTMLButtonElement).disabled).toBe(true);
 });
 
-test("a successful disconnect announces Desconectaste TikTok and shows the block's new state", async () => {
-  const state = connected({ kind: "updated", at: "2026-12-04T15:10:00.000Z" });
-  const rerender = await mount(weeksPayload(), { state });
+test.each([
+  ["with publications, focus goes to the block", weeksPayload(), () => region(), "TikTok no conectado"],
+  ["without publications, focus goes to the empty state's Conectar TikTok", noPublicationsPayload, () => button("Conectar TikTok"), "Todavía no hay publicaciones. Conecta tu cuenta de TikTok"],
+])("a successful disconnect announces Desconectaste TikTok and shows the new state; %s", async (_name, weeks, target, shows) => {
+  const state = connected({ kind: "first_running" });
+  const onDisconnect = vi.fn();
+  const rerender = await mount(weeks, { state, onDisconnect });
+  act(() => button("Desconectar").focus());
   act(() => button("Desconectar").click());
-  await rerender({ state: { state: "not_connected" }, disconnectOutcome: "disconnected" });
+  act(() => button("Desconectar TikTok").click());
+  expect(onDisconnect).toHaveBeenCalledTimes(1);
+  await rerender({ state: { state: "not_connected" }, disconnectOutcome: "disconnected", onDisconnect });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   expect(text(container.querySelector('[data-slot="connection-announcement"]'))).toBe("Desconectaste TikTok.");
-  expect(text(region())).toContain("TikTok no conectado");
+  expect(text(container)).toContain(shows);
   expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.activeElement).toBe(target());
+});
+
+test("a successful disconnect removes a «Conectaste TikTok» result left open", async () => {
+  const state = connected({ kind: "first_running" });
+  const rerender = await mount(weeksPayload(), { state, result: "connected" });
+  expect(container.querySelector('[data-slot="connect-result"]')).not.toBeNull();
+  await rerender({ state: { state: "not_connected" }, result: "connected", disconnectOutcome: "disconnected" });
+  expect(container.querySelector('[data-slot="connect-result"]')).toBeNull();
+});
+
+test("Cerrar on a result with the block hidden returns focus to the empty state's Conectar TikTok", async () => {
+  await mount(noPublicationsPayload, { result: "cancelled" });
+  act(() => button("Cerrar").focus());
+  act(() => button("Cerrar").click());
+  expect(container.querySelector('[data-slot="connect-result"]')).toBeNull();
+  expect(document.activeElement).toBe(button("Conectar TikTok"));
+});
+
+test("after Cerrar the not-connected block above the weeks is announced again", async () => {
+  await mount(weeksPayload(), { result: "cancelled" });
+  expect(region()!.querySelector('[data-slot="alert"]')!.getAttribute("role")).toBe("presentation");
+  act(() => button("Cerrar").click());
+  expect(region()!.querySelector('[data-slot="alert"]')!.getAttribute("role")).toBe("status");
 });
 
 test("a failed disconnect closes the modal, shows No pudimos desconectar TikTok as an alert and returns focus to Desconectar", async () => {
