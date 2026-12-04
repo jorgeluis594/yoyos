@@ -64,10 +64,14 @@ test("an address with a deleted or another company's category redirects to the s
   expect(await redirectsTo(`?categoria=${polos}&q=polo&page=3`)).toBe("/?q=polo");
   expect(await redirectsTo(`?categoria=${polos}`)).toBe("/");
   expect(browse).toHaveBeenLastCalledWith({ search: null, page: 1, categoryId: polos }, published);
+  expect(bindRequestOperation).toHaveBeenCalledWith({ categoryFilter: true });
+  expect(bindRequestOperation).toHaveBeenCalledWith({ outcome: "unknown_category" });
   // A malformed id never reaches the use case.
   browse.mockClear();
+  vi.mocked(bindRequestOperation).mockClear();
   expect(await redirectsTo("?categoria=polos&q=polo&page=2")).toBe("/?q=polo");
   expect(browse).not.toHaveBeenCalled();
+  expect(bindRequestOperation).toHaveBeenCalledWith({ outcome: "unknown_category" });
 });
 
 test("an old «Polos» page 3 link with one page left redirects to «Polos» page 1", async () => {
@@ -157,6 +161,7 @@ test("the catalog loader returns the store appearance and binds how it was resol
   vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok(page()));
   expect(await loader(args({}))).toMatchObject({ data: { storeName: "Moda Lucía", appearance: noche } });
   expect(bindRequestOperation).toHaveBeenCalledWith({ storeAppearance: "custom", storeTheme: "noche" });
+  expect(bindRequestOperation).toHaveBeenCalledWith({ categoryFilter: false });
 });
 
 test("the catalog page declares the fixed color scheme when the store loaded and the system scheme when unavailable", () => {

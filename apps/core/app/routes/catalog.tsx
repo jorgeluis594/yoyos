@@ -24,8 +24,12 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   const storefront = context.get(storefrontContext);
   if (storefront?.kind !== "published") throw data(null, { status: 404, headers: catalogHeaders });
   const query = parseCatalogQuery(new URL(request.url).searchParams);
+  bindRequestOperation({ categoryFilter: query.category.kind !== "none" });
   // A malformed category id is dropped: the same search on its first page.
-  if (query.category.kind === "invalid") throw redirect(catalogAddress({ q: query.search ? query.q : "", categoryId: null, page: 1 }), { headers: catalogHeaders });
+  if (query.category.kind === "invalid") {
+    bindRequestOperation({ outcome: "unknown_category" });
+    throw redirect(catalogAddress({ q: query.search ? query.q : "", categoryId: null, page: 1 }), { headers: catalogHeaders });
+  }
   const categoryId = query.category.kind === "id" ? query.category.id : null;
   // Appearance never fails and is only returned on success, so it can load alongside the products.
   const look = catalogBrowse.storeAppearance(storefront.companyId);
@@ -36,7 +40,10 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     throw data(null, { status: missing ? 404 : 503, headers: catalogHeaders });
   }
   // A deleted or foreign category (an old link) shows the same search without it.
-  if (result.data.kind === "unknown_category") throw redirect(catalogAddress({ q: query.search ? query.q : "", categoryId: null, page: 1 }), { headers: catalogHeaders });
+  if (result.data.kind === "unknown_category") {
+    bindRequestOperation({ outcome: "unknown_category" });
+    throw redirect(catalogAddress({ q: query.search ? query.q : "", categoryId: null, page: 1 }), { headers: catalogHeaders });
+  }
   // A page past the last one (an old link, or products hidden since) goes back to the first instead of showing an empty store.
   if (query.page > 1 && !result.data.items.length) throw redirect(catalogAddress({ q: query.search ? query.q : "", categoryId, page: 1 }), { headers: catalogHeaders });
   const { kind, appearance } = await look;
