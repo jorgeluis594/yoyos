@@ -7,10 +7,11 @@ import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 import { apiError } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { resolveCatalogEmptied, type StorefrontReading } from "@core/src/features/products/presentation/catalog-emptied";
+import { productCategories } from "@core/src/features/products/product-categories";
 import { products } from "@core/src/features/products/composition";
 import { handleUnexpected, productIdFrom, sendInvalid, sendOperationError, zodIssues } from "@core/src/features/products/presentation/api-errors";
 import { toCreateInput, toSaveInput } from "@core/src/features/products/presentation/request-input";
-import { toProductDetailResponse, toProductIdResponse, toProductListResponse, toSaveProductResponse } from "@core/src/features/products/presentation/product-presenter";
+import { toProductDetailResponse, toProductCategoryListResponse, toProductIdResponse, toProductListResponse, toSaveProductResponse } from "@core/src/features/products/presentation/product-presenter";
 
 /** `describeStorefront` is injected by the application so products never imports catalog. */
 export type ProductRouteDependencies = Readonly<{
@@ -44,6 +45,16 @@ export function createProductRoutes({ describeStorefront }: ProductRouteDependen
       const readiness = await products.catalogSearchReadiness();
       if (!readiness.success) return apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
       return response.json(catalogSearchReadinessResponseSchema.parse({ version: 1, state: readiness.data }));
+    } catch (error) {
+      return handleUnexpected(response, error);
+    }
+  });
+
+  productRoutes.get("/categories", async (_request, response) => {
+    try {
+      const result = await productCategories.list();
+      if (!result.success) return sendOperationError(response, result.error);
+      return response.json(toProductCategoryListResponse(result.data));
     } catch (error) {
       return handleUnexpected(response, error);
     }

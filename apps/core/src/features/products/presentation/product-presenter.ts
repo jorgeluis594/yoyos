@@ -1,8 +1,10 @@
 import {
+  productCategoryListResponseSchema,
   productDetailResponseSchema,
   productIdResponseSchema,
   productListResponseSchema,
   saveProductResponseSchema,
+  type ProductCategoryListResponse,
   type ProductDetailResponse,
   type ProductIdResponse,
   type ProductListResponse,
@@ -35,6 +37,7 @@ export function toProductDetailResponse(detail: Detail): ProductDetailResponse {
       currency: product.currency, qrCode: product.qrCode,
       createdAt: product.createdAt.toISOString(), updatedAt: product.updatedAt.toISOString(),
       structureVersion: product.structureVersion,
+      categories: detail.categories.map(({ id, name }) => ({ id, name })),
       options: product.options.map((option) => ({ id: option.id, name: option.name, values: option.values.map((value) => ({ id: value.id, name: value.name })) })),
       variants: product.variants.map((variant) => ({
         id: variant.id,
@@ -57,4 +60,9 @@ export function toSaveProductResponse(detail: Detail, catalogEmptied: boolean): 
 
 export function toProductIdResponse(id: ProductId): ProductIdResponse {
   return productIdResponseSchema.parse({ id });
+}
+
+/** The company's categories A–Z as the mobile picker reads them: id and name, without counts. */
+export function toProductCategoryListResponse(categories: readonly Readonly<{ id: string; name: string }>[]): ProductCategoryListResponse {
+  return productCategoryListResponseSchema.parse({ categories: categories.map(({ id, name }) => ({ id, name })) });
 }
