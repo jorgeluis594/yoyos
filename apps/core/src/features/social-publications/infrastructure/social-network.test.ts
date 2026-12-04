@@ -12,3 +12,11 @@ test("without credentials every operation answers unconfigured", async () => {
   expect(await network.listVideos("token", null, signal)).toMatchObject(unconfigured);
   expect(await network.revokeAccess("token")).toMatchObject(unconfigured);
 });
+
+test("the TikTok adapter is used only when client key and secret are set", () => {
+  const configured = { TIKTOK_CLIENT_KEY: "key", TIKTOK_CLIENT_SECRET: "secret" };
+  expect(configuredSocialNetwork(configured).authorizationUrl("s")).toMatchObject({ success: true });
+  expect(configuredSocialNetwork({ TIKTOK_CLIENT_KEY: "key" }).authorizationUrl("s")).toMatchObject({ success: false, error: { code: "SOCIAL_NETWORK_UNCONFIGURED" } });
+  expect(configuredSocialNetwork({ TIKTOK_CLIENT_SECRET: "secret" }).authorizationUrl("s")).toMatchObject({ success: false, error: { code: "SOCIAL_NETWORK_UNCONFIGURED" } });
+  expect(configuredSocialNetwork({ ...configured, TIKTOK_CLIENT_SECRET: "" }).authorizationUrl("s")).toMatchObject({ success: false });
+});

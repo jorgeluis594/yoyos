@@ -1,4 +1,6 @@
 import { err } from "@shared/functional";
+import { readTikTokEnv } from "@core/src/features/social-publications/infrastructure/tiktok/tiktok-env";
+import { createTikTokSocialNetwork } from "@core/src/features/social-publications/infrastructure/tiktok/tiktok-social-network";
 import type { SocialNetwork, SocialNetworkError } from "@core/src/features/social-publications/application/social-network";
 
 const unconfigured: SocialNetworkError = { code: "SOCIAL_NETWORK_UNCONFIGURED", message: "The social network is not configured." };
@@ -14,8 +16,9 @@ export const unconfiguredSocialNetwork: SocialNetwork = {
   revokeAccess: async () => unconfiguredAnswer(),
 };
 
-/** T0: always unconfigured. The TikTok adapter is selected here once its variables are set. */
+/** The TikTok adapter when both its client key and secret are set; otherwise the unconfigured implementation. */
 export function configuredSocialNetwork(env: Record<string, string | undefined> = process.env): SocialNetwork {
-  void env; // read by the TikTok adapter selection in T1
-  return unconfiguredSocialNetwork;
+  const tiktok = readTikTokEnv(env);
+  if (tiktok.clientKey === null || tiktok.clientSecret === null) return unconfiguredSocialNetwork;
+  return createTikTokSocialNetwork({ ...tiktok, clientKey: tiktok.clientKey, clientSecret: tiktok.clientSecret });
 }
