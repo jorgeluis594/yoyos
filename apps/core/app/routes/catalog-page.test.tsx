@@ -182,7 +182,10 @@ test("the panel behind «Ver todas» lists every category and filters by search"
   expect(container.querySelectorAll('nav[aria-label="Categorías"] ul > li')).toHaveLength(1 + 5 + 1);
   await act(async () => (container.querySelector('button[aria-label="Ver todas las categorías, 14"]') as HTMLButtonElement).click());
   const panel = container.querySelector('[role="dialog"]')!;
-  expect(panel.querySelectorAll("li")).toHaveLength(15);
+  // Only categories, as in the mockup: no «Todos» row, the row has «Todos» already.
+  expect(panel.querySelectorAll("li")).toHaveLength(14);
+  expect(panel.querySelector('a[aria-label^="Todos"]')).toBeNull();
+  expect(panel.querySelector('svg.lucide-search')).not.toBeNull();
   const search = panel.querySelector("input[type=search]") as HTMLInputElement;
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "nandu"); search.dispatchEvent(new Event("input", { bubbles: true })); });
   expect([...panel.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["Ñandú7"]);
@@ -245,4 +248,15 @@ test("closing the «Ver todas» panel returns focus to «Ver todas»", async () 
   await act(async () => (container.querySelector('[role="dialog"] button[aria-label="Cerrar"]') as HTMLButtonElement).click());
   await vi.waitFor(() => expect(container.querySelector('[role="dialog"]')).toBeNull());
   await vi.waitFor(() => expect(document.activeElement).toBe(opener()));
+});
+
+test("the active panel row puts its check before the name", async () => {
+  const categories = fourteen();
+  await mount("/", [{ path: "/", Component: Catalog, loader: () => categoryPage({ categories, total: 48, categoryId: categories[3]!.id, active: categories[3] }), ErrorBoundary }]);
+  await shows("Polo básico");
+  await act(async () => (container.querySelector('button[aria-label="Ver todas las categorías, 14"]') as HTMLButtonElement).click());
+  const row = container.querySelector('[role="dialog"] a[aria-current="true"]')!;
+  expect(row.querySelector("svg")).not.toBeNull();
+  expect(row.firstElementChild?.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+  expect(row.textContent).toBe("Categoría 317");
 });

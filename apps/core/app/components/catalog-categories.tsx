@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Dialog } from "radix-ui";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronRight, X } from "lucide-react";
+import { Check, ChevronRight, Search, X } from "lucide-react";
 import { catalogCategoryRow } from "@core/src/features/catalog/presentation/category-row";
 import type { CatalogCategory } from "@core/src/features/products/application/catalog-products";
 import type { CatalogMainCategory } from "@core/src/features/products/domain/catalog-product";
@@ -67,11 +67,11 @@ export function CatalogCategoryRow({ categories, total, activeId, linkFor }: Cat
       </li>}
     </ul>
     <div ref={setHost} data-store-part="catalog-categories-panel" />
-    {row.overflow !== null && <CategoriesPanel opener={opener} open={panelOpen} onOpenChange={setPanelOpen} host={host} categories={categories} total={total} activeId={activeId} linkFor={linkFor} />}
+    {row.overflow !== null && <CategoriesPanel opener={opener} open={panelOpen} onOpenChange={setPanelOpen} host={host} categories={categories} activeId={activeId} linkFor={linkFor} />}
   </nav>;
 }
 
-function CategoriesPanel({ opener, open, onOpenChange, host, categories, total, activeId, linkFor }: CategoryRowProps & Readonly<{ opener: RefObject<HTMLButtonElement | null>; open: boolean; onOpenChange: (open: boolean) => void; host: HTMLElement | null }>) {
+function CategoriesPanel({ opener, open, onOpenChange, host, categories, activeId, linkFor }: Omit<CategoryRowProps, "total"> & Readonly<{ opener: RefObject<HTMLButtonElement | null>; open: boolean; onOpenChange: (open: boolean) => void; host: HTMLElement | null }>) {
   const text = useCatalogText();
   const [search, setSearch] = useState("");
   const ordered = useMemo(() => [...categories].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "es", { sensitivity: "base" })), [categories]);
@@ -87,16 +87,19 @@ function CategoriesPanel({ opener, open, onOpenChange, host, categories, total, 
           <Dialog.Close className="inline-flex size-9 items-center justify-center rounded-[var(--radius-control)] outline-offset-2 hover:bg-accent/60" aria-label={text("catalogCategories.close")}><X aria-hidden="true" className="size-5" /></Dialog.Close>
         </header>
         <Dialog.Description className="sr-only">{text("catalogCategories.rowLabel")}</Dialog.Description>
-        {categories.length > panelSearchThreshold && <Input type="search" value={search} onChange={(event) => setSearch(event.target.value)} autoComplete="off"
-          placeholder={text("catalogCategories.panelSearch")} aria-label={text("catalogCategories.panelSearch")} className="h-9" />}
+        {categories.length > panelSearchThreshold && <div className="relative">
+          <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input type="search" value={search} onChange={(event) => setSearch(event.target.value)} autoComplete="off"
+            placeholder={text("catalogCategories.panelSearch")} aria-label={text("catalogCategories.panelSearch")} className="h-9 pl-9" />
+        </div>}
         <ul className="flex min-h-0 flex-col gap-0.5 overflow-y-auto">
-          {!wanted && <li><Link to={linkFor(null)} aria-current={activeId === null} aria-label={text("catalogCategories.allLabel", { count: total })} className={rowClass} onClick={() => onOpenChange(false)}>
-            <span>{text("catalogCategories.all")}</span><span className="flex shrink-0 items-center gap-2 tabular-nums text-muted-foreground">{total}{activeId === null && <Check aria-hidden="true" className="size-4" />}</span>
-          </Link></li>}
           {shown.map((category) => <li key={category.id}>
             <Link to={linkFor(category.id)} aria-current={category.id === activeId} aria-label={text("catalogCategories.chipLabel", { name: category.name, count: category.count })} className={rowClass} onClick={() => onOpenChange(false)}>
-              <span className="min-w-0 break-words [overflow-wrap:anywhere]">{category.name}</span>
-              <span className="flex shrink-0 items-center gap-2 tabular-nums text-muted-foreground">{category.count}{category.id === activeId && <Check aria-hidden="true" className="size-4" />}</span>
+              <span className="flex min-w-0 items-start gap-2">
+                {category.id === activeId && <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0" />}
+                <span className="min-w-0 break-words [overflow-wrap:anywhere]">{category.name}</span>
+              </span>
+              <span className="shrink-0 tabular-nums text-muted-foreground">{category.count}</span>
             </Link>
           </li>)}
           {shown.length === 0 && <li className="px-3 py-4 text-sm text-muted-foreground">{text("catalogCategories.panelNoMatches", { search: search.trim() })}</li>}
