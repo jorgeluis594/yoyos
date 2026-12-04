@@ -5,6 +5,8 @@ import { deleteConfiguredExpiredCatalogOrders, deleteConfiguredExpiredMessageTra
 import { STOCK_DEDUCTION_RECOVERY_CRON } from "@core/src/features/orders/application/recover-due-stock-deductions";
 import { invoicingEnabled } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { checkElectronicReceiptsJob } from "@core/src/features/invoicing/receipt-composition";
+import { requestSocialAccountImportsJob } from "@core/src/features/social-publications/import-composition";
+import { socialAccountEnv } from "@core/src/features/social-publications/infrastructure/social-account-env";
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
 import { log } from "@core/src/shared/infrastructure/logger";
 import type {
@@ -98,6 +100,8 @@ export function scheduledJobs(
   deleteMessageTraces: ScheduledJobHandler = deleteExpiredMessageTracesJob(),
   checkReceipts: ScheduledJobHandler = checkElectronicReceiptsJob,
   invoicing: boolean = invoicingEnabled,
+  requestSocialImports: ScheduledJobHandler = requestSocialAccountImportsJob,
+  socialImportCron: string = socialAccountEnv.import.cron,
 ): readonly ScheduledJob[] {
   const jobs: readonly ScheduledJob[] = [
     { name: "delete-expired-catalog-orders", cron: "0 4 * * *", tz: "America/Lima",
@@ -108,8 +112,10 @@ export function scheduledJobs(
       handler: recoverStockDeductions, policy: stockDeductionRecoveryPolicy },
     { name: "delete-expired-message-traces", cron: "0 * * * *", tz: "America/Lima", handler: deleteMessageTraces },
   ];
+  // The daily TikTok import run is requested by the worker only, at the configured time in Lima.
+  const withImports: readonly ScheduledJob[] = [...jobs, { name: "request-social-account-imports", cron: socialImportCron, tz: "America/Lima", handler: requestSocialImports }];
   // With invoicing off (INVOICING_ENABLED) there is nothing to check, so the job is not registered at all.
-  return invoicing ? [...jobs, { name: "check-electronic-receipts", cron: "* * * * *", tz: "America/Lima", handler: checkReceipts, policy: receiptChecksPolicy }] : jobs;
+  return invoicing ? [...withImports, { name: "check-electronic-receipts", cron: "* * * * *", tz: "America/Lima", handler: checkReceipts, policy: receiptChecksPolicy }] : withImports;
 }
 
 /** Worker only; the web process never schedules. Registered jobs are released when a later one fails. */

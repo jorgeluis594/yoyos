@@ -77,3 +77,15 @@ it("registers send-chat-message-notice for chat_message_processed without orderi
   expect(worstCaseSeconds).toBeGreaterThanOrEqual(6 * 60);
   expect(worstCaseSeconds).toBeLessThanOrEqual(10 * 60);
 });
+
+it("the import handler is registered with ordering per company, dead letter and four attempts within an hour", () => {
+  const registered = eventHandlers.filter(handler => handler.name === "social_account_import_requested");
+  expect(registered.map(handler => handler.id)).toEqual(["import-social-account-videos"]);
+  expect(registered[0].policy).toMatchObject({ retries: 3, retryDelaySeconds: 1200, exponentialBackoff: false, concurrency: 2, expireInSeconds: 900, heartbeatSeconds: 30, deleteAfterSeconds: 604800,
+    deadLetter: { id: "record-social-account-import-failure", policy: { retries: 3, retryDelaySeconds: 30, exponentialBackoff: false, concurrency: 1 } } });
+  const payload = { companyId: "company", connectionId: "connection" } as never;
+  expect(registered[0].policy.orderingKey?.(payload)).toBe("company");
+  const { retries, retryDelaySeconds } = registered[0].policy;
+  expect((retries + 1) * 840 + retries * retryDelaySeconds).toBeLessThanOrEqual(2 * 3600);
+  expect(registered[0].parsePayload({ companyId: "invalid", connectionId: "invalid" })).toMatchObject({ success: false, error: { code: "INVALID_EVENT" } });
+});
