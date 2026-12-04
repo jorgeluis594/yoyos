@@ -51,12 +51,11 @@ features/
     │   └── ports/
     │       └── order-repository.ts
     ├── infrastructure/              # Feature-specific data and service adapters
-    │   └── order-repository.ts
+    │   ├── order-repository.ts
+    │   └── countries/               # Country rules and providers, only when the feature has them
+    │       └── peru/
     ├── presentation/                # Platform input and output
     │   └── schemas.ts
-    ├── countries/                   # Country rules and data, only when the feature has them
-    │   ├── index.ts                 # The one place that selects the country
-    │   └── peru/
     └── index.ts                     # Public feature exports, when consumed externally
 ```
 
@@ -129,24 +128,26 @@ Screens, hooks, and handlers must invoke application operations for business beh
 
 Domain and application are country-agnostic. They own the general concept (a tax, a tax identifier, a receipt kind, a currency that comes from the company or configuration) and declare, as plain types, the interface for what varies by country: validating a tax identifier, computing the tax of a line, the receipt kinds and their rules, legal limits, geography levels. No country name, country literal, legal term of one country or branch on the country appears in `domain/`, `application/`, contracts, tables or columns.
 
-Each country's data and rules implement those interfaces in a country module:
+Each country's data and rules implement those interfaces in the feature's infrastructure, grouped by country. The providers that serve only that country sit under it:
 
 ```text
-features/invoicing/countries/
-├── index.ts                         # invoicingRulesOf(country): the only file that names countries
-└── peru/
-    ├── tax.ts                       # Implements the domain's tax interface
-    └── buyer.ts                     # Tax identifier formats and legal limits
+features/invoicing/infrastructure/
+├── receipt-repository.ts            # Country-independent adapters stay at this level
+└── countries/
+    └── peru/
+        ├── tax.ts                   # Implements the domain's tax interface
+        ├── buyer.ts                 # Tax identifier formats and legal limits
+        └── factpro/                 # Adapters of a provider that serves only this country
 
-shared/countries/                    # The same, for data several features or both apps use
-├── index.ts
+shared/countries/                    # Country data several features or both apps use
+├── index.ts                         # Selects a country's shared data
 └── peru/
     └── geography.ts
 ```
 
-A country module is an outer layer, like an adapter, but pure: it performs no I/O. It may import its own feature's `domain/` and `application/` types, general `shared/` code and `shared/countries/` of the same country. It must not import infrastructure, presentation, another feature's internals, or packages other than Zod. A feature keeps its own country modules because they implement that feature's interfaces; only data with no single owner (geography, dial codes) goes to `shared/countries/`, behind a general interface declared in `shared/`.
+A country module is infrastructure: it implements contracts declared by `domain/` and `application/` and may import their types, general `shared/` code and `shared/countries/` of the same country. The files that hold rules stay pure, with no I/O, so they are tested as plain functions; the provider adapters under the country do the remote calls. A provider that serves several countries stays directly under `infrastructure/`. Root `shared/` has no layers, so country data with no single owner (geography, dial codes, time zone, wallets) lives in `shared/countries/<country>/`, behind a general interface declared in `shared/`.
 
-`countries/index.ts` is the single place where the country is selected, by the company's country; it returns the general interface, or nothing when the country is not supported. Composition supplies the result to the use cases; presentation obtains it from `countries/index.ts` or from composition. Nothing else imports a country folder. Supporting one country today is no exception: there is one implementation, selected in one place.
+Composition is the single place where the country is selected, by the company's country: the feature's composition file imports the country folders, returns the general interface (or nothing when the country is not supported) and supplies it to the use cases. Presentation receives it from composition; when browser code needs the rules, a separate composition file that imports no server code selects them. Nothing else imports a country folder, and `shared/countries/<country>/` is reached only through `shared/countries/index.ts`, from composition or from a feature's country module. Supporting one country today is no exception: there is one implementation, selected in one place.
 
 ### Application Entry Points and Composition
 
@@ -172,7 +173,7 @@ The arrows describe allowed source dependencies, not runtime flow (entry point �
 - Application may depend on domain.
 - Infrastructure implements application contracts and may use domain types for mapping.
 - Presentation consumes application operations and their data contracts.
-- A country module implements domain and application contracts. Domain and application never import `countries/`; everything else reaches a country only through `countries/index.ts`.
+- A country module (`infrastructure/countries/<country>/`) implements domain and application contracts. Domain and application never import a country module or `shared/countries/`; only composition files import a country folder.
 - A feature must not import another feature's internal files. Cross-feature access goes through the feature's `composition.ts` or a capability supplied from `src/composition/`. `index.ts` barrels that re-export internals are debt to remove, not a pattern to extend.
 - Feature dependencies must remain acyclic. The feature owning an operation coordinates its dependencies.
 
@@ -197,14 +198,14 @@ The external name must not appear in:
 
 It may appear in:
 
-- The infrastructure adapter named after the party, its wire schemas, tests, fakes and fixtures, and its own environment variables.
+- The infrastructure adapter named after the party, its wire schemas, tests, fakes and fixtures, and its own environment variables. An adapter that serves one country sits under that country (`infrastructure/countries/peru/factpro/`).
 - Composition, where the adapter is chosen.
 - Identifying values: a catalog row, a value of a role-named field (`source: "whatsapp"`, `provider: "factpro"`), and user-facing text from i18n or configuration.
 - Comments and documents that explain a mapping.
 
 A value may say which party it is, never what happened in that party's terms: `provider: "factpro"` identifies; a state or reason such as `sunat_rejected` does not, and is written by role (`tax_authority_rejected`).
 
-A country module (`countries/<country>/`, see "Country Modules") owns that country's rules and legal vocabulary, but names its agencies by role and never holds a provider's codes.
+A country module (`infrastructure/countries/<country>/`, see "Country Modules") owns that country's rules and legal vocabulary, but names its agencies by role and never holds a provider's codes.
 
 When the core must reason about a provider code, the adapter maps it to a neutral status (`taxAuthorityStatus: "pending" | "accepted" | "voided"`) and the core decides only on that status. The raw code is kept only when display or audit needs it, as opaque data (`taxAuthorityCode`): never branched on outside the adapter and never constrained by value in the database.
 
