@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { browserExpect, prepareVerifiedCompany, test } from "./fixtures";
+import { browserExpect, prepareVerifiedCompany, publishCatalog, test } from "./fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 
-// The catalog side of the journey (filter and breadcrumb) belongs to the public catalog task; this spec covers the form and its save.
-test("the seller creates a product in two new categories, finds an existing one by a part of its name and edits only the categories", async ({ page }) => {
+test("the seller creates a product in two new categories and the catalog shows it under both with its breadcrumb, then finds an existing one by a part of its name and edits only the categories", async ({ page }) => {
   const email = `product-categories-${randomUUID()}@example.test`;
   const companyId = await prepareVerifiedCompany(page, { email, name: "Ana Categorías", companyName: "Empresa Formulario", country: "PE" });
   const chips = page.getByTestId("category-chip");
@@ -27,6 +26,28 @@ test("the seller creates a product in two new categories, finds an existing one 
     await browserExpect(page).toHaveURL(/\/es-PE\/products\/[0-9a-f-]{36}\?saved=1&created=1$/);
     await browserExpect(chips).toHaveText(["Polos", "Liquidación"]);
     browserExpect(await storedNames()).toEqual(["Polos", "Liquidación"]);
+
+    // The buyer finds the product under both categories and its page shows only the main one in the breadcrumb.
+    const storeAddress = await publishCatalog(companyId);
+    const buyer = await page.context().browser()!.newContext({ baseURL: `http://127.0.0.1:${process.env.CORE_E2E_PORT ?? "4173"}`, viewport: { width: 390, height: 844 } });
+    const buyerPage = await buyer.newPage();
+    try {
+      for (const name of ["Polos", "Liquidación"]) {
+        await buyerPage.goto(storeAddress);
+        const row = buyerPage.getByRole("navigation", { name: "Categorías" });
+        await browserExpect(async () => {
+          await row.getByRole("link", { name: `${name}, 1 producto` }).click();
+          await buyerPage.waitForURL(/\?categoria=[0-9a-f-]{36}$/, { timeout: 1000 });
+        }).toPass({ timeout: 10_000 });
+        await browserExpect(buyerPage.getByRole("link", { name: /Polo oversize/ })).toBeVisible();
+      }
+      await buyerPage.getByRole("link", { name: /Polo oversize/ }).click();
+      await buyerPage.waitForURL(/\/productos\/[0-9a-f-]{36}$/);
+      const breadcrumb = buyerPage.getByRole("navigation", { name: "Ruta del producto" });
+      await browserExpect(breadcrumb).toContainText("Catálogo");
+      await browserExpect(breadcrumb).toContainText("Polos");
+      await browserExpect(breadcrumb).not.toContainText("Liquidación");
+    } finally { await buyer.close(); }
 
     // «pol» + Enter assigns the existing «Polos»; nothing named «pol» is created. Here «Casacas» is found by «cas».
     await page.getByRole("button", { name: "Quitar Liquidación" }).click();

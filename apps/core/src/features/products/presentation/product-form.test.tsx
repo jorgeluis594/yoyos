@@ -673,3 +673,37 @@ test.each(["", "0"])("a table price cleared or typed as %j is core's invalid pri
   expect(byLabel("Precio de venta de Azul").getAttribute("aria-invalid")).toBeNull();
   expect(container.textContent).not.toContain("No se guardó");
 });
+
+test("removing or adding a chip marks the form as changed and discarding restores the stored chips", async () => {
+  const stored = [{ id: "c1", name: "Polos" }];
+  const router = createMemoryRouter([
+    { path: "/categories", loader: () => ({ categories: [{ id: "c1", name: "Polos", productCount: 1 }, { id: "c2", name: "Casacas", productCount: 0 }], failed: false }) },
+    { path: "/", element: <Reloadable /> },
+  ]);
+  function Reloadable() {
+    const [version, setVersion] = useState(0);
+    return <ProductForm key={version} currency="PEN" cancelTo="/products" pending={false} onSave={() => undefined} categories={stored} categoriesHref="/categories?form=1"
+      draft={draftFromProduct(product(false))} onReload={() => setVersion((current) => current + 1)} feedback={{ errors: { changed: "Cambió." }, issues: [] }} />;
+  }
+  await act(async () => { root.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>); });
+  const chipNames = () => [...container.querySelectorAll("[data-testid=category-chip]")].map((chip) => chip.textContent);
+  const prevented = () => { const event = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; };
+  expect(chipNames()).toEqual(["Polos"]);
+  expect(prevented()).toBe(false);
+  click(button("Quitar Polos"));
+  expect(chipNames()).toEqual([]);
+  expect(prevented()).toBe(true);
+  click(button("Recargar producto"));
+  click(button("Descartar"));
+  expect(chipNames()).toEqual(["Polos"]);
+  expect(prevented()).toBe(false);
+  await act(async () => { click(button("Agregar categoría")); });
+  await vi.waitFor(() => expect([...container.querySelectorAll("[role=option]")].map((option) => option.textContent)).toContain("Casacas"));
+  click([...container.querySelectorAll("[role=option]")].find((option) => option.textContent === "Casacas")!);
+  expect(chipNames()).toEqual(["Polos", "Casacas"]);
+  expect(prevented()).toBe(true);
+  click(button("Recargar producto"));
+  click(button("Descartar"));
+  expect(chipNames()).toEqual(["Polos"]);
+  expect(prevented()).toBe(false);
+});

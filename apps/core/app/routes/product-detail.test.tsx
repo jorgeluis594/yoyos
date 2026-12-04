@@ -113,3 +113,20 @@ test("a form loaded with «Polos» saves a description change without categories
   await vi.waitFor(() => expect(bodies).toHaveLength(2));
   expect(bodies[1]).toMatchObject({ categories: [] });
 });
+
+test("after a save that only changes categories the form remounts with the stored names and is no longer dirty", async () => {
+  const bodies: unknown[] = [];
+  await openWithCategories([], bodies);
+  await act(async () => { link().click(); });
+  await vi.waitFor(() => expect(container.querySelector("[role=option]")).not.toBeNull());
+  const input = container.querySelector<HTMLInputElement>("input[role=combobox]")!;
+  act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "polos"); input.dispatchEvent(new Event("input", { bubbles: true })); });
+  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  const prevented = () => { const event = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; };
+  expect(prevented()).toBe(true);
+  await submit();
+  await vi.waitFor(() => expect(bodies).toHaveLength(1));
+  await vi.waitFor(() => expect([...container.querySelectorAll("[data-testid=category-chip]")].map((chip) => chip.textContent)).toEqual(["Polos"]));
+  expect(prevented()).toBe(false);
+  expect(document.body.textContent).not.toContain("¿Descartar cambios?");
+});
