@@ -2,6 +2,7 @@ import { createEventBusRuntime } from "@core/src/composition/event-bus";
 import { recoverStockDeductionsJob } from "@core/src/features/orders/composition";
 import { bootstrapEventHandlers, eventHandlers } from "@core/src/composition/event-handlers";
 import { readMessageTraceSettings } from "@core/src/features/orders/infrastructure/message-trace-env";
+import { warnIfReceiptChecksUnconfigured } from "@core/src/features/invoicing/receipt-composition";
 import { catalogOrderTtlDays, deleteExpiredMessageTracesJob, orderedHandlerIds, registerScheduledJobs, scheduledJobs } from "@core/src/composition/scheduled-jobs";
 
 const ttlDays = catalogOrderTtlDays();
@@ -22,6 +23,7 @@ if (!scheduled.success) {
   await provider.stop();
   throw new Error(scheduled.error.message);
 }
+warnIfReceiptChecksUnconfigured();
 console.log("Event worker ready");
 
 let stopping = false;

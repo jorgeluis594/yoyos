@@ -98,6 +98,10 @@ services:
       DATABASE_URL: postgresql://core_app:core_app_local@db:5432/core
       DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-24}
       NODE_ENV: ${NODE_ENV:-development}
+      # The worker runs the receipt checks job: same invoicing variables and defaults as web, or the job does nothing.
+      INVOICING_TOKEN_KEY: ${INVOICING_TOKEN_KEY:-dGVzdC1vbmx5LWludm9pY2luZy10b2tlbi1rZXktMzI=}
+      FACTPRO_API_URL: ${FACTPRO_API_URL:-http://127.0.0.1:9/api/v2}
+      FACTPRO_API_VERSION: ${FACTPRO_API_VERSION:-v2}
     volumes:
       - ./apps/core:/workspace/apps/core
       - /workspace/apps/core/node_modules

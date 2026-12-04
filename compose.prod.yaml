@@ -107,6 +107,10 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: postgresql://core_app:${SERVICE_PASSWORD_64_APPDB}@db:5432/core
+      # The worker runs the receipt checks job: same invoicing variables and defaults as web, or the job does nothing.
+      INVOICING_TOKEN_KEY: ${INVOICING_TOKEN_KEY:-}
+      FACTPRO_API_URL: ${FACTPRO_API_URL:-https://dev.factpro.la/api/v2}
+      FACTPRO_API_VERSION: ${FACTPRO_API_VERSION:-v2}
       R2_ENDPOINT: ${R2_ENDPOINT:-}
       R2_BUCKET: ${R2_BUCKET:-}
       R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
