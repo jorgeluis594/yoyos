@@ -4,6 +4,7 @@ import type { Result } from "@shared/result";
 import type { CreateProductRequest, SaveProductRequest } from "@shared/contracts/products";
 import type { CreateInput } from "@core/src/features/products/application/create";
 import type { SaveProductInput } from "@core/src/features/products/application/save-product";
+import { parseCategoryName, type CategoryDraft, type CategoryId } from "@core/src/features/products/domain/category";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 
 export type InputIssue = Readonly<{ field: string; reason: "INVALID_TYPE" | "UNKNOWN_FIELD" | "INVALID_ID" }>;
@@ -33,10 +34,20 @@ export function parseRequestJson<S extends z.ZodType>(schema: S, text: string, m
   return parseRequestValue(schema, raw, message);
 }
 
+/** `{ id }` is an existing category, `{ name }` one to create or reuse; a name that fails the domain rule stays in the draft so the save reports it with the other issues. */
+export function toCategoryDraft(entries: NonNullable<CreateProductRequest["categories"]>): CategoryDraft {
+  return entries.map((entry): CategoryDraft[number] => {
+    if ("id" in entry) return { kind: "existing", id: entry.id as CategoryId };
+    const name = parseCategoryName(entry.name);
+    return name.success ? { kind: "named", name: name.data } : { kind: "invalid", reason: name.error.reason };
+  });
+}
+
 export function toCreateInput(request: CreateProductRequest): CreateInput {
   const [first, ...rest] = request.variants;
   return {
     id: request.id as ProductId, name: request.name, description: request.description, photoIds: request.photoIds as ImageId[], hidden: request.hidden,
+    ...request.categories === undefined ? {} : { categories: toCategoryDraft(request.categories) },
     currency: request.currency, options: request.options, variants: [first, ...rest],
   };
 }
@@ -46,6 +57,7 @@ export function toSaveInput(productId: ProductId, request: SaveProductRequest): 
     productId, structureVersion: request.structureVersion, name: request.name, description: request.description,
     ...request.photoIds === undefined ? {} : { photoIds: request.photoIds as ImageId[] },
     ...request.hidden === undefined ? {} : { hidden: request.hidden },
+    ...request.categories === undefined ? {} : { categories: toCategoryDraft(request.categories) },
     options: request.options,
     variants: request.variants.map((variant) => ({ ...variant, id: variant.id as VariantId })),
     newVariants: request.newVariants,

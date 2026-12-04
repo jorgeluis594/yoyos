@@ -10,9 +10,12 @@ import type { Detail, DetailError } from "@core/src/features/products/applicatio
 import type { setVariantStock } from "@core/src/features/products/application/set-variant-stock";
 import type { ProductAccess, ProductReadError } from "@core/src/features/products/application/repository";
 import type { ImageLookupError } from "@core/src/shared/images/application/images";
+import { applyCategoryPlan, planCategoryDraft, type AssignCategoriesDependencies } from "@core/src/features/products/application/assign-categories";
+import type { CategoryDraft, CategoryId } from "@core/src/features/products/domain/category";
 import type { EventBusError } from "@core/src/shared/events/application/contracts";
 
-export type SaveProductInput = SaveRequest & Readonly<{ productId: ProductId }>;
+/** `categories` omitted = untouched; present = the whole ordered list, which replaces the stored one. */
+export type SaveProductInput = SaveRequest & Readonly<{ productId: ProductId; categories?: CategoryDraft }>;
 export type SaveProductError = Extract<ProductBusinessError, { code: "VALIDATION_ERROR" | "PRODUCT_NOT_FOUND" | "PRODUCT_CHANGED" | "DUPLICATE_SKU" | "DUPLICATE_COMBINATION" | "ID_CONFLICT" | "VARIANT_HAS_ORDERS" }>
   | DetailError
   | ProductReadError
@@ -21,10 +24,13 @@ export type SaveProductError = Extract<ProductBusinessError, { code: "VALIDATION
 export type SaveObserver = Readonly<{
   saved?: (summary: Readonly<{ productId: ProductId; structureVersion: number; optionCount: number; variantCount: number; createdVariants: number; updatedVariants: number; stockChanges: number;
     deletedVariants: number; rekeyedVariants: number; removedValues: number; photoCount: number; photosChanged: boolean;
-    hiddenChanged: boolean; hidden: boolean; hidLastOffered: boolean; volumePriceVariants: number }>) => void;
+    hiddenChanged: boolean; hidden: boolean; hidLastOffered: boolean; volumePriceVariants: number;
+    categoriesChanged: boolean; categoryCount: number; createdCategories: number }>) => void;
   rejected?: (summary: Readonly<{ productId: ProductId; error: SaveProductError }>) => void;
 }>;
-export type SaveProductDependencies = Readonly<{
+export type SaveProductDependencies = AssignCategoriesDependencies & Readonly<{
+  /** Deletes the product's assignments and inserts the list with positions 0…n−1; runs under the product row lock. */
+  replaceProductCategories: (productId: ProductId, categoryIds: readonly CategoryId[]) => Promise<Result<void, ProductReadError>>;
   transaction: <T>(companyId: ProductAccess["companyId"], work: () => Promise<Result<T, SaveProductError>>) => Promise<Result<T, SaveProductError>>;
   /** `FOR UPDATE` on the Product row, then the aggregate. */
   lockProduct: (id: ProductId) => Promise<Result<Product | null, ProductReadError>>;
@@ -120,7 +126,9 @@ async function saveInTransaction(input: SaveProductInput, deps: SaveProductDepen
   const listed = input.photoIds === undefined ? undefined : parseProductPhotos(input.photoIds);
   const photoLookup = listed?.success && !samePhotos(listed.data, current.photoIds) ? await missingPhotos(current, listed.data, deps) : ok([] as readonly ValidationIssue[]);
   if (!photoLookup.success) return photoLookup;
-  const issues = [...plan.success ? [] : plan.error.issues, ...photoLookup.data, ...skus.data, ...foreign.data];
+  const categoryPlan = input.categories === undefined ? null : await planCategoryDraft(input.categories, deps);
+  if (categoryPlan && !categoryPlan.success) return categoryPlan;
+  const issues = [...plan.success ? [] : plan.error.issues, ...photoLookup.data, ...skus.data, ...foreign.data, ...categoryPlan?.data.issues ?? []];
   if (issues.length || !plan.success) return err({ code: "VALIDATION_ERROR", message: "Invalid product", issues: issues as unknown as ValidationError["issues"] });
   const change = plan.data;
   const changed = !isEmptyChange(change);
@@ -129,6 +137,14 @@ async function saveInTransaction(input: SaveProductInput, deps: SaveProductDepen
     if (!applied.success) return applied;
     const stock = await deps.setVariantStock({ counts: change.stockCounts });
     if (!stock.success) return stock;
+  }
+  let createdCategories = 0;
+  if (categoryPlan?.data.plan) {
+    const resolved = await applyCategoryPlan(categoryPlan.data.plan, deps);
+    if (!resolved.success) return resolved;
+    createdCategories = resolved.data.created;
+    const replaced = await deps.replaceProductCategories(input.productId, resolved.data.categoryIds);
+    if (!replaced.success) return replaced;
   }
   // Only a save that hides a product that was offered can withdraw the last one; any other save asks nothing.
   let hidLastOffered = false;
@@ -140,7 +156,7 @@ async function saveInTransaction(input: SaveProductInput, deps: SaveProductDepen
   const detail = await deps.reload(input.productId);
   if (!detail.success) return detail;
   if (!detail.data) return err({ code: "PRODUCT_NOT_FOUND", message: "Product does not exist" });
-  if (changed) deps.observe?.saved?.({
+  if (changed || categoryPlan?.data.plan) deps.observe?.saved?.({
     productId: input.productId, structureVersion: change.product.structureVersion ?? current.structureVersion,
     optionCount: current.options.length + change.insertOptions.length - change.deleteOptionIds.length,
     variantCount: current.variants.length + change.insertVariants.length - change.deleteVariantIds.length,
@@ -149,6 +165,7 @@ async function saveInTransaction(input: SaveProductInput, deps: SaveProductDepen
     photoCount: (change.photos ?? current.photoIds).length, photosChanged: change.photos !== undefined,
     hiddenChanged: change.product.hidden !== undefined, hidden: change.product.hidden ?? current.hidden, hidLastOffered,
     volumePriceVariants: change.volumePrices.replace.size,
+    categoriesChanged: categoryPlan?.data.plan != null, categoryCount: detail.data.categories.length, createdCategories,
   });
   const stored = new Set<ImageId>(current.photoIds);
   return ok({ detail: detail.data, hidLastOffered, addedPhotos: change.photos?.some((id) => !stored.has(id)) ?? false });

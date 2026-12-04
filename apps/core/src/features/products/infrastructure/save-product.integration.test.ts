@@ -123,7 +123,7 @@ test("save issues the same statement count for two and for one hundred variants,
       const { result, statements, elapsedMs } = await countedStatements(() => productEditing.save(heavySave(product)));
       if (!result.success) throw new Error(JSON.stringify(result.error));
       counts.push(statements.length);
-      expect(statements.length, statements.join("\n")).toBeLessThanOrEqual(39); // 37 + the volume prices of the load and of the reload
+      expect(statements.length, statements.join("\n")).toBeLessThanOrEqual(40); // 37 + the volume prices of the load and of the reload + the product categories of the reload
       expect(elapsedMs).toBeLessThan(10_000);
       const saved = await load(seeded.productId);
       expect(saved).toMatchObject({ name: "Polo renombrado", structureVersion: 2 });
@@ -329,7 +329,7 @@ test("a save that sets 8 photos uses the same number of statements as one that s
       const seeded = await seedProduct({ name: "Fotos", variants: [{ salePrice: 10 }] });
       const product = await load(seeded.productId);
       // The images module needs storage to resolve URLs; the reload only has to read the aggregate.
-      const deps = { ...productSaveDependencies(companyA, seeded.productId), reload: async () => ok({ product: await load(seeded.productId), orderedVariantIds: new Set<VariantId>(), photos: [] }) };
+      const deps = { ...productSaveDependencies(companyA, seeded.productId), reload: async () => ok({ product: await load(seeded.productId), orderedVariantIds: new Set<VariantId>(), categories: [], photos: [] }) };
       const { result, statements } = await countedStatements(() => saveProduct({ ...formOf(product), photoIds: images as never }, { companyId: companyA as CompanyId }, deps));
       if (!result.success) throw new Error(JSON.stringify(result.error));
       counts.push(statements.length);

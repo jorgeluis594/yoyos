@@ -107,3 +107,11 @@ test("a sale price refusal writes its amount in the shop's currency when the cal
   expect(saveErrors(error, "es", "PEN")).toEqual({ salePrice: expected });
   expect(saveFeedback(error, "es", "PEN").issues[0].message).toBe("Tiene un precio por volumen de S/\u00a08.00 desde 10 unidades. Cambia el precio y los precios por volumen juntos desde la variante.");
 });
+
+test("category issues show one text under the Categorías card in each language", () => {
+  const issue = (reason: "TOO_MANY_CATEGORIES" | "CATEGORY_LIMIT_REACHED", maximum: number) => ({ code: "VALIDATION_ERROR" as const, message: "invalid", issues: [{ scope: "product" as const, field: "categories" as const, reason, maximum, message: "x" }] as const });
+  expect(saveFeedback(issue("TOO_MANY_CATEGORIES", 10)).errors).toEqual({ categories: "Llegaste al máximo de 10 categorías." });
+  expect(saveFeedback(issue("CATEGORY_LIMIT_REACHED", 100), "pt").errors).toEqual({ categories: "Você chegou ao máximo de 100 categorias." });
+  const long = { code: "VALIDATION_ERROR" as const, message: "invalid", issues: [{ scope: "product" as const, field: "categories" as const, index: 0, reason: "TOO_LONG" as const, maxLength: 40, message: "x" }] as const };
+  expect(saveFeedback(long).errors).toEqual({ categories: "Usa hasta 40 caracteres." });
+});

@@ -8,6 +8,8 @@ import type { ProductBusinessError, ValidationError, ValidationIssue } from "@co
 import type { ImageId, Product, ProductId, ProductPhotos, ProductVariant, VariantId } from "@core/src/features/products/domain/product";
 import type { ProductAccess, ProductReadError } from "@core/src/features/products/application/repository";
 import type { ImageLookupError } from "@core/src/shared/images/application/images";
+import { applyCategoryPlan, planCategoryDraft, type AssignCategoriesDependencies } from "@core/src/features/products/application/assign-categories";
+import type { CategoryDraft, CategoryId } from "@core/src/features/products/domain/category";
 import type { EventBusError } from "@core/src/shared/events/application/contracts";
 
 export type CreateVariantInput = RawVariant;
@@ -19,6 +21,8 @@ export type CreateInput = Readonly<{
   photoIds?: readonly ImageId[];
   /** The seller hides the product from buyers; omitted = visible (the HTTP contract requires it). */
   hidden?: boolean;
+  /** Ordered, the first is the main one; omitted = none. */
+  categories?: CategoryDraft;
   currency: Currency;
   options: readonly RawOption[];
   variants: readonly [CreateVariantInput, ...CreateVariantInput[]];
@@ -28,10 +32,12 @@ export type CreateError = Extract<ProductBusinessError, { code: "VALIDATION_ERRO
   | ImageLookupError;
 /** What the composition logs after the commit or on a rejection. Never names, SKUs or prices. */
 export type CreateObserver = Readonly<{
-  created?: (summary: Readonly<{ productId: ProductId; optionCount: number; variantCount: number; photoCount: number; hidden: boolean; volumePriceVariants: number }>) => void;
+  created?: (summary: Readonly<{ productId: ProductId; optionCount: number; variantCount: number; photoCount: number; hidden: boolean; volumePriceVariants: number; categoryCount: number; createdCategories: number }>) => void;
   rejected?: (summary: Readonly<{ productId: ProductId; error: CreateError }>) => void;
 }>;
-export type CreateDependencies = Readonly<{
+export type CreateDependencies = AssignCategoriesDependencies & Readonly<{
+  /** Inserts the assignments of a product that was just inserted, positions 0…n−1. */
+  insertProductCategories: (productId: ProductId, categoryIds: readonly CategoryId[]) => Promise<Result<void, ProductReadError>>;
   transaction: <T>(companyId: ProductAccess["companyId"], work: () => Promise<Result<T, CreateError>>) => Promise<Result<T, CreateError>>;
   productExists: (id: ProductId) => Promise<Result<boolean, ProductReadError>>;
   /** The ids that exist for the company (RLS). */
@@ -109,7 +115,9 @@ async function createInTransaction(input: CreateInput, deps: CreateDependencies)
   if (!ids.success) return ids;
   const photos = await photoIssues(input, deps);
   if (!photos.success) return photos;
-  const issues = [...validated.issues, ...photos.data.issues, ...skus.data, ...ids.data];
+  const categoryPlan = input.categories === undefined ? null : await planCategoryDraft(input.categories, deps);
+  if (categoryPlan && !categoryPlan.success) return categoryPlan;
+  const issues = [...validated.issues, ...photos.data.issues, ...skus.data, ...ids.data, ...categoryPlan?.data.issues ?? []];
   if (issues.length || !validated.value || !photos.data.photos) return err({ code: "VALIDATION_ERROR", message: "Invalid product", issues: issues as unknown as ValidationError["issues"] });
   const value = validated.value;
   const now = deps.clock();
@@ -131,7 +139,20 @@ async function createInTransaction(input: CreateInput, deps: CreateDependencies)
     hidden: input.hidden ?? false, createdAt: new Date(now), updatedAt: new Date(now), structureVersion: 1, options: value.options, variants,
   };
   const inserted = await deps.insertProduct(product);
-  if (inserted.success) deps.observe?.created?.({ productId: id, optionCount: product.options.length, variantCount: variants.length, photoCount: product.photoIds.length, hidden: product.hidden,
+  if (!inserted.success) return inserted;
+  let categoryIds: readonly CategoryId[] = [];
+  let createdCategories = 0;
+  if (categoryPlan?.data.plan) {
+    const resolved = await applyCategoryPlan(categoryPlan.data.plan, deps);
+    if (!resolved.success) return resolved;
+    categoryIds = resolved.data.categoryIds;
+    createdCategories = resolved.data.created;
+    if (categoryIds.length) {
+      const assigned = await deps.insertProductCategories(id, categoryIds);
+      if (!assigned.success) return assigned;
+    }
+  }
+  deps.observe?.created?.({ productId: id, categoryCount: categoryIds.length, createdCategories, optionCount: product.options.length, variantCount: variants.length, photoCount: product.photoIds.length, hidden: product.hidden,
     volumePriceVariants: variants.filter((variant) => variant.volumePrices.length > 0).length });
   return inserted;
 }

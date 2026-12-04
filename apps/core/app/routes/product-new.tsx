@@ -63,11 +63,11 @@ export default function ProductNew() {
   // One id per opened form, so a retry after an uncertain result is answered with a conflict instead of a second product.
   const [productId] = useState(() => crypto.randomUUID());
 
-  function save({ values, photos, draft, hidden }: ProductFormSubmission) {
-    submit(buildCreateProductBody(draft, {
+  function save({ values, photos, draft, hidden, categories }: ProductFormSubmission) {
+    submit({ ...buildCreateProductBody(draft, {
       id: productId, name: values.name, description: values.description === "" ? null : values.description,
       photos, currency, hidden,
-    }), { method: "post", encType: "application/json" });
+    }), ...categories === undefined ? {} : { categories } }, { method: "post", encType: "application/json" });
   }
 
   return <PageContainer>
@@ -77,6 +77,6 @@ export default function ProductNew() {
         <PageHeader.Description>{t("products.newDescription")}</PageHeader.Description>
       </PageHeader.Heading>
     </PageHeader>
-    <ProductForm currency={currency} cancelTo={catalog} feedback={feedback} pending={pending} onSave={save} />
+    <ProductForm currency={currency} cancelTo={catalog} categoriesHref={`${catalog}/categories?form=1`} feedback={feedback} pending={pending} onSave={save} />
   </PageContainer>;
 }

@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { data, useLoaderData, type ActionFunctionArgs, type ClientActionFunctionArgs } from "react-router";
+import { data, useLoaderData, type ActionFunctionArgs, type ClientActionFunctionArgs, type ClientLoaderFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { ErrorState } from "@core/app/components/ui/error-state";
@@ -8,16 +8,20 @@ import { productCategories } from "@core/src/features/products/product-categorie
 import { categoryActionSchema, type CategoryActionResult } from "@core/src/features/products/presentation/category-schemas";
 import { CategoriesScreen } from "@core/src/features/products/presentation/categories-screen";
 
-/** Serves the screen and the product form's category search (through a fetcher). `productCount` counts every product of the category. */
-export async function loader() {
+/**
+ * Serves the screen and the product form's category search (through a fetcher). `productCount` counts every product of the category.
+ * The form asks with `?form=1`: a fetcher error would reach the page's error boundary and lose the open form, so a failed read answers `failed` instead.
+ */
+export async function loader({ request }: LoaderFunctionArgs) {
+  const forForm = new URL(request.url).searchParams.get("form") === "1";
   try {
     const result = await productCategories.list();
     if (!result.success) throw new Response("Unable to load categories", { status: 503 });
-    return { categories: result.data };
+    return { categories: result.data, failed: false };
   } catch (cause) {
-    if (cause instanceof Response) throw cause;
-    log.error({ event: "unable_to_list_product_categories", err: cause }, "unable_to_list_product_categories");
-    throw new Response("Unable to load categories", { status: 503 });
+    if (!(cause instanceof Response)) log.error({ event: "unable_to_list_product_categories", err: cause }, "unable_to_list_product_categories");
+    if (forForm) return { categories: [], failed: true };
+    throw cause instanceof Response ? cause : new Response("Unable to load categories", { status: 503 });
   }
 }
 
@@ -55,6 +59,19 @@ export async function action({ request }: ActionFunctionArgs) {
   } catch (cause) {
     log.error({ event: "product_category_request_failed", entryPoint: "web_action", intent: body.data.intent, errorCode: "INTERNAL_ERROR", err: cause }, "product_category_request_failed");
     return reply({ ok: false, code: "PERSISTENCE_UNAVAILABLE" }, 503);
+  }
+}
+
+/**
+ * The form's category search asks for `?form=1` through a fetcher, and a fetcher error replaces the whole product page with its error state, wiping the open form.
+ * A request that never reached the server (offline) or a gateway failure becomes the same `failed` answer as the server loader's. Redirects (an expired session),
+ * client errors and every call without `form=1` keep their usual handling. No `hydrate`: the Categorías screen's server render is unchanged.
+ */
+export async function clientLoader({ request, serverLoader }: ClientLoaderFunctionArgs) {
+  try { return await serverLoader<typeof loader>(); }
+  catch (cause) {
+    if (new URL(request.url).searchParams.get("form") !== "1" || !lostResponse(cause)) throw cause;
+    return { categories: [], failed: true };
   }
 }
 

@@ -127,7 +127,7 @@ Owner: `features/products`. Wiring module: `features/products/product-categories
 
 **`getProduct`** changes (`application/get.ts`): `Detail` gains `categories: readonly Category[]` in position order, read by a new dep `readProductCategories(productId)` in the existing snapshot. The web loaders pass it next to `product`; `toProductDetailResponse` does not include it.
 
-Statements added to a save or create: none when `categories` is omitted; up to five when present (find, insert, re-read on conflict, delete, insert).
+Statements added to a save or create: none on the write path when `categories` is omitted, but every detail read, including the reload of a save and of the variant actions, now runs one statement more (`readProductCategories`, +1); up to five more when `categories` is present (find, insert, re-read on conflict, delete, insert).
 
 **Web request body.** `shared/product-variants.ts` (`buildSaveProductBody`, shared with mobile) is not changed. The web form adds `categories` to the body it builds in `app/routes/product-detail.tsx` and `app/routes/product-new.tsx`, only when the chips differ from the loaded list (compared as the ordered list of ids, a new name counting as a difference).
 

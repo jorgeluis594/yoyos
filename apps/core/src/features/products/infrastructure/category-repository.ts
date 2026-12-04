@@ -112,10 +112,16 @@ export const updateCategoryName = async (change: Readonly<{ id: CategoryId; name
   }
 };
 
-/** Removes the assignments (counting them in one row) and then the category. The schema cascade stays for any other path. `null`: the category did not exist. */
+/**
+ * Removes the assignments (counting them in one row) and then the category. The schema cascade stays for any other path. `null`: the category did not exist.
+ * The category row is locked `FOR UPDATE` before its assignments are deleted, the order a product save takes them in (`FOR KEY SHARE` on the category, then its own assignments),
+ * so a delete waits for a save that references the category instead of deadlocking with it.
+ */
 export const deleteCategoryWithAssignments = (id: CategoryId) => guarded("delete", async () => {
   const counted = await prisma.$queryRaw<{ count: number }[]>`
-    WITH d AS (DELETE FROM "ProductCategoryAssignment" WHERE "categoryId" = ${id}::uuid RETURNING 1) SELECT count(*)::int AS count FROM d`;
+    WITH locked AS (SELECT id FROM "ProductCategory" WHERE id = ${id}::uuid FOR UPDATE),
+         d AS (DELETE FROM "ProductCategoryAssignment" WHERE "categoryId" IN (SELECT id FROM locked) RETURNING 1)
+    SELECT (SELECT count(*) FROM d)::int AS count`;
   const deleted = await prisma.$queryRaw<unknown[]>`DELETE FROM "ProductCategory" WHERE id = ${id}::uuid RETURNING id`;
   return ok(deleted.length ? counted[0]?.count ?? 0 : null);
 });
