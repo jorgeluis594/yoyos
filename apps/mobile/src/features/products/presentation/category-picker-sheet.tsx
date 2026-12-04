@@ -70,7 +70,7 @@ function CategorySheet({ visible, chips, source, onChoose, onClose }: Props) {
           })}
           {message ? <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite" style={styles.message}>{message}</ThemedText> : null}
           {status === "error" ? <View style={styles.error}>
-            <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite" style={styles.message}>{t("categoriesLoadError")}</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite" style={styles.errorText}>{t("categoriesLoadError")}</ThemedText>
             <Button variant="secondary" onPress={source.reload}>{t("retry")}</Button>
           </View> : null}
         </ScrollView>
@@ -89,5 +89,6 @@ const styles = StyleSheet.create({
   list: { paddingHorizontal: 8, paddingBottom: 16 },
   row: { minHeight: tokens.sizing.listRowMobileMinHeight, paddingHorizontal: tokens.spacing["4"], paddingVertical: tokens.spacing["2"], justifyContent: "center", borderRadius: tokens.radius.control },
   message: { paddingHorizontal: tokens.spacing["4"], paddingVertical: tokens.spacing["2"] },
-  error: { alignItems: "flex-start", paddingHorizontal: tokens.spacing["4"] },
+  error: { alignItems: "flex-start", paddingHorizontal: tokens.spacing["4"], gap: tokens.spacing["2"] },
+  errorText: { paddingVertical: tokens.spacing["2"] },
 });
