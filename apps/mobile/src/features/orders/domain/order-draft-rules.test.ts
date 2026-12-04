@@ -106,8 +106,8 @@ describe("submission", () => {
   test("customer, payments and both delivery flags are included only when set, and false flags are kept", () => {
     const base = draftOf(item(1));
     expect(prepareOrder(base)).toEqual({ success: true, data: { request: { id: id(90), items: [{ variantId: id(1), quantity: 1 }] }, shownTotal: pen(10) } });
-    const full = prepareOrder({ ...base, customer: { name: "Ana", phone: "999" }, deliverImmediately: false, shipImmediately: false, scheduledDispatchDate: "2099-01-05" });
-    expect(full).toMatchObject({ success: true, data: { request: { customer: { name: "Ana", phone: "999" }, deliverImmediately: false, shipImmediately: false, scheduledDispatchDate: "2099-01-05" } } });
+    const full = prepareOrder({ ...base, customer: { name: "Ana", phone: "+51999999999" }, deliverImmediately: false, shipImmediately: false, scheduledDispatchDate: "2026-10-20" });
+    expect(full).toMatchObject({ success: true, data: { request: { customer: { name: "Ana", phone: "+51999999999" }, deliverImmediately: false, shipImmediately: false, scheduledDispatchDate: "2026-10-20" } } });
     expect(prepareOrder({ ...base, deliverImmediately: true })).toMatchObject({ success: true, data: { request: { deliverImmediately: true } } });
     expect(prepareOrder({ ...base, shipImmediately: true })).toMatchObject({ success: true, data: { request: { shipImmediately: true } } });
     const omitted = prepareOrder({ ...base, scheduledDispatchDate: "" });

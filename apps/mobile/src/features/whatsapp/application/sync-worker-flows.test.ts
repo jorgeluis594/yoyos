@@ -29,7 +29,7 @@ function setup(initial: StoredMessage[], register: Register = () => stored, over
   const debug = jest.fn();
   const retries: { id: string; attempts: number; at: Date }[] = [];
   const store = {
-    nextPending: async () => ok([...rows.values()].filter((m) => m.sync.state === "pending" && m.sync.nextAttemptAt <= now)),
+    nextPending: async (companyId: CompanyId) => ok([...rows.values()].filter((m) => m.companyId === companyId && m.sync.state === "pending" && m.sync.nextAttemptAt <= now)),
     nextRetryAt: async () => { const times = [...rows.values()].flatMap((m) => m.sync.state === "pending" ? [m.sync.nextAttemptAt.getTime()] : []); return ok(times.length ? new Date(Math.min(...times)) : null); },
     markSynced: async (id: NativeMessageId) => { rows.set(id, { ...rows.get(id)!, sync: { state: "synced", coreMessageId: "core-1" as CoreMessageId, syncedAt: now } }); return ok(undefined); },
     markRejected: async (id: NativeMessageId, code: never) => { rows.set(id, { ...rows.get(id)!, sync: { state: "rejected", code, at: now } }); return ok(undefined); },
@@ -115,10 +115,10 @@ describe("retries and scheduling", () => {
     await s.worker.runOnce();
     expect(s.timers.map((t) => t.ms)).toEqual([retryDelayMs(1, 0.5)]);
     await s.worker.runOnce();
-    expect(s.timers.length).toBe(1);
+    expect(s.timers.map((t) => t.cancelled)).toEqual([true, false]);
     s.rows.set(textMessage(1).id, { ...textMessage(1), sync: { state: "pending", attempts: 1, nextAttemptAt: new Date(now.getTime() + 5_000) } });
     await s.worker.runOnce();
-    expect(s.timers.map((t) => [t.ms, t.cancelled])).toEqual([[retryDelayMs(1, 0.5), true], [5_000, false]]);
+    expect(s.timers.map((t) => [t.ms, t.cancelled])).toEqual([[retryDelayMs(1, 0.5), true], [retryDelayMs(1, 0.5), true], [5_000, false]]);
   });
 
   test("with nothing left to retry no timer is scheduled", async () => {

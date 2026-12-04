@@ -26,7 +26,7 @@ function memoryStore(overrides: { clear?: () => Promise<Result<void, PendingOrde
   const store = {
     list: overrides.list ?? (async (company: string) => ok([...rows.values()].filter((row) => row.companyId === company))),
     read: async (company: string, orderId: string) => ok(rows.get(key(company, orderId)) ?? null),
-    save: async (pending: PendingOrderConfirmation) => { rows.set(key(pending.companyId, pending.id), pending); return ok(pending); },
+    save: async (pending: PendingOrderConfirmation) => { const existing = rows.get(key(pending.companyId, pending.id)); if (existing) return ok(existing); rows.set(key(pending.companyId, pending.id), pending); return ok(pending); },
     clear: async (company: string, orderId: string) => { const result = await clear(); if (result.success) rows.delete(key(company, orderId)); return result; },
     discard: async () => ok(undefined),
     replace: async (previous: PendingOrderConfirmation, next: PendingOrderConfirmation) => { rows.set(key(previous.companyId, previous.id), next); return ok(next); },
@@ -212,8 +212,9 @@ describe("syncing queued sales", () => {
   test("two syncs at once share one attempt per sale", async () => {
     const s = setup({ create: async () => err(offline) });
     await queue(s);
+    s.get.mockImplementation(async () => err(notFound));
     await Promise.all([s.operations.syncPendingOrders(companyId), s.operations.syncPendingOrders(companyId)]);
-    expect(s.get).toHaveBeenCalledTimes(1);
+    expect(s.create).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -239,6 +240,7 @@ describe("reviewing a refused sale", () => {
     s.get.mockImplementation(async () => ok(aggregate()));
     expect(await s.operations.reviewPendingOrder(companyId, draft())).toMatchObject({ success: true, data: { kind: "completed" } });
     expect(s.rows.size).toBe(0);
+    await refused(s);
     s.get.mockImplementation(async () => err(offline));
     expect(await s.operations.loadPendingOrderReview(companyId, id(3))).toEqual(err(offline));
   });
@@ -281,6 +283,7 @@ describe("reviewing a refused sale", () => {
     s.get.mockImplementation(async () => ok(aggregate()));
     expect(await s.operations.loadPendingOrderReview(companyId, id(3))).toMatchObject({ success: true, data: { kind: "completed" } });
     s.get.mockImplementation(async () => err(notFound));
+    await refused(s);
     s.findCatalog.mockImplementation(async () => err(offline));
     expect(await s.operations.loadPendingOrderReview(companyId, id(3))).toEqual(err(offline));
   });
