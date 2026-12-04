@@ -139,3 +139,19 @@ test("insertCategories answers the committed category when a name already exists
     expect(await prisma.productCategory.count()).toBe(2);
   });
 });
+
+test("a name of 27 code points and 43 UTF-16 units is created, renamed and listed", async () => {
+  await inCompany(companyA, async () => {
+    await wipe();
+    const name = `Accesorios ${"🎀".repeat(16)}`;
+    expect([[...name].length, name.length]).toEqual([27, 43]);
+    const result = await productCategories.create({ name });
+    expect(result).toMatchObject({ success: true, data: { kind: "created", category: { name } } });
+    const other = `Accesorios ${"🎁".repeat(16)}`;
+    const id = result.success ? result.data.category.id : "";
+    expect(await productCategories.rename({ categoryId: id, name: other })).toMatchObject({ success: true, data: { name: other } });
+    await productCategories.create({ name: name });
+    const listed = await productCategories.list();
+    expect(listed.success && listed.data.map((row) => row.name).sort()).toEqual([name, other].sort());
+  });
+});

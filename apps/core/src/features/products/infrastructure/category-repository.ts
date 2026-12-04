@@ -5,13 +5,14 @@ import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma } from "@core/src/shared/infrastructure/persistance";
 import { transactionFailureStage } from "@core/src/shared/infrastructure/persistence-error";
-import type { Category, CategoryId, CategoryName, CategoryWithCount, NormalizedCategoryName } from "@core/src/features/products/domain/category";
+import { parseCategoryName, type Category, type CategoryId, type CategoryName, type CategoryWithCount, type NormalizedCategoryName } from "@core/src/features/products/domain/category";
 import type { NewCategory } from "@core/src/features/products/application/create-category";
 import type { CategoryNameTaken } from "@core/src/features/products/application/rename-category";
 import type { ProductReadError } from "@core/src/features/products/application/repository";
 import { isDuplicateCategoryName } from "@core/src/features/products/infrastructure/prisma-errors";
 
-const categoryRowSchema = z.object({ id: z.uuid(), name: z.string().min(1).max(40) });
+// The domain rule, not `.max(40)`: Zod counts UTF-16 units, the rule and the column count code points.
+const categoryRowSchema = z.object({ id: z.uuid(), name: z.string().refine((name) => parseCategoryName(name).success) });
 const countedRowSchema = categoryRowSchema.extend({ productCount: z.number().int().nonnegative() });
 
 const isKnownFailure = (cause: unknown) => cause instanceof Prisma.PrismaClientKnownRequestError || cause instanceof Prisma.PrismaClientUnknownRequestError || cause instanceof Prisma.PrismaClientInitializationError;
