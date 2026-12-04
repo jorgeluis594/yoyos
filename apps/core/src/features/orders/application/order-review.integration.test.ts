@@ -429,3 +429,87 @@ test("a review correction from 3 to 12 stores 8.00 and answers the stored total"
     expect(Number(stored!.total)).toBe(116);
   } finally { await f.cleanup(); }
 });
+
+
+// ---- confirmOrderReview: corrections, refusals and what is stored ----
+
+test("a correction that raises a sure item edits the order, records quantity_changed for it and stores the review with its origin and corrected count", async () => {
+  const f = await fixture();
+  try {
+    const order = await orderWithDoubtfulItem(f);
+    const review = await load(f, order.id);
+    const raised = itemOf(order, f.variantIds[0]!);
+    const answer = await confirm(f, review, order.id, { origin: "detail", corrections: [{ itemId: raised.id as OrderItemId, quantity: 3 as OrderLineQuantity }] });
+    expect(answer).toMatchObject({ success: true, data: { review: { origin: "detail", correctedItems: 1 }, order: { itemsTotal: { amount: 3 * 10 + 20, currency: "PEN" } } } });
+    expect(quantities((await chatOrders(f))[0]!)).toEqual({ [f.variantIds[0]!]: 3, [f.variantIds[1]!]: 1 });
+    expect((await changes(f)).map((change) => change.verdict)).toEqual(["quantity_changed", "kept"]);
+    const stored = await inTenant(f, () => prisma.orderReview.findFirstOrThrow());
+    expect(stored).toMatchObject({ orderId: order.id, reviewedById: f.sellerId, origin: "detail", correctedItems: 1 });
+    expect(stored.confirmedThrough).toBeGreaterThanOrEqual(stored.changesThrough);
+  } finally { await f.cleanup(); }
+});
+
+test("a correction that keeps every quantity changes nothing but still counts as corrected and stores the link action", async () => {
+  const f = await fixture();
+  try {
+    const order = await orderWithDoubtfulItem(f);
+    const review = await load(f, order.id);
+    const actionId = randomUUID() as OrderLinkActionId;
+    const answer = await confirm(f, review, order.id, { corrections: [{ itemId: itemOf(order, f.variantIds[0]!).id as OrderItemId, quantity: 1 as OrderLineQuantity }], linkAction: { id: actionId, action: "copy" } });
+    expect(answer).toMatchObject({ success: true, data: { review: { correctedItems: 1 }, repricedLines: 0 } });
+    expect(quantities((await chatOrders(f))[0]!)).toEqual({ [f.variantIds[0]!]: 1, [f.variantIds[1]!]: 1 });
+    expect((await changes(f)).map((change) => change.verdict)).toEqual(["kept", "kept"]);
+    const action = await inTenant(f, () => prisma.orderLinkAction.findFirstOrThrow());
+    expect(action).toMatchObject({ id: actionId, orderId: order.id, userId: f.sellerId, action: "copy" });
+    expect(action.reviewId).not.toBeNull();
+  } finally { await f.cleanup(); }
+});
+
+test("removing every item is refused with LAST_ITEM and writes nothing", async () => {
+  const f = await fixture();
+  try {
+    const order = await orderWithDoubtfulItem(f);
+    const review = await load(f, order.id);
+    const corrections = order.items.map((item) => ({ itemId: item.id as OrderItemId, quantity: 0 as const }));
+    expect(await confirm(f, review, order.id, { corrections })).toMatchObject({ success: false, error: { code: "LAST_ITEM" } });
+    expect(Object.keys(quantities((await chatOrders(f))[0]!))).toHaveLength(2);
+    expect(await inTenant(f, () => prisma.orderReview.count())).toBe(0);
+    expect((await changes(f)).every((change) => change.verdict === null)).toBe(true);
+  } finally { await f.cleanup(); }
+});
+
+test("a correction for an item the order does not have, or the same item twice, is INVALID_INPUT and writes nothing", async () => {
+  const f = await fixture();
+  try {
+    const order = await orderWithDoubtfulItem(f);
+    const review = await load(f, order.id);
+    const unknown = { itemId: randomUUID() as OrderItemId, quantity: 2 as OrderLineQuantity };
+    expect(await confirm(f, review, order.id, { corrections: [unknown] })).toMatchObject({ success: false, error: { code: "INVALID_INPUT" } });
+    const known = itemOf(order, f.variantIds[0]!).id as OrderItemId;
+    expect(await confirm(f, review, order.id, { corrections: [{ itemId: known, quantity: 2 as OrderLineQuantity }, { itemId: known, quantity: 3 as OrderLineQuantity }] })).toMatchObject({ success: false, error: { code: "INVALID_INPUT" } });
+    expect(quantities((await chatOrders(f))[0]!)).toEqual({ [f.variantIds[0]!]: 1, [f.variantIds[1]!]: 1 });
+    expect(await inTenant(f, () => prisma.orderReview.count())).toBe(0);
+  } finally { await f.cleanup(); }
+});
+
+test("a review that shows a change the order does not have, or one newer than what it loaded, is INVALID_INPUT", async () => {
+  const f = await fixture();
+  try {
+    const order = await orderWithDoubtfulItem(f);
+    const review = await load(f, order.id);
+    expect(await confirm(f, { ...review, loaded: { ...review.loaded, changeIds: [randomUUID() as OrderItemChangeId] } }, order.id)).toMatchObject({ success: false, error: { code: "INVALID_INPUT" } });
+    expect(await confirm(f, { ...review, loaded: { ...review.loaded, changesThrough: 0 as never } }, order.id)).toMatchObject({ success: false, error: { code: "INVALID_INPUT" } });
+    expect(await inTenant(f, () => prisma.orderReview.count())).toBe(0);
+  } finally { await f.cleanup(); }
+});
+
+test("confirming a review of an unknown order or of an order that is not from a chat is ORDER_NOT_FOUND", async () => {
+  const f = await fixture();
+  try {
+    const order = await orderWithDoubtfulItem(f);
+    const review = await load(f, order.id);
+    expect(await confirm(f, review, randomUUID())).toMatchObject({ success: false, error: { code: "ORDER_NOT_FOUND" } });
+    await inTenant(f, () => prisma.order.update({ where: { id: order.id }, data: { chatId: null } }));
+    expect(await confirm(f, review, order.id)).toMatchObject({ success: false, error: { code: "ORDER_NOT_FOUND" } });
+  } finally { await f.cleanup(); }
+});
