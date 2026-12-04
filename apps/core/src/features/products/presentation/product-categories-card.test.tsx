@@ -88,6 +88,14 @@ test("a name already on the product shows «Ya está en este producto.» and no 
   expect(container.textContent).toContain("Ya está en este producto.");
 });
 
+test("the form's company-limit text names Productos › Gestionar categorías", () => {
+  const full = Array.from({ length: 100 }, (_, n) => ({ id: `k${n}`, name: `Categoría ${n}` }));
+  mount([], { categories: full });
+  open();
+  type("Medias");
+  expect(container.textContent).toContain("Llegaste al máximo de 100 categorías. Para crear otra, elimina alguna en Productos › Gestionar categorías.");
+});
+
 test("at ten chips the add link is replaced by the limit text", () => {
   mount(Array.from({ length: 10 }, (_, n) => ({ id: `k${n}`, name: `C${n}` })));
   expect(container.querySelector("button[aria-label='Quitar C0']")).not.toBeNull();
@@ -121,6 +129,17 @@ test("shows the loading text, the retry on a failed load and the first-category 
   mount([], { status: "ready", categories: [] });
   open();
   expect(container.textContent).toContain("Escribe el nombre de tu primera categoría.");
+});
+
+test("the search says every category is already on the product when nothing is left to offer, and typing offers Crear", () => {
+  mount([{ id: "c1", name: "Polos" }, { id: "c2", name: "Casacas" }]);
+  open();
+  expect(options()).toEqual([]);
+  expect(container.textContent).toContain("Ya agregaste todas tus categorías. Escribe un nombre para crear otra.");
+  expect(container.textContent).not.toContain("Escribe el nombre de tu primera categoría.");
+  type("Medias");
+  expect(options()).toEqual(["Crear «Medias»"]);
+  expect(container.textContent).not.toContain("Ya agregaste todas tus categorías.");
 });
 
 test("an exact match is first and highlighted even when another name sorts before it, and Enter assigns it", () => {
