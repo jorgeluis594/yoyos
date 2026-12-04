@@ -240,9 +240,9 @@ test("closing the «Ver todas» panel returns focus to «Ver todas»", async () 
   expect(container.querySelector('[role="dialog"]')).not.toBeNull();
   await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   await vi.waitFor(() => expect(container.querySelector('[role="dialog"]')).toBeNull());
-  expect(document.activeElement).toBe(opener());
+  await vi.waitFor(() => expect(document.activeElement).toBe(opener()));
   await act(async () => opener().click());
   await act(async () => (container.querySelector('[role="dialog"] button[aria-label="Cerrar"]') as HTMLButtonElement).click());
   await vi.waitFor(() => expect(container.querySelector('[role="dialog"]')).toBeNull());
-  expect(document.activeElement).toBe(opener());
+  await vi.waitFor(() => expect(document.activeElement).toBe(opener()));
 });
