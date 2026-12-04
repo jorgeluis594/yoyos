@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { toCatalogCard, toCatalogProduct, type StoredCatalogProduct } from "@core/src/features/products/domain/catalog-product";
+import type { CategoryId } from "@core/src/features/products/domain/category";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 
 const product = (variants: StoredCatalogProduct["variants"], options: StoredCatalogProduct["options"] = []): StoredCatalogProduct =>
@@ -33,4 +34,10 @@ test("a card is single priced when the active variants share a price and from ot
   const card = { id: "p1" as ProductId, name: "Polo", imageId: null, currency: "PEN" as const, minPrice: 45, maxPrice: 45, soldOut: false };
   expect(toCatalogCard(card, null).price).toEqual({ kind: "single", amount: { amount: 45, currency: "PEN" } });
   expect(toCatalogCard({ ...card, maxPrice: 49, soldOut: true }, "https://img/a.png")).toMatchObject({ price: { kind: "from" }, soldOut: true, imageUrl: "https://img/a.png" });
+});
+
+test("the catalog product keeps every category in assignment order", () => {
+  const categories = [{ id: "c2" as CategoryId, name: "Liquidación" }, { id: "c1" as CategoryId, name: "Polos" }];
+  const polo = toCatalogProduct({ ...product([variant("a", {}, 30, 2)]), categories }, []);
+  expect(polo.categories).toEqual(categories);
 });
