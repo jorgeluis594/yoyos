@@ -370,11 +370,13 @@ function listPredicates(criteria: Criteria): Prisma.Sql[] {
   if (criteria.stock === "sold_out") predicates.push(Prisma.sql`NOT EXISTS (SELECT 1 FROM "ProductVariant" v
     LEFT JOIN "ProductStock" s ON s."variantId" = v.id AND s."companyId" = v."companyId"
     WHERE v."productId" = p.id AND v."companyId" = p."companyId" AND v.status = 'active' AND s.quantity IS DISTINCT FROM 0)`);
+  if (criteria.categoryId) predicates.push(Prisma.sql`EXISTS (SELECT 1 FROM "ProductCategoryAssignment" a
+    WHERE a."companyId" = p."companyId" AND a."productId" = p.id AND a."categoryId" = ${criteria.categoryId}::uuid)`);
   return predicates;
 }
 
 type SummaryRow = Readonly<{ id: string; name: string; hidden: boolean; imageId: string | null; currency: string; variantCount: number; activeVariantCount: number;
-  minPrice: string | null; hasDifferentPrices: boolean; totalStock: string; sku: string | null }>;
+  minPrice: string | null; hasDifferentPrices: boolean; totalStock: string; sku: string | null; categories: string[] }>;
 
 /** One grouped query for the page: prices, stock and SKU cover active variants only, and no aggregate is loaded. */
 function summarySql(ids: readonly string[]): Prisma.Sql {
@@ -384,7 +386,10 @@ function summarySql(ids: readonly string[]): Prisma.Sql {
       (min(v."salePrice") FILTER (WHERE v.status = 'active'))::text AS "minPrice",
       (count(DISTINCT v."salePrice") FILTER (WHERE v.status = 'active')) > 1 AS "hasDifferentPrices",
       (coalesce(sum(s.quantity) FILTER (WHERE v.status = 'active'), 0))::text AS "totalStock",
-      CASE WHEN count(v.id) = 1 THEN max(v.sku) FILTER (WHERE v.status = 'active') END AS sku
+      CASE WHEN count(v.id) = 1 THEN max(v.sku) FILTER (WHERE v.status = 'active') END AS sku,
+      (SELECT coalesce(array_agg(c.name ORDER BY a.position), '{}') FROM "ProductCategoryAssignment" a
+        JOIN "ProductCategory" c ON c."companyId" = a."companyId" AND c.id = a."categoryId"
+        WHERE a."companyId" = p."companyId" AND a."productId" = p.id) AS categories
     FROM "Product" p
     JOIN "ProductVariant" v ON v."productId" = p.id AND v."companyId" = p."companyId"
     LEFT JOIN "ProductStock" s ON s."variantId" = v.id AND s."companyId" = v."companyId"
@@ -401,7 +406,7 @@ function toSummary(row: SummaryRow): ProductSummary {
     id: row.id as ProductId, name: row.name, hidden: row.hidden, variantCount: row.variantCount, activeVariantCount: row.activeVariantCount,
     ...(row.sku === null ? {} : { sku: row.sku }),
     minSalePrice: row.minPrice === null ? null : { amount: Number(row.minPrice), currency: row.currency },
-    hasDifferentPrices: row.hasDifferentPrices, totalStock,
+    hasDifferentPrices: row.hasDifferentPrices, totalStock, categories: row.categories,
     ...(row.imageId === null ? {} : { imageId: row.imageId as ImageId }),
   };
 }

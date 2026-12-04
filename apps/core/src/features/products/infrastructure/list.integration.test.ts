@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { listProducts as listWith, type ListInput } from "@core/src/features/products/application/list";
+import { normalizeCategoryName, type CategoryId } from "@core/src/features/products/domain/category";
 import { productRepository } from "@core/src/features/products/infrastructure/repository";
 import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
 
@@ -122,6 +123,71 @@ test("catalog sorts names case- and accent-insensitively for Spanish speakers wi
     await withTenantIsolation(company, async () => {
       await deleteSeededProducts();
       await prisma.company.deleteMany({ where: { id: company } });
+    });
+  }
+});
+
+const newCategory = (name: string) => ({ id: randomUUID(), name, normalizedName: normalizeCategoryName(name) });
+
+test("the category filter keeps search, total, names in assignment order and the variant counts and stock", async () => {
+  const mine = randomUUID();
+  const when = new Date("2026-01-01T00:00:00.000Z");
+  try {
+    await withTenantIsolation(mine, async () => await prisma.company.create({ data: { id: mine, name: mine, country: "PE" } }));
+    const casacas = newCategory("Casacas");
+    const sale = newCategory("Liquidación");
+    const ids = await withTenantIsolation(mine, async () => {
+      await prisma.productCategory.createMany({ data: [casacas, sale] });
+      const add = async (name: string, variants: number, stock: number) => (await seedProduct({ name, createdAt: when, updatedAt: when,
+        variants: Array.from({ length: variants }, (_, index) => ({ attributes: (variants > 1 ? { Talla: String(index) } : {}) as Record<string, string>, salePrice: 10, stock })) })).productId;
+      const [jeanJacket, jeanPants, leather, bare] = [await add("Casaca jean", 3, 2), await add("Pantalón jean", 1, 5), await add("Casaca cuero", 2, 1), await add("Sin categoría", 1, 1)];
+      await prisma.productCategoryAssignment.createMany({ data: [
+        { productId: jeanJacket, categoryId: sale.id, position: 0 }, { productId: jeanJacket, categoryId: casacas.id, position: 1 },
+        { productId: leather, categoryId: casacas.id, position: 0 }, { productId: jeanPants, categoryId: sale.id, position: 0 },
+      ] });
+      return { jeanJacket, jeanPants, leather, bare };
+    });
+    await withTenantIsolation(mine, async () => {
+      const filtered = await listProducts({ categoryId: casacas.id as CategoryId, search: "jean" });
+      expect(filtered).toMatchObject({ success: true, data: { total: 1, items: [{ id: ids.jeanJacket, name: "Casaca jean", categories: ["Liquidación", "Casacas"], variantCount: 3, totalStock: 6 }] } });
+      const paged = await listProducts({ categoryId: casacas.id as CategoryId, pageSize: 1, sort: "name" });
+      expect(paged).toMatchObject({ success: true, data: { total: 2, items: [{ id: ids.leather, categories: ["Casacas"], variantCount: 2, totalStock: 2 }] } });
+      const all = await listProducts({ sort: "name" });
+      expect(all.success && all.data.items.map((item) => item.categories)).toEqual([["Casacas"], ["Liquidación", "Casacas"], ["Liquidación"], []]);
+    });
+  } finally {
+    await withTenantIsolation(mine, async () => {
+      await deleteSeededProducts();
+      await prisma.productCategory.deleteMany();
+      await prisma.company.deleteMany({ where: { id: mine } });
+    });
+  }
+});
+
+test("the list never returns a product of another company for a category id of that company", async () => {
+  const [mine, other] = [randomUUID(), randomUUID()];
+  try {
+    for (const id of [mine, other]) await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: id, country: "PE" } }));
+    const foreign = newCategory("Ajena");
+    const foreignProduct = await withTenantIsolation(other, async () => {
+      await prisma.productCategory.create({ data: foreign });
+      const { productId } = await seedProduct({ name: "Producto ajeno", variants: [{ salePrice: 10, stock: 1 }] });
+      await prisma.productCategoryAssignment.create({ data: { productId, categoryId: foreign.id, position: 0 } });
+      return productId;
+    });
+    await withTenantIsolation(mine, async () => { await seedProduct({ name: "Producto propio", variants: [{ salePrice: 10, stock: 1 }] }); });
+    // Positive control: the owner does get the product, so the setup can leak.
+    await withTenantIsolation(other, async () => {
+      expect(await listProducts({ categoryId: foreign.id as CategoryId })).toMatchObject({ success: true, data: { total: 1, items: [{ id: foreignProduct, categories: ["Ajena"] }] } });
+    });
+    await withTenantIsolation(mine, async () => {
+      expect(await listProducts({ categoryId: foreign.id as CategoryId })).toMatchObject({ success: true, data: { total: 0, items: [] } });
+    });
+  } finally {
+    for (const id of [mine, other]) await withTenantIsolation(id, async () => {
+      await deleteSeededProducts();
+      await prisma.productCategory.deleteMany();
+      await prisma.company.deleteMany({ where: { id } });
     });
   }
 });

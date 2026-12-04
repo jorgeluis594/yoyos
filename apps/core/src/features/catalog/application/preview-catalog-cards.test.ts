@@ -13,7 +13,7 @@ test("preview cards list the first three catalog products of a hidden catalog in
   const listCatalogProducts = vi.fn(async () => ok({ items, hasMore: true }));
   const result = await previewCatalogCards({ companyId }, { readStoreCurrency: async () => ok("PEN"), listCatalogProducts });
   expect(result).toEqual({ success: true, data: items });
-  expect(listCatalogProducts).toHaveBeenCalledWith({ currency: "PEN", search: null, offset: 0, limit: 3 });
+  expect(listCatalogProducts).toHaveBeenCalledWith({ currency: "PEN", search: null, categoryId: null, offset: 0, limit: 3 });
 });
 
 test("preview cards fail without blocking when the store currency cannot be read", async () => {

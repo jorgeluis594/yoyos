@@ -20,6 +20,6 @@ export async function previewCatalogCards(access: Readonly<{ companyId: CompanyI
   Promise<Result<readonly CatalogCard[], BrowseCatalogError>> {
   const currency = await deps.readStoreCurrency(access.companyId);
   if (!currency.success) return currency;
-  const page = await deps.listCatalogProducts({ currency: currency.data, search: null, offset: 0, limit: previewCardCount });
+  const page = await deps.listCatalogProducts({ currency: currency.data, search: null, categoryId: null, offset: 0, limit: previewCardCount });
   return page.success ? ok(page.data.items) : page;
 }

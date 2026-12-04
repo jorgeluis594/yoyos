@@ -1,11 +1,12 @@
 import { expect, test, vi } from "vitest";
 import { listProducts, type ListImageDependencies, type ListPage, type ProductSummary } from "@core/src/features/products/application/list";
+import type { CategoryId } from "@core/src/features/products/domain/category";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
 import { err, ok } from "@shared/functional";
 
 const output: ListPage = { items: [], page: 1, pageSize: 20, total: 0 };
 const summary = (id: string, imageId?: string): ProductSummary => ({
-  id: id as ProductId, name: id, hidden: false, variantCount: 1, activeVariantCount: 1, minSalePrice: { amount: 10, currency: "PEN" }, hasDifferentPrices: false, totalStock: 2,
+  id: id as ProductId, name: id, hidden: false, variantCount: 1, activeVariantCount: 1, minSalePrice: { amount: 10, currency: "PEN" }, hasDifferentPrices: false, totalStock: 2, categories: [],
   ...(imageId === undefined ? {} : { imageId: imageId as ImageId }),
 });
 
@@ -22,6 +23,16 @@ test("passes explicit stock filter and sort", async () => {
   const list = vi.fn(async () => ok(output));
   await listProducts({ stock: "sold_out", sort: "name", page: 2 }, { repository: { list } });
   expect(list).toHaveBeenCalledWith({ stock: "sold_out", sort: "name", page: 2, pageSize: 20 });
+});
+
+test("passes the category filter and the summaries carry the category names", async () => {
+  const list = vi.fn(async () => ok({ ...output, total: 1, items: [{ ...summary("polo"), categories: ["Casacas", "Liquidación"] }] }));
+  const categoryId = "00000000-0000-4000-8000-0000000000c1" as CategoryId;
+  const listed = await listProducts({ categoryId, search: "jean" }, { repository: { list } });
+  expect(list).toHaveBeenCalledWith({ categoryId, search: "jean", sort: "recent", page: 1, pageSize: 20 });
+  expect(listed).toMatchObject({ success: true, data: { items: [{ categories: ["Casacas", "Liquidación"] }] } });
+  await listProducts({}, { repository: { list } });
+  expect(list).toHaveBeenLastCalledWith({ sort: "recent", page: 1, pageSize: 20 });
 });
 
 test("rejects invalid explicit criteria before querying", async () => {
