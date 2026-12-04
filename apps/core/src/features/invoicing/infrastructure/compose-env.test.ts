@@ -36,3 +36,11 @@ test("the account token has a dead default in development and an empty one in pr
     expect(/FACTPRO_ACCOUNT_TOKEN: \$\{FACTPRO_ACCOUNT_TOKEN:-([^}]*)\}/.exec(service(compose("compose.prod.yaml")))?.[1]).toBe("");
   }
 });
+
+test("INVOICING_ENABLED defaults to false in every compose file, for web and worker", () => {
+  for (const service of [webService, workerService]) {
+    expect(/INVOICING_ENABLED: \$\{INVOICING_ENABLED:-([^}]*)\}/.exec(service(compose("compose.yaml")))?.[1]).toBe("false");
+    expect(/INVOICING_ENABLED: \$\{INVOICING_ENABLED:-([^}]*)\}/.exec(service(compose("compose.prod.yaml")))?.[1]).toBe("false");
+  }
+  expect(readFileSync(new URL("../../../../.env.example", import.meta.url), "utf8")).toMatch(/^INVOICING_ENABLED=/m);
+});

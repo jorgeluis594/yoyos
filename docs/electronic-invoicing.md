@@ -236,6 +236,15 @@ Only the answer to the visible attempt changes the dialog; a late answer only re
 
 **Save confirmation** (web, texts name the real type and number; «boleta B001-124» stands for either) and the cancel lines are specified in [Order view](order-view.md#what-can-change-when) and [Orders](orders.md#orders-with-a-receipt).
 
+## Configuration: the INVOICING_ENABLED switch
+
+**Decision (founder, 2026-12-04):** electronic invoicing sits behind one environment variable so the feature can be merged and deployed with it off. `INVOICING_ENABLED` is read once in `invoicing-env.ts` and is on only when its value is exactly `true`; anything else, or nothing, is off. One boolean for the whole deployment: no per-company flag and no screen to toggle it.
+
+- **Defaults.** Off everywhere unless set: `compose.prod.yaml` and `compose.yaml` (local development) both set `${INVOICING_ENABLED:-false}` for `web` and `worker`, and `apps/core/.env.example` shows `INVOICING_ENABLED=false`. Only the test and E2E setups (`scripts/run-tests.sh`) export `true`; to work on invoicing locally, set `INVOICING_ENABLED=true` in the root `.env`.
+- **Off, on the web.** The switch is checked in `invoicingCountryOf` (composition), the same place that makes a company outside Peru «unavailable»: with it off every company is. So there is no «Facturación electrónica» entry in Configuración or the sidebar, `settings/invoicing` answers not found, the order view shows no «Boleta o factura» card and reads no profile or receipt for it, and the routes `orders/:orderId/receipt` (card, preview, issue), `receipt/check` and `receipt/:receiptId/:file` answer `INVOICING_UNAVAILABLE` (404), also saving the fiscal profile. Domain and application know nothing of the switch. The mobile app has no invoicing entry point, so it needs nothing.
+- **Off, in the worker.** The `check-electronic-receipts` schedule is not registered and the worker does not warn about missing invoicing variables (`invoicing_checks_unconfigured`, `invoicing_account_token_missing`, `invoicing_provider_version_mismatch`); it logs `invoicing_disabled` at info level once at startup.
+- **On,** everything works as described in this document.
+
 ## Transport and structure
 
 - React Router routes, no `/api` JSON endpoints for invoicing: page `settings/invoicing` (loader/action) and resource routes `orders/:orderId/receipt` (read, preview, issue), `orders/:orderId/receipt/check` and `orders/:orderId/receipt/:receiptId/:file`. Every response is validated with its schema before sending; a receipt or profile of another company answers as if it did not exist.

@@ -5,18 +5,18 @@ import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrast
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { getFiscalProfile } from "@core/src/features/invoicing/application/get-fiscal-profile";
 import { saveFiscalProfile, type SaveFiscalProfileDeps, type SaveFiscalProfileInput } from "@core/src/features/invoicing/application/save-fiscal-profile";
-import type { SellerAccess } from "@core/src/features/invoicing/application/seller-access";
+import { invoicingUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 import { findFiscalProfile, findLastUsedNumber, lockFiscalProfile, saveFiscalProfile as persistFiscalProfile } from "@core/src/features/invoicing/infrastructure/fiscal-profile-repository";
 import { findProviderSetup, recordSetupStep } from "@core/src/features/invoicing/infrastructure/provider-setup-repository";
 import { createFactproOnboarding } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/factpro-onboarding";
 import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/receipt-rules";
 import { peruRules } from "@core/src/features/invoicing/infrastructure/countries/peru/peru-rules";
-import { invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
+import { invoicingEnabled, invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { openToken, sealToken } from "@core/src/features/invoicing/infrastructure/token-seal";
 
-/** The only place that picks the country: `null` makes every invoicing operation answer INVOICING_UNAVAILABLE. */
-export function invoicingCountryOf(country: string): InvoicingCountryRules | null {
-  return country === "PE" ? peruRules : null;
+/** The only place that picks the country: `null` makes every invoicing operation answer INVOICING_UNAVAILABLE. It is also where the INVOICING_ENABLED switch is checked: with it off, every company is «unavailable». */
+export function invoicingCountryOf(country: string, enabled: boolean = invoicingEnabled): InvoicingCountryRules | null {
+  return enabled && country === "PE" ? peruRules : null;
 }
 
 /** The company's profile, validated with the rules of the company's country (the use cases pass the ones `invoicingCountryOf` selected). */
@@ -56,9 +56,10 @@ const saveDeps: SaveFiscalProfileDeps = {
 };
 
 export const invoicing = {
-  getFiscalProfile: async (access: SellerAccess) => invoicingEnv.tokenKey
+  getFiscalProfile: async (access: SellerAccess) => !invoicingCountryOf(access.country) ? err(invoicingUnavailable()) : invoicingEnv.tokenKey
     ? getFiscalProfile(access, { countryOf: invoicingCountryOf, findFiscalProfile: findCompanyFiscalProfile }) : misconfigured(),
   saveFiscalProfile: async (access: SellerAccess, input: SaveFiscalProfileInput) => {
+    if (!invoicingCountryOf(access.country)) return err(invoicingUnavailable());
     if (!invoicingEnv.tokenKey) return misconfigured();
     const startedAt = performance.now();
     const saved = await saveFiscalProfile(access, input, saveDeps);

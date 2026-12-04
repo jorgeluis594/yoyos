@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { expect, test } from "vitest";
-import { factproVersionMismatch, readInvoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
+import { factproVersionMismatch, readInvoicingEnabled, readInvoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 
 test("reads a 32-byte base64 key and the Factpro URL", () => {
   const key = randomBytes(32);
@@ -48,4 +48,10 @@ test("FACTPRO_ACCOUNT_TOKEN is read as plain data, trimmed, and an empty one is 
   expect(readInvoicingEnv({ FACTPRO_ACCOUNT_TOKEN: " account-token " }).factproAccountToken).toBe("account-token");
   expect(readInvoicingEnv({ FACTPRO_ACCOUNT_TOKEN: "" }).factproAccountToken).toBeNull();
   expect(readInvoicingEnv({}).factproAccountToken).toBeNull();
+});
+
+test("invoicing is on only when INVOICING_ENABLED is exactly true", () => {
+  expect(readInvoicingEnabled({ INVOICING_ENABLED: "true" })).toBe(true);
+  for (const value of [undefined, "", "false", "TRUE", "True", "1", "yes", " true"]) expect(readInvoicingEnabled({ INVOICING_ENABLED: value }), String(value)).toBe(false);
+  expect(readInvoicingEnabled({})).toBe(false);
 });

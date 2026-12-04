@@ -3,7 +3,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 const { withinTransaction } = vi.hoisted(() => ({ withinTransaction: vi.fn() }));
 vi.mock("@core/src/shared/infrastructure/persistance", () => ({ withinTransaction, withTenantIsolation: (_company: string, work: () => unknown) => work() }));
-vi.mock("@core/src/features/invoicing/infrastructure/invoicing-env", () => ({ invoicingEnv: { tokenKey: Buffer.alloc(32, 1), keyProblem: null, factproApiUrl: null, limits: {} } }));
+vi.mock("@core/src/features/invoicing/infrastructure/invoicing-env", () => ({ invoicingEnabled: true, invoicingEnv: { tokenKey: Buffer.alloc(32, 1), keyProblem: null, factproApiUrl: null, limits: {} } }));
 vi.mock("@core/src/features/invoicing/infrastructure/fiscal-profile-repository", () => ({
   findFiscalProfile: vi.fn(), lockFiscalProfile: vi.fn(), findLastUsedNumber: vi.fn(), saveFiscalProfile: vi.fn() }));
 
@@ -50,4 +50,9 @@ test("the Peru rules split the tax of an order into lines that add up to its tot
   const built = buildReceiptLines(order as never, invoicingCountryOf("PE")!);
   expect(built.success && built.data.totals).toEqual({ taxable: money(84.49), tax: money(15.21), total: money(99.7) });
   expect(buildReceiptLines({ ...order, total: { amount: 99.7, currency: "USD" } } as never, invoicingCountryOf("PE")!)).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });
+});
+
+test("with the switch off, no company has the Peru module", () => {
+  expect(invoicingCountryOf("PE", false)).toBeNull();
+  expect(invoicingCountryOf("PE", true)).not.toBeNull();
 });

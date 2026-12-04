@@ -24,7 +24,7 @@ import { createFactproV3Provider } from "@core/src/features/invoicing/infrastruc
 import { createFactproV2Provider } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v2/factpro-v2-provider";
 import type { ReceiptProvider } from "@core/src/features/invoicing/application/receipt-provider";
 import { warnIfReceiptChecksUnconfigured as warnUnconfigured } from "@core/src/features/invoicing/infrastructure/receipt-checks-warning";
-import { invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
+import { invoicingEnabled, invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { findIssuerTaxId } from "@core/src/features/invoicing/infrastructure/fiscal-profile-repository";
 import { findSealedToken } from "@core/src/features/invoicing/infrastructure/provider-token-repository";
 import { claimNextDueReceipt, claimReceipt, deferCheck, listCompaniesWithDueChecks, releaseClaim, saveCheckResult } from "@core/src/features/invoicing/infrastructure/receipt-checks-repository";
@@ -132,7 +132,7 @@ const runDeps: RunDueReceiptChecksDependencies | null = checkDeps && {
 export const runReceiptChecks = (signal: AbortSignal, overrides: Partial<RunDueReceiptChecksDependencies> = {}) => runDeps ? runDueReceiptChecks(signal, { ...runDeps, ...overrides }) : null;
 
 /** Called once by the worker at startup, with the real environment and logger. */
-export const warnIfReceiptChecksUnconfigured = (): boolean => warnUnconfigured(invoicingEnv, (fields, message) => log.warn(fields, message));
+export const warnIfReceiptChecksUnconfigured = (): boolean => invoicingEnabled && warnUnconfigured(invoicingEnv, (fields, message) => log.warn(fields, message));
 
 /** The job `check-electronic-receipts`. A deployment without the Factpro configuration has nothing to check. */
 export const checkElectronicReceiptsJob: ScheduledJobHandler = async ({ signal }) => {
