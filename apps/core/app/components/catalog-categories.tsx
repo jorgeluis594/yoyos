@@ -22,7 +22,7 @@ export function useCatalogText() {
 /** More categories than this and the panel offers its own search. */
 const panelSearchThreshold = 12;
 
-const chipClass = "inline-flex h-8 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-[var(--radius-control)] border border-input px-3 text-sm font-medium outline-offset-2 hover:bg-accent/60 aria-[current=true]:border-transparent aria-[current=true]:bg-accent aria-[current=true]:text-accent-foreground";
+const chipClass = "inline-flex h-8 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-[var(--radius-control)] border border-input px-3 text-sm font-medium outline-offset-2 not-aria-[current=true]:hover:bg-accent/60 aria-[current=true]:border-transparent aria-[current=true]:bg-[var(--accent-strong,var(--primary))] aria-[current=true]:text-[var(--input-surface,var(--primary-foreground))]";
 
 type CategoryRowProps = Readonly<{
   categories: readonly CatalogCategory[];
@@ -51,17 +51,17 @@ export function CatalogCategoryRow({ categories, total, activeId, linkFor }: Cat
     <ul ref={list} className="relative flex flex-nowrap items-center gap-2 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <li><Link data-store-part="catalog-chip" to={linkFor(null)} aria-current={activeId === null} aria-label={text("catalogCategories.allLabel", { count: total })} preventScrollReset className={chipClass}>
         {activeId === null && <Check aria-hidden="true" className="size-3.5" />}
-        {text("catalogCategories.all")}<span className="text-xs font-normal tabular-nums text-muted-foreground">{total}</span>
+        {text("catalogCategories.all")}<span className={cn("text-xs font-normal tabular-nums", activeId !== null && "text-muted-foreground")}>{total}</span>
       </Link></li>
       {row.visible.map((chip) => <li key={chip.id}>
         <Link data-store-part="catalog-chip" to={linkFor(chip.id)} aria-current={chip.id === activeId} aria-label={text("catalogCategories.chipLabel", { name: chip.name, count: chip.count })} title={chip.label === chip.name ? undefined : chip.name} preventScrollReset className={chipClass}>
           {chip.id === activeId && <Check aria-hidden="true" className="size-3.5" />}
-          {chip.label}<span className="text-xs font-normal tabular-nums text-muted-foreground">{chip.count}</span>
+          {chip.label}<span className={cn("text-xs font-normal tabular-nums", chip.id !== activeId && "text-muted-foreground")}>{chip.count}</span>
         </Link>
       </li>)}
       {row.overflow !== null && <li>
         <button ref={opener} type="button" data-store-part="catalog-chip" aria-label={text("catalogCategories.seeAllLabel", { count: row.overflow })} onClick={() => setPanelOpen(true)}
-          className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap px-2 text-sm font-medium underline-offset-4 outline-offset-2 hover:underline">
+          className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap px-2 text-sm font-medium text-muted-foreground underline-offset-4 outline-offset-2 hover:underline">
           {text("catalogCategories.seeAll")}<span className="text-xs font-normal tabular-nums text-muted-foreground">{row.overflow}</span>
         </button>
       </li>}
@@ -77,7 +77,7 @@ function CategoriesPanel({ opener, open, onOpenChange, host, categories, activeI
   const ordered = useMemo(() => [...categories].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "es", { sensitivity: "base" })), [categories]);
   const wanted = normalizeCategoryName(search);
   const shown = wanted ? ordered.filter(({ name }) => normalizeCategoryName(name).includes(wanted)) : ordered;
-  const rowClass = "flex min-h-11 w-full items-start justify-between gap-3 py-3 rounded-[var(--radius-control)] px-3 text-left text-sm outline-offset-2 hover:bg-accent/60 aria-[current=true]:bg-accent aria-[current=true]:text-accent-foreground";
+  const rowClass = "flex min-h-11 w-full items-start justify-between gap-3 py-3 rounded-[var(--radius-control)] px-3 text-left text-sm outline-offset-2 not-aria-[current=true]:hover:bg-accent/60 aria-[current=true]:font-medium aria-[current=true]:bg-[var(--accent-strong,var(--primary))] aria-[current=true]:text-[var(--input-surface,var(--primary-foreground))]";
   return <Dialog.Root open={open} onOpenChange={(next) => { onOpenChange(next); if (!next) setSearch(""); }}>
     <Dialog.Portal container={host}>
       <Dialog.Overlay className="fixed inset-0 z-50 bg-foreground/20 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
@@ -99,7 +99,7 @@ function CategoriesPanel({ opener, open, onOpenChange, host, categories, activeI
                 {category.id === activeId && <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0" />}
                 <span className="min-w-0 break-words [overflow-wrap:anywhere]">{category.name}</span>
               </span>
-              <span className="shrink-0 tabular-nums text-muted-foreground">{category.count}</span>
+              <span className={cn("shrink-0 tabular-nums", category.id !== activeId && "text-muted-foreground")}>{category.count}</span>
             </Link>
           </li>)}
           {shown.length === 0 && <li className="px-3 py-4 text-sm text-muted-foreground">{text("catalogCategories.panelNoMatches", { search: search.trim() })}</li>}

@@ -36,6 +36,10 @@ test("a buyer filters by a category, pages inside it, opens a product and return
     await browserExpect(row.getByRole("link", { name: `Todos, ${polosCount + 3} productos` })).toHaveAttribute("aria-current", "true");
     await browserExpect(row.getByRole("link", { name: `Polos, ${polosCount} productos` })).toBeVisible();
     await browserExpect(row.getByRole("link", { name: "Casacas, 4 productos" })).toBeVisible();
+    // The active chip is the solid selection of the theme (Clásico), not a faint tint.
+    const active = row.getByRole("link", { name: `Todos, ${polosCount + 3} productos` });
+    await browserExpect(active).toHaveCSS("background-color", "rgb(17, 17, 17)");
+    await browserExpect(active).toHaveCSS("color", "rgb(255, 255, 255)");
 
     // Clicks before hydration are lost: retry until the address reflects the filter.
     await browserExpect(async () => {
