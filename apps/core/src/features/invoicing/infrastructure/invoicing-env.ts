@@ -82,11 +82,18 @@ export function factproVersionMismatch(url: string | null, version: FactproApiVe
   return pathVersion !== undefined && pathVersion !== version ? pathVersion : null;
 }
 
+/** Electronic invoicing is on only when `INVOICING_ENABLED` is exactly "true": anything else, or nothing, is off. */
+export const readInvoicingEnabled = (env: Record<string, string | undefined>): boolean => env.INVOICING_ENABLED === "true";
+
 // Read once at startup. The value is never logged: only the reason.
+export const invoicingEnabled: boolean = readInvoicingEnabled(process.env);
 export const invoicingEnv: InvoicingEnv = readInvoicingEnv(process.env);
+// A deployment with the feature off needs none of the configuration, so it does not warn about it.
+if (invoicingEnabled) {
 if (!invoicingEnv.factproAccountToken) log.warn({ event: "invoicing_account_token_missing" }, "invoicing_account_token_missing");
 if (invoicingEnv.keyProblem) log.error({ event: "invoicing_token_key_invalid", reason: invoicingEnv.keyProblem }, "invoicing_token_key_invalid");
 {
   const urlVersion = factproVersionMismatch(invoicingEnv.factproApiUrl, invoicingEnv.factproApiVersion);
   if (urlVersion) log.warn({ event: "invoicing_provider_version_mismatch", configuredVersion: invoicingEnv.factproApiVersion, urlVersion }, "invoicing_provider_version_mismatch");
+}
 }

@@ -6,6 +6,9 @@ case "${1:-}" in
   *) echo "Usage: $0 unit|integration|e2e|mobile" >&2; exit 2 ;;
 esac
 
+# The suites exercise electronic invoicing, which is off unless this is exactly "true"; the tests of the off case set their own value.
+export INVOICING_ENABLED=true
+
 test_log=$(mktemp)
 trap 'rm -f "$test_log"' EXIT
 trap 'exit 130' INT

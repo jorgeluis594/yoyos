@@ -102,3 +102,12 @@ test("the trace cleanup deletes what expired by now and fails for a retry when t
   info.mockRestore();
   error.mockRestore();
 });
+
+test("registers the receipt checks every minute only when invoicing is on", () => {
+  const handlers = [{ reader: noBlockedKeys, handlerIds: [] as readonly string[] }, async () => ok(undefined)] as const;
+  const on = scheduledJobs(7, handlers[0], handlers[1], undefined, undefined, true);
+  const off = scheduledJobs(7, handlers[0], handlers[1], undefined, undefined, false);
+  expect(on).toContainEqual(expect.objectContaining({ name: "check-electronic-receipts", cron: "* * * * *" }));
+  expect(off.map((job) => job.name)).not.toContain("check-electronic-receipts");
+  expect(off).toHaveLength(on.length - 1);
+});

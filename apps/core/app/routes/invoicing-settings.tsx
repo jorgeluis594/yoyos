@@ -7,7 +7,7 @@ import { ErrorState } from "@core/app/components/ui/error-state";
 import { PageContainer } from "@core/app/components/ui/page-container";
 import { PageHeader } from "@core/app/components/ui/page-header";
 import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
-import { invoicing } from "@core/src/features/invoicing/composition";
+import { invoicing, invoicingCountryOf } from "@core/src/features/invoicing/composition";
 import { InvoicingSettingsForm, type SaveAnswer } from "@core/src/features/invoicing/presentation/invoicing-settings-form";
 import { saveFiscalProfileRequestSchema, toFiscalProfileResponse, type FiscalProfileResponse } from "@core/src/features/invoicing/presentation/schemas";
 
@@ -25,6 +25,8 @@ export async function loader({ context }: LoaderFunctionArgs) {
 }
 
 export async function action({ context, request }: ActionFunctionArgs): Promise<SaveAnswer> {
+  // Not available (outside Peru, or invoicing switched off): not found before the body is even read.
+  if (!invoicingCountryOf(sellerOf(context).country)) throw new Response("Not found", { status: 404 });
   const raw: unknown = await request.json().catch(() => null);
   const parsed = saveFiscalProfileRequestSchema.safeParse(raw);
   if (!parsed.success) return { error: "save_failed" };
