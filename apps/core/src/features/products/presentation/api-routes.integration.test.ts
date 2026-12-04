@@ -14,7 +14,7 @@ if (!address || typeof address === "string") throw new Error("Products test serv
 const base = `http://127.0.0.1:${address.port}`;
 const origin = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 
-const fixtures: { cleanup: () => Promise<void> }[] = [];
+const fixtures: { cleanup: () => Promise<void>; companyId: string; cookie: string }[] = [];
 
 async function call(path: string, cookie: string, input?: unknown, method?: string) {
   return fetch(`${base}${path}`, { method: method ?? (input === undefined ? "GET" : "POST"), headers: { origin, cookie, ...(input === undefined ? {} : { "content-type": "application/json" }) },
@@ -40,6 +40,7 @@ async function seller() {
       await prisma.orderItem.deleteMany();
       await prisma.order.deleteMany();
       await deleteSeededProducts();
+      await prisma.productCategory.deleteMany();
       await systemPrisma.user.delete({ where: { id: userId } });
       await prisma.company.delete({ where: { id: companyId } });
     });
@@ -179,6 +180,23 @@ test("list reports active variants and no minimum price when every variant is in
   expect(response.status).toBe(200);
   const list = productListResponseSchema.parse(await response.json());
   expect(list.items).toEqual([expect.objectContaining({ id: seeded.productId, variantCount: 2, activeVariantCount: 0, minSalePrice: null, totalStock: 0 })]);
+});
+
+test("the API list response is unchanged and still parses with the shared schema when products have categories", async () => {
+  const { companyId, cookie } = await seller();
+  const seeded = await withTenantIsolation(companyId, async () => {
+    const product = await seedProduct({ name: "Con categoría", variants: [{ salePrice: 8, stock: 2 }] });
+    const category = await prisma.productCategory.create({ data: { id: randomUUID(), name: "Polos", normalizedName: "polos" } });
+    await prisma.productCategoryAssignment.create({ data: { productId: product.productId, categoryId: category.id, position: 0 } });
+    return product;
+  });
+  const response = await call("/api/products?search=Con%20categor", cookie);
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(productListResponseSchema.parse(body).items).toHaveLength(1);
+  expect(Object.keys(body.items[0]).sort()).toEqual(["activeVariantCount", "hasDifferentPrices", "hidden", "id", "minSalePrice", "name", "totalStock", "variantCount"].concat(body.items[0].sku === undefined ? [] : ["sku"]).sort());
+  expect(body.items[0].id).toBe(seeded.productId);
+  await withTenantIsolation(companyId, async () => { await prisma.productCategory.deleteMany(); });
 });
 
 test("a product of another company answers 404 like a missing one", async () => {
@@ -520,4 +538,34 @@ test("two tiers seeded for a variant appear sorted in the product detail and in 
   const catalog = await call("/api/orders/catalog?search=Polo", cookie);
   expect(catalog.status).toBe(200);
   expect(orderCatalogSchema.parse(await catalog.json())[0].variants[0].volumePrices).toEqual([{ minQuantity: 10, unitPrice: 8 }, { minQuantity: 50, unitPrice: 6 }]);
+});
+
+test("a mobile save through PUT /api/products/:id keeps the categories and its response parses with the shared schema", async () => {
+  const { cookie } = await seller();
+  const body = request({ categories: [{ name: "Polos" }, { name: "Liquidación" }] });
+  expect((await call("/api/products", cookie, body)).status).toBe(201);
+  const before = await detail(cookie, body.id);
+  const response = await put(cookie, body.id, { ...formOf(before), name: "Polo renombrado" });
+  expect(response.status).toBe(200);
+  expect(saveProductResponseSchema.parse(await response.json()).product.name).toBe("Polo renombrado");
+  const stored = await withTenantIsolation(fixtures.find((fixture) => fixture.cookie === cookie)!.companyId, async () => (await prisma.productCategoryAssignment.findMany({ where: { productId: body.id }, orderBy: { position: "asc" }, include: { category: true } })).map((row) => row.category.name));
+  expect(stored).toEqual(["Polos", "Liquidación"]);
+});
+
+test("a body with more than 50 category entries or a 201-character name is rejected as INVALID_INPUT before any read", async () => {
+  const { cookie } = await seller();
+  for (const categories of [Array.from({ length: 51 }, () => ({ name: "A" })), [{ name: "x".repeat(201) }]]) {
+    const response = await call("/api/products", cookie, request({ categories }));
+    expect(response.status).toBe(400);
+    expect(productApiErrorSchema.parse(await response.json()).code).toBe("INVALID_INPUT");
+  }
+});
+
+test("POST /api/products with eleven categories answers 422 TOO_MANY_CATEGORIES and creates nothing", async () => {
+  const { cookie } = await seller();
+  const body = request({ categories: Array.from({ length: 11 }, (_, n) => ({ name: `C${n}` })) });
+  const response = await call("/api/products", cookie, body);
+  expect(response.status).toBe(422);
+  expect(JSON.stringify(await response.json())).toContain("TOO_MANY_CATEGORIES");
+  expect((await call(`/api/products/${body.id}`, cookie)).status).toBe(404);
 });

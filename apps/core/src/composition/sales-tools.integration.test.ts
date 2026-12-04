@@ -20,8 +20,8 @@ let base: string;
 let rosa: SalesStore;
 let limited: SalesStore;
 
-const nineTools = [
-  "buscar_pedidos", "ver_pedido", "pedidos_por_cobrar", "pedidos_por_despachar_hoy", "buscar_productos", "ver_producto",
+const tenTools = [
+  "buscar_pedidos", "ver_pedido", "pedidos_por_cobrar", "pedidos_por_despachar_hoy", "buscar_productos", "ver_producto", "ver_categorias",
   "resumen_de_ventas", "lo_mas_vendido", "productos_sin_ventas",
 ];
 const october = { desde: "2026-10-01", hasta: "2026-10-31" };
@@ -91,10 +91,10 @@ afterAll(async () => {
   await Promise.all(servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))));
 });
 
-describe("the nine assistant tools through the MCP server", () => {
-  test("a connection lists nine tools and calls resumen_de_ventas, lo_mas_vendido and productos_sin_ventas on the example store", async () => {
+describe("the ten assistant tools through the MCP server", () => {
+  test("a connection lists ten tools and calls resumen_de_ventas, lo_mas_vendido and productos_sin_ventas on the example store", async () => {
     const listed = await rpc(rosa, "tools/list");
-    expect(listed.tools!.map((tool) => tool.name)).toEqual(nineTools);
+    expect(listed.tools!.map((tool) => tool.name)).toEqual(tenTools);
 
     const summary = await callTool(rosa, "resumen_de_ventas", october);
     expect(summary.isError).toBeFalsy();
@@ -119,9 +119,9 @@ describe("the nine assistant tools through the MCP server", () => {
     expect(ranking.structuredContent!.resumen).toContain("S/ 640.00 en productos");
   });
 
-  test("an existing connection keeps working and sees the nine tools without a new scope", async () => {
+  test("an existing connection keeps working and sees ten tools without a new scope", async () => {
     const listed = await rpc(rosa, "tools/list");
-    expect(listed.tools!.map((tool) => tool.name)).toEqual(nineTools);
+    expect(listed.tools!.map((tool) => tool.name)).toEqual(tenTools);
     for (const tool of listed.tools!) expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     const connection = await withTenantIsolation(rosa.companyId, async () => await prisma.assistantConnection.findFirstOrThrow());
     expect(connection.scopes).toEqual(["orders:read", "products:read"]);

@@ -32,7 +32,7 @@ async function storeAppearanceOf(companyId: CompanyId): Promise<CatalogStoreAppe
 export const catalogBrowse = {
   /** The store comes from the resolved storefront, so the request does not read it again. */
   browse: (input: BrowseCatalogInput, storefront: PublishedStorefront) => withTenantIsolation(storefront.companyId, () =>
-    browseCatalog(input, { companyId: storefront.companyId }, { readStore: async () => ok(storefront.store), listCatalogProducts: products.listForCatalog })),
+    browseCatalog(input, { companyId: storefront.companyId }, { readStore: async () => ok(storefront.store), listCatalogProducts: products.listForCatalog, listCatalogCategories: products.listCatalogCategories })),
   getProduct: (productId: ProductId | null, storefront: PublishedStorefront) => withTenantIsolation(storefront.companyId, () =>
     getCatalogProduct(productId, { companyId: storefront.companyId }, { readStore: async () => ok(storefront.store), findCatalogProduct: products.findForCatalog })),
   previewCards: (access: CatalogAccess) => withTenantIsolation(access.companyId, () =>

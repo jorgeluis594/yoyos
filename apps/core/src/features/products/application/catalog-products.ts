@@ -4,13 +4,19 @@ import type { Result } from "@shared/result";
 import type { ListImageDependencies } from "@core/src/features/products/application/list";
 import type { ProductReadError } from "@core/src/features/products/application/repository";
 import { toCatalogCard, toCatalogProduct, type CatalogCard, type CatalogProduct, type StoredCatalogCard, type StoredCatalogProduct } from "@core/src/features/products/domain/catalog-product";
+import type { CategoryId } from "@core/src/features/products/domain/category";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
 
-/** `search` is already normalized by the catalog; `currency` is the business's, other products are hidden. */
-export type CatalogCriteria = Readonly<{ currency: Currency; search: string | null; offset: number; limit: number }>;
+/** `search` is already normalized by the catalog; `currency` is the business's, other products are hidden; `categoryId` keeps the products assigned to it. */
+export type CatalogCriteria = Readonly<{ currency: Currency; search: string | null; categoryId: CategoryId | null; offset: number; limit: number }>;
+export type CatalogCategory = Readonly<{ id: CategoryId; name: string; count: number }>;
+export type CatalogCategoriesInput = Readonly<{ currency: Currency; requestedId: CategoryId | null }>;
+/** `categories` holds only those with offered products; `requested` is filled when that id exists, whatever its count. */
+export type CatalogCategories = Readonly<{ total: number; categories: readonly CatalogCategory[]; requested: CatalogCategory | null }>;
 export type CatalogPage = Readonly<{ items: readonly CatalogCard[]; hasMore: boolean }>;
 export type CatalogProductRepository = Readonly<{
   list(criteria: CatalogCriteria): Promise<Result<Readonly<{ rows: readonly StoredCatalogCard[]; hasMore: boolean }>, ProductReadError>>;
+  listCategories(input: CatalogCategoriesInput): Promise<Result<CatalogCategories, ProductReadError>>;
   find(id: ProductId, currency: Currency): Promise<Result<StoredCatalogProduct | null, ProductReadError>>;
 }>;
 export type CatalogProductDependencies = Readonly<{ repository: CatalogProductRepository; images: ListImageDependencies }>;
@@ -29,6 +35,10 @@ export async function listCatalogProducts(criteria: CatalogCriteria, deps: Catal
   if (!listed.success) return listed;
   const urls = await resolveImages(listed.data.rows.flatMap((row) => row.imageId ?? []), deps.images);
   return ok({ items: listed.data.rows.map((row) => toCatalogCard(row, row.imageId ? urls.get(row.imageId) ?? null : null)), hasMore: listed.data.hasMore });
+}
+
+export function listCatalogCategories(input: CatalogCategoriesInput, deps: CatalogProductDependencies): Promise<Result<CatalogCategories, ProductReadError>> {
+  return deps.repository.listCategories(input);
 }
 
 export async function findCatalogProduct(id: ProductId, currency: Currency, deps: CatalogProductDependencies): Promise<Result<CatalogProduct | null, ProductReadError>> {

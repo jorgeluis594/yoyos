@@ -29,6 +29,12 @@ const newVariantSchema = z.strictObject({
   volumePrices: volumePricesRequestSchema,
 });
 
+// Web only. Omitted on create = none; omitted on save = untouched; present = the whole ordered list.
+// The bounds only cap the work of a forged body: 50 entries (above 10, so repeats still reach the typed TOO_MANY_CATEGORIES issue)
+// and 200 characters per raw name (above 40, so a long name still reaches the typed TOO_LONG issue with its index).
+const categoryEntrySchema = z.union([z.strictObject({ id: uuidSchema }), z.strictObject({ name: z.string().max(200) })]);
+const categoriesRequestSchema = z.array(categoryEntrySchema).max(50).optional();
+
 export const createProductRequestSchema = z.strictObject({
   id: productIdSchema,
   name: z.string(),
@@ -38,6 +44,7 @@ export const createProductRequestSchema = z.strictObject({
   // The seller hides the product from buyers: the public catalog and message reading. The seller still sells it.
   hidden: z.boolean(),
   currency: z.enum(currencies),
+  categories: categoriesRequestSchema,
   options: z.array(optionRequestSchema),
   variants: z.array(newVariantSchema).min(1),
 }).readonly();
@@ -50,6 +57,8 @@ export const saveProductRequestSchema = z.strictObject({
   photoIds: z.array(uuidSchema).optional(),
   // Omitted = visibility untouched, so a stale form never shows a product another device hid.
   hidden: z.boolean().optional(),
+  // Omitted = categories untouched; present = the whole new ordered list (an existing id or a name to create or reuse).
+  categories: categoriesRequestSchema,
   options: z.array(optionRequestSchema),
   // `stock` only when the seller changed it: it replaces the count, so an omitted one never overwrites a sale made meanwhile.
   variants: z.array(z.strictObject({ id: uuidSchema, sku: z.string().nullable(), salePrice: z.number(), purchasePrice: z.number().nullable(), stock: z.number().optional(), volumePrices: volumePricesRequestSchema })),
@@ -188,7 +197,7 @@ export const productIssueReasonSchema = z.enum([
   "TOO_MANY_OPTIONS", "TOO_MANY_VALUES", "TOO_MANY_VARIANTS", "DUPLICATE_OPTION", "DUPLICATE_VALUE", "OPTION_WITHOUT_VALUES",
   "INVALID_COMBINATION", "DUPLICATE_COMBINATION", "VALUE_NOT_FOUND", "VALUE_IN_USE", "MISSING_VALUE_FOR_EXISTING_VARIANTS",
   "VARIANT_HAS_ORDERS", "VARIANT_HAS_STOCK", "LAST_VARIANT", "ID_CONFLICT", "OPTION_HAS_SEVERAL_VALUES", "LAST_OPTION_VARIANT_INACTIVE",
-  "TOO_MANY_PHOTOS", "DUPLICATE_PHOTO", "PHOTO_NOT_FOUND",
+  "TOO_MANY_PHOTOS", "DUPLICATE_PHOTO", "PHOTO_NOT_FOUND", "TOO_MANY_CATEGORIES", "CATEGORY_LIMIT_REACHED",
   "INVALID_MIN_QUANTITY", "DUPLICATE_MIN_QUANTITY", "NOT_BELOW_SALE_PRICE", "NOT_DECREASING", "TOO_MANY_VOLUME_PRICES", "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE",
   "UNKNOWN_FIELD", "INVALID_FORMAT", "DUPLICATE_FIELD", "INVALID_RANGE", "UNSAFE_PAGINATION",
 ]);

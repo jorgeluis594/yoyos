@@ -19,10 +19,11 @@ const product = {
 function dependencies(overrides: Partial<FindForAssistantDependencies> = {}) {
   return {
     snapshot: (read) => read(),
-    findSkuOwner: vi.fn(async () => ok({ variantId: "v-m" as VariantId, productId })),
+    findSkuOwner: vi.fn(async () => ok({ variantId: "v-m" as VariantId, productId, categories: ["Polos", "Liquidación"] })),
     readProduct: vi.fn(async () => ok(product)),
+    readCategories: vi.fn(async () => ok(["Casacas"])),
     ...overrides,
-  } as FindForAssistantDependencies & { findSkuOwner: ReturnType<typeof vi.fn>; readProduct: ReturnType<typeof vi.fn> };
+  } as FindForAssistantDependencies & { findSkuOwner: ReturnType<typeof vi.fn>; readProduct: ReturnType<typeof vi.fn>; readCategories: ReturnType<typeof vi.fn> };
 }
 
 test("opens the product of a SKU written «pol-m-az » and marks that variant as searched", async () => {
@@ -48,4 +49,29 @@ test("answers null for an unknown SKU and for an unknown product", async () => {
 test("passes a read failure through", async () => {
   const failure = { code: "STATEMENT_TIMEOUT", message: "slow" } as const;
   expect(await findForAssistant({ by: "sku", sku: "x" }, dependencies({ findSkuOwner: async () => err(failure) }))).toEqual(err(failure));
+});
+
+test("by SKU the categories come with the owner and are not read again", async () => {
+  const deps = dependencies();
+  const result = await findForAssistant({ by: "sku", sku: "pol-m-az" }, deps);
+  expect(result.success && result.data?.categories).toEqual(["Polos", "Liquidación"]);
+  expect(deps.readCategories).not.toHaveBeenCalled();
+});
+
+test("by id the categories are read once, after the product, in their order", async () => {
+  const deps = dependencies();
+  const result = await findForAssistant({ by: "id", id: productId }, deps);
+  expect(result.success && result.data?.categories).toEqual(["Casacas"]);
+  expect(deps.readCategories).toHaveBeenCalledExactlyOnceWith(productId);
+});
+
+test("an unknown product by id does not read categories", async () => {
+  const deps = dependencies({ readProduct: async () => ok(null) });
+  expect(await findForAssistant({ by: "id", id: productId }, deps)).toEqual(ok(null));
+  expect(deps.readCategories).not.toHaveBeenCalled();
+});
+
+test("passes the failure of the category read through", async () => {
+  const failure = { code: "STATEMENT_TIMEOUT", message: "slow" } as const;
+  expect(await findForAssistant({ by: "id", id: productId }, dependencies({ readCategories: async () => err(failure) }))).toEqual(err(failure));
 });

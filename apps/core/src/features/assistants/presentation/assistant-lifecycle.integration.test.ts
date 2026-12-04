@@ -11,8 +11,8 @@ import type { AssistantConnectionId } from "@core/src/features/assistants/domain
 import type { SignedAuthorizationRequest } from "@core/src/features/assistants/application/authorize-assistant";
 import { toolModules } from "@core/src/composition/assistant-tools";
 
-// The six order and product tools plus whatever the sales module registers; the nine names are pinned by the sales acceptance test.
-const expectedToolNames = [...["buscar_pedidos", "buscar_productos", "pedidos_por_cobrar", "pedidos_por_despachar_hoy", "ver_pedido", "ver_producto"],
+// The seven order and product tools plus whatever the sales module registers; the ten names are pinned by the sales acceptance test.
+const expectedToolNames = [...["buscar_pedidos", "buscar_productos", "pedidos_por_cobrar", "pedidos_por_despachar_hoy", "ver_categorias", "ver_pedido", "ver_producto"],
   ...toolModules.filter((module) => module.scopes.length === 2).flatMap((module) => module.tools.map((tool) => tool.name))].sort();
 
 const baseUrl = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";

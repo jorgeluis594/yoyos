@@ -7,8 +7,11 @@ import { getCompanyId, prisma, withinReadSnapshot } from "@core/src/shared/infra
 import { loadAttributesOfProducts, savedVariantOrder, type VariantAttributes } from "@core/src/features/products/infrastructure/variant-combinations";
 import type { CatalogProductRepository } from "@core/src/features/products/application/catalog-products";
 import type { StoredCatalogCard, StoredCatalogProduct } from "@core/src/features/products/domain/catalog-product";
+import { categoryLimits, type CategoryId } from "@core/src/features/products/domain/category";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 
+/** Counts code points like the domain parser and the database check, not UTF-16 units: a name with an emoji must still read. */
+const categoryNameSchema = z.string().min(1).refine((name) => [...name].length <= categoryLimits.nameLength);
 const variantSchema = z.object({ id: z.string().transform((value) => value as VariantId), attributes: z.record(z.string(), z.string()),
   salePrice: z.number().nonnegative(), stock: z.number().int().nonnegative() });
 const storedSchema = z.object({
@@ -16,7 +19,9 @@ const storedSchema = z.object({
   photoIds: z.array(z.string().transform((value) => value as ImageId)), currency: z.enum(currencies),
   options: z.array(z.object({ name: z.string(), values: z.array(z.string()) })),
   variants: z.tuple([variantSchema], variantSchema),
+  mainCategory: z.object({ id: z.uuid().transform((value) => value as CategoryId), name: categoryNameSchema }).nullable(),
 });
+const categoryRowSchema = z.object({ id: z.uuid().nullable(), name: categoryNameSchema.nullable(), count: z.number().int().nonnegative() });
 const cardSchema = z.object({
   id: z.string().transform((value) => value as ProductId), name: z.string(),
   imageId: z.string().transform((value) => value as ImageId).nullable(), currency: z.enum(currencies),
@@ -32,8 +37,8 @@ const include = {
 type Row = Prisma.ProductGetPayload<{ include: typeof include }>;
 type Option = Prisma.ProductOptionGetPayload<{ include: { values: true } }>;
 
-function parseRow(row: Row, attributes: VariantAttributes, options: readonly Option[]): StoredCatalogProduct | null {
-  const parsed = storedSchema.safeParse({ ...row, photoIds: row.photos.map((photo) => photo.imageId), options: options.map(({ name, values }) => ({ name, values: values.map((value) => value.name) })), variants: row.variants.map((variant) => ({ id: variant.id, attributes: attributes.get(variant.id) ?? {},
+function parseRow(row: Row, attributes: VariantAttributes, options: readonly Option[], mainCategory: unknown): StoredCatalogProduct | null {
+  const parsed = storedSchema.safeParse({ ...row, mainCategory, photoIds: row.photos.map((photo) => photo.imageId), options: options.map(({ name, values }) => ({ name, values: values.map((value) => value.name) })), variants: row.variants.map((variant) => ({ id: variant.id, attributes: attributes.get(variant.id) ?? {},
     salePrice: variant.salePrice.toNumber(), stock: variant.stock && variant.stock.quantity <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(variant.stock.quantity) : null })) });
   return parsed.success ? parsed.data : null;
 }
@@ -48,7 +53,7 @@ const invalid = (operation: string) => {
 };
 
 export const catalogProductRepository: CatalogProductRepository = {
-  async list({ currency, search, offset, limit }) {
+  async list({ currency, search, categoryId, offset, limit }) {
     const companyId = getCompanyId();
     const pattern = search === null ? null : `%${search.replace(/[\\%_]/g, "\\$&")}%`;
     let rows: CardRow[];
@@ -60,6 +65,8 @@ export const catalogProductRepository: CatalogProductRepository = {
         FROM (SELECT p.id, p.name, p.currency, p."companyId", p."createdAt" FROM "Product" p
           WHERE p."companyId" = ${companyId}::uuid AND p.status = 'active' AND NOT p.hidden AND p.currency = ${currency}
             AND EXISTS (SELECT 1 FROM "ProductVariant" v WHERE v."companyId" = p."companyId" AND v."productId" = p.id AND v.status = 'active')
+            ${categoryId === null ? Prisma.empty : Prisma.sql`AND EXISTS (SELECT 1 FROM "ProductCategoryAssignment" a
+              WHERE a."companyId" = p."companyId" AND a."productId" = p.id AND a."categoryId" = ${categoryId}::uuid)`}
             ${pattern === null ? Prisma.empty : Prisma.sql`AND unaccent(lower(p.name)) LIKE unaccent(lower(${pattern}))`}
           ORDER BY p."createdAt" DESC, p.id ASC LIMIT ${limit + 1} OFFSET ${offset}) p
         LEFT JOIN "ProductPhoto" pp ON pp."companyId" = p."companyId" AND pp."productId" = p.id AND pp.position = 0
@@ -75,24 +82,58 @@ export const catalogProductRepository: CatalogProductRepository = {
     if (cards.length !== parsed.length) return invalid("list_catalog_products");
     return ok({ rows: cards, hasMore: rows.length > limit });
   },
+  async listCategories({ currency, requestedId }) {
+    const companyId = getCompanyId();
+    let rows: { id: string | null; name: string | null; count: number }[];
+    try {
+      // One statement: the store total plus one count per category, over the same predicate the page statement filters with.
+      // The uncorrelated EXISTS is an InitPlan, so a store without categories never scans its products for the total.
+      rows = await prisma.$queryRaw<typeof rows>(Prisma.sql`WITH offered AS (
+          SELECT p.id FROM "Product" p
+          WHERE p."companyId" = ${companyId}::uuid AND p.status = 'active' AND NOT p.hidden AND p.currency = ${currency}
+            AND EXISTS (SELECT 1 FROM "ProductVariant" v WHERE v."companyId" = p."companyId" AND v."productId" = p.id AND v.status = 'active'))
+        SELECT NULL::uuid AS id, NULL::text AS name, count(*)::int AS count FROM offered
+        WHERE EXISTS (SELECT 1 FROM "ProductCategory" WHERE "companyId" = ${companyId}::uuid)
+        UNION ALL
+        SELECT c.id, c.name, count(o.id)::int AS count
+        FROM "ProductCategory" c
+        LEFT JOIN "ProductCategoryAssignment" a ON a."companyId" = c."companyId" AND a."categoryId" = c.id
+        LEFT JOIN offered o ON o.id = a."productId"
+        WHERE c."companyId" = ${companyId}::uuid
+        GROUP BY c.id, c.name
+        HAVING count(o.id) > 0 OR c.id = ${requestedId}::uuid`);
+    } catch (cause) {
+      return unavailable("list_catalog_categories", cause);
+    }
+    const parsed = rows.map((row) => categoryRowSchema.safeParse(row));
+    if (parsed.some((result) => !result.success)) return invalid("list_catalog_categories");
+    const entries = parsed.flatMap((result) => result.success ? [result.data] : []);
+    const categories = entries.flatMap(({ id, name, count }) => id && name ? [{ id: id as CategoryId, name, count }] : []);
+    return ok({ total: entries.find(({ id }) => id === null)?.count ?? 0, categories: categories.filter(({ count }) => count > 0),
+      requested: categories.find(({ id }) => id === requestedId) ?? null });
+  },
   async find(id, currency) {
     let row: Row | null;
+    let mainCategory: { id: string; name: string } | null;
     let attributes: VariantAttributes;
     let options: Option[];
     try {
-      ({ row, attributes, options } = await withinReadSnapshot(async () => {
+      ({ row, attributes, options, mainCategory } = await withinReadSnapshot(async () => {
         const row = await prisma.product.findFirst({ where: { id, currency, ...offered }, include });
-        if (!row) return { row, attributes: new Map<string, Record<string, string>>(), options: [] };
+        if (!row) return { row, attributes: new Map<string, Record<string, string>>(), options: [], mainCategory: null };
         const options = await prisma.productOption.findMany({ where: { productId: row.id }, orderBy: { position: "asc" },
           include: { values: { orderBy: { position: "asc" } } } });
+        const [main] = await prisma.$queryRaw<{ id: string; name: string }[]>(Prisma.sql`SELECT c.id, c.name FROM "ProductCategoryAssignment" a
+          JOIN "ProductCategory" c ON c."companyId" = a."companyId" AND c.id = a."categoryId"
+          WHERE a."companyId" = ${getCompanyId()}::uuid AND a."productId" = ${row.id}::uuid ORDER BY a.position LIMIT 1`);
         const bySavedOrder = await savedVariantOrder([row.id]);
-        return { row: { ...row, variants: [...row.variants].sort(bySavedOrder) }, attributes: await loadAttributesOfProducts([row.id], true), options };
+        return { row: { ...row, variants: [...row.variants].sort(bySavedOrder) }, attributes: await loadAttributesOfProducts([row.id], true), options, mainCategory: main ?? null };
       }));
     } catch (cause) {
       return unavailable("find_catalog_product", cause);
     }
     if (!row) return ok(null);
-    const parsed = parseRow(row, attributes, options);
+    const parsed = parseRow(row, attributes, options, mainCategory);
     return parsed ? ok(parsed) : invalid("find_catalog_product");
   },
 };

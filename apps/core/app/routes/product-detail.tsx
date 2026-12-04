@@ -36,6 +36,7 @@ export async function loader({ context, params, request }: LoaderFunctionArgs) {
     const detail = toProductDetailResponse(result.data);
     return {
       product: detail.product,
+      categories: result.data.categories.map(({ id, name }) => ({ id, name })),
       catalog: companyPath(new URL(request.url).pathname, company.country, "/products"),
       saved: new URL(request.url).searchParams.get("saved") === "1",
       created: new URL(request.url).searchParams.get("created") === "1",
@@ -95,7 +96,7 @@ export function shouldRevalidate({ actionResult, defaultShouldRevalidate }: { ac
 
 export default function ProductDetail() {
   const { t } = useTranslation();
-  const { product, catalog, saved, created, catalogEmptied, variantDeleted } = useLoaderData<typeof loader>();
+  const { product, categories, catalog, saved, created, catalogEmptied, variantDeleted } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof clientAction>();
   const submit = useSubmit();
   const navigation = useNavigation();
@@ -111,11 +112,11 @@ export default function ProductDetail() {
   };
   const originalNames = Object.fromEntries(product.options.flatMap((option) => [[option.id, option.name], ...option.values.map((value) => [value.id, value.name])]));
 
-  function save({ values: next, photos, draft, hidden }: ProductFormSubmission) {
-    submit(buildSaveProductBody(draft, {
+  function save({ values: next, photos, draft, hidden, categories: edited }: ProductFormSubmission) {
+    submit({ ...buildSaveProductBody(draft, {
       structureVersion: product.structureVersion, name: next.name, description: next.description === "" ? null : next.description,
       photos, visibility: visibilityToSave(product.hidden, hidden),
-    }), { method: "put", encType: "application/json", action: `${catalog}/${product.id}` });
+    }), ...edited === undefined ? {} : { categories: edited } }, { method: "put", encType: "application/json", action: `${catalog}/${product.id}` });
   }
 
   async function reload() {
@@ -134,8 +135,8 @@ export default function ProductDetail() {
     {saved && <Alert variant="success" className="mt-5"><AlertDescription className="flex flex-wrap items-center gap-x-4 gap-y-2"><span>{t("products.saved")}{catalogEmptied && <> {t("products.catalogEmptied")}</>}</span>
       {created && <Button asChild variant="outline" size="sm"><Link to={`${catalog}/new`}>{t("products.createAnother")}</Link></Button>}</AlertDescription></Alert>}
     {variantDeleted && <Alert variant="success" className="mt-5"><AlertDescription>{t("variantDetail.variantDeleted")}</AlertDescription></Alert>}
-    <ProductForm key={`${product.updatedAt}:${product.structureVersion}:${reloads}`} currency={product.currency} cancelTo={catalog} feedback={feedback} pending={pending} values={values}
-      draft={draftFromProduct(product)} hidden={product.hidden} originalNames={originalNames} variantHref={(variantId) => `${catalog}/${product.id}/variants/${variantId}`} submitLabel={t("products.saveChanges")} photos={product.photos} onSave={save} onReload={reload} />
+    <ProductForm key={`${product.updatedAt}:${product.structureVersion}:${categories.map((category) => category.id).join(",")}:${reloads}`} currency={product.currency} cancelTo={catalog} feedback={feedback} pending={pending} values={values}
+      draft={draftFromProduct(product)} hidden={product.hidden} categories={categories} categoriesHref={`${catalog}/categories?form=1`} originalNames={originalNames} variantHref={(variantId) => `${catalog}/${product.id}/variants/${variantId}`} submitLabel={t("products.saveChanges")} photos={product.photos} onSave={save} onReload={reload} />
   </PageContainer>;
 }
 

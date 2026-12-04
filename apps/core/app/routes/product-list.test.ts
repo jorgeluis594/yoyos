@@ -2,6 +2,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { afterEach, expect, test, vi } from "vitest";
 import type { LoaderFunctionArgs } from "react-router";
 import { loader } from "@core/app/routes/product-list";
+import { productCategories } from "@core/src/features/products/product-categories";
 import { productEditing } from "@core/src/features/products/product-editing";
 
 const context = { get: () => ({ company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" } }) } as unknown as LoaderFunctionArgs["context"];
@@ -9,7 +10,36 @@ const args = (url: string) => ({ request: new Request(url), context }) as Loader
 
 afterEach(() => vi.restoreAllMocks());
 
+const emptyList = { success: true as const, data: { items: [], page: 1, pageSize: 20, total: 0 } };
+const casacas = { id: "00000000-0000-4000-8000-0000000000c1", name: "Casacas", productCount: 2 };
+const categoriesOk = () => vi.spyOn(productCategories, "list").mockResolvedValue({ success: true, data: [casacas] } as never);
+
+test("filters by a known category and exposes the select options", async () => {
+  categoriesOk();
+  const list = vi.spyOn(productEditing, "list").mockResolvedValue(emptyList);
+  expect(await loader(args(`http://localhost/es-PE/products?category=${casacas.id}&search=jean`))).toMatchObject({ categoryId: casacas.id, categories: [{ id: casacas.id, name: "Casacas" }], search: "jean" });
+  expect(list).toHaveBeenCalledWith({ search: "jean", categoryId: casacas.id });
+});
+
+test("an address with an unknown category redirects to the list without the category", async () => {
+  categoriesOk();
+  const list = vi.spyOn(productEditing, "list").mockResolvedValue(emptyList);
+  const thrown = await loader(args("http://localhost/es-PE/products?category=00000000-0000-4000-8000-0000000000ff&search=jean&page=2")).catch((error) => error);
+  expect(thrown).toBeInstanceOf(Response);
+  expect(thrown.status).toBe(302);
+  expect(thrown.headers.get("Location")).toBe("/es-PE/products?search=jean&page=2");
+  expect(list).not.toHaveBeenCalled();
+});
+
+test("a failed read of the category options shows today's list load error", async () => {
+  vi.spyOn(productCategories, "list").mockResolvedValue({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE", message: "down" } } as never);
+  vi.spyOn(productEditing, "list").mockResolvedValue(emptyList);
+  vi.spyOn(log, "error").mockImplementation(() => {});
+  await expect(loader(args("http://localhost/es-PE/products"))).rejects.toMatchObject({ status: 503 });
+});
+
 test("passes URL criteria to the catalog operation", async () => {
+  categoriesOk();
   const list = vi.spyOn(productEditing, "list").mockResolvedValue({ success: true, data: { items: [], page: 2, pageSize: 20, total: 0 } });
   expect(await loader(args("http://localhost/es-PE/products?search=blue&page=2"))).toMatchObject({ search: "blue", list: { page: 2 } });
   expect(list).toHaveBeenCalledWith({ search: "blue", page: 2 });
@@ -19,6 +49,7 @@ test("passes URL criteria to the catalog operation", async () => {
 });
 
 test("keeps invalid criteria and technical failures distinct", async () => {
+  categoriesOk();
   vi.spyOn(productEditing, "list").mockResolvedValueOnce({ success: false, error: { code: "VALIDATION_ERROR", issues: [{ field: "page", reason: "INVALID_RANGE", message: "Invalid page" }], message: "Invalid criteria" } })
     .mockRejectedValueOnce(new Error("secret storage detail"));
   vi.spyOn(log, "error").mockImplementation(() => {});

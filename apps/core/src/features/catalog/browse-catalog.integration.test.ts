@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import pg from "pg";
 import { afterAll, expect, test, vi } from "vitest";
 import type { CompanyId } from "@shared/identity";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
@@ -7,6 +8,9 @@ import { catalogBrowse } from "@core/src/features/catalog/browse-composition";
 import { catalogStorefront } from "@core/src/features/catalog/composition";
 import type { PublishedStorefront } from "@core/src/features/catalog/application/resolve-storefront";
 import type { CatalogSearch } from "@core/src/features/catalog/domain/catalog";
+import type { Result } from "@shared/result";
+import type { BrowseCatalogError, BrowseCatalogResult } from "@core/src/features/catalog/application/browse-catalog";
+import { normalizeCategoryName, type CategoryId } from "@core/src/features/products/domain/category";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
 
@@ -41,11 +45,29 @@ function addProduct(companyId: string, name: string, variants: VariantSeed[], op
   });
 }
 
-const browse = async (companyId: CompanyId, search: string | null = null, page = 1) =>
-  catalogBrowse.browse({ search: search as CatalogSearch | null, page }, await storefront(companyId));
+type BrowsedPage = Extract<BrowseCatalogResult, { kind: "page" }>;
+/** The page of the store; a result that is not a page fails the test. */
+const browse = async (companyId: CompanyId, search: string | null = null, page = 1, categoryId: CategoryId | null = null) => {
+  const result = await catalogBrowse.browse({ search: search as CatalogSearch | null, page, categoryId }, await storefront(companyId));
+  if (result.success && result.data.kind !== "page") throw new Error(`Expected a page, got ${result.data.kind}`);
+  return result as Result<BrowsedPage, BrowseCatalogError>;
+};
+
+function addCategory(companyId: string, name: string) {
+  return withTenantIsolation(companyId, async () => {
+    const id = randomUUID() as CategoryId;
+    await prisma.productCategory.create({ data: { id, name, normalizedName: normalizeCategoryName(name) } });
+    return id;
+  });
+}
+/** The categories of a product in order; the first is the main one. */
+const assign = (companyId: string, productId: string, categoryIds: readonly string[]) => withTenantIsolation(companyId, async () => {
+  await prisma.productCategoryAssignment.createMany({ data: categoryIds.map((categoryId, position) => ({ productId, categoryId, position })) });
+});
 
 afterAll(async () => {
   for (const id of companies) await withTenantIsolation(id, async () => {
+    await prisma.productCategory.deleteMany();
     await deleteSeededProducts();
     await prisma.company.deleteMany({ where: { id } });
   });
@@ -243,4 +265,149 @@ test("public catalog list computes price and sold out from active variants witho
     expect.objectContaining({ id: mixed, soldOut: false, price: { kind: "from", amount: { amount: 45, currency: "PEN" } } }),
     expect.objectContaining({ id: cheapRetired, soldOut: true, price: { kind: "single", amount: { amount: 80, currency: "PEN" } } }),
   ]);
+});
+
+const idsOf = (page: Awaited<ReturnType<typeof browse>>) => (page.success ? page.data.items.map(({ id }) => id) : []);
+
+test("each category count equals the number of products its filter returns and a hidden product is not counted", async () => {
+  const companyId = await createCompany(true);
+  const polos = await addCategory(companyId, "Polos");
+  const casacas = await addCategory(companyId, "Casacas");
+  const [a, b, c] = [await addProduct(companyId, "Polo básico", [{ price: 45, stock: 3 }]), await addProduct(companyId, "Polo oversize", [{ price: 50, stock: 3 }]),
+    await addProduct(companyId, "Casaca negra", [{ price: 90, stock: 1 }])];
+  const hidden = await addProduct(companyId, "Polo oculto", [{ price: 45, stock: 3 }], { hidden: true });
+  const dollars = await addProduct(companyId, "Polo en dólares", [{ price: 10, stock: 1 }], { currency: "USD" });
+  const retired = await addProduct(companyId, "Polo retirado", [{ price: 10, stock: 1, status: "inactive" }]);
+  for (const id of [a, b, hidden, dollars, retired]) await assign(companyId, id, [polos]);
+  await assign(companyId, c, [casacas, polos]);
+
+  const page = await browse(companyId);
+  expect(page).toMatchObject({ success: true, data: { total: 3, categories: expect.arrayContaining([{ id: polos, name: "Polos", count: 3 }, { id: casacas, name: "Casacas", count: 1 }]) } });
+  for (const { id, count } of page.success ? page.data.categories : []) {
+    const filtered = await browse(companyId, null, 1, id);
+    expect(idsOf(filtered)).toHaveLength(count);
+  }
+  expect(idsOf(await browse(companyId, null, 1, polos)).sort()).toEqual([a, b, c].sort());
+  expect(idsOf(await browse(companyId, null, 1, polos))).not.toContain(hidden);
+});
+
+test("a category whose only product is hidden is not listed but its link shows the empty category", async () => {
+  const companyId = await createCompany(true);
+  const polos = await addCategory(companyId, "Polos");
+  const shown = await addCategory(companyId, "Casacas");
+  const hidden = await addProduct(companyId, "Polo oculto", [{ price: 45, stock: 3 }], { hidden: true });
+  const casaca = await addProduct(companyId, "Casaca", [{ price: 90, stock: 3 }]);
+  await assign(companyId, hidden, [polos]);
+  await assign(companyId, casaca, [shown]);
+  const page = await browse(companyId, null, 1, polos);
+  expect(page).toMatchObject({ success: true, data: { items: [], hasMore: false, categories: [{ id: shown, name: "Casacas", count: 1 }], active: { id: polos, name: "Polos", count: 0 } } });
+});
+
+test("filtering «Polos» with «casaca» returns no product outside «Polos»", async () => {
+  const companyId = await createCompany(true);
+  const polos = await addCategory(companyId, "Polos");
+  const casacas = await addCategory(companyId, "Casacas");
+  const polo = await addProduct(companyId, "Polo casaca", [{ price: 45, stock: 3 }]);
+  const casaca = await addProduct(companyId, "Casaca negra", [{ price: 90, stock: 3 }]);
+  await assign(companyId, polo, [polos]);
+  await assign(companyId, casaca, [casacas]);
+  expect(idsOf(await browse(companyId, "casaca"))).toEqual([casaca, polo]);
+  expect(idsOf(await browse(companyId, "casaca", 1, polos))).toEqual([polo]);
+  expect(idsOf(await browse(companyId, "polo", 1, casacas))).toEqual([]);
+});
+
+test("a store without assigned categories returns no categories and the same page as before", async () => {
+  const companyId = await createCompany(true);
+  await addCategory(companyId, "Polos");
+  const polo = await addProduct(companyId, "Polo básico", [{ price: 45, stock: 3 }]);
+  expect(await browse(companyId)).toMatchObject({ success: true, data: { categories: [], active: null, hasMore: false, items: [{ id: polo }] } });
+});
+
+test("a store without categories gets an empty category list and shows no row", async () => {
+  const companyId = await createCompany(true);
+  await addProduct(companyId, "Polo básico", [{ price: 45, stock: 3 }]);
+  expect(await browse(companyId)).toMatchObject({ success: true, data: { total: 0, categories: [], active: null } });
+});
+
+test("company A's «Polos» never counts or returns a product of company B's «Polos»", async () => {
+  const [a, b] = [await createCompany(true), await createCompany(true)];
+  const polosA = await addCategory(a, "Polos");
+  const polosB = await addCategory(b, "Polos");
+  const productA = await addProduct(a, "Polo de A", [{ price: 45, stock: 3 }]);
+  const productB = await addProduct(b, "Polo de B", [{ price: 45, stock: 3 }]);
+  await assign(a, productA, [polosA]);
+  await assign(b, productB, [polosB]);
+  expect(await browse(a)).toMatchObject({ data: { total: 1, categories: [{ id: polosA, count: 1 }] } });
+  expect(idsOf(await browse(a, null, 1, polosA))).toEqual([productA]);
+  // B's category id is unknown inside A's store.
+  const foreign = await catalogBrowse.browse({ search: null, page: 1, categoryId: polosB }, await storefront(a));
+  expect(foreign).toEqual({ success: true, data: { kind: "unknown_category" } });
+});
+
+test("a deleted category answers unknown_category", async () => {
+  const companyId = await createCompany(true);
+  const polos = await addCategory(companyId, "Polos");
+  await addProduct(companyId, "Polo básico", [{ price: 45, stock: 3 }]);
+  await withTenantIsolation(companyId, async () => await prisma.productCategory.delete({ where: { companyId_id: { companyId, id: polos } } }));
+  expect(await catalogBrowse.browse({ search: null, page: 1, categoryId: polos }, await storefront(companyId))).toEqual({ success: true, data: { kind: "unknown_category" } });
+});
+
+test("a link copied before a rename filters the same products and shows the new name", async () => {
+  const companyId = await createCompany(true);
+  const polos = await addCategory(companyId, "Polos");
+  const polo = await addProduct(companyId, "Polo básico", [{ price: 45, stock: 3 }]);
+  await assign(companyId, polo, [polos]);
+  await withTenantIsolation(companyId, async () => await prisma.productCategory.update({ where: { companyId_id: { companyId, id: polos } }, data: { name: "Camisetas", normalizedName: "camisetas" } }));
+  expect(await browse(companyId, null, 1, polos)).toMatchObject({ success: true, data: { items: [{ id: polo }], active: { id: polos, name: "Camisetas", count: 1 } } });
+});
+
+test("the product page shows the first assigned category and the next one after the first is deleted", async () => {
+  const companyId = await createCompany(true);
+  const polos = await addCategory(companyId, "Polos");
+  const liquidacion = await addCategory(companyId, "Liquidación");
+  const polo = await addProduct(companyId, "Polo básico", [{ price: 45, stock: 3 }]);
+  const bare = await addProduct(companyId, "Sin categoría", [{ price: 45, stock: 3 }]);
+  await assign(companyId, polo, [polos, liquidacion]);
+  const mainOf = async (id: string) => {
+    const detail = await catalogBrowse.getProduct(id as ProductId, await storefront(companyId));
+    return detail.success && detail.data.kind === "found" ? detail.data.product.mainCategory : "missing";
+  };
+  expect(await mainOf(polo)).toEqual({ id: polos, name: "Polos" });
+  expect(await mainOf(bare)).toBeNull();
+  await withTenantIsolation(companyId, async () => await prisma.productCategory.delete({ where: { companyId_id: { companyId, id: polos } } }));
+  expect(await mainOf(polo)).toEqual({ id: liquidacion, name: "Liquidación" });
+});
+
+test("the catalog index runs one statement more than before with a category filter", async () => {
+  const companyId = await createCompany(true);
+  const polos = await addCategory(companyId, "Polos");
+  const polo = await addProduct(companyId, "Polo básico", [{ price: 45, stock: 3 }]);
+  await assign(companyId, polo, [polos]);
+  const target = await storefront(companyId);
+  const sent: string[] = [];
+  const original = pg.Client.prototype.query;
+  const spy = vi.spyOn(pg.Client.prototype, "query").mockImplementation(function (this: unknown, ...args: unknown[]) {
+    const first = args[0];
+    const text = typeof first === "string" ? first : (first as { text?: string } | undefined)?.text;
+    if (text) sent.push(text);
+    return (original as unknown as (...rest: unknown[]) => unknown).apply(this, args);
+  } as never);
+  try {
+    await catalogBrowse.browse({ search: null, page: 1, categoryId: polos }, target);
+  } finally { spy.mockRestore(); }
+  // The page statement (with the filter inside it) and the counts statement; nothing else reads products.
+  expect(sent.filter((text) => /"Product"/.test(text))).toHaveLength(2);
+  expect(sent.filter((text) => /"ProductCategory"/.test(text))).toHaveLength(1);
+});
+
+test("a 40-character category name with an emoji lists in the row and shows in the breadcrumb", async () => {
+  const companyId = await createCompany(true);
+  const name = `${"a".repeat(39)}🌞`;
+  expect([...name]).toHaveLength(40);
+  const sunny = await addCategory(companyId, name);
+  const polo = await addProduct(companyId, "Polo básico", [{ price: 45, stock: 3 }]);
+  await assign(companyId, polo, [sunny]);
+  expect(await browse(companyId)).toMatchObject({ success: true, data: { categories: [{ id: sunny, name, count: 1 }] } });
+  const detail = await catalogBrowse.getProduct(polo, await storefront(companyId));
+  expect(detail).toMatchObject({ success: true, data: { kind: "found", product: { mainCategory: { id: sunny, name } } } });
 });

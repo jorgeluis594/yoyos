@@ -52,7 +52,7 @@ test("a product created with two photos is indexed by the worker for both photos
     if (!loaded.success || !loaded.data) throw new Error("product not found");
     const product = loaded.data;
     // The detail read resolves image URLs, which needs storage; the reload only has to answer.
-    const deps = { ...productSaveDependencies(companyId, productId), reload: async () => ok({ product, orderedVariantIds: new Set<VariantId>(), photos: [] }) };
+    const deps = { ...productSaveDependencies(companyId, productId), reload: async () => ok({ product, orderedVariantIds: new Set<VariantId>(), categories: [], photos: [] }) };
     return await saveProduct({ productId, structureVersion: product.structureVersion, name: product.name, description: product.description ?? null, photoIds: [...product.photoIds],
       options: [], variants: product.variants.map((variant) => ({ id: variant.id, sku: variant.sku ?? null, salePrice: variant.salePrice.amount, purchasePrice: variant.purchasePrice?.amount ?? null })),
       newVariants: [], deletedVariantIds: [], ...change }, { companyId: companyId as CompanyId }, deps);

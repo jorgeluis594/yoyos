@@ -20,6 +20,8 @@ const rosa: Store = { companyId: randomUUID(), userId: `rosa-${suffix}`, connect
 const luis: Store = { companyId: randomUUID(), userId: `luis-${suffix}`, connectionId: randomUUID(), subdomain: `luis${suffix.slice(0, 8)}` };
 
 const mara: Store = { companyId: randomUUID(), userId: `mara-${suffix}`, connectionId: randomUUID(), subdomain: `mara${suffix.slice(0, 8)}` };
+const sara: Store = { companyId: randomUUID(), userId: `sara-${suffix}`, connectionId: randomUUID(), subdomain: `sara${suffix.slice(0, 8)}` };
+const tara: Store = { companyId: randomUUID(), userId: `tara-${suffix}`, connectionId: randomUUID(), subdomain: `tara${suffix.slice(0, 8)}` };
 
 const servers: Server[] = [];
 let base: string;
@@ -41,8 +43,8 @@ async function mint(subject: string) {
 }
 
 type Line = { combinacion: string; sku: string; buscada_por_sku?: boolean };
-type Item = { id: string; nombre: string; en_catalogo: string; enlace: string; enlace_cliente?: string; variantes_coincidentes?: Line[] };
-type Output = { catalogo: string; total: number; mensaje?: string; productos: Item[]; id?: string; variantes: Line[] };
+type Item = { id: string; nombre: string; categorias?: string; en_catalogo: string; enlace: string; enlace_cliente?: string; variantes_coincidentes?: Line[] };
+type Output = { catalogo: string; total: number; mensaje?: string; productos: Item[]; id?: string; variantes: Line[]; categorias?: string | string[] };
 type ToolResult = { isError?: boolean; structuredContent?: Output; content: { text: string }[] };
 async function call(store: Store, name: string, args: unknown = {}): Promise<ToolResult> {
   const response = await fetch(`${base}/mcp`, {
@@ -71,8 +73,29 @@ const seed = (store: Store, product: SeedProduct) => withTenantIsolation(store.c
 const variant = (talla: string, color: string, salePrice: number, stock: number, sku: string, purchasePrice?: number) =>
   ({ attributes: { Talla: talla, Color: color }, salePrice, stock, sku, purchasePrice: purchasePrice ?? null });
 
+/** Creates the categories of a store and assigns each product its categories in the order given. */
+async function seedCategories(store: Store, names: readonly string[], assignments: Readonly<Record<string, readonly string[]>> = {}) {
+  return withTenantIsolation(store.companyId, async () => {
+    const ids = new Map<string, string>();
+    for (const name of names) {
+      const id = randomUUID();
+      ids.set(name, id);
+      await prisma.productCategory.create({ data: { id, name, normalizedName: name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase() } });
+    }
+    for (const [productId, categories] of Object.entries(assignments)) {
+      await prisma.productCategoryAssignment.createMany({ data: categories.map((name, position) => ({ productId, categoryId: ids.get(name)!, position })) });
+    }
+    return ids;
+  });
+}
+
 let poloId: string;
+let casacaId: string;
 let luisProductId: string;
+let luisCategories: Map<string, string>;
+const assignLuis = () => withTenantIsolation(luis.companyId, async () => await prisma.productCategoryAssignment.createMany({
+  data: [{ productId: luisProductId, categoryId: luisCategories.get("Exclusiva Luis")!, position: 0 }, { productId: luisProductId, categoryId: luisCategories.get("Polos")!, position: 1 }],
+}));
 
 beforeAll(async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
@@ -80,17 +103,21 @@ beforeAll(async () => {
   await createStore(rosa, "Tienda Rosa", { published: true, linked: true });
   await createStore(luis, "Tienda Luis", { published: false, linked: true });
   await createStore(mara, "Tienda Mara", { published: false, linked: false });
+  await createStore(sara, "Tienda Sara", { published: false, linked: false });
   poloId = (await seed(rosa, { name: "Polo básico", createdAt: new Date("2026-10-01"), variants: [variant("M", "Azul", 39.9, 2, "POL-M-AZ", 20), variant("L", "Rojo", 45, 10, "POL-L-RJ")] })).productId;
-  await seed(rosa, { name: "Casaca", createdAt: new Date("2026-10-02"), variants: [variant("M", "Azul", 120, 0, "CAS-M-AZ")] });
+  casacaId = (await seed(rosa, { name: "Casaca", createdAt: new Date("2026-10-02"), variants: [variant("M", "Azul", 120, 0, "CAS-M-AZ")] })).productId;
   luisProductId = (await seed(luis, { name: "Polo de Luis", variants: [variant("M", "Azul", 10, 5, "LUIS-1")] })).productId;
+  await seedCategories(rosa, ["Polos", "Liquidación", "Casacas", "Gorras"], { [poloId]: ["Polos", "Liquidación"], [casacaId]: ["Casacas"] });
+  luisCategories = await seedCategories(luis, ["Polos", "Exclusiva Luis"], { [luisProductId]: ["Exclusiva Luis", "Polos"] });
 });
 
 afterEach(() => vi.restoreAllMocks());
 
 afterAll(async () => {
-  for (const store of [rosa, luis, mara]) {
+  for (const store of [rosa, luis, mara, sara, tara]) {
     await withTenantIsolation(store.companyId, async () => {
       await deleteSeededProducts();
+      await prisma.productCategory.deleteMany();
       await prisma.assistantConnection.deleteMany();
     });
     await systemPrisma.user.deleteMany({ where: { id: store.userId } });
@@ -141,6 +168,7 @@ describe("product tools through the MCP server", () => {
       // The other tests expect Luis to own only «Polo de Luis».
       await withTenantIsolation(luis.companyId, () => deleteSeededProducts());
       luisProductId = (await seed(luis, { name: "Polo de Luis", variants: [variant("M", "Azul", 10, 5, "LUIS-1")] })).productId;
+      await assignLuis();
     }
   });
 
@@ -210,5 +238,65 @@ describe("product tools through the MCP server", () => {
       expect((await call(store, "ver_producto", { sku: store === rosa ? "pol-m-az" : "luis-1" })).isError).toBeFalsy();
     }
     expect(await Promise.all(stores.map(snapshot))).toEqual(before);
+  });
+
+  test("«polos» filters the products of the category «Polos» combined with stock filters", async () => {
+    const all = (await call(rosa, "buscar_productos", { categoria: "polos" })).structuredContent!;
+    expect(all.productos.map((item) => item.nombre)).toEqual(["Polo básico"]);
+    expect(all.productos[0]!.categorias).toBe("Categorías: Polos, Liquidación");
+    const stocked = (await call(rosa, "buscar_productos", { categoria: " POLOS ", stock: "con stock" })).structuredContent!;
+    expect(stocked.productos.map((item) => item.nombre)).toEqual(["Polo básico"]);
+    const soldOut = (await call(rosa, "buscar_productos", { categoria: "Casacas", stock: "agotado" })).structuredContent!;
+    expect(soldOut.productos.map((item) => item.nombre)).toEqual(["Casaca"]);
+    const none = (await call(rosa, "buscar_productos", { categoria: "polos", stock: "agotado" })).structuredContent!;
+    expect(none).toMatchObject({ total: 0, productos: [] });
+    expect(none.mensaje).toBe("No hay productos con esos filtros: categoría Polos, agotado.");
+  });
+
+  test("an unknown categoria answers the store's categories A–Z, or that there are none", async () => {
+    const unknown = await call(rosa, "buscar_productos", { categoria: "poleras" });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.content[0]!.text).toBe('Tu tienda no tiene la categoría "Poleras". Categorías de tu tienda: Casacas, Gorras, Liquidación, Polos.');
+    const without = await call(sara, "buscar_productos", { categoria: "polos" });
+    expect(without.isError).toBe(true);
+    expect(without.content[0]!.text).toBe("Tu tienda todavía no tiene categorías. Busca con texto.");
+  });
+
+  test("ver_producto lists the categories with the main one first, by identifier and by SKU", async () => {
+    expect((await call(rosa, "ver_producto", { producto: poloId })).structuredContent).toMatchObject({ categorias: "Categorías: Polos, Liquidación" });
+    expect((await call(rosa, "ver_producto", { sku: "pol-l-rj" })).structuredContent).toMatchObject({ categorias: "Categorías: Polos, Liquidación" });
+    expect((await call(luis, "ver_producto", { producto: luisProductId })).structuredContent).toMatchObject({ categorias: "Categorías: Exclusiva Luis, Polos" });
+    expect((await call(rosa, "ver_producto", { producto: casacaId })).structuredContent).toMatchObject({ categorias: "Categorías: Casacas" });
+  });
+
+  test("ver_categorias lists each category A–Z with all products and those in the catalog", async () => {
+    const listed = (await call(rosa, "ver_categorias")).structuredContent!;
+    expect(listed.categorias).toEqual([
+      "Casacas: 1 producto, 1 en el catálogo", "Gorras: 0 productos, 0 en el catálogo", "Liquidación: 1 producto, 1 en el catálogo", "Polos: 1 producto, 1 en el catálogo",
+    ]);
+    expect(listed.catalogo).toMatch(/^Tu catálogo está publicado en /);
+    const empty = (await call(sara, "ver_categorias")).structuredContent!;
+    expect(empty).toMatchObject({ mensaje: "Tu tienda todavía no tiene categorías.", categorias: [] });
+  });
+
+  test("ver_categorias answers «Polos: 14 productos, 12 en el catálogo» with two products hidden", async () => {
+    await createStore(tara, "Tienda Tara", { published: true, linked: true });
+    const ids: string[] = [];
+    for (let index = 0; index < 14; index++) ids.push((await seed(tara, { name: `Polo ${index}`, hidden: index >= 12, variants: [variant("M", "Azul", 10, 5, `TARA-${index}`)] })).productId);
+    await seedCategories(tara, ["Polos"], Object.fromEntries(ids.map((id) => [id, ["Polos"]])));
+    expect((await call(tara, "ver_categorias")).structuredContent!.categorias).toEqual(["Polos: 14 productos, 12 en el catálogo"]);
+  });
+
+  test("company A's assistant never sees company B's categories or their products", async () => {
+    const text = JSON.stringify([
+      await call(rosa, "ver_categorias"), await call(rosa, "buscar_productos", { categoria: "polos" }), await call(rosa, "buscar_productos", { categoria: "Exclusiva Luis" }),
+      await call(rosa, "ver_producto", { producto: luisProductId }),
+    ]);
+    for (const foreign of ["Exclusiva Luis", "Polo de Luis", "LUIS-1"]) {
+      if (foreign === "Exclusiva Luis") expect(text.match(/Exclusiva Luis/g)).toHaveLength(1);   // only the agent's own words echoed in the unknown-category refusal
+      else expect(text).not.toContain(foreign);
+    }
+    const luisOwn = (await call(luis, "buscar_productos", { categoria: "polos" })).structuredContent!;
+    expect(luisOwn.productos.map((item) => item.nombre)).toEqual(["Polo de Luis"]);
   });
 });
