@@ -600,3 +600,244 @@ test("two concurrent recovery runs over the same due order deduct it once", asyn
   expect(await s.deducted(id)).toBe(true);
   expect(await s.stock()).toBe(3);
 });
+
+/** Confirmed payment inserted directly, so the order is due but nothing deducted it: the state the recovery job exists for. */
+async function dueOrder(s: Shop, lines: [number, number][], createdAt: Date) {
+  const id = await s.create(lines, createdAt);
+  const total = lines.reduce((sum, [, quantity]) => sum + quantity * 10, 0);
+  await s.run(async () => {
+    await prisma.payment.create({ data: { id: randomUUID(), orderId: id, status: "confirmed", currency: "PEN", amount: total, method: "digital_wallet",
+      deductStockIfPartial: false, data: { confirmedAt: new Date().toISOString(), confirmedBy: { kind: "legacy" }, evidence: { kind: "manual" } } } });
+  });
+  return id;
+}
+
+type LoggedEntry = { level: string; event: string; fields: Record<string, unknown> };
+/** The real recovery wiring limited to the given companies, with its logs captured and its own quarantine. */
+function recoveryFor(companyIds: readonly string[], overrides: Partial<typeof recoveryDependencies> = {}) {
+  const logged: LoggedEntry[] = [];
+  const quarantined = new Map<string, number>();
+  const dependencies: typeof recoveryDependencies = { ...recoveryDependencies,
+    listCompaniesWithOverdueStockDeductions: async () => ok(companyIds as never), passOffsetsMs: [0], passSequence: () => 0,
+    quarantine: { list: (now) => { for (const [id, until] of quarantined) if (until <= now.getTime()) quarantined.delete(id); return [...quarantined.keys()] as never; },
+      add: (id, now) => { const fresh = (quarantined.get(id) ?? 0) <= now.getTime(); quarantined.set(id, now.getTime() + 600_000); return fresh; } },
+    log: (level, event, fields) => { logged.push({ level, event, fields: { ...fields } }); }, ...overrides };
+  const run = () => recoverDueStockDeductions(new AbortController().signal, dependencies);
+  const eventsOf = (event: string) => logged.filter((entry) => entry.event === event);
+  return { dependencies, logged, run, eventsOf };
+}
+
+test("a recovery pass deducts the overdue orders of the company oldest first, leaves one that does not fit, and logs each recovery and the pass", async () => {
+  const s = await shop([5]);
+  const older = await dueOrder(s, [[0, 2]], new Date("2026-10-01"));
+  const newer = await dueOrder(s, [[0, 2]], new Date("2026-10-02"));
+  const tooBig = await dueOrder(s, [[0, 6]], new Date("2026-10-03"));
+  const recovery = recoveryFor([s.companyId]);
+  const result = await recovery.run();
+  expect(result).toMatchObject({ success: true, data: [{ pass: 1, companies: 1, candidates: 2, deducted: 2, short: 0, notDue: 0, skippedLocked: 0, failed: 0, quarantined: 0, failedCompanies: 0, budgetExhausted: false }] });
+  expect(await s.deducted(older)).toBe(true);
+  expect(await s.deducted(newer)).toBe(true);
+  expect(await s.deducted(tooBig)).toBe(false);
+  expect(await s.stock()).toBe(1);
+  expect(recovery.eventsOf("stock_deduction_recovered")).toEqual([
+    { level: "warn", event: "stock_deduction_recovered", fields: { companyId: s.companyId, orderId: older } },
+    { level: "warn", event: "stock_deduction_recovered", fields: { companyId: s.companyId, orderId: newer } },
+  ]);
+  const completed = recovery.eventsOf("stock_deduction_recovery_pass_completed");
+  expect(completed).toHaveLength(1);
+  expect(completed[0]).toMatchObject({ level: "info", fields: { pass: 1, deducted: 2, budgetExhausted: false } });
+  const again = await recovery.run();
+  expect(again).toMatchObject({ success: true, data: [{ candidates: 0, deducted: 0 }] });
+});
+
+test("a recovery pass skips an order whose stock row another transaction holds and deducts it in the next pass", async () => {
+  const s = await shop([5]);
+  const id = await dueOrder(s, [[0, 2]], new Date("2026-10-01"));
+  const recovery = recoveryFor([s.companyId]);
+  const hold = await holdStockRow(s, 1500);
+  const during = await recovery.run();
+  await hold.released;
+  expect(during).toMatchObject({ success: true, data: [{ candidates: 1, deducted: 0, skippedLocked: 1, failed: 0 }] });
+  expect(await s.deducted(id)).toBe(false);
+  expect(recovery.eventsOf("stock_deduction_recovered")).toHaveLength(0);
+  const after = await recovery.run();
+  expect(after).toMatchObject({ success: true, data: [{ candidates: 1, deducted: 1, skippedLocked: 0 }] });
+  expect(await s.deducted(id)).toBe(true);
+});
+
+test("an order with invalid stored data fails once, is quarantined and reported once, and the next pass leaves it out", async () => {
+  const s = await shop([5]);
+  const broken = await dueOrder(s, [[0, 1]], new Date("2026-10-01"));
+  const fine = await dueOrder(s, [[0, 1]], new Date("2026-10-02"));
+  await s.run(async () => await prisma.payment.updateMany({ where: { orderId: broken }, data: { currency: "USD" } }));
+  const recovery = recoveryFor([s.companyId], { passOffsetsMs: [0, 0] });
+  const result = await recovery.run();
+  expect(result).toMatchObject({ success: true, data: [{ pass: 1, candidates: 2, deducted: 1, failed: 1, quarantined: 1 }, { pass: 2, candidates: 0, deducted: 0, failed: 0, quarantined: 0 }] });
+  expect(await s.deducted(fine)).toBe(true);
+  expect(await s.deducted(broken)).toBe(false);
+  expect(recovery.eventsOf("stock_deduction_failed")).toEqual([
+    { level: "error", event: "stock_deduction_failed", fields: { companyId: s.companyId, orderId: broken, trigger: "order_stock_deduction_overdue", stage: "load_order", errorCode: "INVALID_STORED_DATA" } },
+  ]);
+  expect(await s.stock()).toBe(4);
+});
+
+test("a pass with a budget of two orders deducts two, marks the pass as exhausted with a warning, and the next pass takes the rest", async () => {
+  const s = await shop([10]);
+  const ids = [await dueOrder(s, [[0, 1]], new Date("2026-10-01")), await dueOrder(s, [[0, 1]], new Date("2026-10-02")), await dueOrder(s, [[0, 1]], new Date("2026-10-03"))];
+  const recovery = recoveryFor([s.companyId], { passBudget: { maxOrders: 2, maxMs: 10_000 } });
+  const first = await recovery.run();
+  expect(first).toMatchObject({ success: true, data: [{ candidates: 2, deducted: 2, budgetExhausted: true }] });
+  expect(await Promise.all(ids.map((id) => s.deducted(id)))).toEqual([true, true, false]);
+  expect(recovery.eventsOf("stock_deduction_recovery_pass_completed")[0]!.level).toBe("warn");
+  const second = await recovery.run();
+  expect(second).toMatchObject({ success: true, data: [{ candidates: 1, deducted: 1, budgetExhausted: false }] });
+  expect(recovery.eventsOf("stock_deduction_recovery_pass_completed")[1]!.level).toBe("info");
+  expect(await s.deducted(ids[2]!)).toBe(true);
+});
+
+test("a pass that is out of time before it starts serves nothing and says so", async () => {
+  const s = await shop([5]);
+  const id = await dueOrder(s, [[0, 1]], new Date("2026-10-01"));
+  let tick = 0;
+  const recovery = recoveryFor([s.companyId], { passBudget: { maxOrders: 200, maxMs: 1 }, clock: () => new Date(1_000_000 + tick++) });
+  const result = await recovery.run();
+  expect(result).toMatchObject({ success: true, data: [{ candidates: 0, deducted: 0, budgetExhausted: true }] });
+  expect(await s.deducted(id)).toBe(false);
+  expect(recovery.eventsOf("stock_deduction_recovery_pass_completed")[0]!.level).toBe("warn");
+});
+
+test("the company that goes first rotates with the pass, so a one-order budget serves each company in turn", async () => {
+  const first = await shop([5]);
+  const second = await shop([5]);
+  const a = await dueOrder(first, [[0, 1]], new Date("2026-10-01"));
+  const b = await dueOrder(second, [[0, 1]], new Date("2026-10-01"));
+  const budget = { maxOrders: 1, maxMs: 10_000 };
+  const passZero = recoveryFor([first.companyId, second.companyId], { passBudget: budget, passSequence: () => 0 });
+  expect(await passZero.run()).toMatchObject({ success: true, data: [{ companies: 2, candidates: 1, deducted: 1, budgetExhausted: true }] });
+  expect([await first.deducted(a), await second.deducted(b)]).toEqual([true, false]);
+  const passOne = recoveryFor([first.companyId, second.companyId], { passBudget: budget, passSequence: () => 1 });
+  expect(await passOne.run()).toMatchObject({ success: true, data: [{ candidates: 1, deducted: 1 }] });
+  expect([await first.deducted(a), await second.deducted(b)]).toEqual([true, true]);
+});
+
+test("budget a company does not use goes to the company that had more, and a quiet company costs nothing", async () => {
+  const busy = await shop([20]);
+  const quiet = await shop([20]);
+  const ids: OrderId[] = [];
+  for (let index = 0; index < 5; index += 1) ids.push(await dueOrder(busy, [[0, 1]], new Date(`2026-10-0${index + 1}`)));
+  const only = await dueOrder(quiet, [[0, 1]], new Date("2026-10-01"));
+  const recovery = recoveryFor([busy.companyId, quiet.companyId], { passBudget: { maxOrders: 6, maxMs: 10_000 } });
+  // Each company's share is 3: the quiet one uses 1 and the busy one takes the other 2 from the leftover.
+  expect(await recovery.run()).toMatchObject({ success: true, data: [{ companies: 2, candidates: 6, deducted: 6, budgetExhausted: false }] });
+  expect(await Promise.all([...ids.map((id) => busy.deducted(id)), quiet.deducted(only)])).toEqual([true, true, true, true, true, true]);
+});
+
+/** A clock and a wait that moves it, so the pass schedule is observable without sleeping. */
+function manualTime() {
+  let now = Date.parse("2026-10-01T00:00:00Z");
+  const waits: number[] = [];
+  return { clock: () => new Date(now), advance: (ms: number) => { now += ms; }, waits,
+    wait: async (ms: number) => { waits.push(ms); now += ms; return "elapsed" as const; } };
+}
+const noCompanies = () => async () => ok([] as never);
+
+test("the passes run at their offsets and a pass that would start after the last start time is skipped", async () => {
+  const time = manualTime();
+  const recovery = recoveryFor([], { listCompaniesWithOverdueStockDeductions: noCompanies(), passOffsetsMs: [0, 20_000, 45_000, 45_001, 60_000], lastPassStartMs: 45_000, clock: time.clock, wait: time.wait });
+  const result = await recovery.run();
+  expect(result).toMatchObject({ success: true, data: [{ pass: 1 }, { pass: 2 }, { pass: 3 }] });
+  expect(time.waits).toEqual([20_000, 25_000, 1, 14_999]);
+});
+
+test("a wait that is aborted ends the run with the passes done so far, and an aborted signal runs none", async () => {
+  const time = manualTime();
+  const aborting = recoveryFor([], { listCompaniesWithOverdueStockDeductions: noCompanies(), passOffsetsMs: [0, 20_000, 40_000], clock: time.clock, wait: async () => "aborted" });
+  expect(await aborting.run()).toMatchObject({ success: true, data: [{ pass: 1 }] });
+  const controller = new AbortController();
+  controller.abort();
+  const none = recoveryFor([], { listCompaniesWithOverdueStockDeductions: noCompanies(), passOffsetsMs: [0, 0], clock: time.clock });
+  expect(await recoverDueStockDeductions(controller.signal, none.dependencies)).toEqual({ success: true, data: [] });
+  expect(none.logged).toEqual([]);
+});
+
+test("a failed company listing fails the run when no pass worked and is only logged when another pass did", async () => {
+  const time = manualTime();
+  const failing = { code: "PERSISTENCE_UNAVAILABLE" as const, message: "boom" };
+  const allFail = recoveryFor([], { listCompaniesWithOverdueStockDeductions: async () => err(failing), passOffsetsMs: [0, 0], clock: time.clock });
+  expect(await allFail.run()).toEqual({ success: false, error: failing });
+  expect(allFail.eventsOf("stock_deduction_recovery_failed")).toEqual([
+    { level: "error", event: "stock_deduction_recovery_failed", fields: { stage: "list_companies", errorCode: "PERSISTENCE_UNAVAILABLE" } },
+    { level: "error", event: "stock_deduction_recovery_failed", fields: { stage: "list_companies", errorCode: "PERSISTENCE_UNAVAILABLE" } },
+  ]);
+  let calls = 0;
+  const flaky = recoveryFor([], { listCompaniesWithOverdueStockDeductions: async () => (calls++ === 0 ? err(failing) : ok([] as never)), passOffsetsMs: [0, 0], clock: time.clock });
+  expect(await flaky.run()).toMatchObject({ success: true, data: [{ pass: 2 }] });
+  expect(flaky.eventsOf("stock_deduction_recovery_failed")).toHaveLength(1);
+});
+
+test("a failed order listing of one company is counted and logged with the company while the pass completes", async () => {
+  const time = manualTime();
+  const companyId = randomUUID();
+  const recovery = recoveryFor([companyId], { clock: time.clock, listOverdueOrderIds: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "boom" }) });
+  expect(await recovery.run()).toMatchObject({ success: true, data: [{ companies: 1, candidates: 0, failedCompanies: 1 }] });
+  expect(recovery.eventsOf("stock_deduction_recovery_failed")).toEqual([
+    { level: "error", event: "stock_deduction_recovery_failed", fields: { stage: "list_orders", errorCode: "PERSISTENCE_UNAVAILABLE", companyId } },
+  ]);
+});
+
+test("each outcome of an order is counted apart, a database failure is retried and only a data fault is quarantined", async () => {
+  const time = manualTime();
+  const companyId = randomUUID();
+  const orderIds = Array.from({ length: 7 }, () => randomUUID() as OrderId);
+  const outcomes = [ok({ kind: "short", shortItems: [] }), ok({ kind: "not_due" }), ok({ kind: "skipped_locked" }), err({ code: "PERSISTENCE_UNAVAILABLE", message: "x" }),
+    ok({ kind: "failed", stage: "deduct_stock", errorCode: "STATEMENT_TIMEOUT" }), ok({ kind: "failed", stage: "save_deduction", errorCode: "UNEXPECTED_ROW_COUNT" }), ok({ kind: "deducted", stock: new Map(), deductedAt: new Date() })];
+  const recovery = recoveryFor([companyId], { clock: time.clock, listOverdueOrderIds: async () => ok(orderIds),
+    publishOverdueInOwnTransaction: async (_company, orderId) => outcomes[orderIds.indexOf(orderId)] as never });
+  const result = await recovery.run();
+  expect(result).toMatchObject({ success: true, data: [{ candidates: 7, short: 1, notDue: 1, skippedLocked: 1, failed: 3, quarantined: 1, deducted: 1 }] });
+  expect(recovery.eventsOf("stock_deduction_recovery_failed")).toEqual([{ level: "error", event: "stock_deduction_recovery_failed", fields: { stage: "publish", errorCode: "PERSISTENCE_UNAVAILABLE", companyId } }]);
+  expect(recovery.eventsOf("stock_deduction_failed")).toEqual([
+    { level: "error", event: "stock_deduction_failed", fields: { companyId, orderId: orderIds[5], trigger: "order_stock_deduction_overdue", stage: "save_deduction", errorCode: "UNEXPECTED_ROW_COUNT" } },
+  ]);
+  expect(recovery.eventsOf("stock_deduction_recovered")).toEqual([{ level: "warn", event: "stock_deduction_recovered", fields: { companyId, orderId: orderIds[6] } }]);
+});
+
+test("the pass is logged as a warning only above 3000 ms or when listing the companies took more than 1000 ms", async () => {
+  const levelFor = async (listing: number, rest: number) => {
+    const time = manualTime();
+    const companyId = randomUUID();
+    const recovery = recoveryFor([companyId], { clock: time.clock,
+      listCompaniesWithOverdueStockDeductions: async () => { time.advance(listing); return ok([companyId] as never); },
+      listOverdueOrderIds: async () => { time.advance(rest); return ok([]); } });
+    await recovery.run();
+    return recovery.eventsOf("stock_deduction_recovery_pass_completed")[0]!.level;
+  };
+  expect(await levelFor(1000, 0)).toBe("info");
+  expect(await levelFor(1001, 0)).toBe("warn");
+  expect(await levelFor(0, 3000)).toBe("info");
+  expect(await levelFor(0, 3001)).toBe("warn");
+  expect(await levelFor(500, 2500)).toBe("info");
+});
+
+test("a restock that reaches an order whose other variant row is held by another transaction counts it as skipped and serves it on the next restock", async () => {
+  const s = await shop([0, 5]);
+  const id = await s.create([[0, 1], [1, 1]]);
+  await s.pay(id, 20);
+  expect(await s.deducted(id)).toBe(false);
+  let locked!: () => void;
+  const ready = new Promise<void>((resolve) => { locked = resolve; });
+  const holder = s.run(() => withinTransaction(async () => {
+    await lockVariantStock([s.variants[1]!], "wait");
+    locked();
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    return ok(null);
+  }));
+  await ready;
+  const during = await s.restock(0, 1);
+  expect(during).toMatchObject({ success: true, data: { candidates: 1, deducted: 0, skippedLocked: 1, skippedInvalid: 0 } });
+  await holder;
+  expect(await s.deducted(id)).toBe(false);
+  expect(await s.restock(0, 1)).toMatchObject({ success: true, data: { candidates: 1, deducted: 1, skippedLocked: 0 } });
+  expect(await s.deducted(id)).toBe(true);
+  expect([await s.stock(0), await s.stock(1)]).toEqual([1, 4]);
+});
