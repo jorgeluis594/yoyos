@@ -1,10 +1,10 @@
 import type { ReceiptDocument, ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
 import type { LookupOutcome, SendOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
 import type { ReceiptProvider } from "@core/src/features/invoicing/application/receipt-provider";
-import { createProviderFiles } from "@core/src/features/invoicing/infrastructure/factpro/factpro-files";
-import { transportOf, type FactproGatewayConfig } from "@core/src/features/invoicing/infrastructure/factpro/factpro-gateway";
-import { factproV2BodyOf } from "@core/src/features/invoicing/infrastructure/factpro-v2/factpro-v2-payload";
-import { classifyV2Lookup, classifyV2Send, lookupStateOf, providerRecordOf, taxAuthorityStateOfResponse } from "@core/src/features/invoicing/infrastructure/factpro-v2/factpro-v2-response";
+import { createProviderFiles } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-files";
+import { transportOf, type FactproGatewayConfig } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-gateway";
+import { factproV2BodyOf } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v2/factpro-v2-payload";
+import { classifyV2Lookup, classifyV2Send, lookupStateOf, providerRecordOf, taxAuthorityStateOfResponse } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v2/factpro-v2-response";
 
 /** `now` also dates `hora_de_emision`. `probeTimeoutMs` is unused: v2 has no token check (A-v2-6). */
 export type FactproV2ProviderConfig = FactproGatewayConfig;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { factproBodyOf } from "@core/src/features/invoicing/infrastructure/factpro/factpro-payload";
+import { factproBodyOf } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-payload";
 import type { EstablishmentCode, ReceiptBuyer, ReceiptDocument, ReceiptNumber, Series, TaxId } from "@core/src/features/invoicing/domain/receipt";
 import { buildReceiptLines } from "@core/src/features/invoicing/domain/peru/igv";
 import type { OrderForReceipt } from "@core/src/features/orders/domain/order-state-machine";

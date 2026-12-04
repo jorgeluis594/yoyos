@@ -46,7 +46,7 @@ module.exports = {
       name: "country-module-imported-outside-composition",
       comment: "Only composition selects the country: a country folder is imported from composition files and from other country modules.",
       severity: "error",
-      from: { pathNot: ["(^|/)countries/", "(^|/)[a-z-]*composition\\.ts$", "^src/composition/", TEST_FILE] },
+      from: { pathNot: ["(^|/)countries/", "(^|/)[a-z-]*composition\\.ts$", "^src/composition/", "^tests/", TEST_FILE] },
       to: { path: "(^|/)countries/[^/]+/" },
     },
     {

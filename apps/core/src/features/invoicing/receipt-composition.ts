@@ -21,8 +21,8 @@ import { invoicingUnavailable, type InvoicingUnavailable, type SellerAccess } fr
 import { storeReceiptXml, type StoreReceiptXmlDeps } from "@core/src/features/invoicing/application/store-receipt-xml";
 import { invoicingCountryOf } from "@core/src/features/invoicing/composition";
 import { findFiscalProfile } from "@core/src/features/invoicing/infrastructure/fiscal-profile-repository";
-import { createFactproV3Provider } from "@core/src/features/invoicing/infrastructure/factpro/factpro-provider";
-import { createFactproV2Provider } from "@core/src/features/invoicing/infrastructure/factpro-v2/factpro-v2-provider";
+import { createFactproV3Provider } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-provider";
+import { createFactproV2Provider } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v2/factpro-v2-provider";
 import type { ReceiptProvider } from "@core/src/features/invoicing/application/receipt-provider";
 import { warnIfReceiptChecksUnconfigured as warnUnconfigured } from "@core/src/features/invoicing/infrastructure/receipt-checks-warning";
 import { invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";

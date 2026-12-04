@@ -1,11 +1,11 @@
 import type { Result } from "@shared/result";
-import { taxAuthorityStateOf } from "@core/src/features/invoicing/infrastructure/factpro/factpro-state";
+import { taxAuthorityStateOf } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/factpro-state";
 import type { ProviderToken } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
 import type { ReceiptDocument } from "@core/src/features/invoicing/domain/receipt";
 import type { InvoicingLog, SendOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
-import { authRefused, bearer, createProviderFiles } from "@core/src/features/invoicing/infrastructure/factpro/factpro-files";
-import { factproBodyOf } from "@core/src/features/invoicing/infrastructure/factpro/factpro-payload";
-import { classifySend, sendNeedsProbe, type EmpresasProbe, type FactproTransport } from "@core/src/features/invoicing/infrastructure/factpro/factpro-response";
+import { authRefused, bearer, createProviderFiles } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-files";
+import { factproBodyOf } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-payload";
+import { classifySend, sendNeedsProbe, type EmpresasProbe, type FactproTransport } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-response";
 
 export type FactproGatewayConfig = Readonly<{
   /** `https://api.factpro.la/api/v3`: the gateway adds `/documentos`, `/consulta` and `/empresas`. */

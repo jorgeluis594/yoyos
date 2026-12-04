@@ -1,11 +1,11 @@
 import { z } from "zod";
 import type { ProviderRecord, ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
 import type { TaxAuthorityState } from "@core/src/features/invoicing/application/provider-outcomes";
-import { pendingWithoutAnswer, taxAuthorityStateOf } from "@core/src/features/invoicing/infrastructure/factpro/factpro-state";
+import { pendingWithoutAnswer, taxAuthorityStateOf } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/factpro-state";
 import {
   authRefused, duplicatePattern, notFoundPattern, transient, unknownOfTransport,
   type FactproTransport, type UnknownStage,
-} from "@core/src/features/invoicing/infrastructure/factpro/factpro-response";
+} from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-response";
 
 /**
  * Factpro API v2 answers `{ success, message, data, links, response | sunat_information }` (archived docs, Dec 2024).

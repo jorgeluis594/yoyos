@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { err, ok } from "@shared/functional";
-import { createFactproV2Provider } from "@core/src/features/invoicing/infrastructure/factpro-v2/factpro-v2-provider";
-import { startFakeFactpro, type FakeFactpro } from "@core/src/features/invoicing/infrastructure/factpro/fake-factpro-server";
+import { createFactproV2Provider } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v2/factpro-v2-provider";
+import { startFakeFactpro, type FakeFactpro } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/fake-factpro-server";
 import { paidOrder, peruRules } from "@core/src/features/invoicing/application/receipt-test-support";
 import type { ProviderToken } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
 import type { ReceiptDocument, ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";

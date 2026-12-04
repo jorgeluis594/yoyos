@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { taxAuthorityStateOf } from "@core/src/features/invoicing/infrastructure/factpro/factpro-state";
+import { taxAuthorityStateOf } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/factpro-state";
 
 describe("taxAuthorityStateOf (v3 tipo_estado)", () => {
   test("01, 03 and 19 are pending, 05 accepted, 09 rejected, 11 and 13 voided", () => {

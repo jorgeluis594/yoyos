@@ -2,9 +2,9 @@ import type { Result } from "@shared/result";
 import type { ProviderToken } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
 import type { ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
 import type { InvoicingLog, LookupOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
-import { transportOf } from "@core/src/features/invoicing/infrastructure/factpro/factpro-gateway";
-import { taxAuthorityStateOf } from "@core/src/features/invoicing/infrastructure/factpro/factpro-state";
-import { classifyLookup } from "@core/src/features/invoicing/infrastructure/factpro/factpro-response";
+import { transportOf } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-gateway";
+import { taxAuthorityStateOf } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/factpro-state";
+import { classifyLookup } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-response";
 
 export type FactproLookupConfig = Readonly<{
   /** `https://api.factpro.la/api/v3`: the lookup adds `/consulta`. */

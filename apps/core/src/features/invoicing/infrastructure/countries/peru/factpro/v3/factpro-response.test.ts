@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { classifyLookup, classifySend, parseFactproAnswer, sendNeedsProbe, type FactproTransport } from "@core/src/features/invoicing/infrastructure/factpro/factpro-response";
+import { classifyLookup, classifySend, parseFactproAnswer, sendNeedsProbe, type FactproTransport } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-response";
 import type { ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
 
 const sent = { series: "B001" as Series, number: 124 as ReceiptNumber };

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { classifyV2Lookup, classifyV2Send, isExpectedV2Document, lookupStateOf, parseV2Answer, providerRecordOf, resolveLink, taxAuthorityStateOfResponse } from "@core/src/features/invoicing/infrastructure/factpro-v2/factpro-v2-response";
-import type { FactproTransport } from "@core/src/features/invoicing/infrastructure/factpro/factpro-response";
+import { classifyV2Lookup, classifyV2Send, isExpectedV2Document, lookupStateOf, parseV2Answer, providerRecordOf, resolveLink, taxAuthorityStateOfResponse } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v2/factpro-v2-response";
+import type { FactproTransport } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-response";
 import type { ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
 
 const sent = { series: "B001" as Series, number: 124 as ReceiptNumber };

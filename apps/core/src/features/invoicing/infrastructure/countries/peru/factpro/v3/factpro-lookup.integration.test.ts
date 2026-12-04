@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { err, ok } from "@shared/functional";
-import { createFactproGateway } from "@core/src/features/invoicing/infrastructure/factpro/factpro-gateway";
-import { createFactproLookup } from "@core/src/features/invoicing/infrastructure/factpro/factpro-lookup";
-import { startFakeFactpro, type FakeFactpro } from "@core/src/features/invoicing/infrastructure/factpro/fake-factpro-server";
+import { createFactproGateway } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-gateway";
+import { createFactproLookup } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-lookup";
+import { startFakeFactpro, type FakeFactpro } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/fake-factpro-server";
 import { paidOrder, peruRules } from "@core/src/features/invoicing/application/receipt-test-support";
 import type { ProviderToken } from "@core/src/features/invoicing/domain/peru/fiscal-profile";
 import type { ReceiptDocument, ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
