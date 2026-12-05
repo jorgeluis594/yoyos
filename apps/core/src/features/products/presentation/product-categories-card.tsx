@@ -80,6 +80,7 @@ export function ProductCategoriesCard({ chips, onChange, source, error, disabled
     : search?.kind === "assigned" ? t("productCategories.alreadyAssigned")
     : search?.kind === "invalid" ? t("productCategories.nameTooLong", { max: categoryLimits.nameLength })
     : search?.kind === "options" && search.limit ? t("productCategories.companyLimit", { max: categoryLimits.perCompany })
+    : source.status === "ready" && search?.kind === "browse" && search.options.length === 0 && source.categories.length > 0 ? t("productCategories.allAssigned")
     : source.status === "ready" && source.categories.length === 0 && text.trim() === "" ? t("productCategories.firstCategory")
     : null;
 

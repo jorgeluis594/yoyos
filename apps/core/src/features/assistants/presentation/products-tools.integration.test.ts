@@ -262,7 +262,7 @@ describe("product tools through the MCP server", () => {
     expect(without.content[0]!.text).toBe("Tu tienda todavía no tiene categorías. Busca con texto.");
   });
 
-  test("ver_producto lists the categories with the main one first, by identifier and by SKU", async () => {
+  test("ver_producto lists the categories in assignment order, by identifier and by SKU", async () => {
     expect((await call(rosa, "ver_producto", { producto: poloId })).structuredContent).toMatchObject({ categorias: "Categorías: Polos, Liquidación" });
     expect((await call(rosa, "ver_producto", { sku: "pol-l-rj" })).structuredContent).toMatchObject({ categorias: "Categorías: Polos, Liquidación" });
     expect((await call(luis, "ver_producto", { producto: luisProductId })).structuredContent).toMatchObject({ categorias: "Categorías: Exclusiva Luis, Polos" });

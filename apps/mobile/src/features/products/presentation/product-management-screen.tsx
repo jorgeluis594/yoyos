@@ -7,6 +7,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { removalOf, orderedRows, setRow } from "@shared/product-variants";
+import { categoriesChanged, chipsOf, type CategoryChip } from "@shared/product-categories";
 import { ScreenState } from "@/components/ui/screen-state";
 import { ThemedView } from "@/components/themed-view";
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
@@ -29,6 +30,7 @@ import { productPath } from "./product-routes";
 import { useProductNavigationGuard } from "./use-product-navigation-guard";
 import { useProductDraft } from "./draft-guard";
 import { messageTarget, usePhotoField } from "./use-photo-field";
+import { useCategorySource } from "./use-category-source";
 import { photoFormError, photoSaveBlocker, rejectedPhotoIndexes } from "./photo-save-errors";
 import { usePrint } from "@mobile/features/printing/presentation/print-provider";
 import { productPrintWork } from "./product-print-work";
@@ -45,6 +47,8 @@ export default function ProductManagementScreen() {
   const editor = useProductEditor();
   const [product, setProduct] = useState<Product | null>(null);
   const [values, setValues] = useState<ProductFormValues | null>(null);
+  const [chips, setChips] = useState<readonly CategoryChip[]>([]);
+  const categorySource = useCategorySource(products.loadCategories);
   const [errors, setErrors] = useState<Partial<Record<ProductFormField, string>>>({});
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
@@ -66,7 +70,7 @@ export default function ProductManagementScreen() {
   const dirty = !!product && !!values && !!original && (
     values.name !== original.name || values.description !== original.description || values.hidden !== original.hidden ||
     (simple && (draft?.options.length ?? 0) === 0 && (values.sku !== original.sku || values.salePrice !== original.salePrice || values.purchasePrice !== original.purchasePrice)) ||
-    photos.unsaved || editor.dirty
+    categoriesChanged(product.categories, chips) || photos.unsaved || editor.dirty
   );
   const setDirty = useProductNavigationGuard(dirty);
 
@@ -80,7 +84,7 @@ export default function ProductManagementScreen() {
     if (discardVersionRef.current === discardVersion) return;
     discardVersionRef.current = discardVersion;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- discard is an explicit user event from the global navigation guard.
-    if (product) { setValues(valuesForProduct(product)); editor.reset(editorDraftOf(product), product.currency); }
+    if (product) { setValues(valuesForProduct(product)); setChips(chipsOf(product.categories)); editor.reset(editorDraftOf(product), product.currency); }
     photos.reset(product?.photos ?? []);
     setErrors({});
     setChanged(false);
@@ -119,6 +123,7 @@ export default function ProductManagementScreen() {
       setProduct(result.data);
       editor.publish(result.data);
       setValues(valuesForProduct(result.data));
+      setChips(chipsOf(result.data.categories));
       editor.reset(editorDraftOf(result.data), result.data.currency);
       photos.reset(result.data.photos);
     });
@@ -150,6 +155,10 @@ export default function ProductManagementScreen() {
   const setValue = (field: Exclude<keyof ProductFormValues, "hidden">, value: string) => {
     setValues((current) => current ? { ...current, [field]: value } : current);
     setErrors((current) => ({ ...current, [field]: undefined, form: undefined, ...(field === "salePrice" ? { volumePrices: undefined } : {}) }));
+  };
+  const setCategories = (next: readonly CategoryChip[]) => {
+    setChips(next);
+    setErrors((current) => ({ ...current, categories: undefined }));
   };
   const lone = () => orderedRows(draft).find((row) => removalOf(draft, row) === null);
   /** A product without options edits its one variant in the form: the draft takes those values before options or a save use it. */
@@ -194,7 +203,7 @@ export default function ProductManagementScreen() {
       setErrors({ form: t('saveProductError') });
       return;
     }
-    const result = await products.saveProduct({ current: product, name: values.name, description: values.description || null, photos: photos.toSave(), hidden: values.hidden, draft: next });
+    const result = await products.saveProduct({ current: product, name: values.name, description: values.description || null, photos: photos.toSave(), hidden: values.hidden, categories: chips, draft: next });
     setSaving(false);
     if (!result.success) {
       if (result.error.code === "PRODUCT_NOT_FOUND") { setProduct(null); setValues(null); setLoadError(t('productNotFound')); return; }
@@ -216,6 +225,9 @@ export default function ProductManagementScreen() {
     setProduct(saved);
     editor.publish(saved);
     setValues(valuesForProduct(saved));
+    // The stored names: a typed «polos» that matched «Polos» shows «Polos»; the list reloads so a created category appears in the sheet.
+    setChips(chipsOf(saved.categories));
+    categorySource.reload();
     editor.reset(editorDraftOf(saved), saved.currency);
     photos.reset(saved.photos);
     setErrors({});
@@ -235,6 +247,7 @@ export default function ProductManagementScreen() {
       setProduct(result.data);
       editor.publish(result.data);
       setValues(valuesForProduct(result.data));
+      setChips(chipsOf(result.data.categories));
       editor.reset(editorDraftOf(result.data), result.data.currency);
       photos.reset(result.data.photos);
       setErrors({});
@@ -271,6 +284,9 @@ export default function ProductManagementScreen() {
       draft={draft}
       errorCount={rowErrorCount(editor.errors)}
       photos={photos}
+      categories={chips}
+      setCategories={setCategories}
+      categorySource={categorySource}
       errors={errors}
       disabled={saving || uncertain}
       onSave={() => void save()}

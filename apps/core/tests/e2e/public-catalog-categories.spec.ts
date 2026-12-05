@@ -13,7 +13,7 @@ async function addCategory(companyId: string, name: string) {
   return id;
 }
 
-test("a buyer filters by a category, pages inside it, opens a product and returns through the breadcrumb", async ({ page }) => {
+test("a buyer filters by a category, pages inside it, opens a product, sees its categories line and returns with «Volver al catálogo»", async ({ page }) => {
   const companyId = await prepareVerifiedCompany(page, { email: `catalog-categories-${randomUUID()}@example.test`, name: "Seller", companyName: "Tienda con categorías", country: "PE" });
   const polos = await addCategory(companyId, "Polos");
   const casacas = await addCategory(companyId, "Casacas");
@@ -56,13 +56,13 @@ test("a buyer filters by a category, pages inside it, opens a product and return
     await buyerPage.getByRole("link", { name: "Polo 1" }).click();
     await buyerPage.waitForURL(/\/productos\/[0-9a-f-]{36}$/);
 
-    // «Polo 1» is in «Polos» and «Casacas»: the breadcrumb shows only the first one.
-    const breadcrumb = buyerPage.getByRole("navigation", { name: "Ruta del producto" });
-    await browserExpect(breadcrumb).toContainText("Catálogo");
-    await browserExpect(breadcrumb.getByRole("link", { name: "Polos" })).toHaveAttribute("href", `/?categoria=${polos}`);
-    await browserExpect(breadcrumb.getByRole("link", { name: "Casacas" })).toHaveCount(0);
+    // «Polo 1» is in «Polos» and «Casacas»: its page lists both in that order, each linking to the filtered index.
+    const line = buyerPage.locator('[data-store-part="catalog-product-categories"]');
+    await browserExpect(line).toHaveText(/^Polos\s+·\s+Casacas$/);
+    await browserExpect(line.getByRole("link", { name: "Polos" })).toHaveAttribute("href", `/?categoria=${polos}`);
+    await browserExpect(line.getByRole("link", { name: "Casacas" })).toHaveAttribute("href", `/?categoria=${casacas}`);
 
-    await breadcrumb.getByRole("button", { name: "Catálogo" }).click();
+    await buyerPage.getByRole("button", { name: "Volver al catálogo" }).click();
     await buyerPage.waitForURL(new RegExp(`\\?categoria=${polos}&page=2$`));
 
     // A link to a category that no longer exists falls back to the catalog.

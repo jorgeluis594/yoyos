@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { data, isRouteErrorResponse, Link, useLoaderData, type LoaderFunctionArgs, type MetaArgs } from "react-router";
+import { data, isRouteErrorResponse, Link, useLoaderData, useLocation, useNavigate, type LoaderFunctionArgs, type MetaArgs } from "react-router";
 import { catalogBrowse } from "@core/src/features/catalog/browse-composition";
 import { catalogProductPathSchema } from "@core/src/features/catalog/presentation/browse-schemas";
 import { optionState, selectedVariant, type VariantSelection } from "@core/src/features/catalog/presentation/variant-selection";
@@ -8,7 +8,7 @@ import type { ColorSchemeHandle } from "@core/app/color-scheme";
 import { storefrontContext } from "@core/app/storefront-context";
 import { CatalogLoadError, CatalogMessage, CatalogShell, catalogHeaders, headingFont, catalogMeta, formatCatalogAmount, formatCatalogPrice } from "@core/app/components/catalog-sections";
 import { CatalogGallery } from "@core/app/components/catalog-gallery";
-import { CatalogBreadcrumb } from "@core/app/components/catalog-categories";
+import { CatalogProductCategories, useCatalogText } from "@core/app/components/catalog-categories";
 import { CatalogCartButton } from "@core/app/components/catalog-cart";
 import { Button } from "@core/app/components/ui/button";
 import type { CatalogProduct } from "@core/src/features/products/domain/catalog-product";
@@ -54,6 +54,17 @@ export default function CatalogProductPage() {
     </CatalogShell>;
 }
 
+/** Returns to the list entry when coming from it, so search, pages and scroll come back as they were. */
+function BackToCatalog() {
+  const text = useCatalogText();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const fromCatalog = (location.state as { fromCatalog?: boolean } | null)?.fromCatalog === true;
+  return <Button asChild={!fromCatalog} variant="ghost" className="self-start" onClick={fromCatalog ? () => navigate(-1) : undefined}>
+    {fromCatalog ? <span>{text("catalogCategories.backToCatalog")}</span> : <Link to="/">{text("catalogCategories.backToCatalog")}</Link>}
+  </Button>;
+}
+
 function UnavailableProduct() {
   return <section className="flex flex-col items-start gap-4 py-6">
     <h1 className="text-2xl font-semibold" style={headingFont}>Este producto ya no está disponible</h1>
@@ -83,12 +94,13 @@ function FoundProduct({ companyId, storeName, appearance, product }: Readonly<{ 
   };
 
   return <CatalogShell appearance={appearance} storeName={storeName} cart={<CatalogCartButton companyId={companyId} />}>
+    <BackToCatalog />
     <article className="grid gap-6 md:grid-cols-2 md:gap-10">
       <CatalogGallery name={product.name} photoUrls={product.photoUrls} />
       <div className="flex flex-col gap-5">
         <div className="flex flex-col gap-1">
-          <CatalogBreadcrumb category={product.mainCategory} className="mb-1" />
           <h1 className="text-2xl font-semibold text-balance" style={headingFont}>{product.name}</h1>
+          <CatalogProductCategories categories={product.categories} />
           <p className="text-xl font-semibold" style={priceFont}>{variant ? formatCatalogAmount(variant.price) : formatCatalogPrice(product.price)}</p>
           {product.soldOut && <p className="text-sm font-medium text-muted-foreground">Agotado</p>}
         </div>

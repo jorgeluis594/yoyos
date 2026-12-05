@@ -4,6 +4,7 @@ import type { Currency } from "@shared/money";
 import { moneyText, saleConflictText } from "./volume-price-texts";
 import type { Product } from "../domain/product";
 import type { ProductFormField, ProductFormValues } from "./product-form";
+import { categoryLimits } from "@shared/product-categories";
 import i18n from '@mobile/i18n';
 
 export const emptyProductForm: ProductFormValues = { name: "", description: "", sku: "", salePrice: "", purchasePrice: "", stock: "", hidden: false };
@@ -61,6 +62,13 @@ export function productErrors(error: { code?: string; issues?: readonly IssueVie
     const mapped: Partial<Record<ProductFormField, string>> = {};
     for (const issue of error.issues ?? []) {
       const field = issue.field.split(".").at(-1);
+      // Category refusals read under the chips and never as the generic message.
+      if (issue.field.split(".")[0] === "categories") {
+        mapped.categories = issue.reason === "TOO_MANY_CATEGORIES" ? i18n.t('categoryProductLimit', { max: categoryLimits.perProduct })
+          : issue.reason === "CATEGORY_LIMIT_REACHED" ? i18n.t('categoryCompanyLimit', { max: categoryLimits.perCompany })
+          : i18n.t('categoriesRefused');
+        continue;
+      }
       if (!hasOptions && issue.field.split(".").includes("volumePrices")) { mapped.volumePrices = i18n.t('volumePricesRefused'); continue; }
       if (!hasOptions && field === "salePrice" && issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE") {
         mapped.salePrice = issue.minQuantity !== undefined && issue.minimum !== undefined

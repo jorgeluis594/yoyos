@@ -15,10 +15,10 @@ export type CatalogProduct = Readonly<{
   soldOut: boolean;
   attributes: readonly CatalogAttribute[];
   variants: readonly CatalogVariant[];
-  /** The assignment with the lowest position; null when the product has no category. */
-  mainCategory: CatalogMainCategory | null;
+  /** Every category in assignment order; empty when the product has none. */
+  categories: readonly CatalogProductCategory[];
 }>;
-export type CatalogMainCategory = Readonly<{ id: CategoryId; name: string }>;
+export type CatalogProductCategory = Readonly<{ id: CategoryId; name: string }>;
 /** List card: the list never sends variants, so no stock-derived quantity reaches it. */
 export type CatalogCard = Pick<CatalogProduct, "id" | "name" | "price" | "soldOut"> & Readonly<{ imageUrl: string | null }>;
 
@@ -30,7 +30,7 @@ export type StoredCatalogProduct = Readonly<{
   options: readonly StoredCatalogOption[];
   /** Active variants only. */
   variants: readonly [StoredCatalogVariant, ...StoredCatalogVariant[]];
-  mainCategory: CatalogMainCategory | null;
+  categories: readonly CatalogProductCategory[];
 }>;
 /** List card computed in SQL over active variants, so the list never loads variant rows. */
 export type StoredCatalogCard = Readonly<{
@@ -54,7 +54,7 @@ export function toCatalogProduct(product: StoredCatalogProduct, photoUrls: reado
     soldOut: variants.every((variant) => variant.maxQuantity === 0),
     attributes,
     variants,
-    mainCategory: product.mainCategory,
+    categories: product.categories,
   };
 }
 
