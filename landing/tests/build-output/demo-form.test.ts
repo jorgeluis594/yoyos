@@ -15,7 +15,7 @@ describe("demo form", () => {
     expect(page.text).not.toContain("o agenda una demo");
     expect(page.querySelectorAll("a").filter((link) => link.getAttribute("href") === "#demo")).toHaveLength(0);
     const demo = page.querySelector("#demo");
-    expect(demo?.querySelector("h2")?.text.replace(/\s+/g, " ").trim()).toBe("Tu negocio por redes, con todo en orden");
+    expect(demo?.querySelector("h2")?.text.replace(/\s+/g, " ").trim()).toBe("Tu próximo live, con los pedidos en orden");
     expect(demo?.text).toContain(
       "En la demo te ayudamos a dejar Yoyos listo con tus productos.",
     );
