@@ -24,7 +24,7 @@ type Story = StoryObj<typeof meta>;
 export const Weeks: Story = { args: { weeks: Promise.resolve(weeksPayload()) } };
 export const WeeksHelpOpen: Story = {
   args: { weeks: Promise.resolve(weeksPayload({ linkNoticeShown: true })) },
-  play: async ({ canvasElement }) => { await new Promise((resolve) => setTimeout(resolve, 300)); canvasElement.querySelector<HTMLElement>('[data-slot="metric-help"][aria-label$="Chats nuevos"]')?.click(); },
+  play: async ({ canvasElement }) => { await new Promise((resolve) => setTimeout(resolve, 300)); canvasElement.querySelector<HTMLElement>('[data-slot="button"][aria-label$="Chats nuevos"]')?.click(); },
 };
 export const WeeksWithLinkNotice: Story = { args: { weeks: Promise.resolve(weeksPayload({ linkNoticeShown: true })) } };
 export const TwoWeeks: Story = { args: { weeks: Promise.resolve(weeksPayload({ weeks: mockWeeks.slice(-2) })) } };

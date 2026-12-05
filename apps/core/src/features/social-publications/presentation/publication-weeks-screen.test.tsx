@@ -90,8 +90,12 @@ test("renders — in Ventas por chat in the row and the tooltip for 3 sales and 
   expect(text(tooltip()!.querySelector('[data-slot="week-tooltip-footer"]'))).toBe("Ventas por chat 150 %");
 });
 
-const headName = (cell: Element) => text(cell.querySelector('[data-slot="metric-label"]') ?? cell);
-const helpOf = (metric: string) => container.querySelector<HTMLButtonElement>(`[data-slot="metric-help"][aria-label="Qué significa ${metric}"]`)!;
+/** The header's accessible name: its aria-labelledby target when it has one, else its own text. */
+const headName = (cell: Element) => {
+  const id = cell.getAttribute("aria-labelledby");
+  return text(id ? document.getElementById(id) : cell);
+};
+const helpOf = (metric: string) => container.querySelector<HTMLButtonElement>(`[data-slot="button"][aria-label="Qué significa ${metric}"]`)!;
 const describedBy = (button: HTMLElement) => text(document.getElementById(button.getAttribute("aria-describedby")!));
 
 test("the footnote is gone: each definition lives in a labelled help button next to its column header", async () => {
@@ -107,6 +111,13 @@ test("the footnote is gone: each definition lives in a labelled help button next
     expect(describedBy(button)).toBe(definition); // read by a screen reader without opening the popover
   }
   expect(text(container)).not.toContain("videos y fotos");
+  // The header is named by the metric alone, never by the help button's label, and the button keeps the design system's touch-target hook.
+  expect([...container.querySelectorAll('thead th[scope="col"]')].map(headName)).toEqual(["Semana", "Publicaciones", "Vistas", "Chats nuevos", "Ventas", "Ventas por chat"]);
+  for (const [metric] of expected) {
+    const button = helpOf(metric);
+    expect(button.getAttribute("data-slot")).toBe("button");
+    expect(button.getAttribute("data-size")).toBe("icon-xs");
+  }
 });
 
 test("the definition opens in a popover from the help button", async () => {
@@ -171,7 +182,7 @@ test("omits the views line, legend entry, tooltip row, column and help button wi
   await show(weeksPayload({ weeks: noViews, viewsShown: false }));
   expect(container.querySelector('[data-series="views"]')).toBeNull();
   expect([...container.querySelectorAll("thead th")].map(headName)).toEqual(["Semana", "Publicaciones", "Chats nuevos", "Ventas", "Ventas por chat"]);
-  expect(text(container.querySelector("thead"))).not.toContain("Vistas");
+  expect(text(container)).not.toContain("Vistas");
   hover(rowOf("9 nov"));
   expect(tooltip()!.querySelectorAll('[data-slot="week-tooltip-row"]')).toHaveLength(3);
   expect(cells(rowOf("9 nov"))).toEqual(["Semana del 9 nov", "5 (1 live · 1 video · 3 estados)", "19", "9", "47 %"]);
@@ -406,7 +417,7 @@ test("renders the Portuguese texts and number format with the panel in pt", asyn
   const week = [...container.querySelectorAll("tbody tr")].find((row) => text(row.querySelector("th")) === "Semana de 9 nov")!;
   expect(cells(week)).toEqual(["Semana de 9 nov", "5 (1 live · 1 vídeo · 3 status)", "4.600", "19", "9", "47%"]);
   expect([...container.querySelectorAll('thead th')].map(headName)).toEqual(["Semana", "Publicações", "Visualizações", "Novos chats", "Vendas", "Vendas por chat"]);
-  expect(describedBy(container.querySelector<HTMLElement>('[data-slot="metric-help"][aria-label="O que significa Novos chats"]')!)).toContain("Ao vincular seu WhatsApp");
+  expect(describedBy(container.querySelector<HTMLElement>('[data-slot="button"][aria-label="O que significa Novos chats"]')!)).toContain("Ao vincular seu WhatsApp");
   act(() => root!.unmount());
   container.remove();
   await show(notEnoughWeeksPayload, "pt");

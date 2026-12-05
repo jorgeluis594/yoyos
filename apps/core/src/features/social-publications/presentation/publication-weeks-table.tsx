@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { cn } from "@core/app/lib/utils";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@core/app/components/ui/table";
-import { MetricHeading } from "./metric-help";
+import { MetricHead } from "./metric-help";
 import type { PublicationWeeksJson } from "./publication-weeks-json";
 import { formatBreakdown, formatCount, formatPercent, formatWeekTitle, noValue } from "./week-labels";
 import type { WeekSelection } from "./use-week-selection";
@@ -34,11 +34,11 @@ export function PublicationWeeksTable({ weeks, viewsShown, linkNoticeShown, sele
       <TableHeader>
         <TableRow className="hover:bg-transparent">
           <TableHead scope="col" className={cn(head, "sticky left-0 z-10 bg-card")}>{t("publicationWeeks.weekColumn")}</TableHead>
-          <TableHead scope="col" className={head}><MetricHeading metric={t("publicationWeeks.series.publications")}>{t("publicationWeeks.help.publications")}</MetricHeading></TableHead>
-          {viewsShown && <TableHead scope="col" className={cn(head, numeric)}><MetricHeading metric={t("publicationWeeks.series.views")} align="end">{t("publicationWeeks.help.views")}</MetricHeading></TableHead>}
-          <TableHead scope="col" className={cn(head, numeric)}><MetricHeading metric={t("publicationWeeks.series.newChats")} align="end">{t("publicationWeeks.help.newChats")}{linkNoticeShown && <>{" "}{t("publicationWeeks.help.link")}</>}</MetricHeading></TableHead>
-          <TableHead scope="col" className={cn(head, numeric)}><MetricHeading metric={t("publicationWeeks.series.sales")} align="end">{t("publicationWeeks.help.sales")}</MetricHeading></TableHead>
-          <TableHead scope="col" className={cn(head, numeric)}><MetricHeading metric={t("publicationWeeks.series.salesPerChat")} align="end">{t("publicationWeeks.help.salesPerChat")}</MetricHeading></TableHead>
+          <MetricHead metric={t("publicationWeeks.series.publications")} className={head}>{t("publicationWeeks.help.publications")}</MetricHead>
+          {viewsShown && <MetricHead metric={t("publicationWeeks.series.views")} className={cn(head, numeric)} align="end">{t("publicationWeeks.help.views")}</MetricHead>}
+          <MetricHead metric={t("publicationWeeks.series.newChats")} className={cn(head, numeric)} align="end">{t("publicationWeeks.help.newChats")}{linkNoticeShown && <>{" "}{t("publicationWeeks.help.link")}</>}</MetricHead>
+          <MetricHead metric={t("publicationWeeks.series.sales")} className={cn(head, numeric)} align="end">{t("publicationWeeks.help.sales")}</MetricHead>
+          <MetricHead metric={t("publicationWeeks.series.salesPerChat")} className={cn(head, numeric)} align="end">{t("publicationWeeks.help.salesPerChat")}</MetricHead>
         </TableRow>
       </TableHeader>
       <TableBody onPointerLeave={(event) => { if (event.pointerType !== "touch") onClear(); }}>

@@ -71,10 +71,14 @@ test("a store with three weeks of publications, chats and sales sees the chart a
     const table = page.getByRole("table");
     const rows = table.locator("tbody tr");
     await browserExpect(rows).toHaveCount(3);
-    await browserExpect(table.getByRole("columnheader")).toHaveText([/^Semana$/, /^Publicaciones/, /^Vistas/, /^Chats nuevos/, /^Ventas(?! por)/, /^Ventas por chat/]);
+    await browserExpect(table.getByRole("columnheader")).toHaveCount(6);
+    // Each header is named by its metric alone (the help button's label is not read into it).
+    for (const name of ["Semana", "Publicaciones", "Vistas", "Chats nuevos", "Ventas", "Ventas por chat"]) await browserExpect(table.getByRole("columnheader", { name, exact: true })).toHaveCount(1);
     // The definitions live in a help button per metric, not in a footnote.
-    await browserExpect(page.getByRole("button", { name: "Qué significa Vistas" })).toBeVisible();
-    await browserExpect(page.getByText("Vistas de tus videos de TikTok, actualizadas cada día.")).toBeHidden();
+    await page.getByRole("button", { name: "Qué significa Vistas" }).click();
+    await browserExpect(page.getByRole("dialog")).toContainText("Vistas de tus videos de TikTok, actualizadas cada día.");
+    await page.keyboard.press("Escape");
+    await browserExpect(page.getByRole("dialog")).toHaveCount(0);
     // Newest first.
     await browserExpect(rows.nth(0).getByRole("rowheader")).toHaveText(weekTitle(mondays[2]!, now));
     await browserExpect(rows.nth(0).getByRole("cell")).toHaveText(["1 (1 video)", "4 600", "4", "3", "75 %"]);
