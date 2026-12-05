@@ -137,6 +137,7 @@ test("a failed disconnect closes the modal, shows the alert and reloads the bloc
   const pageLoader = vi.fn(() => ({ weeks: Promise.resolve(weeksPayload()), connection: state }));
   await mount(pageLoader, { action: () => ({ intent: "disconnect", result: "failed" }) });
   await flush();
+  act(() => { document.querySelector<HTMLElement>('[data-slot="social-connection-chip"]')!.click(); });
   act(() => { [...document.querySelectorAll("button")].find((button) => button.textContent === "Desconectar")!.click(); });
   await act(async () => { [...document.querySelectorAll("button")].find((button) => button.textContent === "Desconectar TikTok")!.click(); });
   await flush(); await flush();

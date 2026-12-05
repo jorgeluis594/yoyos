@@ -150,9 +150,9 @@ const es = {
     block: {
       unreadable: "No pudimos ver tu conexión con TikTok.",
       notConnectedTitle: "TikTok no conectado", notConnectedText: "Tus videos ya importados se mantienen, pero no se agregan nuevos ni se actualizan sus vistas.",
-      firstRunningTitle: "Trayendo tus videos de TikTok", firstRunningText: "{{name}} · Puede tardar unos minutos. Recarga la página para ver si terminó.",
+      firstRunningTitle: "Trayendo tus videos de TikTok", chipImporting: "TikTok · Trayendo videos", chipConnected: "TikTok · {{name}}", importingHint: "Puede tardar unos minutos. Recarga la página para ver si terminó.",
       firstFailedTitle: "No pudimos traer tus videos", firstFailedText: "{{name}} · Lo intentaremos otra vez mañana. Si prefieres probar ahora, desconecta y vuelve a conectar TikTok.",
-      updatedTitle: "TikTok conectado", updatedToday: "{{name}} · Actualizado hoy, {{time}}", updatedOn: "{{name}} · Actualizado el {{date}}, {{time}}",
+      updatedToday: "Actualizado hoy, {{time}}", updatedOn: "Actualizado el {{date}}, {{time}}",
       updateFailedTitle: "No pudimos actualizar tus videos", updateFailedText: "{{name}} · Última actualización: {{date}}, {{time}}. Lo intentaremos otra vez mañana.",
       reconnectTitle: "Reconecta TikTok", reconnectText: "{{name}} se desconectó de Yoyos. Tus videos ya importados se mantienen; reconéctala para traer los nuevos y actualizar sus vistas.",
     },
@@ -767,9 +767,9 @@ const pt = {
     block: {
       unreadable: "Não conseguimos ver sua conexão com o TikTok.",
       notConnectedTitle: "TikTok não conectado", notConnectedText: "Seus vídeos já importados são mantidos, mas não são adicionados novos nem têm as visualizações atualizadas.",
-      firstRunningTitle: "Buscando seus vídeos do TikTok", firstRunningText: "{{name}} · Pode levar alguns minutos. Recarregue a página para ver se terminou.",
+      firstRunningTitle: "Buscando seus vídeos do TikTok", chipImporting: "TikTok · Buscando vídeos", chipConnected: "TikTok · {{name}}", importingHint: "Pode levar alguns minutos. Recarregue a página para ver se terminou.",
       firstFailedTitle: "Não conseguimos buscar seus vídeos", firstFailedText: "{{name}} · Tentaremos de novo amanhã. Se preferir tentar agora, desconecte e conecte o TikTok outra vez.",
-      updatedTitle: "TikTok conectado", updatedToday: "{{name}} · Atualizado hoje, {{time}}", updatedOn: "{{name}} · Atualizado em {{date}}, {{time}}",
+      updatedToday: "Atualizado hoje, {{time}}", updatedOn: "Atualizado em {{date}}, {{time}}",
       updateFailedTitle: "Não conseguimos atualizar seus vídeos", updateFailedText: "{{name}} · Última atualização: {{date}}, {{time}}. Tentaremos de novo amanhã.",
       reconnectTitle: "Reconecte o TikTok", reconnectText: "{{name}} foi desconectada do Yoyos. Seus vídeos já importados são mantidos; reconecte-a para buscar os novos e atualizar as visualizações.",
     },

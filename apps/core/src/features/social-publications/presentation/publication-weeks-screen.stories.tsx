@@ -40,8 +40,13 @@ export const Portuguese: Story = {
 const stored = (state: Parameters<typeof connectionControls>[0]) => ({ weeks: Promise.resolve(weeksPayload()), connection: connectionControls(state) });
 const kira = { state: "connected", displayName: "Kira Store" } as const;
 export const ConnectionFirstImportRunning: Story = { args: { weeks: Promise.resolve(noPublicationsPayload), connection: connectionControls({ state: { ...kira, import: { kind: "first_running" } }, result: "connected" }) } };
+export const ConnectionFirstImportRunningWithWeeks: Story = { args: stored({ state: { ...kira, import: { kind: "first_running" } } }) };
 export const ConnectionFirstImportFailed: Story = { args: stored({ state: { ...kira, import: { kind: "first_failed" } } }) };
 export const ConnectionUpdated: Story = { args: stored({ state: { ...kira, import: { kind: "updated", at: "2026-12-04T11:10:00.000Z" } } }) };
+export const ConnectionUpdatedPanelOpen: Story = {
+  ...ConnectionUpdated,
+  play: async ({ canvasElement }) => { canvasElement.querySelector<HTMLElement>('[data-slot="social-connection-chip"]')?.click(); },
+};
 export const ConnectionUpdateFailed: Story = { args: stored({ state: { ...kira, import: { kind: "update_failed", lastSucceededAt: "2026-12-02T11:10:00.000Z" } } }) };
 export const ConnectionReconnect: Story = { args: stored({ state: { state: "reconnect", displayName: "Kira Store" } }) };
 export const ConnectionUnreadable: Story = { args: stored({ state: { state: "unreadable" } }) };
