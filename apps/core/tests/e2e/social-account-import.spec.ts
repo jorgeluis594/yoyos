@@ -55,7 +55,7 @@ afterAll(async () => {
   await systemPrisma.$disconnect();
 });
 
-test("an owner connects TikTok, the first import brings her videos and the block reads TikTok conectado after reloading", async ({ page }) => {
+test("an owner connects TikTok, the first import brings her videos and the header control shows her account after reloading", async ({ page }) => {
   const email = `social-import-${crypto.randomUUID()}@example.test`;
   let companyId: string | undefined;
   try {
@@ -85,17 +85,18 @@ test("an owner connects TikTok, the first import brings her videos and the block
     await page.waitForURL(/\/es-PE\/social-publications\?connection=connected/);
     await browserExpect(page.getByText("Conectaste TikTok como Kira Store. Estamos trayendo tus videos.")).toBeVisible();
 
-    // The import runs in this process; reloading shows the connected block with the imported week.
-    const connected = page.getByRole("region", { name: "Conexión con TikTok" });
+    // The import runs in this process; reloading shows the header control with the imported week.
+    const connected = page.getByRole("button", { name: "TikTok · Kira Store" });
     const week = page.getByRole("table").locator("tbody tr").filter({ has: page.getByRole("rowheader", { name: weekTitle(lastMonday, now) }) });
     await browserExpect(async () => {
       await page.goto("/es-PE/social-publications");
-      await browserExpect(connected.getByText("TikTok conectado")).toBeVisible({ timeout: 1000 });
+      await browserExpect(connected).toBeVisible({ timeout: 1000 });
       await browserExpect(week).toHaveCount(1, { timeout: 1000 });
     }).toPass({ timeout: 60000 });
     await browserExpect(week.getByRole("cell").first()).toHaveText("1 (1 video)");
     await browserExpect(week.getByRole("cell").nth(1)).toHaveText("1 000");
-    await browserExpect(connected.getByText(/Kira Store · Actualizado hoy/)).toBeVisible();
+    await connected.click();
+    await browserExpect(page.getByRole("dialog", { name: "Conexión con TikTok" })).toContainText(/Actualizado hoy/);
     await browserExpect(page.getByText("Conectaste TikTok como Kira Store")).toHaveCount(0);
 
     const stored = await withTenantIsolation(companyId, async () => await prisma.socialPublication.count({ where: { channel: "tiktok", contentType: "video" } }));

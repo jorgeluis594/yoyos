@@ -133,9 +133,10 @@ const es = {
     noMessages: "Tus semanas se cuentan desde que llega a Yoyos el primer mensaje de tu WhatsApp. Si todavía no lo vinculaste, hazlo desde la app Yoyos.",
     notEnoughWeeks: "Aún no hay suficientes datos. Tus números aparecen cuando tengas dos semanas completas: desde el {{date}}.",
     loading: "Cargando tus números", failed: "No pudimos cargar tus números. Inténtalo otra vez.", retry: "Reintentar",
-    footnote: {
-      publications: "Publicaciones: tus videos de TikTok.", views: "Vistas: videos y fotos de TikTok, actualizadas cada día.", newChats: "Chats nuevos: personas que te escribieron por primera vez a tu WhatsApp.", sales: "Ventas: pedidos no cancelados, pagados o no.",
-      salesPerChat: "Ventas por chat: ventas entre chats nuevos de la semana; puede pasar de 100 % porque hay ventas sin chat nuevo.",
+    help: {
+      label: "Qué significa {{metric}}",
+      publications: "Tus videos de TikTok.", views: "Vistas de tus videos de TikTok, actualizadas cada día.", newChats: "Personas que te escribieron por primera vez a tu WhatsApp.", sales: "Pedidos no cancelados, pagados o no.",
+      salesPerChat: "Ventas entre chats nuevos de la semana; puede pasar de 100 % porque hay ventas sin chat nuevo.",
       link: "Al vincular tu WhatsApp, tus clientes de siempre cuentan como chats nuevos la primera vez que te escriben.",
     },
   },
@@ -150,9 +151,9 @@ const es = {
     block: {
       unreadable: "No pudimos ver tu conexión con TikTok.",
       notConnectedTitle: "TikTok no conectado", notConnectedText: "Tus videos ya importados se mantienen, pero no se agregan nuevos ni se actualizan sus vistas.",
-      firstRunningTitle: "Trayendo tus videos de TikTok", firstRunningText: "{{name}} · Puede tardar unos minutos. Recarga la página para ver si terminó.",
+      firstRunningTitle: "Trayendo tus videos de TikTok", chipImporting: "TikTok · Trayendo videos", chipConnected: "TikTok · {{name}}", importingHint: "Puede tardar unos minutos. Recarga la página para ver si terminó.",
       firstFailedTitle: "No pudimos traer tus videos", firstFailedText: "{{name}} · Lo intentaremos otra vez mañana. Si prefieres probar ahora, desconecta y vuelve a conectar TikTok.",
-      updatedTitle: "TikTok conectado", updatedToday: "{{name}} · Actualizado hoy, {{time}}", updatedOn: "{{name}} · Actualizado el {{date}}, {{time}}",
+      updatedToday: "Actualizado hoy, {{time}}", updatedOn: "Actualizado el {{date}}, {{time}}",
       updateFailedTitle: "No pudimos actualizar tus videos", updateFailedText: "{{name}} · Última actualización: {{date}}, {{time}}. Lo intentaremos otra vez mañana.",
       reconnectTitle: "Reconecta TikTok", reconnectText: "{{name}} se desconectó de Yoyos. Tus videos ya importados se mantienen; reconéctala para traer los nuevos y actualizar sus vistas.",
     },
@@ -750,9 +751,10 @@ const pt = {
     noMessages: "Suas semanas são contadas desde que a primeira mensagem do seu WhatsApp chega ao Yoyos. Se você ainda não o vinculou, faça isso pelo app Yoyos.",
     notEnoughWeeks: "Ainda não há dados suficientes. Seus números aparecem quando você tiver duas semanas completas: a partir de {{date}}.",
     loading: "Carregando seus números", failed: "Não conseguimos carregar seus números. Tente novamente.", retry: "Tentar novamente",
-    footnote: {
-      publications: "Publicações: seus vídeos do TikTok.", views: "Visualizações: vídeos e fotos do TikTok, atualizadas todos os dias.", newChats: "Novos chats: pessoas que escreveram para o seu WhatsApp pela primeira vez.", sales: "Vendas: pedidos não cancelados, pagos ou não.",
-      salesPerChat: "Vendas por chat: vendas divididas pelos novos chats da semana; pode passar de 100% porque há vendas sem novo chat.",
+    help: {
+      label: "O que significa {{metric}}",
+      publications: "Seus vídeos do TikTok.", views: "Visualizações dos seus vídeos do TikTok, atualizadas todos os dias.", newChats: "Pessoas que escreveram para o seu WhatsApp pela primeira vez.", sales: "Pedidos não cancelados, pagos ou não.",
+      salesPerChat: "Vendas divididas pelos novos chats da semana; pode passar de 100% porque há vendas sem novo chat.",
       link: "Ao vincular seu WhatsApp, seus clientes de sempre contam como novos chats na primeira vez que escrevem.",
     },
   },
@@ -767,9 +769,9 @@ const pt = {
     block: {
       unreadable: "Não conseguimos ver sua conexão com o TikTok.",
       notConnectedTitle: "TikTok não conectado", notConnectedText: "Seus vídeos já importados são mantidos, mas não são adicionados novos nem têm as visualizações atualizadas.",
-      firstRunningTitle: "Buscando seus vídeos do TikTok", firstRunningText: "{{name}} · Pode levar alguns minutos. Recarregue a página para ver se terminou.",
+      firstRunningTitle: "Buscando seus vídeos do TikTok", chipImporting: "TikTok · Buscando vídeos", chipConnected: "TikTok · {{name}}", importingHint: "Pode levar alguns minutos. Recarregue a página para ver se terminou.",
       firstFailedTitle: "Não conseguimos buscar seus vídeos", firstFailedText: "{{name}} · Tentaremos de novo amanhã. Se preferir tentar agora, desconecte e conecte o TikTok outra vez.",
-      updatedTitle: "TikTok conectado", updatedToday: "{{name}} · Atualizado hoje, {{time}}", updatedOn: "{{name}} · Atualizado em {{date}}, {{time}}",
+      updatedToday: "Atualizado hoje, {{time}}", updatedOn: "Atualizado em {{date}}, {{time}}",
       updateFailedTitle: "Não conseguimos atualizar seus vídeos", updateFailedText: "{{name}} · Última atualização: {{date}}, {{time}}. Tentaremos de novo amanhã.",
       reconnectTitle: "Reconecte o TikTok", reconnectText: "{{name}} foi desconectada do Yoyos. Seus vídeos já importados são mantidos; reconecte-a para buscar os novos e atualizar as visualizações.",
     },

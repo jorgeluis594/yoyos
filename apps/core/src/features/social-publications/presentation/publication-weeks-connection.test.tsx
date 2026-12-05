@@ -28,6 +28,9 @@ async function mount(weeks: PublicationWeeksJson, controls: Partial<ConnectionCo
 }
 const text = (node: Element | null | undefined) => (node?.textContent ?? "").replaceAll(" ", " ").replace(/\s+/g, " ").trim();
 const region = () => container.querySelector<HTMLElement>('[data-slot="social-connection"]');
+const chip = () => container.querySelector<HTMLButtonElement>('[data-slot="social-connection-chip"]');
+const panel = () => document.querySelector<HTMLElement>('[data-slot="popover-content"]');
+const openPanel = () => act(() => chip()!.click());
 const buttons = () => [...container.querySelectorAll("button")].map((button) => text(button));
 const button = (label: string) => [...document.querySelectorAll("button")].find((candidate) => text(candidate) === label)!;
 const connected = (kind: Extract<SocialConnectionJson, { state: "connected" }>["import"]): SocialConnectionJson => ({ state: "connected", displayName: "Kira Store", import: kind });
@@ -49,20 +52,39 @@ test("not connected with publications shows the neutral block with Conectar TikT
 });
 
 const table: [string, SocialConnectionJson, PublicationWeeksJson, string[], string[], string][] = [
-  ["first import running", connected({ kind: "first_running" }), noPublicationsPayload, ["Trayendo tus videos de TikTok", "Kira Store · Puede tardar unos minutos. Recarga la página para ver si terminó."], ["Desconectar"], "Tus videos aparecerán aquí cuando terminemos de traerlos."],
   ["first import failed", connected({ kind: "first_failed" }), noPublicationsPayload, ["No pudimos traer tus videos", "Kira Store · Lo intentaremos otra vez mañana. Si prefieres probar ahora, desconecta y vuelve a conectar TikTok."], ["Desconectar"], "Todavía no hay publicaciones."],
-  ["updated today", connected({ kind: "updated", at: "2026-12-04T15:10:00.000Z" }), noPublicationsPayload, ["TikTok conectado", "Kira Store · Actualizado hoy, 10:10"], ["Desconectar"], "Tu cuenta de TikTok todavía no tiene videos publicados. Cuando publiques, Yoyos los traerá en su actualización diaria."],
-  ["updated another day", connected({ kind: "updated", at: "2026-12-02T11:10:00.000Z" }), noMessagesPayload, ["TikTok conectado", "Kira Store · Actualizado el 2 dic 2026, 06:10"], ["Desconectar"], "Tus semanas se cuentan desde que llega a Yoyos el primer mensaje"],
   ["update failed", connected({ kind: "update_failed", lastSucceededAt: "2026-12-02T11:10:00.000Z" }), noPublicationsPayload, ["No pudimos actualizar tus videos", "Kira Store · Última actualización: 2 dic 2026, 06:10. Lo intentaremos otra vez mañana."], ["Desconectar"], "Tu cuenta de TikTok todavía no tiene videos publicados."],
   ["reconnect", { state: "reconnect", displayName: "Kira Store" }, noPublicationsPayload, ["Reconecta TikTok", "Kira Store se desconectó de Yoyos. Tus videos ya importados se mantienen; reconéctala para traer los nuevos y actualizar sus vistas."], ["Reconectar TikTok", "Desconectar"], "Todavía no hay publicaciones."],
   ["unreadable", { state: "unreadable" }, noPublicationsPayload, ["No pudimos ver tu conexión con TikTok."], ["Reintentar"], "Todavía no hay publicaciones."],
 ];
-test.each(table)("each connection state renders its title, text and actions from the product table: %s", async (_name, state, weeks, block, actions, body) => {
+test.each(table)("each state that needs the owner renders its alert, text and actions: %s", async (_name, state, weeks, block, actions, body) => {
   await mount(weeks, { state });
+  expect(chip()).toBeNull();
   for (const line of block) expect(text(region())).toContain(line);
   expect([...region()!.querySelectorAll("button")].map((candidate) => text(candidate))).toEqual(actions);
   expect(text(container)).toContain(body);
   expect(container.querySelector("h1")).not.toBeNull();
+});
+
+const compactTable: [string, SocialConnectionJson, PublicationWeeksJson, string, string, string][] = [
+  ["first import running", connected({ kind: "first_running" }), noPublicationsPayload, "TikTok · Trayendo videos", "Puede tardar unos minutos. Recarga la página para ver si terminó.", "Tus videos aparecerán aquí cuando terminemos de traerlos."],
+  ["updated today", connected({ kind: "updated", at: "2026-12-04T15:10:00.000Z" }), noPublicationsPayload, "TikTok · Kira Store", "Actualizado hoy, 10:10", "Tu cuenta de TikTok todavía no tiene videos publicados. Cuando publiques, Yoyos los traerá en su actualización diaria."],
+  ["updated another day", connected({ kind: "updated", at: "2026-12-02T11:10:00.000Z" }), noMessagesPayload, "TikTok · Kira Store", "Actualizado el 2 dic 2026, 06:10", "Tus semanas se cuentan desde que llega a Yoyos el primer mensaje"],
+];
+test.each(compactTable)("a healthy connection is a small control in the page header, with the account and last update in its panel: %s", async (_name, state, weeks, label, detail, body) => {
+  await mount(weeks, { state });
+  expect(region()).toBeNull();
+  expect(container.querySelector('[data-slot="alert"]')).toBeNull();
+  expect(chip()!.closest('[data-slot="page-header"]')).not.toBeNull();
+  expect(text(chip())).toBe(label);
+  expect(panel()).toBeNull();
+  openPanel();
+  expect(chip()!.getAttribute("aria-expanded")).toBe("true");
+  expect(panel()!.getAttribute("aria-label")).toBe("Conexión con TikTok");
+  expect(text(panel())).toContain("Kira Store");
+  expect(text(panel())).toContain(detail);
+  expect([...panel()!.querySelectorAll("button")].map((candidate) => text(candidate))).toEqual(["Desconectar"]);
+  expect(text(container)).toContain(body);
 });
 
 test("the block's text is not shown for a connection that could not be read while the weekly body is unaffected", async () => {
@@ -72,17 +94,17 @@ test("the block's text is not shown for a connection that could not be read whil
 });
 
 test("the block is a labelled region and each severity uses its Alert variant", async () => {
-  await mount(noPublicationsPayload, { state: connected({ kind: "first_running" }) });
+  await mount(noPublicationsPayload, { state: connected({ kind: "first_failed" }) });
   expect(region()!.getAttribute("aria-label")).toBe("Conexión con TikTok");
-  expect(region()!.querySelector('[data-slot="alert"]')!.getAttribute("data-variant")).toBe("info");
+  expect(region()!.querySelector('[data-slot="alert"]')!.getAttribute("data-variant")).toBe("warning");
   const variantOf = async (state: SocialConnectionJson) => { act(() => root!.unmount()); container.remove(); await mount(weeksPayload(), { state }); return region()!.querySelector('[data-slot="alert"]')!.getAttribute("data-variant"); };
-  expect(await variantOf(connected({ kind: "first_failed" }))).toBe("warning");
+  expect(await variantOf({ state: "not_connected" })).toBe("default");
   expect(await variantOf({ state: "reconnect", displayName: "Kira Store" })).toBe("warning");
   expect(await variantOf({ state: "unreadable" })).toBe("destructive");
-  expect(await variantOf(connected({ kind: "updated", at: "2026-12-04T15:10:00.000Z" }))).toBe("default");
+  expect(await variantOf(connected({ kind: "update_failed", lastSucceededAt: "2026-12-02T11:10:00.000Z" }))).toBe("warning");
 });
 
-test("the return result renders its text and Cerrar removes it and returns focus to the connection block", async () => {
+test("the return result renders its text and Cerrar removes it and returns focus to the connection control", async () => {
   await mount(noPublicationsPayload, { state: connected({ kind: "first_running" }), result: "connected" });
   const alert = container.querySelector('[data-slot="connect-result"]')!;
   expect(text(alert)).toContain("Conectaste TikTok como Kira Store. Estamos trayendo tus videos.");
@@ -90,6 +112,12 @@ test("the return result renders its text and Cerrar removes it and returns focus
   expect(document.activeElement).toBe(document.body);
   act(() => button("Cerrar").click());
   expect(container.querySelector('[data-slot="connect-result"]')).toBeNull();
+  expect(document.activeElement).toBe(chip());
+});
+
+test("Cerrar on a result returns focus to the block when the connection needs the owner", async () => {
+  await mount(noPublicationsPayload, { state: { state: "reconnect", displayName: "Kira Store" }, result: "cancelled" });
+  act(() => button("Cerrar").click());
   expect(document.activeElement).toBe(region());
 });
 
@@ -107,11 +135,32 @@ test.each([
 });
 
 test("the first-import line is not announced on a load that shows a return result", async () => {
+  const importLine = () => container.querySelector('[data-slot="social-connection-control"] .sr-only');
   await mount(noPublicationsPayload, { state: connected({ kind: "first_running" }), result: "connected" });
-  expect(region()!.querySelector('[data-slot="alert"]')!.getAttribute("role")).toBe("presentation");
+  expect(importLine()!.getAttribute("role")).toBe("presentation");
   act(() => root!.unmount()); container.remove();
   await mount(noPublicationsPayload, { state: connected({ kind: "first_running" }) });
-  expect(region()!.querySelector('[data-slot="alert"]')!.getAttribute("role")).toBe("status");
+  expect(importLine()!.getAttribute("role")).toBe("status");
+  expect(text(importLine())).toBe("Trayendo tus videos de TikTok");
+});
+
+test("a long account name truncates inside the control instead of widening the page", async () => {
+  const name = "Tienda de Kira Moda Peruana 26";
+  await mount(weeksPayload(), { state: { state: "connected", displayName: name, import: { kind: "updated", at: "2026-12-04T15:10:00.000Z" } } });
+  expect(name).toHaveLength(30);
+  expect(chip()!.className).toContain("max-w-full");
+  expect(chip()!.className).toContain("min-w-0");
+  expect(chip()!.querySelector("span")!.className).toContain("truncate");
+  expect(chip()!.closest('[data-slot="page-header-actions"]')!.className).toContain("max-w-full");
+  openPanel();
+  expect(text(panel())).toContain(name);
+});
+
+test("the control is a 44 px labelled button that shows progress while the first import runs", async () => {
+  await mount(noPublicationsPayload, { state: connected({ kind: "first_running" }) });
+  expect(chip()!.className).toContain("min-h-touch");
+  expect(chip()!.querySelector("svg.animate-spin")).not.toBeNull();
+  expect(chip()!.getAttribute("aria-haspopup")).toBe("dialog");
 });
 
 test("Conectar TikTok shows progress and cannot be pressed twice", async () => {
@@ -130,8 +179,9 @@ test("Conectar TikTok shows progress and cannot be pressed twice", async () => {
 test("the disconnect modal is plain text and returns focus as specified", async () => {
   const onDisconnect = vi.fn();
   await mount(weeksPayload(), { state: connected({ kind: "updated", at: "2026-12-04T15:10:00.000Z" }), onDisconnect });
-  act(() => button("Desconectar").focus());
+  openPanel();
   act(() => button("Desconectar").click());
+  expect(panel()).toBeNull();
   const dialog = document.querySelector('[role="dialog"]')!;
   expect(text(dialog.querySelector('[data-slot="dialog-title"]'))).toBe("¿Desconectar TikTok?");
   expect(text(dialog)).toContain("Yoyos no traerá tus videos nuevos ni actualizará sus vistas hasta que la conectes de nuevo. Los videos ya importados se mantienen.");
@@ -141,13 +191,24 @@ test("the disconnect modal is plain text and returns focus as specified", async 
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(onDisconnect).not.toHaveBeenCalled();
-  expect(document.activeElement).toBe(button("Desconectar"));
+  expect(document.activeElement).toBe(chip());
+});
+
+test("Escape closes the panel and returns focus to the control", async () => {
+  await mount(weeksPayload(), { state: connected({ kind: "updated", at: "2026-12-04T15:10:00.000Z" }) });
+  act(() => chip()!.focus());
+  openPanel();
+  await act(async () => { panel()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(panel()).toBeNull();
+  expect(document.activeElement).toBe(chip());
 });
 
 test("confirming disconnects once and shows progress while it runs", async () => {
   const onDisconnect = vi.fn();
   const state = connected({ kind: "updated", at: "2026-12-04T15:10:00.000Z" });
   const rerender = await mount(weeksPayload(), { state, onDisconnect });
+  openPanel();
   act(() => button("Desconectar").click());
   act(() => button("Desconectar TikTok").click());
   expect(onDisconnect).toHaveBeenCalledTimes(1);
@@ -162,7 +223,8 @@ test.each([
   const state = connected({ kind: "first_running" });
   const onDisconnect = vi.fn();
   const rerender = await mount(weeks, { state, onDisconnect });
-  act(() => button("Desconectar").focus());
+  act(() => chip()!.focus());
+  openPanel();
   act(() => button("Desconectar").click());
   act(() => button("Desconectar TikTok").click());
   expect(onDisconnect).toHaveBeenCalledTimes(1);
@@ -197,9 +259,10 @@ test("after Cerrar the not-connected block above the weeks is announced again", 
   expect(region()!.querySelector('[data-slot="alert"]')!.getAttribute("role")).toBe("status");
 });
 
-test("a failed disconnect closes the modal, shows No pudimos desconectar TikTok as an alert and returns focus to Desconectar", async () => {
+test("a failed disconnect closes the modal, shows No pudimos desconectar TikTok as an alert and returns focus to the control", async () => {
   const state = connected({ kind: "updated", at: "2026-12-04T15:10:00.000Z" });
   const rerender = await mount(weeksPayload(), { state });
+  openPanel();
   act(() => button("Desconectar").click());
   await rerender({ state, disconnectOutcome: "failed" });
   await act(async () => { await Promise.resolve(); });
@@ -207,7 +270,7 @@ test("a failed disconnect closes the modal, shows No pudimos desconectar TikTok 
   const alert = container.querySelector('[data-slot="disconnect-failed"]')!;
   expect(alert.getAttribute("role")).toBe("alert");
   expect(text(alert)).toContain("No pudimos desconectar TikTok. Inténtalo otra vez.");
-  expect(document.activeElement).toBe(button("Desconectar"));
+  expect(document.activeElement).toBe(chip());
 });
 
 test("Reintentar of an unreadable connection calls the retry and is disabled while retrying", async () => {
@@ -227,5 +290,23 @@ test("the texts render in Portuguese", async () => {
   await mount(noPublicationsPayload, { state: { state: "reconnect", displayName: "Kira Store" } }, "pt");
   expect(text(region())).toContain("Reconecte o TikTok");
   expect(buttons()).toEqual(["Reconectar TikTok", "Desconectar"]);
+  await i18n.changeLanguage("es");
+});
+
+test("an alert state's Desconectar asks first and returns focus to itself when kept", async () => {
+  const onDisconnect = vi.fn();
+  await mount(noPublicationsPayload, { state: { state: "reconnect", displayName: "Kira Store" }, onDisconnect });
+  act(() => button("Desconectar").click());
+  act(() => button("Mantener conectado").click());
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(onDisconnect).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(button("Desconectar"));
+});
+
+test("the healthy control also renders in Portuguese", async () => {
+  await mount(noPublicationsPayload, { state: connected({ kind: "updated", at: "2026-12-04T15:10:00.000Z" }) }, "pt");
+  expect(text(chip())).toBe("TikTok · Kira Store");
+  openPanel();
+  expect(text(panel())).toContain("Atualizado hoje, 10:10");
   await i18n.changeLanguage("es");
 });

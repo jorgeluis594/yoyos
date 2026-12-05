@@ -12,7 +12,7 @@ import { useFocusDestination } from "./use-focus-destination";
 import { useWeekSelection } from "./use-week-selection";
 import { formatAvailableFrom } from "./week-labels";
 import { ConnectResultAlert } from "./connect-result-alert";
-import { ConnectButton, SocialConnectionBlock, type DisconnectOutcome } from "./social-connection-block";
+import { ConnectButton, DisconnectFailedAlert, isCompactConnection, SocialConnectionBlock, SocialConnectionChip, type DisconnectOutcome } from "./social-connection-block";
 import type { ConnectResultCode, SocialConnectionJson } from "./social-connection-json";
 
 /** What the screen needs to show and drive the store's connection; the route owns the requests. */
@@ -55,16 +55,6 @@ function Message({ children }: { children: string }) {
   return <p className="max-w-reader text-muted-foreground">{children}</p>;
 }
 
-function Footnote({ viewsShown, linkNoticeShown }: Pick<Weeks, "viewsShown" | "linkNoticeShown">) {
-  const { t } = useTranslation();
-  const lines: ("publications" | "views" | "newChats" | "sales" | "salesPerChat" | "link")[] = ["publications", ...(viewsShown ? ["views" as const] : []), "newChats", "sales", "salesPerChat", ...(linkNoticeShown ? ["link" as const] : [])];
-  return (
-    <ul data-slot="week-footnote" className="flex flex-col gap-1 text-sm text-muted-foreground">
-      {lines.map((line) => <li key={line}>{t(`publicationWeeks.footnote.${line}`)}</li>)}
-    </ul>
-  );
-}
-
 function WeeksView({ weeks, viewsShown, linkNoticeShown }: Weeks) {
   const { t } = useTranslation();
   const { selection, select, clear, enter, leave } = useWeekSelection();
@@ -77,8 +67,7 @@ function WeeksView({ weeks, viewsShown, linkNoticeShown }: Weeks) {
         </div>
         <PublicationWeeksChart weeks={weeks} viewsShown={viewsShown} selection={selection} onSelect={select} onClear={clear} onEnter={enter} onLeave={leave} />
       </section>
-      <PublicationWeeksTable weeks={weeks} viewsShown={viewsShown} selection={selection} onSelect={select} onClear={clear} />
-      <Footnote viewsShown={viewsShown} linkNoticeShown={linkNoticeShown} />
+      <PublicationWeeksTable weeks={weeks} viewsShown={viewsShown} linkNoticeShown={linkNoticeShown} selection={selection} onSelect={select} onClear={clear} />
     </div>
   );
 }
@@ -168,7 +157,7 @@ export function PublicationWeeksScreen(props: PublicationWeeksScreenProps) {
     else if (connection.disconnectOutcome === "disconnected" && seen.outcome !== "disconnected") setShown(null);
   }
 
-  // Focus after a disconnect or Cerrar goes to whichever destination is mounted: the block, or the empty state's Conectar TikTok when the block is hidden.
+  // Focus after a disconnect or Cerrar goes to whichever destination is mounted: the header control (healthy Connected), the block, or the empty state's Conectar TikTok when the block is hidden.
   // The destination may mount only after the loader reloads (or after the weeks resolve), so a pending disconnect focuses it on mount.
   const { destination: focusRef, arm, disarm, settle, focusNow } = useFocusDestination();
   useEffect(() => {
@@ -182,6 +171,7 @@ export function PublicationWeeksScreen(props: PublicationWeeksScreenProps) {
   };
   const announce = shown === null;
   const name = connection.state.state === "connected" ? connection.state.displayName : null;
+  const compact = isCompactConnection(connection.state) ? connection.state : null;
   return (
     <div className="flex flex-col gap-section">
       <PageHeader>
@@ -189,10 +179,16 @@ export function PublicationWeeksScreen(props: PublicationWeeksScreenProps) {
           <PageHeader.Title>{t("publicationWeeks.title")}</PageHeader.Title>
           <PageHeader.Description>{t("publicationWeeks.subtitle")}</PageHeader.Description>
         </PageHeader.Heading>
+        {compact && (
+          <PageHeader.Actions className="min-w-0 max-w-full">
+            <SocialConnectionChip connection={compact} focusRef={focusRef} announce={announce} disconnecting={connection.disconnecting} disconnectOutcome={connection.disconnectOutcome} onDisconnect={controls.onDisconnect} now={connection.now} />
+          </PageHeader.Actions>
+        )}
       </PageHeader>
       {shown !== null && <ConnectResultAlert result={shown} displayName={name} onClose={close} />}
       <div role="status" className="sr-only" data-slot="connection-announcement">{connection.disconnectOutcome === "disconnected" ? t("socialConnection.disconnected") : ""}</div>
-      {connection.state.state !== "not_connected" && <SocialConnectionBlock {...blockProps(controls, announce, focusRef, props.onRetry, props.retrying)} />}
+      {connection.disconnectOutcome === "failed" && <DisconnectFailedAlert />}
+      {connection.state.state !== "not_connected" && compact === null && <SocialConnectionBlock {...blockProps(controls, announce, focusRef, props.onRetry, props.retrying)} />}
       <Suspense fallback={<WeeksSkeleton />}>
         <WeeksContent {...props} connection={controls} focusRef={focusRef} announce={announce} />
       </Suspense>
