@@ -47,6 +47,7 @@ export const ConnectionUpdatedPanelOpen: Story = {
   ...ConnectionUpdated,
   play: async ({ canvasElement }) => { canvasElement.querySelector<HTMLElement>('[data-slot="social-connection-chip"]')?.click(); },
 };
+export const ConnectionUpdatedLongName: Story = { args: stored({ state: { state: "connected", displayName: "Tienda de Kira Moda Peruana 2026", import: { kind: "updated", at: "2026-12-04T11:10:00.000Z" } } }) };
 export const ConnectionUpdateFailed: Story = { args: stored({ state: { ...kira, import: { kind: "update_failed", lastSucceededAt: "2026-12-02T11:10:00.000Z" } } }) };
 export const ConnectionReconnect: Story = { args: stored({ state: { state: "reconnect", displayName: "Kira Store" } }) };
 export const ConnectionUnreadable: Story = { args: stored({ state: { state: "unreadable" } }) };

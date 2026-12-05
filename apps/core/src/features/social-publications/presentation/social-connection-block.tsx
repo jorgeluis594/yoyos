@@ -135,13 +135,13 @@ export function SocialConnectionChip({ connection, focusRef, announce, disconnec
     detail = update.today ? t("socialConnection.block.updatedToday", { time: update.time }) : t("socialConnection.block.updatedOn", { date: update.date, time: update.time });
   }
   return (
-    <div data-slot="social-connection-control" className="flex">
+    <div data-slot="social-connection-control" className="flex min-w-0 max-w-full">
       {importing && <span role={announce ? "status" : "presentation"} className="sr-only">{t("socialConnection.block.firstRunningTitle")}</span>}
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <Button ref={setTrigger} type="button" variant="outline" className="min-h-touch max-w-full" data-slot="social-connection-chip">
+          <Button ref={setTrigger} type="button" variant="outline" className="min-h-touch min-w-0 max-w-full" data-slot="social-connection-chip">
             <Icon aria-hidden="true" className={importing ? "animate-spin text-info" : "text-success"} />
-            <span className="truncate">{importing ? t("socialConnection.block.chipImporting") : t("socialConnection.block.chipConnected", { name })}</span>
+            <span className="min-w-0 truncate">{importing ? t("socialConnection.block.chipImporting") : t("socialConnection.block.chipConnected", { name })}</span>
             <ChevronDown aria-hidden="true" className="text-muted-foreground" />
           </Button>
         </PopoverTrigger>

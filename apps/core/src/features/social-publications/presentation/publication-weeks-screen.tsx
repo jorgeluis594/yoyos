@@ -191,7 +191,7 @@ export function PublicationWeeksScreen(props: PublicationWeeksScreenProps) {
           <PageHeader.Description>{t("publicationWeeks.subtitle")}</PageHeader.Description>
         </PageHeader.Heading>
         {compact && (
-          <PageHeader.Actions>
+          <PageHeader.Actions className="min-w-0 max-w-full">
             <SocialConnectionChip connection={compact} focusRef={focusRef} announce={announce} disconnecting={connection.disconnecting} disconnectOutcome={connection.disconnectOutcome} onDisconnect={controls.onDisconnect} now={connection.now} />
           </PageHeader.Actions>
         )}

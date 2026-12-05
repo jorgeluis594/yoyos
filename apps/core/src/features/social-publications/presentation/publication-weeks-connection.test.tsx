@@ -144,6 +144,18 @@ test("the first-import line is not announced on a load that shows a return resul
   expect(text(importLine())).toBe("Trayendo tus videos de TikTok");
 });
 
+test("a long account name truncates inside the control instead of widening the page", async () => {
+  const name = "Tienda de Kira Moda Peruana 26";
+  await mount(weeksPayload(), { state: { state: "connected", displayName: name, import: { kind: "updated", at: "2026-12-04T15:10:00.000Z" } } });
+  expect(name).toHaveLength(30);
+  expect(chip()!.className).toContain("max-w-full");
+  expect(chip()!.className).toContain("min-w-0");
+  expect(chip()!.querySelector("span")!.className).toContain("truncate");
+  expect(chip()!.closest('[data-slot="page-header-actions"]')!.className).toContain("max-w-full");
+  openPanel();
+  expect(text(panel())).toContain(name);
+});
+
 test("the control is a 44 px labelled button that shows progress while the first import runs", async () => {
   await mount(noPublicationsPayload, { state: connected({ kind: "first_running" }) });
   expect(chip()!.className).toContain("min-h-touch");
