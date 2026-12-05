@@ -11,7 +11,7 @@ const lima = (day: string, time = "00:00") => wallTimeToInstant({ day, time }, z
 const week = (day: string) => day as WeekStart;
 const now = lima("2026-12-02", "10:00"); // Wednesday
 
-const live = { channel: "tiktok", contentType: "live", durationMinutes: null } as unknown as SocialFormat;
+const live = { channel: "tiktok", contentType: "live", durationSeconds: null } as unknown as SocialFormat;
 const video = { channel: "tiktok", contentType: "video" } as SocialFormat;
 const photo = { channel: "tiktok", contentType: "photo" } as SocialFormat;
 const status = { channel: "whatsapp", contentType: "story" } as SocialFormat;

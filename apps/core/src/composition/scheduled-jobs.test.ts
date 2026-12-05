@@ -111,3 +111,12 @@ test("registers the receipt checks every minute only when invoicing is on", () =
   expect(off.map((job) => job.name)).not.toContain("check-electronic-receipts");
   expect(off).toHaveLength(on.length - 1);
 });
+
+test("the daily social account import run is registered only through the worker's jobs, at the configured cron in Lima", async () => {
+  const bus = createInMemoryEventBus();
+  const handler = vi.fn(async () => ok(undefined));
+  await registerScheduledJobs(bus, scheduledJobs(7, { reader: noBlockedKeys, handlerIds: [] }, async () => ok(undefined), undefined, undefined, false, handler, "30 5 * * *"));
+  expect(bus.scheduled()).toContainEqual(expect.objectContaining({ name: "request-social-account-imports", cron: "30 5 * * *", tz: "America/Lima" }));
+  const [job] = scheduledJobs(7, { reader: noBlockedKeys, handlerIds: [] }, async () => ok(undefined)).filter((candidate) => candidate.name === "request-social-account-imports");
+  expect(job.cron).toBe("0 6 * * *");
+});

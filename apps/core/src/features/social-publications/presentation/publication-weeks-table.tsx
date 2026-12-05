@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { cn } from "@core/app/lib/utils";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@core/app/components/ui/table";
+import { MetricHead } from "./metric-help";
 import type { PublicationWeeksJson } from "./publication-weeks-json";
 import { formatBreakdown, formatCount, formatPercent, formatWeekTitle, noValue } from "./week-labels";
 import type { WeekSelection } from "./use-week-selection";
@@ -17,12 +18,14 @@ type Props = Readonly<{
   /** Oldest first; the table shows them newest first. */
   weeks: readonly Row[];
   viewsShown: boolean;
+  /** The returning customers count as new chats for a while after the link: the Chats nuevos definition says so. */
+  linkNoticeShown: boolean;
   selection: WeekSelection;
   onSelect: (index: number) => void;
   onClear: () => void;
 }>;
 
-export function PublicationWeeksTable({ weeks, viewsShown, selection, onSelect, onClear }: Props) {
+export function PublicationWeeksTable({ weeks, viewsShown, linkNoticeShown, selection, onSelect, onClear }: Props) {
   const { t, i18n } = useTranslation();
   const head = "font-normal text-muted-foreground";
   const newestFirst = weeks.map((week, index) => ({ week, index })).reverse();
@@ -31,11 +34,11 @@ export function PublicationWeeksTable({ weeks, viewsShown, selection, onSelect, 
       <TableHeader>
         <TableRow className="hover:bg-transparent">
           <TableHead scope="col" className={cn(head, "sticky left-0 z-10 bg-card")}>{t("publicationWeeks.weekColumn")}</TableHead>
-          <TableHead scope="col" className={head}>{t("publicationWeeks.series.publications")}</TableHead>
-          {viewsShown && <TableHead scope="col" className={cn(head, numeric)}>{t("publicationWeeks.series.views")}</TableHead>}
-          <TableHead scope="col" className={cn(head, numeric)}>{t("publicationWeeks.series.newChats")}</TableHead>
-          <TableHead scope="col" className={cn(head, numeric)}>{t("publicationWeeks.series.sales")}</TableHead>
-          <TableHead scope="col" className={cn(head, numeric)}>{t("publicationWeeks.series.salesPerChat")}</TableHead>
+          <MetricHead metric={t("publicationWeeks.series.publications")} className={head}>{t("publicationWeeks.help.publications")}</MetricHead>
+          {viewsShown && <MetricHead metric={t("publicationWeeks.series.views")} className={cn(head, numeric)} align="end">{t("publicationWeeks.help.views")}</MetricHead>}
+          <MetricHead metric={t("publicationWeeks.series.newChats")} className={cn(head, numeric)} align="end">{t("publicationWeeks.help.newChats")}{linkNoticeShown && <>{" "}{t("publicationWeeks.help.link")}</>}</MetricHead>
+          <MetricHead metric={t("publicationWeeks.series.sales")} className={cn(head, numeric)} align="end">{t("publicationWeeks.help.sales")}</MetricHead>
+          <MetricHead metric={t("publicationWeeks.series.salesPerChat")} className={cn(head, numeric)} align="end">{t("publicationWeeks.help.salesPerChat")}</MetricHead>
         </TableRow>
       </TableHeader>
       <TableBody onPointerLeave={(event) => { if (event.pointerType !== "touch") onClear(); }}>

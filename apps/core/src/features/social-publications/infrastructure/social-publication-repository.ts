@@ -18,14 +18,14 @@ function persistenceFailure(stage: string, cause: unknown): Result<never, Persis
 
 const isKnownError = (cause: unknown, code: string) => cause instanceof Prisma.PrismaClientKnownRequestError && cause.code === code;
 
-/** The stored columns of a format and its metrics. A duration exists only on a live. */
+/** The stored columns of a format and its metrics. A photo or a story has no duration. */
 function columns(publication: Pick<SocialPublicationChange, "format" | "startedAt" | "metrics">) {
   const { format, startedAt, metrics } = publication;
   return {
     channel: format.channel,
     contentType: format.contentType,
     startedAt,
-    durationMinutes: format.contentType === "live" ? format.durationMinutes : null,
+    durationSeconds: format.contentType === "live" || format.contentType === "video" ? format.durationSeconds : null,
     viewCount: metrics.viewCount,
     saveCount: metrics.saveCount,
     shareCount: metrics.shareCount,
@@ -41,10 +41,10 @@ export async function publicationExists(id: SocialPublicationId): Promise<Result
 
 /** Both a primary-key and a product-key violation return without another statement: PostgreSQL has aborted the transaction. */
 export async function insertPublication(publication: SocialPublication): Promise<Result<null, PersistenceError | KeyViolation>> {
-  const { companyId, id, productIds } = publication;
+  const { companyId, id, productIds, externalId } = publication;
   try {
     await prisma.socialPublication.create({ data: {
-      id, companyId, ...columns(publication),
+      id, companyId, externalId, ...columns(publication),
       products: { createMany: { data: productIds.map((productId) => ({ productId })) } },
     } });
     return ok(null);
@@ -166,7 +166,7 @@ export async function publicationsStartedBetween(from: Date, before: Date): Prom
   const companyId = getCompanyId();
   try {
     const rows = await prisma.$queryRaw<PublicationRow[]>(Prisma.sql`
-      SELECT "id", "channel", "contentType", "startedAt", "durationMinutes", "viewCount", "saveCount", "shareCount"
+      SELECT "id", "channel", "contentType", "startedAt", "durationSeconds", "viewCount", "saveCount", "shareCount", "externalId"
       FROM "SocialPublication"
       WHERE "companyId" = ${companyId}::uuid AND "startedAt" >= ${from} AND "startedAt" < ${before}`);
     const facts: PublicationFact[] = [];

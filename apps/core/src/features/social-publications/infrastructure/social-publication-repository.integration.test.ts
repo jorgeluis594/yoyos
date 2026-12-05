@@ -51,14 +51,14 @@ test("stores a start as the instant, with null counts and no products, and reads
     expect(await socialPublications.record(live(id), f.access)).toMatchObject({ success: true });
     await withTenantIsolation(f.companyId, async () => {
       const row = await prisma.socialPublication.findUniqueOrThrow({ where: { id } });
-      expect(row).toMatchObject({ startedAt: new Date("2026-12-01T01:00:00.000Z"), durationMinutes: 120, viewCount: null, saveCount: null, shareCount: null });
+      expect(row).toMatchObject({ startedAt: new Date("2026-12-01T01:00:00.000Z"), durationSeconds: 7200, viewCount: null, saveCount: null, shareCount: null, externalId: null });
       expect(await prisma.socialPublicationProduct.count()).toBe(0);
     });
     const events = info.mock.calls.filter(([fields]) => (fields as { event?: string }).event === "social_publication_changed");
     expect(events).toHaveLength(1);
     expect(events[0][0]).toMatchObject({ companyId: f.companyId, userId: f.access.userId, publicationId: id, operation: "record", channel: "tiktok", contentType: "live", productCount: 0, metricCount: 0 });
     const read = await socialPublications.get({ id }, f.access);
-    expect(read).toMatchObject({ success: true, data: { id, startedAt: new Date("2026-12-01T01:00:00.000Z"), format: { channel: "tiktok", contentType: "live", durationMinutes: 120 }, products: [] } });
+    expect(read).toMatchObject({ success: true, data: { id, startedAt: new Date("2026-12-01T01:00:00.000Z"), format: { channel: "tiktok", contentType: "live", durationSeconds: 7200 }, products: [] } });
   });
 });
 
@@ -189,7 +189,7 @@ test("an edit of another company's or an unknown publication answers not found a
     expect(await socialPublications.edit(live(id), b.access)).toMatchObject({ success: false, error: { code: "SOCIAL_PUBLICATION_NOT_FOUND" } });
     expect(await socialPublications.edit(live(randomUUID()), a.access)).toMatchObject({ success: false, error: { code: "SOCIAL_PUBLICATION_NOT_FOUND" } });
     expect(await socialPublications.edit(live(id, { productIds: [a.productIds[1], b.productIds[0]], durationMinutes: 30 }), a.access)).toMatchObject({ success: false, error: { code: "PRODUCT_NOT_FOUND" } });
-    expect(await socialPublications.get({ id }, a.access)).toMatchObject({ success: true, data: { format: { durationMinutes: 120 }, products: [{ id: a.productIds[0] }] } });
+    expect(await socialPublications.get({ id }, a.access)).toMatchObject({ success: true, data: { format: { durationSeconds: 7200 }, products: [{ id: a.productIds[0] }] } });
   } finally { await a.cleanup(); await b.cleanup(); }
 });
 
@@ -276,7 +276,7 @@ test("with publications of two companies, each company's list, detail, edit and 
     expect(await socialPublications.edit(live(theirs, { durationMinutes: 5 }), a.access)).toMatchObject({ success: false, error: { code: "SOCIAL_PUBLICATION_NOT_FOUND" } });
     expect(await socialPublications.delete({ id: theirs }, a.access)).toMatchObject({ success: false, error: { code: "SOCIAL_PUBLICATION_NOT_FOUND" } });
     expect(await socialPublications.pageOf({ id: theirs as SocialPublicationId, startedAt: new Date("2026-12-01T01:00:00Z") }, a.access)).toEqual({ success: true, data: 1 });
-    expect(await socialPublications.get({ id: theirs }, b.access)).toMatchObject({ success: true, data: { format: { durationMinutes: 120 }, products: [{ id: b.productIds[0] }] } });
+    expect(await socialPublications.get({ id: theirs }, b.access)).toMatchObject({ success: true, data: { format: { durationSeconds: 7200 }, products: [{ id: b.productIds[0] }] } });
   } finally { await a.cleanup(); await b.cleanup(); }
 });
 
@@ -325,4 +325,19 @@ test("never returns another company's publications", async () => {
     const between = await withTenantIsolation(mine.companyId, () => repository.publicationsStartedBetween(new Date("2026-11-09T05:00:00Z"), new Date("2026-11-16T05:00:00Z")));
     expect(between).toEqual({ success: true, data: [] });
   } finally { await mine.cleanup(); await other.cleanup(); }
+});
+
+test("the weekly read reads publications after the duration rename", async () => {
+  const f = await fixture();
+  await inFixture(f, async () => {
+    await withTenantIsolation(f.companyId, async () => {
+      await prisma.socialPublication.create({ data: { id: randomUUID(), companyId: f.companyId, channel: "tiktok", contentType: "live", startedAt: new Date("2026-11-10T10:00:00Z"), durationSeconds: 5400 } });
+      await prisma.socialPublication.create({ data: { id: randomUUID(), companyId: f.companyId, channel: "tiktok", contentType: "video", startedAt: new Date("2026-11-11T10:00:00Z"), durationSeconds: 15, externalId: "7301", viewCount: 4600 } });
+    });
+    const between = await withTenantIsolation(f.companyId, () => repository.publicationsStartedBetween(new Date("2026-11-09T05:00:00Z"), new Date("2026-11-16T05:00:00Z")));
+    expect(between).toMatchObject({ success: true, data: expect.arrayContaining([
+      { startedAt: new Date("2026-11-10T10:00:00Z"), format: { channel: "tiktok", contentType: "live", durationSeconds: 5400 }, viewCount: null },
+      { startedAt: new Date("2026-11-11T10:00:00Z"), format: { channel: "tiktok", contentType: "video", durationSeconds: 15 }, viewCount: 4600 },
+    ]) });
+  });
 });

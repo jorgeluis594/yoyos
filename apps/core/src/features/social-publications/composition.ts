@@ -7,6 +7,8 @@ import { err } from "@shared/functional";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { isPersistenceError, type PersistenceError } from "@core/src/features/social-publications/application/errors";
 import { afterTransactionCommit, getCompanyId, requireNoActiveTransaction, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { randomBytes, randomUUID } from "node:crypto";
+import { isLocale } from "@core/app/locale";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { recordSocialPublication, type RecordSocialPublicationInput, type SocialPublicationAccess } from "@core/src/features/social-publications/application/record-social-publication";
 import { editSocialPublication, type EditSocialPublicationInput } from "@core/src/features/social-publications/application/edit-social-publication";
@@ -18,6 +20,17 @@ import type { SocialFormat, SocialMetrics } from "@core/src/features/social-publ
 import { readPublicationWeeks, type PublicationWeeksAccess, type ReadPublicationWeeksDependencies } from "@core/src/features/social-publications/application/read-publication-weeks";
 import { publicationWeeksSnapshot } from "@core/src/features/social-publications/infrastructure/publication-weeks-read";
 import * as repository from "@core/src/features/social-publications/infrastructure/social-publication-repository";
+import * as connectionRepository from "@core/src/features/social-publications/infrastructure/social-account-connection-repository";
+import { startSocialAccountConnection, type StartSocialAccountConnectionInput } from "@core/src/features/social-publications/application/start-social-account-connection";
+import { completeSocialAccountConnection, type CompleteSocialAccountConnectionInput, type ConnectionLog } from "@core/src/features/social-publications/application/complete-social-account-connection";
+import { disconnectSocialAccount } from "@core/src/features/social-publications/application/disconnect-social-account";
+import { readSocialAccountConnection } from "@core/src/features/social-publications/application/read-social-account-connection";
+import type { ConnectionAccess } from "@core/src/features/social-publications/application/connection-access";
+import type { SocialChannel } from "@shared/social-publications";
+import type { SocialAccountConnectionId } from "@core/src/features/social-publications/domain/social-account-connection";
+import { openConnectRequest, sealConnectRequest, sealStoredAccess } from "@core/src/features/social-publications/infrastructure/access-seal";
+import { socialAccountEnv } from "@core/src/features/social-publications/infrastructure/social-account-env";
+import { configuredSocialNetwork } from "@core/src/features/social-publications/infrastructure/social-network";
 
 type Operation = "record" | "edit" | "delete";
 
@@ -136,4 +149,65 @@ export const socialPublications = {
     withTenantIsolation(access.companyId, () => findSocialPublicationPage(position, { countBefore: repository.countBefore })),
   /** Core's current day and minute in the store's zone, for the form default and the list's «Hoy»/«Ayer». */
   now: () => instantToWallTime(new Date(), salesTimeZone),
+};
+
+const connectionLog: ConnectionLog = (level, event, fields) => log[level]({ event, ...fields }, event);
+const sealUnavailable = { code: "TOKEN_SEAL_UNAVAILABLE", message: "The social account token key is not configured." } as const;
+const revokeTimeoutMs = 5_000;
+const network = configuredSocialNetwork();
+
+/** Revoking is best effort on the request path: it never holds the answer longer than the timeout. */
+async function revokeWithinTimeout(accessToken: string) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<ReturnType<typeof err<{ code: "SOCIAL_NETWORK_UNAVAILABLE"; message: string }>>>((resolve) => {
+    timer = setTimeout(() => resolve(err({ code: "SOCIAL_NETWORK_UNAVAILABLE", message: "The revoke did not answer in time." })), revokeTimeoutMs);
+  });
+  try { return await Promise.race([network.revokeAccess(accessToken), timeout]); } finally { clearTimeout(timer); }
+}
+
+/** Publishes after the connection commits. The event bus loads on first use: its handler registry imports every feature. */
+async function requestImport(payload: Readonly<{ companyId: CompanyId; connectionId: SocialAccountConnectionId }>) {
+  const { applicationEventBus } = await import("@core/src/composition/event-bus");
+  return applicationEventBus().publishEvent("social_account_import_requested", payload);
+}
+
+/** The store's connection to a social network: the owner connects, disconnects and reads it from the weekly view. */
+export const socialAccounts = {
+  /** Seconds a connect request lives; the route sets the request cookie's `Max-Age` from it. */
+  requestSeconds: socialAccountEnv.connectRequestSeconds,
+  /** Pure preparation of the trip to the network's authorize screen; no database access. A failure is logged once, here. */
+  start: (input: StartSocialAccountConnectionInput, access: ConnectionAccess) => {
+    const started = startSocialAccountConnection(input, access, {
+      newState: () => randomBytes(32).toString("base64url"),
+      clock: () => new Date(),
+      requestSeconds: socialAccountEnv.connectRequestSeconds,
+      isLocale,
+      sealRequest: (request) => socialAccountEnv.tokenKey === null ? err(sealUnavailable) : sealConnectRequest(request, socialAccountEnv.tokenKey),
+      authorizationUrl: network.authorizationUrl,
+    });
+    if (!started.success) connectionLog("error", "social_account_connect_failed", { companyId: access.companyId, userId: access.userId, channel: input.channel, stage: "start", errorCode: started.error.code, providerErrorCode: "providerErrorCode" in started.error ? started.error.providerErrorCode : undefined });
+    return started;
+  },
+  complete: (input: CompleteSocialAccountConnectionInput, access: ConnectionAccess) => {
+    requireNoActiveTransaction();
+    return withTenantIsolation(access.companyId, () => completeSocialAccountConnection(input, access, {
+      openRequest: (cookie) => socialAccountEnv.tokenKey === null ? err({ code: "REQUEST_UNREADABLE", message: "The connect request cannot be read." }) : openConnectRequest(cookie, socialAccountEnv.tokenKey),
+      clock: () => new Date(),
+      exchangeCode: network.exchangeCode,
+      readProfile: network.readProfile,
+      revokeAccess: revokeWithinTimeout,
+      sealAccess: (granted) => socialAccountEnv.tokenKey === null ? err(sealUnavailable) : sealStoredAccess(granted, socialAccountEnv.tokenKey),
+      newId: () => randomUUID() as SocialAccountConnectionId,
+      transaction,
+      saveConnection: connectionRepository.saveConnection,
+      requestImport,
+      log: connectionLog,
+    }));
+  },
+  disconnect: (input: Readonly<{ channel: SocialChannel }>, access: ConnectionAccess) => {
+    requireNoActiveTransaction();
+    return withTenantIsolation(access.companyId, () => disconnectSocialAccount(input, access, { transaction, deleteConnection: connectionRepository.deleteConnection, log: connectionLog }));
+  },
+  read: (input: Readonly<{ channel: SocialChannel }>, access: ConnectionAccess) =>
+    withTenantIsolation(access.companyId, () => readSocialAccountConnection(input, access, { findConnectionView: connectionRepository.findConnectionView, log: connectionLog })),
 };

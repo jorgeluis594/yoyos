@@ -5,9 +5,9 @@ import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
-import { PublicationWeeksScreen } from "./publication-weeks-screen";
+import { PublicationWeeksScreen, type ConnectionControls } from "./publication-weeks-screen";
 import type { PublicationWeeksJson } from "./publication-weeks-json";
-import { failedPayload, mockWeeks, noMessagesPayload, noPublicationsPayload, notEnoughWeeksPayload, weekRow, weeksPayload } from "./publication-weeks-fixtures";
+import { connectionControls, failedPayload, mockWeeks, noMessagesPayload, noPublicationsPayload, notEnoughWeeksPayload, weekRow, weeksPayload } from "./publication-weeks-fixtures";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -17,12 +17,12 @@ let root: Root | undefined;
 let container: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); });
 
-type Props = { weeks: Promise<PublicationWeeksJson>; onRetry?: () => void; retrying?: boolean };
+type Props = { weeks: Promise<PublicationWeeksJson>; onRetry?: () => void; retrying?: boolean; connection?: ConnectionControls };
 async function mount(props: Props, lng = "es") {
   await i18n.changeLanguage(lng);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  const render = (next: Props) => root!.render(<I18nextProvider i18n={i18n}><PublicationWeeksScreen onRetry={() => undefined} retrying={false} {...next} /></I18nextProvider>);
+  const render = (next: Props) => root!.render(<I18nextProvider i18n={i18n}><PublicationWeeksScreen onRetry={() => undefined} retrying={false} connection={connectionControls()} {...next} /></I18nextProvider>);
   await act(async () => render(props));
   return (next: Props) => act(async () => render(next));
 }
@@ -90,25 +90,63 @@ test("renders — in Ventas por chat in the row and the tooltip for 3 sales and 
   expect(text(tooltip()!.querySelector('[data-slot="week-tooltip-footer"]'))).toBe("Ventas por chat 150 %");
 });
 
-test("renders the link notice footnote line only when linkNoticeShown", async () => {
+/** The header's accessible name: its aria-labelledby target when it has one, else its own text. */
+const headName = (cell: Element) => {
+  const id = cell.getAttribute("aria-labelledby");
+  return text(id ? document.getElementById(id) : cell);
+};
+const helpOf = (metric: string) => container.querySelector<HTMLButtonElement>(`[data-slot="button"][aria-label="Qué significa ${metric}"]`)!;
+const describedBy = (button: HTMLElement) => text(document.getElementById(button.getAttribute("aria-describedby")!));
+
+test("the footnote is gone: each definition lives in a labelled help button next to its column header", async () => {
+  await show(weeksPayload());
+  expect(container.querySelector('[data-slot="week-footnote"]')).toBeNull();
+  const expected: [string, string][] = [
+    ["Publicaciones", "Tus videos de TikTok."], ["Vistas", "Vistas de tus videos de TikTok, actualizadas cada día."], ["Chats nuevos", "Personas que te escribieron por primera vez a tu WhatsApp."],
+    ["Ventas", "Pedidos no cancelados, pagados o no."], ["Ventas por chat", "Ventas entre chats nuevos de la semana; puede pasar de 100 % porque hay ventas sin chat nuevo."],
+  ];
+  for (const [metric, definition] of expected) {
+    const button = helpOf(metric);
+    expect(button.closest("th")!.getAttribute("scope")).toBe("col");
+    expect(describedBy(button)).toBe(definition); // read by a screen reader without opening the popover
+  }
+  expect(text(container)).not.toContain("videos y fotos");
+  // The header is named by the metric alone, never by the help button's label, and the button keeps the design system's touch-target hook.
+  expect([...container.querySelectorAll('thead th[scope="col"]')].map(headName)).toEqual(["Semana", "Publicaciones", "Vistas", "Chats nuevos", "Ventas", "Ventas por chat"]);
+  for (const [metric] of expected) {
+    const button = helpOf(metric);
+    expect(button.getAttribute("data-slot")).toBe("button");
+    expect(button.getAttribute("data-size")).toBe("icon-xs");
+  }
+});
+
+test("the definition opens in a popover from the help button", async () => {
+  await show(weeksPayload());
+  act(() => helpOf("Vistas").click());
+  const panel = document.querySelector('[data-slot="popover-content"]')!;
+  expect(text(panel)).toContain("Vistas de tus videos de TikTok, actualizadas cada día.");
+});
+
+test("the WhatsApp link warning joins the Chats nuevos definition only when linkNoticeShown", async () => {
+  const link = "Al vincular tu WhatsApp, tus clientes de siempre cuentan como chats nuevos la primera vez que te escriben.";
   await show(weeksPayload({ linkNoticeShown: true }));
-  expect(container.textContent).toContain("Al vincular tu WhatsApp, tus clientes de siempre cuentan como chats nuevos la primera vez que te escriben.");
+  expect(describedBy(helpOf("Chats nuevos"))).toContain(link);
+  expect(describedBy(helpOf("Ventas"))).not.toContain("Al vincular");
   act(() => root!.unmount());
   container.remove();
   await show(weeksPayload());
   expect(container.textContent).not.toContain("Al vincular tu WhatsApp");
-  expect(container.textContent).toContain("Publicaciones: las que están registradas en Yoyos.");
-  expect(text(container)).toContain("Ventas por chat: ventas entre chats nuevos de la semana; puede pasar de 100 % porque hay ventas sin chat nuevo.");
 });
 
 test("renders the no-publication text without chart, table, link or zeros", async () => {
   await show(noPublicationsPayload);
-  expect(text(container)).toContain("Todavía no hay publicaciones registradas. Llegarán aquí cuando conectes tu cuenta de TikTok, una conexión que todavía no está disponible en Yoyos.");
+  expect(text(container)).toContain("Todavía no hay publicaciones. Conecta tu cuenta de TikTok y tus videos llegarán aquí solos.");
   expect(text(container.querySelector("h1"))).toBe("Publicaciones en redes");
   expect(text(container)).toContain("Mira cómo se mueven juntas tus publicaciones");
   expect(chart()).toBeNull();
   expect(table()).toBeNull();
-  expect(container.querySelector("a, button")).toBeNull();
+  expect(container.querySelector("a")).toBeNull();
+  expect([...container.querySelectorAll("button")].map((button) => text(button))).toEqual(["Conectar TikTok"]);
   expect(text(container)).not.toMatch(/\b0\b/);
 });
 
@@ -117,7 +155,8 @@ test("renders the no-message text without chart, table or zeros", async () => {
   expect(text(container)).toContain("Tus semanas se cuentan desde que llega a Yoyos el primer mensaje de tu WhatsApp. Si todavía no lo vinculaste, hazlo desde la app Yoyos.");
   expect(chart()).toBeNull();
   expect(table()).toBeNull();
-  expect(container.querySelector("a, button")).toBeNull();
+  expect(container.querySelector("a")).toBeNull();
+  expect([...container.querySelectorAll("button")].map((button) => text(button))).toEqual(["Conectar TikTok"]); // the not-connected block
   expect(text(container)).not.toMatch(/\b0\b/);
 });
 
@@ -138,11 +177,11 @@ test("renders 8 rows newest first and no row for the current week", async () => 
   expect(text(chart()!.querySelector('[data-slot="week-axis"]'))).toContain("5 oct");
 });
 
-test("omits the views line, legend entry, tooltip row, column and footnote line without views", async () => {
+test("omits the views line, legend entry, tooltip row, column and help button without views", async () => {
   const noViews = mockWeeks.map((week) => ({ ...week, views: null }));
   await show(weeksPayload({ weeks: noViews, viewsShown: false }));
   expect(container.querySelector('[data-series="views"]')).toBeNull();
-  expect([...container.querySelectorAll("thead th")].map((cell) => text(cell))).toEqual(["Semana", "Publicaciones", "Chats nuevos", "Ventas", "Ventas por chat"]);
+  expect([...container.querySelectorAll("thead th")].map(headName)).toEqual(["Semana", "Publicaciones", "Chats nuevos", "Ventas", "Ventas por chat"]);
   expect(text(container)).not.toContain("Vistas");
   hover(rowOf("9 nov"));
   expect(tooltip()!.querySelectorAll('[data-slot="week-tooltip-row"]')).toHaveLength(3);
@@ -161,7 +200,7 @@ test("renders — for a week without views in the row and the tooltip", async ()
 test("shows skeletons and announces Cargando tus números while the promise is pending", async () => {
   await mount({ weeks: new Promise(() => undefined) });
   expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
-  expect(text(container.querySelector('[role="status"]'))).toBe("Cargando tus números");
+  expect(text(container.querySelector('[role="status"][aria-busy="true"]'))).toBe("Cargando tus números");
   expect(text(container.querySelector("h1"))).toBe("Publicaciones en redes");
   expect(table()).toBeNull();
 });
@@ -367,7 +406,7 @@ test("shows each series' marker shape next to its colour in the legend and the t
 
 test("the table has column headers and each week as row header", async () => {
   await show(weeksPayload());
-  expect([...container.querySelectorAll('thead th[scope="col"]')].map((cell) => text(cell))).toEqual(["Semana", "Publicaciones", "Vistas", "Chats nuevos", "Ventas", "Ventas por chat"]);
+  expect([...container.querySelectorAll('thead th[scope="col"]')].map(headName)).toEqual(["Semana", "Publicaciones", "Vistas", "Chats nuevos", "Ventas", "Ventas por chat"]);
   expect(rows().every((row) => row.querySelector('th[scope="row"]'))).toBe(true);
 });
 
@@ -377,8 +416,8 @@ test("renders the Portuguese texts and number format with the panel in pt", asyn
   expect(text(container)).toContain("Como cada número se moveu");
   const week = [...container.querySelectorAll("tbody tr")].find((row) => text(row.querySelector("th")) === "Semana de 9 nov")!;
   expect(cells(week)).toEqual(["Semana de 9 nov", "5 (1 live · 1 vídeo · 3 status)", "4.600", "19", "9", "47%"]);
-  expect([...container.querySelectorAll('thead th')].map((cell) => text(cell))).toEqual(["Semana", "Publicações", "Visualizações", "Novos chats", "Vendas", "Vendas por chat"]);
-  expect(text(container)).toContain("Ao vincular seu WhatsApp");
+  expect([...container.querySelectorAll('thead th')].map(headName)).toEqual(["Semana", "Publicações", "Visualizações", "Novos chats", "Vendas", "Vendas por chat"]);
+  expect(describedBy(container.querySelector<HTMLElement>('[data-slot="button"][aria-label="O que significa Novos chats"]')!)).toContain("Ao vincular seu WhatsApp");
   act(() => root!.unmount());
   container.remove();
   await show(notEnoughWeeksPayload, "pt");

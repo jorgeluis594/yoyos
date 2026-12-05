@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { err, ok } from "@shared/functional";
+import { err, map, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
@@ -32,7 +32,7 @@ import { receiptRepository } from "@core/src/features/invoicing/infrastructure/r
 import { returnNumber, takeNextNumber } from "@core/src/features/invoicing/infrastructure/receipt-series-repository";
 import { findReceiptXml, saveReceiptXml } from "@core/src/features/invoicing/infrastructure/receipt-xml-repository";
 import { readSignedXml } from "@core/src/features/invoicing/infrastructure/countries/peru/signed-xml-reader";
-import { openToken } from "@core/src/features/invoicing/infrastructure/token-seal";
+import { openToken } from "@core/src/shared/infrastructure/token-seal";
 
 type Misconfigured = Readonly<{ code: "INVOICING_MISCONFIGURED"; message: string }>;
 const misconfigured = (): Result<never, Misconfigured> => err({ code: "INVOICING_MISCONFIGURED", message: "Electronic invoicing is not configured" });
@@ -57,7 +57,7 @@ async function openCompanyToken(companyId: string): Promise<Result<ProviderToken
   const sealed = await findSealedToken(companyId);
   if (!sealed.success) return sealed;
   if (!sealed.data) return err({ code: "TOKEN_MISSING", message: "No token is saved" });
-  return openToken(sealed.data, invoicingEnv.tokenKey);
+  return map(openToken(sealed.data, invoicingEnv.tokenKey), (opened) => opened as string as ProviderToken);
 }
 
 /** The provider adapter FACTPRO_API_VERSION picks: both implement the same port, so nothing else in the wiring knows the version. */

@@ -10,6 +10,10 @@ import { indexProductPhotosHandler } from "@core/src/features/products/compositi
 import { parseProductPhotosAdded } from "@core/src/features/products/infrastructure/event-payloads";
 import { parseChatMessageProcessed, parseOrderCancelled } from "@core/src/features/orders/infrastructure/event-payloads";
 import { findOrderForUpdate, saveStockRestoration } from "@core/src/features/orders/infrastructure/order-repository";
+import { importSocialAccountVideosQueueId, socialImportPolicy } from "@core/src/features/social-publications/application/social-import-policy";
+import { parseSocialAccountImportRequested } from "@core/src/features/social-publications/infrastructure/event-payloads";
+import { socialAccountEnv } from "@core/src/features/social-publications/infrastructure/social-account-env";
+import { importSocialAccountVideosHandler, recordSocialAccountImportFailureHandler } from "@core/src/features/social-publications/import-composition";
 import { getCompanyId, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { ok } from "@shared/functional";
@@ -69,7 +73,12 @@ export const sendChatMessageNotice = defineEventHandler<AppEvents, "chat_message
 export const indexProductPhotos = defineEventHandler<AppEvents, "product_photos_added">("product_photos_added",
   (payload, metadata, context) => indexProductPhotosHandler(payload, metadata, context),
   { id: "index-product-photos", parsePayload: parseProductPhotosAdded, policy: indexProductPhotosPolicy });
-export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos];
+// Imports of one store run one at a time; the dead letter records the failure and releases the store's key.
+export const importSocialAccountVideos = defineEventHandler<AppEvents, "social_account_import_requested">("social_account_import_requested",
+  (payload, metadata, context) => importSocialAccountVideosHandler(payload, metadata, context),
+  { id: importSocialAccountVideosQueueId, parsePayload: parseSocialAccountImportRequested,
+    policy: socialImportPolicy(socialAccountEnv.import, { handler: (payload, metadata, context) => recordSocialAccountImportFailureHandler(payload, metadata, context) }) });
+export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, importSocialAccountVideos];
 
 export function subscribeToEvent<Events extends object, Name extends EventName<Events>>(
   subscriber: EventSubscriber<Events>,
