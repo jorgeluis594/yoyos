@@ -55,16 +55,6 @@ function Message({ children }: { children: string }) {
   return <p className="max-w-reader text-muted-foreground">{children}</p>;
 }
 
-function Footnote({ viewsShown, linkNoticeShown }: Pick<Weeks, "viewsShown" | "linkNoticeShown">) {
-  const { t } = useTranslation();
-  const lines: ("publications" | "views" | "newChats" | "sales" | "salesPerChat" | "link")[] = ["publications", ...(viewsShown ? ["views" as const] : []), "newChats", "sales", "salesPerChat", ...(linkNoticeShown ? ["link" as const] : [])];
-  return (
-    <ul data-slot="week-footnote" className="flex flex-col gap-1 text-sm text-muted-foreground">
-      {lines.map((line) => <li key={line}>{t(`publicationWeeks.footnote.${line}`)}</li>)}
-    </ul>
-  );
-}
-
 function WeeksView({ weeks, viewsShown, linkNoticeShown }: Weeks) {
   const { t } = useTranslation();
   const { selection, select, clear, enter, leave } = useWeekSelection();
@@ -77,8 +67,7 @@ function WeeksView({ weeks, viewsShown, linkNoticeShown }: Weeks) {
         </div>
         <PublicationWeeksChart weeks={weeks} viewsShown={viewsShown} selection={selection} onSelect={select} onClear={clear} onEnter={enter} onLeave={leave} />
       </section>
-      <PublicationWeeksTable weeks={weeks} viewsShown={viewsShown} selection={selection} onSelect={select} onClear={clear} />
-      <Footnote viewsShown={viewsShown} linkNoticeShown={linkNoticeShown} />
+      <PublicationWeeksTable weeks={weeks} viewsShown={viewsShown} linkNoticeShown={linkNoticeShown} selection={selection} onSelect={select} onClear={clear} />
     </div>
   );
 }

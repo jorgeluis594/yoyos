@@ -133,9 +133,10 @@ const es = {
     noMessages: "Tus semanas se cuentan desde que llega a Yoyos el primer mensaje de tu WhatsApp. Si todavía no lo vinculaste, hazlo desde la app Yoyos.",
     notEnoughWeeks: "Aún no hay suficientes datos. Tus números aparecen cuando tengas dos semanas completas: desde el {{date}}.",
     loading: "Cargando tus números", failed: "No pudimos cargar tus números. Inténtalo otra vez.", retry: "Reintentar",
-    footnote: {
-      publications: "Publicaciones: tus videos de TikTok.", views: "Vistas: videos y fotos de TikTok, actualizadas cada día.", newChats: "Chats nuevos: personas que te escribieron por primera vez a tu WhatsApp.", sales: "Ventas: pedidos no cancelados, pagados o no.",
-      salesPerChat: "Ventas por chat: ventas entre chats nuevos de la semana; puede pasar de 100 % porque hay ventas sin chat nuevo.",
+    help: {
+      label: "Qué significa {{metric}}",
+      publications: "Tus videos de TikTok.", views: "Vistas de tus videos de TikTok, actualizadas cada día.", newChats: "Personas que te escribieron por primera vez a tu WhatsApp.", sales: "Pedidos no cancelados, pagados o no.",
+      salesPerChat: "Ventas entre chats nuevos de la semana; puede pasar de 100 % porque hay ventas sin chat nuevo.",
       link: "Al vincular tu WhatsApp, tus clientes de siempre cuentan como chats nuevos la primera vez que te escriben.",
     },
   },
@@ -750,9 +751,10 @@ const pt = {
     noMessages: "Suas semanas são contadas desde que a primeira mensagem do seu WhatsApp chega ao Yoyos. Se você ainda não o vinculou, faça isso pelo app Yoyos.",
     notEnoughWeeks: "Ainda não há dados suficientes. Seus números aparecem quando você tiver duas semanas completas: a partir de {{date}}.",
     loading: "Carregando seus números", failed: "Não conseguimos carregar seus números. Tente novamente.", retry: "Tentar novamente",
-    footnote: {
-      publications: "Publicações: seus vídeos do TikTok.", views: "Visualizações: vídeos e fotos do TikTok, atualizadas todos os dias.", newChats: "Novos chats: pessoas que escreveram para o seu WhatsApp pela primeira vez.", sales: "Vendas: pedidos não cancelados, pagos ou não.",
-      salesPerChat: "Vendas por chat: vendas divididas pelos novos chats da semana; pode passar de 100% porque há vendas sem novo chat.",
+    help: {
+      label: "O que significa {{metric}}",
+      publications: "Seus vídeos do TikTok.", views: "Visualizações dos seus vídeos do TikTok, atualizadas todos os dias.", newChats: "Pessoas que escreveram para o seu WhatsApp pela primeira vez.", sales: "Pedidos não cancelados, pagos ou não.",
+      salesPerChat: "Vendas divididas pelos novos chats da semana; pode passar de 100% porque há vendas sem novo chat.",
       link: "Ao vincular seu WhatsApp, seus clientes de sempre contam como novos chats na primeira vez que escrevem.",
     },
   },

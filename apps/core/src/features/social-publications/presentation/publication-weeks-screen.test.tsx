@@ -90,15 +90,41 @@ test("renders — in Ventas por chat in the row and the tooltip for 3 sales and 
   expect(text(tooltip()!.querySelector('[data-slot="week-tooltip-footer"]'))).toBe("Ventas por chat 150 %");
 });
 
-test("renders the link notice footnote line only when linkNoticeShown", async () => {
+const headName = (cell: Element) => text(cell.querySelector('[data-slot="metric-label"]') ?? cell);
+const helpOf = (metric: string) => container.querySelector<HTMLButtonElement>(`[data-slot="metric-help"][aria-label="Qué significa ${metric}"]`)!;
+const describedBy = (button: HTMLElement) => text(document.getElementById(button.getAttribute("aria-describedby")!));
+
+test("the footnote is gone: each definition lives in a labelled help button next to its column header", async () => {
+  await show(weeksPayload());
+  expect(container.querySelector('[data-slot="week-footnote"]')).toBeNull();
+  const expected: [string, string][] = [
+    ["Publicaciones", "Tus videos de TikTok."], ["Vistas", "Vistas de tus videos de TikTok, actualizadas cada día."], ["Chats nuevos", "Personas que te escribieron por primera vez a tu WhatsApp."],
+    ["Ventas", "Pedidos no cancelados, pagados o no."], ["Ventas por chat", "Ventas entre chats nuevos de la semana; puede pasar de 100 % porque hay ventas sin chat nuevo."],
+  ];
+  for (const [metric, definition] of expected) {
+    const button = helpOf(metric);
+    expect(button.closest("th")!.getAttribute("scope")).toBe("col");
+    expect(describedBy(button)).toBe(definition); // read by a screen reader without opening the popover
+  }
+  expect(text(container)).not.toContain("videos y fotos");
+});
+
+test("the definition opens in a popover from the help button", async () => {
+  await show(weeksPayload());
+  act(() => helpOf("Vistas").click());
+  const panel = document.querySelector('[data-slot="popover-content"]')!;
+  expect(text(panel)).toContain("Vistas de tus videos de TikTok, actualizadas cada día.");
+});
+
+test("the WhatsApp link warning joins the Chats nuevos definition only when linkNoticeShown", async () => {
+  const link = "Al vincular tu WhatsApp, tus clientes de siempre cuentan como chats nuevos la primera vez que te escriben.";
   await show(weeksPayload({ linkNoticeShown: true }));
-  expect(container.textContent).toContain("Al vincular tu WhatsApp, tus clientes de siempre cuentan como chats nuevos la primera vez que te escriben.");
+  expect(describedBy(helpOf("Chats nuevos"))).toContain(link);
+  expect(describedBy(helpOf("Ventas"))).not.toContain("Al vincular");
   act(() => root!.unmount());
   container.remove();
   await show(weeksPayload());
   expect(container.textContent).not.toContain("Al vincular tu WhatsApp");
-  expect(container.textContent).toContain("Publicaciones: tus videos de TikTok.");
-  expect(text(container)).toContain("Ventas por chat: ventas entre chats nuevos de la semana; puede pasar de 100 % porque hay ventas sin chat nuevo.");
 });
 
 test("renders the no-publication text without chart, table, link or zeros", async () => {
@@ -140,12 +166,12 @@ test("renders 8 rows newest first and no row for the current week", async () => 
   expect(text(chart()!.querySelector('[data-slot="week-axis"]'))).toContain("5 oct");
 });
 
-test("omits the views line, legend entry, tooltip row, column and footnote line without views", async () => {
+test("omits the views line, legend entry, tooltip row, column and help button without views", async () => {
   const noViews = mockWeeks.map((week) => ({ ...week, views: null }));
   await show(weeksPayload({ weeks: noViews, viewsShown: false }));
   expect(container.querySelector('[data-series="views"]')).toBeNull();
-  expect([...container.querySelectorAll("thead th")].map((cell) => text(cell))).toEqual(["Semana", "Publicaciones", "Chats nuevos", "Ventas", "Ventas por chat"]);
-  expect(text(container)).not.toContain("Vistas");
+  expect([...container.querySelectorAll("thead th")].map(headName)).toEqual(["Semana", "Publicaciones", "Chats nuevos", "Ventas", "Ventas por chat"]);
+  expect(text(container.querySelector("thead"))).not.toContain("Vistas");
   hover(rowOf("9 nov"));
   expect(tooltip()!.querySelectorAll('[data-slot="week-tooltip-row"]')).toHaveLength(3);
   expect(cells(rowOf("9 nov"))).toEqual(["Semana del 9 nov", "5 (1 live · 1 video · 3 estados)", "19", "9", "47 %"]);
@@ -369,7 +395,7 @@ test("shows each series' marker shape next to its colour in the legend and the t
 
 test("the table has column headers and each week as row header", async () => {
   await show(weeksPayload());
-  expect([...container.querySelectorAll('thead th[scope="col"]')].map((cell) => text(cell))).toEqual(["Semana", "Publicaciones", "Vistas", "Chats nuevos", "Ventas", "Ventas por chat"]);
+  expect([...container.querySelectorAll('thead th[scope="col"]')].map(headName)).toEqual(["Semana", "Publicaciones", "Vistas", "Chats nuevos", "Ventas", "Ventas por chat"]);
   expect(rows().every((row) => row.querySelector('th[scope="row"]'))).toBe(true);
 });
 
@@ -379,8 +405,8 @@ test("renders the Portuguese texts and number format with the panel in pt", asyn
   expect(text(container)).toContain("Como cada número se moveu");
   const week = [...container.querySelectorAll("tbody tr")].find((row) => text(row.querySelector("th")) === "Semana de 9 nov")!;
   expect(cells(week)).toEqual(["Semana de 9 nov", "5 (1 live · 1 vídeo · 3 status)", "4.600", "19", "9", "47%"]);
-  expect([...container.querySelectorAll('thead th')].map((cell) => text(cell))).toEqual(["Semana", "Publicações", "Visualizações", "Novos chats", "Vendas", "Vendas por chat"]);
-  expect(text(container)).toContain("Ao vincular seu WhatsApp");
+  expect([...container.querySelectorAll('thead th')].map(headName)).toEqual(["Semana", "Publicações", "Visualizações", "Novos chats", "Vendas", "Vendas por chat"]);
+  expect(describedBy(container.querySelector<HTMLElement>('[data-slot="metric-help"][aria-label="O que significa Novos chats"]')!)).toContain("Ao vincular seu WhatsApp");
   act(() => root!.unmount());
   container.remove();
   await show(notEnoughWeeksPayload, "pt");
