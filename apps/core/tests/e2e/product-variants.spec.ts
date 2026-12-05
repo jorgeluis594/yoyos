@@ -1,4 +1,4 @@
-import { brandHostHeaders, browserExpect, expect, prepareVerifiedCompany, publishCatalog, subdomainOf, test } from "./fixtures";
+import { browserExpect, expect, prepareVerifiedCompany, publishCatalog, subdomainOf, test } from "./fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import type { Page } from "@playwright/test";
@@ -174,15 +174,22 @@ test("opens the detail of a new variant from the saved table", async ({ page }) 
 test("deactivates a variant and the public catalog no longer offers it", async ({ page }) => {
   const email = `variants-off-${crypto.randomUUID()}@example.test`;
   let companyId: string | undefined;
+  const buyer = await page.context().browser()!.newContext({ baseURL: `http://127.0.0.1:${process.env.CORE_E2E_PORT ?? "4173"}` });
+  const buyerPage = await buyer.newPage();
   try {
     companyId = await prepareVerifiedCompany(page, { email, name: "Ana Desactiva", companyName: "Empresa Desactiva", country: "PE" });
     const tenantId = companyId;
     const { productId, variantIds } = await withTenantIsolation(tenantId, async () => await seedProduct({ name: "Polo básico", options: [{ name: "Talla", values: ["S", "XL"] }],
       variants: [{ attributes: { Talla: "S" }, salePrice: 39.9, stock: 4 }, { attributes: { Talla: "XL" }, salePrice: 39.9, stock: 6 }] }));
     const subdomain = subdomainOf(tenantId);
-    await publishCatalog(tenantId, subdomain);
-    const catalogPage = async () => await (await page.request.get(`/productos/${productId}`, { headers: brandHostHeaders(subdomain) })).text();
-    expect(await catalogPage()).toContain("XL");
+    const storeAddress = await publishCatalog(tenantId, subdomain);
+    // Check the visible size options, not the raw HTML, which also holds hashed asset names and inline scripts.
+    const offersXl = async (expected: number) => {
+      await buyerPage.goto(`${storeAddress}productos/${productId}`);
+      await browserExpect(buyerPage.getByRole("heading", { name: "Polo básico", level: 1 })).toBeVisible();
+      await browserExpect(buyerPage.getByRole("button", { name: "XL" })).toHaveCount(expected);
+    };
+    await offersXl(1);
 
     await page.goto(`/es-PE/products/${productId}/variants/${variantIds[1]}`);
     await page.getByRole("button", { name: "Desactivar variante" }).click();
@@ -193,12 +200,13 @@ test("deactivates a variant and the public catalog no longer offers it", async (
     await browserExpect(page.getByText("Variante desactivada. No aparece en tu tienda ni al crear pedidos.")).toBeVisible();
     await browserExpect(page.getByRole("button", { name: "Activar variante" })).toBeVisible();
     expect((await withTenantIsolation(tenantId, async () => await prisma.productVariant.findUniqueOrThrow({ where: { id: variantIds[1] } }))).status).toBe("inactive");
-    expect(await catalogPage()).not.toContain("XL");
+    await offersXl(0);
 
     await page.getByRole("button", { name: "Activar variante" }).click();
     await browserExpect(page.getByText("Variante activada", { exact: true })).toBeVisible();
-    expect(await catalogPage()).toContain("XL");
+    await offersXl(1);
   } finally {
+    await buyer.close();
     await cleanUp(email, companyId);
   }
 });
