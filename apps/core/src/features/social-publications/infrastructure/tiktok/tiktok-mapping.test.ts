@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { grantedAccessOf, networkVideoOf, retryAfterSecondsOf, tiktokFailureOf } from "@core/src/features/social-publications/infrastructure/tiktok/tiktok-mapping";
+import { grantedAccessOf, networkVideoOf, retryAfterSecondsOf, tiktokFailureOf, videoPageOf } from "@core/src/features/social-publications/infrastructure/tiktok/tiktok-mapping";
 
 test("maps TikTok's video object to a network video with create_time in seconds", () => {
   expect(networkVideoOf({ id: "7301", create_time: 1764000000, duration: 15, view_count: 4600, share_count: 12 })).toEqual({
@@ -48,4 +48,17 @@ test("a token response without video.list in scope reports the granted scopes as
 
 test("a token response that does not fit its schema is an invalid response", () => {
   expect(grantedAccessOf({ access_token: "a" }, new Date())).toMatchObject({ success: false, error: { code: "SOCIAL_NETWORK_INVALID_RESPONSE" } });
+});
+
+test("an account with no public videos is an empty last page, whether videos or has_more are null, missing or data is absent", () => {
+  const empty = { success: true, data: { videos: [], cursor: null, hasMore: false } };
+  expect(videoPageOf({ data: { videos: null, has_more: false }, error: { code: "ok" } })).toEqual(empty);
+  expect(videoPageOf({ data: { videos: [] }, error: { code: "ok" } })).toEqual(empty);
+  expect(videoPageOf({ data: {}, error: { code: "ok" } })).toEqual(empty);
+  expect(videoPageOf({ error: { code: "ok" } })).toEqual(empty);
+});
+
+test("a page that says it has more but gives no cursor, or whose videos are not a list, is an invalid response", () => {
+  expect(videoPageOf({ data: { videos: [], has_more: true } })).toMatchObject({ success: false, error: { code: "SOCIAL_NETWORK_INVALID_RESPONSE" } });
+  expect(videoPageOf({ data: { videos: "nope", has_more: false } })).toMatchObject({ success: false, error: { code: "SOCIAL_NETWORK_INVALID_RESPONSE" } });
 });

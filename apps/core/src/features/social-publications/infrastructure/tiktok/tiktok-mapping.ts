@@ -97,13 +97,15 @@ export function networkVideoOf(item: unknown): NetworkVideo {
   };
 }
 
-const pageSchema = z.object({ data: z.object({ videos: z.array(z.unknown()).default([]), cursor: z.number().nullish(), has_more: z.boolean() }) });
+/** TikTok does not document the answer for an account with no public videos: a missing or null `data`, `videos` or `has_more` is an empty last page. */
+const pageSchema = z.object({ data: z.object({ videos: z.array(z.unknown()).nullish(), cursor: z.number().nullish(), has_more: z.boolean().nullish() }).nullish() });
 
 export function videoPageOf(body: unknown): Result<Readonly<{ videos: readonly NetworkVideo[]; cursor: number | null; hasMore: boolean }>, SocialNetworkError> {
   const parsed = pageSchema.safeParse(body);
-  const cursor = parsed.success ? parsed.data.data.cursor ?? null : null;
-  if (!parsed.success || (parsed.data.data.has_more && cursor === null)) {
-    return err(failure({ code: "SOCIAL_NETWORK_INVALID_RESPONSE", message: "The video list did not match its schema." }));
-  }
-  return ok({ videos: parsed.data.data.videos.map(networkVideoOf), cursor, hasMore: parsed.data.data.has_more });
+  if (!parsed.success) return err(failure({ code: "SOCIAL_NETWORK_INVALID_RESPONSE", message: "The video list did not match its schema." }));
+  const data = parsed.data.data;
+  const cursor = data?.cursor ?? null;
+  const hasMore = data?.has_more ?? false;
+  if (hasMore && cursor === null) return err(failure({ code: "SOCIAL_NETWORK_INVALID_RESPONSE", message: "The video list has more pages but no cursor." }));
+  return ok({ videos: (data?.videos ?? []).map(networkVideoOf), cursor, hasMore });
 }

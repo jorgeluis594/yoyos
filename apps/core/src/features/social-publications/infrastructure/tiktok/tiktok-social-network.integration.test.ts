@@ -131,6 +131,13 @@ test("an aborted signal fails the call as unavailable without reaching the fake"
   expect(fake.requests.length).toBe(before);
 });
 
+test("an account with zero videos lists an empty last page, against the fake", async () => {
+  const tiktok = network();
+  const granted = await tiktok.exchangeCode("ok-code");
+  if (!granted.success) throw new Error("unexpected");
+  expect(await tiktok.listVideos(granted.data.accessToken, null, signal())).toEqual({ success: true, data: { videos: [], cursor: 0, hasMore: false } });
+});
+
 test("the TikTok adapter keeps 47 pages of calls from one process at no more than one per interval against the fake server", async () => {
   fake.videos.push(...scriptedVideos(20));
   // The pacer's grants are when calls start; the fake's arrival times also carry the host's load, so the gaps are measured at the grant.
