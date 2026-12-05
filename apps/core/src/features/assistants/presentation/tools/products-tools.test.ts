@@ -6,7 +6,7 @@ import type { AssistantAccess } from "@core/src/features/assistants/application/
 import type { ProjectableCategory, ProjectableProduct, ProjectableProductSummary, ProjectableStorefront } from "@core/src/features/assistants/domain/product-projection";
 import { checkToolModules, maxToolOutputBytes } from "@core/src/features/assistants/presentation/tool-registry";
 import { createProductToolsModule, type ProductSearchAnswer, type ProductToolsDependencies } from "@core/src/features/assistants/presentation/tools/products-tools";
-import { productReadFailureMessage } from "@core/src/features/assistants/presentation/tools/products-texts";
+import { productReadFailureMessage, searchProductsDescription, viewProductDescription } from "@core/src/features/assistants/presentation/tools/products-texts";
 
 const access: AssistantAccess = {
   companyId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0002" as CompanyId, userId: "user-1" as UserId,
@@ -262,4 +262,11 @@ describe("the sample outputs", () => {
     });
     expect(module.tools.map((tool) => tool.name)).toEqual(["buscar_productos", "ver_producto", "ver_categorias"]);
   });
+});
+
+test("the assistant product texts no longer mention a main category", () => {
+  for (const text of [searchProductsDescription, viewProductDescription]) {
+    expect(text).not.toMatch(/principal/i);
+    expect(text).toContain("en el orden del producto");
+  }
 });

@@ -48,6 +48,24 @@ test("the Categorías column joins names in assignment order and shows «—» w
   expect(container.querySelector("thead")?.textContent).toContain("Categorías");
 });
 
+test("the product list header links «Gestionar categorías» to the categories screen", async () => {
+  const list = { items: [item(1, "Casaca jean", false)], page: 1, pageSize: 20, total: 1 };
+  const router = createMemoryRouter([{ path: "/es-PE/products", element: <ProductList />, loader: () => ({ list, search: "", base: "/es-PE/products", categories, categoryId: "" }) }], { initialEntries: ["/es-PE/products"] });
+  await act(async () => { root.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>); });
+  const link = [...container.querySelectorAll("a")].find((anchor) => anchor.textContent === "Gestionar categorías")!;
+  expect(link.getAttribute("href")).toBe("/es-PE/products/categories");
+});
+
+test("the product list header reads «Gerenciar categorias» in pt-BR", async () => {
+  const list = { items: [item(1, "Casaca jean", false)], page: 1, pageSize: 20, total: 1 };
+  const router = createMemoryRouter([{ path: "/pt-BR/products", element: <ProductList />, loader: () => ({ list, search: "", base: "/pt-BR/products", categories, categoryId: "" }) }], { initialEntries: ["/pt-BR/products"] });
+  await i18n.changeLanguage("pt");
+  try {
+    await act(async () => { root.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>); });
+    expect([...container.querySelectorAll("a")].some((anchor) => anchor.textContent === "Gerenciar categorias")).toBe(true);
+  } finally { await i18n.changeLanguage("es"); }
+});
+
 test("changing the select submits the text in the search field and goes to page 1", async () => {
   const list = { items: [item(1, "Casaca jean", false)], page: 3, pageSize: 20, total: 70 };
   const seen: string[] = [];

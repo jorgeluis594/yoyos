@@ -3,14 +3,14 @@ import { browserExpect, prepareVerifiedCompany, test } from "./fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 
-test("the seller creates, renames and deletes a category from Productos › Categorías", async ({ page }) => {
+test("the seller creates, renames and deletes a category from Productos › Gestionar categorías", async ({ page }) => {
   const email = `categories-${randomUUID()}@example.test`;
   const companyId = await prepareVerifiedCompany(page, { email, name: "Ana Categorías", companyName: "Empresa Categorías", country: "PE" });
   try {
     const sold = await withTenantIsolation(companyId, () => seedProduct({ name: "Polo básico", variants: [{ salePrice: 45, stock: 5 }] }));
     const rows = page.getByRole("main").getByRole("listitem");
     await page.goto("/es-PE/products");
-    await page.getByRole("link", { name: "Categorías" }).click();
+    await page.getByRole("link", { name: "Gestionar categorías" }).click();
     await browserExpect(page).toHaveURL(/\/es-PE\/products\/categories$/);
     await browserExpect(page.getByText("Todavía no tienes categorías. Créalas aquí o desde un producto.")).toBeVisible();
 

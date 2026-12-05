@@ -6,7 +6,7 @@ import type { ListImages } from "@core/src/features/products/application/list";
 import type { ProductReadError, ProductRepository } from "@core/src/features/products/application/repository";
 
 /** `orderedVariantIds` holds the variants that any order references, confirmed or not. */
-export type Detail = Readonly<{ product: Product; orderedVariantIds: ReadonlySet<VariantId>; /** In position order: the first is the main one. */ categories: readonly Category[]; photos: readonly Readonly<{ id: ImageId; url: string }>[] }>;
+export type Detail = Readonly<{ product: Product; orderedVariantIds: ReadonlySet<VariantId>; /** In position order. */ categories: readonly Category[]; photos: readonly Readonly<{ id: ImageId; url: string }>[] }>;
 export type DetailError = Readonly<{ code: "IMAGE_NOT_FOUND"; message: string }> | ProductReadError;
 export type GetDependencies = Readonly<{
   repository: Pick<ProductRepository, "get">;

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { browserExpect, prepareVerifiedCompany, publishCatalog, test } from "./fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 
-test("the seller creates a product in two new categories and the catalog shows it under both with its breadcrumb, then finds an existing one by a part of its name and edits only the categories", async ({ page }) => {
+test("the seller creates a product in two new categories and the catalog shows it under both with its categories line, then finds an existing one by a part of its name and edits only the categories", async ({ page }) => {
   const email = `product-categories-${randomUUID()}@example.test`;
   const companyId = await prepareVerifiedCompany(page, { email, name: "Ana Categorías", companyName: "Empresa Formulario", country: "PE" });
   const chips = page.getByTestId("category-chip");
@@ -27,7 +27,7 @@ test("the seller creates a product in two new categories and the catalog shows i
     await browserExpect(chips).toHaveText(["Polos", "Liquidación"]);
     browserExpect(await storedNames()).toEqual(["Polos", "Liquidación"]);
 
-    // The buyer finds the product under both categories and its page shows only the main one in the breadcrumb.
+    // The buyer finds the product under both categories and its page lists both in a line under the name.
     const storeAddress = await publishCatalog(companyId);
     const buyer = await page.context().browser()!.newContext({ baseURL: `http://127.0.0.1:${process.env.CORE_E2E_PORT ?? "4173"}`, viewport: { width: 390, height: 844 } });
     const buyerPage = await buyer.newPage();
@@ -43,10 +43,7 @@ test("the seller creates a product in two new categories and the catalog shows i
       }
       await buyerPage.getByRole("link", { name: /Polo oversize/ }).click();
       await buyerPage.waitForURL(/\/productos\/[0-9a-f-]{36}$/);
-      const breadcrumb = buyerPage.getByRole("navigation", { name: "Ruta del producto" });
-      await browserExpect(breadcrumb).toContainText("Catálogo");
-      await browserExpect(breadcrumb).toContainText("Polos");
-      await browserExpect(breadcrumb).not.toContainText("Liquidación");
+      await browserExpect(buyerPage.locator('[data-store-part="catalog-product-categories"]')).toHaveText(/^Polos\s+·\s+Liquidación$/);
     } finally { await buyer.close(); }
 
     // «pol» + Enter assigns the existing «Polos»; nothing named «pol» is created. Here «Casacas» is found by «cas».

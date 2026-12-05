@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   changeCombinationRequestSchema, createProductRequestSchema, productApiIssueSchema, updateVariantRequestSchema, normalizeOptionText, productApiErrorCodeSchema, productDetailResponseSchema,
-  productIssueReasonSchema, productListResponseSchema, productOptionLimits, productPhotoLimits, saveProductRequestSchema, saveProductResponseSchema,
+  productCategoryListResponseSchema, productIssueReasonSchema, productListResponseSchema, productOptionLimits, productPhotoLimits, saveProductRequestSchema, saveProductResponseSchema,
 } from "./products.ts";
 import { apiErrorCodeSchema } from "./registration.ts";
 
@@ -11,7 +11,7 @@ const money = { amount: 10, currency: "PEN" };
 const detail = () => ({
   product: {
     id: id(1), name: "Polo", description: null, hidden: false, photos: [], currency: "PEN", qrCode: id(2), createdAt: "2026-10-26T10:00:00.000Z", updatedAt: "2026-10-26T10:00:00.000Z",
-    structureVersion: 1,
+    structureVersion: 1, categories: [],
     options: [{ id: id(10), name: "Talla", values: [{ id: id(11), name: "S" }, { id: id(12), name: "M" }] }],
     variants: [
       { id: id(20), combination: [{ optionId: id(10), valueId: id(11) }], sku: null, salePrice: money, purchasePrice: null, volumePrices: [], qrCode: id(21), status: "active", stock: 3, hasOrders: false },
@@ -195,4 +195,42 @@ test("category entries are optional on create and save, an id or a name and neve
   assert.equal(createProductRequestSchema.safeParse({ ...create, categories: [{ id: id(50), extra: 1 }] }).success, false);
   assert.ok(productIssueReasonSchema.safeParse("TOO_MANY_CATEGORIES").success);
   assert.ok(productIssueReasonSchema.safeParse("CATEGORY_LIMIT_REACHED").success);
+});
+
+test("a detail response with categories parses and keeps them in order", () => {
+  const body = detail();
+  body.product.categories = [{ id: id(60), name: "Polos" }, { id: id(61), name: "Liquidación" }];
+  const parsed = productDetailResponseSchema.safeParse(body);
+  assert.ok(parsed.success, JSON.stringify(parsed.error?.issues));
+  assert.deepEqual(parsed.data.product.categories.map((category) => category.name), ["Polos", "Liquidación"]);
+  assert.ok(saveProductResponseSchema.safeParse({ ...body, catalogEmptied: false }).success);
+  body.product.categories = Array.from({ length: 11 }, (_, n) => ({ id: id(70 + n), name: `C${n}` }));
+  assert.equal(productDetailResponseSchema.safeParse(body).success, false);
+  delete body.product.categories;
+  assert.equal(productDetailResponseSchema.safeParse(body).success, false);
+});
+
+test("the product detail object stays non-strict, so a schema without categories ignores the field", () => {
+  const body = detail();
+  body.product.categories = [{ id: id(60), name: "Polos" }];
+  const withoutCategories = productDetailResponseSchema.shape.product.omit({ categories: true });
+  const parsed = withoutCategories.safeParse(body.product);
+  assert.ok(parsed.success, JSON.stringify(parsed.error?.issues));
+  assert.equal("categories" in parsed.data, false);
+});
+
+test("the category list response keeps id and name and caps at the company limit", () => {
+  assert.deepEqual(productCategoryListResponseSchema.parse({ categories: [{ id: id(60), name: "Casacas" }] }).categories, [{ id: id(60), name: "Casacas" }]);
+  assert.equal(productCategoryListResponseSchema.safeParse({ categories: Array.from({ length: 101 }, (_, n) => ({ id: id(100 + n), name: `C${n}` })) }).success, false);
+  assert.equal(productCategoryListResponseSchema.safeParse({ categories: [{ id: "x", name: "Casacas" }] }).success, false);
+});
+
+test("a category name is counted in code points: 40 emojis parse and 41 or an empty name do not", () => {
+  const withName = (name) => { const body = detail(); body.product.categories = [{ id: id(60), name }]; return body; };
+  assert.ok(productDetailResponseSchema.safeParse(withName("🔥".repeat(40))).success);
+  assert.ok(saveProductResponseSchema.safeParse({ ...withName("🔥".repeat(40)), catalogEmptied: false }).success);
+  assert.ok(productCategoryListResponseSchema.safeParse({ categories: [{ id: id(60), name: "🔥".repeat(40) }] }).success);
+  assert.equal(productDetailResponseSchema.safeParse(withName("🔥".repeat(41))).success, false);
+  assert.equal(productCategoryListResponseSchema.safeParse({ categories: [{ id: id(60), name: "🔥".repeat(41) }] }).success, false);
+  assert.equal(productDetailResponseSchema.safeParse(withName("")).success, false);
 });
