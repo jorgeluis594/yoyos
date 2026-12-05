@@ -26,6 +26,13 @@ const weekTitle = (monday: Date, now: Date) => {
   return `Semana del ${lima.getUTCDate()} ${months[lima.getUTCMonth()]}${year}`;
 };
 
+/** The expected week and the «Actualizado hoy» label come from one `now`; a run that crossed midnight Lima would change both, so the test waits that moment out. */
+async function waitOutMidnightLima() {
+  const limaClock = () => new Date(Date.now() - limaOffsetMs);
+  const secondsToMidnight = () => 86_400 - (limaClock().getUTCHours() * 3600 + limaClock().getUTCMinutes() * 60 + limaClock().getUTCSeconds());
+  if (secondsToMidnight() < 180) await new Promise((resolve) => setTimeout(resolve, (secondsToMidnight() + 5) * 1000));
+}
+
 let tiktok: FakeTikTok;
 let runtime: ReturnType<typeof import("@core/src/composition/event-bus")["createEventBusRuntime"]>;
 const globalEvents = globalThis as typeof globalThis & { __yoyosEvents?: typeof runtime };
@@ -53,11 +60,12 @@ test("an owner connects TikTok, the first import brings her videos and the block
   let companyId: string | undefined;
   try {
     companyId = await prepareVerifiedCompany(page, { email, name: "Kira", companyName: "Kira Store", country: "PE" });
+    await waitOutMidnightLima();
     const now = new Date();
-    // One video each on the Wednesday noon (Lima) of the three completed weeks, newest first: the weeks start at the first publication and need three of them.
+    // One video each on the Wednesday noon (Lima) of the three completed weeks, newest first: the table needs three completed weeks from the first publication.
     const mondays = [3, 2, 1].map((weeks) => new Date(currentMondayLima(now).getTime() - weeks * 7 * day));
     const lastMonday = mondays[2]!;
-    // Weeks are counted from the first WhatsApp message and need three completed weeks after its week, so the store has one from four weeks ago.
+    // The table also needs a first WhatsApp message, and its week does not count, so the store has one from the week before the first video.
     const user = await systemPrisma.user.findUniqueOrThrow({ where: { email } });
     await withTenantIsolation(companyId, async () => {
       const receivedAt = new Date(mondays[0]!.getTime() - 7 * day);

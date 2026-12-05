@@ -2,11 +2,10 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { salesTimeZone } from "@shared/orders-date";
 import { instantToWallTime, wallTimeToInstant } from "@shared/store-time";
-import { applicationEventBus } from "@core/src/composition/event-bus";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import type { EventHandler, EventHandlerError, ScheduledJobHandler } from "@core/src/shared/events/application/contracts";
+import type { EventBusError, EventHandler, EventHandlerError, ScheduledJobHandler } from "@core/src/shared/events/application/contracts";
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
 import type { PersistenceError } from "@core/src/features/social-publications/application/errors";
 import { importSocialAccountVideos, type ImportDependencies } from "@core/src/features/social-publications/application/import-social-account-videos";
@@ -83,14 +82,19 @@ export const recordSocialAccountImportFailureHandler: EventHandler<AppEvents, "s
 
 const dayStart = (at: Date) => wallTimeToInstant({ day: instantToWallTime(at, salesTimeZone).day, time: "00:00" }, salesTimeZone);
 
-/** The job `request-social-account-imports`: one event per connected account not imported since 00:00 in Lima. */
-export const requestSocialAccountImportsJob: ScheduledJobHandler = async () => {
+export type PublishImportRequested = (name: "social_account_import_requested", payload: AppEvents["social_account_import_requested"]) => Promise<Result<void, EventBusError>>;
+
+/**
+ * The job `request-social-account-imports`: one event per connected account not imported since 00:00 in Lima.
+ * The publisher comes from `src/composition/scheduled-jobs.ts`, so this module never imports the event bus (that would close a cycle through the handlers).
+ */
+export const requestSocialAccountImportsJob = (publishEvent: PublishImportRequested): ScheduledJobHandler => async () => {
   const requested = await requestSocialAccountImports({
     clock: () => new Date(),
     dayStart,
     listConnectedAccounts: imports.listConnectedAccounts,
     requestImport: (account) => withTenantIsolation(account.companyId, () =>
-      applicationEventBus().publishEvent("social_account_import_requested", { companyId: account.companyId, connectionId: account.connectionId })),
+      publishEvent("social_account_import_requested", { companyId: account.companyId, connectionId: account.connectionId })),
     log: logAt,
   });
   return requested.success ? ok(undefined) : err(requested.error);

@@ -5,6 +5,7 @@ import { deleteConfiguredExpiredCatalogOrders, deleteConfiguredExpiredMessageTra
 import { STOCK_DEDUCTION_RECOVERY_CRON } from "@core/src/features/orders/application/recover-due-stock-deductions";
 import { invoicingEnabled } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { checkElectronicReceiptsJob } from "@core/src/features/invoicing/receipt-composition";
+import { applicationEventBus } from "@core/src/composition/event-bus";
 import { requestSocialAccountImportsJob } from "@core/src/features/social-publications/import-composition";
 import { socialAccountEnv } from "@core/src/features/social-publications/infrastructure/social-account-env";
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
@@ -100,7 +101,7 @@ export function scheduledJobs(
   deleteMessageTraces: ScheduledJobHandler = deleteExpiredMessageTracesJob(),
   checkReceipts: ScheduledJobHandler = checkElectronicReceiptsJob,
   invoicing: boolean = invoicingEnabled,
-  requestSocialImports: ScheduledJobHandler = requestSocialAccountImportsJob,
+  requestSocialImports: ScheduledJobHandler = requestSocialAccountImportsJob((name, payload) => applicationEventBus().publishEvent(name, payload)),
   socialImportCron: string = socialAccountEnv.import.cron,
 ): readonly ScheduledJob[] {
   const jobs: readonly ScheduledJob[] = [
