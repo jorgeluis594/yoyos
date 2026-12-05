@@ -171,7 +171,7 @@ The minimum, the maximum and the 4-week link notice below are named constants of
 | Number | Definition |
 | --- | --- |
 | Publicaciones | Recorded publications whose start falls in the week, any network and format; a shown week with none reads 0. Breakdown by format, in this order: lives, videos, fotos, historias (Instagram and Facebook `story`), estados (WhatsApp `story`); zero formats omitted. Reason: one `story` code is stored, but the seller tells a status from a story. |
-| Vistas | Sum of `viewCount` of TikTok videos and photos that started in the week; a publication's views count in the week it was published even if they grow later. Publications without a count add nothing; a week where none has a count reads «—» and the line skips it. Lives and other networks add nothing. The whole series (line, legend, tooltip row, column, footnote line) is absent while no shown week has views. |
+| Vistas | Sum of `viewCount` of TikTok videos and photos that started in the week; a publication's views count in the week it was published even if they grow later. Publications without a count add nothing; a week where none has a count reads «—» and the line skips it. Lives and other networks add nothing. The whole series (line, legend, tooltip row, column and its help button) is absent while no shown week has views. |
 | Chats nuevos | Contacts whose first incoming message was sent in the week ([Chat.firstIncomingAt](#chats-nuevos-and-chatfirstincomingat)). A contact never counts twice; a chat opened by the seller counts in the week the contact first replies. Only WhatsApp chats exist; Instagram, TikTok and Facebook direct messages are not counted. |
 | Ventas | Orders created in the week, from any source (chat, catalog, manual), not cancelled, paid or not, counted as orders not money; unconfirmed catalog orders never exist for it. An order cancelled later leaves the week. Same rule as [AI assistants](assistants.md). |
 | Ventas por chat | Ventas ÷ Chats nuevos of the week, as a whole percentage, half rounded up (9 ÷ 19 → 47 %); «—» with 0 new chats. It can exceed 100 % (catalog orders have no chat; returning customers buy without being new) and is shown as is. Not a conversion rate: no sale is traced to a chat. |
@@ -185,7 +185,7 @@ A new chat is a contact writing for the first time (one chat per contact forever
 
 **First WhatsApp message reached Yoyos** is `MIN(Chat.createdAt)` of the company: a chat is created in the same transaction as its first stored message, so its earliest creation is the earliest stored message, read as top-1 through the index `(companyId, createdAt)`. A store whose only stored messages are outgoing already has a first message. `Chat.createdAt` is when Yoyos stored the chat, not when the customer wrote, which is why new chats do not use it.
 
-History before the link: the phone keeps live messages and history only when dated at or after the link cutoff, and drops history with an unknown date, so a returning customer counts as new the first time she writes after linking. Reason: the founder decided that messages from before the link are never imported. The footnote explains it.
+History before the link: the phone keeps live messages and history only when dated at or after the link cutoff, and drops history with an unknown date, so a returning customer counts as new the first time she writes after linking. Reason: the founder decided that messages from before the link are never imported. The Chats nuevos definition explains it.
 
 ### States
 
@@ -197,15 +197,15 @@ First match wins:
 | No recorded publication | The empty state of the connection ([The screen](#the-screen)): by default «Todavía no hay publicaciones. Conecta tu cuenta de TikTok y tus videos llegarán aquí solos.» with **Conectar TikTok**. No chart or table. Reason: hiding the menu item would need conditional navigation and the connection must point to the screen. |
 | Publications but no WhatsApp message in Yoyos | Weeks are counted from the first WhatsApp message in Yoyos; WhatsApp is linked from the mobile app. No chart or table. |
 | Fewer than 2 completed weeks | «Aún no hay suficientes datos…» with the Monday from which numbers appear. |
-| 2 to 8 completed weeks | Chart, table and footnote. |
+| 2 to 8 completed weeks | Chart and table. |
 
 Loading shows skeletons and announces «Cargando tus números». Title, subtitle, breadcrumb and menu stay in every state.
 
-### Chart, table and footnote
+### Chart, table and definitions
 
 - **Chart:** one line per series (Vistas circle, Publicaciones square, Chats nuevos triangle, Ventas diamond), each scaled from its own lowest to its own highest shown week, so it compares how numbers move, not their size; there are no numbers on the vertical axis, and the heading says so in the supporting text colour. Straight segments, never curves; a series with the same value every week is flat at mid height; the Vistas line stops at weeks without a value. Each line carries its name at its right end, separated vertically when they overlap and keeping the order of values; a narrow window drops those labels and the legend identifies the lines. Reason for per-series scaling: the four numbers have different magnitudes and only their movement is compared.
 - **Selection:** one week at a time, shared by the chart and the table (hover, tap, or arrow keys); a vertical guide and a tooltip with the week's absolute values and Ventas por chat («—» rows keep their place). The chart is a single focusable element (Left/Right, Home/End, Escape; tabbing in selects the newest week and the change is announced once in a polite live region); the table is the accessible equivalent, a real table with the week as row header, newest week first, no sorting or pagination, scrolling sideways with «Semana» fixed in a narrow window. A swipe is not a tap.
-- **Footnote:** one definition per line (Publicaciones: «tus videos de TikTok»; Vistas: «videos y fotos de TikTok, actualizadas cada día»; Chats nuevos: people who wrote to your WhatsApp for the first time; Ventas: non-cancelled orders, paid or not; Ventas por chat: may pass 100 %). A further line says that returning customers count as new after linking WhatsApp, shown while the oldest shown week is within the first 4 weeks after the link week. Reason for naming TikTok videos: they are the only way publications arrive, and lives and statuses are not imported.
+- **Definitions:** there is no footnote under the table. Each column header (Publicaciones, Vistas, Chats nuevos, Ventas, Ventas por chat) carries a small info button labelled «Qué significa <metric>» that opens a popover with the definition (a popover and not a hover tooltip, so it works on touch and by keyboard). The same text is the button's accessible description, so a screen reader hears it without opening anything and the table is understood without hovering. Texts: Publicaciones «Tus videos de TikTok.»; Vistas «Vistas de tus videos de TikTok, actualizadas cada día.»; Chats nuevos «Personas que te escribieron por primera vez a tu WhatsApp.»; Ventas «Pedidos no cancelados, pagados o no.»; Ventas por chat «…puede pasar de 100 %…». The returning-customers warning («Al vincular tu WhatsApp, tus clientes de siempre cuentan como chats nuevos la primera vez que te escriben.») is appended to the Chats nuevos definition only while the oldest shown week is within the first 4 weeks after the link week. It is not a marker on the link week because the weekly read exposes only that condition (`linkNoticeShown`), not the link week. Reason for naming TikTok videos: they are the only way publications arrive, and lives and statuses are not imported.
 - The chart is hand-built SVG with no chart dependency: one chart with per-series scaling, marker shapes, label separation, a single focusable element and a shared selection would override almost every part of a library and add weight to the panel bundle. Its geometry is a pure function.
 - Four colour tokens `chart-views`, `chart-publications`, `chart-chats`, `chart-sales` ([design tokens](design-tokens.json), [core design system](design-system-core.md)) with light and dark values; lines and markers reach 3:1 against the background in both modes, text uses the text colours.
 - Texts in `es` and `pt` (the `publicationWeeks` namespace of the panel locales); numbers and dates use the panel's formatting for the language.
@@ -216,9 +216,9 @@ None of these gets a mechanism; the first two are visible on screen.
 
 | Limitation | Effect |
 | --- | --- |
-| Messages sent before the link are never brought in. | In the first weeks after linking, returning customers count as new: Chats nuevos high, Ventas por chat low (footnote line). |
-| Only imported TikTok videos count. | Lives, statuses and other networks do not appear (footnote). |
-| Chats come only from WhatsApp. | Direct messages on other networks are not counted (footnote). |
+| Messages sent before the link are never brought in. | In the first weeks after linking, returning customers count as new: Chats nuevos high, Ventas por chat low (Chats nuevos definition). |
+| Only imported TikTok videos count. | Lives, statuses and other networks do not appear (Publicaciones definition). |
+| Chats come only from WhatsApp. | Direct messages on other networks are not counted (Chats nuevos definition). |
 | A contact is recognized per linked WhatsApp number. | Linking another number makes returning customers new again. |
 | Messages do not reach Yoyos while the seller is unlinked or signed out, an iPhone stays suspended, or the phone stays off longer than WhatsApp keeps undelivered messages. | Those weeks show Chats nuevos low or 0 and Ventas por chat high or «—»; late messages land in the week they were sent. |
 
@@ -298,8 +298,8 @@ Transitions: Not connected → Connected (connect); Connected → Reconnect (acc
 - The healthy states (first import running and updated) need nothing from the owner, so they take no space in the page: they are a small outline button at the right of the header (below the subtitle in a narrow window) that opens a small panel anchored to it. The states that need her action or attention keep a visible compact Alert (text on the left, actions on the right from the `sm` width, stacked below on a phone) so they are never hidden behind a click.
 - Severity uses the existing Alert variants (neutral, info, warning; destructive only for a connection that could not be read); the meaning is always in the title and text, never only in the colour. `<name>` is the TikTok display name at the last connection.
 - «Actualizado hoy, 06:10» when the last success was today in America/Lima, otherwise «Actualizado el 2 dic 2026, 06:10»; never the browser's zone; dates use the panel's formatter for the language. Texts are in `es` and `pt`.
-- After a reconnect the block shows «Trayendo tus videos de TikTok» again until that import ends; imported videos stay visible meanwhile.
-- The weekly body keeps its cache of up to 1 minute, so for at most one more minute after the block reads «Actualizado» the body can still show «Tus videos aparecerán aquí…». There is no separate «slow» state: a long first import keeps «Trayendo…» until it ends or its retries run out.
+- After a reconnect the header control shows «TikTok · Trayendo videos» again until that import ends; imported videos stay visible meanwhile.
+- The weekly body keeps its cache of up to 1 minute, so for at most one more minute after the control's panel reads «Actualizado» the body can still show «Tus videos aparecerán aquí…». There is no separate «slow» state: a long first import keeps «Trayendo videos» until it ends or its retries run out.
 
 ### Result of returning from TikTok
 
@@ -350,8 +350,8 @@ On a phone browser TikTok may hand off to its app; if the return lands in anothe
 | --- | --- | --- |
 | Exchange or profile fails | Nothing stored | «No pudimos terminar de conectar TikTok…»; the block shows the real state |
 | Commit fails after a successful exchange | Nothing stored; the granted access expires on its own | Same |
-| Publishing the import event fails after commit | Connection saved and logged; the next daily run imports | «Trayendo tus videos» until that run completes |
-| Attempt fails mid-history | Saved pages stay; retried in 20 minutes from page 1 | Partial publications visible; block still «Trayendo…» |
+| Publishing the import event fails after commit | Connection saved and logged; the next daily run imports | «TikTok · Trayendo videos» until that run completes |
+| Attempt fails mid-history | Saved pages stay; retried in 20 minutes from page 1 | Partial publications visible; control still «Trayendo videos» |
 | Fourth attempt fails | Dead letter sets `lastImportFailedAt` | «No pudimos traer/actualizar tus videos»; next daily run retries |
 | Dead letter cannot write | Retries 3 times; then the key stays blocked and `report-blocked-chat-keys` logs it every 5 minutes | Block keeps its last state until an operator releases the job ([Event bus](event-bus.md)) |
 | Refresh succeeds at TikTok but saving the rotated token fails | The old refresh token no longer works; the next attempt gets `invalid_grant` | «Reconecta TikTok» (known limitation; the window is one database write) |
