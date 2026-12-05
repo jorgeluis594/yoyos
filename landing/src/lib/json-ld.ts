@@ -1,10 +1,11 @@
 import type { SiteConfig } from "@landing/src/config/site-config";
 import type { FaqEntry } from "@landing/src/content/faq";
+import { pillars, pillarSentence } from "@landing/src/content/pillars";
 
 export type JsonLdGraph = Readonly<{ "@context": "https://schema.org"; "@graph": readonly Record<string, unknown>[] }>;
 
 const appDescription =
-  "Sistema de pedidos por WhatsApp para emprendedores que venden por redes sociales en Perú: pedidos desde las fotos que te mandan por WhatsApp, catálogo, checkout con zonas, cobro con Yape, Plin o transferencia y rótulos para envíos por Shalom y Olva.";
+  "El sistema para emprendedores que venden por redes sociales en Perú. Lleva el control de tu negocio sin cuaderno ni Excel: pedidos desde las fotos que te mandan por WhatsApp, cobros con Yape, Plin o transferencia, envíos por Shalom, Olva o recojo con rótulos impresos, boletas y facturas electrónicas con tu RUC, y qué publicación te vende más.";
 
 function organization(config: SiteConfig): Record<string, unknown> {
   const sameAs = [config.social.tiktok, config.social.instagram].filter((url): url is string => url !== null);
@@ -46,6 +47,7 @@ function softwareApplication(config: SiteConfig): Record<string, unknown> {
     applicationCategory: "BusinessApplication",
     operatingSystem: "Android",
     description: appDescription,
+    featureList: pillars.map(pillarSentence),
     inLanguage: "es-PE",
     areaServed: "PE",
     publisher: { "@id": `${config.siteUrl}/#organization` },

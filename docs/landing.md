@@ -1,6 +1,8 @@
 # Landing
 
-The public landing of Yoyos explains the product to sellers who sell through social media in Peru and leads them to write to sales on WhatsApp, call, or request a demo. It is a static site in Spanish (`es-PE`) with four pages: `/`, `/privacidad`, `/terminos` and the 404, plus `robots.txt`, the sitemap and the web manifest.
+The public landing of Yoyos explains the product to sellers who sell through social media in Peru and leads them to write to sales on WhatsApp, call, or request a demo. It is a static site in Spanish (`es-PE`) with four pages: `/`, `/privacidad`, `/terminos` and the 404, plus `robots.txt`, `llms.txt`, the sitemap and the web manifest.
+
+The approved message (founder, 2026-12-04) is «El sistema para emprendedores que venden por redes sociales»: Yoyos is presented as the system that keeps the business under control, and its functions appear only as proof, grouped in five pillars (Pedidos, Cobros, Envíos, Facturación, Publicaciones). TikTok and WhatsApp are channels, never the headline.
 
 Code: `landing/` (independent Astro package; how to install, run, build and test it is in [`landing/README.md`](../landing/README.md)). Brand rules: the "Landing" recipe in [`DESIGN.md`](../DESIGN.md) and the tokens in [`design-tokens.json`](design-tokens.json).
 
@@ -11,14 +13,16 @@ The literal copy approved by the founder and Marketing lives once, in typed modu
 | Content | Location |
 | --- | --- |
 | Navigation, header, footer, CTA labels, page metadata (title, description, Open Graph, Twitter) of `/`, `/privacidad`, `/terminos` and the 404 | `landing/src/content/site.ts` |
-| Home sections (hero, value strip, problem, benefits, how it works, features, integrations, testimonials, pricing, final CTA) | `landing/src/content/sections/*.ts` |
+| Home sections (hero, problem, includes, catalog, testimonials, pricing, final CTA) | `landing/src/content/sections/*.ts` |
+| The five pillars (name and phrase), read by the hero strip, the «Qué incluye» cards, the pricing list, the JSON-LD `featureList` and `/llms.txt` | `landing/src/content/pillars.ts` |
+| `/llms.txt` section titles and audience text | `landing/src/content/llms-txt.ts` |
 | FAQ questions, answers and visibility | `landing/src/content/faq.ts` |
 | Demo form labels, placeholders, options, error, success and notice texts | `landing/src/content/demo-form.ts` (contract values in `demo-form-values.ts`) |
 | 404 page | `landing/src/content/not-found.ts` |
 | Privacy policy prose | `landing/src/content/privacy-policy.astro` |
 | Terms of use prose | `landing/src/content/terms-of-use.astro` |
 | Approved JSON-LD graph for the example configuration | `landing/src/lib/json-ld.fixture.json` |
-| Open Graph image text and layout | `landing/assets-src/og-image.svg` |
+| Open Graph image text and layout | `landing/assets-src/og-image.html` |
 
 ### Copy rules
 
@@ -41,7 +45,7 @@ These rules are non-negotiable for any new or changed text, metadata, Open Graph
 
 | Element | Rule |
 | --- | --- |
-| FAQ | Questions 1–5 and 7–11 are published, as native `<details>` with the question as H3. Question 6 («¿Qué pasa con mis datos y los de mis clientes?») is a hidden entry without answer: not rendered and not in the JSON-LD. Reason: its answer depends on the app's data policy, while `/privacidad` covers only the landing form. |
+| FAQ | Every entry except 6 is published, as native `<details>` with the question as H3, and every question is written as a real question (never as an objection statement). The number is a stable identifier for analytics, not the position: the page order is the order of the module. Question 6 («¿Qué pasa con mis datos y los de mis clientes?») is a hidden entry without answer: not rendered and not in the JSON-LD. Reason: its answer depends on the app's data policy, while `/privacidad` covers only the landing form. |
 | Testimonials (`#testimonios`) | Not rendered while there are no real testimonials with permission. Each testimonial has quote, name, business, category, city and photo, without metrics. |
 | «Ingresar» (header and footer) | Rendered only when `PUBLIC_APP_LOGIN_URL` is set. |
 | Demo form | Rendered only when `PUBLIC_DEMO_FORM_ACTION` is set, together with the separator «o agenda una demo» and every «Agenda una demo» button (hero and pricing). Without it the final CTA keeps only WhatsApp and the call. |
@@ -53,7 +57,9 @@ These rules are non-negotiable for any new or changed text, metadata, Open Graph
 
 ### Page structure
 
-The home is, in order: `#inicio` (hero, the only H1), the value strip (three items, no H2), `#problema`, `#beneficios`, `#como-funciona` (five H3 steps), `#funciones` (six H3 cards), `#integraciones`, `#testimonios` (hidden), `#precio` (one featured card, no monthly/annual switch), `#preguntas` and `#demo` (final CTA with the form as H3). The navigation anchors are `#como-funciona`, `#funciones`, `#integraciones`, `#precio` and `#preguntas`. `/privacidad` has its own H1 and its twelve numbered sections as H2; `/terminos` has its own H1 and eleven numbered sections as H2. Every page has exactly one H1 and no skipped heading level.
+The home is, in order: `#inicio` (hero, the only H1), `#problema`, `#incluye` (the five pillars as H3 cards with one line each), `#catalogo` (presented as part of Pedidos), `#testimonios` (hidden), `#precio` (one receipt, no monthly/annual switch), `#preguntas` and `#demo` (final CTA with the form as H3). The navigation anchors are `#catalogo`, `#precio` and `#preguntas`.
+
+The hero has one primary call to action, «Escríbenos por WhatsApp»; the call link (and «Agenda una demo» when the form is enabled) are quiet text links. Its scene is a phone drawn in HTML and CSS with the app's colors, showing illustrative figures of a week (sold, paid, to deliver), with the packed-box photo behind it and the five pillars on a paper slip below. The phone screen is an illustration, not a capture of the app. `/privacidad` has its own H1 and its twelve numbered sections as H2; `/terminos` has its own H1 and eleven numbered sections as H2. Every page has exactly one H1 and no skipped heading level.
 
 ## Privacy policy
 
@@ -98,10 +104,11 @@ Astro's `astro:env` schema is not used. Reason: it validates fields one by one, 
 - Every page has `lang="es-PE"`, its own title and description, a self-referencing canonical without query parameters (`{SITE}/` for the home, `{SITE}/privacidad` or `{SITE}/terminos` without slash for subpages), hreflang `es-PE` and `x-default` to the same URL, Open Graph (`website`, `es_PE`, site name «Yoyos») and Twitter `summary_large_image` tags, both `theme-color` metas from the token background colors, favicon, apple-touch-icon and manifest.
 - **Indexing:** with `PUBLIC_INDEXING=true` pages carry `index, follow` and `robots.txt` allows all and names `{SITE}/sitemap-index.xml`; with `false` every page carries `noindex, nofollow` and `robots.txt` is `Disallow: /` with no sitemap line. The 404 is always `noindex, nofollow`.
 - **Sitemap:** `/sitemap-index.xml` lists `/`, `/privacidad` and `/terminos`, never the 404, and is generated in both indexing modes.
-- **Open Graph image:** `public/og/yoyos-1200x630.png` (1200×630, under 300 KB) with «Tus pedidos de WhatsApp, en orden» and the logo, rendered from `assets-src/og-image.svg` by `assets-src/render-assets.mjs`, which also renders the 192/512 icons and the JSON-LD logo.
+- **Open Graph image:** `public/og/yoyos-1200x630.png` (1200×630, under 300 KB) with the approved message, the five pillars, the logo and the packed box on kraft. Its source is the page `assets-src/og-image.html`, captured with headless Chromium (the command is at the top of the file) and shrunk by `assets-src/render-assets.mjs`, which also renders the 192/512 icons and the JSON-LD logo.
+- **`/llms.txt`:** plain text at the root in the llmstxt.org layout: the approved message as the summary, who Yoyos is for, the five pillars, the price, the contact (WhatsApp without prefilled text, phone, and email and social profiles only when configured) and the site links. It is generated from the content modules and the site configuration, in both indexing modes.
 - **JSON-LD (home only):** one `@graph` with `Organization` (sales `ContactPoint` with the call number, `areaServed` PE, language es), `WebSite`, `SoftwareApplication` and `FAQPage`. Rules:
   - `FAQPage` is built from the same module as the visible FAQ, so its texts equal the page by construction; it holds only the published questions.
-  - The offer is 50.00 PEN as a monthly `UnitPriceSpecification` with `valueAddedTaxIncluded: false`, matching «S/ 50 al mes + IGV». No `aggregateRating` or `review`. The description speaks of photos.
+  - The offer is 50.00 PEN as a monthly `UnitPriceSpecification` with `valueAddedTaxIncluded: false`, matching «S/ 50 al mes + IGV». No `aggregateRating` or `review`. The description names the five pillars and `featureList` lists them from `pillars.ts`; orders are still described as coming from photos.
   - `operatingSystem` is `"Android"`; it becomes `"Android, iOS"` when the iPhone app is published.
   - `email` is added to `Organization` only when the contact email is set; `sameAs` only with the configured social URLs.
   - It is serialized with `<` escaped so the JSON cannot close its script element. It has no Zod schema: nothing in Yoyos parses it.
@@ -197,5 +204,6 @@ Manual, with results in the pull request: Lighthouse mobile on the production bu
 
 The app screenshots (hero, the five steps, the six feature cards) are final: 12 PNG composed at the slot ratios (hero 4:5, steps 4:3, cards 16:10), 2160 px wide (hero 1728), in `landing/src/assets/screenshots/`, wired as `kind: "image"` slots in the content modules. Replacing one means replacing the file at the same ratio. These elements are placeholders, marked as such, until the founder or Marketing supplies the real ones:
 
-- The Open Graph image is rendered with a system font and awaits Marketing's approval or replacement.
+- The Open Graph image awaits Marketing's approval or replacement.
+- The figures and orders on the hero phone are illustrative; a real capture of the app can replace the drawn screen.
 - Company data in `/privacidad` and `/terminos` (bracketed placeholders), and the text of `/terminos` itself, the contact email and the social URLs.

@@ -32,7 +32,14 @@
       "url": "https://landing.yoyos.lat/",
       "applicationCategory": "BusinessApplication",
       "operatingSystem": "Android",
-      "description": "Sistema de pedidos por WhatsApp para emprendedores que venden por redes sociales en Perú: pedidos desde las fotos que te mandan por WhatsApp, catálogo, checkout con zonas, cobro con Yape, Plin o transferencia y rótulos para envíos por Shalom y Olva.",
+      "description": "El sistema para emprendedores que venden por redes sociales en Perú. Lleva el control de tu negocio sin cuaderno ni Excel: pedidos desde las fotos que te mandan por WhatsApp, cobros con Yape, Plin o transferencia, envíos por Shalom, Olva o recojo con rótulos impresos, boletas y facturas electrónicas con tu RUC, y qué publicación te vende más.",
+      "featureList": [
+        "Pedidos: desde la foto que te mandan por WhatsApp",
+        "Cobros: Yape, Plin o transferencia, y sabes quién te pagó",
+        "Envíos: Shalom, Olva o recojo, con rótulos impresos",
+        "Facturación: boletas y facturas electrónicas con tu RUC",
+        "Publicaciones: qué publicación te vende más"
+      ],
       "inLanguage": "es-PE",
       "areaServed": "PE",
       "publisher": {
@@ -64,23 +71,39 @@
       "mainEntity": [
         {
           "@type": "Question",
-          "name": "Ya lo manejo con WhatsApp y un Excel.",
+          "name": "¿Para qué tipo de negocio es Yoyos?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "¡Perfecto, sigue usando WhatsApp! Yoyos no te cambia la forma de vender: tus clientes te escriben como siempre. Lo que te ahorras es pasar cada pedido del chat al Excel: cuando te mandan la foto del producto, Yoyos arma el pedido, y tu cliente completa su dirección y elige el envío en el link que tú le compartes."
+            "text": "Para emprendedores que venden por redes sociales: muestran sus productos en TikTok, Instagram o Facebook y cierran la venta por WhatsApp."
           }
         },
         {
           "@type": "Question",
-          "name": "No tengo tiempo de aprender otra app.",
+          "name": "¿Puedo dejar el Excel y seguir vendiendo por WhatsApp?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Lo entendemos: entre lives y despachos no te sobra tiempo. Por eso Yoyos se usa desde tu celular, junto al WhatsApp que ya tienes. En la demo te ayudamos a dejar Yoyos listo con tus productos."
+            "text": "Sí, y sigues usando WhatsApp. Yoyos no te cambia la forma de vender: tus clientes te escriben como siempre. Lo que te ahorras es pasar cada pedido del chat al Excel: cuando te mandan la foto del producto, Yoyos arma el pedido, y tu cliente completa su dirección y elige el envío en el link que tú le compartes."
           }
         },
         {
           "@type": "Question",
-          "name": "Hay herramientas gratis que hacen algo parecido.",
+          "name": "¿Yoyos emite boletas y facturas electrónicas?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Sí. Yoyos emite boletas y facturas electrónicas de SUNAT con tu RUC."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "¿Es difícil aprender a usar Yoyos?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Sabemos que entre ventas y despachos no te sobra tiempo; por eso Yoyos se usa desde tu celular, junto al WhatsApp que ya tienes. En la demo te ayudamos a dejar Yoyos listo con tus productos."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "¿Qué hace Yoyos que no hagan las herramientas gratis?",
           "acceptedAnswer": {
             "@type": "Answer",
             "text": "Hay opciones gratis que te dan un catálogo o una lista de pedidos. Yoyos va más allá: arma el pedido desde la foto que te manda tu cliente por WhatsApp, cotiza el envío por zona y distrito, te da un link para compartir con tu cliente donde elige agencia Shalom u Olva, domicilio o recojo y sube su comprobante de Yape o Plin, y te deja imprimir los rótulos. Te ahorra trabajo en todo el camino, del chat al despacho."
@@ -96,10 +119,10 @@
         },
         {
           "@type": "Question",
-          "name": "Vendo poco, todavía no lo necesito.",
+          "name": "¿Me sirve Yoyos si recién empiezo o vendo poco?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Justo cuando empiezas es el mejor momento para ordenarte. Cada pedido que copias a mano del chat al cuaderno, cada dirección que vuelves a pedir y cada captura de Yape que buscas te quitan tiempo que podrías usar para vender. Y cuando un live te va bien, ya tienes todo listo para atender más pedidos sin enredarte."
+            "text": "Sí: justo cuando empiezas es el mejor momento para ordenarte. Cada pedido que copias a mano del chat al cuaderno, cada dirección que vuelves a pedir y cada captura de Yape que buscas te quitan tiempo que podrías usar para vender. Y cuando las ventas suben, ya tienes todo listo para atender más pedidos sin enredarte."
           }
         },
         {
@@ -112,7 +135,7 @@
         },
         {
           "@type": "Question",
-          "name": "¿Me pueden bloquear el número?",
+          "name": "¿Me pueden bloquear el número de WhatsApp?",
           "acceptedAnswer": {
             "@type": "Answer",
             "text": "Yoyos se conecta a tu WhatsApp como un dispositivo vinculado, igual que WhatsApp Web, y solo lee los mensajes que te llegan: no envía mensajes, no hace envíos masivos ni escribe en grupos. Yoyos no es un servicio de WhatsApp ni de Meta, así que no podemos garantizar que WhatsApp nunca aplique restricciones, pero Yoyos no hace las acciones que suelen motivarlas, como el spam o los mensajes masivos. Puedes desvincular Yoyos cuando quieras desde la app o desde WhatsApp > Dispositivos vinculados."

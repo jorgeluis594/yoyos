@@ -199,24 +199,25 @@ describe("pricing, integrations, FAQ and testimonials", () => {
       const page = readPage(variant, "index.html");
       expect(page.querySelector("#testimonios")).toBeNull();
       expect(page.text).not.toContain("¿Qué pasa con mis datos y los de mis clientes?");
-      expect(page.text).not.toContain("Vendedores de TikTok LIVE que ya ordenan");
+      expect(page.text).not.toContain("Emprendedores que ya llevan el control de su negocio con Yoyos");
       expect(page.querySelector('#preguntas details[data-faq-q="6"]')).toBeNull();
     }
   });
 
-  test("the FAQ lists the seven published questions as details with H3 questions and analytics attributes", () => {
+  test("the FAQ lists the nine published questions as details with H3 questions and analytics attributes", () => {
     const faq = readPage("minimal", "index.html").querySelector("#preguntas");
     expect(faq?.querySelector("h2")?.text.trim()).toBe("Preguntas frecuentes");
     const entries = faq?.querySelectorAll("details") ?? [];
-    expect(entries.map((entry) => entry.getAttribute("data-faq-q"))).toEqual(["1", "2", "4", "5", "7", "9", "11"]);
+    expect(entries.map((entry) => entry.getAttribute("data-faq-q"))).toEqual(["13", "1", "12", "2", "4", "5", "7", "9", "11"]);
     expect(entries.every((entry) => entry.querySelector("summary h3") !== null)).toBe(true);
     // faq_open is built only by the toggle listener, so no FAQ element may carry data-event (the click listener matches it).
     expect(faq?.querySelectorAll("[data-event]")).toHaveLength(0);
-    expect(entries[2]?.querySelector("h3")?.text.trim()).toBe("Hay herramientas gratis que hacen algo parecido.");
+    expect(entries[2]?.querySelector("h3")?.text.trim()).toBe("¿Yoyos emite boletas y facturas electrónicas?");
+    expect(entries.every((entry) => /^¿.*\?$/.test(entry.querySelector("h3")?.text.trim() ?? ""))).toBe(true);
     expect(entries.every((entry) => !entry.hasAttribute("open"))).toBe(true);
   });
 
-  test("the pricing card shows the price, the IGV note and the eight included items", () => {
+  test("the pricing card shows the price, the IGV note and the five pillars plus the platforms as included items", () => {
     const pricing = readPage("full", "index.html").querySelector("#precio");
     expect(pricing?.querySelector("h2")?.text.replace(/\s+/g, " ").trim()).toBe("Un solo precio: S/ 50 al mes + IGV. Sin comisión por venta.");
     const text = pricing?.text.replace(/\s+/g, " ");
@@ -230,13 +231,11 @@ describe("pricing, integrations, FAQ and testimonials", () => {
       expect(text).toContain(copy);
     }
     expect(pricing?.querySelectorAll("li").map((item) => item.text.trim())).toEqual([
-      "Pedidos desde las fotos de WhatsApp",
-      "Búsqueda de productos por imagen o QR",
-      "Catálogo para compartir",
-      "Checkout con zonas y distritos del Perú",
-      "Cobros con Yape, Plin o transferencia",
-      "Envíos a agencias Shalom y Olva, y recojo en tienda",
-      "Rótulos para tus envíos, impresos en lote desde la app",
+      "Pedidos: desde la foto que te mandan por WhatsApp",
+      "Cobros: Yape, Plin o transferencia, y sabes quién te pagó",
+      "Envíos: Shalom, Olva o recojo, con rótulos impresos",
+      "Facturación: boletas y facturas electrónicas con tu RUC",
+      "Publicaciones: qué publicación te vende más",
       "App para Android (iPhone próximamente) y versión web",
     ]);
   });

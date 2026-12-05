@@ -1,6 +1,6 @@
 # Yoyos landing
 
-Public landing of Yoyos: an independent [Astro](https://astro.build) package that compiles to static files (`dist/`): `/`, `/privacidad`, the 404, `robots.txt`, the sitemap and the web manifest. It ships no JavaScript except two optional modules (the demo-form enhancement and the analytics listener). Rules, decisions and contracts: [`docs/landing.md`](../docs/landing.md); literal copy: `src/content/`.
+Public landing of Yoyos: an independent [Astro](https://astro.build) package that compiles to static files (`dist/`): `/`, `/privacidad`, the 404, `robots.txt`, `llms.txt`, the sitemap and the web manifest. It ships no JavaScript except two optional modules (the demo-form enhancement and the analytics listener). Rules, decisions and contracts: [`docs/landing.md`](../docs/landing.md); literal copy: `src/content/`.
 
 ## Requirements
 
@@ -53,7 +53,8 @@ Every contact value, URL and switch comes from `PUBLIC_*` environment variables,
 - `src/content/`: literal copy, one module per section; components contain no copy.
 - `src/styles/design-theme.ts`: the single token adapter. It builds CSS custom properties from `docs/design-tokens.json` (light values only; the landing has no dark mode); never copy token values into CSS.
 - `src/layouts/`, `src/components/`, `src/pages/`: presentation.
-- `assets-src/render-assets.mjs`: renders `public/icon-192.png`, `icon-512.png`, `logo-512.png` and `og/yoyos-1200x630.png` from the brand SVGs and `assets-src/og-image.svg` (`node assets-src/render-assets.mjs`).
+- `assets-src/render-assets.mjs`: renders `public/icon-192.png`, `icon-512.png` and `logo-512.png` from the brand SVGs and shrinks the Open Graph image (`node assets-src/render-assets.mjs`).
+- `assets-src/og-image.html`: source of `public/og/yoyos-1200x630.png`, captured with headless Chromium (the command is at the top of the file) and then shrunk by `render-assets.mjs`.
 - `public/_headers`: immutable cache headers for `/_astro/*`; applying them is the deployment task.
 
 Internal imports use `@landing/*` (this package, from its root), `@docs/*` and `@shared/*` (`../docs`, `../shared`, read only; both shared files import nothing, so CI does not install `shared`).
