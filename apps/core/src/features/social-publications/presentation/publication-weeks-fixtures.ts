@@ -1,3 +1,4 @@
+import type { ConnectionControls } from "./publication-weeks-screen";
 import type { PublicationWeeksJson } from "./publication-weeks-json";
 
 type WeeksPayload = Extract<PublicationWeeksJson, { state: "weeks" }>;
@@ -43,3 +44,8 @@ export const failedPayload: PublicationWeeksJson = { state: "failed" };
 export const noPublicationsPayload: PublicationWeeksJson = { state: "no_publications" };
 export const noMessagesPayload: PublicationWeeksJson = { state: "no_messages" };
 export const notEnoughWeeksPayload: PublicationWeeksJson = { state: "not_enough_weeks", availableFrom: { week: "2026-12-14", withYear: false } };
+
+/** The screen's connection props for a store that has not connected; each test overrides what it exercises. */
+export function connectionControls(overrides: Partial<ConnectionControls> = {}): ConnectionControls {
+  return { state: { state: "not_connected" }, result: null, onConnect: () => undefined, connecting: false, onDisconnect: () => undefined, disconnecting: false, disconnectOutcome: null, ...overrides };
+}

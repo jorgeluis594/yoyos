@@ -5,9 +5,9 @@ import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
-import { PublicationWeeksScreen } from "./publication-weeks-screen";
+import { PublicationWeeksScreen, type ConnectionControls } from "./publication-weeks-screen";
 import type { PublicationWeeksJson } from "./publication-weeks-json";
-import { failedPayload, mockWeeks, noMessagesPayload, noPublicationsPayload, notEnoughWeeksPayload, weekRow, weeksPayload } from "./publication-weeks-fixtures";
+import { connectionControls, failedPayload, mockWeeks, noMessagesPayload, noPublicationsPayload, notEnoughWeeksPayload, weekRow, weeksPayload } from "./publication-weeks-fixtures";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -17,12 +17,12 @@ let root: Root | undefined;
 let container: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); });
 
-type Props = { weeks: Promise<PublicationWeeksJson>; onRetry?: () => void; retrying?: boolean };
+type Props = { weeks: Promise<PublicationWeeksJson>; onRetry?: () => void; retrying?: boolean; connection?: ConnectionControls };
 async function mount(props: Props, lng = "es") {
   await i18n.changeLanguage(lng);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  const render = (next: Props) => root!.render(<I18nextProvider i18n={i18n}><PublicationWeeksScreen onRetry={() => undefined} retrying={false} {...next} /></I18nextProvider>);
+  const render = (next: Props) => root!.render(<I18nextProvider i18n={i18n}><PublicationWeeksScreen onRetry={() => undefined} retrying={false} connection={connectionControls()} {...next} /></I18nextProvider>);
   await act(async () => render(props));
   return (next: Props) => act(async () => render(next));
 }
@@ -97,18 +97,19 @@ test("renders the link notice footnote line only when linkNoticeShown", async ()
   container.remove();
   await show(weeksPayload());
   expect(container.textContent).not.toContain("Al vincular tu WhatsApp");
-  expect(container.textContent).toContain("Publicaciones: las que están registradas en Yoyos.");
+  expect(container.textContent).toContain("Publicaciones: tus videos de TikTok.");
   expect(text(container)).toContain("Ventas por chat: ventas entre chats nuevos de la semana; puede pasar de 100 % porque hay ventas sin chat nuevo.");
 });
 
 test("renders the no-publication text without chart, table, link or zeros", async () => {
   await show(noPublicationsPayload);
-  expect(text(container)).toContain("Todavía no hay publicaciones registradas. Llegarán aquí cuando conectes tu cuenta de TikTok, una conexión que todavía no está disponible en Yoyos.");
+  expect(text(container)).toContain("Todavía no hay publicaciones. Conecta tu cuenta de TikTok y tus videos llegarán aquí solos.");
   expect(text(container.querySelector("h1"))).toBe("Publicaciones en redes");
   expect(text(container)).toContain("Mira cómo se mueven juntas tus publicaciones");
   expect(chart()).toBeNull();
   expect(table()).toBeNull();
-  expect(container.querySelector("a, button")).toBeNull();
+  expect(container.querySelector("a")).toBeNull();
+  expect([...container.querySelectorAll("button")].map((button) => text(button))).toEqual(["Conectar TikTok"]);
   expect(text(container)).not.toMatch(/\b0\b/);
 });
 
@@ -117,7 +118,8 @@ test("renders the no-message text without chart, table or zeros", async () => {
   expect(text(container)).toContain("Tus semanas se cuentan desde que llega a Yoyos el primer mensaje de tu WhatsApp. Si todavía no lo vinculaste, hazlo desde la app Yoyos.");
   expect(chart()).toBeNull();
   expect(table()).toBeNull();
-  expect(container.querySelector("a, button")).toBeNull();
+  expect(container.querySelector("a")).toBeNull();
+  expect([...container.querySelectorAll("button")].map((button) => text(button))).toEqual(["Conectar TikTok"]); // the not-connected block
   expect(text(container)).not.toMatch(/\b0\b/);
 });
 
@@ -161,7 +163,7 @@ test("renders — for a week without views in the row and the tooltip", async ()
 test("shows skeletons and announces Cargando tus números while the promise is pending", async () => {
   await mount({ weeks: new Promise(() => undefined) });
   expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
-  expect(text(container.querySelector('[role="status"]'))).toBe("Cargando tus números");
+  expect(text(container.querySelector('[role="status"][aria-busy="true"]'))).toBe("Cargando tus números");
   expect(text(container.querySelector("h1"))).toBe("Publicaciones en redes");
   expect(table()).toBeNull();
 });

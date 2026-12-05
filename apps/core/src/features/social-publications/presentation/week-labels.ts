@@ -4,7 +4,7 @@ import type { PublicationWeeksJson } from "./publication-weeks-json";
 export type WeekLabelJson = Extract<PublicationWeeksJson, { state: "not_enough_weeks" }>["availableFrom"];
 type ByKind = Extract<PublicationWeeksJson, { state: "weeks" }>["weeks"][number]["publications"]["byKind"];
 
-const months = {
+export const shortMonths = {
   es: ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"],
   pt: ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"],
 } as const;
@@ -16,7 +16,7 @@ const languageOf = (language: string) => (language.startsWith("pt") ? "pt" : "es
 /** "9 nov", or "28 dic 2026" when the week needs its year. The label's week is a Monday, a plain calendar day. */
 function dayAndMonth(label: WeekLabelJson, language: string, withYear: boolean) {
   const [year, month, day] = label.week.split("-").map(Number) as [number, number, number];
-  const text = `${day} ${months[languageOf(language)][month - 1]}`;
+  const text = `${day} ${shortMonths[languageOf(language)][month - 1]}`;
   return withYear ? `${text} ${year}` : text;
 }
 
