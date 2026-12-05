@@ -66,6 +66,15 @@ services:
       INVOICING_ENABLED: ${INVOICING_ENABLED:-false}
       INVOICING_TOKEN_KEY: ${INVOICING_TOKEN_KEY:-dGVzdC1vbmx5LWludm9pY2luZy10b2tlbi1rZXktMzI=}
       SOCIAL_ACCOUNT_TOKEN_KEY: ${SOCIAL_ACCOUNT_TOKEN_KEY:-dGVzdC1vbmx5LXNvY2lhbC1hY2NvdW50LXRva2VuLWs=}
+      # TikTok: the client key and secret are read from apps/core/.env (env_file) and are not listed here, or an empty default would blank them. Without them connecting stays unconfigured.
+      TIKTOK_REDIRECT_URI: ${TIKTOK_REDIRECT_URI:-https://app.yoyos.lat/tiktok/callback}
+      TIKTOK_API_URL: ${TIKTOK_API_URL:-https://open.tiktokapis.com}
+      TIKTOK_TIMEOUT_MS: ${TIKTOK_TIMEOUT_MS:-10000}
+      TIKTOK_MIN_CALL_INTERVAL_MS: ${TIKTOK_MIN_CALL_INTERVAL_MS:-250}
+      TIKTOK_AUTH_URL: ${TIKTOK_AUTH_URL:-https://www.tiktok.com/v2/auth/authorize/}
+      SOCIAL_CONNECT_REQUEST_SECONDS: ${SOCIAL_CONNECT_REQUEST_SECONDS:-600}
+      SOCIAL_IMPORT_RETRIES: ${SOCIAL_IMPORT_RETRIES:-3}
+      SOCIAL_IMPORT_RETRY_DELAY_SECONDS: ${SOCIAL_IMPORT_RETRY_DELAY_SECONDS:-1200}
       FACTPRO_API_URL: ${FACTPRO_API_URL:-http://127.0.0.1:9/api/v2}
       # The founder's Factpro account token creates each business's company there. Local development never reaches a provider, so this default is dead: set FACTPRO_ACCOUNT_TOKEN in the root .env only to test against a real account.
       FACTPRO_ACCOUNT_TOKEN: ${FACTPRO_ACCOUNT_TOKEN:-dev-account-token-unused}
@@ -106,6 +115,13 @@ services:
       INVOICING_ENABLED: ${INVOICING_ENABLED:-false}
       INVOICING_TOKEN_KEY: ${INVOICING_TOKEN_KEY:-dGVzdC1vbmx5LWludm9pY2luZy10b2tlbi1rZXktMzI=}
       SOCIAL_ACCOUNT_TOKEN_KEY: ${SOCIAL_ACCOUNT_TOKEN_KEY:-dGVzdC1vbmx5LXNvY2lhbC1hY2NvdW50LXRva2VuLWs=}
+      TIKTOK_REDIRECT_URI: ${TIKTOK_REDIRECT_URI:-https://app.yoyos.lat/tiktok/callback}
+      TIKTOK_API_URL: ${TIKTOK_API_URL:-https://open.tiktokapis.com}
+      TIKTOK_TIMEOUT_MS: ${TIKTOK_TIMEOUT_MS:-10000}
+      TIKTOK_MIN_CALL_INTERVAL_MS: ${TIKTOK_MIN_CALL_INTERVAL_MS:-250}
+      SOCIAL_IMPORT_RETRIES: ${SOCIAL_IMPORT_RETRIES:-3}
+      SOCIAL_IMPORT_RETRY_DELAY_SECONDS: ${SOCIAL_IMPORT_RETRY_DELAY_SECONDS:-1200}
+      SOCIAL_IMPORT_CRON: ${SOCIAL_IMPORT_CRON:-0 6 * * *}
       FACTPRO_API_URL: ${FACTPRO_API_URL:-http://127.0.0.1:9/api/v2}
       FACTPRO_ACCOUNT_TOKEN: ${FACTPRO_ACCOUNT_TOKEN:-dev-account-token-unused}
       FACTPRO_API_VERSION: ${FACTPRO_API_VERSION:-v2}
