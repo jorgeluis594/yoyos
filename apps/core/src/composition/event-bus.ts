@@ -48,3 +48,8 @@ const globalEvents = globalThis as typeof globalThis & { __yoyosEvents?: ReturnT
 export function applicationEventBus() {
   return globalEvents.__yoyosEvents ??= createEventBusRuntime();
 }
+
+/** Worker only, called once at startup before handlers or scheduled jobs run: the started, consuming runtime becomes the process's application event bus. */
+export function workerEventBus() {
+  return globalEvents.__yoyosEvents = createEventBusRuntime(true);
+}

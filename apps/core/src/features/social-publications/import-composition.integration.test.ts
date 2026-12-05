@@ -197,7 +197,7 @@ describe("the daily run", () => {
     await withTenantIsolation(done.companyId, async () => await prisma.socialAccountConnection.updateMany({ data: { lastImportSucceededAt: new Date() } }));
     const seen: Array<{ context: string; payload: unknown }> = [];
     publishEvent.mockImplementation(async (_name: string, payload: unknown) => { seen.push({ context: getCompanyId(), payload }); return ok(undefined); });
-    expect(await requestSocialAccountImportsJob(context)).toEqual(ok(undefined));
+    expect(await requestSocialAccountImportsJob(publishEvent)(context)).toEqual(ok(undefined));
     const mine = seen.filter(({ payload }) => [pending, reconnect, done].some((f) => (payload as { companyId: string }).companyId === f.companyId));
     expect(mine).toEqual([{ context: pending.companyId, payload: { companyId: pending.companyId, connectionId: pending.connectionId } }]);
     expect(publishEvent).toHaveBeenCalledWith("social_account_import_requested", expect.anything());
@@ -206,11 +206,11 @@ describe("the daily run", () => {
   it("fails retryably when a publication fails and republishes only for the stores not yet imported on the retry", async () => {
     const f = await fresh("Daily retry");
     publishEvent.mockImplementation(async () => err({ code: "EVENT_BUS_UNAVAILABLE", message: "down" }));
-    expect(await requestSocialAccountImportsJob(context)).toMatchObject({ success: false, error: { retryable: true } });
+    expect(await requestSocialAccountImportsJob(publishEvent)(context)).toMatchObject({ success: false, error: { retryable: true } });
     await withTenantIsolation(f.companyId, async () => await prisma.socialAccountConnection.updateMany({ data: { lastImportSucceededAt: new Date() } }));
     publishEvent.mockClear();
     publishEvent.mockImplementation(async () => ok(undefined));
-    await requestSocialAccountImportsJob(context);
+    await requestSocialAccountImportsJob(publishEvent)(context);
     expect(publishEvent.mock.calls.filter(([, payload]) => (payload as { companyId: string }).companyId === f.companyId)).toEqual([]);
   });
 });

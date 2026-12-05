@@ -1,12 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import { log } from "@core/src/shared/infrastructure/logger";
 
-const { providerPublish } = vi.hoisted(() => ({ providerPublish: vi.fn() }));
-vi.mock("@core/src/shared/events/infrastructure/pg-boss-provider", () => ({ createPgBossProvider: () => ({ publish: providerPublish }) }));
+const { providerPublish, createProvider } = vi.hoisted(() => {
+  const providerPublish = vi.fn();
+  return { providerPublish, createProvider: vi.fn((options: { consume: boolean }) => ({ publish: providerPublish, options })) };
+});
+vi.mock("@core/src/shared/events/infrastructure/pg-boss-provider", () => ({ createPgBossProvider: createProvider }));
 vi.mock("@core/src/composition/event-handlers", () => ({ eventHandlers: {} }));
 
-import { createEventBusRuntime, createPublishEvent } from "@core/src/composition/event-bus";
+import { applicationEventBus, createEventBusRuntime, createPublishEvent, workerEventBus } from "@core/src/composition/event-bus";
 import type { EventPublisher } from "@core/src/shared/events/application/contracts";
 
 type Events = { "order.completed": { orderId: string } };
@@ -76,5 +79,21 @@ describe("createEventBusRuntime", () => {
       expect(Object.keys(fields as object).sort()).toEqual(["companyId", "err", "event", "eventId", "name", "occurredAt"]);
       expect(fields).toMatchObject({ err: cause });
     } finally { error.mockRestore(); }
+  });
+});
+
+describe("workerEventBus", () => {
+  afterEach(() => { delete (globalThis as { __yoyosEvents?: unknown }).__yoyosEvents; createProvider.mockClear(); providerPublish.mockReset(); });
+
+  it("installs the consuming runtime as the application event bus, so publications from the worker reach the provider it started", async () => {
+    createProvider.mockClear(); providerPublish.mockReset();
+    const runtime = workerEventBus();
+    expect(createProvider).toHaveBeenCalledOnce();
+    expect(createProvider.mock.calls[0]![0].consume).toBe(true);
+    expect(applicationEventBus()).toBe(runtime);
+    expect(createProvider).toHaveBeenCalledOnce();
+    providerPublish.mockResolvedValueOnce(ok(undefined));
+    expect(await applicationEventBus().publishEvent("order_cancelled", { companyId: "company-a", orderId: "order-a" } as never)).toEqual(ok(undefined));
+    expect(providerPublish).toHaveBeenCalledOnce();
   });
 });
