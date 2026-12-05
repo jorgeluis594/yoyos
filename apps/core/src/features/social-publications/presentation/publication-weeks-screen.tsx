@@ -1,4 +1,4 @@
-import { Suspense, use, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, use, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
@@ -8,6 +8,7 @@ import { Skeleton } from "@core/app/components/ui/skeleton";
 import type { PublicationWeeksJson } from "./publication-weeks-json";
 import { PublicationWeeksChart } from "./publication-weeks-chart";
 import { PublicationWeeksTable } from "./publication-weeks-table";
+import { useFocusDestination } from "./use-focus-destination";
 import { useWeekSelection } from "./use-week-selection";
 import { formatAvailableFrom } from "./week-labels";
 import { ConnectResultAlert } from "./connect-result-alert";
@@ -169,20 +170,15 @@ export function PublicationWeeksScreen(props: PublicationWeeksScreenProps) {
 
   // Focus after a disconnect or Cerrar goes to whichever destination is mounted: the block, or the empty state's Conectar TikTok when the block is hidden.
   // The destination may mount only after the loader reloads (or after the weeks resolve), so a pending disconnect focuses it on mount.
-  const focusTarget = useRef<HTMLElement | null>(null);
-  const focusOnMount = useRef(false);
-  const focusRef = useCallback((node: HTMLElement | null) => {
-    focusTarget.current = node;
-    if (node !== null && focusOnMount.current) { focusOnMount.current = false; node.focus(); }
-  }, []);
+  const { destination: focusRef, arm, disarm, settle, focusNow } = useFocusDestination();
   useEffect(() => {
-    if (connection.disconnectOutcome === "failed") focusOnMount.current = false;
-    else if (connection.disconnectOutcome === "disconnected" && focusOnMount.current && focusTarget.current !== null) { focusOnMount.current = false; focusTarget.current.focus(); }
-  }, [connection.disconnectOutcome]);
-  const controls: ConnectionControls = { ...connection, onDisconnect: () => { focusOnMount.current = true; connection.onDisconnect(); } };
+    if (connection.disconnectOutcome === "failed") disarm();
+    else if (connection.disconnectOutcome === "disconnected") settle();
+  }, [connection.disconnectOutcome, disarm, settle]);
+  const controls: ConnectionControls = { ...connection, onDisconnect: () => { arm(); connection.onDisconnect(); } };
   const close = () => {
     setShown(null);
-    focusTarget.current?.focus();
+    focusNow();
   };
   const announce = shown === null;
   const name = connection.state.state === "connected" ? connection.state.displayName : null;
