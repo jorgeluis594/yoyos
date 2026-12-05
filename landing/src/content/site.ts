@@ -27,7 +27,7 @@ export const headerContent = {
 
 export const footerContent = {
   logoAlt: "Yoyos",
-  tagline: "Sistema de pedidos por WhatsApp para emprendedores que venden por redes en Perú.",
+  tagline: "El sistema para emprendedores que venden por redes sociales en Perú.",
   product: {
     title: "Producto",
     links: [
@@ -50,14 +50,14 @@ export const footerContent = {
 
 const ogImage = {
   path: "/og/yoyos-1200x630.png",
-  alt: "Foto de un producto enviada por WhatsApp y convertida en pedido en Yoyos",
+  alt: "Yoyos, el sistema para emprendedores que venden por redes sociales: pedidos, cobros, envíos, facturación y publicaciones",
   width: 1200,
   height: 630,
 } as const;
 
-const homeTitle = "Sistema de pedidos por WhatsApp para emprendedores | Yoyos";
+const homeTitle = "Sistema para emprendedores que venden por redes sociales | Yoyos";
 const homeDescription =
-  "Tus clientes te mandan la foto por WhatsApp y Yoyos arma el pedido. Cobra con Yape o Plin y envía por Shalom u Olva. S/ 50 al mes + IGV, sin comisión.";
+  "Lleva el control de tu negocio y vende más por redes, sin cuaderno ni Excel: pedidos, cobros con Yape y Plin, envíos, boletas y facturas. Hecho para Perú.";
 const privacyTitle = "Política de privacidad | Yoyos";
 const privacyDescription =
   "Cómo Yoyos trata los datos que nos dejas en el formulario de demo: para qué los usamos, cuánto tiempo los guardamos y cómo ejercer tus derechos.";
@@ -73,9 +73,8 @@ export const pageSeo = {
     title: homeTitle,
     description: homeDescription,
     socialTitle: homeTitle,
-    twitterTitle: "Sistema de pedidos por WhatsApp | Yoyos",
-    twitterDescription:
-      "Fotos de WhatsApp convertidas en pedidos, cobro con Yape o Plin y envíos Shalom u Olva. S/ 50 al mes + IGV.",
+    twitterTitle: homeTitle,
+    twitterDescription: homeDescription,
     image: ogImage,
     indexable: true,
   },

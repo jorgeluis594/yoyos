@@ -2,25 +2,37 @@ import { getImage } from "astro:assets";
 import type { ImageMetadata } from "astro";
 import type { PreloadImage } from "@landing/src/lib/seo";
 
+/** One order row of the app screen drawn in the hero; `tone` picks the color of its status pill. */
+export type HeroOrder = Readonly<{ number: string; product: string; status: string; tone: "paid" | "unpaid" | "pending" }>;
+
 export const heroContent = {
-  heading: { lead: "Del chat al paquete,", marked: "sin copiar a mano." },
-  lead: [
-    { text: "Para vendedores de " },
-    { text: "TikTok LIVE", strong: true },
-    { text: ": tu cliente te envía la foto por " },
-    { text: "WhatsApp", strong: true },
-    { text: " y " },
-    { text: "Yoyos", strong: true },
-    { text: " arma el pedido, con la entrega y el pago en un link." },
-  ],
-  steps: ["Foto por WhatsApp", "Yoyos arma el pedido", "Link de entrega y pago"],
+  heading: { lead: "El sistema para emprendedores que venden por", marked: "redes sociales" },
+  lead: "Lleva el control de tu negocio y vende más por redes, sin cuaderno ni Excel.",
+  proof: "Sabes qué vendiste, quién te pagó y qué falta entregar.",
+  pillarsLabel: "Lo que incluye Yoyos",
   price: { amount: "S/ 50", period: "al mes + IGV" },
   commission: "Sin comisión por venta.",
   callLink: "¿Prefieres hablar? Llámanos",
   stamp: "Pedido listo",
-  phoneAlt: "Chat de WhatsApp donde un cliente envía la foto de una zapatilla negra y pregunta: «Hola, ¿tienen esta en talla 42?»",
+  /** The Yoyos screen on the phone: an illustration built in HTML with the app's colors, not a capture. */
+  screen: {
+    label: "Pantalla de Yoyos con el resumen de la semana",
+    store: "Zapatillas Lima Store",
+    period: "Esta semana",
+    stats: [
+      { id: "sold", label: "Vendido", value: "S/ 1,250" },
+      { id: "paid", label: "Pagado", value: "S/ 980" },
+      { id: "pending", label: "Por entregar", value: "6", unit: "pedidos" },
+    ],
+    ordersTitle: "Pedidos",
+    orders: [
+      { number: "#1001", product: "Zapatilla Negra Clásica", status: "Pagado", tone: "paid" },
+      { number: "#1002", product: "Zapatilla Blanca Urbana", status: "Por cobrar", tone: "unpaid" },
+      { number: "#1003", product: "Zapatilla Gris Running", status: "Por entregar", tone: "pending" },
+    ],
+  },
   boxAlt: "La zapatilla ya empacada en su caja, con el rótulo de Yoyos del pedido #1001: Zapatilla Negra Clásica, talla 42, S/ 179.00",
-} as const satisfies Readonly<Record<string, unknown> & { lead: readonly Readonly<{ text: string; strong?: boolean }>[] }>;
+} as const satisfies Readonly<Record<string, unknown> & { screen: Readonly<{ orders: readonly HeroOrder[] }> & Record<string, unknown> }>;
 
 /** Responsive candidates of the hero LCP image (the packed box); the preload and the rendered <Picture> share them. */
 export const heroImageSizing = {

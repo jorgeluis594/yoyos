@@ -29,10 +29,20 @@ describe("buildHomeStructuredData", () => {
     expect(JSON.parse(serializeJsonLd(buildHomeStructuredData(config, faqEntries)))).toEqual(fixture);
   });
 
-  test("includes the seven published questions in FAQPage and leaves out question 6", () => {
+  test("includes the nine published questions in FAQPage and leaves out question 6", () => {
     const questions = node("FAQPage")["mainEntity"] as Node[];
-    expect(questions).toHaveLength(7);
+    expect(questions).toHaveLength(9);
     expect(questions.map((question) => question["name"])).not.toContain("¿Qué pasa con mis datos y los de mis clientes?");
+  });
+
+  test("lists the five pillars as the feature list of SoftwareApplication", () => {
+    expect(node("SoftwareApplication")["featureList"]).toEqual([
+      "Pedidos: desde la foto que te mandan por WhatsApp",
+      "Cobros: Yape, Plin o transferencia, y sabes quién te pagó",
+      "Envíos: Shalom, Olva o recojo, con rótulos impresos",
+      "Facturación: boletas y facturas electrónicas con tu RUC",
+      "Publicaciones: qué publicación te vende más",
+    ]);
   });
 
   test("adds email to Organization only when the contact email is set", () => {

@@ -10,7 +10,7 @@ export type Testimonial = Readonly<{
 }>;
 
 export const testimonialsContent = {
-  heading: "Vendedores de TikTok LIVE que ya ordenan sus pedidos con Yoyos",
+  heading: "Emprendedores que ya llevan el control de su negocio con Yoyos",
 } as const;
 
 /** Empty until real testimonials with the seller's permission exist; the section renders nothing while it is. */

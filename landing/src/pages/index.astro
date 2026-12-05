@@ -2,6 +2,7 @@
 import Faq from "@landing/src/components/sections/faq.astro";
 import Catalog from "@landing/src/components/sections/catalog.astro";
 import FinalCta from "@landing/src/components/sections/final-cta.astro";
+import Includes from "@landing/src/components/sections/includes.astro";
 import Hero from "@landing/src/components/sections/hero.astro";
 import Pricing from "@landing/src/components/sections/pricing.astro";
 import Problem from "@landing/src/components/sections/problem.astro";
@@ -20,6 +21,7 @@ const heroPreload = await buildHeroPreload(openBox);
 <BaseLayout seo={pageSeo.home} structuredData={buildHomeStructuredData(siteConfig, faqEntries)} preloadImage={heroPreload}>
   <Hero />
   <Problem />
+  <Includes />
   <Catalog />
   <Testimonials />
   <Pricing />

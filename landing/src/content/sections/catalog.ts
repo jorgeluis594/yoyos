@@ -12,7 +12,7 @@ const alt = (theme: string) => `Catálogo de la tienda demo Zapatillas Lima Stor
 
 export const catalogContent = {
   heading: { lead: "Tu catálogo, con el", marked: "estilo de tu marca" },
-  lead: "Un link con tus productos, buscador y carrito. Elige uno de cinco estilos y ponle tu logo.",
+  lead: "Es parte de Pedidos: tus clientes también piden solos desde un link con tus productos, buscador y carrito. Elige uno de cinco estilos y ponle tu logo.",
   checkout: ["Tu cliente compra sin crear cuenta", "Ve el envío según su distrito", "Paga con Yape, Plin o transferencia"],
   themesLabel: "Los cinco estilos del catálogo",
   themes: [

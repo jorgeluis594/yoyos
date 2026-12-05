@@ -16,7 +16,7 @@ import {
   shippedScriptBytes,
 } from "./html";
 import { findUnreferencedScripts } from "@landing/src/lib/unreferenced-scripts";
-import { siteUrl, type VariantName } from "./variants";
+import { siteUrl, whatsappNumber, type VariantName } from "./variants";
 
 const variantNames: VariantName[] = ["minimal", "full"];
 const canonicalOf = (file: (typeof pages)[number]) =>
@@ -73,6 +73,30 @@ describe("page structure", () => {
         expect(meta(page, "property", "og:image")).toBe(`${siteUrl}/og/yoyos-1200x630.png`);
       }
     }
+  });
+
+  test("the home carries the approved title and the same description in meta, Open Graph and Twitter", () => {
+    const description =
+      "Lleva el control de tu negocio y vende más por redes, sin cuaderno ni Excel: pedidos, cobros con Yape y Plin, envíos, boletas y facturas. Hecho para Perú.";
+    const page = readPage("full", "index.html");
+    expect(page.querySelector("title")?.text).toBe("Sistema para emprendedores que venden por redes sociales | Yoyos");
+    expect(meta(page, "name", "description")).toBe(description);
+    expect(meta(page, "property", "og:description")).toBe(description);
+    expect(meta(page, "name", "twitter:description")).toBe(description);
+  });
+
+  test("llms.txt is served at the root as plain text with the message, the five pillars, the price and the site URL", () => {
+    for (const variant of variantNames) {
+      const llms = readDist(variant, "llms.txt");
+      expect(llms.startsWith("# Yoyos\n\n> El sistema para emprendedores que venden por redes sociales.")).toBe(true);
+      for (const pillar of ["Pedidos", "Cobros", "Envíos", "Facturación", "Publicaciones"]) expect(llms).toContain(`- ${pillar}: `);
+      expect(llms).toContain("S/ 50 al mes + IGV");
+      expect(llms).toContain(`https://wa.me/${whatsappNumber}`);
+      expect(llms).toContain(`(${siteUrl}/)`);
+      expect(llms).not.toContain("<");
+    }
+    expect(readDist("full", "llms.txt")).toContain("https://www.tiktok.com/@yoyos-test");
+    expect(readDist("minimal", "llms.txt")).not.toContain("tiktok.com");
   });
 
   test("the home JSON-LD parses and holds Organization, WebSite, SoftwareApplication and FAQPage", () => {
