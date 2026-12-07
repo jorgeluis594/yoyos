@@ -1,0 +1,394 @@
+# Public catalog with one layout per theme: technical design
+
+**Status:** draft with open questions. Based on the Todoist task «Refactor del catálogo: un layout por tema sobre data estándar» (`6j7hXQgwCq7pQq8V`), whose closed decisions act as the product definition; there is no product draft. Base: `main` at `5795bb76`, integration branch `jorgeluis594/refactor-del-catalogo-un-layout-por-tema`.
+
+## 1. Technical goal
+
+Today one component tree in `app/routes/catalog.tsx` and `app/routes/catalog-product.tsx` renders the public catalog for the five store themes, and the editor preview draws a separate inert copy in `CatalogPreview`. When done, each theme owns a home layout and a product layout, chosen only by a registry keyed by `StoreThemeId`. Routes keep loaders, meta, headers, validation and the system states; they turn loader data into the standard page data (`HomeData`, `ProductData`), run the stateful hooks (`useCatalogSearch`, `useProductPurchase`) and hand everything to the layout by props. The editor preview mounts the same home layout of the draft theme in an inert view. The rendered DOM of every theme is byte-identical before and after (same elements, classes, `data-store-part`, texts), proved by DOM captures taken on the unmodified code.
+
+```text
+loader (wire unchanged) ──► route ──► homeData()/productData() ──► storefrontLayouts[theme].home|product
+                              │                                          │ composes shared blocks
+                              ├─ useCatalogSearch / useProductPurchase ──┘ (props, no imports of state)
+                              └─ ErrorBoundary: «Catálogo no disponible» / load error (common, unthemed)
+
+store-appearance-preview ──► homeData(draft) + view {kind:"preview"} ──► storefrontLayouts[draft theme].home (inside the inert wrapper)
+```
+
+## 2. Decisions
+
+| Topic | Decision |
+| --- | --- |
+| Scope | `apps/core` web only. No change to loaders' JSON, shared contracts, CSS, tokens, mobile or database. The public catalog is rendered only by core (mobile has no storefront). |
+| Layout registry | `app/storefront/layouts.ts` exports `storefrontLayouts: Readonly<Record<StoreThemeId, StorefrontLayouts>>` with `{ home, product }` per theme. A `Record` over `StoreThemeId` makes a theme without layouts a type error. It is the only importer of the layout files (enforced by `deps:check`). |
+| Layout files | One folder per theme under `app/storefront/layouts/<theme>/` with `home.tsx` and `product.tsx` (`classic`, `boutique`, `antojo`, `suave`, `noche`, the ids of `shared/store-themes.ts`). Each file is thin: it composes shared blocks and owns only order and page-level structural classes. Today the five are equal in content; that duplication is the point of the decision. |
+| Shared blocks | Existing blocks stay where they are and are not duplicated: `CatalogShell`, `CatalogGrid`, `CatalogProductCard`, `CatalogSearchField`, `ProductGridSkeleton`, `CatalogCategoryRow`, `CatalogProductCategories`, `CatalogGallery`, `CatalogCartButton`, `CatalogCartButtonFace`. Markup now inlined in the routes moves to two new block files by page: `app/components/catalog-home-blocks.tsx` and `app/components/catalog-product-blocks.tsx`. |
+| Stateful logic | `useCatalogSearch` (debounce, Back/Forward resync, pending states, links) in `app/storefront/use-catalog-search.ts`; `useProductPurchase` (variant selection, quantity, add to cart, notice) in `app/storefront/use-product-purchase.ts`. Named by capability, never by theme. They are called by the route, not by layouts. |
+| Standard page data | `HomeData` and `ProductData` in `app/storefront/storefront-data.ts`, composed of the storefront modules store profile, catalog listing and product. Types only plus two pure builders (`homeData`, `productData`) from the existing loader data. The wire does not change. |
+| Payment methods module | Not declared now: neither the home nor the product page shows payment methods. The first page that needs them adds a `StorefrontPaymentMethods` module to its data type; the checkout preview keeps `PreviewPaymentMethod`. |
+| Editor preview | `store-appearance-preview.tsx` mounts `storefrontLayouts[draft.appearance.theme].home` with `view: { kind: "preview", … }` inside the existing inert wrapper. `CatalogPreview` is deleted. The preview stays inert: `linkHome={false}`, cards without links, read-only search, `CatalogCartButtonFace` (no cart read or write), no navigation and no router submit. |
+| System states | `ErrorBoundary` of both routes keeps rendering «Catálogo no disponible» (`CatalogMessage`) and the load error (`CatalogLoadError`), unthemed and outside the registry. |
+| Themed store states | «Este producto ya no está disponible» (`CatalogUnavailableProduct`) and `StoreNotFound` stay common blocks inside `CatalogShell`, rendered by the route and `root.tsx` without the registry, the same for every theme. |
+| Moved texts | Strings that move from routes into blocks (pagination, empty states, purchase notices, quantity, add button, unavailable product) go through `useCatalogText` with new catalog keys whose Spanish text is exactly today's, so the DOM does not change and no hardcoded user-facing string is added. |
+| Visual equivalence | A DOM capture test (T0) renders every scenario of the home, the product page and the preview in each of the five themes and stores one formatted HTML file per theme and scenario. It is committed on the unmodified code before any refactor commit; later tasks never update the captures. CSS files are not touched. |
+| Layer boundary | Layouts, blocks, hooks and data types import no `infrastructure/` module and no `composition.ts`; two dependency-cruiser rules enforce it (section 12). |
+| Observability | No new logs. Route operations (`browse_catalog`, `get_catalog_product`, `get_store_preview`) and their fields stay as they are. |
+| Out of scope | Private themes and the Diamond design (next task, built on this one), any voluntary visual change, new modules (legal, reviews), a product-page preview in the editor. |
+
+## 3. Verified current state
+
+| Piece | Location | State |
+| --- | --- | --- |
+| Theme ids | `shared/store-themes.ts` (`storeThemeIds`, `StoreThemeId`, `storeThemes`) | Five themes; tokens per theme. Not modified. |
+| Catalog home route | `apps/core/app/routes/catalog.tsx` | Loader returns `BrowseCatalogResult` page + `companyId`, `appearance`, `q`, `page`, `categoryId`. Component mixes search state (lines 59–84: debounce, `POP` resync, `searching`, `turning`, `pageLink`, `categoryLink`) with the markup (search form, category row, grid, pagination `PageLink`, three empty states). `ErrorBoundary` renders the two system states. |
+| Product route | `apps/core/app/routes/catalog-product.tsx` | Loader returns `found` (`product`) or `unavailable` (status 404, themed). `FoundProduct` mixes purchase state (lines 65–83: `useCatalogCart`, notice, selection, quantity, `add`) with markup (back link, gallery, name, categories, price, variant fieldsets, quantity group, add button, status notice, description). `UnavailableProduct` and `BackToCatalog` are local. |
+| Shared blocks | `apps/core/app/components/catalog-sections.tsx` | `CatalogShell` (sets `StoreTheme` with `surface="catalog"`, header, `linkHome`), `CatalogSearchField`, `CatalogGrid`, `ProductGridSkeleton`, `CatalogProductCard` (inert without `to`), `CatalogProductImage`, `headingFont`, `StoreNotFound`, `CatalogMessage`, `CatalogLoadError`, formatters. |
+| Category blocks | `apps/core/app/components/catalog-categories.tsx` | `useCatalogText` (pins `es`), `CatalogCategoryRow` (renders nothing without categories), `CatalogProductCategories`. |
+| Cart islands | `apps/core/app/components/catalog-cart.tsx`, `app/lib/catalog-cart-storage.ts` | `CatalogCartButton` (reads cart by `companyId`), `CatalogCartButtonFace` (pure face), `addToCart`, `maxCartLines`, `useCatalogCart`. |
+| Gallery island | `apps/core/app/components/catalog-gallery.tsx` | Autonomous; unchanged. |
+| Variant rules | `apps/core/src/features/catalog/presentation/variant-selection.ts` | Pure `optionState`, `selectedVariant`. Reused by `useProductPurchase`. |
+| Catalog types | `src/features/products/domain/catalog-product.ts` (`CatalogProduct`, `CatalogCard`, `CatalogVariant`), `src/features/products/application/catalog-products.ts` (`CatalogCategory`), `src/features/catalog/application/browse-catalog.ts` (`BrowseCatalogResult`, `CatalogProductResult`) | Reused as module building blocks. |
+| Appearance type | `src/features/store-appearance/presentation/store-appearance-schemas.ts` (`PublicStoreAppearance`) | Reused in the store profile. |
+| Editor preview route | `apps/core/app/routes/store-appearance-preview.tsx` | Loader returns `StorePreview` (`companyName`, `paymentMethods`). Paints `CatalogPreview` or `CheckoutPreviewPage` from the editor's draft message. |
+| Catalog preview | `apps/core/app/components/catalog-preview.tsx` + test | Inert wrapper `div[aria-hidden][inert][data-slot=catalog-preview]`, `CatalogShell linkHome={false}`, `CatalogCartButtonFace` with units of the first card not sold out, read-only search in a `div`, inert cards (real, samples) or `ProductGridSkeleton count={previewCardCount}` + `storePreview.loading` text. No category row, no pagination. |
+| Preview protocol | `apps/core/app/components/store-preview/` | Message schema (`StorePreviewMessage`, `catalog` kinds `products`/`samples`/`loading`), `listenForPreviewUpdates`. Unchanged. |
+| Theme-looping tests | `src/features/store-appearance/domain/store-themes.test.ts` (pure tokens), `app/components/catalog-gallery.test.tsx` (mounts `CatalogShell` + `CatalogGallery` per theme), `app/components/checkout-sections.test.tsx` (checkout per theme) | Must stay green. Only the gallery test touches a catalog page. |
+| Other guards | `store-theme-style.test.ts`, `app/routes/catalog-page.test.tsx`, `catalog-preview.test.tsx`, E2E `public-catalog*.spec.ts`, `store-appearance-preview.spec.ts` | Must stay green; `catalog-preview.test.tsx` moves with the preview (T2). |
+| Dependency rules | `apps/core/.dependency-cruiser.cjs` | `web-imports-feature-infrastructure` forbids `app/` → feature infrastructure. No rule for layouts yet. |
+| Snapshots | none in `apps/core` | Testing conventions discourage large snapshots; the captures are justified by the founder's acceptance criterion (question 1). |
+
+## 4. Gaps this design closes
+
+1. Search and purchase state are mixed with the markup, so a second structure would copy them (section 5, hooks).
+2. No registry selects a layout by theme; the routes render one tree for all (section 12).
+3. No standard data per page: the markup reads loader shapes directly (section 6).
+4. The editor preview draws its own copy of the home instead of the theme's layout (section 5, preview).
+5. Nothing proves the DOM is unchanged per theme (section 14, T0).
+6. Nothing stops a layout from importing infrastructure or another theme's file (section 12).
+
+## 5. Use cases
+
+There is no new business use case: the refactor only changes web presentation. The units below are presentation operations named by capability.
+
+### `useCatalogSearch` (catalog browsing)
+
+File `app/storefront/use-catalog-search.ts`. Moved verbatim from `catalog.tsx` lines 59–84 plus the link builders.
+
+```ts
+export type CatalogSearchControl = Readonly<{
+  /** Text in the field; resynced to the address's `q` on Back/Forward (POP). */
+  typed: string;
+  type: (value: string) => void;
+  clear: () => void;
+  /** The applied search term (2+ trimmed characters, else ""). */
+  active: string;
+  /** A navigation of this route is loading a different `q`: the grid shows the skeleton. */
+  searching: boolean;
+  /** A navigation is loading the same `q` (a page change): pagination is busy. */
+  turning: boolean;
+  pageLink: (page: number) => string;
+  categoryLink: (categoryId: CategoryId | null) => string;
+}>;
+export function useCatalogSearch(listing: Pick<CatalogListing, "q" | "categoryId">): CatalogSearchControl;
+```
+
+Flow: keep `typed` state seeded with `q`; on `location.key` change with `POP`, reset to `q`; debounce 300 ms and `submit` with `replace` and `preventScrollReset` when the term differs from `active`; derive `searching`/`turning` from `useNavigation`; build links keeping category and search as today. `CatalogSearch` is already a domain type in `browse-catalog.ts`, hence the `Control` suffix.
+
+### `useProductPurchase` (product purchase)
+
+File `app/storefront/use-product-purchase.ts`. Moved verbatim from `catalog-product.tsx` lines 65–83.
+
+```ts
+export type PurchaseNotice = Readonly<{ text: string; id: number }>;
+export type ProductPurchase = Readonly<{
+  selection: VariantSelection;
+  select: (attribute: string, value: string) => void;   // also clears the notice
+  variant: CatalogVariant | null;
+  quantity: number;                                       // clamped to [1, max]
+  max: number;
+  setQuantity: (quantity: number) => void;
+  add: () => void;                                        // writes the cart through useCatalogCart
+  notice: PurchaseNotice;
+}>;
+export function useProductPurchase(companyId: string, product: CatalogProduct): ProductPurchase;
+```
+
+Outcomes of `add` keep today's texts and order: no variant → nothing; `line_limit` → «Tu carrito ya tiene {maxCartLines} productos distintos»; `at_limit` → «Ya tienes el máximo disponible en tu carrito»; added → cart written, quantity back to 1, «Agregado al carrito» or «Agregado al carrito. Ya tienes el máximo disponible» when clamped. Texts come from `useCatalogText` keys.
+
+### Home page (`app/routes/catalog.tsx`)
+
+1. Loader, `headers`, `handle`, `meta` unchanged.
+2. Component: `const page = useLoaderData()`, `const data = homeData(page)`, `const search = useCatalogSearch(data.catalog)`, `const { home: Home } = storefrontLayouts[data.store.appearance.theme]`, render `<Home data={data} view={{ kind: "live", companyId: page.companyId, search }} />`.
+3. `ErrorBoundary` unchanged.
+
+### Product page (`app/routes/catalog-product.tsx`)
+
+1. Loader, `headers`, `handle`, `meta` unchanged.
+2. `found`: a `FoundProduct` wrapper in the route calls `useProductPurchase(page.companyId, page.product)` and renders `storefrontLayouts[theme].product` with `{ data: productData(page), companyId, purchase }`. The wrapper exists so the hook runs only for a found product.
+3. `unavailable`: `<CatalogShell appearance storeName><CatalogUnavailableProduct /></CatalogShell>`, common to all themes.
+4. `ErrorBoundary` unchanged.
+
+### Editor preview (`app/routes/store-appearance-preview.tsx`)
+
+1. Loader, message protocol and checkout branch unchanged.
+2. Catalog surface: `const data = previewHomeData(companyName, draft)`; render `<div aria-hidden="true" inert data-slot="catalog-preview"><Home data={data} view={{ kind: "preview", loading, cartUnits }} /></div>` with `Home = storefrontLayouts[draft.appearance.theme].home`.
+3. Data fed: store profile `{ name: companyName, appearance: draft.appearance }`; listing with `items` = real cards (`products`), `sampleCatalogCards` (`samples`) or `[]` (`loading`), `categories: []`, `total: 0`, `active: null`, `categoryId: null`, `q: ""`, `page: 1`, `hasMore: false`. `loading` is `draft.catalog.kind === "loading"`; `cartUnits` is 1 when some card is not sold out, else 0 (today's rule, moved from `CatalogPreview` into `previewHomeData`'s module).
+4. Inertness: the route never calls `useCatalogSearch`, `useCatalogCart` or `useProductPurchase`; preview-view blocks render no `Link`, no `form`, no `CatalogCartButton`; the wrapper keeps `inert` and `aria-hidden`.
+
+## 6. Domain and typing
+
+All in `app/storefront/storefront-data.ts` (web presentation; no `shared/` because only the web consumes it).
+
+```ts
+/** Store profile module: who the store is and how it looks. */
+export type StoreProfile = Readonly<{ name: string; appearance: PublicStoreAppearance }>;
+
+/** A grid card: the buyer catalog card, or a preview/sample card whose id is not a product id. */
+export type StorefrontCard = Omit<CatalogCard, "id"> & Readonly<{ id: string }>;
+
+/** Catalog listing module: one page of the catalog with its filter row. */
+export type CatalogListing = Readonly<{
+  items: readonly StorefrontCard[];
+  hasMore: boolean;
+  page: number;
+  q: string;
+  categories: readonly CatalogCategory[];
+  total: number;
+  active: CatalogCategory | null;
+  categoryId: CategoryId | null;
+}>;
+
+export type HomeData = Readonly<{ store: StoreProfile; catalog: CatalogListing }>;
+/** Product module is the existing `CatalogProduct`. */
+export type ProductData = Readonly<{ store: StoreProfile; product: CatalogProduct }>;
+
+export function homeData(page: CatalogLoaderPage): HomeData;          // pure, from the home loader data
+export function productData(page: FoundProductPage): ProductData;      // pure, from the product loader data
+export function previewHomeData(storeName: string, draft: StorePreviewMessage): HomeData; // pure
+```
+
+`CatalogLoaderPage` and `FoundProductPage` are the loader return types inferred by React Router (`SerializeFrom`), not new declarations. Justification per new type:
+
+| Type | Why an existing one does not work |
+| --- | --- |
+| `StoreProfile` | The loader spreads `storeName` and `appearance` at the top level; the preview has `companyName`. One name joins both. |
+| `StorefrontCard` | `CatalogCard.id` is a `ProductId`; preview and sample cards have plain string ids. `CatalogProductCard` already takes `Omit<CatalogCard, "id">`. |
+| `CatalogListing` | `BrowseCatalogResult` lacks `q`, `page`, `categoryId` (added by the loader) and carries `kind`. |
+| `HomeData`, `ProductData` | The page contracts the founder asked for; layouts read nothing else. |
+| `HomeView` | The home renders live (router, cart) or inert (preview); a discriminated union avoids boolean flags spread across blocks. |
+| `CatalogSearchControl`, `ProductPurchase`, `PurchaseNotice` | Return types of the hooks; nothing equivalent exists. |
+| `StorefrontLayouts`, layout props | The registry contract. |
+
+Layout contract in `app/storefront/layouts.ts`:
+
+```ts
+export type HomeView =
+  | Readonly<{ kind: "live"; companyId: string; search: CatalogSearchControl }>
+  | Readonly<{ kind: "preview"; loading: boolean; cartUnits: number }>;
+export type HomeLayoutProps = Readonly<{ data: HomeData; view: HomeView }>;
+export type ProductLayoutProps = Readonly<{ data: ProductData; companyId: string; purchase: ProductPurchase }>;
+export type StorefrontLayouts = Readonly<{ home: ComponentType<HomeLayoutProps>; product: ComponentType<ProductLayoutProps> }>;
+export const storefrontLayouts: Readonly<Record<StoreThemeId, StorefrontLayouts>>;
+```
+
+`companyId` is a live-only concern (the cart key), so it lives in the live view and the product props, not in `StoreProfile`; the preview loader does not need to return it.
+
+| Layer | Types and authority |
+| --- | --- |
+| Feature domain/application (`src/features/*`) | `CatalogProduct`, `CatalogCard`, `CatalogCategory`, `CatalogVariant`; imported as types only. |
+| Feature presentation | `PublicStoreAppearance`, `variant-selection` rules. |
+| Web storefront (`app/storefront/`) | Page data, hooks, registry, layouts. |
+| Web components (`app/components/`) | Blocks; they receive data and callbacks by props. |
+
+## 12. Code organization
+
+| File | Change |
+| --- | --- |
+| `app/storefront/storefront-data.ts` | New: module and page types, `homeData`, `productData`, `previewHomeData`. |
+| `app/storefront/use-catalog-search.ts` | New hook, logic moved from `catalog.tsx`. |
+| `app/storefront/use-product-purchase.ts` | New hook, logic moved from `catalog-product.tsx`. |
+| `app/storefront/layouts.ts` | New registry and layout prop types. |
+| `app/storefront/layouts/<theme>/home.tsx`, `product.tsx` (×5) | New thin layouts. |
+| `app/components/catalog-home-blocks.tsx` | New: `CatalogHomeShell` (`CatalogShell` with live `CatalogCartButton` + `linkHome`, or preview `CatalogCartButtonFace` + `linkHome={false}`), `CatalogHomeSearch` (live `form[role=search]` bound to the control, or a `div` with a read-only field and `tabIndex={-1}`), `CatalogHomeCategories` (live `CatalogCategoryRow`; preview nothing), `CatalogHomeResults` (live skeleton, grid with linked cards, pagination with `PageLink`, the three empty states; preview inert cards or `ProductGridSkeleton count={previewCardCount}` + loading text). |
+| `app/components/catalog-product-blocks.tsx` | New: `CatalogBackLink`, `CatalogProductSummary` (name, categories, price, «Agotado»), `CatalogVariantPicker`, `CatalogQuantityPicker`, `CatalogAddToCart`, `CatalogPurchaseNotice`, `CatalogProductDescription`, `CatalogUnavailableProduct`. Each takes `ProductPurchase`/`ProductData` parts by props. |
+| `app/routes/catalog.tsx`, `app/routes/catalog-product.tsx` | Keep loader/meta/headers/handle/ErrorBoundary; render through the registry. |
+| `app/routes/store-appearance-preview.tsx` | Catalog surface mounts the registry home in preview view. |
+| `app/components/catalog-preview.tsx` + test | Deleted; its tests move to the preview route test. |
+| Catalog locale resources (`@core/app/locales`, `es`) | New `catalog*` keys for the moved strings, Spanish text unchanged. |
+| `apps/core/.dependency-cruiser.cjs` | Two rules (below). |
+| `shared/store-themes.ts` | Unchanged. |
+
+A classic layout, to fix the shape (the other four are equal today):
+
+```tsx
+export function ClassicHome({ data, view }: HomeLayoutProps) {
+  return <CatalogHomeShell store={data.store} view={view}>
+    <CatalogHomeSearch view={view} />
+    <CatalogHomeCategories catalog={data.catalog} view={view} />
+    <CatalogHomeResults catalog={data.catalog} view={view} />
+  </CatalogHomeShell>;
+}
+```
+
+The product layout owns the `article` grid (`grid gap-6 md:grid-cols-2 md:gap-10`) and the column (`flex flex-col gap-5`, inner `flex flex-col gap-1`), because structural styling lives in the layout; blocks keep their own classes. No layout brings a stylesheet; `store-theme.css` and the tokens are untouched.
+
+Dependency rules added to `.dependency-cruiser.cjs`:
+
+- `storefront-imports-adapter`: from `^app/storefront/` and `^app/components/catalog-(home|product)-blocks\.tsx$` (not tests) to `/infrastructure/` or `^src/features/[^/]+/[a-z-]*composition\.ts$` is an error. Presentation receives data; it never reaches adapters.
+- `storefront-layout-outside-registry`: to `^app/storefront/layouts/` from anything other than `^app/storefront/layouts(\.ts|/)` and tests is an error. Layouts are chosen only by the registry.
+
+## 13. Observability
+
+No new events. The existing request operations stay byte-identical:
+
+| Event | Level | Where | Fields |
+| --- | --- | --- | --- |
+| request summary of `browse_catalog` | as today | `catalog.tsx` loader | `["operation", "categoryFilter", "outcome", "storeAppearance", "storeTheme"]` |
+| request summary of `get_catalog_product` | as today | `catalog-product.tsx` loader | `["operation", "outcome", "storeAppearance", "storeTheme"]` |
+| request summary of `get_store_preview` | as today | `store-appearance-preview.tsx` loader | `["operation", "outcome"]` |
+
+Layouts, blocks and hooks log nothing (they run in the browser). Never logged: buyer search text, cart contents, product names.
+
+## 14. Tests
+
+### DOM equivalence (core unit, jsdom) — `app/routes/storefront-dom-equivalence.test.tsx`
+
+Renders through the routes' default exports with `createRoutesStub` and stubbed loaders (fixed ids, no random UUIDs, no image URLs except the product gallery fixture) and the preview route with its loader stubbed and the draft delivered as a `MessageEvent` from `window` with the page origin. Each capture is the container formatted one element per line (tag, attributes in source order, trimmed text), with React `useId` values replaced by a placeholder; inline `<style>` is kept. Stored with `toMatchFileSnapshot` in `app/routes/__storefront-dom__/<theme>/<scenario>.html`.
+
+- `test.each(storeThemeIds)("the %s home with products, categories and a second page renders the captured DOM")`
+- `test.each(storeThemeIds)("the %s home while a new search loads renders the captured DOM")`
+- `test.each(storeThemeIds)("the %s home with a search without results renders the captured DOM")`
+- `test.each(storeThemeIds)("the %s home with an empty category renders the captured DOM")`
+- `test.each(storeThemeIds)("the %s home of a store without products renders the captured DOM")`
+- `test.each(storeThemeIds)("the %s product page with variants, categories, two photos and a description renders the captured DOM")`
+- `test.each(storeThemeIds)("the %s product page after adding to the cart shows the captured notice DOM")`
+- `test.each(storeThemeIds)("the %s unavailable product page renders the captured DOM")`
+- `test.each(storeThemeIds)("the %s editor preview with real cards renders the captured DOM")`
+- `test.each(storeThemeIds)("the %s editor preview with sample cards renders the captured DOM")`
+- `test.each(storeThemeIds)("the %s editor preview while cards load renders the captured DOM")`
+
+### Registry and routes (core unit)
+
+- `test("every store theme has a home and a product layout in the registry")`
+- `test("the catalog route renders the home layout the registry returns for the store theme, with the standard home data")` (registry module mocked with a stub layout)
+- `test("the product route renders the product layout the registry returns for the store theme, with the standard product data")`
+- `test("the unavailable product page renders the common block in the store theme without asking the registry")`
+- `test("the catalog routes keep «Catálogo no disponible» for a 404 and the load error otherwise, without the store theme")`
+- `test("the editor preview mounts the home layout of the draft theme and switches when the draft theme changes")`
+
+### Hooks (core unit)
+
+- `test("useCatalogSearch submits the search 300 ms after typing two or more characters, keeping the category")`
+- `test("useCatalogSearch resets the field to the address search after Back and does not resubmit the old text")`
+- `test("useCatalogSearch page and category links keep the search and drop the page when changing category")`
+- `test("useProductPurchase adds the selected variant with the clamped quantity and resets the quantity to one")`
+- `test("useProductPurchase reports the line limit and the max-in-cart cases without writing the cart")`
+- `test("useProductPurchase clears the notice when an option is selected")`
+
+### Standard data (core unit)
+
+- `test("homeData builds the store profile and the listing from the home loader data")`
+- `test("previewHomeData draws real cards, sample cards or no cards with loading, and one cart unit only when a card is not sold out")`
+
+### Preview inertness (core unit, moved from `catalog-preview.test.tsx`)
+
+- `test("the preview home has no link, form or live cart button and keeps the inert hidden wrapper")`
+- `test("the preview cart face stands for the first product that is not sold out and shows no units when all are")`
+- `test("the preview writes nothing to the buyer cart storage")`
+
+### Theme-looping tests
+
+- `catalog-gallery.test.tsx`: `test("the gallery and lightbox apply no photo filter in any of the five themes")` mounts the product layout of each theme from the registry instead of `CatalogShell` + `CatalogGallery`.
+- `checkout-sections.test.tsx` and `store-themes.test.ts`: unchanged (checkout and tokens are not in the registry) and green.
+
+### Existing suites that must stay green
+
+`catalog-page.test.tsx`, `catalog-sections.test.tsx`, `catalog-cart.test.tsx`, `store-theme-style.test.ts`, `store-appearance-editor.test.tsx`, preview protocol tests; E2E `public-catalog.spec.ts`, `public-catalog-theme.spec.ts`, `public-catalog-categories.spec.ts`, `store-appearance-preview.spec.ts`, `store-appearance.spec.ts`.
+
+### Pending manual checks
+
+- In the Apariencia editor, switch across the five themes and confirm the catalog preview paints each one and cannot be clicked, typed into or navigated.
+- On a brand host, open home, search, paginate, filter, open a product, add to cart in one theme, and Back/Forward between searches.
+
+## 15. Limits and checks during implementation
+
+- The captures must be produced from the unmodified code: T0 lands before any other commit of this refactor, and `git diff <T0 commit> -- apps/core/app/routes/__storefront-dom__` must be empty at the end. Running Vitest with `-u` in T1/T2 is forbidden; a capture mismatch is a refactor bug, not a capture to refresh.
+- Verify that `toMatchFileSnapshot` fails on a missing file in CI mode, so a deleted capture cannot pass silently.
+- `useId` placeholders normalize only ids; any other attribute difference fails.
+- React Router's serialized loader types must flow into `homeData`/`productData` without `as`; if branded ids lose their brand through serialization, the builder parses them with the existing parsers instead of casting.
+- `CatalogHomeResults` in preview view receives `previewCardCount` from `src/features/catalog/application/preview-catalog-cards` (an application constant, allowed by the layer rules).
+- `deps:check` runs with `--ignore-known`; the new rules must not add entries to the known-violations baseline.
+- Diamond builds on the registry and the blocks: nothing here anticipates it (no private-theme field, no extra registry key).
+
+## 16. Implementation plan
+
+### Order and parallelism
+
+```text
+Wave 1: T0 (DOM captures on unmodified code)
+Wave 2: T1 (registry, data, hooks, blocks, five layouts, public routes)   ← depends on T0
+Wave 3: T2 (editor preview mounts the home layout)                          ← depends on T1
+```
+
+The waves are sequential because each task edits the files the next one builds on (T1 creates the registry and home blocks that T2 mounts). Every task leaves `pnpm --dir apps/core test:unit`, `typecheck`, `lint`, `deps:check` and `pnpm --dir apps/mobile test`, `typecheck` green, and does not modify `apps/core/app/routes/__storefront-dom__/` after T0.
+
+### T0. DOM captures per theme before the refactor
+
+**Scope:** `app/routes/storefront-dom-equivalence.test.tsx` and its capture files `app/routes/__storefront-dom__/<theme>/<scenario>.html`, written against the current `catalog.tsx`, `catalog-product.tsx` and `store-appearance-preview.tsx` default exports (the seams that survive the refactor), with the formatter and `useId` normalization of section 14. Commit the test and the 55 captures generated from unmodified code.
+**Out of scope:** any change to production code, CSS or other tests.
+**Acceptance criteria:**
+1. The suite runs 11 scenarios × 5 themes = 55 tests, all green, and each writes or compares one HTML file.
+2. Changing one class in `CatalogProductCard` locally makes every home and preview capture fail with a readable line diff (checked and reverted, not committed).
+3. Running the suite twice produces no change in the captures (deterministic: fixed ids, no timers left running).
+**Tests:** the eleven `test.each(storeThemeIds)` titles of "DOM equivalence".
+**Depends on:** nothing.
+
+### T1. One layout per theme for the public home and product page
+
+**Scope:** `app/storefront/storefront-data.ts`, `use-catalog-search.ts`, `use-product-purchase.ts`, `layouts.ts`, `layouts/<theme>/home.tsx` and `product.tsx` for the five themes; `app/components/catalog-home-blocks.tsx` (live and preview views; the preview view is exercised in T2) and `catalog-product-blocks.tsx`; `catalog.tsx` and `catalog-product.tsx` rendering through the registry; new `es` catalog locale keys for moved strings; the two dependency-cruiser rules; `catalog-gallery.test.tsx` mounting each theme's product layout; the registry, routes, hooks and `homeData`/`productData` tests.
+**Out of scope:** the editor preview and `catalog-preview.tsx`; `previewHomeData`; any CSS, token, loader, contract or text change; `StoreNotFound` in `root.tsx`.
+**Acceptance criteria:**
+1. All 40 home and product captures of T0 pass with the capture directory unchanged since T0.
+2. With the store theme set to `noche`, the catalog route renders `storefrontLayouts.noche.home` (registry-mocked test), and the product route `storefrontLayouts.noche.product`.
+3. `grep` finds one `CatalogProductCard` and one `CatalogCartButton` definition; no layout file defines a component other than its page.
+4. A layout importing `@core/src/features/catalog/browse-composition` or a file under `infrastructure/` fails `deps:check`; a route importing `app/storefront/layouts/classic/home.tsx` directly fails `deps:check`.
+5. Typing «polo» on the home submits once after 300 ms; Back restores the previous search text; adding a product with 3 units left and quantity 5 shows «Agregado al carrito. Ya tienes el máximo disponible».
+6. A 404 from the loader shows «Catálogo no disponible» and a 503 the load error, both without `data-store-theme-id`.
+**Tests:** "Registry and routes" (except the editor preview title), "Hooks", `homeData` from "Standard data", the gallery theme loop; existing suites listed in section 14.
+**Depends on:** T0.
+
+### T2. The editor preview mounts the active theme's home layout
+
+**Scope:** `store-appearance-preview.tsx` catalog surface through `storefrontLayouts[draft.appearance.theme].home` with the preview view; `previewHomeData` in `storefront-data.ts`; delete `catalog-preview.tsx` and move its tests into `app/routes/store-appearance-preview.test.tsx` (new) as the "Preview inertness" titles plus the editor preview registry title and `previewHomeData` test.
+**Out of scope:** the checkout preview, the preview protocol and schemas, the editor (`store-appearance-settings.tsx`), a product-page preview.
+**Acceptance criteria:**
+1. All 15 preview captures of T0 pass with the capture directory unchanged since T0.
+2. A draft with theme `antojo` then `suave` repaints the preview with each theme's home layout without reload.
+3. The preview HTML contains no `<a `, no `<form`, `tabindex="-1"` on the search and cart face, and the `inert` hidden wrapper; `localStorage` stays empty after rendering the preview with cards.
+4. `store-appearance-preview.spec.ts` stays green.
+**Tests:** "Preview inertness", "the editor preview mounts the home layout of the draft theme and switches when the draft theme changes", `previewHomeData`.
+**Depends on:** T1.
+
+### Final verification
+
+The pending manual checks of section 14 in the Apariencia editor and on a brand host, with screenshots of the five themes' home and product page attached to the pull request. On merge, the draft is promoted into `docs/public-catalog.md` (layouts, registry, page data, preview) following the Documentation skill, and deleted.
+
+## 17. Open items and questions
+
+```
+Questions (answer with the option number):
+
+1. What happens to the DOM capture test after this refactor merges?
+   (1) T2 deletes the test and its 55 captures once they pass. Recommended: the testing conventions discourage large snapshots; their job is to prove this refactor, and keeping them makes every future intended visual change a capture refresh.
+   (2) Keep them as a permanent guard. The Diamond task and any later theme work see accidental DOM changes in the five themes, at the cost of ~55 HTML files to refresh on every intended change.
+
+Decided unless objected:
+- Registry in `app/storefront/layouts.ts`, layouts in `app/storefront/layouts/<theme>/{home,product}.tsx`, hooks and page data in `app/storefront/`; new blocks in `app/components/catalog-home-blocks.tsx` and `catalog-product-blocks.tsx`.
+- The home layout takes a `HomeView` union (`live` | `preview`) so the editor preview mounts the same layout; inertness is decided in the shared blocks and the route's inert wrapper, not per theme.
+- `companyId` (cart key) lives in the live view and product props, not in `StoreProfile`, so the preview loader is unchanged.
+- No payment-methods module is declared until a page shows payment methods.
+- «Este producto ya no está disponible» and `StoreNotFound` stay common blocks in the store theme, outside the registry; only «Catálogo no disponible» and the load error stay unthemed.
+- Strings moved out of the routes go through `useCatalogText` with today's exact Spanish text.
+- Two dependency-cruiser rules: storefront presentation never imports infrastructure or a composition, and only the registry imports layout files.
+- Three sequential tasks (captures, public pages, preview); no parallel wave, because each builds on the files of the previous one.
+```
