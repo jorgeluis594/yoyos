@@ -40,11 +40,10 @@ test("shows the disclosure and non-affiliation notice before the buttons", async
 test("opens Android notification access only after Activar lector", async () => {
   const { controller, environment } = createFakeReader();
   render(<PaymentReaderScreen controller={controller} onClose={jest.fn()} />);
-  await screen.findByText("Activar lector");
+  expect(await screen.findByText("Busca Yoyos en la lista y activa el acceso.")).toBeTruthy();
   expect(environment.opened).toEqual([]);
   fireEvent.press(screen.getByRole("button", { name: "Activar lector" }));
-  expect(await screen.findByText("Busca Yoyos en la lista y activa el acceso.")).toBeTruthy();
-  expect(environment.opened).toEqual(["access"]);
+  await waitFor(() => expect(environment.opened).toEqual(["access"]));
 });
 
 test("falls back to the app settings page when notification access cannot open", async () => {
@@ -52,14 +51,30 @@ test("falls back to the app settings page when notification access cannot open",
   environment.accessOutcome = "fallback_opened";
   render(<PaymentReaderScreen controller={controller} onClose={jest.fn()} />);
   fireEvent.press(await screen.findByRole("button", { name: "Activar lector" }));
+  await waitFor(() => expect(environment.opened).toEqual(["access"]));
+  await comeBack();
   expect(await screen.findByText("Entra a Notificaciones y activa el acceso a notificaciones de Yoyos.")).toBeTruthy();
+  expect(screen.getByText("No se activó el acceso. Sin él, Yoyos no puede leer tus pagos.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Activar lector" })).toBeTruthy();
+  expect(screen.queryByText("Busca Yoyos en la lista y activa el acceso.")).toBeNull();
+});
+
+test("shows the failure text, not a guide, when no Android screen could open", async () => {
+  const { controller, environment } = createFakeReader();
+  environment.accessOutcome = "unavailable";
+  render(<PaymentReaderScreen controller={controller} onClose={jest.fn()} />);
+  fireEvent.press(await screen.findByRole("button", { name: "Activar lector" }));
+  expect(await screen.findByText("No se activó el acceso. Sin él, Yoyos no puede leer tus pagos.")).toBeTruthy();
+  expect(screen.queryByText("Entra a Notificaciones y activa el acceso a notificaciones de Yoyos.")).toBeNull();
 });
 
 test("turns the reader on directly when Android already gives access", async () => {
   const { controller, environment, native } = createFakeReader();
   environment.accessGranted = true;
   render(<PaymentReaderScreen controller={controller} onClose={jest.fn()} />);
-  fireEvent.press(await screen.findByRole("button", { name: "Activar lector" }));
+  const activate = await screen.findByRole("button", { name: "Activar lector" });
+  expect(screen.queryByText("Busca Yoyos en la lista y activa el acceso.")).toBeNull();
+  fireEvent.press(activate);
   expect(await screen.findByText("Lector activo")).toBeTruthy();
   expect(environment.opened).toEqual([]);
   expect(native.state.configuration.enabled).toBe(true);
@@ -68,8 +83,9 @@ test("turns the reader on directly when Android already gives access", async () 
 test("shows Revisando el acceso… and then the active status when access was granted", async () => {
   const { controller, environment } = createFakeReader();
   render(<PaymentReaderScreen controller={controller} onClose={jest.fn()} />);
-  fireEvent.press(await screen.findByRole("button", { name: "Activar lector" }));
   await screen.findByText("Busca Yoyos en la lista y activa el acceso.");
+  fireEvent.press(screen.getByRole("button", { name: "Activar lector" }));
+  await waitFor(() => expect(environment.opened).toEqual(["access"]));
   environment.accessGranted = true;
   await comeBack();
   expect(await screen.findByText("Lector activo")).toBeTruthy();
@@ -78,12 +94,15 @@ test("shows Revisando el acceso… and then the active status when access was gr
 });
 
 test("shows the failure text and Activar lector again when access was not granted", async () => {
-  const { controller } = createFakeReader();
+  const { controller, environment } = createFakeReader();
+  const controllerOpened = () => environment.opened.length;
   render(<PaymentReaderScreen controller={controller} onClose={jest.fn()} />);
-  fireEvent.press(await screen.findByRole("button", { name: "Activar lector" }));
   await screen.findByText("Busca Yoyos en la lista y activa el acceso.");
+  fireEvent.press(screen.getByRole("button", { name: "Activar lector" }));
+  await waitFor(() => expect(controllerOpened()).toBe(1));
   await comeBack();
   expect(await screen.findByText("No se activó el acceso. Sin él, Yoyos no puede leer tus pagos.")).toBeTruthy();
+  expect(screen.getByText("Busca Yoyos en la lista y activa el acceso.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Activar lector" })).toBeTruthy();
 });
 
@@ -141,6 +160,7 @@ test("shows the stopped text with Activar lector when Android removed the access
   const { controller } = createFakeReader(active);
   render(<PaymentReaderScreen controller={controller} onClose={jest.fn()} />);
   expect(await screen.findByText("El lector está detenido. Yoyos no tiene acceso a las notificaciones de este teléfono.")).toBeTruthy();
+  expect(screen.getByText("Busca Yoyos en la lista y activa el acceso.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Activar lector" })).toBeTruthy();
 });
 
@@ -188,4 +208,16 @@ test("shows the texts in Portuguese", async () => {
   const { controller } = createFakeReader();
   render(<PaymentReaderScreen controller={controller} onClose={jest.fn()} />);
   expect(await screen.findByRole("button", { name: "Ativar leitor" })).toBeTruthy();
+});
+
+test("tells the seller when the reader could not be turned off", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  const { controller, environment, native } = createFakeReader(active);
+  environment.accessGranted = true;
+  (native.reader as { configure: unknown }).configure = async () => ({ success: false, error: { code: "NATIVE_CALL_FAILED", message: "x" } });
+  render(<PaymentReaderScreen controller={controller} onClose={jest.fn()} />);
+  fireEvent.press(await screen.findByRole("button", { name: "Desactivar lector" }));
+  await act(async () => { alert.mock.calls[0]![2]![1]!.onPress?.(); });
+  expect(await screen.findByText("No se pudo desactivar el lector. Inténtalo de nuevo.")).toBeTruthy();
+  expect(screen.getByText("Lector activo")).toBeTruthy();
 });

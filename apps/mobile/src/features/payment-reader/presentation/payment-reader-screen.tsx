@@ -62,7 +62,7 @@ function ActiveBody({ status, now, controller, onRetry }: Readonly<{ status: Act
 
 export function PaymentReaderScreen({ controller, onClose }: Props) {
   const { t } = useTranslation();
-  const { status, now, guide, activate, deactivate, retryUnsent } = useReaderState(controller);
+  const { status, now, guide, deactivationFailed, activate, deactivate, retryUnsent } = useReaderState(controller);
   if (controller === null) return null;
 
   const confirmDeactivate = () => showConfirmation({
@@ -79,6 +79,7 @@ export function PaymentReaderScreen({ controller, onClose }: Props) {
       {status === null ? null : status.kind === "checking" ? <ScreenState status="loading" title={t("paymentReaderChecking")} />
         : status.kind === "active" ? <>
           <ActiveBody status={status} now={now} controller={controller} onRetry={() => void retryUnsent()} />
+          {deactivationFailed ? <Notice warning><ThemedText>{t("paymentReaderDeactivationFailed")}</ThemedText></Notice> : null}
           <Button variant="secondary" onPress={confirmDeactivate}>{t("paymentReaderDeactivate")}</Button>
         </>
         : status.kind === "stopped" ? <>

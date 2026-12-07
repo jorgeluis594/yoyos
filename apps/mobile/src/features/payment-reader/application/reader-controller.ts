@@ -85,7 +85,7 @@ export function createReaderController(dependencies: ReaderControllerDependencie
     activate: async () => {
       if (await environment.isAccessGranted()) return (await enableNow()) ? { kind: "enabled" } : { kind: "failed" };
       const outcome = await environment.openAccessSettings();
-      return { kind: "access_requested", fallback: outcome !== "opened" };
+      return outcome === "unavailable" ? { kind: "failed" } : { kind: "access_requested", fallback: outcome === "fallback_opened" };
     },
     completeActivation: async () => {
       if (!(await environment.isAccessGranted())) return "access_not_granted";
