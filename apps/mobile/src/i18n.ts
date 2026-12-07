@@ -13,6 +13,7 @@ import { translations as catalogTranslations } from '@mobile/features/catalog/pr
 import { translations as storeAppearanceTranslations } from '@mobile/features/store-appearance/presentation/translations';
 import { translations as whatsappTranslations } from '@mobile/features/whatsapp/presentation/translations';
 import { translations as noticeTranslations } from '@mobile/features/notifications/presentation/translations';
+import { translations as paymentReaderTranslations } from '@mobile/features/payment-reader/presentation/translations';
 import { translations as printTranslations } from '@mobile/features/printing/presentation/translations';
 
 const i18n = createInstance();
@@ -33,6 +34,7 @@ const resources = {
     ...storeAppearanceTranslations.es,
     ...whatsappTranslations.es,
     ...noticeTranslations.es,
+    ...paymentReaderTranslations.es,
   } },
   'pt-BR': { translation: {
     ...commonTranslations['pt-BR'],
@@ -48,6 +50,7 @@ const resources = {
     ...storeAppearanceTranslations['pt-BR'],
     ...whatsappTranslations['pt-BR'],
     ...noticeTranslations['pt-BR'],
+    ...paymentReaderTranslations['pt-BR'],
   } },
 } as const;
 
