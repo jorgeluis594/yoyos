@@ -53,3 +53,19 @@ export function offeredPaymentSettings(settings: readonly CompanyPaymentSettings
       : [];
   });
 }
+
+export type BuyerPaymentMethod =
+  | Readonly<{ method: "digital_wallet"; provider: string; holder: string; imageUrl: string }>
+  | Readonly<{ method: "bank_transfer"; bank: string; holder: string; accountNumber: string | null; cci: string | null; imageUrl: string | null }>;
+
+/** A wallet whose QR image URL did not resolve is not offered to buyers; a transfer keeps a null image URL. */
+export function buyerPaymentMethods(settings: readonly OfferedPaymentSetting[], urls: ReadonlyMap<string, string>): readonly BuyerPaymentMethod[] {
+  return settings.flatMap((setting): BuyerPaymentMethod[] => {
+    if (setting.method === "bank_transfer") {
+      return [{ method: setting.method, bank: setting.bank, holder: setting.holder, accountNumber: setting.accountNumber, cci: setting.cci,
+        imageUrl: setting.imageId ? urls.get(setting.imageId) ?? null : null }];
+    }
+    const imageUrl = urls.get(setting.imageId);
+    return imageUrl ? [{ method: setting.method, provider: setting.provider, holder: setting.holder, imageUrl }] : [];
+  });
+}
