@@ -367,3 +367,17 @@ test("a refused sale reopened for review shows the tier price for a line of 12",
   const prepared = review.success && review.data.kind === "review" ? prepareOrder(review.data.draft) : null;
   expect(prepared).toMatchObject({ success: true, data: { shownTotal: { amount: 96, currency: "PEN" } } });
 });
+
+test("maps the answers of Es este pago", async () => {
+  const failing = (code: string, status: number, extra: object = {}) => createOrderApi(async () => err({ code: "API_ERROR", message: "Failed", http: { status, body: { code, error: "Failed", ...extra } } }));
+  const pick = (api: ReturnType<typeof createOrderApi>) => createOrderOperations(api, storage()).confirmWithWalletPayment(id(1), id(2), id(7));
+  expect(await pick(failing("WALLET_PAYMENT_UNAVAILABLE", 409))).toEqual({ kind: "unavailable" });
+  expect(await pick(failing("PAYMENT_CONFLICT", 409))).toEqual({ kind: "already_reviewed" });
+  expect(await pick(failing("PAYMENT_EXCEEDS_BALANCE", 409, { balanceDue: { amount: 5, currency: "PEN" } })))
+    .toEqual({ kind: "exceeds_balance", balanceDue: { amount: 5, currency: "PEN" } });
+  expect(await pick(failing("ORDER_CANCELLED", 409))).toEqual({ kind: "failed" });
+  expect(await pick(createOrderApi(async () => err({ code: "NETWORK_ERROR", message: "Offline" })))).toEqual({ kind: "unknown" });
+  expect(await pick(failing("INTERNAL_ERROR", 500))).toEqual({ kind: "unknown" });
+  expect(await pick(failing("SERVICE_UNAVAILABLE", 503))).toEqual({ kind: "not_sent" });
+  expect(await pick(createOrderApi(async () => err({ code: "RATE_LIMITED", message: "Slow down" })))).toEqual({ kind: "not_sent" });
+});
