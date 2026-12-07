@@ -6,7 +6,9 @@ import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { CompanyId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
 import { buildPendingOrder, orderStateMachine, type OrderAggregate, type Payment } from "@core/src/features/orders/domain/order-state-machine";
 import { reportPayment, type ImageId, type WalletPaymentId } from "@core/src/features/orders/domain/payment";
-import { type EligibleReport, type ReportForMatch, type WalletPaymentCandidate } from "@core/src/features/orders/domain/wallet-match";
+import { reportForMatch, type NamedReport, type NamedReportForMatch, type NamedWalletPayment } from "@core/src/features/orders/domain/wallet-match";
+import type { NameMatchRules } from "@core/src/features/orders/domain/name-match";
+import { peruNameMatchRules } from "@core/src/features/orders/infrastructure/countries/peru/name-match-rules";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
 import type { ConfirmWalletPaymentDependencies, ConsumedWalletPayment } from "@core/src/features/orders/application/confirm-wallet-payment";
@@ -20,22 +22,28 @@ export const walletId = (n: number) => id(300 + n) as WalletPaymentId;
 export const orderIdOf = (n: number) => id(100 + n) as OrderId;
 export const paymentIdOf = (n: number) => id(200 + n) as PaymentId;
 const variantId = id(5) as VariantId;
+export const rules: NameMatchRules = peruNameMatchRules;
+export const defaultBuyer = "Lucía Quispe";
+export const defaultSender = "Lucía Quispe Mamani";
 
-type StoredWalletPayment = { id: WalletPaymentId; provider: WalletProvider; amount: Money; code: string | null; occurredAt: Date; consumed: boolean };
+type StoredWalletPayment = { id: WalletPaymentId; provider: WalletProvider; amount: Money; code: string | null; occurredAt: Date; senderName: string; consumed: boolean };
 
 /** An in-memory company: orders, read payments and the transaction semantics of `withinTransaction` (a failed Result rolls everything back). */
-export function createWorld(options: { outcome?: DeductionOutcome; failPersistence?: boolean } = {}) {
+export function createWorld(options: { outcome?: DeductionOutcome; failPersistence?: boolean; limits?: { seedReports: number; seedBudgetMs: number }; clock?: () => Date } = {}) {
   let orders = new Map<OrderId, OrderAggregate>();
   let wallets = new Map<WalletPaymentId, StoredWalletPayment>();
   const published: unknown[] = [];
+  const locked: OrderId[] = [];
+  let transactions = 0;
   const outcome = options.outcome ?? { kind: "deducted", stock: new Map(), deductedAt: now };
 
-  function addOrder(n: number, total = 25, createdAt = new Date("2026-12-07T10:30:00Z")): OrderAggregate {
+  function addOrder(n: number, total = 25, createdAt = new Date("2026-12-07T10:30:00Z"), buyerName: string | null = defaultBuyer): OrderAggregate {
     const built = buildPendingOrder({ number: (1000 + n) as OrderNumber, id: orderIdOf(n), companyId, sellerId: "seller-1" as UserId, customer: { kind: "general_public" }, createdAt,
       items: [{ id: id(400 + n) as OrderItemId, variantId, productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: total, currency: "PEN" } }] });
     if (!built.success) throw new Error("Invalid fixture order");
-    orders.set(built.data.id, built.data);
-    return built.data;
+    const withBuyer = { ...built.data, buyer: buyerName === null ? null : { contactId: null, name: buyerName, phone: "+51987654321" } };
+    orders.set(withBuyer.id, withBuyer);
+    return withBuyer;
   }
   function addReport(n: number): void {
     const order = orders.get(orderIdOf(n));
@@ -46,8 +54,8 @@ export function createWorld(options: { outcome?: DeductionOutcome; failPersisten
     if (!next.success) throw new Error("Invalid fixture report");
     orders.set(order.id, next.data);
   }
-  function addWallet(n: number, amount = 25, occurredAt = new Date("2026-12-07T10:42:00Z"), code: string | null = "482"): WalletPaymentId {
-    wallets.set(walletId(n), { id: walletId(n), provider: "yape", amount: { amount, currency: "PEN" }, code, occurredAt, consumed: false });
+  function addWallet(n: number, amount = 25, occurredAt = new Date("2026-12-07T10:42:00Z"), code: string | null = "482", senderName = defaultSender): WalletPaymentId {
+    wallets.set(walletId(n), { id: walletId(n), provider: "yape", amount: { amount, currency: "PEN" }, code, occurredAt, senderName, consumed: false });
     return walletId(n);
   }
   const order = (n: number) => orders.get(orderIdOf(n)) as OrderAggregate;
@@ -56,12 +64,13 @@ export function createWorld(options: { outcome?: DeductionOutcome; failPersisten
   const setOrder = (next: OrderAggregate) => { orders.set(next.id, next); };
 
   const sinceOf = (since: Date) => (item: StoredWalletPayment) => !item.consumed && item.occurredAt.getTime() >= since.getTime();
-  const candidateOf = (item: StoredWalletPayment): WalletPaymentCandidate => ({ id: item.id, provider: item.provider, amount: item.amount, occurredAt: item.occurredAt });
+  const namedOf = (item: StoredWalletPayment): NamedWalletPayment => ({ id: item.id, provider: item.provider, amount: item.amount, code: item.code, occurredAt: item.occurredAt, senderName: item.senderName });
   const eligible = (item: OrderAggregate): boolean => !item.cancelled && !item.payments.some((p) => p.status === "confirmed");
-  const reportOf = (item: OrderAggregate, p: Payment): EligibleReport => ({ orderId: item.id, paymentId: p.id, orderCreatedAt: item.createdAt, total: item.total });
+  const reportOf = (item: OrderAggregate, p: Payment): NamedReport => ({ orderId: item.id, paymentId: p.id, orderCreatedAt: item.createdAt, total: item.total,
+    buyerName: item.buyer?.name ?? null, noticed: p.status === "reported" && p.data.amountMismatch !== undefined });
 
   const confirmDeps: ConfirmWalletPaymentDependencies = {
-    findOrderForUpdate: async (orderId) => ok(orders.get(orderId) ?? null),
+    findOrderForUpdate: async (orderId) => { locked.push(orderId); return ok(orders.get(orderId) ?? null); },
     consumeWalletPayment: async (walletPaymentId, since, consumedAt): Promise<Result<ConsumedWalletPayment | null, never>> => {
       const found = wallets.get(walletPaymentId);
       if (!found || !sinceOf(since)(found)) return ok(null);
@@ -86,27 +95,29 @@ export function createWorld(options: { outcome?: DeductionOutcome; failPersisten
 
   async function transaction<T, E extends { code: string; message: string }>(_company: CompanyId, work: () => Promise<Result<T, E>>): Promise<Result<T, E | { code: "PERSISTENCE_UNAVAILABLE"; message: string }>> {
     if (options.failPersistence) return err({ code: "PERSISTENCE_UNAVAILABLE", message: "down" });
+    transactions += 1;
     const before = { orders: new Map(orders), wallets: new Map(wallets), published: published.length };
     const result = await work();
     if (!result.success) { orders = before.orders; wallets = before.wallets; published.length = before.published; }
     return result;
   }
 
-  const findReportForMatch = async (orderId: OrderId, paymentId: PaymentId): Promise<Result<ReportForMatch | null, never>> => {
+  const findReportForMatch = async (orderId: OrderId, paymentId: PaymentId): Promise<Result<NamedReportForMatch | null, never>> => {
     const found = orders.get(orderId);
-    const p = found?.payments.find((item) => item.id === paymentId);
-    return ok(found && p ? { report: reportOf(found, p), eligible: p.status === "reported" && eligible(found) } : null);
+    return ok(found ? reportForMatch(found, paymentId) : null);
   };
   const matchDeps: MatchWalletPaymentDependencies = {
     transaction,
     findReportForMatch,
-    findAvailableWalletPayment: async (walletPaymentId, since) => { const found = wallets.get(walletPaymentId); return ok(found && sinceOf(since)(found) ? candidateOf(found) : null); },
-    findAvailableWalletPayments: async (amount, since) => ok([...wallets.values()].filter(sinceOf(since)).map(candidateOf)
-      .filter((item) => item.amount.currency === amount.currency && item.amount.amount === amount.amount)),
-    findEligibleReports: async (total) => ok([...orders.values()].filter((item) => eligible(item) && item.total.amount === total.amount)
+    findOrderForUpdate: confirmDeps.findOrderForUpdate as MatchWalletPaymentDependencies["findOrderForUpdate"],
+    findPairablePayments: async ({ since, after, currency }) => ok([...wallets.values()].filter((item) => sinceOf(since)(item) && item.occurredAt > after && item.amount.currency === currency).map(namedOf)),
+    findPairablePayment: async (walletPaymentId, since) => { const found = wallets.get(walletPaymentId); return ok(found && sinceOf(since)(found) ? namedOf(found) : null); },
+    findEligibleReportsBefore: async (before, currency) => ok([...orders.values()].filter((item) => eligible(item) && item.createdAt < before && item.total.currency === currency)
       .flatMap((item) => item.payments.filter((p) => p.status === "reported").map((p) => reportOf(item, p)))),
+    updatePayment: confirmDeps.updatePayment,
     confirm: confirmStep,
-    clock: () => now,
+    clock: options.clock ?? (() => now),
+    limits: options.limits ?? { seedReports: 20, seedBudgetMs: 20_000 },
   };
-  return { addOrder, addReport, addWallet, order, payment, wallet, setOrder, published, matchDeps, findReportForMatch, confirmDeps, confirmStep, transaction };
+  return { addOrder, addReport, addWallet, order, payment, wallet, setOrder, published, locked, transactionCount: () => transactions, matchDeps, findReportForMatch, confirmDeps, confirmStep, transaction };
 }

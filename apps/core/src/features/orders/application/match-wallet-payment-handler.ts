@@ -5,12 +5,17 @@ import type { EventHandler, EventHandlerContext, EventHandlerError } from "@core
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
 import type { CompanyId } from "@core/src/features/orders/domain/order";
 import type { MatchSeed } from "@core/src/features/orders/domain/wallet-match";
-import type { MatchOutcome, MatchWalletPaymentError } from "@core/src/features/orders/application/match-wallet-payment";
+import type { NameMatchRules } from "@core/src/features/orders/domain/name-match";
+import type { MatchResult, MatchWalletPaymentError } from "@core/src/features/orders/application/match-wallet-payment";
 
 export type MatchWalletPaymentHandlerDependencies = Readonly<{
   /** Runs the work with the tenant isolation of the company. */
   withTenant: <T>(companyId: string, work: () => T) => T;
-  match: (seed: MatchSeed, access: Readonly<{ companyId: CompanyId }>) => Promise<Result<MatchOutcome, MatchWalletPaymentError>>;
+  /** The name rules of the company's country, once per job; `null` for a country without rules. A failed read is a failure, never `null`. */
+  findNameRules: (companyId: CompanyId) => Promise<Result<NameMatchRules | null, Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>>;
+  match: (seed: MatchSeed, access: Readonly<{ companyId: CompanyId }>, rules: NameMatchRules | null) => Promise<Result<MatchResult, MatchWalletPaymentError>>;
+  /** Pending reports above this count log a warning once per job (initial value 500, adjustable). */
+  pendingReportsWarn: number;
 }>;
 
 /** Only a persistence failure can go away by itself; anything else would fail the same way again. */
@@ -18,19 +23,30 @@ const retryable = (error: MatchWalletPaymentError) => error.code === "PERSISTENC
 
 async function run(deps: MatchWalletPaymentHandlerDependencies, seed: MatchSeed, companyId: string, context: EventHandlerContext): Promise<Result<void, EventHandlerError>> {
   const started = performance.now();
-  const result = await deps.withTenant(companyId, () => deps.match(seed, { companyId: companyId as CompanyId }));
+  const access = { companyId: companyId as CompanyId };
+  const result = await deps.withTenant(companyId, async (): Promise<Result<MatchResult, MatchWalletPaymentError>> => {
+    const rules = await deps.findNameRules(access.companyId);
+    return rules.success ? deps.match(seed, access, rules.data) : rules;
+  });
   const durationMs = Math.round(performance.now() - started);
-  // Ids, counts and the result only: never the sender, the amount or the code.
-  const fields = { seed: seed.kind, companyId, orderId: seed.kind === "report" ? seed.orderId : undefined, paymentId: seed.kind === "report" ? seed.paymentId : undefined,
-    walletPaymentId: seed.kind === "wallet_payment" ? seed.walletPaymentId : undefined, attempt: context.attempt };
+  // Ids, counts and the result only: never a buyer or sender name, the amount or the code.
+  const fields = { seed: seed.kind, companyId, walletPaymentId: seed.kind === "wallet_payment" ? seed.walletPaymentId : undefined, attempt: context.attempt };
   if (result.success) {
-    const outcome = result.data;
-    log.info({ event: "wallet_payment_match_evaluated", ...fields, ...(outcome.kind === "confirmed" ? { orderId: outcome.orderId, paymentId: outcome.paymentId, walletPaymentId: outcome.walletPaymentId } : {}),
-      result: outcome.kind, candidateCount: outcome.candidateCount, reportCount: outcome.reportCount, durationMs }, "wallet_payment_match_evaluated");
+    const { outcomes, truncation, maxReportCount } = result.data;
+    for (const outcome of outcomes) {
+      const walletPaymentId = "walletPaymentId" in outcome ? outcome.walletPaymentId : fields.walletPaymentId;
+      log.info({ event: "wallet_payment_match_evaluated", ...fields, orderId: outcome.orderId ?? undefined, paymentId: outcome.paymentId ?? undefined, walletPaymentId,
+        result: outcome.kind, paymentCount: outcome.paymentCount, exactCount: outcome.exactCount, competitorCount: outcome.competitorCount, reportCount: outcome.reportCount, durationMs }, "wallet_payment_match_evaluated");
+    }
+    if (truncation && seed.kind === "wallet_payment") log.warn({ event: "wallet_payment_match_seed_truncated", companyId, walletPaymentId: seed.walletPaymentId,
+      evaluatedCount: truncation.evaluatedCount, remainingCount: truncation.remainingCount, reason: truncation.reason, durationMs }, "wallet_payment_match_seed_truncated");
+    if (maxReportCount > deps.pendingReportsWarn) log.warn({ event: "wallet_match_pending_reports_high", companyId, reportCount: maxReportCount,
+      threshold: deps.pendingReportsWarn }, "wallet_match_pending_reports_high");
     return ok(undefined);
   }
   const canRetry = retryable(result.error);
-  log.error({ event: "wallet_payment_match_failed", ...fields, errorCode: result.error.code, retryable: canRetry }, "wallet_payment_match_failed");
+  log.error({ event: "wallet_payment_match_failed", ...fields, orderId: seed.kind === "report" ? seed.orderId : undefined, paymentId: seed.kind === "report" ? seed.paymentId : undefined,
+    errorCode: result.error.code, retryable: canRetry }, "wallet_payment_match_failed");
   return err({ code: result.error.code, message: result.error.message, retryable: canRetry });
 }
 
