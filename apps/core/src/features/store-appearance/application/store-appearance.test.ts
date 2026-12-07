@@ -105,6 +105,15 @@ describe("saveStoreAppearance", () => {
     expect(save).toHaveBeenCalledExactlyOnceWith(company, { logoImageId: logo, theme: "noche" });
   });
 
+  test("rejects saving rosa as the public theme and changes nothing", async () => {
+    const save = vi.fn<AppearanceDependencies["save"]>(async () => ok(null));
+    const logoOwned = vi.fn<AppearanceDependencies["logoOwned"]>(async () => ok(true));
+    const result = await saveStoreAppearance(company, { ...boutique, theme: "rosa" }, dependencies({ save, logoOwned }));
+    expect(result).toMatchObject({ success: false, error: { code: "INVALID_STORE_APPEARANCE", invalidFields: ["theme"] } });
+    expect(save).not.toHaveBeenCalled();
+    expect(logoOwned).not.toHaveBeenCalled();
+  });
+
   test("rejects an invalid appearance and saves nothing", async () => {
     const save = vi.fn<AppearanceDependencies["save"]>(async () => ok(null));
     const result = await saveStoreAppearance(company, { ...boutique, theme: "neon" }, dependencies({ save }));

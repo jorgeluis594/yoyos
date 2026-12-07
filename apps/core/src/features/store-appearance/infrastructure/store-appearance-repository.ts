@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { prisma, withinTransaction, withLockedForUpdate } from "@core/src/shared/infrastructure/persistance";
+import { prisma, getCompanyId, withinTransaction, withLockedForUpdate } from "@core/src/shared/infrastructure/persistance";
 import { storeThemeIds } from "@shared/store-themes";
 import {
   parseStoreAppearance, type StoreAppearance, type StoredStoreAppearance, type CompanyId,
@@ -94,8 +94,10 @@ function assignFailure(cause: unknown, companyId: CompanyId, operation: string):
 }
 
 /** One short transaction under the company's tenant context; a failed Result rolls it back. */
-export function privateThemeTransaction<T>(_companyId: CompanyId, work: () => Promise<Result<T, AssignPrivateStoreThemeError>>): Promise<Result<T, AssignPrivateStoreThemeError>> {
-  return withinTransaction(work, { timeout: 10_000, lockTimeoutMs: 5_000 });
+export async function privateThemeTransaction<T>(companyId: CompanyId, work: () => Promise<Result<T, AssignPrivateStoreThemeError>>): Promise<Result<T, AssignPrivateStoreThemeError>> {
+  if (getCompanyId() !== companyId) throw new Error("Store appearance company differs from tenant context");
+  try { return await withinTransaction(work, { timeout: 10_000, lockTimeoutMs: 5_000 }); }
+  catch (cause) { return assignFailure(cause, companyId, "assign_private_theme_transaction"); }
 }
 
 export async function companyExists(companyId: CompanyId): Promise<Result<boolean, AssignPrivateStoreThemeError>> {

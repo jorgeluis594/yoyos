@@ -285,7 +285,7 @@ export default function StoreAppearanceSettings() {
           <Button type="button" variant="ghost" className="self-start" disabled={busy} onClick={() => changeDraft(source ? resetDraftOf(source) : resetDraft)}>
             <RotateCcw data-icon="inline-start" aria-hidden="true" />{t("storeAppearance.reset")}
           </Button>
-          <p className="text-xs text-muted-foreground">{t("storeAppearance.resetNote")}</p>
+          {privateTheme === null && <p className="text-xs text-muted-foreground">{t("storeAppearance.resetNote")}</p>}
         </CardContent>}
   </Card>;
   const editPanel = <div className="flex flex-col gap-6">{draftCard}{publicationCard}</div>;

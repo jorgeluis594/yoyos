@@ -493,6 +493,7 @@ test("removes only the logo on Restablecer apariencia with a private theme", asy
   await click(button("Restablecer apariencia"));
   expect(container.textContent).toContain("Cambios sin guardar");
   expect(container.textContent).toContain("Sin logo");
+  expect(container.textContent).not.toContain("Vuelve a Clásico");
   expect(container.querySelectorAll('[role="radio"]')).toHaveLength(0);
 });
 
