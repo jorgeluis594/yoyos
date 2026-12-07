@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MessageCircle } from "lucide-react";
 import type { CatalogProduct } from "@core/src/features/products/domain/catalog-product";
 import type { PaymentMethodName } from "@core/src/features/catalog/domain/payment-method-names";
-import { useCatalogText } from "@core/app/components/catalog-categories";
+import { useCatalogText } from "@core/app/components/catalog-text";
 import { Button } from "@core/app/components/ui/button";
 import { chatLink, type ChatText } from "@core/app/storefront/chat-link";
 import type { ChatTarget, StorefrontContentData } from "@core/app/storefront/storefront-data";

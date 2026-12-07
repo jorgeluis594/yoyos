@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Link } from "react-router";
 import { Dialog } from "radix-ui";
-import { useTranslation } from "react-i18next";
+import { useCatalogText } from "@core/app/components/catalog-text";
 import { Check, Search, X } from "lucide-react";
 import { catalogCategoryRow } from "@core/src/features/catalog/presentation/category-row";
 import type { CatalogCategory } from "@core/src/features/products/application/catalog-products";
@@ -10,14 +10,7 @@ import { normalizeCategoryName, type CategoryId } from "@core/src/features/produ
 import { Input } from "@core/app/components/ui/input";
 import { cn } from "@core/app/lib/utils";
 
-/**
- * The catalog has no locale yet (the brand host has none), so its texts are Spanish whatever the request language is.
- * The app-wide provider follows the request language; this hook pins `es` on the same instance. When the catalog gets a locale, only this hook changes.
- */
-export function useCatalogText() {
-  const { i18n } = useTranslation();
-  return useMemo(() => i18n.getFixedT("es"), [i18n]);
-}
+export { useCatalogText };
 
 /** More categories than this and the panel offers its own search. */
 const panelSearchThreshold = 12;
