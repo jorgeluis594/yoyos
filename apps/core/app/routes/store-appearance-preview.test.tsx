@@ -57,6 +57,8 @@ test("the preview home has no link, form or live cart button and keeps the inert
   expect(wrapper.querySelector("[data-store-part=cart-button]")?.getAttribute("tabindex")).toBe("-1");
   expect(wrapper.textContent).toContain("Lima Studio");
   expect(wrapper.querySelectorAll('[data-store-part="catalog-card"]')).toHaveLength(2);
+  expect(wrapper.querySelector("[data-card-placeholder], [data-slot=card-placeholder]")).toBeNull();
+  for (const part of ["header", "catalog-search", "catalog-card-photo", "product-name", "price"]) expect(wrapper.querySelector(`[data-store-part="${part}"]`)).not.toBeNull();
 });
 
 test("the preview cart face stands for the first product that is not sold out and shows no units when all are", async () => {
@@ -68,6 +70,8 @@ test("the preview cart face stands for the first product that is not sold out an
   expect(units()).toBe("Carrito, 0 unidades");
   await send(draft("noche", { kind: "loading" }));
   expect(units()).toBe("Carrito, 0 unidades");
+  await send(draft("noche", { kind: "samples" }));
+  expect(units()).toBe("Carrito, 1 unidad");
 });
 
 test("the preview writes nothing to the buyer cart storage", async () => {
@@ -81,6 +85,7 @@ test("the preview while cards load shows the placeholders and the loading text i
   await mount("pt");
   await send(draft("boutique", { kind: "loading" }));
   expect(container.querySelectorAll('[data-slot="card-placeholder"]')).toHaveLength(3);
+  expect(container.querySelector('[data-store-part="catalog-card"]')).toBeNull();
   expect(container.textContent).toContain(i18n.getFixedT("pt")("storePreview.loading"));
   expect(container.textContent).not.toContain(i18n.getFixedT("es")("storePreview.loading"));
 });
@@ -88,6 +93,8 @@ test("the preview while cards load shows the placeholders and the loading text i
 test("the editor preview mounts the home layout of the draft theme and switches when the draft theme changes", async () => {
   await mount();
   await send(draft("antojo", { kind: "samples" }));
+  expect(container.querySelectorAll('[data-store-part="catalog-card"]')).toHaveLength(3);
+  expect(container.textContent).toContain("Producto de ejemplo");
   expect(container.querySelector("[data-layout]")?.getAttribute("data-layout")).toBe("antojo");
   expect(container.querySelector("[data-store-theme-id]")?.getAttribute("data-store-theme-id")).toBe("antojo");
   await send(draft("suave", { kind: "samples" }));
