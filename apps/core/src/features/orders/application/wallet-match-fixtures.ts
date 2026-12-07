@@ -92,13 +92,14 @@ export function createWorld(options: { outcome?: DeductionOutcome; failPersisten
     return result;
   }
 
+  const findReportForMatch = async (orderId: OrderId, paymentId: PaymentId): Promise<Result<ReportForMatch | null, never>> => {
+    const found = orders.get(orderId);
+    const p = found?.payments.find((item) => item.id === paymentId);
+    return ok(found && p ? { report: reportOf(found, p), eligible: p.status === "reported" && eligible(found) } : null);
+  };
   const matchDeps: MatchWalletPaymentDependencies = {
     transaction,
-    findReportForMatch: async (orderId, paymentId): Promise<Result<ReportForMatch | null, never>> => {
-      const found = orders.get(orderId);
-      const p = found?.payments.find((item) => item.id === paymentId);
-      return ok(found && p ? { report: reportOf(found, p), eligible: p.status === "reported" && eligible(found) } : null);
-    },
+    findReportForMatch,
     findAvailableWalletPayment: async (walletPaymentId, since) => { const found = wallets.get(walletPaymentId); return ok(found && sinceOf(since)(found) ? candidateOf(found) : null); },
     findAvailableWalletPayments: async (amount, since) => ok([...wallets.values()].filter(sinceOf(since)).map(candidateOf)
       .filter((item) => item.amount.currency === amount.currency && item.amount.amount === amount.amount)),
@@ -107,5 +108,5 @@ export function createWorld(options: { outcome?: DeductionOutcome; failPersisten
     confirm: confirmStep,
     clock: () => now,
   };
-  return { addOrder, addReport, addWallet, order, payment, wallet, setOrder, published, matchDeps, confirmDeps, confirmStep, transaction };
+  return { addOrder, addReport, addWallet, order, payment, wallet, setOrder, published, matchDeps, findReportForMatch, confirmDeps, confirmStep, transaction };
 }

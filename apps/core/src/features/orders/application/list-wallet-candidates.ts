@@ -10,7 +10,7 @@ import type { OrderAccess } from "@core/src/features/orders/application/create-o
 /** What the seller sees of a read payment: the sender is decrypted only here. */
 export type WalletCandidate = Readonly<{ id: WalletPaymentId; provider: WalletProvider; amount: Money; senderName: string; code: string | null; occurredAt: Date }>;
 export type ListWalletCandidatesInput = Readonly<{ orderId: OrderId; paymentId: PaymentId }>;
-export type ListWalletCandidatesError = Readonly<{ code: "ORDER_NOT_FOUND" | "PERSISTENCE_UNAVAILABLE"; message: string }>;
+export type ListWalletCandidatesError = Readonly<{ code: "ORDER_NOT_FOUND" | "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 export type ListWalletCandidatesDependencies = Readonly<{
   /** `null` when the order or the payment is not the company's; a report that can no longer be confirmed answers `eligible: false`. */
   findReportForMatch: (orderId: OrderId, paymentId: PaymentId) => Promise<Result<ReportForMatch | null, ListWalletCandidatesError>>;

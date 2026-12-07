@@ -11,9 +11,10 @@ import type { Result } from "@shared/result";
 import { isCurrency, type Money } from "@shared/money";
 import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
 import { getCompanyId, inActiveTransaction, prisma, systemPrisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
-import { buildOrder, type OrderItem, type OrderItemId, type OrderId, type ContactId, type CompanyId, type UserId, type PositiveInteger } from "@core/src/features/orders/domain/order";
+import { buildOrder, type OrderItem, type OrderItemId, type OrderId, type ContactId, type CompanyId, type UserId, type PositiveInteger, type PaymentId } from "@core/src/features/orders/domain/order";
 import { orderForReceiptOf, orderSource, orderStateMachine, parseDeliverySnapshot, parseReceiptLock, type OrderForReceipt, type ReceiptLock, type DispatchScheduleChange, type FulfillmentChange, type OrderAggregate, type Payment } from "@core/src/features/orders/domain/order-state-machine";
 import { parsePayment, type WalletPaymentId } from "@core/src/features/orders/domain/payment";
+import type { EligibleReport, ReportForMatch } from "@core/src/features/orders/domain/wallet-match";
 import type { OrderCriteria } from "@core/src/features/orders/application/read-orders";
 import type { AggregateCriteria, AggregatePage } from "@core/src/features/orders/application/list-order-aggregates";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
@@ -1090,4 +1091,62 @@ export async function listCompaniesWithOverdueStockDeductions() {
     log.error({ event: "stock_deduction_recovery_failed", stage: "list_companies", errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "stock_deduction_recovery_failed");
     return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to list companies with overdue stock deductions" });
   }
+}
+
+const reportMatchRow = z.strictObject({ paymentId: z.uuid(), orderId: z.uuid(), createdAt: z.date(), total: z.string().regex(/^\d+(?:\.\d{1,2})?$/), currency: z.string() });
+const reportLookupRow = reportMatchRow.extend({ status: z.string(), cancelled: z.boolean(), hasConfirmed: z.boolean() });
+type MatchReadFailure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
+
+function toEligibleReport(row: z.infer<typeof reportMatchRow>): EligibleReport | null {
+  if (!isCurrency(row.currency)) return null;
+  return { orderId: row.orderId as OrderId, paymentId: row.paymentId as PaymentId, orderCreatedAt: row.createdAt, total: { amount: Number(row.total), currency: row.currency } };
+}
+
+function matchReadFailure(cause: unknown, event: string): Result<never, MatchReadFailure> {
+  if (!knownFailure(cause)) throw cause;
+  log.error({ event, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, event);
+  return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read payment reports" });
+}
+
+const invalidMatchRow = (event: string): Result<never, MatchReadFailure> => {
+  log.error({ event, errorCode: "INVALID_STORED_DATA" }, event);
+  return err({ code: "INVALID_STORED_DATA" as const, message: "Invalid stored payment report" });
+};
+
+/**
+ * Pending reports of the company on orders that can still be paid and have exactly this total: not cancelled, no confirmed payment (a voided one does not count).
+ * It starts from the few `reported` payments (`Payment_companyId_reported_idx`) and reads no locks; the confirmation re-checks under the order lock.
+ */
+export async function findEligibleReportsByTotal(total: Money): Promise<Result<readonly EligibleReport[], MatchReadFailure>> {
+  try {
+    const rows = await prisma.$queryRaw<unknown[]>(Prisma.sql`SELECT p.id AS "paymentId", p."orderId", o."createdAt", o.total::text AS total, o.currency
+      FROM "Payment" p JOIN "Order" o ON o.id = p."orderId" AND o."companyId" = p."companyId"
+      WHERE p."companyId" = ${getCompanyId()}::uuid AND p.status = 'reported' AND o.cancelled = false AND ${visibleOrder}
+        AND o.total = ${total.amount.toFixed(2)}::numeric AND o.currency = ${total.currency}
+        AND NOT EXISTS (SELECT 1 FROM "Payment" c WHERE c."companyId" = p."companyId" AND c."orderId" = o.id AND c.status = 'confirmed')
+      ORDER BY p.id`);
+    const reports: EligibleReport[] = [];
+    for (const row of rows) {
+      const parsed = reportMatchRow.safeParse(row);
+      const report = parsed.success ? toEligibleReport(parsed.data) : null;
+      if (!report) return invalidMatchRow("wallet_match_report_invalid");
+      reports.push(report);
+    }
+    return ok(reports);
+  } catch (cause) { return matchReadFailure(cause, "unable_to_find_eligible_reports"); }
+}
+
+/** One report and whether it can still be confirmed; `null` when the order or the payment is not the company's. */
+export async function findReportForMatch(orderId: OrderId, paymentId: PaymentId): Promise<Result<ReportForMatch | null, MatchReadFailure>> {
+  try {
+    const rows = await prisma.$queryRaw<unknown[]>(Prisma.sql`SELECT p.id AS "paymentId", p."orderId", o."createdAt", o.total::text AS total, o.currency, p.status, o.cancelled,
+        EXISTS (SELECT 1 FROM "Payment" c WHERE c."companyId" = p."companyId" AND c."orderId" = o.id AND c.status = 'confirmed') AS "hasConfirmed"
+      FROM "Payment" p JOIN "Order" o ON o.id = p."orderId" AND o."companyId" = p."companyId"
+      WHERE p."companyId" = ${getCompanyId()}::uuid AND p.id = ${paymentId}::uuid AND o.id = ${orderId}::uuid AND ${visibleOrder}`);
+    if (!rows.length) return ok(null);
+    const parsed = reportLookupRow.safeParse(rows[0]);
+    const report = parsed.success ? toEligibleReport(parsed.data) : null;
+    if (!parsed.success || !report) return invalidMatchRow("wallet_match_report_invalid");
+    return ok({ report, eligible: parsed.data.status === "reported" && !parsed.data.cancelled && !parsed.data.hasConfirmed });
+  } catch (cause) { return matchReadFailure(cause, "unable_to_find_report_for_match"); }
 }

@@ -3,8 +3,8 @@ import type { Result } from "@shared/result";
 import type { CompanyId, OrderId, PaymentId } from "@core/src/features/orders/domain/order";
 import type { WalletPaymentId } from "@core/src/features/orders/domain/payment";
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
-import type { RegisterPaymentError, RegisterPaymentOutput } from "@core/src/features/orders/application/register-payment";
-import type { ConfirmWalletPaymentStep, WalletPaymentUnavailable } from "@core/src/features/orders/application/confirm-wallet-payment";
+import type { RegisterPaymentError } from "@core/src/features/orders/application/register-payment";
+import type { ConfirmWalletPaymentOutput, ConfirmWalletPaymentStep, WalletPaymentUnavailable } from "@core/src/features/orders/application/confirm-wallet-payment";
 
 export type ConfirmWithWalletPaymentInput = Readonly<{ orderId: OrderId; paymentId: PaymentId; walletPaymentId: WalletPaymentId }>;
 export type ConfirmWithWalletPaymentError = RegisterPaymentError | WalletPaymentUnavailable;
@@ -15,7 +15,7 @@ export type ConfirmWithWalletPaymentDependencies = Readonly<{
 
 /** **Es este pago**: the seller confirms a pending report with one of its candidate read payments. The same rules as an approval; it also uses up the read payment. */
 export async function confirmWithWalletPayment(input: ConfirmWithWalletPaymentInput, context: OrderAccess,
-  deps: ConfirmWithWalletPaymentDependencies): Promise<Result<RegisterPaymentOutput, ConfirmWithWalletPaymentError>> {
+  deps: ConfirmWithWalletPaymentDependencies): Promise<Result<ConfirmWalletPaymentOutput, ConfirmWithWalletPaymentError>> {
   return deps.transaction(context.companyId, async () => {
     const confirmed = await deps.confirm({ companyId: context.companyId, orderId: input.orderId, paymentId: input.paymentId,
       walletPaymentId: input.walletPaymentId, actor: { kind: "seller", userId: context.userId }, mode: "seller" });

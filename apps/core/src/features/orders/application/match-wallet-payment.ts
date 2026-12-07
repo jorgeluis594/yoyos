@@ -14,7 +14,7 @@ export type MatchOutcome =
   | (Counts & Readonly<{ kind: "confirmed"; orderId: OrderId; paymentId: PaymentId; walletPaymentId: WalletPaymentId; stockStatus: StockStatus }>)
   | (Counts & Readonly<{ kind: "no_candidate" | "ambiguous" | "not_eligible" | "raced" }>);
 /** The confirmation step's own refusals travel inside the transaction (they roll it back); the use case turns the race into `raced`. */
-export type MatchWalletPaymentError = RegisterPaymentError | ConfirmWalletPaymentError;
+export type MatchWalletPaymentError = RegisterPaymentError | ConfirmWalletPaymentError | Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
 export type MatchWalletPaymentDependencies = Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, MatchWalletPaymentError>>) => Promise<Result<T, MatchWalletPaymentError>>;
   findReportForMatch: (orderId: OrderId, paymentId: PaymentId) => Promise<Result<ReportForMatch | null, MatchWalletPaymentError>>;

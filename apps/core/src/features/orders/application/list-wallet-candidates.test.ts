@@ -10,7 +10,7 @@ const candidate = (n: number, minute: number): WalletCandidate => ({ id: walletI
   senderName: `Lucía ${n}`, code: String(480 + n), occurredAt: new Date(`2026-12-07T10:${minute}:00Z`) });
 
 function depsOf(world: ReturnType<typeof createWorld>, candidates: readonly WalletCandidate[]): ListWalletCandidatesDependencies {
-  return { findReportForMatch: world.matchDeps.findReportForMatch, findAvailableWalletPaymentsWithSender: async () => ok(candidates), clock: () => now };
+  return { findReportForMatch: world.findReportForMatch, findAvailableWalletPaymentsWithSender: async () => ok(candidates), clock: () => now };
 }
 
 test("lists the candidates of a pending report newest first with sender and code", async () => {
