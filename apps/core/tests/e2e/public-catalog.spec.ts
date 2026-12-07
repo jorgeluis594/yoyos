@@ -37,16 +37,20 @@ test("buyer opens the brand host, adds two variants, continues to checkout on th
     const storeAddress = await publishCatalog(companyId, subdomain);
 
     const catalog = await buyerPage.goto(storeAddress);
+    // A public store has no home: its `/` is the listing.
+    await buyerPage.waitForURL(`${storeAddress}productos`);
+    expect((await buyerPage.request.get(storeAddress, { maxRedirects: 0 })).status()).toBe(302);
     expect(catalog?.headers()["referrer-policy"]).toBe("no-referrer");
     await browserExpect(buyerPage.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
     await browserExpect(async () => {
       await buyerPage.getByRole("searchbox", { name: "Buscar productos" }).fill("polo");
-      await buyerPage.waitForURL(/\?q=polo$/, { timeout: 1000 });
+      await buyerPage.waitForURL(/\/productos\?q=polo$/, { timeout: 1000 });
     }).toPass({ timeout: 10_000 });
     await buyerPage.getByRole("link", { name: /Polo básico/ }).click();
     await buyerPage.waitForURL(/\/productos\/[0-9a-f-]{36}$/);
+    const productAddress = buyerPage.url();
     await buyerPage.getByRole("button", { name: "Volver al catálogo" }).click();
-    await buyerPage.waitForURL(/\?q=polo$/);
+    await buyerPage.waitForURL(/\/productos\?q=polo$/);
     await browserExpect(buyerPage.getByRole("searchbox", { name: "Buscar productos" })).toHaveValue("polo");
     await buyerPage.getByRole("link", { name: /Polo básico/ }).click();
     // Clicks before hydration are lost: retry the first choice until React reflects it.
@@ -86,7 +90,15 @@ test("buyer opens the brand host, adds two variants, continues to checkout on th
     expect(requestLogs(requestId)).toContainEqual(expect.objectContaining({ event: "catalog_order_created", companyId, orderNumber: 1001, linesCount: 2 }));
     expect(JSON.stringify(requestLogs(requestId))).not.toContain(orderId);
 
-    await buyerPage.goto(storeAddress);
+    // An old listing address on `/` lands on the listing with its parameters, and `vista=todos` is just the listing.
+    await buyerPage.goto(`${storeAddress}?q=polo`);
+    await buyerPage.waitForURL(`${storeAddress}productos?q=polo`);
+    await buyerPage.goto(`${storeAddress}productos?vista=todos`);
+    await browserExpect(buyerPage.getByRole("link", { name: /Polo básico/ })).toBeVisible();
+    // A product opened from a shared link has no catalog to go back to: «Volver al catálogo» links to the store, which lands on the listing.
+    await buyerPage.goto(productAddress);
+    await buyerPage.getByRole("link", { name: "Volver al catálogo" }).click();
+    await buyerPage.waitForURL(`${storeAddress}productos`);
     await buyerPage.getByRole("button", { name: "Carrito, 0 unidades" }).click();
     await browserExpect(buyerPage.getByRole("dialog", { name: "Carrito" }).getByText("Tu carrito está vacío")).toBeVisible();
 
@@ -128,7 +140,7 @@ test("a brand host serves only the storefront: other paths, hidden and unknown s
     await browserExpect(page.getByText("Fantasio", { exact: true }).first()).toBeVisible();
     expect(await page.getByRole("heading", { name: "Página no encontrada" }).count()).toBe(0);
     await page.getByRole("link", { name: "Volver al catálogo" }).click();
-    await page.waitForURL(storeAddress);
+    await page.waitForURL(`${storeAddress}productos`);
     await browserExpect(page.getByRole("link", { name: /Polo básico/ })).toBeVisible();
     expect((await page.goto(storeUrl(subdomain, "/settings")))?.status()).toBe(404);
 
