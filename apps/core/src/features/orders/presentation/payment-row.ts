@@ -16,3 +16,25 @@ export function reportedAt(payment: Order["payments"][number]): string | null {
 }
 
 export const paymentRowId = (paymentId: string) => `payment-row-${paymentId}`;
+
+export type WalletReading = Readonly<{ automatic: boolean; code: string | null; occurredAt: string }>;
+
+/** The read payment behind a confirmed payment, and whether Yoyos confirmed it by itself or the seller did with **Es este pago**. */
+export function walletReading(payment: Order["payments"][number]): WalletReading | null {
+  if (payment.status !== "confirmed" || !payment.data.walletPayment) return null;
+  return { automatic: payment.data.confirmedBy.kind === "system", code: payment.data.walletPayment.code, occurredAt: payment.data.walletPayment.occurredAt };
+}
+
+const salesTimeZone = "America/Lima";
+const locale = (language: string) => language === "pt" ? "pt-BR" : "es-PE";
+const dayOf = (value: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: salesTimeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(value);
+
+/** The time of day a payment arrived, in the zone the store sells in: «10:42». */
+export function walletTime(iso: string, language: string): string {
+  return new Intl.DateTimeFormat(locale(language), { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: salesTimeZone }).format(new Date(iso));
+}
+
+/** Today's payments say «hoy 10:42»; an older one says its day and time as the other dates of the card. */
+export function walletWhen(iso: string, language: string, now: Date, format: Pick<PaymentFormat, "date">, today: (time: string) => string): string {
+  return dayOf(new Date(iso)) === dayOf(now) ? today(walletTime(iso, language)) : format.date(iso);
+}

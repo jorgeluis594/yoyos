@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useFetcher } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
@@ -20,14 +20,16 @@ type Props = Readonly<{ kind: PaymentDialogKind; paymentId: string; payment: Ord
   /** The methods the company offers, and the one a registered payment opens with. */
   options: PaymentOptions; initialChoice?: OfferedChoice;
   /** When set, Aprobar stays focusable but does nothing, and this note describes why. Rechazar is not affected. */
-  approveBlockedNote?: string }>;
+  approveBlockedNote?: string;
+  /** The read payments that could pay a pending report, and what the last **Es este pago** answered. */
+  walletCandidates?: ReactNode; walletNotice?: ReactNode }>;
 
 function ReceiptImage({ url, className }: { url: string; className: string }) {
   const { t } = useTranslation();
   return <RetryableImage url={url} alt={t("orders.receiptAlt")} className={className} failedText={t("orders.receiptLoadFailed")} retryText={t("orders.receiptRetry")} />;
 }
 
-export function PaymentDialog({ kind, paymentId, payment, order, receiptUrl, format, onClose, onDone, onSubmitted, onUncertain, onCloseAutoFocus, options, initialChoice, approveBlockedNote }: Props) {
+export function PaymentDialog({ kind, paymentId, payment, order, receiptUrl, format, onClose, onDone, onSubmitted, onUncertain, onCloseAutoFocus, options, initialChoice, approveBlockedNote, walletCandidates, walletNotice }: Props) {
   const { t, i18n } = useTranslation();
   const approveNoteId = useId();
   const [step, setStep] = useState<Step>(kind === "receipt" ? "choose" : kind === "reject" ? "reject" : "approve");
@@ -70,6 +72,8 @@ export function PaymentDialog({ kind, paymentId, payment, order, receiptUrl, for
         {withReceipt && <div className={deciding ? "sticky top-0 z-10 bg-popover pb-2 sm:static" : ""}>
           <ReceiptImage url={receiptUrl} className={deciding ? "max-h-32 sm:max-h-[50dvh]" : "max-h-[60dvh]"} /></div>}
         <div className="flex flex-col gap-3">
+          {kind === "receipt" && step === "choose" && reviewable && walletCandidates}
+          {kind === "receipt" && step === "choose" && walletNotice}
           {deciding ? <PaymentDecisionForm kind={kind === "receipt" ? step as DecisionKind : kind} paymentId={paymentId} order={order}
               heading={kind === "receipt"} fetcher={fetcher} options={options} initialChoice={initialChoice} onSubmit={() => { clearFailure(); onSubmitted(paymentId); }} onCancel={back} />
             : reviewable ? <div className="flex flex-wrap items-center justify-between gap-3">
