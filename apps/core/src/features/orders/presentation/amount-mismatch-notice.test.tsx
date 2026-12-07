@@ -69,8 +69,8 @@ test("the report row shows the notice under the pending line with the received a
 test("the notice shows the code only when the read payment had one", async () => {
   stubCandidates();
   await panel(order(25, report(mismatch({ code: "482" }))));
-  expect(notices()[0]?.querySelector("p span[aria-hidden=true]")?.textContent).toBe("Recibiste S/ 20.00 por Yape · hoy 10:42 · Cód. 482. El pedido es de S/ 25.00.");
-  expect(notices()[0]?.querySelector(".sr-only")?.textContent).toBe("Recibiste S/ 20.00 por Yape · hoy 10:42, código 482. El pedido es de S/ 25.00.");
+  expect(notices()[0]?.querySelector("p span[aria-hidden=true]")?.textContent).toBe("Recibiste S/ 20.00 por Yape · Cód. 482 · hoy 10:42. El pedido es de S/ 25.00.");
+  expect(notices()[0]?.querySelector(".sr-only")?.textContent).toBe("Recibiste S/ 20.00 por Yape, código 482 · hoy 10:42. El pedido es de S/ 25.00.");
   act(() => root?.unmount());
   container.remove();
   await panel(order(25, report(mismatch())));
