@@ -3,12 +3,15 @@ import { listOrderAggregatesResponseSchema, listOrderAggregatesSchema, listOrder
   type ListOrderAggregatesRequest, type UpdateOrderShippingRequest, type ListOrdersRequest, type OrderAggregateResponse, type OrderApiError, type OrderApiIssue } from "@shared/contracts/orders";
 import { err, ok } from "@shared/functional";
 import type { Money } from "@shared/money";
-import type { WalletCandidateResponse } from "@shared/contracts/wallet-payments";
+import type { WalletProvider } from "@shared/wallet-providers";
 import { limaMidnightUtc, nextCalendarDay } from "@shared/orders-date";
 import type { Result } from "@shared/result";
 import { addDraftItem, catalogVariantPricing, newDraftItem, emptyOrderDraft, prepareOrder, ratedDeliveryAssignmentSchema, type CartError, type OrderDraft, type OrderSubmission, type RatedDeliveryAssignment } from "@mobile/features/orders/domain/order-draft";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 import type { PendingOrderSyncSummary } from "@mobile/features/orders/application/pending-order-sync";
+
+/** A read payment that could be a pending report's, as the seller sees it. */
+export type WalletCandidate = Readonly<{ id: string; provider: WalletProvider; amount: Money; senderName: string; code: string | null; occurredAt: string }>;
 
 export type PendingOrderConfirmation = Readonly<{
   companyId: OrderAggregateResponse["companyId"];
@@ -103,7 +106,7 @@ type Api = Readonly<{
   list: (input: ListOrdersRequest) => Promise<Result<z.infer<typeof listOrdersResponseSchema>, OrderRequestError>>;
   get: (id: string) => Promise<Result<OrderAggregateResponse, OrderRequestError>>;
   rejectPayment: (orderId: string, paymentId: string, reason: string | null) => Promise<Result<OrderAggregateResponse, OrderRequestError>>;
-  listWalletCandidates: (orderId: string, paymentId: string) => Promise<Result<readonly WalletCandidateResponse[], OrderRequestError>>;
+  listWalletCandidates: (orderId: string, paymentId: string) => Promise<Result<readonly WalletCandidate[], OrderRequestError>>;
   confirmWithWalletPayment: (orderId: string, paymentId: string, walletPaymentId: string) => Promise<Result<Readonly<{ order: OrderAggregateResponse }>, OrderRequestError>>;
   updateShipping: (orderId: string, input: UpdateOrderShippingRequest) => Promise<Result<OrderAggregateResponse, OrderRequestError>>;
   create: (input: OrderSubmission) => Promise<Result<OrderAggregateResponse, OrderRequestError>>;

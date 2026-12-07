@@ -1,7 +1,7 @@
 import { StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
-import type { WalletCandidateResponse } from "@shared/contracts/wallet-payments";
 import { walletProviderLabel } from "@shared/wallet-providers";
+import type { WalletCandidate } from "@mobile/features/orders/application/order-operations";
 import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
 import { useTheme } from "@mobile/hooks/use-theme";
@@ -9,7 +9,7 @@ import { limaTime } from "@mobile/features/orders/presentation/wallet-labels";
 
 export type WalletCandidatesState =
   | Readonly<{ kind: "loading" | "error" }>
-  | Readonly<{ kind: "ready"; candidates: readonly WalletCandidateResponse[] }>;
+  | Readonly<{ kind: "ready"; candidates: readonly WalletCandidate[] }>;
 
 type Props = Readonly<{
   state: WalletCandidatesState;

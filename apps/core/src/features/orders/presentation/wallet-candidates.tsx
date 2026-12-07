@@ -55,7 +55,7 @@ export function WalletCandidates({ orderId, paymentId, total, format, disabled, 
     <p role="alert">{t("orders.walletCandidatesError")}</p>
     <Button type="button" variant="outline" size="sm" className="min-h-touch md:min-h-control" onClick={reload}>{t("orders.walletCandidatesRetry")}</Button></div>;
   if (load.candidates.length === 0) return null;
-  return <section aria-labelledby={headingId} className="flex flex-col gap-2 rounded-md border bg-muted/30 p-3 text-sm">
+  return <section aria-labelledby={headingId} className="flex flex-col gap-2 border-t pt-3 text-sm">
     <h3 id={headingId} className="font-medium tabular-nums">{t("orders.walletCandidatesTitle", { amount: format.amount(total) })}</h3>
     <ul className="flex flex-col gap-2">{load.candidates.map(candidate => {
       const provider = walletProviderLabel(candidate.provider);

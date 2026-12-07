@@ -131,3 +131,22 @@ test("a read payment arriving while an earlier candidate is still available conf
   expect(await matchWalletPayment(walletSeed(2), access, world.matchDeps)).toMatchObject({ success: true, data: { kind: "ambiguous" } });
   expect(world.payment(1).status).toBe("reported");
 });
+
+test("a matching run that fails leaves the report pending, and a hand approval wins over a later run", async () => {
+  const world = createWorld();
+  world.addOrder(1); world.addReport(1); world.addWallet(1);
+  const down = createWorld({ failPersistence: true });
+  expect(await matchWalletPayment(reportSeed(1), access, { ...world.matchDeps, transaction: down.transaction })).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
+  // The report is still pending and its read payment untouched: the seller can review it by hand.
+  expect(world.payment(1).status).toBe("reported");
+  expect(world.wallet(1)?.consumed).toBe(false);
+  expect(world.published).toEqual([]);
+  const order = world.order(1);
+  world.setOrder({ ...order, payments: [{ id: paymentIdOf(1), orderId: order.id, status: "confirmed", amount: { amount: 25, currency: "PEN" }, method: "bank_transfer",
+    deductStockIfPartial: false, data: { confirmedAt: new Date(), confirmedBy: { kind: "seller", userId: "s" as never }, evidence: { kind: "manual" } } }] });
+  // The matching that arrives late (a retry) does not undo or duplicate the seller's decision.
+  expect(await matchWalletPayment(reportSeed(1), access, world.matchDeps)).toMatchObject({ success: true, data: { kind: "not_eligible" } });
+  expect(world.payment(1)).toMatchObject({ status: "confirmed", data: { confirmedBy: { kind: "seller" } } });
+  expect(world.wallet(1)?.consumed).toBe(false);
+  expect(world.published).toEqual([]);
+});
