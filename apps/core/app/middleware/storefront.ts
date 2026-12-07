@@ -2,9 +2,12 @@ import { data, type MiddlewareFunction } from "react-router";
 import { bindRequestOperation } from "@core/src/shared/infrastructure/logger";
 import { catalogBrowse } from "@core/src/features/catalog/browse-composition";
 import { catalogStorefront } from "@core/src/features/catalog/composition";
+import { storefrontContent } from "@core/src/features/catalog/content-composition";
 import { classifyHost } from "@core/src/features/catalog/domain/store-host";
-import { storefrontConfig } from "@core/src/features/catalog/infrastructure/storefront-config";
+import { storefrontConfig, storeUrl } from "@core/src/features/catalog/infrastructure/storefront-config";
 import { catalogHeaders } from "@core/app/components/catalog-sections";
+import { storefrontLayouts } from "@core/app/storefront/layouts";
+import { contentData } from "@core/app/storefront/storefront-data";
 import { orders } from "@core/src/features/orders/composition";
 import { brandHostCompanyContext } from "@core/app/brand-host-context";
 import { requestHostContext } from "@core/app/request-host-context";
@@ -83,8 +86,12 @@ export const storefrontMiddleware: MiddlewareFunction<Response> = async ({ reque
   if (cart) return next();
   if (resolved.data.kind === "unavailable") throw refuse({ kind: "catalog_unavailable" }, 404);
   if (!isStorefrontPath(path)) {
+    // Appearance and content are read together; the content is dropped when the theme's layout does not render it.
+    const content = storefrontContent.read(resolved.data.companyId);
     const { appearance } = await catalogBrowse.storeAppearance(resolved.data.companyId);
-    throw refuse({ kind: "store_not_found", header: { storeName: resolved.data.store.name, appearance } }, 404);
+    const read = storefrontLayouts[appearance.theme].modules.homeContent ? await content : null;
+    const chrome = read?.kind === "loaded" ? contentData(read.content, storeUrl(resolved.data.subdomain).href) : null;
+    throw refuse({ kind: "store_not_found", header: { storeName: resolved.data.store.name, appearance, chrome: chrome && { announcement: chrome.announcement, chat: chrome.chat } } }, 404);
   }
   return next();
 };

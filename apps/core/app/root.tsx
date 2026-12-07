@@ -78,7 +78,7 @@ export function ErrorBoundary() {
   const error = useRouteError();
   const failure = storefrontErrorOf(error);
   const { t } = useTranslation();
-  if (failure?.kind === "store_not_found") return <StoreNotFound storeName={failure.header.storeName} appearance={failure.header.appearance} />;
+  if (failure?.kind === "store_not_found") return <StoreNotFound storeName={failure.header.storeName} appearance={failure.header.appearance} chrome={failure.header.chrome} />;
   if (failure?.kind === "catalog_unavailable") return <CatalogMessage title="Catálogo no disponible" />;
   if (failure?.kind === "catalog_load_error") return <CatalogLoadError />;
   const missing = isRouteErrorResponse(error) && error.status === 404;

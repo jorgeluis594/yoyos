@@ -279,6 +279,17 @@ describe("catalog gallery", () => {
     expect(lightbox()).toBeNull();
   });
 
+  test("mounts each theme's product layout from the registry, rosa included", async () => {
+    for (const theme of storefrontThemeIds) {
+      await mountProductLayout(urls(2), theme);
+      expect(container.querySelector("[data-store-theme]")!.getAttribute("data-store-theme-id"), theme).toBe(theme);
+      expect(part("catalog-gallery-large"), theme).not.toBeNull();
+      expect(container.textContent, theme).toContain("Polo básico");
+      act(() => root!.unmount());
+      container.remove();
+    }
+  });
+
   test("the gallery and lightbox apply no photo filter in any public or private theme", async () => {
     const filtering = /filter|grayscale|sepia|saturate|brightness|contrast-|blur|opacity|mix-blend/;
     for (const theme of storefrontThemeIds) {

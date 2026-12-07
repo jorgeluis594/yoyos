@@ -9,7 +9,7 @@ export function RosaHome({ data, view }: HomeLayoutProps) {
   return <CatalogHomeShell store={data.store} view={view} chrome={content}>
     {front.kind === "front" && content?.hero && <CatalogHero hero={content.hero} />}
     <CatalogHomeSearch view={view} />
-    <CatalogHomeCategories catalog={catalog} view={view} allTarget={sections ? "sections" : "filter"} />
+    <CatalogHomeCategories catalog={catalog} view={view} allTarget={sections || (front.kind === "listing" && front.sectionsHome) ? "sections" : "filter"} />
     {sections ? <CatalogHomeSections sections={sections} titleClassName="uppercase tracking-wide" /> : <CatalogHomeResults catalog={catalog} view={view} />}
   </CatalogHomeShell>;
 }

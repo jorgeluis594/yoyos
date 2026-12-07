@@ -104,8 +104,8 @@ export function CatalogProductImage({ name, url, part, className, priority = fal
 export const headingFont = { fontFamily: "var(--store-font-heading, inherit)", fontWeight: "var(--store-weight-heading, 600)" };
 
 /** The store's own «No encontramos esta página», in its theme, for any path the brand host does not serve. */
-export function StoreNotFound({ storeName, appearance }: Readonly<{ storeName: string; appearance: PublicStoreAppearance }>) {
-  return <CatalogShell appearance={appearance} storeName={storeName}>
+export function StoreNotFound({ storeName, appearance, chrome }: Readonly<{ storeName: string; appearance: PublicStoreAppearance; chrome?: StorefrontChrome | null }>) {
+  return <CatalogShell appearance={appearance} storeName={storeName} chrome={chrome}>
     <title>{`No encontramos esta página · ${storeName}`}</title>
     <meta name="robots" content="noindex, nofollow" />
     <section className="flex flex-col items-start gap-4 py-6">
