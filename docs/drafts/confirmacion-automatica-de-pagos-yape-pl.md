@@ -1,6 +1,6 @@
 # Automatic confirmation of Yape and Plin payments: product definition
 
-**Status:** draft, review gate round 2. Today a buyer reports a payment from the checkout with a mandatory receipt and no amount, and the seller approves it by eye (typing amount and method) or rejects it ([orders](../orders.md#payments), [checkout](../checkout.md#payment)). This draft adds a payment reader on the seller's Android phone. When a report matches exactly one payment the phone read, the payment is confirmed automatically. Todoist task 6j7hjcVhG5vh2H6V, 07/12/2026. The technical design lives in `docs/drafts/confirmacion-automatica-de-pagos-yape-pl-technical.md`.
+**Status:** definition ready to implement. Today a buyer reports a payment from the checkout with a mandatory receipt and no amount, and the seller approves it by eye (typing amount and method) or rejects it ([orders](../orders.md#payments), [checkout](../checkout.md#payment)). This draft adds a payment reader on the seller's Android phone. When a report matches exactly one payment the phone read, the payment is confirmed automatically. Todoist task 6j7hjcVhG5vh2H6V, 07/12/2026. The technical design lives in `docs/drafts/confirmacion-automatica-de-pagos-yape-pl-technical.md`.
 
 ## Problem and situation
 
@@ -97,7 +97,7 @@ When a pending report already has hints, nothing re-evaluates it later, even if 
 
 1. Under the pending report the seller sees «Pagos recibidos por S/ 25.00» and one line per candidate, each with **Es este pago**.
 2. Tapping it confirms the report, with that payment's amount, provider and code. The actor is the seller, so the row reads «Pago confirmado» with «Cód. 482». The read payment is used up.
-3. The card says «Pago confirmado. El pedido está pagado.», or «Pago confirmado. El pedido queda esperando stock.» when stock is short. On mobile the sheet closes and that line shows in the «Pagos» card, the same way as after any recorded payment.
+3. The card says «Pago confirmado. El pedido está pagado.», or «Pago registrado. El pedido queda esperando stock.» when stock is short (the same text as any recorded payment). On mobile the sheet closes and that line shows in the «Pagos» card, the same way as after any recorded payment.
 4. The other report that shared this candidate no longer lists it the next time it loads. If it has no candidates left, its block disappears and it is reviewed by hand, as today. It is not confirmed automatically.
 5. **Aprobar** and **Rechazar** stay next to the candidates, exactly as today: the receipt may be for a bank transfer, or for a payment the phone did not read. **Aprobar** does not use up any read payment.
 
@@ -111,6 +111,7 @@ When a pending report already has hints, nothing re-evaluates it later, even if 
 1. In the reader screen, **Desactivar lector** asks first, with the native confirmation: «¿Desactivar el lector de pagos?», «Yoyos dejará de leer tus pagos de Yape y Plin en este teléfono.». The buttons are **Desactivar lector** and **Mantener activo**.
 2. Once confirmed, the phone stops reading and sending right away. Payments that were waiting to be sent are discarded. The Home indicator disappears and the screen returns to «not active», with an optional line: «Si quieres, quita también el acceso de Yoyos en Android.» and **Abrir acceso a notificaciones**.
 3. Signing out of Yoyos also stops sending: notifications read without a session are ignored, and payments waiting to be sent are discarded.
+4. A session that ends on its own (it expired, and the app asks to sign in again) is not a sign-out. The reader stays on for that account and keeps the payments it reads (at most 1 hour old). When the same account signs in again, they are sent and the reader continues. If another account signs in on that phone, the queue is discarded and the reader starts off for that account.
 
 ## Screens
 
@@ -139,9 +140,8 @@ The new texts below are the Spanish (es) versions; each one also gets its pt-BR 
 - Status «Lector activo», with «Último pago recibido por Yoyos hace 12 min · Yape». The time counts only from when Yoyos confirmed it received the payment, never from the moment the phone read it. Before the first payment arrives, the status reads «Aún no llega ningún pago a Yoyos desde este teléfono.», followed by the suggested S/ 1 test.
 - **Payments not sent.** When read payments have not reached Yoyos, a notice replaces the healthy status. Its text names the cause:
   - no connection: «1 pago leído aún no llega a Yoyos. Se enviará cuando vuelva la conexión.» (plural: «3 pagos leídos…»);
-  - session ended: «Tu sesión terminó. Inicia sesión para que Yoyos siga recibiendo tus pagos.», with **Iniciar sesión**;
   - Yoyos refused the send or the send failed: «Yoyos no pudo recibir 1 pago leído.», with **Reintentar**.
-  A payment read more than 1 hour ago is dropped from the count, because it can no longer match.
+  When both causes apply, the refusal text wins, because it needs the seller's action. A payment read more than 1 hour ago is dropped from the count, because it can no longer match. An ended session shows no notice here: the app asks to sign in, as today, and the reader resumes after signing in (see [Flow](#turning-the-reader-off)).
 - **Battery warning**, when Android battery optimization applies to Yoyos: «Para que el lector no se detenga, permite que Yoyos funcione en segundo plano.». On Xiaomi, Redmi and POCO phones it adds «En tu Xiaomi, activa también el inicio automático de Yoyos.». **Permitir en segundo plano** opens the system battery setting. The warning disappears once Yoyos is allowed.
 - The disclosure and the non-affiliation notice stay readable under «Qué lee Yoyos».
 - **Desactivar lector** is a secondary action.
@@ -171,19 +171,19 @@ The new texts below are the Spanish (es) versions; each one also gets its pt-BR 
 - **The report stays decidable by hand.** In every state of the block, **Aprobar** and **Rechazar** work.
 - **After expiry or use.** When the candidates expire (after 1 hour) or are used, the block disappears on the next load.
 - **Outcomes of Es este pago:**
-  - **Confirmed:** «Pago confirmado. El pedido está pagado.» (or «… queda esperando stock.»).
+  - **Confirmed:** «Pago confirmado. El pedido está pagado.» (with short stock, «Pago registrado. El pedido queda esperando stock.», as for any recorded payment).
   - **Payment no longer available** (used by another order, or older than 1 hour): «Este pago ya no está disponible: se usó en otro pedido o pasó más de 1 hora.». The block reloads. The report stays pending, with its remaining candidates or by hand.
   - **Report already decided** (automatically, or from another tab or device): «Este pago ya fue revisado.», then the order reloads, as today.
   - **Order cancelled, or the balance changed:** the same messages as **Aprobar** today.
   - **Not sent:** «No se pudo enviar. Revisa tu conexión y vuelve a intentarlo.». The candidates stay as they were.
-  - **No answer:** «No sabemos si se confirmó. Actualizando el pedido…». The order reloads, and the result shown is whatever the order now says. While that is unresolved, every **Es este pago**, **Aprobar** and **Rechazar** of that report stays disabled. Pressing **Es este pago** again on the same report and payment never confirms twice.
+  - **No answer:** «No sabemos si se confirmó. Actualizando el pedido…». The order reloads, and the result shown is whatever the order now says. While that is unresolved, every **Es este pago**, **Aprobar** and **Rechazar** of that report stays disabled. If that reload fails, the order shows its existing load error with **Reintentar**, and the actions stay disabled until the order loads. Pressing **Es este pago** again on the same report and payment never confirms twice.
 
 ## Rules
 
 | Aspect | Behavior |
 | --- | --- |
 | What the phone reads | Only notifications from Yape and from the Plin-receiving apps of BCP, Interbank and BBVA that announce a received payment. Every other notification, including notifications from those same apps that are not a received payment, is ignored on the phone and never sent. |
-| Whose payment it is | The company of the Yoyos session open on the phone when the notification is read. With no session, or with the reader turned off, the notification is ignored. |
+| Whose payment it is | The company of the Yoyos session open on the phone when the notification is read. After a sign-out, or with the reader turned off, the notification is ignored. A session that ended on its own keeps the reader on for that account: payments are kept (at most 1 hour) and sent when the same account signs in again. |
 | Several phones | Any number of a company's phones can have the reader on, and all their payments go to the same company. The same payment read on two phones counts as two candidates, so it goes to the seller. This is rare, because a wallet account lives on one phone. |
 | Phone without connection | The phone keeps the read payments and sends them when the connection returns. A payment read more than 1 hour ago is discarded instead of sent. |
 | What is shown as working | The phone says Yoyos is receiving only once Yoyos confirmed it received a payment. A payment that was read but not sent is never shown as received. |
@@ -234,7 +234,8 @@ These are presentations of the phone: of its access, of the seller's on or off c
 | The candidates fail to load | «No se pudieron cargar los pagos recibidos.» | **Reintentar**, or **Aprobar** or **Rechazar** |
 | The phone cannot send a read payment (no connection) | «… aún no llega a Yoyos. Se enviará cuando vuelva la conexión.» | Nothing; it is sent if still within 1 hour |
 | The phone sent a payment but got no answer | The payment is sent again. The same notification is never counted twice | — |
-| The session ended, or Yoyos refused the send | «Tu sesión terminó…» or «Yoyos no pudo recibir…» | **Iniciar sesión** or **Reintentar** |
+| The session ended on its own | The app asks to sign in, as today | Sign in with the same account; the kept payments (at most 1 hour old) are sent |
+| Yoyos refused the send | «Yoyos no pudo recibir…» | **Reintentar** |
 | Android removes the access, or the seller revokes it from Android | Home and the reader screen show «Lector de pagos detenido» | **Activar lector** |
 | Android battery saving pauses the reader | The battery warning stays until Yoyos is allowed; «último pago hace X» keeps growing | **Permitir en segundo plano** |
 | An Android settings screen cannot open | Yoyos' own app page in Android's settings opens instead, with the guide text | Follow the guide |
@@ -263,7 +264,7 @@ The remaining exposure is the accepted risk described under [Out of this version
 
 - **In the confirmed payment, fixed:** the method, the provider, the amount, the payment time, the code (when there is one), and the actor. The sender's name is not kept in the order.
 - **Read payments:** deleted after 1 hour or when used. They are never kept longer and never logged.
-- **On the phone:** whether the reader is on, the time of the last payment Yoyos received, and the read payments waiting to be sent (at most 1 hour old). All of it belongs to the account, and it is cleared on sign-out or when the reader is turned off.
+- **On the phone:** whether the reader is on, the time of the last payment Yoyos received, and the read payments waiting to be sent (at most 1 hour old). All of it belongs to the account, and it is cleared on sign-out or when the reader is turned off. A session that ends on its own does not clear it; another account signing in on the phone does.
 - **Existing payments and orders** do not change. There are no businesses in production yet, so no transition is needed.
 
 ## Vocabulary
@@ -322,7 +323,7 @@ Assumption: notification access has no Play permission declaration form of its o
 5. **Two reports, one payment.** Orders #1003 and #1004 are both S/ 25.00 with pending reports, and one Yape of S/ 25.00 was read. Neither order is confirmed. Both show «Pagos recibidos por S/ 25.00» with «Yape · Lucía Quispe · Cód. 482 · 10:42» and **Es este pago**.
 6. **Picking a candidate.** In criterion 5, the seller taps **Es este pago** on #1003. #1003 shows «Pago confirmado. El pedido está pagado.» and a «Pago confirmado» row with «Cód. 482», with the seller as actor. When #1004 reloads it shows no candidates, stays pending, and is not confirmed automatically.
 7. **A candidate that is no longer available.** In criterion 5, #1003 is confirmed from a second tab. Then **Es este pago** is tapped on #1004's stale screen. It shows «Este pago ya no está disponible: se usó en otro pedido o pasó más de 1 hora.», and #1004 stays pending, decidable by hand.
-8. **No answer to Es este pago.** **Es este pago** gets no answer. The screen shows «No sabemos si se confirmó. Actualizando el pedido…», keeps the report's actions disabled, and shows the order's real state after reloading. Tapping again never records two payments.
+8. **No answer to Es este pago.** **Es este pago** gets no answer. The screen shows «No sabemos si se confirmó. Actualizando el pedido…», keeps the report's actions disabled, and shows the order's real state after reloading. If the reload fails, the order's load error with **Reintentar** shows and the actions stay disabled until it loads. Tapping again never records two payments.
 9. **No re-evaluation.** In criterion 5, the seller rejects #1004. #1003 keeps its hint and is not confirmed automatically.
 10. **Aprobar next to candidates.** The seller approves #1003 with **Aprobar** for S/ 25.00 while a candidate is shown. The read payment stays available until it is used or expires.
 11. **Two payments, one report.** Two Yapes of S/ 25.00 were read and there is one pending report of S/ 25.00. Nothing is confirmed, and both candidates are shown.
@@ -338,14 +339,21 @@ Assumption: notification access has no Play permission declaration form of its o
 21. **S/ 1 test.** The seller turns the reader on and receives a S/ 1 Yape. Once Yoyos receives it, the screen shows «Último pago recibido por Yoyos hace 1 min · Yape».
 22. **Payments not sent.** A payment is read while the phone has no connection. The screen shows «1 pago leído aún no llega a Yoyos…», and Home shows «Lector de pagos: pagos sin enviar». When the connection returns, it is sent and the healthy status comes back.
 23. **Sign-out.** The seller signs out of Yoyos and then receives a Yape. Nothing is sent, and the payment waiting to be sent is discarded.
-24. **Revoked access.** The seller revokes access in Android. Home shows «Lector de pagos detenido», and the reader screen offers **Activar lector**.
-25. **Deliberate turn-off.** The seller taps **Desactivar lector** and confirms. The Home indicator disappears, the screen shows «not active», and no payment is sent from that phone, even though Android access is still granted.
-26. **Battery warning.** On a phone with battery optimization for Yoyos, the active screen shows the battery warning. After the seller allows Yoyos to run in the background, it disappears.
-27. **iPhone.** An iPhone seller sees no «Confirmación automática de pagos» row, and their reports behave exactly as today.
-28. **Company outside Peru.** An Android seller of a company outside Peru sees no «Confirmación automática de pagos» row.
-29. **No duplicates.** The same notification sent twice after a lost answer produces one read payment.
-30. **Logs.** The logs of a full automatic confirmation contain no sender name, amount or code.
+24. **Session ended on its own.** The seller's session expires while a S/ 25.00 Yape arrives. After the same account signs in again within the hour, the payment reaches Yoyos and the reader shows it as received; the reader was never turned off.
+25. **Revoked access.** The seller revokes access in Android. Home shows «Lector de pagos detenido», and the reader screen offers **Activar lector**.
+26. **Deliberate turn-off.** The seller taps **Desactivar lector** and confirms. The Home indicator disappears, the screen shows «not active», and no payment is sent from that phone, even though Android access is still granted.
+27. **Battery warning.** On a phone with battery optimization for Yoyos, the active screen shows the battery warning. After the seller allows Yoyos to run in the background, it disappears.
+28. **iPhone.** An iPhone seller sees no «Confirmación automática de pagos» row, and their reports behave exactly as today.
+29. **Company outside Peru.** An Android seller of a company outside Peru sees no «Confirmación automática de pagos» row.
+30. **No duplicates.** The same notification sent twice after a lost answer produces one read payment.
+31. **Logs.** The logs of a full automatic confirmation contain no sender name, amount or code.
 
-## Open items and questions
+## Questions decided by the review gate
 
-No questions open in this round. The three questions of round 1 were answered by the review gate: matching also runs when a read payment arrives; **Es este pago** confirms with the seller as actor and uses up the payment; only orders with a pending report count. Those answers are applied in the body, and they are recorded in "Questions decided by the review gate" when the round closes.
+The founder confirms these in the final pull request.
+
+| Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| A payment notification can reach Yoyos after the buyer's report. Is matching also tried when a read payment arrives? | Yes: a read payment arriving within the hour is matched against the company's pending reports, with the same rules | Review gate, both reviewers (UX/UI and product), round 1; confirmed in round 2 | The usual race (pay, screenshot, upload) often beats the notification, especially on a dozing phone | Only when the report is created: every report sent before the notification reaches Yoyos would stay manual, and much of the value would go to manual review |
+| In an ambiguous report, what can the seller do with a candidate? | **Es este pago** confirms the report with that payment's amount, provider and code, with the seller as actor, and uses up the payment | Review gate, both reviewers, round 1; confirmed in round 2 | One tap instead of typing the amount, and the used payment cannot later confirm another report of the same amount | Informative hints only: the matched payment would stay available for 1 hour and could automatically confirm a later report with another order's money |
+| Which orders count to decide that a match is unique? | Only orders with a pending report | Review gate, both reviewers, round 1; confirmed in round 2 | It reads closed decision 3 (one read payment for one report) and keeps automation useful at common prices. The residual risk is written down as the accepted risk | Every unpaid order of that total: it needs a new age rule for unpaid orders, and abandoned orders at common prices would block automation |
