@@ -85,6 +85,7 @@ test("shows Confirmado automáticamente without a code for a Plin payment and th
   expect(screen.getByText(/Confirmado automáticamente/)).toBeTruthy();
   expect(screen.queryByText(/Cód\./)).toBeNull();
   expect(screen.queryByText(/hoy/)).toBeNull();
+  expect(screen.getByText(/1 dic.*10:40/)).toBeTruthy();
 });
 
 test("keeps the row of a payment confirmed with Es este pago with its code and no automatic label", async () => {

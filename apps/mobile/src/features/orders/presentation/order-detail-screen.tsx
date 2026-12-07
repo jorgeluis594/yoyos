@@ -181,7 +181,7 @@ export default function OrderDetailScreen() {
     if (!paymentId) return;
     if (payment?.status === "reported") { void loadCandidates(paymentId); return; }
     setEditor(null); setRejection(null);
-    if (payment?.status === "confirmed") setPaymentLine(isWaitingDue(fresh.stockDue) ? "waiting" : "recorded");
+    if (payment?.status === "confirmed") setPaymentLine(isWaitingDue(fresh.stockDue) ? "waiting" : payment.data.walletPayment ? "walletConfirmed" : "recorded");
   }, [loadCandidates]);
   const reload = useCallback(async (silent = false) => {
     const generation = checkoutGeneration.current;
@@ -400,7 +400,7 @@ export default function OrderDetailScreen() {
   const linkOrderId = order?.id;
   const linkCancelled = order?.cancelled ?? false;
   // The live region is Android-only, so VoiceOver gets the same text announced once when the line appears.
-  useEffect(() => { if (paymentLine) AccessibilityInfo.announceForAccessibility(translations.t(paymentLine === "waiting" ? "paymentRecordedWaiting" : "paymentRecorded")); }, [paymentLine]);
+  useEffect(() => { if (paymentLine) AccessibilityInfo.announceForAccessibility(translations.t(paymentLine === "waiting" ? "paymentRecordedWaiting" : paymentLine === "walletConfirmed" ? "walletConfirmed" : "paymentRecorded")); }, [paymentLine]);
   useEffect(() => { if (copied) AccessibilityInfo.announceForAccessibility(translations.t("checkoutCopied")); }, [copied]);
   const linkCarried = !!carried;
   const saleSaved = !!order && notice?.id === order.id && notice.shownTotal.currency === order.total.currency && notice.shownTotal.amount === order.total.amount;
@@ -672,7 +672,7 @@ export default function OrderDetailScreen() {
             <PaymentBadge progress={paymentProgress(order)} format={amount => format({ amount, currency: order.total.currency })} />
           </View>
           <PaymentSummary total={format(order.total)} paid={format(order.paidAmount)} balance={format(order.balanceDue)} showPaid={hasPaid} />
-          {paymentLine ? <ThemedText accessibilityLiveRegion="polite" style={paymentLine === "recorded" ? { color: theme.success } : undefined}>{t(paymentLine === "waiting" ? "paymentRecordedWaiting" : paymentLine === "walletConfirmed" ? "walletConfirmed" : "paymentRecorded")}</ThemedText> : null}
+          {paymentLine ? <ThemedText accessibilityLiveRegion="polite" style={paymentLine !== "waiting" ? { color: theme.success } : undefined}>{t(paymentLine === "waiting" ? "paymentRecordedWaiting" : paymentLine === "walletConfirmed" ? "walletConfirmed" : "paymentRecorded")}</ThemedText> : null}
           {reports.length > 0 && !order.cancelled ? <ThemedText type="small" style={{ color: theme.warning }}>{t('paymentToReview')}</ThemedText> : null}
           {order.overpaidAmount.amount > 0 ? <ThemedText type="small" style={{ color: theme.warning }}>{t('overpaid', { amount: format(order.overpaidAmount) })}</ThemedText> : null}
           {order.payments.map((payment) => {
@@ -688,8 +688,8 @@ export default function OrderDetailScreen() {
             const wallet = payment.status === "confirmed" ? payment.data.walletPayment : undefined;
             const automatic = payment.status === "confirmed" && payment.data.confirmedBy.kind === "system";
             const code = wallet?.code ?? null;
-            const lead = automatic ? `${t('walletAutoConfirmed')}${code ? ` · ${t('walletCode', { code })}` : ""}` : code ? t('walletCode', { code }) : null;
-            const leadSpoken = automatic ? `${t('walletAutoConfirmed')}${code ? `, ${t('walletCodeSpoken', { code })}` : ""}` : code ? t('walletCodeSpoken', { code }) : null;
+            const lead = automatic ? (code ? t('walletAutoConfirmedWithCode', { code }) : t('walletAutoConfirmed')) : code ? t('walletCode', { code }) : null;
+            const leadSpoken = automatic ? (code ? t('walletAutoConfirmedWithCodeSpoken', { code }) : t('walletAutoConfirmed')) : code ? t('walletCodeSpoken', { code }) : null;
             const time = automatic && wallet ? walletPaymentTime(t, wallet.occurredAt, locale) : when;
             return <View key={payment.id}>
               <PaymentRow method={method} amount={amount} tag={tag} meta={[lead, time].filter(Boolean).join("\n")}
