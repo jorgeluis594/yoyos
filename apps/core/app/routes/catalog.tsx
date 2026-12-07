@@ -1,17 +1,13 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { data, isRouteErrorResponse, Link, redirect, useLoaderData, useLocation, useNavigation, useNavigationType, useSubmit, type LoaderFunctionArgs, type MetaArgs } from "react-router";
+import { data, isRouteErrorResponse, redirect, useLoaderData, type LoaderFunctionArgs, type MetaArgs } from "react-router";
 import { catalogBrowse } from "@core/src/features/catalog/browse-composition";
 import { catalogAddress, parseCatalogQuery } from "@core/src/features/catalog/presentation/browse-schemas";
 import { bindRequestOperation } from "@core/src/shared/infrastructure/logger";
 import type { ColorSchemeHandle } from "@core/app/color-scheme";
 import { storefrontContext } from "@core/app/storefront-context";
-import { CatalogGrid, CatalogLoadError, CatalogMessage, CatalogProductCard, CatalogSearchField, CatalogShell, ProductGridSkeleton, catalogHeaders, catalogMeta } from "@core/app/components/catalog-sections";
-import { CatalogCategoryRow, useCatalogText } from "@core/app/components/catalog-categories";
-import { CatalogCartButton } from "@core/app/components/catalog-cart";
-import { Button } from "@core/app/components/ui/button";
-import { cn } from "@core/app/lib/utils";
-import type { CategoryId } from "@core/src/features/products/domain/category";
+import { CatalogLoadError, CatalogMessage, catalogHeaders, catalogMeta } from "@core/app/components/catalog-sections";
+import { storefrontLayouts } from "@core/app/storefront/layouts";
+import { homeData } from "@core/app/storefront/storefront-data";
+import { useCatalogSearch } from "@core/app/storefront/use-catalog-search";
 
 const unavailableTitle = "Catálogo no disponible";
 export const headers = () => catalogHeaders;
@@ -52,66 +48,12 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   return data({ ...result.data, companyId: storefront.companyId, appearance, q: query.q, page: query.page, categoryId }, { headers: catalogHeaders });
 }
 
-const searchTerm = (value: string) => (value.trim().length >= 2 ? value.trim() : "");
-
 export default function Catalog() {
-  const { storeName, companyId, appearance, items, hasMore, q, page, categories, total, active: activeCategory, categoryId } = useLoaderData<typeof loader>();
-  const text = useCatalogText();
-  const navigation = useNavigation();
-  const location = useLocation();
-  const navigationType = useNavigationType();
-  const submit = useSubmit();
-  const [typed, setText] = useState(q);
-  // Back or Forward lands on another address of this mounted route (a chip pushes entries): the field shows that address's search, so the debounce never resubmits the old text.
-  const [syncedKey, setSyncedKey] = useState(location.key);
-  if (syncedKey !== location.key) {
-    setSyncedKey(location.key);
-    if (navigationType === "POP") setText(q);
-  }
-  const active = searchTerm(q);
-  useEffect(() => {
-    const term = searchTerm(typed);
-    if (term === active) return;
-    const timer = setTimeout(() => submit({ ...(categoryId ? { categoria: categoryId } : {}), ...(term ? { q: term } : {}) }, { method: "get", replace: true, preventScrollReset: true }), 300);
-    return () => clearTimeout(timer);
-  }, [typed, active, categoryId, submit]);
-  const pending = navigation.state === "loading" && navigation.location.pathname === location.pathname ? navigation.location : null;
-  const searching = pending !== null && (new URLSearchParams(pending.search).get("q") ?? "") !== active;
-  // The first page carries no `page`, so it is the same address the store link opens.
-  const pageLink = (target: number) => `?${new URLSearchParams({ ...(categoryId ? { categoria: categoryId } : {}), ...(active ? { q: active } : {}), ...(target > 1 ? { page: String(target) } : {}) })}`;
-  // A category keeps the search and drops the page.
-  const categoryLink = (target: CategoryId | null) => `?${new URLSearchParams({ ...(target ? { categoria: target } : {}), ...(active ? { q: active } : {}) })}`;
-  const turning = pending !== null && !searching;
-
-  return <CatalogShell appearance={appearance} storeName={storeName} cart={<CatalogCartButton companyId={companyId} />}>
-    <form role="search" onSubmit={(event) => event.preventDefault()}>
-      <CatalogSearchField name="q" value={typed} onChange={(event) => setText(event.target.value)} />
-    </form>
-    <CatalogCategoryRow categories={categories} total={total} activeId={categoryId} linkFor={categoryLink} />
-    {searching ? <ProductGridSkeleton /> : items.length ? <>
-      <CatalogGrid>
-        {items.map((item) => <li key={item.id}><CatalogProductCard item={item} to={`/productos/${item.id}`} /></li>)}
-      </CatalogGrid>
-      {(page > 1 || hasMore) && <nav aria-label="Páginas del catálogo" aria-busy={turning} className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 pt-2">
-        <PageLink to={page > 1 && !turning ? pageLink(page - 1) : null} className="justify-self-start"><ChevronLeft aria-hidden="true" />Anterior</PageLink>
-        <span data-store-part="catalog-page" aria-current="page" className="text-sm tabular-nums">{turning ? "Cargando…" : `Página ${page}`}</span>
-        <PageLink to={hasMore && !turning ? pageLink(page + 1) : null} className="justify-self-end">Siguiente<ChevronRight aria-hidden="true" /></PageLink>
-      </nav>}
-    </> : active ? <div data-store-part="catalog-empty" className="flex flex-col items-center gap-3 py-12 text-center">
-      <p>{activeCategory ? text("catalogCategories.emptySearch", { search: active, name: activeCategory.name }) : `No encontramos productos con "${active}"`}</p>
-      <Button variant="outline" onClick={() => setText("")}>Borrar búsqueda</Button>
-    </div> : activeCategory ? <div data-store-part="catalog-empty" className="flex flex-col items-center gap-3 py-12 text-center">
-      <p>{text("catalogCategories.emptyCategory", { name: activeCategory.name })}</p>
-      <Button variant="outline" asChild><Link to={categoryLink(null)}>{text("catalogCategories.seeAllProducts")}</Link></Button>
-    </div> : <p data-store-part="catalog-empty" className="py-12 text-center text-muted-foreground">Esta tienda todavía no tiene productos publicados</p>}
-  </CatalogShell>;
-}
-
-/** A step of the pagination; without a destination (first or last page, or a page loading) it stays in place, disabled, so the row never jumps. */
-function PageLink({ to, className, children }: Readonly<{ to: string | null; className?: string; children: ReactNode }>) {
-  return <Button data-store-part="catalog-more" asChild={to !== null} variant="outline" className={cn("h-11 px-4", className)} disabled={to === null}>
-    {to !== null ? <Link to={to}>{children}</Link> : children}
-  </Button>;
+  const page = useLoaderData<typeof loader>();
+  const data = homeData(page);
+  const search = useCatalogSearch(data.catalog);
+  const { home: Home } = storefrontLayouts[data.store.appearance.theme];
+  return <Home data={data} view={{ kind: "live", companyId: page.companyId, search }} />;
 }
 
 export function ErrorBoundary({ error }: { error: unknown }) {
