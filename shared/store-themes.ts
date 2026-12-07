@@ -141,8 +141,9 @@ export const storeStyleTokens = [
 ] as const;
 export type StoreStyleToken = (typeof storeStyleTokens)[number];
 
-export type StoreThemeDefinition = Readonly<{
-  id: StoreThemeId;
+/** `Id` lets a private definition carry its own id; mobile and the seller API keep the default. */
+export type StoreThemeDefinition<Id extends string = StoreThemeId> = Readonly<{
+  id: Id;
   name: string;
   mode: "light" | "dark";
   colors: Readonly<Record<StoreColorToken, HexColor>>;

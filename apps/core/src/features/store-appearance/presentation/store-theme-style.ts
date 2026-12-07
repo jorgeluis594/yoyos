@@ -1,6 +1,5 @@
-import {
-  storeColorTokens, storeStyleTokens, storeThemes, type StoreFontFamily, type StoreThemeDefinition, type StoreThemeId,
-} from "@shared/store-themes";
+import { storeColorTokens, storeStyleTokens, type StoreFontFamily, type StoreThemeDefinition } from "@shared/store-themes";
+import { storefrontThemes, type StorefrontThemeId } from "@core/src/features/store-appearance/domain/private-store-themes";
 
 const systemSans = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 
@@ -19,9 +18,9 @@ const block = (selector: string, declarations: readonly Declaration[]) =>
   `${selector}{${declarations.map(([name, value]) => `${name}:${value};`).join("")}}`;
 
 /** A field with no border is drawn as an underline: its focus is that underline, thicker, because a box would touch its text. */
-const underlineField = ({ style }: StoreThemeDefinition) => style["input-border"] === "none";
+const underlineField = ({ style }: StoreThemeDefinition<StorefrontThemeId>) => style["input-border"] === "none";
 
-function variables(theme: StoreThemeDefinition): Declaration[] {
+function variables(theme: StoreThemeDefinition<StorefrontThemeId>): Declaration[] {
   const { fonts, logo, thumbnail } = theme;
   return [
     ...storeColorTokens.map((token): Declaration => [`--${token}`, theme.colors[token]]),
@@ -41,7 +40,7 @@ function variables(theme: StoreThemeDefinition): Declaration[] {
 }
 
 /** The root of the checkout paints the page and sets the base text from the variables above. */
-function root(theme: StoreThemeDefinition): Declaration[] {
+function root(theme: StoreThemeDefinition<StorefrontThemeId>): Declaration[] {
   return [
     ["color-scheme", theme.mode],
     ["color", "var(--foreground)"],
@@ -59,8 +58,8 @@ function root(theme: StoreThemeDefinition): Declaration[] {
  * `scope` comes from React's `useId` (no quotes or backslashes), so it is safe inside the attribute selector.
  * The second rule paints the page behind the checkout (overscroll on a phone) and only matches a page that contains it.
  */
-export function storeThemeCss(id: StoreThemeId, scope: string): string {
-  const theme = storeThemes[id];
+export function storeThemeCss(id: StorefrontThemeId, scope: string): string {
+  const theme = storefrontThemes[id];
   const selector = `[data-store-theme="${scope}"]`;
   return block(selector, [...variables(theme), ...root(theme)])
     + block(`html:has(${selector})`, [["background", theme.colors.background]]);
