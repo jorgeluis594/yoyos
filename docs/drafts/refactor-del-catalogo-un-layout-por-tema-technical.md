@@ -1,6 +1,6 @@
 # Public catalog with one layout per theme: technical design
 
-**Status:** design closed by the review gate, pending founder confirmation of the gate's answer to question 1 (section 17). Based on the Todoist task «Refactor del catálogo: un layout por tema sobre data estándar» (`6j7hXQgwCq7pQq8V`), whose closed decisions act as the product definition; there is no product draft. Base: `main` at `5795bb76`, integration branch `jorgeluis594/refactor-del-catalogo-un-layout-por-tema`.
+**Status:** design closed, pending implementation. The review gate's answer to question 1 (section 17) awaits the founder's confirmation in the final pull request. Based on the Todoist task «Refactor del catálogo: un layout por tema sobre data estándar» (`6j7hXQgwCq7pQq8V`), whose closed decisions act as the product definition; there is no product draft. Base: `main` at `5795bb76`, integration branch `jorgeluis594/refactor-del-catalogo-un-layout-por-tema`.
 
 ## 1. Technical goal
 
@@ -33,7 +33,7 @@ store-appearance-preview ──► previewHome(draft) → { data, view {kind:"pr
 | Themed store states | «Este producto ya no está disponible» (`CatalogUnavailableProduct`) and `StoreNotFound` stay common blocks inside `CatalogShell`, rendered by the route and `root.tsx` without the registry, the same for every theme. |
 | Moved texts | Every literal in the moved markup goes through `useCatalogText` (pinned `es`) with new catalog keys whose Spanish text is exactly today's, so the DOM does not change and no hardcoded user-facing string is added. Exhaustive list: home — the pagination aria-label «Páginas del catálogo», «Anterior», «Siguiente», «Página {page}», «Cargando…», `No encontramos productos con "{search}"`, «Borrar búsqueda», «Esta tienda todavía no tiene productos publicados»; product — «Agotado» (product), «· Agotado» (option), «Cantidad», the aria-labels «Quitar uno» and «Agregar uno», «Agregar al carrito», «Tu carrito ya tiene {count} productos distintos», «Ya tienes el máximo disponible en tu carrito», «Agregado al carrito», «Agregado al carrito. Ya tienes el máximo disponible», «Este producto ya no está disponible», «Volver al catálogo» (unavailable product). Texts that already have keys (`catalogCategories.*`, `storePreview.loading`) keep them. The same keys are added in `pt`, as `app/locales.test.ts` requires; the catalog never shows them. Texts already translated keep their current function: `storePreview.loading` is an editor string, not a catalog one, and keeps the request-language `t` (`useTranslation`), so a Portuguese editor still sees Portuguese. |
 | Visual equivalence | A DOM capture test (T0) renders 19 scenarios of the home, the product page and the preview in each of the five themes (95 captures), under a Portuguese request language with production escaping, and stores one formatted HTML file per theme and scenario. The test file and the capture directory are committed on the unmodified code before any refactor commit and are frozen: T1 and T2 must leave `git diff --exit-code <T0 commit> --` on both empty. They are deleted in their own final commit of T2, only after the T2 reviewer has verified them green and unchanged on the commit with the T2 code. CSS files are not touched. |
-| Layer boundary | Layouts, blocks (every `app/components/catalog-*` file), hooks and data types import no `infrastructure/` module (feature or `src/shared`) and no `composition.ts`; two dependency-cruiser rules enforce it (section 12). |
+| Layer boundary | Layouts, blocks (every `app/components/catalog-*` file), hooks and data types import no `infrastructure/` module (feature or `src/shared`) and no `composition.ts`; three dependency-cruiser entries enforce it and the registry-only access to layouts (section 12). |
 | Observability | No new logs. Route operations (`browse_catalog`, `get_catalog_product`, `get_store_preview`) and their fields stay as they are. |
 | Out of scope | Private themes and the Diamond design (next task, built on this one), any voluntary visual change, new modules (legal, reviews), a product-page preview in the editor. |
 
@@ -246,10 +246,11 @@ export function ClassicHome({ data, view }: HomeLayoutProps) {
 
 The product layout owns the `article` grid (`grid gap-6 md:grid-cols-2 md:gap-10`) and the column (`flex flex-col gap-5`, inner `flex flex-col gap-1`), because structural styling lives in the layout; blocks keep their own classes. No layout brings a stylesheet; `store-theme.css` and the tokens are untouched.
 
-Dependency rules added to `.dependency-cruiser.cjs`:
+Dependency rules added to `.dependency-cruiser.cjs`: three `forbidden` entries (the layout rule needs two, because dependency-cruiser's `$1` back-reference needs a capture group in `from.path`, which the general case has not):
 
 - `storefront-imports-adapter`: from `^app/storefront/` and `^app/components/catalog-` (not tests) to `/infrastructure/` (feature or `src/shared`) or `^src/features/[^/]+/[a-z-]*composition\.ts$` is an error. Presentation receives data; it never reaches adapters. Widening to every `catalog-` component covers the existing blocks layouts compose (`catalog-sections`, `catalog-categories`, `catalog-cart`, `catalog-gallery`); none of them violates it today, so the known-violations baseline does not grow. The pattern also matches `catalog-publication-card.tsx`, a seller-panel component: it imports no adapter and the constraint is right for it too, so it stays covered on purpose; the rule's comment says it covers every `catalog-` component, not only the storefront.
-- `storefront-layout-outside-registry`: to `^app/storefront/layouts/` from anything other than `^app/storefront/layouts\.ts$` and tests is an error, except a file under `^app/storefront/layouts/([^/]+)/` importing its own folder `^app/storefront/layouts/$1/`. Layouts are chosen only by the registry, and one theme's layout never imports another theme's (no shared structure between themes; shared parts are blocks in `app/components/`).
+- `storefront-layout-outside-registry`: from any file that is not `^app/storefront/layouts\.ts$`, not under `^app/storefront/layouts/` and not a test, to `^app/storefront/layouts/` is an error.
+- `storefront-layout-imports-other-theme`: from `^app/storefront/layouts/([^/]+)/` to `^app/storefront/layouts/` with `pathNot: ^app/storefront/layouts/$1/` is an error. This entry has no test exemption: tests under a theme folder obey it too (no planned test needs another theme's layout; the gallery loop goes through the registry). Layouts are chosen only by the registry, and one theme's layout never imports another theme's (no shared structure between themes; shared parts are blocks in `app/components/`).
 
 ## 13. Observability
 
@@ -361,7 +362,7 @@ Editor preview (3 scenarios):
 - Verify that `toMatchFileSnapshot` fails on a missing file in CI mode, so a deleted capture cannot pass silently.
 - The `useId` renumbering touches only React-generated id values; any other attribute difference fails.
 - React Router's serialized loader types must flow into `homeData`/`productData` without `as` and without parsing in render. If a branded id loses its brand through serialization, typecheck shows it; the fix is in the type (the field is a plain `string` where only used as a key or link), never a Zod parse per render.
-- T1 measures, before and after, the gzip sum of every JS file each route preloads (the route module plus its `imports` in the React Router client manifest, `build/client/.vite/manifest.json`), for the catalog, product and preview routes. Sizing only the `catalog-*.js` file would miss the growth, because Rollup moves the blocks and layouts shared with the product route into shared chunks. The expected growth of the catalog route's preload set is about 13 KB gzip (section 2); a larger growth is reported in the pull request.
+- T1 measures, before and after, the gzip sum of every JS file each route preloads (the route's `module` plus its `imports` in React Router's client manifest `build/client/assets/manifest-<hash>.js`, `window.__reactRouterManifest.routes["routes/catalog"]`, `["routes/catalog-product"]`, `["routes/store-appearance-preview"]`), for the catalog, product and preview routes. `build/client/.vite/manifest.json` does not survive the React Router build and the Vite config is not changed to keep it. The entry and parent-route imports (`root`, `routes/catalog-layout`) are left out: they are equal before and after. Sizing only the `catalog-*.js` file would miss the growth, because Rollup moves the blocks and layouts shared with the product route into shared chunks. The expected growth of the catalog route's preload set is about 13 KB gzip (section 2); a larger growth is reported in the pull request.
 - `CatalogHomeResults` in preview view receives `previewCardCount` from `src/features/catalog/application/preview-catalog-cards` (an application constant, allowed by the layer rules).
 - `deps:check` runs with `--ignore-known`; the new rules must not add entries to the known-violations baseline.
 - Diamond builds on the registry and the blocks: nothing here anticipates it (no private-theme field, no extra registry key).
@@ -392,7 +393,7 @@ The waves are sequential because each task edits the files the next one builds o
 
 ### T1. One layout per theme for the public home and product page
 
-**Scope:** `app/storefront/storefront-data.ts`, `use-catalog-search.ts`, `use-product-purchase.ts`, `layouts.ts`, `layouts/<theme>/home.tsx` and `product.tsx` for the five themes; `app/components/catalog-home-blocks.tsx` (live and preview views; the preview view is exercised in T2) and `catalog-product-blocks.tsx`; `catalog.tsx` and `catalog-product.tsx` rendering through the registry; new `es` and `pt` catalog locale keys for moved strings; the two dependency-cruiser rules; `catalog-gallery.test.tsx` mounting each theme's product layout; the registry, routes, hooks and `homeData`/`productData` tests; the before/after chunk-size check of section 15.
+**Scope:** `app/storefront/storefront-data.ts`, `use-catalog-search.ts`, `use-product-purchase.ts`, `layouts.ts`, `layouts/<theme>/home.tsx` and `product.tsx` for the five themes; `app/components/catalog-home-blocks.tsx` (live and preview views; the preview view is exercised in T2) and `catalog-product-blocks.tsx`; `catalog.tsx` and `catalog-product.tsx` rendering through the registry; new `es` and `pt` catalog locale keys for moved strings; the three dependency-cruiser entries; `catalog-gallery.test.tsx` mounting each theme's product layout; the registry, routes, hooks and `homeData`/`productData` tests; the before/after chunk-size check of section 15.
 **Out of scope:** the editor preview and `catalog-preview.tsx`; `preview-home.ts`; any CSS, token, loader, contract or visible text change; the cart sheet; `StoreNotFound` in `root.tsx`; the test file and captures of T0.
 **Acceptance criteria:**
 1. All 80 home and product captures of T0 pass, and `git diff --exit-code <T0 commit> -- apps/core/app/routes/storefront-dom-equivalence.test.tsx apps/core/app/routes/__storefront-dom__` exits 0.
@@ -403,7 +404,7 @@ The waves are sequential because each task edits the files the next one builds o
 6. A 404 from the loader shows «Catálogo no disponible» and a 503 the load error, both without `data-store-theme-id`.
 7. `app/locales.test.ts` passes with the new keys present in `es` and `pt`.
 8. The pull request reports the gzip sum of each route's full preload set (catalog, product, preview) before and after, measured as in section 15; the catalog route grows by about 13 KB gzip or the difference is explained.
-9. A test file or layout under `app/storefront/layouts/boutique/` importing `app/storefront/layouts/classic/home.tsx` fails `deps:check`.
+9. A layout or a test file under `app/storefront/layouts/boutique/` (the cross-theme entry has no test exemption) importing `app/storefront/layouts/classic/home.tsx` fails `deps:check`.
 **Tests:** "Registry and routes" (except the editor preview title), "Hooks", `homeData` from "Standard data", the gallery theme loop; existing suites listed in section 14.
 **Depends on:** T0.
 
@@ -416,7 +417,7 @@ The waves are sequential because each task edits the files the next one builds o
 2. A draft with theme `antojo` then `suave` repaints the preview with each theme's home layout without reload.
 3. The preview HTML contains no `<a `, no `<form`, `tabindex="-1"` on the search and cart face, and the `inert` hidden wrapper; `localStorage` stays empty after rendering the preview with cards.
 4. With the editor in Portuguese, the preview while cards load shows the Portuguese `storePreview.loading` text.
-5. No JS file in the catalog or product route's preload set contains the fixture literal «Producto de ejemplo», while the preview route's set does (checked in `build/client/assets` through the client manifest; minified identifiers make a search for `sampleCatalogCards` meaningless).
+5. No JS file in the catalog or product route's preload set contains the fixture literal «Producto de ejemplo», while the preview route's set does (checked through `build/client/assets/manifest-<hash>.js` as in section 15; minified identifiers make a search for `sampleCatalogCards` meaningless).
 6. `store-appearance-preview.spec.ts` stays green.
 7. The final commit removes only the capture test and its directory.
 **Tests:** "Preview inertness", "the editor preview mounts the home layout of the draft theme and switches when the draft theme changes", `previewHome`.
@@ -428,13 +429,13 @@ The pending manual checks of section 14 in the Apariencia editor and on a brand 
 
 ## 17. Questions decided by the review gate
 
-Pending the founder's confirmation in the final pull request.
+Pending the founder's confirmation in the final pull request. The round-1 reviewers disagreed (design: keep; performance: delete); the coordinator decided, and both reviewers of rounds 2 and 3 confirmed the answer.
 
 ```
 1. What happens to the DOM capture test after this refactor merges?
    Answer: (1) The test and its 95 captures prove this refactor and are deleted in their own final commit of T2,
    only after the T2 reviewer has verified them green and unchanged since T0 on the commit with the T2 code.
-   Decided by: the coordinator (the design and performance reviewers disagreed).
+   Decided by: the coordinator, confirmed by the design and performance reviewers in rounds 2 and 3.
    Reason: docs/testing-conventions.md discourages large snapshots; the Diamond task, which deliberately changes
    visuals, can add its own guard in its design.
    Discarded: (2) keep them as a permanent guard; every intended visual change would need a refresh of ~95 HTML files.
@@ -461,8 +462,17 @@ Decided unless objected:
 - The DOM captures render under `pt` with production escaping, cover 19 scenarios per theme, renumber `useId` tokens
   also inside the theme's style text, keep every helper inside the test file, fake only `setTimeout`/`clearTimeout`
   in the typing scenarios, and are frozen (test file and captures) by `git diff --exit-code` against the T0 commit in T1 and T2.
-- Two dependency-cruiser rules: no `app/storefront/` or `app/components/catalog-` file (seller-side
+- Three dependency-cruiser entries: no `app/storefront/` or `app/components/catalog-` file (seller-side
   `catalog-publication-card.tsx` included on purpose) imports infrastructure or a composition; only the registry imports
-  layout files, and a theme's layout imports only its own folder.
+  layout files (one entry), and a theme's layout or test imports only its own folder (one entry, without test exemption).
 - Three sequential tasks (captures, public pages, preview); no parallel wave, because each builds on the files of the previous one.
 ```
+
+## 18. Deferred items
+
+- Per-theme lazy loading of layouts: not needed for thin files; the Diamond design decides it if its layouts are heavy (section 2).
+- Splitting the registry into page-keyed records to keep product code out of the home's preload set: only if the founder rejects the accepted ~13 KB gzip (section 2).
+- A permanent DOM guard for the five public themes: the Diamond design decides it (section 17).
+- A `StorefrontPaymentMethods` module: added by the first page that shows payment methods.
+
+None of these risks loss, duplication or blocking; no Todoist task is proposed.
