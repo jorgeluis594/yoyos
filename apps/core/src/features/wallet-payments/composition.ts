@@ -14,8 +14,7 @@ import { deleteExpiredWalletPayments, type DeleteExpiredWalletPaymentsInput } fr
 import { walletPaymentWindowMs } from "@core/src/features/wallet-payments/domain/wallet-payment";
 import { peruWalletReaderProviders } from "@core/src/features/wallet-payments/infrastructure/countries/peru/wallet-reader";
 import {
-  consumeWalletPayment, deleteExpiredWalletPaymentBatch, findAvailableWalletPayment, findAvailableWalletPayments, findAvailableWalletPaymentsWithSender,
-  findCompanyCountry, findWalletPaymentState, insertWalletPayment, listCompaniesWithExpiredWalletPayments,
+  deleteExpiredWalletPaymentBatch, findCompanyCountry, findWalletPaymentState, insertWalletPayment, listCompaniesWithExpiredWalletPayments,
 } from "@core/src/features/wallet-payments/infrastructure/wallet-payment-repository";
 
 /** Only countries with a phone payment reader are listed; composition is the one place that chooses by country. */
@@ -81,9 +80,3 @@ export function deleteConfiguredExpiredWalletPayments(input: DeleteExpiredWallet
 }
 
 export const expiredWalletPaymentCutoff = (now: Date) => new Date(now.getTime() - walletPaymentWindowMs);
-
-/**
- * Read-payment capabilities for `orders` (matching, candidates, consumption). They run in the caller's tenant context and transaction;
- * `consumeWalletPayment` needs an active one. This feature never imports `orders`.
- */
-export const walletPaymentReads = { findAvailableWalletPayment, findAvailableWalletPayments, findAvailableWalletPaymentsWithSender, consumeWalletPayment } as const;

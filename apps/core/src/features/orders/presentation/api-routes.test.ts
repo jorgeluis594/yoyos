@@ -206,3 +206,32 @@ test("GET /variant-prices answers 503 when pricing cannot be read", async () => 
   vi.spyOn(orders, "findVariantPricing").mockResolvedValue({ success: false, error: { code: "INVALID_STORED_DATA", message: "x" } });
   expect(await request("/variant-prices?variantIds=00000000-0000-4000-8000-0000000000aa")).toMatchObject({ status: 503, body: { code: "SERVICE_UNAVAILABLE" } });
 });
+
+test("wallet candidates route lists the candidates as the contract and maps a missing order to 404", async () => {
+  const orderId = "00000000-0000-4000-8000-000000000010";
+  const paymentId = "00000000-0000-4000-8000-000000000011";
+  const walletId = "00000000-0000-4000-8000-000000000012";
+  const list = vi.spyOn(orders, "listWalletCandidates")
+    .mockResolvedValueOnce({ success: true, data: [{ id: walletId as never, provider: "yape", amount: { amount: 25, currency: "PEN" }, senderName: "Lucía Quispe", code: "482",
+      occurredAt: new Date("2026-12-07T10:42:00Z") }] })
+    .mockResolvedValueOnce({ success: false, error: { code: "ORDER_NOT_FOUND", message: "missing" } });
+  expect(await request(`/${orderId}/payments/${paymentId}/wallet-candidates`)).toEqual({ status: 200, body: { candidates: [{ id: walletId, provider: "yape",
+    amount: { amount: 25, currency: "PEN" }, senderName: "Lucía Quispe", code: "482", occurredAt: "2026-12-07T10:42:00.000Z" }] } });
+  expect(await request(`/${orderId}/payments/${paymentId}/wallet-candidates`)).toMatchObject({ status: 404, body: { code: "ORDER_NOT_FOUND" } });
+  expect(await request(`/${orderId}/payments/not-a-uuid/wallet-candidates`)).toMatchObject({ status: 400, body: { code: "INVALID_INPUT" } });
+  expect(list).toHaveBeenCalledTimes(2);
+});
+
+test("wallet match route validates the body and maps an unavailable read payment to 409", async () => {
+  const orderId = "00000000-0000-4000-8000-000000000010";
+  const paymentId = "00000000-0000-4000-8000-000000000011";
+  const confirm = vi.spyOn(orders, "confirmWithWalletPayment").mockResolvedValue({ success: false, error: { code: "WALLET_PAYMENT_UNAVAILABLE", message: "used" } });
+  const send = (body: unknown, contentType = "application/json") => request(`/${orderId}/payments/${paymentId}/wallet-match`, "PE", { method: "POST", headers: { "content-type": contentType },
+    body: typeof body === "string" ? body : JSON.stringify(body) });
+  expect(await send({ walletPaymentId: "x" })).toMatchObject({ status: 400, body: { code: "INVALID_INPUT" } });
+  expect(await send({ walletPaymentId: "00000000-0000-4000-8000-000000000012", extra: 1 })).toMatchObject({ status: 400 });
+  expect(await send("walletPaymentId", "text/plain")).toMatchObject({ status: 415 });
+  expect(confirm).not.toHaveBeenCalled();
+  expect(await send({ walletPaymentId: "00000000-0000-4000-8000-000000000012" })).toMatchObject({ status: 409, body: { code: "WALLET_PAYMENT_UNAVAILABLE" } });
+  expect(confirm).toHaveBeenCalledWith({ orderId, paymentId, walletPaymentId: "00000000-0000-4000-8000-000000000012" }, expect.objectContaining({ userId: "seller" }));
+});

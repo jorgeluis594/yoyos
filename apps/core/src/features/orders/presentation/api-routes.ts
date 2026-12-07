@@ -3,6 +3,7 @@ import { log, bindRequestOperation } from "@core/src/shared/infrastructure/logge
 import express, { type Request, type Response } from "express";
 import { z } from "zod";
 import { cancelOrderResponseSchema, createOrderSchema, setRatedOrderDeliverySchema, orderApiErrorSchema, orderSelectionSchema, type NewOrderCustomer, listOrderAggregatesSchema, listOrdersSchema, orderCatalogSchema, variantPricesQuerySchema, variantPricesResponseSchema, registerPaymentResponseSchema, registerPaymentSchema, rejectPaymentSchema, updateOrderShippingSchema, type OrderSelectionRequest } from "@shared/contracts/orders";
+import { confirmWithWalletPaymentSchema, walletCandidatesResponseSchema } from "@shared/contracts/wallet-payments";
 import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { orders, createConfiguredOrder } from "@core/src/features/orders/composition";
@@ -17,6 +18,7 @@ import type { Money } from "@shared/money";
 import type { RatedSetDeliveryInput } from "@core/src/features/orders/application/set-delivery";
 import type { RegisterPaymentInput } from "@core/src/features/orders/application/register-payment";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import type { WalletPaymentId } from "@core/src/features/orders/domain/payment";
 
 const maxCatalogVariantIds = 100;
 const searchSchema = z.strictObject({ search: z.string().trim().max(100).default(""), inStock: z.literal("true").optional() });
@@ -50,6 +52,7 @@ function operationError(response: Response, error: { code: string; variantId?: s
     case "INVALID_PAYMENT": return apiError(response, 422, "INVALID_PAYMENT", "Invalid payment");
     case "PAYMENT_CONFLICT": return apiError(response, 409, "PAYMENT_CONFLICT", "Payment ID conflict");
     case "PAYMENT_NOT_FOUND": return apiError(response, 404, "PAYMENT_NOT_FOUND", "Payment not found");
+    case "WALLET_PAYMENT_UNAVAILABLE": return apiError(response, 409, "WALLET_PAYMENT_UNAVAILABLE", "The read payment is used or expired");
     case "RECEIPT_NOT_FOUND": return apiError(response, 422, "RECEIPT_NOT_FOUND", "Receipt not found");
     case "INVALID_TRANSITION": return apiError(response, 409, "INVALID_TRANSITION", "Invalid order transition");
     case "DELIVERY_LOCKED": return apiError(response, 409, "DELIVERY_LOCKED", "Delivery is locked");
@@ -232,6 +235,31 @@ orderRoutes.put("/:id/delivery", async (request, response: Response<unknown, Pri
     const result = await orders.setDelivery({ orderId: parsedId.data as OrderId, delivery: selection.data, expectedPrice: parsed.data.expectedPrice }, context);
     return result.success ? response.json(toOrderAggregateJson(result.data.order, result.data.stockDue)) : operationError(response, result.error);
   } catch (cause) { return unexpected(response, cause, { operation: "set_order_delivery", orderId: parsedId.data, userId: context.userId }); }
+});
+
+orderRoutes.get("/:id/payments/:paymentId/wallet-candidates", async (request, response: Response<unknown, PrivateLocals>) => {
+  const parsedId = orderId(request.params.id);
+  const parsedPaymentId = z.uuid().safeParse(request.params.paymentId);
+  if (!parsedId.success || !parsedPaymentId.success) return apiError(response, 400, "INVALID_INPUT", "Invalid payment ID");
+  try {
+    const result = await orders.listWalletCandidates({ orderId: parsedId.data as OrderId, paymentId: parsedPaymentId.data as PaymentId }, orderContext(response));
+    return result.success ? response.json(walletCandidatesResponseSchema.parse({ candidates: result.data.map((candidate) => ({ ...candidate, occurredAt: candidate.occurredAt.toISOString() })) }))
+      : operationError(response, result.error);
+  } catch (error) { return unexpected(response, error); }
+});
+
+orderRoutes.post("/:id/payments/:paymentId/wallet-match", async (request, response: Response<unknown, PrivateLocals>) => {
+  if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
+  const parsedId = orderId(request.params.id);
+  const parsedPaymentId = z.uuid().safeParse(request.params.paymentId);
+  const parsed = confirmWithWalletPaymentSchema.safeParse(request.body);
+  if (!parsedId.success || !parsedPaymentId.success || !parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid read payment");
+  try {
+    const result = await orders.confirmWithWalletPayment({ orderId: parsedId.data as OrderId, paymentId: parsedPaymentId.data as PaymentId,
+      walletPaymentId: parsed.data.walletPaymentId as WalletPaymentId }, orderContext(response));
+    return result.success ? response.json(registerPaymentResponseSchema.parse({ order: toOrderAggregateJson(result.data.order, result.data.stockDue) }))
+      : operationError(response, result.error);
+  } catch (error) { return unexpected(response, error); }
 });
 
 orderRoutes.post("/:id/payments/:paymentId/void", async (request, response: Response<unknown, PrivateLocals>) => {
