@@ -31,8 +31,10 @@ async function storeAppearanceOf(companyId: CompanyId): Promise<CatalogStoreAppe
 
 export const catalogBrowse = {
   /** The store comes from the resolved storefront, so the request does not read it again. */
-  browse: (input: BrowseCatalogInput, storefront: PublishedStorefront) => withTenantIsolation(storefront.companyId, () =>
-    browseCatalog(input, { companyId: storefront.companyId }, { readStore: async () => ok(storefront.store), listCatalogProducts: products.listForCatalog, listCatalogCategories: products.listCatalogCategories })),
+  /** `wantsHomeSections` is the caller's answer to «does this page show sections?»; every other caller keeps the default and reads none. */
+  browse: (input: BrowseCatalogInput, storefront: PublishedStorefront, wantsHomeSections: () => Promise<boolean> = () => Promise.resolve(false)) => withTenantIsolation(storefront.companyId, () =>
+    browseCatalog(input, { companyId: storefront.companyId }, { readStore: async () => ok(storefront.store), listCatalogProducts: products.listForCatalog,
+      listCatalogCategories: products.listCatalogCategories, listNewestPerCategory: products.listNewestPerCategory, wantsHomeSections })),
   getProduct: (productId: ProductId | null, storefront: PublishedStorefront) => withTenantIsolation(storefront.companyId, () =>
     getCatalogProduct(productId, { companyId: storefront.companyId }, { readStore: async () => ok(storefront.store), findCatalogProduct: products.findForCatalog })),
   previewCards: (access: CatalogAccess) => withTenantIsolation(access.companyId, () =>

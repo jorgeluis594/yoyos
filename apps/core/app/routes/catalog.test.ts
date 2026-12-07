@@ -27,7 +27,7 @@ const args = (params: Record<string, string>, search = "", state: StorefrontStat
 };
 afterEach(() => vi.restoreAllMocks());
 /** The page the browse use case answers, with no categories unless the test gives them. */
-const page = (extra: object = {}) => ({ kind: "page" as const, storeName: "Moda Lucía", items: [] as never, hasMore: false, categories: [], total: 0, active: null, ...extra });
+const page = (extra: object = {}) => ({ kind: "page" as const, storeName: "Moda Lucía", items: [] as never, hasMore: false, categories: [], total: 0, active: null, sections: null, ...extra });
 const noche = { logoUrl: null, theme: "noche" } as const;
 beforeEach(() => {
   vi.mocked(bindRequestOperation).mockClear();

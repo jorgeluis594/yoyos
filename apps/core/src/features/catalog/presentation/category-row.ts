@@ -1,3 +1,4 @@
+import { byCountThenName } from "@core/src/features/catalog/domain/category-order";
 import type { CategoryId } from "@core/src/features/products/domain/category";
 
 export type CatalogCategoryEntry = Readonly<{ id: CategoryId; name: string; count: number }>;
@@ -11,9 +12,6 @@ export type CatalogCategoryRow = Readonly<{
 const rowLimit = 7;
 const visibleWhenOverflowing = 5;
 const labelLength = 20;
-
-const byCountThenName = (a: CatalogCategoryEntry, b: CatalogCategoryEntry) =>
-  b.count - a.count || a.name.localeCompare(b.name, "es", { sensitivity: "base" });
 
 /** The label shows at most 20 characters; the chip keeps the full name for its accessible name. */
 function chipOf(entry: CatalogCategoryEntry): CatalogCategoryChip {
