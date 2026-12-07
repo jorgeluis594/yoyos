@@ -4,16 +4,31 @@ import { systemPrisma } from "@core/src/shared/infrastructure/persistance";
 import { startFakeFactpro, type FakeFactpro } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/fake-factpro-server";
 
 let server: ChildProcess;
+let worker: ChildProcess | undefined;
 let factpro: FakeFactpro | undefined;
 const port = process.env.CORE_E2E_PORT ?? "4173";
+// Test-only key of the sealed sender names of read payments, shared by the server and the matching worker; it protects no real data.
+const senderKey = process.env.WALLET_PAYMENT_SENDER_KEY ?? "test-only-wallet-payment-sender-key";
+
+/** The matching consumers of reports and read payments, in their own process as in production. Resolves once they are subscribed. */
+async function startMatchingWorker() {
+  const child = spawn("node", ["--import", "tsx", "tests/e2e/matching-worker.ts"], { env: { ...process.env, WALLET_PAYMENT_SENDER_KEY: senderKey }, stdio: ["ignore", "pipe", "inherit"] });
+  worker = child;
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Matching worker did not start within 60 seconds")), 60000);
+    child.stdout?.on("data", (chunk) => { appendFileSync("test-results/worker.jsonl", chunk); if (String(chunk).includes("Matching worker ready")) { clearTimeout(timer); resolve(); } });
+    child.once("exit", (code) => { clearTimeout(timer); reject(new Error(`Matching worker exited with code ${code}`)); });
+  });
+}
 
 export async function setup() {
   mkdirSync("test-results", { recursive: true });
   writeFileSync("test-results/server.jsonl", "");
+  writeFileSync("test-results/worker.jsonl", "");
   // The fake Factpro the invoicing journey issues against: E2E makes no outbound call. It accepts any token and registers every document.
   factpro = await startFakeFactpro();
   server = spawn("node", ["--import", "tsx", "tests/e2e/server.ts"], { env: {
-    ...process.env, PORT: port, FACTPRO_API_URL: factpro.url,
+    ...process.env, PORT: port, FACTPRO_API_URL: factpro.url, WALLET_PAYMENT_SENDER_KEY: senderKey,
     R2_ENDPOINT: process.env.R2_ENDPOINT ?? `http://127.0.0.1:${Number(port) + 1000}`, // message-to-order.spec.ts serves a fake S3 here
     R2_BUCKET: process.env.R2_BUCKET ?? "test-images",
     R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID ?? "test",
@@ -25,7 +40,11 @@ export async function setup() {
     if (server.exitCode !== null) { await factpro.close(); throw new Error(`Core server exited with code ${server.exitCode}`); }
     try {
       const response = await fetch(`http://127.0.0.1:${port}/login`);
-      if (response.ok) return;
+      if (response.ok) {
+        try { await startMatchingWorker(); }
+        catch (cause) { worker?.kill(); server.kill(); await factpro.close(); throw cause; }
+        return;
+      }
     } catch { /* server is still starting */ }
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
@@ -36,7 +55,9 @@ export async function setup() {
 
 export async function teardown() {
   await factpro?.close();
+  worker?.kill();
   server?.kill();
+  if (worker && worker.exitCode === null) await new Promise<void>((resolve) => worker!.once("exit", () => resolve()));
   if (server && server.exitCode === null) await new Promise<void>((resolve) => server.once("exit", () => resolve()));
   await systemPrisma.$disconnect();
 }
