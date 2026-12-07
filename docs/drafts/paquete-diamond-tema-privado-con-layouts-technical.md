@@ -32,7 +32,7 @@ editor ──► storeAppearance.get ──► { appearance, privateTheme } ─�
 | Rendered theme | `StorefrontThemeId = StoreThemeId \| PrivateStoreThemeId`; `storefrontThemes` merges both registries. Every buyer-side lookup (`StoreTheme`, `storeThemeCss`, the layout registry, the preview label) goes through `storefrontThemes`; `storeThemes` stays the public list mobile and the seller API use. |
 | Override rule | A stored id in the private registry wins over the saved public theme in catalog, checkout and editor preview. A null or unregistered id renders the saved public theme with today's fallbacks; an unregistered id logs `invalid_stored_store_appearance` at `error` with `errorCode: "UNKNOWN_PRIVATE_THEME"` on each read, the same event and level as the unknown public theme (`store-appearance-repository.ts`, invalid stored data is `error` in `docs/logging.md`). |
 | Public appearance projection | `publicStoreAppearanceSchema.theme` becomes `z.enum(storefrontThemeIds)`. It is the loader and preview wire, so the preview iframe's `storePreviewMessageSchema` (a `strictObject` built on it) accepts `rosa` without its own change. |
-| Seller API | `PUT /api/store-appearance` and the web save keep `parseStoreAppearance` with `z.enum(storeThemeIds)`: `rosa` is rejected as `INVALID_STORE_APPEARANCE` (422). The seller save writes `logoImageId` and `theme` only and never touches `customThemeId`. |
+| Seller API | `PUT /api/store-appearance` and the web save keep `parseStoreAppearance` with `z.enum(storeThemeIds)`: `rosa` is rejected as `INVALID_STORE_APPEARANCE` (400, the existing status for an invalid appearance; amended during T1 review). The seller save writes `logoImageId` and `theme` only and never touches `customThemeId`. |
 | Home content storage | New table `CompanyStorefrontContent`, 1:1 with `Company`, same RLS pattern as `CompanyCheckoutAppearance` (founder decision). Columns `announcementText`, `heroImageId` (composite FK to `Image` like the logo), `heroAlt`, `homeSections` (`NOT NULL DEFAULT false`), `chatPhone` (see «Questions decided by the review gate»). Owned by the `catalog` feature. |
 | Who renders content | The layout registry entry declares `modules: { homeContent: boolean; paymentMethods: boolean }`; `true` only for `rosa`. Loaders pass content and payment method names to the page data only when the rendered theme's entry declares them, so a public theme's page data and HTML stay identical. |
 | Content read | Always started in parallel with the appearance in both catalog loaders and in the brand-host «No encontramos esta página» path (founder decision: parallel read). One statement reads the row joined to the hero's `Image` row; the hero URL is computed locally from its storage key (`publicImageUrl`, no second query, no network). The composition answers `loaded`, `none` or `failed`; `failed` is logged once and the page renders without announcement, hero, sections or chat. Its result is dropped when the layout does not render content. |
@@ -413,7 +413,7 @@ ORDER BY s.ord, p."createdAt" DESC, p.id ASC
 
 ## 8. Contracts between applications
 
-No shared contract changes. `shared/contracts/store-appearance.ts` keeps `theme: z.enum(storeThemeIds)`; mobile reads and saves its public theme as today, and the API answers `rosa` with `422 INVALID_STORE_APPEARANCE`. Web-only schemas that change:
+No shared contract changes. `shared/contracts/store-appearance.ts` keeps `theme: z.enum(storeThemeIds)`; mobile reads and saves its public theme as today, and the API answers `rosa` with `400 INVALID_STORE_APPEARANCE`. Web-only schemas that change:
 
 | Schema | File | Change |
 | --- | --- | --- |
@@ -690,7 +690,7 @@ Never logged: the announcement text, the hero description, the chat number, pref
 - `test("reads the payment method names under the company context")`
 
 `store-appearance/presentation/api-routes.integration.test.ts`
-- `test("answers 422 when a seller sends rosa as the theme and leaves the private theme unchanged")`
+- `test("answers 400 when a seller sends rosa as the theme and leaves the private theme unchanged")`
 - `test("returns the saved public theme to mobile for a store with a private theme")`
 
 ### Web E2E (happy path)
@@ -807,7 +807,7 @@ File owners per wave:
 **Out of scope:** content, sections, rosa structure (the `rosa` layouts are still Suave's copies), final palette.
 **Acceptance criteria:**
 1. Store A assigned `rosa`: its catalog home, product page and checkout render with `data-store-theme-id="rosa"` (Outfit, gradient); its web editor shows «Diseño a medida» with the notice, no «Tema» title, and both preview views labelled «Diseño a medida · …».
-2. Store B sends `rosa` through `PUT /api/store-appearance`: 422, nothing changes; mobile reads B's appearance as before.
+2. Store B sends `rosa` through `PUT /api/store-appearance`: 400, nothing changes; mobile reads B's appearance as before.
 3. A's seller saves «Boutique» from the API: success, buyers still see `rosa`; the script with `--theme ""` makes A render Boutique.
 4. Running the script twice with `rosa` logs `assigned` then `unchanged`; an unknown id or company stops with its reason and writes nothing.
 5. A row with `customThemeId = 'gone'` renders the saved public theme and logs `invalid_stored_store_appearance` at `error` with `UNKNOWN_PRIVATE_THEME`.
