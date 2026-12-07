@@ -4,8 +4,9 @@ import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 import { imageRepository } from "@core/src/shared/images/infrastructure/image-repository";
-import { readImageBytes } from "@core/src/shared/images";
+import { readImageBytes, resolvePublicImages } from "@core/src/shared/images";
 import { readQrCodes } from "@core/src/shared/images/infrastructure/qr-code-reader";
+import { buyerPaymentMethods } from "@core/src/features/companies/domain/payment-settings";
 import { checkPaymentQr, getOfferedPaymentSettings, getPaymentConfiguration, savePaymentSettings, type QrCheckContext } from "@core/src/features/companies/application/payment-settings";
 import type { CompanyId, ImageId, QrCheckFailure } from "@core/src/features/companies/domain/payment-settings";
 import { loadPaymentSettings, persistPaymentSettings } from "@core/src/features/companies/infrastructure/payment-settings-repository";
@@ -61,6 +62,20 @@ const dependencies = { load: loadPaymentSettings, save: persistPaymentSettings, 
 export const companyPaymentSettings = {
   /** Offered methods only: the shape buyers and the checkout preview may see. */
   get: (companyId: string) => getOfferedPaymentSettings(companyId as CompanyId, dependencies),
+  /**
+   * What the checkout offers a buyer, with image URLs: the single owner of the rule «the buyer sees exactly what the checkout offers».
+   * A failed read or image lookup is a failure result; the settings repository logs its own, and the image failure is logged here.
+   */
+  offeredToBuyers: async (companyId: string) => {
+    const offered = await getOfferedPaymentSettings(companyId as CompanyId, dependencies);
+    if (!offered.success) return offered;
+    const resolved = await resolvePublicImages(offered.data.flatMap((setting) => setting.imageId ? [setting.imageId] : []));
+    if (!resolved.success) {
+      log.error({ event: "unable_to_read_catalog", companyId, operation: "read_payment_methods", errorCode: resolved.error.code }, "unable_to_read_catalog");
+      return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Payment images unavailable" });
+    }
+    return ok(buyerPaymentMethods(offered.data, new Map(resolved.data.images.map((image) => [image.id, image.url]))));
+  },
   getConfiguration: (companyId: string) => getPaymentConfiguration(companyId as CompanyId, dependencies),
   checkQr: (companyId: string, imageId: string) => checkPaymentQr(companyId as CompanyId, { imageId: imageId as ImageId }, dependencies),
   save: async (companyId: string, userId: string, value: unknown) => {

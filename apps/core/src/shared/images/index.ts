@@ -1,4 +1,4 @@
-import { getImage, getImages, readImageBytes as readBytes } from "@core/src/shared/images/application/images";
+import { getImage, getImages, readImageBytes as readBytes, uploadImage, validateImage, type DownloadedImage } from "@core/src/shared/images/application/images";
 import { imageRepository } from "@core/src/shared/images/infrastructure/image-repository";
 import { createR2ImageStorage } from "@core/src/shared/images/infrastructure/r2-image-storage";
 
@@ -12,6 +12,22 @@ export async function findAvailablePublicImage(id: string) {
 export const resolvePublicImage = (id: string) => getImage(id, storage, imageRepository);
 
 export const resolvePublicImages = (ids: readonly string[]) => getImages(ids, storage, imageRepository);
+
+/** The public URL of a stored object computed from its storage key: no query and no network; null when storage is not configured. */
+export async function publicImageUrl(storageKey: string): Promise<string | null> {
+  const url = await storage.getUrl(storageKey);
+  return url.success ? url.data : null;
+}
+
+export type StoredCompanyImage = Readonly<{ id: string; contentType: string; width: number; height: number }>;
+
+/** Validates and stores an image of the company in the current tenant context; the caller logs what it needs from the answer. */
+export async function storeCompanyImage(file: DownloadedImage) {
+  const checked = await validateImage(file);
+  if (!checked.success) return checked;
+  const uploaded = await uploadImage({ bytes: file.bytes, filename: file.filename, contentType: checked.data.contentType }, storage, imageRepository);
+  return uploaded.success ? { success: true as const, data: { id: uploaded.data.id, ...checked.data } satisfies StoredCompanyImage } : uploaded;
+}
 
 export const readImageBytes = (imageId: string, options?: Readonly<{ signal: AbortSignal }>) => readBytes(imageId, storage, imageRepository, options);
 
