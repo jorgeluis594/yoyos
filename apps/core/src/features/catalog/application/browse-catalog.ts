@@ -66,6 +66,8 @@ export async function browseCatalog(input: BrowseCatalogInput, access: CatalogAc
   const plan = bare ? planHomeSections(counted.data.categories) : null;
   // Page 1 starts at once: a slow answer to «are sections wanted?» never delays the grid.
   const pageRead = pageStarted();
+  // Observed now, so a page read that rejects while the answer is awaited is not an unhandled rejection; it is still awaited below.
+  pageRead.catch(() => undefined);
   const wanted = plan !== null && await wantsSections(deps);
   const [page, newest] = plan !== null && wanted
     ? await Promise.all([pageRead, deps.listNewestPerCategory({ currency: store.data.currency, categoryIds: plan.map(({ id }) => id), perCategory: homeSectionLimits.perCategory })])

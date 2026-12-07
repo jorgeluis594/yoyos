@@ -45,11 +45,10 @@ if (!command.success) {
     console.error(saved.error.message);
     process.exitCode = 1;
   } else {
-    const read = await storefrontContent.read(companyId);
-    const content = read.kind === "loaded" ? read.content : null;
+    const { content } = saved.data;
     log.info({ event: "storefront_content_saved", companyId, change: saved.data.change, changedFields: saved.data.changedFields,
-      hasAnnouncement: content?.announcement != null, hasHero: content?.hero != null, homeSections: content?.homeSections ?? false,
-      hasChatPhone: content?.chatPhone != null }, "storefront_content_saved");
+      hasAnnouncement: content.announcement !== null, hasHero: content.hero !== null, homeSections: content.homeSections,
+      hasChatPhone: content.chatPhone !== null }, "storefront_content_saved");
   }
 }
 await prisma.$disconnect();

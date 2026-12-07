@@ -18,8 +18,8 @@ export type StorefrontContentRead =
   | Readonly<{ kind: "none" }>
   | Readonly<{ kind: "failed" }>;
 
-const failedRead = (errorCode: "INVALID_STORED_DATA" | "PERSISTENCE_UNAVAILABLE", cause?: unknown): StorefrontContentRead => {
-  log.error({ event: "unable_to_read_catalog", operation: "read_storefront_content", errorCode, ...cause === undefined ? {} : { err: cause } }, "unable_to_read_catalog");
+const failedRead = (companyId: CompanyId, errorCode: "INVALID_STORED_DATA" | "PERSISTENCE_UNAVAILABLE", cause?: unknown): StorefrontContentRead => {
+  log.error({ event: "unable_to_read_catalog", companyId, operation: "read_storefront_content", errorCode, ...cause === undefined ? {} : { err: cause } }, "unable_to_read_catalog");
   return { kind: "failed" };
 };
 
@@ -29,7 +29,7 @@ async function readContent(companyId: CompanyId): Promise<StorefrontContentRead>
   if (read.data === null) return { kind: "none" };
   const { homeSections, ...visible } = read.data;
   const parsed = publicStorefrontContentSchema.safeParse(visible);
-  return parsed.success ? { kind: "loaded", content: { ...parsed.data, homeSections } } : failedRead("INVALID_STORED_DATA");
+  return parsed.success ? { kind: "loaded", content: { ...parsed.data, homeSections } } : failedRead(companyId, "INVALID_STORED_DATA");
 }
 
 async function readPaymentMethodNames(companyId: CompanyId): Promise<readonly PaymentMethodName[] | null> {
@@ -45,7 +45,7 @@ export const storefrontContent = {
     try {
       return await withTenantIsolation(companyId, () => readContent(companyId));
     } catch (cause) {
-      return failedRead("PERSISTENCE_UNAVAILABLE", cause);
+      return failedRead(companyId, "PERSISTENCE_UNAVAILABLE", cause);
     }
   },
   /** Operations only: the script runs it with a company the operator names. */

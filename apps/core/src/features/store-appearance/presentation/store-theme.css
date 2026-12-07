@@ -2,7 +2,7 @@
  * Maps the variables written by `storeThemeCss` onto the checkout parts. Rules are unlayered so they win over utilities, and every
  * selector sits under [data-store-theme] so nothing leaks outside a themed checkout. The hooks are the shadcn `data-slot` attributes and
  * the closed list of `data-store-part` attributes (see docs/checkout.md for the themes). This file never sets content,
- * order or visibility.
+ * order or visibility, with one exception: the floating chat button steps aside while a dialog is open (see below).
  */
 
 /* Shadcn parts */
@@ -550,6 +550,11 @@
   background-color: var(--card);
   color: var(--foreground);
   font-family: var(--store-font-button);
+}
+
+[data-store-theme] [data-store-part="chat-order"]:hover {
+  background-color: var(--muted);
+  color: var(--foreground);
 }
 
 [data-store-theme] [data-store-part="unit-price-caption"],

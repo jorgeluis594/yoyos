@@ -41,19 +41,19 @@ describe("setStorefrontContent", () => {
   test("creates the row and reports the changed fields", async () => {
     const { deps, save } = writes();
     const result = await setStorefrontContent({ announcement: "Envíos" as AnnouncementText, hero: { imageId: image, alt: "Vestidos" as HeroAlt } }, { companyId }, deps);
-    expect(result).toEqual(ok({ change: "created", changedFields: ["announcement", "hero"] }));
+    expect(result).toMatchObject(ok({ change: "created", changedFields: ["announcement", "hero"] }));
     expect(save).toHaveBeenCalledOnce();
   });
 
   test("reports unchanged and writes nothing when the values repeat", async () => {
     const { deps, save } = writes({ findForUpdate: async () => ok(stored) });
-    expect(await setStorefrontContent({ announcement: stored.announcement, homeSections: true }, { companyId }, deps)).toEqual(ok({ change: "unchanged", changedFields: [] }));
+    expect(await setStorefrontContent({ announcement: stored.announcement, homeSections: true }, { companyId }, deps)).toMatchObject(ok({ change: "unchanged", changedFields: [] }));
     expect(save).not.toHaveBeenCalled();
   });
 
   test("updates only what changed", async () => {
     const { deps, save } = writes({ findForUpdate: async () => ok(stored) });
-    expect(await setStorefrontContent({ homeSections: false }, { companyId }, deps)).toEqual(ok({ change: "updated", changedFields: ["homeSections"] }));
+    expect(await setStorefrontContent({ homeSections: false }, { companyId }, deps)).toMatchObject(ok({ change: "updated", changedFields: ["homeSections"] }));
     expect(save).toHaveBeenCalledWith(companyId, { ...stored, homeSections: false });
   });
 
