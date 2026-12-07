@@ -1,12 +1,12 @@
 # Private store theme with home content and WhatsApp (Diamond package): technical design
 
-**Status:** draft with open questions. Based on `docs/drafts/paquete-diamond-tema-privado-con-layouts.md` (closed product definition, commit 7b924cf1). Base: branch `jorgeluis594/paquete-diamond-tema-privado-con-layouts` at 7b924cf1, which contains the storefront layout registry of PR #491 ([Public catalog · Storefront layouts](../public-catalog.md#storefront-layouts)). Todoist task 6j7hXQpC7CcGMX7V.
+**Status:** draft with open questions (the palette only); architecture gate round 1 applied. Based on `docs/drafts/paquete-diamond-tema-privado-con-layouts.md` (closed product definition, commit 7b924cf1). Base: branch `jorgeluis594/paquete-diamond-tema-privado-con-layouts` at 7b924cf1, which contains the storefront layout registry of PR #491 ([Public catalog · Storefront layouts](../public-catalog.md#storefront-layouts)). Todoist task 6j7hXQpC7CcGMX7V.
 
 "Diamond" names the package in documents and tasks only. Code, data, logs and public HTML use the neutral private theme id `rosa`.
 
 ## 1. Technical goal
 
-A company can carry a private theme id next to its saved public theme. When the id exists in the private registry of `apps/core`, the store appearance read resolves it as the rendered theme, so the catalog, the checkout and the editor preview paint its tokens and the catalog routes mount its own home and product layouts from the same layout registry. Operations assign the id and load the home content (announcement, hero image, sections switch, chat number) with two scripts under the company's tenant context. The catalog loaders read the home content in parallel with the appearance, and the home loader reads the sections (the 8 newest offered products plus the 4 newest per qualifying category) with one new LATERAL query only when the rendered layout renders content, the switch is on and the address is the bare `/`. Any read failure renders the store without the failed piece.
+A company can carry a private theme id next to its saved public theme. When the id exists in the private registry of `apps/core`, the store appearance read resolves it as the rendered theme, so the catalog, the checkout and the editor preview paint its tokens and the catalog routes mount its own home and product layouts from the same layout registry. Operations assign the id and load the home content (announcement, hero image, sections switch, chat number) with two scripts under the company's tenant context. The catalog loaders read the home content in parallel with the appearance. On the bare `/`, the browse reads the sections (the 4 newest offered products per qualifying category, with one new LATERAL query) in parallel with page 1 once the category counts return, but only when the rendered layout renders content and the switch is on; «Nuevo ingreso» is the first 8 cards of page 1. Any read failure, and a hero image that fails to load in the browser, renders the store without the failed piece.
 
 ```text
 ops scripts ──► CompanyCheckoutAppearance.customThemeId          (assign-store-design.ts)
@@ -14,10 +14,10 @@ ops scripts ──► CompanyCheckoutAppearance.customThemeId          (assign-s
 
 brand host request
   loader ─┬─ storeAppearance.getPublic ──► theme = private id if registered, else public theme
-          ├─ storefrontContent.read     ──► announcement, hero URL, sections switch, chat number | null
-          ├─ catalogBrowse.browse       ──► categories with counts + page (unchanged)
-          └─ (home, bare "/", layout renders content, switch on)
-               catalogBrowse.homeSections(categories) ──► LATERAL «N newest per category»
+          ├─ storefrontContent.read     ──► loaded (announcement, hero URL via join, switch, chat) | none | failed
+          └─ catalogBrowse.browse       ──► counts ──┬─ page 1 (unchanged)
+                                                       └─ sections, only if wantsSections() (appearance + content) and ≥2 categories qualify
+                                                          ──► LATERAL «N newest per category»
   route ──► storefrontLayouts[theme].home|product  (rosa: announcement, hero, sections, chat, payment line)
 checkout loader ──► storeAppearance.getPublic (same resolution; never reads the content)
 editor ──► storeAppearance.get ──► { appearance, privateTheme } ──► «Diseño a medida» notice + rosa preview
@@ -30,23 +30,27 @@ editor ──► storeAppearance.get ──► { appearance, privateTheme } ─�
 | Private theme storage | `CompanyCheckoutAppearance.customThemeId TEXT NULL` (founder decision). `storeThemeIds`, the `CheckoutTheme` enum, `shared/contracts/store-appearance.ts` and mobile do not change. |
 | Private registry | `apps/core/src/features/store-appearance/domain/private-store-themes.ts` lists the private ids (`["rosa"]`) and maps each to a `StoreThemeDefinition`. Tokens of `rosa` are split: `private-themes/rosa.ts` (fonts, styles, logo, thumbnail) and `private-themes/rosa-palette.ts` (colors and gradient stops only). Reason: the approved palette lands as a change of one file. |
 | Rendered theme | `StorefrontThemeId = StoreThemeId \| PrivateStoreThemeId`; `storefrontThemes` merges both registries. Every buyer-side lookup (`StoreTheme`, `storeThemeCss`, the layout registry, the preview label) goes through `storefrontThemes`; `storeThemes` stays the public list mobile and the seller API use. |
-| Override rule | A stored id in the private registry wins over the saved public theme in catalog, checkout and editor preview. A null or unregistered id renders the saved public theme with today's fallbacks; an unregistered id logs `invalid_stored_store_appearance` (warn, `UNKNOWN_PRIVATE_THEME`) on each read, like the unknown public theme. |
+| Override rule | A stored id in the private registry wins over the saved public theme in catalog, checkout and editor preview. A null or unregistered id renders the saved public theme with today's fallbacks; an unregistered id logs `invalid_stored_store_appearance` at `error` with `errorCode: "UNKNOWN_PRIVATE_THEME"` on each read, the same event and level as the unknown public theme (`store-appearance-repository.ts`, invalid stored data is `error` in `docs/logging.md`). |
 | Public appearance projection | `publicStoreAppearanceSchema.theme` becomes `z.enum(storefrontThemeIds)`. It is the loader and preview wire, so the preview iframe's `storePreviewMessageSchema` (a `strictObject` built on it) accepts `rosa` without its own change. |
 | Seller API | `PUT /api/store-appearance` and the web save keep `parseStoreAppearance` with `z.enum(storeThemeIds)`: `rosa` is rejected as `INVALID_STORE_APPEARANCE` (422). The seller save writes `logoImageId` and `theme` only and never touches `customThemeId`. |
-| Home content storage | New table `CompanyStorefrontContent`, 1:1 with `Company`, same RLS pattern as `CompanyCheckoutAppearance` (founder decision). Columns `announcementText`, `heroImageId` (composite FK to `Image` like the logo), `heroAlt`, `homeSections`, `chatPhone`. Owned by the `catalog` feature. |
+| Home content storage | New table `CompanyStorefrontContent`, 1:1 with `Company`, same RLS pattern as `CompanyCheckoutAppearance` (founder decision). Columns `announcementText`, `heroImageId` (composite FK to `Image` like the logo), `heroAlt`, `homeSections` (`NOT NULL DEFAULT false`), `chatPhone` (see «Questions decided by the review gate»). Owned by the `catalog` feature. |
 | Who renders content | The layout registry entry declares `modules: { homeContent: boolean; paymentMethods: boolean }`; `true` only for `rosa`. Loaders pass content and payment method names to the page data only when the rendered theme's entry declares them, so a public theme's page data and HTML stay identical. |
-| Content read | Always started in parallel with the appearance in both catalog loaders and in the brand-host «No encontramos esta página» path (founder decision: parallel read). Its result is dropped when the layout does not render content. A failure gives `null`, is logged once, and the page renders without announcement, hero, sections or chat. |
-| Sections query | New repository method `listNewestPerCategory({ currency, categoryIds, perCategory })`: `unnest(categoryIds) WITH ORDINALITY` + `CROSS JOIN LATERAL` over the same «offered» predicate as `list` and `listCategories`, extracted into one SQL fragment in `catalog-products-repository.ts`. Which categories qualify comes from the counts `listCategories` already returns (pure `planHomeSections`); «Nuevo ingreso» is the first 8 cards of the page-1 listing the loader already reads. No new index unless the opt-in plan test exceeds its budget. |
-| Sections fallback | Fewer than 2 categories with 4 or more offered products, a section that comes back with fewer than 4 cards (a product hidden between statements), or a failed query: the home renders the grid. |
+| Content read | Always started in parallel with the appearance in both catalog loaders and in the brand-host «No encontramos esta página» path (founder decision: parallel read). One statement reads the row joined to the hero's `Image` row; the hero URL is computed locally from its storage key (`publicImageUrl`, no second query, no network). The composition answers `loaded`, `none` or `failed`; `failed` is logged once and the page renders without announcement, hero, sections or chat. Its result is dropped when the layout does not render content. |
+| Sections query | New repository method `listNewestPerCategory({ currency, categoryIds, perCategory })`: `unnest(categoryIds) WITH ORDINALITY` + `CROSS JOIN LATERAL` over the same «offered» predicate as `list` and `listCategories`, extracted into one SQL fragment in `catalog-products-repository.ts`. Which categories qualify comes from the counts `listCategories` already returns (pure `planHomeSections`); «Nuevo ingreso» is the first 8 cards of the page-1 listing. No new index unless the opt-in plan test exceeds its budget; if it does, the index is `Product (companyId, createdAt DESC, id)`. |
+| Sections timing | `browseCatalog` takes an injected `wantsHomeSections: () => Promise<boolean>` that the home loader builds from the appearance and content promises (true on the bare `/` when the layout renders content and the switch is on). After the counts, the use case runs the page read and, when it wants sections and the plan has ≥2 categories, the sections read in parallel, so the sections add no sequential stage before the HTML. Each read resolves its own card images with one `findMany`, in parallel; merging them into one lookup is not designed because it would need the image step outside `listCatalogProducts` for a gain of one overlapped query. |
+| Sections fallback | Fewer than 2 categories with 4 or more offered products, a section that comes back with fewer than 4 cards (a product hidden between statements), or a failed query: the home renders the grid. When the sections render, the loader trims `catalog.items` to the 8 «Nuevo ingreso» cards before serializing, since the grid is not shown. |
 | `vista=todos` | `parseCatalogQuery` reads `vista=todos` as `all: true`; any other `vista` value is ignored. `catalogAddress` writes it (`/?vista=todos&page=2`); page links keep it; search and category links drop it. Public layouts render it as today's unfiltered grid. |
-| Payment methods line | Read only when the layout declares `paymentMethods`, after the appearance resolves and in parallel with the product read: `companyPaymentSettings.get` (offered methods) plus the wallet QR URL check of the checkout. Pure `paymentMethodNames` keeps the first wallet and the first transfer, wallet first, names only. Failure: no line. |
+| Payment methods line | Read only for a found product and only when the layout declares `paymentMethods`, after the appearance resolves and in parallel with the product read, inside `withTenantIsolation(companyId)` (the payment settings table forces RLS). The «wallet only when its QR URL resolves» rule moves into one companies capability, `companyPaymentSettings.offeredToBuyers(companyId)` (offered settings with resolved image URLs, wallets without a URL dropped), whose pure part is `buyerPaymentMethods` in `companies/domain/payment-settings.ts`. The catalog uses it; pure `paymentMethodNames` keeps the first wallet and the first transfer, names only. Failure: no line. |
 | Chat link | `https://wa.me/<chatPhone>?text=<message>` built by the pure `chatLink` in `app/storefront/chat-link.ts`, the only place that names the provider. Messages come from catalog i18n templates; the product link is `storeUrl` + `productos/<id>` with `storeUrl` from `storeUrl(subdomain)` in the loader. |
 | Floating chat button visibility | Hidden by CSS while any open dialog exists (`body:has([role=dialog][data-state=open])`): the cart sheet, the «Ver todas» panel and the lightbox are dialogs. No open-state wiring between blocks. |
 | Hero | `<img loading="eager" fetchPriority="high" width="1600" height="1200">` in a 4:3 box, `max-width: 640px` from `md`, `object-contain`; never cropped, space reserved before load. Shown only on the bare `/` (sections or grid), never on search, category, page or `vista`. |
-| Operations scripts | `scripts/assign-store-design.ts` and `scripts/storefront-content.ts` (subcommands `upload-image` and `set`), run by hand inside the core container with `pnpm exec tsx`, each inside `withTenantIsolation(companyId)` and one short transaction. No `package.json` entries. Re-running with the same values writes nothing and logs `unchanged`. |
+| Hero load failure | `CatalogHero` keeps a `failed` state: the image's `error` event sets it, and on mount it also checks `img.complete && img.naturalWidth === 0`, because an image that failed during server-rendered loading fires its `error` before hydration attaches the handler. When `failed`, the block renders nothing, so the reserved box disappears (product rule «no hero and no gap»). The page shifts once, which is accepted on a failure. No retry. |
+| Operations scripts | `scripts/assign-store-design.ts` and `scripts/storefront-content.ts` (subcommands `upload-image` and `set`), run by hand inside the core container with `pnpm exec tsx`, each inside `withTenantIsolation(companyId)` and one short transaction. No `package.json` entries. Re-running with the same values writes nothing and logs `unchanged`. `upload-image` logs the file's bytes, type, width and height, and warns (`storefront_hero_over_budget`) above 150 KB or 1600 px wide; it never refuses the upload. |
 | Texts | Every new catalog and editor text lives in `app/storefront/storefront-texts.ts` (`es` and `pt`), merged into `app/locales.ts` once, following the `invoicing-texts.ts` pattern. Catalog texts go through `useCatalogText` (pinned `es`); editor texts through the request-language `t`. |
 | Palette | `rosa-palette.ts` starts with option A of the product draft as a placeholder and is replaced by the approved option (A or B) in the last task (T6), which changes only color values. Every test is written against tokens and contrast floors, never against literal HEX values, so both options pass the same suite. |
-| Registry weight | `rosa` layouts and the new blocks ship to every buyer through the registry (accepted in PR #491 for thin layouts). The implementer measures the gzip growth of the catalog and product routes' preload sets and reports it in the PR; per-theme lazy loading is not designed now. |
+| Registry weight | `rosa` layouts and the new blocks ship to every buyer through the registry (accepted in PR #491 for thin layouts). Budget: gzip growth of the catalog route's and the product route's preload sets of at most 10 KB each (initial value, adjustable). T4 measures it; above the budget, the `rosa` registry entry is moved behind a lazy import in the same task and the PR reports both measurements. |
+| Private designs in public bundles | Because the registry ships every private definition and layout to every store, a buyer can learn from the JavaScript that `rosa` exists and how it looks, but not which store uses it. The product says a buyer cannot «learn which private designs exist … beyond the one she is on» and also that the design «is not secret … it is exclusive». This design keeps the exclusivity (only the script assigns) and accepts the visibility; it is listed for the founder to confirm (§17). The alternative is per-theme lazy loading with the private entries served only to their store. |
+| Connection pool | A home request now holds up to 3 pool connections at once (appearance, content, browse) and a Diamond product page up to 4 (appearance, content, product snapshot, payment names). The web server's pool is the driver default of 10 (`DATABASE_POOL_MAX` unset, `src/shared/infrastructure/persistance.ts`). T5 checks the production `max_connections` and the web pool against this and records in the PR either that the default is enough or the new `DATABASE_POOL_MAX`. |
 | Mobile | No change. The mobile theme list keeps saving the public theme; operations tell the client (product decision). |
 | No production data | No transition: existing rows get `customThemeId = NULL`; the new table starts empty (repository memory: no businesses operating). |
 
@@ -69,7 +73,10 @@ editor ──► storeAppearance.get ──► { appearance, privateTheme } ─�
 | Category ordering | `apps/core/src/features/catalog/presentation/category-row.ts` | `byCountThenName`: count desc, then `localeCompare(…, "es", { sensitivity: "base" })`. |
 | Category indexes | `schema.prisma:441-453` `ProductCategoryAssignment` | PK `(companyId, productId, position)`, unique `(companyId, productId, categoryId)`, index `(companyId, categoryId, productId)`. `Product` has `@@index([companyId])` and unique `(companyId, id)`; no `createdAt` index. |
 | Category plan test | `.../products/infrastructure/catalog-categories-performance.integration.test.ts` | Opt-in (`CATALOG_CATEGORY_PERFORMANCE=1`), seeds 5,000 products, 100 categories as `core_app`, `ANALYZE`, budget 100 ms, prints plans. |
-| Offered payment methods | `apps/core/src/features/companies/composition.ts` `companyPaymentSettings.get` | Returns offered settings; the checkout and the editor preview drop a wallet whose QR URL does not resolve. |
+| Offered payment methods | `apps/core/src/features/companies/composition.ts` `companyPaymentSettings.get`; type `OfferedPaymentSetting` in `companies/domain/payment-settings.ts` | Returns offered settings. The «drop a wallet whose QR URL does not resolve» rule is written twice: `orders/composition.ts` (buyer payment view, inside `withTenantIsolation`) and `store-appearance/composition.ts` `paymentMethods` (editor preview, module-private). |
+| `CatalogCategory`, `CatalogCard` | `products/application/catalog-products.ts:12`; `products/domain/catalog-product.ts` | `CatalogCategory` is an application type, so no domain file may import it (`domain-imports-outer-layer` in `.dependency-cruiser.cjs`); `CatalogCard` is a domain type. |
+| Web database pool | `apps/core/src/shared/infrastructure/persistance.ts` | `DATABASE_POOL_MAX` unset on the web server: driver default 10; worker 24. Each read outside a transaction is its own `BEGIN`/`set_config`/query/`COMMIT`. |
+| Image URLs | `shared/images/infrastructure/r2-image-storage.ts` `getUrl` | Computed locally from the storage key (no network); `getImage` costs one `Image` query. |
 | Store URL | `.../catalog/infrastructure/storefront-config.ts` `storeUrl(subdomain, path?)` | Builds `https://<sub>.yoyos.lat/`. |
 | Images | `apps/core/src/shared/images/index.ts`, `application/images.ts` | `resolvePublicImage`, `findAvailablePublicImage`; `validateImage` and `uploadImage` exist in the application but are not exported for server-side callers. |
 | Editor | `apps/core/app/routes/store-appearance-settings.tsx`, `presentation/editor-draft.ts`, `app/components/store-preview/store-preview-frame.tsx` | Theme section with `ThemePicker`, `unknownThemeNotice`, `resetDraft` (Clásico without logo), preview label `storeThemes[theme].name`. |
@@ -89,6 +96,8 @@ editor ──► storeAppearance.get ──► { appearance, privateTheme } ─�
 8. The editor has no private design notice and the preview label assumes a public theme (§10).
 9. Theme tests walk only the public list (§14).
 10. No server-side way for a script to store a company image (§5.5).
+11. Nothing removes a hero whose URL resolves but whose image fails to load in the browser (§2 «Hero load failure», §12).
+12. The buyer-facing payment rule has no single owner (§5.7).
 
 ## 5. Use cases
 
@@ -137,34 +146,25 @@ export async function assignPrivateStoreTheme(input, access, deps): Promise<Resu
 ### 5.4 `readStorefrontContent` (new, `catalog/application/storefront-content.ts`)
 
 ```ts
-export type StorefrontContent = Readonly<{
-  announcement: AnnouncementText | null;
-  hero: Readonly<{ url: string; alt: HeroAlt }> | null;
-  homeSections: boolean;
-  chatPhone: ChatPhone | null;
-}>;
+// Types from catalog/domain/storefront-content.ts (§6.2).
 export type ReadStorefrontContentError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 export type ReadStorefrontContentDependencies = Readonly<{
-  load: (companyId: CompanyId) => Promise<Result<StoredStorefrontContent | null, ReadStorefrontContentError>>;
-  /** Never fails: a missing image or a storage failure gives `null` and is logged by the adapter. */
-  heroUrl: (imageId: ImageId) => Promise<string | null>;
+  /** One statement: the row joined to its hero `Image` row; `heroStorageKey` is null without a hero. */
+  load: (companyId: CompanyId) => Promise<Result<Readonly<{ content: StoredStorefrontContent; heroStorageKey: string | null }> | null, ReadStorefrontContentError>>;
+  /** Local computation from the storage key (no query, no network); `null` when storage is not configured. */
+  publicImageUrl: (storageKey: string) => string | null;
 }>;
 export async function readStorefrontContent(access: CatalogAccess, deps): Promise<Result<StorefrontContent | null, ReadStorefrontContentError>>
 ```
 
-- **Flow:** load (no row → `ok(null)`); resolve the hero URL when there is an image (unresolvable → `hero: null`); return.
-- **Composition (`catalog/content-composition.ts`):** `storefrontContent.read(companyId)` runs it inside `withTenantIsolation`, never throws, logs `unable_to_read_catalog` (`operation: "read_storefront_content"`) and returns `null` on any failure. The public projection is validated with `publicStorefrontContentSchema` (strict) before it reaches a loader.
+- **Flow:** load (no row → `ok(null)`); build the hero URL from the joined storage key (no key or no URL → `hero: null`); return.
+- **Composition (`catalog/content-composition.ts`):** `storefrontContent.read(companyId): Promise<StorefrontContentRead>` runs it inside `withTenantIsolation`, never throws, and answers `{ kind: "loaded"; content } | { kind: "none" } | { kind: "failed" }`; `failed` logs `unable_to_read_catalog` (`operation: "read_storefront_content"`) once. The public projection is validated with `publicStorefrontContentSchema` (strict) before it reaches a loader.
+- `src/shared/images/index.ts` exports `publicImageUrl(storageKey)` (the storage adapter's `getUrl`, already local), so the content read needs no second `Image` query (performance gate finding 2).
 
 ### 5.5 `setStorefrontContent` (new, `catalog/application/storefront-content.ts`) and `storeCompanyImage`
 
 ```ts
-/** `undefined` keeps the stored value, `null` clears it. */
-export type SetStorefrontContentInput = Readonly<{
-  announcement?: AnnouncementText | null;
-  hero?: Readonly<{ imageId: ImageId; alt: HeroAlt }> | null;
-  homeSections?: boolean;
-  chatPhone?: ChatPhone | null;
-}>;
+// `StorefrontContentChange` (the partial input) is a domain type (§6.2); the use case takes it as its input.
 export type SetStorefrontContentError = StorefrontContentError
   | Readonly<{ code: "COMPANY_NOT_FOUND" | "INVALID_IMAGE" | "PERSISTENCE_UNAVAILABLE"; message: string }>;
 export type SetStorefrontContentDependencies = Readonly<{
@@ -176,36 +176,39 @@ export type SetStorefrontContentDependencies = Readonly<{
   save: (companyId: CompanyId, content: StoredStorefrontContent) => Promise<Result<null, SetStorefrontContentError>>;
 }>;
 export type SetStorefrontContentResult = Readonly<{ change: "created" | "updated" | "unchanged"; changedFields: readonly StorefrontContentField[] }>;
+export async function setStorefrontContent(input: StorefrontContentChange, access: OperationsAccess, deps): Promise<Result<SetStorefrontContentResult, SetStorefrontContentError>>
 ```
 
-- **Flow:** company exists; image owned when a hero is given (else `INVALID_IMAGE`; the composite FK is the second guard, mapped from `P2003`); read for update; merge the partial input over the stored row (or the empty content); `mergeStorefrontContent` validates the whole result (hero alt with its image) and returns the changed field names; nothing changed → `unchanged`, no write; else upsert.
-- **Image upload:** `src/shared/images/index.ts` exports `storeCompanyImage(file: DownloadedImage)` = `validateImage` + `uploadImage` with the module's storage and repository, called under the tenant context. The script's `upload-image` subcommand prints the new image id; `set --hero-image <id>` uses it. Uploading is separate so that repeating `set` with the same values writes nothing.
+- **Flow:** company exists; image owned when a hero is given (else `INVALID_IMAGE`; the composite FK is the second guard, mapped from `P2003`); read for update; `mergeStorefrontContent(stored, input)` (domain) merges the partial change over the stored row (or the empty content), validates the whole result (hero alt with its image) and returns the changed field names; nothing changed → `unchanged`, no write; else upsert.
+- **Image upload:** `src/shared/images/index.ts` exports `storeCompanyImage(file: DownloadedImage)` = `validateImage` + `uploadImage` with the module's storage and repository, called under the tenant context; it returns the id with the validated `contentType`, `width` and `height`. The script's `upload-image` subcommand prints the new image id and logs bytes, type and dimensions, warning above 150 KB or 1600 px wide; `set --hero-image <id>` uses the id. Uploading is separate so that repeating `set` with the same values writes nothing.
 
-### 5.6 `listHomeSections` (new, `catalog/application/list-home-sections.ts`)
+### 5.6 Home sections inside `browseCatalog` (modified, `catalog/application/browse-catalog.ts`)
 
 ```ts
-export type HomeSectionsInput = Readonly<{ categories: readonly CatalogCategory[] }>;
-export type HomeSection = Readonly<{ category: CatalogCategory; items: readonly CatalogCard[] }>;
-export type ListHomeSectionsDependencies = Readonly<{
-  readStore: StoreDependencies["readStore"];
+export type BrowseCatalogDependencies = StoreDependencies & Readonly<{
+  listCatalogProducts: …; listCatalogCategories: …;                    // unchanged
   listNewestPerCategory: (criteria: NewestPerCategoryCriteria) => Promise<Result<ReadonlyMap<CategoryId, readonly CatalogCard[]>, BrowseCatalogError>>;
+  /** Resolves when the caller knows whether this page shows sections; `() => Promise.resolve(false)` for every other caller. */
+  wantsHomeSections: () => Promise<boolean>;
 }>;
-/** `null`: fewer than 2 categories qualify, before or after the read. */
-export async function listHomeSections(input, access, deps): Promise<Result<readonly HomeSection[] | null, BrowseCatalogError>>
+export type NewestPerCategoryCriteria = Readonly<{ currency: Currency; categoryIds: readonly CategoryId[]; perCategory: number }>;
+// BrowseCatalogResult "page" variant gains `sections: readonly HomeSection[] | null`.
 ```
 
-- **Flow:** `planHomeSections(categories)` (pure, §6.3) → `null` ends with `ok(null)` and no query; read `perCategory: 4` cards for the planned ids; `completeHomeSections(plan, cards)` drops sections with fewer than 4 cards and returns `null` when fewer than 2 remain.
-- **Products side:** `products.listNewestPerCategory(criteria)` in `products/composition.ts`, implemented by `listNewestPerCategory` in `products/application/catalog-products.ts` (repository read + the same image resolution as `listCatalogProducts`).
-- **Composition:** `catalogBrowse.homeSections(categories, storefront)` in `browse-composition.ts` with `readStore` from the resolved storefront, inside `withTenantIsolation`.
+- **Flow:** read the store and the counts as today. If the input is the bare first page (no search, category or `all`), `planHomeSections(counts.categories)` (pure, §6.3) is not `null`, and `await deps.wantsHomeSections()` is true, run the page read and `listNewestPerCategory({ perCategory: 4 })` in parallel; else the page read alone. `completeHomeSections(plan, cards)` drops sections with fewer than 4 cards and gives `null` below 2. A failed sections read gives `sections: null` (the repository already logged `list_catalog_sections`); a failed page read fails the browse as today.
+- `wantsHomeSections` is a capability, not data: the use case does not know layouts or content; the home loader builds it from the appearance and content promises, which normally resolve before the counts, so the sections never add a sequential stage (performance gate finding 1).
+- **Products side:** `products.listNewestPerCategory(criteria)` in `products/composition.ts`, implemented by `listNewestPerCategory` in `products/application/catalog-products.ts` (repository read + the same image resolution as `listCatalogProducts`, one `findMany`, running in parallel with the page's own).
+- **Composition:** `catalogBrowse.browse(input, storefront, wantsHomeSections?)` in `browse-composition.ts`; the default answers `false`.
 
-### 5.7 `readPaymentMethodNames` (new, `catalog/content-composition.ts`)
+### 5.7 Buyer payment methods (new capability in `companies`, used by `catalog/content-composition.ts`)
 
-- `storefrontContent.paymentMethodNames(companyId): Promise<readonly PaymentMethodName[] | null>`: `companyPaymentSettings.get`, resolve the wallet QR image ids with `resolvePublicImages`, then the pure `paymentMethodNames(settings, resolvedImageIds)` (§6.2). Failure or no method → `null`; the payment settings repository already logs its own failures, so a failed image resolution logs `unable_to_read_catalog` (`operation: "read_payment_methods"`) and nothing else does.
+- `companyPaymentSettings.offeredToBuyers(companyId): Promise<Result<readonly BuyerPaymentMethod[], …>>` in `companies/composition.ts`: offered settings, one `resolvePublicImages` over their image ids, then the pure `buyerPaymentMethods(settings, urls)` in `companies/domain/payment-settings.ts` (a wallet without a resolved QR URL is dropped; a transfer keeps a null image URL). It is the single owner of the rule «the buyer sees exactly what the checkout offers». The two existing copies (`orders/composition.ts` buyer payment view, `store-appearance/composition.ts` `paymentMethods`) are left as they are in this feature, because their files belong to other tasks' scope and the orders one resolves receipts in the same image lookup; replacing them with the capability is a follow-up improvement listed in §15.
+- `storefrontContent.paymentMethodNames(companyId): Promise<readonly PaymentMethodName[] | null>` runs inside `withTenantIsolation(companyId)` (the settings table forces RLS; without it the read returns no rows and the line silently disappears), calls `offeredToBuyers`, then the pure `paymentMethodNames(methods)` (§6.2). Failure or no method → `null`; the payment settings repository already logs its own failures, and a failed image lookup logs `unable_to_read_catalog` (`operation: "read_payment_methods"`).
 
 ### 5.8 Loaders (modified)
 
-- **Home (`app/routes/catalog.tsx`):** start `storeAppearance`, `storefrontContent.read` and `browse` together. After they resolve, `modules = storefrontLayouts[appearance.theme].modules`. When `modules.homeContent`, `content` is the read content, else `null`. When the address is the bare `/` (no `q`, `categoria`, `page`, `vista`), `modules.homeContent`, `content?.homeSections`, the home asks `catalogBrowse.homeSections(result.categories, storefront)`; a failure renders the grid. The loader returns `content` (the public projection without `homeSections`), `front` (§6.4) and `storeUrl`, and binds `homeView: "sections" | "grid" | "listing"`.
-- **Product (`app/routes/catalog-product.tsx`):** start appearance, content and product together; after the appearance, when `modules.paymentMethods`, start `paymentMethodNames` (overlapping the product read). Returns `content`, `paymentMethods` and `storeUrl`, also for «Este producto ya no está disponible».
+- **Home (`app/routes/catalog.tsx`):** start `storeAppearance` and `storefrontContent.read`, then `browse` with `wantsHomeSections = async () => { const [look, content] = await Promise.all([…]); return storefrontLayouts[look.appearance.theme].modules.homeContent && content.kind === "loaded" && content.content.homeSections; }`, all three in flight together. When the layout renders content, `content` is the read content (else `null`). With sections, `front = { kind: "front", sections: { newest: items.slice(0, 8), sections } }` and `catalog.items` is trimmed to those 8 before serializing (performance gate finding 3); on the bare `/` without sections, `front = { kind: "front", sections: null }`; otherwise `{ kind: "listing" }`. Returns `content` (the public projection without `homeSections`), `front` and `storeUrl`; binds `homeView: "sections" | "grid" | "listing"` and `storefrontContent: "loaded" | "none" | "failed" | "unused"`.
+- **Product (`app/routes/catalog-product.tsx`):** start appearance, content and product together; after the appearance, when `modules.paymentMethods`, start `paymentMethodNames` (overlapping the product read), and use it only for a found product; «Este producto ya no está disponible» gets `paymentMethods: null` and never waits for it. Returns `content`, `paymentMethods` and `storeUrl`.
 - **Themed 404 (`app/middleware/storefront.ts`):** reads appearance and content in parallel; `store_not_found.header` carries `chrome` (§6.4) when the layout renders content.
 
 ## 6. Domain and typing
@@ -238,7 +241,7 @@ export type StoredStoreAppearance = Readonly<{
 ### 6.2 Catalog: content and payment names
 
 ```ts
-// catalog/domain/storefront-content.ts — each parser returns Result<_, StorefrontContentError>
+// catalog/domain/storefront-content.ts (created by T2) — each parser returns Result<_, StorefrontContentError>
 export type AnnouncementText = string & { readonly __brand: "AnnouncementText" }; // trimmed, 1–90 code points, no line breaks
 export type HeroAlt = string & { readonly __brand: "HeroAlt" };                   // trimmed, 1–160 code points
 export type ChatPhone = string & { readonly __brand: "ChatPhone" };               // /^[0-9]{8,15}$/
@@ -248,35 +251,59 @@ export type StoredStorefrontContent = Readonly<{
   homeSections: boolean;
   chatPhone: ChatPhone | null;
 }>;
+/** What a buyer read returns: the stored content with the hero's public URL instead of its id. */
+export type StorefrontContent = Omit<StoredStorefrontContent, "hero"> & Readonly<{ hero: Readonly<{ url: string; alt: HeroAlt }> | null }>;
+/** A partial change: `undefined` keeps the stored value, `null` clears it. It is the input of `setStorefrontContent`. */
+export type StorefrontContentChange = Readonly<{
+  announcement?: AnnouncementText | null;
+  hero?: Readonly<{ imageId: ImageId; alt: HeroAlt }> | null;
+  homeSections?: boolean;
+  chatPhone?: ChatPhone | null;
+}>;
 export type StorefrontContentField = "announcement" | "hero" | "homeSections" | "chatPhone";
 export type StorefrontContentError = Readonly<{ code: "INVALID_STOREFRONT_CONTENT"; message: string; invalidFields: readonly StorefrontContentField[] }>;
 export const storefrontContentLimits = { announcementLength: 90, heroAltLength: 160, chatPhoneMin: 8, chatPhoneMax: 15 } as const;
-export function mergeStorefrontContent(stored: StoredStorefrontContent | null, input: SetStorefrontContentInput):
+export function mergeStorefrontContent(stored: StoredStorefrontContent | null, change: StorefrontContentChange):
   Readonly<{ content: StoredStorefrontContent; changedFields: readonly StorefrontContentField[] }>;
 
-// catalog/domain/payment-method-names.ts
+// catalog/domain/payment-method-names.ts (type created by T0c; the function added by T2)
 export type PaymentMethodName = Readonly<{ kind: "wallet"; provider: string }> | Readonly<{ kind: "transfer"; bank: string }>;
-/** The first wallet whose QR image resolved, then the first transfer; at most 2. */
-export function paymentMethodNames(settings: readonly OfferedPaymentSetting[], resolvedImageIds: ReadonlySet<string>): readonly PaymentMethodName[];
+/** The first wallet, then the first transfer; at most 2. `BuyerPaymentMethod` is a companies domain type (§5.7). */
+export function paymentMethodNames(methods: readonly BuyerPaymentMethod[]): readonly PaymentMethodName[];
+
+// companies/domain/payment-settings.ts (added by T2)
+export type BuyerPaymentMethod =
+  | Readonly<{ method: "digital_wallet"; provider: string; holder: string; imageUrl: string }>
+  | Readonly<{ method: "bank_transfer"; bank: string; holder: string; accountNumber: string | null; cci: string | null; imageUrl: string | null }>;
+/** A wallet whose QR image URL did not resolve is not offered to buyers. */
+export function buyerPaymentMethods(settings: readonly OfferedPaymentSetting[], urls: ReadonlyMap<string, string>): readonly BuyerPaymentMethod[];
 ```
 
 - The hero is one variant (`imageId` with `alt`, or `null`), never two nullable fields, matching the database `CHECK`.
 - `ChatPhone` is named by role (rule 5.8): the store's public chat number. The provider appears only in `chat-link.ts` and in user-facing text.
 - The number has no country rule in the domain: digits with country code, 8 to 15 (E.164 length), country-agnostic.
+- Every type a domain function takes or returns is declared in a domain file: `StorefrontContentChange` (not an application input type), `BuyerPaymentMethod` (companies domain, imported domain-to-domain, which `domain-imports-outer-layer` allows).
 
 ### 6.3 Catalog: home sections plan
 
 ```ts
-// catalog/domain/home-sections.ts
+// catalog/domain/home-sections.ts — types and limits created by T0c; the two functions added by T3
+/** Structural: `products/application`'s `CatalogCategory` satisfies it, and the domain never imports that application type. */
+export type RankedCategory = Readonly<{ id: CategoryId; name: string; count: number }>;
+export type HomeSection<Card = CatalogCard> = Readonly<{ category: RankedCategory; items: readonly Card[] }>;
 export const homeSectionLimits = { newest: 8, perCategory: 4, maxSections: 8, minSections: 2 } as const;
 /** Categories with at least `perCategory` offered products, by count desc then name (es, base), first `maxSections`; null below `minSections`. */
-export function planHomeSections(categories: readonly CatalogCategory[]): readonly CatalogCategory[] | null;
-export function completeHomeSections(plan: readonly CatalogCategory[], cards: ReadonlyMap<CategoryId, readonly CatalogCard[]>): readonly HomeSection[] | null;
+export function planHomeSections(categories: readonly RankedCategory[]): readonly RankedCategory[] | null;
+export function completeHomeSections(plan: readonly RankedCategory[], cards: ReadonlyMap<CategoryId, readonly CatalogCard[]>): readonly HomeSection[] | null;
+
+// catalog/domain/category-order.ts (T3)
+export function byCountThenName(a: RankedCategory, b: RankedCategory): number;
 ```
 
-- The ordering function moves from `category-row.ts` to `catalog/domain/category-order.ts` (`byCountThenName`) and both the row and the plan import it, so the row and the sections never disagree.
+- `CategoryId` comes from `products/domain/category.ts` and `CatalogCard` from `products/domain/catalog-product.ts`: domain types of another feature, which `feature-imports-other-feature-internals` allows and `domain-imports-outer-layer` does not forbid.
+- The ordering function moves from `category-row.ts` to `catalog/domain/category-order.ts` and both the row and the plan import it, so the row and the sections never disagree.
 
-### 6.4 Page data (presentation, `app/storefront/storefront-data.ts`)
+### 6.4 Page data (presentation, `app/storefront/storefront-data.ts`, types created by T0c)
 
 ```ts
 export type ChatTarget = Readonly<{ phone: string; storeUrl: string }>;
@@ -285,14 +312,16 @@ export type StorefrontChrome = Readonly<{ announcement: string | null; chat: Cha
 export type StorefrontContentData = StorefrontChrome & Readonly<{ hero: Readonly<{ url: string; alt: string }> | null }>;
 /** The bare "/" (hero shown; sections or grid) versus a search, category, page or `vista` listing (no hero). */
 export type HomeFront =
-  | Readonly<{ kind: "front"; sections: Readonly<{ newest: readonly StorefrontCard[]; sections: readonly HomeSection[] }> | null }>
+  | Readonly<{ kind: "front"; sections: Readonly<{ newest: readonly StorefrontCard[]; sections: readonly HomeSection<StorefrontCard>[] }> | null }>
   | Readonly<{ kind: "listing" }>;
 export type HomeData = Readonly<{ store: StoreProfile; catalog: CatalogListing; front: HomeFront; content: StorefrontContentData | null }>;
 export type ProductData = Readonly<{ store: StoreProfile; product: CatalogProduct; content: StorefrontContentData | null;
-  paymentMethods: readonly PaymentMethodName[] | null; productUrl: string }>;
+  paymentMethods: readonly PaymentMethodName[] | null }>;
 // CatalogListing gains `all: boolean` (`vista=todos`).
 ```
 
+- The product link of the WhatsApp message is built by `chatLink` from `content.chat.storeUrl` and the product id, so `ProductData` carries no URL of its own.
+- `HomeSection` and `PaymentMethodName` come from the two catalog domain files T0c creates, so T2, T3, T4 and T5 only import them.
 - `previewHome` builds `front: { kind: "listing" }` and `content: null`, so the editor preview shows no announcement, hero or sections (product rule).
 - `content` is `null` for every public theme, so the five public layouts receive the same values as today.
 
@@ -300,7 +329,8 @@ export type ProductData = Readonly<{ store: StoreProfile; product: CatalogProduc
 | --- | --- |
 | `shared/store-themes.ts` | Choosable themes, token lists, `StoreThemeDefinition<Id>` |
 | `store-appearance/domain` | Private registry, `StorefrontThemeId`, `StoredStoreAppearance`, parsers |
-| `catalog/domain` | Content brands and merge, home sections plan, payment names, category order |
+| `companies/domain` | `BuyerPaymentMethod`, `buyerPaymentMethods` (the buyer-facing payment rule) |
+| `catalog/domain` | Content brands, change and merge; `RankedCategory`, `HomeSection`, sections plan; payment names; category order |
 | `catalog/presentation` | `publicStorefrontContentSchema`, `parseCatalogQuery`/`catalogAddress` with `all` |
 | `app/storefront` | Page data modules, `chatLink`, layout `modules` |
 
@@ -321,6 +351,7 @@ ALTER TABLE "CompanyCheckoutAppearance" ADD CONSTRAINT "CompanyCheckoutAppearanc
 ```
 
 - Nullable column without default: a metadata-only change. No `CHECK` on the values: the registry lives in code and an id it no longer has must fall back, not fail the row.
+- The `CHECK` is added directly, not as `NOT VALID` + `VALIDATE`: it scans a table of one row per company under `ACCESS EXCLUSIVE`, which is negligible, and `lock_timeout` bounds the wait for the lock.
 - The seller upsert (`persistStoreAppearance`) keeps writing only `logoImageId` and `theme`.
 
 ### 7.2 `CompanyStorefrontContent`
@@ -376,7 +407,8 @@ ORDER BY s.ord, p."createdAt" DESC, p.id ASC
 ```
 
 - `offered(p, currency)` is one `Prisma.sql` fragment (`status = 'active' AND NOT hidden AND currency = … AND EXISTS active variant`) used by `list`, `listCategories` and this method, so the three reads share one definition of «offered».
-- The inner LATERAL walks `(companyId, categoryId, productId)` and sorts one category's offered products; the card aggregates run for at most 32 products. Expected cost with hundreds of products: a few index scans. The opt-in plan test (§14) measures it at 5,000 products, 100 categories, budget 100 ms as `core_app` after `ANALYZE`; an index (`Product(companyId, createdAt DESC)` or an `INCLUDE` on the assignment index) is added in that task only if the measured median exceeds the budget, with the plan in the PR.
+- The inner LATERAL walks `(companyId, categoryId, productId)` and sorts one category's offered products; the card aggregates run for at most 32 products. Expected cost with hundreds of products: a few index scans. The opt-in plan test (§14) measures it at 5,000 products, 100 categories, budget 100 ms as `core_app` after `ANALYZE`; the seeding puts all 5,000 products in category 1, so it measures the worst case (each category walks all its assignments before the top-4 sort). An index is added in that task only if the measured median exceeds the budget, with both plans in the PR; the preferred one is `Product (companyId, createdAt DESC, id)`, which lets the planner walk newest-first and stop after 4 hits per category and also serves today's page-1 sort.
+- The composite FK `(companyId, heroImageId) → Image` has no index on the referencing side: the table has at most one row per company, so an `Image` delete checks it in negligible time.
 
 ## 8. Contracts between applications
 
@@ -395,12 +427,12 @@ No events. Capabilities:
 
 | Consumer | Capability | From |
 | --- | --- | --- |
-| `catalog` content composition | `companyPaymentSettings.get` | `companies/index.ts` |
-| `catalog` content composition | `resolvePublicImage(s)` | `shared/images` |
+| `catalog` content composition | `companyPaymentSettings.offeredToBuyers` (new) | `companies/index.ts` |
+| `catalog` content repository | `publicImageUrl` (new) | `shared/images` |
 | `catalog` browse composition | `products.listNewestPerCategory` | `products/composition.ts` |
-| Ops script (content) | `storeCompanyImage` | `shared/images` |
+| Ops script (content) | `storeCompanyImage` (new) | `shared/images` |
 | Ops script (design) | `storeAppearance.assignPrivateTheme` | `store-appearance/composition.ts` |
-| Routes and middleware | `storeAppearance.getPublic`, `storefrontContent.read`, `storefrontContent.paymentMethodNames`, `catalogBrowse.homeSections` | compositions above |
+| Routes and middleware | `storeAppearance.getPublic`, `storefrontContent.read`, `storefrontContent.paymentMethodNames`, `catalogBrowse.browse` with `wantsHomeSections` | compositions above |
 
 The checkout loader does not import the content composition (product rule: the checkout never reads the content).
 
@@ -414,7 +446,7 @@ No change. Web editor changes (presentation of `apps/core`):
 | `app/routes/store-appearance-settings.tsx` | With `privateTheme`: the theme section is replaced by the «Diseño a medida» section (title + notice, no picker, no call to action); the unknown-theme notice is not shown; the preview receives `theme: privateTheme`; save sends `{ logoImageId, theme: draft.appearance.theme }`, which is the published public theme because nothing can change it. |
 | `app/components/store-preview/store-preview-frame.tsx` | Label `storePreview.privateLabel` («Diseño a medida · {{origin}}») when `isPrivateStoreTheme(theme)`, else today's. |
 
-Assumption: in the unknown-stored-theme state with a private theme (reachable only if the code list and the database enum diverge), a logo save stores Clásico as the public theme, as today's save does from that state; buyers keep seeing the private theme.
+Contradiction with a product rule, kept visible for the founder (§17): the product says **Guardar cambios** on a store with a private design «never changes the stored public theme». In the unknown-stored-theme state with a private theme, the editor's draft starts from Clásico (it cannot rebuild a theme it does not know), so a logo save stores Clásico as the public theme. The state is reachable only if the code list and the `CheckoutTheme` enum diverge, which the database prevents, so it cannot happen in a running system; buyers keep seeing the private theme either way.
 
 ## 11. Transactions and concurrency
 
@@ -451,20 +483,22 @@ Reads (loaders) take no locks. The sections query and the category counts are se
 | `store-appearance/composition.ts` | `assignPrivateTheme` |
 | `store-appearance/presentation/store-appearance-schemas.ts`, `store-theme.tsx`, `store-theme-style.ts` | Lookups through `storefrontThemes` |
 | `store-appearance/presentation/store-theme.css` | New `data-store-part` hooks: `announcement`, `hero`, `home-section`, `chat-float`, `chat-order`, `payment-methods`; floating button hidden under an open dialog |
-| `catalog/domain/storefront-content.ts`, `home-sections.ts`, `payment-method-names.ts`, `category-order.ts` (new) | §6.2, §6.3 |
-| `catalog/application/storefront-content.ts`, `list-home-sections.ts` (new) | §5.4–§5.6 |
-| `catalog/infrastructure/storefront-content-repository.ts` (new) | Load, find for update, save, image owned |
+| `catalog/domain/home-sections.ts`, `payment-method-names.ts` (new) | Types and limits (T0c); `planHomeSections`/`completeHomeSections` (T3); `paymentMethodNames` (T2) |
+| `catalog/domain/storefront-content.ts`, `category-order.ts` (new) | §6.2 (T2); §6.3 ordering (T3) |
+| `catalog/application/storefront-content.ts` (new), `browse-catalog.ts` | §5.4, §5.5; §5.6 |
+| `catalog/infrastructure/storefront-content-repository.ts` (new) | Load with the hero join, find for update, save, image owned |
 | `catalog/content-composition.ts` (new) | `storefrontContent.read`, `.set`, `.paymentMethodNames` |
-| `catalog/browse-composition.ts` | `homeSections` |
+| `catalog/browse-composition.ts` | `browse(…, wantsHomeSections?)`, `listNewestPerCategory` dependency |
+| `companies/domain/payment-settings.ts`, `companies/composition.ts` | `BuyerPaymentMethod`, `buyerPaymentMethods`; `companyPaymentSettings.offeredToBuyers` |
 | `catalog/presentation/browse-schemas.ts`, `category-row.ts`, `storefront-content-schemas.ts` (new) | `vista`; ordering import; public projection |
 | `products/infrastructure/catalog-products-repository.ts`, `application/catalog-products.ts`, `composition.ts` | `offered` fragment, `listNewestPerCategory` |
-| `src/shared/images/index.ts` | `storeCompanyImage` |
+| `src/shared/images/index.ts` | `storeCompanyImage`, `publicImageUrl` |
 | `apps/core/scripts/assign-store-design.ts`, `storefront-content.ts` (new) | Ops scripts |
 | `app/storefront/layout-types.ts`, `layouts.ts` | `StorefrontLayouts.modules`; `Record<StorefrontThemeId, …>` with `rosa` |
 | `app/storefront/layouts/rosa/home.tsx`, `product.tsx` (new) | Diamond structure |
 | `app/storefront/storefront-data.ts`, `preview-home.ts`, `use-catalog-search.ts` | §6.4; `vista` links |
 | `app/storefront/chat-link.ts`, `storefront-texts.ts` (new) | Chat link and messages; texts |
-| `app/components/catalog-storefront-blocks.tsx` (new) | `CatalogAnnouncementBar`, `CatalogHero`, `CatalogHomeSections`, `CatalogFloatingChat`, `CatalogChatOrder`, `CatalogUnitPriceCaption`, `CatalogPaymentMethods` |
+| `app/components/catalog-storefront-blocks.tsx` (new) | `CatalogAnnouncementBar` (with its accessible name), `CatalogHero` (drops itself when the image fails to load, §2), `CatalogHomeSections` (**Ver más** with a tappable area at least 44 px high), `CatalogFloatingChat`, `CatalogChatOrder`, `CatalogUnitPriceCaption`, `CatalogPaymentMethods` |
 | `app/components/catalog-sections.tsx`, `catalog-home-blocks.tsx`, `catalog-product-blocks.tsx`, `catalog-categories.tsx` | `CatalogShell` takes `chrome` (announcement above the header, floating chat, 88 px bottom space when the button shows); `CatalogHomeShell` passes it; `CatalogProductSummary` takes a `priceCaption` slot; `CatalogHomeCategories` takes `allTarget: "filter" \| "sections"` (sections: «Todos» → `/?vista=todos`, no chip current) |
 | `app/routes/catalog.tsx`, `catalog-product.tsx`, `app/middleware/storefront.ts`, `app/storefront-error.ts`, `app/root.tsx` | §5.8 |
 | `app/routes/store-appearance-settings.tsx`, `editor-draft.ts`, `store-preview-frame.tsx` | §10 |
@@ -477,14 +511,15 @@ Reads (loaders) take no locks. The sections query and the category counts are se
 
 | Event | Level | Where | Fields |
 | --- | --- | --- | --- |
-| `invalid_stored_store_appearance` | warn | `store-appearance-repository.ts` | `["companyId", "errorCode: UNKNOWN_PRIVATE_THEME", "invalidFields: [customThemeId]"]` |
-| `unable_to_read_catalog` | error | content repository, products repository, content composition | `["companyId", "operation: read_storefront_content \| list_catalog_sections \| read_payment_methods \| resolve_hero_image", "errorCode", "err"]` |
-| `http_request_completed` (bound) | info | `catalog.tsx`, `catalog-product.tsx` | adds `["homeView", "storefrontContent: loaded \| none \| failed \| unused"]`; `storeTheme` already carries `rosa` |
+| `invalid_stored_store_appearance` | error | `store-appearance-repository.ts` | `["companyId", "errorCode: UNKNOWN_PRIVATE_THEME", "invalidFields: [customThemeId]"]` |
+| `unable_to_read_catalog` | error | content repository, products repository, content composition | `["companyId", "operation: read_storefront_content \| list_catalog_sections \| read_payment_methods", "errorCode", "err"]` |
+| `http_request_completed` (bound) | info | `catalog.tsx`, `catalog-product.tsx` | adds `["homeView", "storefrontContent: loaded \| none \| failed \| unused"]` (`failed` comes from the composition's discriminated answer, §5.4); `storeTheme` already carries `rosa` |
 | `store_design_assigned` | info | `assign-store-design.ts` | `["companyId", "privateTheme", "change: assigned \| removed \| unchanged"]` |
 | `store_design_assignment_failed` | error | `assign-store-design.ts` | `["companyId", "errorCode"]` |
 | `storefront_content_saved` | info | `storefront-content.ts set` | `["companyId", "change", "changedFields", "hasAnnouncement", "hasHero", "homeSections", "hasChatPhone"]` |
 | `storefront_content_rejected` | warn | `storefront-content.ts` | `["companyId", "errorCode", "invalidFields"]` |
-| `storefront_image_uploaded` | info | `storefront-content.ts upload-image` | `["companyId", "imageId", "width", "height"]` |
+| `storefront_image_uploaded` | info | `storefront-content.ts upload-image` | `["companyId", "imageId", "bytes", "contentType", "width", "height"]` |
+| `storefront_hero_over_budget` | warn | `storefront-content.ts upload-image` | `["companyId", "imageId", "bytes", "width", "budgetBytes: 153600", "budgetWidth: 1600"]` |
 
 Never logged: the announcement text, the hero description, the chat number, prefilled messages, the store URL or subdomain (existing rule), and the client's or reference store's name (no identifier carries it).
 
@@ -533,9 +568,15 @@ Never logged: the announcement text, the hero description, the chat number, pref
 
 `catalog/application/storefront-content.test.ts`
 - `test("reads no content for a company without a row")`
-- `test("drops the hero when its image cannot be resolved and keeps the rest")`
+- `test("drops the hero when its storage URL cannot be built and keeps the rest")`
 - `test("rejects an image of another company as hero and writes nothing")`
 - `test("rejects an unknown company and writes nothing")`
+
+`catalog/application/browse-catalog.test.ts`
+- `test("reads the sections in parallel with page 1 when the caller wants them and at least 2 categories qualify")`
+- `test("never asks whether sections are wanted for a search, a category, a later page or vista=todos")`
+- `test("reads no sections when the caller does not want them")`
+- `test("returns the page without sections when the sections read fails")`
 
 `catalog/domain/home-sections.test.ts`
 - `test("plans Vestidos, Blusas and Faldas and leaves out Accesorios with 2 offered products")`
@@ -546,8 +587,11 @@ Never logged: the announcement text, the hero description, the chat number, pref
 
 `catalog/domain/payment-method-names.test.ts`
 - `test("lists the wallet first and then the transfer with its bank")`
-- `test("leaves out a wallet whose QR image did not resolve")`
 - `test("returns no names when the store offers no method")`
+
+`companies/domain/payment-settings.test.ts`
+- `test("offers buyers a wallet only when its QR image URL resolved")`
+- `test("offers buyers a transfer with or without its image")`
 
 `catalog/presentation/browse-schemas.test.ts`, `app/storefront/use-catalog-search.test.tsx`
 - `test("reads vista=todos as every product and ignores any other vista value")`
@@ -570,7 +614,14 @@ Never logged: the announcement text, the hero description, the chat number, pref
 - `test("shows the announcement on the primary color and no bar without text")`
 - `test("renders the hero eagerly with high priority, its description as alternative text and a reserved 4:3 box")`
 - `test("renders no hero without an image")`
+- `test("gives the announcement bar its accessible name")`
+- `test("removes the hero and its space when the image fails to load")`
+- `test("removes the hero and its space when the image had already failed before hydration")`
 - `test("shows Nuevo ingreso first and one titled section per category with Ver más to its filtered address")`
+- `test("gives Ver más a tappable area at least 44 px high")`
+- `test("links Todos to vista=todos with no chip current on the sections view")`
+- `test("marks Todos current on vista=todos")`
+- `test("shows Esta tienda todavía no tiene productos publicados under the hero in an empty store")`
 - `test("links Ver más on Nuevo ingreso to every product")`
 - `test("names the floating button Escribir por WhatsApp (se abre en una pestaña nueva) and opens a new tab")`
 - `test("renders no chat control without a chat number")`
@@ -583,7 +634,14 @@ Never logged: the announcement text, the hero description, the chat number, pref
 - `test("asks for no sections on a search, a category, a page or vista=todos")`
 - `test("renders the grid when the sections read fails")`
 - `test("renders the store without announcement, hero, sections or chat when the content read fails")`
-- `test("reads payment method names only for a layout that shows them")`
+- `test("reads payment method names only for a found product of a layout that shows them")`
+- `test("sends only the 8 Nuevo ingreso cards of page 1 when the sections render")`
+- `test("reports storefrontContent failed when the content read fails and none when the store has no content")`
+- `test("shows the announcement and the floating button on Este producto ya no está disponible for a layout that renders content")`
+
+`app/middleware/storefront.test.ts`, `app/root.test.tsx`
+- `test("carries the content chrome in the store-not-found header for a layout that renders content")`
+- `test("shows the announcement and the floating button on No encontramos esta página")`
 
 `app/routes/store-appearance-settings.test.tsx`, `store-appearance-preview.test.tsx`
 - `test("replaces the theme section with the Diseño a medida notice for a store with a private theme")`
@@ -599,14 +657,14 @@ Never logged: the announcement text, the hero description, the chat number, pref
 
 `store-appearance-repository.integration.test.ts`
 - `test("reads the private theme next to the saved public theme")`
-- `test("reads an unregistered private id as no private theme and logs it")`
+- `test("reads an unregistered private id as no private theme and logs it as invalid stored data")`
 - `test("keeps the private theme when the seller saves the logo and the public theme")`
 
 `assign-private-store-theme.integration.test.ts`
 - `test("assigns and removes a private theme under the company context without touching the logo or public theme")`
 
 `storefront-content-repository.integration.test.ts`
-- `test("creates the content row under the company context and reads it back")`
+- `test("creates the content row under the company context and reads it back with the hero storage key in one statement")`
 - `test("rejects another company's image as hero through the composite key")`
 - `test("rejects a hero without description and a malformed chat number at the database")`
 - `test("never reads another company's content")`
@@ -618,6 +676,9 @@ Never logged: the announcement text, the hero description, the chat number, pref
 
 `catalog-sections-performance.integration.test.ts` (opt-in, `CATALOG_SECTIONS_PERFORMANCE=1`, same seeding as the categories plan test)
 - `test("reads 8 sections of 4 products within budget at 5,000 products and prints the plan")`
+
+`content-composition.integration.test.ts`
+- `test("reads the payment method names under the company context")`
 
 `store-appearance/presentation/api-routes.integration.test.ts`
 - `test("answers 422 when a seller sends rosa as the theme and leaves the private theme unchanged")`
@@ -633,7 +694,8 @@ Never logged: the announcement text, the hero description, the chat number, pref
 - On a 390 px phone and a 1366×768 laptop: the hero, search, row and first section within the first screen of the laptop; the floating button never covers the cart button, the last card row or the page steps; opening the cart sheet hides it.
 - WhatsApp on a phone opens the store's chat with the prefilled text; on a computer, WhatsApp Web opens with the same text.
 - LCP of the home with the real optimized hero (WebP, 1600 px, under 150 KB) on a throttled phone profile.
-- The registry weight measurement (gzip of each route's preload set) before and after.
+- The registry weight measurement (gzip of each route's preload set) before and after, against the 10 KB budget.
+- A hero whose object is missing from storage: the home shows no hero and no empty box.
 
 ## 15. Limits and checks during implementation
 
@@ -645,22 +707,53 @@ Never logged: the announcement text, the hero description, the chat number, pref
 - Verify `core_app` can read and write the new table under forced RLS (default privileges).
 - The sections plan test decides whether an index is needed; no index is added on assumption.
 - `StoreThemeDefinition<Id>` must not change any mobile type check (`pnpm --dir apps/mobile typecheck`).
+- On the bare `/` of any store with at least 2 qualifying categories, `browseCatalog` awaits `wantsHomeSections` after the counts, which waits for the appearance and content reads. Both start first and are single-row reads, so they normally resolve before the counts; the implementer confirms with the route timing that public stores see no added latency, and otherwise has the loader answer `false` as soon as the appearance shows a layout without content.
+- Follow-up improvement (not in this feature, no risk): make `orders/composition.ts` (buyer payment view) and `store-appearance/composition.ts` (`paymentMethods`) use `companyPaymentSettings.offeredToBuyers`, so the buyer payment rule has one implementation everywhere. Until then the three paths implement the same rule and the companies unit test pins it.
 
 ## 16. Implementation plan
 
 ### Order and parallelism
 
 ```text
-Wave 0:  T0a schema ─────────────┐      T0b theme registry, page contracts, texts, vista ─┐
-                                  │                                                         │
-Wave 1:  T1 private theme mechanism (T0a, T0b)   T2 content and payment names (T0a, T0b)
-         T3 sections query (T0b)                 T4 rosa blocks and layouts (T0b)
-                                  │
-Wave 2:  T5 loader wiring and buyer E2E (T1, T2, T3, T4)
-Gate:    T6 approved palette (T0b + founder confirms A or B) — touches only rosa-palette.ts; merges whenever the confirmation arrives, last by default
+Wave 0:  T0a schema        T0b theme registry and theme tests        T0c page contracts, shared catalog types, texts, vista
+Wave 1:  T1 private theme mechanism (T0a, T0b)        T2 content, buyer payment methods and scripts (T0a, T0c)
+         T3 sections query inside browse (T0c)        T4 rosa blocks and layouts (T0b, T0c)
+Wave 2:  T5 loader wiring and buyer journey (T1, T2, T3, T4)
+Gate:    T6 approved palette (T0b + founder confirms A or B): touches only rosa-palette.ts; merges whenever the confirmation arrives, last by default
 ```
 
-Tasks in one wave share no file. Shared files and their single owner per wave: `schema.prisma` (T0a), `app/locales.ts` (T0b), `storefront-data.ts` (T0b, then T5), `catalog.tsx` (T0b, then T5), `layouts/rosa/*` (T0b, then T4), `rosa-palette.ts` (T0b, then T6).
+Two rules hold for every wave: no two tasks of one wave edit the same file, and no task needs a type that another task of its own wave creates. Every type more than one task uses is created in Wave 0:
+
+| Shared type or contract | File | Created by | Imported by |
+| --- | --- | --- | --- |
+| `PrivateStoreThemeId`, `StorefrontThemeId`, `storefrontThemes`, `isPrivateStoreTheme` | `store-appearance/domain/private-store-themes.ts` | T0b | T1, T4, T5, T6 |
+| `StorefrontLayouts.modules` | `app/storefront/layout-types.ts` | T0b | T4, T5 |
+| `RankedCategory`, `HomeSection`, `homeSectionLimits` | `catalog/domain/home-sections.ts` | T0c | T3 (adds the functions), T4, T5 |
+| `PaymentMethodName` | `catalog/domain/payment-method-names.ts` | T0c | T2 (adds the function), T4, T5 |
+| `HomeData`, `ProductData`, `HomeFront`, `StorefrontChrome`, `StorefrontContentData`, `ChatTarget`, `CatalogListing.all` | `app/storefront/storefront-data.ts` | T0c | T4, T5 |
+| `parseCatalogQuery`/`catalogAddress` with `all`, `CatalogSearchControl` links | `browse-schemas.ts`, `use-catalog-search.ts` | T0c | T4, T5 |
+| Catalog and editor text keys | `app/storefront/storefront-texts.ts`, `app/locales.ts` | T0c | T1, T4 |
+| Column and table | `schema.prisma` + migration | T0a | T1, T2 |
+
+File owners per wave:
+
+| File | W0 | W1 | W2 | Gate |
+| --- | --- | --- | --- | --- |
+| `schema.prisma`, migration | T0a | | | |
+| `shared/store-themes.ts`, `private-store-themes.ts`, `private-themes/rosa.ts`, theme tests, `store-appearance-schemas.ts`, `store-theme.tsx`, `store-theme-style.ts`, `layouts.ts`, `layout-types.ts`, `layouts.test.ts`, `catalog-gallery.test.tsx`, `checkout-sections.test.tsx`, `store-appearance-preview.test.tsx` | T0b | | | |
+| `private-themes/rosa-palette.ts` | T0b | | | T6 |
+| `store-preview-frame.tsx` | T0b | T1 | | |
+| `layouts/rosa/*` | T0b | T4 | | |
+| `storefront-data.ts`, `catalog.tsx` | T0c | | T5 | |
+| `preview-home.ts`, `browse-schemas.ts`, `use-catalog-search.ts`, `storefront-texts.ts`, `locales.ts` | T0c | | | |
+| `catalog/domain/home-sections.ts` | T0c | T3 | | |
+| `catalog/domain/payment-method-names.ts` | T0c | T2 | | |
+| store-appearance application, repository, composition, `editor-draft.ts`, `store-appearance-settings.tsx`, `assign-store-design.ts`, the editor E2E | | T1 | | |
+| `catalog/domain/storefront-content.ts`, content application, repository, `content-composition.ts`, `storefront-content-schemas.ts`, `companies/domain/payment-settings.ts`, `companies/composition.ts`, `shared/images/index.ts`, `storefront-content.ts` script | | T2 | | |
+| products repository, application, composition; `browse-catalog.ts`, `browse-composition.ts`, `category-order.ts`, `category-row.ts`, plan test | | T3 | | |
+| `catalog-storefront-blocks.tsx`, `chat-link.ts`, `catalog-home-blocks.tsx`, `catalog-product-blocks.tsx`, `catalog-categories.tsx`, `store-theme.css` | | T4 | | |
+| `catalog-sections.tsx` | | T4 | T5 | |
+| `catalog-product.tsx`, `middleware/storefront.ts`, `storefront-error.ts`, `root.tsx`, the buyer E2E | | | T5 | |
 
 ### T0a. Schema: private theme column and content table
 
@@ -670,93 +763,107 @@ Tasks in one wave share no file. Shared files and their single owner per wave: `
 1. After `migrate deploy` on a database with appearance rows, every row has `customThemeId = NULL` and the catalog renders as before.
 2. Inserting content with `heroImageId` and no `heroAlt`, a `chatPhone` of `+51987`, or an announcement of 91 characters fails at the database.
 3. Under company A's context, selecting `CompanyStorefrontContent` never returns company B's row; inserting with B's `companyId` fails.
-**Tests:** the storefront content repository integration tests run in T2; this task adds a migration test case in the existing migration suite if the repository has one for RLS tables.
+**Tests:** the content repository integration tests run in T2 against this schema; this task runs the existing migration suite.
 **Depends on:** nothing.
 
-### T0b. Theme registry, page contracts, texts and `vista`
+### T0b. Theme registry and theme tests
 
-**Scope:** `StoreThemeDefinition<Id>`; `private-store-themes.ts` with `rosa` (`rosa.ts` styles from Suave with Outfit, light, frameless cards, pill buttons, price weight 600; `rosa-palette.ts` with option A as placeholder and every remaining token chosen to meet the floor); `storefrontThemes` used by `publicStoreAppearanceSchema`, `StoreTheme`, `storeThemeCss`; `StorefrontLayouts.modules` and the `rosa` registry entry with `home`/`product` as copies of Suave's layouts (`modules: { homeContent: true, paymentMethods: true }`); page data types of §6.4 with builders filling `front: { kind: "listing" }`, `content: null`, `paymentMethods: null`; `previewHome` updated; `vista=todos` in `browse-schemas.ts`, `use-catalog-search.ts` and the home loader's `all`; `storefront-texts.ts` with every catalog and editor text of the product draft in `es` and `pt`, merged into `locales.ts`; every theme test walking `storefrontThemeIds`, including the chat-glyph and edge pairs.
-**Out of scope:** reading `customThemeId`, any rendering of content, the editor notice, final palette values.
+**Scope:** `StoreThemeDefinition<Id>`; `private-store-themes.ts` with `rosa` (`rosa.ts`: styles from Suave with Outfit, light, frameless cards, pill buttons, price weight 600; `rosa-palette.ts`: option A as placeholder and every remaining token chosen to meet the floor); `storefrontThemes` used by `publicStoreAppearanceSchema`, `StoreTheme`, `storeThemeCss` and the preview label lookup in `store-preview-frame.tsx` (still the definition name; T1 replaces it with the private label); `StorefrontLayouts.modules` and the `rosa` registry entry with `home`/`product` as copies of Suave's layouts (`modules: { homeContent: true, paymentMethods: true }`, the five public entries `false`); every theme test walking `storefrontThemeIds`, including the chat-glyph and edge pairs.
+**Out of scope:** reading `customThemeId`, page data, rendering content, the editor notice, final palette values.
 **Acceptance criteria:**
 1. `pnpm --dir apps/core typecheck`, `lint`, `deps:check`, `test:unit` and `pnpm --dir apps/mobile typecheck` pass.
-2. The theme tests fail if a `rosa` text pair drops below 4.5:1 (checked by temporarily breaking a value locally) and pass with option A.
-3. `/?vista=todos&page=2` on any store lists page 2 of every product; searching from it drops `vista`.
-4. Every public theme renders the same catalog, product page and checkout as before (existing tests unchanged in meaning).
-**Tests:** §14 unit titles for the registry, theme style, layouts registry, gallery, checkout sections, `vista`, locales.
+2. The theme tests fail if a `rosa` text pair drops below 4.5:1 (checked by breaking a value locally) and pass with option A.
+3. Every public theme renders the same catalog, product page and checkout as before (existing tests unchanged in meaning).
+**Tests:** §14 unit titles for the registry, theme style, layouts registry, gallery, checkout sections and preview message.
+**Depends on:** nothing.
+
+### T0c. Page contracts, shared catalog types, texts and `vista`
+
+**Scope:** `catalog/domain/home-sections.ts` with `RankedCategory`, `HomeSection`, `homeSectionLimits` (no functions); `catalog/domain/payment-method-names.ts` with `PaymentMethodName` (no function); the page data types of §6.4 in `storefront-data.ts`, with `homeData`/`productData` filling `front: { kind: "listing" }`, `content: null`, `paymentMethods: null`; `previewHome` updated; `vista=todos` in `browse-schemas.ts`, `use-catalog-search.ts` and the home loader's `all` (one field in `catalog.tsx`); `storefront-texts.ts` with every catalog and editor text of the product draft in `es` and `pt`, merged into `locales.ts`.
+**Out of scope:** any function over the shared types, any read, any rendering of the new fields.
+**Acceptance criteria:**
+1. `typecheck`, `lint`, `deps:check` (the two domain files import only domain types) and `test:unit` pass.
+2. `/?vista=todos&page=2` on any store lists page 2 of every product; searching or choosing a category from it drops `vista`.
+3. `app/locales.test.ts` passes with the new keys in both locales.
+**Tests:** §14 titles for `vista` and the locales test.
 **Depends on:** nothing.
 
 ### T1. Private theme mechanism: resolution, editor and assignment script
 
-**Scope:** §5.1–§5.3, repository changes of §12, `assignPrivateTheme` in the composition, `scripts/assign-store-design.ts` (`--company <uuid> --theme <id|"">`), editor changes of §10, observability rows for assignment and `UNKNOWN_PRIVATE_THEME`, E2E `store-appearance-private.spec.ts`.
+**Scope:** §5.1–§5.3, repository changes of §12, `assignPrivateTheme` in the composition, `scripts/assign-store-design.ts` (`--company <uuid> --theme <id|"">`), editor changes of §10 including the private preview label, observability rows for assignment and `UNKNOWN_PRIVATE_THEME`, E2E `store-appearance-private.spec.ts`.
 **Out of scope:** content, sections, rosa structure (the `rosa` layouts are still Suave's copies), final palette.
 **Acceptance criteria:**
 1. Store A assigned `rosa`: its catalog home, product page and checkout render with `data-store-theme-id="rosa"` (Outfit, gradient); its web editor shows «Diseño a medida» with the notice, no «Tema» title, and both preview views labelled «Diseño a medida · …».
 2. Store B sends `rosa` through `PUT /api/store-appearance`: 422, nothing changes; mobile reads B's appearance as before.
 3. A's seller saves «Boutique» from the API: success, buyers still see `rosa`; the script with `--theme ""` makes A render Boutique.
 4. Running the script twice with `rosa` logs `assigned` then `unchanged`; an unknown id or company stops with its reason and writes nothing.
-5. A row with `customThemeId = 'gone'` renders the saved public theme and logs `UNKNOWN_PRIVATE_THEME`.
+5. A row with `customThemeId = 'gone'` renders the saved public theme and logs `invalid_stored_store_appearance` at `error` with `UNKNOWN_PRIVATE_THEME`.
 6. The editor in Portuguese shows the notice and labels in Portuguese.
 **Tests:** §14 titles for `store-appearance` application, assignment, repository and API integration, editor and preview routes, and the editor E2E.
-**Depends on:** T0a, T0b.
+**Depends on:** T0a, T0b, T0c (texts).
 
-### T2. Home content and payment method names: storage, script and reads
+### T2. Home content, buyer payment methods and the content script
 
-**Scope:** §5.4, §5.5, §5.7; content domain, repository, `content-composition.ts`, `publicStorefrontContentSchema`, `storeCompanyImage` in `shared/images`, `scripts/storefront-content.ts` (`upload-image --company --file`, `set --company [--announcement] [--hero-image --hero-alt | --no-hero] [--sections on|off] [--chat-phone | --no-chat-phone]`), payment names domain, observability rows for content and payment names.
-**Out of scope:** loaders and rendering (T5, T4).
+**Scope:** §5.4, §5.5, §5.7; content domain (brands, `StorefrontContentChange`, merge), application, repository (row joined to the hero `Image`), `content-composition.ts` with the discriminated read answer, `publicStorefrontContentSchema`, `storeCompanyImage` and `publicImageUrl` in `shared/images`, `BuyerPaymentMethod`/`buyerPaymentMethods` and `companyPaymentSettings.offeredToBuyers` in `companies`, `paymentMethodNames` added to the T0c file, `scripts/storefront-content.ts` (`upload-image --company --file`, `set --company [--announcement] [--hero-image --hero-alt | --no-hero] [--sections on|off] [--chat-phone | --no-chat-phone]`), observability rows for content, uploads and payment names.
+**Out of scope:** loaders and rendering (T5, T4); moving the orders and editor-preview payment paths to the new capability (§15 follow-up).
 **Acceptance criteria:**
 1. `set` with «Envíos a todo el Perú 🚚», a hero image of the company and its description, sections on and 51987654321 creates the row; repeating it logs `unchanged` and writes nothing.
 2. `set` with a hero image of another company, a 91-character announcement, a hero without description or `+51 987` stops with the reason and leaves the row unchanged.
-3. `storefrontContent.read` returns the content with the hero URL; with the image storage failing it returns the content without hero; with the database failing it returns `null` and logs `read_storefront_content`.
-4. `paymentMethodNames` for a store with Yape (QR resolving) and BCP returns wallet then transfer; with the QR not resolving, only the transfer.
-**Tests:** §14 content and payment names unit titles and content repository integration titles.
-**Depends on:** T0a, T0b.
+3. `storefrontContent.read` answers `loaded` with the hero URL built from the joined storage key (one statement, checked in the integration test); with no row, `none`; with the database failing, `failed` and one `read_storefront_content` log.
+4. `upload-image` of a 400 KB, 2400 px JPEG uploads it, prints its id and logs `storefront_hero_over_budget`.
+5. `paymentMethodNames` for a store with Yape (QR resolving) and BCP returns wallet then transfer; with the QR not resolving, only the transfer; read through the composition, it returns the names under the company context (integration test).
+**Tests:** §14 content, companies and payment names unit titles, content repository and composition integration titles.
+**Depends on:** T0a, T0c.
 
-### T3. Sections query and plan
+### T3. Sections query inside browse
 
-**Scope:** §5.6, §6.3, §7.3: `offered` SQL fragment shared by the three statements, `listNewestPerCategory` (repository, application, products composition), `category-order.ts` with `category-row.ts` importing it, `home-sections.ts`, `list-home-sections.ts`, `catalogBrowse.homeSections`, `list_catalog_sections` logging, opt-in plan test.
-**Out of scope:** calling it from the loader (T5); rendering (T4).
+**Scope:** §5.6, §6.3, §7.3: `offered` SQL fragment shared by the three statements, `listNewestPerCategory` (repository, application, products composition), `planHomeSections`/`completeHomeSections` added to the T0c file, `category-order.ts` with `category-row.ts` importing it, `browseCatalog` with `wantsHomeSections` and parallel page and sections reads, `catalogBrowse.browse` taking the optional capability (default `false`), `list_catalog_sections` logging, opt-in plan test.
+**Out of scope:** building `wantsHomeSections` in the loader (T5); rendering (T4).
 **Acceptance criteria:**
-1. With offered products Vestidos 12, Blusas 9, Faldas 4, Accesorios 2: `homeSections` returns Vestidos, Blusas, Faldas with their 4 newest each, in that order.
-2. With Faldas and Blusas at 3: returns `null` without running the per-category query.
-3. Hidden, inactive and other-currency products never appear in a section; the existing grid and counts tests stay green after the fragment refactor.
-4. The opt-in plan test at 5,000 products and 100 categories reports a median within 100 ms as `core_app`; its plan output is pasted in the PR. If it exceeds the budget, the task adds the minimal index with the database-migrations skill and reports both plans.
-**Tests:** §14 home sections unit titles, sections repository integration titles, plan test.
-**Depends on:** T0b (page data and `HomeSection` naming).
+1. With offered products Vestidos 12, Blusas 9, Faldas 4, Accesorios 2 and `wantsHomeSections` true: the browse returns Vestidos, Blusas, Faldas with their 4 newest each, in that order, and the page read and the sections read start together (unit test with deferred fakes).
+2. With Faldas and Blusas at 3: `sections: null` without calling `wantsHomeSections` or the per-category query.
+3. Hidden, inactive and other-currency products never appear in a section; the existing grid and counts tests stay green after the fragment refactor; `catalog.tsx` compiles unchanged.
+4. The opt-in plan test at 5,000 products and 100 categories reports a median within 100 ms as `core_app`; its plan output is pasted in the PR. Above the budget, the task adds `Product (companyId, createdAt DESC, id)` with the database-migrations skill and reports both plans.
+**Tests:** §14 browse and home sections unit titles, sections repository integration titles, plan test.
+**Depends on:** T0c.
 
 ### T4. Rosa blocks and layouts
 
-**Scope:** `catalog-storefront-blocks.tsx` (announcement bar, hero, sections, floating chat, chat order button, unit price caption, payment methods line), `chat-link.ts`, `CatalogShell` `chrome`, `CatalogHomeShell` pass-through, `CatalogProductSummary` `priceCaption`, `CatalogHomeCategories` `allTarget`, store-part hooks and the dialog rule in `store-theme.css`, `rosa/home.tsx` and `rosa/product.tsx` with the product draft's order and structure (uppercase section titles, section grid), stories with fixture data, registry weight measurement.
+**Scope:** `catalog-storefront-blocks.tsx` (announcement bar with its accessible name, hero with the load-failure behavior of §2, sections with **Ver más** at least 44 px high, floating chat, chat order button, unit price caption, payment methods line), `chat-link.ts`, `CatalogShell` `chrome`, `CatalogHomeShell` pass-through, `CatalogProductSummary` `priceCaption`, `CatalogHomeCategories` `allTarget`, store-part hooks and the dialog rule in `store-theme.css`, `rosa/home.tsx` and `rosa/product.tsx` with the product draft's order and structure (uppercase section titles, section grid), stories with fixture data, registry weight measurement against its budget.
 **Out of scope:** data reads (blocks receive props; tests use fixtures); palette values.
 **Acceptance criteria:**
-1. With fixture data, the rosa home renders bar, header, hero, search, row, «Nuevo ingreso» (8) and three sections with «Ver más» links to `/?categoria=<id>`; «Todos» links to `/?vista=todos` and no chip is current.
-2. With `front: { kind: "listing" }`, it renders bar, header, search, row and grid, no hero; with `content: null`, it renders like Suave's home in the rosa look.
-3. The rosa product page shows «Precio unitario» above the price, «Medios de pago: Yape · Transferencia BCP», **Pedir por WhatsApp** as an outlined button opening `https://wa.me/51987654321?text=…` in a new tab, and no floating button.
-4. The floating button has the accessible name of the product draft, the focus ring, and is hidden while the cart sheet is open (component test with the dialog open).
-5. The five public layouts render unchanged (their tests pass untouched); the measured preload growth is in the PR.
+1. With fixture data, the rosa home renders bar, header, hero, search, row, «Nuevo ingreso» (8) and three sections with «Ver más» links to `/?categoria=<id>`; «Todos» links to `/?vista=todos` and no chip is current; with `all: true`, «Todos» is current.
+2. With `front: { kind: "listing" }`, it renders bar, header, search, row and grid, no hero; with `content: null`, it renders like Suave's home in the rosa look; an empty store shows «Esta tienda todavía no tiene productos publicados» under the hero.
+3. When the hero image fires `error`, or is already `complete` with `naturalWidth` 0 at mount, the hero and its 4:3 box are gone from the DOM.
+4. The rosa product page shows «Precio unitario» above the price, «Medios de pago: Yape · Transferencia BCP», **Pedir por WhatsApp** as an outlined button opening `https://wa.me/51987654321?text=…` in a new tab, and no floating button.
+5. The floating button has the accessible name of the product draft, the focus ring, and is hidden while the cart sheet is open (component test with the dialog open).
+6. The five public layouts render unchanged (their tests pass untouched). The gzip growth of the catalog and product routes' preload sets is at most 10 KB each; above it, the `rosa` registry entry is moved behind a lazy import in this task, and the PR reports both measurements.
 **Tests:** §14 block, chat link and layout titles.
-**Depends on:** T0b.
+**Depends on:** T0b, T0c.
 
 ### T5. Loader wiring and buyer journey
 
-**Scope:** §5.8: both catalog loaders and the themed 404 read content (and payment names, sections) and pass them through the builders of `storefront-data.ts`; `storefront-error.ts` and `root.tsx` carry the chrome; request log fields; route tests; buyer E2E `public-catalog-private-design.spec.ts`.
+**Scope:** §5.8: both catalog loaders and the themed 404 read content (and payment names for a found product, and sections through `wantsHomeSections`) and pass them through the builders of `storefront-data.ts`; card trimming when sections render; `storefront-error.ts`, `root.tsx` and `StoreNotFound` carry the chrome; request log fields; the pool check of §2; route and middleware tests; buyer E2E `public-catalog-private-design.spec.ts`.
 **Out of scope:** new blocks or queries.
 **Acceptance criteria:**
 1. Product draft acceptance criteria 1–11 and 16–18 hold on a store assigned `rosa` with content, using the option A placeholder palette.
 2. Store C on Suave with content loaded: home, product page, checkout and editor are identical to today (loader JSON carries `content: null`, `paymentMethods: null`).
-3. With the content table read failing, store A's home renders the grid in the rosa look, the buyer adds to the cart and continues, and `read_storefront_content` is logged.
-4. «No encontramos esta página» and «Este producto ya no está disponible» on store A show the announcement and the floating button.
-**Tests:** §14 route titles and the buyer E2E; full `scripts/ci.sh` green.
+3. With the content table read failing, store A's home renders the grid in the rosa look, the buyer adds to the cart and continues, `read_storefront_content` is logged and the request log says `storefrontContent: "failed"`.
+4. «No encontramos esta página» and «Este producto ya no está disponible» on store A show the announcement and the floating button; the latter never reads payment names.
+5. With the sections rendered, the home's hydration data carries 8 page-1 cards, not 24.
+6. The PR records the production `max_connections`, the web pool size and whether `DATABASE_POOL_MAX` changes.
+**Tests:** §14 route and middleware titles and the buyer E2E; full `scripts/ci.sh` green.
 **Depends on:** T1, T2, T3, T4.
 
 ### T6. Approved Diamond palette
 
 **Scope:** replace the color values of `rosa-palette.ts` with the option the founder confirms the client approved (A or B of the product draft); for B, also the three primary rows (`#BE4D91`, `#FFFFFF`, `#B24287`/`#A6377C`). Nothing else changes.
-**Out of scope:** any token other than colors and gradient stops; any test change beyond what the new values require (none expected: tests check floors, not HEX values).
+**Out of scope:** any token other than colors and gradient stops; any test change (tests check floors, not HEX values).
 **Acceptance criteria:**
 1. The theme tests pass with the approved values, including the chat glyph (4.5:1) and edge (3:1) pairs.
 2. The rosa home and checkout screenshots in the PR show the approved colors next to the client's approval reference.
 **Tests:** existing theme tests.
-**Depends on:** T0b and the founder's confirmation of the client's approval. It can merge in any wave after T0b because no other task edits `rosa-palette.ts`; by default it lands last.
+**Depends on:** T0b and the founder's confirmation of the client's approval (§17, question 1). It can merge in any wave after T0b because no other task edits `rosa-palette.ts`; by default it lands last.
 
 ### Final verification
 
@@ -767,30 +874,38 @@ On the integration branch after T5 and T6: the manual checks of §14 on a phone 
 ```
 Questions (answer with the option number):
 
-1. The Todoist decision lists the content columns as whatsappPhone and «todos nullable». The design names the number chatPhone and stores homeSections as NOT NULL DEFAULT false.
-   (1) chatPhone and homeSections NOT NULL DEFAULT false. Recommended: the repository rule names external platforms by role in columns (architecture guide 5.8), and a nullable boolean would add a third state with the same meaning as false; both stay optional for operations.
-   (2) whatsappPhone and homeSections nullable, exactly as written. Same behavior; the column breaks the naming rule and readers treat null as off.
-
-2. Which palette did the client approve for the Diamond design (product draft, «Diamond palette proposal»)?
-   (1) Option A, pink #F17BBF button with dark #383847 text. Recommended by the review gate; T6 keeps the placeholder values and only confirms them.
+1. Which palette did the client approve for the Diamond design (product draft, «Diamond palette proposal»)?
+   (1) Option A, pink #F17BBF button with dark #383847 text. Recommended by the product review gate; T6 keeps the placeholder values and only confirms them.
    (2) Option B, magenta #BE4D91 with white text. T6 changes the primary, its text and its pointed/pressed colors.
    T6 waits for this answer; T0–T5 do not.
 
 Decided unless objected:
-- The private id `rosa` is stored as TEXT with a 1–40 character check and no value check; an id the registry no longer has falls back to the saved public theme and logs a warning on each read.
+- Private designs in every buyer bundle (founder to confirm): the registry ships every private definition and layout to every store, so a buyer can learn from the JavaScript that `rosa` exists and how it looks, though not which store uses it. The product says a buyer cannot «learn which private designs exist … beyond the one she is on», and also that the design «is not secret … it is exclusive». The design keeps the exclusivity (only the script assigns) and accepts the visibility. The alternative is per-theme lazy loading, with private entries served only to their store, which also lifts the bundle weight; it is designed only if the founder objects or the 10 KB budget is exceeded.
+- Contradiction with the product rule «Guardar cambios … never changes the stored public theme»: in the unknown-stored-theme state with a private theme, a logo save from the web editor stores Clásico as the public theme, because the editor cannot rebuild a theme it does not know. The state is unreachable while the database enum and the code list agree, so it is accepted instead of designing a logo-only save.
+- The private id `rosa` is stored as TEXT with a 1–40 character check and no value check; an id the registry no longer has falls back to the saved public theme and logs `invalid_stored_store_appearance` at `error` with `UNKNOWN_PRIVATE_THEME` on each read, like the unknown public theme.
 - `StoreThemeDefinition` gains a type parameter for its id; it is the only change in shared/, and mobile is untouched.
 - The rendered theme set (`StorefrontThemeId`) is separate from the choosable set (`StoreThemeId`); the seller and mobile API keep rejecting `rosa`.
 - A private theme wins over an unknown stored public theme (renders without logo); the editor then shows only the private notice.
 - The layout registry entry declares `modules` (home content, payment methods); loaders pass content only to layouts that declare it, so public themes' data and HTML do not change.
-- The content read always starts in parallel; the payment names read starts only after the appearance resolves and only for layouts that show them.
-- «Nuevo ingreso» reuses the first 8 cards of the page-1 listing; qualifying categories come from the existing counts; only the per-category cards need the new LATERAL query.
-- No new index for the sections query unless the opt-in plan test at 5,000 products exceeds 100 ms.
-- The hero image is uploaded by a separate `upload-image` subcommand, so repeating `set` writes nothing.
+- The content read always starts in parallel and joins the hero image in the same statement; payment names are read only for a found product, after the appearance, and only for layouts that show them.
+- The buyer-facing payment rule gets one owner, `companyPaymentSettings.offeredToBuyers`; moving the orders and editor-preview paths onto it is a follow-up.
+- The sections read runs inside the browse, in parallel with page 1 after the counts, through an injected `wantsHomeSections`; «Nuevo ingreso» reuses the first 8 page-1 cards, and only those 8 are serialized when the sections render.
+- No new index for the sections query unless the opt-in plan test at 5,000 products exceeds 100 ms; then `Product (companyId, createdAt DESC, id)`.
+- A hero that fails to load in the browser removes itself and its box (one layout shift on failure), with no retry.
+- The hero image is uploaded by a separate `upload-image` subcommand, which logs size and dimensions and warns above 150 KB or 1600 px without refusing; repeating `set` writes nothing.
 - The scripts run with `pnpm exec tsx` inside the core container, without package.json entries.
 - The floating chat button hides under any open dialog through CSS, not through shared open state.
 - The chat provider's URL lives only in `app/storefront/chat-link.ts`.
-- All new texts live in `app/storefront/storefront-texts.ts`, merged into `app/locales.ts` once in T0b.
-- `rosa` ships in every buyer bundle through the registry; the growth is measured and reported, lazy loading is not designed.
-- In the unreachable unknown-public-theme state, a logo save from the editor stores Clásico as the public theme, as today.
+- All new texts live in `app/storefront/storefront-texts.ts`, merged into `app/locales.ts` once in T0c.
+- Registry weight budget: at most 10 KB gzip growth per route preload set; above it, `rosa` moves behind a lazy import.
+- The web pool stays at the driver default unless T5's check against `max_connections` says otherwise.
 - Deferred with real risk (from the product draft): a seller editor for the home content and a mobile notice for stores with a private design; the founder decides whether to create their Todoist tasks.
 ```
+
+## Questions decided by the review gate
+
+| Question | Answer | Who decided | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| The Todoist decision lists the content columns as `whatsappPhone` and «todos nullable»; should the number be `chatPhone` and `homeSections` `NOT NULL DEFAULT false`? | Yes: `chatPhone`, and `homeSections NOT NULL DEFAULT false`. | Architecture gate round 1: design reviewer and performance reviewer, in agreement; confirmed by the coordinator. | The closed decision's substance holds (1:1 table, same RLS, the five pieces of data, every field optional for operations, the switch off by default). The founder's rule 5.8 and «Naming External Parties» reject a column named after a provider, and a nullable boolean adds a third state meaning the same as `false` (guide 3.5). No behavior, kept data or contract changes; no performance difference. | `whatsappPhone` and a nullable `homeSections`, exactly as written: same behavior, but the column breaks the naming rule and every reader maps `null` to off. |
+
+Review rounds: architecture gate round 1 (draft f5441f09): design reviewer rejected with 3 blockers (domain files importing application types, wave file ownership for shared types, hero load failure not designed) and 8 suggestions; performance reviewer approved with 6 suggestions. All were applied in this version: the shared types moved to Wave 0 domain and page-data files, Wave 0 split into T0a/T0b/T0c, the hero failure designed and tested, and the suggestions verified against the code (sections read moved inside the browse; one image lookup per read kept instead of a merged one, see §2 «Sections timing»).
