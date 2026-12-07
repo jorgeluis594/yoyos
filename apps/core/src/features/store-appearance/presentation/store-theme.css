@@ -541,7 +541,7 @@
 }
 
 /* The cart sheet, the «Ver todas» panel and the lightbox are dialogs: while one is open the floating button steps aside. */
-body:has([role="dialog"][data-state="open"]) [data-store-theme] [data-store-part="chat-float"] {
+[data-store-theme] [data-store-part="chat-float"]:is(:root:has([role="dialog"][data-state="open"]) *) {
   display: none;
 }
 
