@@ -1,0 +1,8 @@
+{
+  "expo": {
+    "name": "Notification Reader Native Test",
+    "slug": "notification-reader-native-test",
+    "version": "0.1.0",
+    "android": { "package": "com.yoyos.notificationreadertest", "minSdkVersion": 24 }
+  }
+}
