@@ -38,3 +38,16 @@ export function walletTime(iso: string, language: string): string {
 export function walletWhen(iso: string, language: string, now: Date, format: Pick<PaymentFormat, "date">, today: (time: string) => string): string {
   return dayOf(new Date(iso)) === dayOf(now) ? today(walletTime(iso, language)) : format.date(iso);
 }
+
+export type AmountMismatch = NonNullable<Extract<Order["payments"][number], { status: "reported" }>["data"]["amountMismatch"]>;
+
+/** The notice of a pending report whose name matched a read payment of another amount, or null. */
+export function amountMismatchOf(payment: Order["payments"][number] | null): AmountMismatch | null {
+  return payment?.status === "reported" ? payment.data.amountMismatch : null;
+}
+
+/** The notice as the card shows it: hidden once the order's current total equals the received amount, as it would contradict itself. */
+export function visibleAmountMismatch(payment: Order["payments"][number] | null, total: Order["total"]): AmountMismatch | null {
+  const notice = amountMismatchOf(payment);
+  return notice && !(notice.amount.currency === total.currency && notice.amount.amount === total.amount) ? notice : null;
+}

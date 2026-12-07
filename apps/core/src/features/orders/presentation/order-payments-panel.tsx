@@ -15,7 +15,8 @@ import { paymentAmountMessage } from "@core/src/features/orders/presentation/pay
 import { PaymentFields, type PaymentDraft } from "@core/src/features/orders/presentation/payment-fields";
 import { VoidPaymentDialog } from "@core/src/features/orders/presentation/void-payment-dialog";
 import { offeredChoiceName, offeredChoiceOf, offeredPayment, type OfferedChoice, type PaymentOptions } from "@core/src/features/orders/presentation/payment-options";
-import { paymentDate, paymentRowId, walletReading, walletWhen, type PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
+import { paymentDate, paymentRowId, visibleAmountMismatch, walletReading, walletWhen, type PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
+import { AmountMismatchNotice } from "@core/src/features/orders/presentation/amount-mismatch-notice";
 import { ConfirmedByWallet, WalletCandidates } from "@core/src/features/orders/presentation/wallet-candidates";
 import type { WalletPickOutcome } from "@core/src/features/orders/presentation/wallet-match-client";
 import { PaymentDialog, type PaymentDialogKind } from "@core/src/features/orders/presentation/receipt-dialog";
@@ -282,6 +283,7 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
           const title = payment.status === "reported" ? t("orders.paymentReported")
             : payment.status === "rejected" ? t("orders.paymentRowRejected", { date: when }) : `${format.amount(payment.amount)} · ${method}`;
           const reading = walletReading(payment);
+          const mismatch = !order.cancelled ? visibleAmountMismatch(payment, order.total) : null;
           const detail = payment.status === "reported" ? t("orders.reportedByBuyer", { date: when })
             : payment.status === "confirmed" ? t("orders.paymentRowConfirmed", { date: when })
             : payment.status === "voided" ? t("orders.paymentRowVoided", { date: when }) : null;
@@ -291,6 +293,7 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
               <p className="flex flex-wrap items-center gap-2 font-medium">{title}
                 <span className="rounded-full border px-2 py-0.5 text-xs font-medium">{t(`orderView.payments.${payment.status}`)}</span></p>
               {detail && <p className="text-muted-foreground">{detail}</p>}
+              {mismatch && <AmountMismatchNotice notice={mismatch} total={order.total} format={format} />}
               {reading && <ConfirmedByWallet reading={reading} when={walletWhen(reading.occurredAt, i18n.language, new Date(), format, time => t("orders.walletToday", { time }))} />}
               {payment.status === "rejected" && payment.data.reason && <p className="break-words text-muted-foreground">{t("orderView.payments.rejectedReason", { reason: payment.data.reason })}</p>}
               {receipt && <button type="button" aria-label={name("viewReceipt")} onClick={event => open("receipt", payment.id, event.currentTarget)}
