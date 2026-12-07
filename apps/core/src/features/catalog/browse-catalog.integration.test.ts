@@ -12,6 +12,7 @@ import type { Result } from "@shared/result";
 import type { BrowseCatalogError, BrowseCatalogResult } from "@core/src/features/catalog/application/browse-catalog";
 import { normalizeCategoryName, type CategoryId } from "@core/src/features/products/domain/category";
 import type { ProductId } from "@core/src/features/products/domain/product";
+import { products } from "@core/src/features/products/composition";
 import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
 
 type VariantSeed = { attributes?: Record<string, string>; sku?: string; price: number; purchasePrice?: number; stock: number; status?: "active" | "inactive" };
@@ -439,4 +440,70 @@ test("a 40-character category name with an emoji lists in the row and shows on t
   expect(await browse(companyId)).toMatchObject({ success: true, data: { categories: [{ id: sunny, name, count: 1 }] } });
   const detail = await catalogBrowse.getProduct(polo, await storefront(companyId));
   expect(detail).toMatchObject({ success: true, data: { kind: "found", product: { categories: [{ id: sunny, name }] } } });
+});
+
+/** The sections statement as the browse runs it: inside the tenant, under the restricted role. */
+const newestPerCategory = (companyId: string, categoryIds: readonly CategoryId[], currency: "PEN" | "USD" = "PEN") =>
+  withTenantIsolation(companyId, () => products.listNewestPerCategory({ currency, categoryIds, perCategory: 4 }));
+
+test("lists the 4 newest offered products of each requested category in the requested order", async () => {
+  const companyId = await createCompany(true);
+  const [vestidos, blusas] = [await addCategory(companyId, "Vestidos"), await addCategory(companyId, "Blusas")];
+  const inVestidos: string[] = [];
+  for (let index = 0; index < 6; index++) {
+    const id = await addProduct(companyId, `Vestido ${index}`, [{ price: 50, stock: 1 }]);
+    inVestidos.push(id);
+    await assign(companyId, id, [vestidos]);
+  }
+  const inBlusas: string[] = [];
+  for (let index = 0; index < 5; index++) {
+    const id = await addProduct(companyId, `Blusa ${index}`, [{ price: 20 + index, stock: 0 }, { price: 40, stock: 0 }]);
+    inBlusas.push(id);
+    await assign(companyId, id, [blusas]);
+  }
+  const result = await newestPerCategory(companyId, [blusas, vestidos]);
+  expect(result.success && [...result.data.keys()]).toEqual([blusas, vestidos]);
+  expect(result.success && result.data.get(blusas)?.map(({ id }) => id)).toEqual(inBlusas.slice(1).reverse());
+  expect(result.success && result.data.get(vestidos)?.map(({ id }) => id)).toEqual(inVestidos.slice(2).reverse());
+  expect(result.success && result.data.get(blusas)?.[0]).toMatchObject({ name: "Blusa 4", price: { kind: "from", amount: { amount: 24 } }, soldOut: true, imageUrl: null });
+  expect(await newestPerCategory(companyId, [])).toEqual({ success: true, data: new Map() });
+});
+
+test("leaves hidden, inactive, other-currency and variant-less products out of the sections", async () => {
+  const companyId = await createCompany(true);
+  const category = await addCategory(companyId, "Faldas");
+  const kept = await addProduct(companyId, "Falda visible", [{ price: 30, stock: 1 }]);
+  const others = [
+    await addProduct(companyId, "Falda oculta", [{ price: 30, stock: 1 }], { hidden: true }),
+    await addProduct(companyId, "Falda en dólares", [{ price: 30, stock: 1 }], { currency: "USD" }),
+    await addProduct(companyId, "Falda con todas las variantes inactivas", [{ price: 30, stock: 1, status: "inactive" }]),
+  ];
+  const inactive = await addProduct(companyId, "Falda inactiva", [{ price: 30, stock: 1 }]);
+  await withTenantIsolation(companyId, () => prisma.product.update({ where: { id: inactive }, data: { status: "inactive" } }));
+  for (const id of [kept, inactive, ...others]) await assign(companyId, id, [category]);
+  const result = await newestPerCategory(companyId, [category]);
+  expect(result.success && result.data.get(category)?.map(({ id }) => id)).toEqual([kept]);
+});
+
+test("lists a product in two categories in both sections", async () => {
+  const companyId = await createCompany(true);
+  const [faldas, vestidos] = [await addCategory(companyId, "Faldas"), await addCategory(companyId, "Vestidos")];
+  const both = await addProduct(companyId, "Conjunto", [{ price: 80, stock: 1 }]);
+  await assign(companyId, both, [faldas, vestidos]);
+  const result = await newestPerCategory(companyId, [faldas, vestidos]);
+  expect(result.success && result.data.get(faldas)?.map(({ id }) => id)).toEqual([both]);
+  expect(result.success && result.data.get(vestidos)?.map(({ id }) => id)).toEqual([both]);
+});
+
+test("the browse returns the sections of the bare first page only for a caller that wants them", async () => {
+  const companyId = await createCompany(true);
+  const [faldas, vestidos] = [await addCategory(companyId, "Faldas"), await addCategory(companyId, "Vestidos")];
+  for (const category of [faldas, vestidos]) for (let index = 0; index < 4; index++) await assign(companyId, await addProduct(companyId, `Producto ${index}`, [{ price: 10, stock: 1 }]), [category]);
+  const input = { search: null, page: 1, categoryId: null };
+  const wanted = await catalogBrowse.browse(input, await storefront(companyId), async () => true);
+  expect(wanted.success && wanted.data.kind === "page" && wanted.data.sections?.map(({ category }) => category.name)).toEqual(["Faldas", "Vestidos"]);
+  const all = await catalogBrowse.browse({ ...input, all: true }, await storefront(companyId), async () => true);
+  expect(all).toMatchObject({ success: true, data: { sections: null } });
+  const plain = await catalogBrowse.browse(input, await storefront(companyId));
+  expect(plain).toMatchObject({ success: true, data: { sections: null } });
 });
