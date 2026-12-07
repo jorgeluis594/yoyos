@@ -117,7 +117,27 @@ The parser is TypeScript in the country module `payment-reader/infrastructure/co
 
 ### Google Play
 
-Notification access is declared through the store listing, the in-app disclosure and Data safety, and the app is distributed only through Play. The listing text adds a paragraph describing the reader, its limits and non-affiliation; screenshots show the active reader screen and an order with «Confirmado automáticamente». Data safety answers: collected data is the sender's name (personal info) and amount, code and time (other financial info); not shared; not ephemeral (kept up to one hour); optional, only when the seller turns the reader on; purpose app functionality and fraud prevention; encrypted in transit; deleted automatically within one hour, and the seller stops collection by turning the reader off.
+Notification access is declared through the store listing, the in-app disclosure and Data safety, and the app is distributed only through Play. Notification access has no Play permission declaration form of its own, so the review relies on these three; this is checked when the submission is prepared. The texts below are pasted into the Play Console as they are.
+
+**Short description (80 characters at most):** «Vende por WhatsApp e Instagram y confirma tus pagos de Yape y Plin al instante.»
+
+**Full description, paragraph to add:** «Confirmación automática de pagos: activa el lector de pagos y Yoyos compara los Yape y Plin que llegan a tu teléfono con los pagos que reportan tus clientes. Si hay un solo pago con el mismo monto, el pedido se confirma solo; si hay dudas, te muestra los pagos recibidos para que elijas. Yoyos solo lee las notificaciones de Yape y de las apps de BCP, Interbank y BBVA que reciben Plin, las usa únicamente para confirmar tus pedidos y las borra en 1 hora. Yoyos no está afiliado a Yape, BCP, Plin, Interbank ni BBVA y nunca te pedirá tus claves.»
+
+**Screenshots:** the reader screen while active, and an order with «Confirmado automáticamente».
+
+**In-app prominent disclosure:** the disclosure text of the reader screen, shown before Android's notification access opens.
+
+**Data safety answers:**
+
+| Question | Answer |
+| --- | --- |
+| Data collected | Personal info → Name (the sender of the payment); Financial info → Other financial info (amount, code and time of a received payment) |
+| Shared with third parties | No |
+| Processed ephemerally | No (kept up to 1 hour) |
+| Required or optional | Optional: only when the seller turns on the reader |
+| Purpose | App functionality (confirming the seller's order payments) and fraud prevention |
+| Encrypted in transit | Yes |
+| Deletion | Deleted automatically within 1 hour. The seller can stop the collection by turning the reader off |
 
 ## Decisions
 
@@ -139,6 +159,7 @@ Confirmed by the founder in the pull request that delivers the feature.
 
 ## Operation
 
+- `WALLET_PAYMENT_SENDER_KEY` must be set in production for both the web and the worker before release. Without it the ingestion and candidate routes answer `503` and `wallet_payment_key_missing` is logged at startup, so no payment is read and every report stays manual. Rotating it loses at most one hour of candidates.
 - Production checks before release: the production PostgreSQL must not log bind parameters (the key travels as one); the migration role must be able to create `pgcrypto` (a trusted extension); the package names of Yape, BCP, Interbank and BBVA are verified on a device; real notification texts are recorded as fixtures; starting the Headless JS task from the listener is verified on Android 14 and 15 with the app in the background (if the system refuses, the entry stays queued and is sent at the next app open or capture).
 - Observability events (never with sender, amount or code): `wallet_payment_received`, `wallet_payment_refused`, `wallet_payment_rate_limited`, `wallet_payment_publish_failed`, `wallet_payment_stored_invalid`, `wallet_payment_key_missing`, `payment_reported_publish_failed`, `wallet_payment_match_evaluated`, `wallet_payment_match_failed`, `wallet_payment_pick_refused`, `wallet_payments_deleted`, `wallet_payment_cleanup_failed`, and the existing `payment_confirmed` with `actorKind` `system` or `seller`, `source: "wallet_match"` and `walletPaymentId`.
 - Tests: unit and integration tests colocated with each use case and repository; the web E2E runs a test-only consumer (`tests/e2e/matching-worker.ts`, started by `tests/e2e/server-setup.ts`) subscribed to just the two matching handlers, so the other journeys run without a worker; `WALLET_PAYMENT_SENDER_KEY` is set in `scripts/run-tests.sh`, CI and the E2E setup. Mobile parser, status, delivery and screens are Jest tests over fixtures and fake adapters.
