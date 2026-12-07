@@ -80,3 +80,12 @@ test("a buyer word is never treated as cut", () => {
 test("keeps at most the first eight words of each side", () => {
   expect(nameWords("a1 b c d e f g h i j", rules)).toHaveLength(8);
 });
+
+test("Juan A. Lopez does not match Pedro A. Lopez because an initial never counts", () => {
+  expect(match("Juan A. Lopez", "Pedro A. Lopez")).toBe(false);
+  expect(match("Juan A Lopez", "Pedro A Lopez")).toBe(false);
+});
+
+test("Ana M. Rojas Paz matches Ana Rojas because the initial is ignored", () => {
+  expect(match("Ana M. Rojas Paz", "Ana Rojas")).toBe(true);
+});

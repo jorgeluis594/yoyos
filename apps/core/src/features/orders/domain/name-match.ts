@@ -6,12 +6,12 @@ export type NameWord = Readonly<{ text: string; cut: boolean }>;
 const maxWords = 8;
 const minTypoLetters = 5;
 
-/** NFD without combining marks (so «ñ» becomes «n»), lowercase, split on anything that is not a letter or «*»; particles and repeated words are dropped. */
+/** NFD without combining marks (so «ñ» becomes «n»), lowercase, split on anything that is not a letter or «*»; particles, single-letter words (initials) and repeated words are dropped. */
 export function nameWords(name: string, rules: NameMatchRules): readonly NameWord[] {
   const words: NameWord[] = [];
   for (const token of name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}*]+/u)) {
     const text = token.replaceAll("*", "");
-    if (!text || rules.particles.has(text) || words.some((word) => word.text === text)) continue;
+    if (text.length < 2 || rules.particles.has(text) || words.some((word) => word.text === text)) continue;
     words.push({ text, cut: token.endsWith("*") });
     if (words.length === maxWords) break;
   }
