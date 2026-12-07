@@ -1,6 +1,6 @@
 # Private store theme with home content and WhatsApp (Diamond package): technical design
 
-**Status:** design closed, pending implementation. The palette question (§17) stays open for the founder and gates only T6; the rest of the plan does not wait for it. Architecture gate rounds 1 and 2 applied (see «Questions decided by the review gate»). Based on `docs/drafts/paquete-diamond-tema-privado-con-layouts.md` (closed product definition, commit 7b924cf1). Base: branch `jorgeluis594/paquete-diamond-tema-privado-con-layouts` at 7b924cf1, which contains the storefront layout registry of PR #491 ([Public catalog · Storefront layouts](../public-catalog.md#storefront-layouts)). Todoist task 6j7hXQpC7CcGMX7V.
+**Status:** design closed, pending implementation. The palette question (§17) was answered by the founder on 2026-12-07: option B; T6 applies it after T0b. Architecture gate rounds 1 and 2 applied (see «Questions decided by the review gate»). Based on `docs/drafts/paquete-diamond-tema-privado-con-layouts.md` (closed product definition, commit 7b924cf1). Base: branch `jorgeluis594/paquete-diamond-tema-privado-con-layouts` at 7b924cf1, which contains the storefront layout registry of PR #491 ([Public catalog · Storefront layouts](../public-catalog.md#storefront-layouts)). Todoist task 6j7hXQpC7CcGMX7V.
 
 "Diamond" names the package in documents and tasks only. Code, data, logs and public HTML use the neutral private theme id `rosa`.
 
@@ -892,6 +892,7 @@ Questions (answer with the option number):
    (1) Option A, pink #F17BBF button with dark #383847 text. Recommended by the product review gate; T6 keeps the placeholder values and only confirms them.
    (2) Option B, magenta #BE4D91 with white text. T6 changes the primary, its text and its pointed/pressed colors.
    T6 waits for this answer; T0–T5 do not.
+   ANSWERED 2026-12-07 by the founder: option (2), B (magenta #BE4D91 with white text). T6 applies option B and may start once T0b is merged.
 
 Decided unless objected:
 - Private designs in every buyer bundle (founder to confirm): the registry ships every private definition and layout to every store, so a buyer can learn from the JavaScript that `rosa` exists and how it looks, though not which store uses it. The product says a buyer cannot «learn which private designs exist … beyond the one she is on», and also that the design «is not secret … it is exclusive». The design keeps the exclusivity (only the script assigns) and accepts the visibility. The alternative is per-theme lazy loading, with private entries served only to their store, which also lifts the bundle weight; it is designed only if the founder objects or the 10 KB budget is exceeded.
