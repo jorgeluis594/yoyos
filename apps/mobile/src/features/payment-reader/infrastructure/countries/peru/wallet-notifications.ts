@@ -12,14 +12,17 @@ import type {
 const yapePackage = "com.bcp.innovacxion.yapeapp";
 const plinPackages = ["com.bcp.bank.bcp", "pe.com.interbank.mobilebanking", "pe.com.bbva.net"] as const;
 
-type Pattern = Readonly<{ provider: WalletProvider; packages: readonly string[]; regex: RegExp }>;
+/** `title`, when present, must equal the notification title (compared after NFC and trimming). */
+type Pattern = Readonly<{ provider: WalletProvider; packages: readonly string[]; title?: string; regex: RegExp }>;
 
-// One pattern per known text. Provisional: re-record with real notifications before release.
+// One pattern per known text. Yape is the real notification; Plin is provisional until re-recorded.
 const patterns: readonly Pattern[] = [
   {
     provider: "yape",
     packages: [yapePackage],
-    regex: /^Llegó tu Yape de S\/\s?(?<amount>[\d.,]+) de (?<sender>.+?)\.?(?: Cód: (?<code>[A-Za-z0-9]+))?\s*$/u,
+    title: "Confirmación de Pago",
+    // The real text has no code and no trailing period; a greedy amount group would swallow one.
+    regex: /^Yape! (?<sender>.+?) te envió un pago por S\/\s?(?<amount>[\d.,]+)$/u,
   },
   {
     provider: "plin",
@@ -43,8 +46,10 @@ function parseAmount(raw: string): number | null {
 
 function parse(notification: CapturedNotification): Result<ReadPayment | null, ReadPaymentParseError> {
   const text = notification.text.normalize("NFC").replace(/\s+/g, " ").trim();
+  const title = notification.title.normalize("NFC").trim();
   for (const pattern of patterns) {
     if (!pattern.packages.includes(notification.packageName)) continue;
+    if (pattern.title !== undefined && pattern.title !== title) continue;
     const groups = pattern.regex.exec(text)?.groups;
     if (!groups) continue;
     const amount = parseAmount(groups.amount ?? "");

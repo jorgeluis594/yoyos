@@ -1,12 +1,21 @@
 import type { CapturedNotification } from "@mobile/features/payment-reader/domain/read-payment";
 
 /**
- * Provisional texts taken from the product draft. They must be re-recorded with real
- * notifications before release; changing a pattern touches only this country module.
+ * The Yape fixtures follow the real notification (title and text, invented names). The Plin
+ * and old Yape texts are provisional and must be re-recorded before release; changing a
+ * pattern touches only this country module.
  */
 const base = { id: "11111111-1111-4111-8111-111111111111", postedAt: Date.UTC(2026, 11, 7, 15, 42) };
 
-export const yapeWithCode: CapturedNotification = {
+export const yapeReceived: CapturedNotification = {
+  ...base,
+  packageName: "com.bcp.innovacxion.yapeapp",
+  title: "Confirmación de Pago",
+  text: "Yape! Lucía Quispe Mamani te envió un pago por S/ 25",
+};
+
+/** The provisional Yape text of the product draft, which the real app does not send. */
+export const yapeOldText: CapturedNotification = {
   ...base,
   packageName: "com.bcp.innovacxion.yapeapp",
   title: "Yape",
