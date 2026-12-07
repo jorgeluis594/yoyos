@@ -180,3 +180,25 @@ test("never runs two drains at once", async () => {
   // A request that arrived while running reruns once, not once per request.
   expect(sender.sent.map((payment) => payment.id)).toEqual(["a", "b"]);
 });
+
+test("stops sending when the reader is turned off during the drain and does not record a last received time", async () => {
+  const { native, sender, state, run } = setup([capture("a"), capture("b")]);
+  sender.state.script = async () => {
+    await native.reader.configure({ enabled: false, ownerKey, packages: [], maxAgeMs: 3_600_000 });
+    return ok({ status: "created" as const, receivedAt: now });
+  };
+  await run();
+  expect(sender.sent.map((payment) => payment.id)).toEqual(["a"]);
+  expect(state.state.lastReceived.size).toBe(0);
+});
+
+test("a request made right as a drain ends still gets its own drain", async () => {
+  const { native, sender, dependencies } = setup([capture("a")]);
+  const runner = createDeliveryRunner(dependencies);
+  const first = runner.requestDrain();
+  // The microtask queue runs the first drain to its end; a request made on the settled promise's tick must not be lost.
+  void first.then(() => { native.state.queue = [capture("late")]; });
+  await first;
+  await runner.requestDrain();
+  expect(sender.sent.map((payment) => payment.id)).toEqual(["a", "late"]);
+});

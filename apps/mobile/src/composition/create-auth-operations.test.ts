@@ -93,3 +93,53 @@ test("tells the payment reader which account signed in once access is ready", as
   await operations.signIn({ email: "a@example.com", password: "password" });
   expect(signedIn).toEqual(["user-1"]);
 });
+
+describe("payment reader account hook", () => {
+  const companyId = "00000000-0000-4000-8000-000000000001";
+  const ready = { status: "ready", user: { id: "user-1", name: "A", companyId }, company: { id: companyId, name: "Company", country: "PE" } };
+  const needsCompany = { status: "company_required", user: { id: "user-1", name: "A", companyId: null } };
+
+  function harness(access: () => unknown) {
+    const values = new Map<string, string>();
+    const storage: SecureSessionStorage = {
+      getItemAsync: async (key) => values.get(key) ?? null,
+      setItemAsync: async (key, value) => { values.set(key, value); },
+      deleteItemAsync: async (key) => { values.delete(key); },
+    };
+    const jwt = `e30.${btoa(JSON.stringify({ exp: 4_102_444_800 })).replace(/=/g, "")}.sig`;
+    const client: AuthClientBoundary = {
+      signUp: async () => ({ data: { user: { id: "user-1" } }, error: null }),
+      signIn: async () => ({ data: { user: { id: "user-1" } }, error: null }),
+      getSession: async () => ({ data: { session: { id: "s", expiresAt: "2100-01-01T00:00:00.000Z" }, user: { id: "user-1", email: "a@example.com" } }, error: null }),
+      token: async () => ({ data: { token: jwt }, error: null }),
+      signOut: async () => ({ data: { success: true }, error: null }),
+    };
+    const fetcher = async (_input: unknown, init?: RequestInit) =>
+      init?.method === "POST" ? Response.json({ companyId }, { status: 201 }) : Response.json(access());
+    const signedIn: string[] = [];
+    const operations = createAuthOperations(client, storage, fetcher as typeof fetch, "http://localhost:3000", () => {}, (ready) => { signedIn.push(ready.user.id); });
+    return { operations, signedIn };
+  }
+
+  test("tells the payment reader which account is ready after a restored session", async () => {
+    const { operations, signedIn } = harness(() => ready);
+    await operations.restoreSession();
+    expect(signedIn).toEqual(["user-1"]);
+  });
+
+  test("tells the payment reader which account is ready after the company is completed", async () => {
+    let current: unknown = needsCompany;
+    const { operations, signedIn } = harness(() => current);
+    current = ready;
+    const result = await operations.completeCompany({ name: "Company", country: "PE" });
+    expect(result.success).toBe(true);
+    expect(signedIn).toEqual(["user-1"]);
+  });
+
+  test("does not tell the payment reader when the session needs a company", async () => {
+    const { operations, signedIn } = harness(() => needsCompany);
+    await operations.restoreSession();
+    await operations.signIn({ email: "a@example.com", password: "password" });
+    expect(signedIn).toEqual([]);
+  });
+});

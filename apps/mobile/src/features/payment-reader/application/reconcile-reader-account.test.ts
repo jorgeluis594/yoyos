@@ -48,3 +48,11 @@ test("turns the reader off and discards the queue on sign-out", async () => {
   expect(state.lastReceived.size).toBe(0);
   expect(drain).not.toHaveBeenCalled();
 });
+
+test("discards the queue and leaves the reader off when another account's session is restored", async () => {
+  const { native, drain, dependencies } = setup();
+  await reconcileOnSignIn(dependencies, "user-3:company-3");
+  expect(native.state.queue).toEqual([]);
+  expect(readerIntent(native.state.configuration, "user-3:company-3")).toBe("never");
+  expect(drain).not.toHaveBeenCalled();
+});

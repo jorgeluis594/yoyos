@@ -1,3 +1,4 @@
+import { err } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { Country } from "@shared/country";
 import type { TransportError } from "@mobile/shared/application/transport-error";
@@ -42,7 +43,7 @@ export function createPaymentReader(dependencies: PaymentReaderDependencies) {
     startTriggers: () => startReaderTriggers({ drain, ...readerTriggerSources }),
     enable: async (input: Readonly<{ ownerKey: string; country: Country }>) => {
       const rules = walletNotificationRulesFor(input.country);
-      if (rules === null) return { success: false as const, error: { code: "UNSUPPORTED_COUNTRY", message: "The reader is not offered in this country" } };
+      if (rules === null) return err({ code: "UNSUPPORTED_COUNTRY", message: "The reader is not offered in this country" });
       return enableReader({ native: nativeReader, store }, { ...input, rules });
     },
     disable: (ownerKey: string) => disableReader({ native: nativeReader, store }, ownerKey),

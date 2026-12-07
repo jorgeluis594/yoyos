@@ -23,6 +23,8 @@ test("posts the read payment to core and returns the status and time of the answ
 test.each([
   ["a network error", failure("NETWORK_ERROR"), "no_connection"],
   ["no session", failure("UNAUTHENTICATED", 401), "no_session"],
+  ["a missing company", failure("COMPANY_REQUIRED", 403), "no_session"],
+  ["an invalid company", failure("INVALID_COMPANY", 403), "no_session"],
   ["a cancelled operation", failure("OPERATION_CANCELLED"), "no_session"],
   ["429", failure("RATE_LIMITED", 429), "retryable"],
   ["503", failure("SERVICE_UNAVAILABLE", 503), "retryable"],

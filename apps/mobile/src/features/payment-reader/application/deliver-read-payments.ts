@@ -56,12 +56,14 @@ export async function deliverReadPayments(dependencies: DeliverDependencies): Pr
     if (entry.status === "refused") continue;
     const payment = readPayment(entry, rules, now());
     if (payment === null) { await native.remove([entry.id]); continue; }
+    // A turn-off or another account during the drain stops it: the snapshot is no longer ours to send.
+    if (!(await stillReading(native, ownerKey))) return { sent, stoppedBy: "inactive" };
     const answer = await sendWithTimeout(send, payment, dependencies.sendTimeoutMs ?? defaultSendTimeoutMs);
     if (answer.success) {
       sent += 1;
       await native.remove([entry.id]);
-      // The time shown is core's: it counts only from the server receipt.
-      if (answer.data.status !== "expired") await store.writeLastReceived(ownerKey, { at: answer.data.receivedAt, provider: payment.provider });
+      // The time shown is core's: it counts only from the server receipt, and not after the reader was turned off.
+      if (answer.data.status !== "expired" && (await stillReading(native, ownerKey))) await store.writeLastReceived(ownerKey, { at: answer.data.receivedAt, provider: payment.provider });
       continue;
     }
     switch (answer.error.code) {
@@ -76,6 +78,11 @@ export async function deliverReadPayments(dependencies: DeliverDependencies): Pr
     }
   }
   return { sent, stoppedBy: null };
+}
+
+async function stillReading(native: Pick<NativeReader, "readConfiguration">, ownerKey: string): Promise<boolean> {
+  const configuration = await native.readConfiguration();
+  return configuration.success && configuration.data.enabled && configuration.data.ownerKey === ownerKey;
 }
 
 /** A capture too old, not a payment or not readable is dropped by the caller: `null`. */
@@ -96,14 +103,16 @@ export function createDeliveryRunner(dependencies: DeliverDependencies): Deliver
   let rerun = false;
 
   async function loop(): Promise<void> {
-    do {
+    for (;;) {
       rerun = false;
       try {
         await deliverReadPayments(dependencies);
       } catch {
         // A failed drain leaves the queue as it is; the next trigger tries again.
       }
-    } while (rerun);
+      // Leaving is decided and `running` cleared in the same synchronous step, so a request cannot land in between.
+      if (!rerun) { running = null; return; }
+    }
   }
 
   return {
@@ -112,7 +121,7 @@ export function createDeliveryRunner(dependencies: DeliverDependencies): Deliver
         rerun = true;
         return running;
       }
-      running = loop().finally(() => { running = null; });
+      running = loop();
       return running;
     },
   };

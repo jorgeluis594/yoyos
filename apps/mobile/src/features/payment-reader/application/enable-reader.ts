@@ -9,7 +9,8 @@ export async function enableReader(
   dependencies: Readonly<{ native: Pick<NativeReader, "configure">; store: Pick<ReaderStateStore, "writeCountry"> }>,
   input: Readonly<{ ownerKey: string; country: Country; rules: WalletNotificationRules }>,
 ): Promise<Result<void, ReaderError>> {
-  await dependencies.store.writeCountry(input.ownerKey, input.country);
+  const saved = await dependencies.store.writeCountry(input.ownerKey, input.country);
+  if (!saved) return err({ code: "STATE_NOT_SAVED", message: "The reader country could not be saved" });
   const configured = await dependencies.native.configure({
     enabled: true,
     ownerKey: input.ownerKey,

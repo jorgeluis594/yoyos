@@ -21,7 +21,7 @@ const operations = createAuthOperations(
   SecureStore,
   fetch,
   coreUrl,
-  async (revocation) => { await cleanNotices(revocation); await readerAccountHooks.onSignedOut(); },
+  async (revocation) => { await Promise.allSettled([cleanNotices(revocation), Promise.resolve().then(() => readerAccountHooks.onSignedOut())]); },
   (access) => readerAccountHooks.onSignedIn(access),
 );
 export const { register, completeCompany, signIn, restoreSession, signOut, request, sessionGeneration, requestVerification, requestPasswordReset } = operations;

@@ -51,3 +51,9 @@ test("never throws when the secure storage fails", async () => {
   await expect(store.readLastReceived("u1:c1")).resolves.toBeNull();
   await expect(store.clear("u1:c1")).resolves.toBeUndefined();
 });
+
+test("tells when the country could not be saved", async () => {
+  const broken: SecureValueStorage = { ...memoryStorage(), setItemAsync: async () => { throw new Error("locked"); } };
+  expect(await createReaderStateStore(broken).writeCountry("u1:c1", "PE")).toBe(false);
+  expect(await createReaderStateStore(memoryStorage()).writeCountry("u1:c1", "PE")).toBe(true);
+});

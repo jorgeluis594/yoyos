@@ -50,6 +50,7 @@ export type ReaderStateStore = Readonly<{
   writeLastReceived: (ownerKey: string, value: LastReceived) => Promise<void>;
   /** The country whose notification rules read this account's queue. */
   readCountry: (ownerKey: string) => Promise<Country | null>;
-  writeCountry: (ownerKey: string, country: Country) => Promise<void>;
+  /** `false` when the country could not be saved: the reader could not read the queue later. */
+  writeCountry: (ownerKey: string, country: Country) => Promise<boolean>;
   clear: (ownerKey: string) => Promise<void>;
 }>;

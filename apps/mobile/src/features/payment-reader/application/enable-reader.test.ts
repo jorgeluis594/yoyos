@@ -26,3 +26,11 @@ test("turning the reader off clears the queue and the stored state but remembers
   expect(native.state.configuration.enabled).toBe(false);
   expect(readerIntent(native.state.configuration, ownerKey)).toBe("turned_off");
 });
+
+test("fails without turning the reader on when the country could not be saved", async () => {
+  const native = createFakeNativeReader({ enabled: false, ownerKey: null, packages: [] });
+  const { store } = createFakeStateStore();
+  const result = await enableReader({ native: native.reader, store: { ...store, writeCountry: async () => false } }, { ownerKey, country: "PE", rules });
+  expect(result).toMatchObject({ success: false, error: { code: "STATE_NOT_SAVED" } });
+  expect(native.state.configuration.enabled).toBe(false);
+});

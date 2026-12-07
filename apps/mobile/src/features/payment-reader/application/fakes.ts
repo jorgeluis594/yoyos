@@ -31,7 +31,7 @@ export function createFakeStateStore() {
     readLastReceived: async (key) => state.lastReceived.get(key) ?? null,
     writeLastReceived: async (key, value) => { state.lastReceived.set(key, value); },
     readCountry: async (key) => state.countries.get(key) ?? null,
-    writeCountry: async (key, country) => { state.countries.set(key, country); },
+    writeCountry: async (key, country) => { state.countries.set(key, country); return true; },
     clear: async (key) => { state.lastReceived.delete(key); state.countries.delete(key); },
   };
   return { store, state };

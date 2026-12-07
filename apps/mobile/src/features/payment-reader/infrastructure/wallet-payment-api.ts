@@ -13,6 +13,8 @@ function classify(error: TransportError): SendFailure {
     case "NETWORK_ERROR":
       return { code: "no_connection", message: error.message };
     case "UNAUTHENTICATED":
+    case "COMPANY_REQUIRED":
+    case "INVALID_COMPANY":
     case "OPERATION_CANCELLED":
     case "SECURE_STORAGE_ERROR":
       return { code: "no_session", message: error.message };

@@ -18,6 +18,7 @@ const keyFor = (name: string, ownerKey: string) => `yoyos_payment_reader_${name}
 export function createReaderStateStore(storage: SecureValueStorage): ReaderStateStore {
   const read = async (key: string) => { try { return await storage.getItemAsync(key); } catch { return null; } };
   const write = async (key: string, value: string) => { try { await storage.setItemAsync(key, value); } catch { /* the next acknowledgement writes again */ } };
+  const writeChecked = async (key: string, value: string) => { try { await storage.setItemAsync(key, value); return true; } catch { return false; } };
   const remove = async (key: string) => { try { await storage.deleteItemAsync(key); } catch { /* nothing to clear */ } };
   return {
     readLastReceived: async (ownerKey) => {
@@ -33,7 +34,7 @@ export function createReaderStateStore(storage: SecureValueStorage): ReaderState
       const raw = await read(keyFor("country", ownerKey));
       return isCountry(raw) ? raw : null;
     },
-    writeCountry: (ownerKey, country) => write(keyFor("country", ownerKey), country),
+    writeCountry: (ownerKey, country) => writeChecked(keyFor("country", ownerKey), country),
     clear: async (ownerKey) => {
       await remove(keyFor("last_received", ownerKey));
       await remove(keyFor("country", ownerKey));
