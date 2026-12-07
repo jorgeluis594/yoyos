@@ -43,9 +43,9 @@ describe("editor loader", () => {
   });
 
   test("returns the unknown-theme starting point as data, not as a load error", async () => {
-    vi.spyOn(storeAppearance, "get").mockResolvedValue({ success: true, data: { kind: "unknown_theme" } });
+    vi.spyOn(storeAppearance, "get").mockResolvedValue({ success: true, data: { kind: "unknown_theme", privateTheme: "rosa" } });
     publicationRead();
-    expect(await load()).toMatchObject({ appearance: { kind: "unknown_theme" } });
+    expect(await load()).toMatchObject({ appearance: { kind: "unknown_theme", privateTheme: "rosa" } });
   });
 
   test("editor loader returns the publication state when the appearance read fails", async () => {
