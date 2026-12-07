@@ -189,7 +189,7 @@ describe("persistStoreAppearance", () => {
     await withCompanies(async (a) => {
       await withTenantIsolation(a.id, async () => {
         await prisma.$executeRaw`INSERT INTO "CompanyCheckoutAppearance" ("updatedAt") VALUES (now())`;
-        expect(await loadStoreAppearance(a.id)).toEqual({ success: true, data: { logoImageId: null, theme: "classic" } });
+        expect(await loadStoreAppearance(a.id)).toEqual({ success: true, data: { publicPart: { kind: "known", appearance: { logoImageId: null, theme: "classic" } }, privateTheme: null } });
       });
     });
   });

@@ -20,7 +20,7 @@ describe("assignPrivateTheme", () => {
       await prisma.companyCheckoutAppearance.create({ data: { companyId: id, logoImageId: imageId, theme: "boutique" } });
     });
     try {
-      const read = () => withTenantIsolation(id, () => prisma.companyCheckoutAppearance.findUniqueOrThrow({ where: { companyId: id } }));
+      const read = () => withTenantIsolation(id, async () => await prisma.companyCheckoutAppearance.findUniqueOrThrow({ where: { companyId: id } }));
       expect(await storeAppearance.assignPrivateTheme({ privateTheme: "rosa" }, { companyId: id })).toEqual({ success: true, data: { change: "assigned" } });
       expect(await read()).toMatchObject({ customThemeId: "rosa", logoImageId: imageId, theme: "boutique" });
       expect(await storeAppearance.assignPrivateTheme({ privateTheme: "rosa" }, { companyId: id })).toEqual({ success: true, data: { change: "unchanged" } });
@@ -37,10 +37,10 @@ describe("assignPrivateTheme", () => {
 
   test("creates the appearance row with the defaults for a company that never saved one", async () => {
     const id = newCompanyId();
-    await withTenantIsolation(id, () => prisma.company.create({ data: { id, name: `Assign ${id.slice(0, 4)}`, country: "PE" } }));
+    await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: `Assign ${id.slice(0, 4)}`, country: "PE" } }));
     try {
       expect(await storeAppearance.assignPrivateTheme({ privateTheme: "rosa" }, { companyId: id })).toEqual({ success: true, data: { change: "assigned" } });
-      expect(await withTenantIsolation(id, () => prisma.companyCheckoutAppearance.findUniqueOrThrow({ where: { companyId: id } })))
+      expect(await withTenantIsolation(id, async () => await prisma.companyCheckoutAppearance.findUniqueOrThrow({ where: { companyId: id } })))
         .toMatchObject({ customThemeId: "rosa", logoImageId: null, theme: "classic" });
     } finally {
       await withTenantIsolation(id, async () => {
@@ -53,6 +53,6 @@ describe("assignPrivateTheme", () => {
   test("stops with COMPANY_NOT_FOUND for an unknown company and writes nothing", async () => {
     const id = newCompanyId();
     expect(await storeAppearance.assignPrivateTheme({ privateTheme: "rosa" }, { companyId: id })).toMatchObject({ success: false, error: { code: "COMPANY_NOT_FOUND" } });
-    expect(await withTenantIsolation(id, () => prisma.companyCheckoutAppearance.count())).toBe(0);
+    expect(await withTenantIsolation(id, async () => await prisma.companyCheckoutAppearance.count())).toBe(0);
   });
 });
