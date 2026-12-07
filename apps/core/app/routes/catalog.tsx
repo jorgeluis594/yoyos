@@ -68,7 +68,8 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   const renders = storefrontLayouts[appearance.theme].modules.homeContent;
   const read = renders ? await content : { kind: "none" } as const;
   const { sections, ...listing } = result.data;
-  const sectionsHome = read.kind === "loaded" && read.content.homeSections && planHomeSections(listing.categories) !== null;
+  // A search keeps today's row («Todos» keeps the text and is current): only a listing without search text carries the sections target.
+  const sectionsHome = query.q === "" && read.kind === "loaded" && read.content.homeSections && planHomeSections(listing.categories) !== null;
   const front: HomeFront = !bare ? { kind: "listing", sectionsHome } : { kind: "front", sections: sections && { newest: listing.items.slice(0, 8), sections } };
   // The grid is not shown when the sections are, so only the cards «Nuevo ingreso» shows travel.
   const items = front.kind === "front" && front.sections ? front.sections.newest : listing.items;

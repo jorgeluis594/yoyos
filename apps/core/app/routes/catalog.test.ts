@@ -252,6 +252,9 @@ test("asks for no sections on a search, a category, a page or vista=todos and pa
   expect(view.data.items).toHaveLength(24);
   const search = await loader(args({}, "?vista=todos&q=polo")) as unknown as Loaded;
   expect(search.data.all).toBe(false);
+  // A search keeps today's row; a category page and a later page keep the sections target.
+  for (const address of ["?q=polo", `?categoria=${polos}&q=polo`]) expect(((await loader(args({}, address))) as unknown as Loaded).data.front, address).toEqual({ kind: "listing", sectionsHome: false });
+  for (const address of [`?categoria=${polos}`, "?page=2"]) expect(((await loader(args({}, address))) as unknown as Loaded).data.front, address).toEqual({ kind: "listing", sectionsHome: true });
 });
 
 test("renders the grid when the sections read fails and the store without content when the content read fails", async () => {

@@ -32,7 +32,7 @@ export type StorefrontContentData = StorefrontChrome & Readonly<{ hero: Readonly
 /** The bare "/" (hero shown; sections or grid) versus a search, category, page or `vista` listing (no hero). */
 export type HomeFront =
   | Readonly<{ kind: "front"; sections: Readonly<{ newest: readonly StorefrontCard[]; sections: readonly HomeSection<StorefrontCard>[] }> | null }>
-  /** `sectionsHome`: this store's bare home shows the sections, so «Todos» opens `/?vista=todos` and the header link is the way back. */
+  /** `sectionsHome`: a listing without search text (category, page, `vista=todos`) of a store whose home shows the sections, so «Todos» opens `/?vista=todos` and the header link is the way back. */
   | Readonly<{ kind: "listing"; sectionsHome?: boolean }>;
 
 export type HomeData = Readonly<{ store: StoreProfile; catalog: CatalogListing; front: HomeFront; content: StorefrontContentData | null }>;
