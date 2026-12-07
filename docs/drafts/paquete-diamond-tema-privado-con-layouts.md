@@ -1,6 +1,6 @@
 # Private store theme with home content and WhatsApp (Diamond package): product definition
 
-**Status:** definition ready to implement; the review gate answered its questions (see [Questions decided by the review gate](#questions-decided-by-the-review-gate)), for the founder to confirm in the final pull request. The Diamond design is built only after the founder confirms the client approved the palette. 2026-12-07. Builds on the storefront layouts per theme (PR #491, [Public catalog · Storefront layouts](../public-catalog.md#storefront-layouts)) and the [store appearance](../checkout.md#appearance). Extends [Public catalog](../public-catalog.md) and [Checkout · Appearance](../checkout.md#appearance); the technical design goes in `docs/drafts/paquete-diamond-tema-privado-con-layouts-technical.md`. Todoist task 6j7hXQpC7CcGMX7V.
+**Status:** definition ready to implement. The review gate answered its questions (see [Questions decided by the review gate](#questions-decided-by-the-review-gate)), for the founder to confirm in the final pull request. The Diamond design is built only after the founder confirms the client approved the palette. 2026-12-07. Builds on the storefront layouts per theme (PR #491, [Public catalog · Storefront layouts](../public-catalog.md#storefront-layouts)) and the [store appearance](../checkout.md#appearance). Extends [Public catalog](../public-catalog.md) and [Checkout · Appearance](../checkout.md#appearance); the technical design goes in `docs/drafts/paquete-diamond-tema-privado-con-layouts-technical.md`. Todoist task 6j7hXQpC7CcGMX7V.
 
 "Diamond" is the internal name of this package and of its theme in documents and tasks only. It never appears in an identifier, a visible text, a log or the public HTML, and neither does the name of the client or of her store.
 
@@ -77,7 +77,7 @@ Meeting points left for later features: a seller editor for the home content onl
 **Diamond home (`/` without search, category, page or `vista`):**
 
 - Top to bottom: announcement bar, header (logo plate, store name, cart button), hero, search field, category row, sections. The floating WhatsApp button sits at the bottom right.
-- Sections: «Nuevo ingreso» first, with up to 8 products, newest first; then one section per category, up to 8 categories, ordered by number of offered products descending, ties A–Z ignoring accents, each with its 4 newest offered products. Each section has its title (the category name as the seller wrote it, shown uppercase by the layout) and **Ver más** at its top right. Cards are today's catalog cards in the Diamond look («Desde», «Agotado» and the primary photo behave as today).
+- Sections: «Nuevo ingreso» first, with up to 8 products, newest first; then one section per category, up to 8 categories, ordered by number of offered products descending, ties A–Z ignoring accents, each with its 4 newest offered products. Each section has its title (the category name as the seller wrote it, shown uppercase by the layout) and **Ver más** at its top right, a text link whose tappable area is at least 44 px high. Cards are today's catalog cards in the Diamond look («Desde», «Agotado» and the primary photo behave as today).
 - **Ver más** on a category opens `/?categoria=<id>`; on «Nuevo ingreso» it opens every product (`/?vista=todos`), which is today's grid with pages, newest first. Both are links, never content added under the section.
 - Category row with the sections view: today's row, but «Todos» (with the count of every offered product) links to `/?vista=todos`, keeping the search text as today; no chip is current on the sections view, because the sections are not a filter. On `/?vista=todos`, «Todos» is current, as it is today on the unfiltered grid. The other chips are today's.
 - Fallback to the grid: when the sections switch is off, or fewer than 2 categories have 4 or more offered products, or the sections cannot be read, the home shows announcement, header, hero, search, row and today's grid with its pages, and the row behaves exactly as today («Todos» links to `/` and is current there).
@@ -85,6 +85,8 @@ Meeting points left for later features: a seller editor for the home content onl
 - Returning from a product restores the home at the position the buyer left, as today.
 
 **Diamond home with search, category, page or «todos»:** announcement bar, header, search, category row and today's grid with every current state and text; no hero, no sections and no heading over the grid (the current chip says what is shown, as today). Address forms are today's plus `vista=todos` (combinable with `page`; a search or a category drops it).
+
+**Way back to the sections:** the header's logo and store name stay one link to `/` in the Diamond layouts, as in every theme today; it is how a buyer on a category, a search or `vista=todos` returns to the sections view (besides the browser's back).
 
 **Announcement bar:** one centered text on the Diamond primary color with the primary text color, up to 90 characters, which takes at most 2 lines on a 390 px phone and 1 line on a computer; never a link, never closable. It is part of the page and scrolls away with it (not fixed). Shown on top of every Diamond catalog page: home in every view, product page, «Este producto ya no está disponible» and «No encontramos esta página»; never in the checkout, «Catálogo no disponible» or the load error. Without text, no bar and no gap.
 
@@ -118,7 +120,8 @@ The product link is the product's address on the brand host (`https://{subdomain
 
 **Web «Apariencia de la tienda» for a store with a private design:**
 
-- The **Tema** section is replaced by a section titled «Diseño a medida» with the notice «Tu tienda tiene un diseño a medida» and «Yoyos lo hizo para tu marca y se encarga de mantenerlo. Tus clientes lo ven en tu catálogo y en tu checkout.». There is no theme list and no call to action. **Logo**, **Restablecer apariencia** (which only removes the logo here) and the **Publicar catálogo** card work as today.
+- The **Tema** section is replaced by a section titled «Diseño a medida» and one notice under it: «Yoyos lo hizo para tu marca y se encarga de mantenerlo. Tus clientes lo ven en tu catálogo y en tu checkout.». There is no theme list, no second headline and no call to action. **Logo**, **Restablecer apariencia** (which only removes the logo here) and the **Publicar catálogo** card work as today.
+- **Guardar cambios** on a store with a private design saves the logo and never changes the stored public theme (the editor has no theme to send), so the theme the seller chose on mobile is kept and becomes visible again if the private design is removed.
 - The private design notice wins over the unknown stored theme notice: when the stored public theme is unknown, the seller of a store with a private design sees only the private design notice, because buyers see the private design.
 - The preview shows the Diamond look in both views: **Catálogo** with today's preview content (header, search, first three products, cart face) in the Diamond home layout, without announcement, hero or sections; **Checkout** with today's sample data in the Diamond colors. The label reads «Diseño a medida · Tus productos» or «Diseño a medida · Datos de ejemplo».
 - A store without a private design, or whose assigned design does not exist, sees the editor exactly as today.
@@ -136,10 +139,10 @@ The product link is the product's address on the brand host (`https://{subdomain
 | Private design identity | Its id is neutral and descriptive of the look (`rosa`), never a client, store or reference name, because it appears in the public HTML and in logs. |
 | Look and structure | The design's colors, fonts and shapes are theme values held to the same contrast floor and tests as the five public themes, the floating WhatsApp button's pairs included. Font: Outfit, already self-hosted for Suave, for headings and body, so no new font is downloaded. Mode: always light, whatever the buyer's system preference. Its structural style (uppercase titles, section grid) belongs to its layouts; no structural option is added to the public themes. |
 | Checkout | Takes the private design's colors, fonts and shapes; its screens, texts and flow are unchanged, as with any theme. |
-| Home content | Per company, all optional: announcement text (up to 90 characters), hero image (an image of the same company) with its description (up to 160 characters, required when there is an image), sections switch (off by default), WhatsApp number. Loaded only by operations. Read on every page load: a change shows on the buyer's next load. |
+| Home content | Per company, all optional: announcement text (up to 90 characters), hero image (an image of the same company) with its description (up to 160 characters, required when there is an image), sections switch (off by default), WhatsApp number. Loaded only by operations. Read on every catalog page load: a change shows on the buyer's next load. The checkout never reads it, so its failure never touches the checkout. |
 | Who renders the content | Only layouts that include the blocks: the Diamond layouts in this version. Content loaded for a store on a public theme is not shown. |
 | Sections view | Only at `/` with no search, category, page or `vista`, and with the switch on. «Nuevo ingreso»: the 8 newest offered products. Categories: up to 8 with at least 4 offered products, by count descending, ties A–Z, 4 newest offered products each. Fewer than 2 such categories: today's grid. A product in two categories can appear in both sections and in «Nuevo ingreso». Uses the same «offered» rule as the grid and the counts. A category is now also shown to the buyer as a section title. |
-| All products | `/?vista=todos` is today's grid without category, newest first, with today's pages (`/?vista=todos&page=2`). Searching or choosing a category from there drops `vista`. In stores without the sections view it behaves exactly like `/`. |
+| All products | `/?vista=todos` is today's grid without category, newest first, with today's pages (`/?vista=todos&page=2`). Searching or choosing a category from there drops `vista`. In stores without the sections view it lists the same products as `/` but, like every `vista` view, without hero (only reachable by a typed or old link, since «Todos» links to `/` there). |
 | Payment methods line | The checkout's offered methods, current on every load (an instruction to act now, never copied). |
 | WhatsApp number | Digits only with country code, 8 to 15 digits (`51987654321`); the script rejects any other form. The number is public by the seller's decision: it is in the page's links. |
 | Main path | **Agregar al carrito** and **Continuar** stay the main actions; WhatsApp is always a secondary or floating control. A WhatsApp chat creates no order in Yoyos. |
@@ -205,6 +208,8 @@ On promotion, these current sentences are rewritten on purpose (the founder's de
 | `docs/public-catalog.md` · Storefront layouts | «No payment methods module: neither page shows payment methods» and «Not covered by layouts: private themes…» | The Diamond product page shows the payment methods line; private designs are in the registry. |
 | `docs/public-catalog.md` · Decisions | «No WhatsApp contact button» | WhatsApp as a shortcut (floating button and **Pedir por WhatsApp**) in layouts that include it. |
 | `docs/checkout.md` · Appearance | «Theme («Tema»): Exactly one of Clásico (default), Boutique, Antojo, Suave and Noche» and «No value of a theme… can be edited… (rejected: … per-company overrides)» | The seller still chooses one of the five; Yoyos may assign a private design that overrides it. |
+| `docs/public-catalog.md` · Storefront layouts · System states | «Este producto ya no está disponible» and «No encontramos esta página» are common blocks «rendered by the route without the registry and identical in every theme» | In a store with a private design that includes them, those two screens also show the announcement bar and the floating WhatsApp button, so they need the home content too. |
+| `docs/checkout.md` · Delivery choice · Hint | Reason: «the catalog and the checkout have no contact button by decision» | The hint stays; its reason becomes: the checkout has no contact button, and the catalog has one only in private designs that include WhatsApp. |
 | `docs/checkout.md` · Editing and publishing | The **Tema** section and the unknown stored theme notice | The «Diseño a medida» section for stores with a private design, which wins over the unknown theme notice. |
 
 ## Closed decisions
@@ -238,7 +243,7 @@ On promotion, these current sentences are rewritten on purpose (the founder's de
 10. The floating button's glyph reaches 4.5:1 on its fill and its edge 3:1 against every stop of the Diamond page gradient, checked by the same contrast test as the rest of the theme; it shows the Diamond focus ring on keyboard focus; screen readers announce «Escribir por WhatsApp (se abre en una pestaña nueva)».
 11. When the home content read fails on store A, its home renders today's grid in the Diamond look, the buyer can add to the cart and **Continuar**, and the failure is logged.
 12. Store A's web editor shows the «Diseño a medida» section with its notice instead of the theme list, with no «Tema» title; the logo can be changed and saved; both preview views render the Diamond look with the label «Diseño a medida · …»; with the editor in Portuguese, the notice and labels are in Portuguese.
-13. Store A with an unknown stored public theme: the editor shows only the private design notice, never «No pudimos usar tu apariencia guardada…».
+13. Store A with an unknown stored public theme: the editor shows only the private design notice, never «No pudimos usar tu apariencia guardada…». Verified at unit level: the database enum rejects unknown themes, so this state only exists when the code list and the enum diverge and cannot be built end to end.
 14. Store B (no private design) sends `rosa` as its theme through the appearance API: rejected as an unknown theme, nothing changes; B's mobile app reads and saves its appearance as today.
 15. Store A's seller saves «Boutique» from the mobile app: the save succeeds and buyers still see the Diamond design; removing the assignment with the script makes the store render Boutique.
 16. Store C is on Suave and operations loaded an announcement, a hero, sections on and a WhatsApp number for it: its catalog, product page, checkout and editor are identical to today.
@@ -287,9 +292,11 @@ Both options keep the error, warning and success colors of Yoyos in tones that p
 | Which palette is sent to the client for approval? | Both, option A (pink button #F17BBF with dark text #383847) recommended. The approval deliverable shows the buttons, bar and WhatsApp button rendered, not only the HEX tables (a coordinator deliverable outside this document). | UX/UI reviewer and product reviewer, in agreement | A keeps the reference pink and follows the approved Antojo precedent; B costs three rows and avoids a second approval round if the client insists on white text | Only A (a second round if she rejects dark text); only B (the store looks more magenta than the reference) |
 | What does the web «Tema» section show to a store with a private design? | The «Diseño a medida» notice instead of the theme list | UX/UI reviewer and product reviewer, in agreement | The editor shows only what buyers see; a usable list would save a choice with no visible effect | The notice above a usable theme list (reproduces the mobile problem on web) |
 
-## Open items and questions
+Review rounds: product gate round 1 (draft f691b908): UX/UI reviewer rejected with 4 blockers (floating button colors, cart sheet, editor texts translator, notice call to action), product reviewer approved with suggestions; all were applied. Round 2 (draft 64dcdc3d): both reviewers approved with no blockers; their suggestions were applied in this version.
 
-Decided unless objected:
+## Decisions taken while defining
+
+Routine decisions the founder can still object to in the final pull request:
 - The private design id is `rosa`; "Diamond" stays an internal name in documents and tasks only.
 - The Diamond font is Outfit (already self-hosted for Suave) and its mode is always light.
 - Home content is rendered only by the Diamond layouts in this version; content loaded for a store on a public theme is ignored.
@@ -305,9 +312,13 @@ Decided unless objected:
 - Both WhatsApp links open a new tab and say so in their accessible names.
 - The WhatsApp message names the product, the chosen combination when there is one and its link; never price, stock or quantity.
 - The payment methods line reads «Medios de pago: {billetera} · Transferencia {banco}», wallet first, only the methods the checkout offers.
-- The editor notice has no call to action and says Yoyos maintains the design; the section is titled «Diseño a medida», never «Tema», and wins over the unknown stored theme notice.
+- The editor notice has no call to action and no second headline and says Yoyos maintains the design; the section is titled «Diseño a medida», never «Tema», and wins over the unknown stored theme notice.
 - The editor preview of a store with a private design shows today's preview content in the Diamond look, without announcement, hero or sections, labelled «Diseño a medida · …».
-- **Restablecer apariencia** on a store with a private design only removes the logo.
+- **Restablecer apariencia** on a store with a private design only removes the logo; **Guardar cambios** saves the logo and never changes the stored public theme.
+- The header link to `/` stays in the Diamond layouts and is the way back to the sections view.
+- **Ver más** has a tappable area at least 44 px high.
+- `/?vista=todos` never shows the hero, also in stores without the sections view.
+- The checkout never reads the home content.
 - Catalog texts (accessible names and WhatsApp templates included) go through the catalog's fixed Spanish translator; editor texts go through the app's locale files in the request language (Spanish and Portuguese).
 - The operations script refuses an invalid number, an announcement over 90 characters, a hero without description and an image of another company, changing nothing.
 - Deferred with real risk, for the founder to decide on Todoist tasks: a seller editor for the home content (stale announcements need operations), and a mobile notice for stores with a private design (the theme list there has no visible effect).
