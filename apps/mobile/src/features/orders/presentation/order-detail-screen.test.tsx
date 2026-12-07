@@ -69,6 +69,7 @@ jest.mock("@mobile/features/orders/composition", () => ({ orders: {
   registerPayment: (...args: unknown[]) => mockRegisterPayment(...args),
   voidPayment: (...args: unknown[]) => mockVoidPayment(...args),
   rejectPayment: (...args: unknown[]) => mockRejectPayment(...args),
+  listWalletCandidates: async () => ({ success: true, data: [] }),
   receiptUrl: async () => ({ success: true, data: "https://images.example/receipt.jpg" }),
 } }));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: {
