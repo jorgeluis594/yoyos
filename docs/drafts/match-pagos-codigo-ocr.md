@@ -1,237 +1,238 @@
-# Payment match by receipt code: product definition
+# Payment match by buyer name: product definition
 
-**Status:** definition ready to implement. Approved by the product review gate on 07/12/2026 (three rounds); its decisions and the founder's decision of 07/12/2026 are listed in «Questions decided by the review gate», pending the founder's confirmation in PR #508. Changes the matching of [payment reader](../payment-reader.md) (branch of PR #508, not yet in `main`): today a report is confirmed by a unique read payment of the same amount; with this feature a report is confirmed automatically only when the code read from the buyer's receipt equals the code of a read payment, and the amount is checked on top. Todoist task 6j7rcHPf2Mm5F9f3, 07/12/2026. The founder's closed decisions in that task are fixed, except decision 3 (name matching), replaced by the founder on 07/12/2026; the CTO addenda are adopted except the ones about names.
+**Status:** definition ready to implement. Reworked on 07/12/2026 after the founder checked real Yape notifications and approved by the product review gate (round 5); the founder's, reviewers' and coordinator's decisions are in «Questions decided by the review gate», pending the founder's confirmation in PR #508. Changes the matching of [payment reader](../payment-reader.md) (branch of PR #508, not yet in `main`): today a report is confirmed by a unique read payment of the same amount; with this feature it is confirmed when the name the buyer typed in the checkout matches the sender of exactly one read payment of the exact amount inside the hour. It also fixes the Peru parser so the reader recognizes the real Yape notification. Todoist task 6j7rcHPf2Mm5F9f3 (its decisions 1, 2, 3 and 5, built on a receipt code, are superseded; see «Closed decisions»). The filename keeps its earlier name.
 
 ## Problem and situation
 
-A buyer pays S/ 25.00 by Yape, takes the screenshot and taps «Ya pagué». At 10:40 the seller has three orders of S/ 25.00 open from the same post, and two of them reported. The seller's phone read two Yape of S/ 25.00 (codes 482 and 517). With today's rule both reports have two candidates, so neither is confirmed and the seller has to open each receipt, read the code and tap «Es este pago». The same rule has a hole in the opposite case: a buyer who edits an old screenshot to S/ 25.00 is confirmed automatically whenever any unused read payment of S/ 25.00 is in the hour, for example a personal Yape the seller received. The receipt already carries the code that identifies the payment; today nobody reads it.
+A buyer pays S/ 25.00 by Yape, takes the screenshot and taps «Ya pagué». At 10:40 the seller has three orders of S/ 25.00 open from the same post, and two of them reported. The seller's phone read two Yape of S/ 25.00, from «Lucía Quispe Mamani» and «Ana Rojas Paz». With today's rule both reports have two candidates, so neither is confirmed and the seller opens each receipt and taps «Es este pago». The same rule has a hole: a buyer who edits an old screenshot to S/ 25.00 is confirmed whenever any unused read payment of S/ 25.00 is in the hour, for example a personal Yape the seller received. Both buyers typed their name in the checkout, and every Yape notification carries the sender's full name.
+
+Two facts from the founder's real test payment (07/12/2026) shape the feature. The real Yape notification reads, title «Confirmación de Pago», text «Yape! Lucía Quispe Mamani te envió un pago por S/ 1» (invented name): full name, no code, not even expanded. The Yape receipt shows the recipient (the seller), not the payer, and no security code. So there is no code to compare, and the reader's current Yape pattern («Llegó tu Yape de S/25.00 de Lucía Quispe. Cód: 482», provisional) does not recognize the real text: today the reader would send nothing.
 
 ## Goal
 
-When the buyer's receipt shows the code that the seller's notification carries for that payment, the report is paired with that payment, and confirmed only if the amount is the order's. Anything else is reviewed by hand, as today.
+The reader recognizes real Yape notifications, and a report is confirmed automatically when the name the buyer typed matches the sender of exactly one read payment of the exact amount inside the hour. Anything else is reviewed by hand, as today.
 
-Hypothesis: in stores that collect by Yape and sell many orders at the same price, the share of reports confirmed automatically rises, and no report is confirmed with a payment whose code differs from the receipt's. It is measured on Yape-to-Yape reports only: the share of them confirmed by the system, and how many confirmations sellers void. The share over all reports can fall in stores that collect by Plin, because Plin and Yape sent to Plin become manual by decision (see Scope); that drop is the accepted regression, not a failure of the feature.
+Hypothesis: in stores that sell many orders at the same price, the share of Yape and Plin reports confirmed automatically rises, and sellers rarely void those confirmations. It shows in the share of reports confirmed by the system and in voided automatic confirmations. The measurement also counts reports left manual because the buyer name has one word, so the founder can decide with data whether «Nombre» in the checkout needs a hint. One part can fall against today's amount-only rule: a payment from someone else's account (a relative), or a buyer who typed one word or another name, now stays manual; that drop is accepted.
 
 ## Users and surfaces
 
 | User | Need | Surface |
 | --- | --- | --- |
-| Buyer who paid by Yape and uploads the screenshot from the order link | Report the payment without typing anything | Checkout, unchanged |
+| Buyer who paid by Yape or Plin and uploads the screenshot from the order link | Report the payment without typing anything new | Checkout, unchanged |
 | Seller with the reader on, selling several orders of the same price | Have each report paired with its own payment without opening receipts | Nothing to do; the order shows «Confirmado automáticamente» |
-| Seller reviewing a report whose code matched a payment of another amount | Notice it before approving, and record what really arrived | Web «Pagos» card and «Comprobante de pago» dialog; mobile review sheet |
+| Seller reviewing a report whose name matched a payment of another amount | Notice it before approving, and record what really arrived | Web «Pagos» card and «Comprobante de pago» dialog; mobile review sheet |
 
 ## First-version scope
 
-- Reading the receipt every buyer report already carries (JPG, PNG or WEBP) to get its code and, when they appear, the amount and the date.
-- The match by code (code and amount equal → confirmed; code equal and amount different → notice; otherwise no match), with the reader's existing window and confirmation.
-- The notice «El código coincide, pero el monto no» on the seller's report, on web and mobile.
-- The updated «Accepted risk» of the payment reader, the reader screen copy and the Play listing texts, copy only.
+- The Peru parser recognizes the real Yape notification: title «Confirmación de Pago», text «Yape! <sender> te envió un pago por S/ <amount>», with amounts with or without decimals («S/ 1», «S/ 25.50»), and no code. The provisional Yape pattern is removed. The Plin patterns stay provisional until real texts are recorded.
+- The match by buyer name inside today's guards, with uniqueness both ways; otherwise no match.
+- The notice «El nombre coincide, pero el monto no» on the seller's report, on web and mobile (see question 1).
+- The updated «Accepted risk» of the payment reader, the reader screen copy and the Play paragraph, copy only.
 
-**Which payments can be confirmed automatically:** only those whose seller notification carries the same identifier the receipt shows. Per the current fixtures and the founder's real receipt, that is a Yape received in Yape (the notification's «Cód.» is the security code, which the Yape receipt is assumed to show). A Plin received in BCP, Interbank or BBVA carries no code in its notification, and a Yape sent to a Plin destination shows only a «Nro. de operación» the seller's Plin notification does not carry. Both stay in manual review, with today's hints and «Es este pago», while their notifications carry no such identifier. This is a regression against today's amount-only rule, which confirms them when the pair is unique; the founder accepted it with the decision to match by code only.
-
-The receipt reading runs in the background after the report is recorded (CTO addendum; where it runs is resolved in implementation). Constraint for the technical draft: whether the reading may use an external processor is decided in architecture, which must justify it, because the receipt image (amount, the seller's name, a masked phone) would go to a third party with a cost per report. The buyer flow, the hints, «Es este pago», **Aprobar**, **Rechazar**, the Android reader and its parser do not change.
+Nothing reads the receipt: no OCR, no external processor. The receipt stays evidence only, as before this task. Matching runs, as today, when a report is created and when a read payment reaches Yoyos. The buyer flow, the hints by amount, «Es este pago», **Aprobar** and **Rechazar** do not change.
 
 ## Out of this version
 
-- Matching by name. The Yape receipt shows the recipient (the seller), never the payer, so the receipt has no name to compare. Trigger: real receipts that show the payer, or many Plin reports left manual.
-- Automatic confirmation of Plin and of Yape sent to Plin. Trigger: real BCP, Interbank or BBVA notifications that carry the operation number the receipt shows.
-- Using the amount or the date read from the receipt in any decision. They are read and kept with the report, but only the read payment's amount counts (it comes from the seller's phone). Trigger: real receipts showing that the read amount helps tell a misread from an edited screenshot.
-- Showing the seller what was read from the receipt. The seller already has «Ver captura». Trigger: sellers asking why a report was not paired.
-- Re-reading a receipt or retrying the match by hand. A report that was not paired is reviewed by hand. Trigger: reports left manual because of a temporary reading failure becoming frequent.
-- Exact receipt formats. **Real risk, flagged to the founder:** the patterns are built on provisional fixtures. Before release they are re-recorded from a real Yape-to-Yape receipt together with its notification on the seller's phone, a real Plin notification of each bank, and the founder's Yape-to-Plin receipt. Until then the code may not be read from real receipts and every report falls back to manual review (safe but useless); and if the Yape receipt turns out not to show the security code, nothing is confirmed automatically at all.
+- Reading the receipt (code, name, amount). The notification has no code and the receipt shows no payer, so there is nothing to compare. Trigger: a wallet whose notification and receipt share an identifier.
+- Matching a one-word name, or any name other than the order's buyer name (a WhatsApp profile name that is not the order's buyer, for example). Trigger: many reports left manual because buyers type only a first name (counted, see Goal).
+- Real Plin texts. **Real risk, flagged to the founder:** until a real Plin notification of each bank (BCP, Interbank, BBVA) is recorded, Plin payments may not be read at all and every Plin report stays manual.
+- Server-side detection that the reader stopped recognizing a wallet's text (the case this task just found). Trigger: a second text change in production.
 
 ## Flow
 
-1. The buyer uploads the screenshot and taps «Ya pagué». The report is recorded and the buyer sees «Recibimos tu comprobante» at once, as today. The reading of the receipt starts in the background.
-2. The reading finishes, usually within seconds, with the receipt's code when the receipt shows it, or without code.
-3. The report is evaluated against the company's unused read payments inside the guards. Only when exactly one of them carries the receipt's code:
-   1. its amount equals the order total → the report is confirmed automatically, as today («Confirmado automáticamente · Cód. 482»), when no other report competes for the code (see Rules);
-   2. its amount differs → the report stays pending and shows the notice «El código coincide, pero el monto no». It is not confirmed.
-   3. Otherwise (no code on the receipt, no read payment with that code, or two or more with it) → no match: the report stays pending for manual review, with today's hints when there are payments of the same amount.
-4. A read payment that arrives later is evaluated against the pending reports whose reading already finished, with the same rules.
+1. The buyer types «Nombre» in the checkout's «Tus datos», as today; later uploads the screenshot and taps «Ya pagué». The report is recorded and the buyer sees «Recibimos tu comprobante», as today.
+2. The seller's phone reads «Yape! Lucía Quispe Mamani te envió un pago por S/ 25» and sends it to Yoyos.
+3. Whichever arrives second, the report or the read payment, triggers the evaluation, as today. Among the company's unused read payments inside the guards whose sender matches the order's buyer name:
+   1. exactly one has the order's exact amount, and no other eligible report without the notice forms a name-matching pair with that payment (inside that report's own guards) with the same total → confirmed automatically («Confirmado automáticamente»);
+   2. none has the exact amount, exactly one has another amount, no other eligible report forms a name-matching pair with that payment at any amount, and the payment confirms no report → the report stays pending with the notice «El nombre coincide, pero el monto no»;
+   3. otherwise → no match: manual review, with today's hints when there are payments of the same amount.
 
 Alternative paths:
 
-- The reading is slow or the background work is down: the report stays pending and the seller reviews it as any report. Nothing waits for the reading except the automatic confirmation.
-- The reading fails or finds no code: no match; the report is reviewed by hand with the usual hints.
-- The seller decides before the reading ends: the decision wins. The later evaluation finds the report decided and does nothing.
+- The worker is down: reports stay pending and the seller reviews them as today.
+- The seller decides first: the decision wins; the later evaluation finds the report decided and does nothing.
 
 ## Screens
 
-**Checkout:** unchanged. The buyer never sees the reading, its result or the code.
+**Checkout:** unchanged. The buyer never sees which name was compared or that a confirmation was automatic.
 
 **The notice** (same texts on web and mobile). Two lines, each fact once:
 
 | es | pt-BR |
 | --- | --- |
-| «El código coincide, pero el monto no» | «O código confere, mas o valor não» |
-| «Recibiste S/ 20.00 por Yape · Cód. 482 · hoy 10:42. El pedido es de S/ 25.00.» | «Você recebeu S/ 20.00 por Yape · Cód. 482 · hoje 10:42. O pedido é de S/ 25.00.» |
+| «El nombre coincide, pero el monto no» | «O nome confere, mas o valor não» |
+| «Recibiste S/ 20.00 por Yape · hoy 10:42. El pedido es de S/ 25.00.» | «Você recebeu S/ 20.00 por Yape · hoje 10:42. O pedido é de S/ 25.00.» |
 
-- The time uses the existing wallet formatter of each platform (web `walletWhen`, mobile `walletPaymentTime`), in America/Lima: «hoy 10:42» the same day, the date on later days, never a fixed «hoy».
-- «El pedido es de …» is the order's current total when the order loads, never a copy kept with the report; the received amount, provider, code and time are the ones kept with the report.
-- It reuses the existing warning block of each platform with its icon, so the meaning is in the words and the icon, never in color alone: on web the bordered `--warning` / `--warning-surface` block of the order status note with the `TriangleAlert` icon of the «Con duda» mark; on mobile the `warningSurface` block with a `SymbolView` icon used by the stock notice of the order detail. No new alert style. Plain text, no bullets. Provider and code are read as labeled parts by screen readers («Cód.» read as «código»).
+- When the read payment has a code (a Plin pattern that carries one), « · Cód. 482» goes after the provider, as in the hints, reusing the existing code label and its spoken form for screen readers on each platform (`walletCode` / `walletCodeSpoken`), in es and pt-BR.
+- The time is the read payment's time (when the notification arrived), not the report's, so the seller can find the payment in the wallet app. It uses the existing wallet formatter of each platform (web `walletWhen`, mobile `walletPaymentTime`), in America/Lima: «hoy 10:42» the same day, the date on later days, never a fixed «hoy».
+- «El pedido es de …» is the order's current total when the order loads, never a copy kept with the report; the received amount, provider, code and time are the ones kept with the report. If the seller edits the order so its total equals the received amount, the notice is no longer shown (it would contradict itself); the report stays pending with its hints, and **Aprobar** keeps prefilling the received amount, which is now the balance. If the total changes again, the notice shows again.
+- It reuses the existing warning block of each platform with its icon, so the meaning is in the words and the icon, never in color alone: on web the bordered `--warning` / `--warning-surface` block of the order status note with the `TriangleAlert` icon of the «Con duda» mark; on mobile the `warningSurface` block with a `SymbolView` icon used by the stock notice of the order detail. No new alert style. Plain text, no bullets.
 
-**Web, «Pagos» card** (Orders → order → «Pagos»): the notice goes inside the existing report row, under «Pago reportado, pendiente de revisión», not as a block of its own in the card. **Aprobar** and **Rechazar** stay. **Aprobar** opens the usual dialog with «Importe recibido» prefilled with the received amount (S/ 20.00) when it is below the order's current pending balance, and with the balance otherwise. The dialog keeps showing the pending balance and the existing partial-payment messages, so the seller sees that the order keeps a balance after approving S/ 20.00; no new copy. The partial stock box follows its existing rule. When the report also has same-amount hints, the notice goes first and «Pagos recibidos por S/ 25.00» after it, unchanged.
+**Web, «Pagos» card** (Orders → order → «Pagos»): the notice goes inside the existing report row, under «Pago reportado, pendiente de revisión». **Aprobar** opens the usual dialog with «Importe recibido» prefilled with the received amount (S/ 20.00) when it is below the order's current pending balance, and with the balance otherwise. The dialog keeps showing the pending balance and the existing partial-payment messages; no new copy. When the report also has same-amount hints, the notice goes first and «Pagos recibidos por S/ 25.00» after it, unchanged.
 
 **Web, «Comprobante de pago» dialog:** for a pending report with the notice, the notice above **Rechazar** and **Aprobar**, next to the receipt, with the same prefill.
 
-**Mobile, review sheet** (order detail → **Revisar comprobante**): the notice above the payment fields, and it stays visible when the seller switches the sheet to **Rechazar**, so it is seen before either decision. The sheet already has an editable amount prefilled with the balance; it is prefilled with the received amount under the same rule, and «Confirmar pago» stays.
+**Mobile, review sheet** (order detail → **Revisar comprobante**): the notice above the payment fields, also visible when the seller switches the sheet to **Rechazar**. The sheet's editable amount, today prefilled with the balance, is prefilled with the received amount under the same rule.
 
-- The notice line has no **Es este pago**: the received amount is not the order's, so the seller records what arrived with **Aprobar** / «Confirmar pago». Neither uses up the read payment.
-- **States of the notice:** it shows as long as the report is pending, also after the read payment is deleted at one hour, because what it shows is kept with the report. It disappears when the report is approved or rejected; approved and rejected rows look as today. There is no loading or error state of its own: it comes with the order.
+- The notice has no **Es este pago**; the seller records what arrived with **Aprobar** / «Confirmar pago». Neither uses up the read payment.
+- The notice shows while the report is pending, also after the read payment is deleted at one hour, and disappears when the report is approved or rejected. No loading or error state of its own.
+- **Automatic confirmations and hints:** «Confirmado automáticamente» and the hint lines («Yape · Lucía Quispe Mamani · 10:42») show no code for Yape, because the real notification has none; the existing no-code presentation is used. No new text.
 
 **Reader screen copy** (mobile, «Confirmación automática de pagos»), replacing the current explanation:
 
 | es | pt-BR |
 | --- | --- |
-| «Cuando un comprador reporta su pago, Yoyos busca en su captura el código del Yape que llegó a este teléfono. Si coincide y el monto es el del pedido, lo confirma por ti. Los pagos sin código, como Plin, los revisas tú.» | «Quando um comprador informa seu pagamento, o Yoyos procura no comprovante o código do Yape que chegou a este telefone. Se coincidir e o valor for o do pedido, confirma por você. Pagamentos sem código, como Plin, você revisa.» |
+| «Cuando un comprador reporta su pago, Yoyos busca entre los Yape y Plin que llegaron a este teléfono uno del mismo monto enviado por alguien con el nombre completo del pedido. Si encuentra uno solo, confirma el pedido por ti.» | «Quando um comprador informa seu pagamento, o Yoyos procura entre os Yape e Plin que chegaram a este telefone um do mesmo valor enviado por alguém com o nome completo do pedido. Se encontrar apenas um, confirma o pedido por você.» |
 
 **Play listing** (Spanish only, pasted verbatim as today):
 
-- Short description: «Vende por WhatsApp e Instagram y confirma tus pagos de Yape al instante.»
-- Full description, the sentence «Si hay un solo pago con el mismo monto, el pedido se confirma solo; si hay dudas, te muestra los pagos recibidos para que elijas.» becomes «Si el código de la captura de tu cliente coincide con un Yape recibido del mismo monto, el pedido se confirma solo; si no, te muestra los pagos recibidos para que elijas.» The rest of the paragraph stays.
-
-All other strings are unchanged; amounts use the existing formatters.
+- Short description: unchanged, «Vende por WhatsApp e Instagram y confirma tus pagos de Yape y Plin al instante.»
+- Full description, the sentence «Si hay un solo pago con el mismo monto, el pedido se confirma solo; si hay dudas, te muestra los pagos recibidos para que elijas.» becomes «Si el nombre de tu cliente y el monto coinciden con un solo Yape o Plin recibido, el pedido se confirma solo; si no, te muestra los pagos recibidos para que elijas.»
+- If real Plin texts are not recorded by release, «y Plin» / «o Plin» is removed from both Play texts and the reader copy says «Yape» only, so nothing promises what the reader cannot read.
 
 ## Rules
 
 | Aspect | Behavior |
 | --- | --- |
-| Evidence | Only a payment read on the seller's phone confirms. The receipt's code chooses which read payment; the amount recorded is the read payment's. |
-| Compared code | The identifier the seller's notification carries for that wallet: for a Yape received in Yape, the security code («Cód. 482»). From the receipt only the field that shows that same identifier is taken; a receipt that does not show it yields no code, never another number of the receipt (a «Nro. de operación», a phone). Compared as digits, spaces and separators ignored. |
-| Guards | The read payment must be unused, inside the 1-hour window, read after the order was created and in the order's currency, as today. A read payment outside the guards counts for nothing: no confirmation, no notice. |
-| Eligibility | Unchanged and the same for both outcomes: only a pending report on a non-cancelled order with no confirmed, non-voided payment gets a confirmation or a notice. So a deposit report (S/ 10.00 of a S/ 25.00 order, code matching) gets the notice, which is intended because the prefill records S/ 10.00; the later report for the balance is not eligible and is reviewed by hand without a notice, as today. |
-| One payment per code | Every code outcome needs exactly one unused read payment inside the guards carrying the code at the moment the report is evaluated. With two or more (a 3-digit collision, or the same payment read on two phones) there is no code outcome: manual review with today's hints. A payment with the code that is already used gives nothing (its code was erased): manual review. |
-| Code + amount | With that single payment: its amount equal to the order's current total to the cent → confirmed automatically (when no other report competes). Its amount different → the notice, not confirmed; the notice keeps that payment's provider, amount, code and time. Example: receipt «Cód. 482», read Yape S/ 20.00 code 482, order S/ 25.00 → notice. |
-| Different codes | When the receipt and the read payment have different codes, that payment is never paired with that report. It can still appear as a hint if its amount matches, so a misread code ends in manual review, never in a wrong confirmation. |
-| No code | A receipt without the code, or a read payment without code (Plin), is never paired automatically. The report keeps today's hints by amount. |
-| Uniqueness by code | Confirmed only when, besides the single payment, exactly one pending report whose reading finished, whose order total equals that payment's amount and without the notice, carries it. A report with the notice never competes for its code. The same screenshot uploaded to two orders of the same total, both read before the Yape arrives, confirms neither. |
-| When a report is evaluated | When its reading finishes (with or without code) and when a read payment arrives. A report whose reading has not finished is not evaluated and does not compete; it is evaluated when its reading finishes, against the payments unused at that moment. |
-| Order of arrival | For one report, the result does not depend on whether the payment arrives before the report, between the report and the end of its reading, or after: the evaluation happens once both exist and the reading has finished. Example: report at 10:40, reading ends at 10:40:05, Yape read at 10:41 → evaluated at 10:41; Yape read at 10:39, report at 10:40 → evaluated when the reading ends. The only case that depends on order is one receipt uploaded to two orders of the same total: if the Yape is already read when the first reading ends, that report is confirmed and the second finds the payment used and goes to manual review. The seller undoes a wrong one by voiding. The same holds for one payment and two reports carrying its code with different totals (S/ 20.00 payment, orders of S/ 20.00 and S/ 25.00): if the S/ 25.00 report is evaluated first it gets the notice and the other is then confirmed; if the S/ 20.00 report is evaluated first it is confirmed, the payment is used and the S/ 25.00 report gets nothing. Accepted: either way the S/ 25.00 report is decided by hand. |
-| Notice and later arrivals | A report with the notice is never confirmed automatically by a later read payment; the seller decides. |
-| Read payment after the notice | The read payment behind a notice is not used up. It stays available for «Es este pago» and for another report whose receipt carries its code and whose order total is its amount (the buyer who uploaded the receipt to the wrong order and then to the right one: the right one is confirmed, the wrong one keeps the notice). |
-| No re-evaluation | Unchanged otherwise: rejecting, picking and expiry re-evaluate nothing. |
-| Hints | Computed by amount exactly as today, Plin included; «Es este pago» works as today. |
-| Reading time | The reading runs in the background, retried on temporary failures. When it fails for good or exceeds its time limit (initial value, adjustable, set in implementation) it ends without code. Target: confirmation within 10 seconds of «Ya pagué» when the payment was already read (initial value, adjustable). |
-| Never blocks | The buyer's «Ya pagué» never waits for the reading. **Aprobar**, **Rechazar** and **Es este pago** work in every reading state. |
-| Confirmation | Same transaction, effects, actor (`system`) and records as today; every automatic confirmation now carries a code. |
-| Logs | The receipt's code, amount, date and text never appear in logs, as for read payments. |
-| Existing reports | No business operates in production. Reports created before the feature have no reading; they are never evaluated and are reviewed by hand. |
+| Evidence | Only a payment read on the seller's phone confirms. The buyer's name chooses which read payment; the amount recorded is the read payment's. The receipt is evidence for the seller only. |
+| Compared names | The order's buyer name as it is at evaluation, whoever entered it: usually the buyer in the checkout, «Tus datos» → «Nombre» ([Checkout · Buyer and recipient](../checkout.md)), or the seller who set or edited the customer ([Checkout · Confirmation](../checkout.md)); against the read payment's sender. An order without a buyer name never matches. |
+| Name match | Both names are lowercased, accents removed, a trailing asterisk dropped, and split by spaces. Particles never count as matching words: «de», «del», «la», «las», «los», «y», «e». The names match when at least two different words of the buyer's name, other than particles, match two different words of the sender's name, other than particles, in any order. A buyer name of one word never matches; the checkout requires no surname, so that buyer is reviewed by hand. |
+| Word match | Two words match when they are equal; or when the sender's word was cut by the notification (ends in «*») and is the start of the buyer's word; or, for words of five letters or more, when they differ in at most one letter (one changed, missing or extra letter). Words shorter than five letters must be equal. The exact similarity algorithm and threshold are set in architecture, keeping these examples. |
+| Name examples | «Lucia Quispe» ~ «Lucía Quispe Mamani» (match). «Carlos Gonzales» ~ «Carlos Alberto Gonzalez Ríos» (match: «gonzales» ~ «gonzalez», one letter). «Lucía Quispe» ~ «Lucía Quis*» (match: cut word). «Pérez María» ~ «María Torres Pérez» (match: order does not matter). «Ana Rojas» ~ «Anabel Rojas Paz» (no: «ana» is not cut, so only «rojas» matches). «Rosa» ~ «Rosa Huamán» (no: one word). «Ana María Rojas» ~ «Ana Lucía Torres» (no: one shared word). «María de la Cruz» ~ «Rosa de la Torre» (no: «de» and «la» are particles). «Ana María de la Cruz» ~ «Ana Lucía de la Torre» (no: only «ana» counts). «Mario Rojas» ~ «María Rosas» (match: one letter apart in each word; accepted near-name risk). |
+| Guards | The read payment must be unused, read within the last hour, after the order was created, in the order's currency, as today. Outside them it counts for nothing. |
+| Eligibility | Unchanged and the same for both outcomes: a pending report on a non-cancelled order with no confirmed, non-voided payment. A deposit report on such an order can get the notice (the prefill records the deposit); a later report for the balance is not eligible and is reviewed by hand, as today. |
+| Confirmation | Exactly one name-matching payment inside the guards has the order's exact amount (to the cent), and no other eligible report without the notice forms a name-matching pair with that payment (the payment inside that report's own guards: read after that order was created, in its currency) with a total equal to the payment's amount → confirmed automatically, with the read payment's amount and provider, actor `system`, same effects as today. Two orders of the same buyer for the same amount → neither is confirmed; both show the hints. |
+| Notice | No name-matching payment has the exact amount, exactly one has another amount, no other eligible report forms a name-matching pair with that payment (inside that report's own guards) at any amount, and the payment confirms no report → the notice, not confirmed. A payment that matches two reports by name with other amounts gives no notice to either (manual). A payment that confirms a report gives no notice to another. It keeps the payment's provider, amount, code if any, and time (not the sender). |
+| After the notice | A report with the notice is never confirmed automatically later and never competes for a payment. The read payment behind it is not used up: it stays available for «Es este pago» and for another report whose buyer name and total match it. |
+| No match | Anything else leaves the report pending as without the feature. Hints stay computed by amount, exactly as today, and do not depend on the name. |
+| When it runs | As today: on `payment_reported` and on `wallet_payment_received`, both after commit; rejecting, picking, expiry and edits of the buyer name re-evaluate nothing. |
+| Order of arrival | The result does not depend on which arrives first, except: when a buyer has two open orders and the payment for one is already read when the report of the other is evaluated, the other can get the notice (the first order's report was not yet there to compete). Accepted: the seller decides by hand. |
+| Parser | The Peru module recognizes «Yape! <sender> te envió un pago por S/ <amount>» under the title «Confirmación de Pago»; amounts like «1», «25.5», «25.50» and «1,250.00» (thousands separator assumed, checked with a real payment over S/ 999 when one is recorded); code absent. A Yape notification that does not fit is ignored on the phone, as today. |
+| Logs | The buyer's name, the sender's name and amounts never appear in logs, as today. |
+| Existing reports | No business operates in production; no transition. |
+
+To be resolved in implementation: matching now needs the read payment's sender name, which today is decrypted only to list candidates.
 
 ## When something fails
 
 | Situation | What the user sees | What they can do |
 | --- | --- | --- |
-| The reading or the background work is down | Seller: a normal pending report, with hints if any. Buyer: «Recibimos tu comprobante» | Review by hand |
-| The receipt is blurry, cropped, a Plin or a bank transfer | Same as above | Review by hand, or **Es este pago** on a hint |
-| The code was misread | The pair is excluded; the real payment appears as a hint when the amount matches | **Es este pago** or **Aprobar** |
-| Code matches, amount differs | The notice on the report | **Aprobar** / «Confirmar pago» with the received amount, or **Rechazar** |
-| The seller decided before the reading ended | The seller's decision; the later evaluation does nothing | — |
+| The worker is down | Seller: a normal pending report, with hints if any. Buyer: «Recibimos tu comprobante» | Review by hand |
+| A relative paid, or the buyer typed one word or another name | A normal pending report with the hint | **Es este pago** or **Aprobar** |
+| Same buyer, two orders of the same amount | Both reports pending with the hints | **Es este pago** on each |
+| Name matches, amount differs | The notice | **Aprobar** / «Confirmar pago» with the received amount, or **Rechazar** |
+| The wallet changes its notification text | No payment is read; every report is manual, with no error | The phone's «Último pago recibido por Yoyos hace X» is the only signal |
 | **Aprobar**, **Rechazar**, **Es este pago** | The four outcomes of [Orders · Payments](../orders.md#payments) and [payment reader](../payment-reader.md#what-sellers-see), unchanged | As today |
-
-The automatic evaluation has no visible failure: a failed evaluation leaves the report pending for manual review.
 
 ## Who sees and does what
 
 | Actor | Can see | Can do | Cannot |
 | --- | --- | --- | --- |
-| Buyer | Their receipts and their states, as today | Upload the receipt | See the reading, the code, the notice or that a confirmation was automatic |
-| Seller of the company | The notice with the received amount, provider, code and time | Approve, reject, pick, void | See what was read from the receipt (not shown) |
+| Buyer | Their receipts and their states, as today | Upload the receipt | See the compared name, the notice or that a confirmation was automatic |
+| Seller of the company | The notice with the received amount, provider and time; the hints with sender names, as today | Approve, reject, pick, void | — |
 | Another company | Nothing | Nothing | Pair its read payments with this company's reports |
 
 ## Information that is kept
 
-- With the report: the code, amount and date read from the receipt, when they appear, as long as the report exists, like the receipt image they come from. No name is read or kept, and nothing is ever taken from the recipient line. Never shown to anyone and never logged.
-- With a report that got the notice: the read payment's provider, amount, code and time, so the notice survives the deletion of the read payment at one hour. The sender's name is not kept. The order's total is not copied; the notice shows the current one.
+- Nothing is read from the receipt; it is kept as today.
+- The buyer's name is the order's, already kept. The sender's name is never copied to the order or the report.
+- With a report that got the notice: the read payment's provider, amount, code if any, and time, so the notice survives the deletion of the read payment at one hour. The order's total is not copied; the notice shows the current one.
 - Read payments keep their one-hour life and their erasure on use, unchanged.
 
 ## Vocabulary
 
-- Receipt reading: extracting the code, amount and date from the buyer's screenshot. Not visible to anyone.
-- Receipt code: on the receipt, the identifier the seller's notification carries for that wallet (for Yape, the security code, «Cód.» in the interface). Not the «Nro. de operación».
-- Notice «El código coincide, pero el monto no»: how a pending report whose code matched a read payment of another amount is shown. It is not a payment state; the payment stays «reported».
+- Buyer name: the «Nombre» the buyer typed in the checkout's «Tus datos», stored as the order's buyer.
+- Sender: the name in the read payment's notification («Yape! Lucía Quispe Mamani te envió…»).
+- Name match: at least two different words of the buyer name matching two different words of the sender, under the word match rule.
+- Notice «El nombre coincide, pero el monto no»: how a pending report whose buyer name matched a read payment of another amount is shown. Not a payment state; the payment stays «reported».
 
 ## Changes to the permanent documents
 
 On merge, [payment reader](../payment-reader.md) changes in place:
 
-- Intro: «When a buyer's report matches exactly one read payment, core confirms…» says that core confirms a report whose receipt shows the code of exactly one read payment of the order's amount.
-
-- Scope: OCR of the buyer's receipt leaves the «not part of the feature» list (the bullet that names it is rewritten); it says that Plin and Yape sent to Plin are confirmed only by hand.
-- Read payments, «Trust»: the code pairs the report with the read payment; the read payment is still the only evidence. The Decisions row «Only a payment read on the seller's phone confirms; the code is a reference, not proof» is reworded the same way.
-- Matching: the candidate rule becomes the code rule above; «Matching never depends on the code» and «Plin without code matches by amount and time» are removed; `payment_reported` no longer evaluates by itself, the end of the reading does. The «Candidate» and «Unique pair» bullets are rewritten for the code rule (one payment per code, uniqueness among reports with the same total); «No stored hints and no re-evaluation» keeps «no stored hints» and is rewritten for the notice and for evaluation after the reading; «Eligible report» stays and gains that it applies to the notice too.
-- What sellers see: the notice. Google Play: the new short description and sentence. Reader screen: the new explanation.
-- «Accepted risk», first paragraph, rewritten as: «A receipt is paired only with a payment read on the seller's phone whose code it shows. A fake receipt is confirmed only if it shows the code and the exact amount of a real unused read payment, for example a copy of another buyer's receipt reported before that buyer; an edited amount ends in the notice, never confirmed. The Yape security code has three digits, so two payments of one hour can share it: an honest report can get a false notice, and is then reviewed by hand even when its own payment arrives; with the same amount too, it could be confirmed with the other buyer's payment. A read payment behind a notice that the seller approves by hand is not used up and stays available up to one hour, so it can still confirm automatically another order whose receipt carries its code and whose total is its amount (a copied receipt, or the buyer's upload to the right order after the seller approved the wrong one): one real payment then counts on two orders. Reason for accepting it: closing it needs bank data, out of scope; a wrong confirmation is undone by voiding.» The second paragraph (a wallet changing its notification text) stays, and gains: a wallet changing its receipt layout makes codes unreadable, and every report falls back to manual review without error.
-- Decisions: add the closed decisions below. The rows «Only orders with a pending report count when deciding uniqueness» and «A report that once showed hints can be confirmed automatically only by a newly arriving payment…» describe the amount rule and are replaced by the code rows; the row «Matching is also tried when a read payment arrives» stays.
+- Intro: core confirms a report when its buyer name matches the sender of exactly one read payment of the order's amount, and that payment matches no other report.
+- Scope: «OCR of the buyer's receipt» stays in the «not part of the feature» list, with the reason (no code in the notification, no payer on the receipt).
+- Read payments, «Trust»: the buyer's name pairs the report with the read payment; the read payment is still the only evidence. The Decisions row «Only a payment read on the seller's phone confirms; the code is a reference, not proof» is reworded: the name chooses, the phone proves. «Sender's name»: it is now also decrypted for matching, still never logged nor kept on the order. «Code»: absent in real Yape notifications.
+- Matching: «Candidate» (`isCandidate`: amount and guards) stays as it is, because it still drives the hints, the candidates listing and the **Es este pago** re-check; a separate «Name-matching pair» (candidate plus name match) is added for the automatic confirmation and the notice; «Unique pair» counts only name-matching pairs, with the competitors defined above; «Matching never depends on the code» stays, and «Plin without code matches by amount and time» becomes «by amount, time and name»; «No stored hints and no re-evaluation» is rewritten for the notice; «Eligible report» gains that it applies to the notice too.
+- What sellers see: the notice; examples drop «Cód. 482» for Yape («Confirmado automáticamente» without a code).
+- Android reader, «Parsing and countries»: the real Yape text and title, amounts with or without decimals, no code; the provisional Yape pattern removed; Plin still provisional.
+- Google Play and reader screen: the new sentence and explanation. The disclosure («amount, sender's name, code and time») says «code when there is one».
+- «Accepted risk», first paragraph, rewritten as: «Any read payment nobody uses stays available for one hour. A fake receipt for the exact amount is confirmed automatically on an order whose checkout name matches, by two words, the sender of an unused read payment of that amount: a buyer who typed the name of someone who paid the seller in the last hour, a namesake (two shared words other than particles, for example two first names), or a near name that the one-letter tolerance accepts («Mario Rojas» and «María Rosas»). A buyer whose relative paid, or who typed one word or another name, stays in manual review. The notice can be false: a buyer with two open orders whose payment for one is read before that order is reported gets a notice on the other, and that report is then reviewed by hand even when its own exact payment arrives. The read payment behind a notice is not used up, in either order of events: if the seller approves the notice by hand first, the payment can still confirm another order whose name and total match it within the hour; if another order is confirmed with that payment first (automatically or by **Es este pago**), the notice still shows «Recibiste S/ 20.00…» and prefills S/ 20.00, so a seller who follows the prefill records the same payment on two orders. Recovery in both cases is voiding. Reason for accepting it: closing it needs bank data, out of scope; a wrong confirmation is undone by voiding.» The second paragraph (a wallet changing its text) stays, with the founder's finding as its example: the provisional Yape pattern never matched the real text.
+- Decisions: add the closed decisions below; the rows «Only orders with a pending report count when deciding uniqueness» and «A report that once showed hints can be confirmed automatically only by a newly arriving payment…» are rewritten for name-matching pairs.
 
 [Orders · Payments](../orders.md#payments) changes in place:
 
-- The «Automatic confirmation and «Es este pago»» bullet: a report is confirmed automatically when its receipt's code matches, under the payment reader's rule, not «when it matches exactly one payment read».
-- Web «Pagos» card rows and «Comprobante de pago» dialog: a pending report can show the notice, and **Aprobar** is prefilled with the received amount when it is below the balance.
-- Mobile review sheet bullets: the notice, also on the **Rechazar** path, and the same prefill of the amount.
+- The automatic confirmation bullet: a report is confirmed automatically when its buyer name and amount match one read payment, under the payment reader's rules.
+- Web «Pagos» rows, «Comprobante de pago» dialog and mobile review sheet: the notice (also on the mobile **Rechazar** path) and the prefill with the received amount.
 
 ## Closed decisions
 
 | Decision | Why |
 | --- | --- |
-| The match goes only by the receipt's code; the amount is checked on top. There is no name level (founder, 07/12/2026, replacing decision 3 of the task and the CTO name addenda) | The real Yape receipt shows the recipient (the seller), never the payer; amount alone is ambiguous at common prices and confirms fake receipts |
-| Code matches and amount differs: notice, never confirmed | Sign of an edited screenshot or a code collision (founder) |
-| No code, or no read payment with that code: no match, with today's hints | The seller remains the authority (founder) |
-| Plin and Yape sent to Plin are confirmed only by hand while their notifications carry no identifier the receipt shows | Follows from matching by code only; accepted regression (founder) |
-| The compared code is the identifier the seller's notification carries; no other number of the receipt is used | A different identifier would never match, with no error |
-| The buyer types nothing; checkout does not change | The code comes from the screenshot (founder) |
-| Only the read payment's amount is recorded; the receipt's amount decides nothing | The seller's phone is the evidence; the buyer controls the screenshot |
-| Different codes exclude the pair | A misread code must end in manual review |
-| A report is evaluated only after its reading ends | The result for a report does not depend on arrival order |
-| A report with the notice does not compete for its code and is never confirmed automatically later | The buyer who uploaded to the wrong order and then the right one gets confirmed; the notice stays for the seller (coordinator) |
-| Every code outcome needs exactly one unused read payment with the code; with two or more, manual review | A collision must never pick one payment's amount for the notice or the prefill (coordinator) |
-| The notice keeps provider, amount, code and time with the report, not the sender; the order total is always the current one | It must survive the one-hour deletion; the total can change after the report |
-| The notice line has no **Es este pago**; the amount is prefilled with the received amount when below the balance | The received amount is not the order's; approving records what arrived |
-| The receipt's payer name is not read or kept | It decides nothing and the receipt shows only the recipient |
-| An external reading processor is decided and justified in architecture | The receipt goes to a third party with a per-report cost |
+| The match is by name: the checkout's «Nombre» against the read payment's sender, two different matching words, inside today's guards, with the exact amount and uniqueness both ways (founder, 07/12/2026). It supersedes the Todoist task's decisions 1, 2, 3 and 5 (receipt code by OCR as the base), the founder's «code only» decision and the «code first, then name» amendment of the same day | The real Yape notification has no code (not even expanded) and the receipt shows no payer and no code, so a code can never match; the name is in every notification and the buyer already typed it |
+| No receipt reading, no OCR, no external processor; OpenAI is out (founder) | There is nothing on the receipt to compare |
+| Word match tolerates a cut word and a one-letter typo; one shared word is not enough (founder: «si dos palabras hacen match y la hora coincide, todo ok») | Notifications and buyers write names slightly differently; one word identifies nobody |
+| The exact amount and uniqueness both ways stay | A name alone would pair a buyer with any of their payments; two orders of the same buyer must go to the seller |
+| Name matches and amount differs: the persisted notice, not confirmed (coordinator, pending founder confirmation) | Deposits and wrong amounts get the received amount prefilled instead of the balance |
+| A report with the notice never competes and is never confirmed automatically later; the read payment behind it is not used up | The notice is for the seller to decide; the payment may belong to another order of the same buyer (coordinator, rounds 2-3) |
+| The Peru parser recognizes the real Yape text in this task; Plin stays provisional (founder) | Without it the reader sends nothing |
+| Matching runs on `payment_reported` and `wallet_payment_received`, as today | Nothing waits for a reading any more |
+| Hints by amount and «Es este pago» unchanged | The seller remains the authority |
+| The receipt's payer name is never read or kept | The receipt shows only the recipient |
 
 ## Acceptance criteria
 
-1. Order #1001 of S/ 25.00 created 10:30; read Yape S/ 25.00 code 482 at 10:39; the buyer uploads a receipt showing security code 482 at 10:40 → within seconds the order shows «Pago confirmado» with «Confirmado automáticamente · Cód. 482».
-2. Same as 1 but the Yape is read at 10:41, after the reading ended → confirmed at 10:41.
-3. Orders #1001 and #1002, both S/ 25.00 and reported, with receipts showing 482 and 517; read Yape S/ 25.00 code 482 and S/ 25.00 code 517 → each order is confirmed with its own code.
-4. Order of S/ 25.00; read Yape S/ 20.00 code 482 at 10:42; receipt showing 482 → the report stays pending; web and mobile show «El código coincide, pero el monto no» and «Recibiste S/ 20.00 por Yape · Cód. 482 · hoy 10:42. El pedido es de S/ 25.00.»; **Aprobar** (web) and the review sheet (mobile) open with S/ 20.00. In pt-BR the notice reads «O código confere, mas o valor não» and «Você recebeu S/ 20.00 por Yape · Cód. 482 · hoje 10:42. O pedido é de S/ 25.00.». On mobile, switching the sheet to **Rechazar** keeps the notice visible. The next day the notice still shows, with the date instead of «hoy».
-5. Same as 4, and the seller then edits the order to S/ 30.00 → the notice says «El pedido es de S/ 30.00.».
-6. Receipt without a readable code; read Plin S/ 25.00 without code; no other report of S/ 25.00 → not confirmed; the report shows «Pagos recibidos por S/ 25.00» with the Plin line, and **Es este pago** confirms it.
-7. A Yape sent to Plin: the receipt shows only «Nro. de operación 123456»; read Plin S/ 35.00 without code → no code is taken from the receipt; not confirmed; the Plin shows as a hint.
-8. Receipt code read as 432; read Yape S/ 25.00 code 482 → not confirmed; the Yape appears as a hint.
-9. The same screenshot (code 482) uploaded to two orders of S/ 25.00 at 10:40 and 10:41; both readings finish; the Yape S/ 25.00 code 482 is read at 10:45 → neither is confirmed; both show the hint.
-10. Report A on order #1001 (S/ 25.00) gets the notice with read Yape S/ 20.00 code 482; at 10:50 a Yape S/ 25.00 code 482 is read → A stays pending with the notice, not confirmed.
-11. Report A on order #1001 (S/ 25.00) has the notice from the read Yape S/ 20.00 code 482, which is unused and is the only read payment with code 482 (the S/ 25.00 payment of criterion 10 was never read). Report B on order #1002 (S/ 20.00) is uploaded with the same receipt → when B's reading ends, B is confirmed with that Yape; A keeps the notice. In the same starting state, the seller instead taps **Es este pago** on that Yape under another pending report of S/ 20.00 → it confirms.
-12. A receipt with code 482 on an order of S/ 25.00; the only read payment with code 482 is unused but read before the order was created, or more than one hour ago, or in another currency → no confirmation and no notice; manual review.
-13. Two unused read payments carry code 482 (S/ 20.00 and S/ 25.00); a receipt with 482 on an order of S/ 25.00 is evaluated → neither confirmed nor notice; manual review with the S/ 25.00 payment as a hint.
-14. The notice shows a received S/ 30.00 on an order of S/ 25.00 with nothing paid → **Aprobar** opens with «Importe recibido» S/ 25.00, the balance.
-15. The reading fails on a blurry screenshot → the buyer saw «Recibimos tu comprobante»; the seller sees a normal pending report and approves it by hand.
-16. The background work is stopped for an hour → reports stay pending; **Aprobar**, **Rechazar** and **Es este pago** work.
-17. The seller approves the report before its reading ends → when the reading ends nothing changes and the read payment stays unused.
-18. The reader screen shows the new explanation in es and pt-BR, and the payment reader doc carries the new Play short description and sentence.
-19. Logs of a whole run contain no code, amount or receipt text; a read payment of company A never pairs with a report of company B.
+1. The phone shows a notification titled «Confirmación de Pago» with «Yape! Lucía Quispe Mamani te envió un pago por S/ 25» → Yoyos receives a Yape of S/ 25.00 from «Lucía Quispe Mamani» without code. «… por S/ 1» is read as S/ 1.00 and «… por S/ 25.50» as S/ 25.50. The old text «Llegó tu Yape de S/25.00 de Lucía Quispe. Cód: 482» is no longer read.
+2. Order #1001 of S/ 25.00 created 10:30, buyer typed «Lucia Quispe»; read Yape S/ 25.00 from «Lucía Quispe Mamani» at 10:39; report at 10:40 → confirmed automatically, «Confirmado automáticamente» without code.
+3. Same as 2 but the Yape is read at 10:41, after the report → confirmed at 10:41.
+4. Typo: buyer typed «Carlos Gonzales»; read Yape from «Carlos Alberto Gonzalez Ríos», same amount → confirmed.
+5. Cut word: buyer typed «Lucía Quispe»; read Plin from «Lucía Quis*», same amount → confirmed.
+6. One shared word: buyer typed «Ana María Rojas»; read Yape from «Ana Lucía Torres», same amount → not confirmed; the hint shows and **Es este pago** confirms it.
+7. One-word name: buyer typed «Rosa»; read Yape from «Rosa Huamán Díaz», same amount → not confirmed; the hint shows.
+8. Relative paying: buyer typed «Lucía Quispe»; read Yape from «Pedro Quispe Mamani», same amount → not confirmed; the hint shows.
+9. Two senders: two read Yape of S/ 25.00 from «Lucía Quispe Mamani» and «Ana Rojas Paz»; two reports whose buyers typed «Ana Rojas» and «Lucía Quispe» → each is confirmed with its own payment.
+10. Same buyer, two orders: orders #1001 and #1002 of S/ 25.00, both with buyer «Lucía Quispe», both reported; one read Yape S/ 25.00 from «Lucía Quispe Mamani» → neither is confirmed; both show the hint.
+11. Amount differs: order of S/ 25.00, buyer «Lucía Quispe»; read Yape S/ 20.00 from «Lucía Quispe Mamani» at 10:42, no other matching payment and no other report of that buyer → pending; web and mobile show «El nombre coincide, pero el monto no» and «Recibiste S/ 20.00 por Yape · hoy 10:42. El pedido es de S/ 25.00.» (pt-BR «O nome confere, mas o valor não» and «Você recebeu S/ 20.00 por Yape · hoje 10:42. O pedido é de S/ 25.00.»); **Aprobar** (web) and «Confirmar pago» in the mobile review sheet open with S/ 20.00; on mobile the notice stays on the **Rechazar** path; the next day it shows the date instead of «hoy»; editing the order to S/ 30.00 makes it say «El pedido es de S/ 30.00.»; editing it to S/ 20.00 hides the notice on web and mobile and leaves the report pending, with **Aprobar** (web) and «Confirmar pago» (mobile) prefilled with S/ 20.00.
+12. Same as 11, then at 10:50 a Yape S/ 25.00 from «Lucía Quispe Mamani» is read → the report stays pending with the notice, not confirmed.
+13. Report X (S/ 25.00) and report Y (S/ 20.00), both with buyer «Lucía Quispe», both pending without notice; then a Yape S/ 20.00 from «Lucía Quispe Mamani» is read → Y is confirmed with it (X does not compete: its total is not S/ 20.00); X gets no notice (the payment confirmed Y).
+14. Reports X (S/ 25.00) and Z (S/ 30.00), both with buyer «Lucía Quispe», both pending; one Yape S/ 20.00 from «Lucía Quispe Mamani» is read → neither is confirmed and neither gets a notice; both stay manual.
+15. Particles: buyer typed «María de la Cruz»; read Yape of the same amount from «Rosa de la Torre» → not confirmed; the hint shows.
+16. Prefix without asterisk: buyer typed «Ana Rojas»; read Yape of the same amount from «Anabel Rojas Paz» → not confirmed («ana» is not cut, so only «rojas» matches); the hint shows.
+17. Short-word typo: buyer typed «Ana Ruiz»; read Yape of the same amount from «Ana Ruis Paz» → not confirmed («ruiz» and «ruis» have four letters, so they must be equal); the hint shows.
+18. Competitor outside its own guards: Yape S/ 20.00 from «Lucía Quispe Mamani» read 10:20; report X on an order of S/ 20.00 created 10:00 and report Y on an order of S/ 20.00 created 10:30, both buyer «Lucía Quispe» → X is confirmed (the payment predates Y's order, so Y does not compete).
+19. The notice shows a received S/ 30.00 on an order of S/ 25.00 with nothing paid → **Aprobar** opens with S/ 25.00, the balance.
+20. A matching payment outside the guards (read before the order, more than one hour ago, another currency) → no confirmation, no notice.
+21. The worker is stopped → reports stay pending; **Aprobar**, **Rechazar** and **Es este pago** work.
+22. The reader screen shows the new explanation in es and pt-BR; the payment reader doc carries the new Play sentence, the short description unchanged.
+23. Logs contain no buyer name, sender name or amount; a read payment of company A never pairs with a report of company B.
 
 ## Questions decided by the review gate
 
 Pending the founder's confirmation in PR #508.
 
-1. **Which buyer name is compared at the name level → void; the match goes only by code.** Decided by the founder (07/12/2026) after seeing a real Yape receipt: no name level; code and amount equal → confirmed; code equal and amount different → the notice; no code on either side, or no read payment with the code → manual review with today's hints. Reason: the real Yape receipt shows the recipient (the seller), never the payer, so the receipt has no name to compare. It replaces closed decision 3 of the Todoist task and the CTO addenda about names. Discarded: the payer's name read from the receipt; that name or the order's buyer name.
-2. **Does the mobile review sheet show the notice → yes, web and mobile, same texts.** Decided by both reviewers (product and UX). Reason: the reader exists only on Android, so every seller who gets the notice has the app, and without it a mobile seller approves the balance when less arrived. Discarded: web only.
-3. **Are the reader texts updated in this task → yes, copy only:** reader screen, Play short description and Play paragraph, without promising automatic Plin confirmations. Decided by the product reviewer, with the coordinator's agreement. Reason: the old texts describe the amount rule and the Play listing is under review. Discarded: a separate task, leaving inaccurate texts in the listing.
-4. **Does a report that already has the notice compete for its code → no** (round 2). Decided by the coordinator. Reason: a buyer who uploaded the receipt to the wrong order and then to the right one gets the right one confirmed, while the wrong one keeps the notice for the seller. Discarded: a pending report with the code blocks the other, which leaves the right order in manual review.
-5. **What happens when two or more unused read payments carry the code → no code outcome («One payment per code»)** (round 3). Decided by the coordinator. Every code outcome, confirmation or notice, needs exactly one unused read payment inside the guards with the code at evaluation; with two or more, or an already used one, manual review with today's hints. Accepted order dependence: for one payment and two reports carrying its code with different totals, whether the wrong-total report gets the notice depends on which is evaluated first; either way it is decided by hand. Reason: a 3-digit collision must never pick one payment's amount for the notice or the prefill. Discarded: picking one payment for the notice; giving the notice from any payment with the code.
+1. **How a report is paired → by the buyer's name from the checkout against the read payment's sender.** Decided by the founder on 07/12/2026 in three steps: first «code only» (the receipt shows the recipient, not the payer, so no name from the receipt); then «code first, then the order's buyer name» with OpenAI reading the receipt; finally, after checking real Yape notifications (Android, expanded, and iPhone) and finding no code at all, «name only», with no receipt reading. Discarded: a code read from the receipt (the notification has none); the payer's name read from the receipt (it is not there).
+2. **Does the mobile review sheet show the notice → yes, web and mobile, same texts.** Decided by both reviewers. Reason: every seller with the reader has the Android app; without it a mobile seller approves the balance when less arrived. Discarded: web only.
+3. **Are the reader texts updated in this task → yes, copy only:** reader screen and Play paragraph, describing the name match; the short description stays. Decided by the product reviewer with the coordinator's agreement, adjusted to the founder's final decision. Discarded: a separate task.
+4. **Does a report with the notice compete → no.** Decided by the coordinator (round 2), kept for the name notice. Reason: the payment behind it may belong to another order; the seller decides the notice report. Discarded: letting it block the other report.
+5. **«One payment per code» (round 3) → superseded:** decided by the coordinator for the receipt-code match; there is no code. Uniqueness both ways among name-matching pairs takes its place (founder). Discarded: keeping a code rule for a code that never arrives.
+6. **Is the receipt read (OCR, OpenAI) → no.** Decided by the founder on 07/12/2026, superseding the earlier founder decision to read the receipt with OpenAI. Reason: the real Yape notification carries no code (not even expanded) and the receipt shows no payer and no security code, so there is nothing on the receipt to compare; the receipt stays evidence only. Discarded: OCR of the code; OpenAI as an external processor.
+7. **Is the notice «El nombre coincide, pero el monto no» kept → yes, as defined.** Decided by both reviewers (round 4). Reason: without it a deposit or short payment is approved with the balance prefilled, and the S/ 20.00 payment does not even show in the hints, which are by amount; the false case (two open orders of one buyer) ends in manual review, never in a wrong automatic confirmation, and is written into the accepted risk. Discarded: dropping the notice.
+8. **Do particles count as matching words → no** («de», «del», «la», «las», «los», «y», «e»). Decided by the coordinator (round 4). Reason: «María de la Cruz» and «Rosa de la Torre» would match on «de» and «la»; particles identify nobody, like a single shared word. Discarded: counting every word.
+9. **Which reports compete → for a confirmation, other eligible reports without the notice that form a name-matching pair with the payment (inside their own guards) with a total equal to its amount; for the notice, other eligible reports that form a name-matching pair with it at any amount, plus any report the payment confirms.** Decided by the coordinator (round 4), adopting the product reviewer's reading; the guards of the competing report were added in round 5 (product reviewer). Reason: a literal «matches no other report by name» blocked the exact-amount report of a buyer with two orders, and an exact-amount-only reading gave two notices for one payment. Discarded: those two readings.
+10. **Is the Peru parser fixed in this task → yes.** Decided by the founder on 07/12/2026. Reason: the provisional Yape pattern does not recognize the real text («Confirmación de Pago», «Yape! … te envió un pago por S/ N»), so the reader would send nothing. Plin patterns stay provisional until real texts are recorded. Discarded: leaving the parser to another task.
 
 ## Routine decisions
 
 Decided by the agent and not objected by the review gate:
-- The code rule keeps the 1-hour window, «read after the order», currency and unused-payment guards; only the amount uniqueness is replaced by the code.
-- A report is evaluated only once its reading ends; until then it neither confirms nor competes.
-- Hints stay computed by amount as today; the notice is shown first when both apply.
-- The notice is given only when exactly one unused read payment inside the guards carries the code; it keeps that payment's provider, amount, code and time (not the sender) and stays until the report is decided.
-- The notice line has no «Es este pago»; «Aprobar» / «Confirmar pago» is prefilled with the received amount when below the balance.
+- Particles («de», «del», «la», «las», «los», «y», «e») never count as matching words (coordinator decision).
+- Word match: equal words; a word cut by the notification («Quis*») matches the start of the buyer's word; words of five letters or more tolerate one changed, missing or extra letter; shorter words must be equal; word order does not matter. «Ana» never matches «Anabel». The algorithm is set in architecture keeping these examples.
+- The buyer name is the order's at the moment of evaluation, whoever entered it; editing it re-evaluates nothing; an order without a buyer name never matches.
+- The notice is hidden while the order's current total equals the received amount.
+- The notice and the hints show the read payment's time, not the report's.
+- The notice needs exactly one name-matching payment of another amount, no exact-amount one, no other eligible report forming a name-matching pair with that payment at any amount, and the payment confirming no report; it keeps provider, amount, code if any, and time (not the sender), and stays until the report is decided.
+- The notice has no «Es este pago»; «Aprobar» / «Confirmar pago» is prefilled with the received amount when below the balance.
 - The read payment behind a notice is not used up; a report with the notice is never confirmed automatically later.
-- The receipt's amount and date are read and kept but decide nothing; nothing read from the receipt is shown to anyone.
-- Target of 10 seconds from «Ya pagué» to confirmation when the payment was already read; reading time limit set in implementation; both initial values, adjustable.
-- Reports created before the feature are never evaluated.
-- Real risk flagged: until the receipt patterns are re-recorded from a real Yape-to-Yape receipt with its notification and real Plin notifications, codes may not be read and every report falls back to manual review; Plin and Yape-to-Plin stay manual by decision.
+- The provisional Yape pattern is removed; amounts with a thousands separator are assumed «1,250.00» until a real payment over S/ 999 is recorded.
+- If real Plin texts are not recorded by release, Plin is removed from the reader copy and both Play texts.
+- Yape confirmations and hints show no code; the existing no-code presentation is reused.
+- Real risk flagged: Plin is not read until real texts of each bank are recorded; a future wallet text change silently stops reading, as happened with the provisional Yape pattern.
