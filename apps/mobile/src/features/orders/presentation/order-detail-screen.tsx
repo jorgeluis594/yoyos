@@ -40,6 +40,8 @@ import { useOrderResult } from "@mobile/features/orders/presentation/order-resul
 import { documentTypeLabel, orderLanguage, orderStatusLabel } from "@mobile/features/orders/presentation/order-labels";
 import { PaymentBadge, PaymentRegisterSheet, PaymentRow, PaymentSummary, paymentAmountMessage, paymentAmountProblem, paymentMethodLabel } from "@mobile/features/orders/presentation/order-payment-parts";
 import { DeliveryBadge, DeliveryRow, deliveryRowSymbols, useShippingSummary } from "@mobile/features/orders/presentation/order-delivery-parts";
+import { WalletCandidates, type WalletCandidatesState } from "@mobile/features/orders/presentation/wallet-candidates";
+import { walletPaymentTime } from "@mobile/features/orders/presentation/wallet-labels";
 import { useDispatchPrint } from "@mobile/features/orders/presentation/dispatch-print-review";
 import { OrderDayField } from "@mobile/features/orders/presentation/order-day-field";
 import { useCopyLink } from "@mobile/features/catalog/presentation/use-copy-link";
@@ -117,7 +119,12 @@ export default function OrderDetailScreen() {
   const [paymentError, setPaymentError] = useState("");
   const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
   // What the last recorded payment left behind; it stays until the seller starts another payment, delivery or fulfillment action.
-  const [paymentLine, setPaymentLine] = useState<"recorded" | "waiting" | null>(null);
+  const [paymentLine, setPaymentLine] = useState<"recorded" | "waiting" | "walletConfirmed" | null>(null);
+  const [candidates, setCandidates] = useState<WalletCandidatesState | null>(null);
+  /** The report whose «Es este pago» got no answer: its actions stay disabled until the order is read again. */
+  const [doubtPaymentId, setDoubtPaymentId] = useState<string | null>(null);
+  const doubtRef = useRef<string | null>(null);
+  const candidateLoad = useRef(0);
   const [savingPayment, setSavingPayment] = useState<string | null>(null);
   const [fulfilling, setFulfilling] = useState<"ship" | "deliver" | null>(null);
   const [rescheduling, setRescheduling] = useState(false);
@@ -153,13 +160,29 @@ export default function OrderDetailScreen() {
   const carried = order?.checkoutLink ?? null;
   const checkoutLink: CheckoutLinkState = carried ?? (linkResult && linkResult.orderId === order?.id ? linkResult.link : { kind: "loading" });
   const { copied, copy: copyLink, open: openLink } = useCopyLink(checkoutLink.kind === "ready" ? checkoutLink.url : null);
-  const writeBusy = cancellationBlocked || !!savingPayment || !!fulfilling || rescheduling || savingItems;
+  const writeBusy = cancellationBlocked || !!savingPayment || doubtPaymentId !== null || !!fulfilling || rescheduling || savingItems;
   /** The order and its review are one read: either failing fails it. */
   const loadBoth = useCallback(async (orderId: string) => {
     const [aggregate, review] = await Promise.all([orders.loadOrderAggregate(orderId), orders.loadOrderReview(orderId, allRows.current ? { allRows: true } : undefined)]);
     if (!aggregate.success) return aggregate;
     return review.success ? ok({ order: aggregate.data, review: review.data }) : review;
   }, []);
+  const loadCandidates = useCallback(async (paymentId: string) => {
+    const token = ++candidateLoad.current;
+    setCandidates({ kind: "loading" });
+    const result = await orders.listWalletCandidates(id, paymentId);
+    if (token === candidateLoad.current) setCandidates(result.success ? { kind: "ready", candidates: result.data } : { kind: "error" });
+  }, [id]);
+  /** The order was read again after an unknown answer: whatever it says now is the result. */
+  const settleDoubt = useCallback((fresh: OrderAggregateResponse) => {
+    const paymentId = doubtRef.current;
+    doubtRef.current = null; setDoubtPaymentId(null); setPaymentError("");
+    const payment = fresh.payments.find(row => row.id === paymentId);
+    if (!paymentId) return;
+    if (payment?.status === "reported") { void loadCandidates(paymentId); return; }
+    setEditor(null); setRejection(null);
+    if (payment?.status === "confirmed") setPaymentLine(isWaitingDue(fresh.stockDue) ? "waiting" : "recorded");
+  }, [loadCandidates]);
   const reload = useCallback(async (silent = false) => {
     const generation = checkoutGeneration.current;
     const requestScope = scope;
@@ -167,10 +190,10 @@ export default function OrderDetailScreen() {
     const fresh = await loadBoth(id);
     if (generation !== checkoutGeneration.current || requestScope !== currentScope.current) return;
     // A refresh the seller did not ask for keeps what is on screen when it fails.
-    if (fresh.success) { setOrder(fresh.data.order); setOrderReview(fresh.data.review); setError(""); loaded.current = true; }
+    if (fresh.success) { setOrder(fresh.data.order); setOrderReview(fresh.data.review); setError(""); loaded.current = true; if (doubtRef.current) settleDoubt(fresh.data.order); }
     else if (!silent) setError(fresh.error.code === "ORDER_NOT_FOUND" ? translations.t('orderNotFound') : translations.t('loadOrderError'));
     setLoading(false);
-  }, [id, scope, loadBoth, setOrder]);
+  }, [id, scope, loadBoth, setOrder, settleDoubt]);
   const confirmDiscardItems = (onConfirm: () => void) => showConfirmation({ title: t("itemsEdit.discardTitle"), confirmLabel: t("itemsEdit.discard"), cancelLabel: t("itemsEdit.keepEditing"), destructive: true, onConfirm });
   const leaveAllowed = useRef(false);
   // Swipe-back, the header button and the hardware back all ask before dropping unsaved product edits.
@@ -226,6 +249,28 @@ export default function OrderDetailScreen() {
       // The order is reloaded below: closing the register sheet keeps it from offering «Registrar S/ 0.00».
       if (typeof failure === "object" && source === "manual") setEditor(null);
       if (failure !== "failed") { const refreshed = await orders.loadOrderAggregate(order.id); if (refreshed.success) setOrder(refreshed.data); }
+    }
+    setSavingPayment(null);
+  }
+  /** «Es este pago»: confirms the report with a read payment. A lost answer is never repeated; the order is read and shows what happened. */
+  async function pickCandidate(paymentId: string, walletPaymentId: string) {
+    if (!order || cancellationLock.current || writeBusy || order.cancelled) return;
+    setSavingPayment(paymentId); setPaymentError(""); setPaymentLine(null);
+    const outcome = await orders.confirmWithWalletPayment(order.id, paymentId, walletPaymentId);
+    if (outcome.kind === "confirmed") {
+      setOrder(outcome.order); setEditor(null); setRejection(null);
+      setPaymentLine(isWaitingDue(outcome.order.stockDue) ? "waiting" : "walletConfirmed");
+    } else if (outcome.kind === "unknown") {
+      doubtRef.current = paymentId; setDoubtPaymentId(paymentId); setPaymentError(t("walletUnknown"));
+      const fresh = await loadBoth(id);
+      if (fresh.success) { setOrder(fresh.data.order); setOrderReview(fresh.data.review); settleDoubt(fresh.data.order); }
+      else setError(translations.t('loadOrderError'));
+    } else {
+      setPaymentError(outcome.kind === "exceeds_balance" ? t("paymentExceedsBalanceServer", { amount: format(outcome.balanceDue ?? order.balanceDue) })
+        : outcome.kind === "unavailable" ? t("walletUnavailable") : outcome.kind === "not_sent" ? t("walletNotSent")
+        : outcome.kind === "already_reviewed" ? t("paymentAlreadyReviewed") : t("paymentSaveError"));
+      if (outcome.kind === "unavailable") void loadCandidates(paymentId);
+      if (outcome.kind === "already_reviewed" || outcome.kind === "exceeds_balance") { const refreshed = await orders.loadOrderAggregate(order.id); if (refreshed.success) setOrder(refreshed.data); }
     }
     setSavingPayment(null);
   }
@@ -510,7 +555,7 @@ export default function OrderDetailScreen() {
     scroll.current?.scrollTo({ y: paymentPosition.current, animated: false });
   };
   const review = editor && editor !== "manual" ? editor : null;
-  const openEditor = (value: NonNullable<typeof editor>) => { if (cancellationLock.current || writeBusy || order.cancelled) return; setPaymentError(""); setPaymentLine(null); setRejection(null); setEditor(value); };
+  const openEditor = (value: NonNullable<typeof editor>) => { if (cancellationLock.current || writeBusy || order.cancelled) return; setPaymentError(""); setPaymentLine(null); setRejection(null); setEditor(value); if (value !== "manual") void loadCandidates(value.paymentId); };
   const closeEditor = () => { if (!savingPayment) { setEditor(null); setRejection(null); setPaymentError(""); } };
   const receiptViewer = receiptUrl ? <ReceiptViewer url={receiptUrl} closeLabel={t("closeReceipt")}
     onClose={() => setReceiptUrl(null)} onError={() => { setReceiptUrl(null); setPaymentError(t("receiptUnavailable")); }} /> : null;
@@ -627,7 +672,7 @@ export default function OrderDetailScreen() {
             <PaymentBadge progress={paymentProgress(order)} format={amount => format({ amount, currency: order.total.currency })} />
           </View>
           <PaymentSummary total={format(order.total)} paid={format(order.paidAmount)} balance={format(order.balanceDue)} showPaid={hasPaid} />
-          {paymentLine ? <ThemedText accessibilityLiveRegion="polite" style={paymentLine === "recorded" ? { color: theme.success } : undefined}>{t(paymentLine === "waiting" ? "paymentRecordedWaiting" : "paymentRecorded")}</ThemedText> : null}
+          {paymentLine ? <ThemedText accessibilityLiveRegion="polite" style={paymentLine === "recorded" ? { color: theme.success } : undefined}>{t(paymentLine === "waiting" ? "paymentRecordedWaiting" : paymentLine === "walletConfirmed" ? "walletConfirmed" : "paymentRecorded")}</ThemedText> : null}
           {reports.length > 0 && !order.cancelled ? <ThemedText type="small" style={{ color: theme.warning }}>{t('paymentToReview')}</ThemedText> : null}
           {order.overpaidAmount.amount > 0 ? <ThemedText type="small" style={{ color: theme.warning }}>{t('overpaid', { amount: format(order.overpaidAmount) })}</ThemedText> : null}
           {order.payments.map((payment) => {
@@ -639,9 +684,16 @@ export default function OrderDetailScreen() {
             const method = payment.method === null ? undefined : paymentMethodLabel(t, payment);
             const when = date(payment.status === "reported" ? payment.data.reportedAt : payment.status === "rejected" ? payment.data.rejectedAt : payment.data.confirmedAt, locale);
             const amount = payment.amount ? format(payment.amount) : "—";
+            // A payment read from a wallet notification shows its code; one confirmed by Yoyos says so, with the time of the payment.
+            const wallet = payment.status === "confirmed" ? payment.data.walletPayment : undefined;
+            const automatic = payment.status === "confirmed" && payment.data.confirmedBy.kind === "system";
+            const code = wallet?.code ?? null;
+            const lead = automatic ? `${t('walletAutoConfirmed')}${code ? ` · ${t('walletCode', { code })}` : ""}` : code ? t('walletCode', { code }) : null;
+            const leadSpoken = automatic ? `${t('walletAutoConfirmed')}${code ? `, ${t('walletCodeSpoken', { code })}` : ""}` : code ? t('walletCodeSpoken', { code }) : null;
+            const time = automatic && wallet ? walletPaymentTime(t, wallet.occurredAt, locale) : when;
             return <View key={payment.id}>
-              <PaymentRow method={method} amount={amount} tag={tag} meta={when}
-                accessibilityLabel={[method, amount, tag, when, receiptImageId ? t('viewReceipt') : null].filter(Boolean).join(", ")}
+              <PaymentRow method={method} amount={amount} tag={tag} meta={[lead, time].filter(Boolean).join("\n")}
+                accessibilityLabel={[method, amount, tag, leadSpoken, time, receiptImageId ? t('viewReceipt') : null].filter(Boolean).join(", ")}
                 onPress={receiptImageId ? () => void viewReceipt(receiptImageId) : undefined} />
               {payment.status === "rejected" && payment.data.reason ? <ThemedText type="small">{payment.data.reason}</ThemedText> : null}
               {payment.status === "reported" && !order.cancelled ? <Button variant="secondary" disabled={writeBusy} onPress={() => openEditor({ paymentId: payment.id, receiptImageId: payment.data.receiptImageId })}>{t('detailReviewPayment')}</Button> : null}
@@ -765,6 +817,8 @@ export default function OrderDetailScreen() {
       rejection={rejection ? <RejectionForm busy={writeBusy} reason={rejection.reason}
         onChange={reason => setRejection({ reason })} onBack={() => { setRejection(null); setPaymentError(""); }}
         onConfirm={() => void rejectReport(review.paymentId, rejection.reason)} /> : null}
+      candidates={candidates ? <WalletCandidates state={candidates} amount={format(order.total)} locale={locale} disabled={writeBusy}
+        onPick={walletPaymentId => void pickCandidate(review.paymentId, walletPaymentId)} onRetry={() => void loadCandidates(review.paymentId)} /> : null}
       editor={<PaymentEditor order={order} busy={writeBusy} format={format}
         onConfirm={(amount, method, deduct) => void confirmPayment(review.paymentId, "buyer_report", amount, method, deduct)} />}
       onClose={closeEditor}
@@ -894,9 +948,9 @@ function PaymentEditor({ order, busy, format, onConfirm }: { order: OrderAggrega
 }
 
 /** Buyer-reported payment review: the receipt, the editable amount and method, and both decisions in one centered dialog. */
-function ReceiptReviewModal({ title, closeLabel, summary, rejectLabel, unavailableLabel, busy, error, rejection, editor, loadUrl, onClose, onReject }: {
+function ReceiptReviewModal({ title, closeLabel, summary, rejectLabel, unavailableLabel, busy, error, rejection, candidates, editor, loadUrl, onClose, onReject }: {
   title: string; closeLabel: string; summary: string; rejectLabel: string; unavailableLabel: string; busy: boolean; error: string;
-  rejection: React.ReactNode; editor: React.ReactNode; loadUrl: () => Promise<string | null>; onClose: () => void; onReject: () => void }) {
+  rejection: React.ReactNode; candidates: React.ReactNode; editor: React.ReactNode; loadUrl: () => Promise<string | null>; onClose: () => void; onReject: () => void }) {
   const theme = useTheme();
   const window = useWindowDimensions();
   const [image, setImage] = useState<{ url: string | null } | null>(null);
@@ -926,6 +980,7 @@ function ReceiptReviewModal({ title, closeLabel, summary, rejectLabel, unavailab
             {image && !image.url ? <ThemedText type="small" themeColor="textSecondary">{unavailableLabel}</ThemedText> : null}
           </View>
           <ThemedText style={styles.semibold}>{summary}</ThemedText>
+          {candidates}
           {editor}
           <Button variant="secondary" disabled={busy} onPress={onReject}>{rejectLabel}</Button>
         </>}
