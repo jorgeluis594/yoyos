@@ -26,8 +26,6 @@ export type BrowseCatalogDependencies = StoreDependencies & Readonly<{
   listCatalogProducts: (criteria: CatalogCriteria) => Promise<Result<CatalogPage, BrowseCatalogError>>;
   listCatalogCategories: (input: CatalogCategoriesInput) => Promise<Result<CatalogCategories, BrowseCatalogError>>;
   listNewestPerCategory: (criteria: NewestPerCategoryCriteria) => Promise<Result<ReadonlyMap<CategoryId, readonly CatalogCard[]>, BrowseCatalogError>>;
-  /** Resolves when the caller knows whether this page shows sections; `() => Promise.resolve(false)` for every other caller. */
-  wantsHomeSections: () => Promise<boolean>;
 }>;
 export type GetCatalogProductDependencies = StoreDependencies & Readonly<{
   findCatalogProduct: (id: ProductId, currency: Currency) => Promise<Result<CatalogProduct | null, BrowseCatalogError>>;
@@ -44,14 +42,7 @@ async function publishedStore(companyId: CompanyId, deps: StoreDependencies): Pr
 /** `unknown_category` means the requested id has no category in this store; the page is not listed. */
 export type BrowseCatalogResult =
   | Readonly<{ kind: "unknown_category" }>
-  | (CatalogPage & Readonly<{ kind: "page"; storeName: string; categories: readonly CatalogCategory[]; total: number; active: CatalogCategory | null;
-    /** Newest products per category for the bare first page of a store whose layout shows them; null everywhere else. */
-    sections: readonly HomeSection[] | null }>);
-
-/** The capability is advisory: when it fails the home shows the grid, as it does when the sections read fails. */
-async function wantsSections(deps: BrowseCatalogDependencies): Promise<boolean> {
-  try { return await deps.wantsHomeSections(); } catch { return false; }
-}
+  | (CatalogPage & Readonly<{ kind: "page"; storeName: string; categories: readonly CatalogCategory[]; total: number; active: CatalogCategory | null }>);
 
 export async function browseCatalog(input: BrowseCatalogInput, access: CatalogAccess, deps: BrowseCatalogDependencies):
   Promise<Result<BrowseCatalogResult, BrowseCatalogError>> {
@@ -60,24 +51,37 @@ export async function browseCatalog(input: BrowseCatalogInput, access: CatalogAc
   const counted = await deps.listCatalogCategories({ currency: store.data.currency, requestedId: input.categoryId });
   if (!counted.success) return counted;
   if (input.categoryId !== null && !counted.data.requested) return ok({ kind: "unknown_category" });
-  const pageStarted = () => deps.listCatalogProducts({ currency: store.data.currency, search: input.search, categoryId: input.categoryId,
+  const page = await deps.listCatalogProducts({ currency: store.data.currency, search: input.search, categoryId: input.categoryId,
     offset: (input.page - 1) * catalogPageSize, limit: catalogPageSize });
-  const bare = input.search === null && input.categoryId === null && input.all !== true && input.page === 1;
-  const plan = bare ? planHomeSections(counted.data.categories) : null;
-  // Page 1 starts at once: a slow answer to «are sections wanted?» never delays the grid.
-  const pageRead = pageStarted();
-  // Observed now, so a page read that rejects while the answer is awaited is not an unhandled rejection; it is still awaited below.
-  pageRead.catch(() => undefined);
-  const wanted = plan !== null && await wantsSections(deps);
-  const [page, newest] = plan !== null && wanted
-    ? await Promise.all([pageRead, deps.listNewestPerCategory({ currency: store.data.currency, categoryIds: plan.map(({ id }) => id), perCategory: homeSectionLimits.perCategory })])
-    : [await pageRead, null];
   if (!page.success) return page;
-  // A failed sections read was already logged by the repository: the page still shows its grid.
-  const sections = plan !== null && newest?.success ? completeHomeSections(plan, newest.data) : null;
   // The page cap stops «Siguiente» from linking past what the query accepts.
   return ok({ kind: "page", ...page.data, hasMore: page.data.hasMore && input.page < maxCatalogPages, storeName: store.data.name,
-    categories: counted.data.categories, total: counted.data.total, active: counted.data.requested, sections });
+    categories: counted.data.categories, total: counted.data.total, active: counted.data.requested });
+}
+
+/** `no_sections` is every reason the store home cannot show its sections; the caller answers it with a redirect to the listing. */
+export type StoreHomeResult =
+  | Readonly<{ kind: "home"; storeName: string; newest: readonly CatalogCard[]; sections: readonly HomeSection[] }>
+  | Readonly<{ kind: "no_sections" }>;
+
+/**
+ * The store home: «Nuevo ingreso» (the 8 newest cards) and one section per qualifying category. Without a plan no card is read; a failed
+ * «Nuevo ingreso» or sections read (already logged by the products repository) is `no_sections` too, because the home is the sections.
+ */
+export async function browseStoreHome(access: CatalogAccess, deps: BrowseCatalogDependencies): Promise<Result<StoreHomeResult, BrowseCatalogError>> {
+  const store = await publishedStore(access.companyId, deps);
+  if (!store.success) return store;
+  const counted = await deps.listCatalogCategories({ currency: store.data.currency, requestedId: null });
+  if (!counted.success) return counted;
+  const plan = planHomeSections(counted.data.categories);
+  if (plan === null) return ok({ kind: "no_sections" });
+  const [newest, perCategory] = await Promise.all([
+    deps.listCatalogProducts({ currency: store.data.currency, search: null, categoryId: null, offset: 0, limit: homeSectionLimits.newest }),
+    deps.listNewestPerCategory({ currency: store.data.currency, categoryIds: plan.map(({ id }) => id), perCategory: homeSectionLimits.perCategory }),
+  ]);
+  if (!newest.success || !perCategory.success) return ok({ kind: "no_sections" });
+  const sections = completeHomeSections(plan, perCategory.data);
+  return sections === null ? ok({ kind: "no_sections" }) : ok({ kind: "home", storeName: store.data.name, newest: newest.data.items, sections });
 }
 
 /** The product page keeps the store it already read when the product is gone, so it can still be shown in the store's theme. */

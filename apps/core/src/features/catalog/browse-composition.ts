@@ -6,7 +6,7 @@ import { products } from "@core/src/features/products/composition";
 import { storeAppearance } from "@core/src/features/store-appearance/composition";
 import { publicStoreAppearanceSchema, type PublicStoreAppearance } from "@core/src/features/store-appearance/presentation/store-appearance-schemas";
 import { ok } from "@shared/functional";
-import { browseCatalog, getCatalogProduct, type BrowseCatalogInput, type CatalogAccess } from "@core/src/features/catalog/application/browse-catalog";
+import { browseCatalog, browseStoreHome, getCatalogProduct, type BrowseCatalogInput, type CatalogAccess } from "@core/src/features/catalog/application/browse-catalog";
 import { previewCatalogCards } from "@core/src/features/catalog/application/preview-catalog-cards";
 import { readStoreCurrency } from "@core/src/features/catalog/infrastructure/catalog-store-repository";
 import type { PublishedStorefront } from "@core/src/features/catalog/application/resolve-storefront";
@@ -29,12 +29,16 @@ async function storeAppearanceOf(companyId: CompanyId): Promise<CatalogStoreAppe
   return { kind: "fallback", appearance: clasicoWithoutLogo };
 }
 
+const browseDependencies = (storefront: PublishedStorefront) => ({ readStore: async () => ok(storefront.store), listCatalogProducts: products.listForCatalog,
+  listCatalogCategories: products.listCatalogCategories, listNewestPerCategory: products.listNewestPerCategory });
+
 export const catalogBrowse = {
-  /** The store comes from the resolved storefront, so the request does not read it again. */
-  /** `wantsHomeSections` is the caller's answer to «does this page show sections?»; every other caller keeps the default and reads none. */
-  browse: (input: BrowseCatalogInput, storefront: PublishedStorefront, wantsHomeSections: () => Promise<boolean> = () => Promise.resolve(false)) => withTenantIsolation(storefront.companyId, () =>
-    browseCatalog(input, { companyId: storefront.companyId }, { readStore: async () => ok(storefront.store), listCatalogProducts: products.listForCatalog,
-      listCatalogCategories: products.listCatalogCategories, listNewestPerCategory: products.listNewestPerCategory, wantsHomeSections })),
+  /** The store comes from the resolved storefront, so the request does not read it again. The listing never reads sections. */
+  browse: (input: BrowseCatalogInput, storefront: PublishedStorefront) => withTenantIsolation(storefront.companyId, () =>
+    browseCatalog(input, { companyId: storefront.companyId }, browseDependencies(storefront))),
+  /** The store home at `/`: 8 newest cards and the sections, or `no_sections`. */
+  storeHome: (storefront: PublishedStorefront) => withTenantIsolation(storefront.companyId, () =>
+    browseStoreHome({ companyId: storefront.companyId }, browseDependencies(storefront))),
   getProduct: (productId: ProductId | null, storefront: PublishedStorefront) => withTenantIsolation(storefront.companyId, () =>
     getCatalogProduct(productId, { companyId: storefront.companyId }, { readStore: async () => ok(storefront.store), findCatalogProduct: products.findForCatalog })),
   previewCards: (access: CatalogAccess) => withTenantIsolation(access.companyId, () =>
