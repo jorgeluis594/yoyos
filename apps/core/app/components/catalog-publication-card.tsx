@@ -75,7 +75,7 @@ function LoadedCard({ settings, onLinkUnsavedChange }: Readonly<{ settings: Extr
   const [seenSettings, setSeenSettings] = useState(link.settings);
   const [dismissed, setDismissed] = useState<EditorActionResult | undefined>(undefined);
   const cardRef = useRef<HTMLDivElement>(null);
-  const attachField = useRef<HTMLInputElement>(null);
+  const fieldRef = useRef<HTMLInputElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
   const keepCurrent = useRef(false);
 
@@ -97,7 +97,7 @@ function LoadedCard({ settings, onLinkUnsavedChange }: Readonly<{ settings: Extr
   useEffect(() => {
     if (!focusTarget || busy) return;
     const button = saveRef.current;
-    (focusTarget === "button" && button && !button.disabled ? button : attachField.current)?.focus();
+    (focusTarget === "button" && button && !button.disabled ? button : fieldRef.current)?.focus();
     clearFocus();
   }, [focusTarget, busy, clearFocus]);
 
@@ -114,7 +114,7 @@ function LoadedCard({ settings, onLinkUnsavedChange }: Readonly<{ settings: Extr
       <Field>
         <FieldLabel htmlFor="catalog-subdomain">{t("catalogLink.label")}</FieldLabel>
         <div className="flex items-center gap-2">
-          <Input id="catalog-subdomain" ref={attachField} value={link.value} disabled={link.busy} autoComplete="off" autoCapitalize="none" spellCheck={false}
+          <Input id="catalog-subdomain" ref={fieldRef} value={link.value} disabled={link.busy} autoComplete="off" autoCapitalize="none" spellCheck={false}
             aria-describedby="catalog-subdomain-suffix catalog-subdomain-status" className="min-w-0 flex-1"
             onChange={(event) => link.edit(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); link.save(); } }} />
