@@ -83,13 +83,13 @@ afterAll(async () => {
 });
 
 /** A catalog-style order with a buyer report, as the buyer's checkout leaves it. */
-async function reportedOrder(owner: Seller, options: { report?: boolean } = {}) {
+async function reportedOrder(owner: Seller, options: { report?: boolean; buyerName?: string } = {}) {
   const orderId = randomUUID() as OrderId;
   const paymentId = randomUUID() as PaymentId;
   const imageId = randomUUID() as ImageId;
   expect((await call("/api/orders/pending", owner.cookie, { id: orderId, items: [{ variantId: owner.variantId, quantity: 1 }] })).status).toBe(201);
   await inTenant(owner.companyId, async () => {
-    await prisma.order.update({ where: { id: orderId }, data: { checkoutEnabledAt: new Date(), checkoutConfirmedAt: new Date(), buyer: { create: { name: "Ana", phone: "+51987654321" } } } });
+    await prisma.order.update({ where: { id: orderId }, data: { checkoutEnabledAt: new Date(), checkoutConfirmedAt: new Date(), buyer: { create: { name: options.buyerName ?? "Lucía Quispe", phone: "+51987654321" } } } });
     await prisma.image.create({ data: { id: imageId, storageKey: `test/${imageId}` } });
   });
   const report = () => inTenant(owner.companyId, async () => {
@@ -102,7 +102,7 @@ async function reportedOrder(owner: Seller, options: { report?: boolean } = {}) 
 
 async function readPayment(owner: Seller, overrides: Record<string, unknown> = {}) {
   await sleep(15);
-  const body = { id: randomUUID(), provider: "yape", amount: { amount: 25, currency: "PEN" }, senderName: "Lucía Quispe", code: "482", occurredAt: new Date().toISOString(), ...overrides };
+  const body = { id: randomUUID(), provider: "yape", amount: { amount: 25, currency: "PEN" }, senderName: "Lucía Quispe Mamani", code: "482", occurredAt: new Date().toISOString(), ...overrides };
   const response = await call("/api/wallet-payments", owner.cookie, body);
   expect([200, 201]).toContain(response.status);
   return body.id as string;
@@ -246,7 +246,7 @@ test("lists candidates of an ambiguous report and confirms one with Es este pago
   const id = await readPayment(owner);
   await pump();
   expect((await aggregate(owner, first.orderId)).payments[0]).toMatchObject({ status: "reported" });
-  expect(await candidates(owner, first.orderId, first.paymentId)).toEqual([expect.objectContaining({ id, provider: "yape", amount: { amount: 25, currency: "PEN" }, senderName: "Lucía Quispe", code: "482" })]);
+  expect(await candidates(owner, first.orderId, first.paymentId)).toEqual([expect.objectContaining({ id, provider: "yape", amount: { amount: 25, currency: "PEN" }, senderName: "Lucía Quispe Mamani", code: "482" })]);
   const picked = await call(`/api/orders/${first.orderId}/payments/${first.paymentId}/wallet-match`, owner.cookie, { walletPaymentId: id });
   expect(picked.status).toBe(200);
   expect((await picked.json()).order).toMatchObject({ paymentStatus: "paid", stockDeducted: true,
@@ -268,14 +268,82 @@ test("answers 409 wallet payment unavailable for a candidate used from another t
   expect((await aggregate(owner, second.orderId)).payments[0]).toMatchObject({ status: "reported" });
 });
 
-test("a full automatic confirmation logs no sender name, amount or code", async () => {
+test("logs of a whole run contain no buyer name, sender name or amount", async () => {
   const owner = await createSeller(31.7);
   const logged = [vi.spyOn(log, "info"), vi.spyOn(log, "warn"), vi.spyOn(log, "error"), vi.spyOn(log, "debug")];
-  const order = await reportedOrder(owner);
+  const order = await reportedOrder(owner, { buyerName: "Zoila Marquina" });
   await readPayment(owner, { senderName: "Zoila Marquina", amount: { amount: 31.7, currency: "PEN" }, code: "XK9042" });
   await pump();
   expect((await aggregate(owner, order.orderId)).payments[0]).toMatchObject({ status: "confirmed" });
   const text = JSON.stringify(logged.flatMap((spy) => spy.mock.calls));
   expect(text).toContain("wallet_payment_match_evaluated");
-  for (const secret of ["Zoila", "Marquina", "31.7", "XK9042"]) expect(text).not.toContain(secret);
+  for (const secret of ["Zoila", "Marquina", "31.7", "XK9042", "Lucía"]) expect(text).not.toContain(secret);
+});
+
+test("a report whose buyer name matches a read payment of the order total is confirmed by the report event", async () => {
+  const owner = await createSeller();
+  const order = await reportedOrder(owner, { report: false, buyerName: "Lucia Quispe" });
+  await readPayment(owner, { code: null });
+  await pump();
+  await order.report();
+  await pump();
+  expect(await aggregate(owner, order.orderId)).toMatchObject({ paymentStatus: "paid", payments: [{ status: "confirmed", data: { confirmedBy: { kind: "system" }, walletPayment: { code: null } } }] });
+});
+
+test("a read payment arriving after the report confirms it by the payment event", async () => {
+  const owner = await createSeller();
+  const order = await reportedOrder(owner, { buyerName: "Pérez María" });
+  await pump();
+  await readPayment(owner, { senderName: "María Torres Pérez" });
+  await pump();
+  expect((await aggregate(owner, order.orderId)).payments[0]).toMatchObject({ status: "confirmed", data: { confirmedBy: { kind: "system" } } });
+});
+
+test("a report of another buyer name is left pending", async () => {
+  const owner = await createSeller();
+  const order = await reportedOrder(owner, { buyerName: "Ana Rojas" });
+  await readPayment(owner);
+  await pump();
+  expect((await aggregate(owner, order.orderId)).payments[0]).toMatchObject({ status: "reported", data: { amountMismatch: null } });
+});
+
+test("stores the notice and keeps it after the sweep deletes the read payment", async () => {
+  const owner = await createSeller();
+  const order = await reportedOrder(owner);
+  const id = await readPayment(owner, { amount: { amount: 20, currency: "PEN" } });
+  await pump();
+  const expected = { status: "reported", data: { amountMismatch: { provider: "yape", amount: { amount: 20, currency: "PEN" }, code: "482", occurredAt: expect.any(String) } } };
+  expect((await aggregate(owner, order.orderId)).payments[0]).toMatchObject(expected);
+  expect((await stored(owner, id))[0]).toMatchObject({ consumedAt: null, amount: "20.00" });
+  await inTenant(owner.companyId, () => prisma.$executeRaw`DELETE FROM "WalletPaymentEvent"`);
+  expect((await aggregate(owner, order.orderId)).payments[0]).toMatchObject(expected);
+  await readPayment(owner, { code: "777" });
+  await pump();
+  expect((await aggregate(owner, order.orderId)).payments[0]).toMatchObject(expected);
+});
+
+test("a competitor outside its own guards does not block the confirmation", async () => {
+  const owner = await createSeller();
+  const first = await reportedOrder(owner);
+  await readPayment(owner);
+  // Created after the read payment: it can never pair with it, so it cannot compete for it.
+  const late = await reportedOrder(owner);
+  await pump();
+  expect((await aggregate(owner, first.orderId)).payments[0]).toMatchObject({ status: "confirmed", data: { confirmedBy: { kind: "system" } } });
+  expect((await aggregate(owner, late.orderId)).payments[0]).toMatchObject({ status: "reported" });
+});
+
+test("a whole report evaluation with 100 unused payments that do not decrypt finishes well under the 5 s transaction timer", async () => {
+  const owner = await createSeller();
+  const order = await reportedOrder(owner, { report: false });
+  await sleep(15);
+  await inTenant(owner.companyId, () => prisma.$executeRaw`INSERT INTO "WalletPaymentEvent" ("id", "provider", "amount", "currency", "senderName", "code", "occurredAt", "receivedAt")
+    SELECT gen_random_uuid(), 'yape', 25, 'PEN', pgp_sym_encrypt('x', 'another key'), NULL, now(), now() FROM generate_series(1, 100)`);
+  const error = vi.spyOn(log, "error").mockImplementation(() => undefined);
+  const started = performance.now();
+  await order.report();
+  await pump();
+  expect(performance.now() - started).toBeLessThan(3000);
+  expect(error.mock.calls.filter(([fields]) => (fields as { event?: string }).event === "wallet_payment_stored_invalid")).toHaveLength(100);
+  expect((await aggregate(owner, order.orderId)).payments[0]).toMatchObject({ status: "reported" });
 });
