@@ -39,7 +39,6 @@ function failure(response: Response, operation: Operation, error: StoreAppearanc
       bindRequestOperation({ operation, outcome: "invalid_input" });
       return apiError(response, 400, "INVALID_STORE_APPEARANCE", "Invalid store appearance");
     case "INVALID_STORED_DATA":
-    case "UNKNOWN_STORED_THEME":
       bindRequestOperation({ operation, outcome: "technical_failure" });
       return operation === "get_store_appearance"
         ? apiError(response, 503, "INVALID_STORED_DATA", "Stored store appearance is invalid")

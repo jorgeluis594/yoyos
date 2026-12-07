@@ -44,7 +44,7 @@ describe("loadStoreAppearance", () => {
     await withCompanies(async (a) => {
       await withTenantIsolation(a.id, async () => {
         await persistStoreAppearance(a.id, appearance(a.imageId));
-        expect(await loadStoreAppearance(a.id)).toEqual({ success: true, data: appearance(a.imageId) });
+        expect(await loadStoreAppearance(a.id)).toEqual({ success: true, data: { publicPart: { kind: "known", appearance: appearance(a.imageId) }, privateTheme: null } });
       });
     });
   });
@@ -56,14 +56,14 @@ describe("loadStoreAppearance", () => {
     });
   });
 
-  test("reports a theme outside the five as UNKNOWN_STORED_THEME and logs it once", async () => {
+  test("reads a theme outside the five as an unknown public part and logs it once", async () => {
     await withCompanies(async (a) => {
       const error = vi.spyOn(log, "error").mockImplementation(() => undefined);
       await withTenantIsolation(a.id, async () => {
         // The enum column cannot hold a theme outside the catalog, so the adapter's read is replaced with one.
         vi.spyOn(prisma.companyCheckoutAppearance, "findUnique").mockResolvedValueOnce(
           { logoImageId: null, theme: "retired" } as never);
-        expect(await loadStoreAppearance(a.id)).toMatchObject({ success: false, error: { code: "UNKNOWN_STORED_THEME" } });
+        expect(await loadStoreAppearance(a.id)).toEqual({ success: true, data: { publicPart: { kind: "unknown_theme" }, privateTheme: null } });
       });
       expect(error).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ event: "invalid_stored_store_appearance", errorCode: "UNKNOWN_STORED_THEME", invalidFields: ["theme"], companyId: a.id }), "invalid_stored_store_appearance");
     });
@@ -78,6 +78,42 @@ describe("loadStoreAppearance", () => {
         expect(await loadStoreAppearance(a.id)).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });
       });
       expect(error).toHaveBeenCalledWith(expect.objectContaining({ event: "invalid_stored_store_appearance", errorCode: "INVALID_STORED_DATA", invalidFields: ["logoImageId"], companyId: a.id }), "invalid_stored_store_appearance");
+    });
+  });
+});
+
+describe("private theme", () => {
+  test("reads the private theme next to the saved public theme", async () => {
+    await withCompanies(async (a) => {
+      await withTenantIsolation(a.id, async () => {
+        await persistStoreAppearance(a.id, appearance(a.imageId, "boutique"));
+        await prisma.companyCheckoutAppearance.update({ where: { companyId: a.id }, data: { customThemeId: "rosa" } });
+        expect(await loadStoreAppearance(a.id)).toEqual({ success: true,
+          data: { publicPart: { kind: "known", appearance: appearance(a.imageId, "boutique") }, privateTheme: "rosa" } });
+      });
+    });
+  });
+
+  test("reads an unregistered private id as no private theme and logs it as invalid stored data", async () => {
+    await withCompanies(async (a) => {
+      const error = vi.spyOn(log, "error").mockImplementation(() => undefined);
+      await withTenantIsolation(a.id, async () => {
+        await persistStoreAppearance(a.id, appearance(null));
+        await prisma.companyCheckoutAppearance.update({ where: { companyId: a.id }, data: { customThemeId: "gone" } });
+        expect(await loadStoreAppearance(a.id)).toEqual({ success: true, data: { publicPart: { kind: "known", appearance: appearance(null) }, privateTheme: null } });
+      });
+      expect(error).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ event: "invalid_stored_store_appearance", errorCode: "UNKNOWN_PRIVATE_THEME", invalidFields: ["customThemeId"], companyId: a.id }), "invalid_stored_store_appearance");
+    });
+  });
+
+  test("keeps the private theme when the seller saves the logo and the public theme", async () => {
+    await withCompanies(async (a) => {
+      await withTenantIsolation(a.id, async () => {
+        await persistStoreAppearance(a.id, appearance(null, "boutique"));
+        await prisma.companyCheckoutAppearance.update({ where: { companyId: a.id }, data: { customThemeId: "rosa" } });
+        await persistStoreAppearance(a.id, appearance(a.imageId, "suave"));
+        expect(await loadStoreAppearance(a.id)).toMatchObject({ success: true, data: { privateTheme: "rosa", publicPart: { appearance: appearance(a.imageId, "suave") } } });
+      });
     });
   });
 });
@@ -97,7 +133,7 @@ describe("persistStoreAppearance", () => {
       await withTenantIsolation(a.id, async () => {
         await persistStoreAppearance(a.id, appearance(a.imageId, "boutique"));
         await persistStoreAppearance(a.id, { logoImageId: null, theme: "noche" });
-        expect(await loadStoreAppearance(a.id)).toEqual({ success: true, data: { logoImageId: null, theme: "noche" } });
+        expect(await loadStoreAppearance(a.id)).toEqual({ success: true, data: { publicPart: { kind: "known", appearance: { logoImageId: null, theme: "noche" } }, privateTheme: null } });
       });
     });
   });
@@ -117,7 +153,7 @@ describe("persistStoreAppearance", () => {
       await withTenantIsolation(a.id, async () => {
         await persistStoreAppearance(a.id, appearance(a.imageId));
         await persistStoreAppearance(a.id, appearance(null));
-        expect(await loadStoreAppearance(a.id)).toMatchObject({ success: true, data: { logoImageId: null } });
+        expect(await loadStoreAppearance(a.id)).toMatchObject({ success: true, data: { publicPart: { appearance: { logoImageId: null } } } });
       });
     });
   });

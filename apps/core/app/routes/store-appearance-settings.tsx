@@ -23,12 +23,12 @@ import { StorePreviewFrame } from "@core/app/components/store-preview/store-prev
 import { fetchCatalogPreviewCards } from "@core/app/components/store-preview/catalog-cards-client";
 import type { CatalogPreviewCards } from "@core/app/components/store-preview/store-preview-schemas";
 import { ThemePicker } from "@core/src/features/store-appearance/presentation/theme-picker";
-import { baselineOf, resetDraft, sameAppearance, type EditorDraft } from "@core/src/features/store-appearance/presentation/editor-draft";
+import { baselineOf, resetDraft, resetDraftOf, sameAppearance, type EditorDraft } from "@core/src/features/store-appearance/presentation/editor-draft";
 import { logoTypes, uploadLogo, type LogoUploadFailure } from "@core/src/features/store-appearance/presentation/logo-upload";
 import { CatalogPublicationCard } from "@core/app/components/catalog-publication-card";
 import { editorActionSchema, type AppearancePart, type EditorActionResult, type EditorIntent, type PublicationPart } from "@core/app/components/store-appearance-editor-actions";
 
-const failureStatus = { INVALID_STORE_APPEARANCE: 422, INVALID_IMAGE: 422, INVALID_STORED_DATA: 503, UNKNOWN_STORED_THEME: 503, PERSISTENCE_UNAVAILABLE: 503 } as const;
+const failureStatus = { INVALID_STORE_APPEARANCE: 422, INVALID_IMAGE: 422, INVALID_STORED_DATA: 503, PERSISTENCE_UNAVAILABLE: 503 } as const;
 
 function sessionOf(context: LoaderFunctionArgs["context"]) {
   const access = context.get(privateUserContext);
@@ -40,8 +40,8 @@ function sessionOf(context: LoaderFunctionArgs["context"]) {
 async function readAppearance(companyId: Parameters<typeof storeAppearance.get>[0]): Promise<AppearancePart> {
   const loaded = await storeAppearance.get(companyId);
   if (!loaded.success) return { kind: "failed" };
-  return loaded.data.kind === "unknown_theme" ? { kind: "unknown_theme" }
-    : { kind: "readable", published: loaded.data.appearance, logoUrl: loaded.data.logoUrl };
+  return loaded.data.kind === "unknown_theme" ? { kind: "unknown_theme", privateTheme: loaded.data.privateTheme }
+    : { kind: "readable", published: loaded.data.appearance, logoUrl: loaded.data.logoUrl, privateTheme: loaded.data.privateTheme };
 }
 
 async function readPublication(access: CatalogSettingsAccess): Promise<PublicationPart> {
@@ -153,7 +153,9 @@ export default function StoreAppearanceSettings() {
   if (appearance.kind !== "failed" && appearance !== lastRead) setLastRead(appearance);
   const source = appearance.kind === "failed" ? lastRead : appearance;
   const baseline = source && baselineOf(source);
-  const unknownTheme = source?.kind === "unknown_theme";
+  const privateTheme = source && source.kind !== "failed" ? source.privateTheme : null;
+  // With a private design the unknown public theme is not announced: buyers see the private design either way.
+  const unknownTheme = source?.kind === "unknown_theme" && privateTheme === null;
   // The draft starts from the first appearance that loads and later reads never reset it.
   const [draft, setDraft] = useState<EditorDraft | null>(baseline);
   if (draft === null && baseline !== null) setDraft(baseline);
@@ -162,7 +164,7 @@ export default function StoreAppearanceSettings() {
   const saved = fetcher.state === "idle" && fetcher.data && "success" in fetcher.data && fetcher.data.intent === "save-appearance" ? fetcher.data : undefined;
   if (saved && saved !== adopted && appearance.kind === "failed" && draft) {
     setAdopted(saved);
-    setLastRead({ kind: "readable", published: saved.appearance, logoUrl: draft.appearance.logoImageId === saved.appearance.logoImageId ? draft.logoUrl : null });
+    setLastRead({ kind: "readable", published: saved.appearance, logoUrl: draft.appearance.logoImageId === saved.appearance.logoImageId ? draft.logoUrl : null, privateTheme });
   }
   const [tab, setTab] = useState<EditorTab>("edit");
   // Read once per visit by a plain fetch: saves, publication changes and Reintentar never refetch it, and `null` is the only loading state.
@@ -241,7 +243,7 @@ export default function StoreAppearanceSettings() {
   if (publication.kind === "loaded" && publication !== lastPublication) setLastPublication(publication);
   const shownPublication = publication.kind === "failed" && lastPublication ? lastPublication : publication;
   const publicationCard = <CatalogPublicationCard publication={shownPublication} onLinkUnsavedChange={setLinkUnsaved} />;
-  const previewPanel = draft && <StorePreviewFrame appearance={{ logoUrl: draft.logoUrl, theme: draft.appearance.theme }} catalog={cards ?? loadingCards} />;
+  const previewPanel = draft && <StorePreviewFrame appearance={{ logoUrl: draft.logoUrl, theme: privateTheme ?? draft.appearance.theme }} catalog={cards ?? loadingCards} />;
   const draftCard = draft && <Card className="gap-0 divide-y py-0">
         <CardContent className="flex flex-col gap-3 p-5">
           <CardTitle>{t("storeAppearance.logoTitle")}</CardTitle>
@@ -268,14 +270,19 @@ export default function StoreAppearanceSettings() {
           </FileUpload>
         </CardContent>
 
-        <CardContent className="flex flex-col gap-3 p-5">
-          <CardTitle>{t("storeAppearance.themeTitle")}</CardTitle>
-          <ThemePicker value={draft.appearance.theme} label={t("storeAppearance.themeOptions")} descriptions={themeDescriptions}
-            onChange={(theme) => update({ theme })} />
-        </CardContent>
+        {privateTheme
+          ? <CardContent className="flex flex-col gap-3 p-5">
+            <CardTitle>{t("privateDesign.title")}</CardTitle>
+            <p role="note" className="text-sm text-muted-foreground">{t("privateDesign.notice")}</p>
+          </CardContent>
+          : <CardContent className="flex flex-col gap-3 p-5">
+            <CardTitle>{t("storeAppearance.themeTitle")}</CardTitle>
+            <ThemePicker value={draft.appearance.theme} label={t("storeAppearance.themeOptions")} descriptions={themeDescriptions}
+              onChange={(theme) => update({ theme })} />
+          </CardContent>}
 
         {!atStart && <CardContent className="flex flex-col gap-1 p-5">
-          <Button type="button" variant="ghost" className="self-start" disabled={busy} onClick={() => changeDraft(resetDraft)}>
+          <Button type="button" variant="ghost" className="self-start" disabled={busy} onClick={() => changeDraft(source ? resetDraftOf(source) : resetDraft)}>
             <RotateCcw data-icon="inline-start" aria-hidden="true" />{t("storeAppearance.reset")}
           </Button>
           <p className="text-xs text-muted-foreground">{t("storeAppearance.resetNote")}</p>
