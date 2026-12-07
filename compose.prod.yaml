@@ -46,6 +46,8 @@ services:
       # Electronic invoicing is off until INVOICING_ENABLED is exactly "true" in the environment.
       INVOICING_ENABLED: ${INVOICING_ENABLED:-false}
       INVOICING_TOKEN_KEY: ${INVOICING_TOKEN_KEY:-}
+      # Seals the sender name of read payments (pgcrypto), one random secret per environment, same for web and worker. Empty: ingestion answers 503.
+      WALLET_PAYMENT_SENDER_KEY: ${WALLET_PAYMENT_SENDER_KEY:-}
       FACTPRO_API_URL: ${FACTPRO_API_URL:-https://dev.factpro.la/api/v2}
       # The founder's Factpro account token (never stored, returned or logged). Empty on purpose, like the key: without it a business cannot be set up at the provider.
       FACTPRO_ACCOUNT_TOKEN: ${FACTPRO_ACCOUNT_TOKEN:-}
@@ -114,6 +116,8 @@ services:
       # The worker runs the receipt checks job: same invoicing variables and defaults as web, or the job does nothing.
       INVOICING_ENABLED: ${INVOICING_ENABLED:-false}
       INVOICING_TOKEN_KEY: ${INVOICING_TOKEN_KEY:-}
+      # Seals the sender name of read payments (pgcrypto), one random secret per environment, same for web and worker. Empty: ingestion answers 503.
+      WALLET_PAYMENT_SENDER_KEY: ${WALLET_PAYMENT_SENDER_KEY:-}
       FACTPRO_API_URL: ${FACTPRO_API_URL:-https://dev.factpro.la/api/v2}
       FACTPRO_ACCOUNT_TOKEN: ${FACTPRO_ACCOUNT_TOKEN:-}
       FACTPRO_API_VERSION: ${FACTPRO_API_VERSION:-v2}
