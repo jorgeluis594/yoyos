@@ -1,0 +1,69 @@
+import { err, ok } from "@shared/functional";
+import type { Result } from "@shared/result";
+import type { WalletProvider } from "@shared/wallet-providers";
+import type {
+  CapturedNotification,
+  ReadPayment,
+  ReadPaymentParseError,
+  WalletNotificationRules,
+} from "@mobile/features/payment-reader/domain/read-payment";
+
+/** Published package names of Yape and of the BCP, Interbank and BBVA apps (Plin); verify on a device before release. */
+const yapePackage = "com.bcp.innovacxion.yapeapp";
+const plinPackages = ["com.bcp.bank.bcp", "pe.com.interbank.mobilebanking", "pe.com.bbva.net"] as const;
+
+type Pattern = Readonly<{ provider: WalletProvider; packages: readonly string[]; regex: RegExp }>;
+
+// One pattern per known text. Provisional: re-record with real notifications before release.
+const patterns: readonly Pattern[] = [
+  {
+    provider: "yape",
+    packages: [yapePackage],
+    regex: /^Llegó tu Yape de S\/\s?(?<amount>[\d.,]+) de (?<sender>.+?)\.(?: Cód: (?<code>[A-Za-z0-9]+))?\s*$/u,
+  },
+  {
+    provider: "plin",
+    packages: plinPackages,
+    regex: /^Plin: Recibiste S\/\s?(?<amount>[\d.,]+) de (?<sender>.+?)\.?\s*$/u,
+  },
+];
+
+const maxSenderLength = 120;
+const maxCodeLength = 12;
+
+const fail = (code: ReadPaymentParseError["code"], message: string): Result<never, ReadPaymentParseError> =>
+  err({ code, message });
+
+function parseAmount(raw: string): number | null {
+  const value = Number(raw.replace(/,/g, ""));
+  return Number.isFinite(value) && value > 0 && /^\d+(\.\d{1,2})?$/.test(raw.replace(/,/g, "")) ? value : null;
+}
+
+function parse(notification: CapturedNotification): Result<ReadPayment | null, ReadPaymentParseError> {
+  const text = notification.text.trim();
+  for (const pattern of patterns) {
+    if (!pattern.packages.includes(notification.packageName)) continue;
+    const groups = pattern.regex.exec(text)?.groups;
+    if (!groups) continue;
+    const amount = parseAmount(groups.amount ?? "");
+    if (amount === null) return fail("INVALID_AMOUNT", "The notification amount is not a positive amount with at most two decimals");
+    const senderName = (groups.sender ?? "").trim();
+    if (senderName.length === 0 || senderName.length > maxSenderLength) return fail("INVALID_SENDER", "The sender name is empty or too long");
+    const code = groups.code ?? null;
+    if (code !== null && code.length > maxCodeLength) return fail("INVALID_CODE", "The code is longer than core accepts");
+    return ok({
+      id: notification.id,
+      provider: pattern.provider,
+      amount: { amount, currency: "PEN" },
+      senderName,
+      code,
+      occurredAt: new Date(notification.postedAt),
+    });
+  }
+  return ok(null);
+}
+
+export const peruWalletNotifications: WalletNotificationRules = {
+  packages: [yapePackage, ...plinPackages],
+  parse,
+};
