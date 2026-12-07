@@ -43,14 +43,23 @@ function resolves(storefront: Storefront) {
   return vi.spyOn(catalogStorefront, "resolve").mockResolvedValue(ok(storefront));
 }
 
-test("serves only /, /productos/:productId and /carrito on a published store host", async () => {
+test("serves only /, /productos, /productos/:productId and /carrito on a published store host", async () => {
   resolves(published);
-  for (const path of ["/", "/productos/abc", "/carrito", "/productos/abc/"]) expect((await run(path)).next).toHaveBeenCalledOnce();
-  for (const path of ["/login", "/settings", "/productos", "/productos/a/b", "/dashboard", "/catalogo/x", "/es-PE/"]) {
+  for (const path of ["/", "/productos", "/productos/", "/carrito", "/productos/abc", "/productos/abc/"]) expect((await run(path)).next).toHaveBeenCalledOnce();
+  for (const path of ["/login", "/settings", "/producto", "/productos/a/b", "/dashboard", "/catalogo/x", "/es-PE/"]) {
     const { thrown, next } = await run(path);
     expect(next).not.toHaveBeenCalled();
     expect(body(thrown)).toMatchObject({ data: { kind: "store_not_found" }, init: { status: 404 } });
   }
+});
+
+test("serves /productos and /productos.data on a brand host", async () => {
+  resolves(published);
+  expect(isStorefrontPath("/productos")).toBe(true);
+  expect(isStorefrontPath("/productos.data")).toBe(true);
+  expect(documentPath("/productos.data")).toBe("/productos");
+  expect((await run("/productos")).next).toHaveBeenCalledOnce();
+  expect((await run("/productos.data")).next).toHaveBeenCalledOnce();
 });
 
 test("normalizes /_root.data and /productos/:id.data", async () => {

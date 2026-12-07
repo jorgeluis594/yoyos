@@ -21,26 +21,24 @@ export type CatalogListing = Readonly<{
   total: number;
   active: CatalogCategory | null;
   categoryId: CategoryId | null;
-  /** `vista=todos`: every product, newest first. */
-  all: boolean;
 }>;
 
 export type ChatTarget = Readonly<{ phone: string; storeUrl: string }>;
 /** What every themed page of a content-rendering layout shows around its content. */
 export type StorefrontChrome = Readonly<{ announcement: string | null; chat: ChatTarget | null }>;
 export type StorefrontContentData = StorefrontChrome & Readonly<{ hero: Readonly<{ url: string; alt: string }> | null }>;
-/** The bare "/" (hero shown; sections or grid) versus a search, category, page or `vista` listing (no hero). */
-export type HomeFront =
-  | Readonly<{ kind: "front"; sections: Readonly<{ newest: readonly StorefrontCard[]; sections: readonly HomeSection<StorefrontCard>[] }> | null }>
-  /** `sectionsHome`: a listing without search text (category, page, `vista=todos`) of a store whose home shows the sections, so «Todos» opens `/?vista=todos` and the header link is the way back. */
-  | Readonly<{ kind: "listing"; sectionsHome?: boolean }>;
-
-export type HomeData = Readonly<{ store: StoreProfile; catalog: CatalogListing; front: HomeFront; content: StorefrontContentData | null }>;
+/** The listing page at `/productos`: the catalog page with the chrome of a content-rendering layout (never the hero). */
+export type HomeData = Readonly<{ store: StoreProfile; catalog: CatalogListing; content: StorefrontChrome | null }>;
+export type HomeSectionsData = Readonly<{ newest: readonly StorefrontCard[]; sections: readonly HomeSection<StorefrontCard>[] }>;
+/** The store home at `/`: it exists only with loaded content and sections, so neither is nullable. */
+export type StoreHomeData = Readonly<{ store: StoreProfile; content: StorefrontContentData; sections: HomeSectionsData }>;
 /** Product module is the existing `CatalogProduct`, with the store's content and the payment methods it offers. */
 export type ProductData = Readonly<{ store: StoreProfile; product: CatalogProduct; content: StorefrontContentData | null; paymentMethods: readonly PaymentMethodName[] | null }>;
 
-/** The fields of the home loader data the page contract reads; `front` and `content` are absent from a loader that carries neither. */
-export type CatalogLoaderPage = Readonly<{ storeName: string; appearance: PublicStoreAppearance; front?: HomeFront; content?: StorefrontContentData | null }> & CatalogListing;
+/** The fields of the listing loader data the page contract reads; `content` is absent from a loader that carries none. */
+export type CatalogLoaderPage = Readonly<{ storeName: string; appearance: PublicStoreAppearance; content?: StorefrontChrome | null }> & CatalogListing;
+/** The fields of the store home loader data the page contract reads. */
+export type StoreHomePage = Readonly<{ storeName: string; appearance: PublicStoreAppearance; content: StorefrontContentData; sections: HomeSectionsData }>;
 /** The fields of the found-product loader data the page contract reads. */
 export type FoundProductPage = Readonly<{ storeName: string; appearance: PublicStoreAppearance; product: CatalogProduct;
   content?: StorefrontContentData | null; paymentMethods?: readonly PaymentMethodName[] | null }>;
@@ -51,9 +49,12 @@ export function contentData(content: Readonly<{ announcement: string | null; her
 }
 
 /** Pure reshape: the loader's arrays and objects are reused by reference so the category row's memos do not re-run on each keystroke. */
-export function homeData({ storeName, appearance, items, hasMore, page, q, categories, total, active, categoryId, all, front, content }: CatalogLoaderPage): HomeData {
-  return { store: { name: storeName, appearance }, catalog: { items, hasMore, page, q, categories, total, active, categoryId, all },
-    front: front ?? { kind: "listing" }, content: content ?? null };
+export function homeData({ storeName, appearance, items, hasMore, page, q, categories, total, active, categoryId, content }: CatalogLoaderPage): HomeData {
+  return { store: { name: storeName, appearance }, catalog: { items, hasMore, page, q, categories, total, active, categoryId }, content: content ?? null };
+}
+
+export function storeHomeData({ storeName, appearance, content, sections }: StoreHomePage): StoreHomeData {
+  return { store: { name: storeName, appearance }, content, sections };
 }
 
 export function productData({ storeName, appearance, product, content, paymentMethods }: FoundProductPage): ProductData {

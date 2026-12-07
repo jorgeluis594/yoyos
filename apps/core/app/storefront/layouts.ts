@@ -10,10 +10,11 @@ import { NocheHome } from "@core/app/storefront/layouts/noche/home";
 import { NocheProduct } from "@core/app/storefront/layouts/noche/product";
 import { RosaHome } from "@core/app/storefront/layouts/rosa/home";
 import { RosaProduct } from "@core/app/storefront/layouts/rosa/product";
+import { RosaStoreHome } from "@core/app/storefront/layouts/rosa/store-home";
 import { SuaveHome } from "@core/app/storefront/layouts/suave/home";
 import { SuaveProduct } from "@core/app/storefront/layouts/suave/product";
 
-export type { HomeLayoutProps, HomeView, ProductLayoutProps, StorefrontLayouts, StorefrontModules } from "@core/app/storefront/layout-types";
+export type { HomeLayoutProps, HomeSearchControl, HomeView, ProductLayoutProps, StoreHomeLayoutProps, StorefrontLayouts, StorefrontModules } from "@core/app/storefront/layout-types";
 
 /** Public themes render the catalog only. */
 const noModules = { homeContent: false, paymentMethods: false } as const;
@@ -25,5 +26,5 @@ export const storefrontLayouts: Readonly<Record<StorefrontThemeId, StorefrontLay
   antojo: { home: AntojoHome, product: AntojoProduct, modules: noModules },
   suave: { home: SuaveHome, product: SuaveProduct, modules: noModules },
   noche: { home: NocheHome, product: NocheProduct, modules: noModules },
-  rosa: { home: RosaHome, product: RosaProduct, modules: { homeContent: true, paymentMethods: true } },
+  rosa: { home: RosaHome, product: RosaProduct, storeHome: RosaStoreHome, modules: { homeContent: true, paymentMethods: true } },
 };

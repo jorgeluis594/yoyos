@@ -20,10 +20,10 @@ export function documentPath(pathname: string): string {
   return path.length > 1 ? path.replace(/\/+$/, "") || "/" : path;
 }
 
-/** The closed list a brand host serves: the grid, a product page and the cart resource route. */
+/** The closed list a brand host serves: the store home, the listing, a product page and the cart resource route. */
 export function isStorefrontPath(pathname: string): boolean {
   const path = documentPath(pathname);
-  return path === "/" || path === "/carrito" || /^\/productos\/[^/]+$/.test(path);
+  return path === "/" || path === "/productos" || path === "/carrito" || /^\/productos\/[^/]+$/.test(path);
 }
 
 /** The checkout page, its single-fetch requests and its catch-all: a brand host serves them, the app host no longer does. */

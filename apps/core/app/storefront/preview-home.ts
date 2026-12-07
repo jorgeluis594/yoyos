@@ -23,8 +23,7 @@ export function previewHome(storeName: string, draft: StorePreviewMessage): Prev
   return {
     data: {
       store: { name: storeName, appearance: draft.appearance },
-      catalog: { items, hasMore: false, page: 1, q: "", categories: [], total: 0, active: null, categoryId: null, all: false },
-      front: { kind: "listing" },
+      catalog: { items, hasMore: false, page: 1, q: "", categories: [], total: 0, active: null, categoryId: null },
       content: null,
     },
     view: { kind: "preview", loading: draft.catalog.kind === "loading", cartUnits },

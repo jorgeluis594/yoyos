@@ -115,11 +115,20 @@ test("ORDER_ID_CONFLICT retries once with a new order id, then shows the generic
 test("«Ver productos» in the empty sheet on the catalog closes it and keeps the search", async () => {
   writeCart(companyId, emptyCart(orderId));
   const Search = () => <output>{useLocation().search}</output>;
-  act(() => root.render(<MemoryRouter key="catalog" initialEntries={["/?q=polo"]}><Search /><CatalogCartButton companyId={companyId} /></MemoryRouter>));
+  act(() => root.render(<MemoryRouter key="catalog" initialEntries={["/productos?q=polo"]}><Search /><CatalogCartButton companyId={companyId} /></MemoryRouter>));
   await click(button("Carrito, 0 unidades"));
   await click(button("Ver productos"));
   expect(container.querySelector("[role=dialog]")).toBeNull();
   expect(container.querySelector("output")!.textContent).toBe("?q=polo");
+});
+
+test("«Ver productos» in the empty sheet away from the listing opens /productos in one navigation", async () => {
+  writeCart(companyId, emptyCart(orderId));
+  const Where = () => <output>{useLocation().pathname}</output>;
+  act(() => root.render(<MemoryRouter key="home" initialEntries={["/"]}><Where /><CatalogCartButton companyId={companyId} /></MemoryRouter>));
+  await click(button("Carrito, 0 unidades"));
+  await click(document.querySelector<HTMLElement>("[role=dialog] a")!);
+  expect(container.querySelector("output")!.textContent).toBe("/productos");
 });
 
 test("Continuar on a hidden catalog says the store stopped taking orders and keeps the cart", async () => {

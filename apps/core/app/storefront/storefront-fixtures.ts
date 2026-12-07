@@ -2,7 +2,7 @@ import type { CatalogCategory } from "@core/src/features/products/application/ca
 import type { CatalogProduct } from "@core/src/features/products/domain/catalog-product";
 import type { CategoryId } from "@core/src/features/products/domain/category";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
-import type { CatalogListing, HomeData, ProductData, StorefrontCard, StorefrontContentData } from "@core/app/storefront/storefront-data";
+import type { CatalogListing, HomeData, ProductData, StoreHomeData, StorefrontCard, StorefrontContentData } from "@core/app/storefront/storefront-data";
 
 /** Fixture data for the private layout's tests and stories; never imported by a route. */
 const pen = (amount: number) => ({ amount, currency: "PEN" } as const);
@@ -27,18 +27,23 @@ export const fixtureContent: StorefrontContentData = {
 };
 
 export function fixtureListing(overrides: Partial<CatalogListing> = {}): CatalogListing {
-  return { items: cards(1, 24, "Producto"), hasMore: true, page: 1, q: "", categories: [vestidos, blusas, faldas], total: 40, active: null, categoryId: null, all: false, ...overrides };
+  return { items: cards(1, 24, "Producto"), hasMore: true, page: 1, q: "", categories: [vestidos, blusas, faldas], total: 40, active: null, categoryId: null, ...overrides };
 }
 
 export const fixtureAppearance = { logoUrl: null, theme: "rosa" } as const;
 
-/** The sections home of the product draft: «Nuevo ingreso» with 8 cards and one section per qualifying category with 4. */
-export function fixtureSectionsHome(overrides: Partial<HomeData> = {}): HomeData {
+/** The listing at `/productos` in the private look: the chrome (announcement and chat) and the first page of every product. */
+export function fixtureListingHome(overrides: Partial<HomeData> = {}): HomeData {
+  const chrome = { announcement: fixtureContent.announcement, chat: fixtureContent.chat };
+  return { store: { name: "Moda Lucía", appearance: fixtureAppearance }, catalog: fixtureListing(), content: chrome, ...overrides };
+}
+
+/** The store home of the product draft: «Nuevo ingreso» with 8 cards and one section per qualifying category with 4. */
+export function fixtureStoreHome(overrides: Partial<StoreHomeData> = {}): StoreHomeData {
   return {
     store: { name: "Moda Lucía", appearance: fixtureAppearance },
-    catalog: fixtureListing({ items: cards(1, 8, "Nuevo") }),
-    front: { kind: "front", sections: { newest: cards(1, 8, "Nuevo"), sections: [vestidos, blusas, faldas].map((category, index) => ({ category, items: cards(20 + index * 4, 4, category.name) })) } },
     content: fixtureContent,
+    sections: { newest: cards(1, 8, "Nuevo"), sections: [vestidos, blusas, faldas].map((category, index) => ({ category, items: cards(20 + index * 4, 4, category.name) })) },
     ...overrides,
   };
 }

@@ -12,6 +12,11 @@ describe("storefront layouts registry", () => {
     }
   });
 
+  test("gives a store home only to rosa, so every public theme's / redirects to the listing", () => {
+    expect(typeof storefrontLayouts.rosa.storeHome).toBe("function");
+    for (const theme of storeThemeIds) expect(storefrontLayouts[theme].storeHome, theme).toBeUndefined();
+  });
+
   test("declares home content and payment methods only for rosa", () => {
     expect(storefrontLayouts.rosa.modules).toEqual({ homeContent: true, paymentMethods: true });
     for (const theme of storeThemeIds) expect(storefrontLayouts[theme].modules, theme).toEqual({ homeContent: false, paymentMethods: false });

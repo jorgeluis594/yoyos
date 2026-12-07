@@ -493,15 +493,16 @@ test("lists a product in two categories in both sections", async () => {
   expect(result.success && result.data.get(vestidos)?.map(({ id }) => id)).toEqual([both]);
 });
 
-test("the browse returns the sections of the bare first page only for a caller that wants them", async () => {
+test("the store home returns the newest cards and the sections, and the listing never returns sections", async () => {
   const companyId = await createCompany(true);
   const [faldas, vestidos] = [await addCategory(companyId, "Faldas"), await addCategory(companyId, "Vestidos")];
   for (const category of [faldas, vestidos]) for (let index = 0; index < 4; index++) await assign(companyId, await addProduct(companyId, `Producto ${index}`, [{ price: 10, stock: 1 }]), [category]);
-  const input = { search: null, page: 1, categoryId: null };
-  const wanted = await catalogBrowse.browse(input, await storefront(companyId), async () => true);
-  expect(wanted.success && wanted.data.kind === "page" && wanted.data.sections?.map(({ category }) => category.name)).toEqual(["Faldas", "Vestidos"]);
-  const all = await catalogBrowse.browse({ ...input, all: true }, await storefront(companyId), async () => true);
-  expect(all).toMatchObject({ success: true, data: { sections: null } });
-  const plain = await catalogBrowse.browse(input, await storefront(companyId));
-  expect(plain).toMatchObject({ success: true, data: { sections: null } });
+  const home = await catalogBrowse.storeHome(await storefront(companyId));
+  expect(home).toMatchObject({ success: true, data: { kind: "home", newest: expect.any(Array) } });
+  expect(home.success && home.data.kind === "home" && home.data.newest).toHaveLength(8);
+  expect(home.success && home.data.kind === "home" && home.data.sections.map(({ category }) => category.name)).toEqual(["Faldas", "Vestidos"]);
+  const listing = await catalogBrowse.browse({ search: null, page: 1, categoryId: null }, await storefront(companyId));
+  expect(listing.success && listing.data).not.toHaveProperty("sections");
+  const empty = await catalogBrowse.storeHome(await storefront(await createCompany(true)));
+  expect(empty).toEqual({ success: true, data: { kind: "no_sections" } });
 });

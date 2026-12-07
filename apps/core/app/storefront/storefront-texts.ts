@@ -18,6 +18,9 @@ export const storefrontTextsEs = {
     productMessage: "Hola, me interesa {{product}}: {{link}}",
     productOptionsMessage: "Hola, me interesa {{product}} en {{options}}: {{link}}",
     storeMessage: "Hola, vi tu catálogo y tengo una consulta: {{link}}",
+    searchPlaceholder: "Buscar productos",
+    searchLabel: "Buscar productos",
+    unavailableTitle: "Catálogo no disponible",
   },
   privateDesign: {
     title: "Diseño a medida",
@@ -40,6 +43,9 @@ export const storefrontTextsPt: typeof storefrontTextsEs = {
     productMessage: "Olá, tenho interesse em {{product}}: {{link}}",
     productOptionsMessage: "Olá, tenho interesse em {{product}} em {{options}}: {{link}}",
     storeMessage: "Olá, vi seu catálogo e tenho uma dúvida: {{link}}",
+    searchPlaceholder: "Buscar produtos",
+    searchLabel: "Buscar produtos",
+    unavailableTitle: "Catálogo indisponível",
   },
   privateDesign: {
     title: "Design sob medida",

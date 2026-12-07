@@ -37,7 +37,7 @@ test("the seller creates a product in two new categories and the catalog shows i
         const row = buyerPage.getByRole("navigation", { name: "Categorías" });
         await browserExpect(async () => {
           await row.getByRole("link", { name: `${name}, 1 producto` }).click();
-          await buyerPage.waitForURL(/\?categoria=[0-9a-f-]{36}$/, { timeout: 1000 });
+          await buyerPage.waitForURL(/\/productos\?categoria=[0-9a-f-]{36}$/, { timeout: 1000 });
         }).toPass({ timeout: 10_000 });
         await browserExpect(buyerPage.getByRole("link", { name: /Polo oversize/ })).toBeVisible();
       }
