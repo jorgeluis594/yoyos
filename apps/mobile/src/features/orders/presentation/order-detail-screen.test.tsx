@@ -127,7 +127,7 @@ test("seller confirms a reported partial amount from the mobile order", async ()
     paidAmount: { amount: 0, currency: "PEN" }, balanceDue: { amount: 12, currency: "PEN" },
     deliveryStatus: "pending", stockDeducted: false,
     payments: [{ id: reportId, orderId: mockId, status: "reported", currency: "PEN", amount: null, method: null,
-      data: { receiptImageId: "00000000-0000-4000-8000-000000000098", reportedAt: "2026-09-29T11:30:00.000Z" } }] };
+      data: { receiptImageId: "00000000-0000-4000-8000-000000000098", reportedAt: "2026-09-29T11:30:00.000Z", amountMismatch: null } }] };
   mockRegisterPayment.mockResolvedValue({ success: true, data: { order: { ...mockOrder, paidAmount: { amount: 4.5, currency: "PEN" } } } });
   const screen = render(<OrderDetailScreen />);
   await screen.findByText("1 comprobante por revisar");
@@ -857,7 +857,7 @@ const receiptId = "00000000-0000-4000-8000-000000000098";
 const report = { receiptImageId: receiptId, reportedAt: "2026-09-29T11:30:00.000Z" };
 const reportedOrder = (overrides: Partial<OrderAggregateResponse> = {}): OrderAggregateResponse => ({ ...initialOrder, status: "active", paymentStatus: "pending",
   completedAt: null, paidAmount: { amount: 0, currency: "PEN" }, balanceDue: { amount: 12, currency: "PEN" }, deliveryStatus: "pending", stockDeducted: false,
-  payments: [{ id: reportId, orderId: mockId, status: "reported", currency: "PEN", amount: null, method: null, data: report }], ...overrides });
+  payments: [{ id: reportId, orderId: mockId, status: "reported", currency: "PEN", amount: null, method: null, data: { ...report, amountMismatch: null } }], ...overrides });
 
 test("labels a rejected payment as Pago rechazado with its reason and Ver captura", async () => {
   mockOrder = reportedOrder({ payments: [{ id: reportId, orderId: mockId, status: "rejected", currency: "PEN", amount: null, method: null,
@@ -1466,7 +1466,7 @@ const reportOn = (balance: number) => { const reportId = "00000000-0000-4000-800
   mockOrder = { ...initialOrder, status: "active", paymentStatus: balance > 0 ? "pending" : "paid", completedAt: null, total: { amount: 60, currency: "PEN" },
     paidAmount: { amount: 60 - balance, currency: "PEN" }, balanceDue: { amount: balance, currency: "PEN" }, deliveryStatus: "pending", stockDeducted: false,
     payments: [{ id: reportId, orderId: mockId, status: "reported", currency: "PEN", amount: null, method: null,
-      data: { receiptImageId: "00000000-0000-4000-8000-000000000098", reportedAt: "2026-09-29T11:30:00.000Z" } }] }; };
+      data: { receiptImageId: "00000000-0000-4000-8000-000000000098", reportedAt: "2026-09-29T11:30:00.000Z", amountMismatch: null } }] }; };
 
 test("approving a report above the balance shows the balance and disables «Confirmar pago»", async () => {
   reportOn(60);
