@@ -5,7 +5,7 @@ import type { WalletProvider } from "@shared/wallet-providers";
 import type { CompanyId, OrderId, PaymentId } from "@core/src/features/orders/domain/order";
 import { orderStateMachine } from "@core/src/features/orders/domain/order-state-machine";
 import { confirmPayment, type ConfirmationActor, type WalletPaymentId } from "@core/src/features/orders/domain/payment";
-import { walletMatchWindowMs } from "@core/src/features/orders/domain/wallet-match";
+import { isCandidate, walletMatchWindowMs } from "@core/src/features/orders/domain/wallet-match";
 import { describeOrderStockDue, orderWithStockDue, type StockEventResult, type StockReader } from "@core/src/features/orders/application/describe-order-stock-due";
 import type { RegisterPaymentDependencies, RegisterPaymentError } from "@core/src/features/orders/application/register-payment";
 
@@ -56,7 +56,10 @@ export async function confirmWalletPayment(input: ConfirmWalletPaymentInput, dep
   if (!consumed.success) return consumed;
   if (!consumed.data) return refuse({ code: "WALLET_PAYMENT_UNAVAILABLE", message: "The read payment is used or expired" });
   const read = consumed.data;
-  if (automatic && (read.amount.currency !== order.total.currency || read.amount.amount.toFixed(2) !== order.total.amount.toFixed(2))) return err(raced);
+  // The same rule the candidates list applies, against the locked order: a stale pick never uses up a read payment meant for another order. The rollback leaves it unused.
+  const candidate = { id: input.walletPaymentId, provider: read.provider, amount: read.amount, occurredAt: read.occurredAt };
+  if (!isCandidate(candidate, { orderId: order.id, paymentId: existing.id, orderCreatedAt: order.createdAt, total: order.total }, now))
+    return refuse({ code: "WALLET_PAYMENT_UNAVAILABLE", message: "The read payment is not a candidate of this report" });
   const confirmed = confirmPayment({ id: input.paymentId, orderId: input.orderId, source: "buyer_report", amount: read.amount, method: "digital_wallet",
     walletProvider: read.provider, deductStockIfPartial: false, confirmedBy: input.actor, confirmedAt: now,
     walletPayment: { id: input.walletPaymentId, code: read.code, occurredAt: read.occurredAt } }, existing);

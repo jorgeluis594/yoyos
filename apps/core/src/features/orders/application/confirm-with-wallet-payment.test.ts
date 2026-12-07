@@ -54,11 +54,27 @@ test("answers the stored order when the same pick is repeated", async () => {
 
 test("answers payment exceeds balance when the read payment is above the pending balance", async () => {
   const world = createWorld();
-  world.addOrder(1); world.addReport(1); world.addWallet(1, 30);
+  world.addOrder(1); world.addReport(1); world.addWallet(1);
   const order = world.order(1);
-  world.setOrder({ ...order, total: { amount: 25, currency: "PEN" } });
-  expect(await confirmWithWalletPayment(pick(1, 1), seller, depsOf(world))).toMatchObject({ success: false, error: { code: "PAYMENT_EXCEEDS_BALANCE", balanceDue: { amount: 25 } } });
+  world.setOrder({ ...order, payments: [...order.payments, { id: "00000000-0000-4000-8000-000000000999" as never, orderId: order.id, status: "confirmed",
+    amount: { amount: 10, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false, data: { confirmedAt: new Date(), confirmedBy: { kind: "legacy" }, evidence: { kind: "manual" } } }] });
+  expect(await confirmWithWalletPayment(pick(1, 1), seller, depsOf(world))).toMatchObject({ success: false, error: { code: "PAYMENT_EXCEEDS_BALANCE", balanceDue: { amount: 15 } } });
   expect(world.wallet(1)?.consumed).toBe(false);
+});
+
+test("answers wallet payment unavailable when the read payment is not a candidate of the report and consumes nothing", async () => {
+  const world = createWorld();
+  world.addOrder(1); world.addReport(1);
+  world.addOrder(2, 25, new Date("2026-12-07T10:40:00Z")); world.addReport(2);
+  world.addWallet(1, 30);
+  world.addWallet(2, 25, new Date("2026-12-07T10:35:00Z"));
+  for (const wallet of [1, 2]) {
+    const target = wallet === 1 ? 1 : 2;
+    expect(await confirmWithWalletPayment(pick(target, wallet), seller, depsOf(world))).toMatchObject({ success: false, error: { code: "WALLET_PAYMENT_UNAVAILABLE" } });
+    expect(world.wallet(wallet)?.consumed).toBe(false);
+    expect(world.payment(target).status).toBe("reported");
+  }
+  expect(world.published).toEqual([]);
 });
 
 test("answers order cancelled for a cancelled order", async () => {

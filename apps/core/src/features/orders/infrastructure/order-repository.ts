@@ -1129,8 +1129,10 @@ export async function findEligibleReportsByTotal(total: Money): Promise<Result<r
     for (const row of rows) {
       const parsed = reportMatchRow.safeParse(row);
       const report = parsed.success ? toEligibleReport(parsed.data) : null;
-      if (!report) return invalidMatchRow("wallet_match_report_invalid");
-      reports.push(report);
+      if (report) { reports.push(report); continue; }
+      // One bad row must not stop matching for the whole company: it is left out and logged with ids only.
+      const ids = (row ?? {}) as { paymentId?: unknown; orderId?: unknown };
+      log.error({ event: "wallet_match_report_invalid", companyId: getCompanyId(), orderId: ids.orderId, paymentId: ids.paymentId, errorCode: "INVALID_STORED_DATA" }, "wallet_match_report_invalid");
     }
     return ok(reports);
   } catch (cause) { return matchReadFailure(cause, "unable_to_find_eligible_reports"); }
