@@ -65,7 +65,7 @@ export function WalletCandidates({ orderId, paymentId, total, format, disabled, 
         <span aria-hidden="true" className="min-w-0 break-words tabular-nums">{code ? t("orders.walletLineCode", { provider, sender: candidate.senderName, code, time }) : t("orders.walletLine", { provider, sender: candidate.senderName, time })}</span>
         <span className="sr-only">{code ? t("orders.walletLineCodeSr", { provider, sender: candidate.senderName, code, time }) : t("orders.walletLineSr", { provider, sender: candidate.senderName, time })}</span>
         <Button type="button" variant="outline" size="sm" className="min-h-touch md:min-h-control" disabled={disabled || picking}
-          aria-label={t("orders.walletPickName", { sender: candidate.senderName, time })} onClick={() => void pick(candidate)}>{t("orders.walletPick")}</Button>
+          aria-label={t("orders.walletPickName", { provider, sender: candidate.senderName, time })} onClick={() => void pick(candidate)}>{t("orders.walletPick")}</Button>
       </li>;
     })}</ul>
   </section>;
@@ -75,9 +75,11 @@ export function WalletCandidates({ orderId, paymentId, total, format, disabled, 
 /** «Confirmado automáticamente · Cód. 482» and when the payment arrived. A pick of the seller shows the code and the time, not the automatic label. */
 export function ConfirmedByWallet({ reading, when }: Readonly<{ reading: WalletReading; when: string }>) {
   const { t } = useTranslation();
-  const code = reading.code ? <><span aria-hidden="true">{t("orders.walletCode", { code: reading.code })}</span><span className="sr-only">{t("orders.walletCodeSr", { code: reading.code })}</span></> : null;
+  const code = reading.code;
+  const spoken = (text: string, speech: string) => <p className="font-medium"><span aria-hidden="true">{text}</span><span className="sr-only">{speech}</span></p>;
   return <>
-    {reading.automatic ? <p className="font-medium">{t("orders.walletAutoConfirmed")}{code && <> · {code}</>}</p> : code && <p className="font-medium">{code}</p>}
-    <p className="text-muted-foreground">{t("orders.walletReceivedAt", { when })}</p>
+    {reading.automatic ? code ? spoken(t("orders.walletAutoConfirmedWithCode", { code }), t("orders.walletAutoConfirmedWithCodeSr", { code })) : <p className="font-medium">{t("orders.walletAutoConfirmed")}</p>
+      : code && spoken(t("orders.walletCode", { code }), t("orders.walletCodeSr", { code }))}
+    <p className="text-muted-foreground">{when}</p>
   </>;
 }

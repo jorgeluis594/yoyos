@@ -190,7 +190,8 @@ function NewPanel({ payments, onChange, estimate, newPaymentId, invalidPaymentId
 // ---------------------------------------------------------------------------------------------------------------------
 // Saved order: payments are recorded at once
 
-type WalletNotice = Readonly<{ tone: "success" | "error" | "info"; text: string }>;
+/** A notice about an unknown answer belongs to the order it was raised on: the reloaded order says the real state, so the notice goes. */
+type WalletNotice = Readonly<{ tone: "success" | "error" | "info"; text: string; order?: Order }>;
 type OpenDialog = Readonly<{ kind: PaymentDialogKind; paymentId: string; choice?: OfferedChoice }>;
 
 function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedChanges, hasProducts, busy = false, format, paymentOptions, paymentSettingsHref }: Common & SavedProps) {
@@ -242,22 +243,22 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
   }, [dialog, voiding, order.payments]);
   // Every answer of **Es este pago** is said in the card (or the open dialog); the order reloads whenever its state may have changed.
   const onWalletOutcome = (paymentId: string, outcome: WalletPickOutcome) => {
-    const say = (tone: WalletNotice["tone"], text: string) => setWalletNotice({ tone, text });
+    const say = (tone: WalletNotice["tone"], text: string, raisedOn?: Order) => setWalletNotice({ tone, text, order: raisedOn });
     setSaved(null);
     switch (outcome.kind) {
       case "confirmed":
         setDialog(null); setPicked(paymentId);
-        say("success", t(outcome.order.stockDue?.kind === "waiting" || outcome.order.stockDue?.kind === "partial_waiting" ? "orders.paymentRecordedWaiting" : "orders.walletPickConfirmed"));
+        say("success", t(paymentRecordedKey(outcome.order) === "orders.paymentRecordedWaiting" ? "orders.paymentRecordedWaiting" : "orders.walletPickConfirmed"));
         void revalidator.revalidate();
         return;
       case "unavailable": return say("error", t("orders.walletUnavailable"));
       case "reviewed": say("error", t("orders.paymentAlreadyReviewed")); void revalidator.revalidate(); return;
       case "refused": say("error", paymentErrorText(t, i18n.language, outcome.code, outcome.balanceDue)); void revalidator.revalidate(); return;
       case "not_sent": return say("error", t("orders.walletNotSent"));
-      case "no_answer": say("info", t("orders.walletNoAnswer")); setUncertain({ paymentId, order }); void revalidator.revalidate(); return;
+      case "no_answer": say("info", t("orders.walletNoAnswer"), order); setUncertain({ paymentId, order }); void revalidator.revalidate(); return;
     }
   };
-  const noticeAlert = walletNotice && <Alert variant={walletNotice.tone === "error" ? "destructive" : walletNotice.tone === "success" ? "success" : "default"}>
+  const noticeAlert = walletNotice && (walletNotice.order === undefined || walletNotice.order === order) && <Alert variant={walletNotice.tone === "error" ? "destructive" : walletNotice.tone === "success" ? "success" : "default"}>
     <AlertDescription role={walletNotice.tone === "error" ? "alert" : "status"}>{walletNotice.text}</AlertDescription></Alert>;
   const candidatesFor = (payment: Payment) => <WalletCandidates orderId={order.id} paymentId={payment.id} total={order.total} format={format} disabled={rowBlocked(payment.id)}
     onOutcome={outcome => onWalletOutcome(payment.id, outcome)} />;

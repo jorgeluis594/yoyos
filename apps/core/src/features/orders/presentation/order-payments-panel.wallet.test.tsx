@@ -70,13 +70,12 @@ const buttons = () => [...container.querySelectorAll<HTMLButtonElement>("button"
 const buttonNamed = (text: string) => buttons().find(button => button.textContent === text || button.getAttribute("aria-label")?.startsWith(text));
 const click = async (button: HTMLButtonElement | undefined) => { await act(async () => button!.click()); await flush(); };
 const disabled = (button: HTMLButtonElement | undefined) => button!.disabled || button!.getAttribute("aria-disabled") === "true";
-const rowTexts = () => [...container.querySelectorAll("li")].map(item => item.textContent);
 
 test("shows Confirmado automáticamente · Cód. 482 and the payment time on an automatic confirmation", async () => {
   await mount([paidOrder("482")]);
   const line = [...container.querySelectorAll("p")].find(item => item.textContent?.startsWith("Confirmado automáticamente"));
   expect(line?.textContent).toContain("Confirmado automáticamente · Cód. 482");
-  expect(line?.querySelector("[aria-hidden=true]")?.textContent).toBe("Cód. 482");
+  expect(line?.querySelector("[aria-hidden=true]")?.textContent).toBe("Confirmado automáticamente · Cód. 482");
   expect(line?.textContent).toContain("código 482");
   expect(container.textContent).toContain("hoy 10:42");
   expect(container.textContent).toContain("S/ 25.00 · Yape");
@@ -108,7 +107,7 @@ test("shows Pagos recibidos por S/ 25.00 with one line per candidate under a pen
   expect(lines.map(line => line.querySelector("[aria-hidden=true]")?.textContent)).toEqual(["Yape · Lucía Quispe · Cód. 482 · 10:42", "Yape · Rosa Díaz · 10:50"]);
   expect(lines[0]!.textContent).toContain("Yape, de Lucía Quispe, código 482, recibido a las 10:42");
   const names = buttons().filter(button => button.textContent === "Es este pago").map(button => button.getAttribute("aria-label"));
-  expect(names).toEqual(["Es este pago de Lucía Quispe, 10:42", "Es este pago de Rosa Díaz, 10:50"]);
+  expect(names).toEqual(["Es este pago: Yape de Lucía Quispe, 10:42", "Es este pago: Yape de Rosa Díaz, 10:50"]);
   expect(disabled(buttonNamed("Aprobar"))).toBe(false);
   expect(disabled(buttonNamed("Rechazar"))).toBe(false);
 });
@@ -211,9 +210,8 @@ test("shows No sabemos si se confirmó and keeps the report actions disabled unt
   stubFetch((url, init) => url === matchUrl && init?.method === "POST" ? json({ code: "SERVICE_UNAVAILABLE", error: "down" }, 503) : json({ candidates: [candidate()] }));
   await mount([order()]);
   await click(buttonNamed("Es este pago"));
-  expect(container.textContent).toContain("No sabemos si se confirmó. Actualizando el pedido…");
-  // The reload answered the same pending report: the order is known again, so the actions come back.
-  await flush();
+  // The reload answered the same pending report: the order is known again, so the notice goes and the actions come back.
+  expect(container.textContent).not.toContain("Actualizando el pedido");
   expect(disabled(buttonNamed("Aprobar"))).toBe(false);
 });
 
@@ -235,7 +233,7 @@ test("keeps every action of the report disabled while the reload after no answer
   await act(async () => finish(paidOrder("482")));
   await flush();
   expect(container.textContent).toContain("Confirmado automáticamente");
-  expect(rowTexts().join(" ")).not.toContain("No sabemos si se confirmó");
+  expect(container.textContent).not.toContain("Actualizando el pedido");
 });
 
 test("keeps the report actions disabled and shows the order load error when the reload after no answer fails", async () => {

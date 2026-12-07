@@ -31,7 +31,7 @@ test("a reported payment is confirmed automatically when the seller's phone send
   await expect.poll(async () => {
     await page.reload();
     return (await page.getByText("Confirmado automáticamente").count());
-  }, { timeout: 30000, intervals: [500, 1000, 2000] }).toBeGreaterThan(0);
+  }, { timeout: 30000, interval: 1000 }).toBeGreaterThan(0);
   await browserExpect(page.getByText("Pagado", { exact: true }).first()).toBeVisible();
   await browserExpect(page.getByText("Confirmado automáticamente · Cód. 482")).toBeVisible();
   await browserExpect(page.getByText("Pago confirmado", { exact: false }).first()).toBeVisible();
