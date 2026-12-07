@@ -499,3 +499,19 @@ test("confirms a report with a read payment and keeps the unavailable refusal", 
   expect(await refused(409, { code: "PAYMENT_CONFLICT", error: "Decided" }).confirmWithWalletPayment(id(1), id(2), id(7)))
     .toMatchObject({ success: false, error: { code: "PAYMENT_CONFLICT" } });
 });
+
+test("maps the notice of a reported payment from the order response", async () => {
+  const total = { amount: 25, currency: "PEN" as const };
+  const zero = { amount: 0, currency: "PEN" as const };
+  const notice = { provider: "yape", amount: { amount: 20, currency: "PEN" }, code: null, occurredAt: "2026-12-07T15:42:00.000Z" };
+  const order = { number: 1001, id: id(1), buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, sellerId: "seller",
+    createdAt: "2026-12-07T15:30:00.000Z", deliveredAt: null, completedAt: null, status: "active", paymentStatus: "pending", deliveryStatus: "pending", stockDeducted: false,
+    revisions: { items: "A".repeat(43) }, receiptLock: null, cancelledAt: null, stockDeductedAt: null, stockDue: null, companyId: id(2), paidAmount: zero, balanceDue: total, overpaidAmount: zero,
+    cancelled: false, delivery: null, itemsTotal: total, deliveryCost: zero, deliveryCharge: zero, total,
+    payments: [{ id: id(9), orderId: id(1), status: "reported", currency: "PEN", amount: null, method: null, data: { receiptImageId: id(8), reportedAt: "2026-12-07T15:43:00.000Z", amountMismatch: notice } }],
+    items: [{ id: id(3), variantId: id(4), productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: total, subtotal: total, mentionedPrice: null }] };
+  const read = await createOrderApi(async () => ok(order)).getAggregate(id(1));
+  expect(read).toMatchObject({ success: true, data: { payments: [{ data: { amountMismatch: notice } }] } });
+  const without = { ...order, payments: [{ ...order.payments[0], data: { ...order.payments[0].data, amountMismatch: null } }] };
+  expect(await createOrderApi(async () => ok(without)).getAggregate(id(1))).toMatchObject({ success: true, data: { payments: [{ data: { amountMismatch: null } }] } });
+});

@@ -2,8 +2,8 @@ export const translations = {
   es: {
     paymentReaderTitle: "Confirmación automática de pagos",
     paymentReaderSettingsDescription: "Confirma solo los pagos de Yape y Plin que llegan a este teléfono.",
-    paymentReaderExplanation: "Cuando un comprador reporta su pago, Yoyos lo compara con los Yape y Plin que llegaron a este teléfono. Si encuentra uno solo con el mismo monto, confirma el pedido por ti.",
-    paymentReaderDisclosure: "Para hacerlo, Yoyos lee las notificaciones de Yape y de las apps de BCP, Interbank y BBVA que reciben Plin. De cada pago toma el monto, el nombre de quien pagó, el código y la hora, y los envía a Yoyos solo para confirmar tus pedidos. Se borran en 1 hora o al confirmar el pago. Las demás notificaciones se ignoran y no salen de tu teléfono.",
+    paymentReaderExplanation: "Cuando un comprador reporta su pago, Yoyos busca entre los Yape y Plin que llegaron a este teléfono uno del mismo monto enviado por alguien con el nombre completo del pedido. Si encuentra uno solo, confirma el pedido por ti.",
+    paymentReaderDisclosure: "Para hacerlo, Yoyos lee las notificaciones de Yape y de las apps de BCP, Interbank y BBVA que reciben Plin. De cada pago toma el monto, el nombre de quien pagó, el código si lo hay y la hora, y los envía a Yoyos solo para confirmar tus pedidos. Se borran en 1 hora o al confirmar el pago. Las demás notificaciones se ignoran y no salen de tu teléfono.",
     paymentReaderNonAffiliation: "Yoyos no está afiliado a Yape, BCP, Plin, Interbank ni BBVA. Nunca te pediremos tus claves.",
     paymentReaderActivate: "Activar lector",
     paymentReaderNotNow: "Ahora no",
@@ -42,8 +42,8 @@ export const translations = {
   "pt-BR": {
     paymentReaderTitle: "Confirmação automática de pagamentos",
     paymentReaderSettingsDescription: "Confirma apenas os pagamentos de Yape e Plin que chegam a este telefone.",
-    paymentReaderExplanation: "Quando um comprador informa seu pagamento, o Yoyos o compara com os Yape e Plin que chegaram a este telefone. Se encontrar apenas um com o mesmo valor, confirma o pedido por você.",
-    paymentReaderDisclosure: "Para isso, o Yoyos lê as notificações do Yape e dos apps do BCP, Interbank e BBVA que recebem Plin. De cada pagamento, pega o valor, o nome de quem pagou, o código e o horário, e os envia ao Yoyos apenas para confirmar seus pedidos. Eles são apagados em 1 hora ou ao confirmar o pagamento. As demais notificações são ignoradas e não saem do seu telefone.",
+    paymentReaderExplanation: "Quando um comprador informa seu pagamento, o Yoyos procura entre os Yape e Plin que chegaram a este telefone um do mesmo valor enviado por alguém com o nome completo do pedido. Se encontrar apenas um, confirma o pedido por você.",
+    paymentReaderDisclosure: "Para isso, o Yoyos lê as notificações do Yape e dos apps do BCP, Interbank e BBVA que recebem Plin. De cada pagamento, pega o valor, o nome de quem pagou, o código, se houver, e o horário, e os envia ao Yoyos apenas para confirmar seus pedidos. Eles são apagados em 1 hora ou ao confirmar o pagamento. As demais notificações são ignoradas e não saem do seu telefone.",
     paymentReaderNonAffiliation: "O Yoyos não é afiliado ao Yape, BCP, Plin, Interbank nem BBVA. Nunca pediremos suas senhas.",
     paymentReaderActivate: "Ativar leitor",
     paymentReaderNotNow: "Agora não",

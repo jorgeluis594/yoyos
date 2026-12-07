@@ -230,3 +230,61 @@ test("keeps the report actions disabled and shows the order load error when the 
   await waitFor(() => expect(screen.getByRole("button", { name: "Confirmar pago" })).toBeEnabled());
   expect(screen.queryByText("No sabemos si se confirmó. Actualizando el pedido…")).toBeNull();
 });
+
+const noticeOf = (amount: number, occurredAt: string, code: string | null = null) => ({ provider: "yape" as const, amount: pen(amount), code, occurredAt });
+const withNotice = (notice: ReturnType<typeof noticeOf>, total = 25): OrderAggregateResponse => ({ ...baseOrder, total: pen(total), itemsTotal: pen(total), balanceDue: pen(total),
+  payments: [{ ...reportedPayment, data: { ...reportedPayment.data, amountMismatch: notice } }] });
+const amountField = (screen: ReturnType<typeof render>) => screen.getAllByLabelText(/Importe recibido/).map(node => node.props.value).find(value => typeof value === "string");
+
+test("the review sheet shows the notice above the payment fields and keeps it on Rechazar", async () => {
+  mockOrder = withNotice(noticeOf(20, new Date().toISOString()));
+  const screen = render(<OrderDetailScreen />);
+  await openReview(screen);
+  expect(await screen.findByText("El nombre coincide, pero el monto no")).toBeTruthy();
+  expect(screen.getByText(/^Recibiste S\/ 20\.00 por Yape · hoy \d{2}:\d{2}\. El pedido es de S\/ 25\.00\.$/)).toBeTruthy();
+  const tree = JSON.stringify(screen.toJSON());
+  expect(tree.indexOf("El nombre coincide")).toBeLessThan(tree.indexOf("Confirmar pago"));
+  fireEvent.press(screen.getByRole("button", { name: "Rechazar" }));
+  expect(await screen.findByText("El nombre coincide, pero el monto no")).toBeTruthy();
+  expect(screen.getByText("¿Rechazar este comprobante?")).toBeTruthy();
+});
+
+test("prefills the amount with the received amount when below the balance", async () => {
+  mockOrder = withNotice(noticeOf(20, new Date().toISOString()));
+  const screen = render(<OrderDetailScreen />);
+  await openReview(screen);
+  await screen.findByText("El nombre coincide, pero el monto no");
+  expect(amountField(screen)).toBe("20.00");
+});
+
+test("prefills the balance when the received amount is above it", async () => {
+  mockOrder = withNotice(noticeOf(30, new Date().toISOString()));
+  const screen = render(<OrderDetailScreen />);
+  await openReview(screen);
+  await screen.findByText("El nombre coincide, pero el monto no");
+  expect(amountField(screen)).toBe("25.00");
+});
+
+test("hides the notice when the current total equals the received amount", async () => {
+  mockOrder = withNotice(noticeOf(20, new Date().toISOString()), 20);
+  const screen = render(<OrderDetailScreen />);
+  await openReview(screen);
+  await screen.findByRole("button", { name: "Confirmar pago" });
+  expect(screen.queryByText("El nombre coincide, pero el monto no")).toBeNull();
+  expect(amountField(screen)).toBe("20.00");
+});
+
+test("shows the notice with the order's current total after an edit", async () => {
+  mockOrder = withNotice(noticeOf(20, new Date().toISOString(), "482"), 30);
+  const screen = render(<OrderDetailScreen />);
+  await openReview(screen);
+  expect(await screen.findByText(/Recibiste S\/ 20\.00 por Yape · hoy \d{2}:\d{2} · Cód\. 482\. El pedido es de S\/ 30\.00\./)).toBeTruthy();
+});
+
+test("shows the date instead of hoy on a later day", async () => {
+  mockOrder = withNotice(noticeOf(20, "2026-12-01T15:42:00.000Z"));
+  const screen = render(<OrderDetailScreen />);
+  await openReview(screen);
+  expect(await screen.findByText(/Recibiste S\/ 20\.00 por Yape · 1 dic.*10:42\. El pedido es de S\/ 25\.00\./)).toBeTruthy();
+  expect(screen.queryByText(/hoy/)).toBeNull();
+});
