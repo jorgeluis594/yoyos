@@ -47,6 +47,7 @@ export function toOrderAggregateJson(order: OrderAggregate, stockDue: StockDue |
       data: { ...item.data, report: { ...item.data.report, reportedAt: item.data.report.reportedAt.toISOString() },
         rejectedAt: item.data.rejectedAt.toISOString() } } : { ...withoutStockRequest(item),
       data: { ...item.data, confirmedAt: item.data.confirmedAt.toISOString(),
+        ...(item.data.walletPayment ? { walletPayment: { ...item.data.walletPayment, occurredAt: item.data.walletPayment.occurredAt.toISOString() } } : {}),
         evidence: item.data.evidence.kind === "manual" ? item.data.evidence : { kind: "buyer_report",
           report: { ...item.data.evidence.report, reportedAt: item.data.evidence.report.reportedAt.toISOString() } },
         ...(item.status === "voided" ? { voidedAt: item.data.voidedAt.toISOString() } : {}) } }) });

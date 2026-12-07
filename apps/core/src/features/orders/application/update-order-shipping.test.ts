@@ -24,7 +24,7 @@ function pendingOrder(): OrderAggregate {
 }
 function readyOrder(): OrderAggregate {
   const order = pendingOrder();
-  const payment = confirmPayment({ id: id(6) as PaymentId, orderId, source: "manual", amount: order.total, method: "digital_wallet", deductStockIfPartial: false, confirmedBy: context.userId, confirmedAt: now }, null);
+  const payment = confirmPayment({ id: id(6) as PaymentId, orderId, source: "manual", amount: order.total, method: "digital_wallet", deductStockIfPartial: false, confirmedBy: { kind: "seller", userId: context.userId }, confirmedAt: now }, null);
   if (!payment.success) throw new Error("Invalid test payment");
   const paid = orderStateMachine.registerPayment(order, payment.data);
   if (!paid.success) throw new Error("Invalid test payment");

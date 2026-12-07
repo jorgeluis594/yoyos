@@ -11,8 +11,12 @@ export type PaymentMethod = "digital_wallet" | "bank_transfer";
 export type { WalletProvider };
 export type ReportData = Readonly<{ receiptImageId: ImageId; reportedAt: Date }>;
 export type PaymentEvidence = Readonly<{ kind: "manual" }> | Readonly<{ kind: "buyer_report"; report: ReportData }>;
-export type ConfirmationActor = Readonly<{ kind: "seller"; userId: UserId }> | Readonly<{ kind: "legacy" }>;
-export type ConfirmationData = Readonly<{ confirmedAt: Date; confirmedBy: ConfirmationActor; evidence: PaymentEvidence }>;
+/** `system` is a confirmation without a person (automatic); `legacy` means "before actors were recorded". */
+export type ConfirmationActor = Readonly<{ kind: "seller"; userId: UserId }> | Readonly<{ kind: "system" }> | Readonly<{ kind: "legacy" }>;
+export type WalletPaymentId = string & { readonly __brand: "WalletPaymentId" };
+/** What the order keeps of the read payment that confirmed it, after the read payment is gone; the sender is not kept. */
+export type WalletPaymentReference = Readonly<{ id: WalletPaymentId; code: string | null; occurredAt: Date }>;
+export type ConfirmationData = Readonly<{ confirmedAt: Date; confirmedBy: ConfirmationActor; evidence: PaymentEvidence; walletPayment?: WalletPaymentReference }>;
 type PaymentIdentity = Readonly<{ id: PaymentId; orderId: OrderId }>;
 export type ReportedPayment = PaymentIdentity & Readonly<{ status: "reported"; currency: Currency; amount: null; method: null; walletProvider?: undefined; data: ReportData }>;
 export type ConfirmedPayment = PaymentIdentity & Readonly<{ status: "confirmed"; amount: Money; method: PaymentMethod; walletProvider?: WalletProvider;
@@ -32,11 +36,12 @@ const date = z.date().refine((value) => Number.isFinite(value.getTime()));
 const money = z.strictObject({ amount: z.number().finite().positive().refine((value) => /^\d+(?:\.\d{1,2})?$/.test(value.toString()) &&
   BigInt(value.toFixed(2).replace(".", "")) <= 999999999999999n), currency: z.enum(currencies) });
 const report = z.strictObject({ receiptImageId: uuid, reportedAt: date });
-const actor = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("seller"), userId: z.string().min(1) }), z.strictObject({ kind: z.literal("legacy") })]);
+const actor = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("seller"), userId: z.string().min(1) }), z.strictObject({ kind: z.literal("system") }), z.strictObject({ kind: z.literal("legacy") })]);
 const evidence = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("manual") }), z.strictObject({ kind: z.literal("buyer_report"), report })]);
 export const rejectionDataSchema = z.strictObject({ report, rejectedAt: date, rejectedBy: z.string().min(1),
   reason: z.string().min(1).max(maxRejectionReasonLength).nullable() });
-const confirmation = z.strictObject({ confirmedAt: date, confirmedBy: actor, evidence });
+const walletPaymentReference = z.strictObject({ id: uuid, code: z.string().nullable(), occurredAt: date });
+const confirmation = z.strictObject({ confirmedAt: date, confirmedBy: actor, evidence, walletPayment: walletPaymentReference.optional() });
 const identity = { id: uuid, orderId: uuid };
 const payment = z.discriminatedUnion("status", [
   z.strictObject({ ...identity, status: z.literal("reported"), currency: z.enum(currencies), amount: z.null(), method: z.null(), data: report }),
@@ -69,7 +74,7 @@ export function reportPayment(input: { id: PaymentId; orderId: OrderId; currency
 }
 
 export function confirmPayment(input: { id: PaymentId; orderId: OrderId; source: "manual" | "buyer_report";
-  amount: Money; method: PaymentMethod; walletProvider?: WalletProvider; deductStockIfPartial: boolean; confirmedBy: UserId; confirmedAt: Date }, existing: Payment | null): Result<ConfirmedPayment, PaymentError> {
+  amount: Money; method: PaymentMethod; walletProvider?: WalletProvider; deductStockIfPartial: boolean; confirmedBy: ConfirmationActor; walletPayment?: WalletPaymentReference; confirmedAt: Date }, existing: Payment | null): Result<ConfirmedPayment, PaymentError> {
   if (existing && (existing.id !== input.id || existing.orderId !== input.orderId)) return err({ code: "PAYMENT_CONFLICT", message: "Payment belongs to another order" });
   if (existing?.status === "voided") return err({ code: "INVALID_TRANSITION", message: "Voided payment cannot be confirmed" });
   if (existing?.status === "rejected") return err({ code: "PAYMENT_CONFLICT", message: "Rejected payment cannot be confirmed" });
@@ -79,11 +84,13 @@ export function confirmPayment(input: { id: PaymentId; orderId: OrderId; source:
   if (!existing && input.source === "buyer_report") return err({ code: "PAYMENT_NOT_FOUND", message: "Reported payment is unavailable" });
   if (existing?.status === "confirmed") {
     if (existing.amount.amount === input.amount.amount && existing.amount.currency === input.amount.currency &&
-      existing.method === input.method && existing.walletProvider === input.walletProvider && existing.data.evidence.kind === input.source) return ok(existing);
+      existing.method === input.method && existing.walletProvider === input.walletProvider && existing.data.evidence.kind === input.source &&
+      existing.data.walletPayment?.id === input.walletPayment?.id) return ok(existing);
     return err({ code: "PAYMENT_CONFLICT", message: "Payment ID has different confirmation" });
   }
   const candidate = { id: input.id, orderId: input.orderId, status: "confirmed", amount: input.amount, method: input.method,
-    ...(input.walletProvider ? { walletProvider: input.walletProvider } : {}), deductStockIfPartial: input.deductStockIfPartial, data: { confirmedAt: input.confirmedAt, confirmedBy: { kind: "seller", userId: input.confirmedBy },
+    ...(input.walletProvider ? { walletProvider: input.walletProvider } : {}), deductStockIfPartial: input.deductStockIfPartial, data: { confirmedAt: input.confirmedAt, confirmedBy: input.confirmedBy,
+      ...(input.walletPayment ? { walletPayment: input.walletPayment } : {}),
       evidence: existing ? { kind: "buyer_report", report: existing.data } : { kind: "manual" } } };
   const parsed = parsePayment(candidate);
   return parsed.success && parsed.data.status === "confirmed" ? ok(parsed.data) : parsed.success
