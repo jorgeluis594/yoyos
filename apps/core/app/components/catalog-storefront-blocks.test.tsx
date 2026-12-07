@@ -13,10 +13,11 @@ import { storefrontLayouts } from "@core/app/storefront/layouts";
 import type { HomeView } from "@core/app/storefront/layout-types";
 import type { CatalogSearchControl } from "@core/app/storefront/use-catalog-search";
 import type { ProductPurchase } from "@core/app/storefront/use-product-purchase";
-import { fixtureContent, fixtureListing, fixtureProduct, fixtureProductData, fixtureSectionsHome, fixtureStoreUrl } from "@core/app/storefront/storefront-fixtures";
-import type { HomeData } from "@core/app/storefront/storefront-data";
+import { fixtureContent, fixtureListing, fixtureListingHome, fixtureProduct, fixtureProductData, fixtureStoreHome, fixtureStoreUrl, vestidos } from "@core/app/storefront/storefront-fixtures";
+import type { HomeData, StoreHomeData } from "@core/app/storefront/storefront-data";
 import { CatalogChatOrder, CatalogFloatingChat, CatalogHero, CatalogPaymentMethods, CatalogUnitPriceCaption } from "@core/app/components/catalog-storefront-blocks";
-import { CatalogShell } from "@core/app/components/catalog-sections";
+import { CatalogSearchField, CatalogShell } from "@core/app/components/catalog-sections";
+import { CatalogProductCategories } from "@core/app/components/catalog-categories";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -35,33 +36,34 @@ const render = async (node: React.ReactNode) => {
 const part = (name: string) => container.querySelector<HTMLElement>(`[data-store-part="${name}"]`);
 const parts = (name: string) => [...container.querySelectorAll<HTMLElement>(`[data-store-part="${name}"]`)];
 
-const search: CatalogSearchControl = { typed: "", type: () => {}, clear: () => {}, active: "", searching: false, turning: false, pageLink: (page) => `?page=${page}`, categoryLink: (id) => (id ? `?categoria=${id}` : "?") };
+const search: CatalogSearchControl = { typed: "", type: () => {}, clear: () => {}, active: "", searching: false, turning: false, attachField: () => {}, pageLink: (page) => `?page=${page}`, categoryLink: (id) => (id ? `?categoria=${id}` : "?") };
 const live: HomeView = { kind: "live", companyId: "c1", search };
-const renderHome = (data: HomeData) => { const Home = storefrontLayouts.rosa.home; return render(<Home data={data} view={live} />); };
+const renderListing = (data: HomeData = fixtureListingHome()) => { const Home = storefrontLayouts.rosa.home; return render(<Home data={data} view={live} />); };
+const renderStoreHome = (data: StoreHomeData = fixtureStoreHome()) => { const StoreHome = storefrontLayouts.rosa.storeHome!; return render(<StoreHome data={data} companyId="c1" search={{ typed: "", type: () => {} }} />); };
 const noPurchase: ProductPurchase = { selection: {}, select: () => {}, variant: null, quantity: 1, max: 0, setQuantity: () => {}, add: () => {}, notice: { text: "", id: 0 } };
 const renderProduct = (data = fixtureProductData(), purchase = noPurchase) => { const Product = storefrontLayouts.rosa.product; return render(<Product data={data} companyId="c1" purchase={purchase} />); };
 
 describe("announcement bar", () => {
   test("shows the announcement on the primary color and no bar without text", async () => {
-    await renderHome(fixtureSectionsHome());
+    await renderStoreHome(fixtureStoreHome());
     const bar = part("announcement")!;
     expect(bar.textContent).toBe("Envíos a todo el Perú 🚚");
     expect(bar.className).toContain("bg-primary");
     expect(bar.className).toContain("text-primary-foreground");
     act(() => root!.unmount());
-    await renderHome(fixtureSectionsHome({ content: { ...fixtureContent, announcement: null } }));
+    await renderStoreHome(fixtureStoreHome({ content: { ...fixtureContent, announcement: null } }));
     expect(part("announcement")).toBeNull();
   });
 
   test("gives the announcement bar its accessible name", async () => {
-    await renderHome(fixtureSectionsHome());
+    await renderStoreHome(fixtureStoreHome());
     expect(part("announcement")!.getAttribute("aria-label")).toBe("Anuncio de la tienda");
     // A `section` with an accessible name is a region landmark.
     expect(part("announcement")!.tagName).toBe("SECTION");
   });
 
   test("sits above the header and scrolls away with the page", async () => {
-    await renderHome(fixtureSectionsHome());
+    await renderStoreHome(fixtureStoreHome());
     expect(part("announcement")!.compareDocumentPosition(part("header")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(part("announcement")!.className).not.toMatch(/fixed|sticky/);
   });
@@ -69,7 +71,7 @@ describe("announcement bar", () => {
 
 describe("hero", () => {
   test("renders the hero eagerly with high priority, its description as alternative text and a reserved 4:3 box", async () => {
-    await renderHome(fixtureSectionsHome());
+    await renderStoreHome(fixtureStoreHome());
     const image = part("hero")!.querySelector("img")!;
     expect(image.getAttribute("src")).toBe("https://img.test/hero.webp");
     expect(image.getAttribute("alt")).toBe("Colección de primavera");
@@ -80,12 +82,12 @@ describe("hero", () => {
   });
 
   test("renders no hero without an image", async () => {
-    await renderHome(fixtureSectionsHome({ content: { ...fixtureContent, hero: null } }));
+    await renderStoreHome(fixtureStoreHome({ content: { ...fixtureContent, hero: null } }));
     expect(part("hero")).toBeNull();
   });
 
   test("removes the hero and its space when the image fails to load", async () => {
-    await renderHome(fixtureSectionsHome());
+    await renderStoreHome(fixtureStoreHome());
     await act(async () => { part("hero")!.querySelector("img")!.dispatchEvent(new Event("error")); });
     expect(part("hero")).toBeNull();
   });
@@ -105,81 +107,121 @@ describe("hero", () => {
   });
 });
 
-describe("home sections", () => {
-  test("shows Nuevo ingreso first and one titled section per category with Ver más to its filtered address", async () => {
-    const data = fixtureSectionsHome();
-    await renderHome(data);
+describe("store home", () => {
+  test("shows Nuevo ingreso first and one titled section per category with Ver más to its filtered listing", async () => {
+    const data = fixtureStoreHome();
+    await renderStoreHome(data);
     const sections = parts("home-section");
     expect(sections.map((section) => section.querySelector("h2")!.textContent)).toEqual(["Nuevo ingreso", "Vestidos", "Blusas", "Faldas"]);
     expect(sections[0]!.querySelectorAll('[data-store-part="catalog-card"]')).toHaveLength(8);
     for (const section of sections.slice(1)) expect(section.querySelectorAll('[data-store-part="catalog-card"]')).toHaveLength(4);
     const links = sections.slice(1).map((section) => section.querySelector("a[data-store-part=home-section-more]")!.getAttribute("href"));
-    expect(links).toEqual(data.front.kind === "front" ? data.front.sections!.sections.map(({ category }) => `/?categoria=${category.id}`) : []);
+    expect(links).toEqual(data.sections.sections.map(({ category }) => `/productos?categoria=${category.id}`));
   });
 
   test("gives Ver más a tappable area at least 44 px high", async () => {
-    await renderHome(fixtureSectionsHome());
+    await renderStoreHome();
     const more = parts("home-section-more")[0]!;
     expect(more.textContent).toBe("Ver más");
     expect(more.className).toContain("min-h-11");
   });
 
-  test("links Ver más on Nuevo ingreso to every product", async () => {
-    await renderHome(fixtureSectionsHome());
-    expect(parts("home-section-more")[0]!.getAttribute("href")).toBe("/?vista=todos");
+  test("links Ver más on Nuevo ingreso to the whole listing", async () => {
+    await renderStoreHome();
+    expect(parts("home-section-more")[0]!.getAttribute("href")).toBe("/productos");
   });
 
-  test("links Todos to vista=todos with no chip current on the sections view", async () => {
-    await renderHome(fixtureSectionsHome());
-    const chips = parts("catalog-chip");
-    expect(chips[0]!.getAttribute("href")).toBe("/?vista=todos");
-    expect(chips.filter((chip) => chip.getAttribute("aria-current") === "true")).toHaveLength(0);
+  test("renders no category row and no grid, and the section cards link to their product", async () => {
+    await renderStoreHome();
+    expect(parts("catalog-chip")).toHaveLength(0);
+    expect(part("catalog-categories")).toBeNull();
+    expect(part("catalog-more")).toBeNull();
+    expect(parts("catalog-card")).toHaveLength(8 + 12);
+    expect(parts("catalog-card")[0]!.getAttribute("href")).toMatch(/^\/productos\/[0-9a-f-]+$/);
   });
 
-  test("links Todos to vista=todos on a category page of a store that shows the sections", async () => {
-    await renderHome(fixtureSectionsHome({ catalog: fixtureListing({ categoryId: fixtureListing().categories[0]!.id, active: fixtureListing().categories[0]! }), front: { kind: "listing", sectionsHome: true } }));
-    expect(parts("catalog-chip")[0]!.getAttribute("href")).toBe("/?vista=todos");
-    act(() => root!.unmount());
-    await renderHome(fixtureSectionsHome({ catalog: fixtureListing({ categoryId: fixtureListing().categories[0]!.id, active: fixtureListing().categories[0]! }), front: { kind: "listing" } }));
-    expect(parts("catalog-chip")[0]!.getAttribute("href")).not.toBe("/?vista=todos");
+  test("renders the bar, the header, the hero, the search and the floating button in that order", async () => {
+    await renderStoreHome();
+    const order = ["announcement", "header", "hero", "catalog-search", "home-section"].map((name) => part(name)!);
+    for (let index = 1; index < order.length; index++) expect(order[index - 1]!.compareDocumentPosition(order[index]!) & Node.DOCUMENT_POSITION_FOLLOWING, order[index]!.dataset.storePart).toBeTruthy();
+    expect(part("chat-float")).not.toBeNull();
   });
 
-  test("keeps today's Todos on a search page of a sections store", async () => {
-    await renderHome(fixtureSectionsHome({ catalog: fixtureListing({ q: "polo" }), front: { kind: "listing", sectionsHome: false } }));
-    const todos = parts("catalog-chip")[0]!;
-    expect(todos.getAttribute("href")).not.toBe("/?vista=todos");
-    expect(todos.getAttribute("aria-current")).toBe("true");
+  test("renders no hero without an image and no bar without text", async () => {
+    await renderStoreHome(fixtureStoreHome({ content: { ...fixtureContent, hero: null, announcement: null } }));
+    expect(part("hero")).toBeNull();
+    expect(part("announcement")).toBeNull();
+    expect(parts("home-section")).toHaveLength(4);
   });
+});
 
-  test("marks Todos current on vista=todos", async () => {
-    await renderHome(fixtureSectionsHome({ catalog: fixtureListing({ all: true }), front: { kind: "listing" } }));
-    const chips = parts("catalog-chip");
-    expect(chips.filter((chip) => chip.getAttribute("aria-current") === "true").map((chip) => chip.textContent)).toEqual(["Todos40"]);
-  });
-
-  test("shows Esta tienda todavía no tiene productos publicados under the hero in an empty store", async () => {
-    await renderHome(fixtureSectionsHome({ catalog: fixtureListing({ items: [], hasMore: false, categories: [], total: 0 }), front: { kind: "front", sections: null } }));
-    const empty = part("catalog-empty")!;
-    expect(empty.textContent).toBe("Esta tienda todavía no tiene productos publicados");
-    expect(part("hero")!.compareDocumentPosition(empty) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  test("renders the listing without hero or sections, and the grid with today's pages", async () => {
-    await renderHome(fixtureSectionsHome({ front: { kind: "listing" } }));
+describe("listing", () => {
+  test("renders the grid with the category row and no hero or sections, and keeps the bar", async () => {
+    await renderListing();
     expect(part("hero")).toBeNull();
     expect(parts("home-section")).toHaveLength(0);
-    expect(parts("catalog-card")).toHaveLength(8);
+    expect(parts("catalog-card")).toHaveLength(24);
     expect(part("announcement")).not.toBeNull();
+    expect(part("catalog-categories")).not.toBeNull();
+  });
+
+  test("marks Todos current, linking to the bare listing, when no category is applied, a search included", async () => {
+    await renderListing(fixtureListingHome({ catalog: fixtureListing({ q: "polo" }) }));
+    const todos = parts("catalog-chip")[0]!;
+    // The test router sits at "/", where the relative link resolves; on /productos it resolves to the listing.
+    expect(todos.getAttribute("href")).toBe("/");
+    expect(todos.getAttribute("aria-current")).toBe("true");
+    expect(parts("catalog-chip").filter((chip) => chip.getAttribute("aria-current") === "true")).toHaveLength(1);
+  });
+
+  test("marks the category current and not Todos on a category page", async () => {
+    await renderListing(fixtureListingHome({ catalog: fixtureListing({ categoryId: vestidos.id, active: vestidos }) }));
+    const current = parts("catalog-chip").filter((chip) => chip.getAttribute("aria-current") === "true");
+    expect(current.map((chip) => chip.getAttribute("href"))).toEqual([`/?categoria=${vestidos.id}`]);
+  });
+
+  test("shows Esta tienda todavía no tiene productos publicados in an empty store", async () => {
+    await renderListing(fixtureListingHome({ catalog: fixtureListing({ items: [], hasMore: false, categories: [], total: 0 }) }));
+    expect(part("catalog-empty")!.textContent).toBe("Esta tienda todavía no tiene productos publicados");
+  });
+
+  test("shows the floating WhatsApp button on the rosa listing when the store has a number", async () => {
+    await renderListing();
+    expect(part("chat-float")).not.toBeNull();
+    act(() => root!.unmount());
+    await renderListing(fixtureListingHome({ content: { announcement: null, chat: null } }));
+    expect(part("chat-float")).toBeNull();
   });
 
   test("renders like Suave's home in the rosa look when the store has no content", async () => {
-    await renderHome(fixtureSectionsHome({ content: null, front: { kind: "front", sections: null } }));
+    await renderListing(fixtureListingHome({ content: null }));
     expect(part("announcement")).toBeNull();
     expect(part("hero")).toBeNull();
     expect(part("chat-float")).toBeNull();
     expect(parts("home-section")).toHaveLength(0);
-    expect(parts("catalog-card")).toHaveLength(8);
+    expect(parts("catalog-card")).toHaveLength(24);
     expect(container.querySelector('[data-store-theme-id="rosa"]')).not.toBeNull();
+  });
+});
+
+describe("catalog texts", () => {
+  test("reads the search field's placeholder and accessible name from the catalog texts", async () => {
+    await render(<CatalogSearchField />);
+    expect(container.querySelector("input")!.placeholder).toBe(resources.es.translation.catalogStorefront.searchPlaceholder);
+    expect(container.querySelector("input")!.getAttribute("aria-label")).toBe(resources.es.translation.catalogStorefront.searchLabel);
+    // Changing the catalog's text changes the field: nothing is written in the component.
+    const other = createInstance();
+    await other.use(initReactI18next).init({ lng: "es", resources: { es: { translation: { catalogStorefront: { searchPlaceholder: "Busca aquí", searchLabel: "Campo de búsqueda" } } } } });
+    act(() => root!.unmount());
+    root = createRoot(container);
+    await act(async () => root!.render(<I18nextProvider i18n={other}><CatalogSearchField /></I18nextProvider>));
+    expect(container.querySelector("input")!.placeholder).toBe("Busca aquí");
+    expect(container.querySelector("input")!.getAttribute("aria-label")).toBe("Campo de búsqueda");
+  });
+
+  test("links each category of the product page categories line to /productos?categoria=<id>", async () => {
+    await render(<CatalogProductCategories categories={[{ id: vestidos.id, name: "Vestidos" }, { id: "b" as never, name: "Blusas" }]} />);
+    expect([...container.querySelectorAll("a")].map((link) => link.getAttribute("href"))).toEqual([`/productos?categoria=${vestidos.id}`, "/productos?categoria=b"]);
   });
 });
 
@@ -187,7 +229,7 @@ describe("chat controls", () => {
   const link = (element: HTMLElement) => new URL(element.getAttribute("href")!);
 
   test("names the floating button Escribir por WhatsApp (se abre en una pestaña nueva) and opens a new tab", async () => {
-    await renderHome(fixtureSectionsHome());
+    await renderStoreHome();
     const button = part("chat-float") as HTMLAnchorElement;
     expect(button.getAttribute("aria-label")).toBe("Escribir por WhatsApp (se abre en una pestaña nueva)");
     expect(button.target).toBe("_blank");
@@ -197,7 +239,7 @@ describe("chat controls", () => {
   });
 
   test("renders no chat control without a chat number", async () => {
-    await renderHome(fixtureSectionsHome({ content: { ...fixtureContent, chat: null } }));
+    await renderStoreHome(fixtureStoreHome({ content: { ...fixtureContent, chat: null } }));
     expect(part("chat-float")).toBeNull();
     act(() => root!.unmount());
     await renderProduct(fixtureProductData({ content: { ...fixtureContent, chat: null } }));

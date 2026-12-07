@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { Dialog } from "radix-ui";
 import { useCatalogText } from "@core/app/components/catalog-text";
 import { Check, Search, X } from "lucide-react";
+import { catalogAddress } from "@core/src/features/catalog/presentation/browse-schemas";
 import { catalogCategoryRow } from "@core/src/features/catalog/presentation/category-row";
 import type { CatalogCategory } from "@core/src/features/products/application/catalog-products";
 import type { CatalogProductCategory } from "@core/src/features/products/domain/catalog-product";
@@ -22,17 +23,16 @@ type CategoryRowProps = Readonly<{
   categories: readonly CatalogCategory[];
   total: number;
   activeId: CategoryId | null;
-  /** Whether «Todos» is the current chip; defaults to «no category is active». The sections view passes false. */
-  allCurrent?: boolean;
   /** The catalog address for a category, or for «Todos» when null; it keeps the search and drops the page. */
   linkFor: (categoryId: CategoryId | null) => string;
 }>;
 
 /** The filter row between the search and the grid; a store without categories with offered products renders nothing. */
-export function CatalogCategoryRow({ categories, total, activeId, allCurrent = activeId === null, linkFor }: CategoryRowProps) {
+export function CatalogCategoryRow({ categories, total, activeId, linkFor }: CategoryRowProps) {
   const text = useCatalogText();
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  const allCurrent = activeId === null;
   const row = useMemo(() => catalogCategoryRow(categories, activeId), [categories, activeId]);
   const list = useRef<HTMLUListElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -67,7 +67,7 @@ export function CatalogCategoryRow({ categories, total, activeId, allCurrent = a
   </nav>;
 }
 
-function CategoriesPanel({ opener, open, onOpenChange, host, categories, activeId, linkFor }: Omit<CategoryRowProps, "total" | "allCurrent"> & Readonly<{ opener: RefObject<HTMLButtonElement | null>; open: boolean; onOpenChange: (open: boolean) => void; host: HTMLElement | null }>) {
+function CategoriesPanel({ opener, open, onOpenChange, host, categories, activeId, linkFor }: Omit<CategoryRowProps, "total"> & Readonly<{ opener: RefObject<HTMLButtonElement | null>; open: boolean; onOpenChange: (open: boolean) => void; host: HTMLElement | null }>) {
   const text = useCatalogText();
   const [search, setSearch] = useState("");
   const ordered = useMemo(() => [...categories].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "es", { sensitivity: "base" })), [categories]);
@@ -110,7 +110,7 @@ export function CatalogProductCategories({ categories }: Readonly<{ categories: 
   if (categories.length === 0) return null;
   return <p data-store-part="catalog-product-categories" className="text-sm text-muted-foreground">
     {categories.map(({ id, name }, index) => {
-      const link = <Link to={`/?${new URLSearchParams({ categoria: id })}`} className="inline-block py-1 underline-offset-4 hover:underline [overflow-wrap:anywhere]">{name}</Link>;
+      const link = <Link to={catalogAddress({ q: "", categoryId: id, page: 1 })} className="inline-block py-1 underline-offset-4 hover:underline [overflow-wrap:anywhere]">{name}</Link>;
       // The dot stays with the name before it, so a wrapped line never starts with «·»; the space after the group is where the line may break.
       return <Fragment key={id}>
         {index < categories.length - 1 ? <span className="whitespace-nowrap">{link}<span aria-hidden="true">&nbsp;·</span></span> : link}

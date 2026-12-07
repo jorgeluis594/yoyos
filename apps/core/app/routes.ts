@@ -2,7 +2,8 @@ import { index, layout, route, type RouteConfig } from "@react-router/dev/routes
 
 export default [
   layout("routes/catalog-layout.tsx", [
-    index("routes/catalog.tsx"),
+    index("routes/catalog-home.tsx"),
+    route("productos", "routes/catalog.tsx"),
     route("productos/:productId", "routes/catalog-product.tsx"),
     route("carrito", "routes/catalog-cart.tsx"),
   ]),

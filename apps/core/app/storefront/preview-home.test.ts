@@ -26,9 +26,9 @@ test("previewHome draws real cards, sample cards or no cards with a loading view
   expect(real.data.catalog).toMatchObject({ categories: [], total: 0, active: null, categoryId: null, q: "", page: 1, hasMore: false });
 });
 
-test("previewHome shows no announcement, hero or sections, and never the grid of every product", () => {
+test("previewHome shows the listing without announcement, hero or sections", () => {
   const { data } = previewHome("Lima Studio", draft({ kind: "samples" }));
-  expect(data.front).toEqual({ kind: "listing" });
+  expect(data).not.toHaveProperty("front");
   expect(data.content).toBeNull();
-  expect(data.catalog.all).toBe(false);
+  expect(data.catalog).not.toHaveProperty("all");
 });

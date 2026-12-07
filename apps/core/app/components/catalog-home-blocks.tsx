@@ -2,14 +2,15 @@ import type { ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
+import { catalogAddress } from "@core/src/features/catalog/presentation/browse-schemas";
 import { previewCardCount } from "@core/src/features/catalog/application/preview-catalog-cards";
 import { CatalogCartButton, CatalogCartButtonFace } from "@core/app/components/catalog-cart";
 import { CatalogCategoryRow, useCatalogText } from "@core/app/components/catalog-categories";
 import { CatalogGrid, CatalogProductCard, CatalogSearchField, CatalogShell, ProductGridSkeleton, headingFont } from "@core/app/components/catalog-sections";
 import { Button } from "@core/app/components/ui/button";
 import { cn } from "@core/app/lib/utils";
-import type { HomeView } from "@core/app/storefront/layout-types";
-import type { CatalogListing, HomeFront, StorefrontChrome, StoreProfile } from "@core/app/storefront/storefront-data";
+import type { HomeSearchControl, HomeView } from "@core/app/storefront/layout-types";
+import type { CatalogListing, HomeSectionsData, StorefrontChrome, StoreProfile } from "@core/app/storefront/storefront-data";
 
 /** The shell of the home: the live cart button and home link, or the inert cart face of the editor preview. */
 export function CatalogHomeShell({ store, view, chrome, children }: Readonly<{ store: StoreProfile; view: HomeView; chrome?: StorefrontChrome | null; children: ReactNode }>) {
@@ -22,22 +23,23 @@ export function CatalogHomeShell({ store, view, chrome, children }: Readonly<{ s
 export function CatalogHomeSearch({ view }: Readonly<{ view: HomeView }>) {
   if (view.kind === "preview") return <div><CatalogSearchField value="" readOnly tabIndex={-1} /></div>;
   const { search } = view;
+  const { attachField } = search;
+  return <form role="search" onSubmit={(event) => event.preventDefault()}>
+    <CatalogSearchField ref={attachField} name="q" value={search.typed} onChange={(event) => search.type(event.target.value)} />
+  </form>;
+}
+
+/** The store home's field: the same field as the listing's, bound to the home's text; applying it opens `/productos?q=…`, so it has no results of its own. */
+export function CatalogStoreHomeSearch({ search }: Readonly<{ search: HomeSearchControl }>) {
   return <form role="search" onSubmit={(event) => event.preventDefault()}>
     <CatalogSearchField name="q" value={search.typed} onChange={(event) => search.type(event.target.value)} />
   </form>;
 }
 
-/**
- * The category row; the preview has none. With the sections view (`allTarget: "sections"`) «Todos» opens every product (`/?vista=todos`) and
- * no chip is current, because the sections are not a filter; `vista=todos` itself marks «Todos» current.
- */
-export function CatalogHomeCategories({ catalog, view, allTarget = "filter" }: Readonly<{ catalog: CatalogListing; view: HomeView; allTarget?: "filter" | "sections" }>) {
+/** The category row; the preview has none. «Todos» is current when no category is applied, a search included. */
+export function CatalogHomeCategories({ catalog, view }: Readonly<{ catalog: CatalogListing; view: HomeView }>) {
   if (view.kind === "preview") return null;
-  const { categoryLink } = view.search;
-  const sections = allTarget === "sections";
-  const allCurrent = catalog.categoryId === null && (!sections || catalog.all);
-  return <CatalogCategoryRow categories={catalog.categories} total={catalog.total} activeId={catalog.categoryId} allCurrent={allCurrent}
-    linkFor={(id) => (id === null && sections ? "/?vista=todos" : categoryLink(id))} />;
+  return <CatalogCategoryRow categories={catalog.categories} total={catalog.total} activeId={catalog.categoryId} linkFor={view.search.categoryLink} />;
 }
 
 /** The grid with its pagination and empty states when live; inert cards or the loading skeleton in the preview. */
@@ -88,18 +90,16 @@ function PageLink({ to, className, children }: Readonly<{ to: string | null; cla
   </Button>;
 }
 
-type SectionsFront = NonNullable<Extract<HomeFront, { kind: "front" }>["sections"]>;
-
-/** «Nuevo ingreso» and one titled section per category, each with its **Ver más** link; titles take the layout's classes. */
-export function CatalogHomeSections({ sections, titleClassName }: Readonly<{ sections: SectionsFront; titleClassName?: string }>) {
+/** «Nuevo ingreso» and one titled section per category, each with its **Ver más** link to the listing; titles take the layout's classes. */
+export function CatalogHomeSections({ sections, titleClassName }: Readonly<{ sections: HomeSectionsData; titleClassName?: string }>) {
   const text = useCatalogText();
   return <div className="flex flex-col gap-8">
-    <HomeSection title={text("catalogStorefront.newest")} to="/?vista=todos" titleClassName={titleClassName} items={sections.newest} />
-    {sections.sections.map(({ category, items }) => <HomeSection key={category.id} title={category.name} to={`/?${new URLSearchParams({ categoria: category.id })}`} titleClassName={titleClassName} items={items} />)}
+    <HomeSection title={text("catalogStorefront.newest")} to={catalogAddress({ q: "", categoryId: null, page: 1 })} titleClassName={titleClassName} items={sections.newest} />
+    {sections.sections.map(({ category, items }) => <HomeSection key={category.id} title={category.name} to={catalogAddress({ q: "", categoryId: category.id, page: 1 })} titleClassName={titleClassName} items={items} />)}
   </div>;
 }
 
-function HomeSection({ title, to, items, titleClassName }: Readonly<{ title: string; to: string; items: SectionsFront["newest"]; titleClassName?: string }>) {
+function HomeSection({ title, to, items, titleClassName }: Readonly<{ title: string; to: string; items: HomeSectionsData["newest"]; titleClassName?: string }>) {
   const text = useCatalogText();
   return <section data-store-part="home-section" className="flex flex-col gap-3">
     <header className="flex items-center justify-between gap-3">

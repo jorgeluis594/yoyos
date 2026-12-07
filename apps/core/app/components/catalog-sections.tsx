@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { Link } from "react-router";
+import { isRouteErrorResponse, Link } from "react-router";
 import { Search } from "lucide-react";
 import { StoreBrandHeader } from "@core/src/features/store-appearance/presentation/store-brand-header";
 import { StoreTheme } from "@core/src/features/store-appearance/presentation/store-theme";
@@ -10,6 +10,7 @@ import { Button } from "@core/app/components/ui/button";
 import { Input } from "@core/app/components/ui/input";
 import { Skeleton } from "@core/app/components/ui/skeleton";
 import { cn } from "@core/app/lib/utils";
+import { useCatalogText } from "@core/app/components/catalog-text";
 import { CatalogAnnouncementBar, CatalogFloatingChat } from "@core/app/components/catalog-storefront-blocks";
 import type { StorefrontChrome } from "@core/app/storefront/storefront-data";
 import type { Money } from "@shared/money";
@@ -42,9 +43,10 @@ export function CatalogShell({ appearance, storeName, cart, linkHome = true, chr
 
 /** The search field of the catalog, a pill with its magnifier; the editor preview passes `readOnly` to draw it inert. */
 export function CatalogSearchField({ className, ...props }: Omit<ComponentProps<typeof Input>, "type" | "placeholder" | "aria-label" | "autoComplete">) {
+  const text = useCatalogText();
   return <div className="relative">
     <Search data-store-part="catalog-search-icon" aria-hidden="true" className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2" />
-    <Input data-store-part="catalog-search" type="search" maxLength={80} placeholder="Buscar productos" aria-label="Buscar productos" autoComplete="off" className={cn("h-12 pr-4 pl-12", className)} {...props} />
+    <Input data-store-part="catalog-search" type="search" maxLength={80} placeholder={text("catalogStorefront.searchPlaceholder")} aria-label={text("catalogStorefront.searchLabel")} autoComplete="off" className={cn("h-12 pr-4 pl-12", className)} {...props} />
   </div>;
 }
 
@@ -125,4 +127,11 @@ export function CatalogLoadError() {
     {/* A full reload retries even when the failure happened during a client navigation. */}
     <Button asChild><a href="">Reintentar</a></Button>
   </CatalogMessage>;
+}
+
+/** The error boundary of the catalog routes: a hidden or missing store is «Catálogo no disponible», any other failure the load error. */
+export function CatalogRouteError({ error }: Readonly<{ error: unknown }>) {
+  const text = useCatalogText();
+  if (isRouteErrorResponse(error) && error.status === 404) return <CatalogMessage title={text("catalogStorefront.unavailableTitle")} />;
+  return <CatalogLoadError />;
 }
