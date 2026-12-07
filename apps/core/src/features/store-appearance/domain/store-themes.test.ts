@@ -34,7 +34,7 @@ function textPairs(theme: AnyTheme): Pair[] {
     for (const surface of cardAndPage(theme)) pairs.push({ label: `${token} on ${surface}`, foreground: colors[token], surface });
   for (const token of ["foreground", "placeholder"] as const) pairs.push({ label: `${token} on input-surface`, foreground: colors[token], surface: colors["input-surface"] });
   pairs.push({ label: "link on card", foreground: colors.link, surface: colors.card });
-  // The current category chip, the current row of the categories panel and a checked checkbox paint input-surface text on accent-strong.
+  // The current category chip and the current row of the categories panel paint input-surface text on accent-strong; the check mark of a checked checkbox is an icon held to 3:1.
   pairs.push({ label: "input-surface on accent-strong", foreground: colors["input-surface"], surface: colors["accent-strong"] });
   // A checked option or payment method paints its text on the selected surface; the select highlight paints on accent.
   for (const token of ["muted-foreground", "free"] as const) pairs.push({ label: `${token} on selected-surface`, foreground: colors[token], surface: colors["selected-surface"] });
@@ -90,6 +90,9 @@ describe("store themes", () => {
 
   test("meets 4.5:1 for every text pair of every theme, including each stop of every gradient", () => {
     expect(storefrontThemes.suave.backgroundImage?.stops).toHaveLength(3);
+    expect(storefrontThemes.rosa.backgroundImage?.stops.length, "rosa stops").toBeGreaterThan(0);
+    for (const theme of themes) for (const stop of theme.backgroundImage?.stops ?? [])
+      expect(theme.backgroundImage?.css.toLowerCase(), `${theme.id}: css carries stop ${stop}`).toContain(stop.toLowerCase());
     for (const theme of themes) for (const pair of textPairs(theme))
       expect(contrast(pair.foreground, pair.surface), `${theme.id}: ${pair.label}`).toBeGreaterThanOrEqual(textFloor);
   });
