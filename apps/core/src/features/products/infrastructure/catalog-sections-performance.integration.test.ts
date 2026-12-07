@@ -40,8 +40,8 @@ beforeAll(async () => {
       SELECT ('00000000-0000-4000-a000-' || lpad(n::text, 12, '0'))::uuid, 'Categoría ' || n, 'categoria ' || n, now() FROM generate_series(1, ${categoryCount}) n`;
     // Every product in category 1; each of the other categories holds one product in ten.
     await prisma.$executeRaw`INSERT INTO "ProductCategoryAssignment" ("productId", "categoryId", position)
-      SELECT ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, ('00000000-0000-4000-a000-' || lpad(c::text, 12, '0'))::uuid, 0
-      FROM (SELECT n, 1 AS c FROM generate_series(1, ${productCount}) n UNION ALL SELECT n, 2 + (n % 99) FROM generate_series(1, ${productCount}, 10) n) rows`;
+      SELECT ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, ('00000000-0000-4000-a000-' || lpad(c::text, 12, '0'))::uuid, pos
+      FROM (SELECT n, 1 AS c, 0 AS pos FROM generate_series(1, ${productCount}) n UNION ALL SELECT n, 2 + (n % 99), 1 FROM generate_series(1, ${productCount}, 10) n) rows`;
   });
   await analyze();
 }, 120_000);

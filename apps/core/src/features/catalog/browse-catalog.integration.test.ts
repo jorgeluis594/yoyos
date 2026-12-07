@@ -457,7 +457,7 @@ test("lists the 4 newest offered products of each requested category in the requ
   }
   const inBlusas: string[] = [];
   for (let index = 0; index < 5; index++) {
-    const id = await addProduct(companyId, `Blusa ${index}`, [{ price: 20 + index, stock: 0 }, { price: 40, stock: 0 }]);
+    const id = await addProduct(companyId, `Blusa ${index}`, [{ attributes: { Talla: "S" }, price: 20 + index, stock: 0 }, { attributes: { Talla: "M" }, price: 40, stock: 0 }]);
     inBlusas.push(id);
     await assign(companyId, id, [blusas]);
   }
@@ -469,7 +469,7 @@ test("lists the 4 newest offered products of each requested category in the requ
   expect(await newestPerCategory(companyId, [])).toEqual({ success: true, data: new Map() });
 });
 
-test("leaves hidden, inactive, other-currency and variant-less products out of the sections", async () => {
+test("leaves hidden, other-currency and products without an active variant out of the sections", async () => {
   const companyId = await createCompany(true);
   const category = await addCategory(companyId, "Faldas");
   const kept = await addProduct(companyId, "Falda visible", [{ price: 30, stock: 1 }]);
@@ -478,9 +478,7 @@ test("leaves hidden, inactive, other-currency and variant-less products out of t
     await addProduct(companyId, "Falda en dólares", [{ price: 30, stock: 1 }], { currency: "USD" }),
     await addProduct(companyId, "Falda con todas las variantes inactivas", [{ price: 30, stock: 1, status: "inactive" }]),
   ];
-  const inactive = await addProduct(companyId, "Falda inactiva", [{ price: 30, stock: 1 }]);
-  await withTenantIsolation(companyId, () => prisma.product.update({ where: { id: inactive }, data: { status: "inactive" } }));
-  for (const id of [kept, inactive, ...others]) await assign(companyId, id, [category]);
+  for (const id of [kept, ...others]) await assign(companyId, id, [category]);
   const result = await newestPerCategory(companyId, [category]);
   expect(result.success && result.data.get(category)?.map(({ id }) => id)).toEqual([kept]);
 });
