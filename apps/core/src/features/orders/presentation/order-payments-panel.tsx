@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Link, useNavigation, useSubmit } from "react-router";
+import { Link, useNavigation, useRevalidator, useSubmit } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Search } from "lucide-react";
@@ -15,7 +15,9 @@ import { paymentAmountMessage } from "@core/src/features/orders/presentation/pay
 import { PaymentFields, type PaymentDraft } from "@core/src/features/orders/presentation/payment-fields";
 import { VoidPaymentDialog } from "@core/src/features/orders/presentation/void-payment-dialog";
 import { offeredChoiceName, offeredChoiceOf, offeredPayment, type OfferedChoice, type PaymentOptions } from "@core/src/features/orders/presentation/payment-options";
-import { paymentDate, paymentRowId, type PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
+import { paymentDate, paymentRowId, walletReading, walletWhen, type PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
+import { ConfirmedByWallet, WalletCandidates } from "@core/src/features/orders/presentation/wallet-candidates";
+import type { WalletPickOutcome } from "@core/src/features/orders/presentation/wallet-match-client";
 import { PaymentDialog, type PaymentDialogKind } from "@core/src/features/orders/presentation/receipt-dialog";
 import { draftPaymentChecks, type DraftPaymentCheck, type Estimate, type PaymentRow } from "@core/src/features/orders/presentation/order-view-state";
 import { paymentRecordedKey } from "@core/src/features/orders/presentation/stock-due";
@@ -188,12 +190,14 @@ function NewPanel({ payments, onChange, estimate, newPaymentId, invalidPaymentId
 // ---------------------------------------------------------------------------------------------------------------------
 // Saved order: payments are recorded at once
 
+type WalletNotice = Readonly<{ tone: "success" | "error" | "info"; text: string }>;
 type OpenDialog = Readonly<{ kind: PaymentDialogKind; paymentId: string; choice?: OfferedChoice }>;
 
 function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedChanges, hasProducts, busy = false, format, paymentOptions, paymentSettingsHref }: Common & SavedProps) {
   const { t, i18n } = useTranslation();
   const navigation = useNavigation();
   const submit = useSubmit();
+  const revalidator = useRevalidator();
   const idle = navigation.state === "idle" && !busy;
   // The payment whose void waits for the seller's confirmation.
   const [voiding, setVoiding] = useState<Payment | null>(null);
@@ -205,6 +209,9 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
   const pendingFocus = useRef<string | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const decided = useRef(false);
+  // The payment a pick confirmed: like a decision of the dialog, it takes the focus once the reloaded order shows its row.
+  const [picked, setPicked] = useState<string | null>(null);
+  const [walletNotice, setWalletNotice] = useState<WalletNotice | null>(null);
   const [uncertain, setUncertain] = useState<{ paymentId: string; order: Order } | null>(null);
   // The order seen when the decision was sent: a lost answer blocks its row only until the panel shows a newer order.
   const submitted = useRef<{ paymentId: string; order: Order } | null>(null);
@@ -220,8 +227,12 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
   // A dialog closed without deciding returns focus to the button that opened it; a decided one leaves it to the row focus above.
   const returnFocus = (event: Event) => { event.preventDefault(); if (!decided.current) opener.current?.focus(); };
   const open = (kind: PaymentDialogKind, paymentId: string, element: HTMLElement, choice?: OfferedChoice) => {
-    opener.current = element; decided.current = false; setSaved(null); setDismissedVoid(voidResult); setDialog({ kind, paymentId, choice });
+    opener.current = element; decided.current = false; setSaved(null); setWalletNotice(null); setDismissedVoid(voidResult); setDialog({ kind, paymentId, choice });
   };
+  useEffect(() => {
+    if (picked === null) return;
+    decided.current = true; pendingFocus.current = picked;
+  }, [picked]);
   // The decided row may only exist after the order reloads, so the focus waits for the next render that finds it.
   useEffect(() => {
     if (!pendingFocus.current) return;
@@ -229,13 +240,35 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
     if (!row) return;
     row.focus(); pendingFocus.current = null;
   }, [dialog, voiding, order.payments]);
+  // Every answer of **Es este pago** is said in the card (or the open dialog); the order reloads whenever its state may have changed.
+  const onWalletOutcome = (paymentId: string, outcome: WalletPickOutcome) => {
+    const say = (tone: WalletNotice["tone"], text: string) => setWalletNotice({ tone, text });
+    setSaved(null);
+    switch (outcome.kind) {
+      case "confirmed":
+        setDialog(null); setPicked(paymentId);
+        say("success", t(outcome.order.stockDue?.kind === "waiting" || outcome.order.stockDue?.kind === "partial_waiting" ? "orders.paymentRecordedWaiting" : "orders.walletPickConfirmed"));
+        void revalidator.revalidate();
+        return;
+      case "unavailable": return say("error", t("orders.walletUnavailable"));
+      case "reviewed": say("error", t("orders.paymentAlreadyReviewed")); void revalidator.revalidate(); return;
+      case "refused": say("error", paymentErrorText(t, i18n.language, outcome.code, outcome.balanceDue)); void revalidator.revalidate(); return;
+      case "not_sent": return say("error", t("orders.walletNotSent"));
+      case "no_answer": say("info", t("orders.walletNoAnswer")); setUncertain({ paymentId, order }); void revalidator.revalidate(); return;
+    }
+  };
+  const noticeAlert = walletNotice && <Alert variant={walletNotice.tone === "error" ? "destructive" : walletNotice.tone === "success" ? "success" : "default"}>
+    <AlertDescription role={walletNotice.tone === "error" ? "alert" : "status"}>{walletNotice.text}</AlertDescription></Alert>;
+  const candidatesFor = (payment: Payment) => <WalletCandidates orderId={order.id} paymentId={payment.id} total={order.total} format={format} disabled={rowBlocked(payment.id)}
+    onOutcome={outcome => onWalletOutcome(payment.id, outcome)} />;
   const dialogPayment = dialog ? order.payments.find(payment => payment.id === dialog.paymentId) ?? null : null;
-  const rowBlocked = (paymentId: string) => !idle || (uncertain !== null && uncertain.paymentId === paymentId && uncertain.order === order);
+  function rowBlocked(paymentId: string) { return !idle || (uncertain !== null && uncertain.paymentId === paymentId && uncertain.order === order); }
   return <Card id="order-payments" role="region" aria-labelledby="order-payments-title" tabIndex={-1} className="min-w-0 outline-none">
     <CardHeader><CardTitle id="order-payments-title">{t("orderView.payments.title")}</CardTitle></CardHeader>
     <CardContent className="flex flex-col gap-4">
       {!order.cancelled && <Summary totals={totals} reviewPending={reviewPending} format={format} />}
       {visibleVoid?.error && <Alert variant="destructive"><AlertDescription>{paymentErrorText(t, i18n.language, visibleVoid.error, visibleVoid.balanceDue)}</AlertDescription></Alert>}
+      {!dialog && noticeAlert}
       {((saved && !visibleVoid?.error) || visibleVoid?.success) && <Alert variant="success"><AlertDescription role="status">{t(visibleVoid?.success ? "orders.paymentSaved" : saved ?? "orders.paymentSaved")}</AlertDescription></Alert>}
       {history.length === 0 ? <p className="text-sm text-muted-foreground">{t(hasProducts ? "orderView.payments.empty" : "orderView.payments.needProducts")}</p>
         : <ul className="flex flex-col gap-3">{history.map(payment => {
@@ -247,6 +280,7 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
           const method = payment.method ? methodLabel(t, { method: payment.method, walletProvider: payment.walletProvider ?? undefined }) : null;
           const title = payment.status === "reported" ? t("orders.paymentReported")
             : payment.status === "rejected" ? t("orders.paymentRowRejected", { date: when }) : `${format.amount(payment.amount)} · ${method}`;
+          const reading = walletReading(payment);
           const detail = payment.status === "reported" ? t("orders.reportedByBuyer", { date: when })
             : payment.status === "confirmed" ? t("orders.paymentRowConfirmed", { date: when })
             : payment.status === "voided" ? t("orders.paymentRowVoided", { date: when }) : null;
@@ -256,6 +290,7 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
               <p className="flex flex-wrap items-center gap-2 font-medium">{title}
                 <span className="rounded-full border px-2 py-0.5 text-xs font-medium">{t(`orderView.payments.${payment.status}`)}</span></p>
               {detail && <p className="text-muted-foreground">{detail}</p>}
+              {reading && <ConfirmedByWallet reading={reading} when={walletWhen(reading.occurredAt, i18n.language, new Date(), format, time => t("orders.walletToday", { time }))} />}
               {payment.status === "rejected" && payment.data.reason && <p className="break-words text-muted-foreground">{t("orderView.payments.rejectedReason", { reason: payment.data.reason })}</p>}
               {receipt && <button type="button" aria-label={name("viewReceipt")} onClick={event => open("receipt", payment.id, event.currentTarget)}
                 className="inline-flex min-h-control w-fit items-center text-link underline underline-offset-4 max-md:min-h-touch">{t("orderView.payments.viewReceipt")}</button>}
@@ -269,6 +304,7 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
               {actions.void && <Button type="button" variant="outline" className="min-h-touch md:min-h-control" aria-label={name("void")} disabled={!idle}
                 onClick={event => { opener.current = event.currentTarget; decided.current = false; setDismissedVoid(voidResult); setVoiding(payment); }}>{t("orderView.payments.void")}</Button>}
             </div>
+            {actions.approve && <div className="basis-full">{candidatesFor(payment)}</div>}
           </li>;
         })}</ul>}
       {paidAlready && history.some(payment => rowActions(payment, order).approve) && <p id={paidNoteId} className="text-sm text-muted-foreground">{t("orders.paymentPaidAlready")}</p>}
@@ -284,6 +320,7 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
       onClose={() => setDialog(null)} onSubmitted={paymentId => { submitted.current = { paymentId, order }; }}
       onUncertain={paymentId => setUncertain(submitted.current?.paymentId === paymentId ? submitted.current : null)}
       onDone={(paymentId, result) => { decided.current = true; pendingFocus.current = paymentId; setDialog(null); setSaved(result.recorded && result.order ? paymentRecordedKey(result.order) : "orders.paymentSaved"); }}
-      onCloseAutoFocus={returnFocus} />}
+      onCloseAutoFocus={returnFocus}
+      walletCandidates={dialogPayment ? candidatesFor(dialogPayment) : undefined} walletNotice={noticeAlert || undefined} />}
   </Card>;
 }
