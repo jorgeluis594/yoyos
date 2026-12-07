@@ -11,11 +11,11 @@ import { storefrontLayouts } from "@core/app/storefront/layouts";
 import { contentData, homeData } from "@core/app/storefront/storefront-data";
 import { useCatalogSearch } from "@core/app/storefront/use-catalog-search";
 
-const unavailableTitle = "Catálogo no disponible";
 export const headers = () => catalogHeaders;
-/** A published store renders its fixed theme; «Catálogo no disponible» and the load error (the loader threw) follow the buyer's system preference. */
+/** A published store renders its fixed theme; the error boundary (the loader threw) follows the buyer's system preference. */
 export const handle = { colorScheme: (page: unknown) => (page as { storeName?: string } | undefined)?.storeName ? "fixed" : "system" } satisfies ColorSchemeHandle;
-export const meta = ({ data: page }: MetaArgs<typeof loader>) => catalogMeta(page?.storeName ?? unavailableTitle);
+/** Without data the error boundary writes its own translated title, so only robots is emitted. */
+export const meta = ({ data: page }: MetaArgs<typeof loader>) => page ? catalogMeta(page.storeName) : [{ name: "robots", content: "noindex, nofollow" }];
 
 /** The listing at `/productos`: today's catalog (search, category, page), with the announcement and chat of a content-rendering layout and never the hero. */
 export async function loader({ context, request }: LoaderFunctionArgs) {
