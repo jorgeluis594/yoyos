@@ -1,6 +1,6 @@
 # Automatic confirmation of Yape and Plin payments: technical design
 
-**Status:** design closed, pending implementation (questions decided by the review gate, section 17, pending the founder's confirmation in the final pull request). Based on `docs/drafts/confirmacion-automatica-de-pagos-yape-pl.md` (definition ready to implement). Base: `jorgeluis594/confirmacion-automatica-de-pagos-yape-pl` at `3f18a646`. Todoist 6j7hjcVhG5vh2H6V.
+**Status:** design closed, pending implementation. The questions decided by the review gate (section 17) are pending the founder's confirmation in the final pull request. Based on `docs/drafts/confirmacion-automatica-de-pagos-yape-pl.md` (definition ready to implement). Base: `jorgeluis594/confirmacion-automatica-de-pagos-yape-pl` at `3f18a646`. Todoist 6j7hjcVhG5vh2H6V.
 
 ## 1. Technical goal
 
@@ -170,7 +170,7 @@ Runs inside the caller's transaction:
 1. `findOrderForUpdate` (order row lock). Missing → `ORDER_NOT_FOUND` (seller) or `raced` (automatic).
 2. The payment: confirmed with `walletPayment.id === walletPaymentId` → replay (seller: the stored order; automatic: `raced`, nothing written). Confirmed otherwise, rejected or voided → `PAYMENT_CONFLICT` (automatic: `raced`).
 3. `mode: "automatic"`: the order must still be eligible (not cancelled, no confirmed non-voided payment); otherwise `raced`.
-4. `consumeWalletPayment` (`UPDATE … SET consumedAt, amount = NULL, senderName = NULL, code = NULL WHERE id = $1 AND consumedAt IS NULL AND occurredAt >= $since RETURNING provider, amount, currency, code, occurredAt` with the values read before the update). `null` → `WALLET_PAYMENT_UNAVAILABLE` (automatic: `raced`). In automatic mode the returned amount must equal the order total; otherwise `raced` and the transaction rolls back.
+4. `consumeWalletPayment`: `SELECT provider, amount, currency, code, "occurredAt" FROM "WalletPaymentEvent" WHERE id = $1 AND "consumedAt" IS NULL AND "occurredAt" >= $since FOR UPDATE`, then, when a row was found, `UPDATE … SET "consumedAt" = $consumedAt, amount = NULL, "senderName" = NULL, code = NULL WHERE id = $1`; it returns the values the `SELECT` read (an `UPDATE … RETURNING` would return the cleared `NULL`s). `null` → `WALLET_PAYMENT_UNAVAILABLE` (automatic: `raced`). In automatic mode the returned amount must equal the order total; otherwise `raced` and the transaction rolls back.
 5. `confirmPayment` (domain) with `source: "buyer_report"`, amount and provider of the read payment, `method: "digital_wallet"`, `deductStockIfPartial: false`, the actor and `walletPayment: { id, code, occurredAt }`; then `orderStateMachine.registerPayment` (balance limit → `PAYMENT_EXCEEDS_BALANCE`, cancelled → `ORDER_CANCELLED`). A domain refusal rolls the transaction back, so the read payment is not consumed.
 6. `updatePayment(payment, companyId, "reported")`, completion and `settleUnreviewedChanges` as `registerPayment`, then `publishPaymentConfirmed`; answer `orderWithStockDue`.
 
@@ -502,7 +502,7 @@ Never logged: sender names, amounts, codes, notification texts, package names of
 `wallet-payments/infrastructure/wallet-payment-repository.integration.test.ts`
 - `test("stores the sender name encrypted and reads it back with the key")`
 - `test("never returns read payments of another company")`
-- `test("consumes a read payment once and clears its amount, sender and code")`
+- `test("consumes a read payment once, returns its amount, provider and code, and clears them in the row")`
 - `test("a second consumption of the same read payment returns nothing")`
 - `test("deletes rows older than one hour and keeps newer ones")`
 - `test("skips and reports a row whose sender cannot be decrypted")`
@@ -528,6 +528,8 @@ Never logged: sender names, amounts, codes, notification texts, package names of
 Logs: `test("a full automatic confirmation logs no sender name, amount or code")` (captures the logger in the integration flow).
 
 ### Core web E2E (happy path, owned by T7 because it checks T7's payment row)
+
+The E2E harness runs only the web server (`tests/e2e/server-setup.ts` → `tests/e2e/server.ts` → `startServer`). T7 adds `tests/e2e/matching-worker.ts`, spawned by `server-setup.ts` next to the server and killed in `teardown`: it creates the pg-boss provider as `src/worker.ts` does and subscribes only the two matching handlers (`match-reported-payment`, `match-received-wallet-payment`), with no scheduled jobs and no other handler, so the other journeys keep running without a worker as today. `server-setup.ts` passes `WALLET_PAYMENT_SENDER_KEY` (from the environment, else a fixed test value) to both processes.
 
 - `test("a reported payment is confirmed automatically when the seller's phone sends the matching Yape")` — buyer reports from the checkout, the test posts the read payment with the seller session, the order shows «Pagado» and «Confirmado automáticamente · Cód. 482».
 
@@ -647,7 +649,7 @@ Wave 4 (parallel):  T7 web payments card (after T4) | T8 mobile order payments (
 Final verification (after all)
 ```
 
-Files that more than one task touches, in different waves only: `apps/core/src/features/orders/domain/payment.ts` and `order-repository.ts` (T0, then T4), `apps/core/src/features/orders/composition.ts` and `presentation/api-routes.ts` (T4 only), `apps/mobile/src/i18n.ts` (T6 only), `apps/core/app/locales.ts` (T7 only), `src/composition/create-auth-operations.ts` (T5 only).
+Files that more than one task touches, in different waves only: `apps/core/src/features/orders/domain/payment.ts` and `order-repository.ts` (T0, then T4), `apps/core/src/features/orders/composition.ts` and `presentation/api-routes.ts` (T4 only), `apps/mobile/src/i18n.ts` (T6 only), `apps/core/app/locales.ts` and `tests/e2e/server-setup.ts` (T7 only), `apps/core/scripts/run-tests.sh` (T3 only), `src/composition/create-auth-operations.ts` (T5 only).
 
 ### T0. Core schema, contracts and payment actor
 
@@ -689,7 +691,7 @@ Files that more than one task touches, in different waves only: `apps/core/src/f
 
 ### T3. Core read payments: ingestion and retention
 
-**Scope:** feature `wallet-payments` (domain, `registerWalletPayment`, repository with encryption, consumption and candidate reads exposed in `composition.ts`, `wallet_payment_received` declaration and parser, route `POST /api/wallet-payments` with rate limit, `deleteExpiredWalletPayments`), registration in `app.ts`, `composition/scheduled-jobs.ts` and `worker.ts`, `WALLET_PAYMENT_SENDER_KEY` in env examples and compose.
+**Scope:** feature `wallet-payments` (domain, `registerWalletPayment`, repository with encryption, consumption and candidate reads exposed in `composition.ts`, `wallet_payment_received` declaration and parser, route `POST /api/wallet-payments` with rate limit, `deleteExpiredWalletPayments`), registration in `app.ts`, `composition/scheduled-jobs.ts` and `worker.ts`, `WALLET_PAYMENT_SENDER_KEY` in env examples, compose, `apps/core/scripts/run-tests.sh` (exported for unit, integration and E2E runs) and the core CI job.
 **Out of scope:** matching handlers, orders routes, UI.
 **Acceptance criteria:**
 1. Posting the Yape payment of criterion 1 as the seller answers `201`; reposting it answers `200 duplicate`; the stored `senderName` is not readable as text in the table.
@@ -705,7 +707,7 @@ Files that more than one task touches, in different waves only: `apps/core/src/f
 
 **Scope:** `orders/domain/wallet-match.ts`; `matchWalletPayment`, `confirmWalletPayment`, `confirmWithWalletPayment`, `listWalletCandidates`; `payment_reported` declaration, publication in `reportPayment`'s composition, parser; handlers in `composition/event-handlers.ts`; eligible-report queries in `order-repository.ts`; routes `wallet-candidates` and `wallet-match`; logs.
 **Out of scope:** web and mobile UI, the web E2E (T7).
-**Acceptance criteria:** product criteria 1–5, 7, 9–17 and 30–31 through the API: for example, Order #1001 of S/ 25.00 reported at 10:43 with a Yape of S/ 25.00 read at 10:42 is confirmed by the worker with `confirmedBy.kind = "system"`, `walletPayment.code = "482"`, stock deducted, and the read payment row has no amount; with orders #1003 and #1004 both pending at S/ 25.00 neither is confirmed and both list the candidate; a pick on #1003 confirms it with the seller as actor and #1004 then lists nothing; a report whose only earlier candidate was used by a pick is confirmed automatically when a new read payment of its total arrives and no other report shares it. All assertions are on API answers and stored data.
+**Acceptance criteria:** product criteria 1–7, 9–18 and 30–31 through the API: for example, Order #1001 of S/ 25.00 reported at 10:43 with a Yape of S/ 25.00 read at 10:42 is confirmed by the worker with `confirmedBy.kind = "system"`, `walletPayment.code = "482"`, stock deducted, and the read payment row has no amount; with orders #1003 and #1004 both pending at S/ 25.00 neither is confirmed and both list the candidate; a pick on #1003 confirms it with the seller as actor and #1004 then lists nothing; a report whose only earlier candidate was used by a pick is confirmed automatically when a new read payment of its total arrives and no other report shares it. All assertions are on API answers and stored data.
 **Tests:** the orders unit and integration titles.
 **Depends on:** T3.
 
@@ -734,9 +736,9 @@ Files that more than one task touches, in different waves only: `apps/core/src/f
 
 ### T7. Web payments card: automatic confirmations and candidates
 
-**Scope:** `order-payments-panel.tsx`, `payment-row.ts`, `receipt-dialog.tsx`, new `wallet-candidates.tsx`, the client calls for the two routes, `app/locales.ts` (es, pt-BR), the web E2E (`tests/e2e/`).
+**Scope:** `order-payments-panel.tsx`, `payment-row.ts`, `receipt-dialog.tsx`, new `wallet-candidates.tsx`, the client calls for the two routes, `app/locales.ts` (es, pt-BR), the web E2E (`tests/e2e/`), `tests/e2e/matching-worker.ts` and its start and stop in `tests/e2e/server-setup.ts` (section 14).
 **Out of scope:** mobile.
-**Acceptance criteria:** the web parts of product criteria 1, 4–8 and 15: «Confirmado automáticamente · Cód. 482» with «hoy 10:42»; «Pagos recibidos por S/ 25.00» with **Es este pago** in the card and in «Comprobante de pago»; each outcome text; actions disabled while an answer is unknown; **Aprobar** and **Rechazar** always available; the E2E passes: a buyer report followed by the seller's read payment shows «Pagado» and «Confirmado automáticamente · Cód. 482».
+**Acceptance criteria:** the web parts of product criteria 1, 4–8 and 15: «Confirmado automáticamente · Cód. 482» with «hoy 10:42»; «Pagos recibidos por S/ 25.00» with **Es este pago** in the card and in «Comprobante de pago»; each outcome text; actions disabled while an answer is unknown; **Aprobar** and **Rechazar** always available; the E2E passes with the matching consumer started by the E2E setup: a buyer report followed by the seller's read payment shows «Pagado» and «Confirmado automáticamente · Cód. 482»; the other E2E journeys still pass.
 **Tests:** the web titles and the web E2E title.
 **Depends on:** T4.
 
@@ -785,4 +787,5 @@ Decided unless objected:
 - The phone queue lives in the app sandbox (not encrypted), at most 100 entries and one hour.
 - Native pure logic is tested with JVM tests in a new CI job on a prebuilt test app; parser and allowlist with Jest fixtures.
 - The web E2E belongs to T7, where the payment row exists; T4 asserts API answers and stored data.
+- The E2E harness starts a test-only consumer with just the two matching handlers (`tests/e2e/matching-worker.ts`), not the full worker, so no other journey changes; `WALLET_PAYMENT_SENDER_KEY` is set in `run-tests.sh`, CI and the E2E setup.
 - Battery guidance opens the system battery optimization list; `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` is not requested.
