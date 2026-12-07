@@ -471,3 +471,31 @@ test("findVariantPrices asks for the variants and turns the answer into pricing 
   expect(await api.findVariantPrices([])).toMatchObject({ success: false, error: { code: "INVALID_INPUT" } });
   expect(await createOrderApi(async () => ok({ nope: 1 })).findVariantPrices([id(1)])).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } });
 });
+
+const candidate = { id: id(7), provider: "yape", amount: { amount: 25, currency: "PEN" }, senderName: "Lucía Quispe", code: "482", occurredAt: "2026-12-07T15:42:00.000Z" };
+
+test("reads the wallet candidates of a report and validates the reply", async () => {
+  const calls: string[] = [];
+  const api = createOrderApi(async (path) => { calls.push(path); return ok({ candidates: [candidate] }); });
+  expect(await api.listWalletCandidates(id(1), id(2))).toEqual(ok([candidate]));
+  expect(calls).toEqual([`/api/orders/${id(1)}/payments/${id(2)}/wallet-candidates`]);
+  expect(await api.listWalletCandidates("bad", id(2))).toMatchObject({ success: false, error: { code: "INVALID_INPUT" } });
+  const invalid = createOrderApi(async () => ok({ candidates: [{ ...candidate, extra: true }] }));
+  expect(await invalid.listWalletCandidates(id(1), id(2))).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } });
+});
+
+test("confirms a report with a read payment and keeps the unavailable refusal", async () => {
+  const calls: [string, RequestInit | undefined][] = [];
+  const api = createOrderApi(async (path, init) => { calls.push([path, init]); return ok({ unexpected: true }); });
+  expect(await api.confirmWithWalletPayment(id(1), id(2), id(7))).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } });
+  expect(calls[0][0]).toBe(`/api/orders/${id(1)}/payments/${id(2)}/wallet-match`);
+  expect(JSON.parse(String(calls[0][1]?.body))).toEqual({ walletPaymentId: id(7) });
+  expect(await api.confirmWithWalletPayment(id(1), id(2), "bad")).toMatchObject({ success: false, error: { code: "INVALID_INPUT" } });
+  const refused = (status: number, body: unknown) => createOrderApi(async () => err({ code: "API_ERROR", message: "Refused", http: { status, body } }));
+  expect(await refused(409, { code: "WALLET_PAYMENT_UNAVAILABLE", error: "Used" }).confirmWithWalletPayment(id(1), id(2), id(7)))
+    .toMatchObject({ success: false, error: { code: "WALLET_PAYMENT_UNAVAILABLE" } });
+  expect(await refused(500, { code: "WALLET_PAYMENT_UNAVAILABLE", error: "Used" }).confirmWithWalletPayment(id(1), id(2), id(7)))
+    .toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } });
+  expect(await refused(409, { code: "PAYMENT_CONFLICT", error: "Decided" }).confirmWithWalletPayment(id(1), id(2), id(7)))
+    .toMatchObject({ success: false, error: { code: "PAYMENT_CONFLICT" } });
+});
