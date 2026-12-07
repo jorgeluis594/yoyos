@@ -31,6 +31,8 @@ async function seller(country = "PE") {
   return { companyId, cookie };
 }
 
+/** Prisma queries are lazy: they must be awaited inside the tenant context. */
+const inTenant = <T>(company: string, work: () => PromiseLike<T>): Promise<T> => withTenantIsolation(company, async () => await work());
 const post = (cookie: string | undefined, body: unknown) => fetch(`${base}/api/wallet-payments`, { method: "POST", headers: { ...json, ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) });
 const payment = (overrides: Record<string, unknown> = {}) => ({ id: randomUUID(), provider: "yape", amount: { amount: 25, currency: "PEN" }, senderName: "Lucía Quispe",
   code: "482", occurredAt: new Date().toISOString(), ...overrides });
@@ -52,7 +54,7 @@ test("the same read payment sent twice after a lost answer creates one row", asy
   const second = await post(user.cookie, body);
   expect(second.status).toBe(200);
   expect(await second.json()).toMatchObject({ id: body.id, status: "duplicate" });
-  expect(await withTenantIsolation(user.companyId, () => prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM "WalletPaymentEvent" WHERE "id" = ${body.id}::uuid`)).toEqual([{ n: 1n }]);
+  expect(await inTenant(user.companyId, () => prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM "WalletPaymentEvent" WHERE "id" = ${body.id}::uuid`)).toEqual([{ n: 1n }]);
   expect(publish).toHaveBeenCalledTimes(2);
   expect(publish.mock.calls[0][0]).toBe("wallet_payment_received");
 });
@@ -62,7 +64,7 @@ test("the stored sender name is not readable as text in the table", async () => 
   vi.spyOn(applicationEventBus().provider, "publish").mockResolvedValue(ok(undefined));
   const body = payment();
   expect((await post(user.cookie, body)).status).toBe(201);
-  const stored = await withTenantIsolation(user.companyId, () => prisma.$queryRaw<{ bytes: Buffer }[]>`SELECT "senderName" AS bytes FROM "WalletPaymentEvent" WHERE "id" = ${body.id}::uuid`);
+  const stored = await inTenant(user.companyId, () => prisma.$queryRaw<{ bytes: Buffer }[]>`SELECT "senderName" AS bytes FROM "WalletPaymentEvent" WHERE "id" = ${body.id}::uuid`);
   expect(stored[0].bytes.toString("latin1")).not.toContain("Quispe");
   expect(stored[0].bytes.toString("utf8")).not.toContain("Quispe");
 });
@@ -74,7 +76,7 @@ test("a payment read at 9:20 and posted at 10:43 answers 200 expired and stores 
   const response = await post(user.cookie, body);
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ id: body.id, status: "expired" });
-  expect(await withTenantIsolation(user.companyId, () => prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM "WalletPaymentEvent"`)).toEqual([{ n: 0n }]);
+  expect(await inTenant(user.companyId, () => prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM "WalletPaymentEvent"`)).toEqual([{ n: 0n }]);
   expect(publish).not.toHaveBeenCalled();
 });
 

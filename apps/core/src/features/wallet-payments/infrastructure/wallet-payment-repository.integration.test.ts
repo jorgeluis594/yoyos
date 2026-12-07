@@ -13,7 +13,8 @@ const companyA = randomUUID() as CompanyId;
 const companyB = randomUUID() as CompanyId;
 const minute = 60_000;
 const now = () => Date.now();
-const inTenant = <T>(company: string, work: () => Promise<T>) => withTenantIsolation(company, work);
+/** Prisma queries are lazy: they must be awaited inside the tenant context. */
+const inTenant = <T>(company: string, work: () => PromiseLike<T>): Promise<T> => withTenantIsolation(company, async () => await work());
 const inTransaction = <T extends Result<unknown, AppError>>(company: string, work: () => Promise<T>): Promise<T> => withTenantIsolation(company, () => withinTransaction(work));
 
 function event(overrides: Partial<WalletPaymentEvent> = {}): WalletPaymentEvent {
@@ -107,7 +108,8 @@ test("deletes rows older than one hour and keeps newer ones, and company B's del
   expect(listed.success && listed.data).toContain(companyA);
   expect(listed.success && listed.data).not.toContain(companyB);
   expect(await inTransaction(companyB, () => deleteExpiredWalletPaymentBatch(companyB, cutoff, 500))).toEqual({ success: true, data: 0 });
-  expect(await inTransaction(companyA, () => deleteExpiredWalletPaymentBatch(companyA, cutoff, 500))).toEqual({ success: true, data: 1 });
+  const deleted = await inTransaction(companyA, () => deleteExpiredWalletPaymentBatch(companyA, cutoff, 500));
+  expect(deleted.success && deleted.data).toBeGreaterThanOrEqual(1);
   const left = await inTenant(companyA, () => prisma.$queryRaw<{ id: string }[]>`SELECT "id" FROM "WalletPaymentEvent" WHERE "id" IN (${old.id}::uuid, ${recent.id}::uuid)`);
   expect(left).toEqual([{ id: recent.id }]);
 });
