@@ -1,0 +1,150 @@
+<style>
+  [data-store-theme="id-1"]{--background:#FDBF9E;--foreground:#2A1A12;--card-foreground:#2A1A12;--popover-foreground:#2A1A12;--secondary-foreground:#2A1A12;--heading:#2A1A12;--card:#FFF4EA;--popover:#FFF4EA;--muted:#FFE6D2;--secondary:#FFE6D2;--muted-foreground:#6B4C3B;--label:#2A1A12;--placeholder:#6E4F3E;--input-surface:#FFF4EA;--input:#2A1A12;--control:#2A1A12;--selected:#2A1A12;--selected-surface:#FFE0D9;--border:#2A1A12;--primary:#FF5A4E;--primary-foreground:#2A1A12;--primary-hover:#FD786B;--primary-pressed:#FD9083;--accent:#FFE0D9;--accent-foreground:#2A1A12;--accent-strong:#C73A30;--link:#B82A24;--ring:#2A1A12;--free:#075E30;--price:#2A1A12;--thumbnail-surface:#FBE6D6;--destructive:#B33332;--destructive-foreground:#FFFFFF;--destructive-hover:#9C2928;--destructive-pressed:#842221;--success:#246447;--success-surface:#E8F1EB;--warning:#805600;--warning-surface:#FAF0D5;--error:#B33332;--error-surface:#FBECE9;--info:#315F82;--info-surface:#EAF0F6;--store-text-body:15px;--store-text-small:13px;--store-text-section-title:26px;--store-text-order-title:34.5px;--store-text-store:22px;--store-text-product-name:16px;--store-text-price:16px;--store-text-label:15px;--store-text-option:15px;--store-text-total-label:24px;--store-text-total:26px;--store-text-button:20px;--store-weight-body:600;--store-weight-heading:700;--store-weight-product-name:800;--store-weight-price:800;--store-weight-strong:800;--store-weight-label:800;--store-weight-total:900;--store-weight-button:700;--store-tracking-heading:0;--store-tracking-label:0;--store-tracking-button:0;--store-case-label:none;--store-case-button:none;--store-radius-card:20px;--store-radius-input:14px;--store-radius-option:18px;--store-radius-button:999px;--store-radius-chip:999px;--store-radius-group:0;--store-card-border:2px solid var(--border);--store-card-border-top:2px solid var(--border);--store-header-border:none;--store-row-separator:none;--store-option-border:2px solid var(--control);--store-option-separator:2px solid var(--control);--store-option-separator-last:2px solid var(--control);--store-selected-outline:none;--store-input-border:2px solid var(--input);--store-input-shadow:none;--store-group-border:none;--store-field-separator:none;--store-total-separator:2px dashed var(--border);--store-button-border:2px solid var(--border);--store-card-shadow:4px 4px 0 var(--border);--store-selected-shadow:3px 3px 0 var(--border);--store-selected-border:var(--selected);--store-payment-border:2px solid var(--control);--store-payment-selected-outline:none;--store-payment-selected-shadow:3px 3px 0 var(--border);--store-button-shadow:4px 4px 0 var(--border);--store-option-surface:var(--card);--store-group-surface:transparent;--store-page-padding-x:16px;--store-header-padding-x:0;--store-header-padding-y:20px 18px;--store-header-margin-bottom:4px;--store-section-gap:18px;--store-card-padding:18px;--store-title-gap:14px;--store-row-gap:14px;--store-row-separator-padding:0;--store-field-gap:14px;--store-label-gap:6px;--store-field-padding:0;--store-option-gap:10px;--store-option-padding:12px 14px;--store-input-height:48px;--store-input-padding-x:14px;--store-button-height:58px;--store-button-gap:18px;--store-header-justify:flex-start;--store-text-catalog-store:30px;--store-text-catalog-name:17px;--store-text-catalog-price:18px;--store-weight-store:700;--store-style-display:normal;--store-catalog-detail-font:var(--store-font-body);--store-radius-catalog-card:22px;--store-catalog-card-inset:14px;--store-radius-search:999px;--store-search-border:2.5px solid var(--border);--store-search-shadow:none;--store-font-body:"Nunito Variable", "Nunito", "Arial Rounded MT Bold", system-ui, sans-serif;--store-font-heading:"Fredoka Variable", "Fredoka", "Nunito Variable", system-ui, sans-serif;--store-font-product-name:"Nunito Variable", "Nunito", "Arial Rounded MT Bold", system-ui, sans-serif;--store-font-button:"Fredoka Variable", "Fredoka", "Nunito Variable", system-ui, sans-serif;--store-logo-direction:row;--store-logo-text-align:left;--store-logo-height:48px;--store-logo-max-width:min(20rem, 100vw - 9rem);--store-logo-radius:999px;--store-logo-border:2px solid var(--border);--store-logo-shadow:3px 3px 0 var(--border);--store-logo-padding:0.25rem 1rem;--store-thumb-width:76px;--store-thumb-ratio:1 / 1;--store-thumb-radius:20px;--store-thumb-border:2px solid var(--border);--store-thumb-filter:saturate(1.15);--store-focus-box:2px;--store-focus-underline:0px;color-scheme:light;color:var(--foreground);background-color:var(--background);font-family:var(--store-font-body);font-size:var(--store-text-body);font-weight:var(--store-weight-body);line-height:1.4;}html:has([data-store-theme="id-1"]){background:#FDBF9E;}
+</style>
+<div data-store-theme="id-1" data-store-theme-id="antojo" class="min-h-screen" data-store-surface="catalog">
+  <div class="min-h-screen text-foreground">
+    <header data-store-part="header">
+      <div class="mx-auto w-full max-w-5xl px-4 sm:px-8 grid min-h-16 grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2 pt-4 pb-1">
+        <div class="col-start-2 flex min-w-0 justify-center">
+          <a data-store-part="header-brand" data-slot="brand-link" class="flex min-w-0 items-center gap-3" href="/" data-discover="true">
+            <p style="font-family: var(--store-font-heading, inherit); font-weight: var(--store-weight-store, 600);" class="min-w-0 break-words">
+              Moda Lucía
+            </p>
+          </a>
+        </div>
+        <div class="col-start-3 flex justify-end">
+          <div data-store-part="cart-sheet">
+          </div>
+          <button data-slot="button" data-variant="ghost" data-size="icon" class="group/button inline-flex shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 [&amp;_svg:not([class*='size-'])]:size-4 hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50 relative size-11" data-store-part="cart-button" aria-label="Carrito, 0 unidades" type="button" aria-haspopup="dialog" aria-expanded="false" data-state="closed">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-shopping-cart size-7" aria-hidden="true">
+              <path d="m2.05 2.05 1.099-.028a1 1 0 0 1 1.008.815l2.69 14.347A1 1 0 0 0 7.83 18H18">
+              </path>
+              <path d="M4.563 5h16.435a1 1 0 0 1 .981 1.204l-1.026 6.226A2 2 0 0 1 18.962 14H6.25">
+              </path>
+              <circle cx="18" cy="20" r="2">
+              </circle>
+              <circle cx="8" cy="20" r="2">
+              </circle>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main class="mx-auto w-full max-w-5xl px-4 sm:px-8 flex flex-col gap-5 pt-3 pb-24">
+      <form role="search">
+        <div class="relative">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-search pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2" data-store-part="catalog-search-icon" aria-hidden="true">
+            <path d="m21 21-4.34-4.34">
+            </path>
+            <circle cx="11" cy="11" r="8">
+            </circle>
+          </svg>
+          <input data-slot="input" class="min-h-control w-full rounded-[var(--radius-control)] border border-input bg-background px-3 text-base outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground aria-invalid:border-destructive h-12 pr-4 pl-12" data-store-part="catalog-search" maxlength="80" placeholder="Buscar productos" aria-label="Buscar productos" autocomplete="off" type="search" value="" name="q" />
+        </div>
+      </form>
+      <nav data-store-part="catalog-categories" aria-label="Categorías" class="min-w-0">
+        <ul class="relative flex flex-nowrap items-center gap-2 overflow-x-auto py-1 [scrollbar-width:none] [&amp;::-webkit-scrollbar]:hidden">
+          <li>
+            <a data-store-part="catalog-chip" aria-current="true" aria-label="Todos, 6 productos" class="inline-flex h-8 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-[6px] border border-input px-3 text-sm font-medium outline-offset-2 not-aria-[current=true]:hover:bg-accent/60 aria-[current=true]:border-transparent aria-[current=true]:bg-[var(--accent-strong,var(--primary))] aria-[current=true]:text-[var(--input-surface,var(--primary-foreground))]" href="/" data-discover="true">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check size-3.5" aria-hidden="true">
+                <path d="M20 6 9 17l-5-5">
+                </path>
+              </svg>
+              Todos
+              <span class="text-xs font-normal tabular-nums">
+                6
+              </span>
+            </a>
+          </li>
+          <li>
+            <a data-store-part="catalog-chip" aria-current="false" aria-label="Polos &quot;básicos&quot; ñandú, 4 productos" title="Polos &quot;básicos&quot; ñandú" class="inline-flex h-8 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-[6px] border border-input px-3 text-sm font-medium outline-offset-2 not-aria-[current=true]:hover:bg-accent/60 aria-[current=true]:border-transparent aria-[current=true]:bg-[var(--accent-strong,var(--primary))] aria-[current=true]:text-[var(--input-surface,var(--primary-foreground))]" href="/?categoria=00000000-0000-4000-8000-000000000201" data-discover="true">
+              Polos "básicos" ñan…
+              <span class="text-xs font-normal tabular-nums text-muted-foreground">
+                4
+              </span>
+            </a>
+          </li>
+          <li>
+            <a data-store-part="catalog-chip" aria-current="false" aria-label="Casacas, 2 productos" class="inline-flex h-8 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-[6px] border border-input px-3 text-sm font-medium outline-offset-2 not-aria-[current=true]:hover:bg-accent/60 aria-[current=true]:border-transparent aria-[current=true]:bg-[var(--accent-strong,var(--primary))] aria-[current=true]:text-[var(--input-surface,var(--primary-foreground))]" href="/?categoria=00000000-0000-4000-8000-000000000202" data-discover="true">
+              Casacas
+              <span class="text-xs font-normal tabular-nums text-muted-foreground">
+                2
+              </span>
+            </a>
+          </li>
+        </ul>
+        <div data-store-part="catalog-categories-panel">
+        </div>
+      </nav>
+      <ul class="grid grid-cols-2 gap-x-3 gap-y-4 lg:grid-cols-4 lg:gap-x-5 lg:gap-y-5">
+        <li>
+          <a data-store-part="catalog-card" class="group flex h-full flex-col gap-1.5 rounded-[var(--radius-card)] outline-offset-4" href="/productos/00000000-0000-4000-8000-000000000101" data-discover="true">
+            <div class="relative">
+              <div data-store-part="catalog-card-photo" class="aspect-square w-full overflow-hidden rounded-[var(--radius-card)] bg-muted flex items-center justify-center text-4xl font-semibold text-muted-foreground" aria-hidden="true">
+                P
+              </div>
+            </div>
+            <span data-store-part="product-name" class="mt-1.5 line-clamp-2 text-sm group-hover:underline">
+              Polo "clásico" ñandú
+            </span>
+            <span data-store-part="price" class="font-semibold">
+              Desde S/&nbsp;45.00
+            </span>
+          </a>
+        </li>
+        <li>
+          <a data-store-part="catalog-card" class="group flex h-full flex-col gap-1.5 rounded-[var(--radius-card)] outline-offset-4" href="/productos/00000000-0000-4000-8000-000000000102" data-discover="true">
+            <div class="relative">
+              <div data-store-part="catalog-card-photo" class="aspect-square w-full overflow-hidden rounded-[var(--radius-card)] bg-muted flex items-center justify-center text-4xl font-semibold text-muted-foreground" aria-hidden="true">
+                C
+              </div>
+              <span data-store-part="catalog-sold-out" class="absolute top-2 left-2 rounded-full bg-background/90 px-2 py-0.5 text-xs font-medium">
+                Agotado
+              </span>
+            </div>
+            <span data-store-part="product-name" class="mt-1.5 line-clamp-2 text-sm group-hover:underline">
+              Casaca negra
+            </span>
+            <span data-store-part="price" class="font-semibold">
+              S/&nbsp;120.00
+            </span>
+          </a>
+        </li>
+        <li>
+          <a data-store-part="catalog-card" class="group flex h-full flex-col gap-1.5 rounded-[var(--radius-card)] outline-offset-4" href="/productos/00000000-0000-4000-8000-000000000103" data-discover="true">
+            <div class="relative">
+              <div data-store-part="catalog-card-photo" class="aspect-square w-full overflow-hidden rounded-[var(--radius-card)] bg-muted flex items-center justify-center text-4xl font-semibold text-muted-foreground" aria-hidden="true">
+                G
+              </div>
+            </div>
+            <span data-store-part="product-name" class="mt-1.5 line-clamp-2 text-sm group-hover:underline">
+              Gorra bordada
+            </span>
+            <span data-store-part="price" class="font-semibold">
+              S/&nbsp;30.00
+            </span>
+          </a>
+        </li>
+      </ul>
+      <nav aria-label="Páginas del catálogo" aria-busy="false" class="grid grid-cols-[1fr_auto_1fr] items-center gap-3 pt-2">
+        <button data-slot="button" data-variant="outline" data-size="default" class="group/button inline-flex shrink-0 items-center justify-center rounded-[var(--radius-control)] border bg-clip-padding text-sm font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 [&amp;_svg:not([class*='size-'])]:size-4 border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50 gap-1.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 h-11 px-4 justify-self-start" data-store-part="catalog-more" disabled="">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-left" aria-hidden="true">
+            <path d="m15 18-6-6 6-6">
+            </path>
+          </svg>
+          Anterior
+        </button>
+        <span data-store-part="catalog-page" aria-current="page" class="text-sm tabular-nums">
+          Página 1
+        </span>
+        <a data-slot="button" data-variant="outline" data-size="default" class="group/button inline-flex shrink-0 items-center justify-center rounded-[var(--radius-control)] border bg-clip-padding text-sm font-medium whitespace-nowrap transition-colors outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 [&amp;_svg:not([class*='size-'])]:size-4 border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50 gap-1.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2 h-11 px-4 justify-self-end" data-store-part="catalog-more" href="/?page=2" data-discover="true">
+          Siguiente
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right" aria-hidden="true">
+            <path d="m9 18 6-6-6-6">
+            </path>
+          </svg>
+        </a>
+      </nav>
+    </main>
+  </div>
+</div>
