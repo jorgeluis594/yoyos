@@ -5,7 +5,7 @@ import { currencies } from "@shared/money";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma, withinReadSnapshot } from "@core/src/shared/infrastructure/persistance";
 import { loadAttributesOfProducts, savedVariantOrder, type VariantAttributes } from "@core/src/features/products/infrastructure/variant-combinations";
-import type { CatalogProductRepository } from "@core/src/features/products/application/catalog-products";
+import type { CatalogProductRepository, StoredCategoryCard } from "@core/src/features/products/application/catalog-products";
 import type { StoredCatalogCard, StoredCatalogProduct } from "@core/src/features/products/domain/catalog-product";
 import { categoryLimits, type CategoryId } from "@core/src/features/products/domain/category";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
@@ -27,8 +27,12 @@ const cardSchema = z.object({
   imageId: z.string().transform((value) => value as ImageId).nullable(), currency: z.enum(currencies),
   minPrice: z.number().nonnegative(), maxPrice: z.number().nonnegative(), soldOut: z.boolean(),
 });
+const sectionCardSchema = cardSchema.extend({ categoryId: z.uuid().transform((value) => value as CategoryId) });
 type CardRow = Readonly<{ id: string; name: string; imageId: string | null; currency: string; minPrice: Prisma.Decimal; maxPrice: Prisma.Decimal; soldOut: boolean }>;
 
+/** The one definition of «offered» for the raw statements (`list`, `listCategories`, `listNewestPerCategory`); `p` is the Product alias. */
+const offeredSql = (currency: string) => Prisma.sql`p.status = 'active' AND NOT p.hidden AND p.currency = ${currency}
+  AND EXISTS (SELECT 1 FROM "ProductVariant" v WHERE v."companyId" = p."companyId" AND v."productId" = p.id AND v.status = 'active')`;
 const offered = { status: "active", hidden: false, variants: { some: { status: "active" } } } as const;
 const include = {
   variants: { where: { status: "active" }, include: { stock: true }, orderBy: { id: "asc" } },
@@ -63,8 +67,7 @@ export const catalogProductRepository: CatalogProductRepository = {
       rows = await prisma.$queryRaw<CardRow[]>(Prisma.sql`SELECT p.id, p.name, pp."imageId", p.currency,
           a."minPrice", a."maxPrice", COALESCE(a."inStock", false) = false AS "soldOut"
         FROM (SELECT p.id, p.name, p.currency, p."companyId", p."createdAt" FROM "Product" p
-          WHERE p."companyId" = ${companyId}::uuid AND p.status = 'active' AND NOT p.hidden AND p.currency = ${currency}
-            AND EXISTS (SELECT 1 FROM "ProductVariant" v WHERE v."companyId" = p."companyId" AND v."productId" = p.id AND v.status = 'active')
+          WHERE p."companyId" = ${companyId}::uuid AND ${offeredSql(currency)}
             ${categoryId === null ? Prisma.empty : Prisma.sql`AND EXISTS (SELECT 1 FROM "ProductCategoryAssignment" a
               WHERE a."companyId" = p."companyId" AND a."productId" = p.id AND a."categoryId" = ${categoryId}::uuid)`}
             ${pattern === null ? Prisma.empty : Prisma.sql`AND unaccent(lower(p.name)) LIKE unaccent(lower(${pattern}))`}
@@ -82,6 +85,33 @@ export const catalogProductRepository: CatalogProductRepository = {
     if (cards.length !== parsed.length) return invalid("list_catalog_products");
     return ok({ rows: cards, hasMore: rows.length > limit });
   },
+  async listNewestPerCategory({ currency, categoryIds, perCategory }) {
+    const companyId = getCompanyId();
+    let rows: (CardRow & { categoryId: string })[];
+    try {
+      // The inner LATERAL walks one category's assignments and keeps its newest `perCategory`; the card aggregates then run for at most
+      // categories x perCategory products. `ord` keeps the requested order of the categories.
+      rows = await prisma.$queryRaw<typeof rows>(Prisma.sql`SELECT s."categoryId", p.id, p.name, pp."imageId", p.currency,
+          a."minPrice", a."maxPrice", COALESCE(a."inStock", false) = false AS "soldOut"
+        FROM unnest(${[...categoryIds]}::uuid[]) WITH ORDINALITY AS s("categoryId", ord)
+        CROSS JOIN LATERAL (
+          SELECT p.id, p.name, p.currency, p."companyId", p."createdAt"
+          FROM "ProductCategoryAssignment" ca
+          JOIN "Product" p ON p."companyId" = ca."companyId" AND p.id = ca."productId"
+          WHERE ca."companyId" = ${companyId}::uuid AND ca."categoryId" = s."categoryId" AND ${offeredSql(currency)}
+          ORDER BY p."createdAt" DESC, p.id ASC LIMIT ${perCategory}) p
+        LEFT JOIN "ProductPhoto" pp ON pp."companyId" = p."companyId" AND pp."productId" = p.id AND pp.position = 0
+        CROSS JOIN LATERAL (SELECT min(v."salePrice") AS "minPrice", max(v."salePrice") AS "maxPrice", bool_or(st.quantity > 0) AS "inStock"
+          FROM "ProductVariant" v LEFT JOIN "ProductStock" st ON st."companyId" = v."companyId" AND st."variantId" = v.id
+          WHERE v."companyId" = p."companyId" AND v."productId" = p.id AND v.status = 'active') a
+        ORDER BY s.ord, p."createdAt" DESC, p.id ASC`);
+    } catch (cause) {
+      return unavailable("list_catalog_sections", cause);
+    }
+    const parsed = rows.map((row) => sectionCardSchema.safeParse({ ...row, minPrice: new Prisma.Decimal(row.minPrice).toNumber(), maxPrice: new Prisma.Decimal(row.maxPrice).toNumber() }));
+    const cards: StoredCategoryCard[] = parsed.flatMap((result) => result.success ? [result.data] : []);
+    return cards.length === parsed.length ? ok(cards) : invalid("list_catalog_sections");
+  },
   async listCategories({ currency, requestedId }) {
     const companyId = getCompanyId();
     let rows: { id: string | null; name: string | null; count: number }[];
@@ -90,8 +120,7 @@ export const catalogProductRepository: CatalogProductRepository = {
       // The uncorrelated EXISTS is an InitPlan, so a store without categories never scans its products for the total.
       rows = await prisma.$queryRaw<typeof rows>(Prisma.sql`WITH offered AS (
           SELECT p.id FROM "Product" p
-          WHERE p."companyId" = ${companyId}::uuid AND p.status = 'active' AND NOT p.hidden AND p.currency = ${currency}
-            AND EXISTS (SELECT 1 FROM "ProductVariant" v WHERE v."companyId" = p."companyId" AND v."productId" = p.id AND v.status = 'active'))
+          WHERE p."companyId" = ${companyId}::uuid AND ${offeredSql(currency)})
         SELECT NULL::uuid AS id, NULL::text AS name, count(*)::int AS count FROM offered
         WHERE EXISTS (SELECT 1 FROM "ProductCategory" WHERE "companyId" = ${companyId}::uuid)
         UNION ALL

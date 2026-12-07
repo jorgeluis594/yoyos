@@ -16,7 +16,7 @@ const dependencies = (urls: Record<string, string>, photoIds: readonly ImageId[]
     resolve: async (ids) => ok({ images: ids.flatMap((id) => urls[id] ? [{ id, url: urls[id] }] : []), failures: ids.filter((id) => !urls[id]).map((imageId) => ({ imageId, code: "IMAGE_STORAGE_UNAVAILABLE", message: "down" })) }),
     report,
   };
-  return { deps: { repository: { list: async () => ok({ rows: [], hasMore: false }), listCategories: async () => ok({ total: 0, categories: [], requested: null }), find: async () => ok(stored(photoIds)) }, images }, report };
+  return { deps: { repository: { list: async () => ok({ rows: [], hasMore: false }), listCategories: async () => ok({ total: 0, categories: [], requested: null }), listNewestPerCategory: async () => ok([]), find: async () => ok(stored(photoIds)) }, images }, report };
 };
 
 test("the catalog product keeps photo order and drops a photo whose URL cannot be resolved", async () => {

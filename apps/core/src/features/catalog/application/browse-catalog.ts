@@ -2,17 +2,18 @@ import { err, ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import type { Currency } from "@shared/money";
 import type { Result } from "@shared/result";
+import { completeHomeSections, homeSectionLimits, planHomeSections, type HomeSection } from "@core/src/features/catalog/domain/home-sections";
 import { catalogPageSize, maxCatalogPages, type CatalogSearch } from "@core/src/features/catalog/domain/catalog";
-import type { CatalogCategories, CatalogCategoriesInput, CatalogCategory, CatalogCriteria, CatalogPage } from "@core/src/features/products/application/catalog-products";
+import type { CatalogCategories, CatalogCategoriesInput, CatalogCategory, CatalogCriteria, CatalogPage, NewestPerCategoryCriteria } from "@core/src/features/products/application/catalog-products";
 import type { ProductReadError } from "@core/src/features/products/application/repository";
-import type { CatalogProduct } from "@core/src/features/products/domain/catalog-product";
+import type { CatalogCard, CatalogProduct } from "@core/src/features/products/domain/catalog-product";
 import type { CategoryId } from "@core/src/features/products/domain/category";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
 export type CatalogAccess = Readonly<{ companyId: CompanyId }>;
 export type CatalogStore = Readonly<{ name: string; currency: Currency }>;
 /** `page` is the one page shown, counted from 1, so a reload or a return from a product shows the same products. */
-export type BrowseCatalogInput = Readonly<{ search: CatalogSearch | null; page: number; categoryId: CategoryId | null }>;
+export type BrowseCatalogInput = Readonly<{ search: CatalogSearch | null; page: number; categoryId: CategoryId | null; all?: boolean }>;
 export type BrowseCatalogError =
   | Readonly<{ code: "CATALOG_UNAVAILABLE"; message: string }>
   | Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>
@@ -24,6 +25,9 @@ type StoreDependencies = Readonly<{
 export type BrowseCatalogDependencies = StoreDependencies & Readonly<{
   listCatalogProducts: (criteria: CatalogCriteria) => Promise<Result<CatalogPage, BrowseCatalogError>>;
   listCatalogCategories: (input: CatalogCategoriesInput) => Promise<Result<CatalogCategories, BrowseCatalogError>>;
+  listNewestPerCategory: (criteria: NewestPerCategoryCriteria) => Promise<Result<ReadonlyMap<CategoryId, readonly CatalogCard[]>, BrowseCatalogError>>;
+  /** Resolves when the caller knows whether this page shows sections; `() => Promise.resolve(false)` for every other caller. */
+  wantsHomeSections: () => Promise<boolean>;
 }>;
 export type GetCatalogProductDependencies = StoreDependencies & Readonly<{
   findCatalogProduct: (id: ProductId, currency: Currency) => Promise<Result<CatalogProduct | null, BrowseCatalogError>>;
@@ -40,7 +44,9 @@ async function publishedStore(companyId: CompanyId, deps: StoreDependencies): Pr
 /** `unknown_category` means the requested id has no category in this store; the page is not listed. */
 export type BrowseCatalogResult =
   | Readonly<{ kind: "unknown_category" }>
-  | (CatalogPage & Readonly<{ kind: "page"; storeName: string; categories: readonly CatalogCategory[]; total: number; active: CatalogCategory | null }>);
+  | (CatalogPage & Readonly<{ kind: "page"; storeName: string; categories: readonly CatalogCategory[]; total: number; active: CatalogCategory | null;
+    /** Newest products per category for the bare first page of a store whose layout shows them; null everywhere else. */
+    sections: readonly HomeSection[] | null }>);
 
 export async function browseCatalog(input: BrowseCatalogInput, access: CatalogAccess, deps: BrowseCatalogDependencies):
   Promise<Result<BrowseCatalogResult, BrowseCatalogError>> {
@@ -49,12 +55,20 @@ export async function browseCatalog(input: BrowseCatalogInput, access: CatalogAc
   const counted = await deps.listCatalogCategories({ currency: store.data.currency, requestedId: input.categoryId });
   if (!counted.success) return counted;
   if (input.categoryId !== null && !counted.data.requested) return ok({ kind: "unknown_category" });
-  const page = await deps.listCatalogProducts({ currency: store.data.currency, search: input.search, categoryId: input.categoryId,
+  const pageRead = () => deps.listCatalogProducts({ currency: store.data.currency, search: input.search, categoryId: input.categoryId,
     offset: (input.page - 1) * catalogPageSize, limit: catalogPageSize });
+  const bare = input.search === null && input.categoryId === null && input.all !== true && input.page === 1;
+  const plan = bare ? planHomeSections(counted.data.categories) : null;
+  const wanted = plan !== null && await deps.wantsHomeSections();
+  const [page, newest] = plan !== null && wanted
+    ? await Promise.all([pageRead(), deps.listNewestPerCategory({ currency: store.data.currency, categoryIds: plan.map(({ id }) => id), perCategory: homeSectionLimits.perCategory })])
+    : [await pageRead(), null];
   if (!page.success) return page;
+  // A failed sections read was already logged by the repository: the page still shows its grid.
+  const sections = plan !== null && newest?.success ? completeHomeSections(plan, newest.data) : null;
   // The page cap stops «Siguiente» from linking past what the query accepts.
   return ok({ kind: "page", ...page.data, hasMore: page.data.hasMore && input.page < maxCatalogPages, storeName: store.data.name,
-    categories: counted.data.categories, total: counted.data.total, active: counted.data.requested });
+    categories: counted.data.categories, total: counted.data.total, active: counted.data.requested, sections });
 }
 
 /** The product page keeps the store it already read when the product is gone, so it can still be shown in the store's theme. */

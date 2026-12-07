@@ -13,9 +13,13 @@ export type CatalogCategory = Readonly<{ id: CategoryId; name: string; count: nu
 export type CatalogCategoriesInput = Readonly<{ currency: Currency; requestedId: CategoryId | null }>;
 /** `categories` holds only those with offered products; `requested` is filled when that id exists, whatever its count. */
 export type CatalogCategories = Readonly<{ total: number; categories: readonly CatalogCategory[]; requested: CatalogCategory | null }>;
+/** The `perCategory` newest offered products of each requested category, as rows keyed by category in the requested order. */
+export type NewestPerCategoryCriteria = Readonly<{ currency: Currency; categoryIds: readonly CategoryId[]; perCategory: number }>;
+export type StoredCategoryCard = StoredCatalogCard & Readonly<{ categoryId: CategoryId }>;
 export type CatalogPage = Readonly<{ items: readonly CatalogCard[]; hasMore: boolean }>;
 export type CatalogProductRepository = Readonly<{
   list(criteria: CatalogCriteria): Promise<Result<Readonly<{ rows: readonly StoredCatalogCard[]; hasMore: boolean }>, ProductReadError>>;
+  listNewestPerCategory(criteria: NewestPerCategoryCriteria): Promise<Result<readonly StoredCategoryCard[], ProductReadError>>;
   listCategories(input: CatalogCategoriesInput): Promise<Result<CatalogCategories, ProductReadError>>;
   find(id: ProductId, currency: Currency): Promise<Result<StoredCatalogProduct | null, ProductReadError>>;
 }>;
@@ -35,6 +39,22 @@ export async function listCatalogProducts(criteria: CatalogCriteria, deps: Catal
   if (!listed.success) return listed;
   const urls = await resolveImages(listed.data.rows.flatMap((row) => row.imageId ?? []), deps.images);
   return ok({ items: listed.data.rows.map((row) => toCatalogCard(row, row.imageId ? urls.get(row.imageId) ?? null : null)), hasMore: listed.data.hasMore });
+}
+
+/** One query for all the categories; images resolve in one lookup like the page's. A product in two categories appears in both. */
+export async function listNewestPerCategory(criteria: NewestPerCategoryCriteria, deps: CatalogProductDependencies):
+  Promise<Result<ReadonlyMap<CategoryId, readonly CatalogCard[]>, ProductReadError>> {
+  if (criteria.categoryIds.length === 0) return ok(new Map());
+  const listed = await deps.repository.listNewestPerCategory(criteria);
+  if (!listed.success) return listed;
+  const urls = await resolveImages(listed.data.flatMap((row) => row.imageId ?? []), deps.images);
+  const byCategory = new Map<CategoryId, CatalogCard[]>();
+  for (const row of listed.data) {
+    const cards = byCategory.get(row.categoryId) ?? [];
+    cards.push(toCatalogCard(row, row.imageId ? urls.get(row.imageId) ?? null : null));
+    byCategory.set(row.categoryId, cards);
+  }
+  return ok(byCategory);
 }
 
 export function listCatalogCategories(input: CatalogCategoriesInput, deps: CatalogProductDependencies): Promise<Result<CatalogCategories, ProductReadError>> {
