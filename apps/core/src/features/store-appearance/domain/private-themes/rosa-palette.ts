@@ -35,7 +35,7 @@ export const rosaColors: Readonly<Record<StoreColorToken, HexColor>> = {
   "primary-pressed": hex("#F5A3D3"),
   accent: hex("#FCEBF4"),
   "accent-foreground": hex("#3A3A49"),
-  "accent-strong": hex("#CA589C"),
+  "accent-strong": hex("#A9397E"),
   link: hex("#A9397E"),
   ring: hex("#CA589C"),
   free: hex("#196243"),

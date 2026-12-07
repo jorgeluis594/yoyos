@@ -34,6 +34,8 @@ function textPairs(theme: AnyTheme): Pair[] {
     for (const surface of cardAndPage(theme)) pairs.push({ label: `${token} on ${surface}`, foreground: colors[token], surface });
   for (const token of ["foreground", "placeholder"] as const) pairs.push({ label: `${token} on input-surface`, foreground: colors[token], surface: colors["input-surface"] });
   pairs.push({ label: "link on card", foreground: colors.link, surface: colors.card });
+  // The current category chip, the current row of the categories panel and a checked checkbox paint input-surface text on accent-strong.
+  pairs.push({ label: "input-surface on accent-strong", foreground: colors["input-surface"], surface: colors["accent-strong"] });
   // A checked option or payment method paints its text on the selected surface; the select highlight paints on accent.
   for (const token of ["muted-foreground", "free"] as const) pairs.push({ label: `${token} on selected-surface`, foreground: colors[token], surface: colors["selected-surface"] });
   pairs.push({ label: "foreground on accent", foreground: colors.foreground, surface: colors.accent });
@@ -86,7 +88,7 @@ describe("store themes", () => {
     expect(publicThemes.map((theme) => theme.mode)).toEqual(["light", "light", "light", "light", "dark"]);
   });
 
-  test("meets 4.5:1 for every text pair of every theme, including each stop of Suave's gradient", () => {
+  test("meets 4.5:1 for every text pair of every theme, including each stop of every gradient", () => {
     expect(storefrontThemes.suave.backgroundImage?.stops).toHaveLength(3);
     for (const theme of themes) for (const pair of textPairs(theme))
       expect(contrast(pair.foreground, pair.surface), `${theme.id}: ${pair.label}`).toBeGreaterThanOrEqual(textFloor);
@@ -110,7 +112,7 @@ describe("store themes", () => {
     expect(storefrontThemes.antojo.colors["primary-foreground"]).toBe("#2A1A12");
   });
 
-  test("shows an 8:1 logo at least 24 px tall on a 390 px phone and leaves the store name 96 px beside it", () => {
+  test("shows an 8:1 logo at least 24 px tall on a 390 px phone and leaves the store name 96 px beside it in every theme", () => {
     const phone = 390, gutter = 16, gap = 12, rem = 16;
     const px = (value: string) => value.endsWith("rem") ? parseFloat(value) * rem : parseFloat(value) || 0;
     const plateWidth = (maxWidth: string) => {
@@ -154,7 +156,7 @@ describe("store themes", () => {
     }
   });
 
-  test("writes only opaque HEX colors", () => {
+  test("writes only opaque HEX colors in every theme", () => {
     const opaque = /^#[0-9A-F]{6}$/;
     for (const theme of themes) {
       for (const [token, value] of Object.entries(theme.colors)) expect(value, `${theme.id} ${token}`).toMatch(opaque);
