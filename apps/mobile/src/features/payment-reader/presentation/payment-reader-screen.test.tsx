@@ -221,3 +221,15 @@ test("tells the seller when the reader could not be turned off", async () => {
   expect(await screen.findByText("No se pudo desactivar el lector. Inténtalo de nuevo.")).toBeTruthy();
   expect(screen.getByText("Lector activo")).toBeTruthy();
 });
+
+test.each([
+  ["es", "uno del mismo monto enviado por alguien con el nombre completo del pedido", "el código si lo hay y la hora"],
+  ["pt-BR", "um do mesmo valor enviado por alguém com o nome completo do pedido", "o código, se houver, e o horário"],
+])("the reader screen shows the new explanation and disclosure in %s", async (language, explanation, disclosure) => {
+  await i18n.changeLanguage(language);
+  const { controller } = createFakeReader();
+  render(<PaymentReaderScreen controller={controller} onClose={jest.fn()} />);
+  await screen.findByText(i18n.t("paymentReaderActivate"));
+  expect(screen.getByText(new RegExp(explanation))).toBeTruthy();
+  expect(screen.getByText(new RegExp(disclosure))).toBeTruthy();
+});
