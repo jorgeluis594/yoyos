@@ -42,6 +42,8 @@ import { PaymentBadge, PaymentRegisterSheet, PaymentRow, PaymentSummary, payment
 import { DeliveryBadge, DeliveryRow, deliveryRowSymbols, useShippingSummary } from "@mobile/features/orders/presentation/order-delivery-parts";
 import { WalletCandidates, type WalletCandidatesState } from "@mobile/features/orders/presentation/wallet-candidates";
 import { walletPaymentTime } from "@mobile/features/orders/presentation/wallet-labels";
+import { AmountMismatchNotice, type AmountMismatchView } from "@mobile/features/orders/presentation/amount-mismatch-notice";
+import { approvalPrefill } from "@mobile/features/orders/presentation/approval-prefill";
 import { useDispatchPrint } from "@mobile/features/orders/presentation/dispatch-print-review";
 import { OrderDayField } from "@mobile/features/orders/presentation/order-day-field";
 import { useCopyLink } from "@mobile/features/catalog/presentation/use-copy-link";
@@ -136,7 +138,7 @@ export default function OrderDetailScreen() {
   const paymentPosition = useRef(0);
   const [deliveryOpen, setDeliveryOpen] = useState(false);
   const [internalOpen, setInternalOpen] = useState(false);
-  const [editor, setEditor] = useState<"manual" | { paymentId: string; receiptImageId: string } | null>(null);
+  const [editor, setEditor] = useState<"manual" | { paymentId: string; receiptImageId: string; notice: AmountMismatchView | null } | null>(null);
   const [rejection, setRejection] = useState<{ reason: string } | null>(null);
   const companyId = state.status === "ready" ? state.company.id : "";
   const [cancellation, setCancellation] = useState<CancellationUiState>({ kind: "idle" });
@@ -696,7 +698,7 @@ export default function OrderDetailScreen() {
                 accessibilityLabel={[method, amount, tag, leadSpoken, time, receiptImageId ? t('viewReceipt') : null].filter(Boolean).join(", ")}
                 onPress={receiptImageId ? () => void viewReceipt(receiptImageId) : undefined} />
               {payment.status === "rejected" && payment.data.reason ? <ThemedText type="small">{payment.data.reason}</ThemedText> : null}
-              {payment.status === "reported" && !order.cancelled ? <Button variant="secondary" disabled={writeBusy} onPress={() => openEditor({ paymentId: payment.id, receiptImageId: payment.data.receiptImageId })}>{t('detailReviewPayment')}</Button> : null}
+              {payment.status === "reported" && !order.cancelled ? <Button variant="secondary" disabled={writeBusy} onPress={() => openEditor({ paymentId: payment.id, receiptImageId: payment.data.receiptImageId, notice: payment.data.amountMismatch })}>{t('detailReviewPayment')}</Button> : null}
               {payment.status === "confirmed" && !order.cancelled ? <Button variant="ghost" disabled={writeBusy} onPress={() => askVoid(payment.id, payment.amount ? format(payment.amount) : "")}>{t('voidPayment')}</Button> : null}
             </View>;
           })}
@@ -817,9 +819,10 @@ export default function OrderDetailScreen() {
       rejection={rejection ? <RejectionForm busy={writeBusy} reason={rejection.reason}
         onChange={reason => setRejection({ reason })} onBack={() => { setRejection(null); setPaymentError(""); }}
         onConfirm={() => void rejectReport(review.paymentId, rejection.reason)} /> : null}
+      notice={review.notice ? <AmountMismatchNotice notice={review.notice} total={order.total} format={format} locale={locale} /> : null}
       candidates={candidates ? <WalletCandidates state={candidates} amount={format(order.total)} locale={locale} disabled={writeBusy}
         onPick={walletPaymentId => void pickCandidate(review.paymentId, walletPaymentId)} onRetry={() => void loadCandidates(review.paymentId)} /> : null}
-      editor={<PaymentEditor order={order} busy={writeBusy} format={format}
+      editor={<PaymentEditor order={order} busy={writeBusy} format={format} received={review.notice?.amount ?? null}
         onConfirm={(amount, method, deduct) => void confirmPayment(review.paymentId, "buyer_report", amount, method, deduct)} />}
       onClose={closeEditor}
       onReject={() => { setPaymentError(""); setRejection({ reason: "" }); }} /> : null}
@@ -929,11 +932,12 @@ const styles = StyleSheet.create({
   item: { gap: 4, paddingVertical: 12 },
 });
 
-function PaymentEditor({ order, busy, format, onConfirm }: { order: OrderAggregateResponse; busy: boolean; format: (value: { amount: number; currency: string }) => string;
+function PaymentEditor({ order, busy, format, received, onConfirm }: { order: OrderAggregateResponse; busy: boolean; received: Money | null; format: (value: { amount: number; currency: string }) => string;
   onConfirm: (amount: string, method: PaymentMethodAndProvider, deductStockIfPartial: boolean) => void }) {
   const { t } = useTranslation();
   const balance = order.balanceDue.amount;
-  const [value, setValue] = useState<PaymentFieldsValue>({ amount: balance > 0 ? balance.toFixed(2) : "", ...paymentFromChoice(defaultPaymentChoice), deductStockIfPartial: false });
+  const prefill = received ? approvalPrefill(order.balanceDue, received).amount : balance;
+  const [value, setValue] = useState<PaymentFieldsValue>({ amount: balance > 0 ? prefill.toFixed(2) : "", ...paymentFromChoice(defaultPaymentChoice), deductStockIfPartial: false });
   const typed = Number(normalizeDecimalInput(value.amount));
   const showStock = offersPartialStockDeduction(order, value.amount.trim() && Number.isFinite(typed) ? { amount: typed, currency: order.total.currency } : null);
   const paid = balance <= 0;
@@ -948,9 +952,9 @@ function PaymentEditor({ order, busy, format, onConfirm }: { order: OrderAggrega
 }
 
 /** Buyer-reported payment review: the receipt, the editable amount and method, and both decisions in one centered dialog. */
-function ReceiptReviewModal({ title, closeLabel, summary, rejectLabel, unavailableLabel, busy, error, rejection, candidates, editor, loadUrl, onClose, onReject }: {
+function ReceiptReviewModal({ title, closeLabel, summary, rejectLabel, unavailableLabel, busy, error, rejection, notice, candidates, editor, loadUrl, onClose, onReject }: {
   title: string; closeLabel: string; summary: string; rejectLabel: string; unavailableLabel: string; busy: boolean; error: string;
-  rejection: React.ReactNode; candidates: React.ReactNode; editor: React.ReactNode; loadUrl: () => Promise<string | null>; onClose: () => void; onReject: () => void }) {
+  rejection: React.ReactNode; notice: React.ReactNode; candidates: React.ReactNode; editor: React.ReactNode; loadUrl: () => Promise<string | null>; onClose: () => void; onReject: () => void }) {
   const theme = useTheme();
   const window = useWindowDimensions();
   const [image, setImage] = useState<{ url: string | null } | null>(null);
@@ -971,7 +975,7 @@ function ReceiptReviewModal({ title, closeLabel, summary, rejectLabel, unavailab
           </Pressable>
         </View>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.reviewBody}>
-        {rejection ?? <>
+        {rejection ? <>{notice}{rejection}</> : <>
           <View style={[styles.reviewImage, { height, backgroundColor: theme.backgroundSelected }]}>
             {image?.url ? <Image source={{ uri: image.url }} contentFit="contain" transition={150} style={StyleSheet.absoluteFill}
               onLoad={event => { if (event.source.width > 0 && event.source.height > 0) setRatio(event.source.width / event.source.height); }}
@@ -980,6 +984,7 @@ function ReceiptReviewModal({ title, closeLabel, summary, rejectLabel, unavailab
             {image && !image.url ? <ThemedText type="small" themeColor="textSecondary">{unavailableLabel}</ThemedText> : null}
           </View>
           <ThemedText style={styles.semibold}>{summary}</ThemedText>
+          {notice}
           {candidates}
           {editor}
           <Button variant="secondary" disabled={busy} onPress={onReject}>{rejectLabel}</Button>
