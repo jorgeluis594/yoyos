@@ -1,11 +1,19 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { storeThemeIds } from "@shared/store-themes";
+import { storefrontThemeIds } from "@core/src/features/store-appearance/domain/private-store-themes";
 import { storefrontLayouts } from "@core/app/storefront/layouts";
 
-test("every store theme has a home and a product layout in the registry", () => {
-  expect(Object.keys(storefrontLayouts).sort()).toEqual([...storeThemeIds].sort());
-  for (const theme of storeThemeIds) {
-    expect(typeof storefrontLayouts[theme].home).toBe("function");
-    expect(typeof storefrontLayouts[theme].product).toBe("function");
-  }
+describe("storefront layouts registry", () => {
+  test("gives every public and private theme a home and a product layout", () => {
+    expect(Object.keys(storefrontLayouts).sort()).toEqual([...storefrontThemeIds].sort());
+    for (const theme of storefrontThemeIds) {
+      expect(typeof storefrontLayouts[theme].home, theme).toBe("function");
+      expect(typeof storefrontLayouts[theme].product, theme).toBe("function");
+    }
+  });
+
+  test("declares home content and payment methods only for rosa", () => {
+    expect(storefrontLayouts.rosa.modules).toEqual({ homeContent: true, paymentMethods: true });
+    for (const theme of storeThemeIds) expect(storefrontLayouts[theme].modules, theme).toEqual({ homeContent: false, paymentMethods: false });
+  });
 });

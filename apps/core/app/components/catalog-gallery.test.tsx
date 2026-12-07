@@ -6,7 +6,7 @@ import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { MemoryRouter } from "react-router";
 import resources from "@core/app/locales";
-import { storeThemeIds } from "@shared/store-themes";
+import { storefrontThemeIds } from "@core/src/features/store-appearance/domain/private-store-themes";
 import { CatalogGallery, lightboxColors } from "@core/app/components/catalog-gallery";
 import { CatalogShell } from "@core/app/components/catalog-sections";
 import { storefrontLayouts } from "@core/app/storefront/layouts";
@@ -21,7 +21,7 @@ let root: Root | undefined;
 let container: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); });
 
-async function mount(photoUrls: string[], theme: (typeof storeThemeIds)[number] = "classic") {
+async function mount(photoUrls: string[], theme: (typeof storefrontThemeIds)[number] = "classic") {
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
   await act(async () => root!.render(<MemoryRouter><CatalogShell appearance={{ logoUrl: null, theme }} storeName="Moda Lucía">
@@ -29,7 +29,7 @@ async function mount(photoUrls: string[], theme: (typeof storeThemeIds)[number] 
   </CatalogShell></MemoryRouter>));
 }
 /** The product page of a theme, through the registry, with a static purchase: only the gallery's markup matters here. */
-async function mountProductLayout(photoUrls: string[], theme: (typeof storeThemeIds)[number]) {
+async function mountProductLayout(photoUrls: string[], theme: (typeof storefrontThemeIds)[number]) {
   const Product = storefrontLayouts[theme].product;
   const product = { id: "p1", name: "Polo básico", description: null, photoUrls, price: { kind: "single", amount: { amount: 45, currency: "PEN" } }, soldOut: false, attributes: [], categories: [], variants: [] } as unknown as CatalogProduct;
   const purchase = { selection: {}, select: () => {}, variant: null, quantity: 1, max: 0, setQuantity: () => {}, add: () => {}, notice: { text: "", id: 0 } };
@@ -279,9 +279,9 @@ describe("catalog gallery", () => {
     expect(lightbox()).toBeNull();
   });
 
-  test("the gallery and lightbox apply no photo filter in any of the five themes", async () => {
+  test("the gallery and lightbox apply no photo filter in any public or private theme", async () => {
     const filtering = /filter|grayscale|sepia|saturate|brightness|contrast-|blur|opacity|mix-blend/;
-    for (const theme of storeThemeIds) {
+    for (const theme of storefrontThemeIds) {
       await mountProductLayout(urls(3), theme);
       await click(thumbnails()[1]);
       const scope = container.querySelector('[data-store-theme]')!;

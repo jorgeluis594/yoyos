@@ -9,4 +9,6 @@ export type HomeView =
   | Readonly<{ kind: "preview"; loading: boolean; cartUnits: number }>;
 export type HomeLayoutProps = Readonly<{ data: HomeData; view: HomeView }>;
 export type ProductLayoutProps = Readonly<{ data: ProductData; companyId: string; purchase: ProductPurchase }>;
-export type StorefrontLayouts = Readonly<{ home: ComponentType<HomeLayoutProps>; product: ComponentType<ProductLayoutProps> }>;
+/** What a layout renders besides the catalog. Loaders read content and payment method names only for a layout that declares them. */
+export type StorefrontModules = Readonly<{ homeContent: boolean; paymentMethods: boolean }>;
+export type StorefrontLayouts = Readonly<{ home: ComponentType<HomeLayoutProps>; product: ComponentType<ProductLayoutProps>; modules: StorefrontModules }>;

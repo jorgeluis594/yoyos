@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@core/app/components/ui/button";
 import { Card } from "@core/app/components/ui/card";
 import { cn } from "@core/app/lib/utils";
-import { storeThemes } from "@shared/store-themes";
+import { storefrontThemes } from "@core/src/features/store-appearance/domain/private-store-themes";
 import type { PublicStoreAppearance } from "@core/src/features/store-appearance/presentation/store-appearance-schemas";
 import { listenForPreviewReady, sendPreviewUpdate } from "@core/app/components/store-preview/preview-protocol";
 import type { PreviewSurface, StorePreviewMessage } from "@core/app/components/store-preview/store-preview-schemas";
@@ -77,7 +77,7 @@ export function StorePreviewFrame({ appearance, catalog, src = "/settings/store-
     <h2 id={titleId} className="sr-only">{t("storePreview.title")}</h2>
     <Segmented label={t("storePreview.surface")} value={surface} onChange={setSurface} className="min-h-touch"
       options={[["catalog", t("storePreview.catalog")], ["checkout", t("storePreview.checkout")]]} />
-    <p role="status" className="text-sm text-muted-foreground">{t("storePreview.label", { theme: storeThemes[theme].name, origin })}</p>
+    <p role="status" className="text-sm text-muted-foreground">{t("storePreview.label", { theme: storefrontThemes[theme].name, origin })}</p>
     <div className="flex flex-wrap items-center gap-3">
       <Segmented label={t("storePreview.device")} value={device} onChange={setDevice}
         options={[["phone", t("storePreview.phone")], ["desktop", t("storePreview.desktop")]]} />

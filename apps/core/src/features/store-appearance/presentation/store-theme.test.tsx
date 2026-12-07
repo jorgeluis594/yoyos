@@ -3,7 +3,7 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
-import { storeThemeIds, storeThemes } from "@shared/store-themes";
+import { storefrontThemeIds, storefrontThemes } from "@core/src/features/store-appearance/domain/private-store-themes";
 import * as themeStyle from "@core/src/features/store-appearance/presentation/store-theme-style";
 import { StoreTheme } from "@core/src/features/store-appearance/presentation/store-theme";
 
@@ -21,7 +21,7 @@ describe("StoreTheme", () => {
   test("renders Clásico when the company has no appearance", () => {
     const html = render(null);
     expect(html).toContain('data-store-theme-id="classic"');
-    expect(styleOf(html)).toContain(`--background:${storeThemes.classic.colors.background};`);
+    expect(styleOf(html)).toContain(`--background:${storefrontThemes.classic.colors.background};`);
     expect(html).toContain("Pedido");
   });
 
@@ -29,14 +29,22 @@ describe("StoreTheme", () => {
     const html = render({ theme: "noche" });
     expect(html).toMatch(/<div data-store-theme="[^"]+" data-store-theme-id="noche" class="dark /);
     expect(styleOf(html)).toContain("color-scheme:dark;");
-    expect(styleOf(html)).toContain(`--background:${storeThemes.noche.colors.background};`);
+    expect(styleOf(html)).toContain(`--background:${storefrontThemes.noche.colors.background};`);
   });
 
   test("renders a light theme light even inside a dark page", () => {
     const html = renderToStaticMarkup(<div className="dark"><StoreTheme appearance={{ theme: "boutique" }}><p /></StoreTheme></div>);
     expect(html).not.toMatch(/data-store-theme-id="boutique" class="[^"]*dark/);
     expect(styleOf(html)).toContain("color-scheme:light;");
-    expect(styleOf(html)).toContain(`--background:${storeThemes.boutique.colors.background};`);
+    expect(styleOf(html)).toContain(`--background:${storefrontThemes.boutique.colors.background};`);
+  });
+
+  test("renders the private theme light with its gradient", () => {
+    const html = render({ theme: "rosa" });
+    expect(html).toContain('data-store-theme-id="rosa"');
+    expect(html).not.toMatch(/data-store-theme-id="rosa" class="[^"]*dark/);
+    expect(styleOf(html)).toContain(`--background:${storefrontThemes.rosa.colors.background};`);
+    expect(styleOf(html)).toContain(`background-image:${storefrontThemes.rosa.backgroundImage?.css}`);
   });
 
   test("keeps each theme inside its own checkout", () => {
@@ -51,12 +59,12 @@ describe("StoreTheme", () => {
     scopes.forEach((scope, index) => {
       expect([...styles[index].matchAll(/\[data-store-theme="([^"]+)"\]/g)].map((match) => match[1])).toEqual([scope, scope]);
     });
-    expect(styles[0]).toContain(`--background:${storeThemes.boutique.colors.background};`);
-    expect(styles[1]).toContain(`--background:${storeThemes.noche.colors.background};`);
+    expect(styles[0]).toContain(`--background:${storefrontThemes.boutique.colors.background};`);
+    expect(styles[1]).toContain(`--background:${storefrontThemes.noche.colors.background};`);
   });
 
   test("scopes the chosen theme and paints the page behind it", () => {
-    for (const theme of storeThemeIds) {
+    for (const theme of storefrontThemeIds) {
       const html = render({ theme });
       const scope = scopeOf(html);
       expect(styleOf(html)).toContain(`html:has([data-store-theme="${scope}"])`);
