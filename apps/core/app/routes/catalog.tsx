@@ -41,11 +41,11 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     throw redirect(catalogAddress({ q: query.search ? query.q : "", categoryId: null, page: 1 }), { headers: catalogHeaders });
   }
   // A page past the last one (an old link, or products hidden since) goes back to the first instead of showing an empty store.
-  if (query.page > 1 && !result.data.items.length) throw redirect(catalogAddress({ q: query.search ? query.q : "", categoryId, page: 1 }), { headers: catalogHeaders });
+  if (query.page > 1 && !result.data.items.length) throw redirect(catalogAddress({ q: query.search ? query.q : "", categoryId, page: 1, all: query.all }), { headers: catalogHeaders });
   const { kind, appearance } = await look;
   bindRequestOperation({ storeAppearance: kind, storeTheme: appearance.theme });
   // The company id keys the buyer's cart, so a subdomain another company takes later reads another cart.
-  return data({ ...result.data, companyId: storefront.companyId, appearance, q: query.q, page: query.page, categoryId }, { headers: catalogHeaders });
+  return data({ ...result.data, companyId: storefront.companyId, appearance, q: query.q, page: query.page, categoryId, all: query.all }, { headers: catalogHeaders });
 }
 
 export default function Catalog() {

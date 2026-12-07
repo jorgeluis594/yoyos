@@ -35,7 +35,7 @@ async function mountProductLayout(photoUrls: string[], theme: (typeof storeTheme
   const purchase = { selection: {}, select: () => {}, variant: null, quantity: 1, max: 0, setQuantity: () => {}, add: () => {}, notice: { text: "", id: 0 } };
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><MemoryRouter><Product data={{ store: { name: "Moda Lucía", appearance: { logoUrl: null, theme } }, product }} companyId="c1" purchase={purchase} /></MemoryRouter></I18nextProvider>));
+  await act(async () => root!.render(<I18nextProvider i18n={i18n}><MemoryRouter><Product data={{ store: { name: "Moda Lucía", appearance: { logoUrl: null, theme } }, product, content: null, paymentMethods: null }} companyId="c1" purchase={purchase} /></MemoryRouter></I18nextProvider>));
 }
 const part = (name: string) => container.querySelector<HTMLElement>(`[data-store-part="${name}"]`);
 const parts = (name: string) => [...container.querySelectorAll<HTMLElement>(`[data-store-part="${name}"]`)];
