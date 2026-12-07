@@ -64,3 +64,20 @@ test("fails with INVALID_SENDER when the sender is longer than core accepts", ()
   const result = parse({ ...yapeWithCode, text: `Llegó tu Yape de S/5.00 de ${"A".repeat(121)}. Cód: 482` });
   expect(result).toMatchObject({ success: false, error: { code: "INVALID_SENDER" } });
 });
+
+test("fails with INVALID_AMOUNT instead of reading a comma decimal mark as thousands", () => {
+  for (const raw of ["25,50", "1,2,5", "1,25"]) {
+    const result = parse({ ...yapeWithCode, text: `Llegó tu Yape de S/${raw} de Lucía Quispe. Cód: 482` });
+    expect(result).toMatchObject({ success: false, error: { code: "INVALID_AMOUNT" } });
+  }
+});
+
+test("parses a Yape notification without the final period, with and without a code", () => {
+  expect(parse({ ...yapeWithCode, text: "Llegó tu Yape de S/25.00 de Lucía Quispe" })).toMatchObject({ success: true, data: { senderName: "Lucía Quispe", code: null } });
+  expect(parse({ ...yapeWithCode, text: "Llegó tu Yape de S/25.00 de Lucía Quispe Cód: 482" })).toMatchObject({ success: true, data: { senderName: "Lucía Quispe", code: "482" } });
+});
+
+test("normalizes accents and whitespace before matching", () => {
+  const text = "Llegó tu Yape de S/25.00 de Lucía Quispe.\nCód: 482".normalize("NFD");
+  expect(parse({ ...yapeWithCode, text })).toMatchObject({ success: true, data: { amount: { amount: 25 }, senderName: "Lucía Quispe", code: "482" } });
+});

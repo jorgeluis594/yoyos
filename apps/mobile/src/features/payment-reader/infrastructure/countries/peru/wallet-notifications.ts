@@ -19,7 +19,7 @@ const patterns: readonly Pattern[] = [
   {
     provider: "yape",
     packages: [yapePackage],
-    regex: /^Llegó tu Yape de S\/\s?(?<amount>[\d.,]+) de (?<sender>.+?)\.(?: Cód: (?<code>[A-Za-z0-9]+))?\s*$/u,
+    regex: /^Llegó tu Yape de S\/\s?(?<amount>[\d.,]+) de (?<sender>.+?)\.?(?: Cód: (?<code>[A-Za-z0-9]+))?\s*$/u,
   },
   {
     provider: "plin",
@@ -35,12 +35,14 @@ const fail = (code: ReadPaymentParseError["code"], message: string): Result<neve
   err({ code, message });
 
 function parseAmount(raw: string): number | null {
+  // A comma is only a thousands separator; a comma as decimal mark must not read as x100.
+  if (!/^(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$/.test(raw)) return null;
   const value = Number(raw.replace(/,/g, ""));
-  return Number.isFinite(value) && value > 0 && /^\d+(\.\d{1,2})?$/.test(raw.replace(/,/g, "")) ? value : null;
+  return value > 0 ? value : null;
 }
 
 function parse(notification: CapturedNotification): Result<ReadPayment | null, ReadPaymentParseError> {
-  const text = notification.text.trim();
+  const text = notification.text.normalize("NFC").replace(/\s+/g, " ").trim();
   for (const pattern of patterns) {
     if (!pattern.packages.includes(notification.packageName)) continue;
     const groups = pattern.regex.exec(text)?.groups;
