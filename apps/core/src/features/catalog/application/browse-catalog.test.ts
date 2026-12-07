@@ -151,3 +151,22 @@ test("fails the browse when the page read fails even if the sections were read",
   const failure = { code: "PERSISTENCE_UNAVAILABLE" as const, message: "down" };
   expect(await browseCatalog(homeInput, { companyId }, { ...deps, listCatalogProducts: async () => err(failure) })).toEqual({ success: false, error: failure });
 });
+
+test("returns the page without sections when the answer to whether sections are wanted rejects", async () => {
+  const { deps, listNewestPerCategory } = sectionDeps([vestidos, blusas]);
+  const result = await browseCatalog(homeInput, { companyId }, { ...deps, wantsHomeSections: () => Promise.reject(new Error("content read failed")) });
+  expect(result).toMatchObject({ success: true, data: { kind: "page", items: [expect.anything()], sections: null } });
+  expect(listNewestPerCategory).not.toHaveBeenCalled();
+});
+
+test("starts the page read before the answer to whether sections are wanted arrives", async () => {
+  const { deps } = sectionDeps([vestidos, blusas]);
+  const order: string[] = [];
+  let answer: (wanted: boolean) => void = () => {};
+  const pending = browseCatalog(homeInput, { companyId }, { ...deps,
+    listCatalogProducts: async () => { order.push("page"); return ok({ items: [], hasMore: false }); },
+    wantsHomeSections: () => new Promise<boolean>((resolve) => { order.push("asked"); answer = resolve; }) });
+  await vi.waitFor(() => expect(order).toEqual(["page", "asked"]));
+  answer(true);
+  expect(await pending).toMatchObject({ success: true, data: { sections: expect.any(Array) } });
+});

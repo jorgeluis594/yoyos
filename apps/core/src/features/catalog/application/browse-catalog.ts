@@ -48,6 +48,11 @@ export type BrowseCatalogResult =
     /** Newest products per category for the bare first page of a store whose layout shows them; null everywhere else. */
     sections: readonly HomeSection[] | null }>);
 
+/** The capability is advisory: when it fails the home shows the grid, as it does when the sections read fails. */
+async function wantsSections(deps: BrowseCatalogDependencies): Promise<boolean> {
+  try { return await deps.wantsHomeSections(); } catch { return false; }
+}
+
 export async function browseCatalog(input: BrowseCatalogInput, access: CatalogAccess, deps: BrowseCatalogDependencies):
   Promise<Result<BrowseCatalogResult, BrowseCatalogError>> {
   const store = await publishedStore(access.companyId, deps);
@@ -55,14 +60,16 @@ export async function browseCatalog(input: BrowseCatalogInput, access: CatalogAc
   const counted = await deps.listCatalogCategories({ currency: store.data.currency, requestedId: input.categoryId });
   if (!counted.success) return counted;
   if (input.categoryId !== null && !counted.data.requested) return ok({ kind: "unknown_category" });
-  const pageRead = () => deps.listCatalogProducts({ currency: store.data.currency, search: input.search, categoryId: input.categoryId,
+  const pageStarted = () => deps.listCatalogProducts({ currency: store.data.currency, search: input.search, categoryId: input.categoryId,
     offset: (input.page - 1) * catalogPageSize, limit: catalogPageSize });
   const bare = input.search === null && input.categoryId === null && input.all !== true && input.page === 1;
   const plan = bare ? planHomeSections(counted.data.categories) : null;
-  const wanted = plan !== null && await deps.wantsHomeSections();
+  // Page 1 starts at once: a slow answer to «are sections wanted?» never delays the grid.
+  const pageRead = pageStarted();
+  const wanted = plan !== null && await wantsSections(deps);
   const [page, newest] = plan !== null && wanted
-    ? await Promise.all([pageRead(), deps.listNewestPerCategory({ currency: store.data.currency, categoryIds: plan.map(({ id }) => id), perCategory: homeSectionLimits.perCategory })])
-    : [await pageRead(), null];
+    ? await Promise.all([pageRead, deps.listNewestPerCategory({ currency: store.data.currency, categoryIds: plan.map(({ id }) => id), perCategory: homeSectionLimits.perCategory })])
+    : [await pageRead, null];
   if (!page.success) return page;
   // A failed sections read was already logged by the repository: the page still shows its grid.
   const sections = plan !== null && newest?.success ? completeHomeSections(plan, newest.data) : null;
