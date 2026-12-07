@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { offeredPaymentSettings, parsePaymentSettingsInput, parseStoredPaymentSettings, type CompanyPaymentSettings, type ImageId } from "@core/src/features/companies/domain/payment-settings";
+import { buyerPaymentMethods, offeredPaymentSettings, parsePaymentSettingsInput, parseStoredPaymentSettings, type CompanyPaymentSettings, type ImageId } from "@core/src/features/companies/domain/payment-settings";
 
 const imageId = "00000000-0000-4000-8000-000000000001" as ImageId;
 const wallet = { method: "digital_wallet", provider: "Yape", holder: "Ana", imageId };
@@ -63,4 +63,19 @@ test("offers a wallet only when its qr is verified and always offers bank transf
     { ...bank, accountNumber: "00123" } as CompanyPaymentSettings,
   ];
   expect(offeredPaymentSettings(unchecked)).toEqual([bank]);
+});
+
+test("offers buyers a wallet only when its QR image URL resolved", () => {
+  const offered = offeredPaymentSettings([storedWallet, bank] as unknown as CompanyPaymentSettings[]);
+  expect(buyerPaymentMethods(offered, new Map())).toMatchObject([{ method: "bank_transfer", bank: "BCP" }]);
+  expect(buyerPaymentMethods(offered, new Map([[imageId, "https://cdn.example/qr"]]))).toMatchObject([
+    { method: "digital_wallet", provider: "Yape", imageUrl: "https://cdn.example/qr" }, { method: "bank_transfer" }]);
+});
+
+test("offers buyers a transfer with or without its image", () => {
+  const other = "00000000-0000-4000-8000-000000000002" as ImageId;
+  const withImage = offeredPaymentSettings([{ ...bank, imageId: other }] as unknown as CompanyPaymentSettings[]);
+  expect(buyerPaymentMethods(withImage, new Map([[other, "https://cdn.example/bank"]]))).toMatchObject([{ imageUrl: "https://cdn.example/bank" }]);
+  expect(buyerPaymentMethods(withImage, new Map())).toMatchObject([{ imageUrl: null }]);
+  expect(buyerPaymentMethods(offeredPaymentSettings([bank] as unknown as CompanyPaymentSettings[]), new Map())).toMatchObject([{ imageUrl: null }]);
 });

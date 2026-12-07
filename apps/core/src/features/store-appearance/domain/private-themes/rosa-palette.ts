@@ -5,9 +5,9 @@ const hex = (value: string) => value as HexColor;
 const css = (value: string) => value as CssValue;
 
 /**
- * The colors of `rosa` and nothing else, so the palette the client approves lands as a change of this file alone.
- * Option A of the product draft (pink button kept, dark text on it) is the placeholder until the approval arrives; every other token
- * is chosen to meet the contrast floors of `store-themes.test.ts`, which compares tokens and never literal values.
+ * The colors of `rosa` and nothing else, so a palette change lands as a change of this file alone.
+ * They are option B of the product draft, approved by the founder on 2026-12-07 (magenta button with white text); every token
+ * meets the contrast floors of `store-themes.test.ts`, which compares tokens and never literal values.
  */
 export const rosaColors: Readonly<Record<StoreColorToken, HexColor>> = {
   background: hex("#FFD6F4"),
@@ -29,10 +29,10 @@ export const rosaColors: Readonly<Record<StoreColorToken, HexColor>> = {
   selected: hex("#CA589C"),
   "selected-surface": hex("#FCEBF4"),
   border: hex("#F2CFE5"),
-  primary: hex("#F17BBF"),
-  "primary-foreground": hex("#383847"),
-  "primary-hover": hex("#F390CA"),
-  "primary-pressed": hex("#F5A3D3"),
+  primary: hex("#BE4D91"),
+  "primary-foreground": hex("#FFFFFF"),
+  "primary-hover": hex("#B24287"),
+  "primary-pressed": hex("#A6377C"),
   accent: hex("#FCEBF4"),
   "accent-foreground": hex("#3A3A49"),
   "accent-strong": hex("#A9397E"),

@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Link } from "react-router";
 import { Dialog } from "radix-ui";
-import { useTranslation } from "react-i18next";
+import { useCatalogText } from "@core/app/components/catalog-text";
 import { Check, Search, X } from "lucide-react";
 import { catalogCategoryRow } from "@core/src/features/catalog/presentation/category-row";
 import type { CatalogCategory } from "@core/src/features/products/application/catalog-products";
@@ -10,14 +10,7 @@ import { normalizeCategoryName, type CategoryId } from "@core/src/features/produ
 import { Input } from "@core/app/components/ui/input";
 import { cn } from "@core/app/lib/utils";
 
-/**
- * The catalog has no locale yet (the brand host has none), so its texts are Spanish whatever the request language is.
- * The app-wide provider follows the request language; this hook pins `es` on the same instance. When the catalog gets a locale, only this hook changes.
- */
-export function useCatalogText() {
-  const { i18n } = useTranslation();
-  return useMemo(() => i18n.getFixedT("es"), [i18n]);
-}
+export { useCatalogText };
 
 /** More categories than this and the panel offers its own search. */
 const panelSearchThreshold = 12;
@@ -29,12 +22,14 @@ type CategoryRowProps = Readonly<{
   categories: readonly CatalogCategory[];
   total: number;
   activeId: CategoryId | null;
+  /** Whether «Todos» is the current chip; defaults to «no category is active». The sections view passes false. */
+  allCurrent?: boolean;
   /** The catalog address for a category, or for «Todos» when null; it keeps the search and drops the page. */
   linkFor: (categoryId: CategoryId | null) => string;
 }>;
 
 /** The filter row between the search and the grid; a store without categories with offered products renders nothing. */
-export function CatalogCategoryRow({ categories, total, activeId, linkFor }: CategoryRowProps) {
+export function CatalogCategoryRow({ categories, total, activeId, allCurrent = activeId === null, linkFor }: CategoryRowProps) {
   const text = useCatalogText();
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -50,9 +45,9 @@ export function CatalogCategoryRow({ categories, total, activeId, linkFor }: Cat
   if (categories.length === 0) return null;
   return <nav data-store-part="catalog-categories" aria-label={text("catalogCategories.rowLabel")} className="min-w-0">
     <ul ref={list} className="relative flex flex-nowrap items-center gap-2 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      <li><Link data-store-part="catalog-chip" to={linkFor(null)} aria-current={activeId === null} aria-label={text("catalogCategories.allLabel", { count: total })} preventScrollReset className={chipClass}>
-        {activeId === null && <Check aria-hidden="true" className="size-3.5" />}
-        {text("catalogCategories.all")}<span className={cn("text-xs font-normal tabular-nums", activeId !== null && "text-muted-foreground")}>{total}</span>
+      <li><Link data-store-part="catalog-chip" to={linkFor(null)} aria-current={allCurrent} aria-label={text("catalogCategories.allLabel", { count: total })} preventScrollReset className={chipClass}>
+        {allCurrent && <Check aria-hidden="true" className="size-3.5" />}
+        {text("catalogCategories.all")}<span className={cn("text-xs font-normal tabular-nums", !allCurrent && "text-muted-foreground")}>{total}</span>
       </Link></li>
       {row.visible.map((chip) => <li key={chip.id}>
         <Link data-store-part="catalog-chip" to={linkFor(chip.id)} aria-current={chip.id === activeId} aria-label={text("catalogCategories.chipLabel", { name: chip.name, count: chip.count })} title={chip.label === chip.name ? undefined : chip.name} preventScrollReset className={chipClass}>
@@ -72,7 +67,7 @@ export function CatalogCategoryRow({ categories, total, activeId, linkFor }: Cat
   </nav>;
 }
 
-function CategoriesPanel({ opener, open, onOpenChange, host, categories, activeId, linkFor }: Omit<CategoryRowProps, "total"> & Readonly<{ opener: RefObject<HTMLButtonElement | null>; open: boolean; onOpenChange: (open: boolean) => void; host: HTMLElement | null }>) {
+function CategoriesPanel({ opener, open, onOpenChange, host, categories, activeId, linkFor }: Omit<CategoryRowProps, "total" | "allCurrent"> & Readonly<{ opener: RefObject<HTMLButtonElement | null>; open: boolean; onOpenChange: (open: boolean) => void; host: HTMLElement | null }>) {
   const text = useCatalogText();
   const [search, setSearch] = useState("");
   const ordered = useMemo(() => [...categories].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "es", { sensitivity: "base" })), [categories]);
