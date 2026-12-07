@@ -1,6 +1,6 @@
 # Automatic confirmation of Yape and Plin payments: technical design
 
-**Status:** draft with open questions. Based on `docs/drafts/confirmacion-automatica-de-pagos-yape-pl.md` (definition ready to implement). Base: `jorgeluis594/confirmacion-automatica-de-pagos-yape-pl` at `3f18a646`. Todoist 6j7hjcVhG5vh2H6V.
+**Status:** design closed, pending implementation (questions decided by the review gate, section 17, pending the founder's confirmation in the final pull request). Based on `docs/drafts/confirmacion-automatica-de-pagos-yape-pl.md` (definition ready to implement). Base: `jorgeluis594/confirmacion-automatica-de-pagos-yape-pl` at `3f18a646`. Todoist 6j7hjcVhG5vh2H6V.
 
 ## 1. Technical goal
 
@@ -26,11 +26,11 @@ worker:  cron delete-expired-wallet-payments (every minute)
 | Core feature | New feature `apps/core/src/features/wallet-payments` owns read payments: ingestion, storage, encryption, candidate reads, consumption and retention. `orders` owns matching and confirmation, because confirmation is a payment transition under the order lock. `wallet-payments` never imports `orders`. |
 | Table | `WalletPaymentEvent` (founder's name), tenant table with RLS like `CompanyCheckoutAppearance`, `senderName` encrypted with `pgcrypto` (`pgp_sym_encrypt`). |
 | Encryption key | Environment variable `WALLET_PAYMENT_SENDER_KEY`, passed as a query parameter to `pgp_sym_encrypt`/`pgp_sym_decrypt`; never logged. Required by the web and the worker; a missing key makes the ingestion and candidate routes answer `503` and logs `wallet_payment_key_missing` once at startup. Rotating it loses at most one hour of candidates (rows that fail to decrypt are skipped and logged). |
-| A used read payment | In the same transaction that confirms the report, the row keeps only `id`, `companyId`, `occurredAt`, `receivedAt` and `consumedAt`; amount, sender and code are set to `NULL`. The sweep deletes the row when it is one hour old. See question 1. |
+| A used read payment | In the same transaction that confirms the report, the row keeps only `id`, `companyId`, `occurredAt`, `receivedAt` and `consumedAt`; amount, sender and code are set to `NULL`. The sweep deletes the row when it is one hour old. This deviates from the letter of closed decision 2 (the data is erased at once, the bare row lives up to one hour) and is listed in section 17 for the founder to confirm. |
 | Retention | Cron `delete-expired-wallet-payments`, `* * * * *`, standard queue, no retry, 58 s expiry (pattern of `recover-due-stock-deductions`). Deletes rows with `occurredAt` older than one hour, through a `SECURITY DEFINER` company listing and per-company batches of 500 (pattern of message traces). Every read also filters by the one-hour window, so a late sweep never makes an expired row a candidate. |
 | Matching events | `payment_reported` `{ companyId, orderId, paymentId }` from `reportPayment`; `wallet_payment_received` `{ companyId, walletPaymentId }` from `registerWalletPayment`. Both on pg-boss after commit. Handler queues `match-reported-payment` and `match-received-wallet-payment`: 3 retries, 5 s, exponential, `expireInSeconds` 30 (initial values, adjustable). |
 | Matching rule | Pure function in `orders/domain/wallet-match.ts`: a candidate is a read payment of the company, not used, `occurredAt` within the last hour, `occurredAt` after the order's `createdAt`, amount equal to the order total to the cent and in the same currency. Eligible reports: `reported` payments of non-cancelled orders whose confirmed, non-voided payments sum zero. A pair is unique when the report has exactly one candidate and that read payment is a candidate of no other eligible report. |
-| No stored hints | Hints are computed when the order loads; nothing records that a report "had hints". A report is evaluated only when it is created or when a read payment arrives. Assumption: a read payment that arrives later and forms a unique pair with a report that once showed hints confirms it, because the product runs matching on every arrival. |
+| No stored hints | Hints are computed when the order loads; nothing records that a report "had hints". A report is evaluated only when it is created or when a read payment arrives; rejecting, picking for another report and expiry publish nothing and re-evaluate nothing. A report that currently shows a hint always gets a second candidate when a new read payment arrives, so it is never confirmed automatically. A report that once showed hints is confirmed automatically by a later arrival only when none of its earlier candidates is still available (all were used or expired) and the new read payment is a candidate of no other report. Listed in section 17 for the founder. |
 | Actor | `ConfirmationActor` gains `{ kind: "system" }`. The confirmation data gains `walletPayment?: { id, code, occurredAt }` for both automatic and **Es este pago** confirmations. Voiding stays human (`voidedBy: UserId`). |
 | Stock | Automatic and picked confirmations publish the in-transaction `payment_confirmed`, exactly as `registerPayment`. They never deduct directly. |
 | Ingestion endpoint | `POST /api/wallet-payments`, seller session (bearer from mobile), Zod at the boundary, client-generated UUID as idempotency key, per-user fixed-window rate limit `WALLET_PAYMENT_RATE_LIMIT` = 60 per minute (initial, adjustable) with `createFixedWindowLimiter`. |
@@ -38,7 +38,7 @@ worker:  cron delete-expired-wallet-payments (every minute)
 | Native build | `apps/mobile/android` is generated by `expo prebuild` (Continuous Native Generation) and Git-ignored; there is no `eas.json` and the release APK is built locally with `expo prebuild --platform android` and `./gradlew assembleRelease`. Native code therefore lives in a local Expo module under `apps/mobile/modules/`, autolinked like `whatsapp` and `brother-printer`. |
 | Native module | `apps/mobile/modules/notification-reader` (Android only, Kotlin), named by the interface it exposes. It knows nothing about wallets: it captures notifications of the packages it is configured with, keeps them in an app-private SQLite queue and starts a Headless JS task. The service and the task service are declared in the module's own `AndroidManifest.xml`, merged by Gradle. No config plugin: the module manifest already reaches the prebuilt app, as with `WhatsAppService`. |
 | Parser | TypeScript, fixture-driven, in the mobile country module. Kotlin does not parse. Fixtures are the provisional texts of the product draft; they are re-recorded with real notifications before release. |
-| Background delivery | A Headless JS task (`AppRegistry.registerHeadlessTask`) drains the queue when the app is not open; the app also drains on start, on return to foreground and on connectivity return. The entry file becomes `apps/mobile/index.ts`, which registers the task and then imports `expo-router/entry`. See question 2 about retries while the app is closed and offline. |
+| Background delivery | Every capture starts a Headless JS task (`AppRegistry.registerHeadlessTask`) that runs one drain. Its `HeadlessJsTaskConfig` has `allowedInForeground = true`, so a capture while Yoyos is open runs the drain at once in the live JS context, and a timeout of 30 s (initial, adjustable), so the task's wake lock is bounded; each HTTP call inside it has a 10 s timeout. The app also drains on start, on return to foreground and on connectivity return. No extra mechanism retries while the app is closed and offline (section 17). The entry file becomes `apps/mobile/index.ts`, which registers the task and then imports `expo-router/entry`. |
 | On-device data | Native queue in the app sandbox, at most 100 entries, entries older than one hour dropped at every capture and drain, deleted once core acknowledges. `lastReceived` per account in `expo-secure-store`. Cleared on sign-out, on turning the reader off and when another account signs in. |
 | Tests of native code | Package filter, capture policy and capture id are pure Kotlin objects with JVM tests (`android/src/test`), run by a new CI job on a prebuilt test app (`apps/mobile/tests/notification-reader-native-app`), without emulator. Manifest and module shape are checked by Jest source tests like `modules/whatsapp/android-service.source.test.ts`. The parser and the allowlist are Jest tests over fixtures. |
 | Deferred with real risk | Server-side reader health (product «Out of this version»); real notification fixtures before release. Both are listed in section 15. |
@@ -134,7 +134,7 @@ export async function matchWalletPayment(seed: MatchSeed, access: Readonly<{ com
 
 Flow, all inside one transaction of the company (lock timeout 2000 ms, statement timeout 3000 ms, as producers of in-transaction events):
 1. `since = clock() − 1 h`.
-2. Seed `report`: `findReportForMatch`; `null` (decided, cancelled, already paid, partially paid) → `not_eligible`. Load `findAvailableWalletPayments(report.total, since)`, then for each candidate amount `findEligibleReports(report.total)`.
+2. Seed `report`: `findReportForMatch`; `null` (decided, cancelled, already paid, partially paid) → `not_eligible`. Load `findAvailableWalletPayments(report.total, since)`; with no candidate → `no_candidate`; otherwise one call to `findEligibleReports(report.total)` (every candidate has that amount).
    Seed `wallet_payment`: `findAvailableWalletPayment`; `null` (used, expired) → `not_eligible`. Load `findEligibleReports(payment.amount)` and `findAvailableWalletPayments(payment.amount, since)`.
 3. `findUniquePair(seed, reports, payments, now)` (domain). `null` with no candidate for the seed → `no_candidate`; otherwise `ambiguous`.
 4. A pair → `confirm({ orderId, paymentId, walletPaymentId, actor: { kind: "system" }, mode: "automatic" })`. A `raced` result (report decided, order changed, payment used meanwhile) is returned as is; the caller completes the job.
@@ -176,7 +176,7 @@ Runs inside the caller's transaction:
 
 ### 5.7 Changed use cases
 
-- `reportPayment` (`orders`): its composition publishes `payment_reported` after commit when the report was applied (not on a replay). A publication failure is logged (`payment_reported_publish_failed`) and the buyer still gets `201`: the report stays pending for manual review, as the product accepts when matching fails.
+- `reportPayment` (`orders`): its composition publishes `payment_reported` after commit on every successful call, replays included; the matcher answers `not_eligible` or `raced` for a repeated event, so no new output field is needed and a buyer's retry recovers a lost publication. A publication failure is logged (`payment_reported_publish_failed`) and the buyer still gets `201`: the report stays pending for manual review, as the product accepts when matching fails.
 - `registerPayment` and `registerImmediateSale`: pass `confirmedBy: { kind: "seller", userId }` to the new `confirmPayment` signature. No behavior change; **Aprobar** never consumes a read payment.
 - `voidPayment`: unchanged. A voided automatic confirmation keeps `confirmedBy: { kind: "system" }`; the read payment is not restored.
 
@@ -206,7 +206,8 @@ Runs inside the caller's transaction:
 Migration `add_wallet_payment_events` (Prisma CLI, following the database-migrations skill):
 
 ```sql
-SET lock_timeout = '5s';
+BEGIN;
+SET LOCAL lock_timeout = '5s';
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE TABLE "WalletPaymentEvent" (
   "id" UUID NOT NULL,
@@ -233,19 +234,30 @@ ALTER TABLE "WalletPaymentEvent" FORCE ROW LEVEL SECURITY;
 CREATE POLICY wallet_payment_event_isolation ON "WalletPaymentEvent"
   USING ("companyId" = NULLIF(current_setting('app.company_id', true), '')::uuid)
   WITH CHECK ("companyId" = NULLIF(current_setting('app.company_id', true), '')::uuid);
-CREATE FUNCTION public.companies_with_expired_wallet_payments(p_cutoff timestamptz) RETURNS SETOF uuid
-  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
-  AS $$ SELECT DISTINCT "companyId" FROM "WalletPaymentEvent" WHERE "occurredAt" < p_cutoff $$;
+CREATE FUNCTION public.companies_with_expired_wallet_payments(p_cutoff timestamptz)
+RETURNS SETOF uuid
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$ SELECT DISTINCT "companyId" FROM public."WalletPaymentEvent" WHERE "occurredAt" < p_cutoff $$;
 REVOKE ALL ON FUNCTION public.companies_with_expired_wallet_payments(timestamptz) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.companies_with_expired_wallet_payments(timestamptz) TO core_app;
+COMMIT;
 ```
 
-- The table is new, so its indexes are created in the same migration (no `CONCURRENTLY` needed). The final SQL is generated with the Prisma CLI and completed by hand for RLS, the `CHECK`, the partial index and the function, as in previous tenant tables.
+Migration `add_payment_reported_index`, alone in its file (pattern of `add_payment_order_covering_index`: `RESET lock_timeout; RESET statement_timeout;`, recovery comment with `DROP INDEX CONCURRENTLY IF EXISTS` and `prisma migrate resolve --rolled-back`):
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "Payment_companyId_reported_idx" ON "Payment" ("companyId") WHERE status = 'reported';
+```
+
+It lets `findEligibleReportsByTotal` start from the few pending reports of the company instead of its whole payment history; each order is then joined by its key and the "no confirmed payment" check uses `Payment_companyId_orderId_covering_idx`. Declared in `schema.prisma` only as far as Prisma can express it (the `WHERE` lives in SQL, like the covering index).
+
+- The table is new, so its indexes are created in the same transaction as the table and RLS (no `CONCURRENTLY` needed). The final SQL is generated with the Prisma CLI and completed by hand for RLS, the `CHECK`, the partial index and the function, as in previous tenant tables.
 - Prisma model `WalletPaymentEvent` with `senderName Bytes?`. Writes and reads of `senderName` go through `$executeRaw`/`$queryRaw` with `pgp_sym_encrypt($name, $key)` and `pgp_sym_decrypt("senderName", $key)`; nothing else selects that column.
 - No `CHECK` on `provider` values (identifying values, validated with `walletProviderSchema` on read and write). `currency` is validated with the currencies of `@shared/money`.
 - Every row read is parsed with a strict Zod schema; a row that fails, or whose sender fails to decrypt, is `INVALID_STORED_DATA`, logged once per read (`wallet_payment_stored_invalid`) and left out of candidates.
 - `Payment.data` gains the optional `walletPayment` object and the `system` actor in the strict row schema of `order-repository.ts`. No column changes. There is no production data, so nothing is migrated.
-- Orders repository gains `findEligibleReportsByTotal(total)` (orders not cancelled with a `reported` payment and no `confirmed` payment, `total` equal, using the existing covering payment index) and `findReportForMatch(orderId, paymentId)`.
+- Orders repository gains `findEligibleReportsByTotal(total)` (one query: `reported` payments of the company through `Payment_companyId_reported_idx`, joined to orders not cancelled with that `total` and no `confirmed` payment) and `findReportForMatch(orderId, paymentId)`.
 
 ## 8. Contracts between applications
 
@@ -280,6 +292,7 @@ Core validates bodies and responses with these schemas; mobile validates the res
 | `payment_reported` | `{ companyId, orderId, paymentId }` | `orders` composition, `reportPayment` | `match-reported-payment` → `orders.matchWalletPayment({ kind: "report" })` |
 
 - Declared in `wallet-payments/application/events.ts` and `orders/application/events.ts` by merging into `AppEvents`; strict parsers in each feature's `infrastructure/event-payloads.ts`; handlers registered in `composition/event-handlers.ts`.
+- Both queues have a non-default policy; when the draft is promoted they are added to "Queues with these policies" in `docs/event-bus.md`.
 - Handlers run in `withTenantIsolation(companyId)`. `ok` for every `MatchOutcome`; `PERSISTENCE_UNAVAILABLE` and transaction-ending errors are `retryable: true`; `INVALID_STORED_DATA` is `retryable: false`.
 - `orders` receives the read-payment capabilities (`findAvailableWalletPayment`, `findAvailableWalletPayments`, `findAvailableWalletPaymentsWithSender`, `consumeWalletPayment`) from `features/wallet-payments/composition.ts`, running in the same tenant transaction.
 
@@ -300,14 +313,15 @@ Core validates bodies and responses with these schemas; mobile validates the res
 | --- | --- |
 | `expo-module.config.json`, `package.json` (`@yoyos/notification-reader`) | `platforms: ["android"]`; module `expo.modules.notificationreader.NotificationReaderModule`. |
 | `android/src/main/AndroidManifest.xml` | `NotificationReaderService` (`exported="true"`, `permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"`, intent filter `android.service.notification.NotificationListenerService`) and `NotificationReaderTaskService` (`HeadlessJsTaskService`, `exported="false"`). No new permission. |
-| `CapturePolicy.kt` | Pure: `shouldCapture(packageName, isGroupSummary, isOngoing, config)`, `captureId(packageName, key, postTime)` (name-based UUID from SHA-256), `isExpired(postedAt, now, maxAgeMs)`, constants (`MAX_ENTRIES = 100`, task name `notification-reader-captured`). |
-| `CaptureQueue.kt` | App-private SQLite: `insert or ignore` by id, list, remove, mark refused, clear, trim (expired and over `MAX_ENTRIES`, oldest first). |
+| `CapturePolicy.kt` | Pure: `shouldCapture(packageName, isGroupSummary, isOngoing, config)`, `captureId(packageName, key, title, text)` (name-based UUID from SHA-256; `postTime` is left out because Android re-posts an updated notification under the same key with a new `postTime`, and the same payment must keep one id), `isExpired(postedAt, now, maxAgeMs)`, constants (`MAX_ENTRIES = 100`, task name `notification-reader-captured`, `TASK_TIMEOUT_MS = 30_000`, `TASK_ALLOWED_IN_FOREGROUND = true`). |
+| `CaptureQueue.kt` | App-private SQLite: `insert or ignore` by id, list, remove, `markFailed(ids, kind)` with `kind` `retryable` or `refused`, reset failed to pending, clear, trim (expired and over `MAX_ENTRIES`, oldest first). Entry status: `pending`, `failed_retryable`, `refused`. |
 | `ReaderConfig.kt` | `SharedPreferences`: `enabled`, `ownerKey`, `packages`, `maxAgeMs`. |
-| `NotificationReaderService.kt` | `onNotificationPosted`: read config, `shouldCapture`, extract `EXTRA_TITLE` and `EXTRA_BIG_TEXT` (fallback `EXTRA_TEXT`), insert, trim, start the task service. Catches every failure (a failed start leaves the entry queued). `onListenerConnected`/`onListenerDisconnected` only update a flag read by `isAccessGranted`. |
-| `NotificationReaderModule.kt` | `configure`, `readConfiguration`, `isAccessGranted` (`NotificationManagerCompat.getEnabledListenerPackages`), `openAccessSettings` (`ACTION_NOTIFICATION_LISTENER_SETTINGS`, fallback `ACTION_APPLICATION_DETAILS_SETTINGS`; answers `"opened" | "fallback_opened" | "unavailable"`), `openAppSettings`, `isIgnoringBatteryOptimizations`, `openBatterySettings` (`ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`, same fallback), `listCaptured`, `remove`, `markRefused`, `clear`. |
+| `NotificationReaderTaskService.kt` | `getTaskConfig` returns `HeadlessJsTaskConfig(TASK_NAME, Arguments.createMap(), TASK_TIMEOUT_MS, TASK_ALLOWED_IN_FOREGROUND)`. |
+| `NotificationReaderService.kt` | `onNotificationPosted`: read config, `shouldCapture`, extract `EXTRA_TITLE` and `EXTRA_BIG_TEXT` (fallback `EXTRA_TEXT`), insert, trim, start the task service (in the foreground the task runs in the live JS context). Catches every failure (a failed start leaves the entry queued). `onListenerConnected`/`onListenerDisconnected` only update a flag read by `isAccessGranted`. |
+| `NotificationReaderModule.kt` | `configure`, `readConfiguration`, `isAccessGranted` (`NotificationManagerCompat.getEnabledListenerPackages`), `openAccessSettings` (`ACTION_NOTIFICATION_LISTENER_SETTINGS`, fallback `ACTION_APPLICATION_DETAILS_SETTINGS`; answers `"opened" | "fallback_opened" | "unavailable"`), `openAppSettings`, `isIgnoringBatteryOptimizations`, `openBatterySettings` (`ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`, same fallback), `listCaptured`, `remove`, `markFailed`, `resetFailed`, `clear`. |
 | `index.ts` | Typed wrapper; validates every native answer with Zod and returns `Result`; on iOS and web every function answers `unsupported`. |
 | `android/src/test/.../CapturePolicyTest.kt` | JVM tests (section 14). |
-| `android-module.source.test.ts`, `index.test.ts` | Jest: manifest declares exactly the two services with the required permission, export flags and no `uses-permission`; the wrapper rejects invalid native data. |
+| `android-module.source.test.ts`, `index.test.ts` | Jest: manifest declares exactly the two services with the required permission, export flags and no `uses-permission`; the task service builds its config from the policy constants (timeout and foreground); the wrapper rejects invalid native data. |
 
 The module does not parse, does not send, does not know wallets or accounts beyond the opaque `ownerKey`.
 
@@ -316,16 +330,16 @@ The module does not parse, does not send, does not know wallets or accounts beyo
 | Layer | File | Change |
 | --- | --- | --- |
 | domain | `read-payment.ts` | `CapturedNotification`, `ReadPayment`, `WalletNotificationRules = Readonly<{ packages: readonly string[]; parse: (n: CapturedNotification) => Result<ReadPayment | null, ReadPaymentParseError> }>`, `readPaymentMaxAgeMs = 3_600_000`, `isTooOld`. |
-| domain | `reader-status.ts` | `ReaderStatus = not_active{ reason: "never" | "turned_off" | "activation_failed" } | checking | stopped | active{ lastReceived: { at, provider } | null; unsent: null | { count; cause: "offline" | "refused" }; batteryRestricted: boolean }` and `deriveReaderStatus(...)` (refusal wins over offline; entries older than one hour excluded). |
+| domain | `reader-status.ts` | `ReaderStatus = not_active{ reason: "never" | "turned_off" | "activation_failed" } | checking | stopped | active{ lastReceived: { at, provider } | null; unsent: null | { count; cause: "offline" | "refused" }; batteryRestricted: boolean }` and `deriveReaderStatus(...)`: entries older than one hour are excluded; `cause: "offline"` only when the device has no connection and entries are `pending` or `failed_retryable`; any `failed_retryable` or `refused` entry while online is `cause: "refused"` («Yoyos no pudo recibir…»), which also wins when both apply; `pending` entries while online (a drain about to run or running) show no notice. |
 | infrastructure/countries/peru | `wallet-notifications.ts`, `wallet-notifications.fixtures.ts` | Packages of Yape and of the Plin-receiving apps of BCP, Interbank and BBVA; one pattern per known text; fixtures from the product draft (Yape with code, Plin without code, promotional Yape, WhatsApp). |
 | infrastructure | `native-reader.ts` | Adapter over `@yoyos/notification-reader`. |
 | infrastructure | `wallet-payment-api.ts` | `POST /api/wallet-payments` with `createApiClient`; validates the response. |
 | infrastructure | `reader-state-store.ts` | `expo-secure-store`, key per account (`userId` + `companyId`): `lastReceived`. |
 | application | `enable-reader.ts`, `disable-reader.ts` | Configure native with the country packages and the account `ownerKey`; disable clears the queue and the stored state. |
-| application | `deliver-read-payments.ts` | Drain: list, drop expired, parse (non-payment → remove), send one by one; `created`/`duplicate` → remove and save `lastReceived` (time of core's answer); `expired` → remove; network, `429`, `5xx` → keep pending and stop the run; other `4xx` → `markRefused`; `UNAUTHENTICATED`/no session → keep everything and stop. One run at a time; a run requested while running reruns once. |
+| application | `deliver-read-payments.ts` | Drain: list, drop expired, parse (non-payment → remove), send one by one; `created`/`duplicate` → remove and save `lastReceived` (time of core's answer); `expired` → remove; network error (no answer) → keep `pending` and stop the run; `429`, `5xx`, invalid response or the 10 s timeout → `markFailed(retryable)` and stop the run (retried automatically at the next trigger); other `4xx` → `markFailed(refused)` (resent only by **Reintentar**); `UNAUTHENTICATED`/no session → keep everything and stop. One run at a time; a run requested while running reruns once. |
 | application | `reconcile-reader-account.ts` | On sign-in: `ownerKey` of another account → clear and disable; same account → drain. On deliberate sign-out → disable and clear. |
-| presentation | `payment-reader-screen.tsx`, `reader-indicator.tsx`, `use-reader-status.ts`, `translations.ts` | Screens and texts of the product draft (es, pt-BR). Status refreshes on focus, on `AppState` active, after each drain and every 60 s while visible. Xiaomi line from `Platform.constants.Manufacturer`. |
-| presentation | `headless-task.ts` | Task body: builds the composition and runs one drain. |
+| presentation | `payment-reader-screen.tsx`, `reader-indicator.tsx`, `use-reader-status.ts`, `translations.ts` | Screens and texts of the product draft (es, pt-BR). Status refreshes on focus, on `AppState` active, after each drain and every 60 s while visible; a refresh reads only local state (native access check, battery check, queue entries, `lastReceived` in SecureStore, connectivity) and never calls core. Xiaomi line from `Platform.constants.Manufacturer`. |
+| presentation | `headless-task.ts` | Task body: builds the composition (or reuses it when the app is running) and runs one drain; it is the only path for a capture, whether the app is closed or in the foreground. |
 | composition | `composition.ts` | Selects `WalletNotificationRules` by the company's country (`null` → feature not offered) and wires operations. |
 | app | `apps/mobile/index.ts`, `package.json` `main` | Registers the headless task, then imports `expo-router/entry`. |
 | app | `src/app/(tabs)/settings/index.tsx`, new `src/app/(tabs)/settings/payment-reader.tsx`, `src/app/(tabs)/index.tsx`, `src/i18n.ts` | Settings row (Android and a supported country only), route, Home indicator, translation registration. |
@@ -335,10 +349,11 @@ No local SQLite migration: the app's SQLCipher database is not used.
 
 | Situation | Decision |
 | --- | --- |
-| No connection | Entry stays pending; drain runs again on connectivity return (`expo-network` listener while the app is alive), on foreground and on the next capture. |
+| Capture with the app in the foreground | The headless task runs in the live JS context (`allowedInForeground`) and drains at once. |
+| No connection | Entry stays pending; «aún no llega a Yoyos. Se enviará cuando vuelva la conexión.»; drain runs again on connectivity return (`expo-network` listener while the app is alive), on foreground and on the next capture. |
 | Session expired | Entries kept (at most one hour); drain after sign-in of the same account. |
-| `429`, `5xx`, invalid response | Pending; retried at the next trigger; counted as «aún no llega a Yoyos». |
-| `400`, `409`, `422` | Refused; «Yoyos no pudo recibir…» with **Reintentar**, which resets refused entries to pending and drains. |
+| `429`, `5xx`, invalid response, timeout | `failed_retryable`; «Yoyos no pudo recibir…» with **Reintentar**; also retried automatically at the next trigger. |
+| `400`, `409`, `422` | `refused`; «Yoyos no pudo recibir…» with **Reintentar**, which resets failed entries to pending and drains. |
 | Lost answer | Retried with the same id; core answers `duplicate`. |
 | Entry older than one hour | Removed without sending. |
 
@@ -498,6 +513,10 @@ Never logged: sender names, amounts, codes, notification texts, package names of
 - `test("a manual approval racing the automatic confirmation records exactly one confirmed payment")`
 - `test("two picks of the same read payment on two reports confirm only one")`
 - `test("a read payment of company A never confirms an order of company B")`
+- `test("rejecting one of two reports that share a candidate leaves the other with its hint and unconfirmed")`
+- `test("approving a report by hand leaves its candidate read payment available")`
+- `test("a read payment arriving after the earlier candidates of a report were used confirms it automatically")`
+- `test("a read payment arriving while an earlier candidate of the report is still available confirms nothing")`
 - `test("voiding an automatic confirmation restores the balance and keeps stock deducted")`
 - `test("the read payment row of a confirmed report keeps no amount, sender or code")`
 
@@ -508,7 +527,7 @@ Never logged: sender names, amounts, codes, notification texts, package names of
 
 Logs: `test("a full automatic confirmation logs no sender name, amount or code")` (captures the logger in the integration flow).
 
-### Core web E2E (happy path)
+### Core web E2E (happy path, owned by T7 because it checks T7's payment row)
 
 - `test("a reported payment is confirmed automatically when the seller's phone sends the matching Yape")` — buyer reports from the checkout, the test posts the read payment with the seller session, the order shows «Pagado» and «Confirmado automáticamente · Cód. 482».
 
@@ -525,6 +544,9 @@ Logs: `test("a full automatic confirmation logs no sender name, amount or code")
 - `test("is not active after a deliberate turn-off even with access granted")`
 - `test("is stopped when the reader is on and access was revoked")`
 - `test("shows unsent payments with the refusal cause when refusal and offline both apply")`
+- `test("shows the failure text, not the no-connection text, when core answered 503 while the phone is online")`
+- `test("shows the no-connection text only when the phone has no connection")`
+- `test("shows no notice for pending payments while online")`
 - `test("does not count payments read more than one hour ago as unsent")`
 - `test("shows no last payment until core acknowledged one")`
 
@@ -534,6 +556,9 @@ Logs: `test("a full automatic confirmation logs no sender name, amount or code")
 - `test("keeps payments when the session expired and sends them after the same account signs in")`
 - `test("drops payments read more than one hour ago without sending")`
 - `test("marks a payment refused when core answers 422 and resends it on retry")`
+- `test("marks a payment failed and retries it at the next trigger when core answers 503")`
+- `test("a capture with the app in the foreground is sent at once by the task")`
+- `test("a send without answer after 10 seconds is marked failed and retryable")`
 - `test("removes non-payment notifications without sending them")`
 - `test("never runs two drains at once")`
 
@@ -547,10 +572,13 @@ Logs: `test("a full automatic confirmation logs no sender name, amount or code")
 - `test("falls back to the app settings page when notification access cannot open")`
 - `test("shows the battery warning with the Xiaomi line on a Xiaomi phone")`
 - `test("asks for confirmation before turning the reader off")`
+- `test("hides the battery warning once Yoyos is allowed to run in the background")`
+- `test("refreshes the status without calling core")`
 
 `payment-reader/presentation/reader-indicator.test.tsx`, settings
 - `test("hides the indicator after a deliberate turn-off")`
 - `test("announces the stopped status as text")`
+- `test("shows Lector de pagos: pagos sin enviar while read payments are unsent")`
 - `test("hides the settings row on iPhone and for a company outside Peru")`
 
 `features/orders` (mobile)
@@ -570,8 +598,11 @@ Logs: `test("a full automatic confirmation logs no sender name, amount or code")
 - `capturesOnlyConfiguredPackagesWhileEnabled`
 - `ignoresGroupSummariesAndOngoingNotifications`
 - `ignoresEverythingWhenDisabled`
-- `sameNotificationAndPostTimeGiveTheSameId`
+- `sameNotificationContentGivesTheSameId`
+- `updateOfTheSameNotificationWithNewPostTimeKeepsTheId`
+- `differentTextUnderTheSameKeyGivesANewId`
 - `expiresEntriesOlderThanMaxAge`
+- `taskConfigIsAllowedInForegroundWithBoundedTimeout`
 
 ### Web (core app, Vitest)
 
@@ -580,10 +611,13 @@ Logs: `test("a full automatic confirmation logs no sender name, amount or code")
 - `test("shows Pagos recibidos por S/ 25.00 with one line per candidate under a pending report")`
 - `test("keeps Aprobar and Rechazar enabled while candidates load or fail")`
 - `test("shows Este pago ya fue revisado. when the report was decided automatically")`
+- `test("shows No sabemos si se confirmó and keeps the report actions disabled until the order reloads when Es este pago gets no answer")`
+- `test("keeps the report actions disabled and shows the order load error when the reload after no answer fails")`
 
 ### Pending manual checks
 
-- On an Android 14+ phone with the release build: the S/ 1 Yape test reaches core with the app closed (Headless JS started from the listener) and «Último pago recibido por Yoyos» updates.
+- On an Android 14+ phone with the release build: the S/ 1 Yape test reaches core with the app closed (Headless JS started from the listener) and with the reader screen open, and «Último pago recibido por Yoyos» updates.
+- A wallet notification updated or re-posted by its app produces one read payment, not two.
 - Revoking access in Android shows «Lector de pagos detenido».
 - A Xiaomi phone with battery saving: the warning and the setting it opens.
 - Real Yape and Plin texts parse; fixtures are re-recorded from them.
@@ -617,13 +651,14 @@ Files that more than one task touches, in different waves only: `apps/core/src/f
 
 ### T0. Core schema, contracts and payment actor
 
-**Scope:** migration `add_wallet_payment_events` (table, `pgcrypto`, RLS, `CHECK`, indexes, `companies_with_expired_wallet_payments`); Prisma model; `shared/contracts/wallet-payments.ts`; `shared/contracts/orders.ts` (`system` actor, optional `walletPayment`); `orders/domain/payment.ts` (`ConfirmationActor` with `system`, `walletPayment`, `confirmPayment` taking `ConfirmationActor`); `order-repository.ts` row schema; callers `register-payment.ts`, `register-immediate-sale.ts`; web and mobile still compile and parse orders.
+**Scope:** migration `add_wallet_payment_events` (table, `pgcrypto`, RLS, `CHECK`, indexes, `companies_with_expired_wallet_payments`, in one transaction); migration `add_payment_reported_index` (partial index of reported payments, `CONCURRENTLY`, alone in its file); Prisma model; `shared/contracts/wallet-payments.ts`; `shared/contracts/orders.ts` (`system` actor, optional `walletPayment`); `orders/domain/payment.ts` (`ConfirmationActor` with `system`, `walletPayment`, `confirmPayment` taking `ConfirmationActor`); `order-repository.ts` row schema; callers `register-payment.ts`, `register-immediate-sale.ts`; web and mobile still compile and parse orders.
 **Out of scope:** repositories of read payments, routes, matching, UI.
 **Acceptance criteria:**
 1. `prisma migrate deploy` on an empty database creates the table; as `core_app` with company A set, a row inserted for company B is refused by the policy.
 2. Inserting a used row with an amount violates the `CHECK`.
 3. An order whose payment `data` has `confirmedBy: { kind: "system" }` and `walletPayment` parses in core, in the web and in mobile; an existing payment without `walletPayment` still parses.
 4. Approving a report still stores `confirmedBy: { kind: "seller", userId }`.
+5. Migration `add_payment_reported_index` creates `Payment_companyId_reported_idx` concurrently in its own file; on a company seeded with 10 000 confirmed payments and 2 reported ones, `EXPLAIN` of a query for the company's `reported` payments uses that index.
 **Tests:** the four `payment.test.ts` titles; contract tests for the new schemas; existing suites green.
 **Depends on:** nothing.
 
@@ -633,10 +668,11 @@ Files that more than one task touches, in different waves only: `apps/core/src/f
 **Out of scope:** parsing, sending, screens, the entry file.
 **Acceptance criteria:**
 1. With the module configured for `com.example.wallet` and enabled, a notification of that package is listed by `listCaptured()` with title, text and post time; a notification of another package is not.
-2. The same notification posted twice is listed once.
+2. The same notification posted twice, or updated under the same key with a new post time and the same text, is listed once.
 3. With the reader disabled nothing is captured.
 4. `openAccessSettings()` answers `fallback_opened` when the system screen cannot open.
 5. The CI job runs the JVM tests green without an emulator.
+6. The task service's config allows the foreground and has the 30 s timeout; with the app open, a capture starts the `notification-reader-captured` task in the running JS context.
 **Tests:** native JVM titles; module Jest titles.
 **Depends on:** nothing.
 
@@ -667,10 +703,10 @@ Files that more than one task touches, in different waves only: `apps/core/src/f
 
 ### T4. Core matching, automatic confirmation and Es este pago
 
-**Scope:** `orders/domain/wallet-match.ts`; `matchWalletPayment`, `confirmWalletPayment`, `confirmWithWalletPayment`, `listWalletCandidates`; `payment_reported` declaration, publication in `reportPayment`'s composition, parser; handlers in `composition/event-handlers.ts`; eligible-report queries in `order-repository.ts`; routes `wallet-candidates` and `wallet-match`; logs; the web E2E.
-**Out of scope:** web and mobile UI.
-**Acceptance criteria:** product criteria 1–5, 7, 9–17 and 30–31 through the API: for example, Order #1001 of S/ 25.00 reported at 10:43 with a Yape of S/ 25.00 read at 10:42 is confirmed by the worker with `confirmedBy.kind = "system"`, `walletPayment.code = "482"`, stock deducted, and the read payment row has no amount; with orders #1003 and #1004 both pending at S/ 25.00 neither is confirmed and both list the candidate; a pick on #1003 confirms it with the seller as actor and #1004 then lists nothing.
-**Tests:** the orders unit and integration titles, the E2E title.
+**Scope:** `orders/domain/wallet-match.ts`; `matchWalletPayment`, `confirmWalletPayment`, `confirmWithWalletPayment`, `listWalletCandidates`; `payment_reported` declaration, publication in `reportPayment`'s composition, parser; handlers in `composition/event-handlers.ts`; eligible-report queries in `order-repository.ts`; routes `wallet-candidates` and `wallet-match`; logs.
+**Out of scope:** web and mobile UI, the web E2E (T7).
+**Acceptance criteria:** product criteria 1–5, 7, 9–17 and 30–31 through the API: for example, Order #1001 of S/ 25.00 reported at 10:43 with a Yape of S/ 25.00 read at 10:42 is confirmed by the worker with `confirmedBy.kind = "system"`, `walletPayment.code = "482"`, stock deducted, and the read payment row has no amount; with orders #1003 and #1004 both pending at S/ 25.00 neither is confirmed and both list the candidate; a pick on #1003 confirms it with the seller as actor and #1004 then lists nothing; a report whose only earlier candidate was used by a pick is confirmed automatically when a new read payment of its total arrives and no other report shares it. All assertions are on API answers and stored data.
+**Tests:** the orders unit and integration titles.
 **Depends on:** T3.
 
 ### T5. Mobile reader runtime and background delivery
@@ -679,11 +715,13 @@ Files that more than one task touches, in different waves only: `apps/core/src/f
 **Out of scope:** screens, indicator, settings row, order UI.
 **Acceptance criteria:**
 1. With fake native and API adapters, a captured Yape is parsed, posted once, removed after `201`, and `lastReceived` holds the answer time.
-2. Without connection it stays pending and is sent when connectivity returns.
-3. After a sign-out nothing is sent and the queue is empty; after an expiry and sign-in of the same account the kept payment is sent.
-4. Another account signing in discards the queue and leaves the reader off.
-5. On a release build the headless task runs a drain with the app closed (or T5 records the device limitation, see section 15).
-**Tests:** the `deliver-read-payments` and `reconcile-reader-account` titles.
+2. Without connection it stays pending, the status cause is `offline`, and it is sent when connectivity returns.
+3. With connection and core answering `503`, the entry is `failed_retryable`, the status cause is `refused` (not `offline`), and the next trigger resends it.
+4. A capture while the app is in the foreground runs the task's drain at once and the payment reaches core without another trigger (product criterion 21).
+5. After a sign-out nothing is sent and the queue is empty; after an expiry and sign-in of the same account the kept payment is sent.
+6. Another account signing in discards the queue and leaves the reader off.
+7. On a release build the headless task runs a drain with the app closed and with the app open (or T5 records the device limitation, see section 15).
+**Tests:** the `deliver-read-payments`, `reconcile-reader-account` and `reader-status` titles.
 **Depends on:** T0, T1, T2.
 
 ### T6. Mobile reader screens and Home indicator
@@ -696,10 +734,10 @@ Files that more than one task touches, in different waves only: `apps/core/src/f
 
 ### T7. Web payments card: automatic confirmations and candidates
 
-**Scope:** `order-payments-panel.tsx`, `payment-row.ts`, `receipt-dialog.tsx`, new `wallet-candidates.tsx`, the client calls for the two routes, `app/locales.ts` (es, pt-BR).
+**Scope:** `order-payments-panel.tsx`, `payment-row.ts`, `receipt-dialog.tsx`, new `wallet-candidates.tsx`, the client calls for the two routes, `app/locales.ts` (es, pt-BR), the web E2E (`tests/e2e/`).
 **Out of scope:** mobile.
-**Acceptance criteria:** the web parts of product criteria 1, 4–8 and 15: «Confirmado automáticamente · Cód. 482» with «hoy 10:42»; «Pagos recibidos por S/ 25.00» with **Es este pago** in the card and in «Comprobante de pago»; each outcome text; actions disabled while an answer is unknown; **Aprobar** and **Rechazar** always available.
-**Tests:** the web titles.
+**Acceptance criteria:** the web parts of product criteria 1, 4–8 and 15: «Confirmado automáticamente · Cód. 482» with «hoy 10:42»; «Pagos recibidos por S/ 25.00» with **Es este pago** in the card and in «Comprobante de pago»; each outcome text; actions disabled while an answer is unknown; **Aprobar** and **Rechazar** always available; the E2E passes: a buyer report followed by the seller's read payment shows «Pagado» and «Confirmado automáticamente · Cód. 482».
+**Tests:** the web titles and the web E2E title.
 **Depends on:** T4.
 
 ### T8. Mobile order payments: automatic confirmations and candidates
@@ -714,31 +752,37 @@ Files that more than one task touches, in different waves only: `apps/core/src/f
 
 On an Android phone with a release build against a local or staging core: turn the reader on, receive a S/ 1 Yape with the app closed, see «Último pago recibido por Yoyos hace 1 min · Yape»; report a S/ 1 order from the checkout and see it confirmed automatically on web and mobile; revoke access and see «Lector de pagos detenido»; sign out and check nothing is sent. Record real Yape and Plin texts and re-record the fixtures. Results go in the pull request description.
 
-## 17. Open items and questions
+## 17. Questions decided by the review gate
 
-Questions (answer with the option number):
+The founder confirms these in the final pull request.
 
-1. Closed decision 2 says a used read payment is deleted at once. The phone retries a send after a lost answer with the same id, and core needs the id to recognize it.
-   (1) On use, clear amount, sender and code at once and keep only the id and times until the row is one hour old, then the sweep deletes it. Recommended: a late retry is recognized as a duplicate and can never come back as an available payment that confirms another order with the same money.
-   (2) Delete the row at once. Simpler, but a retry that arrives after the use creates the read payment again, available for up to one hour.
+| Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| Closed decision 2 says a used read payment is deleted at once, but the phone retries a send after a lost answer with the same id. What happens to a used read payment? | On use, amount, sender and code are cleared in the same transaction; only `id`, `companyId` and the times remain, and the sweep deletes the row when it is one hour old. **This deviates from the letter of closed decision 2**: the data is erased at once, the bare row lives up to one hour. Product criterion 1's «the read payment no longer exists» reads as «no longer holds data». | Review gate, architecture design and performance reviewers, round 1 | A retry after a lost answer arrives seconds after the use; with the row gone it would recreate an available payment that could confirm another order of the same amount for one hour, which closed decision 3 forbids. No personal or financial data survives use, and Data safety «deleted within 1 hour» stays true. The duplicate check stays a primary-key lookup. | Delete the row at once: simpler, but a late retry recreates the payment. If the founder refuses the deviation, the fallback that keeps the letter is to delete at once and have matching and candidate reads exclude any read-payment id already referenced by a payment's `walletPayment.id`. |
+| While the app is closed and offline, who sends a waiting read payment when the connection returns? | No extra mechanism: it is sent at the next capture, when the seller opens Yoyos, or when connectivity returns while the app is alive. The headless task has `allowedInForeground = true` and a 30 s timeout, and its HTTP calls a 10 s timeout. | Review gate, both reviewers, round 1 | Criterion 22 is met with the app open; the uncovered case only delays matching within the hour and never makes it wrong; fewer background wake-ups. | A WorkManager job with a network constraint: a new native dependency and more device testing. |
+| Can a report that once showed hints be confirmed automatically later? | Yes, only by a newly arriving read payment, and only when none of its earlier candidates is still available (all were used or expired) and the new read payment is a candidate of no other report. Rejecting, picking for another report and expiry re-evaluate nothing; a report that still shows a hint gets a second candidate when a payment arrives and is never confirmed automatically. | Review gate, architecture design reviewer, round 1 (suggestion S1, accepted by the coordinator) | The product runs matching on every arrival for all pending reports («The payment notification reaches Yoyos after the buyer reported → matching runs again»); excluding reports that once had hints would need stored hint state and would leave a buyer's late real payment in manual review. Repository memory 73b4e116 words the rule more strictly («not re-evaluated when it later becomes unique»), so the founder confirms this reading. | Store that a report showed hints and exclude it from later arrivals: new state, and late real payments stay manual. |
 
-2. While the app is closed and offline, a read payment waits on the phone. Who retries when the connection returns?
-   (1) No extra mechanism: it is sent at the next captured notification, when the seller opens Yoyos, or when connectivity returns while the app is alive. Recommended: no new native scheduling; criterion 22 is met with the app open, and the seller usually opens Yoyos within the hour.
-   (2) Add a WorkManager job with a network constraint that starts the headless drain when the connection returns. Sends even with the app closed, at the cost of a new native dependency and more device testing.
+Deferred items with real risk, for the founder to decide whether Todoist tasks are created:
+- Server-side reader health: if a wallet changes its notification text, payments stop matching without any error (product draft, «Out of this version»).
+- Real notification fixtures: the parser is built on provisional texts and must be re-recorded with real Yape and Plin notifications before release.
 
 Decided unless objected:
 - Core feature `wallet-payments` owns read payments; `orders` owns matching and confirmation; `wallet-payments` does not import `orders`.
-- Table `WalletPaymentEvent` with RLS; only `senderName` is encrypted (`pgcrypto`, key in `WALLET_PAYMENT_SENDER_KEY`); amount and code are plain while available and cleared on use.
+- Table `WalletPaymentEvent` with RLS, created with its policy and function in one transaction; only `senderName` is encrypted (`pgcrypto`, key in `WALLET_PAYMENT_SENDER_KEY`); amount and code are plain while available and cleared on use. The cleanup function follows the existing `SECURITY DEFINER` pattern (`search_path = pg_catalog, pg_temp`, schema-qualified table).
+- A partial index `Payment_companyId_reported_idx` (`WHERE status = 'reported'`), built concurrently in its own migration, serves the single eligible-reports query.
 - `ConfirmationActor` gains `{ kind: "system" }`; the read-payment reference (`id`, `code`, `occurredAt`) lives in the confirmation data as optional `walletPayment`, for automatic and picked confirmations; the sender is not kept.
-- Two pg-boss events (`payment_reported`, `wallet_payment_received`), two handler queues, one `matchWalletPayment` use case; publication failure of a report is logged and leaves manual review.
-- Hints are not stored; a later arriving read payment that forms a unique pair confirms the report even if it once showed hints.
+- Two pg-boss events (`payment_reported`, `wallet_payment_received`), two handler queues, one `matchWalletPayment` use case; `payment_reported` is published on every successful report call, replays included; its publication failure is logged and leaves manual review. Both queues go to the event-bus queue table when the draft is promoted.
 - Candidates are listed by a separate seller endpoint, not inside the order aggregate.
 - **Es este pago** never consumes a read payment unless the confirmation commits; **Aprobar** never consumes one.
 - Matching locks the order row first and the read-payment row second; near-simultaneous facts are decided on committed data at decision time.
 - The phone's `occurredAt` is clamped to the reception time and refused more than five minutes ahead.
-- Rate limit 60 read payments per user per minute; cleanup every minute; handler retries 3 from 5 s; all initial values, adjustable.
+- Rate limit 60 read payments per user per minute; cleanup every minute; handler retries 3 from 5 s; headless task timeout 30 s; HTTP timeout 10 s; all initial values, adjustable.
 - Native code is a generic local Expo module `notification-reader` declared through its own manifest (no config plugin), because `android/` is generated by `expo prebuild` and Git-ignored; Kotlin filters and queues, TypeScript parses and sends.
-- Background sending uses a Headless JS task; the entry file becomes `apps/mobile/index.ts`.
+- The capture id is derived from package, notification key, title and text (not the post time), so an updated or re-posted notification stays one read payment.
+- Every capture starts the Headless JS task, also with the app in the foreground; the entry file becomes `apps/mobile/index.ts`.
+- The phone shows «aún no llega a Yoyos… vuelva la conexión» only without connection; any failed or refused send while online shows «Yoyos no pudo recibir…» with **Reintentar**; failed sends (`429`, `5xx`, timeout) are also retried automatically.
+- The reader status refresh reads only local state and never calls core.
 - The phone queue lives in the app sandbox (not encrypted), at most 100 entries and one hour.
 - Native pure logic is tested with JVM tests in a new CI job on a prebuilt test app; parser and allowlist with Jest fixtures.
+- The web E2E belongs to T7, where the payment row exists; T4 asserts API answers and stored data.
 - Battery guidance opens the system battery optimization list; `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` is not requested.
