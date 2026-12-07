@@ -10,6 +10,8 @@ import { Button } from "@core/app/components/ui/button";
 import { Input } from "@core/app/components/ui/input";
 import { Skeleton } from "@core/app/components/ui/skeleton";
 import { cn } from "@core/app/lib/utils";
+import { CatalogAnnouncementBar, CatalogFloatingChat } from "@core/app/components/catalog-storefront-blocks";
+import type { StorefrontChrome } from "@core/app/storefront/storefront-data";
 import type { Money } from "@shared/money";
 
 export const catalogPage = "mx-auto w-full max-w-5xl px-4 sm:px-8";
@@ -21,17 +23,19 @@ export const formatCatalogPrice = ({ kind, amount }: CatalogProduct["price"]) =>
   kind === "from" ? `Desde ${formatCatalogAmount(amount)}` : formatCatalogAmount(amount);
 
 /** The store's theme paints every buyer page of the catalog, with the same scope and fixed color scheme as the checkout. `cart` is the cart icon at the end of the header; the store logo and name link to the catalog home unless `linkHome` is false (the inert editor preview). */
-export function CatalogShell({ appearance, storeName, cart, linkHome = true, children }: Readonly<{
-  appearance: PublicStoreAppearance; storeName: string; cart?: ReactNode; linkHome?: boolean; children: ReactNode;
+export function CatalogShell({ appearance, storeName, cart, linkHome = true, chrome, children }: Readonly<{
+  appearance: PublicStoreAppearance; storeName: string; cart?: ReactNode; linkHome?: boolean; chrome?: StorefrontChrome | null; children: ReactNode;
 }>) {
   return <StoreTheme appearance={appearance} surface="catalog">
     <div className="min-h-screen text-foreground">
+      {chrome?.announcement && <CatalogAnnouncementBar text={chrome.announcement} />}
       {/* The empty first column mirrors the cart icon, so the store name stays centered on the page. */}
       <header data-store-part="header"><div className={`${catalogPage} grid min-h-16 grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2 pt-4 pb-1`}>
         <div className="col-start-2 flex min-w-0 justify-center"><StoreBrandHeader companyName={storeName} logoUrl={appearance.logoUrl} to={linkHome ? "/" : undefined} /></div>
         {cart && <div className="col-start-3 flex justify-end">{cart}</div>}
       </div></header>
       <main className={`${catalogPage} flex flex-col gap-5 pt-3 pb-24`}>{children}</main>
+      {chrome?.chat && <CatalogFloatingChat chat={chrome.chat} />}
     </div>
   </StoreTheme>;
 }
