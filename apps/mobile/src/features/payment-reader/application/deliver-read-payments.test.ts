@@ -109,7 +109,7 @@ test("marks a payment failed and retries it at the next trigger when core answer
 
 test("a capture with the app in the foreground is sent at once by the task", async () => {
   const { native, sender, dependencies } = setup([]);
-  const task = createReaderTask(createDeliveryRunner(dependencies));
+  const task = createReaderTask(createDeliveryRunner(dependencies).requestDrain);
   native.state.queue = [capture("a")];
   await task();
   expect(sender.sent.map((payment) => payment.id)).toEqual(["a"]);

@@ -5,6 +5,7 @@ import { createCompanyApi } from "@mobile/features/companies/infrastructure/comp
 import { restoreSession as runRestoreSession } from "@mobile/features/users/application/restore-session";
 import { signOut as runSignOut } from "@mobile/features/users/application/sign-out";
 import type { RemoteRevocation, SignOutDependencies } from "@mobile/features/users/application/sign-out";
+import type { ReadyAccess } from "@mobile/features/users/application/user-access";
 import { createAuthAdapter, type AuthClientBoundary, type SecureSessionStorage } from "@mobile/features/users/infrastructure/auth-adapter";
 import { createAccessApi } from "@mobile/features/users/infrastructure/access-api";
 import { createApiClient } from "@mobile/shared/infrastructure/api-client";
@@ -16,6 +17,8 @@ export function createAuthOperations(
   coreUrl = "http://localhost:3000",
   /** Runs after the remote revocation is known, e.g. to dismiss notices and queue a pending unregister. */
   onSignedOut: (revocation: RemoteRevocation) => void | Promise<void> = () => {},
+  /** Runs after a sign-in that ends with a company, e.g. to reconcile the payment reader's queue with the account. */
+  onSignedIn: (access: ReadyAccess) => void | Promise<void> = () => {},
 ) {
   const auth = createAuthAdapter(client, storage, {
     accountVerificationUrl: `${coreUrl}/account-verified`,
@@ -32,7 +35,11 @@ export function createAuthOperations(
     requestVerification: (email: string) => auth.requestVerification({ email }),
     requestPasswordReset: (email: string) => auth.requestPasswordReset({ email }),
     completeCompany,
-    signIn: (input: Parameters<typeof runSignIn>[0]) => runSignIn(input, { signIn: auth.signIn, readAccess }),
+    signIn: async (input: Parameters<typeof runSignIn>[0]) => {
+      const result = await runSignIn(input, { signIn: auth.signIn, readAccess });
+      if (result.success && result.data.status === "ready") void onSignedIn(result.data);
+      return result;
+    },
     restoreSession: () => runRestoreSession({ restoreSession: auth.restoreSession, readAccess }),
     signOut: (clearPrivateState: () => void = () => {}) => {
       const dependencies: SignOutDependencies = {

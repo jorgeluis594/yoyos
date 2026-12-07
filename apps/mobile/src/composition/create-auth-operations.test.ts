@@ -70,3 +70,26 @@ test("registration and account emails use Better Auth without loading or creatin
     { email: "a@example.com", redirectTo: "http://localhost:3000/reset-password" },
   ]);
 });
+
+test("tells the payment reader which account signed in once access is ready", async () => {
+  const values = new Map<string, string>();
+  const storage: SecureSessionStorage = {
+    getItemAsync: async (key) => values.get(key) ?? null,
+    setItemAsync: async (key, value) => { values.set(key, value); },
+    deleteItemAsync: async (key) => { values.delete(key); },
+  };
+  const jwt = `e30.${btoa(JSON.stringify({ exp: 4_102_444_800 })).replace(/=/g, "")}.sig`;
+  const client: AuthClientBoundary = {
+    signUp: async () => ({ data: { user: { id: "user-1" } }, error: null }),
+    signIn: async () => ({ data: { user: { id: "user-1" } }, error: null }),
+    getSession: async () => ({ data: { session: { id: "s", expiresAt: "2100-01-01T00:00:00.000Z" }, user: { id: "user-1", email: "a@example.com" } }, error: null }),
+    token: async () => ({ data: { token: jwt }, error: null }),
+    signOut: async () => ({ data: { success: true }, error: null }),
+  };
+  const companyId = "00000000-0000-4000-8000-000000000001";
+  const fetcher = async () => Response.json({ status: "ready", user: { id: "user-1", name: "A", companyId }, company: { id: companyId, name: "Company", country: "PE" } });
+  const signedIn: unknown[] = [];
+  const operations = createAuthOperations(client, storage, fetcher as typeof fetch, "http://localhost:3000", () => {}, (access) => { signedIn.push(access.user.id); });
+  await operations.signIn({ email: "a@example.com", password: "password" });
+  expect(signedIn).toEqual(["user-1"]);
+});
