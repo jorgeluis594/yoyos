@@ -136,6 +136,21 @@ describe("home sections", () => {
     expect(chips.filter((chip) => chip.getAttribute("aria-current") === "true")).toHaveLength(0);
   });
 
+  test("links Todos to vista=todos on a category page of a store that shows the sections", async () => {
+    await renderHome(fixtureSectionsHome({ catalog: fixtureListing({ categoryId: fixtureListing().categories[0]!.id, active: fixtureListing().categories[0]! }), front: { kind: "listing", sectionsHome: true } }));
+    expect(parts("catalog-chip")[0]!.getAttribute("href")).toBe("/?vista=todos");
+    act(() => root!.unmount());
+    await renderHome(fixtureSectionsHome({ catalog: fixtureListing({ categoryId: fixtureListing().categories[0]!.id, active: fixtureListing().categories[0]! }), front: { kind: "listing" } }));
+    expect(parts("catalog-chip")[0]!.getAttribute("href")).not.toBe("/?vista=todos");
+  });
+
+  test("keeps today's Todos on a search page of a sections store", async () => {
+    await renderHome(fixtureSectionsHome({ catalog: fixtureListing({ q: "polo" }), front: { kind: "listing", sectionsHome: false } }));
+    const todos = parts("catalog-chip")[0]!;
+    expect(todos.getAttribute("href")).not.toBe("/?vista=todos");
+    expect(todos.getAttribute("aria-current")).toBe("true");
+  });
+
   test("marks Todos current on vista=todos", async () => {
     await renderHome(fixtureSectionsHome({ catalog: fixtureListing({ all: true }), front: { kind: "listing" } }));
     const chips = parts("catalog-chip");
@@ -199,6 +214,10 @@ describe("chat controls", () => {
     expect(button.className).not.toMatch(/green|emerald|#25D366/i);
     const css = readFileSync(themeCssPath, "utf8");
     expect(css).toMatch(/data-store-part="chat-float"\]:focus-visible[^{]*\{[^}]*outline: 2px solid var\(--ring\)/);
+  });
+
+  test("gives Pedir por WhatsApp a hover state", () => {
+    expect(readFileSync(themeCssPath, "utf8")).toMatch(/data-store-part="chat-order"\]:hover\s*\{[^}]*background-color/);
   });
 
   test("is hidden while the cart sheet is open", async () => {

@@ -32,23 +32,30 @@ export type StorefrontContentData = StorefrontChrome & Readonly<{ hero: Readonly
 /** The bare "/" (hero shown; sections or grid) versus a search, category, page or `vista` listing (no hero). */
 export type HomeFront =
   | Readonly<{ kind: "front"; sections: Readonly<{ newest: readonly StorefrontCard[]; sections: readonly HomeSection<StorefrontCard>[] }> | null }>
-  | Readonly<{ kind: "listing" }>;
+  /** `sectionsHome`: a listing without search text (category, page, `vista=todos`) of a store whose home shows the sections, so «Todos» opens `/?vista=todos` and the header link is the way back. */
+  | Readonly<{ kind: "listing"; sectionsHome?: boolean }>;
 
 export type HomeData = Readonly<{ store: StoreProfile; catalog: CatalogListing; front: HomeFront; content: StorefrontContentData | null }>;
 /** Product module is the existing `CatalogProduct`, with the store's content and the payment methods it offers. */
 export type ProductData = Readonly<{ store: StoreProfile; product: CatalogProduct; content: StorefrontContentData | null; paymentMethods: readonly PaymentMethodName[] | null }>;
 
-/** The fields of the home loader data the page contract reads (the loader's JSON, unchanged). */
-export type CatalogLoaderPage = Readonly<{ storeName: string; appearance: PublicStoreAppearance }> & CatalogListing;
+/** The fields of the home loader data the page contract reads; `front` and `content` are absent from a loader that carries neither. */
+export type CatalogLoaderPage = Readonly<{ storeName: string; appearance: PublicStoreAppearance; front?: HomeFront; content?: StorefrontContentData | null }> & CatalogListing;
 /** The fields of the found-product loader data the page contract reads. */
-export type FoundProductPage = Readonly<{ storeName: string; appearance: PublicStoreAppearance; product: CatalogProduct }>;
+export type FoundProductPage = Readonly<{ storeName: string; appearance: PublicStoreAppearance; product: CatalogProduct;
+  content?: StorefrontContentData | null; paymentMethods?: readonly PaymentMethodName[] | null }>;
 
-/** Pure reshape: the loader's arrays and objects are reused by reference so the category row's memos do not re-run on each keystroke. */
-export function homeData({ storeName, appearance, items, hasMore, page, q, categories, total, active, categoryId, all }: CatalogLoaderPage): HomeData {
-  return { store: { name: storeName, appearance }, catalog: { items, hasMore, page, q, categories, total, active, categoryId, all },
-    front: { kind: "listing" }, content: null };
+/** The loader's public content (without the sections switch) plus the store's own URL become what the layouts render; the chat needs both. */
+export function contentData(content: Readonly<{ announcement: string | null; hero: StorefrontContentData["hero"]; chatPhone: string | null }>, storeUrl: string): StorefrontContentData {
+  return { announcement: content.announcement, hero: content.hero, chat: content.chatPhone ? { phone: content.chatPhone, storeUrl } : null };
 }
 
-export function productData({ storeName, appearance, product }: FoundProductPage): ProductData {
-  return { store: { name: storeName, appearance }, product, content: null, paymentMethods: null };
+/** Pure reshape: the loader's arrays and objects are reused by reference so the category row's memos do not re-run on each keystroke. */
+export function homeData({ storeName, appearance, items, hasMore, page, q, categories, total, active, categoryId, all, front, content }: CatalogLoaderPage): HomeData {
+  return { store: { name: storeName, appearance }, catalog: { items, hasMore, page, q, categories, total, active, categoryId, all },
+    front: front ?? { kind: "listing" }, content: content ?? null };
+}
+
+export function productData({ storeName, appearance, product, content, paymentMethods }: FoundProductPage): ProductData {
+  return { store: { name: storeName, appearance }, product, content: content ?? null, paymentMethods: paymentMethods ?? null };
 }

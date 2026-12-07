@@ -170,3 +170,22 @@ test("starts the page read before the answer to whether sections are wanted arri
   answer(true);
   expect(await pending).toMatchObject({ success: true, data: { sections: expect.any(Array) } });
 });
+
+test("a page read that rejects while the sections answer is awaited fails the browse without an unhandled rejection", async () => {
+  const unhandled = vi.fn();
+  process.on("unhandledRejection", unhandled);
+  const plannedCategories = [{ ...polos, count: 5 }, { ...polos, id: "00000000-0000-4000-8000-0000000000c2" as CategoryId, name: "Blusas", count: 5 }];
+  let answer: (wanted: boolean) => void = () => undefined;
+  const wantsHomeSections = () => new Promise<boolean>((resolve) => { answer = resolve; });
+  const deps = { readStore: async () => ok(store), listCatalogProducts: async () => { throw new Error("page down"); },
+    listCatalogCategories: async () => ok({ total: 10, categories: plannedCategories, requested: null }),
+    listNewestPerCategory: async () => ok(new Map<CategoryId, readonly CatalogCard[]>()), wantsHomeSections };
+  const browsing = browseCatalog({ search: null, page: 1, categoryId: null }, { companyId }, deps);
+  // The page read rejects long before the caller knows whether sections are wanted.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  answer(false);
+  await expect(browsing).rejects.toThrow("page down");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  process.off("unhandledRejection", unhandled);
+  expect(unhandled).not.toHaveBeenCalled();
+});

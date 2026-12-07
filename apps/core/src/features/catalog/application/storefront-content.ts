@@ -36,7 +36,8 @@ export type SetStorefrontContentDependencies = Readonly<{
   imageOwned: (companyId: CompanyId, imageId: ImageId) => Promise<Result<boolean, SetStorefrontContentError>>;
   save: (companyId: CompanyId, content: StoredStorefrontContent) => Promise<Result<null, SetStorefrontContentError>>;
 }>;
-export type SetStorefrontContentResult = Readonly<{ change: "created" | "updated" | "unchanged"; changedFields: readonly StorefrontContentField[] }>;
+/** `content` is what the company's row holds after the call, so the caller reports from it and not from a second read. */
+export type SetStorefrontContentResult = Readonly<{ change: "created" | "updated" | "unchanged"; changedFields: readonly StorefrontContentField[]; content: StoredStorefrontContent }>;
 
 export function setStorefrontContent(input: StorefrontContentChange, access: OperationsAccess, deps: SetStorefrontContentDependencies): Promise<Result<SetStorefrontContentResult, SetStorefrontContentError>> {
   return deps.transaction<SetStorefrontContentResult>(access.companyId, async (): Promise<Result<SetStorefrontContentResult, SetStorefrontContentError>> => {
@@ -52,9 +53,9 @@ export function setStorefrontContent(input: StorefrontContentChange, access: Ope
     if (!current.success) return current;
     const merged = mergeStorefrontContent(current.data, input);
     // Nothing differs from what is stored (or from the empty content when there is no row): no write.
-    if (merged.changedFields.length === 0) return ok({ change: "unchanged", changedFields: [] });
+    if (merged.changedFields.length === 0) return ok({ change: "unchanged", changedFields: [], content: merged.content });
     const saved = await deps.save(access.companyId, merged.content);
     if (!saved.success) return saved;
-    return ok({ change: current.data === null ? "created" : "updated", changedFields: merged.changedFields });
+    return ok({ change: current.data === null ? "created" : "updated", changedFields: merged.changedFields, content: merged.content });
   });
 }
