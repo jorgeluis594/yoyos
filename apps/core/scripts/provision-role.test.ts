@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
@@ -74,6 +75,52 @@ test("provisions existing and future tables without exposing migration history o
     await expectReadOnlyCatalogs();
     expect((await app.query("SELECT * FROM public.existing")).rows).toEqual([{ id: 1 }]);
     await expect(app.query("SELECT * FROM public._prisma_migrations")).rejects.toThrow(/permission denied/);
+  } finally {
+    await app.end();
+    await isolated.end();
+    await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+    await admin.end();
+  }
+});
+
+test("lets core_app call pgcrypto after the grant migration or a new provisioning on an already provisioned database", async () => {
+  const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
+  const appUrl = process.env.DATABASE_URL;
+  if (!adminUrl || !appUrl) throw new Error("Run sh scripts/run-tests.sh integration");
+  const database = `yoyos_pgcrypto_${randomUUID().replaceAll("-", "")}`;
+  const isolatedAdminUrl = new URL(adminUrl);
+  isolatedAdminUrl.pathname = `/${database}`;
+  const isolatedAppUrl = new URL(appUrl);
+  isolatedAppUrl.pathname = `/${database}`;
+  const admin = new pg.Client({ connectionString: adminUrl });
+  const isolated = new pg.Client({ connectionString: isolatedAdminUrl.toString() });
+  const app = new pg.Client({ connectionString: isolatedAppUrl.toString() });
+  const provision = () => execFileSync("psql", [isolatedAdminUrl.toString(), "-X", "-v", "ON_ERROR_STOP=1",
+    "-v", "app_password=core_app_local", "-v", `dbname=${database}`, "-f", "scripts/provision-role.sql"],
+  { stdio: "pipe" });
+  const seal = () => app.query("SELECT pgp_sym_decrypt(pgp_sym_encrypt('Lucía', 'key'), 'key') AS name");
+  const withoutGrant = async () => {
+    await isolated.query("REVOKE EXECUTE ON FUNCTION pgp_sym_encrypt(text, text), pgp_sym_decrypt(bytea, text) FROM core_app");
+    await expect(seal()).rejects.toThrow(/permission denied for function pgp_sym_/);
+  };
+
+  await admin.connect();
+  try {
+    await admin.query(`CREATE DATABASE "${database}"`);
+    await isolated.connect();
+    await isolated.query("CREATE SCHEMA pgboss");
+    provision();
+    // The deployed order of an upgrade: the database is provisioned, then a migration creates pgcrypto.
+    await isolated.query("CREATE EXTENSION pgcrypto");
+    await app.connect();
+    await expect(seal()).rejects.toThrow(/permission denied for function pgp_sym_/);
+    const migrations = readdirSync("prisma/migrations").filter(name => name.endsWith("_grant_pgcrypto_to_app_role"));
+    expect(migrations).toHaveLength(1);
+    await isolated.query(readFileSync(`prisma/migrations/${migrations[0]}/migration.sql`, "utf8"));
+    expect((await seal()).rows).toEqual([{ name: "Lucía" }]);
+    await withoutGrant();
+    provision();
+    expect((await seal()).rows).toEqual([{ name: "Lucía" }]);
   } finally {
     await app.end();
     await isolated.end();
