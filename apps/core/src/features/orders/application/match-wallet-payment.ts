@@ -1,4 +1,4 @@
-import { err, ok } from "@shared/functional";
+import { ok } from "@shared/functional";
 import type { Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import type { CompanyId, OrderId, PaymentId } from "@core/src/features/orders/domain/order";

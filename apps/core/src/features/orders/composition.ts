@@ -49,7 +49,7 @@ import { confirmWithWalletPayment, type ConfirmWithWalletPaymentDependencies } f
 import { listWalletCandidates } from "@core/src/features/orders/application/list-wallet-candidates";
 import { matchWalletPayment, type MatchWalletPaymentDependencies } from "@core/src/features/orders/application/match-wallet-payment";
 import { createMatchWalletPaymentHandlers } from "@core/src/features/orders/application/match-wallet-payment-handler";
-import { walletPaymentReads } from "@core/src/features/wallet-payments/composition";
+import { walletPaymentReads } from "@core/src/features/wallet-payments/reads-composition";
 import { reportPayment, type ReportPaymentDependencies } from "@core/src/features/orders/application/report-payment";
 import { rejectPayment, type RejectPaymentDependencies } from "@core/src/features/orders/application/reject-payment";
 import { voidPayment, type VoidPaymentDependencies } from "@core/src/features/orders/application/void-payment";
