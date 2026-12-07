@@ -5,17 +5,17 @@ import { useTranslation } from "react-i18next";
 import { previewCardCount } from "@core/src/features/catalog/application/preview-catalog-cards";
 import { CatalogCartButton, CatalogCartButtonFace } from "@core/app/components/catalog-cart";
 import { CatalogCategoryRow, useCatalogText } from "@core/app/components/catalog-categories";
-import { CatalogGrid, CatalogProductCard, CatalogSearchField, CatalogShell, ProductGridSkeleton } from "@core/app/components/catalog-sections";
+import { CatalogGrid, CatalogProductCard, CatalogSearchField, CatalogShell, ProductGridSkeleton, headingFont } from "@core/app/components/catalog-sections";
 import { Button } from "@core/app/components/ui/button";
 import { cn } from "@core/app/lib/utils";
 import type { HomeView } from "@core/app/storefront/layout-types";
-import type { CatalogListing, StoreProfile } from "@core/app/storefront/storefront-data";
+import type { CatalogListing, HomeFront, StorefrontChrome, StoreProfile } from "@core/app/storefront/storefront-data";
 
 /** The shell of the home: the live cart button and home link, or the inert cart face of the editor preview. */
-export function CatalogHomeShell({ store, view, children }: Readonly<{ store: StoreProfile; view: HomeView; children: ReactNode }>) {
+export function CatalogHomeShell({ store, view, chrome, children }: Readonly<{ store: StoreProfile; view: HomeView; chrome?: StorefrontChrome | null; children: ReactNode }>) {
   return view.kind === "live"
-    ? <CatalogShell appearance={store.appearance} storeName={store.name} cart={<CatalogCartButton companyId={view.companyId} />}>{children}</CatalogShell>
-    : <CatalogShell appearance={store.appearance} storeName={store.name} linkHome={false} cart={<CatalogCartButtonFace units={view.cartUnits} tabIndex={-1} />}>{children}</CatalogShell>;
+    ? <CatalogShell appearance={store.appearance} storeName={store.name} chrome={chrome} cart={<CatalogCartButton companyId={view.companyId} />}>{children}</CatalogShell>
+    : <CatalogShell appearance={store.appearance} storeName={store.name} chrome={chrome} linkHome={false} cart={<CatalogCartButtonFace units={view.cartUnits} tabIndex={-1} />}>{children}</CatalogShell>;
 }
 
 /** The search field: bound to the search control when live, a read-only field in a `div` in the preview. */
@@ -27,10 +27,17 @@ export function CatalogHomeSearch({ view }: Readonly<{ view: HomeView }>) {
   </form>;
 }
 
-/** The category row; the preview has none. */
-export function CatalogHomeCategories({ catalog, view }: Readonly<{ catalog: CatalogListing; view: HomeView }>) {
+/**
+ * The category row; the preview has none. With the sections view (`allTarget: "sections"`) «Todos» opens every product (`/?vista=todos`) and
+ * no chip is current, because the sections are not a filter; `vista=todos` itself marks «Todos» current.
+ */
+export function CatalogHomeCategories({ catalog, view, allTarget = "filter" }: Readonly<{ catalog: CatalogListing; view: HomeView; allTarget?: "filter" | "sections" }>) {
   if (view.kind === "preview") return null;
-  return <CatalogCategoryRow categories={catalog.categories} total={catalog.total} activeId={catalog.categoryId} linkFor={view.search.categoryLink} />;
+  const { categoryLink } = view.search;
+  const sections = allTarget === "sections";
+  const allCurrent = catalog.categoryId === null && (!sections || catalog.all);
+  return <CatalogCategoryRow categories={catalog.categories} total={catalog.total} activeId={catalog.categoryId} allCurrent={allCurrent}
+    linkFor={(id) => (id === null && sections ? "/?vista=todos" : categoryLink(id))} />;
 }
 
 /** The grid with its pagination and empty states when live; inert cards or the loading skeleton in the preview. */
@@ -79,4 +86,27 @@ function PageLink({ to, className, children }: Readonly<{ to: string | null; cla
   return <Button data-store-part="catalog-more" asChild={to !== null} variant="outline" className={cn("h-11 px-4", className)} disabled={to === null}>
     {to !== null ? <Link to={to}>{children}</Link> : children}
   </Button>;
+}
+
+type SectionsFront = NonNullable<Extract<HomeFront, { kind: "front" }>["sections"]>;
+
+/** «Nuevo ingreso» and one titled section per category, each with its **Ver más** link; titles take the layout's classes. */
+export function CatalogHomeSections({ sections, titleClassName }: Readonly<{ sections: SectionsFront; titleClassName?: string }>) {
+  const text = useCatalogText();
+  return <div className="flex flex-col gap-8">
+    <HomeSection title={text("catalogStorefront.newest")} to="/?vista=todos" titleClassName={titleClassName} items={sections.newest} />
+    {sections.sections.map(({ category, items }) => <HomeSection key={category.id} title={category.name} to={`/?${new URLSearchParams({ categoria: category.id })}`} titleClassName={titleClassName} items={items} />)}
+  </div>;
+}
+
+function HomeSection({ title, to, items, titleClassName }: Readonly<{ title: string; to: string; items: SectionsFront["newest"]; titleClassName?: string }>) {
+  const text = useCatalogText();
+  return <section data-store-part="home-section" className="flex flex-col gap-3">
+    <header className="flex items-center justify-between gap-3">
+      <h2 className={cn("min-w-0 text-lg [overflow-wrap:anywhere]", titleClassName)} style={headingFont}>{title}</h2>
+      <Link data-store-part="home-section-more" to={to} aria-label={text("catalogStorefront.seeMoreLabel", { name: title })}
+        className="inline-flex min-h-11 shrink-0 items-center px-1 text-sm font-medium underline-offset-4 hover:underline">{text("catalogStorefront.seeMore")}</Link>
+    </header>
+    <CatalogGrid>{items.map((item) => <li key={item.id}><CatalogProductCard item={item} to={`/productos/${item.id}`} /></li>)}</CatalogGrid>
+  </section>;
 }
