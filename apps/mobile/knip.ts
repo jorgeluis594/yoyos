@@ -8,6 +8,8 @@ const config: KnipConfig = {
     "src/**/*.integration.tsx",
     // Built by .github/workflows/whatsapp-native.yml.
     "tests/whatsapp-native-app/index.js",
+    // Built by .github/workflows/notification-reader-native.yml.
+    "tests/notification-reader-native-app/index.js",
   ],
   project: ["src/**/*.{ts,tsx,js,css}", "tests/**/*.{ts,tsx,js}"],
   ignoreDependencies: [
