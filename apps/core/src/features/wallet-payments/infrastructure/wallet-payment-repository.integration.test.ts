@@ -4,7 +4,7 @@ import type { AppError, Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import {
-  consumeWalletPayment, deleteExpiredWalletPaymentBatch, findAvailableWalletPayment, findAvailableWalletPayments, findAvailableWalletPaymentsWithSender,
+  consumeWalletPayment, deleteExpiredWalletPaymentBatch, findAvailableWalletPaymentsWithSender, findPairablePayment, findPairablePayments,
   insertWalletPayment, listCompaniesWithExpiredWalletPayments,
 } from "@core/src/features/wallet-payments/infrastructure/wallet-payment-repository";
 import type { CompanyId, SenderName, WalletPaymentCode, WalletPaymentEvent, WalletPaymentId } from "@core/src/features/wallet-payments/domain/wallet-payment";
@@ -48,11 +48,11 @@ test("stores the sender name encrypted and reads it back with the key", async ()
 test("never returns read payments of another company", async () => {
   const payment = event({ amount: { amount: 41.5, currency: "PEN" } });
   await store(companyA, payment);
-  expect(await inTenant(companyB, () => findAvailableWalletPayments(payment.amount, since()))).toEqual({ success: true, data: [] });
-  expect(await inTenant(companyB, () => findAvailableWalletPayment(payment.id, since()))).toEqual({ success: true, data: null });
+  expect(await inTenant(companyB, () => findPairablePayments({ since: since(), after: new Date(0), currency: "PEN" }))).toEqual({ success: true, data: [] });
+  expect(await inTenant(companyB, () => findPairablePayment(payment.id, since()))).toEqual({ success: true, data: null });
   expect(await inTenant(companyB, () => findAvailableWalletPaymentsWithSender(payment.amount, since()))).toEqual({ success: true, data: [] });
-  const found = await inTenant(companyA, () => findAvailableWalletPayments(payment.amount, since()));
-  expect(found).toMatchObject({ success: true, data: [{ id: payment.id }] });
+  const found = await inTenant(companyA, () => findPairablePayment(payment.id, since()));
+  expect(found).toMatchObject({ success: true, data: { id: payment.id, senderName: "Lucía Quispe" } });
 });
 
 test("matches the amount to the cent and leaves out used payments and payments older than the window", async () => {
@@ -62,7 +62,7 @@ test("matches the amount to the cent and leaves out used payments and payments o
   await store(companyA, fresh);
   await store(companyA, old);
   await store(companyA, event({ amount: { amount: 52.31, currency: "PEN" } }));
-  const found = await inTenant(companyA, () => findAvailableWalletPayments(amount, since()));
+  const found = await inTenant(companyA, () => findAvailableWalletPaymentsWithSender(amount, since()));
   expect(found).toMatchObject({ success: true, data: [{ id: fresh.id }] });
   expect(found.success && found.data).toHaveLength(1);
 });
@@ -94,7 +94,7 @@ test("a second consumption of the same read payment returns nothing", async () =
   await store(companyA, payment);
   await inTransaction(companyA, () => consumeWalletPayment(payment.id, since(), new Date()));
   expect(await inTransaction(companyA, () => consumeWalletPayment(payment.id, since(), new Date()))).toEqual({ success: true, data: null });
-  expect(await inTenant(companyA, () => findAvailableWalletPayments(payment.amount, since()))).toEqual({ success: true, data: [] });
+  expect(await inTenant(companyA, () => findAvailableWalletPaymentsWithSender(payment.amount, since()))).toEqual({ success: true, data: [] });
 });
 
 test("deletes rows older than one hour and keeps newer ones, and company B's deletion never reads company A's rows", async () => {
@@ -126,4 +126,46 @@ test("skips and reports a row whose sender cannot be decrypted", async () => {
   expect(error).toHaveBeenCalledWith(expect.objectContaining({ event: "wallet_payment_stored_invalid", walletPaymentId: bad.id, stage: "decrypt" }), expect.any(String));
   const inside = await inTransaction(companyA, () => findAvailableWalletPaymentsWithSender(bad.amount, since()));
   expect(inside).toMatchObject({ success: true, data: [{ id: good.id }] });
+});
+
+const usd = (amount: number) => ({ amount, currency: "USD" as const });
+const breakSender = (id: string) => inTenant(companyA, () => prisma.$executeRaw`UPDATE "WalletPaymentEvent" SET "senderName" = pgp_sym_encrypt('x', 'another key') WHERE "id" = ${id}::uuid`);
+
+test("reads the payments that can pair, of any amount, with the decrypted sender in one statement", async () => {
+  const error = vi.spyOn(log, "error").mockImplementation(() => undefined);
+  const after = new Date(now() - 30 * minute);
+  const [small, large, other] = [event({ amount: usd(11), senderName: "Ana Rojas Paz" as SenderName, code: null }), event({ amount: usd(222.5) }), event({ amount: usd(11), occurredAt: new Date(now() - 40 * minute) })];
+  const old = event({ amount: usd(11), occurredAt: new Date(now() - 61 * minute) });
+  const pen = event();
+  for (const payment of [small, large, other, old, pen]) await store(companyA, payment);
+  await inTransaction(companyA, () => consumeWalletPayment(large.id, since(), new Date()));
+  const unconsumed = event({ amount: usd(333) });
+  await store(companyA, unconsumed);
+  const found = await inTenant(companyA, () => findPairablePayments({ since: since(), after, currency: "USD" }));
+  expect(found.success && found.data.map((item) => item.id).sort()).toEqual([small.id, unconsumed.id].sort());
+  expect(found).toMatchObject({ success: true, data: expect.arrayContaining([
+    expect.objectContaining({ id: small.id, senderName: "Ana Rojas Paz", code: null, amount: usd(11), provider: "yape" }),
+    expect.objectContaining({ id: unconsumed.id, senderName: "Lucía Quispe", code: "482", amount: usd(333) })]) });
+  expect(error).not.toHaveBeenCalled();
+});
+
+test("a sender that does not decrypt is skipped inside a transaction and the others are returned", async () => {
+  const [bad, good] = [event({ amount: usd(444) }), event({ amount: usd(445), occurredAt: new Date(now() - 6 * minute) })];
+  await store(companyA, bad); await store(companyA, good); await breakSender(bad.id);
+  const error = vi.spyOn(log, "error").mockImplementation(() => undefined);
+  const filter = { since: since(), after: new Date(now() - 20 * minute), currency: "USD" as const };
+  const read = await inTransaction(companyA, () => findPairablePayments(filter));
+  expect(read.success && read.data.filter((item) => [bad.id, good.id].includes(item.id)).map((item) => item.id)).toEqual([good.id]);
+  expect(error).toHaveBeenCalledWith(expect.objectContaining({ event: "wallet_payment_stored_invalid", walletPaymentId: bad.id, stage: "decrypt" }), expect.any(String));
+  expect(await inTransaction(companyA, () => findPairablePayment(bad.id, since()))).toEqual({ success: true, data: null });
+});
+
+test("a sender that does not decrypt is skipped outside a transaction and the others are returned", async () => {
+  const [bad, good] = [event({ amount: usd(446) }), event({ amount: usd(447), occurredAt: new Date(now() - 6 * minute) })];
+  await store(companyA, bad); await store(companyA, good); await breakSender(bad.id);
+  const error = vi.spyOn(log, "error").mockImplementation(() => undefined);
+  const read = await inTenant(companyA, () => findPairablePayments({ since: since(), after: new Date(now() - 20 * minute), currency: "USD" }));
+  expect(read.success && read.data.filter((item) => [bad.id, good.id].includes(item.id)).map((item) => item.id)).toEqual([good.id]);
+  expect(error).toHaveBeenCalledWith(expect.objectContaining({ event: "wallet_payment_stored_invalid", walletPaymentId: bad.id, stage: "decrypt" }), expect.any(String));
+  expect(JSON.stringify(error.mock.calls)).not.toContain("Quispe");
 });

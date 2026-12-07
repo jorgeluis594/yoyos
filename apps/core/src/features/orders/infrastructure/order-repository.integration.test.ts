@@ -14,7 +14,7 @@ import { orders, createConfiguredOrder, publishStockEvent } from "@core/src/feat
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { buildPendingOrder, orderStateMachine, parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import { findOrderQuestionFacts } from "@core/src/features/orders/infrastructure/open-question-repository";
-import { findOpenChatOrderCandidate, findOrderAggregate, findOrderAggregates, findOrders, findOrderForUpdate, findChatOrderTarget, findChatOrderTargetForUpdate, findChatOrdersOpenedSince, recordProcessedMessage, saveItemChanges, saveOrderCustomer, saveDelivery, savePendingOrder, saveStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
+import { findOpenChatOrderCandidate, findOrderAggregate, findOrderAggregates, findOrders, findOrderForUpdate, findEligibleReportsBefore, findReportForMatch, findChatOrderTarget, findChatOrderTargetForUpdate, findChatOrdersOpenedSince, recordProcessedMessage, saveItemChanges, saveOrderCustomer, saveDelivery, savePendingOrder, saveStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
 import { storefrontConfig } from "@core/src/features/catalog/infrastructure/storefront-config";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import type { DeliveryZone } from "@core/src/features/delivery-settings/domain/delivery-zone";
@@ -2613,6 +2613,23 @@ test("Aprobar, Rechazar and Es este pago succeed on a noticed report and the dec
       }
       expect(await prisma.payment.count({ where: { status: "confirmed" } })).toBe(2);
       expect(await prisma.payment.count({ where: { status: "rejected" } })).toBe(1);
+    });
+  } finally { await f.cleanup(); }
+});
+
+test("reads the buyer name and the notice flag of eligible reports created before a time", async () => {
+  const f = await fixture();
+  try {
+    await withTenantIsolation(f.companyId, async () => {
+      const { orderId, paymentId } = await noticedOrder(f);
+      const later = new Date(Date.now() + 60_000);
+      const found = await findEligibleReportsBefore(later, "PEN");
+      expect(found).toMatchObject({ success: true, data: [{ orderId, paymentId, buyerName: "Ana Rojas", noticed: true, total: { amount: 0.2, currency: "PEN" } }] });
+      expect(await findEligibleReportsBefore(new Date(Date.now() - 3_600_000), "PEN")).toEqual({ success: true, data: [] });
+      expect(await findEligibleReportsBefore(later, "USD")).toEqual({ success: true, data: [] });
+      expect(await findReportForMatch(orderId, paymentId)).toMatchObject({ success: true, data: { eligible: true, report: { buyerName: "Ana Rojas", noticed: true } } });
+      await prisma.payment.update({ where: { id: paymentId }, data: { data: { receiptImageId: randomUUID(), reportedAt: noticeAt.toISOString() } } });
+      expect(await findEligibleReportsBefore(later, "PEN")).toMatchObject({ success: true, data: [{ noticed: false }] });
     });
   } finally { await f.cleanup(); }
 });

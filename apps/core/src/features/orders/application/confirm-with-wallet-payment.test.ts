@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { UserId } from "@core/src/features/orders/domain/order";
 import { confirmWithWalletPayment } from "@core/src/features/orders/application/confirm-with-wallet-payment";
 import { matchWalletPayment } from "@core/src/features/orders/application/match-wallet-payment";
-import { companyId, createWorld, orderIdOf, paymentIdOf, walletId } from "@core/src/features/orders/application/wallet-match-fixtures";
+import { companyId, createWorld, orderIdOf, paymentIdOf, rules, walletId } from "@core/src/features/orders/application/wallet-match-fixtures";
 
 const seller = { companyId, userId: "seller-1" as UserId };
 const pick = (order: number, wallet: number) => ({ orderId: orderIdOf(order), paymentId: paymentIdOf(order), walletPaymentId: walletId(wallet) });
@@ -16,8 +16,8 @@ test("confirms the report with the read payment amount, provider and code, with 
     data: { confirmedBy: { kind: "seller", userId: "seller-1" }, walletPayment: { id: walletId(1), code: "482" } } });
   expect(world.wallet(1)?.consumed).toBe(true);
   expect(world.published).toHaveLength(1);
-  expect(await matchWalletPayment({ kind: "report", orderId: orderIdOf(4), paymentId: paymentIdOf(4) }, { companyId }, world.matchDeps))
-    .toMatchObject({ success: true, data: { kind: "no_candidate" } });
+  expect(await matchWalletPayment({ kind: "report", orderId: orderIdOf(4), paymentId: paymentIdOf(4) }, { companyId }, rules, world.matchDeps))
+    .toMatchObject({ success: true, data: { outcomes: [{ kind: "no_name_match" }] } });
 });
 
 test("answers wallet payment unavailable when the read payment was used by another order", async () => {
@@ -37,7 +37,7 @@ test("answers wallet payment unavailable when the read payment is older than one
 test("answers payment conflict when the report was already confirmed automatically", async () => {
   const world = createWorld();
   world.addOrder(1); world.addReport(1); world.addWallet(1);
-  await matchWalletPayment({ kind: "report", orderId: orderIdOf(1), paymentId: paymentIdOf(1) }, { companyId }, world.matchDeps);
+  await matchWalletPayment({ kind: "report", orderId: orderIdOf(1), paymentId: paymentIdOf(1) }, { companyId }, rules, world.matchDeps);
   expect(world.payment(1)).toMatchObject({ status: "confirmed", data: { confirmedBy: { kind: "system" } } });
   world.addWallet(2);
   expect(await confirmWithWalletPayment(pick(1, 2), seller, depsOf(world))).toMatchObject({ success: false, error: { code: "PAYMENT_CONFLICT" } });

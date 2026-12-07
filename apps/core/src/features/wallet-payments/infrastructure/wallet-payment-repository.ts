@@ -2,7 +2,7 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { currencies, type Money } from "@shared/money";
+import { currencies, type Currency, type Money } from "@shared/money";
 import { isCountry, type Country } from "@shared/country";
 import { walletProviderSchema } from "@shared/wallet-providers";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -69,24 +69,6 @@ export async function findWalletPaymentState(id: WalletPaymentId): Promise<Resul
 
 const availableColumns = Prisma.sql`"id", "provider", "amount"::text AS "amount", "currency", "code", "occurredAt"`;
 
-/** One unused read payment inside the one-hour window; used or expired ones answer `null`. No sender, so matching never decrypts. */
-export async function findAvailableWalletPayment(id: WalletPaymentId, since: Date): Promise<Result<AvailableWalletPayment | null, PersistenceError>> {
-  try {
-    const rows = await prisma.$queryRaw<unknown[]>`SELECT ${availableColumns} FROM "WalletPaymentEvent"
-      WHERE "id" = ${id}::uuid AND "consumedAt" IS NULL AND "occurredAt" >= ${utc(since)}`;
-    return ok(parseRows(rows, "parse").map(available)[0] ?? null);
-  } catch (cause) {
-    if (!isPersistenceFailure(cause)) throw cause;
-    return err(unavailable("Unable to read the read payment"));
-  }
-}
-
-/** Unused read payments of exactly this amount (to the cent) and currency inside the window, newest first. */
-export async function findAvailableWalletPayments(amount: Money, since: Date): Promise<Result<readonly AvailableWalletPayment[], PersistenceError>> {
-  const rows = await findAvailableRows(amount, since);
-  return rows.success ? ok(rows.data.map(available)) : rows;
-}
-
 type SenderResult = Readonly<{ ok: true; name: SenderName }> | Readonly<{ ok: false }>;
 
 /** A wrong key or corrupt bytes raise a statement error: inside a transaction a savepoint contains it, so the row is skipped instead of aborting the read. */
@@ -111,7 +93,7 @@ async function decryptSender(id: string, key: string): Promise<Result<SenderResu
   }
 }
 
-/** The seller's candidate list: like `findAvailableWalletPayments` plus the decrypted sender and the code. A row that fails to parse or decrypt is logged and left out. */
+/** The seller's candidate list: unused read payments of this exact amount with the decrypted sender and the code. A row that fails to parse or decrypt is logged and left out. */
 export async function findAvailableWalletPaymentsWithSender(amount: Money, since: Date): Promise<Result<readonly AvailableWalletPaymentWithSender[], PersistenceError | KeyMissing>> {
   const key = readSenderKey();
   if (key === null) return err({ code: "WALLET_PAYMENT_KEY_MISSING", message: "WALLET_PAYMENT_SENDER_KEY is not configured" });
@@ -128,6 +110,74 @@ export async function findAvailableWalletPaymentsWithSender(amount: Money, since
     candidates.push({ ...available(row), senderName: sender.data.name, code: row.code as WalletPaymentCode | null });
   }
   return ok(candidates);
+}
+
+const sealedRowSchema = storedRowSchema.extend({ senderName: z.string().nullable() });
+
+const logInvalid = (walletPaymentId: unknown, stage: "parse" | "decrypt") =>
+  log.error({ event: "wallet_payment_stored_invalid", walletPaymentId, companyId: getCompanyId(), stage }, "wallet_payment_stored_invalid");
+
+function withSender(rows: readonly unknown[]): readonly AvailableWalletPaymentWithSender[] {
+  const found: AvailableWalletPaymentWithSender[] = [];
+  for (const row of rows) {
+    const parsed = sealedRowSchema.safeParse(row);
+    if (!parsed.success) { logInvalid((row as { id?: unknown }).id, "parse"); continue; }
+    const name = parsed.data.senderName;
+    if (name === null || name.length === 0 || name.length > 120) { logInvalid(parsed.data.id, "decrypt"); continue; }
+    found.push({ ...available(parsed.data), senderName: name as SenderName, code: parsed.data.code as WalletPaymentCode | null });
+  }
+  return found;
+}
+
+async function readPairableOneByOne(where: Prisma.Sql, key: string): Promise<Result<readonly AvailableWalletPaymentWithSender[], PersistenceError>> {
+  let rows: readonly StoredRow[];
+  try {
+    rows = parseRows(await prisma.$queryRaw<unknown[]>`SELECT ${availableColumns} FROM "WalletPaymentEvent" WHERE ${where} ORDER BY "occurredAt" DESC, "id"`, "parse");
+  } catch (cause) {
+    if (!isPersistenceFailure(cause)) throw cause;
+    return err(unavailable("Unable to read the read payments"));
+  }
+  const found: AvailableWalletPaymentWithSender[] = [];
+  for (const row of rows) {
+    const sender = await decryptSender(row.id, key);
+    if (!sender.success) return sender;
+    if (!sender.data.ok) { logInvalid(row.id, "decrypt"); continue; }
+    found.push({ ...available(row), senderName: sender.data.name, code: row.code as WalletPaymentCode | null });
+  }
+  return ok(found);
+}
+
+/**
+ * Unused read payments of the company that match `where`, with the decrypted sender, for matching. One statement decrypts every row; a wrong key or corrupt bytes
+ * fail the whole statement, so inside a transaction a savepoint contains it (outside one it runs alone) and the rows are then read without sender and decrypted one by one:
+ * a row that does not decrypt is logged and left out, the rest are returned.
+ */
+async function readPairable(where: Prisma.Sql): Promise<Result<readonly AvailableWalletPaymentWithSender[], PersistenceError | KeyMissing>> {
+  const key = readSenderKey();
+  if (key === null) return err({ code: "WALLET_PAYMENT_KEY_MISSING", message: "WALLET_PAYMENT_SENDER_KEY is not configured" });
+  const sealed = async (): Promise<Result<readonly unknown[], PersistenceError>> => ok(await prisma.$queryRaw<unknown[]>`SELECT ${availableColumns},
+    pgp_sym_decrypt("senderName", ${key}) AS "senderName" FROM "WalletPaymentEvent" WHERE ${where} ORDER BY "occurredAt" DESC, "id"`);
+  try {
+    const read = inActiveTransaction() ? await withinSavepoint(sealed) : await sealed();
+    if (read.success) return ok(withSender(read.data));
+    if (read.error.code !== "CONTAINED_FAILURE") return err(unavailable("Unable to read the read payments"));
+  } catch (cause) {
+    const kind = classifyPersistenceFailure(cause);
+    if (kind === undefined) throw cause;
+    if (kind.kind !== "contained") return err(unavailable("Unable to read the read payments"));
+  }
+  return readPairableOneByOne(where, key);
+}
+
+/** The payments that can pair with a report: unused, in `currency`, read since `since` and after `after`, any amount, with the decrypted sender. Matching only; the sender is never logged. */
+export function findPairablePayments(filter: Readonly<{ since: Date; after: Date; currency: Currency }>): Promise<Result<readonly AvailableWalletPaymentWithSender[], PersistenceError | KeyMissing>> {
+  return readPairable(Prisma.sql`"currency" = ${filter.currency} AND "consumedAt" IS NULL AND "occurredAt" >= ${utc(filter.since)} AND "occurredAt" > ${utc(filter.after)}`);
+}
+
+/** One unused read payment inside the window, with its decrypted sender; `null` when it is used, expired or not the company's. */
+export async function findPairablePayment(id: WalletPaymentId, since: Date): Promise<Result<AvailableWalletPaymentWithSender | null, PersistenceError | KeyMissing>> {
+  const found = await readPairable(Prisma.sql`"id" = ${id}::uuid AND "consumedAt" IS NULL AND "occurredAt" >= ${utc(since)}`);
+  return found.success ? ok(found.data[0] ?? null) : found;
 }
 
 async function findAvailableRows(amount: Money, since: Date): Promise<Result<readonly StoredRow[], PersistenceError>> {

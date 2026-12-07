@@ -156,6 +156,7 @@ export function namesMatch(buyerName: string, senderName: string, rules: NameMat
 - `nameWords`: NFD, combining marks removed (so «ñ» becomes «n» on both sides), lowercase; split on every character that is not a letter or «*»; a word ending in «*» is `cut` and loses the asterisks; empty words, particles (after normalization) and duplicates are dropped; at most the first 8 words are kept.
 - `wordsMatch`: equal texts; or `sender.cut` and `buyer.text` starts with `sender.text`; or both texts have at least five letters and their Levenshtein distance is at most 1 (single bounded pass). A buyer word is never treated as cut.
 - `namesMatch`: false when either side has fewer than two words; true when there are buyer words `i ≠ j` and sender words `k ≠ l` with `wordsMatch(i, k)` and `wordsMatch(j, l)`.
+- Single-letter words (initials such as «A.» or «A») never count, like particles (coordinator decision; reason: an initial plus one shared surname would confirm a stranger's order). A word cut by the notification («Quis*») matches only by prefix, without the one-edit tolerance (stricter, accepted).
 - Why not trigram similarity or Jaro-Winkler: the product fixed the examples by edits and cut words; a score threshold would accept «Ana» ~ «Anabel» or reject «Gonzales» ~ «Gonzalez» depending on length and needs tuning without data. Why not SQL: the sender is decrypted per row and the rule is best tested as a pure function.
 
 `orders/domain/wallet-match.ts`:

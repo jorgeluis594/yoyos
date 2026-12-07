@@ -8,14 +8,14 @@ import { visibleOrder } from "@core/src/features/orders/infrastructure/order-vis
 import { orderBalance } from "@core/src/features/orders/infrastructure/order-balance";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { currencies, isCurrency, type Money } from "@shared/money";
+import { currencies, isCurrency, type Currency, type Money } from "@shared/money";
 import { walletProviderSchema } from "@shared/wallet-providers";
 import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
 import { getCompanyId, inActiveTransaction, prisma, systemPrisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { buildOrder, type OrderItem, type OrderItemId, type OrderId, type ContactId, type CompanyId, type UserId, type PositiveInteger, type PaymentId } from "@core/src/features/orders/domain/order";
 import { orderForReceiptOf, orderSource, orderStateMachine, parseDeliverySnapshot, parseReceiptLock, type OrderForReceipt, type ReceiptLock, type DispatchScheduleChange, type FulfillmentChange, type OrderAggregate, type Payment } from "@core/src/features/orders/domain/order-state-machine";
 import { parsePayment, type WalletPaymentId } from "@core/src/features/orders/domain/payment";
-import type { EligibleReport, ReportForMatch } from "@core/src/features/orders/domain/wallet-match";
+import type { NamedReport, NamedReportForMatch } from "@core/src/features/orders/domain/wallet-match";
 import type { OrderCriteria } from "@core/src/features/orders/application/read-orders";
 import type { AggregateCriteria, AggregatePage } from "@core/src/features/orders/application/list-order-aggregates";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
@@ -1106,13 +1106,15 @@ export async function listCompaniesWithOverdueStockDeductions() {
   }
 }
 
-const reportMatchRow = z.strictObject({ paymentId: z.uuid(), orderId: z.uuid(), createdAt: z.date(), total: z.string().regex(/^\d+(?:\.\d{1,2})?$/), currency: z.string() });
+const reportMatchRow = z.strictObject({ paymentId: z.uuid(), orderId: z.uuid(), createdAt: z.date(), total: z.string().regex(/^\d+(?:\.\d{1,2})?$/), currency: z.string(),
+  buyerName: z.string().nullable(), noticed: z.boolean() });
 const reportLookupRow = reportMatchRow.extend({ status: z.string(), cancelled: z.boolean(), hasConfirmed: z.boolean() });
 type MatchReadFailure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
-function toEligibleReport(row: z.infer<typeof reportMatchRow>): EligibleReport | null {
+function toNamedReport(row: z.infer<typeof reportMatchRow>): NamedReport | null {
   if (!isCurrency(row.currency)) return null;
-  return { orderId: row.orderId as OrderId, paymentId: row.paymentId as PaymentId, orderCreatedAt: row.createdAt, total: { amount: Number(row.total), currency: row.currency } };
+  return { orderId: row.orderId as OrderId, paymentId: row.paymentId as PaymentId, orderCreatedAt: row.createdAt, total: { amount: Number(row.total), currency: row.currency },
+    buyerName: row.buyerName, noticed: row.noticed };
 }
 
 function matchReadFailure(cause: unknown, event: string): Result<never, MatchReadFailure> {
@@ -1127,21 +1129,24 @@ const invalidMatchRow = (event: string): Result<never, MatchReadFailure> => {
 };
 
 /**
- * Pending reports of the company on orders that can still be paid and have exactly this total: not cancelled, no confirmed payment (a voided one does not count).
- * It starts from the few `reported` payments (`Payment_companyId_reported_idx`) and reads no locks; the confirmation re-checks under the order lock.
+ * Pending reports of the company on orders that can still be paid, in this currency and created before `before`: not cancelled, no confirmed payment (a voided one does not count).
+ * Each comes with the order's buyer name and whether it carries the amount mismatch notice. It starts from the few `reported` payments (`Payment_companyId_reported_idx`)
+ * and reads no locks; the confirmation re-checks under the order lock.
  */
-export async function findEligibleReportsByTotal(total: Money): Promise<Result<readonly EligibleReport[], MatchReadFailure>> {
+export async function findEligibleReportsBefore(before: Date, currency: Currency): Promise<Result<readonly NamedReport[], MatchReadFailure>> {
   try {
-    const rows = await prisma.$queryRaw<unknown[]>(Prisma.sql`SELECT p.id AS "paymentId", p."orderId", o."createdAt", o.total::text AS total, o.currency
+    const rows = await prisma.$queryRaw<unknown[]>(Prisma.sql`SELECT p.id AS "paymentId", p."orderId", o."createdAt", o.total::text AS total, o.currency, b.name AS "buyerName",
+        (p.data ? 'amountMismatch') AS noticed
       FROM "Payment" p JOIN "Order" o ON o.id = p."orderId" AND o."companyId" = p."companyId"
+      LEFT JOIN "OrderBuyer" b ON b."orderId" = o.id AND b."companyId" = o."companyId"
       WHERE p."companyId" = ${getCompanyId()}::uuid AND p.status = 'reported' AND o.cancelled = false AND ${visibleOrder}
-        AND o.total = ${total.amount.toFixed(2)}::numeric AND o.currency = ${total.currency}
+        AND o."createdAt" < (${before.toISOString()}::timestamptz AT TIME ZONE 'UTC') AND o.currency = ${currency}
         AND NOT EXISTS (SELECT 1 FROM "Payment" c WHERE c."companyId" = p."companyId" AND c."orderId" = o.id AND c.status = 'confirmed')
       ORDER BY p.id`);
-    const reports: EligibleReport[] = [];
+    const reports: NamedReport[] = [];
     for (const row of rows) {
       const parsed = reportMatchRow.safeParse(row);
-      const report = parsed.success ? toEligibleReport(parsed.data) : null;
+      const report = parsed.success ? toNamedReport(parsed.data) : null;
       if (report) { reports.push(report); continue; }
       // One bad row must not stop matching for the whole company: it is left out and logged with ids only.
       const ids = (row ?? {}) as { paymentId?: unknown; orderId?: unknown };
@@ -1151,16 +1156,17 @@ export async function findEligibleReportsByTotal(total: Money): Promise<Result<r
   } catch (cause) { return matchReadFailure(cause, "unable_to_find_eligible_reports"); }
 }
 
-/** One report and whether it can still be confirmed; `null` when the order or the payment is not the company's. */
-export async function findReportForMatch(orderId: OrderId, paymentId: PaymentId): Promise<Result<ReportForMatch | null, MatchReadFailure>> {
+/** One report with its buyer name and notice flag, and whether it can still be confirmed; `null` when the order or the payment is not the company's. */
+export async function findReportForMatch(orderId: OrderId, paymentId: PaymentId): Promise<Result<NamedReportForMatch | null, MatchReadFailure>> {
   try {
-    const rows = await prisma.$queryRaw<unknown[]>(Prisma.sql`SELECT p.id AS "paymentId", p."orderId", o."createdAt", o.total::text AS total, o.currency, p.status, o.cancelled,
+    const rows = await prisma.$queryRaw<unknown[]>(Prisma.sql`SELECT p.id AS "paymentId", p."orderId", o."createdAt", o.total::text AS total, o.currency, p.status, o.cancelled, b.name AS "buyerName", (p.data ? 'amountMismatch') AS noticed,
         EXISTS (SELECT 1 FROM "Payment" c WHERE c."companyId" = p."companyId" AND c."orderId" = o.id AND c.status = 'confirmed') AS "hasConfirmed"
       FROM "Payment" p JOIN "Order" o ON o.id = p."orderId" AND o."companyId" = p."companyId"
+      LEFT JOIN "OrderBuyer" b ON b."orderId" = o.id AND b."companyId" = o."companyId"
       WHERE p."companyId" = ${getCompanyId()}::uuid AND p.id = ${paymentId}::uuid AND o.id = ${orderId}::uuid AND ${visibleOrder}`);
     if (!rows.length) return ok(null);
     const parsed = reportLookupRow.safeParse(rows[0]);
-    const report = parsed.success ? toEligibleReport(parsed.data) : null;
+    const report = parsed.success ? toNamedReport(parsed.data) : null;
     if (!parsed.success || !report) return invalidMatchRow("wallet_match_report_invalid");
     return ok({ report, eligible: parsed.data.status === "reported" && !parsed.data.cancelled && !parsed.data.hasConfirmed });
   } catch (cause) { return matchReadFailure(cause, "unable_to_find_report_for_match"); }
