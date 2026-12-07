@@ -2,14 +2,21 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test } from "vitest";
+import { createInstance } from "i18next";
+import { I18nextProvider, initReactI18next } from "react-i18next";
 import { MemoryRouter } from "react-router";
+import resources from "@core/app/locales";
 import { storeThemeIds } from "@shared/store-themes";
 import { CatalogGallery, lightboxColors } from "@core/app/components/catalog-gallery";
 import { CatalogShell } from "@core/app/components/catalog-sections";
+import { storefrontLayouts } from "@core/app/storefront/layouts";
+import type { CatalogProduct } from "@core/src/features/products/domain/catalog-product";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const urls = (count: number) => Array.from({ length: count }, (_, index) => `https://img.test/photo-${index + 1}.jpg`);
+const i18n = createInstance();
+await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
 let root: Root | undefined;
 let container: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); });
@@ -20,6 +27,15 @@ async function mount(photoUrls: string[], theme: (typeof storeThemeIds)[number] 
   await act(async () => root!.render(<MemoryRouter><CatalogShell appearance={{ logoUrl: null, theme }} storeName="Moda Lucía">
     <CatalogGallery name="Polo básico" photoUrls={photoUrls} />
   </CatalogShell></MemoryRouter>));
+}
+/** The product page of a theme, through the registry, with a static purchase: only the gallery's markup matters here. */
+async function mountProductLayout(photoUrls: string[], theme: (typeof storeThemeIds)[number]) {
+  const Product = storefrontLayouts[theme].product;
+  const product = { id: "p1", name: "Polo básico", description: null, photoUrls, price: { kind: "single", amount: { amount: 45, currency: "PEN" } }, soldOut: false, attributes: [], categories: [], variants: [] } as unknown as CatalogProduct;
+  const purchase = { selection: {}, select: () => {}, variant: null, quantity: 1, max: 0, setQuantity: () => {}, add: () => {}, notice: { text: "", id: 0 } };
+  container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  await act(async () => root!.render(<I18nextProvider i18n={i18n}><MemoryRouter><Product data={{ store: { name: "Moda Lucía", appearance: { logoUrl: null, theme } }, product }} companyId="c1" purchase={purchase} /></MemoryRouter></I18nextProvider>));
 }
 const part = (name: string) => container.querySelector<HTMLElement>(`[data-store-part="${name}"]`);
 const parts = (name: string) => [...container.querySelectorAll<HTMLElement>(`[data-store-part="${name}"]`)];
@@ -266,7 +282,7 @@ describe("catalog gallery", () => {
   test("the gallery and lightbox apply no photo filter in any of the five themes", async () => {
     const filtering = /filter|grayscale|sepia|saturate|brightness|contrast-|blur|opacity|mix-blend/;
     for (const theme of storeThemeIds) {
-      await mount(urls(3), theme);
+      await mountProductLayout(urls(3), theme);
       await click(thumbnails()[1]);
       const scope = container.querySelector('[data-store-theme]')!;
       expect(scope.getAttribute("data-store-theme-id")).toBe(theme);
