@@ -16,7 +16,7 @@ afterEach(() => { vi.useRealTimers(); act(() => root?.unmount()); root = undefin
 
 const listing = (request: Request) => {
   const params = new URL(request.url).searchParams;
-  return { q: params.get("q") ?? "", categoryId: (params.get("categoria") as CategoryId | null) };
+  return { q: params.get("q") ?? "", categoryId: (params.get("categoria") as CategoryId | null), all: params.get("vista") === "todos" };
 };
 
 async function mount(entries: string[]) {
@@ -67,4 +67,23 @@ test("useCatalogSearch page and category links keep the search and drop the page
   expect(control.pageLink(3)).toBe(`?categoria=${polos}&q=polo&page=3`);
   expect(control.categoryLink(null)).toBe("?q=polo");
   expect(control.categoryLink("other" as CategoryId)).toBe("?categoria=other&q=polo");
+});
+
+test("useCatalogSearch writes /?vista=todos&page=2 and keeps vista on page links", async () => {
+  await mount(["/?vista=todos"]);
+  expect(control.pageLink(1)).toBe("?vista=todos");
+  expect(control.pageLink(2)).toBe("?vista=todos&page=2");
+});
+
+test("useCatalogSearch drops vista when the buyer searches or chooses a category", async () => {
+  const loader = await mount(["/?vista=todos"]);
+  expect(control.categoryLink(null)).toBe("?");
+  expect(control.categoryLink("other" as CategoryId)).toBe("?categoria=other");
+  const loads = loader.mock.calls.length;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  act(() => control.type("polo"));
+  await act(async () => { vi.advanceTimersByTime(300); });
+  vi.useRealTimers();
+  await vi.waitFor(() => expect(loader).toHaveBeenCalledTimes(loads + 1));
+  expect([...queryOf(loader).entries()]).toEqual([["q", "polo"]]);
 });

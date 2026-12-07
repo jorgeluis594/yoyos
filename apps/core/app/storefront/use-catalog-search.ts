@@ -21,7 +21,7 @@ export type CatalogSearchControl = Readonly<{
 const searchTerm = (value: string) => (value.trim().length >= 2 ? value.trim() : "");
 
 /** The home's search state: debounced submit, Back/Forward resync, pending states and the links that keep search and category. */
-export function useCatalogSearch({ q, categoryId }: Pick<CatalogListing, "q" | "categoryId">): CatalogSearchControl {
+export function useCatalogSearch({ q, categoryId, all }: Pick<CatalogListing, "q" | "categoryId" | "all">): CatalogSearchControl {
   const navigation = useNavigation();
   const location = useLocation();
   const navigationType = useNavigationType();
@@ -43,7 +43,8 @@ export function useCatalogSearch({ q, categoryId }: Pick<CatalogListing, "q" | "
   const pending = navigation.state === "loading" && navigation.location.pathname === location.pathname ? navigation.location : null;
   const searching = pending !== null && (new URLSearchParams(pending.search).get("q") ?? "") !== active;
   // The first page carries no `page`, so it is the same address the store link opens.
-  const pageLink = (target: number) => `?${new URLSearchParams({ ...(categoryId ? { categoria: categoryId } : {}), ...(active ? { q: active } : {}), ...(target > 1 ? { page: String(target) } : {}) })}`;
+  // `vista=todos` rides along only while no search or category is applied.
+  const pageLink = (target: number) => `?${new URLSearchParams({ ...(categoryId ? { categoria: categoryId } : {}), ...(active ? { q: active } : {}), ...(all && !categoryId && !active ? { vista: "todos" } : {}), ...(target > 1 ? { page: String(target) } : {}) })}`;
   // A category keeps the search and drops the page.
   const categoryLink = (target: CategoryId | null) => `?${new URLSearchParams({ ...(target ? { categoria: target } : {}), ...(active ? { q: active } : {}) })}`;
   return { typed, type, clear: () => type(""), active, searching, turning: pending !== null && !searching, pageLink, categoryLink };

@@ -25,3 +25,10 @@ test("previewHome draws real cards, sample cards or no cards with a loading view
   expect(previewHome("Lima Studio", draft({ kind: "products", cards: [card("Polo", true)] })).view.cartUnits).toBe(0);
   expect(real.data.catalog).toMatchObject({ categories: [], total: 0, active: null, categoryId: null, q: "", page: 1, hasMore: false });
 });
+
+test("previewHome shows no announcement, hero or sections, and never the grid of every product", () => {
+  const { data } = previewHome("Lima Studio", draft({ kind: "samples" }));
+  expect(data.front).toEqual({ kind: "listing" });
+  expect(data.content).toBeNull();
+  expect(data.catalog.all).toBe(false);
+});
