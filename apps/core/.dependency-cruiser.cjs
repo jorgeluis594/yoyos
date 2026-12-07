@@ -96,6 +96,27 @@ module.exports = {
       to: { path: "^src/features/[^/]+/infrastructure/" },
     },
     {
+      name: "storefront-imports-adapter",
+      comment: "Storefront presentation receives data; it never reaches adapters or compositions. Covers every `catalog-` component, the seller-side ones included.",
+      severity: "error",
+      from: { path: ["^app/storefront/", "^app/components/catalog-"], pathNot: TEST_FILE },
+      to: { path: ["/infrastructure/", "^src/features/[^/]+/[a-z-]*composition\\.ts$"] },
+    },
+    {
+      name: "storefront-layout-outside-registry",
+      comment: "Layouts are chosen only through the registry `app/storefront/layouts.ts`.",
+      severity: "error",
+      from: { pathNot: ["^app/storefront/layouts\\.ts$", "^app/storefront/layouts/", TEST_FILE] },
+      to: { path: "^app/storefront/layouts/" },
+    },
+    {
+      name: "storefront-layout-imports-other-theme",
+      comment: "A theme's layout (or test) imports only its own folder; shared parts are blocks in app/components/. No test exemption.",
+      severity: "error",
+      from: { path: "^app/storefront/layouts/([^/]+)/" },
+      to: { path: "^app/storefront/layouts/", pathNot: "^app/storefront/layouts/$1/" },
+    },
+    {
       name: "core-imports-mobile",
       comment: "Neither app imports the other's source; only contract tests may.",
       severity: "error",
