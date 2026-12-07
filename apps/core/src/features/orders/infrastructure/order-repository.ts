@@ -13,7 +13,7 @@ import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
 import { getCompanyId, inActiveTransaction, prisma, systemPrisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { buildOrder, type OrderItem, type OrderItemId, type OrderId, type ContactId, type CompanyId, type UserId, type PositiveInteger } from "@core/src/features/orders/domain/order";
 import { orderForReceiptOf, orderSource, orderStateMachine, parseDeliverySnapshot, parseReceiptLock, type OrderForReceipt, type ReceiptLock, type DispatchScheduleChange, type FulfillmentChange, type OrderAggregate, type Payment } from "@core/src/features/orders/domain/order-state-machine";
-import { parsePayment } from "@core/src/features/orders/domain/payment";
+import { parsePayment, type WalletPaymentId } from "@core/src/features/orders/domain/payment";
 import type { OrderCriteria } from "@core/src/features/orders/application/read-orders";
 import type { AggregateCriteria, AggregatePage } from "@core/src/features/orders/application/list-order-aggregates";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
@@ -32,8 +32,10 @@ class InvalidStoredOrderError extends Error {}
 class InvalidStoredDeliveryError extends InvalidStoredOrderError {}
 const dateText = z.iso.datetime();
 const reportData = z.strictObject({ receiptImageId: z.uuid(), reportedAt: dateText });
+const walletPaymentData = z.strictObject({ id: z.uuid(), code: z.string().nullable(), occurredAt: dateText });
 const confirmationData = z.strictObject({ confirmedAt: dateText,
-  confirmedBy: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("seller"), userId: z.string().min(1) }), z.strictObject({ kind: z.literal("legacy") })]),
+  confirmedBy: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("seller"), userId: z.string().min(1) }), z.strictObject({ kind: z.literal("system") }), z.strictObject({ kind: z.literal("legacy") })]),
+  walletPayment: walletPaymentData.optional(),
   evidence: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("manual") }), z.strictObject({ kind: z.literal("buyer_report"), report: reportData })]) });
 const rejectedData = z.strictObject({ report: reportData, rejectedAt: dateText, rejectedBy: z.string().min(1), reason: z.string().min(1).max(200).nullable() });
 const voidedData = confirmationData.extend({ voidedAt: dateText, voidedBy: z.string().min(1) });
@@ -95,6 +97,8 @@ function mapPaymentUnsafe(row: DbAggregate["payments"][number]): Payment {
       amount: { amount: row.amount.toNumber(), currency: row.currency }, method: row.method,
       ...(row.walletProvider === null ? {} : { walletProvider: row.walletProvider }), deductStockIfPartial: row.deductStockIfPartial,
       data: { confirmedAt: new Date(parsed.data.confirmedAt), confirmedBy: parsed.data.confirmedBy, evidence,
+        ...(parsed.data.walletPayment ? { walletPayment: { id: parsed.data.walletPayment.id as WalletPaymentId, code: parsed.data.walletPayment.code,
+          occurredAt: new Date(parsed.data.walletPayment.occurredAt) } } : {}),
         ...(voided?.success ? { voidedAt: new Date(voided.data.voidedAt), voidedBy: voided.data.voidedBy } : {}) } };
   } else throw new InvalidStoredOrderError("Invalid stored payment status");
   const payment = parsePayment(candidate);
@@ -121,6 +125,8 @@ function paymentDataJson(payment: Payment): Prisma.InputJsonObject {
     { kind: "buyer_report", report: { receiptImageId: payment.data.evidence.report.receiptImageId,
       reportedAt: payment.data.evidence.report.reportedAt.toISOString() } };
   return { confirmedAt: payment.data.confirmedAt.toISOString(), confirmedBy: payment.data.confirmedBy,
+    ...(payment.data.walletPayment ? { walletPayment: { id: payment.data.walletPayment.id, code: payment.data.walletPayment.code,
+      occurredAt: payment.data.walletPayment.occurredAt.toISOString() } } : {}),
     evidence, ...(payment.status === "voided" ? { voidedAt: payment.data.voidedAt.toISOString(), voidedBy: payment.data.voidedBy } : {}) };
 }
 
