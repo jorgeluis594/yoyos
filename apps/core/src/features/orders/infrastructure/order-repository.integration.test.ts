@@ -23,7 +23,8 @@ import * as products from "@core/src/features/products";
 import { restoreCancelledStock } from "@core/src/composition/event-handlers";
 import { applyChatActions, type ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
 import type { CompanyId, ContactId, OrderId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
-import type { ImageId } from "@core/src/features/orders/domain/payment";
+import { noticeAmountMismatch, type AmountMismatch, type ImageId, type WalletPaymentId } from "@core/src/features/orders/domain/payment";
+import { updatePayment } from "@core/src/features/orders/infrastructure/order-repository";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { catalogProductRepository } from "@core/src/features/products/infrastructure/catalog-products-repository";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
@@ -2526,6 +2527,92 @@ test("saveItemChanges stores the new unit price of an updated line", async () =>
       const row = await prisma.orderItem.findFirstOrThrow({ where: { orderId } });
       expect([Number(row.quantity), row.unitPrice.toNumber(), row.subtotal.toNumber()]).toEqual([12, 0.08, 0.96]);
       expect(await findOrderAggregate(orderId, context.companyId)).toMatchObject({ success: true, data: { total: { amount: 0.96 }, items: [{ unitPrice: { amount: 0.08 }, subtotal: { amount: 0.96 } }] } });
+    });
+  } finally { await f.cleanup(); }
+});
+
+const noticeAt = new Date("2026-10-05T10:30:00.000Z");
+const storedNotice = { provider: "yape", amount: { amount: "0.10", currency: "PEN" }, code: null, occurredAt: noticeAt.toISOString() };
+const notice: AmountMismatch = { provider: "yape", amount: { amount: 0.1, currency: "PEN" }, code: null, occurredAt: noticeAt };
+
+/** An order of S/ 0.20 with a pending report carrying the notice, written through `updatePayment` like the evaluation does. */
+async function noticedOrder(f: Awaited<ReturnType<typeof fixture>>) {
+  const orderId = randomUUID() as OrderId;
+  const paymentId = randomUUID() as PaymentId;
+  const receiptImageId = randomUUID() as ImageId;
+  const context = { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId };
+  await orders.create({ id: orderId, items: [{ variantId: f.variantIds[0] as VariantId, quantity: 2 as PositiveInteger }] }, context);
+  await prisma.order.update({ where: { id: orderId }, data: { checkoutEnabledAt: new Date(), checkoutConfirmedAt: new Date(),
+    buyer: { create: { name: "Ana Rojas", phone: "+51987654321" } } } });
+  await prisma.image.create({ data: { id: receiptImageId, storageKey: `test/${receiptImageId}` } });
+  expect(await orders.reportPayment({ paymentId, receiptImageId }, { kind: "buyer", companyId: context.companyId, orderId })).toMatchObject({ success: true });
+  const loaded = await withinTransaction(() => findOrderForUpdate(orderId, context.companyId));
+  const report = loaded.success ? loaded.data?.payments[0] : undefined;
+  if (!report) throw new Error("Expected the report");
+  const noticed = noticeAmountMismatch(report, notice);
+  if (!noticed.success) throw new Error("Expected the notice");
+  expect(await withinTransaction(() => updatePayment(noticed.data, context.companyId, "reported"))).toMatchObject({ success: true });
+  return { orderId, paymentId, receiptImageId, context };
+}
+
+test("a stored reported payment with the notice loads through findOrderForUpdate and the order read with the notice", async () => {
+  const f = await fixture();
+  try {
+    await withTenantIsolation(f.companyId, async () => {
+      const { orderId, paymentId, receiptImageId, context } = await noticedOrder(f);
+      const expected = { id: paymentId, status: "reported", data: { receiptImageId, reportedAt: expect.any(Date), amountMismatch: notice } };
+      expect(await findOrderAggregate(orderId, context.companyId)).toMatchObject({ success: true, data: { payments: [expected] } });
+      expect(await withinTransaction(() => findOrderForUpdate(orderId, context.companyId))).toMatchObject({ success: true, data: { payments: [expected] } });
+      const row = await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } });
+      await prisma.payment.update({ where: { id: paymentId }, data: { data: { ...(row.data as object), amountMismatch: { ...storedNotice, sender: "Ana" } } } });
+      expect(await findOrderAggregate(orderId, context.companyId)).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
+      await prisma.payment.update({ where: { id: paymentId }, data: { data: { receiptImageId, reportedAt: noticeAt.toISOString() } } });
+      expect(await findOrderAggregate(orderId, context.companyId)).toMatchObject({ success: true, data: { payments: [{ status: "reported", data: { receiptImageId } }] } });
+    });
+  } finally { await f.cleanup(); }
+});
+
+test("updatePayment stores the notice of a reported payment in the stored format", async () => {
+  const f = await fixture();
+  try {
+    await withTenantIsolation(f.companyId, async () => {
+      const { paymentId, receiptImageId } = await noticedOrder(f);
+      const row = await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } });
+      expect(row).toMatchObject({ status: "reported", amount: null, method: null });
+      expect(row.data).toEqual({ receiptImageId, reportedAt: expect.any(String), amountMismatch: storedNotice });
+    });
+  } finally { await f.cleanup(); }
+});
+
+test("Aprobar, Rechazar and Es este pago succeed on a noticed report and the decided payment stores no notice", async () => {
+  const f = await fixture();
+  try {
+    await withTenantIsolation(f.companyId, async () => {
+      const approve = await noticedOrder(f);
+      const approved = await orders.registerPayment({ orderId: approve.orderId, paymentId: approve.paymentId, source: "buyer_report",
+        amount: { amount: 0.1, currency: "PEN" }, method: "bank_transfer", deductStockIfPartial: false }, approve.context);
+      expect(approved).toMatchObject({ success: true, data: { order: { payments: [{ status: "confirmed", amount: { amount: 0.1 } }] } } });
+      expect(JSON.stringify(approved)).not.toContain("amountMismatch");
+
+      const reject = await noticedOrder(f);
+      const rejected = await orders.rejectPayment({ orderId: reject.orderId, paymentId: reject.paymentId, reason: null }, reject.context);
+      expect(rejected).toMatchObject({ success: true, data: { applied: true } });
+      expect(JSON.stringify(rejected)).not.toContain("amountMismatch");
+
+      const pick = await noticedOrder(f);
+      const walletPaymentId = randomUUID() as WalletPaymentId;
+      await prisma.$executeRaw`INSERT INTO "WalletPaymentEvent" ("id", "provider", "amount", "currency", "senderName", "code", "occurredAt", "receivedAt")
+        VALUES (${walletPaymentId}::uuid, 'yape', 0.20::numeric, 'PEN', pgp_sym_encrypt('Ana Rojas Paz', ${process.env.WALLET_PAYMENT_SENDER_KEY ?? ""}), NULL, now(), now())`;
+      const picked = await orders.confirmWithWalletPayment({ orderId: pick.orderId, paymentId: pick.paymentId, walletPaymentId }, pick.context);
+      expect(picked).toMatchObject({ success: true, data: { order: { payments: [{ status: "confirmed", amount: { amount: 0.2 } }] } } });
+      expect(JSON.stringify(picked)).not.toContain("amountMismatch");
+
+      for (const { paymentId } of [approve, reject, pick]) {
+        const row = await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } });
+        expect(JSON.stringify(row.data)).not.toContain("amountMismatch");
+      }
+      expect(await prisma.payment.count({ where: { status: "confirmed" } })).toBe(2);
+      expect(await prisma.payment.count({ where: { status: "rejected" } })).toBe(1);
     });
   } finally { await f.cleanup(); }
 });

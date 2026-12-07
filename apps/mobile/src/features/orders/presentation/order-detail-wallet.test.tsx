@@ -40,7 +40,7 @@ jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireA
 const pen = (amount: number) => ({ amount, currency: "PEN" as const });
 const reportId = fixtureId(99);
 const reportedPayment = { id: reportId, orderId: mockOrderId, status: "reported" as const, currency: "PEN" as const, amount: null, method: null,
-  data: { receiptImageId: fixtureId(98), reportedAt: "2026-12-07T15:43:00.000Z" } };
+  data: { receiptImageId: fixtureId(98), reportedAt: "2026-12-07T15:43:00.000Z", amountMismatch: null } };
 const baseOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43) }, receiptLock: null, number: 1003, id: mockOrderId, companyId: fixtureId(1), sellerId: "seller",
   buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, createdAt: "2026-12-07T15:30:00.000Z", deliveredAt: null, completedAt: null,
   cancelledAt: null, stockDeductedAt: null, status: "active", paymentStatus: "pending", paidAmount: pen(0), balanceDue: pen(25), overpaidAmount: pen(0), cancelled: false, delivery: null,

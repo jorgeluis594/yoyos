@@ -23,7 +23,7 @@ const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const format = { amount: (value: { amount: number }) => `S/ ${value.amount.toFixed(2)}`, date: (iso: string) => iso.slice(0, 10) };
 const confirmed = { id: "p-1", status: "confirmed", amount: money(150), method: "digital_wallet", walletProvider: "yape",
   data: { confirmedAt: "2026-10-29T10:00:00.000Z", evidence: { kind: "manual" } } };
-const reported = { id: "p-2", status: "reported", amount: null, method: null, data: { reportedAt: "2026-10-30T10:00:00.000Z" } };
+const reported = { id: "p-2", status: "reported", amount: null, method: null, data: { reportedAt: "2026-10-30T10:00:00.000Z", amountMismatch: null } };
 const rejected = { id: "p-3", status: "rejected", amount: null, method: null, data: { rejectedAt: "2026-10-28T10:00:00.000Z", reason: "Borroso", report: { reportedAt: "2026-10-27T10:00:00.000Z" } } };
 const voided = { id: "p-4", status: "voided", amount: money(20), method: "bank_transfer", data: { confirmedAt: "2026-10-26T10:00:00.000Z", evidence: { kind: "manual" } } };
 function savedOrder(overrides: Record<string, unknown> = {}) {

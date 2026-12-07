@@ -8,7 +8,8 @@ import { visibleOrder } from "@core/src/features/orders/infrastructure/order-vis
 import { orderBalance } from "@core/src/features/orders/infrastructure/order-balance";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { isCurrency, type Money } from "@shared/money";
+import { currencies, isCurrency, type Money } from "@shared/money";
+import { walletProviderSchema } from "@shared/wallet-providers";
 import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
 import { getCompanyId, inActiveTransaction, prisma, systemPrisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { buildOrder, type OrderItem, type OrderItemId, type OrderId, type ContactId, type CompanyId, type UserId, type PositiveInteger, type PaymentId } from "@core/src/features/orders/domain/order";
@@ -33,6 +34,10 @@ class InvalidStoredOrderError extends Error {}
 class InvalidStoredDeliveryError extends InvalidStoredOrderError {}
 const dateText = z.iso.datetime();
 const reportData = z.strictObject({ receiptImageId: z.uuid(), reportedAt: dateText });
+const amountMismatchData = z.strictObject({ provider: walletProviderSchema,
+  amount: z.strictObject({ amount: z.string().regex(/^\d{1,13}\.\d{2}$/), currency: z.enum(currencies) }),
+  code: z.string().regex(/^[A-Za-z0-9]{1,12}$/).nullable(), occurredAt: dateText });
+const reportedData = reportData.extend({ amountMismatch: amountMismatchData.optional() });
 const walletPaymentData = z.strictObject({ id: z.uuid(), code: z.string().nullable(), occurredAt: dateText });
 const confirmationData = z.strictObject({ confirmedAt: dateText,
   confirmedBy: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("seller"), userId: z.string().min(1) }), z.strictObject({ kind: z.literal("system") }), z.strictObject({ kind: z.literal("legacy") })]),
@@ -76,10 +81,13 @@ function mapPaymentUnsafe(row: DbAggregate["payments"][number]): Payment {
   if (!isCurrency(row.currency)) throw new InvalidStoredOrderError("Invalid stored payment currency");
   let candidate: unknown;
   if (row.status === "reported") {
-    const parsed = reportData.safeParse(row.data);
+    const parsed = reportedData.safeParse(row.data);
     if (!parsed.success || row.amount !== null || row.method !== null) throw new InvalidStoredOrderError("Invalid stored payment report");
+    const notice = parsed.data.amountMismatch;
     candidate = { id: row.id, orderId: row.orderId, status: row.status, currency: row.currency,
-      amount: null, method: null, data: { receiptImageId: parsed.data.receiptImageId, reportedAt: new Date(parsed.data.reportedAt) } };
+      amount: null, method: null, data: { receiptImageId: parsed.data.receiptImageId, reportedAt: new Date(parsed.data.reportedAt),
+        ...(notice ? { amountMismatch: { provider: notice.provider, amount: { amount: Number(notice.amount.amount), currency: notice.amount.currency },
+          code: notice.code, occurredAt: new Date(notice.occurredAt) } } : {}) } };
   } else if (row.status === "rejected") {
     const parsed = rejectedData.safeParse(row.data);
     if (!parsed.success || row.amount !== null || row.method !== null) throw new InvalidStoredOrderError("Invalid stored payment rejection");
@@ -119,7 +127,12 @@ function mapPayment(row: DbAggregate["payments"][number]): Payment {
 const stockRequested = (payment: Payment) => payment.status === "confirmed" || payment.status === "voided" ? payment.deductStockIfPartial : false;
 
 function paymentDataJson(payment: Payment): Prisma.InputJsonObject {
-  if (payment.status === "reported") return { receiptImageId: payment.data.receiptImageId, reportedAt: payment.data.reportedAt.toISOString() };
+  if (payment.status === "reported") {
+    const notice = payment.data.amountMismatch;
+    return { receiptImageId: payment.data.receiptImageId, reportedAt: payment.data.reportedAt.toISOString(),
+      ...(notice ? { amountMismatch: { provider: notice.provider, amount: { amount: notice.amount.amount.toFixed(2), currency: notice.amount.currency },
+        code: notice.code, occurredAt: notice.occurredAt.toISOString() } } : {}) };
+  }
   if (payment.status === "rejected") return { report: { receiptImageId: payment.data.report.receiptImageId, reportedAt: payment.data.report.reportedAt.toISOString() },
     rejectedAt: payment.data.rejectedAt.toISOString(), rejectedBy: payment.data.rejectedBy, reason: payment.data.reason };
   const evidence: Prisma.InputJsonObject = payment.data.evidence.kind === "manual" ? { kind: "manual" } :
