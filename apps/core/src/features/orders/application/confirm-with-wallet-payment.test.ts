@@ -1,0 +1,70 @@
+import { expect, test } from "vitest";
+import type { UserId } from "@core/src/features/orders/domain/order";
+import { confirmWithWalletPayment } from "@core/src/features/orders/application/confirm-with-wallet-payment";
+import { matchWalletPayment } from "@core/src/features/orders/application/match-wallet-payment";
+import { companyId, createWorld, orderIdOf, paymentIdOf, walletId } from "@core/src/features/orders/application/wallet-match-fixtures";
+
+const seller = { companyId, userId: "seller-1" as UserId };
+const pick = (order: number, wallet: number) => ({ orderId: orderIdOf(order), paymentId: paymentIdOf(order), walletPaymentId: walletId(wallet) });
+const depsOf = (world: ReturnType<typeof createWorld>) => ({ transaction: world.transaction, confirm: world.confirmStep });
+
+test("confirms the report with the read payment amount, provider and code, with the seller as actor", async () => {
+  const world = createWorld();
+  world.addOrder(3); world.addOrder(4); world.addReport(3); world.addReport(4); world.addWallet(1);
+  expect(await confirmWithWalletPayment(pick(3, 1), seller, depsOf(world))).toMatchObject({ success: true, data: { order: { id: orderIdOf(3) } } });
+  expect(world.payment(3)).toMatchObject({ status: "confirmed", method: "digital_wallet", walletProvider: "yape", amount: { amount: 25 },
+    data: { confirmedBy: { kind: "seller", userId: "seller-1" }, walletPayment: { id: walletId(1), code: "482" } } });
+  expect(world.wallet(1)?.consumed).toBe(true);
+  expect(world.published).toHaveLength(1);
+  expect(await matchWalletPayment({ kind: "report", orderId: orderIdOf(4), paymentId: paymentIdOf(4) }, { companyId }, world.matchDeps))
+    .toMatchObject({ success: true, data: { kind: "no_candidate" } });
+});
+
+test("answers wallet payment unavailable when the read payment was used by another order", async () => {
+  const world = createWorld();
+  world.addOrder(3); world.addOrder(4); world.addReport(3); world.addReport(4); world.addWallet(1);
+  await confirmWithWalletPayment(pick(3, 1), seller, depsOf(world));
+  expect(await confirmWithWalletPayment(pick(4, 1), seller, depsOf(world))).toMatchObject({ success: false, error: { code: "WALLET_PAYMENT_UNAVAILABLE" } });
+  expect(world.payment(4).status).toBe("reported");
+});
+
+test("answers wallet payment unavailable when the read payment is older than one hour", async () => {
+  const world = createWorld();
+  world.addOrder(1, 25, new Date("2026-12-07T08:00:00Z")); world.addReport(1); world.addWallet(1, 25, new Date("2026-12-07T09:20:00Z"));
+  expect(await confirmWithWalletPayment(pick(1, 1), seller, depsOf(world))).toMatchObject({ success: false, error: { code: "WALLET_PAYMENT_UNAVAILABLE" } });
+});
+
+test("answers payment conflict when the report was already confirmed automatically", async () => {
+  const world = createWorld();
+  world.addOrder(1); world.addReport(1); world.addWallet(1);
+  await matchWalletPayment({ kind: "report", orderId: orderIdOf(1), paymentId: paymentIdOf(1) }, { companyId }, world.matchDeps);
+  expect(world.payment(1)).toMatchObject({ status: "confirmed", data: { confirmedBy: { kind: "system" } } });
+  world.addWallet(2);
+  expect(await confirmWithWalletPayment(pick(1, 2), seller, depsOf(world))).toMatchObject({ success: false, error: { code: "PAYMENT_CONFLICT" } });
+  expect(world.wallet(2)?.consumed).toBe(false);
+});
+
+test("answers the stored order when the same pick is repeated", async () => {
+  const world = createWorld();
+  world.addOrder(1); world.addReport(1); world.addWallet(1);
+  await confirmWithWalletPayment(pick(1, 1), seller, depsOf(world));
+  expect(await confirmWithWalletPayment(pick(1, 1), seller, depsOf(world))).toMatchObject({ success: true, data: { order: { id: orderIdOf(1) } } });
+  expect(world.published).toHaveLength(1);
+});
+
+test("answers payment exceeds balance when the read payment is above the pending balance", async () => {
+  const world = createWorld();
+  world.addOrder(1); world.addReport(1); world.addWallet(1, 30);
+  const order = world.order(1);
+  world.setOrder({ ...order, total: { amount: 25, currency: "PEN" } });
+  expect(await confirmWithWalletPayment(pick(1, 1), seller, depsOf(world))).toMatchObject({ success: false, error: { code: "PAYMENT_EXCEEDS_BALANCE", balanceDue: { amount: 25 } } });
+  expect(world.wallet(1)?.consumed).toBe(false);
+});
+
+test("answers order cancelled for a cancelled order", async () => {
+  const world = createWorld();
+  world.addOrder(1); world.addReport(1); world.addWallet(1);
+  world.setOrder({ ...world.order(1), cancelled: true, cancelledAt: new Date() });
+  expect(await confirmWithWalletPayment(pick(1, 1), seller, depsOf(world))).toMatchObject({ success: false, error: { code: "ORDER_CANCELLED" } });
+  expect(world.wallet(1)?.consumed).toBe(false);
+});

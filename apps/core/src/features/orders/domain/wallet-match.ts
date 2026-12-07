@@ -12,6 +12,8 @@ export const walletMatchWindowMs = 60 * 60 * 1000;
 export type WalletPaymentCandidate = Readonly<{ id: WalletPaymentId; provider: WalletProvider; amount: Money; occurredAt: Date }>;
 /** A buyer report waiting for review on an order that can still be paid. */
 export type EligibleReport = Readonly<{ orderId: OrderId; paymentId: PaymentId; orderCreatedAt: Date; total: Money }>;
+/** What a lookup of one report answers: the report as matching sees it and whether it can still be confirmed (pending, order not cancelled, nothing confirmed on the order). */
+export type ReportForMatch = Readonly<{ report: EligibleReport; eligible: boolean }>;
 export type MatchSeed = Readonly<{ kind: "report"; orderId: OrderId; paymentId: PaymentId }> | Readonly<{ kind: "wallet_payment"; walletPaymentId: WalletPaymentId }>;
 export type MatchPair = Readonly<{ report: EligibleReport; payment: WalletPaymentCandidate }>;
 
