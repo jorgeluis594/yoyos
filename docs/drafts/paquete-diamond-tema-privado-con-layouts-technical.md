@@ -1,24 +1,28 @@
 # Private store theme with home content and WhatsApp (Diamond package): technical design
 
-**Status:** design closed, pending implementation. The palette question (§17) was answered by the founder on 2026-12-07: option B; T6 applies it after T0b. Architecture gate rounds 1 and 2 applied (see «Questions decided by the review gate»). Based on `docs/drafts/paquete-diamond-tema-privado-con-layouts.md` (closed product definition, commit 7b924cf1). Base: branch `jorgeluis594/paquete-diamond-tema-privado-con-layouts` at 7b924cf1, which contains the storefront layout registry of PR #491 ([Public catalog · Storefront layouts](../public-catalog.md#storefront-layouts)). Todoist task 6j7hXQpC7CcGMX7V.
+**Status:** design closed, pending implementation of T7. T0a–T6 are merged (HEAD includes PR #511). During implementation the founder moved the product listing to `/productos` for every store and made `/` the store home (product draft commit cc74247e); §5.9 designs that move and T7 implements it, removing `vista=todos`. The palette question (§17) was answered by the founder on 2026-12-07: option B; T6 applies it after T0b. Architecture gate rounds 1 and 2 applied (see «Questions decided by the review gate»). Based on `docs/drafts/paquete-diamond-tema-privado-con-layouts.md` (closed product definition, commit 7b924cf1). Base: branch `jorgeluis594/paquete-diamond-tema-privado-con-layouts` at 7b924cf1, which contains the storefront layout registry of PR #491 ([Public catalog · Storefront layouts](../public-catalog.md#storefront-layouts)). Todoist task 6j7hXQpC7CcGMX7V.
 
 "Diamond" names the package in documents and tasks only. Code, data, logs and public HTML use the neutral private theme id `rosa`.
 
 ## 1. Technical goal
 
-A company can carry a private theme id next to its saved public theme. When the id exists in the private registry of `apps/core`, the store appearance read resolves it as the rendered theme, so the catalog, the checkout and the editor preview paint its tokens and the catalog routes mount its own home and product layouts from the same layout registry. Operations assign the id and load the home content (announcement, hero image, sections switch, chat number) with two scripts under the company's tenant context. The catalog loaders read the home content in parallel with the appearance. On the bare `/`, the browse reads the sections (the 4 newest offered products per qualifying category, with one new LATERAL query) in parallel with page 1 once the category counts return, but only when the rendered layout renders content and the switch is on; «Nuevo ingreso» is the first 8 cards of page 1. Any read failure, and a hero image that fails to load in the browser, renders the store without the failed piece.
+A company can carry a private theme id next to its saved public theme. When the id exists in the private registry of `apps/core`, the store appearance read resolves it as the rendered theme, so the catalog, the checkout and the editor preview paint its tokens and the catalog routes mount its own home and product layouts from the same layout registry. Operations assign the id and load the home content (announcement, hero image, sections switch, chat number) with two scripts under the company's tenant context. The catalog loaders read the home content in parallel with the appearance. Every store's product listing lives at `/productos`; `/` is the store home, which only a layout with a store home (`rosa`) renders. On `/`, the browse reads the sections (the 4 newest offered products per qualifying category, with one new LATERAL query) in parallel with page 1 once the category counts return, but only when the switch is on; «Nuevo ingreso» is the first 8 cards of page 1. When the layout has no store home or the home has nothing to show, `/` redirects temporarily to `/productos`; `/` with a listing filter redirects permanently to `/productos` with the same filters. Any other read failure, and a hero image that fails to load in the browser, renders the page without the failed piece.
 
 ```text
 ops scripts ──► CompanyCheckoutAppearance.customThemeId          (assign-store-design.ts)
             └─► CompanyStorefrontContent (1:1, RLS)                (storefront-content.ts)
 
 brand host request
-  loader ─┬─ storeAppearance.getPublic ──► theme = private id if registered, else public theme
-          ├─ storefrontContent.read     ──► loaded (announcement, hero URL via join, switch, chat) | none | failed
-          └─ catalogBrowse.browse       ──► counts ──┬─ page 1 (unchanged)
-                                                       └─ sections, only if wantsSections() (appearance + content) and ≥2 categories qualify
-                                                          ──► LATERAL «N newest per category»
-  route ──► storefrontLayouts[theme].home|product  (rosa: announcement, hero, sections, chat, payment line)
+  /?q|categoria|page ──► 301 /productos?<same filters>
+  / (store home)  ─┬─ storeAppearance.getPublic ──► theme = private id if registered, else public theme
+                   │     no storeHome layout ──► 302 /productos
+                   ├─ storefrontContent.read     ──► loaded (announcement, hero URL via join, switch, chat) | none | failed
+                   └─ catalogBrowse.browse       ──► counts ──┬─ page 1 (its first 8 cards are «Nuevo ingreso»)
+                                                                └─ sections, only if the switch is on and ≥2 categories qualify
+                                                                   ──► LATERAL «N newest per category»
+                         no content, switch off, no sections ──► 302 /productos
+  /productos (listing) ──► appearance + content (chrome only) + browse (never sections)
+  route ──► storefrontLayouts[theme].storeHome | home (listing) | product  (rosa: announcement, hero, sections, chat, payment line)
 checkout loader ──► storeAppearance.getPublic (same resolution; never reads the content)
 editor ──► storeAppearance.get ──► { appearance, privateTheme } ──► «Diseño a medida» notice + rosa preview
 ```
@@ -37,13 +41,16 @@ editor ──► storeAppearance.get ──► { appearance, privateTheme } ─�
 | Who renders content | The layout registry entry declares `modules: { homeContent: boolean; paymentMethods: boolean }`; `true` only for `rosa`. Loaders pass content and payment method names to the page data only when the rendered theme's entry declares them, so a public theme's page data and HTML stay identical. |
 | Content read | Always started in parallel with the appearance in both catalog loaders and in the brand-host «No encontramos esta página» path (founder decision: parallel read). One statement reads the row joined to the hero's `Image` row; the hero URL is computed locally from its storage key (`publicImageUrl`, no second query, no network). The composition answers `loaded`, `none` or `failed`; `failed` is logged once and the page renders without announcement, hero, sections or chat. Its result is dropped when the layout does not render content. |
 | Sections query | New repository method `listNewestPerCategory({ currency, categoryIds, perCategory })`: `unnest(categoryIds) WITH ORDINALITY` + `CROSS JOIN LATERAL` over the same «offered» predicate as `list` and `listCategories`, extracted into one SQL fragment in `catalog-products-repository.ts`. Which categories qualify comes from the counts `listCategories` already returns (pure `planHomeSections`); «Nuevo ingreso» is the first 8 cards of the page-1 listing. No new index unless the opt-in plan test exceeds its budget; if it does, the index is `Product (companyId, createdAt DESC, id)`. |
-| Sections timing | `browseCatalog` takes an injected `wantsHomeSections: () => Promise<boolean>` that the home loader builds from the appearance and content promises (true on the bare `/` when the layout renders content and the switch is on). After the counts, the use case runs the page read and, when it wants sections and the plan has ≥2 categories, the sections read in parallel, so the sections add no sequential stage before the HTML. Each read resolves its own card images with one `findMany`, in parallel; merging them into one lookup is not designed because it would need the image step outside `listCatalogProducts` for a gain of one overlapped query. |
-| Sections fallback | Fewer than 2 categories with 4 or more offered products, a section that comes back with fewer than 4 cards (a product hidden between statements), or a failed query: the home renders the grid. When the sections render, the loader trims `catalog.items` to the 8 «Nuevo ingreso» cards before serializing, since the grid is not shown. |
-| `vista=todos` | `parseCatalogQuery` reads `vista=todos` as `all: true`; any other `vista` value is ignored. `catalogAddress` writes it (`/?vista=todos&page=2`); page links keep it; search and category links drop it. Public layouts render it as today's unfiltered grid. |
+| Sections timing | `browseCatalog` takes an injected `wantsHomeSections: () => Promise<boolean>` that the store home loader builds from the content promise (true when the switch is on); the listing at `/productos` never passes it (default `false`). After the counts, the use case runs the page read and, when it wants sections and the plan has ≥2 categories, the sections read in parallel, so the sections add no sequential stage before the HTML. Each read resolves its own card images with one `findMany`, in parallel; merging them into one lookup is not designed because it would need the image step outside `listCatalogProducts` for a gain of one overlapped query. |
+| Sections fallback | Fewer than 2 categories with 4 or more offered products, a section that comes back with fewer than 4 cards (a product hidden between statements), or a failed query: `browseCatalog` answers `sections: null` and the store home loader redirects `/` temporarily to `/productos`. The home serializes only the 8 «Nuevo ingreso» cards of page 1. |
+| Addresses | Every store: the listing at `/productos` with `q`, `categoria` and `page` (today's parameters, combinable), products at `/productos/<id>`, the store home at `/`. `catalogAddress` is the only writer of listing addresses (`/productos?categoria=<id>&q=<text>&page=<n>`, bare `/productos`). There is no `vista` parameter; on `/productos` it is ignored like any unknown parameter. |
+| Store home route | `/` is its own route module (`app/routes/catalog-home.tsx`); the listing keeps `app/routes/catalog.tsx`, now mounted at `productos`. The layout registry entry gains an optional `storeHome` layout, present only for `rosa`; `home` keeps rendering the listing for every theme (key and files keep their name, so no public layout changes). |
+| Redirects on `/` | Before any read: `q`, `categoria` or `page` present → `301` to `/productos` with exactly those parameters, raw values and original order (pure `legacyListingAddress`); the listing then cleans malformed values as today. After the appearance: no `storeHome` → `302` to `/productos` without query, and the browse is never started. After content and browse: no content row, a failed content read, the switch off, or `sections: null` → `302` to `/productos`. Other parameters (`fbclid`) are ignored. Both carry `catalogHeaders`; neither sets a cache header (a `302` is not cached, a `301` is the intended permanent answer). |
+| Home search | The store home's search field uses `useHomeSearch` (text state and the same 300 ms debounce and 2-character rule as the listing); applying a term pushes `catalogAddress({ q })` with `state: { focusSearch: true }`, so Back returns to the home; the listing's field takes focus with the caret at the end when it mounts with that state. |
 | Payment methods line | Started only when the layout declares `paymentMethods`, after the appearance resolves and in parallel with the product read, and used only for a found product (the unavailable page never waits for it); inside `withTenantIsolation(companyId)` (the payment settings table forces RLS). The «wallet only when its QR URL resolves» rule moves into one companies capability, `companyPaymentSettings.offeredToBuyers(companyId)` (offered settings with resolved image URLs, wallets without a URL dropped), whose pure part is `buyerPaymentMethods` in `companies/domain/payment-settings.ts`. The catalog uses it; pure `paymentMethodNames` keeps the first wallet and the first transfer, names only. Failure: no line. |
 | Chat link | `https://wa.me/<chatPhone>?text=<message>` built by the pure `chatLink` in `app/storefront/chat-link.ts`, the only place that names the provider. Messages come from catalog i18n templates; the product link is `storeUrl` + `productos/<id>` with `storeUrl` from `storeUrl(subdomain)` in the loader. |
 | Floating chat button visibility | Hidden by CSS while any open dialog exists (`body:has([role=dialog][data-state=open])`): the cart sheet, the «Ver todas» panel and the lightbox are dialogs. No open-state wiring between blocks. |
-| Hero | `<img loading="eager" fetchPriority="high" width="1600" height="1200">` in a 4:3 box, `max-width: 640px` from `md`, `object-contain`; never cropped, space reserved before load. Shown only on the bare `/` (sections or grid), never on search, category, page or `vista`. |
+| Hero | `<img loading="eager" fetchPriority="high" width="1600" height="1200">` in a 4:3 box, `max-width: 640px` from `md`, `object-contain`; never cropped, space reserved before load. Shown only on the store home `/`, never on `/productos`; the listing receives the chrome (announcement, chat) without the hero. |
 | Hero load failure | `CatalogHero` keeps a `failed` state: the image's `error` event sets it, and on mount it also checks `img.complete && img.naturalWidth === 0`, because an image that failed during server-rendered loading fires its `error` before hydration attaches the handler. When `failed`, the block renders nothing, so the reserved box disappears (product rule «no hero and no gap»). The page shifts once, which is accepted on a failure. No retry. |
 | Operations scripts | `scripts/assign-store-design.ts` and `scripts/storefront-content.ts` (subcommands `upload-image` and `set`), run by hand inside the core container with `pnpm exec tsx`, each inside `withTenantIsolation(companyId)` and one short transaction. No `package.json` entries. Re-running with the same values writes nothing and logs `unchanged`. `upload-image` logs the file's bytes, type, width and height, and warns (`storefront_hero_over_budget`) above 150 KB or 1600 px wide; it never refuses the upload. |
 | Texts | Every new catalog and editor text lives in `app/storefront/storefront-texts.ts` (`es` and `pt`), merged into `app/locales.ts` once, following the `invoicing-texts.ts` pattern. Catalog texts go through `useCatalogText` (pinned `es`); editor texts through the request-language `t`. |
@@ -83,6 +90,10 @@ editor ──► storeAppearance.get ──► { appearance, privateTheme } ─�
 | Texts | `apps/core/app/locales.ts`, `app/locales.test.ts` | One resource file; feature text modules merged in (`invoicing-texts.ts`); both locales required. |
 | Theme tests | `.../store-appearance/domain/store-themes.test.ts`, `presentation/store-theme-style.test.ts`, `store-theme.test.tsx`, `app/storefront/layouts.test.ts`, `app/components/catalog-gallery.test.tsx`, `checkout-sections.test.tsx`, `app/routes/store-appearance-preview.test.tsx` | All iterate `storeThemeIds`. |
 | Ops scripts | `apps/core/scripts/load-catalog.ts`, `index-product-images.ts` | Run by hand; `index-product-images.ts` uses `withTenantIsolation`. |
+| Catalog routes (T7 base, HEAD after PR #511) | `apps/core/app/routes.ts`, `app/routes/catalog.tsx` | Under `catalog-layout.tsx`: `index("routes/catalog.tsx")`, `productos/:productId`, `carrito`. `catalog.tsx` serves the listing and the sections front on `/`, with `vista=todos` (`parseCatalogQuery`, `catalogAddress`, `BrowseCatalogInput.all`, `CatalogListing.all`, `HomeFront.sectionsHome`, `CatalogHomeCategories.allTarget`, `useCatalogSearch.pageLink`). |
+| Brand-host paths | `app/middleware/storefront.ts` `isStorefrontPath` | Closed list `/`, `/carrito`, `/productos/<id>`; anything else is the themed «No encontramos esta página». `documentPath` maps `/_root.data` and `<path>.data`. On the app host, `catalog-layout.tsx` redirects `/` to `/es-PE/` and answers 404 on the other catalog paths. |
+| Links to `/` | `CatalogShell` header link, `CatalogBackLink` without `fromCatalog` state, the unavailable product page and `StoreNotFound` (`Link to="/"`), the floating chat message (`storeUrl`), the seller's catalog link and `legacy-catalog-redirect.ts` (308 to `/` with the query kept) | All keep `/`; it is the store home or redirects to `/productos`. A card link sets `state: { fromCatalog: true }`, and «Volver al catálogo» then calls `navigate(-1)`. |
+| Scroll and indexing | `app/root.tsx` `<ScrollRestoration />`; `catalogMeta` | Scroll restored per history entry for every route. Every catalog page sends `robots: noindex, nofollow`, the brand host answers `/robots.txt` with `Disallow: /`; no sitemap and no canonical link exist. |
 
 ## 4. Gaps this design closes
 
@@ -91,7 +102,7 @@ editor ──► storeAppearance.get ──► { appearance, privateTheme } ─�
 3. The layout registry has no entry beyond the five public themes and no way to say a layout renders content (§12).
 4. No per-company home content and no write path for operations (§5.4, §5.5, §7.2).
 5. No query for «N newest offered per category» and no rule for which categories become sections (§5.6, §6.3).
-6. No `vista=todos` address (§6.4).
+6. The listing and the store home share `/`; no address lists every product apart from the home (§5.9, T7).
 7. No catalog-side read of payment method names (§5.7).
 8. The editor has no private design notice and the preview label assumes a public theme (§10).
 9. Theme tests walk only the public list (§14).
@@ -192,12 +203,12 @@ export type BrowseCatalogDependencies = StoreDependencies & Readonly<{
   wantsHomeSections: () => Promise<boolean>;
 }>;
 export type NewestPerCategoryCriteria = Readonly<{ currency: Currency; categoryIds: readonly CategoryId[]; perCategory: number }>;
-// BrowseCatalogInput gains `all?: boolean` (`vista=todos`; optional, absent means false, so callers that do not pass it compile unchanged).
+// BrowseCatalogInput is unchanged: `{ search, page, categoryId }` (T7 removes the `all` field T3 added for `vista=todos`).
 // BrowseCatalogResult "page" variant gains `sections: readonly HomeSection[] | null`.
 ```
 
-- **Flow:** read the store and the counts as today. If the input is the bare first page (no search, no category, `all` not true, page 1), `planHomeSections(counts.categories)` (pure, §6.3) is not `null`, and `await deps.wantsHomeSections()` is true, run the page read and `listNewestPerCategory({ perCategory: 4 })` in parallel; else the page read alone. `completeHomeSections(plan, cards)` drops sections with fewer than 4 cards and gives `null` below 2. A failed sections read gives `sections: null` (the repository already logged `list_catalog_sections`); a failed page read fails the browse as today.
-- `wantsHomeSections` is a capability, not data: the use case does not know layouts or content; the home loader builds it from the appearance and content promises, which normally resolve before the counts, so the sections never add a sequential stage (performance gate finding 1).
+- **Flow:** read the store and the counts as today. If the input is the bare first page (no search, no category, page 1), `planHomeSections(counts.categories)` (pure, §6.3) is not `null`, and `await deps.wantsHomeSections()` is true, run the page read and `listNewestPerCategory({ perCategory: 4 })` in parallel; else the page read alone. `completeHomeSections(plan, cards)` drops sections with fewer than 4 cards and gives `null` below 2. A failed sections read gives `sections: null` (the repository already logged `list_catalog_sections`); a failed page read fails the browse as today.
+- `wantsHomeSections` is a capability, not data: the use case does not know layouts or content; the store home loader builds it from the content promise, which normally resolves before the counts, so the sections never add a sequential stage (performance gate finding 1).
 - **Products side:** `products.listNewestPerCategory(criteria)` in `products/composition.ts`, implemented by `listNewestPerCategory` in `products/application/catalog-products.ts` (repository read + the same image resolution as `listCatalogProducts`, one `findMany`, running in parallel with the page's own).
 - **Composition:** `catalogBrowse.browse(input, storefront, wantsHomeSections?)` in `browse-composition.ts`; the default answers `false`.
 
@@ -208,9 +219,31 @@ export type NewestPerCategoryCriteria = Readonly<{ currency: Currency; categoryI
 
 ### 5.8 Loaders (modified)
 
-- **Home (`app/routes/catalog.tsx`):** start `storeAppearance` and `storefrontContent.read`, then `browse` with `{ search, page, categoryId, all: query.all }` and `wantsHomeSections = async () => { const look = await appearance; if (!storefrontLayouts[look.appearance.theme].modules.homeContent) return false; const read = await content; return read.kind === "loaded" && read.content.homeSections; }`, all three in flight together. The capability answers `false` as soon as the appearance shows a layout without content, so a public store never waits for the content read before page 1 (design gate r2 S7, performance gate r2 finding 2). The home also emits, from the route's `links`, `rel="preload" as="image" fetchpriority="high"` for the hero URL when `front.kind === "front"` and a hero exists, so the browser opens the image origin's connection from the document head instead of when it parses the `<img>` (performance gate r2 finding 1); the manual LCP check confirms it is kept. When the layout renders content, `content` is the read content (else `null`). With sections, `front = { kind: "front", sections: { newest: items.slice(0, 8), sections } }` and `catalog.items` is trimmed to those 8 before serializing (performance gate finding 3); on the bare `/` without sections, `front = { kind: "front", sections: null }`; otherwise `{ kind: "listing" }`. Returns `content` (the public projection without `homeSections`), `front` and `storeUrl`; binds `homeView: "sections" | "grid" | "listing"` and `storefrontContent: "loaded" | "none" | "failed" | "unused"`.
+- **Store home (`app/routes/catalog-home.tsx`, new, mounted at `/`):**
+  1. `bindRequestOperation({ operation: "show_store_home" })`; a store that is not published answers 404 as the listing does.
+  2. `legacyListingAddress(searchParams)` (pure, `browse-schemas.ts`): when `q`, `categoria` or `page` is present, `throw redirect(address, { status: 301, headers: catalogHeaders })` with `homeView: "legacy_address"`. No read starts.
+  3. Start `storefrontContent.read` and `catalogBrowse.storeAppearance` together; await the appearance. `storefrontLayouts[theme].storeHome` absent → `302` to `/productos` with `homeView: "no_home"`; the browse never starts.
+  4. Start `catalogBrowse.browse({ search: null, page: 1, categoryId: null }, storefront, wantsHomeSections)` with `wantsHomeSections = async () => { const read = await content; return read.kind === "loaded" && read.content.homeSections; }`, so the content read overlaps the counts.
+  5. A failed browse answers 404 or 503 as the listing. Then: content `none` or `failed` → `302` with `homeView: "no_content"`; switch off → `homeView: "sections_off"`; `sections: null` (fewer than 2 qualifying categories, an empty store, or a failed sections read) → `homeView: "no_sections"`. Each `302` goes to `/productos` without query.
+  6. Otherwise returns `{ storeName, appearance, companyId, content: contentData(read.content, storeUrl), sections: { newest: items.slice(0, 8), sections } }` with `homeView: "sections"` and `storefrontContent: "loaded"`. `meta` emits `catalogMeta(storeName)` plus the hero preload link (`rel="preload" as="image" fetchPriority="high"`) when the content has a hero; `headers`, `handle.colorScheme` and the error boundary are the listing's (one shared `CatalogRouteError` in `catalog-sections.tsx`).
+  7. The component renders `storefrontLayouts[theme].storeHome` with `storeHomeData(page)`, the `companyId` and `useHomeSearch()`.
+- **Listing (`app/routes/catalog.tsx`, mounted at `productos`):** today's loader without `vista`, `bare`, `front` and the hero preload: start `storeAppearance` and `storefrontContent.read`, then `browse({ search, page, categoryId }, storefront)` (no `wantsHomeSections`, so never sections); a malformed or unknown category and a page past the last redirect through `catalogAddress`, which now writes `/productos…`. When the layout declares `homeContent`, `content` is the read content's chrome (announcement and chat, no hero), else `null`. Binds `storefrontContent` as before; `homeView` is no longer bound here.
 - **Product (`app/routes/catalog-product.tsx`):** start appearance, content and product together; after the appearance, when `modules.paymentMethods`, start `paymentMethodNames` (overlapping the product read), and use it only for a found product; «Este producto ya no está disponible» gets `paymentMethods: null` and never waits for it. The read still starts before the product resolves, to overlap with it; it is kept because it adds no latency, and T5's pool check (§2) decides whether to start it only after the product is found (performance gate r2 finding 3). Returns `content`, `paymentMethods` and `storeUrl`.
 - **Themed 404 (`app/middleware/storefront.ts`):** reads appearance and content in parallel; `store_not_found.header` carries `chrome` (§6.4) when the layout renders content.
+
+### 5.9 Addresses and navigation (T7)
+
+| Piece | Design |
+| --- | --- |
+| Route table (`app/routes.ts`) | Under `catalog-layout.tsx`: `index("routes/catalog-home.tsx")`, `route("productos", "routes/catalog.tsx")`, `route("productos/:productId", …)`, `route("carrito", …)`. |
+| Brand-host paths (`app/middleware/storefront.ts`) | `isStorefrontPath` adds `/productos` (and so `/productos.data`). The app host keeps answering 404 on it through `catalog-layout.tsx` and its `/` redirect to `/es-PE/`. |
+| Listing addresses | `catalogAddress({ q, categoryId, page })` → `/productos` plus the set parameters; `useCatalogSearch` keeps its relative `?…` page and category links, which resolve on `/productos`; «Todos» is `categoryLink(null)` and is current when no category is applied (today's rule, without `allTarget`). |
+| Store home links | **Ver más** on a category → `catalogAddress({ q: "", categoryId, page: 1 })`; on «Nuevo ingreso» → `catalogAddress({ q: "", categoryId: null, page: 1 })` (`/productos`). Both are plain links without state. The home's product cards keep `state: { fromCatalog: true }`, so «Volver al catálogo» returns to the home. |
+| Header link and «Volver al catálogo» | Unchanged: the header links to `/` in every layout (the way back to the rosa home; `/` redirects to `/productos` elsewhere). «Volver al catálogo» keeps `navigate(-1)` after a card and `/` otherwise; the unavailable product page and `StoreNotFound` keep `/`. |
+| Scroll and return | `<ScrollRestoration />` already keys by history entry, so the home and the listing each restore their position on Back; the home search pushes a new entry and the listing's own search keeps `replace: true` with `preventScrollReset`. |
+| Editor preview | Unchanged in behavior: `previewHome` builds the listing data (no `front`, no `all`) and the preview mounts the theme's `home` (listing) layout, so the rosa preview shows the listing without announcement, hero or sections. |
+| Legacy links | `/catalogo/<companyId>` keeps its 308 to `/` with the query, which then applies §5.8's redirects (one more hop for an old filtered link). |
+| Indexing | Nothing to change: catalog pages are `noindex, nofollow`, `/robots.txt` disallows all, there is no sitemap and no canonical link. |
 
 ## 6. Domain and typing
 
@@ -311,19 +344,27 @@ export type ChatTarget = Readonly<{ phone: string; storeUrl: string }>;
 /** What every themed page of a content-rendering layout shows around its content. */
 export type StorefrontChrome = Readonly<{ announcement: string | null; chat: ChatTarget | null }>;
 export type StorefrontContentData = StorefrontChrome & Readonly<{ hero: Readonly<{ url: string; alt: string }> | null }>;
-/** The bare "/" (hero shown; sections or grid) versus a search, category, page or `vista` listing (no hero). */
-export type HomeFront =
-  | Readonly<{ kind: "front"; sections: Readonly<{ newest: readonly StorefrontCard[]; sections: readonly HomeSection<StorefrontCard>[] }> | null }>
-  | Readonly<{ kind: "listing" }>;
-export type HomeData = Readonly<{ store: StoreProfile; catalog: CatalogListing; front: HomeFront; content: StorefrontContentData | null }>;
+/** The listing page at `/productos`: the catalog page with the chrome of a content-rendering layout (never the hero). */
+export type HomeData = Readonly<{ store: StoreProfile; catalog: CatalogListing; content: StorefrontChrome | null }>;
+export type HomeSectionsData = Readonly<{ newest: readonly StorefrontCard[]; sections: readonly HomeSection<StorefrontCard>[] }>;
+/** The store home at `/`: it exists only with loaded content and sections, so neither is nullable. */
+export type StoreHomeData = Readonly<{ store: StoreProfile; content: StorefrontContentData; sections: HomeSectionsData }>;
 export type ProductData = Readonly<{ store: StoreProfile; product: CatalogProduct; content: StorefrontContentData | null;
   paymentMethods: readonly PaymentMethodName[] | null }>;
-// CatalogListing gains `all: boolean` (`vista=todos`).
+// CatalogListing: items, hasMore, page, q, categories, total, active, categoryId (no `all`). `HomeFront` no longer exists.
+
+// app/storefront/layout-types.ts
+export type HomeSearchControl = Readonly<{ typed: string; type: (value: string) => void }>;
+export type StoreHomeLayoutProps = Readonly<{ data: StoreHomeData; companyId: string; search: HomeSearchControl }>;
+export type StorefrontLayouts = Readonly<{ home: ComponentType<HomeLayoutProps>; product: ComponentType<ProductLayoutProps>;
+  /** The store home at `/`; absent for a layout without one, which makes `/` redirect to `/productos`. */
+  storeHome?: ComponentType<StoreHomeLayoutProps>; modules: StorefrontModules }>;
 ```
 
 - The product link of the WhatsApp message is built by `chatLink` from `content.chat.storeUrl` and the product id, so `ProductData` carries no URL of its own.
 - `HomeSection` and `PaymentMethodName` come from the two catalog domain files T0c creates, so T2, T3, T4 and T5 only import them.
-- `previewHome` builds `front: { kind: "listing" }` and `content: null`, so the editor preview shows no announcement, hero or sections (product rule).
+- `previewHome` builds the listing data with `content: null`, so the editor preview shows no announcement, hero or sections (product rule).
+- `storeHome` is optional rather than a module flag because a layout either has a home component or not; `modules.homeContent` still governs whether the listing, product page and themed 404 read the content.
 - `content` is `null` for every public theme, so the five public layouts receive the same values as today.
 
 | Layer | Types and authority |
@@ -332,7 +373,7 @@ export type ProductData = Readonly<{ store: StoreProfile; product: CatalogProduc
 | `store-appearance/domain` | Private registry, `StorefrontThemeId`, `StoredStoreAppearance`, parsers |
 | `companies/domain` | `BuyerPaymentMethod`, `buyerPaymentMethods` (the buyer-facing payment rule) |
 | `catalog/domain` | Content brands, change and merge; `RankedCategory`, `HomeSection`, sections plan; payment names; category order |
-| `catalog/presentation` | `publicStorefrontContentSchema`, `parseCatalogQuery`/`catalogAddress` with `all` |
+| `catalog/presentation` | `publicStorefrontContentSchema`, `parseCatalogQuery`, `catalogAddress` (`/productos` addresses), `legacyListingAddress` |
 | `app/storefront` | Page data modules, `chatLink`, layout `modules` |
 
 ## 7. Persistence
@@ -420,7 +461,7 @@ No shared contract changes. `shared/contracts/store-appearance.ts` keeps `theme:
 | `publicStoreAppearanceSchema` | `store-appearance/presentation/store-appearance-schemas.ts` | `theme: z.enum(storefrontThemeIds)` |
 | `storePreviewMessageSchema` | `app/components/store-preview/store-preview-schemas.ts` | None in the file; accepts `rosa` through the projection. Covered by a test. |
 | `publicStorefrontContentSchema` (new) | `catalog/presentation/storefront-content-schemas.ts` | `strictObject({ announcement: string \| null, hero: strictObject({ url, alt }) \| null, homeSections: boolean, chatPhone: string \| null })` |
-| `parseCatalogQuery` / `catalogAddress` | `catalog/presentation/browse-schemas.ts` | `all: boolean` from `vista=todos` |
+| `parseCatalogQuery` / `catalogAddress` / `legacyListingAddress` | `catalog/presentation/browse-schemas.ts` | No `vista`; addresses under `/productos`; `legacyListingAddress(params): string \| null` keeps only `q`, `categoria` and `page` |
 
 ## 9. Events and cross-feature integration
 
@@ -492,17 +533,17 @@ Reads (loaders) take no locks. The sections query and the category counts are se
 | `catalog/content-composition.ts` (new) | `storefrontContent.read`, `.set`, `.paymentMethodNames` |
 | `catalog/browse-composition.ts` | `browse(…, wantsHomeSections?)`, `listNewestPerCategory` dependency |
 | `companies/domain/payment-settings.ts`, `companies/composition.ts` | `BuyerPaymentMethod`, `buyerPaymentMethods`; `companyPaymentSettings.offeredToBuyers` |
-| `catalog/presentation/browse-schemas.ts`, `category-row.ts`, `storefront-content-schemas.ts` (new) | `vista`; ordering import; public projection |
+| `catalog/presentation/browse-schemas.ts`, `category-row.ts`, `storefront-content-schemas.ts` (new) | `/productos` addresses and `legacyListingAddress` (T7); ordering import; public projection |
 | `products/infrastructure/catalog-products-repository.ts`, `application/catalog-products.ts`, `composition.ts` | `offered` fragment, `listNewestPerCategory` |
 | `src/shared/images/index.ts` | `storeCompanyImage`, `publicImageUrl` |
 | `apps/core/scripts/assign-store-design.ts`, `storefront-content.ts` (new) | Ops scripts |
-| `app/storefront/layout-types.ts`, `layouts.ts` | `StorefrontLayouts.modules`; `Record<StorefrontThemeId, …>` with `rosa` |
-| `app/storefront/layouts/rosa/home.tsx`, `product.tsx` (new) | Diamond structure |
-| `app/storefront/storefront-data.ts`, `preview-home.ts`, `use-catalog-search.ts` | §6.4; `vista` links |
+| `app/storefront/layout-types.ts`, `layouts.ts` | `StorefrontLayouts.modules`; `Record<StorefrontThemeId, …>` with `rosa`; optional `storeHome` (T7, `rosa` only) |
+| `app/storefront/layouts/rosa/home.tsx`, `product.tsx`, `store-home.tsx` (T7) | Diamond structure: listing (bar, header, search, row, grid), product page, store home (bar, header, hero, search, sections) |
+| `app/storefront/storefront-data.ts`, `preview-home.ts`, `use-catalog-search.ts`, `use-home-search.ts` (T7) | §6.4; listing links; the home's search |
 | `app/storefront/chat-link.ts`, `storefront-texts.ts` (new) | Chat link and messages; texts |
 | `app/components/catalog-storefront-blocks.tsx` (new) | `CatalogAnnouncementBar` (with its accessible name), `CatalogHero` (drops itself when the image fails to load, §2), `CatalogHomeSections` (**Ver más** with a tappable area at least 44 px high), `CatalogFloatingChat`, `CatalogChatOrder`, `CatalogUnitPriceCaption`, `CatalogPaymentMethods` |
-| `app/components/catalog-sections.tsx`, `catalog-home-blocks.tsx`, `catalog-product-blocks.tsx`, `catalog-categories.tsx` | `CatalogShell` takes `chrome` (announcement above the header, floating chat, 88 px bottom space when the button shows); `CatalogHomeShell` passes it; `CatalogProductSummary` takes a `priceCaption` slot; `CatalogHomeCategories` takes `allTarget: "filter" \| "sections"` (sections: «Todos» → `/?vista=todos`, no chip current) |
-| `app/routes/catalog.tsx`, `catalog-product.tsx`, `app/middleware/storefront.ts`, `app/storefront-error.ts`, `app/root.tsx` | §5.8 |
+| `app/components/catalog-sections.tsx`, `catalog-home-blocks.tsx`, `catalog-product-blocks.tsx`, `catalog-categories.tsx` | `CatalogShell` takes `chrome` (announcement above the header, floating chat, 88 px bottom space when the button shows); `CatalogHomeShell` passes it; `CatalogProductSummary` takes a `priceCaption` slot; `CatalogHomeSearch` takes focus when the listing mounts with `focusSearch` state; `CatalogStoreHomeSearch` (T7) is the home's field; `CatalogHomeCategories` has no `allTarget` (T7 removes it) |
+| `app/routes.ts`, `app/routes/catalog-home.tsx` (T7), `catalog.tsx`, `catalog-product.tsx`, `app/middleware/storefront.ts`, `app/storefront-error.ts`, `app/root.tsx` | §5.8, §5.9 |
 | `app/routes/store-appearance-settings.tsx`, `app/components/store-appearance-editor-actions.ts`, `editor-draft.ts`, `store-preview-frame.tsx` | §10 |
 | `app/locales.ts` | Merge `storefront-texts.ts` |
 
@@ -515,7 +556,7 @@ Reads (loaders) take no locks. The sections query and the category counts are se
 | --- | --- | --- | --- |
 | `invalid_stored_store_appearance` | error | `store-appearance-repository.ts` | `["companyId", "errorCode: UNKNOWN_PRIVATE_THEME", "invalidFields: [customThemeId]"]` |
 | `unable_to_read_catalog` | error | content repository, products repository, content composition | `["companyId", "operation: read_storefront_content \| list_catalog_sections \| read_payment_methods", "errorCode", "err"]` |
-| `http_request_completed` (bound) | info | `catalog.tsx`, `catalog-product.tsx` | adds `["homeView", "storefrontContent: loaded \| none \| failed \| unused"]` (`failed` comes from the composition's discriminated answer, §5.4); `storeTheme` already carries `rosa` |
+| `http_request_completed` (bound) | info | `catalog-home.tsx`, `catalog.tsx`, `catalog-product.tsx` | adds `["storefrontContent: loaded \| none \| failed \| unused"]` (`failed` comes from the composition's discriminated answer, §5.4); `storeTheme` already carries `rosa`. The store home binds `operation: "show_store_home"` and `homeView: sections \| legacy_address \| no_home \| no_content \| sections_off \| no_sections`, so every redirect of `/` says why |
 | `store_design_assigned` | info | `assign-store-design.ts` | `["companyId", "privateTheme", "change: assigned \| removed \| unchanged"]` |
 | `store_design_assignment_failed` | error | `assign-store-design.ts` | `["companyId", "errorCode"]` |
 | `storefront_content_saved` | info | `storefront-content.ts set` | `["companyId", "change", "changedFields", "hasAnnouncement", "hasHero", "homeSections", "hasChatPhone"]` |
@@ -576,8 +617,7 @@ Never logged: the announcement text, the hero description, the chat number, pref
 
 `catalog/application/browse-catalog.test.ts`
 - `test("reads the sections in parallel with page 1 when the caller wants them and at least 2 categories qualify")`
-- `test("never asks whether sections are wanted for a search, a category, a later page or vista=todos")`
-- `test("treats an input without all as not vista=todos")`
+- `test("never asks whether sections are wanted for a search, a category or a later page")`
 - `test("reads no sections when the caller does not want them")`
 - `test("returns the page without sections when the sections read fails")`
 
@@ -596,10 +636,17 @@ Never logged: the announcement text, the hero description, the chat number, pref
 - `test("offers buyers a wallet only when its QR image URL resolved")`
 - `test("offers buyers a transfer with or without its image")`
 
-`catalog/presentation/browse-schemas.test.ts`, `app/storefront/use-catalog-search.test.tsx`
-- `test("reads vista=todos as every product and ignores any other vista value")`
-- `test("writes /?vista=todos&page=2 and keeps vista on page links")`
-- `test("drops vista when the buyer searches or chooses a category")`
+`catalog/presentation/browse-schemas.test.ts` (T7)
+- `test("writes /productos?categoria=<id>&q=<text>&page=<n> without the parts that are not set")`
+- `test("writes /productos for the listing without filters")`
+- `test("finds q, categoria and page on / and keeps their values and order for the permanent redirect")`
+- `test("finds no listing filter on / with only fbclid or vista")`
+- `test("reads /productos?vista=todos as the first page of every product")`
+
+`app/storefront/use-catalog-search.test.tsx`, `use-home-search.test.tsx` (T7)
+- `test("keeps search and category on page links of /productos")`
+- `test("opens /productos?q=vestido 300 ms after vestido is typed on the home, pushing a history entry")`
+- `test("stays on the home while fewer than 2 characters are typed")`
 
 `app/storefront/chat-link.test.ts`
 - `test("prefills the product, its combination and its link for Pedir por WhatsApp")`
@@ -608,7 +655,8 @@ Never logged: the announcement text, the hero description, the chat number, pref
 - `test("never writes price, stock or quantity in a message")`
 
 `app/storefront/layouts.test.ts`, `app/components/catalog-gallery.test.tsx`, `checkout-sections.test.tsx`
-- `test("gives every public and private theme a home and a product layout")`
+- `test("gives every public and private theme a listing and a product layout")`
+- `test("gives a store home layout only to rosa")`
 - `test("declares home content and payment methods only for rosa")`
 - `test("mounts each theme's product layout from the registry, rosa included")`
 - `test.each(storefrontThemeIds)("keeps the same sections, fields and texts in the %s theme")`
@@ -620,12 +668,13 @@ Never logged: the announcement text, the hero description, the chat number, pref
 - `test("gives the announcement bar its accessible name")`
 - `test("removes the hero and its space when the image fails to load")`
 - `test("removes the hero and its space when the image had already failed before hydration")`
-- `test("shows Nuevo ingreso first and one titled section per category with Ver más to its filtered address")`
+- `test("shows Nuevo ingreso first and one titled section per category with Ver más to /productos?categoria=<id>")`
 - `test("gives Ver más a tappable area at least 44 px high")`
-- `test("links Todos to vista=todos with no chip current on the sections view")`
-- `test("marks Todos current on vista=todos")`
-- `test("shows Esta tienda todavía no tiene productos publicados under the hero in an empty store")`
-- `test("links Ver más on Nuevo ingreso to every product")`
+- `test("links Ver más on Nuevo ingreso to /productos")`
+- `test("renders the rosa store home as bar, header, hero, search and sections with no category row and no grid")`
+- `test("renders the rosa listing with bar, search, row and grid and without hero or sections")`
+- `test("links Todos to /productos and marks it current without a category")`
+- `test("focuses the listing's search field with the caret at the end when the buyer came from the home's search")`
 - `test("names the floating button Escribir por WhatsApp (se abre en una pestaña nueva) and opens a new tab")`
 - `test("renders no chat control without a chat number")`
 - `test("shows Medios de pago: Yape · Transferencia BCP and no line without methods")`
@@ -634,22 +683,33 @@ Never logged: the announcement text, the hero description, the chat number, pref
 `app/routes/checkout.test.tsx`
 - `test("never reads the storefront content for the checkout")`
 
-`app/routes/catalog.test.tsx`, `catalog-product.test.tsx` (registry and compositions mocked)
-- `test("passes content and sections to a layout that renders content on the bare address")`
+`app/routes/catalog-home.test.ts` (T7; registry and compositions mocked)
+- `test("redirects / temporarily to /productos without query for a public theme and never starts the browse")`
+- `test("redirects / with q, categoria or page permanently to /productos with the same filters before any read")`
+- `test("shows the home at /?fbclid=abc and ignores the parameter")`
+- `test("redirects / temporarily to /productos when the store has no content, the content read fails or the sections switch is off")`
+- `test("redirects / temporarily to /productos when fewer than 2 categories qualify, the store is empty or the sections read fails")`
+- `test("passes the content, the hero and the sections with only the 8 Nuevo ingreso cards to the rosa store home")`
+- `test("starts the content read and the browse together for a store with a home")`
+- `test("preloads the hero image with high priority only when the home has a hero")`
+- `test("answers Catálogo no disponible for an unpublished store and the load error when the browse fails")`
+- `test("logs the homeView of every answer of /")`
+
+`app/routes/catalog.test.ts`, `catalog-page.test.tsx`, `catalog-product.test.tsx` (registry and compositions mocked)
+- `test("lists /productos?q=polo&page=2 with the search and page given to the browse and no sections asked")`
+- `test("redirects a malformed or unknown category to /productos with the same search")`
+- `test("redirects a page past the last to the first page of /productos")`
+- `test("passes the announcement and the chat but no hero to the rosa listing")`
 - `test("passes no content to a public theme's layout even when the store has content")`
-- `test("asks for no sections on a search, a category, a page or vista=todos")`
-- `test("passes vista=todos to the browse so its first page shows the grid")`
-- `test("answers no sections for a public theme without waiting for the content read")`
-- `test("preloads the hero image with high priority only on the front with a hero")`
-- `test("renders the grid when the sections read fails")`
-- `test("renders the store without announcement, hero, sections or chat when the content read fails")`
+- `test("renders the listing without announcement or chat when the content read fails")`
 - `test("shows payment method names only on a found product of a layout that shows them")`
-- `test("sends only the 8 Nuevo ingreso cards of page 1 when the sections render")`
 - `test("reports storefrontContent failed when the content read fails and none when the store has no content")`
 - `test("shows the announcement and the floating button on Este producto ya no está disponible for a layout that renders content")`
 
 `app/middleware/storefront.test.ts`, `app/root.test.tsx`
 - `test("carries the content chrome in the store-not-found header for a layout that renders content")`
+- `test("serves /productos and /productos.data on a brand host")` (T7)
+- `test("answers 404 for /productos on the app host")` (T7)
 - `test("shows the announcement and the floating button on No encontramos esta página")`
 
 `app/routes/store-appearance-settings.test.tsx`, `store-appearance-preview.test.tsx`
@@ -658,7 +718,7 @@ Never logged: the announcement text, the hero description, the chat number, pref
 - `test("removes only the logo on Restablecer apariencia with a private theme")`
 - `test("saves the logo with the published public theme unchanged")`
 - `test("labels the preview Diseño a medida · Tus productos")`
-- `test("accepts the private theme in the preview message and mounts its home layout")`
+- `test("accepts the private theme in the preview message and mounts its listing layout without announcement, hero or sections")`
 
 `app/locales.test.ts` covers the new keys in both locales (existing test).
 
@@ -696,7 +756,8 @@ Never logged: the announcement text, the hero description, the chat number, pref
 ### Web E2E (happy path)
 
 - `tests/e2e/store-appearance-private.spec.ts`: `test("a seller with a private design sees the Diseño a medida notice, changes the logo and previews the private look")`
-- `tests/e2e/public-catalog-private-design.spec.ts`: `test("a buyer browses the sections home, opens a category with Ver más, opens a product with payment methods and WhatsApp, adds it to the cart and continues to a checkout in the private look")`
+- `tests/e2e/public-catalog-private-design.spec.ts` (rewritten by T7): `test("a buyer browses the sections home, opens a category with Ver más at /productos, returns home with the store name, searches from the home, opens a product with payment methods and WhatsApp, adds it to the cart and continues to a checkout in the private look")`; it also opens `/?categoria=<Vestidos>` and lands on `/productos?categoria=<Vestidos>`.
+- `tests/e2e/public-catalog.spec.ts`, `public-catalog-categories.spec.ts` (updated by T7): every listing address waited for is under `/productos`; the first visit of a public store's `/` lands on `/productos`; `/?q=polo` lands on `/productos?q=polo`; «Volver al catálogo» from «No encontramos esta página» lands on `/productos`.
 
 ### Pending manual checks
 
@@ -708,6 +769,7 @@ Never logged: the announcement text, the hero description, the chat number, pref
 - A 90-character announcement takes at most 2 lines on a 390 px phone and 1 line on a laptop, and scrolls away with the page (not fixed).
 - The open cart sheet shows no announcement bar and no floating button.
 - LCP with and without the hero preload link; the link is kept only if it does not make LCP worse.
+- (T7) On a phone: typing in the rosa home's field opens `/productos?q=…` with the text and the keyboard still up; Back returns to the home at the position left; a product opened from the home returns to it with «Volver al catálogo».
 
 ## 15. Limits and checks during implementation
 
@@ -719,7 +781,9 @@ Never logged: the announcement text, the hero description, the chat number, pref
 - Verify `core_app` can read and write the new table under forced RLS (default privileges).
 - The sections plan test decides whether an index is needed; no index is added on assumption.
 - `StoreThemeDefinition<Id>` must not change any mobile type check (`pnpm --dir apps/mobile typecheck`).
-- On the bare `/` of a store with at least 2 qualifying categories, `browseCatalog` awaits `wantsHomeSections` after the counts. For a public store it waits only for the appearance (the capability answers `false` before reading the content); for a `rosa` store it also waits for the content read. Both start first, so they normally resolve before the counts; the route timing in T5's PR confirms it.
+- On `/` of a `rosa` store with at least 2 qualifying categories, `browseCatalog` awaits `wantsHomeSections` (the content read) after the counts; the content read starts before the browse, so it normally resolves first. The browse itself starts only after the appearance, so a public store's `/` never runs the counts before its redirect.
+- (T7) A buyer on a public theme now pays one redirect on `/` (the usual entry from Instagram). Its cost is one appearance read plus a round trip; the seller's catalog link stays `/` because the product keeps `/` as the store's address.
+- (T7) Text typed on the home in the instant between the search firing and the listing loading is replaced by the applied term when the listing mounts (its field starts from `q`). Accepted: the window is one loader round trip, and the listing's own debounce resumes from there.
 - Follow-up improvement (not in this feature, no risk): make `orders/composition.ts` (buyer payment view) and `store-appearance/composition.ts` (`paymentMethods`) use `companyPaymentSettings.offeredToBuyers`, so the buyer payment rule has one implementation everywhere. Until then the three paths implement the same rule and the companies unit test pins it.
 
 ## 16. Implementation plan
@@ -732,7 +796,10 @@ Wave 1:  T1 private theme mechanism (T0a, T0b, T0c)   T2 content, buyer payment 
          T3 sections query inside browse (T0c)        T4 rosa blocks and layouts (T0b, T0c)
 Wave 2:  T5 loader wiring and buyer journey (T1, T2, T3, T4)
 Gate:    T6 approved palette (T0b + founder confirms A or B): touches only rosa-palette.ts; merges whenever the confirmation arrives, last by default
+Wave 3:  T7 listing at /productos and store home at / (T0a–T6, all merged)
 ```
+
+T0a–T6 are merged; their sections below record what each delivered. T7 is alone in its wave and is the only task that removes `vista=todos` (`all` in the query, the browse input and the listing data, `HomeFront`, `allTarget`).
 
 Two rules hold for every wave: no two tasks of one wave edit the same file, and no task needs a type that another task of its own wave creates. Every type more than one task uses is created in Wave 0, or in an earlier wave than every task that uses it:
 
@@ -879,9 +946,24 @@ File owners per wave:
 **Tests:** existing theme tests.
 **Depends on:** T0b and the founder's confirmation of the client's approval (§17, question 1). It can merge in any wave after T0b because no other task edits `rosa-palette.ts`; by default it lands last.
 
+### T7. Listing at `/productos` and store home at `/`
+
+**Scope:** §5.8 and §5.9: the route table (`index` → `catalog-home.tsx`, `productos` → `catalog.tsx`); the new store home route with its redirects, `homeView` logging, hero preload and shared error boundary; the listing loader without `vista`, `bare`, `front`, sections and hero preload; `catalogAddress` writing `/productos…` and the new `legacyListingAddress`; `isStorefrontPath` accepting `/productos`; removal of `all` from `parseCatalogQuery`, `BrowseCatalogInput`, `CatalogListing`, `useCatalogSearch`, `previewHome` and the fixtures, and of `HomeFront`, `sectionsHome` and `allTarget`; `StoreHomeData`, `storeHomeData`, `HomeSearchControl`, `StoreHomeLayoutProps` and the optional `storeHome` registry entry; `layouts/rosa/store-home.tsx` (bar, header, hero, search, sections; no row, no grid) and `layouts/rosa/home.tsx` as the rosa listing (bar, header, search, row, grid; no hero, no sections); `CatalogHomeSections` links through `catalogAddress`; `useHomeSearch` and `CatalogStoreHomeSearch`; the listing field's focus on arrival from the home; `HomeData.content` narrowed to the chrome; the unit, route, middleware and E2E updates of §14.
+**Out of scope:** the content, sections and payment reads and queries (unchanged); the product page and the themed 404 (unchanged; their `/` links stay); the public layouts' markup; the legacy `/catalogo/<id>` redirect target; the seller's catalog link; any sitemap, canonical or robots change; promoting the drafts into `docs/public-catalog.md` (Final verification).
+**Acceptance criteria:**
+1. Product draft acceptance criteria 1–5, 5a, 9, 11, 16 and 18 hold, using its addresses.
+2. A Clásico store: `/` answers `302` to `/productos` without starting the browse (route test); `/?q=polo` answers `301` to `/productos?q=polo`; `/productos` is today's catalog with «Todos» current; `/productos?vista=todos` is the same first page.
+3. Store A on `rosa` with content and qualifying sections: `/` and `/?fbclid=abc` show the home without category row or grid, with only the 8 «Nuevo ingreso» cards plus the section cards in the hydration data; with the switch off, a failed content read, fewer than 2 qualifying categories, or a failed sections read, `/` answers `302` to `/productos` and the request log carries the matching `homeView`.
+4. Typing «vestido» in A's home field opens `/productos?q=vestido` with the text kept and the field focused; Back returns to the home at the position left.
+5. **Ver más** on «Nuevo ingreso» opens `/productos` and on a category `/productos?categoria=<id>`; the header's store name on the listing opens `/` with the sections; «Volver al catálogo» after a card returns to the home or the listing exactly as left.
+6. `rg "vista=todos|sectionsHome|allTarget|HomeFront" apps/core/app apps/core/src apps/core/tests` finds only the browse-schemas test that pins `/productos?vista=todos` as an ignored parameter, and `BrowseCatalogInput`, `CatalogListing` and `parseCatalogQuery`'s answer have no `all`.
+7. On the app host `/productos` answers 404 and `/` still redirects to `/es-PE/`; the editor preview of `rosa` shows its listing layout.
+**Tests:** §14 titles marked T7 (browse schemas, search hooks, blocks, layouts registry, store home and listing routes, middleware), the rewritten `public-catalog-private-design.spec.ts` and the updated `public-catalog.spec.ts` and `public-catalog-categories.spec.ts`; full `scripts/ci.sh` green.
+**Depends on:** T0a, T0b, T0c, T1, T2, T3, T4, T5, T6 (all merged).
+
 ### Final verification
 
-On the integration branch after T5 and T6: the manual checks of §14 on a phone and a laptop, the LCP check with the real hero, and the founder's confirmation of the review-gate answers. Then the draft is promoted into `docs/public-catalog.md` and `docs/checkout.md` (the sentences listed in the product draft) and both drafts are deleted, following the Documentation skill.
+On the integration branch after T7: the manual checks of §14 on a phone and a laptop, the LCP check with the real hero, and the founder's confirmation of the review-gate answers. Then the draft is promoted into `docs/public-catalog.md` and `docs/checkout.md` (the sentences listed in the product draft) and both drafts are deleted, following the Documentation skill.
 
 ## 17. Open items and questions
 
@@ -905,8 +987,15 @@ Decided unless objected:
 - The content read always starts in parallel and joins the hero image in the same statement; payment names start after the appearance, only for layouts that show them, and are shown only on a found product.
 - The buyer-facing payment rule gets one owner, `companyPaymentSettings.offeredToBuyers`; moving the orders and editor-preview paths onto it is a follow-up.
 - The sections read runs inside the browse, in parallel with page 1 after the counts, through an injected `wantsHomeSections`; «Nuevo ingreso» reuses the first 8 page-1 cards, and only those 8 are serialized when the sections render.
-- `wantsHomeSections` answers `false` from the appearance alone for a layout without content, so public stores never wait for the content read; `vista=todos` reaches the browse as an optional `all` input.
-- The home preloads the hero image from the route's `links` when the front shows a hero; kept only if the manual LCP check confirms it helps.
+- Only the store home at `/` passes `wantsHomeSections` (built from the content read); the listing at `/productos` never asks for sections.
+- The store home preloads the hero image from its `meta` when the content has a hero; kept only if the manual LCP check confirms it helps.
+- (T7) `/` is a new route module, `catalog-home.tsx`; the listing keeps `catalog.tsx` and moves to `productos`, so its tests and code move with it.
+- (T7) The registry gains an optional `storeHome` layout (only `rosa`); the `home` key keeps rendering the listing for every theme, so no public layout file changes.
+- (T7) `/` with `q`, `categoria` or `page` answers `301` before any read, keeping exactly those parameters; without a store home, `302` after the appearance read and before the browse; with nothing to show (no content, failed read, switch off, no sections), `302` after the browse. Every answer of `/` logs a `homeView`.
+- (T7) The listing receives the chrome only (announcement and chat), never the hero.
+- (T7) The home's search pushes `/productos?q=…` (Back returns to the home) and the listing's field takes focus with the caret at the end; text typed during that one round trip is replaced by the applied term.
+- (T7) Old `/catalogo/<id>` links keep their 308 to `/`, which then redirects (two hops for an old filtered link); the seller's catalog link stays `/`.
+- (T7) No sitemap, canonical or robots change: catalog pages stay `noindex` and the brand host disallows all.
 - No new index for the sections query unless the opt-in plan test at 5,000 products exceeds 100 ms; then `Product (companyId, createdAt DESC, id)`.
 - A hero that fails to load in the browser removes itself and its box (one layout shift on failure), with no retry.
 - The hero image is uploaded by a separate `upload-image` subcommand, which logs size and dimensions and warns above 150 KB or 1600 px without refusing; repeating `set` writes nothing.
