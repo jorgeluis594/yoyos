@@ -200,7 +200,7 @@ const useRosa = (read: Awaited<ReturnType<typeof storefrontContent.read>> | Prom
 };
 type Loaded = { data: { items: unknown[]; content: unknown } };
 
-test("passes the announcement and the chat, never the hero, to a layout that renders content, with the whole first page", async () => {
+test("passes the announcement and the chat but no hero to the rosa listing", async () => {
   useRosa();
   const browse = vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok(page({ items: cards(24) })));
   const loaded = await loader(args({})) as unknown as Loaded;
@@ -211,7 +211,7 @@ test("passes the announcement and the chat, never the hero, to a layout that ren
   expect(bindRequestOperation).not.toHaveBeenCalledWith(expect.objectContaining({ homeView: expect.anything() }));
 });
 
-test("passes no content to a public theme's layout even when the store has content, and never waits for the content read", async () => {
+test("passes no content to a public theme's layout even when the store has content", async () => {
   const read = useRosa(new Promise<never>(() => undefined));
   vi.spyOn(catalogBrowse, "storeAppearance").mockResolvedValue({ kind: "custom", appearance: noche });
   vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok(page({ items: cards(24) })));
@@ -238,7 +238,7 @@ test("never reads sections on any listing address", async () => {
   expect(storeHome).not.toHaveBeenCalled();
 });
 
-test("renders the store without content when the content read fails or finds none", async () => {
+test("renders the listing without announcement or chat when the content read fails", async () => {
   useRosa({ kind: "failed" });
   vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok(page({ items: cards(3) })));
   expect(await loader(args({}))).toMatchObject({ data: { content: null } });
@@ -246,6 +246,10 @@ test("renders the store without content when the content read fails or finds non
   useRosa({ kind: "none" });
   expect(await loader(args({}))).toMatchObject({ data: { content: null } });
   expect(bindRequestOperation).toHaveBeenCalledWith(expect.objectContaining({ storefrontContent: "none" }));
+});
+
+test("the listing meta without data emits only robots, with no literal title", () => {
+  expect(meta({ data: undefined } as never)).toEqual([{ name: "robots", content: "noindex, nofollow" }]);
 });
 
 test("the listing meta never preloads a hero", () => {

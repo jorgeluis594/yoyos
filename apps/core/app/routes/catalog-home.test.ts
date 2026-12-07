@@ -42,7 +42,7 @@ const redirected = (search = "") => loader(args(search)).then(() => null, (throw
 /** The request log's fields are bound in several calls and merged by the logger: check their union. */
 const bound = (values: object) => expect(Object.assign({}, ...vi.mocked(bindRequestOperation).mock.calls.map(([fields]) => fields))).toMatchObject(values);
 
-test("shows the store home of a rosa store with content and sections, without a category row or the grid", async () => {
+test("passes the content, the hero, the 8 Nuevo ingreso cards and the sections to the rosa store home", async () => {
   const loaded = await loader(args());
   expect(loaded).toMatchObject({ data: { storeName: "Moda Lucía", companyId, appearance: rosa,
     content: { announcement: "Envíos gratis", hero: content.hero, chat: { phone: "51987654321", storeUrl: "http://fantasio.localhost:3000/" } },
@@ -52,12 +52,12 @@ test("shows the store home of a rosa store with content and sections, without a 
   bound({ homeView: "sections", storefrontContent: "loaded", storeAppearance: "custom", storeTheme: "rosa" });
 });
 
-test("shows the same home when the address carries a tracking parameter", async () => {
+test("shows the home at /?fbclid=abc and ignores the parameter", async () => {
   expect(await loader(args("?fbclid=abc"))).toMatchObject({ data: { storeName: "Moda Lucía" } });
   expect(read).toHaveBeenCalledOnce();
 });
 
-test("answers 301 to /productos with exactly q, categoria and page, raw and in order, before any read", async () => {
+test("redirects / with q, categoria or page permanently to /productos with the same filters before any read", async () => {
   const response = await redirected("?fbclid=abc&q=polo&page=2");
   expect(response).toMatchObject({ status: 301 });
   expect(response!.headers.get("Location")).toBe("/productos?q=polo&page=2");
@@ -70,7 +70,7 @@ test("answers 301 to /productos with exactly q, categoria and page, raw and in o
   bound({ homeView: "legacy_address", storefrontContent: "unused" });
 });
 
-test("answers 302 to /productos without reading the content or starting the browse for a layout without a store home", async () => {
+test("redirects / temporarily to /productos without query for a public theme and never reads the content or starts the browse", async () => {
   look.mockResolvedValue({ kind: "custom", appearance: noche });
   const response = await redirected();
   expect(response).toMatchObject({ status: 302 });
@@ -81,7 +81,7 @@ test("answers 302 to /productos without reading the content or starting the brow
   bound({ homeView: "no_home", storefrontContent: "unused", storeTheme: "noche" });
 });
 
-test("answers 302 without starting the browse when the content is missing, failed or the sections switch is off", async () => {
+test("redirects / temporarily to /productos when the store has no content, the content read fails or the sections switch is off, without starting the browse", async () => {
   for (const [answer, view, logged] of [[{ kind: "none" }, "no_content", "none"], [{ kind: "failed" }, "no_content", "failed"],
     [{ kind: "loaded", content: { ...content, homeSections: false } }, "sections_off", "loaded"]] as const) {
     vi.mocked(bindRequestOperation).mockClear();
@@ -94,7 +94,7 @@ test("answers 302 without starting the browse when the content is missing, faile
   expect(storeHome).not.toHaveBeenCalled();
 });
 
-test("answers 302 when the sections cannot be shown: fewer than 2 qualifying categories, or a failed read", async () => {
+test("redirects / temporarily to /productos when the store home browse answers no_sections", async () => {
   storeHome.mockResolvedValue(ok({ kind: "no_sections" }) as never);
   const response = await redirected();
   expect(response).toMatchObject({ status: 302 });
@@ -102,7 +102,7 @@ test("answers 302 when the sections cannot be shown: fewer than 2 qualifying cat
   bound({ homeView: "no_sections", storefrontContent: "loaded" });
 });
 
-test("answers 404 for a hidden store and 503 for a failed store or counts read, as the listing does", async () => {
+test("answers Catálogo no disponible for an unpublished store and the load error when the browse fails", async () => {
   await expect(loader(args("", { kind: "unavailable" }))).rejects.toMatchObject({ init: { status: 404 } });
   await expect(loader(args("", null))).rejects.toMatchObject({ init: { status: 404 } });
   storeHome.mockResolvedValue(err({ code: "CATALOG_UNAVAILABLE", message: "hidden" }) as never);
@@ -121,7 +121,7 @@ test("reads the appearance, then the content, then the browse, never together", 
   expect(order).toEqual(["appearance", "content", "browse"]);
 });
 
-test("preloads the hero with high priority only when the content has one, and declares the fixed color scheme", () => {
+test("preloads the hero image with high priority only when the home has a hero", () => {
   const hero = { url: "https://cdn.example/hero.webp", alt: "Colección" };
   const preload = [{ tagName: "link", rel: "preload", as: "image", href: hero.url, fetchPriority: "high" }];
   expect(meta({ data: { storeName: "Moda", content: { hero } } } as never)).toEqual(expect.arrayContaining([...preload, { name: "robots", content: "noindex, nofollow" }]));
