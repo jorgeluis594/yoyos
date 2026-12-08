@@ -2,7 +2,7 @@
  * Maps the variables written by `storeThemeCss` onto the checkout parts. Rules are unlayered so they win over utilities, and every
  * selector sits under [data-store-theme] so nothing leaks outside a themed checkout. The hooks are the shadcn `data-slot` attributes and
  * the closed list of `data-store-part` attributes (see docs/checkout.md for the themes). This file never sets content,
- * order or visibility.
+ * order or visibility, with one exception: the floating chat button steps aside while a dialog is open (see below).
  */
 
 /* Shadcn parts */
@@ -509,4 +509,57 @@
 
 [data-store-theme] [data-store-part="cart-line"] {
   border-color: var(--border);
+}
+
+/* Diamond's home content (announcement, hero, sections) and WhatsApp controls. Colors come from tokens; the structure stays in the layout. */
+[data-store-theme] [data-store-part="announcement"] {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+  font-family: var(--store-font-body);
+  font-size: var(--store-text-small);
+}
+
+[data-store-theme] [data-store-part="hero"] {
+  border-radius: var(--store-radius-card);
+}
+
+[data-store-theme] [data-store-part="home-section"] [data-store-part="home-section-more"] {
+  color: var(--link);
+  font-family: var(--store-font-body);
+}
+
+[data-store-theme] [data-store-part="chat-float"] {
+  border-color: var(--foreground);
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+[data-store-theme] [data-store-part="chat-float"]:focus-visible,
+[data-store-theme] [data-store-part="chat-order"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* The cart sheet, the «Ver todas» panel and the lightbox are dialogs: while one is open the floating button steps aside. */
+[data-store-theme] [data-store-part="chat-float"]:is(:root:has([role="dialog"][data-state="open"]) *) {
+  display: none;
+}
+
+[data-store-theme] [data-store-part="chat-order"] {
+  border-color: var(--control);
+  background-color: var(--card);
+  color: var(--foreground);
+  font-family: var(--store-font-button);
+}
+
+[data-store-theme] [data-store-part="chat-order"]:hover {
+  background-color: var(--muted);
+  color: var(--foreground);
+}
+
+[data-store-theme] [data-store-part="unit-price-caption"],
+[data-store-theme] [data-store-part="payment-methods"] {
+  color: var(--muted-foreground);
+  font-family: var(--store-font-body);
+  font-size: var(--store-text-small);
 }

@@ -92,3 +92,25 @@ test("every new connection text exists in es and pt", () => {
   expect(leafKeys(portuguese).sort()).toEqual(leafKeys(spanish).sort());
   expect(leafKeys(spanish).length).toBeGreaterThan(30);
 });
+test("storefront and private design texts exist in both languages and fill the message templates", async () => {
+  for (const namespace of ["catalogStorefront", "privateDesign"] as const) {
+    expect(Object.keys(resources.es.translation[namespace]).length).toBeGreaterThan(0);
+    expect(keyPaths(resources.pt.translation[namespace]).sort()).toEqual(keyPaths(resources.es.translation[namespace]).sort());
+  }
+  const i18n = createInstance();
+  await i18n.init({ lng: "es", resources, interpolation: { escapeValue: false } });
+  const catalog = i18n.getFixedT("es");
+  expect(catalog("catalogStorefront.unitPrice")).toBe("Precio unitario");
+  expect(catalog("catalogStorefront.paymentMethods", { methods: "Yape · Transferencia BCP" })).toBe("Medios de pago: Yape · Transferencia BCP");
+  expect(catalog("catalogStorefront.orderByChat")).toBe("Pedir por WhatsApp");
+  expect(catalog("catalogStorefront.orderByChatLabel")).toBe("Pedir por WhatsApp (se abre en una pestaña nueva)");
+  expect(catalog("catalogStorefront.floatingChatLabel")).toBe("Escribir por WhatsApp (se abre en una pestaña nueva)");
+  expect(catalog("catalogStorefront.productMessage", { product: "Vestido Lila Midi", link: "https://t.yoyos.lat/productos/1" })).toBe("Hola, me interesa Vestido Lila Midi: https://t.yoyos.lat/productos/1");
+  expect(catalog("catalogStorefront.productOptionsMessage", { product: "Vestido Lila Midi", options: "M", link: "https://t.yoyos.lat/productos/1" })).toBe("Hola, me interesa Vestido Lila Midi en M: https://t.yoyos.lat/productos/1");
+  expect(catalog("catalogStorefront.storeMessage", { link: "https://t.yoyos.lat/" })).toBe("Hola, vi tu catálogo y tengo una consulta: https://t.yoyos.lat/");
+  expect(i18n.t("storePreview.privateLabel", { origin: "Tus productos" })).toBe("Diseño a medida · Tus productos");
+  await i18n.changeLanguage("pt");
+  expect(i18n.t("privateDesign.title")).toBe("Design sob medida");
+  expect(i18n.t("storePreview.privateLabel", { origin: "Seus produtos" })).toBe("Design sob medida · Seus produtos");
+  expect(catalog("catalogStorefront.newest")).toBe("Nuevo ingreso");
+});

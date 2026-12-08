@@ -5,6 +5,7 @@ type ProductThumbnailProps = Readonly<{ name: string; url: string | null }>;
 /** Size and shape come from the active theme; the fallbacks are a neutral square block. */
 const frame: CSSProperties = {
   width: "var(--store-thumb-width, 3.5rem)",
+  alignSelf: "var(--store-thumb-align, auto)",
   aspectRatio: "var(--store-thumb-ratio, 1 / 1)",
   borderRadius: "var(--store-thumb-radius, 0.375rem)",
   border: "var(--store-thumb-border, none)",

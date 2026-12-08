@@ -2,18 +2,19 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import {
   defaultStoreAppearance, parseStoreAppearance,
-  type StoreAppearance, type StoreAppearanceError, type CompanyId, type ImageId,
+  type StoreAppearance, type StoreAppearanceError, type StoredStoreAppearance, type CompanyId, type ImageId,
 } from "@core/src/features/store-appearance/domain/store-appearance";
-import type { StoreThemeId } from "@shared/store-themes";
+import type { PrivateStoreThemeId, StorefrontThemeId } from "@core/src/features/store-appearance/domain/private-store-themes";
 
 export type StoreAppearanceFailure = StoreAppearanceError
-  | Readonly<{ code: "INVALID_IMAGE" | "INVALID_STORED_DATA" | "UNKNOWN_STORED_THEME" | "PERSISTENCE_UNAVAILABLE"; message: string }>;
+  | Readonly<{ code: "INVALID_IMAGE" | "INVALID_STORED_DATA" | "PERSISTENCE_UNAVAILABLE"; message: string }>;
 
 type StorageFailure = Exclude<StoreAppearanceFailure, StoreAppearanceError>;
 
 export type PublicAppearance = Readonly<{
   logoUrl: string | null;
-  theme: StoreThemeId;
+  /** What buyers see: the private theme when the company has a registered one, else the saved public theme. */
+  theme: StorefrontThemeId;
 }>;
 
 export type PublicAppearanceResult =
@@ -23,8 +24,8 @@ export type PublicAppearanceResult =
 
 /** `unknown_theme` lets the editors start from Clásico without logo instead of failing to load. */
 export type SellerStoreAppearance =
-  | Readonly<{ kind: "readable"; appearance: StoreAppearance; logoUrl: string | null }>
-  | Readonly<{ kind: "unknown_theme" }>;
+  | Readonly<{ kind: "readable"; appearance: StoreAppearance; logoUrl: string | null; privateTheme: PrivateStoreThemeId | null }>
+  | Readonly<{ kind: "unknown_theme"; privateTheme: PrivateStoreThemeId | null }>;
 
 export type SavedStoreAppearance = Readonly<{ appearance: StoreAppearance; logoUrl: string | null }>;
 
@@ -41,7 +42,7 @@ export type StorePreview = Readonly<{
 type ImageUrlResolver = (imageId: ImageId) => Promise<Result<string | null, Readonly<{ message: string }>>>;
 
 export type AppearanceDependencies = Readonly<{
-  load: (companyId: CompanyId) => Promise<Result<StoreAppearance | null, StorageFailure>>;
+  load: (companyId: CompanyId) => Promise<Result<StoredStoreAppearance | null, StorageFailure>>;
   save: (companyId: CompanyId, appearance: StoreAppearance) => Promise<Result<null, StorageFailure>>;
   /** A database read only: whether the logo is an available image of the company. */
   logoOwned: (companyId: CompanyId, imageId: ImageId) => Promise<Result<boolean, StorageFailure>>;
@@ -60,9 +61,12 @@ export async function getStoreAppearance(
   companyId: CompanyId, deps: Pick<AppearanceDependencies, "load" | "logoUrl">,
 ): Promise<Result<SellerStoreAppearance, StorageFailure>> {
   const loaded = await deps.load(companyId);
-  if (!loaded.success) return loaded.error.code === "UNKNOWN_STORED_THEME" ? ok({ kind: "unknown_theme" }) : loaded;
-  const appearance = loaded.data ?? defaultStoreAppearance;
-  return ok({ kind: "readable", appearance, logoUrl: appearance.logoImageId ? await deps.logoUrl(appearance.logoImageId) : null });
+  if (!loaded.success) return loaded;
+  const stored = loaded.data;
+  const privateTheme = stored?.privateTheme ?? null;
+  if (stored?.publicPart.kind === "unknown_theme") return ok({ kind: "unknown_theme", privateTheme });
+  const appearance = stored?.publicPart.appearance ?? defaultStoreAppearance;
+  return ok({ kind: "readable", appearance, logoUrl: appearance.logoImageId ? await deps.logoUrl(appearance.logoImageId) : null, privateTheme });
 }
 
 export async function saveStoreAppearance(
@@ -94,7 +98,9 @@ export async function getPublicStoreAppearance(
   const loaded = await deps.load(companyId);
   if (!loaded.success) return { kind: "fallback" };
   if (!loaded.data) return { kind: "default" };
-  return { kind: "custom", appearance: { logoUrl: await logoUrlOf(loaded.data, deps.imageUrl), theme: loaded.data.theme } };
+  const { publicPart, privateTheme } = loaded.data;
+  if (publicPart.kind === "unknown_theme") return privateTheme ? { kind: "custom", appearance: { logoUrl: null, theme: privateTheme } } : { kind: "fallback" };
+  return { kind: "custom", appearance: { logoUrl: await logoUrlOf(publicPart.appearance, deps.imageUrl), theme: privateTheme ?? publicPart.appearance.theme } };
 }
 
 /** The iframe paints only the draft the editor sends, so the appearance is not read here. */

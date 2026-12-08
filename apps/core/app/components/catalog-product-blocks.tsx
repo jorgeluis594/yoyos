@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { optionState } from "@core/src/features/catalog/presentation/variant-selection";
 import type { CatalogProduct } from "@core/src/features/products/domain/catalog-product";
@@ -20,12 +21,13 @@ export function CatalogBackLink() {
 }
 
 /** Name, categories, price (of the selected variant when there is one) and «Agotado». */
-export function CatalogProductSummary({ product, purchase }: Readonly<{ product: CatalogProduct; purchase: ProductPurchase }>) {
+export function CatalogProductSummary({ product, purchase, priceCaption }: Readonly<{ product: CatalogProduct; purchase: ProductPurchase; priceCaption?: ReactNode }>) {
   const text = useCatalogText();
   const { variant } = purchase;
   return <>
     <h1 className="text-2xl font-semibold text-balance" style={headingFont}>{product.name}</h1>
     <CatalogProductCategories categories={product.categories} />
+    {priceCaption}
     <p className="text-xl font-semibold" style={priceFont}>{variant ? formatCatalogAmount(variant.price) : formatCatalogPrice(product.price)}</p>
     {product.soldOut && <p className="text-sm font-medium text-muted-foreground">{text("catalogProduct.soldOut")}</p>}
   </>;

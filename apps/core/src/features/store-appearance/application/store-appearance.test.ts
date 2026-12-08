@@ -5,7 +5,7 @@ import {
   type AppearanceDependencies, type PreviewDependencies,
 } from "@core/src/features/store-appearance/application/store-appearance";
 import {
-  defaultStoreAppearance, parseCompanyId, type StoreAppearance, type ImageId,
+  defaultStoreAppearance, parseCompanyId, type StoreAppearance, type StoredStoreAppearance, type ImageId,
 } from "@core/src/features/store-appearance/domain/store-appearance";
 
 const companyUuid = "6f1c5a7e-3b2d-4e8a-9c10-1a2b3c4d5e6f";
@@ -25,27 +25,30 @@ function dependencies(overrides: Partial<AppearanceDependencies> = {}): Appearan
   };
 }
 
-const unknownTheme = { code: "UNKNOWN_STORED_THEME", message: "theme outside the list" } as const;
+const known = (appearance: StoreAppearance, privateTheme: StoredStoreAppearance["privateTheme"] = null): StoredStoreAppearance =>
+  ({ publicPart: { kind: "known", appearance }, privateTheme });
+const unknownPublic = (privateTheme: StoredStoreAppearance["privateTheme"] = null): StoredStoreAppearance =>
+  ({ publicPart: { kind: "unknown_theme" }, privateTheme });
 
 describe("getStoreAppearance", () => {
   test("returns Clásico without logo as a readable appearance when the company never saved one", async () => {
-    expect(await getStoreAppearance(company, dependencies())).toEqual(ok({ kind: "readable", appearance: defaultStoreAppearance, logoUrl: null }));
+    expect(await getStoreAppearance(company, dependencies())).toEqual(ok({ kind: "readable", appearance: defaultStoreAppearance, logoUrl: null, privateTheme: null }));
   });
 
   test("returns the saved theme and the resolved logo url", async () => {
-    const result = await getStoreAppearance(company, dependencies({ load: async () => ok(boutique) }));
-    expect(result).toEqual(ok({ kind: "readable", appearance: boutique, logoUrl: "https://cdn.example/logo.png" }));
+    const result = await getStoreAppearance(company, dependencies({ load: async () => ok(known(boutique)) }));
+    expect(result).toEqual(ok({ kind: "readable", appearance: boutique, logoUrl: "https://cdn.example/logo.png", privateTheme: null }));
   });
 
   test("returns the unknown-theme starting point when the stored theme is not one of the five", async () => {
     const logoUrl = vi.fn<AppearanceDependencies["logoUrl"]>(async () => null);
-    expect(await getStoreAppearance(company, dependencies({ load: async () => err(unknownTheme), logoUrl }))).toEqual(ok({ kind: "unknown_theme" }));
+    expect(await getStoreAppearance(company, dependencies({ load: async () => ok(unknownPublic()), logoUrl }))).toEqual(ok({ kind: "unknown_theme", privateTheme: null }));
     expect(logoUrl).not.toHaveBeenCalled();
   });
 
   test("keeps the stored theme and logo id with no logo url when the logo cannot be resolved", async () => {
-    const result = await getStoreAppearance(company, dependencies({ load: async () => ok(boutique), logoUrl: async () => null }));
-    expect(result).toEqual(ok({ kind: "readable", appearance: boutique, logoUrl: null }));
+    const result = await getStoreAppearance(company, dependencies({ load: async () => ok(known(boutique)), logoUrl: async () => null }));
+    expect(result).toEqual(ok({ kind: "readable", appearance: boutique, logoUrl: null, privateTheme: null }));
   });
 
   test("reports other unusable stored data as an error, not as the unknown-theme starting point", async () => {
@@ -53,6 +56,17 @@ describe("getStoreAppearance", () => {
     expect(await getStoreAppearance(company, dependencies({ load: async () => err(failure) }))).toEqual(err(failure));
     const down = { code: "PERSISTENCE_UNAVAILABLE", message: "down" } as const;
     expect(await getStoreAppearance(company, dependencies({ load: async () => err(down) }))).toEqual(err(down));
+  });
+});
+
+describe("private theme in the seller read", () => {
+  test("returns the private theme next to the seller's readable appearance", async () => {
+    const result = await getStoreAppearance(company, dependencies({ load: async () => ok(known(boutique, "rosa")) }));
+    expect(result).toEqual(ok({ kind: "readable", appearance: boutique, logoUrl: "https://cdn.example/logo.png", privateTheme: "rosa" }));
+  });
+
+  test("returns the private theme with the unknown stored theme state", async () => {
+    expect(await getStoreAppearance(company, dependencies({ load: async () => ok(unknownPublic("rosa")) }))).toEqual(ok({ kind: "unknown_theme", privateTheme: "rosa" }));
   });
 });
 
@@ -91,6 +105,15 @@ describe("saveStoreAppearance", () => {
     expect(save).toHaveBeenCalledExactlyOnceWith(company, { logoImageId: logo, theme: "noche" });
   });
 
+  test("rejects saving rosa as the public theme and changes nothing", async () => {
+    const save = vi.fn<AppearanceDependencies["save"]>(async () => ok(null));
+    const logoOwned = vi.fn<AppearanceDependencies["logoOwned"]>(async () => ok(true));
+    const result = await saveStoreAppearance(company, { ...boutique, theme: "rosa" }, dependencies({ save, logoOwned }));
+    expect(result).toMatchObject({ success: false, error: { code: "INVALID_STORE_APPEARANCE", invalidFields: ["theme"] } });
+    expect(save).not.toHaveBeenCalled();
+    expect(logoOwned).not.toHaveBeenCalled();
+  });
+
   test("rejects an invalid appearance and saves nothing", async () => {
     const save = vi.fn<AppearanceDependencies["save"]>(async () => ok(null));
     const result = await saveStoreAppearance(company, { ...boutique, theme: "neon" }, dependencies({ save }));
@@ -112,8 +135,25 @@ describe("saveStoreAppearance", () => {
 });
 
 describe("getPublicStoreAppearance", () => {
+  test("renders the private theme instead of the saved public theme when the id is registered", async () => {
+    const result = await getPublicStoreAppearance(company, dependencies({ load: async () => ok(known(boutique, "rosa")) }));
+    expect(result).toEqual({ kind: "custom", appearance: { logoUrl: "https://cdn.example/logo.png", theme: "rosa" } });
+  });
+
+  test("renders the saved public theme when the private id is null", async () => {
+    const result = await getPublicStoreAppearance(company, dependencies({ load: async () => ok(known(boutique)) }));
+    expect(result).toEqual({ kind: "custom", appearance: { logoUrl: "https://cdn.example/logo.png", theme: "boutique" } });
+  });
+
+  test("renders the private theme without logo when the stored public theme is unknown", async () => {
+    const imageUrl = vi.fn<AppearanceDependencies["imageUrl"]>(async () => ok("https://cdn.example/logo.png"));
+    const result = await getPublicStoreAppearance(company, dependencies({ load: async () => ok(unknownPublic("rosa")), imageUrl }));
+    expect(result).toEqual({ kind: "custom", appearance: { logoUrl: null, theme: "rosa" } });
+    expect(imageUrl).not.toHaveBeenCalled();
+  });
+
   test("returns the theme and logo URL without identifiers for the public checkout", async () => {
-    const result = await getPublicStoreAppearance(company, dependencies({ load: async () => ok(boutique) }));
+    const result = await getPublicStoreAppearance(company, dependencies({ load: async () => ok(known(boutique)) }));
     expect(result).toEqual({ kind: "custom", appearance: { logoUrl: "https://cdn.example/logo.png", theme: "boutique" } });
   });
 
@@ -121,8 +161,8 @@ describe("getPublicStoreAppearance", () => {
     expect(await getPublicStoreAppearance(company, dependencies())).toEqual({ kind: "default" });
   });
 
-  test("the public read falls back to Clásico without logo for an unknown stored theme", async () => {
-    expect(await getPublicStoreAppearance(company, dependencies({ load: async () => err(unknownTheme) }))).toEqual({ kind: "fallback" });
+  test("falls back to Clásico without logo when the stored public theme is unknown and there is no private theme", async () => {
+    expect(await getPublicStoreAppearance(company, dependencies({ load: async () => ok(unknownPublic()) }))).toEqual({ kind: "fallback" });
   });
 
   test("returns fallback when the appearance cannot be read", async () => {
@@ -131,14 +171,14 @@ describe("getPublicStoreAppearance", () => {
   });
 
   test("keeps the appearance without logo when the logo URL cannot be resolved", async () => {
-    const result = await getPublicStoreAppearance(company, dependencies({ load: async () => ok(boutique), imageUrl: async () => err({ message: "storage down" }) }));
+    const result = await getPublicStoreAppearance(company, dependencies({ load: async () => ok(known(boutique)), imageUrl: async () => err({ message: "storage down" }) }));
     expect(result).toEqual({ kind: "custom", appearance: { logoUrl: null, theme: "boutique" } });
   });
 
   test("returns no logo URL when the appearance has no logo", async () => {
     const imageUrl = vi.fn<AppearanceDependencies["imageUrl"]>(async () => ok("https://cdn.example/logo.png"));
     const stored = { ...boutique, logoImageId: null };
-    const result = await getPublicStoreAppearance(company, dependencies({ load: async () => ok(stored), imageUrl }));
+    const result = await getPublicStoreAppearance(company, dependencies({ load: async () => ok(known(stored)), imageUrl }));
     expect(result).toMatchObject({ kind: "custom", appearance: { logoUrl: null } });
     expect(imageUrl).not.toHaveBeenCalled();
   });

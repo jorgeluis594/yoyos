@@ -1,4 +1,5 @@
 import type { Resource } from "i18next";
+import { storefrontTextsEs, storefrontTextsPt } from "@core/app/storefront/storefront-texts";
 import { invoicingTextsEs, invoicingTextsPt, receiptLockTextsEs, receiptLockTextsPt, orderReceiptTextsEs, orderReceiptTextsPt } from "@core/src/features/invoicing/presentation/invoicing-texts";
 
 const es = {
@@ -102,9 +103,10 @@ const es = {
     recipientName: "Nombre del destinatario", recipientPhone: "Teléfono del destinatario", identity: "Documento de identidad (opcional)", noDocument: "Sin documento", document: "Número de documento", configure: "Configurar modalidades de entrega", disabled: "La modalidad de entrega no está disponible. Revisa la configuración para asignarla.",
   },
   storePreview: { sampleMethods: "Aún no configuraste tus medios de cobro: estos son datos de ejemplo.",
-    title: "Vista previa de la tienda", surface: "Vista previa", catalog: "Catálogo", checkout: "Checkout", label: "Tema {{theme}} · {{origin}}",
+    title: "Vista previa de la tienda", surface: "Vista previa", catalog: "Catálogo", checkout: "Checkout", label: "Tema {{theme}} · {{origin}}", privateLabel: "Diseño a medida · {{origin}}",
     products: "Tus productos", samples: "Datos de ejemplo", loading: "Cargando productos",
     device: "Dispositivo", phone: "Celular", desktop: "Escritorio", state: "Estado", review: "Revisión", payment: "Pago" },
+  ...storefrontTextsEs,
   invoicingSettings: invoicingTextsEs,
   receiptLock: receiptLockTextsEs,
   orderReceipt: orderReceiptTextsEs,
@@ -751,9 +753,10 @@ const pt = {
     recipientName: "Nome do destinatário", recipientPhone: "Telefone do destinatário", identity: "Documento de identidade (opcional)", noDocument: "Sem documento", document: "Número do documento", configure: "Configurar modalidades de entrega", disabled: "A modalidade de entrega não está disponível. Confira a configuração para defini-la.",
   },
   storePreview: { sampleMethods: "Você ainda não configurou seus meios de pagamento: estes são dados de exemplo.",
-    title: "Pré-visualização da loja", surface: "Pré-visualização", catalog: "Catálogo", checkout: "Checkout", label: "Tema {{theme}} · {{origin}}",
+    title: "Pré-visualização da loja", surface: "Pré-visualização", catalog: "Catálogo", checkout: "Checkout", label: "Tema {{theme}} · {{origin}}", privateLabel: "Design sob medida · {{origin}}",
     products: "Seus produtos", samples: "Dados de exemplo", loading: "Carregando produtos",
     device: "Dispositivo", phone: "Celular", desktop: "Computador", state: "Estado", review: "Revisão", payment: "Pagamento" },
+  ...storefrontTextsPt,
   invoicingSettings: invoicingTextsPt,
   receiptLock: receiptLockTextsPt,
   orderReceipt: orderReceiptTextsPt,

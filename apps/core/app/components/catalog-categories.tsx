@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Link } from "react-router";
 import { Dialog } from "radix-ui";
-import { useTranslation } from "react-i18next";
+import { useCatalogText } from "@core/app/components/catalog-text";
 import { Check, Search, X } from "lucide-react";
+import { catalogAddress } from "@core/src/features/catalog/presentation/browse-schemas";
 import { catalogCategoryRow } from "@core/src/features/catalog/presentation/category-row";
 import type { CatalogCategory } from "@core/src/features/products/application/catalog-products";
 import type { CatalogProductCategory } from "@core/src/features/products/domain/catalog-product";
@@ -10,14 +11,7 @@ import { normalizeCategoryName, type CategoryId } from "@core/src/features/produ
 import { Input } from "@core/app/components/ui/input";
 import { cn } from "@core/app/lib/utils";
 
-/**
- * The catalog has no locale yet (the brand host has none), so its texts are Spanish whatever the request language is.
- * The app-wide provider follows the request language; this hook pins `es` on the same instance. When the catalog gets a locale, only this hook changes.
- */
-export function useCatalogText() {
-  const { i18n } = useTranslation();
-  return useMemo(() => i18n.getFixedT("es"), [i18n]);
-}
+export { useCatalogText };
 
 /** More categories than this and the panel offers its own search. */
 const panelSearchThreshold = 12;
@@ -38,6 +32,7 @@ export function CatalogCategoryRow({ categories, total, activeId, linkFor }: Cat
   const text = useCatalogText();
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  const allCurrent = activeId === null;
   const row = useMemo(() => catalogCategoryRow(categories, activeId), [categories, activeId]);
   const list = useRef<HTMLUListElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -50,9 +45,9 @@ export function CatalogCategoryRow({ categories, total, activeId, linkFor }: Cat
   if (categories.length === 0) return null;
   return <nav data-store-part="catalog-categories" aria-label={text("catalogCategories.rowLabel")} className="min-w-0">
     <ul ref={list} className="relative flex flex-nowrap items-center gap-2 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      <li><Link data-store-part="catalog-chip" to={linkFor(null)} aria-current={activeId === null} aria-label={text("catalogCategories.allLabel", { count: total })} preventScrollReset className={chipClass}>
-        {activeId === null && <Check aria-hidden="true" className="size-3.5" />}
-        {text("catalogCategories.all")}<span className={cn("text-xs font-normal tabular-nums", activeId !== null && "text-muted-foreground")}>{total}</span>
+      <li><Link data-store-part="catalog-chip" to={linkFor(null)} aria-current={allCurrent} aria-label={text("catalogCategories.allLabel", { count: total })} preventScrollReset className={chipClass}>
+        {allCurrent && <Check aria-hidden="true" className="size-3.5" />}
+        {text("catalogCategories.all")}<span className={cn("text-xs font-normal tabular-nums", !allCurrent && "text-muted-foreground")}>{total}</span>
       </Link></li>
       {row.visible.map((chip) => <li key={chip.id}>
         <Link data-store-part="catalog-chip" to={linkFor(chip.id)} aria-current={chip.id === activeId} aria-label={text("catalogCategories.chipLabel", { name: chip.name, count: chip.count })} title={chip.label === chip.name ? undefined : chip.name} preventScrollReset className={chipClass}>
@@ -115,7 +110,7 @@ export function CatalogProductCategories({ categories }: Readonly<{ categories: 
   if (categories.length === 0) return null;
   return <p data-store-part="catalog-product-categories" className="text-sm text-muted-foreground">
     {categories.map(({ id, name }, index) => {
-      const link = <Link to={`/?${new URLSearchParams({ categoria: id })}`} className="inline-block py-1 underline-offset-4 hover:underline [overflow-wrap:anywhere]">{name}</Link>;
+      const link = <Link to={catalogAddress({ q: "", categoryId: id, page: 1 })} className="inline-block py-1 underline-offset-4 hover:underline [overflow-wrap:anywhere]">{name}</Link>;
       // The dot stays with the name before it, so a wrapped line never starts with «·»; the space after the group is where the line may break.
       return <Fragment key={id}>
         {index < categories.length - 1 ? <span className="whitespace-nowrap">{link}<span aria-hidden="true">&nbsp;·</span></span> : link}

@@ -1,20 +1,23 @@
-import { data, isRouteErrorResponse, redirect, useLoaderData, type LoaderFunctionArgs, type MetaArgs } from "react-router";
+import { data, redirect, useLoaderData, type LoaderFunctionArgs, type MetaArgs } from "react-router";
 import { catalogBrowse } from "@core/src/features/catalog/browse-composition";
+import { storefrontContent } from "@core/src/features/catalog/content-composition";
+import { storeUrl } from "@core/src/features/catalog";
 import { catalogAddress, parseCatalogQuery } from "@core/src/features/catalog/presentation/browse-schemas";
 import { bindRequestOperation } from "@core/src/shared/infrastructure/logger";
 import type { ColorSchemeHandle } from "@core/app/color-scheme";
 import { storefrontContext } from "@core/app/storefront-context";
-import { CatalogLoadError, CatalogMessage, catalogHeaders, catalogMeta } from "@core/app/components/catalog-sections";
+import { CatalogRouteError, catalogHeaders, catalogMeta } from "@core/app/components/catalog-sections";
 import { storefrontLayouts } from "@core/app/storefront/layouts";
-import { homeData } from "@core/app/storefront/storefront-data";
+import { contentData, homeData } from "@core/app/storefront/storefront-data";
 import { useCatalogSearch } from "@core/app/storefront/use-catalog-search";
 
-const unavailableTitle = "Catálogo no disponible";
 export const headers = () => catalogHeaders;
-/** A published store renders its fixed theme; «Catálogo no disponible» and the load error (the loader threw) follow the buyer's system preference. */
+/** A published store renders its fixed theme; the error boundary (the loader threw) follows the buyer's system preference. */
 export const handle = { colorScheme: (page: unknown) => (page as { storeName?: string } | undefined)?.storeName ? "fixed" : "system" } satisfies ColorSchemeHandle;
-export const meta = ({ data: page }: MetaArgs<typeof loader>) => catalogMeta(page?.storeName ?? unavailableTitle);
+/** Without data the error boundary writes its own translated title, so only robots is emitted. */
+export const meta = ({ data: page }: MetaArgs<typeof loader>) => page ? catalogMeta(page.storeName) : [{ name: "robots", content: "noindex, nofollow" }];
 
+/** The listing at `/productos`: today's catalog (search, category, page), with the announcement and chat of a content-rendering layout and never the hero. */
 export async function loader({ context, request }: LoaderFunctionArgs) {
   bindRequestOperation({ operation: "browse_catalog" });
   const storefront = context.get(storefrontContext);
@@ -27,8 +30,9 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     throw redirect(catalogAddress({ q: query.search ? query.q : "", categoryId: null, page: 1 }), { headers: catalogHeaders });
   }
   const categoryId = query.category.kind === "id" ? query.category.id : null;
-  // Appearance never fails and is only returned on success, so it can load alongside the products.
+  // Appearance and content never fail and are only returned on success, so they load alongside the products.
   const look = catalogBrowse.storeAppearance(storefront.companyId);
+  const content = storefrontContent.read(storefront.companyId);
   const result = await catalogBrowse.browse({ search: query.search, page: query.page, categoryId }, storefront);
   if (!result.success) {
     const missing = result.error.code === "CATALOG_UNAVAILABLE";
@@ -43,9 +47,14 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   // A page past the last one (an old link, or products hidden since) goes back to the first instead of showing an empty store.
   if (query.page > 1 && !result.data.items.length) throw redirect(catalogAddress({ q: query.search ? query.q : "", categoryId, page: 1 }), { headers: catalogHeaders });
   const { kind, appearance } = await look;
-  bindRequestOperation({ storeAppearance: kind, storeTheme: appearance.theme });
+  const renders = storefrontLayouts[appearance.theme].modules.homeContent;
+  const read = renders ? await content : { kind: "none" } as const;
+  bindRequestOperation({ storeAppearance: kind, storeTheme: appearance.theme, storefrontContent: renders ? read.kind : "unused" });
+  // The listing never shows the hero: only the announcement and the chat travel.
+  const chrome = read.kind === "loaded" ? contentData(read.content, storeUrl(storefront.subdomain).href) : null;
   // The company id keys the buyer's cart, so a subdomain another company takes later reads another cart.
-  return data({ ...result.data, companyId: storefront.companyId, appearance, q: query.q, page: query.page, categoryId }, { headers: catalogHeaders });
+  return data({ ...result.data, content: chrome && { announcement: chrome.announcement, chat: chrome.chat },
+    companyId: storefront.companyId, appearance, q: query.q, page: query.page, categoryId }, { headers: catalogHeaders });
 }
 
 export default function Catalog() {
@@ -56,7 +65,4 @@ export default function Catalog() {
   return <Home data={data} view={{ kind: "live", companyId: page.companyId, search }} />;
 }
 
-export function ErrorBoundary({ error }: { error: unknown }) {
-  if (isRouteErrorResponse(error) && error.status === 404) return <CatalogMessage title={unavailableTitle} />;
-  return <CatalogLoadError />;
-}
+export const ErrorBoundary = CatalogRouteError;

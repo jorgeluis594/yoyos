@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { storeThemeIds, storeThemes, type StoreThemeDefinition, type StoreThemeId } from "@shared/store-themes";
+import type { StoreThemeDefinition } from "@shared/store-themes";
+import { storefrontThemeIds, storefrontThemes, type StorefrontThemeId } from "@core/src/features/store-appearance/domain/private-store-themes";
 import { storeFontStacks, storeThemeCss } from "@core/src/features/store-appearance/presentation/store-theme-style";
 
 const scope = ":r1:";
 const scopeSelector = `[data-store-theme="${scope}"]`;
 
 /** Values that identify a theme: its colors, self-hosted font family and page gradient (short style values like "4px" collide as substrings). */
-function identifyingValues(theme: StoreThemeDefinition): Set<string> {
+function identifyingValues(theme: StoreThemeDefinition<StorefrontThemeId>): Set<string> {
   return new Set([
     ...Object.values(theme.colors), ...(theme.backgroundImage ? [theme.backgroundImage.css] : []),
     ...Object.values(theme.fonts).filter((family) => family !== "system").map((family) => /^"[^"]+"/.exec(storeFontStacks[family])?.[0] ?? ""),
@@ -15,7 +16,7 @@ function identifyingValues(theme: StoreThemeDefinition): Set<string> {
 }
 
 /** Every value a theme may write: colors, style, fonts, logo, thumbnail and the page background. */
-function catalogValues(theme: StoreThemeDefinition): Set<string> {
+function catalogValues(theme: StoreThemeDefinition<StorefrontThemeId>): Set<string> {
   return new Set([
     ...Object.values(theme.colors), ...Object.values(theme.style), ...Object.values(theme.logo), ...Object.values(theme.thumbnail),
     ...Object.values(theme.fonts).map((family) => storeFontStacks[family]), ...(theme.backgroundImage ? [theme.backgroundImage.css] : []),
@@ -38,32 +39,32 @@ const declarations = (body: string) => body.split(";").filter(Boolean).map((decl
 });
 
 describe("storeThemeCss", () => {
-  test("scopes every value of the chosen theme to the checkout subtree", () => {
-    for (const id of storeThemeIds) {
+  test("scopes every value of the chosen theme to its subtree, private themes included", () => {
+    for (const id of storefrontThemeIds) {
       const css = storeThemeCss(id, scope);
       const selectors = rules(css).map((rule) => rule.selector);
       expect(selectors, id).toEqual([scopeSelector, `html:has(${scopeSelector})`]);
       expect(css, id).not.toContain(":root");
-      const { colors } = storeThemes[id];
+      const { colors } = storefrontThemes[id];
       expect(css, id).toContain(`--background:${colors.background};`);
       expect(css, id).toContain(`--primary:${colors.primary};`);
       expect(css, id).toContain(`--card-foreground:${colors["card-foreground"]};`);
-      expect(css, id).toContain(`--store-text-body:${storeThemes[id].style["text-body"]};`);
+      expect(css, id).toContain(`--store-text-body:${storefrontThemes[id].style["text-body"]};`);
     }
   });
 
   test("writes no value of another theme", () => {
-    for (const id of storeThemeIds) {
-      const own = identifyingValues(storeThemes[id]);
+    for (const id of storefrontThemeIds) {
+      const own = identifyingValues(storefrontThemes[id]);
       const css = storeThemeCss(id, scope);
-      for (const other of storeThemeIds.filter((candidate) => candidate !== id))
-        for (const value of identifyingValues(storeThemes[other])) if (!own.has(value)) expect(css, `${id} must not carry ${value} of ${other}`).not.toContain(value);
+      for (const other of storefrontThemeIds.filter((candidate) => candidate !== id))
+        for (const value of identifyingValues(storefrontThemes[other])) if (!own.has(value)) expect(css, `${id} must not carry ${value} of ${other}`).not.toContain(value);
     }
   });
 
   test("writes only catalog values in the style", () => {
-    for (const id of storeThemeIds) {
-      const theme = storeThemes[id];
+    for (const id of storefrontThemeIds) {
+      const theme = storefrontThemes[id];
       const allowed = catalogValues(theme);
       const [scoped] = rules(storeThemeCss(id, scope));
       for (const { name, value } of declarations(scoped.body)) {
@@ -74,10 +75,27 @@ describe("storeThemeCss", () => {
   });
 
   test("paints the page background behind the checkout", () => {
-    for (const id of storeThemeIds)
-      expect(storeThemeCss(id, scope), id).toContain(`html:has(${scopeSelector}){background:${storeThemes[id].colors.background};}`);
-    expect(storeThemeCss("suave", scope)).toContain(`background-image:${storeThemes.suave.backgroundImage?.css}`);
+    for (const id of storefrontThemeIds)
+      expect(storeThemeCss(id, scope), id).toContain(`html:has(${scopeSelector}){background:${storefrontThemes[id].colors.background};}`);
+    expect(storeThemeCss("suave", scope)).toContain(`background-image:${storefrontThemes.suave.backgroundImage?.css}`);
     expect(storeThemeCss("classic", scope)).not.toContain("background-image");
+  });
+
+  test("emits the thumbnail alignment for rosa only", () => {
+    expect(storeThemeCss("rosa", scope)).toContain("--store-thumb-align:flex-start;");
+    for (const id of storefrontThemeIds.filter((theme) => theme !== "rosa")) expect(storeThemeCss(id, scope), id).not.toContain("--store-thumb-align");
+  });
+
+  test("paints the rosa gradient over its background", () => {
+    const css = storeThemeCss("rosa", scope);
+    expect(css).toContain(`background-image:${storefrontThemes.rosa.backgroundImage?.css}`);
+    expect(css).toContain(`html:has(${scopeSelector}){background:${storefrontThemes.rosa.colors.background};}`);
+    expect(css).toContain('--store-font-body:"Outfit Variable"');
+  });
+
+  test("paints rosa light whatever the system preference", () => {
+    expect(storeThemeCss("rosa", scope)).toContain("color-scheme:light");
+    expect(storeThemeCss("rosa", scope)).not.toContain("prefers-color-scheme");
   });
 
   test("declares the fixed color scheme of the theme", () => {
@@ -146,14 +164,14 @@ describe("store-theme.css", () => {
   });
 
   test("focuses an underline field with a thicker underline and a bordered field with a ring hugging its border", () => {
-    const css = (id: StoreThemeId) => storeThemeCss(id, scope);
-    for (const id of storeThemeIds) {
-      const underline = storeThemes[id].style["input-border"] === "none";
+    const css = (id: StorefrontThemeId) => storeThemeCss(id, scope);
+    for (const id of storefrontThemeIds) {
+      const underline = storefrontThemes[id].style["input-border"] === "none";
       expect(css(id), id).toContain(`--store-focus-box:${underline ? "0px" : "2px"}`);
       expect(css(id), id).toContain(`--store-focus-underline:${underline ? "3px" : "0px"}`);
     }
-    expect(["boutique", "noche"].every((id) => storeThemes[id as StoreThemeId].style["input-border"] === "none")).toBe(true);
-    expect(["classic", "antojo", "suave"].every((id) => storeThemes[id as StoreThemeId].style["input-border"] !== "none")).toBe(true);
+    expect(["boutique", "noche"].every((id) => storefrontThemes[id as StorefrontThemeId].style["input-border"] === "none")).toBe(true);
+    expect(["classic", "antojo", "suave"].every((id) => storefrontThemes[id as StorefrontThemeId].style["input-border"] !== "none")).toBe(true);
   });
 
   test("gives a checked payment method and a checked option the selected look and a readable text color", () => {
@@ -173,9 +191,9 @@ describe("store-theme.css", () => {
   });
 
   test("keeps the checked state of Boutique and Noche free of a selected border, and Noche chips free of a selected shadow", () => {
-    for (const id of ["boutique", "noche"] as const) expect(storeThemes[id].style["selected-border"], id).toBe("transparent");
-    expect(storeThemes.boutique.style["payment-selected-outline"]).toBe("1px solid var(--selected)");
-    expect(storeThemes.noche.style["payment-selected-shadow"]).toBe("none");
+    for (const id of ["boutique", "noche"] as const) expect(storefrontThemes[id].style["selected-border"], id).toBe("transparent");
+    expect(storefrontThemes.boutique.style["payment-selected-outline"]).toBe("1px solid var(--selected)");
+    expect(storefrontThemes.noche.style["payment-selected-shadow"]).toBe("none");
   });
 
   test("does not clip the field group, so a field touching its edge keeps the whole focus ring", () => {
@@ -209,10 +227,11 @@ describe("store-theme.css", () => {
 
   test("hooks only the closed list of store parts", () => {
     const parts = new Set([...stylesheet.matchAll(/data-store-part="([a-z-]+)"/g)].map((match) => match[1]));
-    expect([...parts].sort()).toEqual(["card", "cart-button", "cart-count", "cart-line", "cart-sheet", "catalog-card", "catalog-card-photo", "catalog-empty", "catalog-gallery-thumbnail", "catalog-more", "catalog-notice", "catalog-page",
-      "catalog-product-photo", "catalog-quantity", "catalog-search", "catalog-search-icon", "catalog-sold-out", "field", "field-group", "free", "header", "header-brand", "option", "option-cost",
-      "option-group", "order-title", "payment-details", "payment-image", "payment-method", "price", "product-meta", "product-name", "product-row", "section-title", "status", "total",
-      "total-amount", "total-label"]);
+    expect([...parts].sort()).toEqual(["announcement", "card", "cart-button", "cart-count", "cart-line", "cart-sheet", "catalog-card", "catalog-card-photo", "catalog-empty", "catalog-gallery-thumbnail",
+      "catalog-more", "catalog-notice", "catalog-page", "catalog-product-photo", "catalog-quantity", "catalog-search", "catalog-search-icon", "catalog-sold-out",
+      "chat-float", "chat-order", "field", "field-group", "free", "header", "header-brand", "hero", "home-section", "home-section-more", "option", "option-cost",
+      "option-group", "order-title", "payment-details", "payment-image", "payment-method", "payment-methods", "price", "product-meta", "product-name", "product-row",
+      "section-title", "status", "total", "total-amount", "total-label", "unit-price-caption"]);
   });
 
   const rule = (part: string, tail = "") => stylesheet.match(new RegExp(`data-store-part="${part}"\\]${tail} \\{([^{}]*)\\}`))?.[1] ?? "";
@@ -235,8 +254,8 @@ describe("store-theme.css", () => {
     expect(rule("catalog-card")).toMatch(/overflow: hidden/);
     expect(rule("catalog-card")).toContain("border-radius: var(--store-radius-catalog-card)");
     expect(rule("catalog-product-photo")).toContain("border-radius: var(--store-radius-card)");
-    expect(storeThemes.suave.style["radius-catalog-card"]).toBe("24px");
-    expect(storeThemes.suave.thumbnail.radius).toBe("999px");
+    expect(storefrontThemes.suave.style["radius-catalog-card"]).toBe("24px");
+    expect(storefrontThemes.suave.thumbnail.radius).toBe("999px");
   });
 
   test("meets 4.5:1 for the sold-out badge and 3:1 for the catalog search border in every theme", () => {
@@ -245,8 +264,8 @@ describe("store-theme.css", () => {
     const [badgeText, badgeSurface] = [token(badge, "color"), token(badge, "background-color")];
     expect([badgeText, badgeSurface]).toEqual(["warning", "warning-surface"]);
     expect(rule("catalog-search")).toContain("border: var(--store-search-border)");
-    for (const id of storeThemeIds) {
-      const { colors, backgroundImage, style } = storeThemes[id];
+    for (const id of storefrontThemeIds) {
+      const { colors, backgroundImage, style } = storefrontThemes[id];
       const searchBorder = /var\(--([a-z-]+)\)/.exec(style["search-border"])?.[1] as keyof StoreThemeDefinition["colors"];
       expect(colors[searchBorder], `${id}: search border color`).toBeDefined();
       expect(contrast(colors[badgeText], colors[badgeSurface]), `${id}: badge`).toBeGreaterThanOrEqual(4.5);
@@ -256,8 +275,8 @@ describe("store-theme.css", () => {
   });
 
   test("insets the card text only in the themes that draw a card frame", () => {
-    const inset = (id: StoreThemeId) => /--store-catalog-card-inset:([^;]+);/.exec(storeThemeCss(id, scope))?.[1];
-    expect(Object.fromEntries(storeThemeIds.map((id) => [id, inset(id)]))).toEqual({ classic: "12px", boutique: "0", antojo: "14px", suave: "16px", noche: "14px" });
+    const inset = (id: StorefrontThemeId) => /--store-catalog-card-inset:([^;]+);/.exec(storeThemeCss(id, scope))?.[1];
+    expect(Object.fromEntries(storefrontThemeIds.map((id) => [id, inset(id)]))).toEqual({ classic: "12px", boutique: "0", antojo: "14px", suave: "16px", noche: "14px", rosa: "16px" });
     expect(stylesheet).toMatch(/catalog-card"\] :is\([^)]*\) \{\s*padding-inline: var\(--store-catalog-card-inset\)/);
   });
 

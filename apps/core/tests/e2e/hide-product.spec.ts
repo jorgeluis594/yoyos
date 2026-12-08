@@ -37,7 +37,7 @@ test("the seller hides a product and the buyer no longer sees it in the catalog"
     await browserExpect(buyerPage.getByRole("link", { name: /Casaca jean/ })).toHaveCount(0);
     await browserExpect(async () => {
       await buyerPage.getByRole("searchbox", { name: "Buscar productos" }).fill("casaca");
-      await buyerPage.waitForURL(/\?q=casaca$/, { timeout: 1000 });
+      await buyerPage.waitForURL(/\/productos\?q=casaca$/, { timeout: 1000 });
     }).toPass({ timeout: 10_000 });
     await browserExpect(buyerPage.getByRole("link", { name: /Casaca jean/ })).toHaveCount(0);
 

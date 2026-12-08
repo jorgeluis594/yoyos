@@ -26,7 +26,7 @@ import { brightenDimPhoto } from "@core/src/features/products/infrastructure/pro
 import { cropPostPhoto } from "@core/src/features/products/infrastructure/product-matching/post-photo";
 import { createOpenAIProductChooser } from "@core/src/features/products/infrastructure/product-matching/openai-product-chooser";
 import { MAX_CANDIDATES } from "@core/src/features/products/infrastructure/product-matching/product-chooser";
-import { findCatalogProduct, listCatalogCategories, listCatalogProducts } from "@core/src/features/products/application/catalog-products";
+import { findCatalogProduct, listCatalogCategories, listCatalogProducts, listNewestPerCategory } from "@core/src/features/products/application/catalog-products";
 import { catalogProductRepository } from "@core/src/features/products/infrastructure/catalog-products-repository";
 import { findVariantPhotos } from "@core/src/features/products/application/variant-photos";
 import { findVariantImages } from "@core/src/features/products/infrastructure/variant-photo-repository";
@@ -246,6 +246,8 @@ export const products = {
   findVariantPhotos: (variantIds: readonly VariantId[]) => findVariantPhotos(variantIds, { findVariantImages, images: listImages }),
   listCatalogCategories: (input: Parameters<typeof listCatalogCategories>[0]) =>
     listCatalogCategories(input, { repository: catalogProductRepository, images: listImages }),
+  listNewestPerCategory: (criteria: Parameters<typeof listNewestPerCategory>[0]) =>
+    listNewestPerCategory(criteria, { repository: catalogProductRepository, images: listImages }),
   findForCatalog: (id: Parameters<typeof findCatalogProduct>[0], currency: Parameters<typeof findCatalogProduct>[1]) =>
     findCatalogProduct(id, currency, { repository: catalogProductRepository, images: listImages }),
 };

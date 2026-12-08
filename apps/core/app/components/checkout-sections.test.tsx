@@ -7,7 +7,7 @@ import resources from "@core/app/locales";
 import { describe, expect, test } from "vitest";
 import type { CheckoutDeliveryDraft } from "@core/app/components/checkout-delivery-fields";
 import { CheckoutBuyerDetails, CheckoutOrderSummary, CheckoutReviewFields, CheckoutShell, checkoutTotal } from "@core/app/components/checkout-sections";
-import { storeThemeIds } from "@shared/store-themes";
+import { storefrontThemeIds } from "@core/src/features/store-appearance/domain/private-store-themes";
 import { previewCheckout } from "@core/src/features/store-appearance/presentation/preview-fixtures";
 
 const i18n = createInstance();
@@ -137,7 +137,7 @@ describe("CheckoutOrderSummary", () => {
       "Entrega", "Selecciona una opción", "Total a pagar", "Selecciona entrega",
     ].join("");
 
-  test.each(storeThemeIds)("keeps the same sections, fields and texts in the %s theme", (theme) => {
+  test.each(storefrontThemeIds)("keeps the same sections, fields and texts in the %s theme", (theme) => {
     const { container, unmount } = render(
       <CheckoutShell appearance={{ logoUrl: null, theme }} checkout={withPhotos} summary={<CheckoutOrderSummary checkout={withPhotos} deliveryDraft={null} />}>
         <CheckoutReviewFields message={null} name={{ defaultValue: "Ana" }} phone={{ defaultValue: "+51987654321" }} delivery={null} />

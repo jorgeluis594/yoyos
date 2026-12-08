@@ -141,8 +141,9 @@ export const storeStyleTokens = [
 ] as const;
 export type StoreStyleToken = (typeof storeStyleTokens)[number];
 
-export type StoreThemeDefinition = Readonly<{
-  id: StoreThemeId;
+/** `Id` lets a private definition carry its own id; mobile and the seller API keep the default. */
+export type StoreThemeDefinition<Id extends string = StoreThemeId> = Readonly<{
+  id: Id;
   name: string;
   mode: "light" | "dark";
   colors: Readonly<Record<StoreColorToken, HexColor>>;
@@ -152,7 +153,7 @@ export type StoreThemeDefinition = Readonly<{
   style: Readonly<Record<StoreStyleToken, CssValue>>;
   /** `maxWidth` lets a long horizontal logo grow toward the plate height while the store name keeps room beside (row) or below (column) it. */
   logo: Readonly<{ placement: "start" | "center"; direction: "row" | "column"; height: CssValue; maxWidth: CssValue; radius: CssValue; border: CssValue; shadow: CssValue; padding: CssValue }>;
-  thumbnail: Readonly<{ width: CssValue; ratio: "1 / 1" | "4 / 5"; radius: CssValue; border: CssValue; filter: CssValue }>;
+  thumbnail: Readonly<{ width: CssValue; ratio: "1 / 1" | "4 / 5"; radius: CssValue; border: CssValue; filter: CssValue; align?: CssValue }>;
 }>;
 
 /** Hex and CSS values are written in this file only; they never come from seller data. */

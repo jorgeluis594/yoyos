@@ -5,6 +5,7 @@ import type { CatalogSubdomain } from "@shared/catalog-subdomain";
 import type { CompanyId } from "@shared/identity";
 import { catalogBrowse } from "@core/src/features/catalog/browse-composition";
 import { catalogStorefront } from "@core/src/features/catalog/composition";
+import { storefrontContent } from "@core/src/features/catalog/content-composition";
 import type { Storefront } from "@core/src/features/catalog/application/resolve-storefront";
 import { orders } from "@core/src/features/orders/composition";
 import { brandHostCompanyContext } from "@core/app/brand-host-context";
@@ -37,18 +38,28 @@ afterEach(() => vi.restoreAllMocks());
 vi.stubEnv("CATALOG_BASE_URL", base);
 
 function resolves(storefront: Storefront) {
+  vi.spyOn(storefrontContent, "read").mockResolvedValue({ kind: "none" });
   vi.spyOn(catalogBrowse, "storeAppearance").mockResolvedValue({ kind: "custom", appearance });
   return vi.spyOn(catalogStorefront, "resolve").mockResolvedValue(ok(storefront));
 }
 
-test("serves only /, /productos/:productId and /carrito on a published store host", async () => {
+test("serves only /, /productos, /productos/:productId and /carrito on a published store host", async () => {
   resolves(published);
-  for (const path of ["/", "/productos/abc", "/carrito", "/productos/abc/"]) expect((await run(path)).next).toHaveBeenCalledOnce();
-  for (const path of ["/login", "/settings", "/productos", "/productos/a/b", "/dashboard", "/catalogo/x", "/es-PE/"]) {
+  for (const path of ["/", "/productos", "/productos/", "/carrito", "/productos/abc", "/productos/abc/"]) expect((await run(path)).next).toHaveBeenCalledOnce();
+  for (const path of ["/login", "/settings", "/producto", "/productos/a/b", "/dashboard", "/catalogo/x", "/es-PE/"]) {
     const { thrown, next } = await run(path);
     expect(next).not.toHaveBeenCalled();
     expect(body(thrown)).toMatchObject({ data: { kind: "store_not_found" }, init: { status: 404 } });
   }
+});
+
+test("serves /productos and /productos.data on a brand host", async () => {
+  resolves(published);
+  expect(isStorefrontPath("/productos")).toBe(true);
+  expect(isStorefrontPath("/productos.data")).toBe(true);
+  expect(documentPath("/productos.data")).toBe("/productos");
+  expect((await run("/productos")).next).toHaveBeenCalledOnce();
+  expect((await run("/productos.data")).next).toHaveBeenCalledOnce();
 });
 
 test("normalizes /_root.data and /productos/:id.data", async () => {
@@ -73,6 +84,23 @@ test("throws store_not_found with the store header for /login on a published sto
   const { thrown } = await run("/login");
   expect(body(thrown)).toMatchObject({ data: { kind: "store_not_found", header: { storeName: "Fantasio", appearance } },
     init: { status: 404, headers: { "Referrer-Policy": "no-referrer" } } });
+});
+
+test("carries the content chrome in the store-not-found header for a layout that renders content", async () => {
+  const content = { announcement: "Envíos gratis", hero: null, chatPhone: "51987654321", homeSections: true };
+  resolves(published);
+  const read = vi.spyOn(storefrontContent, "read").mockResolvedValue({ kind: "loaded", content });
+  vi.spyOn(catalogBrowse, "storeAppearance").mockResolvedValue({ kind: "custom", appearance: { logoUrl: null, theme: "rosa" } });
+  const { thrown } = await run("/login");
+  expect(body(thrown)).toMatchObject({ data: { kind: "store_not_found", header: { storeName: "Fantasio", chrome: { announcement: "Envíos gratis", chat: { phone: "51987654321", storeUrl: "http://fantasio.localhost:3000/" } } } } });
+  expect(JSON.stringify(body(thrown))).not.toContain("homeSections");
+  // A public theme carries no chrome, even with content stored.
+  vi.spyOn(catalogBrowse, "storeAppearance").mockResolvedValue({ kind: "custom", appearance });
+  expect(body((await run("/login")).thrown)).toMatchObject({ data: { header: { chrome: null } } });
+  // A failed content read renders the page without it.
+  vi.spyOn(catalogBrowse, "storeAppearance").mockResolvedValue({ kind: "custom", appearance: { logoUrl: null, theme: "rosa" } });
+  read.mockResolvedValue({ kind: "failed" });
+  expect(body((await run("/login")).thrown)).toMatchObject({ data: { header: { chrome: null } } });
 });
 
 test("throws catalog_unavailable for documents and other paths on an unknown or hidden store host", async () => {

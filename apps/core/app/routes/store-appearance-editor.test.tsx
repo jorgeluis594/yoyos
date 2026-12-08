@@ -32,7 +32,7 @@ await i18n.use(initReactI18next).init({ lng: "es", resources });
 
 const logoId = "00000000-0000-4000-8000-0000000000aa";
 type Loaded = { appearance: AppearancePart; publication: PublicationPart };
-const readable = (theme: string, extra: object = {}): AppearancePart => ({ kind: "readable", published: { logoImageId: null, theme }, logoUrl: null, ...extra }) as AppearancePart;
+const readable = (theme: string, extra: object = {}): AppearancePart => ({ kind: "readable", published: { logoImageId: null, theme }, logoUrl: null, privateTheme: null, ...extra }) as AppearancePart;
 const brand = { subdomain: "fantasio", url: "http://fantasio.localhost:3000/", domain: "localhost:3000", suggestion: null } as const;
 const loaded = (appearance: AppearancePart, publication: PublicationPart = { kind: "loaded", published: true, ...brand }): Loaded => ({ appearance, publication });
 
@@ -71,7 +71,7 @@ const click = (element: Element | undefined | null) => act(async () => { (elemen
 const unknownNotice = "No pudimos usar tu apariencia guardada";
 
 test("the editor offers Guardar cambios without a draft at the unknown-theme starting point and hides Restablecer apariencia", async () => {
-  await mount([loaded({ kind: "unknown_theme" })]);
+  await mount([loaded({ kind: "unknown_theme", privateTheme: null })]);
   await shows(unknownNotice);
   expect(radio("Clásico").getAttribute("aria-checked")).toBe("true");
   expect(container.textContent).not.toContain("Cambios sin guardar");
@@ -82,7 +82,7 @@ test("the editor offers Guardar cambios without a draft at the unknown-theme sta
 });
 
 test("leaving the editor at the unknown-theme starting point without changes asks nothing, and after a change it asks", async () => {
-  await mount([loaded({ kind: "unknown_theme" })]);
+  await mount([loaded({ kind: "unknown_theme", privateTheme: null })]);
   await shows(unknownNotice);
   await click(container.querySelector("a"));
   await shows("Otra página");
@@ -90,14 +90,14 @@ test("leaving the editor at the unknown-theme starting point without changes ask
 
   act(() => root!.unmount());
   container.remove();
-  await mount([loaded({ kind: "unknown_theme" })]);
+  await mount([loaded({ kind: "unknown_theme", privateTheme: null })]);
   await click(radio("Suave"));
   await click(container.querySelector("a"));
   await vi.waitFor(() => expect(document.body.textContent).toContain("Tienes cambios sin guardar"));
 });
 
 test("Descartar at the unknown-theme starting point returns to Clásico without logo and keeps the notice", async () => {
-  await mount([loaded({ kind: "unknown_theme" })]);
+  await mount([loaded({ kind: "unknown_theme", privateTheme: null })]);
   await click(radio("Suave"));
   expect(container.textContent).toContain("Cambios sin guardar");
   expect(button("Restablecer apariencia")).toBeDefined();
@@ -110,7 +110,7 @@ test("Descartar at the unknown-theme starting point returns to Clásico without 
 
 test("the unknown-theme notice disappears after the first save without resetting the draft", async () => {
   const saved = data({ intent: "save-appearance", success: true, appearance: { logoImageId: null, theme: "suave" } });
-  const { action, loader } = await mount([loaded({ kind: "unknown_theme" }), loaded(readable("suave"))], saved);
+  const { action, loader } = await mount([loaded({ kind: "unknown_theme", privateTheme: null }), loaded(readable("suave"))], saved);
   await click(radio("Suave"));
   await click(button("Guardar cambios"));
   await shows("Apariencia actualizada");
@@ -123,7 +123,7 @@ test("the unknown-theme notice disappears after the first save without resetting
 
 test("Guardar cambios without touching anything at the unknown-theme starting point stores Clásico without logo and removes the notice", async () => {
   const saved = data({ intent: "save-appearance", success: true, appearance: { logoImageId: null, theme: "classic" } });
-  const { action, loader } = await mount([loaded({ kind: "unknown_theme" }), loaded(readable("classic"))], saved);
+  const { action, loader } = await mount([loaded({ kind: "unknown_theme", privateTheme: null }), loaded(readable("classic"))], saved);
   await shows(unknownNotice);
   await click(button("Guardar cambios"));
   await shows("Apariencia actualizada");
@@ -136,7 +136,7 @@ test("Guardar cambios without touching anything at the unknown-theme starting po
 });
 
 test("the seller can hide the catalog while the stored theme is unknown, without touching the appearance", async () => {
-  const { action } = await mount([loaded({ kind: "unknown_theme" })], undefined, data({ intent: "set-publication", published: false }));
+  const { action } = await mount([loaded({ kind: "unknown_theme", privateTheme: null })], undefined, data({ intent: "set-publication", published: false }));
   await shows(unknownNotice);
   await click(container.querySelector('[role="switch"]'));
   await click([...document.body.querySelectorAll("button")].find((element) => element.textContent === "Ocultar catálogo"));
@@ -177,7 +177,7 @@ test("a save whose re-read fails takes the saved appearance as the baseline: no 
 
 test("a save whose re-read fails removes the unknown-theme notice", async () => {
   const saved = data({ intent: "save-appearance", success: true, appearance: { logoImageId: null, theme: "classic" } });
-  const { loader } = await mount([loaded({ kind: "unknown_theme" }), loaded({ kind: "failed" })], saved);
+  const { loader } = await mount([loaded({ kind: "unknown_theme", privateTheme: null }), loaded({ kind: "failed" })], saved);
   await shows(unknownNotice);
   await click(button("Guardar cambios"));
   await shows("Apariencia actualizada");
@@ -467,4 +467,56 @@ test("a failed publication read after Guardar cambios keeps the card, the typed 
   expect(statusLine()).toBe("fantasio.localhost:3000 está disponible");
   await leave();
   await vi.waitFor(() => expect(leaveDialog()).toContain("Si sales ahora, no se guardará el link que escribiste."));
+});
+
+const privateNotice = "Yoyos lo hizo para tu marca";
+
+test("replaces the theme section with the Diseño a medida notice for a store with a private theme", async () => {
+  await mount([loaded(readable("boutique", { privateTheme: "rosa" }))]);
+  await shows(privateNotice);
+  expect(container.textContent).toContain("Diseño a medida");
+  expect(container.textContent).not.toContain("Tema");
+  expect(container.querySelectorAll('[role="radio"]')).toHaveLength(0);
+  expect(container.textContent).toContain("Logo");
+});
+
+test("shows only the private design notice when the stored public theme is unknown", async () => {
+  await mount([loaded({ kind: "unknown_theme", privateTheme: "rosa" })]);
+  await shows(privateNotice);
+  expect(container.textContent).not.toContain(unknownNotice);
+  expect(container.querySelectorAll('[role="radio"]')).toHaveLength(0);
+});
+
+test("removes only the logo on Restablecer apariencia with a private theme", async () => {
+  await mount([loaded(readable("boutique", { privateTheme: "rosa", published: { logoImageId: logoId, theme: "boutique" }, logoUrl: "https://cdn.example/logo.png" }))]);
+  await shows(privateNotice);
+  await click(button("Restablecer apariencia"));
+  expect(container.textContent).toContain("Cambios sin guardar");
+  expect(container.textContent).toContain("Sin logo");
+  expect(container.textContent).not.toContain("Vuelve a Clásico");
+  expect(container.querySelectorAll('[role="radio"]')).toHaveLength(0);
+});
+
+test("saves the logo with the published public theme unchanged", async () => {
+  const saved = data({ intent: "save-appearance", success: true, appearance: { logoImageId: null, theme: "boutique" } });
+  const { action } = await mount([loaded(readable("boutique", { privateTheme: "rosa", published: { logoImageId: logoId, theme: "boutique" }, logoUrl: "https://cdn.example/logo.png" }))], saved);
+  await shows(privateNotice);
+  await click(button("Quitar logo"));
+  await click(button("Guardar cambios"));
+  await vi.waitFor(() => expect(action).toHaveBeenCalledOnce());
+  expect(await (action.mock.calls[0] as unknown as [{ request: Request }])[0].request.json()).toEqual({ intent: "save-appearance", appearance: { logoImageId: null, theme: "boutique" } });
+});
+
+test("labels the preview Diseño a medida · Tus productos", async () => {
+  await mount([loaded(readable("boutique", { privateTheme: "rosa" }))]);
+  await vi.waitFor(() => expect(previewLabel()).toBe("Diseño a medida · Tus productos"));
+});
+
+test("shows the private design notice and the preview label in Portuguese", async () => {
+  await i18n.changeLanguage("pt");
+  try {
+    await mount([loaded(readable("boutique", { privateTheme: "rosa" }))]);
+    await shows("A Yoyos o criou para a sua marca");
+    await vi.waitFor(() => expect(previewLabel()).toBe("Design sob medida · Seus produtos"));
+  } finally { await i18n.changeLanguage("es"); }
 });

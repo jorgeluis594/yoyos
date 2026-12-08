@@ -1,3 +1,4 @@
+import { catalogAddress } from "@core/src/features/catalog/presentation/browse-schemas";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { Link, useLocation } from "react-router";
 import { Minus, Plus, ShoppingBag, ShoppingCart } from "lucide-react";
@@ -191,7 +192,7 @@ export function CatalogCartButton({ companyId }: Readonly<{ companyId: string }>
     <SheetTrigger asChild><CatalogCartButtonFace units={units} /></SheetTrigger>
     <SheetContent title="Carrito" description={unitsText} container={host}>
       <div className="flex-1 overflow-y-auto p-5">
-        <CatalogCartPanel companyId={companyId} catalogPath="/" />
+        <CatalogCartPanel companyId={companyId} catalogPath={catalogAddress({ q: "", categoryId: null, page: 1 })} />
       </div>
     </SheetContent>
   </Sheet>;

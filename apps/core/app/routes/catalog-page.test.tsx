@@ -42,7 +42,7 @@ test("catalog page shows cards with initial, «Desde» and «Agotado», and an e
   const loader = vi.fn(({ request }: { request: Request }) => page(new URL(request.url).searchParams.get("q") ?? ""));
   loader.mockReturnValueOnce(page("", [
     card("polo básico", { price: { kind: "from", amount: pen(45) } }), card("Casaca negra", { soldOut: true })], true));
-  await mount("/", [{ path: "/", Component: Catalog, loader, ErrorBoundary }]);
+  await mount("/productos", [{ path: "/productos", Component: Catalog, loader, ErrorBoundary }]);
   await shows("Moda Lucía");
   const cards = [...container.querySelectorAll("li")];
   expect(cards[0].textContent?.replace(/\s/g, " ")).toBe("Ppolo básicoDesde S/ 45.00");
@@ -50,12 +50,12 @@ test("catalog page shows cards with initial, «Desde» and «Agotado», and an e
   expect(container.querySelector("img")).toBeNull();
   // The first page offers only the next one; «Anterior» stays in place, disabled.
   const steps = [...container.querySelectorAll('nav[aria-label="Páginas del catálogo"] [data-store-part="catalog-more"]')];
-  expect(steps.map((step) => [step.textContent, step.getAttribute("href")])).toEqual([["Anterior", null], ["Siguiente", "/?page=2"]]);
+  expect(steps.map((step) => [step.textContent, step.getAttribute("href")])).toEqual([["Anterior", null], ["Siguiente", "/productos?page=2"]]);
   expect(container.querySelector('[data-store-part="catalog-page"]')?.textContent).toBe("Página 1");
 
   act(() => root!.unmount());
   container.remove();
-  await mount("/?q=polo+rojo", [{ path: "/", Component: Catalog, loader, ErrorBoundary }]);
+  await mount("/productos?q=polo+rojo", [{ path: "/productos", Component: Catalog, loader, ErrorBoundary }]);
   await shows('No encontramos productos con "polo rojo"');
   await act(async () => button("Borrar búsqueda").click());
   await shows("Esta tienda todavía no tiene productos publicados");
@@ -64,11 +64,11 @@ test("catalog page shows cards with initial, «Desde» and «Agotado», and an e
 
 test("an unavailable catalog and a failed load show their own messages, never an empty catalog", async () => {
   const fail = (status: number) => () => { throw data(null, { status }); };
-  await mount("/", [{ path: "/", Component: Catalog, loader: fail(404), ErrorBoundary }]);
+  await mount("/productos", [{ path: "/productos", Component: Catalog, loader: fail(404), ErrorBoundary }]);
   await shows("Catálogo no disponible");
   act(() => root!.unmount());
   container.remove();
-  await mount("/", [{ path: "/", Component: Catalog, loader: fail(503), ErrorBoundary }]);
+  await mount("/productos", [{ path: "/productos", Component: Catalog, loader: fail(503), ErrorBoundary }]);
   await shows("No pudimos cargar el catálogo. Revisa tu conexión");
   expect(container.querySelector("a")?.textContent).toBe("Reintentar");
   expect(container.textContent).not.toContain("todavía no tiene productos");
@@ -147,16 +147,16 @@ const categoryPage = (extra: object = {}) => ({ storeName: "Moda Lucía", compan
   categories: [polosCategory, { id: "6f0c8f54-2f5b-4b52-9d0c-0a4f2f6f9a12", name: "Casacas", count: 2 }], total: 5, active: null, categoryId: null, ...extra });
 
 test("catalog category texts render in Spanish when the request language is pt-BR", async () => {
-  await mount("/", [{ path: "/", Component: Catalog, loader: () => categoryPage(), ErrorBoundary }]);
+  await mount("/productos", [{ path: "/productos", Component: Catalog, loader: () => categoryPage(), ErrorBoundary }]);
   await shows("Polo básico");
   const row = container.querySelector('nav[aria-label="Categorías"]')!;
   expect(row.textContent).toContain("Todos");
   expect(i18n.language).toBe("pt");
-  expect(row.querySelector('a[aria-label="Polos, 4 productos"]')?.getAttribute("href")).toBe(`/?categoria=${polosCategory.id}`);
+  expect(row.querySelector('a[aria-label="Polos, 4 productos"]')?.getAttribute("href")).toBe(`/productos?categoria=${polosCategory.id}`);
 });
 
 test("the category chips keep a 6 px radius whatever the theme sets for controls", async () => {
-  await mount("/", [{ path: "/", Component: Catalog, loader: () => categoryPage(), ErrorBoundary }]);
+  await mount("/productos", [{ path: "/productos", Component: Catalog, loader: () => categoryPage(), ErrorBoundary }]);
   await shows("Polo básico");
   const chips = [...container.querySelectorAll('[data-store-part="catalog-chip"]')];
   expect(chips.length).toBeGreaterThan(1);
@@ -167,7 +167,7 @@ test("the category chips keep a 6 px radius whatever the theme sets for controls
 });
 
 test("the «Todos» chip's accessible name includes its count", async () => {
-  await mount("/", [{ path: "/", Component: Catalog, loader: () => categoryPage(), ErrorBoundary }]);
+  await mount("/productos", [{ path: "/productos", Component: Catalog, loader: () => categoryPage(), ErrorBoundary }]);
   await shows("Polo básico");
   const all = container.querySelector('a[aria-label="Todos, 5 productos"]')!;
   expect(all.getAttribute("aria-current")).toBe("true");
@@ -175,20 +175,20 @@ test("the «Todos» chip's accessible name includes its count", async () => {
 });
 
 test("a store without categories renders no row", async () => {
-  await mount("/", [{ path: "/", Component: Catalog, loader: () => categoryPage({ categories: [], total: 0 }), ErrorBoundary }]);
+  await mount("/productos", [{ path: "/productos", Component: Catalog, loader: () => categoryPage({ categories: [], total: 0 }), ErrorBoundary }]);
   await shows("Polo básico");
   expect(container.querySelector('[data-store-part="catalog-categories"]')).toBeNull();
 });
 
 test("an existing category without offered products shows its empty text and a way back to every product", async () => {
-  await mount(`/?categoria=${polosCategory.id}`, [{ path: "/", Component: Catalog, loader: () => categoryPage({ items: [], active: { ...polosCategory, count: 0 }, categoryId: polosCategory.id }), ErrorBoundary }]);
+  await mount(`/productos?categoria=${polosCategory.id}`, [{ path: "/productos", Component: Catalog, loader: () => categoryPage({ items: [], active: { ...polosCategory, count: 0 }, categoryId: polosCategory.id }), ErrorBoundary }]);
   await shows("Todavía no hay productos en Polos.");
-  expect([...container.querySelectorAll("a")].find((link) => link.textContent === "Ver todos los productos")?.getAttribute("href")).toBe("/");
+  expect([...container.querySelectorAll("a")].find((link) => link.textContent === "Ver todos los productos")?.getAttribute("href")).toBe("/productos");
 });
 
 test("the panel behind «Ver todas» lists every category and filters by search", async () => {
   const many = Array.from({ length: 14 }, (_, index) => ({ id: `6f0c8f54-2f5b-4b52-9d0c-0a4f2f6f9b${String(index).padStart(2, "0")}`, name: index === 13 ? "Ñandú" : `Categoría ${index}`, count: 20 - index }));
-  await mount("/", [{ path: "/", Component: Catalog, loader: () => categoryPage({ categories: many, total: 48 }), ErrorBoundary }]);
+  await mount("/productos", [{ path: "/productos", Component: Catalog, loader: () => categoryPage({ categories: many, total: 48 }), ErrorBoundary }]);
   await shows("Polo básico");
   expect(container.querySelectorAll('nav[aria-label="Categorías"] ul > li')).toHaveLength(1 + 5 + 1);
   await act(async () => (container.querySelector('button[aria-label="Ver todas las categorías, 14"]') as HTMLButtonElement).click());
@@ -246,7 +246,7 @@ test("each category links to the index filtered by it without search or page", a
   await mount(`/productos/${product.id}?q=polo&page=2`, routes);
   await shows("Polo básico");
   const links = [...categoriesLine()!.querySelectorAll("a")];
-  expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([["Polos", `/?categoria=${polosId}`], ["Liquidación", `/?categoria=${liquidacionId}`]]);
+  expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([["Polos", `/productos?categoria=${polosId}`], ["Liquidación", `/productos?categoria=${liquidacionId}`]]);
 });
 
 test("the middle dots are hidden from screen readers", async () => {
@@ -281,7 +281,7 @@ test("«Volver al catálogo» goes back when the buyer came from the index and l
     const navigate = useNavigate();
     return <button type="button" onClick={() => navigate(`/productos/${product.id}`, { state: { fromCatalog: true } })}>abrir</button>;
   }
-  await mount("/?page=2", [{ path: "/", Component: ToProduct, loader }, routes[0]]);
+  await mount("/productos?page=2", [{ path: "/productos", Component: ToProduct, loader }, routes[0]]);
   await act(async () => button("abrir").click());
   await shows("Polo básico");
   expect([...container.querySelectorAll("a")].some((element) => element.textContent === "Volver al catálogo")).toBe(false);
@@ -299,7 +299,7 @@ test("going back after searching inside a category shows the address's products 
     return <><Catalog /><button type="button" onClick={() => navigate(-1)}>atrás</button></>;
   }
   // The address before the category is a history entry of the same mounted route.
-  await mount(`/?categoria=${polosCategory.id}`, [{ path: "/", Component: WithBack, loader, ErrorBoundary }], ["/", `/?categoria=${polosCategory.id}`]);
+  await mount(`/productos?categoria=${polosCategory.id}`, [{ path: "/productos", Component: WithBack, loader, ErrorBoundary }], ["/productos", `/productos?categoria=${polosCategory.id}`]);
   await shows("Polo básico");
   const search = container.querySelector("input[type=search]") as HTMLInputElement;
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "polo"); search.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -313,7 +313,7 @@ test("going back after searching inside a category shows the address's products 
 
 test("a cut chip carries its full name in a native tooltip", async () => {
   const long = "Camisetas de manga larga para niños";
-  await mount("/", [{ path: "/", Component: Catalog, loader: () => categoryPage({ categories: [{ id: "6f0c8f54-2f5b-4b52-9d0c-0a4f2f6f9a13", name: long, count: 3 }, polosCategory] }), ErrorBoundary }]);
+  await mount("/productos", [{ path: "/productos", Component: Catalog, loader: () => categoryPage({ categories: [{ id: "6f0c8f54-2f5b-4b52-9d0c-0a4f2f6f9a13", name: long, count: 3 }, polosCategory] }), ErrorBoundary }]);
   await shows("Polo básico");
   expect(container.querySelector(`a[aria-label="${long}, 3 productos"]`)?.getAttribute("title")).toBe(long);
   expect(container.querySelector('a[aria-label="Polos, 4 productos"]')?.hasAttribute("title")).toBe(false);
@@ -322,7 +322,7 @@ test("a cut chip carries its full name in a native tooltip", async () => {
 const fourteen = () => Array.from({ length: 14 }, (_, index) => ({ id: `6f0c8f54-2f5b-4b52-9d0c-0a4f2f6f9b${String(index).padStart(2, "0")}`, name: `Categoría ${index}`, count: 20 - index }));
 
 test("closing the «Ver todas» panel returns focus to «Ver todas»", async () => {
-  await mount("/", [{ path: "/", Component: Catalog, loader: () => categoryPage({ categories: fourteen(), total: 48 }), ErrorBoundary }]);
+  await mount("/productos", [{ path: "/productos", Component: Catalog, loader: () => categoryPage({ categories: fourteen(), total: 48 }), ErrorBoundary }]);
   await shows("Polo básico");
   const opener = () => container.querySelector('button[aria-label="Ver todas las categorías, 14"]') as HTMLButtonElement;
   await act(async () => opener().click());
@@ -338,7 +338,7 @@ test("closing the «Ver todas» panel returns focus to «Ver todas»", async () 
 
 test("the active panel row puts its check before the name", async () => {
   const categories = fourteen();
-  await mount("/", [{ path: "/", Component: Catalog, loader: () => categoryPage({ categories, total: 48, categoryId: categories[3]!.id, active: categories[3] }), ErrorBoundary }]);
+  await mount("/productos", [{ path: "/productos", Component: Catalog, loader: () => categoryPage({ categories, total: 48, categoryId: categories[3]!.id, active: categories[3] }), ErrorBoundary }]);
   await shows("Polo básico");
   await act(async () => (container.querySelector('button[aria-label="Ver todas las categorías, 14"]') as HTMLButtonElement).click());
   const row = container.querySelector('[role="dialog"] a[aria-current="true"]')!;
