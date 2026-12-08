@@ -5,7 +5,7 @@ import { createRoutesStub } from "react-router";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
-import { storeThemeIds, type StoreThemeId } from "@shared/store-themes";
+import { storefrontThemeIds, type StorefrontThemeId } from "@core/src/features/store-appearance/domain/private-store-themes";
 import resources from "@core/app/locales";
 import StoreAppearancePreview from "@core/app/routes/store-appearance-preview";
 import type { HomeLayoutProps } from "@core/app/storefront/layout-types";
@@ -14,7 +14,7 @@ import type { PreviewCard, StorePreviewMessage } from "@core/app/components/stor
 // The real registry, with each theme's home marked so the test can tell which layout the route mounted.
 vi.mock("@core/app/storefront/layouts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@core/app/storefront/layouts")>();
-  const marked = Object.fromEntries(storeThemeIds.map((theme) => {
+  const marked = Object.fromEntries(storefrontThemeIds.map((theme) => {
     const Home = actual.storefrontLayouts[theme].home;
     return [theme, { ...actual.storefrontLayouts[theme], home: (props: HomeLayoutProps) => <div data-layout={theme}><Home {...props} /></div> }];
   }));
@@ -26,7 +26,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "es", resources });
 const card = (name: string, soldOut = false): PreviewCard => ({ id: name, name, imageUrl: null, price: { kind: "single", amount: { amount: 10, currency: "PEN" } }, soldOut });
-const draft = (theme: StoreThemeId, catalog: StorePreviewMessage["catalog"]): StorePreviewMessage =>
+const draft = (theme: StorefrontThemeId, catalog: StorePreviewMessage["catalog"]): StorePreviewMessage =>
   ({ type: "store-appearance:update", appearance: { logoUrl: null, theme }, surface: "catalog", state: "review", catalog });
 
 let root: Root | undefined;
@@ -101,4 +101,12 @@ test("the editor preview mounts the home layout of the draft theme and switches 
   expect(container.querySelectorAll("[data-layout]")).toHaveLength(1);
   expect(container.querySelector("[data-layout]")?.getAttribute("data-layout")).toBe("suave");
   expect(container.querySelector("[data-store-theme-id]")?.getAttribute("data-store-theme-id")).toBe("suave");
+});
+
+test("accepts the private theme in the preview message and mounts its home layout", async () => {
+  await mount();
+  await send(draft("rosa", { kind: "samples" }));
+  expect(container.querySelector("[data-layout]")?.getAttribute("data-layout")).toBe("rosa");
+  expect(container.querySelector("[data-store-theme-id]")?.getAttribute("data-store-theme-id")).toBe("rosa");
+  expect(container.querySelectorAll('[data-store-part="catalog-card"]')).toHaveLength(3);
 });

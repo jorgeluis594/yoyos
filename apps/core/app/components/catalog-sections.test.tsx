@@ -1,10 +1,15 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { createInstance } from "i18next";
+import { I18nextProvider, initReactI18next } from "react-i18next";
+import resources from "@core/app/locales";
 import { MemoryRouter } from "react-router";
 import { describe, expect, test } from "vitest";
 import type { CatalogCard } from "@core/src/features/products/domain/catalog-product";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import { CatalogProductCard, CatalogShell, StoreNotFound } from "@core/app/components/catalog-sections";
 
+const i18n = createInstance();
+await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
 const clasico = { logoUrl: null, theme: "classic" } as const;
 
 describe("CatalogShell", () => {
@@ -73,5 +78,14 @@ describe("StoreNotFound", () => {
     expect(html).toMatch(/<a [^>]*href="\/"[^>]*>Volver al catálogo<\/a>/);
     expect(html).toContain('name="robots" content="noindex, nofollow"');
     expect(html).not.toContain("Página no encontrada");
+  });
+
+  test("shows the announcement and the floating button on No encontramos esta página for a layout that renders content", () => {
+    const chrome = { announcement: "Envíos gratis", chat: { phone: "51987654321", storeUrl: "https://fantasio.yoyos.lat/" } };
+    const html = renderToStaticMarkup(<I18nextProvider i18n={i18n}><MemoryRouter><StoreNotFound storeName="Fantasio" appearance={{ logoUrl: null, theme: "rosa" }} chrome={chrome} /></MemoryRouter></I18nextProvider>);
+    expect(html).toContain('data-store-part="announcement"');
+    expect(html).toContain("Envíos gratis");
+    expect(html).toContain('data-store-part="chat-float"');
+    expect(html).toContain("No encontramos esta página");
   });
 });

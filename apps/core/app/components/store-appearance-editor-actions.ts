@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { CatalogSettingsResponse } from "@shared/contracts/catalog";
 import type { StoreAppearance } from "@core/src/features/store-appearance/domain/store-appearance";
+import type { PrivateStoreThemeId } from "@core/src/features/store-appearance/domain/private-store-themes";
 import type { StoreAppearanceFailure } from "@core/src/features/store-appearance/application/store-appearance";
 
 /** The editor route has one action for both of its independent parts; the intent says which one a body is for. */
@@ -20,8 +21,8 @@ export type EditorActionResult =
 
 /** What the loader knows about the logo and theme; `unknown_theme` is a starting point, not an error. */
 export type AppearancePart =
-  | Readonly<{ kind: "readable"; published: StoreAppearance; logoUrl: string | null }>
-  | Readonly<{ kind: "unknown_theme" }>
+  | Readonly<{ kind: "readable"; published: StoreAppearance; logoUrl: string | null; privateTheme: PrivateStoreThemeId | null }>
+  | Readonly<{ kind: "unknown_theme"; privateTheme: PrivateStoreThemeId | null }>
   | Readonly<{ kind: "failed" }>;
 
 /** The settings the card seeds from; after that it keeps its own state and the loader is not read again. */

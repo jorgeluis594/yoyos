@@ -1,5 +1,6 @@
 import { useId, useMemo, type ReactNode } from "react";
-import { storeThemes, defaultStoreTheme } from "@shared/store-themes";
+import { defaultStoreTheme } from "@shared/store-themes";
+import { storefrontThemes } from "@core/src/features/store-appearance/domain/private-store-themes";
 import type { PublicStoreAppearance } from "@core/src/features/store-appearance/presentation/store-appearance-schemas";
 import { storeThemeCss } from "@core/src/features/store-appearance/presentation/store-theme-style";
 import "@core/src/features/store-appearance/presentation/store-theme-fonts.css";
@@ -15,7 +16,7 @@ export function StoreTheme({ appearance, surface, children }: StoreThemeProps) {
   // Scoped per instance so two themes on one page never paint each other's subtree.
   const scope = useId();
   const id = appearance?.theme ?? defaultStoreTheme;
-  const dark = storeThemes[id].mode === "dark";
+  const dark = storefrontThemes[id].mode === "dark";
   // Buyer pages rerender on every keystroke, cart change and «Ver más»; the CSS only depends on the theme and the scope.
   const css = useMemo(() => storeThemeCss(id, scope), [id, scope]);
   return <>

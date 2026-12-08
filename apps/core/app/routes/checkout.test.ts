@@ -5,6 +5,7 @@ import { brandHostCompanyContext } from "@core/app/brand-host-context";
 import { action, handle, headers, loader } from "@core/app/routes/checkout";
 import { orders } from "@core/src/features/orders/composition";
 import { deliverySettings } from "@core/src/features/delivery-settings";
+import { storefrontContent } from "@core/src/features/catalog/content-composition";
 import { storeAppearance } from "@core/src/features/store-appearance/composition";
 import { parseCompanyId } from "@core/src/features/store-appearance/domain/store-appearance";
 import { bindRequestOperation, log } from "@core/src/shared/infrastructure/logger";
@@ -85,6 +86,16 @@ test("public loader preserves wire amounts and privacy headers without requiring
   vi.mocked(orders.getCheckout).mockResolvedValue(err({ code: "CHECKOUT_UNAVAILABLE", message: "not public" }));
   await expect(loader({ params, context } as unknown as LoaderFunctionArgs)).rejects.toMatchObject({ status: 404 });
   expect(settings).toHaveBeenCalledTimes(1);
+});
+
+test("never reads the storefront content for the checkout", async () => {
+  const read = vi.spyOn(storefrontContent, "read");
+  const names = vi.spyOn(storefrontContent, "paymentMethodNames");
+  vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ settings: { version: 0, home: { enabled: false }, agency: { enabled: false }, couriers: [], store: { enabled: false, pickupPoint: null } }, coverage: { home: null, agency: null } }));
+  vi.spyOn(orders, "getCheckout").mockResolvedValue(ok(page(view)));
+  await loader({ params, context } as unknown as LoaderFunctionArgs);
+  expect(read).not.toHaveBeenCalled();
+  expect(names).not.toHaveBeenCalled();
 });
 
 test("projects each item's current photo URL and no variant id", async () => {

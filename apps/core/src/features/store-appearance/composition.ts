@@ -9,8 +9,10 @@ import {
 import {
   isDefaultStoreAppearance, parseImageId, type CompanyId, type ImageId, type UserId,
 } from "@core/src/features/store-appearance/domain/store-appearance";
+import { assignPrivateStoreTheme, type AssignPrivateStoreThemeInput, type OperationsAccess } from "@core/src/features/store-appearance/application/assign-private-store-theme";
 import {
   loadStoreAppearance, loadCompanyName, persistStoreAppearance,
+  privateThemeTransaction, companyExists, findPrivateThemeForUpdate, savePrivateTheme,
 } from "@core/src/features/store-appearance/infrastructure/store-appearance-repository";
 
 const imageUrl: AppearanceDependencies["imageUrl"] = async (imageId) => {
@@ -75,4 +77,7 @@ export const storeAppearance = {
   },
   getPublic: (companyId: CompanyId) => withTenantIsolation(companyId, () => getPublicStoreAppearance(companyId, { ...dependencies })),
   getPreview: (companyId: CompanyId) => getStorePreview(companyId, { companyName: loadCompanyName, paymentMethods }),
+  /** Operations only (`scripts/assign-store-design.ts`): no seller route reaches it. */
+  assignPrivateTheme: (input: AssignPrivateStoreThemeInput, access: OperationsAccess) => withTenantIsolation(access.companyId, () =>
+    assignPrivateStoreTheme(input, access, { transaction: privateThemeTransaction, companyExists, findPrivateThemeForUpdate, savePrivateTheme })),
 };

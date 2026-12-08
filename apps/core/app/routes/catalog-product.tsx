@@ -1,5 +1,7 @@
 import { data, isRouteErrorResponse, useLoaderData, type LoaderFunctionArgs, type MetaArgs } from "react-router";
 import { catalogBrowse } from "@core/src/features/catalog/browse-composition";
+import { storefrontContent } from "@core/src/features/catalog/content-composition";
+import { storeUrl } from "@core/src/features/catalog";
 import { catalogProductPathSchema } from "@core/src/features/catalog/presentation/browse-schemas";
 import { bindRequestOperation } from "@core/src/shared/infrastructure/logger";
 import type { ColorSchemeHandle } from "@core/app/color-scheme";
@@ -7,7 +9,7 @@ import { storefrontContext } from "@core/app/storefront-context";
 import { CatalogLoadError, CatalogMessage, CatalogShell, catalogHeaders, catalogMeta } from "@core/app/components/catalog-sections";
 import { CatalogUnavailableProduct } from "@core/app/components/catalog-product-blocks";
 import { storefrontLayouts } from "@core/app/storefront/layouts";
-import { productData } from "@core/app/storefront/storefront-data";
+import { contentData, productData } from "@core/app/storefront/storefront-data";
 import { useProductPurchase } from "@core/app/storefront/use-product-purchase";
 
 export const headers = () => catalogHeaders;
@@ -22,6 +24,9 @@ export async function loader({ params, context }: LoaderFunctionArgs) {
   if (storefront?.kind !== "published") throw data(null, { status: 404, headers: catalogHeaders });
   const path = catalogProductPathSchema.safeParse(params);
   const look = catalogBrowse.storeAppearance(storefront.companyId);
+  const content = storefrontContent.read(storefront.companyId);
+  // Payment names overlap the product read; the unavailable page never waits for them.
+  const paymentNames = look.then(({ appearance }) => storefrontLayouts[appearance.theme].modules.paymentMethods ? storefrontContent.paymentMethodNames(storefront.companyId) : null);
   const result = await catalogBrowse.getProduct(path.success ? path.data.productId : null, storefront);
   if (!result.success) {
     const code = result.error.code;
@@ -29,20 +34,23 @@ export async function loader({ params, context }: LoaderFunctionArgs) {
     throw data(null, { status: code === "CATALOG_UNAVAILABLE" ? 404 : 503, headers: catalogHeaders });
   }
   const { kind, appearance } = await look;
-  bindRequestOperation({ storeAppearance: kind, storeTheme: appearance.theme });
+  const renders = storefrontLayouts[appearance.theme].modules.homeContent;
+  const read = renders ? await content : { kind: "none" } as const;
+  bindRequestOperation({ storeAppearance: kind, storeTheme: appearance.theme, storefrontContent: renders ? read.kind : "unused" });
+  const view = read.kind === "loaded" ? contentData(read.content, storeUrl(storefront.subdomain).href) : null;
   // A missing product is data, not a thrown response, so the page keeps the store name, the theme and the fixed scheme.
   if (result.data.kind === "unavailable") {
     bindRequestOperation({ outcome: "unavailable" });
-    return data({ ...result.data, companyId: storefront.companyId, appearance }, { status: 404, headers: catalogHeaders });
+    return data({ ...result.data, companyId: storefront.companyId, appearance, content: view, paymentMethods: null }, { status: 404, headers: catalogHeaders });
   }
-  return data({ ...result.data, companyId: storefront.companyId, appearance }, { headers: catalogHeaders });
+  return data({ ...result.data, companyId: storefront.companyId, appearance, content: view, paymentMethods: await paymentNames }, { headers: catalogHeaders });
 }
 
 export default function CatalogProductPage() {
   const page = useLoaderData<typeof loader>();
   return page.kind === "found"
     ? <FoundProduct page={page} />
-    : <CatalogShell appearance={page.appearance} storeName={page.storeName}>
+    : <CatalogShell appearance={page.appearance} storeName={page.storeName} chrome={page.content}>
       <CatalogUnavailableProduct />
     </CatalogShell>;
 }

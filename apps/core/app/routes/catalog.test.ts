@@ -6,6 +6,7 @@ import { handle as productHandle, loader as productLoader } from "@core/app/rout
 import { colorSchemeOf } from "@core/app/color-scheme";
 import { bindRequestOperation } from "@core/src/shared/infrastructure/logger";
 import { catalogBrowse } from "@core/src/features/catalog/browse-composition";
+import { storefrontContent } from "@core/src/features/catalog/content-composition";
 import { catalogLegacy } from "@core/src/features/catalog/composition";
 import { middleware as layoutMiddleware } from "@core/app/routes/catalog-layout";
 import { loader as legacyLoader } from "@core/app/routes/legacy-catalog-redirect";
@@ -32,6 +33,8 @@ const noche = { logoUrl: null, theme: "noche" } as const;
 beforeEach(() => {
   vi.mocked(bindRequestOperation).mockClear();
   vi.spyOn(catalogBrowse, "storeAppearance").mockResolvedValue({ kind: "custom", appearance: noche });
+  vi.spyOn(storefrontContent, "read").mockResolvedValue({ kind: "none" });
+  vi.spyOn(storefrontContent, "paymentMethodNames").mockResolvedValue(null);
 });
 
 test("the grid on fantasio.localhost shows Fantasio products and sends noindex and no-referrer", async () => {
@@ -44,14 +47,14 @@ test("the grid on fantasio.localhost shows Fantasio products and sends noindex a
   expect(browse).toHaveBeenLastCalledWith({ search: null, page: 1, categoryId: null }, published);
   await loader(args({}, "?page=21"));
   expect(browse).toHaveBeenLastCalledWith({ search: null, page: 20, categoryId: null }, published);
-  expect(meta({ data: { storeName: "Moda Lucía" } } as never)).toContainEqual({ name: "robots", content: "noindex, nofollow" });
+  expect(meta({ data: { storeName: "Moda Lucía", content: null } } as never)).toContainEqual({ name: "robots", content: "noindex, nofollow" });
 });
 
 test("a page past the last one goes back to the first page of the same search", async () => {
   vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok(page()));
   const location = (search: string) => loader(args({}, search)).then(() => null, (thrown: Response) => thrown.headers.get("Location"));
-  expect(await location("?q=polo&page=4")).toBe("/?q=polo");
-  expect(await location("?page=4")).toBe("/");
+  expect(await location("?q=polo&page=4")).toBe("/productos?q=polo");
+  expect(await location("?page=4")).toBe("/productos");
   // An empty first page is the empty store, not a redirect.
   expect(await location("")).toBeNull();
 });
@@ -61,23 +64,23 @@ const redirectsTo = (search: string) => loader(args({}, search)).then(() => null
 
 test("an address with a deleted or another company's category redirects to the same search on page 1", async () => {
   const browse = vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok({ kind: "unknown_category" }));
-  expect(await redirectsTo(`?categoria=${polos}&q=polo&page=3`)).toBe("/?q=polo");
-  expect(await redirectsTo(`?categoria=${polos}`)).toBe("/");
+  expect(await redirectsTo(`?categoria=${polos}&q=polo&page=3`)).toBe("/productos?q=polo");
+  expect(await redirectsTo(`?categoria=${polos}`)).toBe("/productos");
   expect(browse).toHaveBeenLastCalledWith({ search: null, page: 1, categoryId: polos }, published);
   expect(bindRequestOperation).toHaveBeenCalledWith({ categoryFilter: true });
   expect(bindRequestOperation).toHaveBeenCalledWith({ outcome: "unknown_category" });
   // A malformed id never reaches the use case.
   browse.mockClear();
   vi.mocked(bindRequestOperation).mockClear();
-  expect(await redirectsTo("?categoria=polos&q=polo&page=2")).toBe("/?q=polo");
+  expect(await redirectsTo("?categoria=polos&q=polo&page=2")).toBe("/productos?q=polo");
   expect(browse).not.toHaveBeenCalled();
   expect(bindRequestOperation).toHaveBeenCalledWith({ outcome: "unknown_category" });
 });
 
 test("an old «Polos» page 3 link with one page left redirects to «Polos» page 1", async () => {
   vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok(page()));
-  expect(await redirectsTo(`?categoria=${polos}&page=3`)).toBe(`/?categoria=${polos}`);
-  expect(await redirectsTo(`?categoria=${polos}&q=polo&page=3`)).toBe(`/?categoria=${polos}&q=polo`);
+  expect(await redirectsTo(`?categoria=${polos}&page=3`)).toBe(`/productos?categoria=${polos}`);
+  expect(await redirectsTo(`?categoria=${polos}&q=polo&page=3`)).toBe(`/productos?categoria=${polos}&q=polo`);
   // An empty first page of an existing category is the empty category, not a redirect.
   expect(await redirectsTo(`?categoria=${polos}`)).toBeNull();
 });
@@ -97,7 +100,7 @@ test("a product of another company on Fantasio's host shows the product no longe
   expect(await productLoader(args({ productId }))).toMatchObject({ data: { kind: "unavailable", storeName: "Moda Lucía", companyId }, init: { status: 404 } });
 });
 
-test("/ on the app host keeps redirecting to /es-PE/ and /productos/:id answers the generic 404", async () => {
+test("/ on the app host keeps redirecting to /es-PE/ and /productos and /productos/:id answer the generic 404", async () => {
   const [layout] = layoutMiddleware;
   const run = (path: string) => {
     const context = new RouterContextProvider();
@@ -112,7 +115,7 @@ test("/ on the app host keeps redirecting to /es-PE/ and /productos/:id answers 
     expect(redirect?.headers.get("Location")).toBe("/es-PE/?a=1");
     expect(next).not.toHaveBeenCalled();
   }
-  for (const path of ["/productos/abc", "/productos/abc.data", "/carrito"]) {
+  for (const path of ["/productos", "/productos.data", "/productos/abc", "/productos/abc.data", "/carrito"]) {
     const { next, outcome } = run(path);
     expect(await outcome).toMatchObject({ status: 404 });
     expect(next).not.toHaveBeenCalled();
@@ -160,7 +163,7 @@ test("legacy cart POST answers CATALOG_UNAVAILABLE", () => {
 test("the catalog loader returns the store appearance and binds how it was resolved on the request log", async () => {
   vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok(page()));
   expect(await loader(args({}))).toMatchObject({ data: { storeName: "Moda Lucía", appearance: noche } });
-  expect(bindRequestOperation).toHaveBeenCalledWith({ storeAppearance: "custom", storeTheme: "noche" });
+  expect(bindRequestOperation).toHaveBeenCalledWith(expect.objectContaining({ storeAppearance: "custom", storeTheme: "noche", storefrontContent: "unused" }));
   expect(bindRequestOperation).toHaveBeenCalledWith({ categoryFilter: false });
 });
 
@@ -184,4 +187,96 @@ test("a missing product keeps the store inside a 404, while a hidden catalog sho
   getProduct.mockResolvedValue(err({ code: "CATALOG_UNAVAILABLE", message: "hidden" }));
   await expect(productLoader(args({ productId }))).rejects.toMatchObject({ data: null, init: { status: 404 } });
   await expect(productLoader(args({ productId: "bad" }, "", { kind: "unavailable" }))).rejects.toMatchObject({ data: null, init: { status: 404 } });
+});
+
+// --- Private design wiring: content, hero preload, payment names ---
+const rosa = { logoUrl: null, theme: "rosa" } as const;
+const card = (n: number) => ({ id: `00000000-0000-4000-8000-0000000001${String(n).padStart(2, "0")}`, name: `Polo ${n}`, imageUrl: null, price: { kind: "single" as const, amount: { amount: 45, currency: "PEN" as const } }, soldOut: false });
+const cards = (count: number) => Array.from({ length: count }, (_, index) => card(index));
+const content = { announcement: "Envíos gratis", hero: { url: "https://cdn.example/hero.webp", alt: "Colección" }, chatPhone: "51987654321", homeSections: true };
+const useRosa = (read: Awaited<ReturnType<typeof storefrontContent.read>> | Promise<never> = { kind: "loaded", content }) => {
+  vi.spyOn(catalogBrowse, "storeAppearance").mockResolvedValue({ kind: "custom", appearance: rosa });
+  return vi.spyOn(storefrontContent, "read").mockReturnValue(Promise.resolve(read) as never);
+};
+type Loaded = { data: { items: unknown[]; content: unknown } };
+
+test("passes the announcement and the chat but no hero to the rosa listing", async () => {
+  useRosa();
+  const browse = vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok(page({ items: cards(24) })));
+  const loaded = await loader(args({})) as unknown as Loaded;
+  expect(browse).toHaveBeenCalledWith({ search: null, page: 1, categoryId: null }, published);
+  expect(loaded.data.items).toHaveLength(24);
+  expect(loaded.data.content).toEqual({ announcement: "Envíos gratis", chat: { phone: "51987654321", storeUrl: "http://fantasio.localhost:3000/" } });
+  expect(bindRequestOperation).toHaveBeenCalledWith(expect.objectContaining({ storefrontContent: "loaded" }));
+  expect(bindRequestOperation).not.toHaveBeenCalledWith(expect.objectContaining({ homeView: expect.anything() }));
+});
+
+test("passes no content to a public theme's layout even when the store has content", async () => {
+  const read = useRosa(new Promise<never>(() => undefined));
+  vi.spyOn(catalogBrowse, "storeAppearance").mockResolvedValue({ kind: "custom", appearance: noche });
+  vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok(page({ items: cards(24) })));
+  const loaded = await loader(args({})) as unknown as Loaded;
+  expect(read).toHaveBeenCalledOnce();
+  expect(loaded.data.content).toBeNull();
+  expect(loaded.data.items).toHaveLength(24);
+});
+
+test("serves /productos?vista=todos as the same first page, with vista ignored", async () => {
+  useRosa();
+  const browse = vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok(page({ items: cards(24) })));
+  const plain = await loader(args({})) as unknown as Loaded;
+  const view = await loader(args({}, "?vista=todos")) as unknown as Loaded;
+  expect(browse).toHaveBeenLastCalledWith({ search: null, page: 1, categoryId: null }, published);
+  expect(view.data).toEqual(plain.data);
+});
+
+test("never reads sections on any listing address", async () => {
+  useRosa();
+  const storeHome = vi.spyOn(catalogBrowse, "storeHome");
+  vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok(page({ items: cards(24) })));
+  for (const search of ["", "?q=polo", `?categoria=${polos}`, "?page=2"]) await loader(args({}, search));
+  expect(storeHome).not.toHaveBeenCalled();
+});
+
+test("renders the listing without announcement or chat when the content read fails", async () => {
+  useRosa({ kind: "failed" });
+  vi.spyOn(catalogBrowse, "browse").mockResolvedValue(ok(page({ items: cards(3) })));
+  expect(await loader(args({}))).toMatchObject({ data: { content: null } });
+  expect(bindRequestOperation).toHaveBeenCalledWith(expect.objectContaining({ storefrontContent: "failed" }));
+  useRosa({ kind: "none" });
+  expect(await loader(args({}))).toMatchObject({ data: { content: null } });
+  expect(bindRequestOperation).toHaveBeenCalledWith(expect.objectContaining({ storefrontContent: "none" }));
+});
+
+test("the listing meta without data emits only robots, with no literal title", () => {
+  expect(meta({ data: undefined } as never)).toEqual([{ name: "robots", content: "noindex, nofollow" }]);
+});
+
+test("the listing meta never preloads a hero", () => {
+  const hero = { url: "https://cdn.example/hero.webp", alt: "Colección" };
+  expect(meta({ data: { storeName: "Moda", content: { hero } } } as never)).toHaveLength(2);
+});
+
+test("a product page shows payment names only for a found product of a layout that shows them", async () => {
+  const names = [{ kind: "wallet" as const, provider: "Yape" }];
+  useRosa();
+  const read = vi.spyOn(storefrontContent, "paymentMethodNames").mockResolvedValue(names);
+  const getProduct = vi.spyOn(catalogBrowse, "getProduct").mockResolvedValue(ok({ kind: "found", storeName: "Moda Lucía", product: { id: productId, name: "Polo" } as never }));
+  expect(await productLoader(args({ productId }))).toMatchObject({ data: { paymentMethods: names, content: { chat: { phone: "51987654321" } } } });
+  // Not found: the line never appears, and the announcement and chat still do.
+  getProduct.mockResolvedValue(ok({ kind: "unavailable", storeName: "Moda Lucía" }));
+  expect(await productLoader(args({ productId }))).toMatchObject({ data: { paymentMethods: null, content: { announcement: "Envíos gratis" } }, init: { status: 404 } });
+  // A public theme reads no names and shows no content.
+  read.mockClear();
+  vi.spyOn(catalogBrowse, "storeAppearance").mockResolvedValue({ kind: "custom", appearance: noche });
+  getProduct.mockResolvedValue(ok({ kind: "found", storeName: "Moda Lucía", product: { id: productId, name: "Polo" } as never }));
+  expect(await productLoader(args({ productId }))).toMatchObject({ data: { paymentMethods: null, content: null } });
+  expect(read).not.toHaveBeenCalled();
+});
+
+test("the unavailable product page never waits for the payment names", async () => {
+  useRosa();
+  vi.spyOn(storefrontContent, "paymentMethodNames").mockReturnValue(new Promise(() => undefined));
+  vi.spyOn(catalogBrowse, "getProduct").mockResolvedValue(ok({ kind: "unavailable", storeName: "Moda Lucía" }));
+  expect(await productLoader(args({ productId }))).toMatchObject({ data: { paymentMethods: null }, init: { status: 404 } });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { Link } from "react-router";
+import { isRouteErrorResponse, Link } from "react-router";
 import { Search } from "lucide-react";
 import { StoreBrandHeader } from "@core/src/features/store-appearance/presentation/store-brand-header";
 import { StoreTheme } from "@core/src/features/store-appearance/presentation/store-theme";
@@ -10,6 +10,9 @@ import { Button } from "@core/app/components/ui/button";
 import { Input } from "@core/app/components/ui/input";
 import { Skeleton } from "@core/app/components/ui/skeleton";
 import { cn } from "@core/app/lib/utils";
+import { useCatalogText } from "@core/app/components/catalog-text";
+import { CatalogAnnouncementBar, CatalogFloatingChat } from "@core/app/components/catalog-storefront-blocks";
+import type { StorefrontChrome } from "@core/app/storefront/storefront-data";
 import type { Money } from "@shared/money";
 
 export const catalogPage = "mx-auto w-full max-w-5xl px-4 sm:px-8";
@@ -21,26 +24,29 @@ export const formatCatalogPrice = ({ kind, amount }: CatalogProduct["price"]) =>
   kind === "from" ? `Desde ${formatCatalogAmount(amount)}` : formatCatalogAmount(amount);
 
 /** The store's theme paints every buyer page of the catalog, with the same scope and fixed color scheme as the checkout. `cart` is the cart icon at the end of the header; the store logo and name link to the catalog home unless `linkHome` is false (the inert editor preview). */
-export function CatalogShell({ appearance, storeName, cart, linkHome = true, children }: Readonly<{
-  appearance: PublicStoreAppearance; storeName: string; cart?: ReactNode; linkHome?: boolean; children: ReactNode;
+export function CatalogShell({ appearance, storeName, cart, linkHome = true, chrome, children }: Readonly<{
+  appearance: PublicStoreAppearance; storeName: string; cart?: ReactNode; linkHome?: boolean; chrome?: StorefrontChrome | null; children: ReactNode;
 }>) {
   return <StoreTheme appearance={appearance} surface="catalog">
     <div className="min-h-screen text-foreground">
+      {chrome?.announcement && <CatalogAnnouncementBar text={chrome.announcement} />}
       {/* The empty first column mirrors the cart icon, so the store name stays centered on the page. */}
       <header data-store-part="header"><div className={`${catalogPage} grid min-h-16 grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2 pt-4 pb-1`}>
         <div className="col-start-2 flex min-w-0 justify-center"><StoreBrandHeader companyName={storeName} logoUrl={appearance.logoUrl} to={linkHome ? "/" : undefined} /></div>
         {cart && <div className="col-start-3 flex justify-end">{cart}</div>}
       </div></header>
       <main className={`${catalogPage} flex flex-col gap-5 pt-3 pb-24`}>{children}</main>
+      {chrome?.chat && <CatalogFloatingChat chat={chrome.chat} />}
     </div>
   </StoreTheme>;
 }
 
 /** The search field of the catalog, a pill with its magnifier; the editor preview passes `readOnly` to draw it inert. */
 export function CatalogSearchField({ className, ...props }: Omit<ComponentProps<typeof Input>, "type" | "placeholder" | "aria-label" | "autoComplete">) {
+  const text = useCatalogText();
   return <div className="relative">
     <Search data-store-part="catalog-search-icon" aria-hidden="true" className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2" />
-    <Input data-store-part="catalog-search" type="search" maxLength={80} placeholder="Buscar productos" aria-label="Buscar productos" autoComplete="off" className={cn("h-12 pr-4 pl-12", className)} {...props} />
+    <Input data-store-part="catalog-search" type="search" maxLength={80} placeholder={text("catalogStorefront.searchPlaceholder")} aria-label={text("catalogStorefront.searchLabel")} autoComplete="off" className={cn("h-12 pr-4 pl-12", className)} {...props} />
   </div>;
 }
 
@@ -100,8 +106,8 @@ export function CatalogProductImage({ name, url, part, className, priority = fal
 export const headingFont = { fontFamily: "var(--store-font-heading, inherit)", fontWeight: "var(--store-weight-heading, 600)" };
 
 /** The store's own «No encontramos esta página», in its theme, for any path the brand host does not serve. */
-export function StoreNotFound({ storeName, appearance }: Readonly<{ storeName: string; appearance: PublicStoreAppearance }>) {
-  return <CatalogShell appearance={appearance} storeName={storeName}>
+export function StoreNotFound({ storeName, appearance, chrome }: Readonly<{ storeName: string; appearance: PublicStoreAppearance; chrome?: StorefrontChrome | null }>) {
+  return <CatalogShell appearance={appearance} storeName={storeName} chrome={chrome}>
     <title>{`No encontramos esta página · ${storeName}`}</title>
     <meta name="robots" content="noindex, nofollow" />
     <section className="flex flex-col items-start gap-4 py-6">
@@ -121,4 +127,11 @@ export function CatalogLoadError() {
     {/* A full reload retries even when the failure happened during a client navigation. */}
     <Button asChild><a href="">Reintentar</a></Button>
   </CatalogMessage>;
+}
+
+/** The error boundary of the catalog routes: a hidden or missing store is «Catálogo no disponible», any other failure the load error. */
+export function CatalogRouteError({ error }: Readonly<{ error: unknown }>) {
+  const text = useCatalogText();
+  if (isRouteErrorResponse(error) && error.status === 404) return <CatalogMessage title={text("catalogStorefront.unavailableTitle")} />;
+  return <CatalogLoadError />;
 }

@@ -164,3 +164,20 @@ test("saving the appearance never changes catalog publication and publishing nev
   await call({ bearer: s.bearer }, { theme: "noche", logoImageId: null });
   expect(await published()).toBe(true);
 });
+
+test("rejects rosa sent by a seller as the theme (400 INVALID_STORE_APPEARANCE) and leaves the private theme unchanged", async () => {
+  const s = await seller();
+  await withTenantIsolation(s.companyId, async () => await prisma.companyCheckoutAppearance.create({ data: { companyId: s.companyId, theme: "boutique", customThemeId: "rosa" } }));
+  const response = await call({ bearer: s.bearer }, { theme: "rosa", logoImageId: null });
+  expect(response.status).toBe(400);
+  expect((await response.json()).code).toBe("INVALID_STORE_APPEARANCE");
+  expect((await storedRows(s)).map((row) => [row.theme, row.customThemeId])).toEqual([["boutique", "rosa"]]);
+});
+
+test("returns the saved public theme to mobile for a store with a private theme, and a seller save keeps the private theme", async () => {
+  const s = await seller();
+  await withTenantIsolation(s.companyId, async () => await prisma.companyCheckoutAppearance.create({ data: { companyId: s.companyId, theme: "boutique", customThemeId: "rosa" } }));
+  expect(await (await call({ bearer: s.bearer })).json()).toEqual({ kind: "readable", appearance: { theme: "boutique", logo: null } });
+  expect((await call({ bearer: s.bearer }, { theme: "suave", logoImageId: null })).status).toBe(200);
+  expect((await storedRows(s)).map((row) => [row.theme, row.customThemeId])).toEqual([["suave", "rosa"]]);
+});

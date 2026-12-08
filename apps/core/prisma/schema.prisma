@@ -152,6 +152,7 @@ model Company {
   paymentSettings CompanyPaymentSettings?
   dispatchSender CompanyDispatchSender?
   checkoutAppearance CompanyCheckoutAppearance?
+  storefrontContent CompanyStorefrontContent?
   walletPaymentEvents WalletPaymentEvent[]
   couriers CompanyCourier[]
   deliveryZones DeliveryZone[]
@@ -351,7 +352,21 @@ model CompanyCheckoutAppearance {
   logoImageId String?            @db.Uuid
   logoImage   Image?             @relation(fields: [companyId, logoImageId], references: [companyId, id], onDelete: Restrict)
   theme       CheckoutTheme      @default(classic)
+  customThemeId String?
   updatedAt   DateTime           @updatedAt
+}
+
+/// Home content of a company's storefront, loaded by operations; rendered only by layouts that declare it.
+model CompanyStorefrontContent {
+  companyId        String   @id @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company          Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  announcementText String?  @db.VarChar(90)
+  heroImageId      String?  @db.Uuid
+  heroImage        Image?   @relation(fields: [companyId, heroImageId], references: [companyId, id], onDelete: Restrict)
+  heroAlt          String?  @db.VarChar(160)
+  homeSections     Boolean  @default(false)
+  chatPhone        String?  @db.VarChar(15)
+  updatedAt        DateTime @updatedAt
 }
 
 /// A payment read from a seller's wallet notification. Used rows keep only the ids and times (amount, senderName and code are NULL).
@@ -399,6 +414,7 @@ model Image {
   messages           ChatMessage[]
   productPhotos ProductPhoto[]
   checkoutAppearances CompanyCheckoutAppearance[]
+  storefrontContents CompanyStorefrontContent[]
   embeddings         ImageEmbedding[]
 
   @@unique([companyId, id])

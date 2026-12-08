@@ -2,6 +2,7 @@ import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { storeThemeIds, defaultStoreTheme, type StoreThemeId } from "@shared/store-themes";
+import type { PrivateStoreThemeId } from "@core/src/features/store-appearance/domain/private-store-themes";
 
 export type CompanyId = string & { readonly __brand: "CompanyId" };
 export type UserId = string & { readonly __brand: "UserId" };
@@ -10,6 +11,12 @@ export type ImageId = string & { readonly __brand: "ImageId" };
 export type StoreAppearance = Readonly<{
   logoImageId: ImageId | null;
   theme: StoreThemeId;
+}>;
+
+/** What the row holds: the private theme must survive an unknown public theme (the private design wins over it). */
+export type StoredStoreAppearance = Readonly<{
+  publicPart: Readonly<{ kind: "known"; appearance: StoreAppearance }> | Readonly<{ kind: "unknown_theme" }>;
+  privateTheme: PrivateStoreThemeId | null;
 }>;
 
 export type StoreAppearanceError = Readonly<{

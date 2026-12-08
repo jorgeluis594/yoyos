@@ -31,7 +31,7 @@ test("a buyer filters by a category, pages inside it, opens a product, sees its 
   const buyer = await page.context().browser()!.newContext({ baseURL, viewport: { width: 1100, height: 900 } });
   const buyerPage = await buyer.newPage();
   try {
-    await buyerPage.goto(storeAddress);
+    await buyerPage.goto(`${storeAddress}productos`);
     const row = buyerPage.getByRole("navigation", { name: "Categorías" });
     await browserExpect(row.getByRole("link", { name: `Todos, ${polosCount + 3} productos` })).toHaveAttribute("aria-current", "true");
     await browserExpect(row.getByRole("link", { name: `Polos, ${polosCount} productos` })).toBeVisible();
@@ -44,14 +44,14 @@ test("a buyer filters by a category, pages inside it, opens a product, sees its 
     // Clicks before hydration are lost: retry until the address reflects the filter.
     await browserExpect(async () => {
       await row.getByRole("link", { name: `Polos, ${polosCount} productos` }).click();
-      await buyerPage.waitForURL(new RegExp(`\\?categoria=${polos}$`), { timeout: 1000 });
+      await buyerPage.waitForURL(new RegExp(`/productos\\?categoria=${polos}$`), { timeout: 1000 });
     }).toPass({ timeout: 10_000 });
     await browserExpect(row.getByRole("link", { name: `Polos, ${polosCount} productos` })).toHaveAttribute("aria-current", "true");
     await browserExpect(buyerPage.getByRole("link", { name: /Casaca 2/ })).toHaveCount(0);
 
     // The category holds 26 products: 24 on the first page and 2 on the second.
     await buyerPage.getByRole("link", { name: "Siguiente" }).click();
-    await buyerPage.waitForURL(new RegExp(`\\?categoria=${polos}&page=2$`));
+    await buyerPage.waitForURL(new RegExp(`/productos\\?categoria=${polos}&page=2$`));
     await browserExpect(buyerPage.getByRole("link", { name: /Polo \d+/ })).toHaveCount(2);
     await buyerPage.getByRole("link", { name: "Polo 1" }).click();
     await buyerPage.waitForURL(/\/productos\/[0-9a-f-]{36}$/);
@@ -59,16 +59,24 @@ test("a buyer filters by a category, pages inside it, opens a product, sees its 
     // «Polo 1» is in «Polos» and «Casacas»: its page lists both in that order, each linking to the filtered index.
     const line = buyerPage.locator('[data-store-part="catalog-product-categories"]');
     await browserExpect(line).toHaveText(/^Polos\s+·\s+Casacas$/);
-    await browserExpect(line.getByRole("link", { name: "Polos" })).toHaveAttribute("href", `/?categoria=${polos}`);
-    await browserExpect(line.getByRole("link", { name: "Casacas" })).toHaveAttribute("href", `/?categoria=${casacas}`);
+    await browserExpect(line.getByRole("link", { name: "Polos" })).toHaveAttribute("href", `/productos?categoria=${polos}`);
+    await browserExpect(line.getByRole("link", { name: "Casacas" })).toHaveAttribute("href", `/productos?categoria=${casacas}`);
+    // The link opens the listing in one navigation, with no `301` in between.
+    const navigations: number[] = [];
+    buyerPage.on("response", (response) => { if (response.request().isNavigationRequest()) navigations.push(response.status()); });
+    await line.getByRole("link", { name: "Casacas" }).click();
+    await buyerPage.waitForURL(new RegExp(`/productos\\?categoria=${casacas}$`));
+    expect(navigations.filter((status) => status >= 300 && status < 400)).toEqual([]);
+    await buyerPage.goBack();
+    await buyerPage.waitForURL(/\/productos\/[0-9a-f-]{36}$/);
 
     await buyerPage.getByRole("button", { name: "Volver al catálogo" }).click();
-    await buyerPage.waitForURL(new RegExp(`\\?categoria=${polos}&page=2$`));
+    await buyerPage.waitForURL(new RegExp(`/productos\\?categoria=${polos}&page=2$`));
 
     // A link to a category that no longer exists falls back to the catalog.
     await withTenantIsolation(companyId, async () => await prisma.productCategory.delete({ where: { companyId_id: { companyId, id: casacas } } }));
-    await buyerPage.goto(`${storeAddress}?categoria=${casacas}&q=polo`);
-    await buyerPage.waitForURL(`${storeAddress}?q=polo`);
+    await buyerPage.goto(`${storeAddress}productos?categoria=${casacas}&q=polo`);
+    await buyerPage.waitForURL(`${storeAddress}productos?q=polo`);
     expect(buyerPage.url()).not.toContain("categoria");
   } finally {
     await buyer.close();
@@ -92,7 +100,7 @@ test("on a phone the category row stays one line, scrolls within itself and show
   const buyer = await page.context().browser()!.newContext({ baseURL, viewport: { width: 375, height: 800 } });
   const buyerPage = await buyer.newPage();
   try {
-    await buyerPage.goto(`${storeAddress}?categoria=${ids[7]}`);
+    await buyerPage.goto(`${storeAddress}productos?categoria=${ids[7]}`);
     const row = buyerPage.getByRole("navigation", { name: "Categorías" });
     const list = row.getByRole("list");
     await browserExpect(row.getByRole("link", { name: `${longName}, 1 producto` })).toHaveAttribute("aria-current", "true");
@@ -118,7 +126,7 @@ test("on a phone the category row stays one line, scrolls within itself and show
     await browserExpect(list).toBeVisible();
 
     // The panel wraps a long name over several lines and keeps its count on the first one.
-    await buyerPage.goto(storeAddress);
+    await buyerPage.goto(`${storeAddress}productos`);
     await browserExpect(async () => {
       await row.getByRole("button", { name: "Ver todas las categorías, 8" }).click();
       await browserExpect(buyerPage.getByRole("dialog")).toBeVisible({ timeout: 1000 });
