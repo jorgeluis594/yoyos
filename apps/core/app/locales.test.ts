@@ -82,6 +82,16 @@ test("product and catalog category texts exist in both languages with plurals an
   expect(i18n.t("productCategories.allAssigned")).toBe("Você já adicionou todas as suas categorias. Escreva um nome para criar outra.");
 });
 
+const leafKeys = (value: unknown, prefix = ""): string[] => typeof value === "object" && value !== null
+  ? Object.entries(value).flatMap(([key, inner]) => leafKeys(inner, `${prefix}${key}.`))
+  : [prefix.slice(0, -1)];
+
+test("every new connection text exists in es and pt", () => {
+  const spanish = (resources.es.translation as Record<string, unknown>).socialConnection;
+  const portuguese = (resources.pt.translation as Record<string, unknown>).socialConnection;
+  expect(leafKeys(portuguese).sort()).toEqual(leafKeys(spanish).sort());
+  expect(leafKeys(spanish).length).toBeGreaterThan(30);
+});
 test("storefront and private design texts exist in both languages and fill the message templates", async () => {
   for (const namespace of ["catalogStorefront", "privateDesign"] as const) {
     expect(Object.keys(resources.es.translation[namespace]).length).toBeGreaterThan(0);

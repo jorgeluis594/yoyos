@@ -11,6 +11,10 @@ import { parseProductPhotosAdded } from "@core/src/features/products/infrastruct
 import { parseChatMessageProcessed, parseOrderCancelled, parsePaymentReported } from "@core/src/features/orders/infrastructure/event-payloads";
 import { parseWalletPaymentReceived } from "@core/src/features/wallet-payments/infrastructure/event-payloads";
 import { findOrderForUpdate, saveStockRestoration } from "@core/src/features/orders/infrastructure/order-repository";
+import { importSocialAccountVideosQueueId, socialImportPolicy } from "@core/src/features/social-publications/application/social-import-policy";
+import { parseSocialAccountImportRequested } from "@core/src/features/social-publications/infrastructure/event-payloads";
+import { socialAccountEnv } from "@core/src/features/social-publications/infrastructure/social-account-env";
+import { importSocialAccountVideosHandler, recordSocialAccountImportFailureHandler } from "@core/src/features/social-publications/import-composition";
 import { getCompanyId, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { ok } from "@shared/functional";
@@ -70,6 +74,11 @@ export const sendChatMessageNotice = defineEventHandler<AppEvents, "chat_message
 export const indexProductPhotos = defineEventHandler<AppEvents, "product_photos_added">("product_photos_added",
   (payload, metadata, context) => indexProductPhotosHandler(payload, metadata, context),
   { id: "index-product-photos", parsePayload: parseProductPhotosAdded, policy: indexProductPhotosPolicy });
+// Imports of one store run one at a time; the dead letter records the failure and releases the store's key.
+export const importSocialAccountVideos = defineEventHandler<AppEvents, "social_account_import_requested">("social_account_import_requested",
+  (payload, metadata, context) => importSocialAccountVideosHandler(payload, metadata, context),
+  { id: importSocialAccountVideosQueueId, parsePayload: parseSocialAccountImportRequested,
+    policy: socialImportPolicy(socialAccountEnv.import, { handler: (payload, metadata, context) => recordSocialAccountImportFailureHandler(payload, metadata, context) }) });
 /** Matching of reports and read payments: a missed run is recovered by the next report or read payment, so it retries briefly and gives up (initial values, adjustable). */
 const matchingPolicy = { retries: 3, retryDelaySeconds: 5, exponentialBackoff: true, expireInSeconds: 30 } as const;
 export const matchReportedPayment = defineEventHandler<AppEvents, "payment_reported">("payment_reported",
@@ -78,7 +87,7 @@ export const matchReportedPayment = defineEventHandler<AppEvents, "payment_repor
 export const matchReceivedWalletPayment = defineEventHandler<AppEvents, "wallet_payment_received">("wallet_payment_received",
   (payload, metadata, context) => matchReceivedWalletPaymentHandler(payload, metadata, context),
   { id: "match-received-wallet-payment", parsePayload: parseWalletPaymentReceived, policy: matchingPolicy });
-export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, matchReportedPayment, matchReceivedWalletPayment];
+export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, matchReportedPayment, matchReceivedWalletPayment, importSocialAccountVideos];
 
 export function subscribeToEvent<Events extends object, Name extends EventName<Events>>(
   subscriber: EventSubscriber<Events>,

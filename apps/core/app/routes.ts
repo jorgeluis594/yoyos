@@ -10,6 +10,7 @@ export default [
   route("login", "routes/login.tsx", { id: "public-login" }),
   route("register", "routes/register.tsx", { id: "public-register" }),
   route("check-email", "routes/check-email.tsx"),
+  route("tiktok/callback", "routes/social-account-callback.ts", { id: "social-account-callback" }),
   route("account-verified", "routes/account-verified.tsx"),
   route("forgot-password", "routes/forgot-password.tsx"),
   route("reset-password", "routes/reset-password.tsx"),

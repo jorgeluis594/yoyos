@@ -132,6 +132,7 @@ model Company {
   productVariantOptionValues ProductVariantOptionValue[]
   productVariantVolumePrices ProductVariantVolumePrice[]
   socialPublications SocialPublication[]
+  socialAccountConnections SocialAccountConnection[]
   socialPublicationProducts SocialPublicationProduct[]
   orders Order[]
   assistantConnections AssistantConnection[]
@@ -1271,7 +1272,8 @@ model SocialPublication {
   channel         String   @db.VarChar(40)
   contentType     String   @db.VarChar(40)
   startedAt       DateTime @db.Timestamptz(3)
-  durationMinutes Int?
+  durationSeconds Int?
+  externalId      String?  @db.VarChar(64)
   viewCount       Int?
   saveCount       Int?
   shareCount      Int?
@@ -1280,7 +1282,28 @@ model SocialPublication {
   products        SocialPublicationProduct[]
 
   @@unique([companyId, id])
+  @@unique([companyId, channel, externalId])
   @@index([companyId, startedAt(sort: Desc), id])
+}
+
+/// One per company and network. The sealed access is never selected by the screen read. CHECKs, RLS and the listing function live in the migration SQL.
+model SocialAccountConnection {
+  id                     String    @id @db.Uuid
+  companyId              String    @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company                Company   @relation(fields: [companyId], references: [id])
+  channel                String    @db.VarChar(40)
+  accountId              String    @db.VarChar(128)
+  displayName            String    @db.VarChar(200)
+  status                 String    @db.VarChar(20)
+  access                 Bytes?
+  connectedByUserId      String
+  connectedAt            DateTime  @db.Timestamptz(3)
+  firstImportCompletedAt DateTime? @db.Timestamptz(3)
+  lastImportSucceededAt  DateTime? @db.Timestamptz(3)
+  lastImportFailedAt     DateTime? @db.Timestamptz(3)
+  updatedAt              DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@unique([companyId, channel])
 }
 
 model SocialPublicationProduct {

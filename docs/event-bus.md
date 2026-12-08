@@ -204,7 +204,9 @@ infrastructure reachable only from backend processes; it does not justify
 - Express only publishes; the worker (`apps/core/src/worker.ts`) consumes and may
   publish follow-up events. Both verify the `pgboss` schema at startup and never
   migrate it; a connection, schema or registry error keeps the process from
-  becoming ready.
+  becoming ready. The worker installs its consuming runtime as the application
+  event bus (`workerEventBus()`), so follow-up publications and scheduled jobs use
+  the provider it started.
 - On `SIGTERM`/`SIGINT` the worker stops taking jobs, drains for a bounded time
   and closes connections; unfinished jobs are recovered by pg-boss.
 - Unsubscribing stops the local consumer only; it does not delete the queue or

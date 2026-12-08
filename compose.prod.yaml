@@ -46,6 +46,18 @@ services:
       # Electronic invoicing is off until INVOICING_ENABLED is exactly "true" in the environment.
       INVOICING_ENABLED: ${INVOICING_ENABLED:-false}
       INVOICING_TOKEN_KEY: ${INVOICING_TOKEN_KEY:-}
+      # TikTok video import: `:-` for the same Coolify reason. Without the client key, the client secret and SOCIAL_ACCOUNT_TOKEN_KEY connecting is unconfigured.
+      TIKTOK_CLIENT_KEY: ${TIKTOK_CLIENT_KEY:-}
+      TIKTOK_CLIENT_SECRET: ${TIKTOK_CLIENT_SECRET:-}
+      TIKTOK_REDIRECT_URI: ${TIKTOK_REDIRECT_URI:-https://app.yoyos.lat/tiktok/callback}
+      TIKTOK_API_URL: ${TIKTOK_API_URL:-https://open.tiktokapis.com}
+      TIKTOK_TIMEOUT_MS: ${TIKTOK_TIMEOUT_MS:-10000}
+      TIKTOK_MIN_CALL_INTERVAL_MS: ${TIKTOK_MIN_CALL_INTERVAL_MS:-250}
+      SOCIAL_ACCOUNT_TOKEN_KEY: ${SOCIAL_ACCOUNT_TOKEN_KEY:-}
+      TIKTOK_AUTH_URL: ${TIKTOK_AUTH_URL:-https://www.tiktok.com/v2/auth/authorize/}
+      SOCIAL_CONNECT_REQUEST_SECONDS: ${SOCIAL_CONNECT_REQUEST_SECONDS:-600}
+      SOCIAL_IMPORT_RETRIES: ${SOCIAL_IMPORT_RETRIES:-3}
+      SOCIAL_IMPORT_RETRY_DELAY_SECONDS: ${SOCIAL_IMPORT_RETRY_DELAY_SECONDS:-1200}
       # Seals the sender name of read payments (pgcrypto), one random secret per environment, same for web and worker. Empty: ingestion answers 503.
       WALLET_PAYMENT_SENDER_KEY: ${WALLET_PAYMENT_SENDER_KEY:-}
       FACTPRO_API_URL: ${FACTPRO_API_URL:-https://dev.factpro.la/api/v2}
@@ -116,6 +128,16 @@ services:
       # The worker runs the receipt checks job: same invoicing variables and defaults as web, or the job does nothing.
       INVOICING_ENABLED: ${INVOICING_ENABLED:-false}
       INVOICING_TOKEN_KEY: ${INVOICING_TOKEN_KEY:-}
+      TIKTOK_CLIENT_KEY: ${TIKTOK_CLIENT_KEY:-}
+      TIKTOK_CLIENT_SECRET: ${TIKTOK_CLIENT_SECRET:-}
+      TIKTOK_REDIRECT_URI: ${TIKTOK_REDIRECT_URI:-https://app.yoyos.lat/tiktok/callback}
+      TIKTOK_API_URL: ${TIKTOK_API_URL:-https://open.tiktokapis.com}
+      TIKTOK_TIMEOUT_MS: ${TIKTOK_TIMEOUT_MS:-10000}
+      TIKTOK_MIN_CALL_INTERVAL_MS: ${TIKTOK_MIN_CALL_INTERVAL_MS:-250}
+      SOCIAL_ACCOUNT_TOKEN_KEY: ${SOCIAL_ACCOUNT_TOKEN_KEY:-}
+      SOCIAL_IMPORT_RETRIES: ${SOCIAL_IMPORT_RETRIES:-3}
+      SOCIAL_IMPORT_RETRY_DELAY_SECONDS: ${SOCIAL_IMPORT_RETRY_DELAY_SECONDS:-1200}
+      SOCIAL_IMPORT_CRON: ${SOCIAL_IMPORT_CRON:-0 6 * * *}
       # Seals the sender name of read payments (pgcrypto), one random secret per environment, same for web and worker. Empty: ingestion answers 503.
       WALLET_PAYMENT_SENDER_KEY: ${WALLET_PAYMENT_SENDER_KEY:-}
       FACTPRO_API_URL: ${FACTPRO_API_URL:-https://dev.factpro.la/api/v2}

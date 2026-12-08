@@ -1,4 +1,4 @@
-import { err } from "@shared/functional";
+import { err, map } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
@@ -12,7 +12,8 @@ import { createFactproOnboarding } from "@core/src/features/invoicing/infrastruc
 import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/receipt-rules";
 import { peruRules } from "@core/src/features/invoicing/infrastructure/countries/peru/peru-rules";
 import { invoicingEnabled, invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
-import { openToken, sealToken } from "@core/src/features/invoicing/infrastructure/token-seal";
+import { openToken, sealToken, type PlainToken } from "@core/src/shared/infrastructure/token-seal";
+import type { ProviderToken } from "@core/src/features/invoicing/domain/fiscal-profile";
 
 /** The only place that picks the country: `null` makes every invoicing operation answer INVOICING_UNAVAILABLE. It is also where the INVOICING_ENABLED switch is checked: with it off, every company is «unavailable». */
 export function invoicingCountryOf(country: string, enabled: boolean = invoicingEnabled): InvoicingCountryRules | null {
@@ -38,8 +39,8 @@ const fiscalProfileTransaction: SaveFiscalProfileDeps["transaction"] = async (co
 /** Creates the business at the provider with the platform's account token. Without the provider's address every step answers unavailable, the same as a missing account token. */
 const onboarding = createFactproOnboarding({
   baseUrl: invoicingEnv.factproApiUrl ?? "http://127.0.0.1:9", accountToken: invoicingEnv.factproApiUrl ? invoicingEnv.factproAccountToken : null, timeoutMs: invoicingEnv.limits.onboardingTimeoutMs,
-  seal: (token) => invoicingEnv.tokenKey ? sealToken(token, invoicingEnv.tokenKey) : err({ code: "TOKEN_SEAL_UNAVAILABLE", message: "The token key is not configured" }),
-  open: (sealed) => invoicingEnv.tokenKey ? openToken(sealed, invoicingEnv.tokenKey) : err({ code: "TOKEN_KEY_MISSING", message: "The token key is not configured" }),
+  seal: (token) => invoicingEnv.tokenKey ? sealToken(token as string as PlainToken, invoicingEnv.tokenKey) : err({ code: "TOKEN_SEAL_UNAVAILABLE", message: "The token key is not configured" }),
+  open: (sealed) => invoicingEnv.tokenKey ? map(openToken(sealed, invoicingEnv.tokenKey), (opened) => opened as string as ProviderToken) : err({ code: "TOKEN_KEY_MISSING", message: "The token key is not configured" }),
   log,
 });
 

@@ -5,7 +5,7 @@ import type { DistrictCode, EstablishmentCode, ReceiptKind, ReceiptNumber, Serie
 /** The company token the provider answers when the business is created: it exists in the clear only inside the provider adapter, which seals it right away. No read model, domain state or log carries it. */
 export type ProviderToken = string & { readonly __brand: "ProviderToken" };
 
-/** The token as stored: opaque bytes that only `token-seal.ts` can make or open. */
+/** The token as stored: opaque bytes that only the token seal can make or open. */
 export type SealedToken = Uint8Array<ArrayBuffer> & { readonly __brand: "SealedToken" };
 export type TokenSealUnavailable = Readonly<{ code: "TOKEN_SEAL_UNAVAILABLE"; message: string }>;
 

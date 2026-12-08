@@ -2,6 +2,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { spawn, type ChildProcess } from "node:child_process";
 import { systemPrisma } from "@core/src/shared/infrastructure/persistance";
 import { startFakeFactpro, type FakeFactpro } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/fake-factpro-server";
+import { fakeCredentials } from "@core/src/features/social-publications/infrastructure/tiktok/fake-tiktok-server";
 
 let server: ChildProcess;
 let worker: ChildProcess | undefined;
@@ -28,7 +29,12 @@ export async function setup() {
   // The fake Factpro the invoicing journey issues against: E2E makes no outbound call. It accepts any token and registers every document.
   factpro = await startFakeFactpro();
   server = spawn("node", ["--import", "tsx", "tests/e2e/server.ts"], { env: {
-    ...process.env, PORT: port, FACTPRO_API_URL: factpro.url, WALLET_PAYMENT_SENDER_KEY: senderKey,
+    ...process.env, PORT: port, FACTPRO_API_URL: factpro.url,
+    // The fake TikTok lives in social-account-import.spec.ts (TIKTOK_API_URL, TIKTOK_AUTH_URL and TIKTOK_REDIRECT_URI come from run-tests.sh); run-tests.sh does not export the client credentials, so connecting is configured here only.
+    TIKTOK_CLIENT_KEY: fakeCredentials.clientKey, TIKTOK_CLIENT_SECRET: fakeCredentials.clientSecret,
+    // The reload after the import must not see the «no publications» body that the return's load cached.
+    PUBLICATION_WEEKS_CACHE_SECONDS: "0",
+    WALLET_PAYMENT_SENDER_KEY: senderKey,
     R2_ENDPOINT: process.env.R2_ENDPOINT ?? `http://127.0.0.1:${Number(port) + 1000}`, // message-to-order.spec.ts serves a fake S3 here
     R2_BUCKET: process.env.R2_BUCKET ?? "test-images",
     R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID ?? "test",
