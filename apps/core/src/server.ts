@@ -2,12 +2,14 @@ import { createRequestHandler } from "@react-router/express";
 import express from "express";
 import { pathToFileURL } from "node:url";
 import { app } from "@core/src/app";
+import { warnIfSenderKeyMissing } from "@core/src/features/wallet-payments/infrastructure/sender-key";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { applicationEventBus } from "@core/src/composition/event-bus";
 import { linkQrHub } from "@core/src/features/whatsapp-link/link-qr-hub";
 import { attachLinkQrSocket } from "@core/src/features/whatsapp-link/link-qr-socket";
 
 export async function startServer() {
+  warnIfSenderKeyMissing();
   const port = Number(process.env.PORT ?? 3000);
   const build = await import(new URL("../build/server/index.js", import.meta.url).href);
   const { provider } = applicationEventBus();

@@ -25,7 +25,7 @@ export async function registerImmediateSale(input: CreateOrderInput, context: Or
     const created = await createOrderInTransaction(input, context, deps);
     if (!created.success) return created;
     const confirmed = confirmPayment({ id: deps.newPaymentId(), orderId: input.id, source: "manual", amount: created.data.total,
-      method: "digital_wallet", deductStockIfPartial: false, confirmedBy: context.userId, confirmedAt: deps.clock() }, null);
+      method: "digital_wallet", deductStockIfPartial: false, confirmedBy: { kind: "seller", userId: context.userId }, confirmedAt: deps.clock() }, null);
     if (!confirmed.success) return confirmed;
     const payment = confirmed.data;
     const paid = orderStateMachine.registerPayment(created.data, payment);

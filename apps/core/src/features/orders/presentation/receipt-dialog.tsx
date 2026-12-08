@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useFetcher } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
@@ -8,7 +8,9 @@ import { RetryableImage } from "@core/src/shared/images/presentation/retryable-i
 import { SelectPortalContainer } from "@core/app/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { paymentErrorKey, paymentErrorText, PaymentDecisionForm, type DecisionKind, type PaymentDecisionResult } from "@core/src/features/orders/presentation/payment-decision-form";
-import { paymentDate, reportedAt, type PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
+import { amountMismatchOf, paymentDate, reportedAt, visibleAmountMismatch, type PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
+import { AmountMismatchNotice } from "@core/src/features/orders/presentation/amount-mismatch-notice";
+import { approvalPrefill } from "@core/src/features/orders/presentation/approval-prefill";
 import type { OfferedChoice, PaymentOptions } from "@core/src/features/orders/presentation/payment-options";
 
 type Order = OrderAggregateResponse;
@@ -20,14 +22,16 @@ type Props = Readonly<{ kind: PaymentDialogKind; paymentId: string; payment: Ord
   /** The methods the company offers, and the one a registered payment opens with. */
   options: PaymentOptions; initialChoice?: OfferedChoice;
   /** When set, Aprobar stays focusable but does nothing, and this note describes why. Rechazar is not affected. */
-  approveBlockedNote?: string }>;
+  approveBlockedNote?: string;
+  /** The read payments that could pay a pending report, and what the last **Es este pago** answered. */
+  walletCandidates?: ReactNode; walletNotice?: ReactNode }>;
 
 function ReceiptImage({ url, className }: { url: string; className: string }) {
   const { t } = useTranslation();
   return <RetryableImage url={url} alt={t("orders.receiptAlt")} className={className} failedText={t("orders.receiptLoadFailed")} retryText={t("orders.receiptRetry")} />;
 }
 
-export function PaymentDialog({ kind, paymentId, payment, order, receiptUrl, format, onClose, onDone, onSubmitted, onUncertain, onCloseAutoFocus, options, initialChoice, approveBlockedNote }: Props) {
+export function PaymentDialog({ kind, paymentId, payment, order, receiptUrl, format, onClose, onDone, onSubmitted, onUncertain, onCloseAutoFocus, options, initialChoice, approveBlockedNote, walletCandidates, walletNotice }: Props) {
   const { t, i18n } = useTranslation();
   const approveNoteId = useId();
   const [step, setStep] = useState<Step>(kind === "receipt" ? "choose" : kind === "reject" ? "reject" : "approve");
@@ -60,6 +64,10 @@ export function PaymentDialog({ kind, paymentId, payment, order, receiptUrl, for
   const state = payment?.status === "confirmed" ? "paymentStateConfirmed" : payment?.status === "rejected" ? "paymentStateRejected"
     : payment?.status === "voided" ? "paymentStateVoided" : "paymentStateCancelled";
   const deciding = step !== "choose" && reviewable;
+  // The notice is shown while the order's total differs from what was received; the prefill is the received amount either way, capped at the balance.
+  const noticeShown = reviewable && !order.cancelled ? visibleAmountMismatch(payment, order.total) : null;
+  const received = reviewable ? amountMismatchOf(payment)?.amount : undefined;
+  const prefill = received ? approvalPrefill(order.balanceDue, received) : undefined;
   // After core refuses an amount above the balance the order reloads with that same balance, and the amount field already says «Supera el saldo pendiente de X»: one message, not two.
   const explainedInline = failure === "PAYMENT_EXCEEDS_BALANCE" && failureBalance?.amount === order.balanceDue.amount && deciding && kind !== "reject" && step !== "reject";
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
@@ -70,8 +78,11 @@ export function PaymentDialog({ kind, paymentId, payment, order, receiptUrl, for
         {withReceipt && <div className={deciding ? "sticky top-0 z-10 bg-popover pb-2 sm:static" : ""}>
           <ReceiptImage url={receiptUrl} className={deciding ? "max-h-32 sm:max-h-[50dvh]" : "max-h-[60dvh]"} /></div>}
         <div className="flex flex-col gap-3">
+          {noticeShown && <AmountMismatchNotice notice={noticeShown} total={order.total} format={format} />}
+          {kind === "receipt" && step === "choose" && reviewable && walletCandidates}
+          {kind === "receipt" && step === "choose" && walletNotice}
           {deciding ? <PaymentDecisionForm kind={kind === "receipt" ? step as DecisionKind : kind} paymentId={paymentId} order={order}
-              heading={kind === "receipt"} fetcher={fetcher} options={options} initialChoice={initialChoice} onSubmit={() => { clearFailure(); onSubmitted(paymentId); }} onCancel={back} />
+              heading={kind === "receipt"} prefill={prefill} fetcher={fetcher} options={options} initialChoice={initialChoice} onSubmit={() => { clearFailure(); onSubmitted(paymentId); }} onCancel={back} />
             : reviewable ? <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm font-medium tabular-nums">{t("orders.orderPendingBalance", { amount: format.amount(order.balanceDue) })}</p>
               <div className="flex gap-2">

@@ -8,10 +8,13 @@ import type { EventBusError } from "@core/src/shared/events/application/contract
 export type OrderCancelled = Readonly<{ orderId: OrderId; companyId: CompanyId }>;
 /** A message was read and its outcomes call for a notice to the seller who registered it. */
 export type ChatMessageProcessed = Readonly<{ companyId: CompanyId; messageId: ChatMessageId }>;
+/** A buyer reported a payment: it is matched against the read payments of the seller's phone. */
+export type PaymentReported = Readonly<{ companyId: CompanyId; orderId: OrderId; paymentId: PaymentId }>;
 declare module "@core/src/shared/events/application/app-events" {
-  interface AppEvents { order_cancelled: OrderCancelled; chat_message_processed: ChatMessageProcessed }
+  interface AppEvents { order_cancelled: OrderCancelled; chat_message_processed: ChatMessageProcessed; payment_reported: PaymentReported }
 }
 export type PublishOrderCancelled = (payload: OrderCancelled) => Promise<Result<void, EventBusError>>;
+export type PublishPaymentReported = (payload: PaymentReported) => Promise<Result<void, EventBusError>>;
 export type PublishChatMessageProcessed = (payload: ChatMessageProcessed) => Promise<Result<void, EventBusError>>;
 
 /** In-transaction events (see docs/event-bus.md): the handler runs inside the producer's transaction and its outcome comes back to the producer. */

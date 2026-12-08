@@ -3,11 +3,15 @@ import { listOrderAggregatesResponseSchema, listOrderAggregatesSchema, listOrder
   type ListOrderAggregatesRequest, type UpdateOrderShippingRequest, type ListOrdersRequest, type OrderAggregateResponse, type OrderApiError, type OrderApiIssue } from "@shared/contracts/orders";
 import { err, ok } from "@shared/functional";
 import type { Money } from "@shared/money";
+import type { WalletProvider } from "@shared/wallet-providers";
 import { limaMidnightUtc, nextCalendarDay } from "@shared/orders-date";
 import type { Result } from "@shared/result";
 import { addDraftItem, catalogVariantPricing, newDraftItem, emptyOrderDraft, prepareOrder, ratedDeliveryAssignmentSchema, type CartError, type OrderDraft, type OrderSubmission, type RatedDeliveryAssignment } from "@mobile/features/orders/domain/order-draft";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 import type { PendingOrderSyncSummary } from "@mobile/features/orders/application/pending-order-sync";
+
+/** A read payment that could be a pending report's, as the seller sees it. */
+export type WalletCandidate = Readonly<{ id: string; provider: WalletProvider; amount: Money; senderName: string; code: string | null; occurredAt: string }>;
 
 export type PendingOrderConfirmation = Readonly<{
   companyId: OrderAggregateResponse["companyId"];
@@ -25,7 +29,7 @@ export type PendingOrderStoreError = Readonly<{
   message: string;
 }>;
 export type OrderRequestError = Readonly<{
-  code: TransportError["code"] | OrderApiError["code"] | "ORDER_CHANGED";
+  code: TransportError["code"] | OrderApiError["code"] | "ORDER_CHANGED" | "WALLET_PAYMENT_UNAVAILABLE";
   message: string;
   /** The variant core could not sell, when it said which. */
   variantId?: string;
@@ -49,6 +53,11 @@ export type RejectPaymentOutcome =
   | Readonly<{ kind: "rejected"; order: OrderAggregateResponse }>
   | Readonly<{ kind: "already_reviewed" | "order_cancelled" | "unknown" }>
   | Readonly<{ kind: "failed"; error: OrderRequestError }>;
+/** How Es este pago ended: confirmed, or why not. «unknown» is a lost answer (the order is read before anything is repeated); «not_sent» is a refusal that changed nothing. */
+export type WalletPickOutcome =
+  | Readonly<{ kind: "confirmed"; order: OrderAggregateResponse }>
+  | Readonly<{ kind: "exceeds_balance"; balanceDue: Money | null }>
+  | Readonly<{ kind: "unavailable" | "already_reviewed" | "unknown" | "not_sent" | "failed" }>;
 const unknownResult = new Set<string>(["NETWORK_ERROR", "SERVER_ERROR", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR", "INVALID_RESPONSE"] satisfies OrderRequestError["code"][]);
 /** How a failed payment confirmation reads to the seller: reviewed by somebody else, a lost answer to reload, or a plain failure. */
 export type PaymentFailure = "already_reviewed" | "unknown" | "failed" | Readonly<{ kind: "exceeds_balance"; balanceDue: Money | null }>;
@@ -97,6 +106,8 @@ type Api = Readonly<{
   list: (input: ListOrdersRequest) => Promise<Result<z.infer<typeof listOrdersResponseSchema>, OrderRequestError>>;
   get: (id: string) => Promise<Result<OrderAggregateResponse, OrderRequestError>>;
   rejectPayment: (orderId: string, paymentId: string, reason: string | null) => Promise<Result<OrderAggregateResponse, OrderRequestError>>;
+  listWalletCandidates: (orderId: string, paymentId: string) => Promise<Result<readonly WalletCandidate[], OrderRequestError>>;
+  confirmWithWalletPayment: (orderId: string, paymentId: string, walletPaymentId: string) => Promise<Result<Readonly<{ order: OrderAggregateResponse }>, OrderRequestError>>;
   updateShipping: (orderId: string, input: UpdateOrderShippingRequest) => Promise<Result<OrderAggregateResponse, OrderRequestError>>;
   create: (input: OrderSubmission) => Promise<Result<OrderAggregateResponse, OrderRequestError>>;
   findCatalog: (variantIds: readonly string[]) => Promise<Result<z.infer<typeof orderCatalogSchema>, OrderRequestError>>;
@@ -222,8 +233,19 @@ export function createOrderOperations(api: Api, pendingStore: PendingStore) {
     if (code === "ORDER_CANCELLED") return { kind: "order_cancelled" };
     return unknownResult.has(code) ? { kind: "unknown" } : { kind: "failed", error: result.error };
   };
+  const confirmWithWalletPayment = async (orderId: string, paymentId: string, walletPaymentId: string): Promise<WalletPickOutcome> => {
+    const result = await api.confirmWithWalletPayment(orderId, paymentId, walletPaymentId);
+    if (result.success) return { kind: "confirmed", order: result.data.order };
+    const { code } = result.error;
+    if (code === "WALLET_PAYMENT_UNAVAILABLE") return { kind: "unavailable" };
+    if (code === "SERVICE_UNAVAILABLE" || code === "RATE_LIMITED" || code === "INVALID_INPUT" || code === "UNAUTHENTICATED") return { kind: "not_sent" };
+    const failure = confirmPaymentFailure(result.error);
+    return typeof failure === "object" ? failure : failure === "already_reviewed" || failure === "unknown" ? { kind: failure } : { kind: "failed" };
+  };
   return {
     rejectPayment,
+    confirmWithWalletPayment,
+    listWalletCandidates: api.listWalletCandidates,
     setDelivery: api.setDelivery,
     loadMixedOrders: async (criteria: OrderListCriteria) => {
       const input = mixedListRequest(criteria);

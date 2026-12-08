@@ -38,7 +38,7 @@ export async function registerPayment(input: RegisterPaymentInput, context: Orde
     const existing = found.data.payments.find((item) => item.id === input.paymentId) ?? null;
     const confirmed = confirmPayment({ id: input.paymentId, orderId: input.orderId, source: input.source ?? "manual", amount: input.amount,
       method: input.method, walletProvider: input.walletProvider, deductStockIfPartial: input.deductStockIfPartial,
-      confirmedBy: context.userId, confirmedAt: deps.clock() }, existing);
+      confirmedBy: { kind: "seller", userId: context.userId }, confirmedAt: deps.clock() }, existing);
     if (!confirmed.success) return confirmed;
     const payment = confirmed.data;
     const next = orderStateMachine.registerPayment(found.data, payment);
