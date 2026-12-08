@@ -8,7 +8,6 @@ import { buildPendingOrder, orderStateMachine, type OrderAggregate, type Payment
 import { reportPayment, type ImageId, type WalletPaymentId } from "@core/src/features/orders/domain/payment";
 import { reportForMatch, type NamedReport, type NamedReportForMatch, type NamedWalletPayment } from "@core/src/features/orders/domain/wallet-match";
 import type { NameMatchRules } from "@core/src/features/orders/domain/name-match";
-import { peruNameMatchRules } from "@core/src/features/orders/infrastructure/countries/peru/name-match-rules";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
 import type { ConfirmWalletPaymentDependencies, ConsumedWalletPayment } from "@core/src/features/orders/application/confirm-wallet-payment";
@@ -22,7 +21,8 @@ export const walletId = (n: number) => id(300 + n) as WalletPaymentId;
 export const orderIdOf = (n: number) => id(100 + n) as OrderId;
 export const paymentIdOf = (n: number) => id(200 + n) as PaymentId;
 const variantId = id(5) as VariantId;
-export const rules: NameMatchRules = peruNameMatchRules;
+/** Test data of its own: the application layer never imports a country module. */
+export const rules: NameMatchRules = { particles: new Set(["de", "del", "la", "las", "los", "y", "e"]) };
 export const defaultBuyer = "Lucía Quispe";
 export const defaultSender = "Lucía Quispe Mamani";
 
