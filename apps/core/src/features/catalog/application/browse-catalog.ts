@@ -59,14 +59,12 @@ export async function browseCatalog(input: BrowseCatalogInput, access: CatalogAc
     categories: counted.data.categories, total: counted.data.total, active: counted.data.requested });
 }
 
-/** `empty` is every reason the store home has nothing to show (no offered product, a failed read); the caller answers it with a redirect to the listing. */
-export type StoreHomeResult =
-  | Readonly<{ kind: "home"; storeName: string; newest: readonly CatalogCard[]; sections: readonly HomeSection[]; more: readonly CatalogCard[] }>
-  | Readonly<{ kind: "empty" }>;
+/** A store that offers nothing has empty `newest`, `sections` and `more`; the layout shows its empty message. */
+export type StoreHomeResult = Readonly<{ storeName: string; newest: readonly CatalogCard[]; sections: readonly HomeSection[]; more: readonly CatalogCard[] }>;
 
 /**
  * The store home: «Nuevo ingreso» (the 4 newest cards), one section per qualifying category and, when no category qualifies, «Más productos» with
- * the next 8. The newest cards and the sections are read in parallel; a failed read (already logged by the products repository) is `empty`.
+ * the next 8. The newest cards and the sections are read in parallel; a failed read (already logged by the products repository) is its error.
  */
 export async function browseStoreHome(access: CatalogAccess, deps: BrowseCatalogDependencies): Promise<Result<StoreHomeResult, BrowseCatalogError>> {
   const store = await publishedStore(access.companyId, deps);
@@ -79,10 +77,11 @@ export async function browseStoreHome(access: CatalogAccess, deps: BrowseCatalog
     deps.listCatalogProducts({ currency: store.data.currency, search: null, categoryId: null, offset: 0, limit: homeSectionLimits.newest + homeSectionLimits.more }),
     plan.length ? deps.listNewestPerCategory({ currency: store.data.currency, categoryIds: plan.map(({ id }) => id), perCategory: homeSectionLimits.perCategory }) : noSections,
   ]);
-  if (!latest.success || !perCategory.success || latest.data.items.length === 0) return ok({ kind: "empty" });
+  if (!latest.success) return latest;
+  if (!perCategory.success) return perCategory;
   const sections = completeHomeSections(plan, perCategory.data);
   const { items } = latest.data;
-  return ok({ kind: "home", storeName: store.data.name, newest: items.slice(0, homeSectionLimits.newest), sections,
+  return ok({ storeName: store.data.name, newest: items.slice(0, homeSectionLimits.newest), sections,
     more: sections.length ? [] : items.slice(homeSectionLimits.newest) });
 }
 

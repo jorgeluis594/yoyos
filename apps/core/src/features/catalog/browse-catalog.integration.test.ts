@@ -498,11 +498,11 @@ test("the store home returns the newest cards and the sections, and the listing 
   const [faldas, vestidos] = [await addCategory(companyId, "Faldas"), await addCategory(companyId, "Vestidos")];
   for (const category of [faldas, vestidos]) for (let index = 0; index < 4; index++) await assign(companyId, await addProduct(companyId, `Producto ${index}`, [{ price: 10, stock: 1 }]), [category]);
   const home = await catalogBrowse.storeHome(await storefront(companyId));
-  expect(home).toMatchObject({ success: true, data: { kind: "home", newest: expect.any(Array) } });
-  expect(home.success && home.data.kind === "home" && home.data.newest).toHaveLength(4);
-  expect(home.success && home.data.kind === "home" && home.data.sections.map(({ category }) => category.name)).toEqual(["Faldas", "Vestidos"]);
+  expect(home).toMatchObject({ success: true, data: { newest: expect.any(Array) } });
+  expect(home.success && home.data.newest).toHaveLength(4);
+  expect(home.success && home.data.sections.map(({ category }) => category.name)).toEqual(["Faldas", "Vestidos"]);
   const listing = await catalogBrowse.browse({ search: null, page: 1, categoryId: null }, await storefront(companyId));
   expect(listing.success && listing.data).not.toHaveProperty("sections");
   const empty = await catalogBrowse.storeHome(await storefront(await createCompany(true)));
-  expect(empty).toEqual({ success: true, data: { kind: "empty" } });
+  expect(empty).toMatchObject({ success: true, data: { newest: [], sections: [], more: [] } });
 });

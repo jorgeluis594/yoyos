@@ -21,11 +21,11 @@ export const meta = ({ data: page }: MetaArgs<typeof loader>) => !page ? [{ name
 ];
 
 const listing = "/productos";
+const noContent = { announcement: null, hero: null, chatPhone: null } as const;
 
 /**
- * The store home at `/`. Only a layout with a store home, loaded content with the sections switch on and at least one offered product show it; every
- * other answer is a redirect to the listing, decided in this order so that no read is wasted: the legacy `/?q=…` addresses before any read, the layout from
- * the appearance, the switch from the content, the sections from the browse.
+ * The store home at `/`. A layout with a store home always shows it: without loaded content it has no announcement, banner image or chat, and a store
+ * that offers nothing shows its empty message. Only a legacy `/?q=…` address (before any read) and a layout without a store home redirect to the listing.
  */
 export async function loader({ context, request }: LoaderFunctionArgs) {
   bindRequestOperation({ operation: "show_store_home" });
@@ -43,30 +43,18 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     bindRequestOperation({ homeView: "no_home", storefrontContent: "unused" });
     throw redirect(listing, { headers: catalogHeaders });
   }
-  const read = await storefrontContent.read(storefront.companyId);
-  if (read.kind !== "loaded") {
-    bindRequestOperation({ homeView: "no_content", storefrontContent: read.kind });
-    throw redirect(listing, { headers: catalogHeaders });
-  }
-  bindRequestOperation({ storefrontContent: "loaded" });
-  if (!read.content.homeSections) {
-    bindRequestOperation({ homeView: "sections_off" });
-    throw redirect(listing, { headers: catalogHeaders });
-  }
-  const result = await catalogBrowse.storeHome(storefront);
+  const [read, result] = await Promise.all([storefrontContent.read(storefront.companyId), catalogBrowse.storeHome(storefront)]);
+  bindRequestOperation({ storefrontContent: read.kind });
   if (!result.success) {
     const missing = result.error.code === "CATALOG_UNAVAILABLE";
     bindRequestOperation({ outcome: missing ? "unavailable" : "technical_failure" });
     throw data(null, { status: missing ? 404 : 503, headers: catalogHeaders });
   }
-  if (result.data.kind === "empty") {
-    bindRequestOperation({ homeView: "empty" });
-    throw redirect(listing, { headers: catalogHeaders });
-  }
-  bindRequestOperation({ homeView: "sections" });
   const { newest, sections, more } = result.data;
+  bindRequestOperation({ homeView: newest.length ? "sections" : "empty" });
+  const content = read.kind === "loaded" ? read.content : noContent;
   // The company id keys the buyer's cart, so a subdomain another company takes later reads another cart.
-  return data({ storeName: result.data.storeName, appearance, companyId: storefront.companyId, content: contentData(read.content, storeUrl(storefront.subdomain).href),
+  return data({ storeName: result.data.storeName, appearance, companyId: storefront.companyId, content: contentData(content, storeUrl(storefront.subdomain).href),
     sections: { newest, sections, more } }, { headers: catalogHeaders });
 }
 

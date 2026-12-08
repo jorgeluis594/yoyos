@@ -13,7 +13,8 @@ const promoAfter = 2;
 /**
  * The rosa store home at `/`, an online shop more than a catalog: bar, the brand band with the search and the cart, the banner,
  * category tiles, «Nuevo ingreso», one carousel per category (or «Más productos» when no category has a section) with the promo,
- * **Ver todos los productos**, the trust strip, the footer and, on a phone, the tab bar. The listing at `/productos` owns filters and pages.
+ * **Ver todos los productos**, the trust strip, the footer and, on a phone, the tab bar; a store that offers nothing shows the banner and its empty
+ * message instead of the sections. The listing at `/productos` owns filters and pages.
  */
 export function RosaStoreHome({ data, companyId, search }: StoreHomeLayoutProps) {
   const text = useCatalogText();
@@ -22,7 +23,9 @@ export function RosaStoreHome({ data, companyId, search }: StoreHomeLayoutProps)
   return <CatalogShell appearance={store.appearance} storeName={store.name} chrome={{ announcement: content.announcement, chat: null }}
     header={header} footer={<RosaPageEnd store={store} companyId={companyId} chat={content.chat} />}>
     <RosaHero hero={content.hero} items={[...sections.newest, ...sections.more]} />
-    <div className="flex flex-col gap-8 pt-3">
+    {sections.newest.length === 0
+      ? <p data-store-part="catalog-empty" className="py-12 text-center text-muted-foreground">{text("catalogHome.emptyStore")}</p>
+      : <div className="flex flex-col gap-8 pt-3">
       <RosaCategoryTiles sections={sections.sections} />
       <RosaNewestSection title={text("catalogStorefront.newest")} items={sections.newest} />
       {sections.sections.map(({ category, items }, index) => <Fragment key={category.id}>
@@ -33,6 +36,6 @@ export function RosaStoreHome({ data, companyId, search }: StoreHomeLayoutProps)
       {sections.sections.length < promoAfter && <RosaPromoBanner />}
       <RosaSeeAll />
       <RosaTrustStrip />
-    </div>
+    </div>}
   </CatalogShell>;
 }

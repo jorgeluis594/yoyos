@@ -151,6 +151,15 @@ describe("store home", () => {
     expect(part("rosa-made-with")!.querySelector("a")!.getAttribute("href")).toBe("https://yoyos.lat");
   });
 
+  test("a store that offers nothing shows the banner and its empty message instead of the sections", async () => {
+    const data = fixtureStoreHome({ content: { ...fixtureContent, hero: null } });
+    await renderStoreHome({ ...data, sections: { newest: [], sections: [], more: [] } });
+    expect(part("rosa-hero")).not.toBeNull();
+    expect(part("catalog-empty")!.textContent).toBe("Esta tienda todavía no tiene productos publicados");
+    expect(part("home-section")).toBeNull();
+    expect(part("rosa-footer")).not.toBeNull();
+  });
+
   test("without category sections shows the banner, Nuevo ingreso and Más productos, and no category tiles", async () => {
     const data = fixtureStoreHome({ content: { ...fixtureContent, hero: null } });
     await renderStoreHome({ ...data, sections: { newest: data.sections.newest, sections: [], more: data.sections.sections[0]!.items } });
