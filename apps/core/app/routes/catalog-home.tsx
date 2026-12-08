@@ -23,7 +23,7 @@ export const meta = ({ data: page }: MetaArgs<typeof loader>) => !page ? [{ name
 const listing = "/productos";
 
 /**
- * The store home at `/`. Only a layout with a store home, loaded content with the sections switch on and at least 2 complete sections show it; every
+ * The store home at `/`. Only a layout with a store home, loaded content with the sections switch on and at least one offered product show it; every
  * other answer is a redirect to the listing, decided in this order so that no read is wasted: the legacy `/?q=…` addresses before any read, the layout from
  * the appearance, the switch from the content, the sections from the browse.
  */
@@ -59,15 +59,15 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     bindRequestOperation({ outcome: missing ? "unavailable" : "technical_failure" });
     throw data(null, { status: missing ? 404 : 503, headers: catalogHeaders });
   }
-  if (result.data.kind === "no_sections") {
-    bindRequestOperation({ homeView: "no_sections" });
+  if (result.data.kind === "empty") {
+    bindRequestOperation({ homeView: "empty" });
     throw redirect(listing, { headers: catalogHeaders });
   }
   bindRequestOperation({ homeView: "sections" });
-  const { newest, sections } = result.data;
+  const { newest, sections, more } = result.data;
   // The company id keys the buyer's cart, so a subdomain another company takes later reads another cart.
   return data({ storeName: result.data.storeName, appearance, companyId: storefront.companyId, content: contentData(read.content, storeUrl(storefront.subdomain).href),
-    sections: { newest, sections } }, { headers: catalogHeaders });
+    sections: { newest, sections, more } }, { headers: catalogHeaders });
 }
 
 export default function CatalogHome() {

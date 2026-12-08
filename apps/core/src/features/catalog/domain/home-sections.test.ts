@@ -16,8 +16,9 @@ test("plans Vestidos, Blusas and Faldas and leaves out Accesorios with 2 offered
   expect(planHomeSections([accesorios, faldas, vestidos, blusas])).toEqual([vestidos, blusas, faldas]);
 });
 
-test("plans no sections when only one category has 4 or more offered products", () => {
-  expect(planHomeSections([vestidos, category("Blusas", 3), accesorios])).toBeNull();
+test("plans one section when only one category has 4 or more offered products, and none when no category does", () => {
+  expect(planHomeSections([vestidos, category("Blusas", 3), accesorios])).toEqual([vestidos]);
+  expect(planHomeSections([category("Blusas", 3), accesorios])).toEqual([]);
 });
 
 test("orders sections by offered count and breaks ties A–Z ignoring accents", () => {
@@ -30,10 +31,15 @@ test("plans at most 8 categories", () => {
   expect(planHomeSections(many)).toHaveLength(8);
 });
 
-test("drops a section that came back with fewer than 4 cards and falls back below 2 sections", () => {
+test("drops a section that came back with fewer than 4 cards", () => {
   const plan = [vestidos, blusas, faldas];
   const full = completeHomeSections(plan, new Map([[vestidos.id, cards(vestidos, 4)], [blusas.id, cards(blusas, 4)], [faldas.id, cards(faldas, 3)]]));
   expect(full?.map((section) => section.category.name)).toEqual(["Vestidos", "Blusas"]);
   expect(full?.[0]?.items).toHaveLength(4);
-  expect(completeHomeSections(plan, new Map([[vestidos.id, cards(vestidos, 4)], [blusas.id, cards(blusas, 2)]]))).toBeNull();
+  expect(completeHomeSections(plan, new Map([[vestidos.id, cards(vestidos, 4)], [blusas.id, cards(blusas, 2)]])).map((section) => section.category.name)).toEqual(["Vestidos"]);
+});
+
+test("keeps up to 8 cards per section for the carousel", () => {
+  const sections = completeHomeSections([vestidos, blusas], new Map([[vestidos.id, cards(vestidos, 10)], [blusas.id, cards(blusas, 6)]]));
+  expect(sections?.map((section) => section.items.length)).toEqual([8, 6]);
 });

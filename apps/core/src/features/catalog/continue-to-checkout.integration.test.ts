@@ -21,7 +21,8 @@ import { parseBuyer } from "@core/src/features/orders/domain/checkout";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import type { CartQuantity } from "@core/src/features/orders/domain/catalog-order";
 import type { CompanyId, OrderId, UserId } from "@core/src/features/orders/domain/order";
-import type { VariantId } from "@core/src/features/products/domain/product";
+import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
+import { catalogProductRepository } from "@core/src/features/products/infrastructure/catalog-products-repository";
 import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
 import { findOrderAggregate } from "@core/src/features/orders/infrastructure/order-repository";
 
@@ -93,7 +94,7 @@ async function store(published = true, volumePrices?: readonly Readonly<{ minQua
     await deleteSeededProducts();
     await prisma.company.delete({ where: { id: companyId } });
   }));
-  return { companyId, black, beige };
+  return { companyId, productId, black, beige };
 }
 const nextNumber = async (companyId: CompanyId) =>
   (await withTenantIsolation(companyId, async () => await prisma.company.findUniqueOrThrow({ where: { id: companyId } }))).nextOrderNumber;
@@ -266,13 +267,16 @@ test("a buyer whose store appearance cannot be read browses in Clásico without 
   expect(checkout).toMatchObject({ data: { checkout: { number: created.data.number, companyName: "Moda Lucía", items: [{ productName: "Polo básico", quantity: 1 }] }, appearance: null } });
 });
 
-test("the cart refresh carries tiers and no catalog page response does", async () => {
-  const { companyId, black } = await store(true, [{ minQuantity: 10, unitPrice: 40 }, { minQuantity: 50, unitPrice: 35.5 }]);
+test("the cart refresh and the product page carry tiers, the catalog list does not", async () => {
+  const { companyId, productId, black, beige } = await store(true, [{ minQuantity: 10, unitPrice: 40 }, { minQuantity: 50, unitPrice: 35.5 }]);
   const refreshed = await catalogCart.refresh(await storefrontOf(companyId), [black]);
   expect(refreshed).toMatchObject({ success: true, data: [{ variantId: black, price: { amount: 45, currency: "PEN" },
     volumePrices: [{ minQuantity: 10, unitPrice: { amount: 40, currency: "PEN" } }, { minQuantity: 50, unitPrice: { amount: 35.5, currency: "PEN" } }] }] });
   const catalog = await catalogLoader({ params: {}, context: await cartContext(companyId), request: new Request(`http://${subdomainOf(companyId)}.localhost/`) } as unknown as LoaderFunctionArgs);
   expect(JSON.stringify(catalog)).not.toMatch(/volumePrices|tramo|por volumen|35\.5|"40/);
+  const product = await withTenantIsolation(companyId, async () => await catalogProductRepository.find(productId as ProductId, "PEN"));
+  expect(product.success && Object.fromEntries(product.data!.variants.map(({ id, volumePrices }) => [id, volumePrices]))).toEqual({
+    [black]: [{ minQuantity: 10, unitPrice: 40 }, { minQuantity: 50, unitPrice: 35.5 }], [beige]: [] });
 });
 
 test("Continuar with a deactivated variant marks the line unavailable and creates no order", async () => {

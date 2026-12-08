@@ -94,12 +94,12 @@ test("redirects / temporarily to /productos when the store has no content, the c
   expect(storeHome).not.toHaveBeenCalled();
 });
 
-test("redirects / temporarily to /productos when the store home browse answers no_sections", async () => {
-  storeHome.mockResolvedValue(ok({ kind: "no_sections" }) as never);
+test("redirects / temporarily to /productos when the store home browse answers empty", async () => {
+  storeHome.mockResolvedValue(ok({ kind: "empty" }) as never);
   const response = await redirected();
   expect(response).toMatchObject({ status: 302 });
   expect(response!.headers.get("Location")).toBe("/productos");
-  bound({ homeView: "no_sections", storefrontContent: "loaded" });
+  bound({ homeView: "empty", storefrontContent: "loaded" });
 });
 
 test("answers Catálogo no disponible for an unpublished store and the load error when the browse fails", async () => {

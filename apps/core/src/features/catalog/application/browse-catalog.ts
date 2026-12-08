@@ -59,14 +59,14 @@ export async function browseCatalog(input: BrowseCatalogInput, access: CatalogAc
     categories: counted.data.categories, total: counted.data.total, active: counted.data.requested });
 }
 
-/** `no_sections` is every reason the store home cannot show its sections; the caller answers it with a redirect to the listing. */
+/** `empty` is every reason the store home has nothing to show (no offered product, a failed read); the caller answers it with a redirect to the listing. */
 export type StoreHomeResult =
-  | Readonly<{ kind: "home"; storeName: string; newest: readonly CatalogCard[]; sections: readonly HomeSection[] }>
-  | Readonly<{ kind: "no_sections" }>;
+  | Readonly<{ kind: "home"; storeName: string; newest: readonly CatalogCard[]; sections: readonly HomeSection[]; more: readonly CatalogCard[] }>
+  | Readonly<{ kind: "empty" }>;
 
 /**
- * The store home: «Nuevo ingreso» (the 8 newest cards) and one section per qualifying category. Without a plan no card is read; a failed
- * «Nuevo ingreso» or sections read (already logged by the products repository) is `no_sections` too, because the home is the sections.
+ * The store home: «Nuevo ingreso» (the 4 newest cards), one section per qualifying category and, when no category qualifies, «Más productos» with
+ * the next 8. The newest cards and the sections are read in parallel; a failed read (already logged by the products repository) is `empty`.
  */
 export async function browseStoreHome(access: CatalogAccess, deps: BrowseCatalogDependencies): Promise<Result<StoreHomeResult, BrowseCatalogError>> {
   const store = await publishedStore(access.companyId, deps);
@@ -74,14 +74,16 @@ export async function browseStoreHome(access: CatalogAccess, deps: BrowseCatalog
   const counted = await deps.listCatalogCategories({ currency: store.data.currency, requestedId: null });
   if (!counted.success) return counted;
   const plan = planHomeSections(counted.data.categories);
-  if (plan === null) return ok({ kind: "no_sections" });
-  const [newest, perCategory] = await Promise.all([
-    deps.listCatalogProducts({ currency: store.data.currency, search: null, categoryId: null, offset: 0, limit: homeSectionLimits.newest }),
-    deps.listNewestPerCategory({ currency: store.data.currency, categoryIds: plan.map(({ id }) => id), perCategory: homeSectionLimits.perCategory }),
+  const noSections = ok(new Map<CategoryId, readonly CatalogCard[]>());
+  const [latest, perCategory] = await Promise.all([
+    deps.listCatalogProducts({ currency: store.data.currency, search: null, categoryId: null, offset: 0, limit: homeSectionLimits.newest + homeSectionLimits.more }),
+    plan.length ? deps.listNewestPerCategory({ currency: store.data.currency, categoryIds: plan.map(({ id }) => id), perCategory: homeSectionLimits.perCategory }) : noSections,
   ]);
-  if (!newest.success || !perCategory.success) return ok({ kind: "no_sections" });
+  if (!latest.success || !perCategory.success || latest.data.items.length === 0) return ok({ kind: "empty" });
   const sections = completeHomeSections(plan, perCategory.data);
-  return sections === null ? ok({ kind: "no_sections" }) : ok({ kind: "home", storeName: store.data.name, newest: newest.data.items, sections });
+  const { items } = latest.data;
+  return ok({ kind: "home", storeName: store.data.name, newest: items.slice(0, homeSectionLimits.newest), sections,
+    more: sections.length ? [] : items.slice(homeSectionLimits.newest) });
 }
 
 /** The product page keeps the store it already read when the product is gone, so it can still be shown in the store's theme. */

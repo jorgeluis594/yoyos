@@ -5,7 +5,8 @@ import type { ProductId, VariantId } from "@core/src/features/products/domain/pr
 
 const product = (variants: StoredCatalogProduct["variants"], options: StoredCatalogProduct["options"] = []): StoredCatalogProduct =>
   ({ id: "p1" as ProductId, name: "Polo básico", description: null, photoIds: [], currency: "PEN", options, variants, categories: [] });
-const variant = (id: string, attributes: Record<string, string>, salePrice: number, stock: number) => ({ id: id as VariantId, attributes, salePrice, stock });
+const variant = (id: string, attributes: Record<string, string>, salePrice: number, stock: number, volumePrices: StoredCatalogProduct["variants"][number]["volumePrices"] = []) =>
+  ({ id: id as VariantId, attributes, salePrice, stock, volumePrices });
 
 test("shows «Desde» price when variants of a product have different prices", () => {
   const polo = toCatalogProduct(product([variant("m", { Talla: "M", Color: "Negro" }, 45, 3), variant("l", { Talla: "L", Color: "Negro" }, 49, 0)],
@@ -19,6 +20,12 @@ test("shows «Desde» price when variants of a product have different prices", (
   expect(single.price).toEqual({ kind: "single", amount: { amount: 30, currency: "PEN" } });
   expect(single.variants[0].maxQuantity).toBe(99);
   expect(toCatalogProduct(product([variant("x", {}, 10, 0)]), []).soldOut).toBe(true);
+});
+
+test("each variant carries its volume price tiers in the product currency, none when it has no tiers", () => {
+  const paleta = toCatalogProduct(product([variant("u", {}, 6, 50, [{ minQuantity: 6, unitPrice: 5.5 }, { minQuantity: 12, unitPrice: 5 }]), variant("c", {}, 120, 5)]), []);
+  expect(paleta.variants[0].volumePrices).toEqual([{ minQuantity: 6, unitPrice: { amount: 5.5, currency: "PEN" } }, { minQuantity: 12, unitPrice: { amount: 5, currency: "PEN" } }]);
+  expect(paleta.variants[1].volumePrices).toEqual([]);
 });
 
 test("catalog selectors follow saved order and hide values without active variants", () => {

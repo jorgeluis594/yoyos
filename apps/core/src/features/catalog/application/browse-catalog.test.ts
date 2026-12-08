@@ -90,7 +90,7 @@ function sectionDeps(categories: readonly (typeof vestidos)[]) {
     deps: { readStore: async () => ok(store), listCatalogProducts, listCatalogCategories: counts(categories), listNewestPerCategory } };
 }
 
-test("reads the 8 newest cards and the sections in parallel for the store home when at least 2 categories qualify", async () => {
+test("reads the newest cards and the sections in parallel for the store home when categories qualify", async () => {
   const started: string[] = [];
   let releaseNewest: (value: { items: CatalogCard[]; hasMore: boolean }) => void = () => {};
   const { deps, listNewestPerCategory } = sectionDeps([accesorios, faldas, vestidos, blusas]);
@@ -100,44 +100,46 @@ test("reads the 8 newest cards and the sections in parallel for the store home w
   await vi.waitFor(() => expect(started).toEqual(["newest", "sections"]));
   releaseNewest({ items: [card("Nuevo")], hasMore: false });
   const result = await pending;
-  expect(listNewestPerCategory).toHaveBeenCalledWith({ currency: "PEN", categoryIds: [vestidos.id, blusas.id, faldas.id], perCategory: 4 });
+  expect(listNewestPerCategory).toHaveBeenCalledWith({ currency: "PEN", categoryIds: [vestidos.id, blusas.id, faldas.id], perCategory: 8 });
   expect(result).toMatchObject({ success: true, data: { kind: "home", storeName: "Moda Lucía", newest: [expect.objectContaining({ name: "Nuevo" })] } });
   expect(result.success && result.data.kind === "home" && result.data.sections.map((section) => [section.category.name, section.items.length]))
     .toEqual([["Vestidos", 4], ["Blusas", 4], ["Faldas", 4]]);
 });
 
-test("asks the first page of every product, limited to 8, for «Nuevo ingreso»", async () => {
+test("asks the first page of every product, limited to 12, for «Nuevo ingreso» and «Más productos»", async () => {
   const { deps, listCatalogProducts } = sectionDeps([vestidos, blusas]);
   await browseStoreHome({ companyId }, deps);
-  expect(listCatalogProducts).toHaveBeenCalledWith({ currency: "PEN", search: null, categoryId: null, offset: 0, limit: 8 });
+  expect(listCatalogProducts).toHaveBeenCalledWith({ currency: "PEN", search: null, categoryId: null, offset: 0, limit: 12 });
 });
 
-test("reads no card and no section for the store home when fewer than 2 categories qualify", async () => {
-  const { deps, listCatalogProducts, listNewestPerCategory } = sectionDeps([vestidos, category("Blusas", 3), category("Faldas", 3)]);
-  expect(await browseStoreHome({ companyId }, deps)).toEqual({ success: true, data: { kind: "no_sections" } });
-  expect(listCatalogProducts).not.toHaveBeenCalled();
+test("without qualifying categories reads no section and shows the 4 newest cards plus the next 8 as «Más productos»", async () => {
+  const { deps, listNewestPerCategory } = sectionDeps([category("Blusas", 3), category("Faldas", 3)]);
+  const latest = Array.from({ length: 12 }, (_, index) => card(`P${index}`));
+  const result = await browseStoreHome({ companyId }, { ...deps, listCatalogProducts: async () => ok({ items: latest, hasMore: true }) });
   expect(listNewestPerCategory).not.toHaveBeenCalled();
+  expect(result).toEqual({ success: true, data: { kind: "home", storeName: "Moda Lucía", newest: latest.slice(0, 4), sections: [], more: latest.slice(4) } });
 });
 
-test("answers no_sections for the store home when the sections read fails or leaves fewer than 2 complete sections", async () => {
+test("with one complete section the store home shows it and no «Más productos»", async () => {
+  const { deps } = sectionDeps([vestidos, category("Blusas", 3)]);
+  const result = await browseStoreHome({ companyId }, { ...deps, listCatalogProducts: async () => ok({ items: Array.from({ length: 12 }, (_, index) => card(`P${index}`)), hasMore: true }) });
+  expect(result).toMatchObject({ success: true, data: { kind: "home", sections: [expect.objectContaining({ category: vestidos })], more: [] } });
+});
+
+test("answers empty for the store home when the sections read fails, and drops a section that came back short", async () => {
   const { deps } = sectionDeps([vestidos, blusas]);
   const failure = { code: "PERSISTENCE_UNAVAILABLE" as const, message: "down" };
-  expect(await browseStoreHome({ companyId }, { ...deps, listNewestPerCategory: async () => err(failure) })).toEqual({ success: true, data: { kind: "no_sections" } });
-  // A category that comes back with 3 cards is dropped; one complete section is not enough.
+  expect(await browseStoreHome({ companyId }, { ...deps, listNewestPerCategory: async () => err(failure) })).toEqual({ success: true, data: { kind: "empty" } });
   const short = async (criteria: { categoryIds: readonly CategoryId[] }) =>
     ok(new Map<CategoryId, readonly CatalogCard[]>(criteria.categoryIds.map((id, index) => [id, index === 0 ? four("A") : four("B").slice(0, 3)])));
-  expect(await browseStoreHome({ companyId }, { ...deps, listNewestPerCategory: short })).toEqual({ success: true, data: { kind: "no_sections" } });
-  // With a third complete section the incomplete one is only dropped.
-  const third = sectionDeps([vestidos, blusas, faldas]);
-  const dropOne = async (criteria: { categoryIds: readonly CategoryId[] }) =>
-    ok(new Map<CategoryId, readonly CatalogCard[]>(criteria.categoryIds.map((id, index) => [id, index === 1 ? four("B").slice(0, 3) : four(String(index))])));
-  expect(await browseStoreHome({ companyId }, { ...third.deps, listNewestPerCategory: dropOne })).toMatchObject({ data: { kind: "home", sections: [expect.anything(), expect.anything()] } });
+  expect(await browseStoreHome({ companyId }, { ...deps, listNewestPerCategory: short })).toMatchObject({ data: { kind: "home", sections: [expect.objectContaining({ category: vestidos })] } });
 });
 
-test("answers no_sections for the store home when the Nuevo ingreso read fails", async () => {
+test("answers empty for the store home when the Nuevo ingreso read fails or the store offers no product", async () => {
   const { deps } = sectionDeps([vestidos, blusas]);
   const result = await browseStoreHome({ companyId }, { ...deps, listCatalogProducts: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "down" }) });
-  expect(result).toEqual({ success: true, data: { kind: "no_sections" } });
+  expect(result).toEqual({ success: true, data: { kind: "empty" } });
+  expect(await browseStoreHome({ companyId }, { ...deps, listCatalogProducts: async () => ok({ items: [], hasMore: false }) })).toEqual({ success: true, data: { kind: "empty" } });
 });
 
 test("fails the store home only when the store or the counts cannot be read", async () => {

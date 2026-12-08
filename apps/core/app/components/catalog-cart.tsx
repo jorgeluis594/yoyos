@@ -1,5 +1,5 @@
 import { catalogAddress } from "@core/src/features/catalog/presentation/browse-schemas";
-import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactElement } from "react";
 import { Link, useLocation } from "react-router";
 import { Minus, Plus, ShoppingBag, ShoppingCart } from "lucide-react";
 import { Alert, AlertAction, AlertDescription } from "@core/app/components/ui/alert";
@@ -180,8 +180,11 @@ export function CatalogCartButtonFace({ units, className, ...props }: Readonly<{
   </Button>;
 }
 
-/** The cart icon of the header with the unit count; opens the cart in a side sheet. Render it inside `CatalogShell`: the sheet portals next to the button so it keeps the store theme. */
-export function CatalogCartButton({ companyId }: Readonly<{ companyId: string }>) {
+/**
+ * The cart icon of the header with the unit count; opens the cart in a side sheet. Render it inside `CatalogShell`: the sheet portals next to the button so it keeps the store theme.
+ * A layout may draw another opener with `trigger` (a tab bar's «Carrito»), given the cart's units.
+ */
+export function CatalogCartButton({ companyId, trigger }: Readonly<{ companyId: string; trigger?: (units: number) => ReactElement }>) {
   const [cart] = useCatalogCart(companyId);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const units = cart.lines.reduce((sum, line) => sum + line.quantity, 0);
@@ -189,7 +192,7 @@ export function CatalogCartButton({ companyId }: Readonly<{ companyId: string }>
   useConfirmedOrderCheck(companyId);
   return <Sheet>
     <div ref={setHost} data-store-part="cart-sheet" />
-    <SheetTrigger asChild><CatalogCartButtonFace units={units} /></SheetTrigger>
+    <SheetTrigger asChild>{trigger ? trigger(units) : <CatalogCartButtonFace units={units} />}</SheetTrigger>
     <SheetContent title="Carrito" description={unitsText} container={host}>
       <div className="flex-1 overflow-y-auto p-5">
         <CatalogCartPanel companyId={companyId} catalogPath={catalogAddress({ q: "", categoryId: null, page: 1 })} />
