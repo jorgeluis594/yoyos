@@ -81,6 +81,11 @@ describe("storeThemeCss", () => {
     expect(storeThemeCss("classic", scope)).not.toContain("background-image");
   });
 
+  test("emits the thumbnail alignment for rosa only", () => {
+    expect(storeThemeCss("rosa", scope)).toContain("--store-thumb-align:flex-start;");
+    for (const id of storefrontThemeIds.filter((theme) => theme !== "rosa")) expect(storeThemeCss(id, scope), id).not.toContain("--store-thumb-align");
+  });
+
   test("paints the rosa gradient over its background", () => {
     const css = storeThemeCss("rosa", scope);
     expect(css).toContain(`background-image:${storefrontThemes.rosa.backgroundImage?.css}`);

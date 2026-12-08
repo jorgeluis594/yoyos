@@ -35,6 +35,7 @@ function variables(theme: StoreThemeDefinition<StorefrontThemeId>): Declaration[
     ["--store-logo-shadow", logo.shadow], ["--store-logo-padding", logo.padding],
     ["--store-thumb-width", thumbnail.width], ["--store-thumb-ratio", thumbnail.ratio], ["--store-thumb-radius", thumbnail.radius],
     ["--store-thumb-border", thumbnail.border], ["--store-thumb-filter", thumbnail.filter],
+    ...(thumbnail.align ? [["--store-thumb-align", thumbnail.align] as const] : []),
     ["--store-focus-box", underlineField(theme) ? "0px" : "2px"], ["--store-focus-underline", underlineField(theme) ? "3px" : "0px"],
   ];
 }

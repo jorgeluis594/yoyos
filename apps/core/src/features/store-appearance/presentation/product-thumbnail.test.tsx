@@ -54,6 +54,6 @@ describe("ProductThumbnail", () => {
   test("takes its size and shape from the theme variables", () => {
     const container = mount("Taza blanca", null);
     const style = container.firstElementChild!.getAttribute("style")!;
-    for (const name of ["width", "radius", "border", "filter", "ratio"]) expect(style, name).toContain(`--store-thumb-${name}`);
+    for (const name of ["width", "align", "radius", "border", "filter", "ratio"]) expect(style, name).toContain(`--store-thumb-${name}`);
   });
 });
