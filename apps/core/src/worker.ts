@@ -4,11 +4,13 @@ import { bootstrapEventHandlers, eventHandlers } from "@core/src/composition/eve
 import { readMessageTraceSettings } from "@core/src/features/orders/infrastructure/message-trace-env";
 import { warnIfReceiptChecksUnconfigured } from "@core/src/features/invoicing/receipt-composition";
 import { invoicingEnabled } from "@core/src/features/invoicing/infrastructure/invoicing-env";
+import { warnIfSenderKeyMissing } from "@core/src/features/wallet-payments/infrastructure/sender-key";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { catalogOrderTtlDays, deleteExpiredMessageTracesJob, orderedHandlerIds, registerScheduledJobs, scheduledJobs } from "@core/src/composition/scheduled-jobs";
 
 const ttlDays = catalogOrderTtlDays();
 if (!ttlDays.success) throw new Error(ttlDays.error.message);
+warnIfSenderKeyMissing();
 const traceSettings = readMessageTraceSettings(process.env);
 const { provider } = createEventBusRuntime(true);
 await provider.start();

@@ -1,0 +1,24 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+dependencies {
+  compileOnly 'com.facebook.react:react-android'
+  implementation 'androidx.core:core-ktx:1.15.0'
+  testImplementation 'junit:junit:4.13.2'
+}
+
+group = 'expo.modules.notificationreader'
+version = '0.1.0'
+
+android {
+  namespace 'expo.modules.notificationreader'
+  compileSdkVersion 36
+  buildToolsVersion '36.0.0'
+  defaultConfig {
+    minSdkVersion 24
+    versionCode 1
+    versionName '0.1.0'
+  }
+}

@@ -10,6 +10,8 @@ const config: KnipConfig = {
   entry: [
     "scripts/*.ts",
     "tests/e2e/server.ts",
+    // The wallet E2E spec starts it as its own process.
+    "tests/e2e/matching-worker.ts",
     "src/**/type-contracts.ts",
     "src/shared/images/infrastructure/qr-fixtures/generate-fixtures.mjs",
     // The sales read types are first imported by the sales summary and product reads (MCP 3/4, T1 and T2); drop this entry then.

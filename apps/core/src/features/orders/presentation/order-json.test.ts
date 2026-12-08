@@ -1,7 +1,11 @@
 import { expect, test } from "vitest";
 import { createOrderSchema, listOrdersSchema } from "@shared/contracts/orders";
-import { toLegacyOrderJson } from "@core/src/features/orders/presentation/order-json";
-import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
+import { toLegacyOrderJson, toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
+import { buildPendingOrder, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
+import type { CompanyId, OrderId, OrderItemId, UserId } from "@core/src/features/orders/domain/order";
+import type { Payment } from "@core/src/features/orders/domain/payment";
+import type { VariantId } from "@core/src/features/products/domain/product";
+import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 
@@ -55,4 +59,42 @@ test("the legacy order JSON keeps each item's stored mentioned price", () => {
   const order = { number: 1001, id: id(1), companyId: id(9), sellerId: "seller", buyer: null, chatId: null, fromCatalog: false, completedAt: new Date("2026-10-23T00:00:00.000Z"),
     deliveryStatus: "delivered", total: money(40), items: [item(10, priced), item(20, null)] } as unknown as OrderAggregate;
   expect(toLegacyOrderJson(order).items.map((entry) => entry.mentionedPrice)).toEqual([priced, null]);
+});
+
+const pen = (amount: number) => ({ amount, currency: "PEN" as const });
+function orderWith(payments: readonly Payment[]): OrderAggregate {
+  const built = buildPendingOrder({ number: 1001 as OrderNumber, id: id(2) as OrderId, companyId: id(1) as CompanyId, sellerId: "seller" as UserId,
+    customer: { kind: "general_public" }, createdAt: new Date("2026-10-01"), items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId,
+      productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: pen(25) }] });
+  if (!built.success) throw new Error("Invalid fixture");
+  return { ...built.data, payments };
+}
+const reportedAt = new Date("2026-10-05T10:00:00Z");
+const report = { receiptImageId: id(7), reportedAt } as never;
+const reported = { id: id(10), orderId: id(2), status: "reported", currency: "PEN", amount: null, method: null, data: report } as unknown as Payment;
+
+test("exposes the notice on a reported payment", () => {
+  const occurredAt = new Date("2026-10-05T10:30:00Z");
+  const noticed = { ...reported, data: { ...(report as object), amountMismatch: { provider: "yape", amount: pen(20), code: null, occurredAt } } } as unknown as Payment;
+  const json = toOrderAggregateJson(orderWith([noticed]), null);
+  expect(json.payments[0]).toMatchObject({ status: "reported", data: { receiptImageId: id(7), reportedAt: reportedAt.toISOString(),
+    amountMismatch: { provider: "yape", amount: pen(20), code: null, occurredAt: occurredAt.toISOString() } } });
+  expect(toOrderAggregateJson(orderWith([reported]), null).payments[0]).toMatchObject({ data: { amountMismatch: null } });
+});
+
+test("builds confirmed, voided and rejected payment data from named fields only", () => {
+  const confirmation = { confirmedAt: reportedAt, confirmedBy: { kind: "system" }, evidence: { kind: "buyer_report", report },
+    walletPayment: { id: id(11), code: "482", occurredAt: reportedAt } };
+  const confirmed = { id: id(12), orderId: id(2), status: "confirmed", amount: pen(25), method: "digital_wallet", walletProvider: "yape", deductStockIfPartial: true, data: confirmation };
+  const voided = { ...confirmed, id: id(13), status: "voided", data: { ...confirmation, voidedAt: reportedAt, voidedBy: "seller" } };
+  const rejected = { id: id(14), orderId: id(2), status: "rejected", currency: "PEN", amount: null, method: null,
+    data: { report, rejectedAt: reportedAt, rejectedBy: "seller", reason: null } };
+  const json = toOrderAggregateJson(orderWith([confirmed, voided, rejected] as unknown as Payment[]), null);
+  const [jsonConfirmed, jsonVoided, jsonRejected] = json.payments;
+  expect(Object.keys(jsonConfirmed).sort()).toEqual(["amount", "data", "id", "method", "orderId", "status", "walletProvider"]);
+  expect(Object.keys(jsonConfirmed.data).sort()).toEqual(["confirmedAt", "confirmedBy", "evidence", "walletPayment"]);
+  expect(Object.keys(jsonVoided.data).sort()).toEqual(["confirmedAt", "confirmedBy", "evidence", "voidedAt", "voidedBy", "walletPayment"]);
+  expect(Object.keys(jsonRejected.data).sort()).toEqual(["reason", "rejectedAt", "rejectedBy", "report"]);
+  expect(JSON.stringify(json.payments)).not.toContain("amountMismatch");
+  expect(JSON.stringify(json.payments)).not.toContain("deductStockIfPartial");
 });

@@ -95,15 +95,19 @@ export const storeDeliverySnapshotSchema = z.strictObject({ method: z.literal("s
 export const deliverySnapshotSchema = z.discriminatedUnion("method",
   [homeDeliverySnapshotSchema, agencyDeliverySnapshotSchema, storeDeliverySnapshotSchema]);
 const reportDataSchema = z.strictObject({ receiptImageId: z.uuid(), reportedAt: z.iso.datetime() });
+const amountMismatchSchema = z.strictObject({ provider: walletProviderSchema, amount: moneySchema,
+  code: z.string().regex(/^[A-Za-z0-9]{1,12}$/).nullable(), occurredAt: z.iso.datetime() });
+const walletPaymentReferenceSchema = z.strictObject({ id: z.uuid(), code: z.string().nullable(), occurredAt: z.iso.datetime() });
 const confirmationDataSchema = z.strictObject({ confirmedAt: z.iso.datetime(),
-  confirmedBy: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("seller"), userId: z.string().min(1) }), z.strictObject({ kind: z.literal("legacy") })]),
+  confirmedBy: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("seller"), userId: z.string().min(1) }), z.strictObject({ kind: z.literal("system") }), z.strictObject({ kind: z.literal("legacy") })]),
+  walletPayment: walletPaymentReferenceSchema.optional(),
   evidence: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("manual") }), z.strictObject({ kind: z.literal("buyer_report"), report: reportDataSchema })]) });
 export const rejectionDataSchema = z.strictObject({ report: reportDataSchema, rejectedAt: z.iso.datetime(), rejectedBy: z.string().min(1),
   reason: z.string().min(1).max(200).nullable() });
 const paymentIdentitySchema = { id: z.uuid(), orderId: z.uuid() };
 export const paymentSchema = z.discriminatedUnion("status", [
   z.strictObject({ ...paymentIdentitySchema, status: z.literal("reported"), currency: z.enum(currencies),
-    amount: z.null(), method: z.null(), data: reportDataSchema }),
+    amount: z.null(), method: z.null(), data: reportDataSchema.extend({ amountMismatch: amountMismatchSchema.nullable() }) }),
   z.strictObject({ ...paymentIdentitySchema, status: z.literal("confirmed"), amount: moneySchema,
     method: z.enum(["digital_wallet", "bank_transfer"]), walletProvider: walletProviderSchema.optional(), data: confirmationDataSchema })
     .refine(walletProviderFitsMethod, { message: "Only a digital wallet has a provider" }),

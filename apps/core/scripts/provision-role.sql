@@ -24,6 +24,13 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO core_app;
 -- Functions require explicit grants, especially those using SECURITY DEFINER.
 ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+-- pgcrypto seals the sender names of read payments (the wallet payment migrations grant it too); the database may not have it yet.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pgcrypto') THEN
+    GRANT EXECUTE ON FUNCTION pgp_sym_encrypt(text, text), pgp_sym_encrypt(text, text, text), pgp_sym_decrypt(bytea, text), pgp_sym_decrypt(bytea, text, text) TO core_app;
+  END IF;
+END $$;
 GRANT USAGE ON SCHEMA pgboss TO core_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA pgboss TO core_app;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA pgboss TO core_app;

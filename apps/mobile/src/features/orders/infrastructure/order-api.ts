@@ -12,6 +12,7 @@ import { createOrderSchema, listOrderAggregatesResponseSchema, listOrderAggregat
   rejectPaymentSchema, type OrderAggregateResponse, type OrderApiError } from "@shared/contracts/orders";
 import { err, ok } from "@shared/functional";
 import { imageResponseSchema } from "@shared/contracts/images";
+import { confirmWithWalletPaymentSchema, walletCandidatesResponseSchema } from "@shared/contracts/wallet-payments";
 import { dispatchSenderResponseSchema } from "@shared/contracts/dispatch-sender";
 import type { DispatchLabelSender } from "@shared/dispatch-label/types";
 import type { Result } from "@shared/result";
@@ -19,7 +20,7 @@ import type { VariantPricing } from "@shared/volume-prices";
 import { maxOrderLines } from "@shared/orders-edit";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 
-import type { OrderRequestError, ReviewRequestError, UndoRequestError } from "@mobile/features/orders/application/order-operations";
+import type { OrderRequestError, WalletCandidate, ReviewRequestError, UndoRequestError } from "@mobile/features/orders/application/order-operations";
 
 /** The final lines of the order and the items revision they were edited from. */
 export type EditOrderItemsInput = Omit<EditOrderItemsRequest, "version">;
@@ -49,6 +50,7 @@ function httpErrorSchema(codes: readonly OrderApiError["code"][], invalidInputSt
   ));
 }
 
+const walletUnavailableSchema = z.object({ code: z.literal("WALLET_PAYMENT_UNAVAILABLE") });
 const commonErrorSchema = httpErrorSchema([]);
 const getErrorSchema = httpErrorSchema(["ORDER_NOT_FOUND"]);
 const errorSchemas = {
@@ -230,6 +232,20 @@ export function createOrderApi(request: Request) {
         return err({ code: "INVALID_INPUT", message: "Invalid rejection request" });
       return response(await request(`/api/orders/${orderId}/payments/${paymentId}/reject`, { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify(parsed.data) }), orderAggregateSchema, "reject");
+    },
+    listWalletCandidates: async (orderId: string, paymentId: string): Promise<Result<readonly WalletCandidate[], OrderRequestError>> => {
+      if (!z.uuid().safeParse(orderId).success || !z.uuid().safeParse(paymentId).success) return err({ code: "INVALID_INPUT", message: "Invalid payment ID" });
+      const result = response(await request(`/api/orders/${orderId}/payments/${paymentId}/wallet-candidates`), walletCandidatesResponseSchema, "aggregate");
+      return result.success ? ok(result.data.candidates.map(({ id, provider, amount, senderName, code, occurredAt }): WalletCandidate => ({ id, provider, amount, senderName, code, occurredAt }))) : result;
+    },
+    /** Confirms a report with a read payment. Core answers 409 WALLET_PAYMENT_UNAVAILABLE when it was used or expired; that code is not an order code, so it is read here. */
+    confirmWithWalletPayment: async (orderId: string, paymentId: string, walletPaymentId: string): Promise<Result<z.infer<typeof registerPaymentResponseSchema>, OrderRequestError>> => {
+      const parsed = confirmWithWalletPaymentSchema.safeParse({ walletPaymentId });
+      if (!z.uuid().safeParse(orderId).success || !z.uuid().safeParse(paymentId).success || !parsed.success) return err({ code: "INVALID_INPUT", message: "Invalid read payment" });
+      const raw = await request(`/api/orders/${orderId}/payments/${paymentId}/wallet-match`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(parsed.data) });
+      if (!raw.success && raw.error.http?.status === 409 && walletUnavailableSchema.safeParse(raw.error.http.body).success)
+        return err({ code: "WALLET_PAYMENT_UNAVAILABLE", message: "The read payment is used or expired" });
+      return response(raw, registerPaymentResponseSchema, "payment");
     },
     registerPayment: async (orderId: string, input: RegisterPaymentRequest): Promise<Result<z.infer<typeof registerPaymentResponseSchema>, OrderRequestError>> => {
       const parsed = registerPaymentSchema.safeParse(input);

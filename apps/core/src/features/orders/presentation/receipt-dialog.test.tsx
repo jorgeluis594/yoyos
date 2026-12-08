@@ -19,7 +19,7 @@ afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove
 
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const order = { number: 1042, cancelled: false, stockDeducted: false, total: money(418), balanceDue: money(268) } as never;
-const reported = { id: "p-2", status: "reported", amount: null, method: null, data: { reportedAt: "2026-10-30T10:00:00.000Z" } } as never;
+const reported = { id: "p-2", status: "reported", amount: null, method: null, data: { reportedAt: "2026-10-30T10:00:00.000Z", amountMismatch: null } } as never;
 const format = { amount: (value: { amount: number }) => `S/ ${value.amount.toFixed(2)}`, date: (iso: string) => iso.slice(0, 10) };
 
 async function mount(extra: { initialChoice?: "plin"; approveBlockedNote?: string } = {}) {

@@ -5,10 +5,11 @@ import '@mobile/i18n';
 const mockPush = jest.fn();
 const mockNavigate = jest.fn();
 const mockSignOut = jest.fn();
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush, navigate: mockNavigate }) }));
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush, navigate: mockNavigate }), useFocusEffect: jest.fn() }));
+jest.mock('@mobile/composition/payment-reader-controller', () => ({ paymentReaderControllerFor: () => null }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: jest.requireActual('react-native').View }));
 jest.mock('@mobile/features/users/presentation/access-provider', () => ({ useAccess: () => ({
-  state: { status: 'ready', company: { name: 'Mi tienda' }, user: { name: 'Ana' } }, signOut: mockSignOut,
+  state: { status: 'ready', company: { id: 'c1', name: 'Mi tienda', country: 'PE' }, user: { id: 'u1', name: 'Ana' } }, signOut: mockSignOut,
 }) }));
 
 test('home opens order and catalog tasks and preserves sign out', () => {

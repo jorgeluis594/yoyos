@@ -1,16 +1,10 @@
 import { listOrderAggregatesResponseSchema, listOrdersResponseSchema, orderAggregateSchema, orderAggregateSummarySchema, orderSchema } from "@shared/contracts/orders";
 import { orderSource, orderStateMachine, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import { orderRevisions } from "@core/src/features/orders/domain/order-revisions";
+import type { Payment, ReportData } from "@core/src/features/orders/domain/payment";
 import type { StockDue } from "@core/src/features/orders/domain/stock-deduction";
 import type { ListOrdersOutput } from "@core/src/features/orders/application/read-orders";
 import type { AggregatePage } from "@core/src/features/orders/application/list-order-aggregates";
-
-/** The partial deduction request is stored on the confirmation but is not part of the payment contract. */
-function withoutStockRequest<P extends { deductStockIfPartial?: boolean }>(payment: P): Omit<P, "deductStockIfPartial"> {
-  const rest: Partial<P> = { ...payment };
-  delete rest.deductStockIfPartial;
-  return rest as Omit<P, "deductStockIfPartial">;
-}
 
 export function toLegacyOrderJson(order: OrderAggregate) {
   if (!order.completedAt || order.deliveryStatus !== "delivered") throw new Error("Immediate sale is not completed");
@@ -31,6 +25,27 @@ function itemsRevisionJson(order: OrderAggregate) {
   return { items: orderRevisions(order).items };
 }
 
+const reportJson = (report: ReportData) => ({ receiptImageId: report.receiptImageId, reportedAt: report.reportedAt.toISOString() });
+
+/** Every status is built from named fields: nothing internal reaches a client through a spread. */
+function paymentJson(payment: Payment) {
+  const identity = { id: payment.id, orderId: payment.orderId, status: payment.status };
+  if (payment.status === "reported") {
+    const notice = payment.data.amountMismatch;
+    return { ...identity, currency: payment.currency, amount: payment.amount, method: payment.method,
+      data: { ...reportJson(payment.data), amountMismatch: notice ? { provider: notice.provider, amount: notice.amount, code: notice.code,
+        occurredAt: notice.occurredAt.toISOString() } : null } };
+  }
+  if (payment.status === "rejected") return { ...identity, currency: payment.currency, amount: payment.amount, method: payment.method,
+    data: { report: reportJson(payment.data.report), rejectedAt: payment.data.rejectedAt.toISOString(), rejectedBy: payment.data.rejectedBy, reason: payment.data.reason } };
+  const { confirmedAt, confirmedBy, evidence, walletPayment } = payment.data;
+  return { ...identity, amount: payment.amount, method: payment.method, ...(payment.walletProvider ? { walletProvider: payment.walletProvider } : {}),
+    data: { confirmedAt: confirmedAt.toISOString(), confirmedBy,
+      ...(walletPayment ? { walletPayment: { id: walletPayment.id, code: walletPayment.code, occurredAt: walletPayment.occurredAt.toISOString() } } : {}),
+      evidence: evidence.kind === "manual" ? { kind: "manual" } : { kind: "buyer_report", report: reportJson(evidence.report) },
+      ...(payment.status === "voided" ? { voidedAt: payment.data.voidedAt.toISOString(), voidedBy: payment.data.voidedBy } : {}) } };
+}
+
 /** `stockDue` is described by the caller: inside the producer's transaction or in a read snapshot. Summaries and lists pass null and never expose it. */
 export function toOrderAggregateJson(order: OrderAggregate, stockDue: StockDue | null) {
   const lifecycle = orderStateMachine.getLifecycle(order);
@@ -42,14 +57,7 @@ export function toOrderAggregateJson(order: OrderAggregate, stockDue: StockDue |
     completedAt: order.completedAt?.toISOString() ?? null, cancelledAt: order.cancelledAt?.toISOString() ?? null, stockDeductedAt: order.stockDeductedAt?.toISOString() ?? null, status: lifecycle.data.status,
     paymentStatus: payment.data.status, paidAmount: payment.data.paidAmount,
     balanceDue: payment.data.balanceDue, overpaidAmount: payment.data.overpaidAmount,
-    payments: order.payments.map((item) => item.status === "reported" ? { ...item,
-      data: { ...item.data, reportedAt: item.data.reportedAt.toISOString() } } : item.status === "rejected" ? { ...item,
-      data: { ...item.data, report: { ...item.data.report, reportedAt: item.data.report.reportedAt.toISOString() },
-        rejectedAt: item.data.rejectedAt.toISOString() } } : { ...withoutStockRequest(item),
-      data: { ...item.data, confirmedAt: item.data.confirmedAt.toISOString(),
-        evidence: item.data.evidence.kind === "manual" ? item.data.evidence : { kind: "buyer_report",
-          report: { ...item.data.evidence.report, reportedAt: item.data.evidence.report.reportedAt.toISOString() } },
-        ...(item.status === "voided" ? { voidedAt: item.data.voidedAt.toISOString() } : {}) } }) });
+    payments: order.payments.map(paymentJson) });
 }
 
 /** `toReview` holds the orders of the page with something to review; a page without it marks none. */

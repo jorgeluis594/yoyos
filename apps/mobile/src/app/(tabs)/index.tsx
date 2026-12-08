@@ -1,5 +1,6 @@
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useMemo } from 'react';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { SymbolView } from 'expo-symbols';
@@ -8,6 +9,9 @@ import { ThemedText } from '@mobile/components/themed-text';
 import { ThemedView } from '@mobile/components/themed-view';
 import { Button } from '@mobile/components/ui/button';
 import { ListRow } from '@mobile/components/ui/list-row';
+import { paymentReaderControllerFor } from '@mobile/composition/payment-reader-controller';
+import { readerOwnerKey } from '@mobile/features/payment-reader/domain/reader-owner';
+import { ReaderIndicator } from '@mobile/features/payment-reader/presentation/reader-indicator';
 import { useAccess } from '@mobile/features/users/presentation/access-provider';
 import { useTheme } from '@mobile/hooks/use-theme';
 
@@ -16,6 +20,9 @@ export default function HomeScreen() {
   const router = useRouter();
   const theme = useTheme();
   const { t } = useTranslation();
+  const accountKey = state.status === 'ready' ? readerOwnerKey(state.user.id, state.company.id) : null;
+  const country = state.status === 'ready' ? state.company.country : null;
+  const readerController = useMemo(() => (accountKey && country ? paymentReaderControllerFor({ accountKey, country }) : null), [accountKey, country]);
   if (state.status !== 'ready') return null;
 
   return <ThemedView style={styles.page}>
@@ -24,6 +31,7 @@ export default function HomeScreen() {
         <View style={styles.header}>
           <ThemedText type="title" accessibilityRole="header">{state.company.name}</ThemedText>
           <ThemedText themeColor="textSecondary">{t('greeting', { name: state.user.name })}</ThemedText>
+          <ReaderIndicator controller={readerController} onPress={() => router.push('/settings/payment-reader')} />
         </View>
         <View style={styles.section}>
           <ThemedText type="subtitle" accessibilityRole="header">{t('orders')}</ThemedText>

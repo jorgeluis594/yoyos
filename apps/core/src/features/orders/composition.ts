@@ -21,6 +21,10 @@ import { hasAnyOrder } from "@core/src/features/orders/application/has-any-order
 import { summarizeUnpaidOrders } from "@core/src/features/orders/application/summarize-unpaid-orders";
 import { describeDispatchStock, listDispatchQueue, type ListDispatchQueueDependencies, type ListDispatchQueueError, type ListDispatchQueueInput } from "@core/src/features/orders/application/list-dispatch-queue";
 import { readDispatchQueueMax } from "@core/src/features/orders/infrastructure/dispatch-queue-env";
+import { readWalletMatchLimits } from "@core/src/features/orders/infrastructure/wallet-match-env";
+import { peruNameMatchRules } from "@core/src/features/orders/infrastructure/countries/peru/name-match-rules";
+import type { Country } from "@shared/country";
+import type { NameMatchRules } from "@core/src/features/orders/domain/name-match";
 import { describeDispatchReadiness, toReadinessSubject, type DispatchStock } from "@core/src/features/orders/domain/dispatch-readiness";
 import { describeOrderStockDue } from "@core/src/features/orders/application/describe-order-stock-due";
 import { parseStockQuantity, type NonNegativeInteger, type StockDue, type VariantStock } from "@core/src/features/orders/domain/stock-deduction";
@@ -44,6 +48,12 @@ import { createCatalogOrder, type CatalogOrderAccess, type CreateCatalogOrderErr
 import { z } from "zod";
 import { createOrder, type CreateOrderDependencies } from "@core/src/features/orders/application/create-order";
 import { registerPayment, type RegisterPaymentDependencies } from "@core/src/features/orders/application/register-payment";
+import { confirmWalletPayment, type ConfirmWalletPaymentDependencies } from "@core/src/features/orders/application/confirm-wallet-payment";
+import { confirmWithWalletPayment, type ConfirmWithWalletPaymentDependencies } from "@core/src/features/orders/application/confirm-with-wallet-payment";
+import { listWalletCandidates } from "@core/src/features/orders/application/list-wallet-candidates";
+import { matchWalletPayment, type MatchWalletPaymentDependencies } from "@core/src/features/orders/application/match-wallet-payment";
+import { createMatchWalletPaymentHandlers } from "@core/src/features/orders/application/match-wallet-payment-handler";
+import { walletPaymentReads } from "@core/src/features/wallet-payments/reads-composition";
 import { reportPayment, type ReportPaymentDependencies } from "@core/src/features/orders/application/report-payment";
 import { rejectPayment, type RejectPaymentDependencies } from "@core/src/features/orders/application/reject-payment";
 import { voidPayment, type VoidPaymentDependencies } from "@core/src/features/orders/application/void-payment";
@@ -61,7 +71,7 @@ import { readVerdictReportTimeoutMs } from "@core/src/features/orders/infrastruc
 import { deleteExpiredMessageTraces as deleteCompanyExpiredMessageTraces, findTraceQuotes, saveMessageTrace, listCompaniesWithExpiredMessageTraces, readAuditedMessageTraces, type TraceReadAudit } from "@core/src/features/orders/infrastructure/message-trace-repository";
 import { deleteExpiredCatalogOrders, type DeleteExpiredCatalogOrdersDependencies, type DeleteExpiredCatalogOrdersInput } from "@core/src/features/orders/application/delete-expired-catalog-orders";
 import type { AggregatePage } from "@core/src/features/orders/application/list-order-aggregates";
-import { allocateOrderNumber, findOrderNumbers, findChatOrderTargetForUpdate, findChatOrderTarget, findChatOrdersOpenedSince, saveItemChanges as saveOrderItemChanges, saveOrderCustomer, recordProcessedMessage, savePendingOrder, saveDelivery, savePayment, updatePayment, saveCompletion, saveStockDeduction, saveFulfillment, saveDispatchSchedule, saveCancellation, findOrderAggregate as findAnyOrderAggregate, findOrderAggregates, findOrderAggregatesByIds, findOrderForUpdate as findAnyOrderForUpdate, findOrderForReceipt as findReceiptOrder, lockOrderReceiptLock as lockReceiptLock, setReceiptLock as saveReceiptLock, findOrders, orderExists, readCatalogOrderConfirmation as readConfirmation, listCompaniesWithExpiredCatalogOrders, deleteExpiredCatalogOrders as deleteCompanyExpiredCatalogOrders } from "@core/src/features/orders/infrastructure/order-repository";
+import { allocateOrderNumber, findOrderNumbers, findChatOrderTargetForUpdate, findChatOrderTarget, findChatOrdersOpenedSince, saveItemChanges as saveOrderItemChanges, saveOrderCustomer, recordProcessedMessage, savePendingOrder, saveDelivery, savePayment, updatePayment, saveCompletion, saveStockDeduction, saveFulfillment, saveDispatchSchedule, saveCancellation, findOrderAggregate as findAnyOrderAggregate, findOrderAggregates, findOrderAggregatesByIds, findOrderForUpdate as findAnyOrderForUpdate, findEligibleReportsBefore, findReportForMatch, findOrderForReceipt as findReceiptOrder, lockOrderReceiptLock as lockReceiptLock, setReceiptLock as saveReceiptLock, findOrders, orderExists, readCatalogOrderConfirmation as readConfirmation, listCompaniesWithExpiredCatalogOrders, deleteExpiredCatalogOrders as deleteCompanyExpiredCatalogOrders } from "@core/src/features/orders/infrastructure/order-repository";
 import { findSellableVariants, findSellableVariantStock, findProductIdsOfVariants, findProductNoticeNames, lockVariantStock, deductStockBulk, restoreStockBulk, findVariantStock, searchSaleCatalog, findVariantPricing } from "@core/src/features/products";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts";
 import { findOrderSourceMessage } from "@core/src/features/chats";
@@ -890,6 +900,10 @@ export const orders = {
     const result = await reportPayment(input, access, { transaction: reportTransaction, findOrderForUpdate, findReceipt: findAvailablePublicImage,
       savePayment: markSaved, clock: () => new Date() });
     if (result.success) {
+      // After the commit, replays included: the matcher ignores a decided report, so a buyer's retry recovers a lost publication. A failure leaves the report for manual review.
+      const published = await applicationEventBus().publishEvent("payment_reported", { companyId: access.companyId, orderId: access.orderId, paymentId: input.paymentId });
+      if (!published.success) log.error({ event: "payment_reported_publish_failed", paymentId: input.paymentId, orderId: access.orderId, companyId: access.companyId,
+        errorCode: published.error.code }, "payment_reported_publish_failed");
       if (applied) log.info({ event: "payment_reported", paymentId: input.paymentId, imageId: input.receiptImageId,
         actorKind: "buyer", outcome: "applied" }, "payment_reported");
       else log.debug({ event: "payment_operation_replayed", operation: "report", paymentId: input.paymentId }, "payment_operation_replayed");
@@ -909,6 +923,8 @@ export const orders = {
     }
     return result;
   },
+  listWalletCandidates: listConfiguredWalletCandidates,
+  confirmWithWalletPayment: confirmConfiguredWithWalletPayment,
   rejectPayment: async (input: Parameters<typeof rejectPayment>[0], context: Parameters<typeof rejectPayment>[1]) => {
     const result = await rejectPayment(input, context, { transaction: rejectTransaction, findOrderForUpdate, updatePayment, clock: () => new Date() });
     if (result.success) {
@@ -1053,6 +1069,68 @@ const chatMessageHandlerDependencies: ChatMessageHandlerDependencies = {
 export const applyChatMessageHandler = createChatMessageHandler(chatMessageHandlerDependencies);
 /** Handler of the dead-letter queue of `apply-chat-message`: releases the chat of a message that cannot be applied. */
 export const chatMessageDeadLetterHandler = createChatMessageDeadLetterHandler(chatMessageHandlerDependencies);
+
+/** Wallet matching. The read-payment capabilities run in the caller's tenant transaction; the lazy wrappers keep module load free of repository access. */
+const confirmWalletPaymentDependencies = (): ConfirmWalletPaymentDependencies => ({ findOrderForUpdate, consumeWalletPayment: (id, since, consumedAt) => walletPaymentReads.consumeWalletPayment(id, since, consumedAt),
+  updatePayment, saveCompletion, settleUnreviewedChanges, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock, clock: () => new Date() });
+const confirmWalletPaymentStep: ConfirmWithWalletPaymentDependencies["confirm"] = (input) => confirmWalletPayment(input, confirmWalletPaymentDependencies());
+const walletMatchLimits = readWalletMatchLimits(process.env);
+const matchWalletPaymentDependencies: MatchWalletPaymentDependencies = { transaction: producerTransaction,
+  findReportForMatch: (orderId, paymentId) => findReportForMatch(orderId, paymentId),
+  findOrderForUpdate: (id, companyId) => findOrderForUpdate(id, companyId),
+  findPairablePayments: (filter) => walletPaymentReads.findPairablePayments(filter),
+  findPairablePayment: (id, since) => walletPaymentReads.findPairablePayment(id, since),
+  findEligibleReportsBefore: (before, currency) => findEligibleReportsBefore(before, currency),
+  updatePayment: (payment, companyId, expectedStatus) => updatePayment(payment, companyId, expectedStatus),
+  confirm: confirmWalletPaymentStep, clock: () => new Date(),
+  limits: { seedReports: walletMatchLimits.seedReports, seedBudgetMs: walletMatchLimits.seedBudgetMs } };
+
+/** Name rules by country. A country that is not here never matches automatically. */
+const nameMatchRulesByCountry: Readonly<Partial<Record<Country, NameMatchRules>>> = { PE: peruNameMatchRules };
+
+/** The rules of the company's country, once per job. A failed read is a failure (retried), never a country without rules. */
+async function findNameMatchRules(companyId: CompanyId) {
+  const country = await walletPaymentReads.findCompanyCountry(companyId);
+  return country.success ? ok(country.data ? nameMatchRulesByCountry[country.data] ?? null : null) : country;
+}
+
+/** The automatic confirmation: a log after the commit, with ids only (never a name, the amount or the code). */
+async function matchConfiguredWalletPayment(seed: Parameters<typeof matchWalletPayment>[0], access: Parameters<typeof matchWalletPayment>[1], rules: NameMatchRules | null) {
+  const result = await matchWalletPayment(seed, access, rules, matchWalletPaymentDependencies);
+  if (result.success) for (const outcome of result.data.outcomes) if (outcome.kind === "confirmed" && outcome.orderId && outcome.paymentId)
+    log.info({ event: "payment_confirmed", companyId: access.companyId, orderId: outcome.orderId, paymentId: outcome.paymentId,
+      actorKind: "system", source: "wallet_match", walletPaymentId: outcome.walletPaymentId, stockStatus: outcome.stockStatus, transactionOutcome: "committed" }, "payment_confirmed");
+  return result;
+}
+
+const matchWalletPaymentHandlers = createMatchWalletPaymentHandlers({ withTenant: withTenantIsolation, findNameRules: findNameMatchRules, match: matchConfiguredWalletPayment,
+  pendingReportsWarn: walletMatchLimits.pendingReportsWarn });
+/** Handler of `payment_reported`. */
+export const matchReportedPaymentHandler = matchWalletPaymentHandlers.reported;
+/** Handler of `wallet_payment_received`. */
+export const matchReceivedWalletPaymentHandler = matchWalletPaymentHandlers.received;
+
+/** The seller's candidates of a pending report. A missing sender key is the same "service unavailable" as a failed read. */
+function listConfiguredWalletCandidates(input: Parameters<typeof listWalletCandidates>[0], access: Parameters<typeof listWalletCandidates>[1]) {
+  return listWalletCandidates(input, access, { findReportForMatch: (orderId, paymentId) => findReportForMatch(orderId, paymentId),
+    findAvailableWalletPaymentsWithSender: async (amount, since) => {
+      const read = await walletPaymentReads.findAvailableWalletPaymentsWithSender(amount, since);
+      return read.success ? read : err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: read.error.message });
+    }, clock: () => new Date() });
+}
+
+/** **Es este pago**: logs after the commit, ids only. */
+async function confirmConfiguredWithWalletPayment(input: Parameters<typeof confirmWithWalletPayment>[0], context: Parameters<typeof confirmWithWalletPayment>[1]) {
+  const result = await confirmWithWalletPayment(input, context, { transaction: producerTransaction, confirm: confirmWalletPaymentStep });
+  if (result.success) {
+    const { order, stockDue, replayed } = result.data;
+    if (replayed) log.debug({ event: "payment_operation_replayed", operation: "wallet_match", paymentId: input.paymentId }, "payment_operation_replayed");
+    else log.info({ event: "payment_confirmed", companyId: context.companyId, orderId: input.orderId, paymentId: input.paymentId, actorKind: "seller", userId: context.userId,
+      source: "wallet_match", walletPaymentId: input.walletPaymentId, stockStatus: order.stockDeducted ? "deducted" : stockDue?.kind ?? "not_due", transactionOutcome: "committed" }, "payment_confirmed");
+  } else if (result.error.code !== "PERSISTENCE_UNAVAILABLE") log.info({ event: "wallet_payment_pick_refused", orderId: input.orderId, paymentId: input.paymentId,
+    walletPaymentId: input.walletPaymentId, errorCode: result.error.code }, "wallet_payment_pick_refused");
+  return result;
+}
 
 /** The verdicts CLI: counts over every company through the definer aggregate, with its own statement timeout read at call time. */
 export function reportConfiguredVerdictLabels(input: ReportVerdictLabelsInput) {

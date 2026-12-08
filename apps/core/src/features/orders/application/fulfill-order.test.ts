@@ -69,7 +69,7 @@ test("deductPendingStock runs no stock statement when nothing is pending", async
 
 function paidOrder(deducted: readonly [number, number]): OrderAggregate {
   const order = deductedOrder(deducted);
-  const payment = confirmPayment({ id: id(7) as PaymentId, orderId: order.id, source: "manual", amount: order.total, method: "digital_wallet", deductStockIfPartial: false, confirmedBy: "seller" as UserId, confirmedAt: at }, null);
+  const payment = confirmPayment({ id: id(7) as PaymentId, orderId: order.id, source: "manual", amount: order.total, method: "digital_wallet", deductStockIfPartial: false, confirmedBy: { kind: "seller", userId: "seller" as UserId }, confirmedAt: at }, null);
   if (!payment.success) throw new Error("Invalid test payment");
   const paid = orderStateMachine.registerPayment(order, payment.data);
   if (!paid.success) throw new Error("Invalid test payment");

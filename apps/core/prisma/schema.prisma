@@ -153,6 +153,7 @@ model Company {
   dispatchSender CompanyDispatchSender?
   checkoutAppearance CompanyCheckoutAppearance?
   storefrontContent CompanyStorefrontContent?
+  walletPaymentEvents WalletPaymentEvent[]
   couriers CompanyCourier[]
   deliveryZones DeliveryZone[]
   deliveryZoneDepartments DeliveryZoneDepartment[]
@@ -366,6 +367,27 @@ model CompanyStorefrontContent {
   homeSections     Boolean  @default(false)
   chatPhone        String?  @db.VarChar(15)
   updatedAt        DateTime @updatedAt
+}
+
+/// A payment read from a seller's wallet notification. Used rows keep only the ids and times (amount, senderName and code are NULL).
+/// senderName is encrypted with pgcrypto and is only read and written through raw SQL.
+model WalletPaymentEvent {
+  id String @id @db.Uuid
+  companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  provider String
+  amount Decimal? @db.Decimal(15, 2)
+  currency String
+  senderName Bytes?
+  code String?
+  occurredAt DateTime
+  receivedAt DateTime
+  consumedAt DateTime?
+
+  @@unique([companyId, id])
+  // Built in SQL as (companyId, amount, occurredAt) WHERE consumedAt IS NULL (migration add_wallet_payment_events).
+  @@index([companyId, amount, occurredAt], map: "WalletPaymentEvent_available_idx")
+  @@index([occurredAt])
 }
 
 enum MessageDirection {
@@ -716,6 +738,8 @@ model Payment {
 
   @@unique([companyId, id])
   @@index([companyId, orderId, id])
+  // Built in SQL as (companyId) WHERE status = 'reported' (migration add_payment_reported_index); Prisma cannot declare the WHERE, so it is a plain index here.
+  @@index([companyId], map: "Payment_companyId_reported_idx")
   // Built in SQL as (companyId, orderId) INCLUDE (status, amount, method, walletProvider), which Prisma can only declare as one index over all six columns (migration add_payment_order_covering_index).
   @@index([companyId, orderId, status, amount, method, walletProvider], map: "Payment_companyId_orderId_covering_idx")
 }

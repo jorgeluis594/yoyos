@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- Bound by the system only; reading notifications needs the user's grant in Android settings. -->
+    <service
+      android:name="expo.modules.notificationreader.NotificationReaderService"
+      android:exported="true"
+      android:label="Yoyos"
+      android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+      <intent-filter>
+        <action android:name="android.service.notification.NotificationListenerService" />
+      </intent-filter>
+    </service>
+    <service
+      android:name="expo.modules.notificationreader.NotificationReaderTaskService"
+      android:exported="false" />
+  </application>
+</manifest>
