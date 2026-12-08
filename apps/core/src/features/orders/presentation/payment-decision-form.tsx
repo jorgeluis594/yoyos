@@ -38,11 +38,14 @@ export function paymentErrorText(t: TFunction, language: string, error: string, 
 type FormProps = Readonly<{ kind: DecisionKind; paymentId: string; order: Pick<OrderAggregateResponse, "stockDeducted" | "balanceDue" | "total">;
   heading: boolean; fetcher: FetcherWithComponents<unknown>; onSubmit: () => void; onCancel: () => void; options: PaymentOptions;
   /** The method the form opens with; the first offered choice when absent. */
-  initialChoice?: OfferedChoice }>;
+  initialChoice?: OfferedChoice;
+  /** What the amount opens with instead of the balance: the amount received by a report with the notice. */
+  prefill?: Money }>;
 
-export function PaymentDecisionForm({ kind, paymentId, order, heading, fetcher, onSubmit, onCancel, options, initialChoice }: FormProps) {
+export function PaymentDecisionForm({ kind, paymentId, order, heading, fetcher, onSubmit, onCancel, options, initialChoice, prefill }: FormProps) {
   const { t, i18n } = useTranslation();
-  const [draft, setDraft] = useState<PaymentDraft>({ amount: order.balanceDue.amount > 0 ? order.balanceDue.amount.toFixed(2) : "", ...offeredPayment(initialChoice ?? options.choices[0]), deductStockIfPartial: false });
+  const opening = kind === "approve" && prefill ? prefill : order.balanceDue;
+  const [draft, setDraft] = useState<PaymentDraft>({ amount: opening.amount > 0 ? opening.amount.toFixed(2) : "", ...offeredPayment(initialChoice ?? options.choices[0]), deductStockIfPartial: false });
   const [reason, setReason] = useState("");
   const pending = fetcher.state !== "idle";
 

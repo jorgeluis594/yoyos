@@ -58,6 +58,8 @@ services:
       SOCIAL_CONNECT_REQUEST_SECONDS: ${SOCIAL_CONNECT_REQUEST_SECONDS:-600}
       SOCIAL_IMPORT_RETRIES: ${SOCIAL_IMPORT_RETRIES:-3}
       SOCIAL_IMPORT_RETRY_DELAY_SECONDS: ${SOCIAL_IMPORT_RETRY_DELAY_SECONDS:-1200}
+      # Seals the sender name of read payments (pgcrypto), one random secret per environment, same for web and worker. Empty: ingestion answers 503.
+      WALLET_PAYMENT_SENDER_KEY: ${WALLET_PAYMENT_SENDER_KEY:-}
       FACTPRO_API_URL: ${FACTPRO_API_URL:-https://dev.factpro.la/api/v2}
       # The founder's Factpro account token (never stored, returned or logged). Empty on purpose, like the key: without it a business cannot be set up at the provider.
       FACTPRO_ACCOUNT_TOKEN: ${FACTPRO_ACCOUNT_TOKEN:-}
@@ -136,6 +138,8 @@ services:
       SOCIAL_IMPORT_RETRIES: ${SOCIAL_IMPORT_RETRIES:-3}
       SOCIAL_IMPORT_RETRY_DELAY_SECONDS: ${SOCIAL_IMPORT_RETRY_DELAY_SECONDS:-1200}
       SOCIAL_IMPORT_CRON: ${SOCIAL_IMPORT_CRON:-0 6 * * *}
+      # Seals the sender name of read payments (pgcrypto), one random secret per environment, same for web and worker. Empty: ingestion answers 503.
+      WALLET_PAYMENT_SENDER_KEY: ${WALLET_PAYMENT_SENDER_KEY:-}
       FACTPRO_API_URL: ${FACTPRO_API_URL:-https://dev.factpro.la/api/v2}
       FACTPRO_ACCOUNT_TOKEN: ${FACTPRO_ACCOUNT_TOKEN:-}
       FACTPRO_API_VERSION: ${FACTPRO_API_VERSION:-v2}

@@ -5,6 +5,8 @@ import { createCompanyApi } from "@mobile/features/companies/infrastructure/comp
 import { restoreSession as runRestoreSession } from "@mobile/features/users/application/restore-session";
 import { signOut as runSignOut } from "@mobile/features/users/application/sign-out";
 import type { RemoteRevocation, SignOutDependencies } from "@mobile/features/users/application/sign-out";
+import type { AppError, Result } from "@shared/result";
+import type { ReadyAccess, UserAccess } from "@mobile/features/users/application/user-access";
 import { createAuthAdapter, type AuthClientBoundary, type SecureSessionStorage } from "@mobile/features/users/infrastructure/auth-adapter";
 import { createAccessApi } from "@mobile/features/users/infrastructure/access-api";
 import { createApiClient } from "@mobile/shared/infrastructure/api-client";
@@ -16,6 +18,8 @@ export function createAuthOperations(
   coreUrl = "http://localhost:3000",
   /** Runs after the remote revocation is known, e.g. to dismiss notices and queue a pending unregister. */
   onSignedOut: (revocation: RemoteRevocation) => void | Promise<void> = () => {},
+  /** Runs whenever access becomes ready (sign-in, restored session, company completed), e.g. to reconcile the payment reader's queue with the account. */
+  onSignedIn: (access: ReadyAccess) => void | Promise<void> = () => {},
 ) {
   const auth = createAuthAdapter(client, storage, {
     accountVerificationUrl: `${coreUrl}/account-verified`,
@@ -24,7 +28,12 @@ export function createAuthOperations(
   const request = createApiClient(auth, fetcher);
   const readAccess = createAccessApi(request);
   const sendCompany = createCompanyApi(request);
-  const completeCompany = (input: Parameters<typeof runCompleteCompany>[0]) => runCompleteCompany(input, { createCompany: sendCompany, readAccess });
+  const notifyWhenReady = <R extends Result<UserAccess | null, AppError>>(result: R): R => {
+    if (result.success && result.data !== null && result.data.status === "ready") void onSignedIn(result.data);
+    return result;
+  };
+  const completeCompany = async (input: Parameters<typeof runCompleteCompany>[0]) =>
+    notifyWhenReady(await runCompleteCompany(input, { createCompany: sendCompany, readAccess }));
   return {
     request,
     sessionGeneration: auth.generation,
@@ -32,8 +41,8 @@ export function createAuthOperations(
     requestVerification: (email: string) => auth.requestVerification({ email }),
     requestPasswordReset: (email: string) => auth.requestPasswordReset({ email }),
     completeCompany,
-    signIn: (input: Parameters<typeof runSignIn>[0]) => runSignIn(input, { signIn: auth.signIn, readAccess }),
-    restoreSession: () => runRestoreSession({ restoreSession: auth.restoreSession, readAccess }),
+    signIn: async (input: Parameters<typeof runSignIn>[0]) => notifyWhenReady(await runSignIn(input, { signIn: auth.signIn, readAccess })),
+    restoreSession: async () => notifyWhenReady(await runRestoreSession({ restoreSession: auth.restoreSession, readAccess })),
     signOut: (clearPrivateState: () => void = () => {}) => {
       const dependencies: SignOutDependencies = {
         invalidatePendingOperations: auth.invalidate,

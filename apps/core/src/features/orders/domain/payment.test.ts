@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { confirmPayment, parsePayment, parseRejectionReason, rejectPayment, reportPayment, voidPayment, type ImageId, type RejectionReason } from "@core/src/features/orders/domain/payment";
+import { confirmPayment, noticeAmountMismatch, parsePayment, parseRejectionReason, rejectPayment, reportPayment, voidPayment, type AmountMismatch, type ConfirmationActor, type ImageId, type RejectionReason, type WalletPaymentId } from "@core/src/features/orders/domain/payment";
 import type { OrderId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -7,10 +7,11 @@ const paymentId = id(1) as PaymentId;
 const orderId = id(2) as OrderId;
 const imageId = id(3) as ImageId;
 const seller = "seller" as UserId;
+const sellerActor: ConfirmationActor = { kind: "seller", userId: seller };
 const reportedAt = new Date("2026-10-05T10:00:00Z");
 const confirmedAt = new Date("2026-10-05T11:00:00Z");
 const input = { id: paymentId, orderId, source: "buyer_report" as const, amount: { amount: 10.25, currency: "PEN" as const },
-  method: "bank_transfer" as const, deductStockIfPartial: false, confirmedBy: seller, confirmedAt };
+  method: "bank_transfer" as const, deductStockIfPartial: false, confirmedBy: sellerActor, confirmedAt };
 
 test("report preserves evidence across retries and confirmation", () => {
   const reported = reportPayment({ id: paymentId, orderId, currency: "PEN", receiptImageId: imageId, reportedAt }, null);
@@ -128,4 +129,95 @@ test("refuses a buyer report with the id of a rejected payment and another recei
 
 test("refuses to void a rejected payment with INVALID_TRANSITION", () => {
   expect(voidPayment(rejected(), seller, new Date())).toMatchObject({ success: false, error: { code: "INVALID_TRANSITION" } });
+});
+
+const walletPayment = { id: id(30) as WalletPaymentId, code: "482", occurredAt: new Date("2026-10-05T10:59:00Z") };
+const walletInput = { ...input, amount: { amount: 10.25, currency: "PEN" as const }, method: "digital_wallet" as const, walletProvider: "yape" as const,
+  confirmedBy: { kind: "system" } as ConfirmationActor, walletPayment };
+
+test("confirms a report with the system actor and the read payment reference", () => {
+  const confirmed = confirmPayment(walletInput, reported());
+  expect(confirmed).toMatchObject({ success: true, data: { status: "confirmed", walletProvider: "yape",
+    data: { confirmedBy: { kind: "system" }, walletPayment, evidence: { kind: "buyer_report" } } } });
+  if (confirmed.success) expect(parsePayment(confirmed.data)).toEqual(confirmed);
+  const plin = confirmPayment({ ...walletInput, walletPayment: { ...walletPayment, code: null } }, reported());
+  expect(plin).toMatchObject({ success: true, data: { data: { walletPayment: { code: null } } } });
+});
+
+test("replaying a confirmation with the same read payment returns the stored payment", () => {
+  const confirmed = confirmPayment(walletInput, reported());
+  if (!confirmed.success) throw new Error("Expected confirmation");
+  expect(confirmPayment({ ...walletInput, confirmedAt: new Date() }, confirmed.data)).toEqual(confirmed);
+});
+
+test("confirming with another read payment after a confirmation is a conflict", () => {
+  const confirmed = confirmPayment(walletInput, reported());
+  if (!confirmed.success) throw new Error("Expected confirmation");
+  expect(confirmPayment({ ...walletInput, walletPayment: { ...walletPayment, id: id(31) as WalletPaymentId } }, confirmed.data))
+    .toMatchObject({ success: false, error: { code: "PAYMENT_CONFLICT" } });
+  expect(confirmPayment({ ...walletInput, walletPayment: undefined, confirmedBy: sellerActor }, confirmed.data))
+    .toMatchObject({ success: false, error: { code: "PAYMENT_CONFLICT" } });
+});
+
+test("parses stored confirmations without a read payment reference", () => {
+  const confirmed = confirmPayment(input, reported());
+  if (!confirmed.success) throw new Error("Expected confirmation");
+  expect(confirmed.data.data).not.toHaveProperty("walletPayment");
+  expect(parsePayment(confirmed.data)).toEqual(confirmed);
+  const legacy = { ...confirmed.data, data: { ...confirmed.data.data, confirmedBy: { kind: "legacy" } } };
+  expect(parsePayment(legacy)).toMatchObject({ success: true });
+  expect(parsePayment({ ...confirmed.data, data: { ...confirmed.data.data, walletPayment: { id: "not-a-uuid", code: null, occurredAt: new Date() } } }))
+    .toMatchObject({ success: false, error: { code: "INVALID_PAYMENT" } });
+});
+
+const notice: AmountMismatch = { provider: "yape", amount: { amount: 20, currency: "PEN" }, code: null, occurredAt: new Date("2026-10-05T10:30:00Z") };
+const pendingReport = () => {
+  const reported = reportPayment({ id: paymentId, orderId, currency: "PEN", receiptImageId: imageId, reportedAt }, null);
+  if (!reported.success) throw new Error("Invalid fixture");
+  return reported.data;
+};
+const noticedReport = () => {
+  const noticed = noticeAmountMismatch(pendingReport(), notice);
+  if (!noticed.success) throw new Error("Invalid fixture");
+  return noticed.data;
+};
+
+test("parses a report with and without the notice and refuses extra fields", () => {
+  const base = { id: paymentId, orderId, status: "reported", currency: "PEN", amount: null, method: null, data: { receiptImageId: imageId, reportedAt } };
+  expect(parsePayment(base).success).toBe(true);
+  expect(parsePayment({ ...base, data: { ...base.data, amountMismatch: notice } }).success).toBe(true);
+  expect(parsePayment({ ...base, data: { ...base.data, amountMismatch: { ...notice, code: "482" } } }).success).toBe(true);
+  expect(parsePayment({ ...base, data: { ...base.data, amountMismatch: { ...notice, sender: "Ana" } } }).success).toBe(false);
+  expect(parsePayment({ ...base, data: { ...base.data, amountMismatch: { ...notice, code: "bad code" } } }).success).toBe(false);
+  expect(parsePayment({ ...base, data: { ...base.data, extra: 1 } }).success).toBe(false);
+});
+
+test("noticeAmountMismatch adds the notice to a pending report", () => {
+  expect(noticeAmountMismatch(pendingReport(), notice)).toMatchObject({ success: true,
+    data: { status: "reported", data: { receiptImageId: imageId, reportedAt, amountMismatch: notice } } });
+});
+
+test("noticeAmountMismatch refuses a decided report, a noticed report and another currency", () => {
+  const confirmed = confirmPayment(input, pendingReport());
+  const rejected = rejectPayment(pendingReport(), { rejectedBy: seller, rejectedAt: confirmedAt, reason: null });
+  if (!confirmed.success || !rejected.success) throw new Error("Invalid fixture");
+  expect(noticeAmountMismatch(confirmed.data, notice)).toMatchObject({ success: false, error: { code: "PAYMENT_CONFLICT" } });
+  expect(noticeAmountMismatch(rejected.data, notice)).toMatchObject({ success: false, error: { code: "PAYMENT_CONFLICT" } });
+  expect(noticeAmountMismatch(noticedReport(), notice)).toMatchObject({ success: false, error: { code: "PAYMENT_CONFLICT" } });
+  expect(noticeAmountMismatch(pendingReport(), { ...notice, amount: { amount: 20, currency: "USD" } }))
+    .toMatchObject({ success: false, error: { code: "CURRENCY_MISMATCH" } });
+});
+
+test("approving, picking or rejecting a noticed report keeps no notice on the decided payment", () => {
+  const approved = confirmPayment(input, noticedReport());
+  const picked = confirmPayment({ ...input, confirmedBy: { kind: "system" },
+    walletPayment: { id: id(5) as WalletPaymentId, code: null, occurredAt: notice.occurredAt } }, noticedReport());
+  const rejected = rejectPayment(noticedReport(), { rejectedBy: seller, rejectedAt: confirmedAt, reason: null });
+  for (const decided of [approved, picked]) {
+    expect(decided).toMatchObject({ success: true, data: { data: { evidence: { kind: "buyer_report", report: { receiptImageId: imageId, reportedAt } } } } });
+    if (decided.success && decided.data.data.evidence.kind === "buyer_report")
+      expect(Object.keys(decided.data.data.evidence.report).sort()).toEqual(["receiptImageId", "reportedAt"]);
+  }
+  expect(rejected).toMatchObject({ success: true, data: { status: "rejected", data: { report: { receiptImageId: imageId, reportedAt } } } });
+  if (rejected.success && rejected.data.status === "rejected") expect(Object.keys(rejected.data.data.report).sort()).toEqual(["receiptImageId", "reportedAt"]);
 });

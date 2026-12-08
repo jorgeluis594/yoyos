@@ -89,3 +89,17 @@ it("the import handler is registered with ordering per company, dead letter and 
   expect((retries + 1) * 840 + retries * retryDelaySeconds).toBeLessThanOrEqual(2 * 3600);
   expect(registered[0].parsePayload({ companyId: "invalid", connectionId: "invalid" })).toMatchObject({ success: false, error: { code: "INVALID_EVENT" } });
 });
+
+it("registers the matching handlers for payment_reported and wallet_payment_received", () => {
+  const reported = eventHandlers.filter(handler => handler.name === "payment_reported");
+  const received = eventHandlers.filter(handler => handler.name === "wallet_payment_received");
+  expect(reported.map(handler => handler.id)).toEqual(["match-reported-payment"]);
+  expect(received.map(handler => handler.id)).toEqual(["match-received-wallet-payment"]);
+  for (const registered of [reported[0], received[0]])
+    expect(registered.policy).toMatchObject({ retries: 3, retryDelaySeconds: 5, exponentialBackoff: true, expireInSeconds: 30 });
+  const id = "00000000-0000-4000-8000-000000000001";
+  expect(reported[0].parsePayload({ companyId: id, orderId: id, paymentId: id })).toMatchObject({ success: true });
+  expect(reported[0].parsePayload({ companyId: id })).toMatchObject({ success: false, error: { code: "INVALID_EVENT" } });
+  expect(received[0].parsePayload({ companyId: id, walletPaymentId: id })).toMatchObject({ success: true });
+  expect(received[0].parsePayload({ companyId: id, walletPaymentId: "x" })).toMatchObject({ success: false, error: { code: "INVALID_EVENT" } });
+});

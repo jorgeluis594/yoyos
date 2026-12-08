@@ -2,13 +2,14 @@ import { err } from "@shared/functional";
 import { restoreCancelledOrderStock, restoreProductStock } from "@core/src/features/products";
 import { parseMessageCreated } from "@core/src/features/chats/infrastructure/event-payloads";
 import { applyChatMessageDeadLetterId, applyChatMessageQueueId, chatMessageDeadLetterPolicy, chatMessagePolicy } from "@core/src/features/orders/application/chat-message-policy";
-import { orders, publishStockEvent, applyChatMessageHandler, chatMessageDeadLetterHandler } from "@core/src/features/orders/composition";
+import { orders, publishStockEvent, applyChatMessageHandler, chatMessageDeadLetterHandler, matchReportedPaymentHandler, matchReceivedWalletPaymentHandler } from "@core/src/features/orders/composition";
 import { sendChatMessageNoticePolicy, sendChatMessageNoticeQueueId } from "@core/src/features/notifications/application/send-chat-message-notice-policy";
 import { createSendChatMessageNoticeHandler, pushNoticeDependencies } from "@core/src/features/notifications";
 import { indexProductPhotosPolicy } from "@core/src/features/products/application/index-product-photos";
 import { indexProductPhotosHandler } from "@core/src/features/products/composition";
 import { parseProductPhotosAdded } from "@core/src/features/products/infrastructure/event-payloads";
-import { parseChatMessageProcessed, parseOrderCancelled } from "@core/src/features/orders/infrastructure/event-payloads";
+import { parseChatMessageProcessed, parseOrderCancelled, parsePaymentReported } from "@core/src/features/orders/infrastructure/event-payloads";
+import { parseWalletPaymentReceived } from "@core/src/features/wallet-payments/infrastructure/event-payloads";
 import { findOrderForUpdate, saveStockRestoration } from "@core/src/features/orders/infrastructure/order-repository";
 import { importSocialAccountVideosQueueId, socialImportPolicy } from "@core/src/features/social-publications/application/social-import-policy";
 import { parseSocialAccountImportRequested } from "@core/src/features/social-publications/infrastructure/event-payloads";
@@ -78,7 +79,15 @@ export const importSocialAccountVideos = defineEventHandler<AppEvents, "social_a
   (payload, metadata, context) => importSocialAccountVideosHandler(payload, metadata, context),
   { id: importSocialAccountVideosQueueId, parsePayload: parseSocialAccountImportRequested,
     policy: socialImportPolicy(socialAccountEnv.import, { handler: (payload, metadata, context) => recordSocialAccountImportFailureHandler(payload, metadata, context) }) });
-export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, importSocialAccountVideos];
+/** Matching of reports and read payments: a missed run is recovered by the next report or read payment, so it retries briefly and gives up (initial values, adjustable). */
+const matchingPolicy = { retries: 3, retryDelaySeconds: 5, exponentialBackoff: true, expireInSeconds: 30 } as const;
+export const matchReportedPayment = defineEventHandler<AppEvents, "payment_reported">("payment_reported",
+  (payload, metadata, context) => matchReportedPaymentHandler(payload, metadata, context),
+  { id: "match-reported-payment", parsePayload: parsePaymentReported, policy: matchingPolicy });
+export const matchReceivedWalletPayment = defineEventHandler<AppEvents, "wallet_payment_received">("wallet_payment_received",
+  (payload, metadata, context) => matchReceivedWalletPaymentHandler(payload, metadata, context),
+  { id: "match-received-wallet-payment", parsePayload: parseWalletPaymentReceived, policy: matchingPolicy });
+export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, matchReportedPayment, matchReceivedWalletPayment, importSocialAccountVideos];
 
 export function subscribeToEvent<Events extends object, Name extends EventName<Events>>(
   subscriber: EventSubscriber<Events>,

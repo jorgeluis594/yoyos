@@ -9,6 +9,9 @@ esac
 # The suites exercise electronic invoicing, which is off unless this is exactly "true"; the tests of the off case set their own value.
 export INVOICING_ENABLED=true
 
+# Test-only key of the sealed sender names of read payments; it protects no real data.
+export WALLET_PAYMENT_SENDER_KEY=${WALLET_PAYMENT_SENDER_KEY:-test-only-wallet-payment-sender-key}
+
 test_log=$(mktemp)
 trap 'rm -f "$test_log"' EXIT
 trap 'exit 130' INT

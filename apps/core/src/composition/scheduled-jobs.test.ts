@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
-import { catalogOrderTtlDays, deleteExpiredCatalogOrdersJob, deleteExpiredMessageTracesJob, registerScheduledJobs, reportBlockedChatKeysJob, scheduledJobs } from "@core/src/composition/scheduled-jobs";
+import { catalogOrderTtlDays, deleteExpiredCatalogOrdersJob, deleteExpiredMessageTracesJob, deleteExpiredWalletPaymentsJob, registerScheduledJobs, reportBlockedChatKeysJob, scheduledJobs } from "@core/src/composition/scheduled-jobs";
 import { createInMemoryEventBus } from "@core/src/shared/events/infrastructure/in-memory-provider";
 import { log } from "@core/src/shared/infrastructure/logger";
 
@@ -119,4 +119,28 @@ test("the daily social account import run is registered only through the worker'
   expect(bus.scheduled()).toContainEqual(expect.objectContaining({ name: "request-social-account-imports", cron: "30 5 * * *", tz: "America/Lima" }));
   const [job] = scheduledJobs(7, { reader: noBlockedKeys, handlerIds: [] }, async () => ok(undefined)).filter((candidate) => candidate.name === "request-social-account-imports");
   expect(job.cron).toBe("0 6 * * *");
+});
+
+test("schedules delete-expired-wallet-payments every minute", async () => {
+  const bus = createInMemoryEventBus();
+  await registerScheduledJobs(bus, scheduledJobs(7, { reader: noBlockedKeys, handlerIds: [] }, async () => ok(undefined)));
+  expect(bus.scheduled()).toContainEqual(expect.objectContaining({ name: "delete-expired-wallet-payments", cron: "* * * * *", tz: "America/Lima" }));
+});
+
+test("the read payment cleanup deletes what is older than one hour and fails for a retry when a company failed", async () => {
+  const info = vi.spyOn(log, "info").mockImplementation(() => undefined);
+  const error = vi.spyOn(log, "error").mockImplementation(() => undefined);
+  const now = () => new Date("2026-12-07T10:00:00.000Z");
+  const deletePayments = vi.fn(async () => ok({ deleted: 4, companies: 2, failedCompanies: 0 }));
+  expect(await deleteExpiredWalletPaymentsJob(now, deletePayments, 500)(context)).toEqual(ok(undefined));
+  expect(deletePayments).toHaveBeenCalledWith({ cutoff: new Date("2026-12-07T09:00:00.000Z"), batchSize: 500 });
+  expect(info).toHaveBeenCalledWith(expect.objectContaining({ event: "wallet_payments_deleted", deleted: 4, companies: 2, failedCompanies: 0, durationMs: 0 }), expect.any(String));
+
+  const partial = vi.fn(async () => ok({ deleted: 1, companies: 2, failedCompanies: 1 }));
+  expect(await deleteExpiredWalletPaymentsJob(now, partial)(context)).toMatchObject({ success: false, error: { retryable: true } });
+  expect(error).toHaveBeenCalledWith(expect.objectContaining({ event: "wallet_payment_cleanup_failed", failedCompanies: 1 }), expect.any(String));
+  const failed = vi.fn(async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "down" }));
+  expect(await deleteExpiredWalletPaymentsJob(now, failed)(context)).toEqual(err({ code: "PERSISTENCE_UNAVAILABLE", message: "down", retryable: true }));
+  info.mockRestore();
+  error.mockRestore();
 });
