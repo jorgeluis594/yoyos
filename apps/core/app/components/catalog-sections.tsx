@@ -31,14 +31,14 @@ export function CatalogShell({ appearance, storeName, cart, linkHome = true, chr
   appearance: PublicStoreAppearance; storeName: string; cart?: ReactNode; linkHome?: boolean; chrome?: StorefrontChrome | null; header?: ReactNode; footer?: ReactNode; children: ReactNode;
 }>) {
   return <StoreTheme appearance={appearance} surface="catalog">
-    <div className="min-h-screen text-foreground">
+    <div className="flex min-h-screen flex-col text-foreground">
       {chrome?.announcement && <CatalogAnnouncementBar text={chrome.announcement} />}
       {/* The empty first column mirrors the cart icon, so the store name stays centered on the page. */}
       {header ?? <header data-store-part="header"><div className={`${catalogPage} grid min-h-16 grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2 pt-4 pb-1`}>
         <div className="col-start-2 flex min-w-0 justify-center"><StoreBrandHeader companyName={storeName} logoUrl={appearance.logoUrl} to={linkHome ? "/" : undefined} /></div>
         {cart && <div className="col-start-3 flex justify-end">{cart}</div>}
       </div></header>}
-      <main className={cn(catalogPage, "flex flex-col gap-5 pt-3", footer ? "pb-12" : "pb-24")}>{children}</main>
+      <main className={cn(catalogPage, "flex flex-1 flex-col gap-5 pt-3", footer ? "pb-12" : "pb-24")}>{children}</main>
       {footer}
       {chrome?.chat && <CatalogFloatingChat chat={chrome.chat} />}
     </div>
