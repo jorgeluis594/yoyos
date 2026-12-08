@@ -29,7 +29,8 @@ export type StorefrontChrome = Readonly<{ announcement: string | null; chat: Cha
 export type StorefrontContentData = StorefrontChrome & Readonly<{ hero: Readonly<{ url: string; alt: string }> | null }>;
 /** The listing page at `/productos`: the catalog page with the chrome of a content-rendering layout (never the hero). */
 export type HomeData = Readonly<{ store: StoreProfile; catalog: CatalogListing; content: StorefrontChrome | null }>;
-export type HomeSectionsData = Readonly<{ newest: readonly StorefrontCard[]; sections: readonly HomeSection<StorefrontCard>[] }>;
+/** `more` has cards only when no category has a section. */
+export type HomeSectionsData = Readonly<{ newest: readonly StorefrontCard[]; sections: readonly HomeSection<StorefrontCard>[]; more: readonly StorefrontCard[] }>;
 /** The store home at `/`: it exists only with loaded content and sections, so neither is nullable. */
 export type StoreHomeData = Readonly<{ store: StoreProfile; content: StorefrontContentData; sections: HomeSectionsData }>;
 /** Product module is the existing `CatalogProduct`, with the store's content and the payment methods it offers. */

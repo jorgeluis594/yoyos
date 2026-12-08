@@ -25,7 +25,7 @@ const content = { announcement: "Envíos gratis", hero: { url: "https://cdn.exam
 const card = (n: number) => ({ id: `00000000-0000-4000-8000-0000000001${String(n).padStart(2, "0")}`, name: `Polo ${n}`, imageUrl: null, price: { kind: "single" as const, amount: { amount: 45, currency: "PEN" as const } }, soldOut: false });
 const newest = Array.from({ length: 8 }, (_, index) => card(index));
 const sections = [{ category: { id: "00000000-0000-4000-8000-0000000000a1", name: "Vestidos", count: 6 }, items: newest.slice(0, 4) }];
-const home = { kind: "home" as const, storeName: "Moda Lucía", newest, sections };
+const home = { storeName: "Moda Lucía", newest, sections, more: [] };
 
 let look: ReturnType<typeof vi.spyOn>;
 let read: ReturnType<typeof vi.spyOn>;
@@ -81,25 +81,20 @@ test("redirects / temporarily to /productos without query for a public theme and
   bound({ homeView: "no_home", storefrontContent: "unused", storeTheme: "noche" });
 });
 
-test("redirects / temporarily to /productos when the store has no content, the content read fails or the sections switch is off, without starting the browse", async () => {
-  for (const [answer, view, logged] of [[{ kind: "none" }, "no_content", "none"], [{ kind: "failed" }, "no_content", "failed"],
-    [{ kind: "loaded", content: { ...content, homeSections: false } }, "sections_off", "loaded"]] as const) {
+test("shows the home without announcement, banner image or chat when the store has no content, the content read fails or the sections switch is off", async () => {
+  for (const [answer, logged] of [[{ kind: "none" }, "none"], [{ kind: "failed" }, "failed"], [{ kind: "loaded", content: { ...content, homeSections: false } }, "loaded"]] as const) {
     vi.mocked(bindRequestOperation).mockClear();
     read.mockResolvedValue(answer);
-    const response = await redirected();
-    expect(response, view).toMatchObject({ status: 302 });
-    expect(response!.headers.get("Location")).toBe("/productos");
-    bound({ homeView: view, storefrontContent: logged });
+    const expected = answer.kind === "loaded" ? { announcement: "Envíos gratis", hero: content.hero } : { announcement: null, hero: null, chat: null };
+    expect(await loader(args()), logged).toMatchObject({ data: { storeName: "Moda Lucía", content: expected, sections: { newest, sections } } });
+    bound({ homeView: "sections", storefrontContent: logged });
   }
-  expect(storeHome).not.toHaveBeenCalled();
 });
 
-test("redirects / temporarily to /productos when the store home browse answers no_sections", async () => {
-  storeHome.mockResolvedValue(ok({ kind: "no_sections" }) as never);
-  const response = await redirected();
-  expect(response).toMatchObject({ status: 302 });
-  expect(response!.headers.get("Location")).toBe("/productos");
-  bound({ homeView: "no_sections", storefrontContent: "loaded" });
+test("shows the home with no products, never a redirect, when the store offers nothing", async () => {
+  storeHome.mockResolvedValue(ok({ storeName: "Moda Lucía", newest: [], sections: [], more: [] }) as never);
+  expect(await loader(args())).toMatchObject({ data: { storeName: "Moda Lucía", sections: { newest: [], sections: [], more: [] } } });
+  bound({ homeView: "empty", storefrontContent: "loaded" });
 });
 
 test("answers Catálogo no disponible for an unpublished store and the load error when the browse fails", async () => {
@@ -112,13 +107,15 @@ test("answers Catálogo no disponible for an unpublished store and the load erro
   bound({ outcome: "technical_failure" });
 });
 
-test("reads the appearance, then the content, then the browse, never together", async () => {
+test("reads the appearance first, then the content and the browse together", async () => {
   const order: string[] = [];
   look.mockImplementation(async () => { order.push("appearance"); return { kind: "custom", appearance: rosa }; });
   read.mockImplementation(async () => { order.push("content"); return { kind: "loaded", content }; });
   storeHome.mockImplementation(async () => { order.push("browse"); return ok(home) as never; });
   await loader(args());
   expect(order).toEqual(["appearance", "content", "browse"]);
+  expect(read).toHaveBeenCalledOnce();
+  expect(storeHome).toHaveBeenCalledOnce();
 });
 
 test("preloads the hero image with high priority only when the home has a hero", () => {

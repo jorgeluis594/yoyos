@@ -28,7 +28,7 @@ test("homeData reuses the loader's items, categories and active category by refe
 });
 
 test("storeHomeData builds the store profile and keeps the content and the sections by reference", () => {
-  const sections = { newest: [], sections: [] };
+  const sections = { newest: [], sections: [], more: [] };
   const content = { announcement: null, hero: null, chat: null };
   const home: StoreHomePage = { storeName: "Moda Lucía", appearance, content, sections };
   const data = storeHomeData(home);

@@ -51,8 +51,8 @@ test("a buyer browses the sections home, opens a category with Ver más at /prod
     await browserExpect(buyerPage.getByRole("heading", { name: "Blusas" })).toBeVisible();
     const chat = buyerPage.locator('[data-store-part="chat-float"]');
     await browserExpect(chat).toHaveAttribute("href", /^https:\/\/wa\.me\/51987654321\?text=/);
-    // The store home carries the first 8 cards and the 8 section cards: no category row and no grid.
-    await browserExpect(buyerPage.locator('[data-store-part="catalog-card"]')).toHaveCount(8 + 4 + 4);
+    // The store home carries the 4 newest cards and each category's carousel (5 Vestidos, 4 Blusas): no category row and no grid.
+    await browserExpect(buyerPage.locator('[data-store-part="catalog-card"]')).toHaveCount(4 + 5 + 4);
     await browserExpect(buyerPage.locator('[data-store-part="catalog-chip"]')).toHaveCount(0);
 
     // Clicks before hydration are lost: retry until the address reflects the click.
@@ -63,8 +63,8 @@ test("a buyer browses the sections home, opens a category with Ver más at /prod
     await browserExpect(buyerPage.locator('[data-store-part="hero"]')).toHaveCount(0);
     await browserExpect(buyerPage.getByRole("heading", { name: "Nuevo ingreso" })).toHaveCount(0);
     await browserExpect(buyerPage.getByRole("link", { name: /Todos/ }).first()).not.toHaveAttribute("aria-current", "true");
-    // The header's store name is the way back to the home with its sections.
-    await buyerPage.locator('[data-store-part="header"] a').first().click();
+    // The header's logo is the way back to the home with its sections.
+    await buyerPage.locator('[data-store-part="rosa-header"] a').first().click();
     await buyerPage.waitForURL(`${storeAddress}`);
     await browserExpect(buyerPage.getByRole("heading", { name: "Nuevo ingreso" })).toBeVisible();
 
@@ -89,11 +89,11 @@ test("a buyer browses the sections home, opens a category with Ver más at /prod
     await buyerPage.getByRole("link", { name: /Vestido 5/ }).first().click();
     await buyerPage.waitForURL(/\/productos\/[0-9a-f-]{36}$/);
     await browserExpect(buyerPage.getByRole("link", { name: "Vestidos" })).toHaveAttribute("href", `/productos?categoria=${vestidos}`);
-    await browserExpect(buyerPage.getByText("Medios de pago: Transferencia BCP")).toBeVisible();
+    await browserExpect(buyerPage.locator('[data-store-part="rosa-payments"]').getByText("Transferencia BCP")).toBeVisible();
     await browserExpect(buyerPage.locator('[data-store-part="chat-order"]')).toHaveAttribute("href", /^https:\/\/wa\.me\/51987654321\?text=.*Vestido%205/);
     await browserExpect(buyerPage.getByText("Precio unitario")).toBeVisible();
     await browserExpect(async () => {
-      await buyerPage.getByRole("button", { name: "Agregar al carrito" }).click();
+      await buyerPage.getByRole("button", { name: "Agregar al carrito", exact: true }).click();
       await browserExpect(buyerPage.getByRole("button", { name: "Carrito, 1 unidad" })).toBeVisible({ timeout: 1000 });
     }).toPass({ timeout: 10_000 });
     await buyerPage.getByRole("button", { name: "Carrito, 1 unidad" }).click();

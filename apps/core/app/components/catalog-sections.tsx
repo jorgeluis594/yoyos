@@ -23,19 +23,23 @@ export const formatCatalogAmount = (money: Money) => formatCurrency(money.amount
 export const formatCatalogPrice = ({ kind, amount }: CatalogProduct["price"]) =>
   kind === "from" ? `Desde ${formatCatalogAmount(amount)}` : formatCatalogAmount(amount);
 
-/** The store's theme paints every buyer page of the catalog, with the same scope and fixed color scheme as the checkout. `cart` is the cart icon at the end of the header; the store logo and name link to the catalog home unless `linkHome` is false (the inert editor preview). */
-export function CatalogShell({ appearance, storeName, cart, linkHome = true, chrome, children }: Readonly<{
-  appearance: PublicStoreAppearance; storeName: string; cart?: ReactNode; linkHome?: boolean; chrome?: StorefrontChrome | null; children: ReactNode;
+/**
+ * The store's theme paints every buyer page of the catalog, with the same scope and fixed color scheme as the checkout. `cart` is the cart icon at the end of the header; the store logo and name link to the catalog home unless `linkHome` is false (the inert editor preview).
+ * A layout may replace the brand row with its own `header` and add a `footer` after the page.
+ */
+export function CatalogShell({ appearance, storeName, cart, linkHome = true, chrome, header, footer, children }: Readonly<{
+  appearance: PublicStoreAppearance; storeName: string; cart?: ReactNode; linkHome?: boolean; chrome?: StorefrontChrome | null; header?: ReactNode; footer?: ReactNode; children: ReactNode;
 }>) {
   return <StoreTheme appearance={appearance} surface="catalog">
     <div className="min-h-screen text-foreground">
       {chrome?.announcement && <CatalogAnnouncementBar text={chrome.announcement} />}
       {/* The empty first column mirrors the cart icon, so the store name stays centered on the page. */}
-      <header data-store-part="header"><div className={`${catalogPage} grid min-h-16 grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2 pt-4 pb-1`}>
+      {header ?? <header data-store-part="header"><div className={`${catalogPage} grid min-h-16 grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-2 pt-4 pb-1`}>
         <div className="col-start-2 flex min-w-0 justify-center"><StoreBrandHeader companyName={storeName} logoUrl={appearance.logoUrl} to={linkHome ? "/" : undefined} /></div>
         {cart && <div className="col-start-3 flex justify-end">{cart}</div>}
-      </div></header>
-      <main className={`${catalogPage} flex flex-col gap-5 pt-3 pb-24`}>{children}</main>
+      </div></header>}
+      <main className={cn(catalogPage, "flex flex-col gap-5 pt-3", footer ? "pb-12" : "pb-24")}>{children}</main>
+      {footer}
       {chrome?.chat && <CatalogFloatingChat chat={chrome.chat} />}
     </div>
   </StoreTheme>;
@@ -65,7 +69,8 @@ export function ProductGridSkeleton({ count = 8 }: Readonly<{ count?: number }>)
 }
 
 /** A card of the grid: the square photo, the name and the price. Without `to` it is inert, for the editor preview. */
-export function CatalogProductCard({ item, to }: Readonly<{ item: Omit<CatalogCard, "id">; to?: string }>) {
+export type CatalogCardProps = Readonly<{ item: Omit<CatalogCard, "id">; to?: string }>;
+export function CatalogProductCard({ item, to }: CatalogCardProps) {
   const className = "group flex h-full flex-col gap-1.5 rounded-[var(--radius-card)] outline-offset-4";
   const content = <>
     <div className="relative">

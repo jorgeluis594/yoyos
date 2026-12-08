@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
@@ -6,16 +6,16 @@ import { catalogAddress } from "@core/src/features/catalog/presentation/browse-s
 import { previewCardCount } from "@core/src/features/catalog/application/preview-catalog-cards";
 import { CatalogCartButton, CatalogCartButtonFace } from "@core/app/components/catalog-cart";
 import { CatalogCategoryRow, useCatalogText } from "@core/app/components/catalog-categories";
-import { CatalogGrid, CatalogProductCard, CatalogSearchField, CatalogShell, ProductGridSkeleton, headingFont } from "@core/app/components/catalog-sections";
+import { CatalogGrid, CatalogProductCard, CatalogSearchField, type CatalogCardProps, CatalogShell, ProductGridSkeleton, headingFont } from "@core/app/components/catalog-sections";
 import { Button } from "@core/app/components/ui/button";
 import { cn } from "@core/app/lib/utils";
 import type { HomeSearchControl, HomeView } from "@core/app/storefront/layout-types";
 import type { CatalogListing, HomeSectionsData, StorefrontChrome, StoreProfile } from "@core/app/storefront/storefront-data";
 
-/** The shell of the home: the live cart button and home link, or the inert cart face of the editor preview. */
-export function CatalogHomeShell({ store, view, chrome, children }: Readonly<{ store: StoreProfile; view: HomeView; chrome?: StorefrontChrome | null; children: ReactNode }>) {
+/** The shell of the home: the live cart button and home link, or the inert cart face of the editor preview. A live layout may bring its own `header` and `footer`. */
+export function CatalogHomeShell({ store, view, chrome, header, footer, children }: Readonly<{ store: StoreProfile; view: HomeView; chrome?: StorefrontChrome | null; header?: ReactNode; footer?: ReactNode; children: ReactNode }>) {
   return view.kind === "live"
-    ? <CatalogShell appearance={store.appearance} storeName={store.name} chrome={chrome} cart={<CatalogCartButton companyId={view.companyId} />}>{children}</CatalogShell>
+    ? <CatalogShell appearance={store.appearance} storeName={store.name} chrome={chrome} header={header} footer={footer} cart={<CatalogCartButton companyId={view.companyId} />}>{children}</CatalogShell>
     : <CatalogShell appearance={store.appearance} storeName={store.name} chrome={chrome} linkHome={false} cart={<CatalogCartButtonFace units={view.cartUnits} tabIndex={-1} />}>{children}</CatalogShell>;
 }
 
@@ -42,9 +42,9 @@ export function CatalogHomeCategories({ catalog, view }: Readonly<{ catalog: Cat
   return <CatalogCategoryRow categories={catalog.categories} total={catalog.total} activeId={catalog.categoryId} linkFor={view.search.categoryLink} />;
 }
 
-/** The grid with its pagination and empty states when live; inert cards or the loading skeleton in the preview. */
-export function CatalogHomeResults({ catalog, view }: Readonly<{ catalog: CatalogListing; view: HomeView }>) {
-  return view.kind === "live" ? <LiveResults catalog={catalog} search={view.search} /> : <PreviewResults catalog={catalog} loading={view.loading} />;
+/** The grid with its pagination and empty states when live; inert cards or the loading skeleton in the preview. A layout may draw the live cards with its own `Card`. */
+export function CatalogHomeResults({ catalog, view, Card = CatalogProductCard }: Readonly<{ catalog: CatalogListing; view: HomeView; Card?: ComponentType<CatalogCardProps> }>) {
+  return view.kind === "live" ? <LiveResults catalog={catalog} search={view.search} Card={Card} /> : <PreviewResults catalog={catalog} loading={view.loading} />;
 }
 
 function PreviewResults({ catalog, loading }: Readonly<{ catalog: CatalogListing; loading: boolean }>) {
@@ -57,14 +57,14 @@ function PreviewResults({ catalog, loading }: Readonly<{ catalog: CatalogListing
   </>;
 }
 
-function LiveResults({ catalog, search }: Readonly<{ catalog: CatalogListing; search: Extract<HomeView, { kind: "live" }>["search"] }>) {
+function LiveResults({ catalog, search, Card }: Readonly<{ catalog: CatalogListing; search: Extract<HomeView, { kind: "live" }>["search"]; Card: ComponentType<CatalogCardProps> }>) {
   const text = useCatalogText();
   const { items, hasMore, page, active: activeCategory } = catalog;
   const { active, turning, pageLink, categoryLink } = search;
   if (search.searching) return <ProductGridSkeleton />;
   if (items.length) return <>
     <CatalogGrid>
-      {items.map((item) => <li key={item.id}><CatalogProductCard item={item} to={`/productos/${item.id}`} /></li>)}
+      {items.map((item) => <li key={item.id}><Card item={item} to={`/productos/${item.id}`} /></li>)}
     </CatalogGrid>
     {(page > 1 || hasMore) && <nav aria-label={text("catalogHome.pagesLabel")} aria-busy={turning} className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 pt-2">
       <PageLink to={page > 1 && !turning ? pageLink(page - 1) : null} className="justify-self-start"><ChevronLeft aria-hidden="true" />{text("catalogHome.previous")}</PageLink>

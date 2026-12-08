@@ -8,12 +8,13 @@ import { loadAttributesOfProducts, savedVariantOrder, type VariantAttributes } f
 import type { CatalogProductRepository, StoredCategoryCard } from "@core/src/features/products/application/catalog-products";
 import type { StoredCatalogCard, StoredCatalogProduct } from "@core/src/features/products/domain/catalog-product";
 import { categoryLimits, type CategoryId } from "@core/src/features/products/domain/category";
+import { volumePriceRowSchema } from "@core/src/features/products/infrastructure/volume-price-row";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 
 /** Counts code points like the domain parser and the database check, not UTF-16 units: a name with an emoji must still read. */
 const categoryNameSchema = z.string().min(1).refine((name) => [...name].length <= categoryLimits.nameLength);
 const variantSchema = z.object({ id: z.string().transform((value) => value as VariantId), attributes: z.record(z.string(), z.string()),
-  salePrice: z.number().nonnegative(), stock: z.number().int().nonnegative() });
+  salePrice: z.number().nonnegative(), stock: z.number().int().nonnegative(), volumePrices: z.array(volumePriceRowSchema) });
 const storedSchema = z.object({
   id: z.string().transform((value) => value as ProductId), name: z.string(), description: z.string().nullable(),
   photoIds: z.array(z.string().transform((value) => value as ImageId)), currency: z.enum(currencies),
@@ -35,7 +36,7 @@ const offeredSql = (currency: string) => Prisma.sql`p.status = 'active' AND NOT 
   AND EXISTS (SELECT 1 FROM "ProductVariant" v WHERE v."companyId" = p."companyId" AND v."productId" = p.id AND v.status = 'active')`;
 const offered = { status: "active", hidden: false, variants: { some: { status: "active" } } } as const;
 const include = {
-  variants: { where: { status: "active" }, include: { stock: true }, orderBy: { id: "asc" } },
+  variants: { where: { status: "active" }, include: { stock: true, volumePrices: { orderBy: { minQuantity: "asc" } } }, orderBy: { id: "asc" } },
   photos: { orderBy: { position: "asc" }, select: { imageId: true } },
 } as const;
 type Row = Prisma.ProductGetPayload<{ include: typeof include }>;
@@ -43,7 +44,8 @@ type Option = Prisma.ProductOptionGetPayload<{ include: { values: true } }>;
 
 function parseRow(row: Row, attributes: VariantAttributes, options: readonly Option[], categories: unknown): StoredCatalogProduct | null {
   const parsed = storedSchema.safeParse({ ...row, categories, photoIds: row.photos.map((photo) => photo.imageId), options: options.map(({ name, values }) => ({ name, values: values.map((value) => value.name) })), variants: row.variants.map((variant) => ({ id: variant.id, attributes: attributes.get(variant.id) ?? {},
-    salePrice: variant.salePrice.toNumber(), stock: variant.stock && variant.stock.quantity <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(variant.stock.quantity) : null })) });
+    salePrice: variant.salePrice.toNumber(), stock: variant.stock && variant.stock.quantity <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(variant.stock.quantity) : null,
+    volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice.toNumber() })) })) });
   return parsed.success ? parsed.data : null;
 }
 

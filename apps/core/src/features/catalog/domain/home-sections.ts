@@ -8,19 +8,21 @@ export type RankedCategory = Readonly<{ id: CategoryId; name: string; count: num
 /** A titled row of the home: a category with its newest offered products. */
 export type HomeSection<Card = CatalogCard> = Readonly<{ category: RankedCategory; items: readonly Card[] }>;
 
-export const homeSectionLimits = { newest: 8, perCategory: 4, maxSections: 8, minSections: 2 } as const;
+/**
+ * A category needs `minPerCategory` offered products for a section, and its carousel shows up to `perCategory`. «Nuevo ingreso» shows the `newest`
+ * cards; a home without category sections fills a «Más productos» carousel with up to `more` cards after them.
+ */
+export const homeSectionLimits = { newest: 4, more: 8, minPerCategory: 4, perCategory: 8, maxSections: 8 } as const;
 
-/** Categories with at least `perCategory` offered products, by count desc then name (es, base), first `maxSections`; null below `minSections`. */
-export function planHomeSections(categories: readonly RankedCategory[]): readonly RankedCategory[] | null {
-  const plan = categories.filter(({ count }) => count >= homeSectionLimits.perCategory).sort(byCountThenName).slice(0, homeSectionLimits.maxSections);
-  return plan.length >= homeSectionLimits.minSections ? plan : null;
+/** Categories with at least `minPerCategory` offered products, by count desc then name (es, base), first `maxSections`; empty when none qualifies. */
+export function planHomeSections(categories: readonly RankedCategory[]): readonly RankedCategory[] {
+  return categories.filter(({ count }) => count >= homeSectionLimits.minPerCategory).sort(byCountThenName).slice(0, homeSectionLimits.maxSections);
 }
 
-/** Drops the sections that came back short (a product can change between the two reads); null when fewer than `minSections` remain. */
-export function completeHomeSections(plan: readonly RankedCategory[], cards: ReadonlyMap<CategoryId, readonly CatalogCard[]>): readonly HomeSection[] | null {
-  const sections = plan.flatMap((category) => {
+/** Drops the sections that came back short (a product can change between the two reads). */
+export function completeHomeSections(plan: readonly RankedCategory[], cards: ReadonlyMap<CategoryId, readonly CatalogCard[]>): readonly HomeSection[] {
+  return plan.flatMap((category) => {
     const items = cards.get(category.id) ?? [];
-    return items.length >= homeSectionLimits.perCategory ? [{ category, items: items.slice(0, homeSectionLimits.perCategory) }] : [];
+    return items.length >= homeSectionLimits.minPerCategory ? [{ category, items: items.slice(0, homeSectionLimits.perCategory) }] : [];
   });
-  return sections.length >= homeSectionLimits.minSections ? sections : null;
 }

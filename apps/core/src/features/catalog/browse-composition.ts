@@ -36,7 +36,7 @@ export const catalogBrowse = {
   /** The store comes from the resolved storefront, so the request does not read it again. The listing never reads sections. */
   browse: (input: BrowseCatalogInput, storefront: PublishedStorefront) => withTenantIsolation(storefront.companyId, () =>
     browseCatalog(input, { companyId: storefront.companyId }, browseDependencies(storefront))),
-  /** The store home at `/`: 8 newest cards and the sections, or `no_sections`. */
+  /** The store home at `/`: the newest cards, the sections or «Más productos», or `empty`. */
   storeHome: (storefront: PublishedStorefront) => withTenantIsolation(storefront.companyId, () =>
     browseStoreHome({ companyId: storefront.companyId }, browseDependencies(storefront))),
   getProduct: (productId: ProductId | null, storefront: PublishedStorefront) => withTenantIsolation(storefront.companyId, () =>

@@ -64,14 +64,14 @@ describe("announcement bar", () => {
 
   test("sits above the header and scrolls away with the page", async () => {
     await renderStoreHome(fixtureStoreHome());
-    expect(part("announcement")!.compareDocumentPosition(part("header")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(part("announcement")!.compareDocumentPosition(part("rosa-header")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(part("announcement")!.className).not.toMatch(/fixed|sticky/);
   });
 });
 
 describe("hero", () => {
   test("renders the hero eagerly with high priority, its description as alternative text and a reserved 4:3 box", async () => {
-    await renderStoreHome(fixtureStoreHome());
+    await render(<CatalogHero hero={fixtureContent.hero!} />);
     const image = part("hero")!.querySelector("img")!;
     expect(image.getAttribute("src")).toBe("https://img.test/hero.webp");
     expect(image.getAttribute("alt")).toBe("Colección de primavera");
@@ -113,8 +113,8 @@ describe("store home", () => {
     await renderStoreHome(data);
     const sections = parts("home-section");
     expect(sections.map((section) => section.querySelector("h2")!.textContent)).toEqual(["Nuevo ingreso", "Vestidos", "Blusas", "Faldas"]);
-    expect(sections[0]!.querySelectorAll('[data-store-part="catalog-card"]')).toHaveLength(8);
-    for (const section of sections.slice(1)) expect(section.querySelectorAll('[data-store-part="catalog-card"]')).toHaveLength(4);
+    expect(sections[0]!.querySelectorAll('[data-store-part="catalog-card"]')).toHaveLength(4);
+    for (const section of sections.slice(1)) expect(section.querySelectorAll('[data-store-part="catalog-card"]')).toHaveLength(6);
     const links = sections.slice(1).map((section) => section.querySelector("a[data-store-part=home-section-more]")!.getAttribute("href"));
     expect(links).toEqual(data.sections.sections.map(({ category }) => `/productos?categoria=${category.id}`));
   });
@@ -136,15 +136,37 @@ describe("store home", () => {
     expect(parts("catalog-chip")).toHaveLength(0);
     expect(part("catalog-categories")).toBeNull();
     expect(part("catalog-more")).toBeNull();
-    expect(parts("catalog-card")).toHaveLength(8 + 12);
+    expect(parts("catalog-card")).toHaveLength(4 + 18);
     expect(parts("catalog-card")[0]!.getAttribute("href")).toMatch(/^\/productos\/[0-9a-f-]+$/);
   });
 
-  test("renders the bar, the header, the hero, the search and the floating button in that order", async () => {
+  test("renders the bar, the header with the search, the hero and the sections in that order, with the tab bar and the floating button", async () => {
     await renderStoreHome();
-    const order = ["announcement", "header", "hero", "catalog-search", "home-section"].map((name) => part(name)!);
+    const order = ["announcement", "rosa-header", "hero", "home-section"].map((name) => part(name)!);
     for (let index = 1; index < order.length; index++) expect(order[index - 1]!.compareDocumentPosition(order[index]!) & Node.DOCUMENT_POSITION_FOLLOWING, order[index]!.dataset.storePart).toBeTruthy();
+    expect(part("rosa-header")!.contains(part("catalog-search"))).toBe(true);
+    expect(part("rosa-tabs")).not.toBeNull();
     expect(part("chat-float")).not.toBeNull();
+    expect(part("rosa-made-with")!.textContent).toBe("Tienda creada con Yoyos");
+    expect(part("rosa-made-with")!.querySelector("a")!.getAttribute("href")).toBe("https://yoyos.lat");
+  });
+
+  test("a store that offers nothing shows the banner and its empty message instead of the sections", async () => {
+    const data = fixtureStoreHome({ content: { ...fixtureContent, hero: null } });
+    await renderStoreHome({ ...data, sections: { newest: [], sections: [], more: [] } });
+    expect(part("rosa-hero")).not.toBeNull();
+    expect(part("catalog-empty")!.textContent).toBe("Esta tienda todavía no tiene productos publicados");
+    expect(part("home-section")).toBeNull();
+    expect(part("rosa-footer")).not.toBeNull();
+  });
+
+  test("without category sections shows the banner, Nuevo ingreso and Más productos, and no category tiles", async () => {
+    const data = fixtureStoreHome({ content: { ...fixtureContent, hero: null } });
+    await renderStoreHome({ ...data, sections: { newest: data.sections.newest, sections: [], more: data.sections.sections[0]!.items } });
+    expect(part("rosa-hero")!.querySelector("h2")!.textContent).toBe("Lo nuevo en maquillaje");
+    expect(part("rosa-categories")).toBeNull();
+    expect(parts("home-section").map((section) => section.querySelector("h2")!.textContent)).toEqual(["Nuevo ingreso", "Más productos"]);
+    expect(part("rosa-promo")).not.toBeNull();
   });
 
   test("renders no hero without an image and no bar without text", async () => {
@@ -282,15 +304,33 @@ describe("product page blocks", () => {
     expect(caption.nextElementSibling?.textContent).toMatch(/S\/\s?89[.,]90/);
   });
 
-  test("shows Medios de pago: Yape · Transferencia BCP and no line without methods", async () => {
+  test("shows Métodos de pago: Yape · Transferencia BCP and no card without methods", async () => {
     await renderProduct();
-    expect(part("payment-methods")!.textContent).toBe("Medios de pago: Yape · Transferencia BCP");
+    expect(part("rosa-payments")!.textContent).toBe("Métodos de pagoYape · Transferencia BCP");
     act(() => root!.unmount());
     await renderProduct(fixtureProductData({ paymentMethods: null }));
-    expect(part("payment-methods")).toBeNull();
+    expect(part("rosa-payments")).toBeNull();
     act(() => root!.unmount());
     await renderProduct(fixtureProductData({ paymentMethods: [] }));
-    expect(part("payment-methods")).toBeNull();
+    expect(part("rosa-payments")).toBeNull();
+  });
+
+  test("lists the price per quantity of the chosen variant, marks the buyer's row and prices the unit by it; nothing without tiers", async () => {
+    const pen = (amount: number) => ({ amount, currency: "PEN" as const });
+    const base = fixtureProduct();
+    const tiered = { ...base.variants[0]!, price: pen(6), volumePrices: [{ minQuantity: 6, unitPrice: pen(5.5) }, { minQuantity: 12, unitPrice: pen(5) }] };
+    const product = { ...base, variants: [tiered, base.variants[1]!] };
+    await renderProduct(fixtureProductData({ product }), { ...noPurchase, variant: tiered, quantity: 7, max: 20 });
+    const rows = [...part("rosa-volume-prices")!.querySelectorAll("tbody tr")].map((row) => row.textContent?.replace(/\s/g, " "));
+    expect(rows).toEqual(["1 a 5 unidadesS/ 6.00", "6 a 11 unidadesTu precioS/ 5.50", "12 a másS/ 5.00"].map((row) => row.replace(/\s/g, " ")));
+    expect(part("rosa-volume-prices")!.querySelector("[aria-current]")!.textContent).toContain("6 a 11 unidades");
+    expect(part("unit-price-caption")!.nextElementSibling!.textContent).toMatch(/S\/\s?5[.,]50/);
+    act(() => root!.unmount());
+    await renderProduct(fixtureProductData({ product }));
+    expect(part("rosa-volume-prices")).toBeNull();
+    act(() => root!.unmount());
+    await renderProduct(fixtureProductData(), { ...noPurchase, variant: base.variants[0]!, max: 5 });
+    expect(part("rosa-volume-prices")).toBeNull();
   });
 
   test("renders the payment line and the caption blocks on their own", async () => {

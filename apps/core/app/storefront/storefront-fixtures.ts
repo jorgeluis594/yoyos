@@ -38,18 +38,18 @@ export function fixtureListingHome(overrides: Partial<HomeData> = {}): HomeData 
   return { store: { name: "Moda Lucía", appearance: fixtureAppearance }, catalog: fixtureListing(), content: chrome, ...overrides };
 }
 
-/** The store home of the product draft: «Nuevo ingreso» with 8 cards and one section per qualifying category with 4. */
+/** The store home: «Nuevo ingreso» with 4 cards and one carousel per qualifying category with 6. */
 export function fixtureStoreHome(overrides: Partial<StoreHomeData> = {}): StoreHomeData {
   return {
     store: { name: "Moda Lucía", appearance: fixtureAppearance },
     content: fixtureContent,
-    sections: { newest: cards(1, 8, "Nuevo"), sections: [vestidos, blusas, faldas].map((category, index) => ({ category, items: cards(20 + index * 4, 4, category.name) })) },
+    sections: { newest: cards(1, 4, "Nuevo"), sections: [vestidos, blusas, faldas].map((category, index) => ({ category, items: cards(20 + index * 6, 6, category.name) })), more: [] },
     ...overrides,
   };
 }
 
 export function fixtureProduct(): CatalogProduct {
-  const variant = (id: string, attributes: Record<string, string>) => ({ id: id as VariantId, attributes, price: pen(89.9), maxQuantity: 5 });
+  const variant = (id: string, attributes: Record<string, string>) => ({ id: id as VariantId, attributes, price: pen(89.9), maxQuantity: 5, volumePrices: [] });
   return {
     id: "00000000-0000-4000-8000-0000000000aa" as ProductId, name: "Vestido Lila Midi", description: "Vestido de tela fresca.", photoUrls: [], price: { kind: "single", amount: pen(89.9) }, soldOut: false,
     attributes: [{ name: "Talla", values: ["S", "M"] }, { name: "Color", values: ["Azul"] }],

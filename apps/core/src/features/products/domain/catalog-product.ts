@@ -1,9 +1,11 @@
 import type { Currency, Money } from "@shared/money";
+import type { VolumePrice } from "@shared/volume-prices";
 import type { CategoryId } from "@core/src/features/products/domain/category";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 
 /** Public read model: never carries SKU, purchase price, stock quantity or QR. */
-export type CatalogVariant = Readonly<{ id: VariantId; attributes: Readonly<Record<string, string>>; price: Money; maxQuantity: number }>;
+/** `volumePrices`: the variant's tiers sorted by minimum quantity, empty when it has none. */
+export type CatalogVariant = Readonly<{ id: VariantId; attributes: Readonly<Record<string, string>>; price: Money; maxQuantity: number; volumePrices: readonly VolumePrice[] }>;
 export type CatalogAttribute = Readonly<{ name: string; values: readonly string[] }>;
 export type CatalogProduct = Readonly<{
   id: ProductId;
@@ -23,7 +25,8 @@ export type CatalogProductCategory = Readonly<{ id: CategoryId; name: string }>;
 export type CatalogCard = Pick<CatalogProduct, "id" | "name" | "price" | "soldOut"> & Readonly<{ imageUrl: string | null }>;
 
 export type StoredCatalogOption = Readonly<{ name: string; values: readonly string[] }>;
-export type StoredCatalogVariant = Readonly<{ id: VariantId; attributes: Readonly<Record<string, string>>; salePrice: number; stock: number }>;
+export type StoredCatalogVariant = Readonly<{ id: VariantId; attributes: Readonly<Record<string, string>>; salePrice: number; stock: number;
+  volumePrices: readonly Readonly<{ minQuantity: number; unitPrice: number }>[] }>;
 export type StoredCatalogProduct = Readonly<{
   id: ProductId; name: string; description: string | null; photoIds: readonly ImageId[]; currency: Currency;
   /** Options in saved order with their values in saved order, including values no active variant uses. */
@@ -44,7 +47,8 @@ export function toCatalogProduct(product: StoredCatalogProduct, photoUrls: reado
   const amounts = product.variants.map((variant) => variant.salePrice);
   const lowest = Math.min(...amounts);
   const variants = product.variants.map((variant) => ({ id: variant.id, attributes: variant.attributes,
-    price: { amount: variant.salePrice, currency }, maxQuantity: Math.min(variant.stock, maxCartQuantity) }));
+    price: { amount: variant.salePrice, currency }, maxQuantity: Math.min(variant.stock, maxCartQuantity),
+    volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: { amount: tier.unitPrice, currency } })) }));
   const attributes = product.options
     .map(({ name, values }) => ({ name, values: values.filter((value) => product.variants.some((variant) => variant.attributes[name] === value)) }))
     .filter(({ values }) => values.length > 0);
