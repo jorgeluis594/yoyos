@@ -36,6 +36,15 @@ describe("private store themes", () => {
     expect(style["weight-price"]).toBe("600");
   });
 
+  test("keeps rosa's cart thumbnail a square with a card radius, not Suave's pill, and unstretched", () => {
+    const { thumbnail } = privateStoreThemes.rosa;
+    expect(thumbnail.ratio).toBe("1 / 1");
+    expect(thumbnail.radius).not.toBe(storeThemes.suave.thumbnail.radius);
+    expect(thumbnail.radius).not.toBe("999px");
+    expect(thumbnail.align).toBe("flex-start");
+    for (const id of storeThemeIds) expect(storeThemes[id].thumbnail.align, id).toBeUndefined();
+  });
+
   test("rejects an id outside the private registry, a public theme id included", () => {
     expect(parsePrivateStoreThemeId("rosa")).toEqual({ success: true, data: "rosa" });
     for (const value of ["classic", "suave", "Rosa", "", null, undefined, 3]) {

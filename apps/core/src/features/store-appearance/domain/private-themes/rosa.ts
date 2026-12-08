@@ -21,5 +21,6 @@ export const rosa: StoreThemeDefinition<"rosa"> = {
     "weight-price": css("600"),
   },
   logo,
-  thumbnail,
+  // Suave's pill radius is for round photos; a cart row stretches the thumbnail, so Rosa keeps it a square with a card radius.
+  thumbnail: { ...thumbnail, radius: css("12px"), align: css("flex-start") },
 };
