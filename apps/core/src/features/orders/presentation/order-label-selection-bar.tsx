@@ -24,7 +24,7 @@ type Props = Readonly<{ summary: SelectionSummary; onClear: () => void; onPrint:
 export function OrderLabelSelectionBar({ summary, onClear, onPrint, extraAction }: Props) {
   const { t, i18n } = useTranslation();
   const printable = summary.printableIds.length;
-  return <div role="region" aria-label={t("dispatchLabels.bar")} className="fixed inset-x-0 bottom-0 z-40 border-t bg-card px-page-mobile py-3 shadow-lg md:left-sidebar sm:px-page-desktop">
+  return <div role="region" aria-label={t("dispatchLabels.bar")} className="sticky bottom-0 z-40 -mx-page-mobile mt-6 border-t bg-card px-page-mobile py-3 shadow-lg sm:-mx-page-desktop sm:px-page-desktop">
     <div className="mx-auto flex max-w-content flex-wrap items-center justify-between gap-3">
       <p role="status" className="min-w-0 flex-1 basis-60 text-sm font-medium">{selectionBarText(t, i18n.language, summary)}</p>
       <div className="flex flex-wrap justify-end gap-2">

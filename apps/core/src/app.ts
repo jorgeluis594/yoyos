@@ -4,6 +4,7 @@ import { createCompanyRequestSchema, createCompanyResponseSchema, currentAccessD
 import { createCompanyForUser } from "@core/src/features/companies";
 import { companyRepository } from "@core/src/features/companies/infrastructure/company-repository";
 import { dispatchSenderRoutes } from "@core/src/features/dispatch-sender/presentation/api-routes";
+import { courierUploadFileRoutes } from "@core/src/features/courier-upload-files/presentation/api-routes";
 import { dispatchLabelRoutes } from "@core/src/features/dispatch-labels/presentation/api-routes";
 import { paymentSettingsRoutes } from "@core/src/features/companies/presentation/payment-settings-routes";
 import { auth } from "@core/src/shared/infrastructure/auth";
@@ -127,6 +128,7 @@ app.use("/api/whatsapp-link/qr", linkQrRoutes(linkQrHub));
 app.use("/api/company/payment-settings", paymentSettingsRoutes);
 app.use("/api/company/dispatch-sender", dispatchSenderRoutes);
 app.use("/api/dispatch-labels", dispatchLabelRoutes);
+app.use("/api/courier-upload-files", courierUploadFileRoutes);
 app.use("/api/products/:productId/variants", variantRoutes);
 app.use("/api/products", createProductRoutes({ describeStorefront: catalogStorefront.describe }));
 app.use("/api/orders", messageUndoRoutes);

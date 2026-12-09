@@ -168,6 +168,16 @@ test("seller selects orders across pages, sees what will be skipped and prints o
     await selectPage.click();
     await browserExpect(selectPage).toBeChecked();
     await browserExpect(pick(none.number)).toBeChecked();
+    // The bar sits in the page flow: with the page scrolled to the end it never covers the pagination, even at 360 px where it wraps to several rows.
+    await page.setViewportSize({ width: 360, height: 640 });
+    const previous = page.getByRole("link", { name: "Anterior", exact: true });
+    await previous.scrollIntoViewIfNeeded();
+    await previous.click({ trial: true });
+    const barTop = (await bar.boundingBox())!.y;
+    const linkBottom = (await previous.boundingBox())!.y + (await previous.boundingBox())!.height;
+    expect(linkBottom).toBeLessThanOrEqual(barTop);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: "test-results/dispatch-label-bulk-bar-mobile.png", animations: "disabled" });
     await page.setViewportSize({ width: 1280, height: 900 });
 
