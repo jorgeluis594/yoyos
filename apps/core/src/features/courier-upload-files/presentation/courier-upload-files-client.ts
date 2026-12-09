@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CreateCourierUploadFileRequest } from "@core/src/features/courier-upload-files/presentation/schemas";
@@ -16,11 +17,13 @@ export function fileNameFromDisposition(header: string | null): string {
   return match?.[1]?.trim() || defaultFileName;
 }
 
+const errorBodySchema = z.object({ code: z.string() });
+
+/** The API answers the usual `{ error, code }`; anything else is a generic failure. */
 async function errorCode(response: Response): Promise<string> {
   try {
-    const body: unknown = await response.json();
-    const code = (body as { error?: { code?: unknown } } | null)?.error?.code;
-    return typeof code === "string" ? code : "REQUEST_FAILED";
+    const body = errorBodySchema.safeParse(await response.json());
+    return body.success ? body.data.code : "REQUEST_FAILED";
   } catch {
     return "REQUEST_FAILED";
   }
