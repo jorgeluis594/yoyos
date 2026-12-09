@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
@@ -35,9 +35,10 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); act(() => root?.unmount()); root = undefined; container.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-async function mount(orderIds: readonly string[] = ids) {
+async function mount(orderIds: readonly string[] = ids, strict = false) {
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><CourierUploadButton orderIds={orderIds} formats={formats} /></I18nextProvider>));
+  const tree = <I18nextProvider i18n={i18n}><CourierUploadButton orderIds={orderIds} formats={formats} /></I18nextProvider>;
+  await act(async () => root!.render(strict ? <StrictMode>{tree}</StrictMode> : tree));
 }
 const button = (name: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.trim() === name);
 const open = async () => { await act(async () => button("Exportar Excel")!.click()); };
@@ -57,6 +58,16 @@ test("with 3 orders selected, the dialog sends all 3 ids with the first format p
   expect(URL.revokeObjectURL).not.toHaveBeenCalled();
   vi.advanceTimersByTime(10000);
   expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:xlsx");
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+});
+
+test("under StrictMode, Descargar downloads the file and closes the dialog", async () => {
+  await mount(ids, true);
+  await open();
+  await act(async () => button("Descargar")!.click());
+
+  expect(requests).toHaveLength(1);
+  expect(click).toHaveBeenCalledWith("CargaMasiva_Olva_2026-12-09.xlsx", "blob:xlsx", true);
   expect(document.body.querySelector('[role="dialog"]')).toBeNull();
 });
 

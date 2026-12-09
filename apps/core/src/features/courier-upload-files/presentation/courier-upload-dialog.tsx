@@ -51,15 +51,16 @@ function ExportBody({ orderIds, formats, onClose }: Readonly<{ orderIds: readonl
   const [format, setFormat] = useState(formats[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [errorCode, setErrorCode] = useState<string | null>(null);
-  const controller = useRef(new AbortController());
-  /** Closing the dialog unmounts this body and cancels an export in flight. */
-  useEffect(() => { const current = controller.current; return () => current.abort(); }, []);
+  const controller = useRef<AbortController | null>(null);
+  /** The effect owns the controller, so a StrictMode remount gets a live one; closing the dialog unmounts this body and cancels an export in flight. */
+  useEffect(() => { const current = new AbortController(); controller.current = current; return () => current.abort(); }, []);
 
   const download = async () => {
+    const signal = controller.current!.signal;
     setBusy(true);
     setErrorCode(null);
-    const result = await requestCourierUploadFile({ format, orderIds: [...orderIds] }, controller.current.signal);
-    if (controller.current.signal.aborted) return;
+    const result = await requestCourierUploadFile({ format, orderIds: [...orderIds] }, signal);
+    if (signal.aborted) return;
     setBusy(false);
     if (!result.success) return setErrorCode(result.error.code);
     saveFile(result.data);
