@@ -27,7 +27,7 @@ export function OrderLabelSelectionBar({ summary, onClear, onPrint, extraAction 
   return <div role="region" aria-label={t("dispatchLabels.bar")} className="fixed inset-x-0 bottom-0 z-40 border-t bg-card px-page-mobile py-3 shadow-lg md:left-sidebar sm:px-page-desktop">
     <div className="mx-auto flex max-w-content flex-wrap items-center justify-between gap-3">
       <p role="status" className="min-w-0 flex-1 basis-60 text-sm font-medium">{selectionBarText(t, i18n.language, summary)}</p>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="outline" className="min-h-control max-md:min-h-touch" onClick={onClear}>{t("dispatchLabels.clear")}</Button>
         {extraAction}
         <Button type="button" className="min-h-control max-md:min-h-touch" disabled={printable === 0 || summary.overLimit} onClick={onPrint}><Printer data-icon="inline-start" aria-hidden="true" />{t("dispatchLabels.printMany", { count: printable })}</Button>
