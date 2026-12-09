@@ -117,7 +117,7 @@ export default function OrderList() {
     ...(filters.search ? { search: filters.search } : {}), view, page: String(page),
   })}`;
   const filtered = filters.customer !== "all" || !!filters.search || !!filters.createdFrom || !!filters.createdBefore || (filters.view ?? "all") !== "all";
-  return <section className={summary.total > 0 ? "pb-20" : undefined}>
+  return <section>
     <PageHeader>
       <PageHeader.Heading>
         <PageHeader.Title>{t("orders.title")}<PageHeader.Count>{list.total}</PageHeader.Count></PageHeader.Title>
