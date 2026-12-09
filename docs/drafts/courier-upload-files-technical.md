@@ -336,6 +336,7 @@ Selection and bar:
 - Download in the browser: use `URL.createObjectURL` plus `<a download>`, and revoke the URL after the click. Check it on mobile Safari and Chrome.
 - The format names in the dialog are catalog values from the country module. They are not translated.
 - Geography levels in the domain: `CourierUploadOrder` names district, province and department, which goes against rule 5.7 of the architecture guide. This is accepted by the founder (2026-12-09) to reuse what orders already stores; it moves to the country-agnostic geography refactor together with orders (task C of the country-agnostic plan). `courier-upload-files` is not added to `scripts/check-country-agnostic.sh` until then.
+- `exceljs` stays although `pnpm audit` flags its dependency `unzipper` (zip-slip on extraction only). The writer only writes workbooks and never extracts an archive, so the flaw is not reachable; revisit if the dependency is ever used to read uploaded files.
 - Out of scope, with no risk of loss: mobile, official templates, a general report, automatic upload, filtering by courier and marking orders as shipped on export.
 
 ## 16. Implementation plan

@@ -109,6 +109,24 @@ The web panel prints labels as a PDF generated on the server; it does not talk t
   - A4: portrait sheets of 2 columns × 3 rows of 105 × 99 mm cells that fill the page (the common 6-up adhesive sheet), filled left to right and top to bottom in the order of the selection. Each cell keeps a 6 mm inner padding and text starts at 16 pt. Dashed cut lines are drawn only on the inner edges of used cells; the last sheet may be partly empty. Reason: sellers without a label printer print on plain paper or adhesive sheets, and the padding clears office printers' unprintable margin.
 - Generating a PDF is read-only and keeps every rule in [Labels](#labels): it never changes the order.
 
+## Courier upload files
+
+The web panel exports the selected orders as one `.xlsx` that the seller uploads by hand to a courier's bulk upload (carga masiva). It is read-only: no order, date or state changes and nothing about the export is stored.
+
+- **Where:** the selection bar of the order list, next to **Imprimir rótulos**, has **Exportar Excel**. It opens a dialog with the courier formats of the company's country (the first one preselected), **Descargar** and **Cancelar**. A company whose country has no formats sees no button. Only Peru has formats: Shalom, Olva and Dinsides.
+- **Which orders:** every selected order goes into the file, in the selection order, with no filter by courier, delivery method, state or payment and no warning about missing data: a missing field stays empty or takes the format's default. Cancelled, pickup and unassigned orders are exported too; the seller is responsible for the selection. Ids of another company or unknown are skipped; if none belongs to the company, there is no file and the dialog says so.
+- **Limit:** at most **200 orders** per file (initial value, adjustable), separate from the 100 of labels. With 101 to 200 selected, labels are disabled and **Exportar Excel** stays enabled; above 200 it is disabled with «Máximo 200 pedidos».
+- **Formats:** they copy the LATAM5S bulk-upload files (sheet name, exact headers and order, fixed values and file name `CargaMasiva_<Courier>_<YYYY-MM-DD>.xlsx`, with the date in the sales time zone). They are not official courier templates; a header or value a portal rejects is fixed in the country format only.
+
+| Courier | Sheet | Destination columns |
+| --- | --- | --- |
+| Shalom | `Hoja1` | `DESTINO` is the agency name (agency order) or the district (home order) in uppercase, keeping only the last three «/» segments; empty with no destination. Weight and dimensions are the number `0`, quantity the text `1`. |
+| Olva | `InputData` | `Tipo de entrega` is «Recojo en Tienda» with the agency in `Tienda` for an agency order, otherwise «Entrega a domicilio». `Departamento` and `Provincia` are the home destination's or the agency location's, never a fixed LIMA, and empty with no destination. Home orders fill `Distrito`, `Dirección` (address plus « (reference)») and `Referencia`. Fixed values are text: value 0, weight 1 kg, dimensions 10 cm, folios 0; the document is `00000000` when the recipient has none; the name splits into name, paternal and maternal surname with dots for missing ones. |
+| Dinsides | `PEDIDOS` | `DISTRITO` is the home district up to «(», `DIRECCION DE ENTREGA` the address, `OBSERVACION` the reference; all empty for agency and unassigned orders. `CARGA` is `CARGAR`, the amount to collect the text `0.00` and the date `dd/mm/yyyy` of the scheduled dispatch, empty with none. |
+
+- There is no cash on delivery: amounts to collect are `0` / `0.00`. Phones and documents are always text cells, so leading zeros and `+51` survive.
+- One order with invalid stored data fails the whole file, as with labels.
+
 ## Printer and batch
 
 - This section is about the mobile app; the web panel prints the PDF through the browser.
@@ -120,4 +138,4 @@ The web panel prints labels as a PDF generated on the server; it does not talk t
 
 ## Not supported
 
-iOS printing, direct printing from the web panel to the Brother printer (it prints the PDF through the browser), editing the sender in the mobile app, official courier waybills or courier integrations, courier upload spreadsheets, batch status changes, products on the label and multiple packages per order.
+iOS printing, direct printing from the web panel to the Brother printer (it prints the PDF through the browser), editing the sender in the mobile app, official courier waybills or courier integrations, automatic upload to a courier, courier upload files on mobile, batch status changes, products on the label and multiple packages per order.
