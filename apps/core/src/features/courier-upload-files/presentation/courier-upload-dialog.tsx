@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Download } from "lucide-react";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
@@ -15,14 +15,14 @@ const knownErrors = ["FORMAT_NOT_AVAILABLE", "ORDERS_NOT_FOUND", "SERVICE_UNAVAI
 type KnownError = (typeof knownErrors)[number];
 const isKnownError = (code: string): code is KnownError => (knownErrors as readonly string[]).includes(code);
 
-/** Downloads through an object URL, which is revoked right after the click. */
+/** Downloads through an attached anchor; the object URL is revoked later so slow browsers can still read it. */
 function saveFile({ blob, fileName }: CourierUploadFile) {
   const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
+  const link = Object.assign(document.createElement("a"), { href: url, download: fileName });
+  document.body.appendChild(link);
   link.click();
-  URL.revokeObjectURL(url);
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 type Props = Readonly<{
@@ -51,11 +51,15 @@ function ExportBody({ orderIds, formats, onClose }: Readonly<{ orderIds: readonl
   const [format, setFormat] = useState(formats[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const controller = useRef(new AbortController());
+  /** Closing the dialog unmounts this body and cancels an export in flight. */
+  useEffect(() => { const current = controller.current; return () => current.abort(); }, []);
 
   const download = async () => {
     setBusy(true);
     setErrorCode(null);
-    const result = await requestCourierUploadFile({ format, orderIds: [...orderIds] });
+    const result = await requestCourierUploadFile({ format, orderIds: [...orderIds] }, controller.current.signal);
+    if (controller.current.signal.aborted) return;
     setBusy(false);
     if (!result.success) return setErrorCode(result.error.code);
     saveFile(result.data);
@@ -73,7 +77,7 @@ function ExportBody({ orderIds, formats, onClose }: Readonly<{ orderIds: readonl
     </Field>
     {errorCode && <Alert variant="destructive"><AlertDescription>{isKnownError(errorCode) ? t(`courierUploads.error.${errorCode}`) : t("courierUploads.error.generic")}</AlertDescription></Alert>}
     <DialogFooter>
-      <Button type="button" variant="outline" disabled={busy} onClick={onClose}>{t("courierUploads.cancel")}</Button>
+      <Button type="button" variant="outline" onClick={onClose}>{t("courierUploads.cancel")}</Button>
       <Button type="button" disabled={busy || format === ""} onClick={() => void download()}><Download data-icon="inline-start" aria-hidden="true" />{t("courierUploads.download")}</Button>
     </DialogFooter>
   </>;

@@ -29,10 +29,11 @@ beforeEach(() => {
   URL.createObjectURL = vi.fn(() => "blob:xlsx");
   URL.revokeObjectURL = vi.fn();
   click.mockReset();
-  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { click(this.download, this.href); });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { click(this.download, this.href, this.isConnected); });
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
   container = document.body.appendChild(document.createElement("div"));
 });
-afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); act(() => root?.unmount()); root = undefined; container.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 async function mount(orderIds: readonly string[] = ids) {
   root = createRoot(container);
@@ -41,7 +42,7 @@ async function mount(orderIds: readonly string[] = ids) {
 const button = (name: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.trim() === name);
 const open = async () => { await act(async () => button("Exportar Excel")!.click()); };
 
-test("with 3 orders selected, one of them pickup, the dialog sends all 3 ids with the first format preselected and downloads the file", async () => {
+test("with 3 orders selected, the dialog sends all 3 ids with the first format preselected and downloads the file", async () => {
   await mount();
   expect(button("Exportar Excel")!.disabled).toBe(false);
   await open();
@@ -52,13 +53,15 @@ test("with 3 orders selected, one of them pickup, the dialog sends all 3 ids wit
   await act(async () => button("Descargar")!.click());
 
   expect(requests).toEqual([{ format: "olva", orderIds: ids }]);
-  expect(click).toHaveBeenCalledWith("CargaMasiva_Olva_2026-12-09.xlsx", "blob:xlsx");
+  expect(click).toHaveBeenCalledWith("CargaMasiva_Olva_2026-12-09.xlsx", "blob:xlsx", true);
+  expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(10000);
   expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:xlsx");
   expect(document.body.querySelector('[role="dialog"]')).toBeNull();
 });
 
 test("a failed export shows the message for its code and keeps the dialog open", async () => {
-  answer = async () => Response.json({ error: { code: "ORDERS_NOT_FOUND" } }, { status: 404 });
+  answer = async () => Response.json({ error: "Orders not found", code: "ORDERS_NOT_FOUND" }, { status: 404 });
   await mount();
   await open();
   await act(async () => button("Descargar")!.click());
@@ -66,6 +69,18 @@ test("a failed export shows the message for its code and keeps the dialog open",
   expect(document.body.querySelector('[role="alert"]')?.textContent).toContain("No encontramos los pedidos seleccionados");
   expect(click).not.toHaveBeenCalled();
   expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+});
+
+test("closing the dialog while the export is in flight cancels it and downloads nothing", async () => {
+  let release: (response: Response) => void = () => undefined;
+  answer = () => new Promise<Response>((resolve) => { release = resolve; });
+  await mount();
+  await open();
+  await act(async () => button("Descargar")!.click());
+  await act(async () => button("Cancelar")!.click());
+  await act(async () => release(new Response("xlsx", { status: 200 })));
+
+  expect(click).not.toHaveBeenCalled();
 });
 
 test("an unknown failure shows the generic message", async () => {
