@@ -15,7 +15,7 @@ import { assistantConnections } from "@core/src/features/assistants/composition"
 import type { AssistantConnectionId } from "@core/src/features/assistants/domain/assistant-connection";
 import type { CompanyId, UserId } from "@shared/identity";
 
-type ConnectionRow = { id: string; agentName: string | null; domain: string | null; connectedAt: string; lastUsedAt: string | null };
+type ConnectionRow = { id: string; agentName: string | null; domain: string | null; connectedAt: string; lastUsedAt: string | null; permission: "read" | "read_write" };
 type Disconnected = { disconnected: string } | { error: "disconnect_failed"; id: string | null };
 
 function ownerOf(context: LoaderFunctionArgs["context"]) {
@@ -30,7 +30,7 @@ export async function loader({ context }: LoaderFunctionArgs) {
     ? listed.data.map((connection) => ({
       id: connection.id, agentName: connection.agentName,
       domain: connection.returnTarget.kind === "web" ? connection.returnTarget.domain : null,
-      connectedAt: connection.authorizedAt.toISOString(), lastUsedAt: connection.lastUsedAt?.toISOString() ?? null,
+      connectedAt: connection.authorizedAt.toISOString(), lastUsedAt: connection.lastUsedAt?.toISOString() ?? null, permission: connection.permission,
     }))
     : null;
   return { address: mcpResourceUrl, connections };
@@ -136,16 +136,18 @@ function Connections({ connections }: { connections: ConnectionRow[] }) {
           <p className="text-sm">{row.domain ?? t("assistants.thisDevice")}</p>
           <p className="text-sm">{t("assistants.connectedOn", { date: formatLimaDate(row.connectedAt) })}</p>
           <p className="text-sm">{lastUse(row)}</p>
+          <p className="text-sm">{t(row.permission === "read_write" ? "assistants.permissionReadWrite" : "assistants.permissionRead")}</p>
           <div aria-live="polite" className="text-sm text-destructive">{failedId === row.id ? t("assistants.disconnectError") : null}</div>
           <div><Button type="button" variant="outline" className="min-h-touch" data-disconnect={row.id} disabled={fetcher.state !== "idle"} onClick={() => setAsking(row)}>{t("assistants.disconnect")}</Button></div>
         </li>)}
       </ul>}
-    <p className="text-sm text-muted-foreground">{t("assistants.autoDisconnect")}</p>
+    {connections.some((row) => row.permission === "read") && <p className="text-sm text-muted-foreground">{t("assistants.reconnectHint")}</p>}
+    <p className="text-sm text-muted-foreground">{t(connections.length === 0 ? "assistants.autoDisconnectEmpty" : "assistants.autoDisconnect")}</p>
     <Dialog open={asking !== null} onOpenChange={(open) => { if (!open) setAsking(null); }}>
       <DialogContent onCloseAutoFocus={(event) => { if (focusAfter.current !== null) event.preventDefault(); }}>
         <DialogHeader>
           <DialogTitle>{asking && t("assistants.disconnectTitle", { name: nameOf(asking), date: formatLimaDate(asking.connectedAt) })}</DialogTitle>
-          <DialogDescription>{t("assistants.disconnectBody")}</DialogDescription>
+          <DialogDescription>{t(asking?.permission === "read_write" ? "assistants.disconnectBodyWriter" : "assistants.disconnectBody")}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button type="button" variant="outline" className="min-h-touch" onClick={() => { focusAfter.current = null; setAsking(null); }}>{t("assistants.keepConnected")}</Button>

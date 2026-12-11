@@ -103,7 +103,7 @@ const connectionsOf = (owner: Owner) => withTenantIsolation(owner.companyId, asy
 async function connect(owner: Owner, clientId: string, challenge: string) {
   const screen = await authorizeGet(clientId, owner.cookie, {}, challenge);
   expect(screen.kind).toBe("screen");
-  const allowed = await authorizationFor(requestOf(owner.cookie)).allow(screen.signed, accessFor(owner));
+  const allowed = await authorizationFor(requestOf(owner.cookie)).allow(screen.signed, accessFor(owner), false);
   if (!allowed.success) throw new Error(`Allow failed: ${allowed.error.code}`);
   return allowed.data;
 }
@@ -169,7 +169,7 @@ test("registration with openid profile email scopes succeeds and the connection 
   const screen = await authorizeGet(clientId, owner.cookie, { scope: "openid profile email" }, pkce().challenge);
   expect(screen.kind).toBe("screen");
   expect(new URLSearchParams(screen.signed).get("scope")).toBe("orders:read products:read product_photos:read products:write offline_access");
-  expect((await authorizationFor(requestOf(owner.cookie)).allow(screen.signed, accessFor(owner))).success).toBe(true);
+  expect((await authorizationFor(requestOf(owner.cookie)).allow(screen.signed, accessFor(owner), false)).success).toBe(true);
   expect((await systemPrisma.oauthConsent.findFirstOrThrow({ where: { clientId, userId: owner.userId } })).scopes.toSorted()).toEqual(["offline_access", "orders:read", "product_photos:read", "products:read", "products:write"]);
   expect((await connectionsOf(owner))[0].scopes).toEqual(["orders:read", "products:read", "product_photos:read"]);
 });
@@ -284,7 +284,7 @@ test("two concurrent first allows keep one connection and both answer the agent 
   const owner = await createOwner();
   const { clientId } = await registerClient();
   const screen = await authorizeGet(clientId, owner.cookie);
-  const results = await Promise.all([1, 2].map(() => authorizationFor(requestOf(owner.cookie)).allow(screen.signed, accessFor(owner))));
+  const results = await Promise.all([1, 2].map(() => authorizationFor(requestOf(owner.cookie)).allow(screen.signed, accessFor(owner), false)));
   for (const result of results) expect(result.success && result.data.startsWith(`${redirectUri}?`)).toBe(true);
   expect(await connectionsOf(owner)).toHaveLength(1);
 });
@@ -375,7 +375,7 @@ test("a password reset ends the connections that account authorized and not the 
   const { verifier, challenge } = pkce();
   const tokens = await (await exchange(clientId, codeOf(await connect(rosa, clientId, challenge)), verifier)).json();
   const luisScreen = await authorizeGet(clientId, luis.cookie);
-  expect((await authorizationFor(requestOf(luis.cookie)).allow(luisScreen.signed, accessFor({ ...luis, companyId: rosa.companyId }))).success).toBe(true);
+  expect((await authorizationFor(requestOf(luis.cookie)).allow(luisScreen.signed, accessFor({ ...luis, companyId: rosa.companyId }), false)).success).toBe(true);
   expect(await connectionsOf(rosa)).toHaveLength(2);
   const authorizedAt = (await connectionsOf(rosa)).map((row) => row.authorizedAt).sort((a, b) => a.getTime() - b.getTime())[0];
 

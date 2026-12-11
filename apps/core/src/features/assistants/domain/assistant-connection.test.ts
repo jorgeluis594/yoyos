@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
-  connectionEndReason, isAllowedRedirectUri, isConnectionActive, parseAgentName, returnTargetOf, sameMinute,
+  connectionEndReason, isAllowedRedirectUri, isConnectionActive, parseAgentName, permissionOf, returnTargetOf, sameMinute,
   type AssistantConnectionId, type ConnectionWithPasswordChange, type OAuthClientId,
 } from "@core/src/features/assistants/domain/assistant-connection";
 import type { CompanyId, UserId } from "@shared/identity";
@@ -142,5 +142,13 @@ describe("sameMinute", () => {
     expect(sameMinute(new Date("2026-10-30T12:00:00.000Z"), new Date("2026-10-30T12:00:59.999Z"))).toBe(true);
     expect(sameMinute(new Date("2026-10-30T12:00:59.999Z"), new Date("2026-10-30T12:01:00.000Z"))).toBe(false);
     expect(sameMinute(new Date("2026-10-30T12:00:00.000Z"), new Date("2026-10-30T13:00:00.000Z"))).toBe(false);
+  });
+});
+
+describe("permissionOf", () => {
+  test("derives read_write only from the write scope", () => {
+    expect(permissionOf(connection())).toBe("read");
+    expect(permissionOf(connection({ scopes: ["orders:read", "products:read", "product_photos:read", "products:write"] }))).toBe("read_write");
+    expect(permissionOf(connection({ scopes: ["orders:read", "products:read", "products:write"] }))).toBe("read_write");
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { data, Link, redirect, useFetcher, useLoaderData, useLocation, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { z } from "zod";
@@ -6,6 +6,8 @@ import { isLocale, localizedPath } from "@core/app/locale";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { AuthLayout, AuthLayoutHeader, AuthLayoutTitle } from "@core/app/components/ui/auth-layout";
 import { Button } from "@core/app/components/ui/button";
+import { Field, FieldDescription, FieldLabel } from "@core/app/components/ui/field";
+import { Switch } from "@core/app/components/ui/switch";
 import { isWebUrl, redirectBrowser } from "@core/app/lib/redirect-browser";
 import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -56,7 +58,7 @@ export async function loader({ request }: LoaderFunctionArgs): Promise<Screen> {
   return { state: "ready", agentName: parseAgentName(read.data.clientName), returnTarget, storeName: result.data.company.name, email: session.user.email, signed };
 }
 
-const formSchema = z.object({ intent: z.enum(["allow", "deny", "switch_account"]), request: z.string().min(1) });
+const formSchema = z.object({ intent: z.enum(["allow", "deny", "switch_account"]), request: z.string().min(1), allowWrites: z.literal("on").optional() });
 
 function answerOf(error: AuthorizeAssistantError): Extract<Answer, { error: string }> {
   if (error.code === "REQUEST_EXPIRED") return { error: "expired" };
@@ -84,7 +86,7 @@ export async function action({ request }: ActionFunctionArgs) {
   if (result.data.status !== "ready") return data<Answer>({ error: "invalid" }, { status: 403 });
   const access: AssistantOwnerAccess = { companyId: result.data.company.id as CompanyId, userId: result.data.user.id as UserId };
   const authorization = authorizationFor(request);
-  const outcome = form.data.intent === "allow" ? await authorization.allow(signed, access) : await authorization.deny(signed, access);
+  const outcome = form.data.intent === "allow" ? await authorization.allow(signed, access, form.data.allowWrites === "on") : await authorization.deny(signed, access);
   // A service that could not be reached is not an answer: the repository and the plugin adapter log it.
   const answer = outcome.success ? (form.data.intent === "allow" ? "allowed" : "denied") : outcome.error.code === "REQUEST_EXPIRED" ? "expired" : outcome.error.code === "REQUEST_INVALID" ? "invalid" : null;
   if (answer !== null) log.info({ event: "assistant_authorization_answered", companyId: access.companyId, userId: access.userId, oauthClientId, answer }, "assistant_authorization_answered");
@@ -119,6 +121,7 @@ export default function AssistantAuthorize() {
   const answer = fetcher.data as Answer | undefined;
   const pending = fetcher.state !== "idle";
   const answered = answer && "answered" in answer ? answer : null;
+  const [allowWrites, setAllowWrites] = useState(false);
   const allowing = pending && fetcher.formData?.get("intent") === "allow";
 
   useEffect(() => {
@@ -127,7 +130,8 @@ export default function AssistantAuthorize() {
 
   const submit = (intent: "allow" | "deny" | "switch_account") => {
     if (screen.state !== "ready") return;
-    void fetcher.submit({ intent, request: screen.signed }, { method: "post" });
+    // Only the allow answer carries the choice, and only when the switch is on.
+    void fetcher.submit(intent === "allow" && allowWrites ? { intent, request: screen.signed, allowWrites: "on" } : { intent, request: screen.signed }, { method: "post" });
   };
 
   if (answer && "error" in answer && (answer.error === "invalid" || answer.error === "expired")) {
@@ -145,16 +149,23 @@ export default function AssistantAuthorize() {
   }
 
   const returnLine = screen.returnTarget.kind === "web" ? t("assistants.returnsTo", { domain: screen.returnTarget.domain }) : t("assistants.returnsToDevice");
-  const title = screen.agentName ? t("assistants.title", { agent: screen.agentName, store: screen.storeName }) : t("assistants.titleUnnamed", { store: screen.storeName });
+  const suffix = allowWrites ? "Writes" : "";
+  const title = screen.agentName ? t(`assistants.title${suffix}`, { agent: screen.agentName, store: screen.storeName }) : t(`assistants.titleUnnamed${suffix}`, { store: screen.storeName });
   return <Frame title={title}>
     {screen.agentName && <p className="text-base">{t("assistants.declaredName")}</p>}
     <p className="text-base">{returnLine}</p>
     <section className="flex flex-col gap-2" aria-labelledby="can-see"><h2 id="can-see" className="text-base font-semibold">{t("assistants.canSeeTitle")}</h2>
       <ul className="list-disc pl-5 text-base"><li>{t("assistants.canSee1")}</li><li>{t("assistants.canSee2")}</li><li>{t("assistants.canSee3")}</li><li>{t("assistants.canSee4")}</li><li>{t("assistants.canSee5")}</li></ul></section>
     <section className="flex flex-col gap-2" aria-labelledby="never"><h2 id="never" className="text-base font-semibold">{t("assistants.neverTitle")}</h2>
-      <ul className="list-disc pl-5 text-base"><li>{t("assistants.never1")}</li><li>{t("assistants.never2")}</li></ul></section>
-    <p className="text-base">{t("assistants.footer")}</p>
+      <ul className="list-disc pl-5 text-base"><li>{t("assistants.never1")}</li><li>{t("assistants.never2")}</li><li>{t("assistants.never3")}</li></ul></section>
+    <section className="flex flex-col gap-2" aria-labelledby="product-changes"><h2 id="product-changes" className="text-base font-semibold">{t("assistants.changesTitle")}</h2>
+      <Field orientation="horizontal">
+        <Switch id="allow-writes" checked={allowWrites} disabled={pending || answered !== null} aria-describedby="allow-writes-hint" onCheckedChange={setAllowWrites} />
+        <div className="flex min-h-touch flex-col gap-1"><FieldLabel htmlFor="allow-writes">{t("assistants.allowWrites")}</FieldLabel>
+          <FieldDescription id="allow-writes-hint">{t("assistants.allowWritesHint")}</FieldDescription></div>
+      </Field></section>
     <p className="text-base">{t("assistants.connectedAs", { email: screen.email })} · <Button type="button" variant="link" className="min-h-touch p-0" disabled={pending} onClick={() => submit("switch_account")}>{t("assistants.switchAccount")}</Button></p>
+    <p aria-live="polite" className="text-base font-semibold">{t(allowWrites ? "assistants.summaryWrites" : "assistants.summaryRead")}</p>
     <div aria-live="polite" className="flex flex-col gap-3">
       {answered && <Alert variant="success"><AlertDescription>{t(answered.answered === "allowed" ? "assistants.done" : "assistants.denied")}</AlertDescription></Alert>}
     </div>
@@ -163,6 +174,7 @@ export default function AssistantAuthorize() {
       <Button type="button" className="min-h-touch" disabled={pending} onClick={() => submit("allow")}>{allowing ? t("assistants.allowing") : t("assistants.allow")}</Button>
       <Button type="button" variant="outline" className="min-h-touch" disabled={pending} onClick={() => submit("deny")}>{t("assistants.deny")}</Button>
     </div>}
+    <p className="text-base">{t("assistants.footer")}</p>
   </Frame>;
 }
 

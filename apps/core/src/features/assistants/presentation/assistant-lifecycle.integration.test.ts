@@ -82,7 +82,7 @@ async function connectAgentTokens(owner: Owner, clientId: string) {
   const screen = new URL(location, baseUrl);
   expect(screen.pathname, location).toBe("/assistants/authorize");
   const allowed = await authorizationFor(new Request(`${baseUrl}/assistants/authorize`, { method: "POST", headers: { cookie: owner.cookie } }))
-    .allow(screen.search.slice(1) as SignedAuthorizationRequest, { companyId: owner.companyId, userId: owner.userId });
+    .allow(screen.search.slice(1) as SignedAuthorizationRequest, { companyId: owner.companyId, userId: owner.userId }, false);
   if (!allowed.success) throw new Error(`Allow failed: ${allowed.error.code}`);
   const exchanged = await fetch(`${api}/api/auth/oauth2/token`, {
     method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },

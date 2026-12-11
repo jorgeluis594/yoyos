@@ -1,6 +1,6 @@
 import type { Result } from "@shared/result";
 import type {
-  AssistantOwnerAccess, AuthorizationGrant, AuthorizationRequest, AuthorizeAssistantError, AuthorizeAssistantInput, RedirectUrl, SignedAuthorizationRequest,
+  AssistantOwnerAccess, AuthorizationGrant, AuthorizationRequest, AuthorizeAssistantError, RedirectUrl, SignedAuthorizationRequest,
 } from "@core/src/features/assistants/application/authorize-assistant";
 
 export type DenyAssistantDependencies = Readonly<{
@@ -10,7 +10,9 @@ export type DenyAssistantDependencies = Readonly<{
 }>;
 
 /** «No permitir»: the redirect carries `error=access_denied`; nothing is stored. */
-export async function denyAssistant(input: AuthorizeAssistantInput, access: AssistantOwnerAccess, deps: DenyAssistantDependencies): Promise<Result<RedirectUrl, AuthorizeAssistantError>> {
+export type DenyAssistantInput = Readonly<{ request: SignedAuthorizationRequest }>;
+
+export async function denyAssistant(input: DenyAssistantInput, access: AssistantOwnerAccess, deps: DenyAssistantDependencies): Promise<Result<RedirectUrl, AuthorizeAssistantError>> {
   const read = await deps.readRequest(input.request, deps.clock());
   if (!read.success) return read;
   return deps.rejectRequest(input.request, { oauthClientId: read.data.oauthClientId, userId: access.userId });
