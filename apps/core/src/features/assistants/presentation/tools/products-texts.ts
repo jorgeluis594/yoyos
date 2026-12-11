@@ -4,10 +4,10 @@ export const reversedPriceMessage = (to: string, from: string) => `El precio has
 export const pageOutOfRangeMessage = (total: number) => `Esa página no existe: hay ${total} ${total === 1 ? "producto" : "productos"} en total, 20 por página.`;
 
 export const productToolsInstructions = [
-  "Este conector lee los productos de una sola tienda, la que autorizó la conexión, y no puede cambiar nada.",
+  "Este conector lee los productos de una sola tienda, la que autorizó la conexión.",
   "ver_producto lista las fotos del producto, cada una con su id, su lugar («1.ª foto general (principal)») y su dirección de descarga. Si una foto trae direccion en null, dile al dueño «Esta foto no se pudo obtener»; si el producto no tiene fotos dice «Sin fotos». La dirección es solo para descargar la imagen: no la ofrezcas a un cliente, usa el enlace_cliente.",
   "Las categorías son grupos de productos que el dueño arma en Yoyos: si pregunta por ellas, usa ver_categorias; para ver los productos de una, usa categoria en buscar_productos.",
-  "Si el dueño pide cambiar un producto (un precio, el stock, activar o desactivar una variante), dile que no puedes y dale el enlace del producto en Yoyos que viene en cada resultado.",
+  "Si el dueño pide cambiar algo de un producto para lo que no tienes una herramienta, dile que no puedes y dale el enlace del producto en Yoyos que viene en cada resultado.",
   "El stock es el conteo actual de cada variante, no una reserva: otro pedido puede descontarlo en cualquier momento.",
   "El precio de compra es solo para el dueño: no lo ofrezcas en un texto pensado para un cliente y no calcules márgenes ni ganancias sumando costos.",
   "Para mandar un producto a un cliente usa el enlace_cliente; si un producto no lo trae, no inventes un enlace.",
