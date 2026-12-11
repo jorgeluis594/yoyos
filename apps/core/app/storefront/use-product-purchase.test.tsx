@@ -14,7 +14,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const companyId = "00000000-0000-4000-8000-000000000001";
 const pen = (amount: number) => ({ amount, currency: "PEN" as const });
 const product = {
-  id: "00000000-0000-4000-8000-0000000000a1", name: "Polo básico", description: null, photoUrls: [], price: { kind: "single", amount: pen(45) }, soldOut: false, categories: [],
+  id: "00000000-0000-4000-8000-0000000000a1", name: "Polo básico", description: null, photoUrls: [], valuePhotos: [], price: { kind: "single", amount: pen(45) }, soldOut: false, categories: [],
   attributes: [{ name: "Talla", values: ["M", "L"] }],
   variants: [{ id: "00000000-0000-4000-8000-0000000000b1", attributes: { Talla: "M" }, price: pen(45), maxQuantity: 3, volumePrices: [{ minQuantity: 2, unitPrice: pen(40) }] }, { id: "00000000-0000-4000-8000-0000000000b2", attributes: { Talla: "L" }, price: pen(49), maxQuantity: 5, volumePrices: [] }],
 } as unknown as CatalogProduct;

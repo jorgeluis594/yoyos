@@ -1,7 +1,9 @@
 import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Dialog } from "radix-ui";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import type { GalleryPhoto } from "@core/src/features/catalog/presentation/gallery-photos";
 import { CatalogProductImage } from "@core/app/components/catalog-sections";
+import { useCatalogText } from "@core/app/components/catalog-text";
 
 /** The lightbox draws its own fixed colors, so its contrast never depends on the store theme; a unit test checks them against the catalog floor. */
 export const lightboxColors = { scrim: "#0A0A0B", text: "#FFFFFF", control: "#F4F4F5", controlText: "#111113", focus: "#FFFFFF" } as const;
@@ -20,14 +22,21 @@ function scrollToSlide(track: HTMLElement | null, index: number) {
   if (track && track.clientWidth > 0) track.scrollLeft = index * track.clientWidth;
 }
 
-/** The product page photos: the primary large and, with two or more photos, a swipeable track and a thumbnail row. Any photo opens the lightbox on it. */
-export function CatalogGallery({ name, photoUrls }: Readonly<{ name: string; photoUrls: readonly string[] }>) {
+/** The product page photos in the order `catalogGalleryPhotos` gives: the first large and, with two or more photos, a swipeable track and a thumbnail row.
+ * When `featuredKey` changes the large photo jumps to the first one at once; any other change of the selection leaves it where the buyer swiped. Any photo opens the lightbox on it. */
+export function CatalogGallery({ name, photos, featuredKey }: Readonly<{ name: string; photos: readonly GalleryPhoto[]; featuredKey: string | null }>) {
+  const text = useCatalogText();
+  const photoUrls = photos.map((photo) => photo.url);
   const count = photoUrls.length;
   const [shown, setShown] = useState(0);
+  const [seenKey, setSeenKey] = useState(featuredKey);
+  if (seenKey !== featuredKey) { setSeenKey(featuredKey); setShown(0); }
   const [lightboxAt, setLightboxAt] = useState<number | null>(null);
   const [primarySettled, setPrimarySettled] = useState(false);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const track = useRef<HTMLDivElement>(null);
+  // The track keeps its scroll position across the reorder, so it follows the jump.
+  useLayoutEffect(() => scrollToSlide(track.current, 0), [featuredKey]);
   const opener = useRef<HTMLElement | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const settle = useCallback(() => setPrimarySettled(true), []);
@@ -41,7 +50,10 @@ export function CatalogGallery({ name, photoUrls }: Readonly<{ name: string; pho
     // The track unmounts nothing, so it can follow the photo the buyer browsed to.
     scrollToSlide(track.current, lastShown);
   };
-  const label = (index: number) => `Ver foto ${index + 1} de ${count}`;
+  const label = (index: number) => {
+    const value = photos[index].value;
+    return value === null ? text("catalogGallery.photoOf", { index: index + 1, count }) : text("catalogGallery.photoOfValue", { index: index + 1, count, value });
+  };
 
   // A large photo that opened the lightbox hands focus to the large photo now shown; a thumbnail gets it back.
   const restoreFocus = () => {
@@ -53,7 +65,7 @@ export function CatalogGallery({ name, photoUrls }: Readonly<{ name: string; pho
   return <div ref={root} className="flex min-w-0 flex-col gap-3">
     {count === 1
       ? <div data-store-part="catalog-gallery-large">
-        <button type="button" aria-label={`Ver foto de ${name}`} onClick={(event) => open(0, event.currentTarget)}
+        <button type="button" aria-label={text("catalogGallery.viewPhoto", { name })} onClick={(event) => open(0, event.currentTarget)}
           className="block w-full cursor-zoom-in rounded-[var(--radius-card)] outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring">
           <CatalogProductImage name={name} url={photoUrls[0]} part="catalog-product-photo" priority />
         </button>
@@ -70,13 +82,13 @@ export function CatalogGallery({ name, photoUrls }: Readonly<{ name: string; pho
           </div>;
         })}
       </div>}
-    {count > 1 && <ul className="flex flex-wrap gap-2" aria-label="Fotos del producto">
+    {count > 1 && <ul className="flex flex-wrap gap-2" aria-label={text("catalogGallery.photos")}>
       {photoUrls.map((url, index) => <li key={url + index}>
         <button type="button" data-store-part="catalog-gallery-thumbnail" aria-label={label(index)} aria-current={index === shown ? "true" : undefined}
           onClick={(event) => open(index, event.currentTarget)}
           className="block size-16 cursor-zoom-in overflow-hidden rounded-[var(--radius-card)] border bg-muted outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring sm:size-20">
           {/* Thumbnails share the originals' URLs, so they wait for the primary to load or fail. */}
-          <img src={primarySettled ? url : undefined} alt="" decoding="async" className="size-full object-cover" />
+          <img src={primarySettled ? url : undefined} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
         </button>
       </li>)}
     </ul>}
@@ -94,6 +106,7 @@ function CatalogLightbox({ name, photoUrls, start, container, onClose, onCloseAu
   name: string; photoUrls: readonly string[]; start: number; container: HTMLElement | null;
   onClose: (lastShown: number) => void; onCloseAutoFocus: (event: Event) => void;
 }>) {
+  const text = useCatalogText();
   const count = photoUrls.length;
   const [current, setCurrent] = useState(start);
   const track = useRef<HTMLDivElement>(null);
@@ -126,7 +139,7 @@ function CatalogLightbox({ name, photoUrls, start, container, onClose, onCloseAu
     <Dialog.Portal container={container}>
       <Dialog.Content data-store-part="catalog-lightbox" aria-describedby={undefined} onKeyDown={onKeyDown} onCloseAutoFocus={onCloseAutoFocus}
         className="fixed top-0 left-0 z-50 outline-none" style={{ width: "100dvw", height: "100dvh", backgroundColor: lightboxColors.scrim, color: lightboxColors.text, overscrollBehavior: "contain", ...bodyFont }}>
-        <Dialog.Title className="sr-only">{`Fotos de ${name}`}</Dialog.Title>
+        <Dialog.Title className="sr-only">{text("catalogGallery.lightboxTitle", { name })}</Dialog.Title>
         <div ref={track} data-store-part="catalog-lightbox-track" className={count > 1 ? "flex size-full snap-x snap-mandatory overflow-x-auto [scrollbar-width:none]" : "flex size-full overflow-hidden"}
           style={{ touchAction: count > 1 ? "pan-x" : "none", overscrollBehavior: "contain" }}
           onScroll={(event) => { const index = shownSlide(event.currentTarget, count); if (index !== null) setCurrent(index); }}
@@ -134,14 +147,14 @@ function CatalogLightbox({ name, photoUrls, start, container, onClose, onCloseAu
           onPointerUp={(event) => finishDrag(event, false)} onPointerCancel={(event) => finishDrag(event, true)}>
           {photoUrls.map((url, index) => <LightboxSlide key={url + index} url={url} name={name} eager={index === start} onScrimClick={() => onClose(current)} />)}
         </div>
-        <Dialog.Close aria-label="Cerrar" className={`${controlClass} top-4 right-4`} style={{ ...controlStyle, outlineColor: lightboxColors.focus }}><X aria-hidden="true" /></Dialog.Close>
+        <Dialog.Close aria-label={text("catalogGallery.close")} className={`${controlClass} top-4 right-4`} style={{ ...controlStyle, outlineColor: lightboxColors.focus }}><X aria-hidden="true" /></Dialog.Close>
         {count > 1 && <>
-          <button type="button" aria-label="Foto anterior" aria-disabled={current === 0} onClick={() => goTo(current - 1)}
+          <button type="button" aria-label={text("catalogGallery.previous")} aria-disabled={current === 0} onClick={() => goTo(current - 1)}
             className={`${controlClass} top-1/2 left-4 -translate-y-1/2`} style={{ ...controlStyle, outlineColor: lightboxColors.focus }}><ChevronLeft aria-hidden="true" /></button>
-          <button type="button" aria-label="Foto siguiente" aria-disabled={current === count - 1} onClick={() => goTo(current + 1)}
+          <button type="button" aria-label={text("catalogGallery.next")} aria-disabled={current === count - 1} onClick={() => goTo(current + 1)}
             className={`${controlClass} top-1/2 right-4 -translate-y-1/2`} style={{ ...controlStyle, outlineColor: lightboxColors.focus }}><ChevronRight aria-hidden="true" /></button>
           <p role="status" aria-live="polite" className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full px-3 py-1 text-sm tabular-nums"
-            style={{ backgroundColor: lightboxColors.scrim, color: lightboxColors.text }}>{`${current + 1} de ${count}`}</p>
+            style={{ backgroundColor: lightboxColors.scrim, color: lightboxColors.text }}>{text("catalogGallery.position", { index: current + 1, count })}</p>
         </>}
       </Dialog.Content>
     </Dialog.Portal>
