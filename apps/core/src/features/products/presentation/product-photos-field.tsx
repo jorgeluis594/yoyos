@@ -35,8 +35,8 @@ const isMarked = (photo: FieldPhoto) => isKept(photo) && photo.marked;
 const keptKeys = (field: PhotoField): string[] => field.photos.filter((photo) => isKept(photo) && !photo.marked).map((photo) => photo.key);
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 const shortName = (name: string) => name.length > 20 ? `${name.slice(0, 11)}…${name.slice(-8)}` : name;
-// The box always reserves a 2×2 primary plus 8 small cells (4 columns × 3 rows), so its height never depends on how many photos there are.
-const smallCells = 8;
+// The box always reserves a 2×2 primary plus 12 small cells (4 columns × 4 rows), so its height never depends on how many photos there are.
+const smallCells = 12;
 
 /** State, upload queue and focus rules of the «Fotos» field; the pure rules live in `shared/product-photos`. */
 export function useProductPhotos(saved: readonly SavedPhoto[]) {
@@ -347,7 +347,7 @@ export function ProductPhotosField({ photos, error }: { photos: ProductPhotos; e
   const viewable = field.photos.flatMap((photo, at) => isKept(photo) ? [{ key: photo.key, url: photo.url, position: at + 1, total: field.photos.length }] : []);
   const empty = field.photos.length === 0;
   const open = () => input.current?.click();
-  // Free cells keep the box at 12 cells: the 8 small ones minus those taken by the photos next to the primary and by the add tile.
+  // Free cells keep the box at 16 cells: the 12 small ones minus those taken by the photos next to the primary and by the add tile.
   const smallPhotos = Math.max(0, field.photos.length - 1);
   const addCells = empty || full ? 0 : 1;
   const rest = Math.max(0, smallCells - smallPhotos - addCells);

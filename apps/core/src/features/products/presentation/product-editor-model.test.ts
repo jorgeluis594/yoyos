@@ -41,6 +41,14 @@ test("places rejected rows by request index and a refused deletion on its value"
   expect(targets.values).toEqual({ [draft.options[1].values[0].id]: "x" });
 });
 
+test("a refused chosen photo marks its row and asks to reload", () => {
+  const saved: EditorDraft = { ...poloDraft(), saved: true };
+  const withIds: EditorDraft = { ...saved, rows: saved.rows.map((row, index) => ({ ...row, id: `00000000-0000-4000-8000-9999000000${index}` })) };
+  const targets = feedbackTargets(withIds, [{ scope: "variant", variantId: withIds.rows[1].id as string, field: "photoId", reason: "PHOTO_NOT_FOUND", message: "gone" }]);
+  expect(targets.rows).toEqual({ [withIds.rows[1].ref]: "gone" });
+  expect([...targets.photoGone]).toEqual([withIds.rows[1].ref]);
+});
+
 test("a saved variant refused for orders blocks the value that was marked", () => {
   const saved: EditorDraft = { ...poloDraft(), saved: true };
   const withIds: EditorDraft = { ...saved, rows: saved.rows.map((row, index) => ({ ...row, id: `00000000-0000-4000-8000-9999000000${index}`, hasOrders: index === 3 })) };

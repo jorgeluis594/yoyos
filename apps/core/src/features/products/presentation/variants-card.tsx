@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { Check, Trash2 } from "lucide-react";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Badge } from "@core/app/components/ui/badge";
@@ -10,6 +11,8 @@ import { FieldError } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@core/app/components/ui/table";
 import { productOptionLimits, type ProductDetailResponse } from "@shared/contracts/products";
+import type { PhotoField } from "@shared/product-photos";
+import { rowPhoto, showsRowPhotos, type RowPhoto } from "@shared/variant-photos";
 
 type Product = ProductDetailResponse["product"];
 import {
@@ -26,12 +29,17 @@ import { BulkDialog, type BulkKind } from "@core/src/features/products/presentat
 import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
 import { RowDialog } from "@core/src/features/products/presentation/row-dialog";
 import { VariantModal, type VariantModalProps } from "@core/src/features/products/presentation/variant-modal";
+import { VariantPhotoChooser } from "@core/src/features/products/presentation/variant-photo-chooser";
 
 type Props = Readonly<{
   draft: EditorDraft;
   setDraft: (update: (draft: EditorDraft) => EditorDraft) => void;
   currency: string;
   originalNames: Readonly<Record<string, string>>;
+  /** The «Fotos» field as the form has it now: the chooser offers its uploaded photos and the rows show the chosen one. */
+  photoField: PhotoField;
+  /** Reloads the saved product, offered on a row whose chosen photo core refused. */
+  onReload?: () => void;
   /** Edits a saved variant in a modal; without it saved rows are plain text. */
   variantModal?: VariantModalConfig;
   targets: FeedbackTargets;
@@ -57,7 +65,7 @@ const noMarks: Readonly<Record<string, TierConflict>> = {};
 const itemClass = "py-3 first:pt-0 last:pb-0";
 const tagVariant = { new: "info", inactive: "secondary", removed: "warning", deleted: "destructive" } as const;
 
-export function VariantsCard({ draft, setDraft, variantModal, currency, originalNames, targets, tableMarks = noMarks, focusMarks = 0, onBulkPrice, commitOption, onClearOptions, onEditingChange }: Props) {
+export function VariantsCard({ draft, setDraft, variantModal, currency, originalNames, photoField, onReload, targets, tableMarks = noMarks, focusMarks = 0, onBulkPrice, commitOption, onClearOptions, onEditingChange }: Props) {
   const { t, i18n } = useTranslation();
   const [editing, setEditing] = useState<OptionBuffer | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
@@ -68,6 +76,7 @@ export function VariantsCard({ draft, setDraft, variantModal, currency, original
   const [selected, setSelected] = useState<readonly string[]>([]);
   const [filter, setFilter] = useState<string | null>(null);
   const [bulk, setBulk] = useState<BulkKind | null>(null);
+  const [choosing, setChoosing] = useState(false);
   const [rowRef, setRowRef] = useState<string | null>(null);
   const [variantId, setVariantId] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -143,6 +152,9 @@ export function VariantsCard({ draft, setDraft, variantModal, currency, original
     if (patch.salePrice !== undefined) onBulkPrice?.();
     setVersion((current) => current + 1);
   }
+  function applyPhoto(photoId: string | null) {
+    edit((current) => applyBulk(current, selectedLive.map((view) => view.row.ref), { photoId }).draft);
+  }
   function removeSelected() {
     const refs = selectedLive.filter((view) => view.row.id === null).map((view) => view.row.ref);
     edit((current) => refs.reduce((draftNow, ref) => { const next = removeRow(draftNow, ref); return next.success ? next.data : draftNow; }, current));
@@ -180,8 +192,12 @@ export function VariantsCard({ draft, setDraft, variantModal, currency, original
 
   const rowTag = (view: RowView) => view.tag && <Badge variant={tagVariant[view.tag]}>{{ new: t("productEditor.tagNew"), inactive: t("productEditor.tagInactive"), removed: t("productEditor.tagRemoved"), deleted: t("productEditor.tagDeleted") }[view.tag]}</Badge>;
 
+  const withPhotos = showsRowPhotos(photoField);
   const tableRow = (view: RowView) => {
     const { row, label, removal } = view;
+    const photo = rowPhoto(photoField, row.photoId);
+    const photoText = photoSummary(t, photo);
+    const buttonName = withPhotos ? { "aria-label": `${t("productEditor.openRow", { label })}, ${photoText}` } : {};
     const active = removal === null && row.status === "active";
     const error = targets.rows[row.ref];
     const mark = tableMarks[row.ref];
@@ -194,14 +210,16 @@ export function VariantsCard({ draft, setDraft, variantModal, currency, original
         onCheckedChange={(checked) => setSelected((current) => checked ? [...current, row.ref] : current.filter((ref) => ref !== row.ref))} /></TableCell>
       <TableCell className="whitespace-normal break-words">
         <div className="flex flex-wrap items-center gap-2">
+          {withPhotos && <RowThumb key={photo.kind === "photo" ? photo.url : "none"} photo={photo} struck={removal !== null} />}
           {unsaved && removal === null
-            ? <Button type="button" variant="link" className="h-auto whitespace-normal p-0 text-left" onClick={() => setRowRef(row.ref)}>{label}<span className="sr-only"> · {t("productEditor.openRow", { label })}</span></Button>
-            : row.id !== null && removal === null && variantModal && !editing ? <Button type="button" variant="link" className="h-auto whitespace-normal p-0 text-left" aria-haspopup="dialog" onClick={() => setVariantId(row.id)}>{label}</Button>
-            : <span className={removal ? "line-through" : undefined}>{label}</span>}
+            ? <Button type="button" variant="link" className="h-auto whitespace-normal p-0 text-left" {...buttonName} onClick={() => setRowRef(row.ref)}>{label}<span className="sr-only"> · {t("productEditor.openRow", { label })}</span></Button>
+            : row.id !== null && removal === null && variantModal && !editing ? <Button type="button" variant="link" className="h-auto whitespace-normal p-0 text-left" aria-haspopup="dialog" {...buttonName} onClick={() => setVariantId(row.id)}>{label}</Button>
+            : <span className={removal ? "line-through" : undefined}>{label}{withPhotos && <span className="sr-only"> · {photoText}</span>}</span>}
           {rowTag(view)}
           {removal === "self" && <Button type="button" variant="link" size="sm" onClick={() => edit((current) => undoRemoveRow(current, row.ref))}>{t("productEditor.undo")}</Button>}
         </div>
         {error && !cells && <FieldError>{error}</FieldError>}
+        {targets.photoGone.has(row.ref) && onReload && <Button type="button" variant="outline" size="sm" className="mt-1" onClick={onReload}>{t("productEditor.reload")}</Button>}
       </TableCell>
       <TableCell className="whitespace-normal px-1 align-top">{active
         ? <Input key={`${row.ref}:${version}`} type="number" inputMode="decimal" step="0.01" min="0.01" defaultValue={row.salePrice.toFixed(2)} className="px-2" aria-label={t("productEditor.salePriceOf", { label })} data-tier-mark={mark ? "" : undefined} aria-invalid={Boolean(priceMessage) || undefined} aria-describedby={priceMessage ? priceId : undefined} onChange={(event) => input(row.ref, "salePrice", event.target.value)} />
@@ -267,6 +285,7 @@ export function VariantsCard({ draft, setDraft, variantModal, currency, original
             <Button type="button" size="sm" variant="outline" onClick={() => setBulk("salePrice")}>{t("productEditor.editSalePrice")}</Button>
             <Button type="button" size="sm" variant="outline" onClick={() => setBulk("stock")}>{t("productEditor.editStock")}</Button>
             <Button type="button" size="sm" variant="outline" onClick={() => setBulk("purchasePrice")}>{t("productEditor.editPurchasePrice")}</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => setChoosing(true)}>{t("productEditor.variantPhoto.choose")}</Button>
             {newSelected > 0 && <Button type="button" size="sm" variant="outline" onClick={removeSelected}>{t("productEditor.remove")}</Button>}
             <Button type="button" size="sm" variant="ghost" onClick={() => setSelected([])}>{t("productEditor.clearSelection")}</Button>
           </div>}
@@ -299,6 +318,7 @@ export function VariantsCard({ draft, setDraft, variantModal, currency, original
       </CardContent>
     </Card>
     {bulk && <BulkDialog kind={bulk} selected={selectedLive.length} hidden={hidden} onApply={applyBulkPatch} onClose={() => setBulk(null)} />}
+    {choosing && <VariantPhotoChooser rows={selectedLive.map((view) => view.row)} label={selectedLive[0]?.label ?? ""} field={photoField} onApply={applyPhoto} onClose={() => setChoosing(false)} />}
     {rowRef && (() => {
       const view = views.find((candidate) => candidate.row.ref === rowRef);
       return view ? <RowDialog row={view.row} label={view.label} currency={currency}
@@ -315,6 +335,24 @@ export function VariantsCard({ draft, setDraft, variantModal, currency, original
       confirm={t("productEditor.clearConfirm")} cancel={t("productEditor.clearKeep")}
       onConfirm={() => { setConfirmClear(false); setEditing(null); setSelected([]); onClearOptions(); }} onCancel={() => setConfirmClear(false)} />}
   </section>;
+}
+
+/** «foto 2 de 5», with what the field will do to that photo, or «sin foto elegida». */
+function photoSummary(t: TFunction, photo: RowPhoto): string {
+  if (photo.kind === "none") return t("productEditor.variantPhoto.noneChosen");
+  const state = photo.marked === "remove" ? t("productPhotos.nameState.markSaved") : photo.marked === "discard" ? t("productPhotos.nameState.markNew") : "";
+  return [t("productEditor.variantPhoto.at", { position: photo.number, total: photo.total }), state].filter(Boolean).join(", ");
+}
+
+/** The 32 px square of a row: its chosen photo (dimmed when the field marks it), or a dashed empty square; a row marked for removal dims it and crosses it out like its label. The name goes in the row's button. */
+function RowThumb({ photo, struck }: Readonly<{ photo: RowPhoto; struck: boolean }>) {
+  const [failed, setFailed] = useState(false);
+  const strike = struck && <span aria-hidden="true" className="absolute inset-0 m-auto h-px w-full rotate-45 bg-foreground" />;
+  if (photo.kind === "none") return <span aria-hidden="true" data-row-photo="none" data-struck={struck || undefined} className={`relative size-8 shrink-0 overflow-hidden rounded border border-dashed border-muted-foreground/50${struck ? " opacity-40" : ""}`}>{strike}</span>;
+  return <span aria-hidden="true" data-row-photo="photo" data-struck={struck || undefined} className="relative size-8 shrink-0 overflow-hidden rounded border border-border bg-muted">
+    {!failed && <img src={photo.url} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} className={`size-8 object-cover${photo.marked || struck ? " opacity-40" : ""}`} />}
+    {strike}
+  </span>;
 }
 
 function Chip({ active, onToggle, children }: Readonly<{ active: boolean; onToggle: () => void; children: React.ReactNode }>) {

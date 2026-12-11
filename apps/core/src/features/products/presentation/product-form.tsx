@@ -38,7 +38,7 @@ function ConnectedCategories({ href, chips, onChange, error, disabled }: Readonl
 }
 
 const noFeedback: SaveFeedback = { errors: {}, issues: [] };
-const noTargets: FeedbackTargets = { rows: {}, cells: {}, options: {}, values: {}, blockedValues: new Set() };
+const noTargets: FeedbackTargets = { rows: {}, cells: {}, options: {}, values: {}, blockedValues: new Set(), photoGone: new Set() };
 const noPhotos: readonly SavedPhoto[] = [];
 const noTiers: readonly EditorTier[] = [];
 
@@ -214,7 +214,7 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
         <p id="stock-help" className="text-sm text-muted-foreground">{saved ? t("productEditor.stockSumActive") : t("productEditor.stockSum")}</p>
       </Field>}
       </section>
-      <VariantsCard draft={draft} setDraft={setDraft} variantModal={variantModal && { ...variantModal, pendingEdits: dirty, onReload: reload, onAnswered: adoptAnswered }} currency={currency} originalNames={originalNames} targets={targets} tableMarks={tableMarks} focusMarks={stops} onBulkPrice={() => setBulkPriced(true)} commitOption={commitOption} onEditingChange={setEditingKind}
+      <VariantsCard draft={draft} setDraft={setDraft} photoField={photos.field} onReload={onReload && reload} variantModal={variantModal && { ...variantModal, pendingEdits: dirty, onReload: reload, onAnswered: adoptAnswered }} currency={currency} originalNames={originalNames} targets={targets} tableMarks={tableMarks} focusMarks={stops} onBulkPrice={() => setBulkPriced(true)} commitOption={commitOption} onEditingChange={setEditingKind}
         onClearOptions={() => setDraft((current) => clearOptions(current))} />
       </div>
       <aside className="grid gap-5 lg:col-start-2 lg:row-start-2">
