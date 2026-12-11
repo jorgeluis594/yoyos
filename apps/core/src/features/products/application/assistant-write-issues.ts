@@ -47,9 +47,9 @@ function limitOf(issue: ValidationIssue): number | undefined {
 }
 
 function amountOf(issue: ValidationIssue): number | undefined {
-  /** The tier price is in units of the currency (soles), as stored. */
+  /** Tier prices are stored in units of the currency (soles); the issue speaks in integer cents. */
   if (issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE") return Math.round(issue.minimum * 100);
-  if (issue.reason === "INVALID_PRICE") return issue.minimum;
+  if (issue.reason === "INVALID_PRICE") return Math.round(issue.minimum * 100);
   return undefined;
 }
 

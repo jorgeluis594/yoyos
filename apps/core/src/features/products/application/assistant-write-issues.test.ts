@@ -22,7 +22,7 @@ describe("toAssistantWriteIssues", () => {
     ];
     expect(toAssistantWriteIssues(issues, context)).toEqual([
       { reason: "DUPLICATE_VALUE", field: "name", optionName: "Talla", valueName: "M" },
-      { reason: "INVALID_PRICE", field: "salePrice", variantIndex: 0, variantValues: ["S"], limit: 99999999, amountCents: 1 },
+      { reason: "INVALID_PRICE", field: "salePrice", variantIndex: 0, variantValues: ["S"], limit: 99999999, amountCents: 100 },
       { reason: "DUPLICATE_SKU", field: "sku", variantIndex: 1, variantValues: ["M"] },
     ]);
   });
@@ -40,5 +40,10 @@ describe("toAssistantWriteIssues", () => {
       { reason: "PHOTO_NOT_FOUND", field: "photoIds", photoIndex: 2 },
       { reason: "REQUIRED", field: "categories", categoryName: "Faldas" },
     ]);
+  });
+
+  test("gives the minimum price of an invalid price in cents", () => {
+    const issues: ValidationIssue[] = [{ scope: "product", field: "variants", reason: "INVALID_PRICE", minimum: 0.01, maximum: 99999999, message: "x" }];
+    expect(toAssistantWriteIssues(issues)).toEqual([{ reason: "INVALID_PRICE", field: "variants", limit: 99999999, amountCents: 1 }]);
   });
 });

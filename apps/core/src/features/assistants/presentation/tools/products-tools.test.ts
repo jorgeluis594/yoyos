@@ -24,6 +24,7 @@ const summary = (overrides: Partial<ProjectableProductSummary> = {}): Projectabl
 const detail = (variantCount = 1, text = "x"): ProjectableProduct => ({
   id: productId, name: text.repeat(100), hidden: false, description: text.repeat(1000), categories: [], options: [{ name: "Talla", values: ["M", "L"] }], customerLink: null,
   active: { kind: "some", minSalePrice: pen(39.9), hasDifferentPrices: false, totalStock: 99, soldOut: 0, low: 0, onlyLevel: null, sku: { kind: "several" } },
+  photos: [],
   variants: Array.from({ length: variantCount }, (_, index) => ({
     values: [text.repeat(24), text.repeat(25)], sku: text.repeat(95) + String(index).padStart(5, "0"), salePrice: pen(99_999_999), purchasePrice: pen(99_999_999), stock: 99_999,
     level: "available" as const, isActive: false, searched: true,
@@ -193,7 +194,7 @@ describe("ver_categorias", () => {
   test("is read only, needs the products scope and registers third in the products module", () => {
     const { module } = dependencies();
     expect(module.access).toBe("read");
-    expect(module.scopes).toEqual(["products:read"]);
+    expect(module.scopes).toEqual(["products:read", "product_photos:read"]);
     expect(module.tools.map((tool) => tool.name)).toEqual(["buscar_productos", "ver_producto", "ver_categorias"]);
   });
 });
@@ -241,6 +242,21 @@ describe("ver_producto", () => {
     const { run } = dependencies({ find: async () => ok({ storefront: published, product: { ...detail(), categories: ["Polos", "Liquidación"] } }) });
     const { run: result } = await run("ver_producto", { producto: productId });
     expect(result?.success && result.data.output).toMatchObject({ categorias: "Categorías: Polos, Liquidación" });
+  });
+
+  test("lists the photos with identifier, place and address, and «Sin fotos» without them", async () => {
+    const photos = [0, 1, 2].map((position) => ({ id: `p${position}`, placement: { kind: "general" as const, position }, url: position === 1 ? null : `https://img/${position}` }));
+    const withPhotos = dependencies({ find: async () => ok({ storefront: published, product: { ...detail(), photos } }) });
+    const { run: result } = await withPhotos.run("ver_producto", { producto: productId });
+    expect(result?.success && result.data.output).toMatchObject({ fotos: [
+      { id: "p0", lugar: "1.ª foto general (principal)", direccion: "https://img/0" }, { id: "p1", lugar: "2.ª foto general", direccion: null }, { id: "p2", lugar: "3.ª foto general", direccion: "https://img/2" },
+    ] });
+    const empty = await dependencies().run("ver_producto", { producto: productId });
+    expect(empty.run?.success && empty.run.data.output).toMatchObject({ sin_fotos: "Sin fotos" });
+  });
+
+  test("the instructions tell the agent what to answer for a photo that could not be obtained", () => {
+    expect(dependencies().module.instructions).toContain("Esta foto no se pudo obtener");
   });
 
   test("answers a product of 60 variants with two-byte text at maximum lengths complete", async () => {

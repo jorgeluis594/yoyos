@@ -36,7 +36,8 @@ function ports(overrides: Partial<ProductCapabilityPorts> = {}): ProductCapabili
     snapshot: async (work) => work(),
     describe: async () => ok(published),
     search: async () => ok({ items: [summary()], page: 1, total: 1, storeHasProducts: true }),
-    find: async () => ok({ product: product(), searchedVariantId: null, categories: ["Polos"] }),
+    find: async () => ok({ product: product(), searchedVariantId: null, categories: ["Polos"], photoSources: new Map() }),
+    photoUrl: async (key) => `https://img.yoyos.lat/${encodeURIComponent(key)}`,
     listCategories: async () => ok([{ name: "Polos", productCount: 14, catalogCount: 12 }]),
     storeUrl: (subdomain, path = "/") => `https://${subdomain}.yoyos.lat${path}`,
     appLink: (id) => `https://app.yoyos.lat/products/${id}`,
@@ -74,9 +75,31 @@ describe("assistant product capabilities", () => {
 
   test("marks the variant found by SKU and keeps the saved order", async () => {
     const found = product({ variants: [variant("v1", 2, "active", "POL-M"), variant("v2", 0, "inactive")] });
-    const deps = createProductToolsDependencies(ports({ find: async () => ok({ product: found, searchedVariantId: "v2" as VariantId, categories: [] }) }));
+    const deps = createProductToolsDependencies(ports({ find: async () => ok({ product: found, searchedVariantId: "v2" as VariantId, categories: [], photoSources: new Map() }) }));
     const answer = await deps.find({ by: "sku", sku: "x" }, access);
     expect(answer.success && answer.data.product?.variants.map(({ searched, isActive, level }) => [searched, isActive, level])).toEqual([[false, true, "low"], [true, false, "sold_out"]]);
+  });
+
+  test("builds the photo addresses from the storage keys in gallery order and leaves null where no address can be built", async () => {
+    const photoIds = ["i1", "i2", "i3"] as never;
+    const photoSources = new Map<never, { storageKey: string; sourceUrl: string | null }>([
+      ["i1" as never, { storageKey: "k/1.jpg", sourceUrl: null }], ["i2" as never, { storageKey: "boom", sourceUrl: null }],
+    ]);
+    const photoUrl = async (key: string) => { if (key === "boom") throw new Error("storage"); return `https://img.yoyos.lat/${encodeURIComponent(key)}`; };
+    const deps = createProductToolsDependencies(ports({
+      photoUrl, find: async () => ok({ product: product({ photoIds }), searchedVariantId: null, categories: [], photoSources }),
+    }));
+    const answer = await deps.find({ by: "id", id: productId }, access);
+    expect(answer.success && answer.data.product?.photos).toEqual([
+      { id: "i1", placement: { kind: "general", position: 0 }, url: "https://img.yoyos.lat/k%2F1.jpg" },
+      { id: "i2", placement: { kind: "general", position: 1 }, url: null },
+      { id: "i3", placement: { kind: "general", position: 2 }, url: null },
+    ]);
+  });
+
+  test("a product without photos has an empty list", async () => {
+    const answer = await createProductToolsDependencies(ports()).find({ by: "id", id: productId }, access);
+    expect(answer.success && answer.data.product?.photos).toEqual([]);
   });
 
   test("waits up to 300 ms for a slot and then answers the reading-failure text when three product reads are in flight", async () => {

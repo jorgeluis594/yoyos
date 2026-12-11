@@ -1,10 +1,11 @@
 import type { Currency, Money } from "@shared/money";
+import { orderPhotos, placeLabel, type PhotoPlacement } from "@core/src/features/assistants/domain/photo-places";
 import { maxCombination, maxProductName, type Display } from "@core/src/features/assistants/domain/order-projection";
 
 /**
  * The view of a product that agents receive. The projectable types are the only shapes the tools render; this file imports nothing from the products or catalog
- * features, `src/composition/assistant-product-capabilities.ts` maps those onto them. No type here can hold a QR code, a photo or an image URL,
- * and a search item has no field for the purchase price.
+ * features, `src/composition/assistant-product-capabilities.ts` maps those onto them. No type here can hold a QR code or image bytes,
+ * and a search item has no field for the purchase price. A photo is the address the owner's agent downloads it from (null when it cannot be built), never its bytes.
  */
 
 export type ProjectableLevel = "sold_out" | "low" | "available";
@@ -16,9 +17,10 @@ export type ProjectableActive =
 export type ProjectableVariantLine = Readonly<{ values: readonly string[]; sku: string | null; salePrice: Money; stock: number; level: ProjectableLevel }>;
 export type ProjectableProductSummary = Readonly<{ id: string; name: string; hidden: boolean; variantCount: number; inactiveCount: number; categories: readonly string[];
   active: ProjectableActive; customerLink: string | null; matching: Readonly<{ variants: readonly ProjectableVariantLine[]; total: number }> | null }>;
+export type ProjectablePhoto = Readonly<{ id: string; placement: PhotoPlacement; url: string | null }>;
 export type ProjectableProduct = Readonly<{ id: string; name: string; hidden: boolean; description: string | null; categories: readonly string[];
   options: readonly Readonly<{ name: string; values: readonly string[] }>[]; active: ProjectableActive; customerLink: string | null;
-  variants: readonly (ProjectableVariantLine & Readonly<{ purchasePrice: Money | null; isActive: boolean; searched: boolean }>)[] }>;
+  variants: readonly (ProjectableVariantLine & Readonly<{ purchasePrice: Money | null; isActive: boolean; searched: boolean }>)[]; photos: readonly ProjectablePhoto[] }>;
 export type ProjectableStorefront = Readonly<{ currency: Currency; catalog:
   Readonly<{ kind: "published"; storeLink: string }> | Readonly<{ kind: "hidden" }> | Readonly<{ kind: "hidden_without_link" }> }>;
 export type ProjectableVocabulary = readonly Readonly<{ name: string; values: readonly string[] }>[];
@@ -48,9 +50,13 @@ export type AssistantProductSummary = Readonly<{
 export type AssistantProductVariant = Readonly<{
   combinacion: string; sku: string; precio: string; precio_compra: string; stock: number; nivel?: Level; estado: "Activa" | "Desactivada"; buscada_por_sku?: true;
 }>;
+/** One photo of a product: its identifier, where it sits and the address to download it from; `direccion` is null when the address could not be built. */
+export type AssistantPhoto = Readonly<{ id: string; lugar: string; direccion: string | null }>;
+export const noPhotosLine = "Sin fotos";
 export type AssistantProduct = Readonly<{
   catalogo: string; id: string; nombre: string; descripcion?: string; opciones: readonly Readonly<{ nombre: string; valores: readonly string[] }>[];
   en_catalogo: InCatalogLine; stock?: string; categorias?: string; enlace: string; enlace_cliente?: string; variantes: readonly AssistantProductVariant[];
+  fotos?: readonly AssistantPhoto[]; sin_fotos?: typeof noPhotosLine;
 }>;
 
 /** SKUs of a search item are shortened to this length; Ver producto shows them whole. */
@@ -144,6 +150,7 @@ export function toAssistantProduct(product: ProjectableProduct, storefront: Proj
     ...description === "" ? {} : { descripcion: characters.length > maxDescription ? `${characters.slice(0, maxDescription).join("")}${descriptionContinues}` : description },
     opciones: product.options.map((option) => ({ nombre: option.name, valores: [...option.values] })),
     en_catalogo: inCatalogLine(product), ...stock === undefined ? {} : { stock }, ...categoriesField(product.categories), enlace: appLink(product.id), ...customerLinkField(product.customerLink),
+    ...product.photos.length === 0 ? { sin_fotos: noPhotosLine } : { fotos: orderPhotos(product.photos).map((photo): AssistantPhoto => ({ id: photo.id, lugar: placeLabel(photo.placement), direccion: photo.url })) },
     variantes: product.variants.map((variant): AssistantProductVariant => ({
       combinacion: combinationOf(variant.values), sku: variant.sku ?? noSku, precio: display.money(variant.salePrice),
       precio_compra: variant.purchasePrice === null ? noPurchasePrice : display.money(variant.purchasePrice), stock: variant.stock,
