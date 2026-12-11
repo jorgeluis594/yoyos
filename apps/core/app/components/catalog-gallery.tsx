@@ -21,8 +21,8 @@ function scrollToSlide(track: HTMLElement | null, index: number) {
   if (track && track.clientWidth > 0) track.scrollLeft = index * track.clientWidth;
 }
 
-/** The product page photos: the primary large and, with two or more photos, a swipeable track and a thumbnail row. Any photo opens the lightbox on it. */
-export function CatalogGallery({ name, photoUrls }: Readonly<{ name: string; photoUrls: readonly string[] }>) {
+/** The product page photos: the primary large (or the `jumpTo` photo while it changes) and, with two or more photos, a swipeable track and a thumbnail row. Any photo opens the lightbox on it. */
+export function CatalogGallery({ name, photoUrls, jumpTo = null }: Readonly<{ name: string; photoUrls: readonly string[]; jumpTo?: number | null }>) {
   const text = useCatalogText();
   const count = photoUrls.length;
   const [shown, setShown] = useState(0);
@@ -33,6 +33,15 @@ export function CatalogGallery({ name, photoUrls }: Readonly<{ name: string; pho
   const opener = useRef<HTMLElement | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const settle = useCallback(() => setPrimarySettled(true), []);
+  // The buyer's selection moves the large photo only when its target changes; swiping in between is left alone.
+  const lastJump = useRef(jumpTo);
+  useLayoutEffect(() => {
+    if (lastJump.current === jumpTo) return;
+    lastJump.current = jumpTo;
+    const target = Math.min(jumpTo ?? 0, Math.max(0, count - 1));
+    setShown(target);
+    scrollToSlide(track.current, target);
+  }, [jumpTo, count]);
 
   if (count === 0) return <CatalogProductImage name={name} url={null} part="catalog-product-photo" />;
 

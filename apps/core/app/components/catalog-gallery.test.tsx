@@ -21,9 +21,9 @@ let root: Root | undefined;
 let container: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); });
 
-const galleryElement = (photoUrls: string[], theme: (typeof storefrontThemeIds)[number]) =>
+const galleryElement = (photoUrls: string[], theme: (typeof storefrontThemeIds)[number], jumpTo?: number | null) =>
   <I18nextProvider i18n={i18n}><MemoryRouter><CatalogShell appearance={{ logoUrl: null, theme }} storeName="Moda Lucía">
-    <CatalogGallery name="Polo básico" photoUrls={photoUrls} />
+    <CatalogGallery name="Polo básico" photoUrls={photoUrls} jumpTo={jumpTo} />
   </CatalogShell></MemoryRouter></I18nextProvider>;
 async function mount(photoUrls: string[], theme: (typeof storefrontThemeIds)[number] = "classic") {
   container = document.body.appendChild(document.createElement("div"));
@@ -62,6 +62,43 @@ const scrollTo = (track: HTMLElement, index: number, width = 300) => act(async (
 });
 
 describe("catalog gallery", () => {
+  const rerender = (photoUrls: string[], jumpTo: number | null) => act(async () => root!.render(galleryElement(photoUrls, "classic", jumpTo)));
+  const shownSources = () => [...container.querySelectorAll<HTMLElement>('[data-store-part="catalog-gallery-large"]')].filter((slide) => slide.getAttribute("aria-hidden") !== "true")
+    .map((slide) => slide.querySelector("img")?.getAttribute("src"));
+
+  test("shows the jump target large without reordering thumbnails", async () => {
+    const photoUrls = urls(4);
+    await mount(photoUrls);
+    await rerender(photoUrls, 2);
+    expect(shownSources()).toEqual([photoUrls[2]]);
+    expect(largeButton().getAttribute("aria-label")).toBe("Ver foto 3 de 4");
+    expect(thumbnails().map((thumb) => thumb.getAttribute("aria-label"))).toEqual(["Ver foto 1 de 4", "Ver foto 2 de 4", "Ver foto 3 de 4", "Ver foto 4 de 4"]);
+    expect(thumbnails()[2].getAttribute("aria-current")).toBe("true");
+  });
+
+  test("returns to the primary when the target becomes none", async () => {
+    const photoUrls = urls(4);
+    await mount(photoUrls);
+    await rerender(photoUrls, 2);
+    await rerender(photoUrls, null);
+    expect(shownSources()).toEqual([photoUrls[0]]);
+  });
+
+  test("stays on the swiped photo when the target does not change", async () => {
+    const photoUrls = urls(4);
+    await mount(photoUrls);
+    await rerender(photoUrls, 2);
+    await scrollTo(part("catalog-gallery-track")!, 1);
+    expect(shownSources()).toEqual([photoUrls[1]]);
+    await rerender(photoUrls, 2);
+    expect(shownSources()).toEqual([photoUrls[1]]);
+  });
+
+  test("names thumbnails Ver foto N de T without a value", async () => {
+    await mount(urls(3));
+    expect(thumbnails().map((thumb) => thumb.getAttribute("aria-label"))).toEqual(["Ver foto 1 de 3", "Ver foto 2 de 3", "Ver foto 3 de 3"]);
+  });
+
   test("with two or more photos the gallery shows the primary large and every photo, primary included, as a thumbnail in saved order", async () => {
     const photoUrls = urls(3);
     await mount(photoUrls);
