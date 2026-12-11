@@ -115,7 +115,7 @@ export function editorErrorsOf(error: Rejection, draft: EditorDraft, currency: C
       if (marked) values[marked.id] ??= i18n.t("cannotDeleteValueNow", { name: marked.name });
       else if (markedOption) optionErrors[markedOption.id] ??= i18n.t("cannotDeleteValueNow", { name: markedOption.name });
       else rows[row.ref] ??= rowMessage(issue, currency);
-    } else if (issue.scope === "value") {
+    } else if (issue.scope === "value" && issue.field !== "photoIds") {
       const option = options[issue.optionIndex ?? -1];
       const value = option?.values.find((candidate) => candidate.id === issue.valueId) ?? option?.values[issue.valueIndex ?? -1];
       if (value) values[value.id] ??= valueMessage(issue, value.name);

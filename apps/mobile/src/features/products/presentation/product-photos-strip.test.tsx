@@ -5,7 +5,7 @@ import * as ImagePicker from "expo-image-picker";
 import { err, ok } from "@shared/functional";
 import i18n from "@mobile/i18n";
 import { ProductPhotosStrip } from "./product-photos-strip";
-import { usePhotoField, type PhotoAsset, type PhotoFieldController, type SavedPhoto } from "./use-photo-field";
+import { usePhotoField, type PhotoAsset, type SavedPhoto } from "./use-photo-field";
 
 jest.mock("expo-image-picker", () => ({ requestCameraPermissionsAsync: jest.fn(), launchCameraAsync: jest.fn(), launchImageLibraryAsync: jest.fn() }));
 
@@ -14,7 +14,7 @@ type Pending = { uri: string; resolve: (answer: Answer) => void };
 let pending: Pending[] = [];
 let busy = 0;
 let peak = 0;
-let controller: PhotoFieldController;
+let controller: ReturnType<typeof usePhotoField>;
 let alert: jest.SpyInstance;
 const picker = ImagePicker as jest.Mocked<typeof ImagePicker>;
 
