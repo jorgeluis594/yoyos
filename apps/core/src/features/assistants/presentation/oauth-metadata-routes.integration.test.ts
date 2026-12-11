@@ -55,7 +55,7 @@ test("serves the protected resource metadata of the MCP endpoint", async () => {
     expect(await response.json()).toMatchObject({
       resource: `${baseUrl}/mcp`,
       authorization_servers: [baseUrl],
-      scopes_supported: ["orders:read", "products:read", "offline_access"],
+      scopes_supported: ["orders:read", "products:read", "product_photos:read", "products:write", "offline_access"],
       bearer_methods_supported: ["header"],
       resource_name: "Yoyos",
     });

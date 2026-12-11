@@ -151,7 +151,7 @@ test("allowing a first-time request returns the agent redirect with a code on th
   expect(codeOf(redirect)).not.toBe("");
   const rows = await connectionsOf(owner);
   expect(rows).toHaveLength(1);
-  expect(rows[0]).toMatchObject({ agentName: "Claude", returnKind: "web", returnDomain: "claude.ai", scopes: ["orders:read", "products:read"], lastUsedAt: null, oauthClientId: clientId });
+  expect(rows[0]).toMatchObject({ agentName: "Claude", returnKind: "web", returnDomain: "claude.ai", scopes: ["orders:read", "products:read", "product_photos:read"], lastUsedAt: null, oauthClientId: clientId });
 });
 
 test("registration refuses a custom scheme redirect URI and accepts a loopback one", async () => {
@@ -170,8 +170,8 @@ test("registration with openid profile email scopes succeeds and the connection 
   expect(screen.kind).toBe("screen");
   expect(new URLSearchParams(screen.signed).get("scope")).toBe("orders:read products:read product_photos:read products:write offline_access");
   expect((await authorizationFor(requestOf(owner.cookie)).allow(screen.signed, accessFor(owner))).success).toBe(true);
-  expect((await systemPrisma.oauthConsent.findFirstOrThrow({ where: { clientId, userId: owner.userId } })).scopes.toSorted()).toEqual(["offline_access", "orders:read", "products:read"]);
-  expect((await connectionsOf(owner))[0].scopes).toEqual(["orders:read", "products:read"]);
+  expect((await systemPrisma.oauthConsent.findFirstOrThrow({ where: { clientId, userId: owner.userId } })).scopes.toSorted()).toEqual(["offline_access", "orders:read", "product_photos:read", "products:read", "products:write"]);
+  expect((await connectionsOf(owner))[0].scopes).toEqual(["orders:read", "products:read", "product_photos:read"]);
 });
 
 test("an authorization asking for openid or only offline_access is normalized to orders and offline access", async () => {

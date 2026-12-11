@@ -216,8 +216,8 @@ test("re-authorizes an agent registered before products with its own client and 
   const token = await connectAgent(rosa, clientId);
   const rows = await withTenantIsolation(rosa.companyId, async () => await prisma.assistantConnection.findMany());
   expect(rows).toHaveLength(1);
-  expect(rows[0]!.scopes.toSorted()).toEqual(["orders:read", "products:read"]);
-  expect((await systemPrisma.oauthClient.findUniqueOrThrow({ where: { clientId } })).scopes.toSorted()).toEqual(["offline_access", "orders:read", "products:read"]);
+  expect(rows[0]!.scopes.toSorted()).toEqual(["orders:read", "product_photos:read", "products:read"]);
+  expect((await systemPrisma.oauthClient.findUniqueOrThrow({ where: { clientId } })).scopes.toSorted()).toEqual(["offline_access", "orders:read", "product_photos:read", "products:read", "products:write"]);
   const tools = (await readRpc(await mcp(token, rpc("tools/list")))).result.tools as { name: string }[];
   expect(tools.map((tool) => tool.name).sort()).toEqual(expectedToolNames);
 });
