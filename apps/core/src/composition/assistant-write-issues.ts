@@ -18,6 +18,8 @@ export type WriteIssueContext = Readonly<{
   skuOf?: (issue: AssistantWriteIssue) => string | undefined;
   /** How many variants the agent sent, for the «Serían N variantes» line. */
   variantCount?: number;
+  /** Input names that replace the defaults of `spanishFieldNames` for this tool (the variant tool calls its SKU input `nuevo_sku`). */
+  fieldNames?: Readonly<Record<string, string>>;
 }>;
 
 /** The input names the agent knows for the fields of the products rules, in Spanish. */
@@ -26,13 +28,13 @@ export const spanishFieldNames: Readonly<Record<string, string>> = {
   salePrice: "precio", purchasePrice: "precio_compra", sku: "sku", initialStock: "stock", stock: "stock", volumePrices: "precios por volumen", currency: "moneda",
 };
 
-const fieldName = (field: string) => spanishFieldNames[field] ?? field;
 const maxPriceUnits = 999_999_999.99;
 
 /** The currency's symbol as the store writes it («S/»), taken from the display so the two never disagree. */
 const symbolOf = (context: WriteIssueContext) => context.display.money({ amount: 0, currency: context.currency }).replace(/[\d.,\s]+$/, "").trim();
 
-function fieldOf(issue: AssistantWriteIssue): string {
+function fieldOf(issue: AssistantWriteIssue, context: WriteIssueContext): string {
+  const fieldName = (field: string) => context.fieldNames?.[field] ?? spanishFieldNames[field] ?? field;
   if (issue.valueName !== undefined && issue.optionName !== undefined) return `valor ${issue.valueName} de ${issue.optionName}`;
   if (issue.optionName !== undefined) return `nombre de la opción ${issue.optionName}`;
   return fieldName(issue.field);
@@ -45,12 +47,12 @@ export function toWriteIssues(issues: readonly AssistantWriteIssue[], context: W
   const symbol = symbolOf(context);
   return issues.map((issue): WriteIssue => {
     const variant = context.variantLabelOf(issue.variantIndex);
-    const other = (): WriteIssue => ({ reason: "OTHER", field: fieldOf(issue), variant });
+    const other = (): WriteIssue => ({ reason: "OTHER", field: fieldOf(issue, context), variant });
     const raw = context.rawAmountOf(issue);
     const amount = raw === undefined ? undefined : `${symbol} ${raw}`.trim();
     switch (issue.reason) {
-      case "REQUIRED": return { reason: "REQUIRED", field: fieldOf(issue) };
-      case "TOO_LONG": return issue.limit === undefined ? other() : { reason: "TOO_LONG", field: fieldOf(issue), limit: issue.limit };
+      case "REQUIRED": return { reason: "REQUIRED", field: fieldOf(issue, context) };
+      case "TOO_LONG": return issue.limit === undefined ? other() : { reason: "TOO_LONG", field: fieldOf(issue, context), limit: issue.limit };
       case "INVALID_PRICE": {
         const minimum = issue.amountCents === undefined ? (issue.field === "purchasePrice" ? 0 : 0.01) : issue.amountCents / 100;
         return { reason: "INVALID_PRICE", variant, amount: amount ?? money(minimum), minimum: money(minimum), maximum: money(issue.limit ?? maxPriceUnits) };
