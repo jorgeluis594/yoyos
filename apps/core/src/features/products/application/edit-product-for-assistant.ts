@@ -124,3 +124,30 @@ export async function editProductForAssistant(request: AssistantEditRequest, dep
   const afterCategories = saved.data.detail.categories.map((category) => category.name as string);
   return ok({ before: current, after: saved.data.detail.product, beforeCategories: beforeCategories ?? afterCategories, afterCategories, hidLastOffered: saved.data.hidLastOffered });
 }
+
+/** Where a photo sits in the product, as the assistant reads it; the position is 0-based and the first general photo is the principal one. */
+export type WritePhotoPlacement = Readonly<{ kind: "general"; position: number }>;
+export type WritePhoto = Readonly<{ imageId: string; storageKey: string; sourceUrl: string | null; placement: WritePhotoPlacement }>;
+/** What an edit resolves photo links and category names against. */
+export type ProductForWrite = Readonly<{ photos: readonly WritePhoto[]; categories: readonly string[] }>;
+export type ReadProductForWriteDependencies = Readonly<{
+  productExists: (id: ProductId) => Promise<Result<boolean, ProductReadError>>;
+  readPhotos: (id: ProductId) => Promise<Result<readonly WritePhoto[], ProductReadError>>;
+  readProductCategories: AssistantEditDependencies["readProductCategories"];
+  /** One database snapshot for the three reads. */
+  snapshot: <T>(read: () => Promise<T>) => Promise<T>;
+}>;
+
+/** The product's photos (storage key, link it was imported from, place) and category names, or `null` when it is not the store's. A snapshot read, outside the write lock. */
+export async function readProductForWrite(id: ProductId, deps: ReadProductForWriteDependencies): Promise<Result<ProductForWrite | null, ProductReadError>> {
+  return deps.snapshot(async () => {
+    const exists = await deps.productExists(id);
+    if (!exists.success) return exists;
+    if (!exists.data) return ok(null);
+    const photos = await deps.readPhotos(id);
+    if (!photos.success) return photos;
+    const categories = await deps.readProductCategories(id);
+    if (!categories.success) return categories;
+    return ok({ photos: photos.data, categories: categories.data });
+  });
+}
