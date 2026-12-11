@@ -44,6 +44,14 @@ describe("importLinks", () => {
     expect(outcomes.map((outcome) => outcome.kind)).toEqual(["failed", "imported"]);
   });
 
+  test("logs a failed import without the link, the host or the error message", async () => {
+    const error = vi.spyOn(log, "error").mockImplementation(() => undefined);
+    const importLink: LinkImporter = async (text) => { throw Object.assign(new Error(`failed for ${text} token=xyz`), { code: "P2000" }); };
+    await store.run("c1", () => ports(importLink).importLinks([link("secret-photo")], deadlineIn(1000)));
+    expect(error).toHaveBeenCalledWith({ event: "image_link_import_failed", companyId: "c1", errorKind: "Error", errorCode: "P2000" }, "image_link_import_failed");
+    expect(JSON.stringify(error.mock.calls)).not.toMatch(/files\.test|secret-photo|xyz/);
+  });
+
   test("stores a valid link while another link of the call is still downloading", async () => {
     let finish!: () => void;
     const gate = new Promise<void>((resolve) => { finish = resolve; });

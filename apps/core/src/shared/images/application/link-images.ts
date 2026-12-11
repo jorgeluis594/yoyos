@@ -66,7 +66,7 @@ export async function importLinkImage(link: string, companyId: string, deadline:
         ? refused("too_many_pixels", "The image has too many pixels", redirects)
         : refused("not_image", "The link is not a JPEG, PNG or WebP image", redirects);
     }
-    // The upload is cancelled at its bound, so the slot is released only once the bytes are freed and no object is left behind.
+    // The upload is cancelled at its bound, so the slot is released only once the bytes are freed. An upload that already finished on the storage side when it was cut can still leave an object that no row points to; that is an orphan like an abandoned form upload.
     // A cut upload is our storage being slow, not the supplier: never a `timeout` refusal.
     const uploadMs = Math.min(deps.uploadTimeoutMs, deadline.getTime() - Date.now());
     if (uploadMs <= 0) return err(storageUnavailable);

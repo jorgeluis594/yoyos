@@ -92,7 +92,8 @@ export function createPhotoLinkPorts({ config, importLink, companyId }: Options)
       if (refusals.has(code)) return { kind: "refused", link: text, reason: code as LinkRefusal };
       return { kind: "failed", link: text, error: { code: code === "IMAGE_STORAGE_UNAVAILABLE" ? "IMAGE_STORAGE_UNAVAILABLE" : "PERSISTENCE_UNAVAILABLE", message } };
     } catch (cause) {
-      log.error({ event: "image_link_import_failed", companyId: store, err: cause }, "image_link_import_failed");
+      // Only the error class and code: a full error can carry the link or its host in its message or call arguments.
+      log.error({ event: "image_link_import_failed", companyId: store, errorKind: cause instanceof Error ? cause.name : typeof cause, errorCode: typeof cause === "object" && cause !== null && "code" in cause && typeof cause.code === "string" ? cause.code : undefined }, "image_link_import_failed");
       return { kind: "failed", link: text, error: { code: "PERSISTENCE_UNAVAILABLE", message: "The image could not be imported" } };
     }
   }

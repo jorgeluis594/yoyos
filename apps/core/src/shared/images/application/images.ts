@@ -4,7 +4,7 @@ import { fileTypeFromBuffer } from "file-type";
 import sharp from "sharp";
 
 export interface ImageStorage {
-  /** An aborted `signal` cancels the request and answers `IMAGE_STORAGE_UNAVAILABLE`; no object is left behind. */
+  /** An aborted `signal` cancels the request and answers `IMAGE_STORAGE_UNAVAILABLE`. An upload that completed remotely just before the abort can still leave an object no row points to. */
   upload(input: { bytes: Uint8Array; filename: string; contentType: string }, options?: Readonly<{ signal: AbortSignal }>): Promise<Result<{ key: string }>>;
   read(key: string, options?: Readonly<{ signal: AbortSignal }>): Promise<Result<{ bytes: Uint8Array; contentType: string }>>;
   getUrl(key: string): Promise<Result<string>>;
