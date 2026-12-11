@@ -35,7 +35,7 @@ async function mint(subject: string) {
   const now = Math.floor(Date.now() / 1000);
   return signJWT({ context: await auth.$context } as never, {
     options: {}, header: { typ: "at+jwt" },
-    payload: { sub: subject, aud: mcpResourceUrl, client_id: clientId, azp: clientId, scope: "orders:read products:read offline_access", iss: authIssuer, iat: now, exp: now + 3600, jti: randomUUID() },
+    payload: { sub: subject, aud: mcpResourceUrl, client_id: clientId, azp: clientId, scope: "orders:read products:read product_photos:read products:write offline_access", iss: authIssuer, iat: now, exp: now + 3600, jti: randomUUID() },
   } as never);
 }
 
@@ -80,7 +80,7 @@ async function createStore(store: Store, name: string) {
     await systemPrisma.user.create({ data: { id: store.userId, name, email: `${store.userId}@example.test`, emailVerified: true, companyId: store.companyId } });
     await prisma.assistantConnection.create({ data: {
       id: store.connectionId, authorizedByUserId: store.userId, oauthClientId: clientId, agentName: "Claude", returnKind: "web", returnDomain: "claude.ai",
-      scopes: ["orders:read", "products:read"], authorizedAt: new Date(Date.now() - 10 * day),
+      scopes: ["orders:read", "products:read", "product_photos:read"], authorizedAt: new Date(Date.now() - 10 * day),
     } });
   });
 }

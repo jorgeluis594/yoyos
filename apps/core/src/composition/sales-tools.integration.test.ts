@@ -41,7 +41,7 @@ async function mint(subject: string) {
   const now = Math.floor(Date.now() / 1000);
   return signJWT({ context: await auth.$context } as never, {
     options: {}, header: { typ: "at+jwt" },
-    payload: { sub: subject, aud: mcpResourceUrl, client_id: clientId, azp: clientId, scope: "orders:read products:read offline_access", iss: authIssuer, iat: now, exp: now + 3600, jti: randomUUID() },
+    payload: { sub: subject, aud: mcpResourceUrl, client_id: clientId, azp: clientId, scope: "orders:read products:read product_photos:read products:write offline_access", iss: authIssuer, iat: now, exp: now + 3600, jti: randomUUID() },
   } as never);
 }
 
@@ -67,7 +67,7 @@ async function connect(name: string): Promise<SalesStore> {
   await withTenantIsolation(store.companyId, async () => {
     await prisma.assistantConnection.create({ data: {
       id: randomUUID(), authorizedByUserId: store.sellerId, oauthClientId: clientId, agentName: "Claude", returnKind: "web", returnDomain: "claude.ai",
-      scopes: ["orders:read", "products:read"], authorizedAt: new Date("2026-10-01T00:00:00Z"),
+      scopes: ["orders:read", "products:read", "product_photos:read"], authorizedAt: new Date("2026-10-01T00:00:00Z"),
     } });
   });
   return store;
@@ -124,7 +124,7 @@ describe("the ten assistant tools through the MCP server", () => {
     expect(listed.tools!.map((tool) => tool.name)).toEqual(tenTools);
     for (const tool of listed.tools!) expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     const connection = await withTenantIsolation(rosa.companyId, async () => await prisma.assistantConnection.findFirstOrThrow());
-    expect(connection.scopes).toEqual(["orders:read", "products:read"]);
+    expect(connection.scopes).toEqual(["orders:read", "products:read", "product_photos:read"]);
     // A tool it already used still answers (the minimal seeded orders carry no buyer data, so the order readers are not used here).
     expect((await callTool(rosa, "buscar_productos", { texto: "polo" })).isError).toBeFalsy();
   });

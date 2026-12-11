@@ -92,7 +92,7 @@ describe("the registered tool modules", () => {
   test("the sales module needs both scopes and adds no scope literal", async () => {
     expect(salesModule.scopes).toEqual(["orders:read", "products:read"]);
     // A new literal would end every live connection: the sales group reuses the two existing ones.
-    expect(assistantScopes).toEqual(["orders:read", "products:read"]);
+    expect(assistantScopes).toEqual(["orders:read", "products:read", "product_photos:read"]);
     const only = await connect(toolModules, { ...access, scopes: ["orders:read"] });
     expect(only.client.getInstructions()).not.toContain(salesToolsInstructions);
     await only.close();

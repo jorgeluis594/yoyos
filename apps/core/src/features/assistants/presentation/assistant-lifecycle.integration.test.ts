@@ -64,7 +64,7 @@ async function connectAgent(owner: Owner, clientId: string) {
 }
 
 async function authorizeLocation(clientId: string, cookie: string | null) {
-  const query = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirectUri, scope: "orders:read products:read offline_access",
+  const query = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirectUri, scope: "orders:read products:read product_photos:read products:write offline_access",
     code_challenge: createHash("sha256").update("verifier").digest("base64url"), code_challenge_method: "S256", state: "state-1", resource });
   const authorize = await fetch(`${api}/api/auth/oauth2/authorize?${query}`, { headers: cookie ? { cookie } : {}, redirect: "manual" });
   const location = authorize.headers.get("location") ?? (await authorize.json().catch(() => null))?.url ?? "";
@@ -74,7 +74,7 @@ async function authorizeLocation(clientId: string, cookie: string | null) {
 async function connectAgentTokens(owner: Owner, clientId: string) {
   const verifier = randomBytes(32).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
-  const query = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirectUri, scope: "orders:read products:read offline_access", code_challenge: challenge,
+  const query = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirectUri, scope: "orders:read products:read product_photos:read products:write offline_access", code_challenge: challenge,
     code_challenge_method: "S256", state: "state-1", resource });
   const authorize = await fetch(`${api}/api/auth/oauth2/authorize?${query}`, { headers: { cookie: owner.cookie }, redirect: "manual" });
   // A navigation answers 302 with a Location; any other fetch gets the same redirect as `{ url }`.
@@ -216,8 +216,8 @@ test("re-authorizes an agent registered before products with its own client and 
   const token = await connectAgent(rosa, clientId);
   const rows = await withTenantIsolation(rosa.companyId, async () => await prisma.assistantConnection.findMany());
   expect(rows).toHaveLength(1);
-  expect(rows[0]!.scopes.toSorted()).toEqual(["orders:read", "products:read"]);
-  expect((await systemPrisma.oauthClient.findUniqueOrThrow({ where: { clientId } })).scopes.toSorted()).toEqual(["offline_access", "orders:read", "products:read"]);
+  expect(rows[0]!.scopes.toSorted()).toEqual(["orders:read", "product_photos:read", "products:read"]);
+  expect((await systemPrisma.oauthClient.findUniqueOrThrow({ where: { clientId } })).scopes.toSorted()).toEqual(["offline_access", "orders:read", "product_photos:read", "products:read", "products:write"]);
   const tools = (await readRpc(await mcp(token, rpc("tools/list")))).result.tools as { name: string }[];
   expect(tools.map((tool) => tool.name).sort()).toEqual(expectedToolNames);
 });
