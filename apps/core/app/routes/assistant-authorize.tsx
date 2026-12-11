@@ -164,7 +164,6 @@ export default function AssistantAuthorize() {
         <div className="flex min-h-touch flex-col gap-1"><FieldLabel htmlFor="allow-writes">{t("assistants.allowWrites")}</FieldLabel>
           <FieldDescription id="allow-writes-hint">{t("assistants.allowWritesHint")}</FieldDescription></div>
       </Field></section>
-    <p className="text-base">{t("assistants.connectedAs", { email: screen.email })} · <Button type="button" variant="link" className="min-h-touch p-0" disabled={pending} onClick={() => submit("switch_account")}>{t("assistants.switchAccount")}</Button></p>
     <p aria-live="polite" className="text-base font-semibold">{t(allowWrites ? "assistants.summaryWrites" : "assistants.summaryRead")}</p>
     <div aria-live="polite" className="flex flex-col gap-3">
       {answered && <Alert variant="success"><AlertDescription>{t(answered.answered === "allowed" ? "assistants.done" : "assistants.denied")}</AlertDescription></Alert>}
@@ -175,6 +174,7 @@ export default function AssistantAuthorize() {
       <Button type="button" variant="outline" className="min-h-touch" disabled={pending} onClick={() => submit("deny")}>{t("assistants.deny")}</Button>
     </div>}
     <p className="text-base">{t("assistants.footer")}</p>
+    <p className="text-base">{t("assistants.connectedAs", { email: screen.email })} · <Button type="button" variant="link" className="min-h-touch p-0" disabled={pending} onClick={() => submit("switch_account")}>{t("assistants.switchAccount")}</Button></p>
   </Frame>;
 }
 

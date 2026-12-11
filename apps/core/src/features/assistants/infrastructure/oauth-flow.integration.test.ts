@@ -3,7 +3,7 @@ import { afterAll, expect, test } from "vitest";
 import { app } from "@core/src/app";
 import type { CompanyId, UserId } from "@shared/identity";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { authorizationFor } from "@core/src/features/assistants/composition";
+import { assistantConnections, authorizationFor } from "@core/src/features/assistants/composition";
 import { createOAuthGrant } from "@core/src/features/assistants/infrastructure/oauth-grant";
 import { connectionRepository } from "@core/src/features/assistants/infrastructure/connection-repository";
 import { revokeEndedConnectionGrant } from "@core/src/features/assistants/infrastructure/oauth-grant-revocation";
@@ -100,10 +100,10 @@ const requestOf = (cookie: string) => new Request(`${baseUrl}/assistants/authori
 const connectionsOf = (owner: Owner) => withTenantIsolation(owner.companyId, async () => await prisma.assistantConnection.findMany());
 
 /** Walks signed-in authorize → screen → allow → redirect carrying the code. */
-async function connect(owner: Owner, clientId: string, challenge: string) {
+async function connect(owner: Owner, clientId: string, challenge: string, allowWrites = false) {
   const screen = await authorizeGet(clientId, owner.cookie, {}, challenge);
   expect(screen.kind).toBe("screen");
-  const allowed = await authorizationFor(requestOf(owner.cookie)).allow(screen.signed, accessFor(owner), false);
+  const allowed = await authorizationFor(requestOf(owner.cookie)).allow(screen.signed, accessFor(owner), allowWrites);
   if (!allowed.success) throw new Error(`Allow failed: ${allowed.error.code}`);
   return allowed.data;
 }
@@ -152,6 +152,16 @@ test("allowing a first-time request returns the agent redirect with a code on th
   const rows = await connectionsOf(owner);
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ agentName: "Claude", returnKind: "web", returnDomain: "claude.ai", scopes: ["orders:read", "products:read", "product_photos:read"], lastUsedAt: null, oauthClientId: clientId });
+});
+
+test("authorizes with the switch on and lists the connection as able to change products", async () => {
+  const owner = await createOwner();
+  const { clientId } = await registerClient({ name: "Claude" });
+  const redirect = await connect(owner, clientId, pkce().challenge, true);
+  expect(codeOf(redirect)).not.toBe("");
+  expect((await connectionsOf(owner))[0].scopes).toEqual(["orders:read", "products:read", "product_photos:read", "products:write"]);
+  const listed = await withTenantIsolation(owner.companyId, async () => await assistantConnections.list(accessFor(owner)));
+  expect(listed.success && listed.data.map((connection) => connection.permission)).toEqual(["read_write"]);
 });
 
 test("registration refuses a custom scheme redirect URI and accepts a loopback one", async () => {

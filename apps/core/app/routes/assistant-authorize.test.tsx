@@ -89,6 +89,14 @@ test("shows the unnamed edit title when the agent sent no name and the switch is
   expect(container.querySelector("h1")?.textContent).toBe("Un asistente quiere leer los pedidos de Tienda Rosa y leer y editar sus productos");
 });
 
+test("orders the switch, the summary line, the buttons and the account line as the product draft says", async () => {
+  await mount(ready);
+  const nodes = [writesSwitch(), summary(), button("Permitir acceso")!, button("Usar otra cuenta")!];
+  for (let index = 0; index < nodes.length - 1; index++) {
+    expect(nodes[index].compareDocumentPosition(nodes[index + 1]) & Node.DOCUMENT_POSITION_FOLLOWING, `position ${index}`).toBeTruthy();
+  }
+});
+
 test("opens with the switch off even after a previous allow with it on", async () => {
   await mount(ready, () => ({ answered: "allowed", redirectUrl: "https://chatgpt.com/cb?code=1" }));
   await toggle();
