@@ -92,7 +92,7 @@ function makeController(form: FormInternals) {
   };
 
   return {
-    field, notice: state.notice, focus: state.focus, previewOf: queue.previewOf,
+    field, notice: ui.notice, focus: ui.focus, previewOf: queue.previewOf,
     toSave: () => photosToSave(fieldOf()),
     blocker: () => saveBlocker(fieldOf()),
     unsaved: hasUnsavedPhotos(field),

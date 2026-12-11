@@ -94,7 +94,7 @@ describe("save product", () => {
     expect(context.applied).toHaveLength(1);
     expect(context.applied[0].product).toEqual({ name: "Polo básico", updatedAt: new Date("2026-10-26T00:00:00.000Z"), structureVersion: 4 });
     expect(context.applied[0].deleteVariantIds).toEqual(["b"]);
-    expect(context.saved).toEqual([{ productId, structureVersion: 4, optionCount: 1, variantCount: 1, createdVariants: 0, updatedVariants: 0, stockChanges: 0, deletedVariants: 1, rekeyedVariants: 0, removedValues: 1, photoCount: 0, photosChanged: false, hiddenChanged: false, hidden: false, hidLastOffered: false, volumePriceVariants: 0, categoriesChanged: false, categoryCount: 0, createdCategories: 0 }]);
+    expect(context.saved).toEqual([{ productId, structureVersion: 4, optionCount: 1, variantCount: 1, createdVariants: 0, updatedVariants: 0, stockChanges: 0, deletedVariants: 1, rekeyedVariants: 0, removedValues: 1, photoCount: 0, photosChanged: false, variantPhotosChosen: 0, variantPhotosCleared: 0, hiddenChanged: false, hidden: false, hidLastOffered: false, volumePriceVariants: 0, categoriesChanged: false, categoryCount: 0, createdCategories: 0 }]);
   });
 
   test("writes saved-variant stock through setVariantStock after the structure change", async () => {
@@ -191,13 +191,35 @@ describe("save product", () => {
     expect(context.published).toEqual([productId]);
   });
 
-  test("a save with nine photos is rejected and writes nothing", async () => {
+  test("a save with thirteen photos is rejected and writes nothing", async () => {
     const context = setup();
-    const result = await saveProduct({ ...unchanged(), name: " ", photoIds: Array.from({ length: 9 }, (_, index) => image(index + 1)) }, access, context.deps);
+    const result = await saveProduct({ ...unchanged(), name: " ", photoIds: Array.from({ length: 13 }, (_, index) => image(index + 1)) }, access, context.deps);
     expect(result).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR" } });
     if (!result.success && result.error.code === "VALIDATION_ERROR") expect(result.error.issues.map((issue) => issue.reason).sort()).toEqual(["REQUIRED", "TOO_MANY_PHOTOS"]);
     expect(context.applied).toEqual([]);
     expect(context.imageLookups).toEqual([]);
+  });
+
+  test("reports a removed chosen photo together with other plan issues", async () => {
+    const chosen = { ...stored, photoIds: photos(image(1), image(2)), variants: stored.variants.map((item) => ({ ...item, photoId: image(2) })) as unknown as Product["variants"] };
+    const context = setup({ product: chosen });
+    const result = await saveProduct({ ...unchanged(), name: " ", photoIds: [image(1)], variants: unchanged().variants.map((item, index) => index === 0 ? { ...item, photoId: image(2) } : item) }, access, context.deps);
+    expect(result).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR" } });
+    if (!result.success && result.error.code === "VALIDATION_ERROR") {
+      expect(result.error.issues.map((issue) => `${issue.scope}:${issue.reason}`).sort()).toEqual(["product:REQUIRED", "variant:PHOTO_NOT_FOUND"]);
+    }
+    expect(context.applied).toEqual([]);
+  });
+
+  test("a save that removes a photo clears the choices that pointed to it and logs them", async () => {
+    const chosen = { ...stored, photoIds: photos(image(1), image(2)), variants: stored.variants.map((item, index) => ({ ...item, photoId: index === 0 ? image(2) : image(1) })) as unknown as Product["variants"] };
+    const context = setup({ product: chosen });
+    expect(await saveProduct({ ...unchanged(), photoIds: [image(1)] }, access, context.deps)).toMatchObject({ success: true });
+    expect(context.applied[0].variantFieldChanges).toEqual([{ id: "a", photoId: null }]);
+    expect(context.saved).toEqual([expect.objectContaining({ variantPhotosChosen: 0, variantPhotosCleared: 1 })]);
+    const choosing = setup({ product: { ...chosen, photoIds: photos(image(1), image(2), image(3)) } });
+    expect(await saveProduct({ ...unchanged(), variants: unchanged().variants.map((item, index) => index === 1 ? { ...item, photoId: image(3) } : item) }, access, choosing.deps)).toMatchObject({ success: true });
+    expect(choosing.saved).toEqual([expect.objectContaining({ variantPhotosChosen: 1, variantPhotosCleared: 0 })]);
   });
 
   test("a repeated photo and a photo of another company are reported with their index and nothing is written", async () => {

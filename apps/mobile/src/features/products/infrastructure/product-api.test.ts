@@ -8,7 +8,7 @@ const variantQr = "00000000-0000-4000-8000-000000000003";
 const detail = { product: {
     id: productId, name: "Camisa", description: null, hidden: false, photos: [], currency: "PEN", qrCode: "00000000-0000-4000-8000-000000000004",
     createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", structureVersion: 1, categories: [], options: [],
-    variants: [{ id: variantId, combination: [], sku: "CAM-S", salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: variantQr, status: "active", stock: 1, hasOrders: false }],
+    variants: [{ id: variantId, combination: [], sku: "CAM-S", salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: variantQr, status: "active", stock: 1, hasOrders: false, photoId: null }],
 } };
 
 test("keeps the variant QR from the validated product detail", async () => {

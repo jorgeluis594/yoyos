@@ -78,6 +78,24 @@ test("creates a product with options, values, links and stock in one transaction
   });
 });
 
+test("creates variants with chosen photos among the new product's photos", async () => {
+  await withTenantIsolation(companyA, async () => {
+    const images = [randomUUID(), randomUUID(), randomUUID()];
+    for (const id of images) await prisma.image.create({ data: { id, storageKey: `images/${id}` } });
+    const input = grid([2], "FP");
+    const chosen = { ...input, photoIds: images as never, variants: input.variants.map((variant, index) => index === 0 ? { ...variant, photoId: images[2] } : variant) as unknown as CreateInput["variants"] };
+    const created = await productEditing.create(chosen);
+    expect(created.success).toBe(true);
+    if (!created.success) return;
+    const loaded = await productRepository.get(created.data);
+    if (!loaded.success || !loaded.data) throw new Error("Product was not loaded");
+    expect(loaded.data.variants.map((variant) => variant.photoId)).toEqual([images[2], null]);
+    const second = grid([2], "FQ");
+    const outside = await productEditing.create({ ...second, photoIds: [images[0]] as never, variants: second.variants.map((variant, index) => index === 1 ? { ...variant, photoId: images[2] } : variant) as unknown as CreateInput["variants"] });
+    expect(outside).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", issues: [{ scope: "newVariant", index: 1, field: "photoId", reason: "PHOTO_NOT_FOUND" }] } });
+  });
+});
+
 test("a failing insert leaves no option, value, link or stock behind", async () => {
   await withTenantIsolation(companyA, async () => {
     const input = grid([2, 2], "ROLL");

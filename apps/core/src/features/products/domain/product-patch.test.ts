@@ -42,6 +42,13 @@ describe("planProductPatch", () => {
     expect(request.name).toBe("Polo nuevo");
   });
 
+  test("an assistant patch never sets a variant's photoId", () => {
+    const chosen = { ...stored, variants: stored.variants.map((item) => ({ ...item, photoId: image(2) })) as unknown as Product["variants"] };
+    for (const patch of [{ priceCents: 1000 }, { name: "Polo nuevo" }, { description: null }]) {
+      for (const sent of planProductPatch(chosen, patch).variants) expect(sent).not.toHaveProperty("photoId");
+    }
+  });
+
   test("clears the description with null and keeps it when it is not sent", () => {
     expect(planProductPatch(stored, { description: null }).description).toBeNull();
     expect(planProductPatch(stored, { description: "Nueva" }).description).toBe("Nueva");

@@ -5,7 +5,7 @@ import * as ImagePicker from "expo-image-picker";
 import { err, ok } from "@shared/functional";
 import i18n from "@mobile/i18n";
 import { ProductPhotosStrip } from "./product-photos-strip";
-import { usePhotoField, type PhotoAsset, type PhotoFieldController, type SavedPhoto } from "./use-photo-field";
+import { usePhotoField, type PhotoAsset, type SavedPhoto } from "./use-photo-field";
 
 jest.mock("expo-image-picker", () => ({ requestCameraPermissionsAsync: jest.fn(), launchCameraAsync: jest.fn(), launchImageLibraryAsync: jest.fn() }));
 
@@ -14,7 +14,7 @@ type Pending = { uri: string; resolve: (answer: Answer) => void };
 let pending: Pending[] = [];
 let busy = 0;
 let peak = 0;
-let controller: PhotoFieldController;
+let controller: ReturnType<typeof usePhotoField>;
 let alert: jest.SpyInstance;
 const picker = ImagePicker as jest.Mocked<typeof ImagePicker>;
 
@@ -67,9 +67,9 @@ test("choosing three gallery photos and one camera photo adds four thumbnails in
   expect(thumb("Foto 4 de 4, subiendo")).toBeTruthy();
 });
 
-test("a product created before the change shows its photo as 1 de 8 fotos and Principal", () => {
+test("a product created before the change shows its photo as 1 de 12 fotos and Principal", () => {
   render(<Harness photos={saved(1)} />);
-  expect(screen.getByText("1 de 8 fotos")).toBeTruthy();
+  expect(screen.getByText("1 de 12 fotos")).toBeTruthy();
   expect(screen.getByText("Principal")).toBeTruthy();
 });
 
@@ -77,32 +77,32 @@ test("the gallery picker is capped at the free places", async () => {
   render(<Harness photos={saved(5)} />);
   picker.launchImageLibraryAsync.mockResolvedValue({ canceled: true } as never);
   fireEvent.press(screen.getByLabelText("Agregar fotos, Cámara o galería"));
-  expect(alert).toHaveBeenLastCalledWith("Fotos", "Puedes agregar 3 fotos más.", expect.anything());
+  expect(alert).toHaveBeenLastCalledWith("Fotos", "Puedes agregar 7 fotos más.", expect.anything());
   await pick("Elegir de galería");
-  expect(picker.launchImageLibraryAsync).toHaveBeenCalledWith(expect.objectContaining({ allowsMultipleSelection: true, selectionLimit: 3, orderedSelection: true }));
+  expect(picker.launchImageLibraryAsync).toHaveBeenCalledWith(expect.objectContaining({ allowsMultipleSelection: true, selectionLimit: 7, orderedSelection: true }));
 });
 
 test("the source sheet explains the limit on a product without photos and uses the singular", () => {
   const empty = render(<Harness />);
   fireEvent.press(screen.getByLabelText("Agregar fotos, Cámara o galería"));
-  expect(alert).toHaveBeenLastCalledWith("Fotos", "Puedes agregar hasta 8 fotos. La primera es la principal.", expect.anything());
+  expect(alert).toHaveBeenLastCalledWith("Fotos", "Puedes agregar hasta 12 fotos. La primera es la principal.", expect.anything());
   empty.unmount();
-  render(<Harness photos={saved(7)} />);
+  render(<Harness photos={saved(11)} />);
   fireEvent.press(screen.getByLabelText("Agregar fotos, Cámara o galería"));
   expect(alert).toHaveBeenLastCalledWith("Fotos", "Puedes agregar 1 foto más.", expect.anything());
 });
 
 test("a gallery that ignores the cap adds only the free places and shows the notice line", async () => {
-  render(<Harness photos={saved(6)} />);
+  render(<Harness photos={saved(10)} />);
   galleryReturns("a", "b", "c", "d");
   await chooseFrom("Elegir de galería");
-  expect(controller.field.photos).toHaveLength(8);
+  expect(controller.field.photos).toHaveLength(12);
   expect(screen.getByText("Elegiste 4 fotos y quedan 2 lugares. Se agregan las 2 primeras.")).toBeTruthy();
   expect(screen.queryByLabelText("Agregar fotos, Cámara o galería")).toBeNull();
 });
 
 test("the notice line uses the singular with one free place", async () => {
-  render(<Harness photos={saved(7)} />);
+  render(<Harness photos={saved(11)} />);
   galleryReturns("a", "b", "c");
   await chooseFrom("Elegir de galería");
   expect(screen.getByText("Elegiste 3 fotos y queda 1 lugar. Se agrega la primera.")).toBeTruthy();
@@ -132,7 +132,7 @@ test("Quitar foto on the primary marks it Se eliminará and moves Principal to t
   expect(thumb("Foto 1 de 3, se eliminará al guardar")).toBeTruthy();
   expect(thumb("Foto 2 de 3, principal")).toBeTruthy();
   expect(screen.getByText("Se eliminará")).toBeTruthy();
-  expect(screen.getByText("3 de 8 fotos · 1 se eliminará")).toBeTruthy();
+  expect(screen.getByText("3 de 12 fotos · 1 se eliminará")).toBeTruthy();
 });
 
 test("removing a photo added in this session shows Se quitará", async () => {
@@ -145,7 +145,7 @@ test("removing a photo added in this session shows Se quitará", async () => {
   await pick("Quitar foto");
   expect(thumb("Foto 2 de 2, se quitará al guardar")).toBeTruthy();
   expect(screen.getByText("Se quitará")).toBeTruthy();
-  expect(screen.getByText("2 de 8 fotos · 1 se quitará")).toBeTruthy();
+  expect(screen.getByText("2 de 12 fotos · 1 se quitará")).toBeTruthy();
   expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith("Foto 2 de 2 se quitará al guardar.");
 });
 
@@ -162,21 +162,21 @@ test("Deshacer on a marked photo restores it in place and as primary when first"
 });
 
 test("a marked photo keeps its place until saving", async () => {
-  render(<Harness photos={saved(8)} />);
-  fireEvent.press(thumb("Foto 8 de 8"));
+  render(<Harness photos={saved(12)} />);
+  fireEvent.press(thumb("Foto 12 de 12"));
   await pick("Quitar foto");
-  expect(thumb("Foto 8 de 8, se eliminará al guardar")).toBeTruthy();
+  expect(thumb("Foto 12 de 12, se eliminará al guardar")).toBeTruthy();
   expect(controller.free).toBe(0);
   expect(screen.queryByLabelText("Agregar fotos, Cámara o galería")).toBeNull();
 });
 
-test("the add tile disappears at eight photos and the counter shows the limit, also with a marked photo", async () => {
-  render(<Harness photos={saved(8)} />);
+test("the add tile disappears at twelve photos and the counter shows the limit, also with a marked photo", async () => {
+  render(<Harness photos={saved(12)} />);
   expect(screen.queryByLabelText("Agregar fotos, Cámara o galería")).toBeNull();
-  expect(screen.getByText("8 de 8 fotos. Llegaste al máximo.")).toBeTruthy();
-  fireEvent.press(thumb("Foto 2 de 8"));
+  expect(screen.getByText("12 de 12 fotos. Llegaste al máximo.")).toBeTruthy();
+  fireEvent.press(thumb("Foto 2 de 12"));
   await pick("Quitar foto");
-  expect(screen.getByText("8 de 8 fotos · 1 se eliminará. Guarda para liberar lugar.")).toBeTruthy();
+  expect(screen.getByText("12 de 12 fotos · 1 se eliminará. Guarda para liberar lugar.")).toBeTruthy();
 });
 
 test("each thumbnail is announced with position, state and the actions hint", async () => {
@@ -220,7 +220,7 @@ test("the line under the strip counts failed photos and takes precedence over th
   await settle();
   await act(async () => { pending[0]?.resolve(failure("SERVICE_UNAVAILABLE")); });
   expect(screen.getByText("1 foto no se subió. Tócala para ver por qué.")).toBeTruthy();
-  expect(screen.queryByText("2 de 8 fotos")).toBeNull();
+  expect(screen.queryByText("2 de 12 fotos")).toBeNull();
   await act(async () => { pending[1]?.resolve(failure("SERVICE_UNAVAILABLE")); });
   expect(screen.getByText("2 fotos no se subieron. Tócalas para ver por qué.")).toBeTruthy();
 });
@@ -342,10 +342,10 @@ test("shows the Portuguese texts and singular counts", async () => {
   try {
     render(<Harness photos={saved(1)} />);
     expect(screen.getByLabelText("Adicionar fotos, Câmera ou galeria")).toBeTruthy();
-    expect(screen.getByText("1 de 8 fotos")).toBeTruthy();
+    expect(screen.getByText("1 de 12 fotos")).toBeTruthy();
     galleryReturns("a");
     fireEvent.press(screen.getByLabelText("Adicionar fotos, Câmera ou galeria"));
-    expect(alert).toHaveBeenLastCalledWith("Fotos", "Você pode adicionar mais 7 fotos.", expect.anything());
+    expect(alert).toHaveBeenLastCalledWith("Fotos", "Você pode adicionar mais 11 fotos.", expect.anything());
     await pick("Escolher da galeria");
     await settle();
     await act(async () => { pending[0]?.resolve(failure("INTERNAL_ERROR")); });

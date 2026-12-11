@@ -146,17 +146,44 @@ test("a photo of another company answers PHOTO_NOT_FOUND at its index on create 
   expect(photoIdsOf(await detail(mine.cookie, body.id))).toEqual([own]);
 });
 
-test("POST /api/products with nine photos answers 422 TOO_MANY_PHOTOS and creates nothing", async () => {
+test("PUT answers each variant's photoId in the detail", async () => {
   const { cookie, companyId } = await seller();
-  const nine = await images(companyId, 9);
-  const body = createBody(nine);
+  const [a, b] = await images(companyId, 2);
+  const [rojo, azul, color] = [randomUUID(), randomUUID(), randomUUID()];
+  const body = createBody([a, b], { options: [{ id: color, name: "Color", values: [{ id: rojo, name: "Rojo" }, { id: azul, name: "Azul" }] }],
+    variants: [{ values: [rojo], sku: null, salePrice: 25, purchasePrice: null, initialStock: 1, photoId: b }, { values: [azul], sku: null, salePrice: 25, purchasePrice: null, initialStock: 1 }] });
+  expect((await call("/api/products", cookie, body)).status).toBe(201);
+  const created = await detail(cookie, body.id);
+  expect(created.product.variants.map((variant) => variant.photoId)).toEqual([b, null]);
+  const form = (read: Detail, overrides: Record<string, unknown> = {}) => formOf(read, { options: read.product.options.map((option) => ({ id: option.id, name: option.name, values: option.values })), ...overrides });
+  const [first, second] = created.product.variants;
+  const chosen = await put(cookie, body.id, form(created, { variants: [{ id: first.id, sku: null, salePrice: 25, purchasePrice: null, photoId: a }, { id: second.id, sku: null, salePrice: 25, purchasePrice: null, photoId: b }] }));
+  expect(chosen.status).toBe(200);
+  const read = productDetailResponseSchema.parse(await chosen.json());
+  expect(read.product.variants.map((variant) => variant.photoId)).toEqual([a, b]);
+  expect(read.product.structureVersion).toBe(created.product.structureVersion);
+  expect(new Date(read.product.updatedAt).getTime()).toBeGreaterThan(new Date(created.product.updatedAt).getTime());
+  const cleared = await put(cookie, body.id, form(read, { photoIds: [a] }));
+  expect(productDetailResponseSchema.parse(await cleared.json()).product.variants.map((variant) => variant.photoId)).toEqual([a, null]);
+  const stray = await put(cookie, body.id, form(read, { variants: [{ id: first.id, sku: null, salePrice: 25, purchasePrice: null, photoId: randomUUID() }] }));
+  expect(stray.status).toBe(422);
+  expect(productApiErrorSchema.parse(await stray.json()).issues).toEqual([expect.objectContaining({ scope: "variant", variantId: first.id, field: "photoId", reason: "PHOTO_NOT_FOUND" })]);
+});
+
+test("POST /api/products with thirteen photos answers 422 TOO_MANY_PHOTOS and creates nothing", async () => {
+  const { cookie, companyId } = await seller();
+  const thirteen = await images(companyId, 13);
+  const body = createBody(thirteen);
   const response = await call("/api/products", cookie, body);
   expect(response.status).toBe(422);
-  expect(productApiErrorSchema.parse(await response.json()).issues).toEqual([expect.objectContaining({ scope: "product", field: "photoIds", reason: "TOO_MANY_PHOTOS", maximum: 8 })]);
+  expect(productApiErrorSchema.parse(await response.json()).issues).toEqual([expect.objectContaining({ scope: "product", field: "photoIds", reason: "TOO_MANY_PHOTOS", maximum: 12 })]);
   expect((await call(`/api/products/${body.id}`, cookie)).status).toBe(404);
-  const eight = createBody(nine.slice(0, 8));
-  expect((await call("/api/products", cookie, eight)).status).toBe(201);
-  expect((await detail(cookie, eight.id)).product.photos).toHaveLength(8);
+  const twelve = createBody(thirteen.slice(0, 12));
+  expect((await call("/api/products", cookie, twelve)).status).toBe(201);
+  expect((await detail(cookie, twelve.id)).product.photos).toHaveLength(12);
+  const save = await put(cookie, twelve.id, formOf(await detail(cookie, twelve.id), { photoIds: thirteen }));
+  expect(save.status).toBe(422);
+  expect(productApiErrorSchema.parse(await save.json()).issues).toEqual([expect.objectContaining({ scope: "product", field: "photoIds", reason: "TOO_MANY_PHOTOS", maximum: 12 })]);
 });
 
 test("two saves with different photo lists leave the last one", async () => {

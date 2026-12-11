@@ -101,7 +101,7 @@ test("a successful save shows the returned detail without another request", asyn
   const colorId = id(20);
   const detail = (variants: number) => ({
     id: productId, name: "Camisa", currency: "PEN", photos: [], categories: [], structureVersion: variants, options: [{ id: colorId, name: "Color", values: Array.from({ length: variants }, (_, index) => ({ id: id(30 + index), name: `C${index}` })) }],
-    variants: Array.from({ length: variants }, (_, index) => ({ id: id(40 + index), qrCode: id(50 + index), combination: [{ optionId: colorId, valueId: id(30 + index) }], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false })),
+    variants: Array.from({ length: variants }, (_, index) => ({ id: id(40 + index), qrCode: id(50 + index), combination: [{ optionId: colorId, valueId: id(30 + index) }], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false, photoId: null })),
   });
   mockLoad.mockResolvedValue(ok(detail(2)));
   mockSave.mockResolvedValue(ok({ product: detail(3), catalogEmptied: false }));
@@ -119,7 +119,7 @@ test("a successful save shows the returned detail without another request", asyn
   } finally { alert.mockRestore(); }
 });
 
-const savedProduct = (): EditorDraft => ({ ...polo(), saved: true, rows: polo().rows.map((row, index) => ({ ...row, id: id(100 + index), original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: row.stock, volumePrices: [] } })) });
+const savedProduct = (): EditorDraft => ({ ...polo(), saved: true, rows: polo().rows.map((row, index) => ({ ...row, id: id(100 + index), original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: row.stock, volumePrices: [], photoId: null } })) });
 
 /** The product core would answer for a saved draft, so the inline editor has what the product screen published. */
 function detailOf(draft: EditorDraft, patch: (index: number) => Record<string, unknown> = () => ({})) {
@@ -400,7 +400,7 @@ test("only the expanded row renders an editor with 100 variants", () => {
   const draft: EditorDraft = { ...createDraft(base), saved: true,
     options: [{ id: colorId, name: "Color", saved: true, marked: false, valueForExistingVariants: null, values: Array.from({ length: 100 }, (_, index) => ({ id: id(1000 + index), name: `C${index}`, saved: true, marked: false })) }],
     rows: Array.from({ length: 100 }, (_, index) => ({ ref: id(2000 + index), id: id(2000 + index), combination: { [colorId]: id(1000 + index) }, sku: null, salePrice: 10, purchasePrice: null, volumePrices: [], stock: 1,
-      status: "active" as const, hasOrders: false, marked: false, copiedFromInactive: false, original: { sku: null, salePrice: 10, purchasePrice: null, stock: 1, volumePrices: [] } })) };
+      status: "active" as const, hasOrders: false, marked: false, copiedFromInactive: false, photoId: null, original: { sku: null, salePrice: 10, purchasePrice: null, stock: 1, volumePrices: [], photoId: null } })) };
   renderSaved(draft);
   open("C0");
   expect(screen.getAllByLabelText(/^Precio de venta/)).toHaveLength(1);
@@ -420,7 +420,7 @@ test("editing the price of the selected variants replaces it only on them", () =
 
 test("a stock edit with saved variants selected applies to all of them", () => {
   const draft = polo();
-  const saved: EditorDraft = { ...draft, saved: true, rows: draft.rows.map((row, index) => index < 4 ? { ...row, id: id(100 + index), original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: row.stock, volumePrices: [] } } : row) };
+  const saved: EditorDraft = { ...draft, saved: true, rows: draft.rows.map((row, index) => index < 4 ? { ...row, id: id(100 + index), original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: row.stock, volumePrices: [], photoId: null } } : row) };
   renderVariants(saved);
   fireEvent.press(screen.getByRole("button", { name: "Todas" }));
   fireEvent.press(screen.getByRole("button", { name: "Editar stock" }));
@@ -443,7 +443,7 @@ test("a row removed from a new product is marked with Deshacer and leaves the co
 test("a deactivated variant is shown as such and is never selected by a chip", () => {
   const product = { id: productId, name: "Polo", description: null, hidden: false, photos: [], currency: "PEN" as const, qrCode: id(1), createdAt: "", updatedAt: "", structureVersion: 1, categories: [],
     options: [{ id: id(1), name: "Talla", values: named(10, ["S", "M"]) }],
-    variants: named(10, ["S", "M"]).map((value, index) => ({ id: id(100 + index), combination: [{ optionId: id(1), valueId: value.id }], sku: null, salePrice: { amount: 10, currency: "PEN" as const }, purchasePrice: null, volumePrices: [], qrCode: id(200 + index), status: index === 1 ? "inactive" : "active", stock: 2, hasOrders: false })) };
+    variants: named(10, ["S", "M"]).map((value, index) => ({ id: id(100 + index), combination: [{ optionId: id(1), valueId: value.id }], sku: null, salePrice: { amount: 10, currency: "PEN" as const }, purchasePrice: null, volumePrices: [], qrCode: id(200 + index), status: index === 1 ? "inactive" : "active", stock: 2, hasOrders: false, photoId: null })) };
   renderVariants(draftFromProduct(product));
   expect(screen.getByText("2 de 100 variantes · 1 desactivada")).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "Todas" }));
@@ -458,7 +458,7 @@ function Capture({ onEditor }: { onEditor: (editor: ReturnType<typeof useProduct
 
 test("a bulk price edit on the variant of a product that had no options survives the save", async () => {
   const simple = { id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, categories: [], options: [],
-    variants: [{ id: id(40), qrCode: id(50), combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false }] };
+    variants: [{ id: id(40), qrCode: id(50), combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false, photoId: null }] };
   mockLoad.mockResolvedValue(ok(simple));
   mockSave.mockResolvedValue(ok({ product: simple, catalogEmptied: false }));
   let editor!: ReturnType<typeof useProductEditor>;
@@ -474,7 +474,7 @@ test("a bulk price edit on the variant of a product that had no options survives
 test("a save rejected because a marked value now has orders shows the reason on the value in Opciones", async () => {
   const colorId = id(20);
   const saved = { id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, categories: [], options: [{ id: colorId, name: "Color", values: [{ id: id(30), name: "Negro" }, { id: id(31), name: "Azul" }] }],
-    variants: [30, 31].map((value, index) => ({ id: id(40 + index), qrCode: id(50 + index), combination: [{ optionId: colorId, valueId: id(value) }], salePrice: { amount: 20, currency: "PEN" }, stock: 0, status: "active", volumePrices: [], hasOrders: false })) };
+    variants: [30, 31].map((value, index) => ({ id: id(40 + index), qrCode: id(50 + index), combination: [{ optionId: colorId, valueId: id(value) }], salePrice: { amount: 20, currency: "PEN" }, stock: 0, status: "active", volumePrices: [], hasOrders: false, photoId: null })) };
   mockLoad.mockResolvedValue(ok(saved));
   mockSave.mockResolvedValue(err({ code: "VALIDATION_ERROR", message: "x", issues: [{ scope: "variant", variantId: id(41), field: "id", reason: "VARIANT_HAS_ORDERS" }] }));
   let editor!: ReturnType<typeof useProductEditor>;
@@ -497,7 +497,7 @@ test("a save rejected because a marked value now has orders shows the reason on 
 
 test("a cleared base price does not block saving once the product has options", async () => {
   const simple = { id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, categories: [], options: [],
-    variants: [{ id: id(40), qrCode: id(50), combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false }] };
+    variants: [{ id: id(40), qrCode: id(50), combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false, photoId: null }] };
   mockLoad.mockResolvedValue(ok(simple));
   mockSave.mockResolvedValue(ok({ product: simple, catalogEmptied: false }));
   let editor!: ReturnType<typeof useProductEditor>;
@@ -512,7 +512,7 @@ const typePrice = (value: string) => fireEvent.changeText(screen.getByLabelText(
 
 test("Desactivar variante is not styled as the destructive Eliminar variante", () => {
   const full = savedProduct();
-  const empty: EditorDraft = { ...full, rows: full.rows.map((row) => ({ ...row, stock: 0, original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: 0, volumePrices: [] } })) };
+  const empty: EditorDraft = { ...full, rows: full.rows.map((row) => ({ ...row, stock: 0, original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: 0, volumePrices: [], photoId: null } })) };
   renderSaved(empty);
   open("S / Negro");
   expect(screen.getByRole("button", { name: "Eliminar variante" })).toHaveStyle({ backgroundColor: Colors.light.destructive });
@@ -725,7 +725,7 @@ const withTier = () => {
   const colorId = id(20);
   return { id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, hidden: false, categories: [], options: [{ id: colorId, name: "Color", values: [{ id: id(30), name: "Negro" }, { id: id(31), name: "Azul" }] }],
     variants: [30, 31].map((value, index) => ({ id: id(40 + index), qrCode: id(50 + index), combination: [{ optionId: colorId, valueId: id(value) }], salePrice: { amount: 20, currency: "PEN" }, stock: 3, status: "active",
-      volumePrices: index === 0 ? [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }] : [], hasOrders: false })) };
+      volumePrices: index === 0 ? [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }] : [], hasOrders: false, photoId: null })) };
 };
 
 async function bulkPriceBelowTier() {

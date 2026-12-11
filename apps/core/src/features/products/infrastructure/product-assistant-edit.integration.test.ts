@@ -96,6 +96,21 @@ test("edits name, price and photos through saveProduct without touching a stock 
   });
 });
 
+test("an assistant edit that removes a chosen photo clears the choice of its variants", async () => {
+  const seeded = await asCompany(() => seedProduct({
+    name: "Polo", photoIds: images.slice(0, 3),
+    variants: [{ attributes: { Talla: "M" }, salePrice: 50, photoId: images[0]! }, { attributes: { Talla: "L" }, salePrice: 50, photoId: images[2]! }, { attributes: { Talla: "S" }, salePrice: 50 }],
+  }));
+  const productId = seeded.productId as ProductId;
+  await asCompany(async () => {
+    const edited = await withinTransaction(() => editProductForAssistant({ productId, patch: { photos: { mode: "replace", entries: [{ kind: "existing", imageId: images[1]! }, { kind: "existing", imageId: images[2]! }] } } }, productAssistantEditDependencies(productId)));
+    expect(edited.success).toBe(true);
+    const stored = await prisma.productVariant.findMany({ where: { productId }, select: { id: true, photoId: true } });
+    expect(Object.fromEntries(stored.map((row) => [row.id, row.photoId]))).toEqual({ [seeded.variantIds[0]!]: null, [seeded.variantIds[1]!]: images[2], [seeded.variantIds[2]!]: null });
+    expect((await prisma.productPhoto.findMany({ where: { productId }, orderBy: { position: "asc" } })).map((photo) => photo.imageId)).toEqual([images[1], images[2]]);
+  });
+});
+
 test("rolls back the edit when the caller's transaction fails after it", async () => {
   const seeded = await polo();
   const productId = seeded.productId as ProductId;

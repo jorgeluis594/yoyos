@@ -68,8 +68,8 @@ test("rejected saves name the row, option or value with a short text", () => {
 
 test("a save with too many photos names the field and a rejected photo leaves the form-level message to its thumbnail", () => {
   const tooMany = { code: "VALIDATION_ERROR" as const, message: "invalid", issues: [{ scope: "product" as const, field: "photoIds" as const, reason: "TOO_MANY_PHOTOS" as const, maximum: 8, message: "Too many photos" }] as const };
-  expect(saveFeedback(tooMany).errors).toEqual({ photos: "Un producto puede tener hasta 8 fotos. Quita alguna y guarda de nuevo." });
-  expect(saveFeedback(tooMany, "pt").errors).toEqual({ photos: "Um produto pode ter até 8 fotos. Remova alguma e salve de novo." });
+  expect(saveFeedback(tooMany).errors).toEqual({ photos: "Un producto puede tener hasta 12 fotos. Quita alguna y guarda de nuevo." });
+  expect(saveFeedback(tooMany, "pt").errors).toEqual({ photos: "Um produto pode ter até 12 fotos. Remova alguma e salve de novo." });
   const missing = { code: "VALIDATION_ERROR" as const, message: "invalid", issues: [{ scope: "photo" as const, field: "photoIds" as const, index: 1, reason: "PHOTO_NOT_FOUND" as const, message: "Photo is unavailable" }] as const };
   const feedback = saveFeedback(missing);
   expect(feedback.errors).toEqual({});

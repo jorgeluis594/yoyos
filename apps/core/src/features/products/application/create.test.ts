@@ -61,6 +61,16 @@ describe("create product", () => {
     expect(missing.writes).toBe(0);
   });
 
+  test("rejects a new variant photo that is not in the request's photos", async () => {
+    const options = { options: [{ id: "o1", name: "Color", values: [{ id: "c1", name: "Rojo" }, { id: "c2", name: "Azul" }] }] };
+    const rejected = await createProduct({ ...base, ...options, photoIds: [image(1)], variants: [row({ values: ["c1"], photoId: image(1) }), row({ values: ["c2"], photoId: image(2) })] }, access, setup().deps);
+    expect(rejected).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", issues: [{ scope: "newVariant", index: 1, field: "photoId", reason: "PHOTO_NOT_FOUND" }] } });
+    const kept = setup();
+    expect(await createProduct({ ...base, ...options, photoIds: [image(1), image(2)], variants: [row({ values: ["c1"], photoId: image(2) }), row({ values: ["c2"] })] }, access, kept.deps)).toMatchObject({ success: true });
+    expect(kept.stored?.variants.map((variant) => variant.photoId)).toEqual([image(2), null]);
+    expect(kept.created).toMatchObject([{ variantPhotoCount: 1 }]);
+  });
+
   test("preserves a photo lookup failure without writing", async () => {
     const failure = { code: "PERSISTENCE_UNAVAILABLE" as const, message: "database down" };
     const unavailable = setup({ images: err(failure) });
@@ -68,10 +78,10 @@ describe("create product", () => {
     expect(unavailable.writes).toBe(0);
   });
 
-  test("rejects a ninth and a repeated photo without looking them up", async () => {
+  test("rejects a thirteenth and a repeated photo without looking them up", async () => {
     const context = setup();
-    const nine = await createProduct({ ...base, photoIds: Array.from({ length: 9 }, (_, index) => image(index + 1)) }, access, context.deps);
-    expect(nine).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", issues: [{ scope: "product", field: "photoIds", reason: "TOO_MANY_PHOTOS", maximum: 8 }] } });
+    const thirteen = await createProduct({ ...base, photoIds: Array.from({ length: 13 }, (_, index) => image(index + 1)) }, access, context.deps);
+    expect(thirteen).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", issues: [{ scope: "product", field: "photoIds", reason: "TOO_MANY_PHOTOS", maximum: 12 }] } });
     const repeated = await createProduct({ ...base, photoIds: [image(1), image(1)] }, access, context.deps);
     expect(repeated).toMatchObject({ success: false, error: { issues: [{ scope: "photo", index: 1, reason: "DUPLICATE_PHOTO" }] } });
     expect(context.imageLookups).toEqual([]);
@@ -109,7 +119,7 @@ describe("create product", () => {
     expect(context.stored?.variants[0].id).toBe("00000000-0000-4000-8000-000000000002");
     expect(context.stored?.variants[0].qrCode).toBe("00000000-0000-4000-8000-000000000003");
     expect(context.stored?.qrCode).toBe("00000000-0000-4000-8000-000000000004");
-    expect(context.created).toEqual([{ productId: context.stored?.id, optionCount: 0, variantCount: 1, photoCount: 0, hidden: false, volumePriceVariants: 0, categoryCount: 0, createdCategories: 0 }]);
+    expect(context.created).toEqual([{ productId: context.stored?.id, optionCount: 0, variantCount: 1, photoCount: 0, variantPhotoCount: 0, hidden: false, volumePriceVariants: 0, categoryCount: 0, createdCategories: 0 }]);
   });
 
   test("creates Talla and Color combinations in saved order without the unused S / Azul", async () => {
@@ -124,7 +134,7 @@ describe("create product", () => {
     expect(context.stored?.variants.map((variant) => Object.values(variant.combination))).toEqual(combos);
     expect(new Set(context.stored?.variants.map((variant) => variant.qrCode)).size).toBe(5);
     expect(context.stored?.variants.every((variant) => variant.status === "active" && variant.stock.quantity === 2)).toBe(true);
-    expect(context.created).toEqual([{ productId: context.stored?.id, optionCount: 2, variantCount: 5, photoCount: 0, hidden: false, volumePriceVariants: 0, categoryCount: 0, createdCategories: 0 }]);
+    expect(context.created).toEqual([{ productId: context.stored?.id, optionCount: 2, variantCount: 5, photoCount: 0, variantPhotoCount: 0, hidden: false, volumePriceVariants: 0, categoryCount: 0, createdCategories: 0 }]);
   });
 
   test("a create whose variants never use Azul stores Color without Azul", async () => {
