@@ -107,6 +107,17 @@ Seller who typed «L / Azul» when she meant «L / Rojo»:
 
 **Variant modal (web):** see [Variant modal](#variant-modal-web).
 
+**Public catalog product page gallery:**
+
+- Receives the product's photos and the photos of every value shown on the page, in the [gallery order](#rules). Values not shown (all their variants inactive) bring no photos.
+- Counts by total photos: one photo in total looks as today's single photo, none in total shows the neutral block with the initial, two or more show the large photo with the thumbnail row.
+- When the featured value changes, the large photo shows the first photo of the new order at once, without animation, and its thumbnail (first in the row) takes `aria-current`. When a selection does not change the featured value, the large photo and the row stay where the buyer left them.
+- While the jumped-to photo loads, the large photo shows the gallery's existing loading state for a photo not yet loaded (the neutral photo surface) and then the photo; a photo that fails shows the gallery's existing failure state. Nothing new.
+- The jump has no screen-reader announcement in v1: focus stays on the selector the buyer used, and the large photo's accessible name changes («Ver foto 1 de 12, Rojo»). Today's gallery announces nothing when the large photo changes either; the only live region is the lightbox's indicator.
+- Thumbnails of value photos keep the gallery's look; there is no label per value on the thumbnail. Their accessible names add the value: «Ver foto 1 de 12, Rojo». The lightbox steps through the same order, with the same indicator («1 de 12»).
+- The large photo is never filtered or framed differently for value photos; themes apply as today.
+- Loading: as today. The first large photo loads first, eagerly; thumbnails are requested after it loaded or failed and wrap onto more lines as today. More photos means more downloads ([Out of this version](#out-of-this-version)).
+
 ### Value photos and the option editor
 
 Ownership rule: **value photo changes are part of the option edit**, exactly like a value's name. While the option editor is open they live in its working copy (web: the open option's buffer; mobile: the «Opciones» screen's working copy); its **Listo** moves them into the form as pending edits, and leaving it without applying drops them. The product save writes the applied edits to core. Nothing about value photos is ever pending in two places.
@@ -124,17 +135,6 @@ Ownership rule: **value photo changes are part of the option edit**, exactly lik
 | Product form, both | Leave or cancel with applied value photo changes | «¿Descartar cambios?», as for any other change. |
 
 Reopening the option editor after **Listo** starts a new working copy from the form's pending state: photos applied before are there, kept or marked as they were.
-
-**Public catalog product page gallery:**
-
-- Receives the product's photos and the photos of every value shown on the page, in the [gallery order](#rules). Values not shown (all their variants inactive) bring no photos.
-- Counts by total photos: one photo in total looks as today's single photo, none in total shows the neutral block with the initial, two or more show the large photo with the thumbnail row.
-- When the featured value changes, the large photo shows the first photo of the new order at once, without animation, and its thumbnail (first in the row) takes `aria-current`. When a selection does not change the featured value, the large photo and the row stay where the buyer left them.
-- While the jumped-to photo loads, the large photo shows the gallery's existing loading state for a photo not yet loaded (the neutral photo surface) and then the photo; a photo that fails shows the gallery's existing failure state. Nothing new.
-- The jump has no screen-reader announcement in v1: focus stays on the selector the buyer used, and the large photo's accessible name changes («Ver foto 1 de 12, Rojo»). Today's gallery announces nothing when the large photo changes either; the only live region is the lightbox's indicator.
-- Thumbnails of value photos keep the gallery's look; there is no label per value on the thumbnail. Their accessible names add the value: «Ver foto 1 de 12, Rojo». The lightbox steps through the same order, with the same indicator («1 de 12»).
-- The large photo is never filtered or framed differently for value photos; themes apply as today.
-- Loading: as today. The first large photo loads first, eagerly; thumbnails are requested after it loaded or failed and wrap onto more lines as today. More photos means more downloads ([Out of this version](#out-of-this-version)).
 
 ## Rules
 
