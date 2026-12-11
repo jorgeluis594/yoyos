@@ -9,7 +9,14 @@ const request = { name: "blusa lino", options: [{ name: "talla", values: ["M", "
 
 describe("recent twin", () => {
   test("finds a twin created 30 seconds before across a minute boundary", () => {
-    expect(findTwin([product(30)], request, since)).toBe("p1");
+    expect(findTwin([product(30)], request, since)).toEqual({ id: "p1", name: "Blusa Lino" });
+  });
+  test("finds a twin whose name differs only in case, accents and repeated or surrounding spaces", () => {
+    expect(findTwin([product(5, { name: "Blusa  Línea " })], { ...request, name: " blusa linea" }, since)).toEqual({ id: "p1", name: "Blusa  Línea " });
+    expect(findTwin([product(5)], { ...request, name: "blusa  LINO" }, since)).toEqual({ id: "p1", name: "Blusa Lino" });
+  });
+  test("returns the stored name of the twin", () => {
+    expect(findTwin([product(5, { name: "Blusa Línea" })], { ...request, name: "blusa linea" }, since)?.name).toBe("Blusa Línea");
   });
   test("does not find a twin created 61 seconds before", () => {
     expect(findTwin([product(61)], request, since)).toBeNull();

@@ -25,17 +25,20 @@ export function recentProductsSql(companyId: string, since: Date): Prisma.Sql {
     FROM "Product" p WHERE p."companyId" = ${companyId}::uuid AND p."createdAt" >= ${since}`;
 }
 
+/** Case, accents and repeated or surrounding spaces do not tell two names apart (the key the create's advisory lock also uses). */
+export const twinNameKey = (name: string) => productNameKey(name.trim().replace(/\s+/g, " "));
+
 const optionsKey = (options: TwinRequest["options"]) => options.map((option) => `${productNameKey(option.name.trim())}:${option.values.map((value) => productNameKey(value.trim())).sort().join("|")}`).sort().join(";");
 
-/** The product made since the cutoff with the same name (case and accents aside) and the same options and values, or null. Pure. */
-export function findTwin(products: readonly RecentProduct[], request: TwinRequest, since: Date): ProductId | null {
-  const name = productNameKey(request.name.trim());
+/** The product made since the cutoff with the same name (case, accents and spaces aside) and the same options and values, with its stored name, or null. Pure. */
+export function findTwin(products: readonly RecentProduct[], request: TwinRequest, since: Date): Readonly<{ id: ProductId; name: string }> | null {
+  const name = twinNameKey(request.name);
   const options = optionsKey(request.options);
-  const twin = products.find((product) => product.createdAt >= since && productNameKey(product.name.trim()) === name && optionsKey(product.options) === options);
-  return twin ? twin.id as ProductId : null;
+  const twin = products.find((product) => product.createdAt >= since && twinNameKey(product.name) === name && optionsKey(product.options) === options);
+  return twin ? { id: twin.id as ProductId, name: twin.name } : null;
 }
 
-export async function findRecentTwin(request: TwinRequest, since: Date): Promise<Result<Readonly<{ productId: ProductId }> | null, ProductReadError>> {
+export async function findRecentTwin(request: TwinRequest, since: Date): Promise<Result<Readonly<{ productId: ProductId; productName: string }> | null, ProductReadError>> {
   const companyId = getCompanyId();
   let rows: unknown[];
   try {
@@ -51,5 +54,5 @@ export async function findRecentTwin(request: TwinRequest, since: Date): Promise
     return err({ code: "INVALID_STORED_DATA", message: "Stored product data is invalid" });
   }
   const twin = findTwin(parsed.data, request, since);
-  return ok(twin ? { productId: twin } : null);
+  return ok(twin ? { productId: twin.id, productName: twin.name } : null);
 }
