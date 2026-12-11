@@ -1,14 +1,15 @@
 import type { PhotoLink } from "@core/src/features/assistants/domain/photo-link";
 import { parsePhotoLink } from "@core/src/features/assistants/domain/photo-link";
 import type { WriteIssue } from "@core/src/features/assistants/domain/write-issues";
-import type { LinkRefusal } from "@core/src/features/assistants/application/product-write-ports";
 
 /** A photo the product has now, as the edit resolves entries against it. */
 export type KnownPhoto = Readonly<{ imageId: string; url: string | null; sourceUrl: string | null }>;
 /** One entry of the list the agent sent, resolved: a photo the product has, or a link to download. */
 export type PhotoEntry = Readonly<{ kind: "existing"; imageId: string }> | Readonly<{ kind: "new"; link: PhotoLink }>;
+/** Why a link was refused; the same literals as `LinkRefusal` of the write ports (the domain does not import the application). */
+export type PhotoProblemReason = "not_https" | "not_public" | "unreachable" | "http_status" | "too_large" | "too_many_pixels" | "not_image" | "timeout" | "repeated";
 /** A link that cannot be used as sent; `position` counts from 1 in the list the agent sent. */
-export type PhotoEntryProblem = Readonly<{ position: number; link: string; reason: LinkRefusal | "repeated" }>;
+export type PhotoEntryProblem = Readonly<{ position: number; link: string; reason: PhotoProblemReason }>;
 export type ResolvedPhotoEntries = Readonly<{
   entries: readonly PhotoEntry[];
   /** The links to download, each once, in order, with their position (from 1) in the list the agent sent. */

@@ -27,8 +27,9 @@ export type EditProductInput = Readonly<{
 /** The request the products operation receives: names and raw price, photo entries already resolved to stored images. */
 export type EditProductRequest = Readonly<{
   productId: string;
-  /** The product's current name, for the texts of its issues. */
+  /** The product's current name and currency, for the texts of its issues. */
   productName: string;
+  currency: string;
   name?: string;
   description?: string | null;
   price?: string | number;
@@ -41,7 +42,7 @@ export type EditProductPrecheckRequest = Omit<EditProductRequest, "photos">;
 export type EditedProduct = Readonly<{ before: AuditableProduct; after: AuditableProduct; hidLastOffered: boolean }>;
 export type StorefrontForWrite = Readonly<{ kind: "published"; customerBase: string }> | Readonly<{ kind: "not_published" }>;
 
-export type EditProductForRead = Readonly<{ name: string; photos: readonly KnownPhoto[] }>;
+export type EditProductForRead = Readonly<{ name: string; currency: string; photos: readonly KnownPhoto[] }>;
 type ProductNotFound = Readonly<{ code: "PRODUCT_NOT_FOUND"; message: string }>;
 type ProductIssues = Readonly<{ code: "INVALID_INPUT"; message: string; issues: readonly WriteIssue[] }>;
 
@@ -122,7 +123,7 @@ export async function editProductByAssistant(input: EditProductInput, access: As
   const resolved = input.photos === undefined ? undefined : resolvePhotoEntries(input.photos.entries, current.photos);
   const newLinks = resolved?.newLinks ?? [];
   const precheckRequest: EditProductPrecheckRequest = {
-    productId: input.productId, productName: current.name,
+    productId: input.productId, productName: current.name, currency: current.currency,
     ...input.name === undefined ? {} : { name: input.name },
     ...input.description === undefined ? {} : { description: input.description },
     ...input.price === undefined ? {} : { price: input.price },

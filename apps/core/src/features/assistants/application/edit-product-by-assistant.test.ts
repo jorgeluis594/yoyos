@@ -35,7 +35,7 @@ function build(overrides: Partial<EditProductDependencies> = {}) {
   const deps: EditProductDependencies = {
     importLinks, recordWrite, editProduct: editProduct as EditProductDependencies["editProduct"],
     transaction: async (_company, work) => work(),
-    readForEdit: async () => ok({ name: "Blusa lino", photos: [
+    readForEdit: async () => ok({ name: "Blusa lino", currency: "PEN", photos: [
       { imageId: idOf(1), url: "https://img.yoyos.lat/1.jpg", sourceUrl: "https://proveedor.pe/a.jpg" },
       { imageId: idOf(2), url: "https://img.yoyos.lat/2.jpg", sourceUrl: null },
     ] }),
@@ -158,6 +158,6 @@ describe("editProductByAssistant", () => {
     const { deps } = build();
     const wrapped = vi.fn(deps.editProduct);
     await run({ price: "64.90", inCatalog: false }, { ...deps, editProduct: wrapped });
-    expect(wrapped).toHaveBeenCalledWith({ productId, productName: "Blusa lino", price: "64.90", hidden: true });
+    expect(wrapped).toHaveBeenCalledWith({ productId, productName: "Blusa lino", currency: "PEN", price: "64.90", hidden: true });
   });
 });
