@@ -224,7 +224,7 @@ export function VariantsCard({ draft, setDraft, variantHref, currency, originalN
       {option.values.filter((value) => value.marked).map((value) => {
         const count = draft.rows.filter((row) => row.id !== null && row.combination[option.id] === value.id).length;
         return <p key={value.id} className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-          <span><s>{value.name}</s> · {value.saved ? t("productEditor.valueRemovedSaved", { name: value.name, count }) : t("productEditor.valueRemovedNew", { name: value.name })}{valuePhotos.hasPhotos(value.id) && ` ${t("productValuePhotos.alsoPhotos")}`}</span>
+          <span><s>{value.name}</s> · {value.saved ? t("productEditor.valueRemovedSaved", { name: value.name, count }) : t("productEditor.valueRemovedNew", { name: value.name })}{valuePhotos.hasPhotos(value.id) && `. ${t("productValuePhotos.alsoPhotos")}`}</span>
           <Button type="button" variant="link" size="sm" onClick={() => edit((current) => undoRemoveValue(current, value.id))}>{t("productEditor.undo")}</Button>
           {(targets.blockedValues.has(value.id)) && <FieldError>{t("productEditor.valueBlockedNow", { name: value.name })}</FieldError>}
         </p>;
