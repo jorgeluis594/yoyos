@@ -8,6 +8,7 @@ import { Input } from "@core/app/components/ui/input";
 import { Switch } from "@core/app/components/ui/switch";
 import { Textarea } from "@core/app/components/ui/textarea";
 import { ProductPhotosField, useProductPhotos, type SavedPhoto } from "@core/src/features/products/presentation/product-photos-field";
+import { usePhotoUploads } from "@core/src/features/products/presentation/use-photo-uploads";
 import { useClientReady } from "@core/app/use-client-ready";
 import { clearOptions, createDraft, setRow, type EditorDraft, type EditorTier } from "@shared/product-variants";
 import type { Currency } from "@shared/money";
@@ -94,7 +95,8 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   const [draft, setDraft] = useState<EditorDraft>(initialDraft);
   const [hidden, setHidden] = useState(storedHidden);
   const [chips, setChips] = useState<readonly CategoryChip[]>(() => chipsOf(storedCategories));
-  const photos = useProductPhotos(savedPhotos);
+  const uploads = usePhotoUploads();
+  const photos = useProductPhotos(savedPhotos, uploads);
   const [photosUnusable, setPhotosUnusable] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
   const [editingKind, setEditingKind] = useState<"new" | "saved" | null>(null);
