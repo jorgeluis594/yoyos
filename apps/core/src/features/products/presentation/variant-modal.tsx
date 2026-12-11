@@ -171,7 +171,7 @@ export function VariantModal({ product, row, action, pendingEdits, onAnswered, o
             </DialogHeader>
             {saved && <Alert variant="success"><AlertDescription>{saved}</AlertDescription></Alert>}
             {notice && <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center gap-3">{notice}
-              {errors.gone && <Button type="button" variant="outline" size="sm" onClick={onReload}>{t("variantDetail.reload")}</Button>}</AlertDescription></Alert>}
+              {(errors.gone || (errors.inDoubt && shown?.intent !== "update")) && <Button type="button" variant="outline" size="sm" onClick={onReload}>{t("variantDetail.reload")}</Button>}</AlertDescription></Alert>}
             <section aria-labelledby="variant-price-heading" className="grid gap-4 sm:grid-cols-2">
               <h3 id="variant-price-heading" className="text-base font-semibold sm:col-span-2">{t("variantDetail.price")}</h3>
               {field("salePrice", `${t("variantDetail.salePrice", { currency: product.currency })} *`, { type: "number", inputMode: "decimal", step: "0.01", min: "0.01" },

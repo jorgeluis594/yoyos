@@ -221,3 +221,15 @@ test("the product page does not revalidate after a variant update from the modal
   expect(modal()?.textContent).toContain("Variante desactivada.");
   expect(loads()).toBe(1);
 });
+
+test("an in-doubt status answer offers Recargar producto, which asks to discard when the form has edits", async () => {
+  await mount(sample(), () => ({ intent: "status", failed: true, errors: { inDoubt: "No se pudo confirmar el cambio. Recarga el producto para ver su estado." } }));
+  typeInto(field("#name"), "Blusa nueva");
+  click(rowButton("Rojo / S"));
+  click(button("Desactivar variante", modal()!));
+  click(button("Desactivar", [...document.querySelectorAll("[role=dialog]")].at(-1)!));
+  await flush();
+  expect(modal()?.textContent).toContain("Recarga el producto para ver su estado.");
+  click(button("Recargar producto", modal()!));
+  expect(asksToDiscard()).toBe(true);
+});

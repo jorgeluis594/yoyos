@@ -57,7 +57,7 @@ test("answers every business rejection with the text the seller reads next to th
     .toMatchObject({ errors: { salePrice: "Usa como máximo 2 decimales." } });
   expect(rejected({ code: "VARIANT_NOT_FOUND", message: "" })).toMatchObject({ errors: { form: "Esta variante ya no existe." } });
   expect(rejected({ code: "PERSISTENCE_UNAVAILABLE", message: "" })).toMatchObject({ errors: { inDoubt: "No se pudo confirmar si se guardó la variante. Inténtalo otra vez." } });
-  expect(rejected({ code: "PERSISTENCE_UNAVAILABLE", message: "" }, "status")).toMatchObject({ errors: { inDoubt: "No se pudo confirmar el cambio. Recarga la variante para ver su estado." } });
+  expect(rejected({ code: "PERSISTENCE_UNAVAILABLE", message: "" }, "status")).toMatchObject({ errors: { inDoubt: "No se pudo confirmar el cambio. Recarga el producto para ver su estado." } });
   expect(rejected({ code: "VARIANT_HAS_ORDERS", message: "" }, "delete")).toMatchObject({ errors: { form: "Tiene pedidos, por eso no se puede eliminar. Puedes desactivarla." } });
   expect(rejected({ code: "LAST_VARIANT", message: "" }, "delete")).toMatchObject({ errors: { form: "Es la única variante del producto, por eso no se puede eliminar." } });
 });
