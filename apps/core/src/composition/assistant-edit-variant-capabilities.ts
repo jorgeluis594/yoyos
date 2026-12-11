@@ -1,0 +1,254 @@
+import { randomUUID } from "node:crypto";
+import { err, ok } from "@shared/functional";
+import type { Result } from "@shared/result";
+import type { CatalogSubdomain } from "@shared/catalog-subdomain";
+import { catalogStorefront, storeUrl, type StorefrontState } from "@core/src/features/catalog";
+import type { AssistantAccess } from "@core/src/features/assistants/application/resolve-assistant-access";
+import type { ToolRunError } from "@core/src/features/assistants/application/answer-tool-call";
+import type { RecordWrite, WriteTransaction } from "@core/src/features/assistants/application/product-write-ports";
+import {
+  editVariantByAssistant, editVariantTool, type EditVariantAnswerSource, type EditVariantError, type EditVariantFailure, type EditVariantRequest, type VariantEdited, type VariantStorefront,
+} from "@core/src/features/assistants/application/edit-variant-by-assistant";
+import { diffVariantWrite, type AuditableVariant } from "@core/src/features/assistants/domain/write-diff-variant";
+import type { WriteIssue } from "@core/src/features/assistants/domain/write-issues";
+import type { EditVariantToolDependencies } from "@core/src/features/assistants/presentation/tools/edit-variant-tool";
+import { display as defaultDisplay } from "@core/src/features/assistants/presentation/display";
+import type { Display } from "@core/src/features/assistants/domain/order-projection";
+import { productNotFoundMessage, variantNotFoundMessage, writeAnswerFailureMessage, writeFailureMessage } from "@core/src/features/assistants/presentation/tools/product-writes-texts";
+import { variantAmbiguousMessage, variantWithoutOptionsMessage } from "@core/src/features/assistants/presentation/tools/edit-variant-texts";
+import { writeIssueLines } from "@core/src/features/assistants/presentation/tools/write-issue-texts";
+import { assistantWriteTransaction, recordWrite } from "@core/src/composition/assistant-write-transaction";
+import { productAssistantVariant } from "@core/src/features/products/product-assistant-variant";
+import type { AssistantVariantEdit, AssistantVariantEdited, EditVariantForAssistantError } from "@core/src/features/products/application/edit-variant-for-assistant";
+import type { AssistantWriteIssue } from "@core/src/features/products/application/assistant-write-issues";
+import { parsePriceAmount } from "@core/src/features/products/domain/price-amount";
+import type { Product, ProductId, ProductVariant } from "@core/src/features/products/domain/product";
+import { authIssuer } from "@core/src/shared/infrastructure/auth";
+import { log } from "@core/src/shared/infrastructure/logger";
+
+type ReadError = Readonly<{ code: string; message: string }>;
+
+/** What the capability needs of products, catalog and the write framework; the real bindings are below, tests bind fakes. */
+export type EditVariantCapabilityPorts = Readonly<{
+  /** The products feature's variant edit; runs inside the caller's transaction. */
+  edit: (input: AssistantVariantEdit) => Promise<Result<AssistantVariantEdited, EditVariantForAssistantError>>;
+  describe: (companyId: AssistantAccess["companyId"]) => Promise<Result<StorefrontState, ReadError>>;
+  transaction: WriteTransaction;
+  recordWrite: RecordWrite;
+  storeUrl: (subdomain: string, path?: string) => string;
+  appLink: (productId: string) => string;
+  display: Display;
+  clock: () => Date;
+  newId: () => string;
+}>;
+
+const unavailable = { code: "PERSISTENCE_UNAVAILABLE", message: "The change could not be saved" } as const;
+const noOptionsLabel = "(sin opciones)";
+const fieldNames: Readonly<Record<string, string>> = { salePrice: "precio", purchasePrice: "precio_compra", sku: "nuevo_sku", stock: "stock" };
+
+const toCents = (amount: number) => Math.round(amount * 100);
+
+/** The combination as the owner reads it, unclipped. */
+function labelOf(product: Product, variant: ProductVariant): string {
+  const values = product.options.map((option) => option.values.find((value) => value.id === variant.combination[option.id])?.name ?? "").filter((name) => name !== "");
+  return values.length === 0 ? noOptionsLabel : values.join(" / ");
+}
+
+function auditableOf(product: Product, variant: ProductVariant): AuditableVariant {
+  return {
+    id: variant.id, label: labelOf(product, variant), sku: variant.sku ?? null, currency: variant.salePrice.currency, salePriceCents: toCents(variant.salePrice.amount),
+    purchasePriceCents: variant.purchasePrice === undefined ? null : toCents(variant.purchasePrice.amount), stock: variant.stock.quantity, active: variant.status === "active",
+  };
+}
+
+function editedOf(edited: AssistantVariantEdited): VariantEdited {
+  const { product } = edited;
+  return {
+    product: { id: product.id, name: product.name, currency: product.currency, hidden: product.hidden, hasOptions: product.options.length > 0, activeVariantCount: product.variants.filter((variant) => variant.status === "active").length },
+    before: auditableOf(product, edited.before), after: auditableOf(product, edited.after),
+  };
+}
+
+type Sent = Readonly<{ price?: number; purchasePrice?: number | null }>;
+
+/** Parses the prices the agent sent; each one that is not a valid amount is an issue worded with the store currency, nothing is written. */
+function parsePrices(request: EditVariantRequest): Readonly<{ sent: Sent; issues: readonly Readonly<{ field: "salePrice" | "purchasePrice"; reason: "INVALID_PRICE" | "INVALID_PRECISION" }>[] }> {
+  const { price, purchasePrice } = request.changes;
+  const issues: { field: "salePrice" | "purchasePrice"; reason: "INVALID_PRICE" | "INVALID_PRECISION" }[] = [];
+  const parsed: { price?: number; purchasePrice?: number | null } = {};
+  if (price !== undefined) {
+    const cents = parsePriceAmount(price);
+    if (cents.success) parsed.price = cents.data; else issues.push({ field: "salePrice", reason: cents.error.reason });
+  }
+  if (purchasePrice !== undefined) {
+    if (purchasePrice === null) parsed.purchasePrice = null;
+    else {
+      const cents = parsePriceAmount(purchasePrice);
+      if (cents.success) parsed.purchasePrice = cents.data; else issues.push({ field: "purchasePrice", reason: cents.error.reason });
+    }
+  }
+  return { sent: parsed, issues };
+}
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A refused call; the reasons are codes, never names, SKUs or prices. Persistence failures are not rejections: `assistant_product_write_failed` covers them. */
+function logRejected(access: AssistantAccess, errorCode: string, reasons: readonly string[]): void {
+  log.info({
+    event: "assistant_product_write_rejected", companyId: access.companyId, connectionId: access.connectionId, tool: editVariantTool, errorCode, reasons,
+    issueCount: reasons.length, refusedLinks: 0, orphanedImages: 0,
+  }, "assistant_product_write_rejected");
+}
+
+function logWritten(access: AssistantAccess, edited: Readonly<{ product: Readonly<{ id: string }>; before: AuditableVariant; after: AuditableVariant }>, auditId: string | null, startedAt: number): void {
+  log.info({
+    event: "assistant_product_written", companyId: access.companyId, connectionId: access.connectionId, tool: editVariantTool, productId: edited.product.id, variantId: edited.before.id,
+    auditId, changedFields: diffVariantWrite(edited.before, edited.after).map((change) => change.field), photosAdded: 0, photosRemoved: 0, replayed: false, durationMs: Date.now() - startedAt,
+  }, "assistant_product_written");
+}
+
+const maxAmountCents = 99_999_999_999;
+
+export function createEditVariantToolDependencies(ports: EditVariantCapabilityPorts): EditVariantToolDependencies {
+  const money = (cents: number, currency: string) => ports.display.money({ amount: cents / 100, currency });
+
+  async function storeCurrency(access: AssistantAccess): Promise<string | null> {
+    try {
+      const described = await ports.describe(access.companyId);
+      return described.success ? described.data.currency : null;
+    } catch {
+      return null;
+    }
+  }
+
+  const sentText = (request: EditVariantRequest, field: string): string => {
+    const raw = field === "purchasePrice" ? request.changes.purchasePrice : request.changes.price;
+    return raw === undefined || raw === null ? "" : String(raw);
+  };
+  const variantName = (request: EditVariantRequest): string | null => (request.ref.kind === "sku" ? `SKU ${request.ref.sku}` : request.ref.combination);
+
+  /** The products feature's issues, or the unparsed prices, as the plain issues the texts word; `null` when the store currency cannot be read. */
+  async function issuesOf(
+    found: readonly (AssistantWriteIssue | Readonly<{ reason: "INVALID_PRICE" | "INVALID_PRECISION"; field: string }>)[], request: EditVariantRequest, sent: Sent, access: AssistantAccess,
+  ): Promise<readonly WriteIssue[] | null> {
+    const currency = await storeCurrency(access);
+    if (currency === null) return null;
+    const variant = variantName(request);
+    const amountOf = (field: string) => sentText(request, field);
+    return found.map((issue): WriteIssue => {
+      const detail = issue as AssistantWriteIssue;
+      switch (issue.reason) {
+        case "INVALID_PRICE":
+          return { reason: "INVALID_PRICE", variant, amount: amountOf(issue.field), minimum: money(detail.amountCents ?? 1, currency), maximum: money(Math.min(toCents(detail.limit ?? 999_999_999.99), maxAmountCents), currency) };
+        case "INVALID_PRECISION": return { reason: "INVALID_PRECISION", variant, amount: amountOf(issue.field), maxDecimals: detail.limit ?? 2 };
+        case "INVALID_STOCK": return { reason: "INVALID_STOCK", variant };
+        case "DUPLICATE_SKU": return { reason: "DUPLICATE_SKU", sku: typeof request.changes.newSku === "string" ? request.changes.newSku.trim() : "" };
+        case "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE":
+          return { reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", variant, salePrice: money(sent.price ?? 0, currency), volumePrice: money(detail.amountCents ?? 0, currency) };
+        default: return { reason: "OTHER", field: fieldNames[issue.field] ?? issue.field, variant };
+      }
+    });
+  }
+
+  /**
+   * The failure a refused or failed edit answers with, inside the transaction so it rolls back. It reads nothing: a refused write can leave the transaction aborted,
+   * so the issues of a refusal are kept in `refusal` and worded after the transaction ended, with the store currency.
+   */
+  function failureOf(error: EditVariantForAssistantError, refusal: { issues: readonly AssistantWriteIssue[] | null }): EditVariantFailure {
+    switch (error.code) {
+      case "PRODUCT_NOT_FOUND": return { code: "PRODUCT_NOT_FOUND", message: error.message };
+      case "VARIANT_NOT_FOUND": case "VARIANT_AMBIGUOUS": case "PRODUCT_WITHOUT_OPTIONS": return { code: error.code, message: error.message };
+      case "ASSISTANT_INVALID":
+        refusal.issues = error.issues;
+        return { code: "INVALID_INPUT", message: error.message, issues: [] };
+      default: return unavailable;
+    }
+  }
+
+  const readStorefront = (access: AssistantAccess) => async (): Promise<Result<VariantStorefront, ReadError>> => {
+    const described = await ports.describe(access.companyId);
+    if (!described.success) return described;
+    const { catalog, currency } = described.data;
+    return ok({
+      published: catalog.kind === "published",
+      customerLink: (productId, productCurrency) => catalog.kind === "published" && productCurrency === currency ? ports.storeUrl(catalog.subdomain, `/productos/${productId}`) : null,
+    });
+  };
+
+  function toolError(error: EditVariantError): ToolRunError {
+    switch (error.code) {
+      case "PRODUCT_NOT_FOUND": return { code: "NOT_FOUND", message: productNotFoundMessage };
+      case "VARIANT_NOT_FOUND": return { code: "NOT_FOUND", message: variantNotFoundMessage };
+      case "VARIANT_AMBIGUOUS": return { code: "INVALID_INPUT", message: variantAmbiguousMessage };
+      case "PRODUCT_WITHOUT_OPTIONS": return { code: "INVALID_INPUT", message: variantWithoutOptionsMessage };
+      case "INVALID_INPUT": return { code: "INVALID_INPUT", message: writeIssueLines(error.issues).join(" ") };
+      case "APPLIED_WITHOUT_ANSWER": return { code: "APPLIED_WITHOUT_ANSWER", message: writeAnswerFailureMessage };
+      default: return { code: "FAILURE", message: writeFailureMessage };
+    }
+  }
+
+  return {
+    appLink: ports.appLink,
+    async edit(request, access): Promise<Result<EditVariantAnswerSource, ToolRunError>> {
+      const startedAt = Date.now();
+      const rejected = (errorCode: string, reasons: readonly string[] = []) => logRejected(access, errorCode, reasons);
+      if (request.ref.kind === "combination" && !uuid.test(request.ref.productId)) {
+        rejected("PRODUCT_NOT_FOUND");
+        return err({ code: "NOT_FOUND", message: productNotFoundMessage });
+      }
+      const prices = parsePrices(request);
+      if (prices.issues.length > 0) {
+        rejected("INVALID_INPUT", prices.issues.map((issue) => issue.reason));
+        const issues = await issuesOf(prices.issues, request, {}, access);
+        return err(issues === null ? { code: "FAILURE", message: writeFailureMessage } : toolError({ code: "INVALID_INPUT", message: "Invalid price", issues }));
+      }
+      const sent = prices.sent;
+      let auditId: string | null = null;
+      let edited: VariantEdited | null = null;
+      const refusal: { issues: readonly AssistantWriteIssue[] | null } = { issues: null };
+      const result = await editVariantByAssistant(request, access, {
+        transaction: ports.transaction, recordWrite: ports.recordWrite, clock: ports.clock,
+        newId: () => { auditId = ports.newId(); return auditId; },
+        readStorefront: readStorefront(access),
+        editVariant: async (): Promise<Result<VariantEdited, EditVariantFailure>> => {
+          const { ref, changes } = request;
+          const written = await ports.edit({
+            ref: ref.kind === "sku" ? { sku: ref.sku } : { productId: ref.productId as ProductId, combination: ref.combination },
+            changes: {
+              ...sent.price === undefined ? {} : { priceCents: sent.price }, ...sent.purchasePrice === undefined ? {} : { purchasePriceCents: sent.purchasePrice },
+              ...changes.newSku === undefined ? {} : { sku: changes.newSku }, ...changes.stock === undefined ? {} : { stock: changes.stock }, ...changes.active === undefined ? {} : { active: changes.active },
+            },
+          });
+          if (!written.success) return err(failureOf(written.error, refusal));
+          edited = editedOf(written.data);
+          return ok(edited);
+        },
+      });
+      if (!result.success && result.error.code === "INVALID_INPUT" && refusal.issues !== null) {
+        rejected("INVALID_INPUT", [...new Set(refusal.issues.map((issue) => issue.reason))]);
+        const issues = await issuesOf(refusal.issues, request, sent, access);
+        return err(issues === null || issues.length === 0 ? { code: "FAILURE", message: writeFailureMessage } : toolError({ code: "INVALID_INPUT", message: result.error.message, issues }));
+      }
+      if (!result.success) {
+        const { code } = result.error;
+        if (code === "PRODUCT_NOT_FOUND" || code === "VARIANT_NOT_FOUND" || code === "VARIANT_AMBIGUOUS" || code === "PRODUCT_WITHOUT_OPTIONS") rejected(code);
+        // The write committed with its audit row but the answer could not be built: it is still a written event.
+        if (code === "APPLIED_WITHOUT_ANSWER" && edited !== null) logWritten(access, edited, auditId, startedAt);
+        return err(toolError(result.error));
+      }
+      const { data } = result;
+      if (data.changed) logWritten(access, data, auditId, startedAt);
+      else log.info({ event: "assistant_product_write_unchanged", companyId: access.companyId, connectionId: access.connectionId, tool: editVariantTool, productId: data.product.id, variantId: data.before.id }, "assistant_product_write_unchanged");
+      return result;
+    },
+  };
+}
+
+export const editVariantToolDependencies: EditVariantToolDependencies = createEditVariantToolDependencies({
+  edit: (input) => productAssistantVariant.edit(input),
+  describe: (companyId) => catalogStorefront.describe(companyId),
+  transaction: assistantWriteTransaction, recordWrite,
+  storeUrl: (subdomain, path) => storeUrl(subdomain as CatalogSubdomain, path).toString(),
+  appLink: (productId) => `${authIssuer}/products/${productId}`,
+  display: defaultDisplay, clock: () => new Date(), newId: randomUUID,
+});
