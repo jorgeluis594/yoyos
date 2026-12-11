@@ -75,3 +75,8 @@ export async function clientAction({ request, serverAction }: ClientActionFuncti
     return data(lost === "offline" ? offlineOutcome(intent, sent.status, language) : inDoubtOutcome(intent, language), { status: lostResponseStatus });
   }
 }
+
+// The loader always redirects, so this never renders. Having a default export keeps the route in the client's route tree, which is what makes `clientAction` run for the modal's fetcher (without it the modal would post to a plain resource route and a lost connection would reach the error boundary).
+export default function ProductVariant() {
+  return null;
+}
