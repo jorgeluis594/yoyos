@@ -90,6 +90,23 @@ function parsePrices(request: EditVariantRequest): Readonly<{ sent: Sent; issues
   return { sent: parsed, issues };
 }
 
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A refused call; the reasons are codes, never names, SKUs or prices. Persistence failures are not rejections: `assistant_product_write_failed` covers them. */
+function logRejected(access: AssistantAccess, errorCode: string, reasons: readonly string[]): void {
+  log.info({
+    event: "assistant_product_write_rejected", companyId: access.companyId, connectionId: access.connectionId, tool: editVariantTool, errorCode, reasons,
+    issueCount: reasons.length, refusedLinks: 0, orphanedImages: 0,
+  }, "assistant_product_write_rejected");
+}
+
+function logWritten(access: AssistantAccess, edited: Readonly<{ product: Readonly<{ id: string }>; before: AuditableVariant; after: AuditableVariant }>, auditId: string | null, startedAt: number): void {
+  log.info({
+    event: "assistant_product_written", companyId: access.companyId, connectionId: access.connectionId, tool: editVariantTool, productId: edited.product.id, variantId: edited.before.id,
+    auditId, changedFields: diffVariantWrite(edited.before, edited.after).map((change) => change.field), photosAdded: 0, photosRemoved: 0, replayed: false, durationMs: Date.now() - startedAt,
+  }, "assistant_product_written");
+}
+
 const maxAmountCents = 99_999_999_999;
 
 export function createEditVariantToolDependencies(ports: EditVariantCapabilityPorts): EditVariantToolDependencies {
@@ -174,13 +191,20 @@ export function createEditVariantToolDependencies(ports: EditVariantCapabilityPo
     appLink: ports.appLink,
     async edit(request, access): Promise<Result<EditVariantAnswerSource, ToolRunError>> {
       const startedAt = Date.now();
+      const rejected = (errorCode: string, reasons: readonly string[] = []) => logRejected(access, errorCode, reasons);
+      if (request.ref.kind === "combination" && !uuid.test(request.ref.productId)) {
+        rejected("PRODUCT_NOT_FOUND");
+        return err({ code: "NOT_FOUND", message: productNotFoundMessage });
+      }
       const prices = parsePrices(request);
       if (prices.issues.length > 0) {
+        rejected("INVALID_INPUT", prices.issues.map((issue) => issue.reason));
         const issues = await issuesOf(prices.issues, request, {}, access);
         return err(issues === null ? { code: "FAILURE", message: writeFailureMessage } : toolError({ code: "INVALID_INPUT", message: "Invalid price", issues }));
       }
       const sent = prices.sent;
       let auditId: string | null = null;
+      let edited: VariantEdited | null = null;
       const refusal: { issues: readonly AssistantWriteIssue[] | null } = { issues: null };
       const result = await editVariantByAssistant(request, access, {
         transaction: ports.transaction, recordWrite: ports.recordWrite, clock: ports.clock,
@@ -188,27 +212,33 @@ export function createEditVariantToolDependencies(ports: EditVariantCapabilityPo
         readStorefront: readStorefront(access),
         editVariant: async (): Promise<Result<VariantEdited, EditVariantFailure>> => {
           const { ref, changes } = request;
-          const edited = await ports.edit({
+          const written = await ports.edit({
             ref: ref.kind === "sku" ? { sku: ref.sku } : { productId: ref.productId as ProductId, combination: ref.combination },
             changes: {
               ...sent.price === undefined ? {} : { priceCents: sent.price }, ...sent.purchasePrice === undefined ? {} : { purchasePriceCents: sent.purchasePrice },
               ...changes.newSku === undefined ? {} : { sku: changes.newSku }, ...changes.stock === undefined ? {} : { stock: changes.stock }, ...changes.active === undefined ? {} : { active: changes.active },
             },
           });
-          return edited.success ? ok(editedOf(edited.data)) : err(failureOf(edited.error, refusal));
+          if (!written.success) return err(failureOf(written.error, refusal));
+          edited = editedOf(written.data);
+          return ok(edited);
         },
       });
       if (!result.success && result.error.code === "INVALID_INPUT" && refusal.issues !== null) {
+        rejected("INVALID_INPUT", [...new Set(refusal.issues.map((issue) => issue.reason))]);
         const issues = await issuesOf(refusal.issues, request, sent, access);
         return err(issues === null || issues.length === 0 ? { code: "FAILURE", message: writeFailureMessage } : toolError({ code: "INVALID_INPUT", message: result.error.message, issues }));
       }
-      if (!result.success) return err(toolError(result.error));
-      if (result.data.changed) {
-        log.info({
-          event: "assistant_product_written", companyId: access.companyId, connectionId: access.connectionId, tool: editVariantTool, productId: result.data.product.id, variantId: result.data.before.id,
-          auditId, changedFields: diffVariantWrite(result.data.before, result.data.after).map((change) => change.field), photosAdded: 0, photosRemoved: 0, replayed: false, durationMs: Date.now() - startedAt,
-        }, "assistant_product_written");
+      if (!result.success) {
+        const { code } = result.error;
+        if (code === "PRODUCT_NOT_FOUND" || code === "VARIANT_NOT_FOUND" || code === "VARIANT_AMBIGUOUS" || code === "PRODUCT_WITHOUT_OPTIONS") rejected(code);
+        // The write committed with its audit row but the answer could not be built: it is still a written event.
+        if (code === "APPLIED_WITHOUT_ANSWER" && edited !== null) logWritten(access, edited, auditId, startedAt);
+        return err(toolError(result.error));
       }
+      const { data } = result;
+      if (data.changed) logWritten(access, data, auditId, startedAt);
+      else log.info({ event: "assistant_product_write_unchanged", companyId: access.companyId, connectionId: access.connectionId, tool: editVariantTool, productId: data.product.id, variantId: data.before.id }, "assistant_product_write_unchanged");
       return result;
     },
   };

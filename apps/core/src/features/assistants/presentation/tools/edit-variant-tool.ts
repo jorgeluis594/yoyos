@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { err, ok } from "@shared/functional";
+import { ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { AssistantAccess } from "@core/src/features/assistants/application/resolve-assistant-access";
 import type { RegisteredTool, ToolRun, ToolRunError } from "@core/src/features/assistants/application/answer-tool-call";
@@ -7,7 +7,6 @@ import type { EditVariantAnswerSource, EditVariantRequest } from "@core/src/feat
 import { unknownField } from "@core/src/features/assistants/presentation/tools/input-fields";
 import { display as defaultDisplay } from "@core/src/features/assistants/presentation/display";
 import type { Display } from "@core/src/features/assistants/domain/order-projection";
-import { productNotFoundMessage } from "@core/src/features/assistants/presentation/tools/product-writes-texts";
 import {
   changeLines, currentValue, editVariantDescription, lastActiveVariantGoneNotice, sendAChange, sendOneReference, stockOnDeactivationNotice, unchangedLine,
   variantTitle, variantWithoutProduct,
@@ -53,8 +52,6 @@ export type EditVariantToolDependencies = Readonly<{
   edit: (request: EditVariantRequest, access: AssistantAccess) => Promise<Result<EditVariantAnswerSource, ToolRunError>>;
 }>;
 
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 function requestOf(input: EditVariantInput): EditVariantRequest {
   const ref: EditVariantRequest["ref"] = input.sku !== undefined
     ? { kind: "sku", sku: input.sku }
@@ -89,7 +86,6 @@ export function createEditVariantTool(deps: EditVariantToolDependencies, options
     name: "editar_variante", title: "Editar variante", description: editVariantDescription, inputSchema: editVariantInput, outputSchema: editVariantOutput,
     sampleOutputs: [sampleOutput()],
     async run(input, access): Promise<ToolRun<EditVariantOutput>> {
-      if (input.producto !== undefined && !uuid.test(input.producto)) return err({ code: "NOT_FOUND", message: productNotFoundMessage });
       const edited = await deps.edit(requestOf(input), access);
       if (!edited.success) return edited;
       const { product, before, after, changed } = edited.data;

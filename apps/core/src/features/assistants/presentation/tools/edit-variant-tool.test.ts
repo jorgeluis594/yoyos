@@ -88,12 +88,6 @@ describe("editar_variante", () => {
     expect((await outputOf(run, { producto: productId, variante: "Rojo / M", activa: "no" })).avisos).toEqual(["Blusa lino ya no tiene variantes a la venta: salió de Nueva venta."]);
   });
 
-  test("answers an unknown or malformed product as not found without calling the write", async () => {
-    const { run, requests } = setup(source({ stock: 5 }));
-    expect(await run({ producto: "no-es-un-id", stock: 5 })).toEqual({ success: false, error: { code: "NOT_FOUND", message: "Ese producto no está en tu tienda. Búscalo con Buscar productos." } });
-    expect(requests).toEqual([]);
-  });
-
   test("returns the refusals of the write unchanged", async () => {
     const refusal = { code: "INVALID_INPUT", message: "El SKU X ya lo usa otra variante de tu tienda. No se guardó nada." } as const;
     const tool = createEditVariantTool({ appLink: () => "", edit: async () => err(refusal) });
