@@ -203,11 +203,21 @@ export function useFormPhotos({ upload, prepare = prepareJpeg, saved = [], optio
     for (const key of cancelled) { queue.stop(key); queue.forget(key); }
     queue.pump();
   }, [update, queue]);
+  /** The values left the option editor (a new option or value was removed): their photos leave the copy and the uploads only it holds are cancelled. */
+  const dropWorkingValues = useCallback((valueIds: readonly string[]) => {
+    const { working } = storeRef.current.values;
+    if (!working) return;
+    const leaving = Object.fromEntries(valueIds.flatMap((valueId) => working[valueId] ? [[valueId, working[valueId]] as const] : []));
+    const { cancelled } = discardWorkingCopy({ ...storeRef.current.values, working: leaving });
+    update((current) => ({ ...current, values: valueIds.reduce((values, valueId) => updateWorkingField(values, valueId, () => emptyField), current.values) }));
+    for (const key of cancelled) { queue.stop(key); queue.forget(key); }
+    queue.pump();
+  }, [update, queue]);
 
   const session = store.values;
   return {
     general, value, reset, session,
-    openWorking, applyWorking, discardWorking,
+    openWorking, applyWorking, discardWorking, dropWorkingValues,
     hasWorkingChanges: hasWorkingChanges(session),
     hasAppliedChanges: hasAppliedChanges(session),
     /** Where Guardar looks for a value photo that is still uploading or failed, in the order of the form. */

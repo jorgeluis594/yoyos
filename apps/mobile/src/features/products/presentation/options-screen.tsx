@@ -1,8 +1,8 @@
 /** @jsxImportSource react */
 // Preserve native Pressable style callbacks outside NativeWind interop.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AccessibilityInfo, findNodeHandle, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
 import { SymbolView } from "expo-symbols";
 import { useTranslation } from "react-i18next";
@@ -93,7 +93,10 @@ function OptionsEditor({ initial }: { initial: EditorDraft }) {
 
   const names = (except: string) => working.options.filter((option) => option.id !== except && !option.marked).map((option) => option.name);
   const issuesOf = (option: EditorOption): OptionIssues => savedOptionIssues(option, names(option.id));
-  const cardIssues = optionIssues(card.name, card.slots, names(card.id));
+  const typedIssues = optionIssues(card.name, card.slots, names(card.id));
+  // A value whose name was cleared keeps its photos, so it stays a value with an error until it is named again or removed.
+  const unnamedWithPhotos = card.slots.slice(0, -1).filter((slot) => !slot.text.trim() && hasPhotos(slot.id));
+  const cardIssues: OptionIssues = { ...typedIssues, values: { ...typedIssues.values, ...Object.fromEntries(unnamedWithPhotos.map((slot) => [slot.id, t("valueRequired")])) } };
   const cardPreview = editing === "new" && !hasIssues(cardIssues)
     ? addOption(working, { id: card.id, name: card.name.trim(), values: filled(card.slots).map((slot) => ({ id: slot.id, name: slot.text.trim() })), ...(card.existing ? { valueForExistingVariants: card.existing } : {}) })
     : null;
@@ -108,23 +111,39 @@ function OptionsEditor({ initial }: { initial: EditorDraft }) {
     setCard(blankOption());
     return cardPreview.data;
   };
-  const valueOrder = [...working.options.flatMap((option) => option.values.map((value) => value.id)), ...filled(card.slots).map((slot) => slot.id)];
+  const valueOrder = [...working.options.flatMap((option) => option.values.map((value) => value.id)), ...card.slots.slice(0, -1).map((slot) => slot.id)];
   const blocker = photos.workingBlocker(valueOrder);
+  /** Accessibility focus goes to a value's photo button once the screen has drawn it. */
+  const focusPhotoButton = useCallback((valueId: string) => {
+    setTimeout(() => {
+      const node = buttons.current.get(valueId);
+      const tag = node && Platform.OS !== "web" ? findNodeHandle(node) : null;
+      if (tag) AccessibilityInfo.setAccessibilityFocus(tag);
+    }, 250);
+  }, []);
+  /** The value whose «Fotos de X» was opened: focus returns to its button when «Opciones» is shown again. */
+  const returnTo = useRef<string | null>(null);
+  useFocusEffect(useCallback(() => {
+    const valueId = returnTo.current;
+    if (!valueId) return;
+    returnTo.current = null;
+    focusPhotoButton(valueId);
+  }, [focusPhotoButton]));
   /** Pressing Listo with a value photo uploading or failed applies nothing and points at that value. */
   const pointAtBlocker = (found: NonNullable<typeof blocker>) => {
     setWarned(true);
     const owner = working.options.find((option) => option.values.some((value) => value.id === found.valueId));
-    if (owner && !owner.marked) setEditing(owner.id);
+    if (owner && !owner.marked) {
+      // The option being typed is kept: it joins the draft before another option opens.
+      if (editing === "new" && !commitCard()) return;
+      setEditing(owner.id);
+    }
     const y = owner ? cards.current.get(owner.id) : undefined;
     if (y !== undefined) scroll.current?.scrollTo({ y, animated: true });
-    setTimeout(() => {
-      const node = buttons.current.get(found.valueId);
-      const tag = node && Platform.OS !== "web" ? findNodeHandle(node) : null;
-      if (tag) AccessibilityInfo.setAccessibilityFocus(tag);
-    }, 250);
+    focusPhotoButton(found.valueId);
   };
   const blockerMessage = warned && blocker ? t(blocker.kind === "failed" ? "valuePhotosFailedMessage" : "valuePhotosUploadingMessage", { name: nameOf(blocker.valueId) }) : null;
-  const openValuePhotos = (valueId: string, name: string) => router.push(valuePhotosHref(productId, valueId, name));
+  const openValuePhotos = (valueId: string, name: string) => { returnTo.current = valueId; router.push(valuePhotosHref(productId, valueId, name)); };
   const photoButton = (valueId: string, name: string, disabled = false) => <ValuePhotoButton key={`${valueId}:photos`} ref={(node) => { if (node) buttons.current.set(valueId, node); else buttons.current.delete(valueId); }}
     name={name.trim() || t("thisValue")} field={fieldOf(valueId)} previewOf={photos.value(valueId).previewOf} disabled={disabled} onPress={() => openValuePhotos(valueId, name)} />;
   const photoLine = (valueId: string) => valuePhotoLine(fieldOf(valueId), t);
@@ -156,7 +175,7 @@ function OptionsEditor({ initial }: { initial: EditorDraft }) {
       showConfirmation({
         title: t("removeOptionsTitle"), description: t("removeOptionsDescription", { count: editorSummary(working).count }),
         confirmLabel: t("removeOptions"), cancelLabel: t("keepOptions"), destructive: true,
-        onConfirm: () => { setWorking(clearOptions(working)); setEditing("new"); setCard(blankOption()); },
+        onConfirm: () => { photos.dropWorkingValues(valueOrder); setWorking(clearOptions(working)); setEditing("new"); setCard(blankOption()); },
       });
       return;
     }
@@ -268,18 +287,24 @@ function OptionsEditor({ initial }: { initial: EditorDraft }) {
         {card.slots.map((slot, position) => <ValueRow key={slot.id} name={slot.text} position={position + 1} total={card.slots.length - 1}
           placeholder={position !== card.slots.length - 1 ? undefined : card.slots.length === 1 ? t("firstValuePlaceholder") : t("addAnotherValue")}
           label={position === card.slots.length - 1 ? t("addAnotherValue") : undefined}
-          photo={slot.text.trim() && position !== card.slots.length - 1 ? photoButton(slot.id, slot.text) : undefined} photoLine={photoLine(slot.id)}
+          photo={position !== card.slots.length - 1 ? photoButton(slot.id, slot.text) : undefined} photoLine={photoLine(slot.id)}
           error={cardIssues.values[slot.id]} isTrailing={position === card.slots.length - 1}
           onChange={(text) => setCard({ ...card, slots: card.slots.map((candidate) => candidate.id === slot.id ? { ...candidate, text } : candidate).concat(position === card.slots.length - 1 && text.trim() ? [{ id: newId(), text: "" }] : []) })}
           onMove={(to) => setCard({ ...card, slots: moveSlot(card.slots, position, to) })}
-          onRemove={() => setCard({ ...card, slots: card.slots.filter((candidate) => candidate.id !== slot.id) })} />)}
+          onRemove={() => {
+            const remove = () => { photos.dropWorkingValues([slot.id]); setCard({ ...card, slots: card.slots.filter((candidate) => candidate.id !== slot.id) }); };
+            if (hasPhotos(slot.id)) confirmDiscard(remove); else remove();
+          }} />)}
         {card.name && cardIssues.general ? <FieldError>{cardIssues.general}</FieldError> : null}
         {cardLimit ? <FieldError>{cardLimit}</FieldError> : null}
         {working.saved && working.rows.some((row) => row.id !== null) && filled(card.slots).length > 0 ? <ExistingValue
           option={{ id: card.id, name: card.name.trim(), saved: false, marked: false, valueForExistingVariants: card.existing ?? filled(card.slots)[0].id, values: filled(card.slots).map((slot) => ({ id: slot.id, name: slot.text.trim(), saved: false, marked: false })) }}
           count={working.rows.filter((row) => row.id !== null).length} onChange={(valueId) => setCard({ ...card, existing: valueId })} /> : null}
         <View style={styles.actions}>
-          <Button variant="ghost" onPress={() => { setEditing(null); setCard(blankOption()); }}>{t("deleteOption")}</Button>
+          <Button variant="ghost" onPress={() => {
+            const close = () => { photos.dropWorkingValues(card.slots.map((slot) => slot.id)); setEditing(null); setCard(blankOption()); };
+            if (card.slots.some((slot) => hasPhotos(slot.id))) confirmDiscard(close); else close();
+          }}>{t("deleteOption")}</Button>
           <Button onPress={() => { commitCard(); }} disabled={hasIssues(cardIssues) || !!cardLimit}>{t("confirmOption")}</Button>
         </View>
       </View> : atMaximum ? <ThemedText type="small" themeColor="textSecondary" style={styles.center}>{t("maxOptionsReached")}</ThemedText>
@@ -339,7 +364,7 @@ function ValueRow({ name, position, total, placeholder, label, error, before, ph
       {adding || !onMove ? <View style={styles.handleSpace} /> : <ReorderHandle name={name || t("optionValues")} position={position} total={total} onMove={onMove} />}
       {photo}
       <View style={styles.grow}>
-        <Input value={name} onChangeText={onChange} placeholder={placeholder} accessibilityLabel={label ?? placeholder ?? name} />
+        <Input value={name} onChangeText={onChange} placeholder={placeholder} accessibilityLabel={label ?? placeholder ?? (name || t("optionValues"))} />
       </View>
       {adding || !onRemove ? <View style={styles.handleSpace} /> : <Pressable accessibilityRole="button" accessibilityLabel={t("deleteValue", { name })} onPress={onRemove}
         style={({ pressed }) => [styles.handleSpace, styles.center, { backgroundColor: pressed ? theme.accent : "transparent", borderRadius: tokens.sizing.touchTargetMinSize / 2 }]}>

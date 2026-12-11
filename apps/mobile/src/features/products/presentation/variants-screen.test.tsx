@@ -30,6 +30,7 @@ const productId = id(900);
 jest.mock("expo-router", () => ({
   useRouter: () => ({ replace: mockReplace, push: (path: unknown) => { mockPush(path); mockOpen("push"); }, canGoBack: () => false, back: () => { mockBack(); mockOpen(null); } }),
   useNavigation: () => ({ dispatch: jest.fn() }),
+  useFocusEffect: () => {},
   useLocalSearchParams: () => ({ productId: "00000000-0000-4000-8000-000000000900" }),
 }));
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: jest.fn() }));

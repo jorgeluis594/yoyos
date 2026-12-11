@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Alert, type AlertButton } from "react-native";
+import { AccessibilityInfo, Alert, type AlertButton } from "react-native";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
 import { addOption, createDraft, type EditorDraft } from "@shared/product-variants";
@@ -16,10 +16,12 @@ let mockUuid = 0;
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const [colorId, redId, blueId] = [id(1), id(10), id(11)];
 const mockBack = jest.fn(() => mockOpen(false));
+let mockFocus: () => void = () => {};
 
 jest.mock("expo-router", () => ({
   useRouter: () => ({ back: () => mockBack(), push: (target: unknown) => { mockPush(target); mockOpen(true); } }),
   useNavigation: () => ({ dispatch: mockDispatch }),
+  useFocusEffect: (callback: () => void) => { mockFocus = callback; },
   useLocalSearchParams: () => ({ valueId: "00000000-0000-4000-8000-000000000010", name: "Rojo" }),
 }));
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: (prevent: boolean, callback: unknown) => mockPrevent(prevent, callback) }));
@@ -170,4 +172,111 @@ test("the value removal line adds «También sus fotos.» when Azul has photos",
   fireEvent.press(screen.getByRole("button", { name: "Deshacer" }));
   fireEvent.press(screen.getByRole("button", { name: "Eliminar «Rojo»" }));
   expect(screen.getByText("Rojo se quitará al guardar")).toBeTruthy();
+});
+
+/** A new option typed in the card: its name and first value, whose photo button is pressed to learn the value id. */
+const typeNewOption = (name: string, value: string) => {
+  fireEvent.changeText(screen.getByLabelText("Nombre de la opción"), name);
+  fireEvent.changeText(screen.getByLabelText("Agregar otro valor"), value);
+};
+const slotId = () => {
+  fireEvent.press(screen.getAllByRole("button", { name: /^Fotos de .*(sin fotos|foto)/ }).at(-1)!);
+  const params = (mockPush.mock.lastCall![0] as { params: { valueId: string } }).params;
+  fireEvent.press(screen.getByRole("button", { name: "Volver" }));
+  return params.valueId;
+};
+const renderEmpty = () => render(
+  <ProductEditorProvider upload={(...args) => upload(...args)}><Seed draft={createDraft(base)} options={[]}><Flow /></Seed></ProductEditorProvider>,
+);
+
+test("Eliminar on a new option with a value photo asks to discard and cancels the upload", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    renderEmpty();
+    typeNewOption("Color", "Rojo");
+    await addTo(slotId(), "a");
+    fireEvent.press(screen.getByRole("button", { name: "Eliminar" }));
+    expect(alert).toHaveBeenLastCalledWith("¿Descartar cambios?", expect.any(String), expect.anything(), expect.anything());
+    await act(async () => { confirm(alert, "Descartar"); });
+    expect(jobs[0]!.signal.aborted).toBe(true);
+    mockBack.mockClear();
+    fireEvent.press(headerDone());
+    expect(mockBack).toHaveBeenCalled();
+    expect(editor.photos.hasAppliedChanges).toBe(false);
+  } finally { alert.mockRestore(); }
+});
+
+test("removing a new option's value with a photo asks to discard and cancels the upload", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    renderEmpty();
+    typeNewOption("Color", "Rojo");
+    await addTo(slotId(), "a");
+    fireEvent.press(screen.getByRole("button", { name: "Eliminar «Rojo»" }));
+    await act(async () => { confirm(alert, "Descartar"); });
+    expect(jobs[0]!.signal.aborted).toBe(true);
+    expect(screen.queryByRole("button", { name: /Fotos de Rojo/ })).toBeNull();
+  } finally { alert.mockRestore(); }
+});
+
+test("Quitar las opciones also drops the value photos and cancels their uploads", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    renderOptions();
+    fireEvent.press(screen.getByRole("button", { name: "Editar Color" }));
+    await addTo(redId, "a");
+    fireEvent.press(screen.getByRole("button", { name: "Eliminar" }));
+    await act(async () => { confirm(alert, "Quitar opciones"); });
+    expect(jobs[0]!.signal.aborted).toBe(true);
+    fireEvent.press(headerDone());
+    expect(editor.photos.hasAppliedChanges).toBe(false);
+  } finally { alert.mockRestore(); }
+});
+
+test("clearing a new option's value keeps its photo button and photos and blocks Listo", async () => {
+  renderEmpty();
+  typeNewOption("Color", "Rojo");
+  const id = slotId();
+  await addTo(id, "a");
+  await act(async () => jobs[0]!.resolve(done(1)));
+  fireEvent.changeText(screen.getByLabelText("Rojo"), "");
+  expect(screen.getByLabelText("Valores")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Fotos de este valor, 1 foto" })).toBeTruthy();
+  expect(headerDone().props.accessibilityState.disabled).toBe(true);
+});
+
+test("Listo waits for an upload on a new option's value", async () => {
+  renderEmpty();
+  typeNewOption("Color", "Rojo");
+  await addTo(slotId(), "a");
+  mockBack.mockClear();
+  fireEvent.press(headerDone());
+  expect(screen.getByText("Espera a que terminen de subir las fotos de Rojo.")).toBeTruthy();
+  expect(mockBack).not.toHaveBeenCalled();
+});
+
+test("Listo blocked by a Color photo keeps the new option being typed", async () => {
+  renderOptions();
+  await addTo(redId, "a");
+  fireEvent.press(screen.getByRole("button", { name: "Agregar otra opción" }));
+  typeNewOption("Talla", "S");
+  fireEvent.press(headerDone());
+  expect(screen.getByText("Espera a que terminen de subir las fotos de Rojo.")).toBeTruthy();
+  expect(screen.getByText("Talla")).toBeTruthy();
+  expect(screen.getByLabelText("Nombre de la opción").props.value).toBe("Color");
+});
+
+test("back from Fotos de Rojo returns focus to Rojo's photo button", async () => {
+  jest.useFakeTimers();
+  const focus = jest.spyOn(AccessibilityInfo, "setAccessibilityFocus").mockImplementation(() => {});
+  jest.spyOn(jest.requireActual("react-native"), "findNodeHandle").mockReturnValue(42);
+  try {
+    renderOptions();
+    fireEvent.press(screen.getByRole("button", { name: "Editar Color" }));
+    fireEvent.press(screen.getByRole("button", { name: "Fotos de Rojo, sin fotos" }));
+    fireEvent.press(screen.getByRole("button", { name: "Volver" }));
+    act(() => mockFocus());
+    act(() => { jest.advanceTimersByTime(300); });
+    expect(focus).toHaveBeenCalledWith(42);
+  } finally { jest.useRealTimers(); jest.restoreAllMocks(); }
 });
