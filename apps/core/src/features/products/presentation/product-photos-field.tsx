@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, Plus, RotateCcw, Star, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
 import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
@@ -48,9 +48,8 @@ export function usePhotoFieldController(store: FieldStore, uploads: PhotoUploads
   const [focus, setFocus] = useState<Focus | null>(null);
   // The translator changes identity with the language; the queue reads the latest one.
   const translate = useRef(t);
-  translate.current = t;
   const storeRef = useRef(store);
-  storeRef.current = store;
+  useEffect(() => { translate.current = t; storeRef.current = store; });
   const { previews, newKey, register, enqueue, release, subscribe } = uploads;
 
   const announce = useCallback((text: string) => setAnnouncement((current) => ({ text, id: current.id + 1 })), []);
@@ -162,7 +161,7 @@ export function useProductPhotos(saved: readonly SavedPhoto[], uploads: PhotoUpl
   const [field, setField] = useState<PhotoField>(initial);
   const fieldRef = useRef<PhotoField>(initial);
   const commit = useCallback((next: PhotoField) => { fieldRef.current = next; setField(next); }, []);
-  const store = useRef<FieldStore>({ get: () => fieldRef.current, set: commit }).current;
+  const store = useMemo<FieldStore>(() => ({ get: () => fieldRef.current, set: commit }), [commit]);
   const sent = useRef<readonly string[]>([]);
   const [blocked, setBlocked] = useState<Blocked>(null);
 
