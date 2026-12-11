@@ -23,7 +23,7 @@ import { ProductPrintSheet } from "@mobile/features/products/presentation/produc
 import type { CopyCount } from "@mobile/features/printing/composition";
 import type { ProductFormField, ProductFormValues } from "./product-form";
 import { baseOf, isVolumeRefusal, productErrors, rowErrors, uncertainCodes, validateProductForm, valuesForProduct, volumeConflictErrors } from "./product-form-state";
-import { editorErrorsOf, errorSummary, rowErrorCount } from "./product-editor-messages";
+import { chosenPhotoRefused, editorErrorsOf, errorSummary, rowErrorCount } from "./product-editor-messages";
 import { noEditorErrors, useProductEditor } from "./product-editor-state";
 import { isOnline } from "./is-online";
 import { productPath } from "./product-routes";
@@ -218,7 +218,7 @@ export default function ProductManagementScreen() {
       const volume = draft.options.length === 0 && isVolumeRefusal(result.error);
       setErrors(photoError ? { form: photoError } : volume ? productErrors(result.error, false, product.currency) : summary ? { form: summary } : isUncertain ? { form: t('saveUncertain') } : productErrors(result.error, draft.options.length > 0, product.currency));
       setUncertain(isUncertain);
-      setChanged(result.error.code === "PRODUCT_CHANGED");
+      setChanged(result.error.code === "PRODUCT_CHANGED" || chosenPhotoRefused(result.error));
       return;
     }
     // The response is the saved detail: the screen takes it as is, with no follow-up read.

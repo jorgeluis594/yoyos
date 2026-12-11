@@ -26,7 +26,7 @@ import { brightenDimPhoto } from "@core/src/features/products/infrastructure/pro
 import { cropPostPhoto } from "@core/src/features/products/infrastructure/product-matching/post-photo";
 import { createOpenAIProductChooser } from "@core/src/features/products/infrastructure/product-matching/openai-product-chooser";
 import { MAX_CANDIDATES } from "@core/src/features/products/infrastructure/product-matching/product-chooser";
-import { findCatalogProduct, listCatalogCategories, listCatalogProducts, listNewestPerCategory } from "@core/src/features/products/application/catalog-products";
+import { findCatalogProduct, listCatalogCategories, listCatalogProducts, listNewestPerCategory, resolveImages } from "@core/src/features/products/application/catalog-products";
 import { catalogProductRepository } from "@core/src/features/products/infrastructure/catalog-products-repository";
 import { findVariantPhotos } from "@core/src/features/products/application/variant-photos";
 import { findVariantImages } from "@core/src/features/products/infrastructure/variant-photo-repository";
@@ -243,6 +243,8 @@ export const products = {
   findVariantPricing,
   listForCatalog: (criteria: Parameters<typeof listCatalogProducts>[0]) =>
     listCatalogProducts(criteria, { repository: catalogProductRepository, images: listImages }),
+  /** The public URL of each image in one lookup; unresolved ids and a failed lookup are reported once and left out of the map. */
+  resolveListImages: (imageIds: readonly ImageId[]) => resolveImages(imageIds, listImages),
   findVariantPhotos: (variantIds: readonly VariantId[]) => findVariantPhotos(variantIds, { findVariantImages, images: listImages }),
   listCatalogCategories: (input: Parameters<typeof listCatalogCategories>[0]) =>
     listCatalogCategories(input, { repository: catalogProductRepository, images: listImages }),

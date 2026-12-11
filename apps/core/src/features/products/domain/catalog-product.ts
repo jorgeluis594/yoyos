@@ -5,7 +5,8 @@ import type { ImageId, ProductId, VariantId } from "@core/src/features/products/
 
 /** Public read model: never carries SKU, purchase price, stock quantity or QR. */
 /** `volumePrices`: the variant's tiers sorted by minimum quantity, empty when it has none. */
-export type CatalogVariant = Readonly<{ id: VariantId; attributes: Readonly<Record<string, string>>; price: Money; maxQuantity: number; volumePrices: readonly VolumePrice[] }>;
+/** `photoIndex`: position of the variant's chosen photo in `CatalogProduct.photoUrls` (resolved photos only), null without one. */
+export type CatalogVariant = Readonly<{ id: VariantId; attributes: Readonly<Record<string, string>>; price: Money; maxQuantity: number; volumePrices: readonly VolumePrice[]; photoIndex: number | null }>;
 export type CatalogAttribute = Readonly<{ name: string; values: readonly string[] }>;
 export type CatalogProduct = Readonly<{
   id: ProductId;
@@ -26,6 +27,8 @@ export type CatalogCard = Pick<CatalogProduct, "id" | "name" | "price" | "soldOu
 
 export type StoredCatalogOption = Readonly<{ name: string; values: readonly string[] }>;
 export type StoredCatalogVariant = Readonly<{ id: VariantId; attributes: Readonly<Record<string, string>>; salePrice: number; stock: number;
+  /** The variant's chosen photo, one of the product's photos. */
+  photoId: ImageId | null;
   volumePrices: readonly Readonly<{ minQuantity: number; unitPrice: number }>[] }>;
 export type StoredCatalogProduct = Readonly<{
   id: ProductId; name: string; description: string | null; photoIds: readonly ImageId[]; currency: Currency;
@@ -42,12 +45,17 @@ export type StoredCatalogCard = Readonly<{
 
 export const maxCartQuantity = 99;
 
-export function toCatalogProduct(product: StoredCatalogProduct, photoUrls: readonly string[]): CatalogProduct {
+/** `urls` holds the resolved photos; `photoUrls` keeps the saved order and leaves out the unresolved ones. */
+export function toCatalogProduct(product: StoredCatalogProduct, urls: ReadonlyMap<ImageId, string>): CatalogProduct {
   const { currency } = product;
+  const resolvedIds = product.photoIds.filter((id) => urls.has(id));
+  const photoUrls = resolvedIds.map((id) => urls.get(id)!);
+  const photoIndexOf = (photoId: ImageId | null) => { const index = photoId === null ? -1 : resolvedIds.indexOf(photoId); return index < 0 ? null : index; };
   const amounts = product.variants.map((variant) => variant.salePrice);
   const lowest = Math.min(...amounts);
   const variants = product.variants.map((variant) => ({ id: variant.id, attributes: variant.attributes,
     price: { amount: variant.salePrice, currency }, maxQuantity: Math.min(variant.stock, maxCartQuantity),
+    photoIndex: photoIndexOf(variant.photoId),
     volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: { amount: tier.unitPrice, currency } })) }));
   const attributes = product.options
     .map(({ name, values }) => ({ name, values: values.filter((value) => product.variants.some((variant) => variant.attributes[name] === value)) }))

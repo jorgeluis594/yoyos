@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 import { FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
+import { Image } from "expo-image";
 import { SymbolView } from "expo-symbols";
 import { useTranslation } from "react-i18next";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -22,8 +23,10 @@ import { editorSummary } from "./product-editor-summary";
 import { formEdges } from "./form-edges";
 import { ProductTopBar } from "./product-top-bar";
 import { useProductEditor } from "./product-editor-state";
+import { photoChoices, rowPhoto, showsRowPhotos, type RowPhoto } from "@shared/variant-photos";
+import { VariantPhotoSheet } from "./variant-photo-sheet";
 import { sameTiers } from "./variant-fields";
-import { productPath, volumePricesHref } from "./product-routes";
+import { volumePricesHref } from "./product-routes";
 import { announceFocus, formOf, NewVariantEditor, sameForm, VariantRowEditor, type VariantForm } from "./variant-row-editor";
 import { useProductDraft } from "./draft-guard";
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
@@ -31,6 +34,8 @@ import { QuantityStepper } from "@mobile/components/ui/quantity-stepper";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 type Bulk = "salePrice" | "stock" | "purchasePrice";
+const noPhoto: RowPhoto = { kind: "none" };
+const thumbSize = 40;
 
 export default function VariantsScreen() {
   const { draft } = useProductEditor();
@@ -46,6 +51,7 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
   const theme = useTheme();
   const editor = useProductEditor();
   const [bulk, setBulk] = useState<Bulk | null>(null);
+  const [choosing, setChoosing] = useState(false);
   const [listing, setListing] = useState(false);
   const [limit, setLimit] = useState(50);
   const { currency } = editor;
@@ -134,13 +140,28 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
     return active.map((entry) => `${entry.option.toLowerCase()} ${entry.value}`).join(", ");
   })();
 
+  // One map of thumbnails keyed on the field's photo identities and states, not on upload progress, so a tick of an upload re-renders no row.
+  const photoField = editor.photos.general.field;
+  const photoKey = `${photoField.photos.length}/${photoField.photos.map((photo, index) => photo.kind === "saved" || photo.kind === "uploaded" ? `${index}:${photo.imageId}:${photo.url}:${photo.kind}:${photo.marked}` : "-").join("|")}`;
+  const rowPhotos = useMemo(() => ({
+    shows: showsRowPhotos(photoField),
+    byId: new Map(photoField.photos.flatMap((photo) => photo.kind === "saved" || photo.kind === "uploaded" ? [[photo.imageId, rowPhoto(photoField, photo.imageId)] as const] : [])),
+  }), [photoKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const photoOf = (row: EditorRow): RowPhoto | null => rowPhotos.shows ? (row.photoId === null ? noPhoto : rowPhotos.byId.get(row.photoId) ?? noPhoto) : null;
+  const applyPhoto = (photoId: string | null) => {
+    set(applyBulk(draft, selection, { photoId }).draft);
+    setChoosing(false);
+  };
+
   const price = (row: EditorRow) => money.format(row.salePrice);
   const renderRow = ({ item: row }: { item: EditorRow }) => {
     const open = expanded === row.ref && (row.id === null || product !== null);
     return <VariantRow row={row} label={rowLabel(draft, row) || t("numberedVariant", { count: 1 })} removal={removalOf(draft, row)} saved={draft.saved}
-      error={editor.errors.rows[row.ref]} checked={selection.includes(row.ref)} expanded={open} locked={busy} price={price(row)}
+      error={editor.errors.rows[row.ref]} checked={selection.includes(row.ref)} expanded={open} locked={busy} price={price(row)} photo={photoOf(row)}
       register={register} onToggle={onToggle} onCheck={onCheck} onUndo={onUndo}>
-      {open && row.id === null ? <NewVariantEditor row={row} form={typed[row.ref] ?? formOf(row)} tiers={tiersOf(row)} onOpenTiers={() => openTiers(row)} onChange={(form) => setTyped((current) => ({ ...current, [row.ref]: form }))}
+      {/* One child, null when closed: two child expressions would be a new array on every render and defeat the row's memo. */}
+      {open ? <>
+      {row.id === null ? <NewVariantEditor row={row} form={typed[row.ref] ?? formOf(row)} tiers={tiersOf(row)} onOpenTiers={() => openTiers(row)} onChange={(form) => setTyped((current) => ({ ...current, [row.ref]: form }))}
         onApply={(values) => { set(setRow(draft, row.ref, values)); collapse(); }}
         onCancel={() => { if (typedFor(row) || tiersPending(row)) discardAsk(collapse); else collapse(); }}
         onRemove={() => removeNew(row)} /> : null}
@@ -149,6 +170,7 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
         onChange={(form) => setTyped((current) => ({ ...current, [row.ref]: form }))} typed={typedFor(row) || tiersPending(row)} pendingEdits={editor.dirty || productDirty}
         onBusy={setBusy} onCancel={() => { if (typedFor(row) || tiersPending(row)) discardAsk(collapse); else collapse(); }} onSaved={() => dropTyped(row.ref)}
         onDeleted={() => { dropTyped(row.ref); setExpanded(null); setDeleted(true); editor.setSelection(selection.filter((ref) => ref !== row.ref)); }} onReload={() => { editor.requestReload(); router.back(); }} /> : null}
+      </> : null}
     </VariantRow>;
   };
 
@@ -189,7 +211,7 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
     <ProductTopBar title={t("variants")} onClose={() => router.back()} back />
     {deleted ? <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.pinned}>{t("variantDeleted")}</ThemedText> : null}
     <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-    <FlatList ref={list} data={rows} onScrollToIndexFailed={({ index }) => setTimeout(() => list.current?.scrollToIndex({ index, animated: true }), 100)} keyExtractor={(row) => row.ref} renderItem={renderRow} extraData={[expanded, typed, editor.rowTiers, busy, selection, editor.errors, editor.dirty, productDirty]}
+    <FlatList ref={list} data={rows} onScrollToIndexFailed={({ index }) => setTimeout(() => list.current?.scrollToIndex({ index, animated: true }), 100)} keyExtractor={(row) => row.ref} renderItem={renderRow} extraData={[expanded, typed, editor.rowTiers, busy, selection, editor.errors, editor.dirty, productDirty, rowPhotos]}
       ListHeaderComponent={header} ListFooterComponent={footer} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" />
     </KeyboardAvoidingView>
     {selection.length > 0 ? <View style={[styles.bar, { backgroundColor: theme.backgroundElement, borderTopColor: theme.border }]}>
@@ -202,10 +224,14 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
         <View style={styles.grow}><Button onPress={() => setBulk("salePrice")}>{t("editPrice")}</Button></View>
         <View style={styles.grow}><Button variant="secondary" onPress={() => setBulk("stock")}>{t("editStock")}</Button></View>
         <ActionMenu actions={[
+          { id: "photo", label: t("choosePhoto"), onSelect: () => setChoosing(true) },
           { id: "purchase", label: t("editPurchasePrice"), onSelect: () => setBulk("purchasePrice") },
         ]} />
       </View>
     </View> : null}
+    {choosing && selected.length > 0 ? <VariantPhotoSheet rows={selected} chipNames={chipNames} choices={photoChoices(photoField)} hasPhotos={photoField.photos.length > 0}
+      subtitle={selected.length === 1 ? { kind: "one", name: rowLabel(draft, selected[0]) } : { kind: "many", count: selected.length }}
+      onApply={applyPhoto} onClose={() => setChoosing(false)} /> : null}
     {bulk ? <BulkSheet kind={bulk} count={selection.length} chipNames={chipNames} currency={currency} onClose={() => setBulk(null)}
       onApply={(patch) => apply(patch)} /> : null}
   </SafeAreaView></ThemedView>;
@@ -213,12 +239,12 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
 
 type RowProps = Readonly<{
   row: EditorRow; label: string; removal: ReturnType<typeof removalOf>; saved: boolean; error: string | undefined; checked: boolean;
-  expanded: boolean; locked: boolean; price: string; register: (ref: string, node: View | null) => void; children: ReactNode;
+  expanded: boolean; locked: boolean; price: string; photo: RowPhoto | null; register: (ref: string, node: View | null) => void; children: ReactNode;
   onToggle: (row: EditorRow) => void; onCheck: (row: EditorRow) => void; onUndo: (ref: string) => void;
 }>;
 
 /** One row: memoized, so typing in the open editor does not render the others. */
-const VariantRow = memo(function VariantRow({ row, label, removal, saved, error, checked, expanded, locked, price, register, children, onToggle, onCheck, onUndo }: RowProps) {
+const VariantRow = memo(function VariantRow({ row, label, removal, saved, error, checked, expanded, locked, price, photo, register, children, onToggle, onCheck, onUndo }: RowProps) {
   const { t } = useTranslation();
   const theme = useTheme();
   const disabled = removal !== null || row.status === "inactive";
@@ -227,6 +253,13 @@ const VariantRow = memo(function VariantRow({ row, label, removal, saved, error,
     ...(row.status === "inactive" ? [t("rowInactive")] : []),
     ...(removal ? [row.id !== null ? t("rowWillBeDeleted") : t("rowWillBeRemoved")] : []),
   ];
+  const accessibleName = photo === null ? t("editVariant", { name: label }) : photo.kind === "none" ? t("editVariantNoPhoto", { name: label })
+    : t(photo.marked === "remove" ? "editVariantPhotoDelete" : photo.marked === "discard" ? "editVariantPhotoRemove" : "editVariantPhoto", { name: label, number: photo.number, total: photo.total });
+  const thumb = photo === null ? null : photo.kind === "none"
+    ? <View testID="variant-photo-empty" style={[styles.thumb, styles.thumbEmpty, { borderColor: theme.border }]} />
+    : <View style={[styles.thumb, { backgroundColor: theme.secondary, opacity: photo.marked ? 0.4 : 1 }]}>
+      <Image source={{ uri: photo.url }} style={styles.thumbImage} contentFit="cover" cachePolicy="memory-disk" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+    </View>;
   const body = <View style={styles.rowText}>
     <ThemedText type="smallBold" style={removal ? styles.struck : undefined}>{label}</ThemedText>
     {tags.length ? <ThemedText type="small" themeColor="textSecondary">{tags.join(" · ")}</ThemedText> : null}
@@ -240,12 +273,14 @@ const VariantRow = memo(function VariantRow({ row, label, removal, saved, error,
         onPress={() => onCheck(row)} style={styles.check}>
         <SymbolView name={checked ? { ios: "checkmark.square.fill", android: "check_box" } : { ios: "square", android: "check_box_outline_blank" }} size={tokens.sizing.iconAction} tintColor={disabled ? theme.textSecondary : theme.primary} />
       </Pressable>
-      {removal === null ? <Pressable ref={(node) => register(row.ref, node)} accessibilityRole="button" accessibilityLabel={t("editVariant", { name: label })} accessibilityState={{ expanded, disabled: locked }}
+      {removal === null ? <Pressable ref={(node) => register(row.ref, node)} accessibilityRole="button" accessibilityLabel={accessibleName} accessibilityState={{ expanded, disabled: locked }}
         disabled={locked} onPress={() => onToggle(row)} style={styles.rowPress}>
+        {thumb}
         {body}
         <ThemedText type="smallBold">{price}</ThemedText>
         <SymbolView name={expanded ? { ios: "chevron.up", android: "expand_less" } : { ios: "chevron.right", android: "chevron_right" }} size={tokens.sizing.iconAction} tintColor={theme.textSecondary} />
       </Pressable> : <View style={styles.rowPress}>
+        <View style={styles.removedThumb}>{thumb}</View>
         {body}
       </View>}
     </View>
@@ -314,6 +349,10 @@ const styles = StyleSheet.create({
   check: { width: tokens.sizing.touchTargetMinSize, height: tokens.sizing.touchTargetMinSize, alignItems: "center", justifyContent: "center" },
   rowPress: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: tokens.spacing["2"], paddingVertical: tokens.spacing["2"], paddingRight: tokens.spacing["3"] },
   rowText: { flex: 1, minWidth: 0 },
+  thumb: { width: thumbSize, height: thumbSize, borderRadius: tokens.radius.control, overflow: "hidden" },
+  removedThumb: { opacity: 0.4 },
+  thumbEmpty: { borderWidth: tokens.sizing.borderWidth, borderStyle: "dashed" },
+  thumbImage: { width: "100%", height: "100%" },
   struck: { textDecorationLine: "line-through" },
   pinned: { paddingHorizontal: tokens.spacing["4"], paddingTop: tokens.spacing["2"] },
   footer: { gap: tokens.spacing["2"], paddingTop: tokens.spacing["2"] },

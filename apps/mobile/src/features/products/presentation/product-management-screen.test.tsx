@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 import { AccessibilityInfo, Alert, type AlertButton } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { err, ok } from "@shared/functional";
+import { applyBulk } from "@shared/product-variants";
 import { createProductApi } from "@mobile/features/products/infrastructure/product-api";
 import { createProductOperations } from "@mobile/features/products/application/product-operations";
 import { createProductPrintingOperations, type ProductPrintingDependencies } from "@mobile/features/products/application/product-printing";
@@ -610,5 +611,45 @@ describe("categories", () => {
     expect(mockSaveProduct).not.toHaveBeenCalled();
     expect(screen.getByText("Polos")).toBeTruthy();
     expect(screen.queryByText("Liquidación")).toBeNull();
+  });
+});
+
+describe("chosen photo per variant", () => {
+  const colorId = "00000000-0000-4000-8000-000000000010";
+  const redId = "00000000-0000-4000-8000-000000000011";
+  const blueId = "00000000-0000-4000-8000-000000000012";
+  const photos = [{ id: "00000000-0000-4000-8000-0000000000a1", url: "https://cdn.example/a.jpg" }, { id: "00000000-0000-4000-8000-0000000000a2", url: "https://cdn.example/b.jpg" }];
+  const variant = (id: string, valueId: string, photoId: string | null) => ({ id, qrCode: `qr-${id}`, combination: [{ optionId: colorId, valueId }], sku: null, salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false, photoId });
+  const detail = (red: string | null) => ({ ...product, photos, options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo" }, { id: blueId, name: "Azul" }] }],
+    variants: [variant("00000000-0000-4000-8000-000000000021", redId, red), variant("00000000-0000-4000-8000-000000000022", blueId, null)] });
+  let editor!: ReturnType<typeof useProductEditor>;
+  function Capture() { editor = useProductEditor(); return null; }
+  const renderWithEditor = () => render(<ProductEditorProvider upload={(...args) => mockUpload(...args)}><ProductManagementScreen /><Capture /></ProductEditorProvider>);
+  const choose = (photoId: string | null) => act(() => editor.setDraft(applyBulk(editor.draft!, [editor.draft!.rows[0].ref], { photoId }).draft));
+
+  test("saves a chosen photo with the product and answers the saved photo", async () => {
+    mockLoadProduct.mockResolvedValue(ok(detail(null)));
+    mockSaveProduct.mockResolvedValue(ok({ product: detail(photos[1].id), catalogEmptied: false }));
+    renderWithEditor();
+    await screen.findByText("Editar producto");
+    choose(photos[1].id);
+    await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Guardar" })); });
+    expect(mockSaveProduct).toHaveBeenCalledTimes(1);
+    expect(mockSaveProduct.mock.calls[0][0].draft.rows[0].photoId).toBe(photos[1].id);
+    expect(editor.draft!.rows[0].photoId).toBe(photos[1].id);
+    expect(editor.draft!.rows[0].original?.photoId).toBe(photos[1].id);
+    expect(editor.dirty).toBe(false);
+  });
+
+  test("marks the row with the reload message when the chosen photo is no longer in the product", async () => {
+    mockLoadProduct.mockResolvedValue(ok(detail(photos[1].id)));
+    mockSaveProduct.mockResolvedValue(err({ code: "VALIDATION_ERROR", message: "x", issues: [{ scope: "variant", variantId: "00000000-0000-4000-8000-000000000021", field: "photoId", reason: "PHOTO_NOT_FOUND" }] }));
+    renderWithEditor();
+    await screen.findByText("Editar producto");
+    choose(photos[0].id);
+    await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Guardar" })); });
+    expect(screen.getByText("1 con error")).toBeTruthy();
+    expect(editor.errors.rows[editor.draft!.rows[0].ref]).toBe("La foto elegida ya no está en el producto. Recarga el producto para ver sus fotos actuales.");
+    expect(screen.getByRole("button", { name: "Recargar producto" })).toBeTruthy();
   });
 });
