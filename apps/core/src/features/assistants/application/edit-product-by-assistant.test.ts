@@ -142,8 +142,8 @@ describe("editProductByAssistant", () => {
   });
 
   test("passes the connection and the tool to the transaction", async () => {
-    const transaction = vi.fn<EditProductDependencies["transaction"]>(async (_company, work) => work());
-    const { deps } = build({ transaction });
+    const transaction = vi.fn(async (_company: CompanyId, work: () => Promise<Result<unknown, never>>) => work());
+    const { deps } = build({ transaction: transaction as unknown as EditProductDependencies["transaction"] });
     await run({ name: "Blusa de lino" }, deps);
     expect(transaction).toHaveBeenCalledWith(access.companyId, expect.any(Function), { connectionId: access.connectionId, tool: "editar_producto" });
   });
