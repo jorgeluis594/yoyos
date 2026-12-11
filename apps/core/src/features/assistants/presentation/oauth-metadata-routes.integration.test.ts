@@ -99,7 +99,7 @@ test("authorize refuses an allowed https redirect URI that is not registered for
   const { body } = await register(["https://claude.ai/api/mcp/auth_callback"]);
   const query = new URLSearchParams({
     response_type: "code", client_id: body.client_id, redirect_uri: "https://other.example/callback",
-    scope: "orders:read products:read offline_access", code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256",
+    scope: "orders:read products:read product_photos:read products:write offline_access", code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256",
     state: "state-1", resource: `${baseUrl}/mcp`,
   });
   const response = await fetch(`${api}/api/auth/oauth2/authorize?${query}`, { redirect: "manual" });
