@@ -1,6 +1,6 @@
 # Photos per option value and the web variant modal: technical design
 
-**Status:** design closed, pending implementation (round 2 of the architecture gate applied); no open questions, the «Decided unless objected» list in [17](#17-open-items-and-questions) awaits the founder's confirmation. Based on `docs/drafts/fotos-por-variante.md`. Base: branch `jorgeluis594/fotos-por-variante-picker-en-el-formular` at `d40309aa` (code identical to `main` at `e31fbb44`; the branch only adds the product draft).
+**Status:** design closed, pending implementation. Approved by the architecture gate in round 2 (2026-12-10); the decisions it accepted are in [17](#17-decisions-accepted-by-the-review-gate) for the founder to confirm in the pull request. Based on `docs/drafts/fotos-por-variante.md`. Base: branch `jorgeluis594/fotos-por-variante-picker-en-el-formular` at `d40309aa` (code identical to `main` at `e31fbb44`; the branch only adds the product draft).
 
 ## 1. Technical goal
 
@@ -38,7 +38,7 @@ web variant modal ── fetcher ──> routes/product-variant.tsx action (upda
 | Web variant modal | `routes/product-variant.tsx` keeps its action (update, status, delete) and becomes a resource route; its loader redirects to the product page. The modal submits to it with a fetcher and adopts the answered variant into the form draft. |
 | Change combination | Removed in place: route `PUT …/variants/:variantId/combination`, `changeCombinationRequestSchema`, `changeVariantCombination`, `CombinationPlan`, `applyCombinationChange`, the `change_combination` action name, its log event and the web button and dialog. |
 | Shared file across parallel tasks | Only `apps/core/app/locales.ts`, with a fixed insertion anchor per task in both languages (T2 after `productPhotos`, T4 after `catalogProduct`); the coordinator resolves any residual conflict at merge. |
-| Web modal and the form | The web adopts answers keeping the row's typed stock (`adoptVariantKeepingStock`); the product page does not revalidate after a modal update and reloads after a modal delete. |
+| Web modal and the form | The web adopts answers keeping the row's typed stock (`adoptVariantKeepingStock`); the product page does not revalidate after a modal update and reloads once, through the default revalidation, after a modal delete. |
 | Deferred with real risk | Resized gallery images (page weight grows with value photos). Flagged in the product draft; no Todoist task yet. |
 
 ## 3. Verified current state
@@ -108,7 +108,7 @@ Same as save for a product without stored state: every sent value list is parsed
 
 Owner: products, consumed by catalog through `products.findForCatalog`.
 1. The repository `find` returns `StoredCatalogProduct.options[].values` as `{ name, photoIds }` (saved order) instead of names only.
-2. One `resolveImages` call for general and value ids; unresolved ids are reported (`images.report`) and left out, as today.
+2. Value photo ids of values that are not shown (no active variant uses them) are dropped before resolving; one `resolveImages` call then covers the general ids and the shown values' ids, so the public read and `images.report` only touch photos the page uses. Unresolved ids are reported and left out, as today.
 3. `toCatalogProduct(stored, urls)` keeps `attributes` (names only, shown values) and builds `valuePhotos`: for each shown value with at least one resolved URL, `{ option, value, photoUrls }`, options then values in saved order. A value whose photos all failed is absent, so it counts as without photos.
 
 ### 5.6 Catalog gallery order (new)
@@ -122,10 +122,10 @@ Owner: products, consumed by catalog through `products.findForCatalog`.
 
 ### 5.7 Web variant modal
 
-No new use case. The modal uses the existing operations through `routes/product-variant.tsx`'s action: `updateVariant` (only changed fields; web never sends `stock`), `changeVariantStatus` and `deleteVariant`. The loader stops rendering a page and redirects to the product page (`302`), keeping the 404 for an id of another company or a missing product through the product page itself. Answers are the full detail, including for delete: the action no longer redirects to `…?variantDeleted=1`, it answers the detail like the other intents.
+No new use case. The modal uses the existing operations through `routes/product-variant.tsx`'s action: `updateVariant` (only changed fields; web never sends `stock`), `changeVariantStatus` and `deleteVariant`. The loader stops rendering a page and redirects to the product page (`302`), keeping the 404 for an id of another company or a missing product through the product page itself. `update` and `status` answer the full detail. `delete` no longer redirects to `…?variantDeleted=1` and reads no detail: it answers `{ intent: "delete", deleted: true }`, because the page reloads the product anyway.
 
 - **Adopting an answer.** `adoptVariant` (shared, used by mobile) replaces the row's `stock` with the answered one, which would drop a stock typed in the table (product AC 26). The web form therefore adopts through `adoptVariantKeepingStock(draft, answered, variantId)` in `presentation/variant-modal-model.ts`: it reads the row's stock and `original.stock` before adopting and, when they differ, re-applies the typed stock with `setRow` after `adoptVariant`, so the row keeps it pending and the form still counts it as a change. A price pending from a bulk edit is sent by the modal and becomes saved through the normal adoption. `shared/product-variants.ts` does not change.
-- **Revalidation.** `routes/product-detail.tsx` `shouldRevalidate` returns `false` when `formAction` is the variant route and the intent is `update` or `status`: the product loader does not re-run, so the `ProductForm` is not remounted and pending edits stay (product AC 24 and 26). After a successful `delete` the modal closes and the page calls `revalidate()`; the form had nothing pending (delete is offered only then), the reloaded detail remounts it without the variant, and the page shows «Variante eliminada.» from its own state instead of the `variantDeleted` search parameter, which goes away.
+- **Revalidation.** `routes/product-detail.tsx` `shouldRevalidate` returns `false` when `formAction` is the variant route and the intent is `update` or `status`: the product loader does not re-run, so the `ProductForm` is not remounted and pending edits stay (product AC 24 and 26). After a successful `delete`, `shouldRevalidate` keeps the default, so the product loader runs exactly once (no explicit `revalidate()` call on top of it); the modal closes, the form had nothing pending (delete is offered only then), the reloaded detail (new `structureVersion` and `updatedAt`) remounts it without the variant, and the page shows «Variante eliminada.» from its own state instead of the `variantDeleted` search parameter, which goes away.
 - **Old address.** The loader answers `302` to the product page for any variant id; the product page keeps today's 404 for a product of another company or a missing one.
 
 ### 5.8 Change combination (removed)
@@ -292,13 +292,14 @@ Save and create (one transaction, company scope, `PRODUCT_WRITE_TRANSACTION_TIME
 | `apps/core/src/features/products/domain/product.ts`, `photos.ts`, `product-structure.ts`, `validation.ts` | Value lists, `checkProductImages`, `valuePhotos` change | T1 |
 | `apps/core/src/features/products/application/save-product.ts`, `create.ts`, `get.ts` | Value lists, lookups, publish, observer fields | T1 |
 | `apps/core/src/features/products/infrastructure/repository.ts`, `image-embeddings.ts`, `product-seed.ts` | Read/write value photos; one product image set for visual search | T1 |
+| `apps/core/src/features/products/domain/image-identification.ts`, `application/identify-products-in-image.ts` and their tests | `VisualCandidate.source`, `chosenPhotoSource` in `VisualDistances` | T1 |
 | `apps/core/src/features/products/presentation/product-presenter.ts`, `request-input.ts` | Response and request mapping | T1 |
 | `apps/core/src/features/products/composition.ts`, `product-editing.ts` | Log fields | T1 |
 | `shared/contracts/products.ts`, `shared/product-variants.ts`, `shared/product-value-photos.ts` (new) and their tests | Contract, body builders, editor model | T1 |
 | `apps/core/src/features/products/presentation/product-form.tsx`, `variants-card.tsx`, `option-editor.tsx`, `option-buffer.ts`, `product-photos-field.tsx`, `use-photo-uploads.ts` (new), `value-photo-button.tsx` (new), `value-photos-dialog.tsx` (new), `messages.ts`; `apps/core/app/routes/product-new.tsx`, `product-detail.tsx` | Web value photos | T2 |
 | `apps/mobile/src/features/products/**` and the two new routes in `apps/mobile/src/app/products/` | Mobile value photos | T3 |
-| `apps/core/src/features/products/domain/catalog-product.ts`, `application/catalog-products.ts`, `infrastructure/catalog-products-repository.ts`, `apps/core/src/features/catalog/presentation/gallery-photos.ts` (new), `apps/core/app/components/catalog-gallery.tsx`, `apps/core/app/storefront/layouts/*/product.tsx`, `apps/core/app/storefront/storefront-fixtures.ts` | Catalog gallery | T4 |
-| `apps/core/app/routes/product-variant.tsx`, `presentation/variant-detail.tsx`, `variant-detail-model.ts`, `variant-detail-dialogs.tsx`, `variant-modal.tsx` (new), `variants-card.tsx`, `product-form.tsx`, `apps/core/app/routes/product-detail.tsx`; removal files of [5.8](#58-change-combination-removed); `shared/contracts/products.ts` (removal only) | Modal and removal | T5 |
+| `apps/core/src/features/products/domain/catalog-product.ts`, `application/catalog-products.ts`, `infrastructure/catalog-products-repository.ts`, `apps/core/src/features/catalog/presentation/gallery-photos.ts` (new), `apps/core/app/components/catalog-gallery.tsx`, `apps/core/app/components/catalog-gallery.test.tsx` (new), `apps/core/app/storefront/layouts/*/product.tsx`, `apps/core/app/storefront/storefront-fixtures.ts` | Catalog gallery | T4 |
+| `apps/core/app/routes/product-variant.tsx`, `presentation/variant-detail.tsx`, `variant-detail-model.ts`, `variant-detail-dialogs.tsx`, `variant-modal.tsx` (new), `variant-modal-model.ts` and `variant-modal-model.test.ts` (new), `variants-card.tsx`, `product-form.tsx`, `apps/core/app/routes/product-detail.tsx`; removal files of [5.8](#58-change-combination-removed); `shared/contracts/products.ts` (removal only) | Modal and removal | T5 |
 | `apps/core/app/locales.ts` | New keys at fixed anchors, in both the `es` and `pt` objects: T2 a `productValuePhotos` block right after the `productPhotos` block; T4 a `catalogGallery` block right after the `catalogProduct` block; T5 keys inside the existing `variantDetail` block. Any residual textual conflict is resolved by the coordinator at merge | T2, T4, T5 |
 | Test fixtures that build a `ProductDetailResponse` or a mobile `Product` (found by `typecheck`; at least `presentation/product-form.test.tsx`, `product-photos-field.test.tsx`, `variant-detail.test.tsx`, `variant-detail-model.test.ts`, `app/routes/product-detail.test.ts(x)`, `product-new.test.ts(x)`, `product-variant.test.ts`, `product-variant-navigation.test.tsx`, mobile `infrastructure/product-api.test.ts` and screen tests with detail fixtures) | Add `photos: []` to every value so the required response field typechecks; no behavior change | T1 |
 
@@ -352,6 +353,7 @@ Never logged: names, value names, URLs, image bytes, prices, SKUs, stock counts.
 
 `domain/catalog-product.test.ts` (T4)
 - `test("lists value photos only for values with an active variant")`
+- `test("does not resolve photos of values that are not shown")` (`catalog-products.test.ts`)
 - `test("leaves out a value whose photos all failed to resolve")`
 - `test("keeps photoUrls as the general photos when values have photos")`
 
@@ -408,11 +410,12 @@ Never logged: names, value names, URLs, image bytes, prices, SKUs, stock counts.
 - `test("saving in the modal without connection shows the connection message and keeps the typed values")` (T5, AC 30)
 - `test("deleting the last variant of Azul says its photos go too, closes the modal and shows the form without Azul")` (T5, AC 33)
 - `test("adopting a saved price keeps the stock typed in the table pending")` (T5, AC 26; `variant-modal-model.test.ts`)
+- `test("adopting an answer leaves the row's stock notice as it was")` (T5; guards the `stockNotice` side effect of `setRow`)
 
 `app/routes/product-variant.test.ts` and `product-detail.test.ts` (T5)
 - `test("opening the old variant address redirects to the product page")` (AC 31)
 - `test("the product page does not revalidate after a variant update from the modal")` (AC 24, 26)
-- `test("the product page reloads after a variant delete from the modal")` (AC 33)
+- `test("the product page reloads once after a variant delete from the modal")` (AC 33)
 
 ### Integration (core, real database)
 
@@ -540,9 +543,9 @@ T5 waits for T2 because both change `variants-card.tsx`, `product-form.tsx` and 
 
 ### T5. Web variant modal and removal of change combination
 
-**Scope:** `adoptVariantKeepingStock` in `variant-modal-model.ts`; `shouldRevalidate` of `routes/product-detail.tsx` skipping modal updates and an explicit reload after a modal delete (the `variantDeleted` parameter goes away); `variant-modal.tsx` with today's variant page content (price, purchase price, SKU, volume prices view inside, QR and **Imprimir**, status, delete, read-only stock), opened from saved rows of `variants-card.tsx`; `routes/product-variant.tsx` as action-only resource route with a redirecting loader; adoption of answered variants into the form; reload after delete; delete confirmation adding «También sus fotos.»; removal of change combination from core, contract, messages, errors and web.
+**Scope:** `adoptVariantKeepingStock` in `variant-modal-model.ts`; `shouldRevalidate` of `routes/product-detail.tsx` skipping modal updates and keeping the default revalidation (one reload) after a modal delete, whose action answers `{ deleted: true }` without reading the detail (the `variantDeleted` parameter goes away); `variant-modal.tsx` with today's variant page content (price, purchase price, SKU, volume prices view inside, QR and **Imprimir**, status, delete, read-only stock), opened from saved rows of `variants-card.tsx`; `routes/product-variant.tsx` as action-only resource route with a redirecting loader; adoption of answered variants into the form; reload after delete; delete confirmation adding «También sus fotos.»; removal of change combination from core, contract, messages, errors and web.
 **Out of scope:** mobile inline editor (unchanged), value photos UI.
-**Acceptance criteria:** product acceptance criteria 24 to 36 (33 for web); the product page does not revalidate after a modal update and reloads after a modal delete; the variant action logs stay, without the `combination` intent.
+**Acceptance criteria:** product acceptance criteria 24 to 36 (33 for web); the product page does not revalidate after a modal update and reloads once, through the default revalidation, after a modal delete; the variant action logs stay, without the `combination` intent.
 **Tests:** T5 titles of [14](#14-tests) and the modal E2E.
 **Depends on:** T1, T2.
 
@@ -550,25 +553,30 @@ T5 waits for T2 because both change `variants-card.tsx`, `product-form.tsx` and 
 
 Manual checks of [14](#14-tests) on devices and a phone-width browser; results go in the pull request description.
 
-## 17. Open items and questions
+## 17. Decisions accepted by the review gate
 
-Questions (answer with the option number): none. Every point the product draft left «to be resolved in implementation» is decided above (`structureVersion` in [2](#2-decisions) and [11](#11-transactions-and-concurrency); removal of the endpoint and contract in place in [5.8](#58-change-combination-removed)).
+The architecture gate (design reviewer in place of the founder, and performance reviewer) approved this design in round 2 on 2026-12-10. No question was asked: the two points the product draft left «to be resolved in implementation» are decided in [2](#2-decisions), [11](#11-transactions-and-concurrency) and [5.8](#58-change-combination-removed). The founder confirms the items below in the final pull request.
 
-Decided unless objected:
-- Value photos live in a new table `ProductOptionValuePhoto` that cascades with the value; `ProductPhoto` is untouched.
-- The cross-list repeat rule is enforced by the domain under the product row lock; the database enforces repeats among values only.
-- `photoIds` goes inside each value of the option request; omitted means untouched (saved value) or none (new value).
-- Value photo issues reuse the existing reasons with `scope: "value"`; no new codes.
-- Value photo changes never raise `structureVersion`; last save wins per value.
-- `product_photos_added` also fires for value photos; visual search reads one product image set with general photos ranked first.
-- `CatalogProduct.photoUrls` stays general-only; value photos travel in a new `valuePhotos` field.
-- One upload queue per form for general and value photos (web form hook; mobile provider).
-- The option editor's **Listo** blocker counts every value of the working copy, marked ones included.
-- The web variant page route survives only as an action endpoint for the modal; its address redirects to the product page.
-- Change combination is deleted in core, contract and web; the old route answers 404.
-- T5 runs after T2 because both change the same form files.
-- Among value photos, visual search ties are broken only by `source, position` (no option/value order), and the identification outcome gains `chosenPhotoSource`.
-- The web modal adopts answers through a web-only helper that keeps the table's typed stock; `shared/product-variants.ts` `adoptVariant` does not change.
-- The variant delete action answers the detail instead of redirecting; the product page reloads itself and shows «Variante eliminada.» from its own state.
-- A save that changes only value photos moves the product's `updatedAt`.
-- Catalog gallery thumbnails load lazily (T4).
+| Decision | Decided by | Outcome |
+| --- | --- | --- |
+| Value photos live in a new table `ProductOptionValuePhoto` that cascades with the value; `ProductPhoto` is untouched. | Design and performance reviewers, gate round 1; reconfirmed in round 2 | Accepted as written |
+| The cross-list repeat rule is enforced by the domain under the product row lock; the database enforces repeats among values only. | Design and performance reviewers, gate round 1; reconfirmed in round 2 | Accepted as written |
+| `photoIds` goes inside each value of the option request; omitted means untouched (saved value) or none (new value). | Design and performance reviewers, gate round 1; reconfirmed in round 2 | Accepted as written |
+| Value photo issues reuse the existing reasons with `scope: "value"`; no new codes. | Design and performance reviewers, gate round 1; reconfirmed in round 2 | Accepted as written |
+| Value photo changes never raise `structureVersion`; last save wins per value. | Design and performance reviewers, gate round 1; reconfirmed in round 2 | Accepted as written |
+| `product_photos_added` also fires for value photos; visual search reads one product image set with general photos ranked first. | Design and performance reviewers, gate round 1; reconfirmed in round 2 | Accepted as written |
+| `CatalogProduct.photoUrls` stays general-only; value photos travel in a new `valuePhotos` field. | Design and performance reviewers, gate round 1; reconfirmed in round 2 | Accepted as written |
+| One upload queue per form for general and value photos (web form hook; mobile provider). | Design and performance reviewers, gate round 1; reconfirmed in round 2 | Accepted as written |
+| The option editor's **Listo** blocker counts every value of the working copy, marked ones included. | Design and performance reviewers, gate round 1; reconfirmed in round 2 | Accepted as written |
+| The web variant page route survives only as an action endpoint for the modal; its address redirects to the product page. | Design and performance reviewers, gate round 1; reconfirmed in round 2 | Accepted as written |
+| Change combination is deleted in core, contract and web; the old route answers 404. | Design and performance reviewers, gate round 1; reconfirmed in round 2 | Accepted as written |
+| T5 runs after T2 because both change the same form files. | Design and performance reviewers, gate round 1; reconfirmed in round 2 | Accepted as written |
+| Among value photos, visual search ties are broken only by `source, position` (no option/value order), and the identification outcome gains `chosenPhotoSource`. | Design and performance reviewers, gate round 2 | Accepted as written |
+| The web modal adopts answers through a web-only helper that keeps the table's typed stock; `shared/product-variants.ts` `adoptVariant` does not change. | Design and performance reviewers, gate round 2 | Accepted as written |
+| The variant delete action answers `{ deleted: true }` instead of redirecting; the product page reloads once through the default revalidation and shows «Variante eliminada.» from its own state. | Design and performance reviewers, gate round 2 | Accepted as written |
+| A save that changes only value photos moves the product's `updatedAt`. | Design and performance reviewers, gate round 2 | Accepted as written |
+| Catalog gallery thumbnails load lazily (T4). | Design and performance reviewers, gate round 2 | Accepted as written |
+
+Suggestions accepted from the round-2 reports and applied: the §12 table lists `variant-modal-model.ts`, `catalog-gallery.test.tsx` and the visual identification files; the adoption test guards `setRow`'s `stockNotice` side effect; a modal delete reloads the product once (default revalidation, no detail read in the answer); the catalog read resolves only the photos of shown values.
+
+Deferred with real risk: resized gallery images (page weight grows with value photos; lazy thumbnails bound it to what is on screen). No Todoist task was created.
