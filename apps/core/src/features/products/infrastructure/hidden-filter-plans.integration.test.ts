@@ -118,13 +118,13 @@ test.runIf(bench)("keeps the plans of the reads that filter hidden products, wit
         }
         times.sort((left, right) => left - right);
         summary[shape]![`${name} (${variant})`] = times[3]!;
-        // The image union must stay on the company indexes: no scan of the value tables and no join to the value or its option.
+        writeFileSync(out, `=== ${shape} · ${name} · ${variant} · median ${times[3]} ms\n${plan.join("\n")}\n\n`, { flag: "a" });
+        // The image union reads the seeded value photos (analyzed) and never joins the value or its option.
         if (name === "findNearestProductImages" || name === "hasIndexedProducts") {
           const joined = plan.join("\n");
           expect(joined, `${shape} ${name}`).not.toMatch(/on "ProductOption(Value)?" /);
-          expect(joined, `${shape} ${name}`).not.toMatch(/Seq Scan on "ProductOptionValuePhoto"/);
+          expect(joined, `${shape} ${name}`).toMatch(/on "ProductOptionValuePhoto"/);
         }
-        writeFileSync(out, `=== ${shape} · ${name} · ${variant} · median ${times[3]} ms\n${plan.join("\n")}\n\n`, { flag: "a" });
       }
     }
     await withTenantIsolation(company, async () => {

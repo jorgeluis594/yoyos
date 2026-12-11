@@ -88,7 +88,7 @@ test("uploads product photos through the shared image client", async () => {
 const optionId = "00000000-0000-4000-8000-000000000010";
 const valueId = "00000000-0000-4000-8000-000000000011";
 const withOptions = (status: string) => ({ ...detail, product: { ...detail.product, structureVersion: 3,
-  options: [{ id: optionId, name: "Talla", values: [{ id: valueId, name: "L" }] }],
+  options: [{ id: optionId, name: "Talla", values: [{ id: valueId, name: "L", photos: [] }] }],
   variants: [{ ...detail.product.variants[0], combination: [{ optionId, valueId }], status, hasOrders: true }] } });
 
 test("maps options, combination, structure version and hasOrders from the detail", async () => {

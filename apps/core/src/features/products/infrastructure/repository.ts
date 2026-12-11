@@ -1,7 +1,7 @@
 import { transactionFailureStage } from "@core/src/shared/infrastructure/persistence-error";
 import { isDuplicateCombination, isDuplicateOptionId, isDuplicateProductId, isDuplicateSku, isForeignKeyOfOrders } from "@core/src/features/products/infrastructure/prisma-errors";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { Prisma, type Product as DbProduct, type ProductVariant as DbVariant, type ProductStock as DbStock, type ProductPhoto as DbPhoto, type ProductOptionValuePhoto as DbValuePhoto, type ProductOption as DbOption, type ProductOptionValue as DbValue, type ProductVariantOptionValue as DbLink, type ProductVariantVolumePrice as DbTier } from "@prisma/client";
+import { Prisma, type Product as DbProduct, type ProductVariant as DbVariant, type ProductStock as DbStock, type ProductOption as DbOption, type ProductOptionValue as DbValue, type ProductVariantOptionValue as DbLink, type ProductVariantVolumePrice as DbTier } from "@prisma/client";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
@@ -18,14 +18,16 @@ import { parseProductPhotos } from "@core/src/features/products/domain/photos";
 import type { ImageId, OptionId, OptionText, OptionValueId, Product, ProductId, ProductOption, ProductOptionValue, ProductVariant, VariantId } from "@core/src/features/products/domain/product";
 import { combinationKey, sortVariants, type ProductStructureChange } from "@core/src/features/products/domain/product-structure";
 
+type ImageRow = Readonly<{ source: number; productId: string; valueId: string | null; imageId: string; position: number }>;
+
 type Rows = Readonly<{
   products: DbProduct[];
   variants: (DbVariant & { stock: DbStock | null })[];
   links: DbLink[];
   options: DbOption[];
   values: DbValue[];
-  photos: DbPhoto[];
-  valuePhotos: DbValuePhoto[];
+  photos: ImageRow[];
+  valuePhotos: ImageRow[];
   tiers: DbTier[];
 }>;
 
@@ -46,8 +48,13 @@ async function loadRows(ids: readonly string[]): Promise<Rows> {
   const links = variants.length ? await prisma.productVariantOptionValue.findMany({ where: { variantId: { in: variants.map((variant) => variant.id) } } }) : [];
   const options = await prisma.productOption.findMany({ where: { productId: { in: [...ids] } }, orderBy: { position: "asc" } });
   const values = options.length ? await prisma.productOptionValue.findMany({ where: { optionId: { in: options.map((option) => option.id) } }, orderBy: { position: "asc" } }) : [];
-  const photos = await prisma.productPhoto.findMany({ where: { productId: { in: [...ids] } }, orderBy: { position: "asc" } });
-  const valuePhotos = await prisma.productOptionValuePhoto.findMany({ where: { productId: { in: [...ids] } }, orderBy: { position: "asc" } });
+  // The general and the value photos come in one statement, so reading the aggregate keeps its statement count.
+  const images = await prisma.$queryRaw<ImageRow[]>(Prisma.sql`
+    SELECT 0 AS source, "productId", NULL::uuid AS "valueId", "imageId", position FROM "ProductPhoto" WHERE "productId" = ANY(${[...ids]}::uuid[])
+    UNION ALL SELECT 1, "productId", "valueId", "imageId", position FROM "ProductOptionValuePhoto" WHERE "productId" = ANY(${[...ids]}::uuid[])
+    ORDER BY position`);
+  const photos = images.filter((row) => row.source === 0);
+  const valuePhotos = images.filter((row) => row.source === 1);
   const tiers = await prisma.productVariantVolumePrice.findMany({ where: { productId: { in: [...ids] } }, orderBy: { minQuantity: "asc" } });
   return { products, variants, links, options, values, photos, valuePhotos, tiers };
 }
@@ -64,12 +71,12 @@ function mapProducts(rows: Rows): Product[] {
   const valuesOf = groupBy(rows.values, (value) => value.optionId);
   const linksOf = groupBy(rows.links, (link) => link.variantId);
   const photosOf = groupBy(rows.photos, (photo) => photo.productId);
+  const valuePhotosOf = groupBy(rows.valuePhotos, (photo) => photo.valueId ?? "");
   const tiersOf = groupBy(rows.tiers, (tier) => tier.variantId);
-  const valuePhotosOf = groupBy(rows.valuePhotos, (photo) => photo.valueId);
   return rows.products.map((row) => mapProduct(row, variantsOf.get(row.id) ?? [], optionsOf.get(row.id) ?? [], valuesOf, linksOf, photosOf.get(row.id) ?? [], tiersOf, valuePhotosOf));
 }
 
-function mapProduct(row: DbProduct, variantRows: (DbVariant & { stock: DbStock | null })[], optionRows: DbOption[], valuesOf: Map<string, DbValue[]>, linksOf: Map<string, DbLink[]>, photoRows: DbPhoto[], tiersOf: Map<string, DbTier[]>, valuePhotosOf: Map<string, DbValuePhoto[]>): Product {
+function mapProduct(row: DbProduct, variantRows: (DbVariant & { stock: DbStock | null })[], optionRows: DbOption[], valuesOf: Map<string, DbValue[]>, linksOf: Map<string, DbLink[]>, photoRows: ImageRow[], tiersOf: Map<string, DbTier[]>, valuePhotosOf: Map<string, ImageRow[]>): Product {
   const invalid = (stage: string, reason: string) => new InvalidStoredProductError(row.id, stage, reason);
   if (!isCurrency(row.currency)) throw invalid("product", "currency");
   const currency = row.currency;

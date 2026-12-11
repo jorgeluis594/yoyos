@@ -243,7 +243,7 @@ const colorOptions = (rojoPhotos?: readonly string[], azulPhotos?: readonly stri
   const ids = { option: randomUUID(), rojo: randomUUID(), azul: randomUUID() };
   const value = (id: string, name: string, photoIds?: readonly string[]) => ({ id, name, ...photoIds === undefined ? {} : { photoIds } });
   return { ids, options: [{ id: ids.option, name: "Color", values: [value(ids.rojo, "Rojo", rojoPhotos), value(ids.azul, "Azul", azulPhotos)] }],
-    variants: [{ values: [ids.rojo], sku: null, salePrice: 25, purchasePrice: null, initialStock: 1 }, { values: [ids.azul], sku: null, salePrice: 25, purchasePrice: null, initialStock: 1 }] };
+    variants: [{ values: [ids.rojo], sku: null, salePrice: 25, purchasePrice: null, initialStock: 0 }, { values: [ids.azul], sku: null, salePrice: 25, purchasePrice: null, initialStock: 0 }] };
 };
 const valuePhotos = (read: Detail, name: string) => read.product.options[0].values.find((value) => value.name === name)!.photos.map((photo) => photo.id);
 /** The editor's options exactly as loaded, with `photoIds` on the values named in `lists`. */

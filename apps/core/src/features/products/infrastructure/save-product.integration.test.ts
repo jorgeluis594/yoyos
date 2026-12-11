@@ -599,6 +599,6 @@ test("stored value photo rows carry the product of their value", async () => {
 test("rows of value photos are invisible to another company", async () => {
   const [a] = await asCompany(companyA, () => newImages(1));
   await asCompany(companyA, async () => { await seedColors([a]); });
-  expect(await asCompany(companyB, () => prisma.productOptionValuePhoto.count({ where: { imageId: a } }))).toBe(0);
-  expect(await asCompany(companyA, () => prisma.productOptionValuePhoto.count({ where: { imageId: a } }))).toBe(1);
+  expect(await asCompany(companyB, async () => await prisma.productOptionValuePhoto.count({ where: { imageId: a } }))).toBe(0);
+  expect(await asCompany(companyA, async () => await prisma.productOptionValuePhoto.count({ where: { imageId: a } }))).toBe(1);
 });
