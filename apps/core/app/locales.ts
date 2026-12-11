@@ -492,6 +492,11 @@ const es = {
     bulkSalePrice: "Editar precio de venta", bulkPurchasePrice: "Editar precio de compra", bulkStock: "Editar stock",
     bulkApplies: "Aplicar a las {{count}} seleccionadas.", bulkHidden: "Incluye {{count}} oculta por el filtro.", bulkReplaces: "Reemplaza el valor actual de cada variante.",
     bulkApply_one: "Aplicar a {{count}} variante", bulkApply_other: "Aplicar a {{count}} variantes",
+    variantPhoto: {
+      choose: "Elegir foto", title: "Elegir foto", forOne: "Para {{label}}", forMany: "Para {{count}} variantes", none: "Sin foto", noneHelp: "Se muestra la principal del producto.",
+      apply: "Aplicar", close: "Cerrar", empty: "Este producto no tiene fotos para elegir. Agrégalas en «Fotos».", waiting: "Espera a que terminen de subir las fotos o agrega otras en «Fotos».",
+      at: "foto {{position}} de {{total}}", noneChosen: "sin foto elegida", gone: "La foto elegida ya no está en el producto. Recarga el producto para ver sus fotos actuales.", choices: "Fotos del producto",
+    },
     bulkValue: "Valor", purchasePrice: "Precio de compra", salePrice: "Precio de venta", stock: "Stock", sku: "SKU",
     stockCopied: "Se copió el stock {{count}} a cada combinación. Corrige las que tengan otra cantidad.",
     inactiveSource_one: "{{count}} combinación nueva sale de una variante desactivada y se pondrá a la venta. Quítala si no la vendes.", inactiveSource_other: "{{count}} combinaciones nuevas salen de variantes desactivadas y se pondrán a la venta. Quítalas si no las vendes.",
@@ -1155,6 +1160,11 @@ const pt = {
     bulkSalePrice: "Editar preço de venda", bulkPurchasePrice: "Editar preço de compra", bulkStock: "Editar estoque",
     bulkApplies: "Aplicar às {{count}} selecionadas.", bulkHidden: "Inclui {{count}} oculta pelo filtro.", bulkReplaces: "Substitui o valor atual de cada variante.",
     bulkApply_one: "Aplicar a {{count}} variante", bulkApply_other: "Aplicar a {{count}} variantes",
+    variantPhoto: {
+      choose: "Escolher foto", title: "Escolher foto", forOne: "Para {{label}}", forMany: "Para {{count}} variantes", none: "Sem foto", noneHelp: "Mostra a principal do produto.",
+      apply: "Aplicar", close: "Fechar", empty: "Este produto não tem fotos para escolher. Adicione-as em «Fotos».", waiting: "Aguarde o envio das fotos terminar ou adicione outras em «Fotos».",
+      at: "foto {{position}} de {{total}}", noneChosen: "sem foto escolhida", gone: "A foto escolhida não está mais no produto. Recarregue o produto para ver as fotos atuais.", choices: "Fotos do produto",
+    },
     bulkValue: "Valor", purchasePrice: "Preço de compra", salePrice: "Preço de venda", stock: "Estoque", sku: "SKU",
     stockCopied: "O estoque {{count}} foi copiado para cada combinação. Corrija as que tenham outra quantidade.",
     inactiveSource_one: "{{count}} combinação nova sai de uma variante desativada e será colocada à venda. Remova-a se não a vende.", inactiveSource_other: "{{count}} combinações novas saem de variantes desativadas e serão colocadas à venda. Remova-as se não as vende.",

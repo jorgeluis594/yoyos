@@ -41,6 +41,8 @@ export type FeedbackTargets = Readonly<{
   values: Readonly<Record<string, string>>;
   /** Marked values that core refused to delete because a variant now has orders or stock. */
   blockedValues: ReadonlySet<string>;
+  /** Rows whose chosen photo core refused because the product no longer has it: the row offers to reload. */
+  photoGone: ReadonlySet<string>;
 }>;
 
 /** Places each rejected part of a save on the option, value or row the seller sees. */
@@ -50,6 +52,7 @@ export function feedbackTargets(draft: EditorDraft, issues: readonly FeedbackIss
   const options: Record<string, string> = {};
   const values: Record<string, string> = {};
   const blockedValues = new Set<string>();
+  const photoGone = new Set<string>();
   const added = newRowsInRequestOrder(draft);
   const keep = (target: Record<string, string>, key: string, text: string) => { target[key] ??= text; };
   // Without options there is no table: a rejected price or SKU belongs to the form's own fields.
@@ -60,17 +63,23 @@ export function feedbackTargets(draft: EditorDraft, issues: readonly FeedbackIss
   };
   for (const issue of issues) {
     if (!withTable && (issue.scope === "newVariant" || issue.scope === "variant")) continue;
-    if (issue.scope === "newVariant" && issue.index !== undefined && added[issue.index]) { keep(rows, added[issue.index].ref, issue.message); cell(added[issue.index].ref, issue); }
+    if (issue.scope === "newVariant" && issue.index !== undefined && added[issue.index]) {
+      keep(rows, added[issue.index].ref, issue.message); cell(added[issue.index].ref, issue);
+      if (issue.field === "photoId") photoGone.add(added[issue.index].ref);
+    }
     else if (issue.scope === "variant" && issue.variantId) {
       const row = draft.rows.find((candidate) => candidate.id === issue.variantId);
       if (!row) continue;
       const marked = draft.options.flatMap((option) => option.values.filter((value) => value.marked && value.id === row.combination[option.id]));
       if (marked.length > 0 && (issue.reason === "VARIANT_HAS_ORDERS" || issue.reason === "VARIANT_HAS_STOCK")) marked.forEach((value) => blockedValues.add(value.id));
-      else { keep(rows, row.ref, issue.message); cell(row.ref, issue); }
+      else {
+        keep(rows, row.ref, issue.message); cell(row.ref, issue);
+        if (issue.field === "photoId") photoGone.add(row.ref);
+      }
     } else if (issue.scope === "option" && issue.optionId) keep(options, issue.optionId, issue.message);
     else if (issue.scope === "value" && issue.valueId) keep(values, issue.valueId, issue.message);
   }
-  return { rows, cells, options, values, blockedValues };
+  return { rows, cells, options, values, blockedValues, photoGone };
 }
 
 /** Whatever the seller can lose by leaving: compared with the snapshot taken when the form opened. */

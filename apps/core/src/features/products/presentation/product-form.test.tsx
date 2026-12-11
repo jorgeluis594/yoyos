@@ -11,6 +11,7 @@ import { visibilityToSave } from "@shared/product-visibility";
 import type { ProductDetailResponse } from "@shared/contracts/products";
 import { saveFeedback } from "@core/src/features/products/presentation/messages";
 import { ProductForm, type ProductFormProps, type ProductFormSubmission } from "@core/src/features/products/presentation/product-form";
+import { blusa, click as clickOn, find, mountForm, photoId, unmount, type Mounted } from "@core/src/features/products/presentation/variant-photos-test-kit";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const i18n = createInstance();
@@ -706,4 +707,50 @@ test("removing or adding a chip marks the form as changed and discarding restore
   click(button("Descartar"));
   expect(chipNames()).toEqual(["Polos"]);
   expect(prevented()).toBe(false);
+});
+
+// Chosen photo per variant: pending edits of the form.
+
+async function withVariantForm(product: ReturnType<typeof blusa>, props: Partial<ProductFormProps>, run: (mounted: Mounted) => Promise<void> | void) {
+  const mounted = mountForm(props, product);
+  try { await run(mounted); } finally { unmount(mounted); }
+}
+const chooseFor = (label: string, photoNumber: number | "none", total: number) => {
+  clickOn(document.querySelector(`[aria-label="Seleccionar ${label}"]`)!);
+  clickOn(find("Elegir foto"));
+  clickOn(find(photoNumber === "none" ? "Sin foto" : `Foto ${photoNumber} de ${total}${photoNumber === 1 ? ", principal" : ""}`));
+  clickOn(find("Aplicar", document.querySelector("[role=dialog]")!));
+  clickOn(document.querySelector(`[aria-label="Seleccionar ${label}"]`)!);
+};
+
+test("asks to discard after a photo is applied to a variant", async () => {
+  await withVariantForm(blusa(4), {}, async ({ router }) => {
+    chooseFor("S / Rojo", 2, 4);
+    await act(async () => { await router.navigate("/products"); });
+    expect(document.body.textContent).toContain("¿Descartar cambios?");
+  });
+});
+
+test("choosing a photo and then the original one again leaves without asking", async () => {
+  await withVariantForm(blusa(4, { "S / Rojo": photoId(0) }), {}, async ({ router }) => {
+    chooseFor("S / Rojo", 2, 4);
+    chooseFor("S / Rojo", 1, 4);
+    await act(async () => { await router.navigate("/products"); });
+    expect(document.body.textContent).not.toContain("¿Descartar cambios?");
+    expect(router.state.location.pathname).toBe("/products");
+  });
+});
+
+test("marks the row with the reload message when the save rejects its chosen photo", async () => {
+  const product = blusa(4, { "S / Rojo": photoId(1) });
+  const variantId = product.variants.find((variant) => variant.photoId !== null)!.id;
+  const feedback = saveFeedback({ code: "VALIDATION_ERROR", message: "x", issues: [{ scope: "variant", variantId, field: "photoId", reason: "PHOTO_NOT_FOUND", message: "gone" }] });
+  let reloaded = 0;
+  await withVariantForm(product, { feedback, onReload: () => { reloaded += 1; } }, ({ container }) => {
+    const row = document.querySelector<HTMLElement>("tr[data-row-error]")!;
+    expect(row.textContent).toContain("La foto elegida ya no está en el producto. Recarga el producto para ver sus fotos actuales.");
+    expect(container.textContent).toContain("Revisa 1 variante marcada.");
+    clickOn(find("Recargar producto", row));
+    expect(reloaded).toBe(1);
+  });
 });

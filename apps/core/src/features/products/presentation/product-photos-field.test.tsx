@@ -488,15 +488,20 @@ test("each thumbnail keeps its actions as icon buttons overlaid on the photo, wi
   expect(overlay(3)).toEqual(["Reintentar la foto 4 de 5|Reintentar", "Quitar la foto 4 de 5|Quitar la foto 4 de 5"]);
 });
 
-test("the primary spans 2×2 and the box reserves the same cells from one to eight photos", () => {
-  const cells = () => container.querySelectorAll("[aria-label='Fotos del producto'] > li").length;
+test("the primary spans 2×2 and the box reserves the same sixteen cells with one photo", () => {
   mount({ photos: savedPhotos(1) });
   expect(thumbs()[0].className).toContain("col-span-2 row-span-2");
   expect(thumbs()[1]).toBeUndefined();
-  const one = cells();
-  update({ photos: savedPhotos(8) });
-  expect(cells()).toBe(1 + 8);
-  expect(one).toBe(1 + 8);
+  // 2×2 primary (4 cells) + add tile + 11 free cells = 16 grid cells in 13 items.
+  expect(container.querySelectorAll("[aria-label='Fotos del producto'] > li").length).toBe(1 + 1 + 11);
+});
+
+test("lays out twelve photos in a four by four box and says 12 de 12 fotos", () => {
+  mount({ photos: savedPhotos(12) });
+  expect(container.querySelector("[aria-label='Fotos del producto']")!.className).toContain("grid-cols-4");
+  // 2×2 primary (4 cells) + 11 photos + 1 free cell = 16 grid cells in 13 items.
+  expect(container.querySelectorAll("[aria-label='Fotos del producto'] > li").length).toBe(12 + 1);
+  expect(status()).toBe("12 de 12 fotos. Llegaste al máximo.");
 });
 
 test("the add tile opens the file picker, follows the last photo and disappears at 12", () => {
@@ -590,10 +595,10 @@ test("the 2×2 cell stays on the photo at index 0 while marked photos pass the p
   click(button("Quitar la foto 2 de 4")); click(button("Quitar la foto 3 de 4"));
   expect(thumbs().map((thumb) => thumb.className.includes("col-span-2"))).toEqual([true, false, false, false]);
   expect(thumbText(3)).toContain("Principal");
-  expect(container.querySelectorAll("[aria-label='Fotos del producto'] > li")).toHaveLength(9);
+  expect(container.querySelectorAll("[aria-label='Fotos del producto'] > li")).toHaveLength(13);
   click(button("Quitar la foto 4 de 4"));
   expect(thumbs()[0].className).toContain("col-span-2");
-  expect(container.querySelectorAll("[aria-label='Fotos del producto'] > li")).toHaveLength(9);
+  expect(container.querySelectorAll("[aria-label='Fotos del producto'] > li")).toHaveLength(13);
 });
 
 const dialog = () => document.body.querySelector<HTMLElement>("[role='dialog']");

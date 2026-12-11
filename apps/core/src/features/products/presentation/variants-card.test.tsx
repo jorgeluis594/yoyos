@@ -1,0 +1,38 @@
+// @vitest-environment jsdom
+import { afterEach, expect, test } from "vitest";
+import { blusa, click, find, mountForm, photoId, unmount, type Mounted } from "@core/src/features/products/presentation/variant-photos-test-kit";
+
+let mounted: Mounted | null = null;
+afterEach(() => { if (mounted) unmount(mounted); mounted = null; });
+const open = (product = blusa(5)) => { mounted = mountForm({}, product); return mounted; };
+const row = (label: string) => [...document.querySelectorAll<HTMLElement>("tbody tr")].find((candidate) => candidate.querySelector(`[aria-label="Seleccionar ${label}"]`))!;
+
+test("shows each row's chosen photo as a thumbnail only when the product has photos", () => {
+  open(blusa(5, { "L / Rojo": photoId(1) }));
+  const image = row("L / Rojo").querySelector("img")!;
+  expect(image.getAttribute("src")).toBe("https://img.test/1.png");
+  expect(image.getAttribute("loading")).toBe("lazy");
+  expect(image.getAttribute("decoding")).toBe("async");
+  expect(image.className).toContain("size-8");
+  expect(row("S / Azul").querySelector("img")).toBeNull();
+  expect(row("S / Azul").querySelector("[data-row-photo=none]")).not.toBeNull();
+});
+
+test("a product without photos shows no thumbnails and no empty squares", () => {
+  open(blusa(0));
+  expect(document.querySelector("[data-row-photo]")).toBeNull();
+});
+
+test("names a row Editar L / Rojo, foto 2 de 5", () => {
+  open(blusa(5, { "L / Rojo": photoId(1) }));
+  expect(find("Editar L / Rojo, foto 2 de 5")).toBeDefined();
+  expect(find("Editar S / Azul, sin foto elegida")).toBeDefined();
+});
+
+test("dims a row thumbnail whose photo is marked Se eliminará", () => {
+  open(blusa(5, { "L / Rojo": photoId(1) }));
+  click(find("Quitar la foto 2 de 5"));
+  const image = row("L / Rojo").querySelector("img")!;
+  expect(image.className).toContain("opacity-40");
+  expect(find("Editar L / Rojo, foto 2 de 5, se eliminará al guardar")).toBeDefined();
+});

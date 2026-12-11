@@ -115,3 +115,15 @@ test("category issues show one text under the Categorías card in each language"
   const long = { code: "VALIDATION_ERROR" as const, message: "invalid", issues: [{ scope: "product" as const, field: "categories" as const, index: 0, reason: "TOO_LONG" as const, maxLength: 40, message: "x" }] as const };
   expect(saveFeedback(long).errors).toEqual({ categories: "Usa hasta 40 caracteres." });
 });
+
+test("a rejected chosen photo marks its row with the reload text and adds nothing to the form", () => {
+  const issues = [
+    { scope: "variant" as const, variantId: "v1", field: "photoId", reason: "PHOTO_NOT_FOUND" as const, message: "x" },
+    { scope: "newVariant" as const, index: 0, field: "photoId", reason: "PHOTO_NOT_FOUND" as const, message: "x" },
+  ] as const;
+  const error = { code: "VALIDATION_ERROR" as const, message: "invalid", issues };
+  const feedback = saveFeedback(error);
+  expect(feedback.errors).toEqual({});
+  expect(feedback.issues.map((issue) => issue.message)).toEqual(Array(2).fill("La foto elegida ya no está en el producto. Recarga el producto para ver sus fotos actuales."));
+  expect(saveFeedback(error, "pt").issues[0].message).toBe("A foto escolhida não está mais no produto. Recarregue o produto para ver as fotos atuais.");
+});

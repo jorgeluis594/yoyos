@@ -266,3 +266,25 @@ test("deactivating from the modal keeps the price typed in the table pending", a
   await act(async () => { await router.navigate("/es-PE/other"); });
   expect(asksToDiscard()).toBe(true);
 });
+
+const rowImage = (label: string) => container.querySelector(`[aria-label="Seleccionar ${label}"]`)?.closest("tr")?.querySelector("img")?.getAttribute("src");
+
+test("Guardar variante leaves a pending chosen photo pending", async () => {
+  const product = { ...sample(), photos: [{ id: id(200), url: "https://img.test/0.png" }, { id: id(201), url: "https://img.test/1.png" }] };
+  const { router, posts } = await mount(product, (body) => ({ intent: "update", saved: "Variante guardada.", product: answered(product, variantIds[0], { salePrice: money(12) }), body }));
+  click(container.querySelector('[aria-label="Seleccionar Rojo / S"]')!);
+  click(button("Elegir foto"));
+  click(modal()!.querySelector('[role=radio][aria-label="Foto 2 de 2"]')!);
+  click(button("Aplicar", modal()!));
+  expect(rowImage("Rojo / S")).toBe("https://img.test/1.png");
+  click(rowButton("Rojo / S"));
+  expect(modal()?.textContent).toContain("Guarda o descarta los cambios del producto para eliminar esta variante.");
+  typeInto(field("#variant-salePrice"), "12");
+  click(button("Guardar variante", modal()!));
+  await flush();
+  expect(posts()).toEqual([{ intent: "update", salePrice: 12 }]);
+  click(button("Cerrar", modal()!));
+  expect(rowImage("Rojo / S")).toBe("https://img.test/1.png");
+  await act(async () => { await router.navigate("/es-PE/other"); });
+  expect(asksToDiscard()).toBe(true);
+});
