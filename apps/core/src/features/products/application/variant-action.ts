@@ -4,7 +4,7 @@ import type { ProductBusinessError } from "@core/src/features/products/domain/er
 import type { Product, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { ProductAccess, ProductReadError } from "@core/src/features/products/application/repository";
 
-export type VariantActionName = "update" | "change_combination" | "change_status" | "delete";
+export type VariantActionName = "update" | "change_status" | "delete";
 type PersistenceFailure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 type NotFound = Extract<ProductBusinessError, { code: "PRODUCT_NOT_FOUND" }>;
 

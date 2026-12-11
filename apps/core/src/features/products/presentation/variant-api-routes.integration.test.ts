@@ -132,52 +132,16 @@ test("PATCH variant edits price and SKU of an inactive variant", async () => {
   expect((await call(path(seeded.productId, seededId(seeded, 0)), owner.cookie, "PATCH", { name: "x" })).status).toBe(400);
 });
 
-test("PUT combination moves a variant with orders to a new value XL and keeps the order snapshot", async () => {
+test("the change combination route no longer exists", async () => {
   const owner = await seller();
   const seeded = await shirts(owner);
-  const [sNegro, sAzul, mNegro, mAzul] = seeded.variantIds;
-  await addOrder(owner, mNegro);
-  const talla = seeded.optionIds.Talla;
-  const color = seeded.optionIds.Color;
-  const duplicate = await call(path(seeded.productId, mNegro, "/combination"), owner.cookie, "PUT", { values: [{ optionId: talla, valueId: seeded.valueIds.Talla.S }, { optionId: color, valueId: seeded.valueIds.Color.Azul }] });
-  expect(duplicate.status).toBe(409);
-  expect((await errorOf(duplicate)).code).toBe("DUPLICATE_COMBINATION");
-
-  const xl = randomUUID();
-  const body = { values: [{ optionId: talla, newValue: { id: xl, name: "XL" } }, { optionId: color, valueId: seeded.valueIds.Color.Negro }] };
-  const moved = await call(path(seeded.productId, mNegro, "/combination"), owner.cookie, "PUT", body);
-  expect(moved.status).toBe(200);
-  const detail = productDetailResponseSchema.parse(await moved.json());
-  expect(detail.product.options[0].values.map((value) => value.name)).toEqual(["S", "M", "XL"]);
-  expect(detail.product.structureVersion).toBe(2);
-  expect(variantOf(detail, mNegro)).toMatchObject({ hasOrders: true, stock: 4, sku: "POLO-MN" });
-  expect(combinationLabel(detail.product.options, variantOf(detail, mNegro).combination)).toBe("XL / Negro");
-  expect(detail.product.variants.map((variant) => variant.id)).toEqual([sNegro, sAzul, mAzul, mNegro]);
-  const stored = await withTenantIsolation(owner.companyId, async () => await prisma.orderItem.findFirstOrThrow({ where: { variantId: mNegro } }));
-  expect(stored.variantAttributes).toEqual({ Talla: "M", Color: "Negro" });
-
-  const again = await call(path(seeded.productId, mNegro, "/combination"), owner.cookie, "PUT", body);
-  expect(again.status).toBe(200);
-  expect(productDetailResponseSchema.parse(await again.json()).product.structureVersion).toBe(2);
-  const reused = await call(path(seeded.productId, mAzul, "/combination"), owner.cookie, "PUT", { values: [{ optionId: talla, newValue: { id: xl, name: "XXL" } }, { optionId: color, valueId: seeded.valueIds.Color.Azul }] });
-  expect(reused.status).toBe(422);
-  expect((await errorOf(reused)).issues).toEqual([expect.objectContaining({ scope: "value", valueId: xl, field: "id", reason: "ID_CONFLICT" })]);
-  const other = await seller();
-  const foreign = await shirts(other);
-  const stolen = await call(path(foreign.productId, foreign.variantIds[0], "/combination"), other.cookie, "PUT", { values: [{ optionId: foreign.optionIds.Talla, newValue: { id: foreign.valueIds.Color.Azul, name: "XL" } }, { optionId: foreign.optionIds.Color, valueId: foreign.valueIds.Color.Negro }] });
-  expect(stolen.status).toBe(422);
-});
-
-test("PUT combination removes the value its variant was the last to use", async () => {
-  const owner = await seller();
-  const seeded = await shirts(owner, { sMissing: true });
   const [sNegro] = seeded.variantIds;
-  const moved = await call(path(seeded.productId, sNegro, "/combination"), owner.cookie, "PUT", { values: [
-    { optionId: seeded.optionIds.Talla, newValue: { id: randomUUID(), name: "XL" } }, { optionId: seeded.optionIds.Color, valueId: seeded.valueIds.Color.Negro }] });
-  expect(moved.status).toBe(200);
-  const detail = productDetailResponseSchema.parse(await moved.json());
-  expect(detail.product.options[0].values.map((value) => value.name)).toEqual(["M", "XL"]);
-  expect(await withTenantIsolation(owner.companyId, async () => await prisma.productOptionValue.count({ where: { id: seeded.valueIds.Talla.S } }))).toBe(0);
+  const body = { values: [{ optionId: seeded.optionIds.Talla, valueId: seeded.valueIds.Talla.M }, { optionId: seeded.optionIds.Color, valueId: seeded.valueIds.Color.Azul }] };
+  const response = await call(path(seeded.productId, sNegro, "/combination"), owner.cookie, "PUT", body);
+  expect(response.status).toBe(404);
+  const detail = productDetailResponseSchema.parse(await (await call(path(seeded.productId, sNegro).replace(/\/variants\/.*/, ""), owner.cookie, "GET")).json());
+  expect(combinationLabel(detail.product.options, variantOf(detail, sNegro).combination)).toBe("S / Negro");
+  expect(detail.product.structureVersion).toBe(1);
 });
 
 test("PUT status deactivates the last active variant and the list shows no minimum price", async () => {
@@ -257,11 +221,9 @@ test("every variant action answers a detail with current hasOrders", async () =>
   const responses = [
     await call(path(seeded.productId, sNegro), owner.cookie, "PATCH", { salePrice: 21 }),
     await call(path(seeded.productId, sAzul, "/status"), owner.cookie, "PUT", { status: "inactive" }),
-    await call(path(seeded.productId, sNegro, "/combination"), owner.cookie, "PUT", { values: [
-      { optionId: seeded.optionIds.Talla, valueId: seeded.valueIds.Talla.S }, { optionId: seeded.optionIds.Color, valueId: seeded.valueIds.Color.Negro }] }),
     await call(path(seeded.productId, sAzul), owner.cookie, "DELETE"),
   ];
-  expect(responses.map((response) => response.status)).toEqual([200, 200, 200, 200]);
+  expect(responses.map((response) => response.status)).toEqual([200, 200, 200]);
   for (const response of responses) {
     const detail = productDetailResponseSchema.parse(await response.json());
     expect(variantOf(detail, mNegro).hasOrders).toBe(true);
@@ -285,11 +247,8 @@ test("every variant action on another company's product answers 404 like a missi
   const stranger = await seller();
   const seeded = await shirts(owner);
   const [sNegro] = seeded.variantIds;
-  const talla = seeded.optionIds.Talla;
-  const color = seeded.optionIds.Color;
   const attempts = (productId: string, variantId: string) => [
     ["PATCH", path(productId, variantId), { salePrice: 9 }],
-    ["PUT", path(productId, variantId, "/combination"), { values: [{ optionId: talla, valueId: seeded.valueIds.Talla.M }, { optionId: color, valueId: seeded.valueIds.Color.Azul }] }],
     ["PUT", path(productId, variantId, "/status"), { status: "inactive" }],
     ["DELETE", path(productId, variantId), undefined],
   ] as const;
@@ -307,7 +266,7 @@ test("every variant action on another company's product answers 404 like a missi
   expect((await call(path("not-a-uuid", sNegro), owner.cookie, "DELETE")).status).toBe(400);
 });
 
-test("deleteVariant and changeVariantCombination issue the same statement count on two and on one hundred variants, under twenty", async () => {
+test("deleteVariant issues the same statement count on two and on one hundred variants, under twenty", async () => {
   const owner = await seller();
   const small = await withTenantIsolation(owner.companyId, () => seedProduct({ name: "Chico", options: [{ name: "Talla", values: ["S", "M"] }, { name: "Color", values: ["Negro"] }], variants: [
     { attributes: { Talla: "S", Color: "Negro" } }, { attributes: { Talla: "M", Color: "Negro" } }] }));
@@ -318,43 +277,14 @@ test("deleteVariant and changeVariantCombination issue the same statement count 
     variants: [...grid, { attributes: { Talla: "T3", Color: "C0", Material: "M0" } }] }));
   expect(large.variantIds).toHaveLength(100);
 
-  const run = (seeded: SeededProduct, kind: "delete" | "combination") => withTenantIsolation(owner.companyId, () => countedStatements(() => {
-    const productId = seeded.productId as ProductId;
-    const variantId = seeded.variantIds[seeded.variantIds.length - 1] as VariantId;
-    if (kind === "delete") return productVariantActions.delete({ productId, variantId });
-    const colors = seeded.valueIds.Color;
-    const material = seeded.valueIds.Material;
-    return productVariantActions.changeCombination({ productId, variantId, values: [
-      { optionId: seeded.optionIds.Talla, newValue: { id: randomUUID(), name: "XL" } },
-      { optionId: seeded.optionIds.Color, valueId: seeded.variantIds === small.variantIds ? colors.Negro : colors.C0 },
-      ...material ? [{ optionId: seeded.optionIds.Material, valueId: material.M0 }] : [],
-    ] });
-  }));
-  for (const kind of ["combination", "delete"] as const) {
-    const few = await run(small, kind);
-    const many = await run(large, kind);
-    expect(few.result.success && many.result.success, `${kind} ${JSON.stringify([few.result, many.result])}`).toBe(true);
-    expect(many.statements.length, many.statements.join("\n---\n")).toBe(few.statements.length);
-    // The ceiling counts the photo list and the volume prices that each of the two aggregate reads (lock and reload) loads in its own statement, + the product categories of the reload.
-    expect(many.statements.length).toBeLessThanOrEqual(25);
-  }
-});
-
-test("a value id or a combination taken after the checks answers ID_CONFLICT or DUPLICATE_COMBINATION", async () => {
-  const owner = await seller();
-  const seeded = await shirts(owner);
-  const [sNegro, sAzul] = seeded.variantIds;
-  const { applyCombinationChange } = await import("@core/src/features/products/infrastructure/variant-repository");
-  const context = (variantId: string) => ({ productId: seeded.productId as ProductId, variantId: variantId as VariantId, action: "change_combination", started: performance.now() });
-  const talla = seeded.optionIds.Talla;
-  const taken = await withTenantIsolation(owner.companyId, () => applyCombinationChange(seeded.productId as ProductId, { variantId: sNegro as VariantId, combinationKey: "x", changedLinks: [],
-    newValue: { id: seeded.valueIds.Color.Azul as never, optionId: talla as never, name: "XL" as never }, deleteValueIds: [], deleteOptionIds: [] }, new Date(), context(sNegro)));
-  expect(taken).toEqual({ success: false, error: expect.objectContaining({ code: "ID_CONFLICT" }) });
-  const sameKey = await withTenantIsolation(owner.companyId, async () => {
-    const other = await prisma.productVariant.findFirstOrThrow({ where: { id: sAzul } });
-    return applyCombinationChange(seeded.productId as ProductId, { variantId: sNegro as VariantId, combinationKey: other.combinationKey, changedLinks: [], deleteValueIds: [], deleteOptionIds: [] }, new Date(), context(sNegro));
-  });
-  expect(sameKey).toEqual({ success: false, error: expect.objectContaining({ code: "DUPLICATE_COMBINATION" }) });
+  const run = (seeded: SeededProduct) => withTenantIsolation(owner.companyId, () => countedStatements(() =>
+    productVariantActions.delete({ productId: seeded.productId as ProductId, variantId: seeded.variantIds[seeded.variantIds.length - 1] as VariantId })));
+  const few = await run(small);
+  const many = await run(large);
+  expect(few.result.success && many.result.success, JSON.stringify([few.result, many.result])).toBe(true);
+  expect(many.statements.length, many.statements.join("\n---\n")).toBe(few.statements.length);
+  // The ceiling counts the photo list and the volume prices that each of the two aggregate reads (lock and reload) loads in its own statement, + the product categories of the reload.
+  expect(many.statements.length).toBeLessThanOrEqual(25);
 });
 
 const stockOf = (owner: Seller, variantId: string) => withTenantIsolation(owner.companyId, async () => Number((await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity));

@@ -86,13 +86,6 @@ export const updateVariantRequestSchema = z.strictObject({
   volumePrices: volumePricesRequestSchema,
 }).readonly();
 
-export const changeCombinationRequestSchema = z.strictObject({
-  values: z.array(z.union([
-    z.strictObject({ optionId: uuidSchema, valueId: uuidSchema }),
-    z.strictObject({ optionId: uuidSchema, newValue: z.strictObject({ id: uuidSchema, name: z.string() }) }),
-  ])),
-}).readonly();
-
 export const changeVariantStatusRequestSchema = z.strictObject({ status: z.enum(["active", "inactive"]) }).readonly();
 
 export const productListQuerySchema = z.object({
@@ -253,7 +246,6 @@ export const productApiErrorSchema = z.object({
 export type CreateProductRequest = z.infer<typeof createProductRequestSchema>;
 export type SaveProductRequest = z.infer<typeof saveProductRequestSchema>;
 export type UpdateVariantRequest = z.infer<typeof updateVariantRequestSchema>;
-export type ChangeCombinationRequest = z.infer<typeof changeCombinationRequestSchema>;
 export type ChangeVariantStatusRequest = z.infer<typeof changeVariantStatusRequestSchema>;
 export type ProductApiErrorCode = z.infer<typeof productApiErrorCodeSchema>;
 export type ProductIssueReason = z.infer<typeof productIssueReasonSchema>;

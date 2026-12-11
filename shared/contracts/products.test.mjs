@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  changeCombinationRequestSchema, createProductRequestSchema, productApiIssueSchema, updateVariantRequestSchema, normalizeOptionText, productApiErrorCodeSchema, productDetailResponseSchema,
+  createProductRequestSchema, productApiIssueSchema, updateVariantRequestSchema, normalizeOptionText, productApiErrorCodeSchema, productDetailResponseSchema,
   productCategoryListResponseSchema, productIssueReasonSchema, productListResponseSchema, productOptionLimits, productPhotoLimits, saveProductRequestSchema, saveProductResponseSchema,
 } from "./products.ts";
 import { apiErrorCodeSchema } from "./registration.ts";
@@ -82,13 +82,12 @@ test("create request is strict and takes ordered options with variants that refe
   assert.equal(createProductRequestSchema.safeParse({ ...request, options: [{ ...request.options[0], extra: 1 }] }).success, false);
 });
 
-test("save and combination requests are strict", () => {
+test("save requests are strict", () => {
   const save = { structureVersion: 2, name: "Polo", description: null, options: [], variants: [], newVariants: [], deletedVariantIds: [] };
   assert.ok(saveProductRequestSchema.safeParse(save).success);
   assert.equal(saveProductRequestSchema.safeParse({ ...save, structureVersion: -1 }).success, false);
   assert.deepEqual(saveProductRequestSchema.parse({ ...save, photoIds: [] }).photoIds, []);
   assert.equal(saveProductRequestSchema.parse(save).photoIds, undefined);
-  assert.ok(changeCombinationRequestSchema.safeParse({ values: [{ optionId: id(10), valueId: id(11) }, { optionId: id(12), newValue: { id: id(13), name: "XL" } }] }).success);
 });
 
 test("list items report active variants and a nullable minimum price", () => {

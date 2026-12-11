@@ -78,8 +78,8 @@ export type ProductFormProps = {
   onSave: (submission: ProductFormSubmission) => void;
   /** Reloads the saved product, after the discard confirmation when the form has changes. */
   onReload?: () => void;
-  /** Where a saved variant's detail lives; without it saved rows are plain text. */
-  variantHref?: (variantId: string) => string;
+  /** Edits a saved variant in a modal over the form; without it saved rows are plain text. */
+  variantModal?: Readonly<{ product: ProductDetailResponse["product"]; action: (variantId: string) => string; onDeleted: () => void }>;
   values?: ProductFormValues;
   draft?: EditorDraft;
   /** The names the saved product had, to show «Antes …» for renamed values. */
@@ -97,7 +97,7 @@ export type ProductFormProps = {
   categoriesHref?: string;
 };
 
-export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending, onSave, onReload, variantHref, values: initialValues = emptyProductFormValues, draft: initialDraft = emptyDraft, originalNames = {}, submitLabel, photos: savedPhotos = noPhotos, detailOptions, hidden: storedHidden = false, categories: storedCategories = noCategories, categoriesHref }: ProductFormProps) {
+export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending, onSave, onReload, variantModal, values: initialValues = emptyProductFormValues, draft: initialDraft = emptyDraft, originalNames = {}, submitLabel, photos: savedPhotos = noPhotos, detailOptions, hidden: storedHidden = false, categories: storedCategories = noCategories, categoriesHref }: ProductFormProps) {
   const { t, i18n } = useTranslation();
   const errors: FormErrors = feedback.errors;
   const [values, setValues] = useState<ProductFormValues>(initialValues);
@@ -239,7 +239,7 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
         <p id="stock-help" className="text-sm text-muted-foreground">{saved ? t("productEditor.stockSumActive") : t("productEditor.stockSum")}</p>
       </Field>}
       </section>
-      <VariantsCard draft={draft} setDraft={setDraft} variantHref={variantHref} currency={currency} originalNames={originalNames} targets={withValuePhotoTexts(targets, valuePhotoText.options)} tableMarks={tableMarks} focusMarks={stops} onBulkPrice={() => setBulkPriced(true)} commitOption={commitOption} onEditingChange={setEditingKind}
+      <VariantsCard draft={draft} setDraft={setDraft} variantModal={variantModal && { ...variantModal, pendingEdits: dirty, onReload: reload }} currency={currency} originalNames={originalNames} targets={withValuePhotoTexts(targets, valuePhotoText.options)} tableMarks={tableMarks} focusMarks={stops} onBulkPrice={() => setBulkPriced(true)} commitOption={commitOption} onEditingChange={setEditingKind}
         onClearOptions={() => setDraft((current) => clearOptions(current))} valuePhotos={valuePhotos} uploads={uploads} openRequest={openRequest} />
       </div>
       <aside className="grid gap-5 lg:col-start-2 lg:row-start-2">

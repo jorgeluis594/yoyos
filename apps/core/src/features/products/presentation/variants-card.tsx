@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Trash2 } from "lucide-react";
-import { Link } from "react-router";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Badge } from "@core/app/components/ui/badge";
 import { Button } from "@core/app/components/ui/button";
@@ -26,6 +25,8 @@ import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
 import { RowDialog } from "@core/src/features/products/presentation/row-dialog";
 import type { ValuePhotos } from "@core/src/features/products/presentation/use-value-photos";
 import type { PhotoUploads } from "@core/src/features/products/presentation/use-photo-uploads";
+import { VariantModal, type VariantModalProps } from "@core/src/features/products/presentation/variant-modal";
+import { adoptVariantKeepingStock } from "@core/src/features/products/presentation/variant-modal-model";
 import { ValuePhotosDialog } from "@core/src/features/products/presentation/value-photos-dialog";
 
 type Props = Readonly<{
@@ -33,8 +34,8 @@ type Props = Readonly<{
   setDraft: (update: (draft: EditorDraft) => EditorDraft) => void;
   currency: string;
   originalNames: Readonly<Record<string, string>>;
-  /** The detail of a saved variant; rows without one are not links. */
-  variantHref?: (variantId: string) => string;
+  /** Edits a saved variant in a modal; without it saved rows are plain text. */
+  variantModal?: VariantModalConfig;
   targets: FeedbackTargets;
   /** Rows whose pending price is not above their first tier, marked after a stopped save. */
   tableMarks?: Readonly<Record<string, TierConflict>>;
@@ -55,12 +56,15 @@ type Props = Readonly<{
   openRequest?: Readonly<{ optionId: string; valueId: string; nonce: number }>;
 }>;
 
+/** What the form gives the card to open a saved variant: the modal's product, its action address and what happens after an answer. */
+export type VariantModalConfig = Readonly<Pick<VariantModalProps, "product" | "pendingEdits" | "onDeleted" | "onReload"> & { action: (variantId: string) => string }>;
+
 const { options: maxOptions, variants: maxVariants } = productOptionLimits;
 const noMarks: Readonly<Record<string, TierConflict>> = {};
 const itemClass = "py-3 first:pt-0 last:pb-0";
 const tagVariant = { new: "info", inactive: "secondary", removed: "warning", deleted: "destructive" } as const;
 
-export function VariantsCard({ draft, setDraft, variantHref, currency, originalNames, targets, tableMarks = noMarks, focusMarks = 0, onBulkPrice, commitOption, onClearOptions, onEditingChange, valuePhotos, uploads, openRequest }: Props) {
+export function VariantsCard({ draft, setDraft, variantModal, currency, originalNames, targets, tableMarks = noMarks, focusMarks = 0, onBulkPrice, commitOption, onClearOptions, onEditingChange, valuePhotos, uploads, openRequest }: Props) {
   const { t, i18n } = useTranslation();
   const [editing, setEditing] = useState<OptionBuffer | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
@@ -72,6 +76,7 @@ export function VariantsCard({ draft, setDraft, variantHref, currency, originalN
   const [filter, setFilter] = useState<string | null>(null);
   const [bulk, setBulk] = useState<BulkKind | null>(null);
   const [rowRef, setRowRef] = useState<string | null>(null);
+  const [variantId, setVariantId] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [version, setVersion] = useState(0);
   const [uncreatedOpen, setUncreatedOpen] = useState(false);
@@ -251,7 +256,7 @@ export function VariantsCard({ draft, setDraft, variantHref, currency, originalN
         <div className="flex flex-wrap items-center gap-2">
           {unsaved && removal === null
             ? <Button type="button" variant="link" className="h-auto whitespace-normal p-0 text-left" onClick={() => setRowRef(row.ref)}>{label}<span className="sr-only"> · {t("productEditor.openRow", { label })}</span></Button>
-            : row.id !== null && removal === null && variantHref ? <Link to={variantHref(row.id)} className="underline-offset-4 hover:underline">{label}</Link>
+            : row.id !== null && removal === null && variantModal && !editing ? <Button type="button" variant="link" className="h-auto whitespace-normal p-0 text-left" aria-haspopup="dialog" onClick={() => setVariantId(row.id)}>{label}</Button>
             : <span className={removal ? "line-through" : undefined}>{label}</span>}
           {rowTag(view)}
           {removal === "self" && <Button type="button" variant="link" size="sm" onClick={() => edit((current) => undoRemoveRow(current, row.ref))}>{t("productEditor.undo")}</Button>}
@@ -365,6 +370,11 @@ export function VariantsCard({ draft, setDraft, variantHref, currency, originalN
         onDone={(patch) => { editRow(view.row.ref, patch); setVersion((current) => current + 1); }}
         onRemove={() => edit((current) => { const next = removeRow(current, view.row.ref); return next.success ? next.data : current; })}
         onClose={() => setRowRef(null)} /> : null;
+    })()}
+    {variantId && variantModal && (() => {
+      const row = draft.rows.find((candidate) => candidate.id === variantId);
+      return row ? <VariantModal product={variantModal.product} row={row} action={variantModal.action(variantId)} pendingEdits={variantModal.pendingEdits}
+        onAnswered={(answered) => setDraft((current) => adoptVariantKeepingStock(current, answered, variantId))} onDeleted={variantModal.onDeleted} onReload={variantModal.onReload} onClose={() => setVariantId(null)} /> : null;
     })()}
     {photosFor && editing && <ValuePhotosDialog valueId={photosFor} name={editing.values.find((value) => value.id === photosFor)?.text ?? ""} store={valuePhotos.storeOf(photosFor)} uploads={uploads} onClose={() => setPhotosFor(null)} />}
     {discarding && <ConfirmDialog title={t("productEditor.discardTitle")} description={t("productEditor.discardDescription")} confirm={t("productEditor.discard")} cancel={t("productEditor.keepEditing")}
