@@ -30,8 +30,8 @@ test("a buyer chooses Rojo and the large photo jumps to Rojo's first photo", asy
     await browserExpect(thumbnails.nth(0)).toHaveAttribute("aria-current", "true");
     // Clicks before hydration are lost: retry until the choice lands.
     await browserExpect(async () => {
-      await buyerPage.getByRole("button", { name: "Rojo" }).click();
-      await browserExpect(buyerPage.getByRole("button", { name: "Rojo" })).toHaveAttribute("aria-pressed", "true", { timeout: 1000 });
+      await buyerPage.getByRole("button", { name: "Rojo", exact: true }).click();
+      await browserExpect(buyerPage.getByRole("button", { name: "Rojo", exact: true })).toHaveAttribute("aria-pressed", "true", { timeout: 1000 });
     }).toPass({ timeout: 10_000 });
     await browserExpect(thumbnails.nth(0)).toHaveAttribute("aria-label", "Ver foto 1 de 3, Rojo");
     await browserExpect(thumbnails.nth(0)).toHaveAttribute("aria-current", "true");
