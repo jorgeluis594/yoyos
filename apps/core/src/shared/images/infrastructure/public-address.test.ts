@@ -10,7 +10,7 @@ test("refuses reserved IPv4 ranges", () => {
 });
 
 test("refuses reserved IPv6 ranges", () => {
-  for (const address of ["::", "::1", "100::1", "2001::1", "2001:db8::1", "2002::1", "fc00::1", "fd12:3456::1", "fe80::1", "ff02::1"]) expect(isPublicAddress(address), address).toBe(false);
+  for (const address of ["::", "::1", "100::1", "2001::1", "2001:db8::1", "2002::1", "fc00::1", "fd12:3456::1", "fe80::1", "ff02::1", "::127.0.0.1", "::a00:1", "64:ff9b:1::a00:1", "::ffff:0:7f00:1", "fec0::1"]) expect(isPublicAddress(address), address).toBe(false);
 });
 
 test("checks IPv4-mapped and NAT64 addresses as IPv4", () => {

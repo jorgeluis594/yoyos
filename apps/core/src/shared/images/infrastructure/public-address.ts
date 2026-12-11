@@ -7,7 +7,7 @@ const v4: ReadonlyArray<readonly [string, number]> = [
 ];
 // ::ffff:0:0/96 and 64:ff9b::/96 are not listed: their embedded IPv4 address is checked instead.
 const v6: ReadonlyArray<readonly [string, number]> = [
-  ["::", 128], ["::1", 128], ["100::", 64], ["2001::", 32], ["2001:db8::", 32], ["2002::", 16], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
+  ["::", 96], ["64:ff9b:1::", 48], ["::ffff:0:0:0", 96], ["fec0::", 10], ["::1", 128], ["100::", 64], ["2001::", 32], ["2001:db8::", 32], ["2002::", 16], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
 ];
 for (const [network, prefix] of v4) reserved.addSubnet(network, prefix, "ipv4");
 for (const [network, prefix] of v6) reserved.addSubnet(network, prefix, "ipv6");

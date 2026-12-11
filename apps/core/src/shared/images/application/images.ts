@@ -4,7 +4,8 @@ import { fileTypeFromBuffer } from "file-type";
 import sharp from "sharp";
 
 export interface ImageStorage {
-  upload(input: { bytes: Uint8Array; filename: string; contentType: string }): Promise<Result<{ key: string }>>;
+  /** An aborted `signal` cancels the request and answers `IMAGE_STORAGE_UNAVAILABLE`; no object is left behind. */
+  upload(input: { bytes: Uint8Array; filename: string; contentType: string }, options?: Readonly<{ signal: AbortSignal }>): Promise<Result<{ key: string }>>;
   read(key: string, options?: Readonly<{ signal: AbortSignal }>): Promise<Result<{ bytes: Uint8Array; contentType: string }>>;
   getUrl(key: string): Promise<Result<string>>;
   delete(key: string): Promise<Result<void>>;
@@ -51,9 +52,9 @@ export async function uploadImage(
   input: { bytes: Uint8Array; filename: string; contentType: string },
   storage: ImageStorage,
   repository: ImageRepository,
-  options?: Readonly<{ sourceUrl: string }>,
+  options?: Readonly<{ sourceUrl: string; signal?: AbortSignal }>,
 ): Promise<Result<{ id: string; url: string }>> {
-  const uploaded = await storage.upload(input);
+  const uploaded = options?.signal ? await storage.upload(input, { signal: options.signal }) : await storage.upload(input);
   if (!uploaded.success) return uploaded;
   const key = uploaded.data.key;
   try {
@@ -62,7 +63,7 @@ export async function uploadImage(
       await compensate(storage, key);
       return url;
     }
-    const image = options ? await repository.create(key, options) : await repository.create(key);
+    const image = options ? await repository.create(key, { sourceUrl: options.sourceUrl }) : await repository.create(key);
     if (!image.success) {
       await compensate(storage, key);
       return image;

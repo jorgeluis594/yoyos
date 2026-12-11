@@ -32,7 +32,7 @@ test("imports a public https image from a local test server through the guarded 
   handler = (_request, response) => { response.writeHead(200, { "content-type": "image/jpeg" }); response.end(Buffer.from([1, 2, 3])); };
   const resolve = vi.fn(async () => [publicAddress]);
   const result = await download({ resolve })(new URL("https://files.test/a.jpg"), signal());
-  expect(result).toEqual({ success: true, data: { bytes: new Uint8Array([1, 2, 3]) } });
+  expect(result).toEqual({ success: true, data: { bytes: new Uint8Array([1, 2, 3]), redirects: 0 } });
   expect(resolve).toHaveBeenCalledWith("files.test");
 });
 
@@ -76,7 +76,7 @@ test("answers unreachable when the host does not resolve", async () => {
 test("refuses a redirect to a private address", async () => {
   handler = (_request, response) => { response.writeHead(302, { location: "https://127.0.0.1/secret.jpg" }); response.end(); };
   const result = await download()(new URL("https://files.test/a.jpg"), signal());
-  expect(result).toMatchObject({ success: false, error: { code: "not_public" } });
+  expect(result).toMatchObject({ success: false, error: { code: "not_public", redirects: 1 } });
   expect(hits).toBe(1);
 });
 
@@ -85,13 +85,13 @@ test("follows a redirect to another public host and re-checks it", async () => {
     if (request.url === "/a.jpg") { response.writeHead(301, { location: "https://files.test/b.jpg" }); response.end(); return; }
     response.writeHead(200); response.end(Buffer.from([9]));
   };
-  expect(await download()(new URL("https://files.test/a.jpg"), signal())).toEqual({ success: true, data: { bytes: new Uint8Array([9]) } });
+  expect(await download()(new URL("https://files.test/a.jpg"), signal())).toEqual({ success: true, data: { bytes: new Uint8Array([9]), redirects: 1 } });
 });
 
 test("refuses a fourth redirect", async () => {
   handler = (request, response) => { response.writeHead(302, { location: `https://files.test/${request.url}x` }); response.end(); };
   const result = await download()(new URL("https://files.test/a"), signal());
-  expect(result).toMatchObject({ success: false, error: { code: "unreachable" } });
+  expect(result).toMatchObject({ success: false, error: { code: "unreachable", redirects: 3 } });
   expect(hits).toBe(4);
 });
 

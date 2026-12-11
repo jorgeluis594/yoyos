@@ -20,6 +20,8 @@ const companyId = randomUUID() as CompanyId;
 let server: Server;
 let jpeg: Buffer;
 let slow = false;
+let redirectToLoopback = false;
+let hits = 0;
 
 const storage: ImageStorage = {
   upload: async () => ok({ key: `memory/${randomUUID()}` }),
@@ -41,6 +43,8 @@ function createPorts() {
 beforeAll(async () => {
   jpeg = await sharp({ create: { width: 40, height: 30, channels: 3, background: "#c00" } }).jpeg().toBuffer();
   server = createServer({ key, cert }, (_request, response) => {
+    hits += 1;
+    if (redirectToLoopback) { response.writeHead(302, { location: "https://127.0.0.1/secret.jpg" }); response.end(); return; }
     if (slow) { response.writeHead(200); response.write(Buffer.alloc(10)); return; }
     response.writeHead(200, { "content-type": "image/jpeg" });
     response.end(jpeg);
@@ -67,11 +71,21 @@ test("imports a public https image from a local test server through the guarded 
   expect(row?.sourceUrl).toBe(link);
 });
 
-test("refuses a private literal, an http link and a redirect to loopback without connecting to them", async () => {
-  slow = false;
+test("refuses a private literal and an http link without any connection", async () => {
+  slow = false; hits = 0;
   const links = ["https://192.168.1.10/a.jpg", "http://files.test/a.jpg"] as PhotoLink[];
   const outcomes = await withTenantIsolation(companyId, () => createPorts().importLinks(links, new Date(Date.now() + 10_000)));
   expect(outcomes).toMatchObject([{ kind: "refused", reason: "not_public" }, { kind: "refused", reason: "not_https" }]);
+  expect(hits).toBe(0);
+});
+
+test("refuses a redirect to loopback after the first hop and never connects to it", async () => {
+  slow = false; hits = 0; redirectToLoopback = true;
+  try {
+    const [outcome] = await withTenantIsolation(companyId, () => createPorts().importLinks(["https://files.test/redirect.jpg" as PhotoLink], new Date(Date.now() + 10_000)));
+    expect(outcome).toMatchObject({ kind: "refused", reason: "not_public" });
+    expect(hits).toBe(1);
+  } finally { redirectToLoopback = false; }
 });
 
 test("ends eight links to a slow server as timeout within the import deadline", async () => {

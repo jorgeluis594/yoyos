@@ -11,8 +11,8 @@ const maxRedirects = 3;
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 const notPublicCode = "YOYOS_NOT_PUBLIC";
 
-type Refusal = Readonly<{ code: PhotoLinkRefusal; message: string }>;
-const refuse = (code: PhotoLinkRefusal, message: string) => err<Refusal>({ code, message });
+type Refusal = Readonly<{ code: PhotoLinkRefusal; message: string; redirects: number }>;
+const refuse = (code: PhotoLinkRefusal, message: string, redirects = 0) => err<Refusal>({ code, message, redirects });
 
 /**
  * The parameters exist for tests only: nothing reads the environment, so no configuration can switch off TLS verification or the public-address check.
@@ -70,20 +70,20 @@ function discard(body: Body): void {
   body.destroy();
 }
 
-async function readBody(body: Body, announced: number | null): Promise<Result<DownloadedBytes, Refusal>> {
+async function readBody(body: Body, announced: number | null, redirects: number): Promise<Result<DownloadedBytes, Refusal>> {
   const max = imageUploadLimits.maxBytes;
-  if (announced !== null && announced > max) { discard(body); return refuse("too_large", "The image is larger than the limit"); }
+  if (announced !== null && announced > max) { discard(body); return refuse("too_large", "The image is larger than the limit", redirects); }
   const chunks: Uint8Array[] = [];
   let total = 0;
   for await (const chunk of body) {
     total += chunk.byteLength;
-    if (total > max) { discard(body); return refuse("too_large", "The image is larger than the limit"); }
+    if (total > max) { discard(body); return refuse("too_large", "The image is larger than the limit", redirects); }
     chunks.push(chunk);
   }
   const bytes = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-  return ok({ bytes });
+  return ok({ bytes, redirects });
 }
 
 export function createPublicLinkDownload(options: PublicLinkDownloadOptions = {}): PublicLinkDownload {
@@ -98,27 +98,29 @@ export function createPublicLinkDownload(options: PublicLinkDownloadOptions = {}
     // One agent per download, passed as the dispatcher of every hop; no global or environment proxy is honored.
     const agent = new Agent({ connect });
     let link = start;
+    let hop = 0;
     try {
-      for (let hop = 0; ; hop += 1) {
+      for (; ; hop += 1) {
         const checked = checkLink(link);
-        if (!checked.success) return checked;
+        if (!checked.success) return refuse(checked.error.code, checked.error.message, hop);
         const response = await request(link, { dispatcher: agent, method: "GET", signal, headers: { "user-agent": "YoyosImageFetcher/1.0", accept: "image/jpeg, image/png, image/webp" } });
         const { statusCode } = response;
         if (redirectStatuses.has(statusCode)) {
           const location = response.headers.location;
           discard(response.body);
-          if (hop >= maxRedirects || typeof location !== "string") return refuse("unreachable", "Too many redirects");
-          try { link = new URL(location, link); } catch { return refuse("unreachable", "The redirect is not a valid link"); }
+          if (typeof location !== "string") return refuse("unreachable", "The redirect has no destination", hop);
+          if (hop >= maxRedirects) return refuse("unreachable", "Too many redirects", hop);
+          try { link = new URL(location, link); } catch { return refuse("unreachable", "The redirect is not a valid link", hop); }
           continue;
         }
-        if (statusCode < 200 || statusCode >= 300) { discard(response.body); return refuse("http_status", `The link answered ${statusCode}`); }
+        if (statusCode < 200 || statusCode >= 300) { discard(response.body); return refuse("http_status", `The link answered ${statusCode}`, hop); }
         const announced = Number(response.headers["content-length"]);
-        return await readBody(response.body, Number.isFinite(announced) && response.headers["content-length"] !== undefined ? announced : null);
+        return await readBody(response.body, Number.isFinite(announced) && response.headers["content-length"] !== undefined ? announced : null, hop);
       }
     } catch (cause) {
-      if (signal.aborted) return refuse("timeout", "The download took too long");
-      if (hasCode(cause, notPublicCode)) return refuse("not_public", "The link points to a private address");
-      return refuse("unreachable", "The link could not be reached");
+      if (signal.aborted) return refuse("timeout", "The download took too long", hop);
+      if (hasCode(cause, notPublicCode)) return refuse("not_public", "The link points to a private address", hop);
+      return refuse("unreachable", "The link could not be reached", hop);
     } finally {
       void agent.destroy();
     }

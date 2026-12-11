@@ -147,3 +147,13 @@ it("does not log r2_image_read_failed for an aborted read", async () => {
   expect(await storage.read("key", { signal: controller.signal })).toMatchObject({ success: false, error: { code: "IMAGE_STORAGE_UNAVAILABLE" } });
   expect(logged).not.toHaveBeenCalled();
 });
+
+it("upload passes the abort signal to the request and does not log an aborted upload as a storage failure", async () => {
+  const logged = vi.spyOn(log, "error").mockImplementation(() => {});
+  const controller = new AbortController();
+  send.mockImplementationOnce(async () => { controller.abort(); throw new Error("aborted"); });
+  const result = await createR2ImageStorage(config).upload({ bytes: new Uint8Array([1]), filename: "a.png", contentType: "image/png" }, { signal: controller.signal });
+  expect(result).toMatchObject({ success: false, error: { code: "IMAGE_STORAGE_UNAVAILABLE" } });
+  expect(send.mock.calls[0][1]).toEqual({ abortSignal: controller.signal });
+  expect(logged).not.toHaveBeenCalled();
+});
