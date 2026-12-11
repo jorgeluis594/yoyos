@@ -8,7 +8,7 @@ const image = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "
 const photos = (...ids: ImageId[]) => ids as unknown as ProductPhotos;
 
 function variant(id: string, size: string, extra: Partial<Product["variants"][number]> = {}): Product["variants"][number] {
-  return { id: id as VariantId, productId, combination: { [talla.id]: size as OptionValueId }, salePrice: { amount: 10, currency: "PEN" }, volumePrices: [], qrCode: `qr-${id}`,
+  return { id: id as VariantId, productId, combination: { [talla.id]: size as OptionValueId }, salePrice: { amount: 10, currency: "PEN" }, volumePrices: [], photoId: null, qrCode: `qr-${id}`,
     status: "active", stock: { variantId: id as VariantId, quantity: 7 }, ...extra };
 }
 

@@ -7,13 +7,13 @@ const [talla, color, s, xl, negro, azul] = [1, 2, 3, 4, 5, 6].map(id);
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const variant = (n: number, size: string, tint: string, extra: Partial<ProductDetailResponse["product"]["variants"][number]> = {}) => ({
   id: id(20 + n), combination: [{ optionId: talla, valueId: size }, { optionId: color, valueId: tint }], sku: null, salePrice: money(10), purchasePrice: null, volumePrices: [],
-  qrCode: id(40 + n), status: "active", stock: 0, hasOrders: false, ...extra,
+  qrCode: id(40 + n), status: "active", stock: 0, hasOrders: false, photoId: null, ...extra,
 });
 const product = (variants = [variant(1, s, negro), variant(2, xl, azul), variant(3, s, azul)]): ProductDetailResponse["product"] => ({
   id: id(50), name: "Polo", description: null, hidden: false, photos: [], currency: "PEN", qrCode: id(51), createdAt: "2026-10-26T00:00:00.000Z", updatedAt: "2026-10-26T00:00:00.000Z", structureVersion: 1, categories: [],
   options: [
-    { id: talla, name: "Talla", values: [{ id: s, name: "S", photos: [] }, { id: xl, name: "XL", photos: [] }] },
-    { id: color, name: "Color", values: [{ id: negro, name: "Negro", photos: [] }, { id: azul, name: "Azul", photos: [] }] },
+    { id: talla, name: "Talla", values: [{ id: s, name: "S" }, { id: xl, name: "XL" }] },
+    { id: color, name: "Color", values: [{ id: negro, name: "Negro" }, { id: azul, name: "Azul" }] },
   ],
   variants,
 });
@@ -32,8 +32,8 @@ test("explains why a variant cannot be deleted: orders first, then stock, then b
 
 test("lists the values a deletion leaves without variants", () => {
   const base = product();
-  expect(valuesLeftWithoutVariants(base, base.variants[1])).toEqual([{ optionId: talla, optionName: "Talla", valueName: "XL", hasPhotos: false }]);
-  expect(valuesLeftWithoutVariants(base, base.variants[0])).toEqual([{ optionId: color, optionName: "Color", valueName: "Negro", hasPhotos: false }]);
+  expect(valuesLeftWithoutVariants(base, base.variants[1])).toEqual([{ optionId: talla, optionName: "Talla", valueName: "XL" }]);
+  expect(valuesLeftWithoutVariants(base, base.variants[0])).toEqual([{ optionId: color, optionName: "Color", valueName: "Negro" }]);
   expect(valuesLeftWithoutVariants(base, base.variants[2])).toEqual([]);
 });
 

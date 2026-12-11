@@ -80,7 +80,7 @@ test("an explicit variant prints saved data and copies while saving the draft do
     return ok({ product: {
       id: productId, name: savedName, description: null, hidden: false, photos: [], currency: "PEN", qrCode: "00000000-0000-4000-8000-000000000006",
       createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", structureVersion: 1, categories: [],
-      options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo", photos: [] }, { id: blueId, name: "Azul", photos: [] }] }],
+      options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo" }, { id: blueId, name: "Azul" }] }],
       variants: [
         { id: firstId, combination: [{ optionId: colorId, valueId: redId }], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: "00000000-0000-4000-8000-000000000004", status: "active", stock: 1, hasOrders: false },
         { id: secondId, combination: [{ optionId: colorId, valueId: blueId }], sku: "AZUL-1", salePrice: { amount: 22, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: secondQr, status: "active", stock: 2, hasOrders: false },
@@ -233,7 +233,7 @@ test("a product with options shows its variants card instead of the price and SK
   const colorId = "00000000-0000-4000-8000-000000000010";
   const blueId = "00000000-0000-4000-8000-000000000011";
   const redId = "00000000-0000-4000-8000-000000000012";
-  const withOptions = { ...product, options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo", photos: [] }, { id: blueId, name: "Azul", photos: [] }] }],
+  const withOptions = { ...product, options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo" }, { id: blueId, name: "Azul" }] }],
     variants: [
       { ...product.variants[0], id: "variant-1", combination: [{ optionId: colorId, valueId: redId }], stock: 3, status: "active" },
       { ...product.variants[0], id: "variant-2", combination: [{ optionId: colorId, valueId: blueId }], stock: 2, status: "inactive", salePrice: { amount: 18, currency: "PEN" } },
@@ -253,7 +253,7 @@ test("a product with options shows its variants card instead of the price and SK
 test("a product without active variants says so", async () => {
   const colorId = "00000000-0000-4000-8000-000000000010";
   const redId = "00000000-0000-4000-8000-000000000012";
-  mockLoadProduct.mockResolvedValue(ok({ ...product, options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo", photos: [] }] }],
+  mockLoadProduct.mockResolvedValue(ok({ ...product, options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo" }] }],
     variants: [{ ...product.variants[0], combination: [{ optionId: colorId, valueId: redId }], status: "inactive" }] }));
   renderScreen();
   expect(await screen.findByText("Ninguna variante está a la venta. Activa una para volver a venderla en tu tienda y en «Nueva venta».")).toBeTruthy();

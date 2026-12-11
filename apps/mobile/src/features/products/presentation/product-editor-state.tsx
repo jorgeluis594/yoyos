@@ -21,7 +21,7 @@ type EditorContext = Readonly<{
   /** The draft as the session started or was last saved: what renames are compared with. */
   baseline: EditorDraft | null;
   dirty: boolean;
-  /** The form's photos: the product's own field, the photos of every option value and the one upload queue for both. */
+  /** The form's photos: the product's own field and its upload queue. */
   photos: FormPhotos;
   selection: readonly string[];
   /** Volume prices typed for an expanded row of «Variantes» and not yet saved or applied, by row `ref`. */

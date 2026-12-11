@@ -24,7 +24,7 @@ const summary = (overrides: Partial<SearchedProduct> = {}): SearchedProduct => (
   ...overrides,
 });
 const variant = (id: string, quantity: number, status: "active" | "inactive", sku?: string) => ({
-  id: id as VariantId, productId, combination: {}, ...sku ? { sku } : {}, salePrice: { amount: 39.9, currency: "PEN" as const }, volumePrices: [], qrCode: "q", status, stock: { variantId: id as VariantId, quantity },
+  id: id as VariantId, productId, combination: {}, ...sku ? { sku } : {}, salePrice: { amount: 39.9, currency: "PEN" as const }, volumePrices: [], photoId: null, qrCode: "q", status, stock: { variantId: id as VariantId, quantity },
 });
 const product = (overrides: Partial<Product> = {}): Product => ({
   id: productId, name: "Polo básico", photoIds: [] as never, currency: "PEN", qrCode: "q", status: "active", hidden: false, createdAt: new Date(), updatedAt: new Date(), structureVersion: 1,

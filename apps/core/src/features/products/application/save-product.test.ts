@@ -12,7 +12,7 @@ const productId = "00000000-0000-4000-8000-0000000000a1" as ProductId;
 const talla = { id: "o-talla" as OptionId, name: "Talla" as OptionText, values: [{ id: "v-m" as OptionValueId, name: "M" as OptionText }, { id: "v-l" as OptionValueId, name: "L" as OptionText }] as Product["options"][number]["values"] };
 
 function variant(id: string, size: string, sku?: string): Product["variants"][number] {
-  return { id: id as VariantId, productId, combination: { [talla.id]: size as OptionValueId }, ...(sku ? { sku } : {}), salePrice: { amount: 10, currency: "PEN" }, volumePrices: [],
+  return { id: id as VariantId, productId, combination: { [talla.id]: size as OptionValueId }, ...(sku ? { sku } : {}), salePrice: { amount: 10, currency: "PEN" }, volumePrices: [], photoId: null,
     qrCode: `qr-${id}`, status: "active", stock: { variantId: id as VariantId, quantity: 0 } };
 }
 

@@ -241,7 +241,7 @@ test("the combination unique index rejects a duplicate combination", async () =>
     const seeded = await seedProduct({ name: "Duplicado", options: [{ name: "Talla", values: ["S"] }], variants: [{ attributes: { Talla: "S" } }] });
     const product = await load(seeded.productId);
     const combination = product.variants[0].combination;
-    const error = await applied({ ...emptyChange(seeded.productId), insertVariants: [{ id: randomUUID() as VariantId, combination, combinationKey: Object.values(combination)[0].toLowerCase(), salePrice: 1, qrCode: randomUUID(), initialStock: 0 }] });
+    const error = await applied({ ...emptyChange(seeded.productId), insertVariants: [{ id: randomUUID() as VariantId, combination, combinationKey: Object.values(combination)[0].toLowerCase(), salePrice: 1, qrCode: randomUUID(), initialStock: 0, photoId: null }] });
     expect(error).toMatchObject({ code: "DUPLICATE_COMBINATION" });
   });
 });

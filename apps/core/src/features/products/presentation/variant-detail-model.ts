@@ -24,13 +24,13 @@ export function deleteBlock(product: Product, variant: Variant): DeleteBlock | n
 }
 
 /** The values of this variant that no other variant uses: deleting it removes them. */
-export function valuesLeftWithoutVariants(product: Product, variant: Variant): readonly Readonly<{ optionId: string; optionName: string; valueName: string; hasPhotos: boolean }>[] {
+export function valuesLeftWithoutVariants(product: Product, variant: Variant): readonly Readonly<{ optionId: string; optionName: string; valueName: string }>[] {
   const others = product.variants.filter((candidate) => candidate.id !== variant.id);
   return variant.combination.flatMap(({ optionId, valueId }) => {
     if (others.some((other) => other.combination.some((entry) => entry.valueId === valueId))) return [];
     const option = product.options.find((candidate) => candidate.id === optionId);
     const value = option?.values.find((candidate) => candidate.id === valueId);
-    return option && value ? [{ optionId, optionName: option.name, valueName: value.name, hasPhotos: value.photos.length > 0 }] : [];
+    return option && value ? [{ optionId, optionName: option.name, valueName: value.name }] : [];
   });
 }
 

@@ -1,7 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Dialog } from "radix-ui";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
-import type { GalleryPhoto } from "@core/src/features/catalog/presentation/gallery-photos";
 import { CatalogProductImage } from "@core/app/components/catalog-sections";
 import { useCatalogText } from "@core/app/components/catalog-text";
 
@@ -22,21 +21,15 @@ function scrollToSlide(track: HTMLElement | null, index: number) {
   if (track && track.clientWidth > 0) track.scrollLeft = index * track.clientWidth;
 }
 
-/** The product page photos in the order `catalogGalleryPhotos` gives: the first large and, with two or more photos, a swipeable track and a thumbnail row.
- * When `featuredKey` changes the large photo jumps to the first one at once; any other change of the selection leaves it where the buyer swiped. Any photo opens the lightbox on it. */
-export function CatalogGallery({ name, photos, featuredKey }: Readonly<{ name: string; photos: readonly GalleryPhoto[]; featuredKey: string | null }>) {
+/** The product page photos: the primary large and, with two or more photos, a swipeable track and a thumbnail row. Any photo opens the lightbox on it. */
+export function CatalogGallery({ name, photoUrls }: Readonly<{ name: string; photoUrls: readonly string[] }>) {
   const text = useCatalogText();
-  const photoUrls = photos.map((photo) => photo.url);
   const count = photoUrls.length;
   const [shown, setShown] = useState(0);
-  const [seenKey, setSeenKey] = useState(featuredKey);
-  if (seenKey !== featuredKey) { setSeenKey(featuredKey); setShown(0); }
   const [lightboxAt, setLightboxAt] = useState<number | null>(null);
   const [primarySettled, setPrimarySettled] = useState(false);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const track = useRef<HTMLDivElement>(null);
-  // The track keeps its scroll position across the reorder, so it follows the jump.
-  useLayoutEffect(() => scrollToSlide(track.current, 0), [featuredKey]);
   const opener = useRef<HTMLElement | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const settle = useCallback(() => setPrimarySettled(true), []);
@@ -50,10 +43,7 @@ export function CatalogGallery({ name, photos, featuredKey }: Readonly<{ name: s
     // The track unmounts nothing, so it can follow the photo the buyer browsed to.
     scrollToSlide(track.current, lastShown);
   };
-  const label = (index: number) => {
-    const value = photos[index].value;
-    return value === null ? text("catalogGallery.photoOf", { index: index + 1, count }) : text("catalogGallery.photoOfValue", { index: index + 1, count, value });
-  };
+  const label = (index: number) => text("catalogGallery.photoOf", { index: index + 1, count });
 
   // A large photo that opened the lightbox hands focus to the large photo now shown; a thumbnail gets it back.
   const restoreFocus = () => {

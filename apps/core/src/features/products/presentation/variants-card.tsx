@@ -18,17 +18,14 @@ import {
   variantCounter, type Edit, type EditorDraft, type EditorOption, type RowPatch,
 } from "@shared/product-variants";
 import { applyOptionBuffer, bufferFromOption, newOptionBuffer, optionIssues, type OptionBuffer } from "@core/src/features/products/presentation/option-buffer";
-import { OptionEditor, type OptionPhotos } from "@core/src/features/products/presentation/option-editor";
+import { OptionEditor } from "@core/src/features/products/presentation/option-editor";
 import { rowViews, stockTotal, type FeedbackTargets, type RowView, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
 import { ReorderHandle, useReorder } from "@core/src/features/products/presentation/reorder";
 import { formatCurrency } from "@core/app/format-currency";
 import { BulkDialog, type BulkKind } from "@core/src/features/products/presentation/variant-dialogs";
 import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
 import { RowDialog } from "@core/src/features/products/presentation/row-dialog";
-import type { ValuePhotos } from "@core/src/features/products/presentation/use-value-photos";
-import type { PhotoUploads } from "@core/src/features/products/presentation/use-photo-uploads";
 import { VariantModal, type VariantModalProps } from "@core/src/features/products/presentation/variant-modal";
-import { ValuePhotosDialog } from "@core/src/features/products/presentation/value-photos-dialog";
 
 type Props = Readonly<{
   draft: EditorDraft;
@@ -50,11 +47,6 @@ type Props = Readonly<{
   onClearOptions: () => void;
   /** True while an option editor is open: what is typed there reaches the product only with its «Listo». */
   onEditingChange?: (editing: "new" | "saved" | null) => void;
-  /** The photos of every value and the form's upload queue. */
-  valuePhotos: ValuePhotos;
-  uploads: PhotoUploads;
-  /** A rejected save asks for this option to open with the focus on this value's photo button; a new `nonce` asks again. */
-  openRequest?: Readonly<{ optionId: string; valueId: string; nonce: number }>;
 }>;
 
 /** What the form gives the card to open a saved variant: the modal's product, its action address and what happens after an answer. */
@@ -65,7 +57,7 @@ const noMarks: Readonly<Record<string, TierConflict>> = {};
 const itemClass = "py-3 first:pt-0 last:pb-0";
 const tagVariant = { new: "info", inactive: "secondary", removed: "warning", deleted: "destructive" } as const;
 
-export function VariantsCard({ draft, setDraft, variantModal, currency, originalNames, targets, tableMarks = noMarks, focusMarks = 0, onBulkPrice, commitOption, onClearOptions, onEditingChange, valuePhotos, uploads, openRequest }: Props) {
+export function VariantsCard({ draft, setDraft, variantModal, currency, originalNames, targets, tableMarks = noMarks, focusMarks = 0, onBulkPrice, commitOption, onClearOptions, onEditingChange }: Props) {
   const { t, i18n } = useTranslation();
   const [editing, setEditing] = useState<OptionBuffer | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
@@ -82,13 +74,6 @@ export function VariantsCard({ draft, setDraft, variantModal, currency, original
   const [version, setVersion] = useState(0);
   const [uncreatedOpen, setUncreatedOpen] = useState(false);
   const [uncreatedLimit, setUncreatedLimit] = useState(50);
-  // «Listo» was pressed while a value photo was uploading or failed: the editor keeps saying which value.
-  const [photoAttempt, setPhotoAttempt] = useState(false);
-  const [photosFor, setPhotosFor] = useState<string | null>(null);
-  // Leaving the open option would drop value photo changes: the seller is asked first, and `run` is what she meant to do.
-  const [discarding, setDiscarding] = useState<(() => void) | null>(null);
-  const focusAfterOpen = useRef<string | null>(null);
-  const cardRef = useRef<HTMLElement>(null);
 
   // After a rejected save the first failing row takes the focus, so the general notice leads to it instead of staying at the foot of the form.
   useEffect(() => {
@@ -128,48 +113,19 @@ export function VariantsCard({ draft, setDraft, variantModal, currency, original
   };
 
   function open(buffer: OptionBuffer) {
-    valuePhotos.open();
-    setPhotoAttempt(false);
     setEditing(buffer);
-  }
-  function closeEditor() {
-    setEditing(null);
-    setPhotoAttempt(false);
-    setPhotosFor(null);
-  }
-  /** Opens another option's editor; the open one is dropped, after asking when it holds value photo changes. */
-  function openOther(buffer: OptionBuffer) {
-    if (editing && valuePhotos.hasWorkingChanges) return setDiscarding(() => () => { valuePhotos.discard(); open(buffer); });
-    open(buffer);
-  }
-  /** Typed values that leave the buffer take their photos (and uploads) with them. */
-  function changeBuffer(next: OptionBuffer) {
-    if (editing) for (const value of editing.values) if (!next.values.some((candidate) => candidate.id === value.id)) valuePhotos.dropValue(value.id);
-    setEditing(next);
   }
   function done() {
     if (!editing) return;
-    // Every value counts, marked ones too: Deshacer could bring a marked value's unfinished photo back into the save.
-    const blocker = valuePhotos.blocker(editing.values.map((value) => value.id));
-    if (blocker) {
-      setPhotoAttempt(true);
-      cardRef.current?.querySelector<HTMLElement>(`[data-value-photo="${blocker.valueId}"]`)?.focus();
-      return;
-    }
     const applied = editing.isNew ? commitOption(editing) : applyOptionBuffer(draft, editing);
-    if (sync(applied)) { valuePhotos.apply(); closeEditor(); }
+    if (sync(applied)) setEditing(null);
   }
   function remove(buffer: OptionBuffer) {
-    const dropped = () => { valuePhotos.discard(); closeEditor(); };
-    if (buffer.isNew) return valuePhotos.hasWorkingChanges ? setDiscarding(() => dropped) : dropped();
+    if (buffer.isNew) return setEditing(null);
     if (!draft.saved && liveOptions.length === 1) return setConfirmClear(true);
-    // A refusal comes first: it asks nothing and keeps the editor, value photo changes included.
     const edit = removeOption(draft, buffer.optionId);
-    if (!edit.success) return void sync(edit, (code) => setNotices({ [buffer.optionId]: code === "OPTION_HAS_SEVERAL_VALUES"
-      ? t("productEditor.optionSeveralValues", { name: buffer.name }) : t("productEditor.optionLastInactive") }));
-    const apply = () => { valuePhotos.discard(); sync(edit); closeEditor(); };
-    if (valuePhotos.hasWorkingChanges) setDiscarding(() => apply);
-    else apply();
+    if (sync(edit, (code) => setNotices({ [buffer.optionId]: code === "OPTION_HAS_SEVERAL_VALUES"
+      ? t("productEditor.optionSeveralValues", { name: buffer.name }) : t("productEditor.optionLastInactive") }))) setEditing(null);
   }
   function removeFromEditor(valueId: string) {
     const name = draft.options.flatMap((option) => option.values).find((value) => value.id === valueId)?.name ?? "";
@@ -180,18 +136,6 @@ export function VariantsCard({ draft, setDraft, variantModal, currency, original
   }
   const edit = (change: (current: EditorDraft) => EditorDraft) => setDraft(change);
 
-  // A rejected save names a value whose photos it refused: its option opens and the focus goes to the value's photo button.
-  useEffect(() => {
-    if (!openRequest) return;
-    const option = draft.options.find((candidate) => candidate.id === openRequest.optionId);
-    if (option && editing?.optionId !== option.id) open(bufferFromOption(option)); // eslint-disable-line react-hooks/set-state-in-effect -- the form asks from outside React state: an answer to a rejected save
-    focusAfterOpen.current = openRequest.valueId;
-  }, [openRequest?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!focusAfterOpen.current || !editing) return;
-    cardRef.current?.querySelector<HTMLElement>(`[data-value-photo="${focusAfterOpen.current}"]`)?.focus();
-    focusAfterOpen.current = null;
-  }, [editing]);
   const editRow = (ref: string, patch: RowPatch) => edit((current) => setRow(current, ref, patch));
   const input = (ref: string, key: "salePrice" | "stock", text: string) => editRow(ref, { [key]: text === "" ? 0 : Number(text) });
   function applyBulkPatch(patch: RowPatch) {
@@ -206,11 +150,6 @@ export function VariantsCard({ draft, setDraft, variantModal, currency, original
   }
   const newSelected = selectedLive.filter((view) => view.row.id === null).length;
 
-  const optionRemovedText = (option: EditorOption, value: string) => {
-    const photos = option.values.some((candidate) => valuePhotos.hasPhotos(candidate.id));
-    const key = option.saved ? (photos ? "productValuePhotos.optionRemovedSaved" : "productEditor.optionRemovedSaved") : (photos ? "productValuePhotos.optionRemovedNew" : "productEditor.optionRemovedNew");
-    return t(key, { name: option.name, value });
-  };
   const optionSummary = (option: EditorOption, index: number) => {
     const live = option.values.filter((value) => !value.marked);
     const kept = live.find((value) => value.id === option.valueForExistingVariants) ?? live[0];
@@ -221,16 +160,16 @@ export function VariantsCard({ draft, setDraft, variantModal, currency, original
         <ul className="flex flex-wrap gap-1.5" aria-label={option.name}>
           {option.values.map((value) => <li key={value.id}><Badge variant={value.marked ? "warning" : "outline"} className={value.marked ? "line-through" : undefined}>{value.name}</Badge></li>)}
         </ul>
-        {!option.marked && <Button type="button" variant="outline" size="sm" className="ml-auto" onClick={() => openOther(bufferFromOption(option))}>{t("productEditor.edit")}<span className="sr-only"> {option.name}</span></Button>}
+        {!option.marked && <Button type="button" variant="outline" size="sm" className="ml-auto" onClick={() => open(bufferFromOption(option))}>{t("productEditor.edit")}<span className="sr-only"> {option.name}</span></Button>}
       </div>
       {option.marked && <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-        <span>{optionRemovedText(option, kept?.name ?? "")}</span>
+        <span>{option.saved ? t("productEditor.optionRemovedSaved", { name: option.name, value: kept?.name ?? "" }) : t("productEditor.optionRemovedNew", { name: option.name, value: kept?.name ?? "" })}</span>
         <Button type="button" variant="link" size="sm" onClick={() => edit((current) => undoRemoveOption(current, option.id))}>{t("productEditor.undo")}</Button>
       </p>}
       {option.values.filter((value) => value.marked).map((value) => {
         const count = draft.rows.filter((row) => row.id !== null && row.combination[option.id] === value.id).length;
         return <p key={value.id} className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-          <span><s>{value.name}</s> · {value.saved ? t("productEditor.valueRemovedSaved", { name: value.name, count }) : t("productEditor.valueRemovedNew", { name: value.name })}{valuePhotos.hasPhotos(value.id) && `. ${t("productValuePhotos.alsoPhotos")}`}</span>
+          <span><s>{value.name}</s> · {value.saved ? t("productEditor.valueRemovedSaved", { name: value.name, count }) : t("productEditor.valueRemovedNew", { name: value.name })}</span>
           <Button type="button" variant="link" size="sm" onClick={() => edit((current) => undoRemoveValue(current, value.id))}>{t("productEditor.undo")}</Button>
           {(targets.blockedValues.has(value.id)) && <FieldError>{t("productEditor.valueBlockedNow", { name: value.name })}</FieldError>}
         </p>;
@@ -283,12 +222,7 @@ export function VariantsCard({ draft, setDraft, variantModal, currency, original
   const addUncreated = (combination: Readonly<Record<string, string>>) => edit((current) => { const next = addCombination(current, combination); return next.success ? next.data : current; });
   const single = uncreated === 1 ? uncreatedCombinations(draft, { limit: 1 }).items[0] : null;
 
-  const optionPhotos: OptionPhotos = {
-    fieldOf: (valueId) => valuePhotos.fieldOf(valueId), previews: uploads.previews, hasPhotos: valuePhotos.hasPhotos,
-    blocker: photoAttempt && editing ? valuePhotos.blocker(editing.values.map((value) => value.id)) : null, onOpen: setPhotosFor,
-  };
-
-  return <section ref={cardRef} aria-labelledby="variants-heading">
+  return <section aria-labelledby="variants-heading">
     <Card>
       <CardHeader><CardTitle id="variants-heading" className="text-base">{t("productEditor.variants")}</CardTitle></CardHeader>
       <CardContent className="grid gap-4">
@@ -298,11 +232,11 @@ export function VariantsCard({ draft, setDraft, variantModal, currency, original
         </div>}
         {(hasOptions || editing) && <ul className={`grid divide-y divide-border${hasOptions && !editing ? " border-b border-border pb-4" : ""}`}>
           {draft.options.map((option, index) => editing && editing.optionId === option.id
-            ? <li key={option.id} className={itemClass}><OptionEditor draft={draft} photos={optionPhotos} buffer={editing} issues={optionIssues(draft, editing)} originalNames={originalNames} notice={notices[option.id] ?? targets.options[option.id]} valueNotices={{ ...valueNotices, ...targets.values }}
-                onChange={changeBuffer} onDone={done} onDelete={() => remove(editing)} onRemoveValue={removeFromEditor} onUndoValue={(id) => edit((current) => undoRemoveValue(current, id))} /></li>
+            ? <li key={option.id} className={itemClass}><OptionEditor draft={draft} buffer={editing} issues={optionIssues(draft, editing)} originalNames={originalNames} notice={notices[option.id] ?? targets.options[option.id]} valueNotices={{ ...valueNotices, ...targets.values }}
+                onChange={setEditing} onDone={done} onDelete={() => remove(editing)} onRemoveValue={removeFromEditor} onUndoValue={(id) => edit((current) => undoRemoveValue(current, id))} /></li>
             : optionSummary(option, index))}
-          {editing?.isNew && <li className={itemClass}><OptionEditor draft={draft} photos={optionPhotos} buffer={editing} issues={optionIssues(draft, editing)} originalNames={originalNames} notice={undefined} valueNotices={{}}
-            onChange={changeBuffer} onDone={done} onDelete={() => remove(editing)} onRemoveValue={() => undefined} onUndoValue={() => undefined} /></li>}
+          {editing?.isNew && <li className={itemClass}><OptionEditor draft={draft} buffer={editing} issues={optionIssues(draft, editing)} originalNames={originalNames} notice={undefined} valueNotices={{}}
+            onChange={setEditing} onDone={done} onDelete={() => remove(editing)} onRemoveValue={() => undefined} onUndoValue={() => undefined} /></li>}
         </ul>}
         {hasOptions && !editing && (draft.options.length >= maxOptions
           ? <p className="text-sm text-muted-foreground">{t("productEditor.maxOptions", { count: maxOptions })}</p>
@@ -377,12 +311,9 @@ export function VariantsCard({ draft, setDraft, variantModal, currency, original
       return row ? <VariantModal product={variantModal.product} row={row} action={variantModal.action(variantId)} pendingEdits={variantModal.pendingEdits}
         onAnswered={(answered, intent) => { variantModal.onAnswered(answered, variantId, intent); setVersion((current) => current + 1); }} onReload={variantModal.onReload} onClose={() => setVariantId(null)} /> : null;
     })()}
-    {photosFor && editing && <ValuePhotosDialog valueId={photosFor} name={editing.values.find((value) => value.id === photosFor)?.text ?? ""} store={valuePhotos.storeOf(photosFor)} uploads={uploads} onClose={() => setPhotosFor(null)} />}
-    {discarding && <ConfirmDialog title={t("productEditor.discardTitle")} description={t("productEditor.discardDescription")} confirm={t("productEditor.discard")} cancel={t("productEditor.keepEditing")}
-      onConfirm={() => { const run = discarding; setDiscarding(null); run(); }} onCancel={() => setDiscarding(null)} />}
     {confirmClear && <ConfirmDialog title={t("productEditor.clearTitle")} description={t("productEditor.clearDescription", { count: liveViews.length })}
       confirm={t("productEditor.clearConfirm")} cancel={t("productEditor.clearKeep")}
-      onConfirm={() => { setConfirmClear(false); valuePhotos.discard(); closeEditor(); setSelected([]); onClearOptions(); }} onCancel={() => setConfirmClear(false)} />}
+      onConfirm={() => { setConfirmClear(false); setEditing(null); setSelected([]); onClearOptions(); }} onCancel={() => setConfirmClear(false)} />}
   </section>;
 }
 

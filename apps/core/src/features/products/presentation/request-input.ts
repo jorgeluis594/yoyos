@@ -43,8 +43,14 @@ export function toCategoryDraft(entries: NonNullable<CreateProductRequest["categ
   });
 }
 
+/** The chosen photo of a new variant; the request's id becomes the domain's. */
+function toNewVariant(variant: CreateProductRequest["variants"][number]): CreateInput["variants"][number] {
+  const { photoId, ...rest } = variant;
+  return photoId === undefined ? rest : { ...rest, photoId: photoId as ImageId };
+}
+
 export function toCreateInput(request: CreateProductRequest): CreateInput {
-  const [first, ...rest] = request.variants;
+  const [first, ...rest] = request.variants.map(toNewVariant);
   return {
     id: request.id as ProductId, name: request.name, description: request.description, photoIds: request.photoIds as ImageId[], hidden: request.hidden,
     ...request.categories === undefined ? {} : { categories: toCategoryDraft(request.categories) },
@@ -59,8 +65,8 @@ export function toSaveInput(productId: ProductId, request: SaveProductRequest): 
     ...request.hidden === undefined ? {} : { hidden: request.hidden },
     ...request.categories === undefined ? {} : { categories: toCategoryDraft(request.categories) },
     options: request.options,
-    variants: request.variants.map((variant) => ({ ...variant, id: variant.id as VariantId })),
-    newVariants: request.newVariants,
+    variants: request.variants.map(({ photoId, ...variant }) => ({ ...variant, id: variant.id as VariantId, ...photoId === undefined ? {} : { photoId: photoId as ImageId | null } })),
+    newVariants: request.newVariants.map(toNewVariant),
     deletedVariantIds: request.deletedVariantIds as VariantId[],
   };
 }

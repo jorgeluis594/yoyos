@@ -9,7 +9,7 @@ const productId = "00000000-0000-4000-8000-0000000000a1" as ProductId;
 const talla = { id: "o-talla" as OptionId, name: "Talla" as OptionText, values: [{ id: "v-m" as OptionValueId, name: "M" as OptionText }, { id: "v-l" as OptionValueId, name: "L" as OptionText }] as Product["options"][number]["values"] };
 const image = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}` as ImageId;
 const variant = (id: string, size: string, extra: Partial<Product["variants"][number]> = {}): Product["variants"][number] => ({
-  id: id as VariantId, productId, combination: { [talla.id]: size as OptionValueId }, salePrice: { amount: 50, currency: "PEN" }, volumePrices: [], qrCode: `qr-${id}`, status: "active",
+  id: id as VariantId, productId, combination: { [talla.id]: size as OptionValueId }, salePrice: { amount: 50, currency: "PEN" }, volumePrices: [], photoId: null, qrCode: `qr-${id}`, status: "active",
   stock: { variantId: id as VariantId, quantity: 4 }, ...extra });
 const stored: Product = { id: productId, name: "Polo", photoIds: [image(1), image(2)] as unknown as ProductPhotos, currency: "PEN", qrCode: "q", status: "active", hidden: false,
   createdAt: new Date(0), updatedAt: new Date(0), structureVersion: 3, options: [talla],

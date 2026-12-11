@@ -27,6 +27,8 @@ export type ProductVariant = Readonly<{
   /** Sorted by minimum quantity; at most volumePriceLimits.maxTiers, all in the product's currency. */
   volumePrices: readonly VolumePrice[];
   purchasePrice?: Money;
+  /** One of the product's photos (`Product.photoIds`), or none; the plan checks it under the product lock. */
+  photoId: ImageId | null;
   qrCode: string;
   status: VariantStatus;
   stock: ProductStock;

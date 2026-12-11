@@ -30,7 +30,7 @@ const product = (blocked: boolean): ProductDetailResponse["product"] => ({
   options: [{ id: color, name: "Color", values: [{ id: negro, name: "Negro" }, { id: azul, name: "Azul" }] }],
   variants: [negro, azul].map((value, index) => ({
     id: id(60 + index), combination: [{ optionId: color, valueId: value }], sku: null, salePrice: money(10), purchasePrice: null, volumePrices: [], qrCode: id(70 + index), status: "active",
-    stock: blocked && value === azul ? 3 : 0, hasOrders: false,
+    stock: blocked && value === azul ? 3 : 0, hasOrders: false, photoId: null,
   })),
 });
 

@@ -23,7 +23,7 @@ export type SaveProductError = Extract<ProductBusinessError, { code: "VALIDATION
 /** What the composition logs after the commit or on a rejection. Never names, SKUs or prices. */
 export type SaveObserver = Readonly<{
   saved?: (summary: Readonly<{ productId: ProductId; structureVersion: number; optionCount: number; variantCount: number; createdVariants: number; updatedVariants: number; stockChanges: number;
-    deletedVariants: number; rekeyedVariants: number; removedValues: number; photoCount: number; photosChanged: boolean;
+    deletedVariants: number; rekeyedVariants: number; removedValues: number; photoCount: number; photosChanged: boolean; variantPhotosChosen: number; variantPhotosCleared: number;
     hiddenChanged: boolean; hidden: boolean; hidLastOffered: boolean; volumePriceVariants: number;
     categoriesChanged: boolean; categoryCount: number; createdCategories: number }>) => void;
   rejected?: (summary: Readonly<{ productId: ProductId; error: SaveProductError }>) => void;
@@ -109,6 +109,16 @@ async function missingPhotos(current: Product, photos: ProductPhotos, deps: Save
     ? [] : [{ scope: "photo", field: "photoIds", index, reason: "PHOTO_NOT_FOUND", message: "Photo is unavailable" }]));
 }
 
+/** Variants whose choice the request set (to a photo or to none) and variants cleared because their photo left the product. */
+function variantPhotoCounts(input: SaveProductInput, change: ProductStructureChange): Readonly<{ variantPhotosChosen: number; variantPhotosCleared: number }> {
+  const sent = new Set<string>(input.variants.flatMap((variant) => variant.photoId === undefined ? [] : [variant.id]));
+  const withPhoto = change.variantFieldChanges.filter((entry) => entry.photoId !== undefined);
+  return {
+    variantPhotosChosen: withPhoto.filter((entry) => sent.has(entry.id)).length + change.insertVariants.filter((variant) => variant.photoId !== null).length,
+    variantPhotosCleared: withPhoto.filter((entry) => !sent.has(entry.id)).length,
+  };
+}
+
 async function saveInTransaction(input: SaveProductInput, deps: SaveProductDependencies): Promise<Result<Saved, SaveProductError>> {
   const locked = await deps.lockProduct(input.productId);
   if (!locked.success) return locked;
@@ -162,7 +172,7 @@ async function saveInTransaction(input: SaveProductInput, deps: SaveProductDepen
     variantCount: current.variants.length + change.insertVariants.length - change.deleteVariantIds.length,
     createdVariants: change.insertVariants.length, updatedVariants: change.variantFieldChanges.length, stockChanges: change.stockCounts.length, deletedVariants: change.deleteVariantIds.length,
     rekeyedVariants: change.rekeyVariants.length, removedValues: change.deleteValueIds.length,
-    photoCount: (change.photos ?? current.photoIds).length, photosChanged: change.photos !== undefined,
+    photoCount: (change.photos ?? current.photoIds).length, photosChanged: change.photos !== undefined, ...variantPhotoCounts(input, change),
     hiddenChanged: change.product.hidden !== undefined, hidden: change.product.hidden ?? current.hidden, hidLastOffered,
     volumePriceVariants: change.volumePrices.replace.size,
     categoriesChanged: categoryPlan?.data.plan != null, categoryCount: detail.data.categories.length, createdCategories,

@@ -47,7 +47,7 @@ export function toProductDetailResponse(detail: Detail): ProductDetailResponse {
         volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice })),
         purchasePrice: variant.purchasePrice ?? null,
         qrCode: variant.qrCode, status: variant.status, stock: variant.stock.quantity,
-        hasOrders: detail.orderedVariantIds.has(variant.id),
+        hasOrders: detail.orderedVariantIds.has(variant.id), photoId: variant.photoId,
       })),
     },
   });
