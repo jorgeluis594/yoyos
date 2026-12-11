@@ -5,7 +5,7 @@ import * as ImagePicker from "expo-image-picker";
 import { err, ok } from "@shared/functional";
 import i18n from "@mobile/i18n";
 import { ProductPhotosStrip } from "./product-photos-strip";
-import { usePhotoField, type PhotoAsset, type PhotoFieldController, type SavedPhoto } from "./use-photo-field";
+import { usePhotoField, type PhotoAsset, type SavedPhoto } from "./use-photo-field";
 
 jest.mock("expo-image-picker", () => ({ requestCameraPermissionsAsync: jest.fn(), launchCameraAsync: jest.fn(), launchImageLibraryAsync: jest.fn() }));
 

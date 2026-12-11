@@ -182,7 +182,6 @@ export function useFormPhotos({ upload, prepare = prepareJpeg, saved = [], optio
   // The controllers read the refs only inside their handlers, never while rendering.
   // eslint-disable-next-line react-hooks/refs
   const general = makeController(generalSlot, internals);
-  // eslint-disable-next-line react-hooks/refs
   const value = (valueId: string) => makeController(valueId, internals);
 
   /** A new form state: the saved product's photos (none for a new product). Running uploads are cancelled. */

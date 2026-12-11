@@ -324,6 +324,20 @@ test("deleting without pending edits removes the row and pins Variante eliminada
   } finally { alert.mockRestore(); }
 });
 
+test("deleting the last variant of a value with photos says its photos go too", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    const colors = must(addOption(createDraft(base), { id: id(2), name: "Color", values: named(20, ["Negro", "Azul"]) }));
+    const draft = { ...colors, saved: true, rows: colors.rows.map((row, index) => ({ ...row, id: id(100 + index), stock: 0, original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: 0, volumePrices: [] } })) };
+    const product = detailOf(draft);
+    const withPhotos = { ...product, options: product.options.map((option) => ({ ...option, values: option.values.map((value) => ({ ...value, photos: value.name === "Azul" ? [{ id: id(900), url: "https://cdn.example/a.jpg" }] : [] })) })) };
+    renderSaved(draft, withPhotos as never);
+    open("Azul");
+    fireEvent.press(screen.getByRole("button", { name: "Eliminar variante" }));
+    expect(alert.mock.calls[0][1]).toContain("«Azul» se quitará de Color porque no le quedan variantes. También sus fotos.");
+  } finally { alert.mockRestore(); }
+});
+
 test("a Nueva row applies its values to the draft without sending", () => {
   renderVariants(polo());
   open("S / Negro");
