@@ -68,7 +68,7 @@ export function feedbackTargets(draft: EditorDraft, issues: readonly FeedbackIss
       if (marked.length > 0 && (issue.reason === "VARIANT_HAS_ORDERS" || issue.reason === "VARIANT_HAS_STOCK")) marked.forEach((value) => blockedValues.add(value.id));
       else { keep(rows, row.ref, issue.message); cell(row.ref, issue); }
     } else if (issue.scope === "option" && issue.optionId) keep(options, issue.optionId, issue.message);
-    else if (issue.scope === "value" && issue.valueId && issue.field !== "photoIds") keep(values, issue.valueId, issue.message);
+    else if (issue.scope === "value" && issue.valueId) keep(values, issue.valueId, issue.message);
   }
   return { rows, cells, options, values, blockedValues };
 }

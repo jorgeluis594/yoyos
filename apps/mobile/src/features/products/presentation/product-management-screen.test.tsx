@@ -22,7 +22,7 @@ const mockUpload = jest.fn();
 const productId = "00000000-0000-4000-8000-000000000001";
 const product = {
   id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, hidden: false, categories: [], options: [],
-  variants: [{ id: "variant-1", qrCode: "qr-1", combination: [], sku: "CAM-1", salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false }],
+  variants: [{ id: "variant-1", qrCode: "qr-1", combination: [], sku: "CAM-1", salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false, photoId: null }],
 };
 
 let mockOnline = true;
@@ -80,10 +80,10 @@ test("an explicit variant prints saved data and copies while saving the draft do
     return ok({ product: {
       id: productId, name: savedName, description: null, hidden: false, photos: [], currency: "PEN", qrCode: "00000000-0000-4000-8000-000000000006",
       createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", structureVersion: 1, categories: [],
-      options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo", photos: [] }, { id: blueId, name: "Azul", photos: [] }] }],
+      options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo" }, { id: blueId, name: "Azul" }] }],
       variants: [
-        { id: firstId, combination: [{ optionId: colorId, valueId: redId }], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: "00000000-0000-4000-8000-000000000004", status: "active", stock: 1, hasOrders: false },
-        { id: secondId, combination: [{ optionId: colorId, valueId: blueId }], sku: "AZUL-1", salePrice: { amount: 22, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: secondQr, status: "active", stock: 2, hasOrders: false },
+        { id: firstId, combination: [{ optionId: colorId, valueId: redId }], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: "00000000-0000-4000-8000-000000000004", status: "active", stock: 1, hasOrders: false, photoId: null },
+        { id: secondId, combination: [{ optionId: colorId, valueId: blueId }], sku: "AZUL-1", salePrice: { amount: 22, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: secondQr, status: "active", stock: 2, hasOrders: false, photoId: null },
       ],
     } });
   });
@@ -233,7 +233,7 @@ test("a product with options shows its variants card instead of the price and SK
   const colorId = "00000000-0000-4000-8000-000000000010";
   const blueId = "00000000-0000-4000-8000-000000000011";
   const redId = "00000000-0000-4000-8000-000000000012";
-  const withOptions = { ...product, options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo", photos: [] }, { id: blueId, name: "Azul", photos: [] }] }],
+  const withOptions = { ...product, options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo" }, { id: blueId, name: "Azul" }] }],
     variants: [
       { ...product.variants[0], id: "variant-1", combination: [{ optionId: colorId, valueId: redId }], stock: 3, status: "active" },
       { ...product.variants[0], id: "variant-2", combination: [{ optionId: colorId, valueId: blueId }], stock: 2, status: "inactive", salePrice: { amount: 18, currency: "PEN" } },
@@ -253,7 +253,7 @@ test("a product with options shows its variants card instead of the price and SK
 test("a product without active variants says so", async () => {
   const colorId = "00000000-0000-4000-8000-000000000010";
   const redId = "00000000-0000-4000-8000-000000000012";
-  mockLoadProduct.mockResolvedValue(ok({ ...product, options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo", photos: [] }] }],
+  mockLoadProduct.mockResolvedValue(ok({ ...product, options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo" }] }],
     variants: [{ ...product.variants[0], combination: [{ optionId: colorId, valueId: redId }], status: "inactive" }] }));
   renderScreen();
   expect(await screen.findByText("Ninguna variante está a la venta. Activa una para volver a venderla en tu tienda y en «Nueva venta».")).toBeTruthy();
@@ -343,19 +343,19 @@ describe("photos", () => {
   test("a save rejected with TOO_MANY_PHOTOS shows the form-level message and keeps the form", async () => {
     jest.useFakeTimers();
     jest.spyOn(jest.requireActual("react-native"), "findNodeHandle").mockReturnValue(9);
-    mockSaveProduct.mockResolvedValue(err({ code: "VALIDATION_ERROR", message: "x", issues: [{ scope: "product", field: "photoIds", reason: "TOO_MANY_PHOTOS", maximum: 8 }] }));
+    mockSaveProduct.mockResolvedValue(err({ code: "VALIDATION_ERROR", message: "x", issues: [{ scope: "product", field: "photoIds", reason: "TOO_MANY_PHOTOS", maximum: 12 }] }));
     renderScreen();
     fireEvent.changeText(await screen.findByLabelText("Nombre *"), "Camisa nueva");
     await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Guardar" })); });
-    expect(screen.getByText("Un producto puede tener hasta 8 fotos. Quita alguna y guarda de nuevo.")).toBeTruthy();
+    expect(screen.getByText("Un producto puede tener hasta 12 fotos. Quita alguna y guarda de nuevo.")).toBeTruthy();
     await act(async () => { jest.advanceTimersByTime(300); });
     expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(9);
     expect(screen.getByLabelText("Nombre *").props.value).toBe("Camisa nueva");
   });
 
-  test("a product created before the change shows its photo as 1 de 8 fotos and Principal", async () => {
+  test("a product created before the change shows its photo as 1 de 12 fotos and Principal", async () => {
     renderScreen();
-    expect(await screen.findByText("1 de 8 fotos")).toBeTruthy();
+    expect(await screen.findByText("1 de 12 fotos")).toBeTruthy();
     expect(screen.getByText("Principal")).toBeTruthy();
   });
 });

@@ -24,7 +24,7 @@ const reload: SaveProductDependencies["reload"] = async (id) => {
   if (!product.data) return ok(null);
   const categories = await readProductCategories(id);
   if (!categories.success) return categories;
-  return ok({ product: product.data, orderedVariantIds: new Set<VariantId>(), categories: categories.data, photos: [], valuePhotos: {} });
+  return ok({ product: product.data, orderedVariantIds: new Set<VariantId>(), categories: categories.data, photos: [] });
 };
 
 /** The edit wiring, exported so integration tests can replace single dependencies. The form's save joins the caller's transaction and opens none. */

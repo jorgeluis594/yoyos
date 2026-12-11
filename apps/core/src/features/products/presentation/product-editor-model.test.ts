@@ -53,7 +53,7 @@ test("a saved variant refused for orders blocks the value that was marked", () =
 
 test("a rejection on a product without options has no row to mark", () => {
   const draft = createDraft({ sku: null, salePrice: 10, purchasePrice: null, stock: 0, volumePrices: [] });
-  const saved: EditorDraft = { ...draft, saved: true, rows: [{ ref: "v", id: id(), combination: {}, sku: "A", salePrice: 10, purchasePrice: null, stock: 0, volumePrices: [], status: "active", hasOrders: false, marked: false, copiedFromInactive: false, original: null }] };
+  const saved: EditorDraft = { ...draft, saved: true, rows: [{ ref: "v", id: id(), combination: {}, sku: "A", salePrice: 10, purchasePrice: null, stock: 0, volumePrices: [], status: "active", hasOrders: false, marked: false, copiedFromInactive: false, photoId: null, original: null }] };
   const targets = feedbackTargets(saved, [{ scope: "variant", variantId: saved.rows[0].id as string, field: "sku", reason: "DUPLICATE_SKU", message: "SKU en uso por otra variante" }]);
   expect(targets.rows).toEqual({});
 });
@@ -94,11 +94,4 @@ test("the web card search behaves as before after moving its rules to shared", (
   expect(searchCategories("pol", [], [polos])).toEqual({ kind: "options", limit: false, options: [{ kind: "existing", id: "c1", name: "Polos" }, { kind: "create", name: "pol" }] });
   expect(categoriesToSend([{ id: "c1" }], [{ id: "c1", name: "Polos" }])).toBeUndefined();
   expect(categoriesChanged([], [{ id: null, name: "Nueva" }])).toBe(true);
-});
-
-test("a value photo issue is not a value message: the form places it on the option and the photo button", () => {
-  const draft = poloDraft();
-  const valueId = draft.options[0].values[0].id;
-  const targets = feedbackTargets(draft, [{ scope: "value", valueId, field: "photoIds", reason: "TOO_MANY_PHOTOS", message: "x", index: 0 }]);
-  expect(targets.values).toEqual({});
 });

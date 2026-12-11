@@ -30,7 +30,6 @@ const productId = id(900);
 jest.mock("expo-router", () => ({
   useRouter: () => ({ replace: mockReplace, push: (path: unknown) => { mockPush(path); mockOpen("push"); }, canGoBack: () => false, back: () => { mockBack(); mockOpen(null); } }),
   useNavigation: () => ({ dispatch: jest.fn() }),
-  useFocusEffect: () => {},
   useLocalSearchParams: () => ({ productId: "00000000-0000-4000-8000-000000000900" }),
 }));
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: jest.fn() }));
@@ -71,7 +70,7 @@ function Seed({ draft, children }: { draft: EditorDraft; children: ReactNode }) 
   useEffect(() => { editor.reset(draft, "PEN"); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return editor.draft ? <>{children}</> : null;
 }
-const renderVariants = (draft: EditorDraft) => render(<ProductEditorProvider><Seed draft={draft}><VariantsScreen /></Seed></ProductEditorProvider>);
+const renderVariants = (draft: EditorDraft) => render(<ProductEditorProvider upload={jest.fn() as never}><Seed draft={draft}><VariantsScreen /></Seed></ProductEditorProvider>);
 const checked = (name: string) => screen.getByRole("checkbox", { name: `Seleccionar ${name}` }).props.accessibilityState.checked;
 
 beforeEach(() => { jest.clearAllMocks(); mockOpen = () => {}; mockProductDirty = false; mockOnline = true; });
@@ -89,7 +88,7 @@ test("a rejected save marks rows and the product shows '2 con errores'", async (
   mockCreate.mockResolvedValue(err({ code: "VALIDATION_ERROR", message: "x", issues: [
     { scope: "newVariant", index: 0, field: "sku", reason: "DUPLICATE_SKU" }, { scope: "newVariant", index: 1, field: "sku", reason: "DUPLICATE_SKU" },
   ] }));
-  render(<ProductEditorProvider><SeededCreate draft={draft} /></ProductEditorProvider>);
+  render(<ProductEditorProvider upload={jest.fn() as never}><SeededCreate draft={draft} /></ProductEditorProvider>);
   fireEvent.changeText(await screen.findByLabelText("Nombre *"), "Polo básico");
   await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
   expect(await screen.findByText("No se guardó: revisa 2 variantes marcadas.")).toBeTruthy();
@@ -101,14 +100,14 @@ test("a rejected save marks rows and the product shows '2 con errores'", async (
 test("a successful save shows the returned detail without another request", async () => {
   const colorId = id(20);
   const detail = (variants: number) => ({
-    id: productId, name: "Camisa", currency: "PEN", photos: [], categories: [], structureVersion: variants, options: [{ id: colorId, name: "Color", values: Array.from({ length: variants }, (_, index) => ({ id: id(30 + index), name: `C${index}`, photos: [] })) }],
-    variants: Array.from({ length: variants }, (_, index) => ({ id: id(40 + index), qrCode: id(50 + index), combination: [{ optionId: colorId, valueId: id(30 + index) }], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false })),
+    id: productId, name: "Camisa", currency: "PEN", photos: [], categories: [], structureVersion: variants, options: [{ id: colorId, name: "Color", values: Array.from({ length: variants }, (_, index) => ({ id: id(30 + index), name: `C${index}` })) }],
+    variants: Array.from({ length: variants }, (_, index) => ({ id: id(40 + index), qrCode: id(50 + index), combination: [{ optionId: colorId, valueId: id(30 + index) }], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false, photoId: null })),
   });
   mockLoad.mockResolvedValue(ok(detail(2)));
   mockSave.mockResolvedValue(ok({ product: detail(3), catalogEmptied: false }));
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   try {
-    render(<ProductEditorProvider><ProductManagementScreen /></ProductEditorProvider>);
+    render(<ProductEditorProvider upload={jest.fn() as never}><ProductManagementScreen /></ProductEditorProvider>);
     fireEvent.changeText(await screen.findByLabelText("Nombre *"), "Camisa nueva");
     expect(screen.getByText("2 variantes")).toBeTruthy();
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
@@ -120,13 +119,13 @@ test("a successful save shows the returned detail without another request", asyn
   } finally { alert.mockRestore(); }
 });
 
-const savedProduct = (): EditorDraft => ({ ...polo(), saved: true, rows: polo().rows.map((row, index) => ({ ...row, id: id(100 + index), original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: row.stock, volumePrices: [] } })) });
+const savedProduct = (): EditorDraft => ({ ...polo(), saved: true, rows: polo().rows.map((row, index) => ({ ...row, id: id(100 + index), original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: row.stock, volumePrices: [], photoId: null } })) });
 
 /** The product core would answer for a saved draft, so the inline editor has what the product screen published. */
 function detailOf(draft: EditorDraft, patch: (index: number) => Record<string, unknown> = () => ({})) {
   return {
     id: productId, name: "Polo", currency: "PEN", photos: [], structureVersion: 1, hidden: false, categories: [],
-    options: draft.options.map((option) => ({ id: option.id, name: option.name, values: option.values.map((value) => ({ id: value.id, name: value.name, photos: [] })) })),
+    options: draft.options.map((option) => ({ id: option.id, name: option.name, values: option.values.map((value) => ({ id: value.id, name: value.name })) })),
     variants: draft.rows.map((row, index) => ({
       id: row.id, qrCode: id(500 + index), combination: draft.options.map((option) => ({ optionId: option.id, valueId: row.combination[option.id] })), sku: row.sku,
       salePrice: { amount: row.salePrice, currency: "PEN" }, purchasePrice: row.purchasePrice === null ? null : { amount: row.purchasePrice, currency: "PEN" },
@@ -140,7 +139,7 @@ function Publish({ product, children }: { product: unknown; children: ReactNode 
   return editor.detail ? <>{children}</> : null;
 }
 const renderSaved = (draft: EditorDraft = savedProduct(), product: unknown = detailOf(draft)) =>
-  render(<ProductEditorProvider><Seed draft={draft}><Publish product={product}><VariantsScreen /><Capture onEditor={(value) => { mockEditor = value; }} /></Publish></Seed></ProductEditorProvider>);
+  render(<ProductEditorProvider upload={jest.fn() as never}><Seed draft={draft}><Publish product={product}><VariantsScreen /><Capture onEditor={(value) => { mockEditor = value; }} /></Publish></Seed></ProductEditorProvider>);
 let mockEditor!: ReturnType<typeof useProductEditor>;
 const open = (name: string) => fireEvent.press(screen.getByRole("button", { name: `Editar ${name}` }));
 const answered = (draft: EditorDraft, index: number, patch: Record<string, unknown>) => ok(detailOf(draft, (position) => position === index ? patch : {}));
@@ -325,20 +324,6 @@ test("deleting without pending edits removes the row and pins Variante eliminada
   } finally { alert.mockRestore(); }
 });
 
-test("deleting the last variant of a value with photos says its photos go too", async () => {
-  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
-  try {
-    const colors = must(addOption(createDraft(base), { id: id(2), name: "Color", values: named(20, ["Negro", "Azul"]) }));
-    const draft = { ...colors, saved: true, rows: colors.rows.map((row, index) => ({ ...row, id: id(100 + index), stock: 0, original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: 0, volumePrices: [] } })) };
-    const product = detailOf(draft);
-    const withPhotos = { ...product, options: product.options.map((option) => ({ ...option, values: option.values.map((value) => ({ ...value, photos: value.name === "Azul" ? [{ id: id(900), url: "https://cdn.example/a.jpg" }] : [] })) })) };
-    renderSaved(draft, withPhotos as never);
-    open("Azul");
-    fireEvent.press(screen.getByRole("button", { name: "Eliminar variante" }));
-    expect(alert.mock.calls[0][1]).toContain("«Azul» se quitará de Color porque no le quedan variantes. También sus fotos.");
-  } finally { alert.mockRestore(); }
-});
-
 test("a Nueva row applies its values to the draft without sending", () => {
   renderVariants(polo());
   open("S / Negro");
@@ -415,7 +400,7 @@ test("only the expanded row renders an editor with 100 variants", () => {
   const draft: EditorDraft = { ...createDraft(base), saved: true,
     options: [{ id: colorId, name: "Color", saved: true, marked: false, valueForExistingVariants: null, values: Array.from({ length: 100 }, (_, index) => ({ id: id(1000 + index), name: `C${index}`, saved: true, marked: false })) }],
     rows: Array.from({ length: 100 }, (_, index) => ({ ref: id(2000 + index), id: id(2000 + index), combination: { [colorId]: id(1000 + index) }, sku: null, salePrice: 10, purchasePrice: null, volumePrices: [], stock: 1,
-      status: "active" as const, hasOrders: false, marked: false, copiedFromInactive: false, original: { sku: null, salePrice: 10, purchasePrice: null, stock: 1, volumePrices: [] } })) };
+      status: "active" as const, hasOrders: false, marked: false, copiedFromInactive: false, photoId: null, original: { sku: null, salePrice: 10, purchasePrice: null, stock: 1, volumePrices: [], photoId: null } })) };
   renderSaved(draft);
   open("C0");
   expect(screen.getAllByLabelText(/^Precio de venta/)).toHaveLength(1);
@@ -435,7 +420,7 @@ test("editing the price of the selected variants replaces it only on them", () =
 
 test("a stock edit with saved variants selected applies to all of them", () => {
   const draft = polo();
-  const saved: EditorDraft = { ...draft, saved: true, rows: draft.rows.map((row, index) => index < 4 ? { ...row, id: id(100 + index), original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: row.stock, volumePrices: [] } } : row) };
+  const saved: EditorDraft = { ...draft, saved: true, rows: draft.rows.map((row, index) => index < 4 ? { ...row, id: id(100 + index), original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: row.stock, volumePrices: [], photoId: null } } : row) };
   renderVariants(saved);
   fireEvent.press(screen.getByRole("button", { name: "Todas" }));
   fireEvent.press(screen.getByRole("button", { name: "Editar stock" }));
@@ -457,8 +442,8 @@ test("a row removed from a new product is marked with Deshacer and leaves the co
 
 test("a deactivated variant is shown as such and is never selected by a chip", () => {
   const product = { id: productId, name: "Polo", description: null, hidden: false, photos: [], currency: "PEN" as const, qrCode: id(1), createdAt: "", updatedAt: "", structureVersion: 1, categories: [],
-    options: [{ id: id(1), name: "Talla", values: named(10, ["S", "M"]).map((value) => ({ ...value, photos: [] })) }],
-    variants: named(10, ["S", "M"]).map((value, index) => ({ id: id(100 + index), combination: [{ optionId: id(1), valueId: value.id }], sku: null, salePrice: { amount: 10, currency: "PEN" as const }, purchasePrice: null, volumePrices: [], qrCode: id(200 + index), status: index === 1 ? "inactive" : "active", stock: 2, hasOrders: false })) };
+    options: [{ id: id(1), name: "Talla", values: named(10, ["S", "M"]) }],
+    variants: named(10, ["S", "M"]).map((value, index) => ({ id: id(100 + index), combination: [{ optionId: id(1), valueId: value.id }], sku: null, salePrice: { amount: 10, currency: "PEN" as const }, purchasePrice: null, volumePrices: [], qrCode: id(200 + index), status: index === 1 ? "inactive" : "active", stock: 2, hasOrders: false, photoId: null })) };
   renderVariants(draftFromProduct(product));
   expect(screen.getByText("2 de 100 variantes · 1 desactivada")).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "Todas" }));
@@ -473,11 +458,11 @@ function Capture({ onEditor }: { onEditor: (editor: ReturnType<typeof useProduct
 
 test("a bulk price edit on the variant of a product that had no options survives the save", async () => {
   const simple = { id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, categories: [], options: [],
-    variants: [{ id: id(40), qrCode: id(50), combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false }] };
+    variants: [{ id: id(40), qrCode: id(50), combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false, photoId: null }] };
   mockLoad.mockResolvedValue(ok(simple));
   mockSave.mockResolvedValue(ok({ product: simple, catalogEmptied: false }));
   let editor!: ReturnType<typeof useProductEditor>;
-  render(<ProductEditorProvider><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /></ProductEditorProvider>);
+  render(<ProductEditorProvider upload={jest.fn() as never}><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /></ProductEditorProvider>);
   await screen.findByLabelText("Nombre *");
   const withTalla = must(addOption(editor.draft!, { id: id(1), name: "Talla", values: named(10, ["S", "M"]), valueForExistingVariants: id(10) }));
   const edited = applyBulk(withTalla, [withTalla.rows[0].ref], { salePrice: 50 }).draft;
@@ -488,14 +473,14 @@ test("a bulk price edit on the variant of a product that had no options survives
 
 test("a save rejected because a marked value now has orders shows the reason on the value in Opciones", async () => {
   const colorId = id(20);
-  const saved = { id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, categories: [], options: [{ id: colorId, name: "Color", values: [{ id: id(30), name: "Negro", photos: [] }, { id: id(31), name: "Azul", photos: [] }] }],
-    variants: [30, 31].map((value, index) => ({ id: id(40 + index), qrCode: id(50 + index), combination: [{ optionId: colorId, valueId: id(value) }], salePrice: { amount: 20, currency: "PEN" }, stock: 0, status: "active", volumePrices: [], hasOrders: false })) };
+  const saved = { id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, categories: [], options: [{ id: colorId, name: "Color", values: [{ id: id(30), name: "Negro" }, { id: id(31), name: "Azul" }] }],
+    variants: [30, 31].map((value, index) => ({ id: id(40 + index), qrCode: id(50 + index), combination: [{ optionId: colorId, valueId: id(value) }], salePrice: { amount: 20, currency: "PEN" }, stock: 0, status: "active", volumePrices: [], hasOrders: false, photoId: null })) };
   mockLoad.mockResolvedValue(ok(saved));
   mockSave.mockResolvedValue(err({ code: "VALIDATION_ERROR", message: "x", issues: [{ scope: "variant", variantId: id(41), field: "id", reason: "VARIANT_HAS_ORDERS" }] }));
   let editor!: ReturnType<typeof useProductEditor>;
   let showOptions: (show: boolean) => void = () => {};
   function Gate() { const [show, setShow] = useState(false); useEffect(() => { showOptions = setShow; }, []); return show ? <OptionsScreen /> : null; }
-  render(<ProductEditorProvider><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /><Gate /></ProductEditorProvider>);
+  render(<ProductEditorProvider upload={jest.fn() as never}><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /><Gate /></ProductEditorProvider>);
   await screen.findByLabelText("Nombre *");
   const marked = removeValue(editor.draft!, id(31));
   if (!marked.success) throw new Error("mark");
@@ -512,11 +497,11 @@ test("a save rejected because a marked value now has orders shows the reason on 
 
 test("a cleared base price does not block saving once the product has options", async () => {
   const simple = { id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, categories: [], options: [],
-    variants: [{ id: id(40), qrCode: id(50), combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false }] };
+    variants: [{ id: id(40), qrCode: id(50), combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false, photoId: null }] };
   mockLoad.mockResolvedValue(ok(simple));
   mockSave.mockResolvedValue(ok({ product: simple, catalogEmptied: false }));
   let editor!: ReturnType<typeof useProductEditor>;
-  render(<ProductEditorProvider><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /></ProductEditorProvider>);
+  render(<ProductEditorProvider upload={jest.fn() as never}><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /></ProductEditorProvider>);
   fireEvent.changeText(await screen.findByLabelText(/Precio de venta/), "");
   act(() => editor.setDraft(must(addOption(editor.draft!, { id: id(1), name: "Talla", values: named(10, ["S", "M"]), valueForExistingVariants: id(10) }))));
   await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
@@ -527,7 +512,7 @@ const typePrice = (value: string) => fireEvent.changeText(screen.getByLabelText(
 
 test("Desactivar variante is not styled as the destructive Eliminar variante", () => {
   const full = savedProduct();
-  const empty: EditorDraft = { ...full, rows: full.rows.map((row) => ({ ...row, stock: 0, original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: 0, volumePrices: [] } })) };
+  const empty: EditorDraft = { ...full, rows: full.rows.map((row) => ({ ...row, stock: 0, original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: 0, volumePrices: [], photoId: null } })) };
   renderSaved(empty);
   open("S / Negro");
   expect(screen.getByRole("button", { name: "Eliminar variante" })).toHaveStyle({ backgroundColor: Colors.light.destructive });
@@ -738,15 +723,15 @@ test("a «Nueva» row's link turns into «revisa 1 tramo» when Aplicar refuses 
 /** A saved product with two colors; «Negro» has a tier at S/ 8.00 from 10 units. */
 const withTier = () => {
   const colorId = id(20);
-  return { id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, hidden: false, categories: [], options: [{ id: colorId, name: "Color", values: [{ id: id(30), name: "Negro", photos: [] }, { id: id(31), name: "Azul", photos: [] }] }],
+  return { id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, hidden: false, categories: [], options: [{ id: colorId, name: "Color", values: [{ id: id(30), name: "Negro" }, { id: id(31), name: "Azul" }] }],
     variants: [30, 31].map((value, index) => ({ id: id(40 + index), qrCode: id(50 + index), combination: [{ optionId: colorId, valueId: id(value) }], salePrice: { amount: 20, currency: "PEN" }, stock: 3, status: "active",
-      volumePrices: index === 0 ? [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }] : [], hasOrders: false })) };
+      volumePrices: index === 0 ? [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }] : [], hasOrders: false, photoId: null })) };
 };
 
 async function bulkPriceBelowTier() {
   mockLoad.mockResolvedValue(ok(withTier()));
   let editor!: ReturnType<typeof useProductEditor>;
-  render(<ProductEditorProvider><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /><VariantsScreen /></ProductEditorProvider>);
+  render(<ProductEditorProvider upload={jest.fn() as never}><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /><VariantsScreen /></ProductEditorProvider>);
   await screen.findByLabelText("Nombre *");
   act(() => editor.setDraft(applyBulk(editor.draft!, editor.draft!.rows.map((row) => row.ref), { salePrice: 7 }).draft));
 }
@@ -783,7 +768,7 @@ test("core's SALE_PRICE_NOT_ABOVE_VOLUME_PRICE marks the same row", async () => 
   mockLoad.mockResolvedValue(ok(withTier()));
   mockSave.mockResolvedValue(err({ code: "VALIDATION_ERROR", message: "x", issues: [{ scope: "variant", variantId: id(40), field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minQuantity: 10, minimum: 8 }] }));
   let editor!: ReturnType<typeof useProductEditor>;
-  render(<ProductEditorProvider><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /><VariantsScreen /></ProductEditorProvider>);
+  render(<ProductEditorProvider upload={jest.fn() as never}><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /><VariantsScreen /></ProductEditorProvider>);
   await screen.findByLabelText("Nombre *");
   act(() => editor.setDraft(setRow(editor.draft!, editor.draft!.rows[1].ref, { stock: 4 })));
   await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
@@ -796,7 +781,7 @@ test("an unscoped zod issue on a tier of a product with options shows the form m
   mockLoad.mockResolvedValue(ok(withTier()));
   mockSave.mockResolvedValue(err({ code: "INVALID_INPUT", message: "x", issues: [{ field: "variants.0.volumePrices.0.unitPrice", reason: "INVALID_TYPE" }] }));
   let editor!: ReturnType<typeof useProductEditor>;
-  render(<ProductEditorProvider><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /></ProductEditorProvider>);
+  render(<ProductEditorProvider upload={jest.fn() as never}><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /></ProductEditorProvider>);
   await screen.findByLabelText("Nombre *");
   act(() => editor.setDraft(setRow(editor.draft!, editor.draft!.rows[1].ref, { stock: 4 })));
   await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
@@ -808,7 +793,7 @@ test("the list scrolls to the first mark but not when a mark is removed", async 
   try {
     mockLoad.mockResolvedValue(ok({ ...withTier(), variants: withTier().variants.map((variant) => ({ ...variant, volumePrices: [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }] })) }));
     let editor!: ReturnType<typeof useProductEditor>;
-    render(<ProductEditorProvider><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /><VariantsScreen /></ProductEditorProvider>);
+    render(<ProductEditorProvider upload={jest.fn() as never}><ProductManagementScreen /><Capture onEditor={(value) => { editor = value; }} /><VariantsScreen /></ProductEditorProvider>);
     await screen.findByLabelText("Nombre *");
     act(() => editor.setDraft(applyBulk(editor.draft!, editor.draft!.rows.map((row) => row.ref), { salePrice: 7 }).draft));
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));

@@ -40,7 +40,7 @@ async function mount(path: string, routes: Parameters<typeof createRoutesStub>[0
 }
 const shows = (text: string) => vi.waitFor(() => expect(container.textContent).toContain(text));
 
-const product = { id: "p1", name: "Polo básico", description: null, photoUrls: [], valuePhotos: [], price: { kind: "single", amount: pen(45) }, soldOut: false, attributes: [], categories: [],
+const product = { id: "p1", name: "Polo básico", description: null, photoUrls: [], price: { kind: "single", amount: pen(45) }, soldOut: false, attributes: [], categories: [],
   variants: [{ id: "v1", attributes: {}, price: pen(45), maxQuantity: 3 }] };
 
 test("the catalog route renders the home layout the registry returns for the store theme, with the standard home data", async () => {

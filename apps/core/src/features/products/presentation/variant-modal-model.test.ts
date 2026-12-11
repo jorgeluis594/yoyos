@@ -8,11 +8,11 @@ const [talla, s, xl] = [1, 2, 3].map(id);
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const variant = (n: number, value: string, stock: number) => ({
   id: id(20 + n), combination: [{ optionId: talla, valueId: value }], sku: null, salePrice: money(10), purchasePrice: null, volumePrices: [],
-  qrCode: id(40 + n), status: "active" as const, stock, hasOrders: false,
+  qrCode: id(40 + n), status: "active" as const, stock, hasOrders: false, photoId: null,
 });
 const product: ProductDetailResponse["product"] = {
   id: id(50), name: "Polo", description: null, hidden: false, photos: [], currency: "PEN", qrCode: id(51), createdAt: "2026-10-26T00:00:00.000Z", updatedAt: "2026-10-26T00:00:00.000Z", structureVersion: 1, categories: [],
-  options: [{ id: talla, name: "Talla", values: [{ id: s, name: "S", photos: [] }, { id: xl, name: "XL", photos: [] }] }],
+  options: [{ id: talla, name: "Talla", values: [{ id: s, name: "S" }, { id: xl, name: "XL" }] }],
   variants: [variant(1, s, 5), variant(2, xl, 7)],
 };
 const answered = (price: number): ProductDetailResponse["product"] => ({ ...product, variants: [{ ...product.variants[0], salePrice: money(price) }, product.variants[1]] });

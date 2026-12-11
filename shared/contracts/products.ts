@@ -7,20 +7,14 @@ const uuidSchema = z.uuid();
 const moneySchema = z.object({ amount: z.number(), currency: z.enum(currencies) }).readonly();
 
 export const productOptionLimits = { options: 3, valuesPerOption: 30, variants: 100, nameLength: 30 } as const;
-export const productPhotoLimits = { maxPhotos: 8 } as const;
+export const productPhotoLimits = { maxPhotos: 12 } as const;
 export const normalizeOptionText = (value: string) => value.trim().toLowerCase();
 
 // Requests are strict: an unknown field is a client bug.
-const optionValueRequestSchema = z.strictObject({
-  id: uuidSchema,
-  name: z.string(),
-  // Omitted = untouched (saved value) or none (new value); present = the whole ordered list. Limit and repeats are checked by core.
-  photoIds: z.array(uuidSchema).optional(),
-});
 const optionRequestSchema = z.strictObject({
   id: uuidSchema,
   name: z.string(),
-  values: z.array(optionValueRequestSchema),
+  values: z.array(z.strictObject({ id: uuidSchema, name: z.string() })),
   valueForExistingVariants: uuidSchema.optional(),
 });
 // Core checks every rule of the tiers (shared/volume-prices.ts) and answers typed issues with the tier index.
@@ -34,6 +28,8 @@ const newVariantSchema = z.strictObject({
   purchasePrice: z.number().nullable(),
   initialStock: z.number(),
   volumePrices: volumePricesRequestSchema,
+  // One of the request's (create) or the product's final (save) photos; core checks it. Omitted = none.
+  photoId: uuidSchema.optional(),
 });
 
 // Both apps send it. Omitted on create = none; omitted on save = untouched; present = the whole ordered list.
@@ -73,7 +69,9 @@ export const saveProductRequestSchema = z.strictObject({
   categories: categoriesRequestSchema,
   options: z.array(optionRequestSchema),
   // `stock` only when the seller changed it: it replaces the count, so an omitted one never overwrites a sale made meanwhile.
-  variants: z.array(z.strictObject({ id: uuidSchema, sku: z.string().nullable(), salePrice: z.number(), purchasePrice: z.number().nullable(), stock: z.number().optional(), volumePrices: volumePricesRequestSchema })),
+  variants: z.array(z.strictObject({ id: uuidSchema, sku: z.string().nullable(), salePrice: z.number(), purchasePrice: z.number().nullable(), stock: z.number().optional(), volumePrices: volumePricesRequestSchema,
+    // Omitted = untouched; null = none; an id = one of the product's photos after the save (core checks it).
+    photoId: uuidSchema.nullable().optional() })),
   newVariants: z.array(newVariantSchema),
   deletedVariantIds: z.array(uuidSchema),
 }).readonly();
@@ -117,8 +115,7 @@ export const productListResponseSchema = z.object({
 });
 
 // Responses are tolerant: their own non-strict objects, so a later optional field does not break a shipped build.
-// `photos` are the value's own ordered photos, none repeated across the product (checked by `checkProductDetail`).
-const optionValueResponseSchema = z.object({ id: uuidSchema, name: z.string(), photos: z.array(productImageSchema).max(productPhotoLimits.maxPhotos) });
+const optionValueResponseSchema = z.object({ id: uuidSchema, name: z.string() });
 const optionResponseSchema = z.object({ id: uuidSchema, name: z.string(), values: z.array(optionValueResponseSchema) });
 const variantResponseSchema = z.object({
   id: uuidSchema,
@@ -133,6 +130,8 @@ const variantResponseSchema = z.object({
   status: z.string(),
   stock: z.number().int().nonnegative(),
   hasOrders: z.boolean(),
+  // One of `product.photos`, or none.
+  photoId: uuidSchema.nullable(),
 });
 
 const productDetailBaseSchema = z.object({
@@ -171,16 +170,15 @@ function checkProductDetail(response: z.infer<typeof productDetailBaseSchema>, c
       if (valueIds.has(value.id)) context.addIssue({ code: "custom", path: ["product", "options", optionIndex, "values", valueIndex, "id"], message: "Value must be unique" });
       valueIds.add(value.id);
       valueOwner.set(value.id, option.id);
-      value.photos.forEach((photo, photoIndex) => {
-        if (photoIds.has(photo.id)) context.addIssue({ code: "custom", path: ["product", "options", optionIndex, "values", valueIndex, "photos", photoIndex, "id"], message: "Photo must be unique" });
-        photoIds.add(photo.id);
-      });
     });
   });
   product.variants.forEach((variant, index) => {
     const path = ["product", "variants", index];
     if (variant.salePrice.currency !== product.currency || variant.purchasePrice !== null && variant.purchasePrice.currency !== product.currency) {
       context.addIssue({ code: "custom", path, message: "Variant currency must match product currency" });
+    }
+    if (variant.photoId !== null && !product.photos.some((photo) => photo.id === variant.photoId)) {
+      context.addIssue({ code: "custom", path: [...path, "photoId"], message: "Variant photo must be a product photo" });
     }
     const tiers = variant.volumePrices;
     tiers.forEach((tier, tierIndex) => {

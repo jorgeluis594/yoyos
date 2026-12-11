@@ -1,7 +1,7 @@
 import { transactionFailureStage } from "@core/src/shared/infrastructure/persistence-error";
 import { isDuplicateCombination, isDuplicateOptionId, isDuplicateProductId, isDuplicateSku, isForeignKeyOfOrders } from "@core/src/features/products/infrastructure/prisma-errors";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { Prisma, type Product as DbProduct, type ProductVariant as DbVariant, type ProductStock as DbStock, type ProductOption as DbOption, type ProductOptionValue as DbValue, type ProductVariantOptionValue as DbLink, type ProductVariantVolumePrice as DbTier } from "@prisma/client";
+import { Prisma, type Product as DbProduct, type ProductVariant as DbVariant, type ProductStock as DbStock, type ProductPhoto as DbPhoto, type ProductOption as DbOption, type ProductOptionValue as DbValue, type ProductVariantOptionValue as DbLink, type ProductVariantVolumePrice as DbTier } from "@prisma/client";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
@@ -16,10 +16,8 @@ import type { SaveProductError } from "@core/src/features/products/application/s
 import type { Criteria, ProductReadError, ProductRepository } from "@core/src/features/products/application/repository";
 import { parseProductPhotos } from "@core/src/features/products/domain/photos";
 import type { ImageId, OptionId, OptionText, OptionValueId, Product, ProductId, ProductOption, ProductOptionValue, ProductVariant, VariantId } from "@core/src/features/products/domain/product";
-import type { PhotoSourceRow } from "@core/src/features/products/infrastructure/photo-sources";
+import { readPhotoSources, type PhotoSourceRow } from "@core/src/features/products/infrastructure/photo-sources";
 import { combinationKey, sortVariants, type ProductStructureChange } from "@core/src/features/products/domain/product-structure";
-
-type ImageRow = z.infer<typeof storedImage>;
 
 type Rows = Readonly<{
   products: DbProduct[];
@@ -27,8 +25,7 @@ type Rows = Readonly<{
   links: DbLink[];
   options: DbOption[];
   values: DbValue[];
-  /** Raw rows of the general and value photos; `mapProducts` parses them. */
-  images: unknown[];
+  photos: readonly Pick<DbPhoto, "productId" | "imageId" | "position">[];
   tiers: DbTier[];
 }>;
 
@@ -42,11 +39,6 @@ const optionName = z.string().min(1).max(30);
 const storedStatus = z.enum(["active", "inactive"]);
 const storedOption = z.strictObject({ id: z.string(), name: optionName, position: z.number().int().nonnegative() });
 const storedValue = z.strictObject({ id: z.string(), optionId: z.string(), name: optionName, position: z.number().int().nonnegative() });
-const storedImage = z.discriminatedUnion("source", [
-  z.object({ source: z.literal(0), productId: z.uuid(), valueId: z.null(), imageId: z.uuid(), position: z.number().int().nonnegative() }),
-  z.object({ source: z.literal(1), productId: z.uuid(), valueId: z.uuid(), imageId: z.uuid(), position: z.number().int().nonnegative() }),
-]);
-const sourcedPhoto = z.object({ productId: z.uuid(), imageId: z.uuid(), position: z.number().int().nonnegative(), storageKey: z.string().min(1), sourceUrl: z.string().nullable() });
 const storedLink = z.strictObject({ variantId: z.string(), optionId: z.string(), valueId: z.string() });
 
 /** One batched query per table, whatever the number of products and variants; call it inside one read snapshot. */
@@ -56,27 +48,19 @@ async function loadRows(ids: readonly string[], withSources = false): Promise<Ro
   const links = variants.length ? await prisma.productVariantOptionValue.findMany({ where: { variantId: { in: variants.map((variant) => variant.id) } } }) : [];
   const options = await prisma.productOption.findMany({ where: { productId: { in: [...ids] } }, orderBy: { position: "asc" } });
   const values = options.length ? await prisma.productOptionValue.findMany({ where: { optionId: { in: options.map((option) => option.id) } }, orderBy: { position: "asc" } }) : [];
-  // The general and the value photos come in one statement, so reading the aggregate keeps its statement count.
-  // Only the assistant snapshot also reads the storage key and source link of the general photos (same statement, one more join); the form, the catalog and POS never do.
-  const images = withSources
-    ? await prisma.$queryRaw<unknown[]>(Prisma.sql`
-      SELECT 0 AS source, p."productId", NULL::uuid AS "valueId", p."imageId", p.position, i."storageKey", i."sourceUrl"
-        FROM "ProductPhoto" p JOIN "Image" i ON i."companyId" = p."companyId" AND i."id" = p."imageId"
-        WHERE p."companyId" = ${getCompanyId()}::uuid AND p."productId" = ANY(${[...ids]}::uuid[])
-      UNION ALL SELECT 1, "productId", "valueId", "imageId", position, NULL, NULL FROM "ProductOptionValuePhoto" WHERE "productId" = ANY(${[...ids]}::uuid[])
-      ORDER BY position`)
-    : await prisma.$queryRaw<unknown[]>(Prisma.sql`
-      SELECT 0 AS source, "productId", NULL::uuid AS "valueId", "imageId", position FROM "ProductPhoto" WHERE "productId" = ANY(${[...ids]}::uuid[])
-      UNION ALL SELECT 1, "productId", "valueId", "imageId", position FROM "ProductOptionValuePhoto" WHERE "productId" = ANY(${[...ids]}::uuid[])
-      ORDER BY position`);
+  // Only the assistant snapshot reads the photos with their storage key and source link (one raw statement instead of the Prisma one); the form, the catalog and POS never do.
   let sources: readonly PhotoSourceRow[] = [];
+  let photos: Rows["photos"];
   if (withSources) {
-    const parsed = z.array(sourcedPhoto).safeParse(images.filter((row) => (row as { source?: unknown }).source === 0));
-    if (!parsed.success) throw new InvalidPhotoSourcesError("Invalid stored product photo");
-    sources = parsed.data;
+    const read = await readPhotoSources(ids);
+    if (!read.success) throw new InvalidPhotoSourcesError(read.error.message);
+    sources = read.data;
+    photos = sources;
+  } else {
+    photos = await prisma.productPhoto.findMany({ where: { productId: { in: [...ids] } }, orderBy: { position: "asc" } });
   }
   const tiers = await prisma.productVariantVolumePrice.findMany({ where: { productId: { in: [...ids] } }, orderBy: { minQuantity: "asc" } });
-  return { products, variants, links, options, values, images, tiers, sources };
+  return { products, variants, links, options, values, photos, tiers, sources };
 }
 
 function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
@@ -90,21 +74,12 @@ function mapProducts(rows: Rows): Product[] {
   const optionsOf = groupBy(rows.options, (option) => option.productId);
   const valuesOf = groupBy(rows.values, (value) => value.optionId);
   const linksOf = groupBy(rows.links, (link) => link.variantId);
-  const images = rows.images.map((row) => {
-    const parsed = storedImage.safeParse(row);
-    if (!parsed.success) {
-      const raw = row as { source?: unknown; productId?: unknown } | null;
-      throw new InvalidStoredProductError(typeof raw?.productId === "string" ? raw.productId : "", raw?.source === 1 ? "valuePhotos" : "photos", "image_row");
-    }
-    return parsed.data;
-  });
-  const photosOf = groupBy(images.filter((row) => row.source === 0), (photo) => photo.productId);
-  const valuePhotosOf = groupBy(images.filter((row) => row.source === 1), (photo) => photo.valueId as string);
+  const photosOf = groupBy(rows.photos, (photo) => photo.productId);
   const tiersOf = groupBy(rows.tiers, (tier) => tier.variantId);
-  return rows.products.map((row) => mapProduct(row, variantsOf.get(row.id) ?? [], optionsOf.get(row.id) ?? [], valuesOf, linksOf, photosOf.get(row.id) ?? [], tiersOf, valuePhotosOf));
+  return rows.products.map((row) => mapProduct(row, variantsOf.get(row.id) ?? [], optionsOf.get(row.id) ?? [], valuesOf, linksOf, photosOf.get(row.id) ?? [], tiersOf));
 }
 
-function mapProduct(row: DbProduct, variantRows: (DbVariant & { stock: DbStock | null })[], optionRows: DbOption[], valuesOf: Map<string, DbValue[]>, linksOf: Map<string, DbLink[]>, photoRows: ImageRow[], tiersOf: Map<string, DbTier[]>, valuePhotosOf: Map<string, ImageRow[]>): Product {
+function mapProduct(row: DbProduct, variantRows: (DbVariant & { stock: DbStock | null })[], optionRows: DbOption[], valuesOf: Map<string, DbValue[]>, linksOf: Map<string, DbLink[]>, photoRows: Rows["photos"], tiersOf: Map<string, DbTier[]>): Product {
   const invalid = (stage: string, reason: string) => new InvalidStoredProductError(row.id, stage, reason);
   if (!isCurrency(row.currency)) throw invalid("product", "currency");
   const currency = row.currency;
@@ -113,10 +88,7 @@ function mapProduct(row: DbProduct, variantRows: (DbVariant & { stock: DbStock |
     if (!storedOption.safeParse({ id: option.id, name: option.name, position: option.position }).success) throw invalid("options", "option");
     const values = (valuesOf.get(option.id) ?? []).map((value): ProductOptionValue => {
       if (!storedValue.safeParse({ id: value.id, optionId: value.optionId, name: value.name, position: value.position }).success) throw invalid("options", "value");
-      const valuePhotoRows = valuePhotosOf.get(value.id) ?? [];
-      const valuePhotos = parseProductPhotos(valuePhotoRows.map((photo) => photo.imageId as ImageId));
-      if (!valuePhotos.success || valuePhotoRows.some((photo, position) => photo.position !== position)) throw invalid("valuePhotos", "photo_list");
-      return { id: value.id as OptionValueId, name: value.name as OptionText, photoIds: valuePhotos.data };
+      return { id: value.id as OptionValueId, name: value.name as OptionText };
     });
     if (!values.length) throw invalid("options", "option_without_values");
     return { id: option.id as OptionId, name: option.name as OptionText, values: values as unknown as ProductOption["values"] };
@@ -145,13 +117,15 @@ function mapProduct(row: DbProduct, variantRows: (DbVariant & { stock: DbStock |
       ...(variant.sku === null ? {} : { sku: variant.sku }),
       salePrice: { amount: variant.salePrice.toNumber(), currency },
       ...(variant.purchasePrice === null ? {} : { purchasePrice: { amount: variant.purchasePrice.toNumber(), currency } }),
-      qrCode: variant.qrCode, status: status.data,
+      photoId: variant.photoId as ImageId | null, qrCode: variant.qrCode, status: status.data,
       stock: { variantId: variant.stock.variantId as VariantId, quantity: Number(variant.stock.quantity) },
     };
   });
   if (!options.length && (variants.length !== 1 || variants[0].status !== "active")) throw invalid("product", "product_without_options");
   const photos = parseProductPhotos(photoRows.map((photo) => photo.imageId as ImageId));
   if (!photos.success || photoRows.some((photo, position) => photo.position !== position)) throw invalid("photos", "photo_list");
+  // The writers keep the choice inside the product's photos under the product lock, so a stray value is a bug that must surface.
+  if (variants.some((variant) => variant.photoId !== null && !photos.data.includes(variant.photoId))) throw invalid("variantPhoto", "not_a_product_photo");
   const product: Product = {
     id: row.id as ProductId, name: row.name,
     ...(row.description === null ? {} : { description: row.description }),
@@ -191,7 +165,7 @@ export type PhotoSources = ReadonlyMap<ImageId, Readonly<{ storageKey: string; s
 
 /**
  * The aggregate read of an assistant call, inside its snapshot: a timeout is rethrown for the snapshot to report, and no image is signed.
- * Its photo statement joins the image, so the photos come with their storage key and source link and the statement count does not grow.
+ * Its photo statement is `readPhotoSources`, so the photos come with their storage key and source link and the statement count does not grow.
  */
 export async function readProductInSnapshot(id: ProductId): Promise<Result<Readonly<{ product: Product; photoSources: PhotoSources }> | null, ProductReadError>> {
   const read = await readProductRows([id], true, true);
@@ -222,12 +196,10 @@ export async function insertProduct(product: Product): Promise<Result<ProductId,
         id: value.id, optionId: option.id, productId: product.id, name: value.name, position }))) });
     }
     if (product.photoIds.length) await prisma.productPhoto.createMany({ data: product.photoIds.map((imageId, position) => ({ productId: product.id, imageId, position })) });
-    const valuePhotos = product.options.flatMap((option) => option.values.flatMap((value) => value.photoIds.map((imageId, position) => ({ productId: product.id, optionId: option.id, valueId: value.id, imageId, position }))));
-    if (valuePhotos.length) await prisma.productOptionValuePhoto.createMany({ data: valuePhotos });
     await prisma.productVariant.createMany({ data: product.variants.map((variant) => ({
       id: variant.id, productId: variant.productId, combinationKey: combinationKey(variant.combination), sku: variant.sku,
       salePrice: decimal(variant.salePrice.amount), purchasePrice: variant.purchasePrice === undefined ? null : decimal(variant.purchasePrice.amount),
-      qrCode: variant.qrCode, status: variant.status })) });
+      photoId: variant.photoId, qrCode: variant.qrCode, status: variant.status })) });
     await prisma.productStock.createMany({ data: product.variants.map((variant) => ({ variantId: variant.stock.variantId, quantity: BigInt(variant.stock.quantity) })) });
     const tiers = product.variants.flatMap((variant) => variant.volumePrices.map((tier) => ({ productId: product.id, variantId: variant.id, minQuantity: tier.minQuantity, unitPrice: decimal(tier.unitPrice.amount) })));
     if (tiers.length) await prisma.productVariantVolumePrice.createMany({ data: tiers });
@@ -359,36 +331,28 @@ export async function applyStructureChange(change: ProductStructureChange): Prom
     // Clearing the changed SKUs first lets two variants swap them: the SKU index is not deferrable.
     const skuChanges = change.variantFieldChanges.filter((item) => item.sku !== undefined);
     if (skuChanges.length) await prisma.$executeRaw(Prisma.sql`UPDATE "ProductVariant" SET sku = NULL WHERE "companyId" = ${companyId}::uuid AND id IN (${uuidList(skuChanges.map((item) => item.id))})`);
-    const fieldChanges = change.variantFieldChanges.filter((item) => item.sku !== undefined || item.salePrice !== undefined || item.purchasePrice !== undefined);
+    const fieldChanges = change.variantFieldChanges.filter((item) => item.sku !== undefined || item.salePrice !== undefined || item.purchasePrice !== undefined || item.photoId !== undefined);
     if (fieldChanges.length) await prisma.$executeRaw(Prisma.sql`UPDATE "ProductVariant" p SET
         sku = CASE WHEN v.set_sku THEN v.sku ELSE p.sku END,
         "salePrice" = CASE WHEN v.set_sale THEN v."salePrice" ELSE p."salePrice" END,
-        "purchasePrice" = CASE WHEN v.set_purchase THEN v."purchasePrice" ELSE p."purchasePrice" END
+        "purchasePrice" = CASE WHEN v.set_purchase THEN v."purchasePrice" ELSE p."purchasePrice" END,
+        "photoId" = CASE WHEN v.set_photo THEN v."photoId" ELSE p."photoId" END
       FROM (VALUES ${rowsOf(fieldChanges.map((item) => Prisma.sql`${item.id}::uuid, ${item.sku !== undefined}::boolean, ${item.sku ?? null}::text,
         ${item.salePrice !== undefined}::boolean, ${item.salePrice === undefined ? null : decimal(item.salePrice)}::numeric,
-        ${item.purchasePrice !== undefined}::boolean, ${item.purchasePrice === undefined || item.purchasePrice === null ? null : decimal(item.purchasePrice)}::numeric`))})
-        AS v(id, set_sku, sku, set_sale, "salePrice", set_purchase, "purchasePrice")
+        ${item.purchasePrice !== undefined}::boolean, ${item.purchasePrice === undefined || item.purchasePrice === null ? null : decimal(item.purchasePrice)}::numeric,
+        ${item.photoId !== undefined}::boolean, ${item.photoId ?? null}::uuid`))})
+        AS v(id, set_sku, sku, set_sale, "salePrice", set_purchase, "purchasePrice", set_photo, "photoId")
       WHERE p.id = v.id AND p."companyId" = ${companyId}::uuid`);
     if (change.insertVariants.length) {
       await prisma.productVariant.createMany({ data: change.insertVariants.map((variant) => ({
         id: variant.id, productId, combinationKey: variant.combinationKey, sku: variant.sku, salePrice: decimal(variant.salePrice),
-        purchasePrice: variant.purchasePrice === undefined ? null : decimal(variant.purchasePrice), qrCode: variant.qrCode, status: "active" })) });
+        purchasePrice: variant.purchasePrice === undefined ? null : decimal(variant.purchasePrice), photoId: variant.photoId, qrCode: variant.qrCode, status: "active" })) });
       await prisma.productStock.createMany({ data: change.insertVariants.map((variant) => ({ variantId: variant.id, quantity: BigInt(variant.initialStock) })) });
       const links = change.insertVariants.flatMap((variant) => Object.entries(variant.combination).map(([optionId, valueId]) => ({ productId, variantId: variant.id, optionId, valueId })));
       if (links.length) await prisma.productVariantOptionValue.createMany({ data: links });
     }
     // One statement for the tiers of every touched variant; the variant rows it references exist by now, and deleted variants lost theirs by cascade.
     await replaceVolumePrices(productId, change.volumePrices.replace);
-    // Two statements whatever the number of values or photos, after the values they belong to exist and the deleted ones took theirs by cascade; positions are contiguous by construction.
-    if (change.valuePhotos.size) {
-      const rows = [...change.valuePhotos].flatMap(([valueId, list]) => list.map((imageId, position) => ({ valueId, imageId, position })));
-      await prisma.$executeRaw(Prisma.sql`DELETE FROM "ProductOptionValuePhoto" WHERE "companyId" = ${companyId}::uuid AND "productId" = ${productId}::uuid AND "valueId" = ANY(${[...change.valuePhotos.keys()]}::uuid[])`);
-      // The join reads each value's option and keeps a photo from being tied to a value of another product.
-      if (rows.length) await prisma.$executeRaw(Prisma.sql`INSERT INTO "ProductOptionValuePhoto" ("companyId", "productId", "optionId", "valueId", "imageId", "position")
-        SELECT ${companyId}::uuid, v."productId", v."optionId", v.id, t."imageId", t.position
-        FROM unnest(${rows.map((row) => row.valueId)}::uuid[], ${rows.map((row) => row.imageId)}::uuid[], ${rows.map((row) => row.position)}::int[]) AS t("valueId", "imageId", position)
-        JOIN "ProductOptionValue" v ON v."companyId" = ${companyId}::uuid AND v."productId" = ${productId}::uuid AND v.id = t."valueId"`);
-    }
     // Two statements whatever the number of photos; positions are contiguous by construction. Call it under the product row lock.
     if (change.photos) {
       await prisma.$executeRaw(Prisma.sql`DELETE FROM "ProductPhoto" WHERE "companyId" = ${companyId}::uuid AND "productId" = ${productId}::uuid`);

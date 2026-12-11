@@ -35,12 +35,12 @@ test("creating with options sends them in order with one variant per live combin
 
 const saved: Product = {
   id: productId, name: "Camisa", currency: "PEN", structureVersion: 7, hidden: false, categories: [], photos: [{ id: id(77) as never, url: "https://cdn.example/a.jpg" }], options: [],
-  variants: [{ id: id(100) as never, qrCode: id(200) as never, combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false }],
+  variants: [{ id: id(100) as never, qrCode: id(200) as never, combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false, photoId: null }],
 };
 
 test("saving without touching photos omits photoIds", async () => {
   const request = jest.fn().mockResolvedValue(ok({ catalogEmptied: false, product: { ...saved, description: null, hidden: false, photos: [{ id: id(77), url: "https://cdn.example/a.jpg" }], qrCode: id(300), categories: [], createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
-    variants: [{ id: id(100), combination: [], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: id(200), status: "active", stock: 1, hasOrders: false }] },
+    variants: [{ id: id(100), combination: [], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: id(200), status: "active", stock: 1, hasOrders: false, photoId: null }] },
   }));
   const operations = createProductOperations(createProductApi(request, () => 0));
   const result = await operations.saveProduct({ current: saved, name: "Camisa nueva", description: null, photos: { kind: "untouched" }, hidden: false, draft: editorDraftOf(saved), categories: [] });
@@ -59,7 +59,7 @@ test("the editor draft of a saved product starts without changes", () => {
 });
 
 const detailOf = (hidden: boolean, catalogEmptied: boolean) => ok({ catalogEmptied, product: { ...saved, description: null, hidden, photos: [], qrCode: id(300), categories: [], createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
-  variants: [{ id: id(100), combination: [], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: id(200), status: "active", stock: 1, hasOrders: false }] } });
+  variants: [{ id: id(100), combination: [], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: id(200), status: "active", stock: 1, hasOrders: false, photoId: null }] } });
 
 test("saving a switch turned on sends hidden and omits it once toggled back", async () => {
   const request = jest.fn().mockResolvedValue(detailOf(true, true));
@@ -118,25 +118,4 @@ test("save sends the whole list when a chip was removed or a name added", async 
   expect(JSON.parse(request.mock.calls[1][1].body).categories).toEqual([{ id: id(50) }, { id: id(51) }, { name: "polos" }]);
   await operations.saveProduct({ ...saveCommand, current: stored, categories: [] });
   expect(JSON.parse(request.mock.calls[2][1].body).categories).toEqual([]);
-});
-
-test("saving sends photoIds only for the values whose list changed", async () => {
-  const request = jest.fn().mockResolvedValue(ok({}));
-  const operations = createProductOperations(createProductApi(request, () => 0));
-  const withColors: Product = { ...saved, options: [{ id: id(1) as never, name: "Color", values: [{ id: id(10) as never, name: "Rojo", photos: [] }, { id: id(11) as never, name: "Azul", photos: [] }] }],
-    variants: [{ ...saved.variants[0]!, combination: [{ optionId: id(1) as never, valueId: id(10) as never }] }, { ...saved.variants[0]!, id: id(101) as never, combination: [{ optionId: id(1) as never, valueId: id(11) as never }] }] };
-  await operations.saveProduct({
-    current: withColors, name: "Camisa", description: null, photos: { kind: "untouched" }, hidden: false, categories: [], draft: editorDraftOf(withColors),
-    valuePhotos: { [id(10)]: { kind: "set", photoIds: [id(80), id(81)] }, [id(11)]: { kind: "untouched" } },
-  });
-  const sent = JSON.parse(request.mock.calls[0][1].body).options;
-  expect(sent).toEqual([{ id: id(1), name: "Color", values: [{ id: id(10), name: "Rojo", photoIds: [id(80), id(81)] }, { id: id(11), name: "Azul" }] }]);
-});
-
-test("creating sends the photo ids of a new value", async () => {
-  const request = jest.fn().mockResolvedValue(ok({ id: productId }));
-  const operations = createProductOperations(createProductApi(request, () => 0));
-  const draft = must(addOption(createDraft(base), { id: id(1), name: "Color", values: [{ id: id(10), name: "Rojo" }, { id: id(11), name: "Azul" }] }));
-  await operations.createProduct({ id: productId, country: "PE", name: "Polo", photos: { kind: "untouched" }, hidden: false, categories: [], draft, valuePhotos: { [id(10)]: { kind: "set", photoIds: [id(80)] } } });
-  expect(JSON.parse(request.mock.calls[0][1].body).options[0].values).toEqual([{ id: id(10), name: "Rojo", photoIds: [id(80)] }, { id: id(11), name: "Azul" }]);
 });

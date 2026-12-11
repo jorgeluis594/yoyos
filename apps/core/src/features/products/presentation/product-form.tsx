@@ -8,11 +8,8 @@ import { Input } from "@core/app/components/ui/input";
 import { Switch } from "@core/app/components/ui/switch";
 import { Textarea } from "@core/app/components/ui/textarea";
 import { ProductPhotosField, useProductPhotos, type SavedPhoto } from "@core/src/features/products/presentation/product-photos-field";
-import { usePhotoUploads } from "@core/src/features/products/presentation/use-photo-uploads";
 import { useClientReady } from "@core/app/use-client-ready";
-import { useValuePhotos } from "@core/src/features/products/presentation/use-value-photos";
 import type { ProductDetailResponse } from "@shared/contracts/products";
-import { productText } from "@core/src/features/products/presentation/messages";
 import { adoptVariant, clearOptions, createDraft, setRow, type EditorDraft, type EditorTier } from "@shared/product-variants";
 import type { Currency } from "@shared/money";
 import type { PhotosToSave } from "@shared/product-photos";
@@ -32,8 +29,7 @@ export type ProductFormValues = Readonly<{ name: string; description: string; sk
 export const emptyProductFormValues: ProductFormValues = { name: "", description: "", sku: "", salePrice: "", purchasePrice: "", initialStock: "" };
 
 /** `categories` is the whole ordered list, present only when it differs from the loaded one (omitted = untouched). */
-/** `valuePhotos` is by value id: `untouched` or the value's whole ordered list. */
-export type ProductFormSubmission = Readonly<{ values: ProductFormValues; photos: PhotosToSave; valuePhotos: Readonly<Record<string, PhotosToSave>>; draft: EditorDraft; hidden: boolean; categories?: readonly ({ id: string } | { name: string })[] }>;
+export type ProductFormSubmission = Readonly<{ values: ProductFormValues; photos: PhotosToSave; draft: EditorDraft; hidden: boolean; categories?: readonly ({ id: string } | { name: string })[] }>;
 const noCategories: readonly Readonly<{ id: string; name: string }>[] = [];
 
 function ConnectedCategories({ href, chips, onChange, error, disabled }: Readonly<{ href: string; chips: readonly CategoryChip[]; onChange: (chips: readonly CategoryChip[]) => void; error?: string; disabled: boolean }>) {
@@ -44,9 +40,6 @@ function ConnectedCategories({ href, chips, onChange, error, disabled }: Readonl
 const noFeedback: SaveFeedback = { errors: {}, issues: [] };
 const noTargets: FeedbackTargets = { rows: {}, cells: {}, options: {}, values: {}, blockedValues: new Set() };
 const noPhotos: readonly SavedPhoto[] = [];
-/** The save's own texts for value photos go next to their options, after the editor's own targets. */
-const withValuePhotoTexts = (targets: FeedbackTargets, texts: Readonly<Record<string, string>>): FeedbackTargets =>
-  Object.keys(texts).length === 0 ? targets : { ...targets, options: { ...texts, ...targets.options } };
 const noTiers: readonly EditorTier[] = [];
 
 /** What marks the link and the sale price: the tier the price is not above and how many tiers to review. */
@@ -88,8 +81,6 @@ export type ProductFormProps = {
   submitLabel?: string;
   /** The photos the product has, primary first. */
   photos?: readonly SavedPhoto[];
-  /** The saved options with their values' photos, to load each value's photo field. */
-  detailOptions?: ProductDetailResponse["product"]["options"];
   /** The stored visibility of the product; a new product starts visible. */
   hidden?: boolean;
   /** The categories the product has, main first. */
@@ -98,18 +89,14 @@ export type ProductFormProps = {
   categoriesHref?: string;
 };
 
-export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending, onSave, onReload, variantModal, values: initialValues = emptyProductFormValues, draft: initialDraft = emptyDraft, originalNames = {}, submitLabel, photos: savedPhotos = noPhotos, detailOptions, hidden: storedHidden = false, categories: storedCategories = noCategories, categoriesHref }: ProductFormProps) {
+export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending, onSave, onReload, variantModal, values: initialValues = emptyProductFormValues, draft: initialDraft = emptyDraft, originalNames = {}, submitLabel, photos: savedPhotos = noPhotos, hidden: storedHidden = false, categories: storedCategories = noCategories, categoriesHref }: ProductFormProps) {
   const { t, i18n } = useTranslation();
   const errors: FormErrors = feedback.errors;
   const [values, setValues] = useState<ProductFormValues>(initialValues);
   const [draft, setDraft] = useState<EditorDraft>(initialDraft);
   const [hidden, setHidden] = useState(storedHidden);
   const [chips, setChips] = useState<readonly CategoryChip[]>(() => chipsOf(storedCategories));
-  const uploads = usePhotoUploads();
-  const photos = useProductPhotos(savedPhotos, uploads);
-  const valuePhotos = useValuePhotos(detailOptions, uploads);
-  const [valuePhotoText, setValuePhotoText] = useState<Readonly<{ options: Readonly<Record<string, string>>; form?: string }>>({ options: {} });
-  const [openRequest, setOpenRequest] = useState<Readonly<{ optionId: string; valueId: string; nonce: number }>>();
+  const photos = useProductPhotos(savedPhotos);
   const [photosUnusable, setPhotosUnusable] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
   const [editingKind, setEditingKind] = useState<"new" | "saved" | null>(null);
@@ -131,7 +118,7 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   const withOptions = hasOptions(draft);
   const saved = draft.saved;
   const fields: readonly (keyof ProductFormValues)[] = withOptions ? ["name", "description"] : ["name", "description", "sku", "salePrice", "purchasePrice", "initialStock"];
-  const dirty = draftSnapshot([values, draft, "keep", hidden, chips]) !== opened || photos.dirty || valuePhotos.appliedDirty(draft) || valuePhotos.hasWorkingChanges;
+  const dirty = draftSnapshot([values, draft, "keep", hidden, chips]) !== opened || photos.dirty;
   const guard = useDiscardGuard(dirty);
   // Volume prices live on the only variant: the base of a new product, the single row of a saved one.
   const tiers = withOptions ? noTiers : saved ? draft.rows[0]?.volumePrices ?? noTiers : draft.base.volumePrices;
@@ -147,26 +134,6 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
     ? current.options.length === 0 && current.rows[0] ? setRow(current, current.rows[0].ref, { volumePrices: next }) : current
     : { ...current, base: { ...current.base, volumePrices: next } });
 
-  /** A save refused for value photos: the thumbnails are marked, the text goes next to the option and the option opens on the value's photo button. */
-  function rejectValuePhotos(refused: SaveFeedback) {
-    const issues = refused.issues.filter((issue) => issue.scope === "value" && issue.field === "photoIds");
-    valuePhotos.reject(issues.map((issue) => ({ ...issue, message: issue.message })) as never);
-    if (issues.length === 0) return setValuePhotoText({ options: {} });
-    const t = productText(i18n.language === "pt" ? "pt" : "es");
-    const texts: Record<string, string> = {};
-    let form: string | undefined;
-    let request: { optionId: string; valueId: string } | undefined;
-    for (const issue of issues) {
-      const option = submitted.current.options.find((candidate) => candidate.values.some((value) => value.id === issue.valueId));
-      const value = option?.values.find((candidate) => candidate.id === issue.valueId);
-      if (!option || !value) { form = t("productValuePhotos.unusableAny"); continue; }
-      texts[option.id] ??= t(issue.reason === "TOO_MANY_PHOTOS" ? "productValuePhotos.tooMany" : "productValuePhotos.unusable", { name: value.name });
-      request ??= { optionId: option.id, valueId: value.id };
-    }
-    setValuePhotoText({ options: texts, ...form ? { form } : {} });
-    if (request) setOpenRequest((current) => ({ ...request!, nonce: (current?.nonce ?? 0) + 1 }));
-  }
-
   useEffect(() => {
     guard.holdLeaving();
     setTargets(feedback.issues.length > 0 ? feedbackTargets(submitted.current, feedback.issues) : noTargets);
@@ -174,7 +141,6 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
     const unusable = rejected.length > 0 && !photos.reject(rejected);
     setPhotosUnusable(unusable);
     if (unusable || feedback.errors.photos) photos.focusMessage();
-    rejectValuePhotos(feedback);
   }, [feedback]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function save(event: FormEvent<HTMLFormElement>) {
@@ -200,7 +166,7 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
     submitted.current = final;
     guard.allowLeaving();
     const categories = categoriesHref === undefined ? undefined : categoriesToSend(storedCategories, chips);
-    onSave({ values, photos: toSave, valuePhotos: valuePhotos.toSave(final), draft: final, hidden, ...categories === undefined ? {} : { categories } });
+    onSave({ values, photos: toSave, draft: final, hidden, ...categories === undefined ? {} : { categories } });
   }
 
   const commitOption = (buffer: OptionBuffer): Edit => applyOptionBuffer(withOptions ? draft : syncValues(draft, values), buffer);
@@ -248,8 +214,8 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
         <p id="stock-help" className="text-sm text-muted-foreground">{saved ? t("productEditor.stockSumActive") : t("productEditor.stockSum")}</p>
       </Field>}
       </section>
-      <VariantsCard draft={draft} setDraft={setDraft} variantModal={variantModal && { ...variantModal, pendingEdits: dirty, onReload: reload, onAnswered: adoptAnswered }} currency={currency} originalNames={originalNames} targets={withValuePhotoTexts(targets, valuePhotoText.options)} tableMarks={tableMarks} focusMarks={stops} onBulkPrice={() => setBulkPriced(true)} commitOption={commitOption} onEditingChange={setEditingKind}
-        onClearOptions={() => setDraft((current) => clearOptions(current))} valuePhotos={valuePhotos} uploads={uploads} openRequest={openRequest} />
+      <VariantsCard draft={draft} setDraft={setDraft} variantModal={variantModal && { ...variantModal, pendingEdits: dirty, onReload: reload, onAnswered: adoptAnswered }} currency={currency} originalNames={originalNames} targets={targets} tableMarks={tableMarks} focusMarks={stops} onBulkPrice={() => setBulkPriced(true)} commitOption={commitOption} onEditingChange={setEditingKind}
+        onClearOptions={() => setDraft((current) => clearOptions(current))} />
       </div>
       <aside className="grid gap-5 lg:col-start-2 lg:row-start-2">
       <ProductPhotosField photos={photos} error={errors.photos ?? (photosUnusable ? t("productPhotos.unusableField") : undefined)} />
@@ -258,7 +224,6 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
     </div>
     {(localMark || markedCells > 0) && <Alert variant="destructive"><AlertDescription>{t("volumePrices.reviewFields", { count: localMark ? 1 : markedCells })}</AlertDescription></Alert>}
     {reviewed > 0 && <Alert variant="destructive"><AlertDescription>{t("productEditor.reviewVariants", { count: reviewed })}</AlertDescription></Alert>}
-    {valuePhotoText.form && <Alert variant="destructive"><AlertDescription>{valuePhotoText.form}</AlertDescription></Alert>}
     {errors.form && <Alert variant="destructive"><AlertDescription>{errors.form}</AlertDescription></Alert>}
     <div className="flex flex-wrap gap-3 border-t border-border pt-5">
       <Button type="submit" disabled={pending || !ready || editingOption} aria-describedby={editingOption ? "save-blocked" : undefined}>{pending ? t("products.saving") : submitLabel ?? t("products.save")}</Button>

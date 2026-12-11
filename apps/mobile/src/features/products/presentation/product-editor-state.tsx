@@ -3,7 +3,6 @@ import type { Currency } from "@shared/money";
 import type { Product } from "../domain/product";
 import { adoptVariant, removeSavedVariant, type EditorDraft, type EditorTier } from "@shared/product-variants";
 import { editorProductOf } from "../domain/product-editor";
-import { err } from "@shared/functional";
 import { useFormPhotos, type FormPhotos } from "./use-photo-field";
 import type { Upload } from "./use-photo-uploads";
 
@@ -21,7 +20,7 @@ type EditorContext = Readonly<{
   /** The draft as the session started or was last saved: what renames are compared with. */
   baseline: EditorDraft | null;
   dirty: boolean;
-  /** The form's photos: the product's own field, the photos of every option value and the one upload queue for both. */
+  /** The form's photos: the product's own field and its upload queue. */
   photos: FormPhotos;
   selection: readonly string[];
   /** Volume prices typed for an expanded row of «Variantes» and not yet saved or applied, by row `ref`. */
@@ -52,9 +51,7 @@ const Context = createContext<EditorContext | null>(null);
  * The product editor's draft, shared by the product screen and the Opciones, Variantes and unsaved-variant screens
  * above it. It lives in the products stack, so leaving the stack ends the session.
  */
-const noUpload: Upload = async () => err({ code: "UPLOAD_UNAVAILABLE", message: "Uploads are not available" });
-
-export function ProductEditorProvider({ children, upload = noUpload }: { children: ReactNode; upload?: Upload }) {
+export function ProductEditorProvider({ children, upload }: { children: ReactNode; upload: Upload }) {
   const photos = useFormPhotos({ upload });
   const [state, setState] = useState<{ draft: EditorDraft | null; baseline: EditorDraft | null; currency: Currency }>({ draft: null, baseline: null, currency: "PEN" });
   const [selection, setSelection] = useState<readonly string[]>([]);

@@ -10,8 +10,8 @@ type Variant = Product["variants"][number];
 
 function Removed({ product, variant }: Readonly<{ product: Product; variant: Variant }>) {
   const { t } = useTranslation();
-  return <>{valuesLeftWithoutVariants(product, variant).map(({ optionName, valueName, hasPhotos }) =>
-    <p key={`${optionName}:${valueName}`} className="text-sm text-muted-foreground">{t(hasPhotos ? "variantDetail.valueRemovedPhotos" : "variantDetail.valueRemoved", { value: valueName, option: optionName })}</p>)}</>;
+  return <>{valuesLeftWithoutVariants(product, variant).map(({ optionName, valueName }) =>
+    <p key={`${optionName}:${valueName}`} className="text-sm text-muted-foreground">{t("variantDetail.valueRemoved", { value: valueName, option: optionName })}</p>)}</>;
 }
 
 export function DeactivateDialog({ product, variant, pending, onConfirm, onClose }: Readonly<{ product: Product; variant: Variant; pending: boolean; onConfirm: () => void; onClose: () => void }>) {

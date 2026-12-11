@@ -8,7 +8,7 @@ const variantQr = "00000000-0000-4000-8000-000000000003";
 const detail = { product: {
     id: productId, name: "Camisa", description: null, hidden: false, photos: [], currency: "PEN", qrCode: "00000000-0000-4000-8000-000000000004",
     createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", structureVersion: 1, categories: [], options: [],
-    variants: [{ id: variantId, combination: [], sku: "CAM-S", salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: variantQr, status: "active", stock: 1, hasOrders: false }],
+    variants: [{ id: variantId, combination: [], sku: "CAM-S", salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: variantQr, status: "active", stock: 1, hasOrders: false, photoId: null }],
 } };
 
 test("keeps the variant QR from the validated product detail", async () => {
@@ -88,7 +88,7 @@ test("uploads product photos through the shared image client", async () => {
 const optionId = "00000000-0000-4000-8000-000000000010";
 const valueId = "00000000-0000-4000-8000-000000000011";
 const withOptions = (status: string) => ({ ...detail, product: { ...detail.product, structureVersion: 3,
-  options: [{ id: optionId, name: "Talla", values: [{ id: valueId, name: "L", photos: [] }] }],
+  options: [{ id: optionId, name: "Talla", values: [{ id: valueId, name: "L" }] }],
   variants: [{ ...detail.product.variants[0], combination: [{ optionId, valueId }], status, hasOrders: true }] } });
 
 test("maps options, combination, structure version and hasOrders from the detail", async () => {
@@ -231,11 +231,4 @@ test("the category list response rejects more than 100 categories and a name ove
   const api = (body: unknown) => createProductApi(async () => ok(body), () => 0).listCategories();
   expect(await api({ categories: many })).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } });
   expect(await api({ categories: [{ id: polos.id, name: "x".repeat(41) }] })).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } });
-});
-
-test("maps the photos of each option value from the detail", async () => {
-  const photo = { id: "00000000-0000-4000-8000-0000000000a1", url: "https://cdn.example/rojo.jpg" };
-  const body = { ...withOptions("active"), product: { ...withOptions("active").product, options: [{ id: optionId, name: "Color", values: [{ id: valueId, name: "Rojo", photos: [photo] }] }] } };
-  const result = await createProductApi(async () => ok(body), () => 0).get(productId);
-  expect(result.success && result.data.options[0]?.values[0]?.photos).toEqual([photo]);
 });

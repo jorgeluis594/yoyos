@@ -1,9 +1,9 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { isEmptyChange, photoListsOf, planProductSave, type ProductStructureChange, type SaveRequest } from "@core/src/features/products/domain/product-structure";
-import { parseProductPhotos, unavailablePhotoIssues, type PhotoList } from "@core/src/features/products/domain/photos";
+import { isEmptyChange, planProductSave, type ProductStructureChange, type SaveRequest } from "@core/src/features/products/domain/product-structure";
+import { parseProductPhotos, samePhotos } from "@core/src/features/products/domain/photos";
 import type { ProductBusinessError, ValidationError, ValidationIssue } from "@core/src/features/products/domain/errors";
-import type { ImageId, Product, ProductId, VariantId } from "@core/src/features/products/domain/product";
+import type { ImageId, Product, ProductId, ProductPhotos, VariantId } from "@core/src/features/products/domain/product";
 import { isOffered } from "@core/src/features/products/domain/product-visibility";
 import type { Currency } from "@shared/money";
 import type { Detail, DetailError } from "@core/src/features/products/application/get";
@@ -23,7 +23,7 @@ export type SaveProductError = Extract<ProductBusinessError, { code: "VALIDATION
 /** What the composition logs after the commit or on a rejection. Never names, SKUs or prices. */
 export type SaveObserver = Readonly<{
   saved?: (summary: Readonly<{ productId: ProductId; structureVersion: number; optionCount: number; variantCount: number; createdVariants: number; updatedVariants: number; stockChanges: number;
-    deletedVariants: number; rekeyedVariants: number; removedValues: number; photoCount: number; photosChanged: boolean; valuePhotoCount: number; valuePhotoValuesChanged: number;
+    deletedVariants: number; rekeyedVariants: number; removedValues: number; photoCount: number; photosChanged: boolean; variantPhotosChosen: number; variantPhotosCleared: number;
     hiddenChanged: boolean; hidden: boolean; hidLastOffered: boolean; volumePriceVariants: number;
     categoriesChanged: boolean; categoryCount: number; createdCategories: number }>) => void;
   rejected?: (summary: Readonly<{ productId: ProductId; error: SaveProductError }>) => void;
@@ -98,33 +98,25 @@ async function foreignIds(current: Product, input: SaveProductInput, deps: SaveP
 export type SavedProduct = Readonly<{ detail: Detail; hidLastOffered: boolean }>;
 type Saved = SavedProduct & Readonly<{ addedPhotos: boolean }>;
 
-const storedImages = (current: Product): ReadonlySet<ImageId> => new Set<ImageId>([...current.photoIds, ...current.options.flatMap((option) => option.values.flatMap((value) => value.photoIds))]);
-
-/** The lists the save leaves behind, with the general one parsed as in the plan; a list that does not parse is left out (the plan reports it). */
-function photoListsAfterSave(current: Product, input: SaveProductInput): readonly PhotoList[] {
-  const parsed = input.photoIds === undefined ? undefined : parseProductPhotos(input.photoIds);
-  const general: PhotoList | null = parsed === undefined ? { ref: { kind: "product" }, ids: current.photoIds, sent: false }
-    : parsed.success ? { ref: { kind: "product" }, ids: parsed.data, sent: true } : null;
-  return photoListsOf(general, input.options, new Map(current.options.flatMap((option) => option.values.map((value) => [value.id as string, value.photoIds] as const))), undefined).lists;
-}
-
-/** Sent ids the product does not already have must exist for the company; the ones it has are guaranteed by the foreign key. One lookup for every list. */
-async function missingPhotos(current: Product, lists: readonly PhotoList[], deps: SaveProductDependencies): Promise<Result<readonly ValidationIssue[], ImageLookupError>> {
-  const stored = storedImages(current);
-  const added = [...new Set(lists.filter((list) => list.sent).flatMap((list) => list.ids.filter((id) => !stored.has(id))))];
+/** Ids the product does not already have must exist for the company; the ones it has are guaranteed by the foreign key. */
+async function missingPhotos(current: Product, photos: ProductPhotos, deps: SaveProductDependencies): Promise<Result<readonly ValidationIssue[], ImageLookupError>> {
+  const stored = new Set<ImageId>(current.photoIds);
+  const added = photos.filter((id) => !stored.has(id));
   if (!added.length) return ok([]);
   const found = await deps.findImages(added);
   if (!found.success) return found;
-  return ok(unavailablePhotoIssues(lists, new Set<ImageId>([...stored, ...found.data])));
+  return ok(photos.flatMap((id, index): ValidationIssue[] => stored.has(id) || found.data.has(id)
+    ? [] : [{ scope: "photo", field: "photoIds", index, reason: "PHOTO_NOT_FOUND", message: "Photo is unavailable" }]));
 }
 
-/** Photos in the values that remain after the save. */
-function valuePhotoCount(current: Product, change: ProductStructureChange): number {
-  const deleted = new Set<string>(change.deleteValueIds);
-  const stored = new Map(current.options.flatMap((option) => option.values.map((value) => [value.id as string, value.photoIds.length] as const)));
-  let total = [...stored].reduce((sum, [id, count]) => deleted.has(id) ? sum : sum + count, 0);
-  for (const [id, list] of change.valuePhotos) total += list.length - (stored.get(id) ?? 0);
-  return total;
+/** Variants whose choice the request set (to a photo or to none) and variants cleared because their photo left the product. */
+function variantPhotoCounts(input: SaveProductInput, change: ProductStructureChange): Readonly<{ variantPhotosChosen: number; variantPhotosCleared: number }> {
+  const sent = new Set<string>(input.variants.flatMap((variant) => variant.photoId === undefined ? [] : [variant.id]));
+  const withPhoto = change.variantFieldChanges.filter((entry) => entry.photoId !== undefined);
+  return {
+    variantPhotosChosen: withPhoto.filter((entry) => sent.has(entry.id)).length + change.insertVariants.filter((variant) => variant.photoId !== null).length,
+    variantPhotosCleared: withPhoto.filter((entry) => !sent.has(entry.id)).length,
+  };
 }
 
 async function saveInTransaction(input: SaveProductInput, deps: SaveProductDependencies): Promise<Result<Saved, SaveProductError>> {
@@ -140,8 +132,9 @@ async function saveInTransaction(input: SaveProductInput, deps: SaveProductDepen
   if (!skus.success) return skus;
   const foreign = await foreignIds(current, input, deps);
   if (!foreign.success) return foreign;
-  // The lists are parsed here too, so a photo of another company is reported together with the plan issues.
-  const photoLookup = await missingPhotos(current, photoListsAfterSave(current, input), deps);
+  // The list is parsed here too, so a photo of another company is reported together with the plan issues.
+  const listed = input.photoIds === undefined ? undefined : parseProductPhotos(input.photoIds);
+  const photoLookup = listed?.success && !samePhotos(listed.data, current.photoIds) ? await missingPhotos(current, listed.data, deps) : ok([] as readonly ValidationIssue[]);
   if (!photoLookup.success) return photoLookup;
   const categoryPlan = input.categories === undefined ? null : await planCategoryDraft(input.categories, deps);
   if (categoryPlan && !categoryPlan.success) return categoryPlan;
@@ -179,15 +172,13 @@ async function saveInTransaction(input: SaveProductInput, deps: SaveProductDepen
     variantCount: current.variants.length + change.insertVariants.length - change.deleteVariantIds.length,
     createdVariants: change.insertVariants.length, updatedVariants: change.variantFieldChanges.length, stockChanges: change.stockCounts.length, deletedVariants: change.deleteVariantIds.length,
     rekeyedVariants: change.rekeyVariants.length, removedValues: change.deleteValueIds.length,
-    photoCount: (change.photos ?? current.photoIds).length, photosChanged: change.photos !== undefined,
-    valuePhotoCount: valuePhotoCount(current, change), valuePhotoValuesChanged: change.valuePhotos.size,
+    photoCount: (change.photos ?? current.photoIds).length, photosChanged: change.photos !== undefined, ...variantPhotoCounts(input, change),
     hiddenChanged: change.product.hidden !== undefined, hidden: change.product.hidden ?? current.hidden, hidLastOffered,
     volumePriceVariants: change.volumePrices.replace.size,
     categoriesChanged: categoryPlan?.data.plan != null, categoryCount: detail.data.categories.length, createdCategories,
   });
-  const stored = storedImages(current);
-  const added = [change.photos ?? [], ...change.valuePhotos.values()].some((list) => list.some((id) => !stored.has(id)));
-  return ok({ detail: detail.data, hidLastOffered, addedPhotos: added });
+  const stored = new Set<ImageId>(current.photoIds);
+  return ok({ detail: detail.data, hidLastOffered, addedPhotos: change.photos?.some((id) => !stored.has(id)) ?? false });
 }
 
 export async function saveProduct(input: SaveProductInput, access: ProductAccess, deps: SaveProductDependencies): Promise<Result<SavedProduct, SaveProductError>> {

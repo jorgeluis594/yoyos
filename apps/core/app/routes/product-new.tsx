@@ -63,10 +63,10 @@ export default function ProductNew() {
   // One id per opened form, so a retry after an uncertain result is answered with a conflict instead of a second product.
   const [productId] = useState(() => crypto.randomUUID());
 
-  function save({ values, photos, valuePhotos, draft, hidden, categories }: ProductFormSubmission) {
+  function save({ values, photos, draft, hidden, categories }: ProductFormSubmission) {
     submit({ ...buildCreateProductBody(draft, {
       id: productId, name: values.name, description: values.description === "" ? null : values.description,
-      photos, valuePhotos, currency, hidden,
+      photos, currency, hidden,
     }), ...categories === undefined ? {} : { categories } }, { method: "post", encType: "application/json" });
   }
 

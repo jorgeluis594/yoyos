@@ -3,12 +3,12 @@ import type { ImageId, OptionId, OptionText, OptionValueId, Product, ProductId, 
 import { planProductPatch } from "@core/src/features/products/domain/product-patch";
 
 const productId = "00000000-0000-4000-8000-0000000000a1" as ProductId;
-const talla = { id: "o-talla" as OptionId, name: "Talla" as OptionText, values: [{ id: "v-m" as OptionValueId, name: "M" as OptionText, photoIds: [] }, { id: "v-l" as OptionValueId, name: "L" as OptionText, photoIds: [] }] as unknown as Product["options"][number]["values"] };
+const talla = { id: "o-talla" as OptionId, name: "Talla" as OptionText, values: [{ id: "v-m" as OptionValueId, name: "M" as OptionText }, { id: "v-l" as OptionValueId, name: "L" as OptionText }] as Product["options"][number]["values"] };
 const image = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}` as ImageId;
 const photos = (...ids: ImageId[]) => ids as unknown as ProductPhotos;
 
 function variant(id: string, size: string, extra: Partial<Product["variants"][number]> = {}): Product["variants"][number] {
-  return { id: id as VariantId, productId, combination: { [talla.id]: size as OptionValueId }, salePrice: { amount: 10, currency: "PEN" }, volumePrices: [], qrCode: `qr-${id}`,
+  return { id: id as VariantId, productId, combination: { [talla.id]: size as OptionValueId }, salePrice: { amount: 10, currency: "PEN" }, volumePrices: [], photoId: null, qrCode: `qr-${id}`,
     status: "active", stock: { variantId: id as VariantId, quantity: 7 }, ...extra };
 }
 
@@ -40,6 +40,13 @@ describe("planProductPatch", () => {
     expect(request.photoIds).toBeUndefined();
     expect(request.hidden).toBeUndefined();
     expect(request.name).toBe("Polo nuevo");
+  });
+
+  test("an assistant patch never sets a variant's photoId", () => {
+    const chosen = { ...stored, variants: stored.variants.map((item) => ({ ...item, photoId: image(2) })) as unknown as Product["variants"] };
+    for (const patch of [{ priceCents: 1000 }, { name: "Polo nuevo" }, { description: null }]) {
+      for (const sent of planProductPatch(chosen, patch).variants) expect(sent).not.toHaveProperty("photoId");
+    }
   });
 
   test("clears the description with null and keeps it when it is not sent", () => {

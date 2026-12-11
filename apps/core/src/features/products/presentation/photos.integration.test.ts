@@ -146,17 +146,44 @@ test("a photo of another company answers PHOTO_NOT_FOUND at its index on create 
   expect(photoIdsOf(await detail(mine.cookie, body.id))).toEqual([own]);
 });
 
-test("POST /api/products with nine photos answers 422 TOO_MANY_PHOTOS and creates nothing", async () => {
+test("PUT answers each variant's photoId in the detail", async () => {
   const { cookie, companyId } = await seller();
-  const nine = await images(companyId, 9);
-  const body = createBody(nine);
+  const [a, b] = await images(companyId, 2);
+  const [rojo, azul, color] = [randomUUID(), randomUUID(), randomUUID()];
+  const body = createBody([a, b], { options: [{ id: color, name: "Color", values: [{ id: rojo, name: "Rojo" }, { id: azul, name: "Azul" }] }],
+    variants: [{ values: [rojo], sku: null, salePrice: 25, purchasePrice: null, initialStock: 1, photoId: b }, { values: [azul], sku: null, salePrice: 25, purchasePrice: null, initialStock: 1 }] });
+  expect((await call("/api/products", cookie, body)).status).toBe(201);
+  const created = await detail(cookie, body.id);
+  expect(created.product.variants.map((variant) => variant.photoId)).toEqual([b, null]);
+  const form = (read: Detail, overrides: Record<string, unknown> = {}) => formOf(read, { options: read.product.options.map((option) => ({ id: option.id, name: option.name, values: option.values })), ...overrides });
+  const [first, second] = created.product.variants;
+  const chosen = await put(cookie, body.id, form(created, { variants: [{ id: first.id, sku: null, salePrice: 25, purchasePrice: null, photoId: a }, { id: second.id, sku: null, salePrice: 25, purchasePrice: null, photoId: b }] }));
+  expect(chosen.status).toBe(200);
+  const read = productDetailResponseSchema.parse(await chosen.json());
+  expect(read.product.variants.map((variant) => variant.photoId)).toEqual([a, b]);
+  expect(read.product.structureVersion).toBe(created.product.structureVersion);
+  expect(new Date(read.product.updatedAt).getTime()).toBeGreaterThan(new Date(created.product.updatedAt).getTime());
+  const cleared = await put(cookie, body.id, form(read, { photoIds: [a] }));
+  expect(productDetailResponseSchema.parse(await cleared.json()).product.variants.map((variant) => variant.photoId)).toEqual([a, null]);
+  const stray = await put(cookie, body.id, form(read, { variants: [{ id: first.id, sku: null, salePrice: 25, purchasePrice: null, photoId: randomUUID() }] }));
+  expect(stray.status).toBe(422);
+  expect(productApiErrorSchema.parse(await stray.json()).issues).toEqual([expect.objectContaining({ scope: "variant", variantId: first.id, field: "photoId", reason: "PHOTO_NOT_FOUND" })]);
+});
+
+test("POST /api/products with thirteen photos answers 422 TOO_MANY_PHOTOS and creates nothing", async () => {
+  const { cookie, companyId } = await seller();
+  const thirteen = await images(companyId, 13);
+  const body = createBody(thirteen);
   const response = await call("/api/products", cookie, body);
   expect(response.status).toBe(422);
-  expect(productApiErrorSchema.parse(await response.json()).issues).toEqual([expect.objectContaining({ scope: "product", field: "photoIds", reason: "TOO_MANY_PHOTOS", maximum: 8 })]);
+  expect(productApiErrorSchema.parse(await response.json()).issues).toEqual([expect.objectContaining({ scope: "product", field: "photoIds", reason: "TOO_MANY_PHOTOS", maximum: 12 })]);
   expect((await call(`/api/products/${body.id}`, cookie)).status).toBe(404);
-  const eight = createBody(nine.slice(0, 8));
-  expect((await call("/api/products", cookie, eight)).status).toBe(201);
-  expect((await detail(cookie, eight.id)).product.photos).toHaveLength(8);
+  const twelve = createBody(thirteen.slice(0, 12));
+  expect((await call("/api/products", cookie, twelve)).status).toBe(201);
+  expect((await detail(cookie, twelve.id)).product.photos).toHaveLength(12);
+  const save = await put(cookie, twelve.id, formOf(await detail(cookie, twelve.id), { photoIds: thirteen }));
+  expect(save.status).toBe(422);
+  expect(productApiErrorSchema.parse(await save.json()).issues).toEqual([expect.objectContaining({ scope: "product", field: "photoIds", reason: "TOO_MANY_PHOTOS", maximum: 12 })]);
 });
 
 test("two saves with different photo lists leave the last one", async () => {
@@ -234,100 +261,5 @@ test("the catalog product page data lists every photo in saved order", async () 
   await withTenantIsolation(companyId, async () => {
     const found = await products.findForCatalog(body.id as never, "PEN");
     expect(found.success && found.data?.photoUrls).toEqual([b, c, a].map(urlOf));
-  });
-});
-
-// Photos per option value
-
-const colorOptions = (rojoPhotos?: readonly string[], azulPhotos?: readonly string[]) => {
-  const ids = { option: randomUUID(), rojo: randomUUID(), azul: randomUUID() };
-  const value = (id: string, name: string, photoIds?: readonly string[]) => ({ id, name, ...photoIds === undefined ? {} : { photoIds } });
-  return { ids, options: [{ id: ids.option, name: "Color", values: [value(ids.rojo, "Rojo", rojoPhotos), value(ids.azul, "Azul", azulPhotos)] }],
-    variants: [{ values: [ids.rojo], sku: null, salePrice: 25, purchasePrice: null, initialStock: 0 }, { values: [ids.azul], sku: null, salePrice: 25, purchasePrice: null, initialStock: 0 }] };
-};
-const valuePhotos = (read: Detail, name: string) => read.product.options[0].values.find((value) => value.name === name)!.photos.map((photo) => photo.id);
-/** The editor's options exactly as loaded, with `photoIds` on the values named in `lists`. */
-const loadedOptions = (read: Detail, lists: Readonly<Record<string, readonly string[]>> = {}) => read.product.options.map((option) => ({
-  id: option.id, name: option.name, values: option.values.map((value) => ({ id: value.id, name: value.name, ...lists[value.name] ? { photoIds: lists[value.name] } : {} })) }));
-
-test("create takes value photos and PUT answers them in the detail without raising structureVersion", async () => {
-  const { cookie, companyId } = await seller();
-  const [a, b, c] = await images(companyId, 3);
-  const { options, variants } = colorOptions([a, b]);
-  const body = createBody([], { options, variants });
-  expect((await call("/api/products", cookie, body)).status).toBe(201);
-  const created = await detail(cookie, body.id);
-  expect(created.product.options[0].values.map((value) => value.photos)).toEqual([[a, b].map((id) => ({ id, url: urlOf(id) })), []]);
-  const updated = await put(cookie, body.id, formOf(created, { options: loadedOptions(created, { Rojo: [b, a], Azul: [c] }) }));
-  expect(updated.status).toBe(200);
-  const read = productDetailResponseSchema.parse(await updated.json());
-  expect(valuePhotos(read, "Rojo")).toEqual([b, a]);
-  expect(valuePhotos(read, "Azul")).toEqual([c]);
-  expect(read.product.structureVersion).toBe(created.product.structureVersion);
-  expect(read.product.updatedAt >= created.product.updatedAt).toBe(true);
-  // A second save that omits the lists leaves them.
-  const again = await put(cookie, body.id, formOf(read, { name: "Polo 2", options: loadedOptions(read) }));
-  expect(again.status).toBe(200);
-  const kept = await detail(cookie, body.id);
-  expect(valuePhotos(kept, "Rojo")).toEqual([b, a]);
-  expect(valuePhotos(kept, "Azul")).toEqual([c]);
-});
-
-test("PUT rejects 9 photos on a value with a value-scoped TOO_MANY_PHOTOS issue", async () => {
-  const { cookie, companyId } = await seller();
-  const nine = await images(companyId, 9);
-  const { ids, options, variants } = colorOptions();
-  const body = createBody([], { options, variants });
-  expect((await call("/api/products", cookie, body)).status).toBe(201);
-  const read = await detail(cookie, body.id);
-  const response = await put(cookie, body.id, formOf(read, { options: loadedOptions(read, { Rojo: nine }) }));
-  expect(response.status).toBe(422);
-  expect(productApiErrorSchema.parse(await response.json()).issues).toEqual([expect.objectContaining({ scope: "value", field: "photoIds", reason: "TOO_MANY_PHOTOS", maximum: 8, valueId: ids.rojo, optionIndex: 0, valueIndex: 0 })]);
-});
-
-test("POST rejects the same image in the general list and a value, and a photo of another company on a value", async () => {
-  const mine = await seller();
-  const theirs = await seller();
-  const [own, extra] = await images(mine.companyId, 2);
-  const [foreign] = await images(theirs.companyId, 1);
-  const repeated = colorOptions([own]);
-  const duplicate = await call("/api/products", mine.cookie, createBody([own], { options: repeated.options, variants: repeated.variants }));
-  expect(duplicate.status).toBe(422);
-  expect(productApiErrorSchema.parse(await duplicate.json()).issues).toEqual([expect.objectContaining({ scope: "value", field: "photoIds", valueId: repeated.ids.rojo, index: 0, reason: "DUPLICATE_PHOTO" })]);
-  const unknown = colorOptions(undefined, [extra, foreign]);
-  const missing = await call("/api/products", mine.cookie, createBody([], { options: unknown.options, variants: unknown.variants }));
-  expect(missing.status).toBe(422);
-  expect(productApiErrorSchema.parse(await missing.json()).issues).toEqual([expect.objectContaining({ scope: "value", valueId: unknown.ids.azul, index: 1, reason: "PHOTO_NOT_FOUND" })]);
-});
-
-test("saving without Azul removes its photos and keeps the image", async () => {
-  const { cookie, companyId } = await seller();
-  const [a, b] = await images(companyId, 2);
-  const { options, variants } = colorOptions([a], [b]);
-  const body = createBody([], { options, variants });
-  expect((await call("/api/products", cookie, body)).status).toBe(201);
-  const read = await detail(cookie, body.id);
-  const azul = read.product.options[0].values.find((value) => value.name === "Azul")!;
-  const azulVariant = read.product.variants.find((variant) => variant.combination[0].valueId === azul.id)!;
-  const response = await put(cookie, body.id, formOf(read, { options: loadedOptions(read).map((option) => ({ ...option, values: option.values.filter((value) => value.id !== azul.id) })),
-    variants: read.product.variants.filter((variant) => variant.id !== azulVariant.id).map((variant) => ({ id: variant.id, sku: variant.sku, salePrice: variant.salePrice.amount, purchasePrice: null })),
-    deletedVariantIds: [azulVariant.id] }));
-  expect(response.status).toBe(200);
-  expect(valuePhotos(await detail(cookie, body.id), "Rojo")).toEqual([a]);
-  expect(await withTenantIsolation(companyId, async () => ({ rows: await prisma.productOptionValuePhoto.count({ where: { imageId: b } }), image: await prisma.image.count({ where: { id: b } }) }))).toEqual({ rows: 0, image: 1 });
-});
-
-test("the catalog product carries value photos in option and value order and keeps photoUrls general", async () => {
-  const { cookie, companyId } = await seller();
-  const [g, a, b, c] = await images(companyId, 4);
-  // Azul is saved after Rojo; its photo comes second whatever the image ids are.
-  const { options, variants } = colorOptions([b, a], [c]);
-  const body = createBody([g], { options, variants });
-  expect((await call("/api/products", cookie, body)).status).toBe(201);
-  await withTenantIsolation(companyId, async () => {
-    const found = await products.findForCatalog(body.id as never, "PEN");
-    expect(found.success && found.data && { photoUrls: found.data.photoUrls, valuePhotos: found.data.valuePhotos }).toEqual({
-      photoUrls: [urlOf(g)],
-      valuePhotos: [{ option: "Color", value: "Rojo", photoUrls: [b, a].map(urlOf) }, { option: "Color", value: "Azul", photoUrls: [urlOf(c)] }] });
   });
 });

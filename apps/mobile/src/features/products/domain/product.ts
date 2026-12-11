@@ -10,7 +10,7 @@ export type CategoryId = string & { readonly __brand: "CategoryId" };
 export type OptionId = string & { readonly __brand: "OptionId" };
 export type OptionValueId = string & { readonly __brand: "OptionValueId" };
 
-export type ProductOptionValue = Readonly<{ id: OptionValueId; name: string; /** The value's own ordered photos; the first is the value's principal. */ photos: readonly Readonly<{ id: ImageId; url: string }>[] }>;
+export type ProductOptionValue = Readonly<{ id: OptionValueId; name: string }>;
 export type ProductOption = Readonly<{ id: OptionId; name: string; values: readonly ProductOptionValue[] }>;
 export type VolumePrice = Readonly<{ minQuantity: number; unitPrice: Money }>;
 /** Core sends any string; only "active" is on sale, so every other value reads as deactivated. */
@@ -32,6 +32,8 @@ export type ProductVariant = Readonly<{
   stock: number;
   status: VariantStatus;
   hasOrders: boolean;
+  /** One of the product's photos, or none. */
+  photoId: ImageId | null;
 }>;
 
 export type Product = Readonly<{

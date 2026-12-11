@@ -6,8 +6,7 @@ import { combinationKey } from "@core/src/features/products/domain/product-struc
 import type { OptionId, OptionValueId } from "@core/src/features/products/domain/product";
 
 /** Test and seed helper. Writes directly through Prisma, so call it inside withTenantIsolation. */
-/** `valuePhotos`: image ids in position order by value name; the images must exist for the tenant. */
-export type SeedOption = Readonly<{ name: string; values: readonly string[]; valuePhotos?: Readonly<Record<string, readonly string[]>> }>;
+export type SeedOption = Readonly<{ name: string; values: readonly string[] }>;
 export type SeedVariant = Readonly<{
   id?: string;
   /** Option name to value name. Needs one entry per option of the product. */
@@ -18,6 +17,8 @@ export type SeedVariant = Readonly<{
   stock?: number | bigint;
   status?: "active" | "inactive";
   qrCode?: string;
+  /** One of the product's `photoIds`: the variant's chosen photo. */
+  photoId?: string | null;
   /** Tiers of the variant (minimum quantity and unit price), in any order. */
   volumePrices?: readonly Readonly<{ minQuantity: number; unitPrice: number }>[];
 }>;
@@ -86,9 +87,6 @@ export async function seedProduct(input: SeedProduct = {}): Promise<SeededProduc
       await prisma.productOptionValue.createMany({ data: options.flatMap((option) => option.values.map((value, position) => ({
         id: valueIds[option.name][value], optionId: optionIds[option.name], productId, name: value, position }))) });
     }
-    const valuePhotos = options.flatMap((option) => Object.entries(option.valuePhotos ?? {}).flatMap(([value, imageIds]) => imageIds.map((imageId, position) => ({
-      productId, optionId: optionIds[option.name], valueId: valueIds[option.name][value], imageId, position }))));
-    if (valuePhotos.length) await prisma.productOptionValuePhoto.createMany({ data: valuePhotos });
     const links: { productId: string; variantId: string; optionId: string; valueId: string }[] = [];
     const rows = variants.map((variant, index) => {
       const combination: Record<OptionId, OptionValueId> = {};
@@ -101,7 +99,7 @@ export async function seedProduct(input: SeedProduct = {}): Promise<SeededProduc
       }
       return { id: variantIds[index], productId, combinationKey: combinationKey(combination), sku: variant.sku ?? null,
         salePrice: decimal(variant.salePrice ?? 10), purchasePrice: variant.purchasePrice == null ? null : decimal(variant.purchasePrice),
-        qrCode: variant.qrCode ?? randomUUID(), status: variant.status ?? "active" };
+        photoId: variant.photoId ?? null, qrCode: variant.qrCode ?? randomUUID(), status: variant.status ?? "active" };
     });
     await prisma.productVariant.createMany({ data: rows });
     await prisma.productStock.createMany({ data: variants.map((variant, index) => ({ variantId: variantIds[index], quantity: BigInt(variant.stock ?? 0) })) });
@@ -120,7 +118,6 @@ export async function deleteSeededProducts(): Promise<void> {
   await prisma.productStock.deleteMany({});
   await prisma.productVariantVolumePrice.deleteMany({});
   await prisma.productVariant.deleteMany({});
-  await prisma.productOptionValuePhoto.deleteMany({});
   await prisma.productOption.deleteMany({});
   await prisma.productPhoto.deleteMany({});
   await prisma.product.deleteMany({});

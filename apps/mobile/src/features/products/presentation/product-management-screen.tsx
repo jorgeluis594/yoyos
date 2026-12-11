@@ -31,7 +31,7 @@ import { useProductNavigationGuard } from "./use-product-navigation-guard";
 import { useProductDraft } from "./draft-guard";
 import { messageTarget } from "./use-photo-field";
 import { useCategorySource } from "./use-category-source";
-import { issuesOf, photoFormError, photoSaveBlocker, rejectedPhotoIndexes } from "./photo-save-errors";
+import { photoFormError, photoSaveBlocker, rejectedPhotoIndexes } from "./photo-save-errors";
 import { usePrint } from "@mobile/features/printing/presentation/print-provider";
 import { productPrintWork } from "./product-print-work";
 import translations from '@mobile/i18n';
@@ -72,7 +72,7 @@ export default function ProductManagementScreen() {
   const dirty = !!product && !!values && !!original && (
     values.name !== original.name || values.description !== original.description || values.hidden !== original.hidden ||
     (simple && (draft?.options.length ?? 0) === 0 && (values.sku !== original.sku || values.salePrice !== original.salePrice || values.purchasePrice !== original.purchasePrice)) ||
-    categoriesChanged(product.categories, chips) || photos.unsaved || editor.photos.hasAppliedChanges || editor.dirty
+    categoriesChanged(product.categories, chips) || photos.unsaved || editor.dirty
   );
   const setDirty = useProductNavigationGuard(dirty);
 
@@ -87,11 +87,10 @@ export default function ProductManagementScreen() {
     discardVersionRef.current = discardVersion;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- discard is an explicit user event from the global navigation guard.
     if (product) { setValues(valuesForProduct(product)); setChips(chipsOf(product.categories)); editor.reset(editorDraftOf(product), product.currency); }
-    editor.photos.reset(product?.photos ?? [], product?.options ?? []);
+    editor.photos.reset(product?.photos ?? []);
     setErrors({});
     setChanged(false);
     setSaved(null);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [discardVersion, product, editor]);
 
   // A saved variant's action answers the refreshed detail; the product screen takes it for its structure version and saved values, and keeps the pending edits.
@@ -127,7 +126,7 @@ export default function ProductManagementScreen() {
       setValues(valuesForProduct(result.data));
       setChips(chipsOf(result.data.categories));
       editor.reset(editorDraftOf(result.data), result.data.currency);
-      editor.photos.reset(result.data.photos, result.data.options);
+      editor.photos.reset(result.data.photos);
     });
     return () => { active = false; };
   // The editor session restarts with each load; its identity changes with its own state.
@@ -191,7 +190,6 @@ export default function ProductManagementScreen() {
     const blocker = photoSaveBlocker(photos);
     if (blocker) { setErrors({ form: blocker }); return; }
     photos.reject([]);
-    editor.photos.rejectValues([]);
     const next = withFormVariant();
     const rows = draft.options.length > 0 ? rowErrors(next, product.currency) : {};
     if (draft.options.length > 0 && !lone()) { setErrors({ form: t('noVariantsToSave') }); return; }
@@ -206,7 +204,7 @@ export default function ProductManagementScreen() {
       setErrors({ form: t('saveProductError') });
       return;
     }
-    const result = await products.saveProduct({ current: product, name: values.name, description: values.description || null, photos: photos.toSave(), valuePhotos: editor.photos.valuePhotosToSave(next), hidden: values.hidden, categories: chips, draft: next });
+    const result = await products.saveProduct({ current: product, name: values.name, description: values.description || null, photos: photos.toSave(), hidden: values.hidden, categories: chips, draft: next });
     setSaving(false);
     if (!result.success) {
       if (result.error.code === "PRODUCT_NOT_FOUND") { setProduct(null); setValues(null); setLoadError(t('productNotFound')); return; }
@@ -214,9 +212,8 @@ export default function ProductManagementScreen() {
       editor.setErrors(mapped);
       const summary = errorSummary(mapped);
       const isUncertain = uncertainCodes.includes(result.error.code);
-      const photoError = photoFormError(result.error, rejectedPhotoIndexes(result.error), next);
+      const photoError = photoFormError(result.error, rejectedPhotoIndexes(result.error));
       photos.reject(rejectedPhotoIndexes(result.error));
-      editor.photos.rejectValues(issuesOf(result.error) as Parameters<typeof editor.photos.rejectValues>[0]);
       if (photoError) photos.reveal(messageTarget);
       const volume = draft.options.length === 0 && isVolumeRefusal(result.error);
       setErrors(photoError ? { form: photoError } : volume ? productErrors(result.error, false, product.currency) : summary ? { form: summary } : isUncertain ? { form: t('saveUncertain') } : productErrors(result.error, draft.options.length > 0, product.currency));
@@ -233,7 +230,7 @@ export default function ProductManagementScreen() {
     setChips(chipsOf(saved.categories));
     categorySource.reload();
     editor.reset(editorDraftOf(saved), saved.currency);
-    editor.photos.reset(saved.photos, saved.options);
+    editor.photos.reset(saved.photos);
     setErrors({});
     setUncertain(false);
     setChanged(false);
@@ -253,7 +250,7 @@ export default function ProductManagementScreen() {
       setValues(valuesForProduct(result.data));
       setChips(chipsOf(result.data.categories));
       editor.reset(editorDraftOf(result.data), result.data.currency);
-      editor.photos.reset(result.data.photos, result.data.options);
+      editor.photos.reset(result.data.photos);
       setErrors({});
       setUncertain(false);
       setChanged(false);

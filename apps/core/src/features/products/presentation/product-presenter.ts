@@ -38,7 +38,7 @@ export function toProductDetailResponse(detail: Detail): ProductDetailResponse {
       createdAt: product.createdAt.toISOString(), updatedAt: product.updatedAt.toISOString(),
       structureVersion: product.structureVersion,
       categories: detail.categories.map(({ id, name }) => ({ id, name })),
-      options: product.options.map((option) => ({ id: option.id, name: option.name, values: option.values.map((value) => ({ id: value.id, name: value.name, photos: (detail.valuePhotos[value.id] ?? []).map((photo) => ({ id: photo.id, url: photo.url })) })) })),
+      options: product.options.map((option) => ({ id: option.id, name: option.name, values: option.values.map((value) => ({ id: value.id, name: value.name })) })),
       variants: product.variants.map((variant) => ({
         id: variant.id,
         combination: product.options.map((option) => ({ optionId: option.id, valueId: variant.combination[option.id] })),
@@ -47,7 +47,7 @@ export function toProductDetailResponse(detail: Detail): ProductDetailResponse {
         volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice })),
         purchasePrice: variant.purchasePrice ?? null,
         qrCode: variant.qrCode, status: variant.status, stock: variant.stock.quantity,
-        hasOrders: detail.orderedVariantIds.has(variant.id),
+        hasOrders: detail.orderedVariantIds.has(variant.id), photoId: variant.photoId,
       })),
     },
   });

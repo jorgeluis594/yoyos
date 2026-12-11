@@ -1,5 +1,4 @@
 import { CatalogCartButton } from "@core/app/components/catalog-cart";
-import { catalogGalleryPhotos } from "@core/src/features/catalog/presentation/gallery-photos";
 import { CatalogGallery } from "@core/app/components/catalog-gallery";
 import { CatalogAddToCart, CatalogBackLink, CatalogProductDescription, CatalogProductSummary, CatalogPurchaseNotice, CatalogQuantityPicker, CatalogVariantPicker } from "@core/app/components/catalog-product-blocks";
 import { CatalogShell } from "@core/app/components/catalog-sections";
@@ -10,7 +9,7 @@ export function ClassicProduct({ data, companyId, purchase }: ProductLayoutProps
   return <CatalogShell appearance={store.appearance} storeName={store.name} cart={<CatalogCartButton companyId={companyId} />}>
     <CatalogBackLink />
     <article className="grid gap-6 md:grid-cols-2 md:gap-10">
-      <CatalogGallery name={product.name} {...catalogGalleryPhotos(product, purchase.selection)} />
+      <CatalogGallery name={product.name} photoUrls={product.photoUrls} />
       <div className="flex flex-col gap-5">
         <div className="flex flex-col gap-1">
           <CatalogProductSummary product={product} purchase={purchase} />

@@ -42,6 +42,8 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
+    await prisma.productPhoto.deleteMany();
+    await prisma.image.deleteMany();
     await prisma.company.deleteMany({ where: { id } });
   });
   (pg.Client.prototype as unknown as { query: unknown }).query = originalQuery;
@@ -75,6 +77,24 @@ test("creates a product with options, values, links and stock in one transaction
     const keys = await prisma.productVariant.findMany({ where: { productId: created.data }, select: { id: true, combinationKey: true } });
     expect(keys.map((row) => row.combinationKey).sort()).toEqual(product.variants.map((variant) => combinationKey(variant.combination)).sort());
     expect(await prisma.productVariantOptionValue.count({ where: { productId: created.data } })).toBe(12);
+  });
+});
+
+test("creates variants with chosen photos among the new product's photos", async () => {
+  await withTenantIsolation(companyA, async () => {
+    const images = [randomUUID(), randomUUID(), randomUUID()];
+    for (const id of images) await prisma.image.create({ data: { id, storageKey: `images/${id}` } });
+    const input = grid([2], "FP");
+    const chosen = { ...input, photoIds: images as never, variants: input.variants.map((variant, index) => index === 0 ? { ...variant, photoId: images[2] } : variant) as unknown as CreateInput["variants"] };
+    const created = await productEditing.create(chosen);
+    expect(created.success).toBe(true);
+    if (!created.success) return;
+    const loaded = await productRepository.get(created.data);
+    if (!loaded.success || !loaded.data) throw new Error("Product was not loaded");
+    expect(loaded.data.variants.map((variant) => variant.photoId)).toEqual([images[2], null]);
+    const second = grid([2], "FQ");
+    const outside = await productEditing.create({ ...second, photoIds: [images[0]] as never, variants: second.variants.map((variant, index) => index === 1 ? { ...variant, photoId: images[2] } : variant) as unknown as CreateInput["variants"] });
+    expect(outside).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", issues: [{ scope: "newVariant", index: 1, field: "photoId", reason: "PHOTO_NOT_FOUND" }] } });
   });
 });
 

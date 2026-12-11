@@ -7,25 +7,10 @@ import { Input } from "@core/app/components/ui/input";
 import { productOptionLimits } from "@shared/contracts/products";
 import type { EditorDraft } from "@shared/product-variants";
 import type { OptionBuffer, OptionIssue } from "@core/src/features/products/presentation/option-buffer";
-import type { PhotoField } from "@shared/product-photos";
-import type { ValuePhotoBlocker } from "@shared/product-value-photos";
-import { ValuePhotoButton, valuePhotoSummary } from "@core/src/features/products/presentation/value-photo-button";
-import type { LocalPhoto } from "@core/src/features/products/presentation/use-photo-uploads";
 import { ReorderHandle, useReorder } from "@core/src/features/products/presentation/reorder";
-
-/** What the option editor needs to show and open each value's photos. */
-export type OptionPhotos = Readonly<{
-  fieldOf: (valueId: string) => PhotoField | undefined;
-  previews: Readonly<Record<string, LocalPhoto>>;
-  /** The value that stopped «Listo», while its photos are still uploading or failed. */
-  blocker: ValuePhotoBlocker | null;
-  hasPhotos: (valueId: string) => boolean;
-  onOpen: (valueId: string) => void;
-}>;
 
 type Props = Readonly<{
   draft: EditorDraft;
-  photos: OptionPhotos;
   buffer: OptionBuffer;
   issues: readonly OptionIssue[];
   /** The names the saved product had, to show «Antes …» next to a renamed value. */
@@ -42,7 +27,7 @@ type Props = Readonly<{
 
 const lineClass = "flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground";
 
-export function OptionEditor({ draft, photos, buffer, issues, originalNames, notice, valueNotices, onChange, onDone, onDelete, onRemoveValue, onUndoValue }: Props) {
+export function OptionEditor({ draft, buffer, issues, originalNames, notice, valueNotices, onChange, onDone, onDelete, onRemoveValue, onUndoValue }: Props) {
   const { t } = useTranslation();
   const option = draft.options.find((candidate) => candidate.id === buffer.optionId);
   const marked = new Set(option?.values.filter((value) => value.marked).map((value) => value.id));
@@ -128,10 +113,8 @@ export function OptionEditor({ draft, photos, buffer, issues, originalNames, not
             const saved = option?.values.find((candidate) => candidate.id === value.id)?.saved ?? false;
             const count = draft.rows.filter((row) => row.id !== null && row.combination[buffer.optionId] === value.id).length;
             return <li key={value.id} className={lineClass}>
-              <ValuePhotoButton valueId={value.id} name={name} field={photos.fieldOf(value.id)} previews={photos.previews} disabled onOpen={() => undefined} />
-              <span><s>{name}</s> · {saved ? t("productEditor.valueRemovedSaved", { name, count }) : t("productEditor.valueRemovedNew", { name })}{photos.hasPhotos(value.id) && `. ${t("productValuePhotos.alsoPhotos")}`}</span>
+              <span><s>{name}</s> · {saved ? t("productEditor.valueRemovedSaved", { name, count }) : t("productEditor.valueRemovedNew", { name })}</span>
               <Button type="button" variant="link" size="sm" onClick={() => onUndoValue(value.id)}>{t("productEditor.undo")}</Button>
-              <PhotoLines photos={photos} valueId={value.id} name={name} />
               {valueText(value.id) && <FieldError>{valueText(value.id)}</FieldError>}
             </li>;
           }
@@ -141,7 +124,6 @@ export function OptionEditor({ draft, photos, buffer, issues, originalNames, not
           return <li key={value.id} {...(value.pending ? {} : reorder.itemProps(value.id))} className="grid gap-1">
             <div className="flex items-center gap-2">
               {value.pending ? null : <ReorderHandle id={value.id} name={value.text || String(index)} position={index} total={live.length} onMove={reorder.move} announce={reorder.announce} dragProps={reorder.handleProps(value.id)} />}
-              {value.pending ? null : <ValuePhotoButton valueId={value.id} name={value.text} field={photos.fieldOf(value.id)} previews={photos.previews} onOpen={() => photos.onOpen(value.id)} />}
               <Input value={value.text} className="min-w-0 flex-1" autoComplete="off" aria-invalid={Boolean(error) || undefined}
                 aria-label={value.pending ? t("productEditor.addValue") : t("productEditor.valueLabel", { position: index, name: buffer.name || t("productEditor.newOption") })}
                 placeholder={value.pending ? t("productEditor.addValue") : undefined} {...value.pending ? { "data-pending-value": "" } : {}}
@@ -149,7 +131,6 @@ export function OptionEditor({ draft, photos, buffer, issues, originalNames, not
               {value.pending ? null : <Button type="button" variant="ghost" size="icon" aria-label={t("productEditor.removeValue", { name: value.text })} onClick={() => option?.values.some((candidate) => candidate.id === value.id) ? onRemoveValue(value.id) : drop(value.id)}><Trash2 aria-hidden="true" /></Button>}
             </div>
             {error && <FieldError>{error}</FieldError>}
-            {!value.pending && <PhotoLines photos={photos} valueId={value.id} name={value.text} />}
             {!value.pending && original !== undefined && original !== value.text.trim() && <p className="text-sm text-muted-foreground">{t("productEditor.renamedFrom", { name: original })}</p>}
           </li>;
         })}
@@ -172,20 +153,6 @@ export function OptionEditor({ draft, photos, buffer, issues, originalNames, not
       <Button type="button" onClick={finish}>{t("productEditor.done")}</Button>
     </div>
   </section>;
-}
-
-/** Under a value: why «Listo» stopped, and what is wrong with its photos. The icon on its button is never the only sign. */
-function PhotoLines({ photos, valueId, name }: Readonly<{ photos: OptionPhotos; valueId: string; name: string }>) {
-  const { t } = useTranslation();
-  const summary = valuePhotoSummary(photos.fieldOf(valueId));
-  const shown = name.trim() === "" ? t("productValuePhotos.thisValue") : name.trim();
-  const blocker = photos.blocker?.valueId === valueId ? photos.blocker : null;
-  return <>
-    {summary.failed > 0 && <FieldError>{t("productValuePhotos.failedLine", { count: summary.failed })}</FieldError>}
-    {summary.rejected > 0 && <FieldError>{t("productValuePhotos.rejectedLine")}</FieldError>}
-    {blocker && (blocker.kind === "failed" ? <FieldError>{t("productValuePhotos.retryFailed", { name: shown })}</FieldError>
-      : <p className="text-sm text-muted-foreground">{t("productValuePhotos.waitUploads", { name: shown })}</p>)}
-  </>;
 }
 
 /** «5 tallas × 6 colores»: the option name in lowercase and plural, as the limit message spells the product of the values. */

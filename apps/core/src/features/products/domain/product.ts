@@ -13,8 +13,7 @@ export type OptionValueId = string & { readonly __brand: "OptionValueId" };
 export type OptionText = string & { readonly __brand: "OptionText" };
 export type VariantStatus = "active" | "inactive";
 
-/** `photoIds` are the value's own ordered photos: at most the limit, no repeats, and never an image of the product's general list or of another value. */
-export type ProductOptionValue = Readonly<{ id: OptionValueId; name: OptionText; photoIds: ProductPhotos }>;
+export type ProductOptionValue = Readonly<{ id: OptionValueId; name: OptionText }>;
 export type ProductOption = Readonly<{ id: OptionId; name: OptionText; values: readonly [ProductOptionValue, ...ProductOptionValue[]] }>;
 export type ProductStock = Readonly<{ variantId: VariantId; quantity: number }>;
 /** A tier as the request sends it; core checks it with shared/volume-prices.ts when it starts writing tiers. */
@@ -28,6 +27,8 @@ export type ProductVariant = Readonly<{
   /** Sorted by minimum quantity; at most volumePriceLimits.maxTiers, all in the product's currency. */
   volumePrices: readonly VolumePrice[];
   purchasePrice?: Money;
+  /** One of the product's photos (`Product.photoIds`), or none; the plan checks it under the product lock. */
+  photoId: ImageId | null;
   qrCode: string;
   status: VariantStatus;
   stock: ProductStock;

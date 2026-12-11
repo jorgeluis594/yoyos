@@ -31,8 +31,6 @@ const isLabelled = (field: string): field is Labelled => labelled.some((candidat
 
 function field(issue: ValidationIssue): keyof FormErrors | null {
   if (issue.scope === "photo") return null;
-  // Value photos are told next to their option and thumbnails, not in the form message.
-  if (issue.scope === "value" && issue.field === "photoIds") return null;
   // A tier issue marks the link, not a form text.
   if ((issue.scope === "variant" || issue.scope === "newVariant") && issue.field === "volumePrices") return null;
   if (issue.scope === "product" && issue.field === "categories") return "categories";
@@ -150,7 +148,7 @@ export function feedbackIssues(error: CreateError | SaveProductError | InputErro
     ...(issue.scope === "option" && issue.optionId ? { optionId: issue.optionId } : {}),
     ...(issue.scope === "value" && issue.valueId ? { valueId: issue.valueId } : {}),
     ...(issue.scope === "variant" ? { variantId: issue.variantId } : {}),
-    ...(issue.scope === "newVariant" || issue.scope === "photo" || issue.scope === "value" && issue.index !== undefined ? { index: issue.index } : {}),
+    ...(issue.scope === "newVariant" || issue.scope === "photo" ? { index: issue.index } : {}),
     ...((issue.scope === "variant" || issue.scope === "newVariant") && issue.tierIndex !== undefined ? { tierIndex: issue.tierIndex } : {}),
     ...(issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE" ? { minQuantity: issue.minQuantity, minimum: issue.minimum } : {}),
   }));

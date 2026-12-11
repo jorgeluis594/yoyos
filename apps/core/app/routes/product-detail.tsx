@@ -129,11 +129,11 @@ export default function ProductDetail() {
   };
   const originalNames = Object.fromEntries(product.options.flatMap((option) => [[option.id, option.name], ...option.values.map((value) => [value.id, value.name])]));
 
-  function save({ values: next, photos, valuePhotos, draft, hidden, categories: edited }: ProductFormSubmission) {
+  function save({ values: next, photos, draft, hidden, categories: edited }: ProductFormSubmission) {
     setVariantDeleted(false);
     submit({ ...buildSaveProductBody(draft, {
       structureVersion: product.structureVersion, name: next.name, description: next.description === "" ? null : next.description,
-      photos, valuePhotos, visibility: visibilityToSave(product.hidden, hidden),
+      photos, savedPhotoIds: product.photos.map((photo) => photo.id), visibility: visibilityToSave(product.hidden, hidden),
     }), ...edited === undefined ? {} : { categories: edited } }, { method: "put", encType: "application/json", action: `${catalog}/${product.id}` });
   }
 
@@ -160,7 +160,7 @@ export default function ProductDetail() {
       {created && <Button asChild variant="outline" size="sm"><Link to={`${catalog}/new`}>{t("products.createAnother")}</Link></Button>}</AlertDescription></Alert>}
     {variantDeleted && <Alert variant="success" className="mt-5"><AlertDescription>{t("variantDetail.variantDeleted")}</AlertDescription></Alert>}
     <ProductForm key={`${product.updatedAt}:${product.structureVersion}:${categories.map((category) => category.id).join(",")}:${reloads}`} currency={product.currency} cancelTo={catalog} feedback={feedback} pending={pending} values={values}
-      draft={draftFromProduct(product)} hidden={product.hidden} categories={categories} categoriesHref={`${catalog}/categories?form=1`} originalNames={originalNames} variantModal={{ product, action: (variantId) => `${catalog}/${product.id}/variants/${variantId}` }} submitLabel={t("products.saveChanges")} photos={product.photos} detailOptions={product.options} onSave={save} onReload={reload} />
+      draft={draftFromProduct(product)} hidden={product.hidden} categories={categories} categoriesHref={`${catalog}/categories?form=1`} originalNames={originalNames} variantModal={{ product, action: (variantId) => `${catalog}/${product.id}/variants/${variantId}` }} submitLabel={t("products.saveChanges")} photos={product.photos} onSave={save} onReload={reload} />
   </PageContainer>;
 }
 

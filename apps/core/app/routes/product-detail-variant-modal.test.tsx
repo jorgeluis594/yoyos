@@ -16,21 +16,20 @@ await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { e
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const color = id(1), rojo = id(2), azul = id(3), talla = id(5), s = id(6), m = id(7);
-const photo = (n: number) => ({ id: id(200 + n), url: `https://img.test/${n}.png` });
 const variantIds = [id(60), id(61), id(62), id(63)];
 
-/** Color (Rojo, Azul) and Talla (S, M). `onlyAzulS` keeps Azul in a single variant, whose photos go when it is deleted. */
-function sample(onlyAzulS = false, azulPhotos = 0): ProductDetailResponse["product"] {
+/** Color (Rojo, Azul) and Talla (S, M). `onlyAzulS` keeps Azul in a single variant, whose value goes when it is deleted. */
+function sample(onlyAzulS = false): ProductDetailResponse["product"] {
   const combos = [[rojo, s], [rojo, m], [azul, s], [azul, m]].filter((_, index) => !onlyAzulS || index !== 3);
   return {
     id: id(50), name: "Blusa", description: null, hidden: false, photos: [], currency: "PEN", qrCode: id(51), createdAt: "2026-10-26T00:00:00.000Z", updatedAt: "2026-10-26T00:00:00.000Z", structureVersion: 1, categories: [],
     options: [
-      { id: color, name: "Color", values: [{ id: rojo, name: "Rojo", photos: [] }, { id: azul, name: "Azul", photos: Array.from({ length: azulPhotos }, (_, n) => photo(n)) }] },
-      { id: talla, name: "Talla", values: [{ id: s, name: "S", photos: [] }, { id: m, name: "M", photos: [] }] },
+      { id: color, name: "Color", values: [{ id: rojo, name: "Rojo" }, { id: azul, name: "Azul" }] },
+      { id: talla, name: "Talla", values: [{ id: s, name: "S" }, { id: m, name: "M" }] },
     ],
     variants: combos.map(([c, size], index) => ({
       id: variantIds[index], combination: [{ optionId: color, valueId: c }, { optionId: talla, valueId: size }], sku: null, salePrice: money(10), purchasePrice: null, volumePrices: [],
-      qrCode: id(70 + index), status: "active" as const, stock: 0, hasOrders: false,
+      qrCode: id(70 + index), status: "active" as const, stock: 0, hasOrders: false, photoId: null,
     })),
   };
 }
@@ -189,17 +188,17 @@ test("saving in the modal without connection shows the connection message and ke
   expect(field("#variant-sku").value).toBe("BL-1");
 });
 
-test("deleting the last variant of Azul says its photos go too, closes the modal and shows the form without Azul", async () => {
+test("deleting the last variant of Azul says its value goes, closes the modal and shows the form without Azul", async () => {
   const withoutAzul = (product: ProductDetailResponse["product"]) => ({
     ...product, structureVersion: 2, updatedAt: "2026-10-27T00:00:00.000Z",
     options: product.options.map((option) => option.id === color ? { ...option, values: option.values.filter((value) => value.id !== azul) } : option),
     variants: product.variants.filter((variant) => variant.combination.every((entry) => entry.valueId !== azul)),
   });
-  const { loads, posts } = await mount(sample(true, 2), () => ({ intent: "delete", deleted: true }), withoutAzul);
+  const { loads, posts } = await mount(sample(true), () => ({ intent: "delete", deleted: true }), withoutAzul);
   expect(loads()).toBe(1);
   click(rowButton("Azul / S"));
   click(button("Eliminar variante", modal()!));
-  expect(document.body.textContent).toContain("«Azul» se quitará de Color porque no le quedan variantes. También sus fotos.");
+  expect(document.body.textContent).toContain("«Azul» se quitará de Color porque no le quedan variantes.");
   const confirm = [...document.querySelectorAll("[role=dialog]")].at(-1)!;
   click(button("Eliminar variante", confirm));
   await flush();

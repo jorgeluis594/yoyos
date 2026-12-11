@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Currency } from "@shared/money";
-import type { ImageId, OptionId, OptionText, OptionValueId, Product, ProductId, ProductOption, ProductOptionValue, ProductPhotos, ProductVariant, VariantId } from "@core/src/features/products/domain/product";
+import type { ImageId, OptionId, OptionText, OptionValueId, Product, ProductId, ProductOption, ProductVariant, VariantId } from "@core/src/features/products/domain/product";
 import { normalizeOptionText, productOptionLimits as sharedLimits } from "@shared/contracts/products";
 import { combinationKey, productOptionLimits, emptiedValues, isEmptyChange, orderedAttributes, parseProductStructure, planProductSave, sortVariants, type ProductStructureChange, type RawOption, type SaveRequest } from "@core/src/features/products/domain/product-structure";
 
@@ -8,18 +8,17 @@ const optionId = (value: string) => value as OptionId;
 const valueId = (value: string) => value as OptionValueId;
 const text = (value: string) => value as OptionText;
 const currency: Currency = "PEN";
-const noPhotos = [] as unknown as ProductPhotos;
 
-const color: ProductOption = { id: optionId("o-color"), name: text("Color"), values: [{ id: valueId("v-negro"), name: text("Negro"), photoIds: noPhotos }, { id: valueId("v-azul"), name: text("Azul"), photoIds: noPhotos }] };
-const size: ProductOption = { id: optionId("o-talla"), name: text("Talla"), values: [{ id: valueId("v-m"), name: text("M"), photoIds: noPhotos }, { id: valueId("v-l"), name: text("L"), photoIds: noPhotos }] };
+const color: ProductOption = { id: optionId("o-color"), name: text("Color"), values: [{ id: valueId("v-negro"), name: text("Negro") }, { id: valueId("v-azul"), name: text("Azul") }] };
+const size: ProductOption = { id: optionId("o-talla"), name: text("Talla"), values: [{ id: valueId("v-m"), name: text("M") }, { id: valueId("v-l"), name: text("L") }] };
 
-function variant(id: string, combination: Record<string, string>): ProductVariant {
-  return { id: id as VariantId, productId: "p" as ProductId, combination: combination as ProductVariant["combination"], volumePrices: [],
+function variant(id: string, combination: Record<string, string>, photoId: string | null = null): ProductVariant {
+  return { id: id as VariantId, productId: "p" as ProductId, combination: combination as ProductVariant["combination"], volumePrices: [], photoId: photoId as ProductVariant["photoId"],
     salePrice: { amount: 10, currency }, qrCode: id, status: "active", stock: { variantId: id as VariantId, quantity: 0 } };
 }
 
-function product(options: readonly ProductOption[], variants: readonly ProductVariant[]): Product {
-  return { id: "p" as ProductId, name: "Polo", photoIds: [] as unknown as Product["photoIds"], currency, qrCode: "q", status: "active", hidden: false, createdAt: new Date(0), updatedAt: new Date(0),
+function product(options: readonly ProductOption[], variants: readonly ProductVariant[], photos: readonly string[] = []): Product {
+  return { id: "p" as ProductId, name: "Polo", photoIds: photos as unknown as Product["photoIds"], currency, qrCode: "q", status: "active", hidden: false, createdAt: new Date(0), updatedAt: new Date(0),
     structureVersion: 1, options, variants: variants as Product["variants"] };
 }
 
@@ -380,6 +379,89 @@ describe("planProductSave", () => {
   });
 });
 
+describe("planProductSave chosen photos", () => {
+  const ids = (() => { let counter = 0; return () => `new-${++counter}`; })();
+  const now = new Date("2026-10-26T12:00:00.000Z");
+  const [p1, p2, p3] = ["p1", "p2", "p3"];
+  // Talla [M, L] x Color [Negro, Azul]; photos [p1, p2, p3]; m-negro and m-azul chose p2, l-negro p3, l-azul none.
+  const saved = () => product([size, color], [
+    variant("m-negro", { "o-talla": "v-m", "o-color": "v-negro" }, p2), variant("m-azul", { "o-talla": "v-m", "o-color": "v-azul" }, p2),
+    variant("l-negro", { "o-talla": "v-l", "o-color": "v-negro" }, p3), variant("l-azul", { "o-talla": "v-l", "o-color": "v-azul" }),
+  ], [p1, p2, p3]);
+  const mirror = (current: Product): SaveRequest => ({
+    structureVersion: current.structureVersion, name: current.name, description: null,
+    options: current.options.map((option) => ({ id: option.id, name: option.name, values: option.values.map((value) => ({ id: value.id, name: value.name })) })),
+    variants: current.variants.map((item) => ({ id: item.id, sku: item.sku ?? null, salePrice: item.salePrice.amount, purchasePrice: item.purchasePrice?.amount ?? null })),
+    newVariants: [], deletedVariantIds: [],
+  });
+  const withPhoto = (request: SaveRequest, id: string, photoId: string | null): SaveRequest =>
+    ({ ...request, variants: request.variants.map((item) => item.id === id ? { ...item, photoId: photoId as ImageId | null } : item) });
+  const plan = (request: SaveRequest, current = saved()) => planProductSave(current, request, new Set(), { newId: ids, now });
+  const change = (request: SaveRequest, current = saved()): ProductStructureChange => {
+    const result = plan(request, current);
+    if (!result.success) throw new Error(`Unexpected rejection: ${JSON.stringify(result.error.issues)}`);
+    return result.data;
+  };
+  const photoOf = (result: ProductStructureChange) => Object.fromEntries(result.variantFieldChanges.map((item) => [item.id, item.photoId]));
+  const photoIds = (...list: string[]) => list as unknown as ImageId[];
+
+  test("plans a chosen photo for a saved variant without raising structureVersion", () => {
+    const result = change(withPhoto(mirror(saved()), "l-azul", p1));
+    expect(photoOf(result)).toEqual({ "l-azul": p1 });
+    expect(result.product).toEqual({ updatedAt: now });
+    expect(result.rekeyVariants).toEqual([]);
+  });
+
+  test("clears the chosen photo of variants whose photo the save removes", () => {
+    const result = change({ ...mirror(saved()), photoIds: photoIds(p1, p3) });
+    expect(photoOf(result)).toEqual({ "m-negro": null, "m-azul": null });
+    expect(result.photos).toEqual([p1, p3]);
+    expect(result.product.structureVersion).toBeUndefined();
+  });
+
+  test("keeps a variant's chosen photo when another photo becomes the primary", () => {
+    const result = change({ ...mirror(saved()), photoIds: photoIds(p3, p2, p1) });
+    expect(result.variantFieldChanges).toEqual([]);
+    expect(result.photos).toEqual([p3, p2, p1]);
+  });
+
+  test("rejects a chosen photo that is not in the product's final photo list", () => {
+    const stray = plan(withPhoto(mirror(saved()), "l-azul", "other"));
+    expect(stray).toMatchObject({ success: false, error: { issues: [{ scope: "variant", variantId: "l-azul", field: "photoId", reason: "PHOTO_NOT_FOUND" }] } });
+    const removed = plan({ ...withPhoto(mirror(saved()), "l-azul", p3), photoIds: photoIds(p1, p2) });
+    expect(removed).toMatchObject({ success: false, error: { issues: [{ scope: "variant", variantId: "l-azul", field: "photoId", reason: "PHOTO_NOT_FOUND" }] } });
+    const added = plan({ ...withPhoto(mirror(saved()), "l-azul", "p4"), photoIds: photoIds(p1, p2, p3, "p4") });
+    expect(added.success).toBe(true);
+  });
+
+  test("a save that only changes chosen photos is not empty and sets updatedAt", () => {
+    const result = change(withPhoto(mirror(saved()), "m-negro", null));
+    expect(isEmptyChange(result)).toBe(false);
+    expect(photoOf(result)).toEqual({ "m-negro": null });
+    expect(result.product).toEqual({ updatedAt: now });
+    expect(isEmptyChange(change(withPhoto(mirror(saved()), "m-negro", p2)))).toBe(true);
+  });
+
+  test("a new variant carries its chosen photo into the insert", () => {
+    const request = { ...mirror(saved()), options: mirror(saved()).options.map((option) => option.id === "o-talla" ? { ...option, values: [...option.values, { id: "v-xl", name: "XL" }] } : option),
+      newVariants: [{ values: ["v-xl", "v-negro"], sku: null, salePrice: 10, purchasePrice: null, initialStock: 0, photoId: p1 as ImageId }, { values: ["v-xl", "v-azul"], sku: null, salePrice: 10, purchasePrice: null, initialStock: 0 }] };
+    expect(change(request).insertVariants.map((item) => item.photoId)).toEqual([p1, null]);
+    const stray = plan({ ...request, newVariants: [{ ...request.newVariants[0], photoId: "other" as ImageId }, request.newVariants[1]] });
+    expect(stray).toMatchObject({ success: false, error: { issues: [{ scope: "newVariant", index: 0, field: "photoId", reason: "PHOTO_NOT_FOUND" }] } });
+  });
+
+  test("a sent choice for a variant wins over clearing its removed photo", () => {
+    const result = change({ ...withPhoto(mirror(saved()), "m-negro", p1), photoIds: photoIds(p1, p3) });
+    expect(photoOf(result)).toEqual({ "m-negro": p1, "m-azul": null });
+  });
+
+  test("skips the chosen photo checks when the sent photo list does not parse", () => {
+    const result = plan({ ...withPhoto(mirror(saved()), "l-azul", "other"), photoIds: photoIds(p1, p1) });
+    expect(result).toMatchObject({ success: false });
+    if (!result.success) expect(result.error.issues.map((issue) => issue.reason)).toEqual(["DUPLICATE_PHOTO"]);
+  });
+});
+
 describe("planProductSave volume prices", () => {
   const now = new Date("2026-10-26T12:00:00.000Z");
   const money = (amount: number) => ({ amount, currency });
@@ -419,92 +501,5 @@ describe("planProductSave volume prices", () => {
   test("the sale price issue is not added when the price itself is invalid", () => {
     const refused = plan(withPrices({ "s-azul": 0 }));
     expect(!refused.success && refused.error.issues.map((issue) => issue.reason)).toEqual(["INVALID_PRICE"]);
-  });
-});
-
-describe("planProductSave value photos", () => {
-  const now = new Date("2026-12-10T12:00:00.000Z");
-  const photo = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}` as ImageId;
-  const list = (...ns: number[]) => ns.map(photo) as unknown as ProductPhotos;
-  const withPhotos = (value: ProductOptionValue, ...ns: number[]): ProductOptionValue => ({ ...value, photoIds: list(...ns) });
-  // Color [Negro (photos 1, 2), Azul (none)], one variant per value.
-  const colorWithPhotos: ProductOption = { ...color, values: [withPhotos(color.values[0], 1, 2), color.values[1]] };
-  const saved = (general: ProductPhotos = list()) => ({ ...product([colorWithPhotos], [variant("negro", { "o-color": "v-negro" }), variant("azul", { "o-color": "v-azul" })]), photoIds: general });
-  const mirror = (current: Product): SaveRequest => ({
-    structureVersion: current.structureVersion, name: current.name, description: null,
-    options: current.options.map((option) => ({ id: option.id, name: option.name, values: option.values.map((value) => ({ id: value.id, name: value.name })) })),
-    variants: current.variants.map((item) => ({ id: item.id, sku: null, salePrice: item.salePrice.amount, purchasePrice: null })),
-    newVariants: [], deletedVariantIds: [],
-  });
-  const withValue = (request: SaveRequest, id: string, extra: Record<string, unknown>): SaveRequest => ({
-    ...request, options: request.options.map((option) => ({ ...option, values: option.values.map((value) => value.id === id ? { ...value, ...extra } : value) })) });
-  const plan = (request: SaveRequest, current = saved()) => planProductSave(current, request, new Set(), { newId: () => "new", now });
-  const change = (request: SaveRequest, current = saved()): ProductStructureChange => {
-    const result = plan(request, current);
-    if (!result.success) throw new Error(JSON.stringify(result.error.issues));
-    return result.data;
-  };
-
-  test("keeps a saved value's photos when the save omits its photoIds", () => {
-    const result = change(mirror(saved()));
-    expect(result.valuePhotos.size).toBe(0);
-    expect(isEmptyChange(result)).toBe(true);
-  });
-
-  test("plans a value photo change without raising structureVersion", () => {
-    const result = change(withValue(mirror(saved()), "v-azul", { photoIds: [photo(3)] }));
-    expect([...result.valuePhotos]).toEqual([["v-azul", [photo(3)]]]);
-    expect(result.product).toEqual({ updatedAt: now });
-  });
-
-  test("a save that changes only value photos sets updatedAt and is not an empty change", () => {
-    const result = change(withValue(mirror(saved()), "v-negro", { photoIds: [] }));
-    expect([...result.valuePhotos]).toEqual([["v-negro", []]]);
-    expect(isEmptyChange(result)).toBe(false);
-    expect(result.product.updatedAt).toEqual(now);
-    expect(result.product.structureVersion).toBeUndefined();
-  });
-
-  test("plans no value photo write when the sent list equals the stored one", () => {
-    const result = change(withValue(mirror(saved()), "v-negro", { photoIds: [photo(1), photo(2)] }));
-    expect(result.valuePhotos.size).toBe(0);
-    expect(isEmptyChange(result)).toBe(true);
-    expect([...change(withValue(mirror(saved()), "v-negro", { photoIds: [photo(2), photo(1)] })).valuePhotos.keys()]).toEqual(["v-negro"]);
-  });
-
-  test("gives a new value without photoIds an empty list", () => {
-    const base = mirror(saved());
-    const request = { ...base, options: [{ ...base.options[0], values: [...base.options[0].values, { id: "v-rojo", name: "Rojo" }] }], newVariants: [{ values: ["v-rojo"], sku: null, salePrice: 10, purchasePrice: null, initialStock: 0 }] };
-    expect(change(request).valuePhotos.size).toBe(0);
-    const withPhoto = { ...request, options: [{ ...request.options[0], values: [...base.options[0].values, { id: "v-rojo", name: "Rojo", photoIds: [photo(9)] }] }] };
-    expect([...change(withPhoto).valuePhotos]).toEqual([["v-rojo", [photo(9)]]]);
-  });
-
-  test("drops a deleted value's photos from the plan without a separate write", () => {
-    const base = mirror(saved());
-    const request: SaveRequest = { ...base, options: [{ ...base.options[0], values: base.options[0].values.filter((value) => value.id !== "v-negro") }],
-      variants: base.variants.filter((item) => item.id !== "negro"), deletedVariantIds: ["negro" as VariantId] };
-    const result = change(request);
-    expect(result.deleteValueIds).toEqual(["v-negro"]);
-    expect(result.valuePhotos.size).toBe(0);
-  });
-
-  test("an image moving from a deleted value to another value is not a repeat", () => {
-    const base = mirror(saved());
-    const request: SaveRequest = { ...base, options: [{ ...base.options[0], values: [{ id: "v-azul", name: "Azul", photoIds: [photo(1)] }] }],
-      variants: base.variants.filter((item) => item.id !== "negro"), deletedVariantIds: ["negro" as VariantId] };
-    expect([...change(request).valuePhotos]).toEqual([["v-azul", [photo(1)]]]);
-  });
-
-  test("rejects an image in two values and an image of the general list in a value", () => {
-    const repeated = plan(withValue(mirror(saved()), "v-azul", { photoIds: [photo(2)] }));
-    expect(!repeated.success && repeated.error.issues).toEqual([expect.objectContaining({ scope: "value", valueId: "v-azul", index: 0, reason: "DUPLICATE_PHOTO" })]);
-    const general = plan({ ...withValue(mirror(saved(list(7))), "v-azul", { photoIds: [photo(7)] }) }, saved(list(7)));
-    expect(!general.success && general.error.issues).toEqual([expect.objectContaining({ scope: "value", valueId: "v-azul", index: 0, reason: "DUPLICATE_PHOTO" })]);
-  });
-
-  test("rejects 9 photos on a value", () => {
-    const result = plan(withValue(mirror(saved()), "v-azul", { photoIds: Array.from({ length: 9 }, (_, index) => photo(index + 10)) }));
-    expect(!result.success && result.error.issues).toEqual([expect.objectContaining({ scope: "value", valueId: "v-azul", reason: "TOO_MANY_PHOTOS", maximum: 8 })]);
   });
 });

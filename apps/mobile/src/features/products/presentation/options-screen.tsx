@@ -1,8 +1,8 @@
 /** @jsxImportSource react */
 // Preserve native Pressable style callbacks outside NativeWind interop.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { AccessibilityInfo, findNodeHandle, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { useRef, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useNavigation, useRouter } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
 import { SymbolView } from "expo-symbols";
 import { useTranslation } from "react-i18next";
@@ -27,8 +27,6 @@ import { editFailureMessage } from "./product-editor-messages";
 import { editorSummary } from "./product-editor-summary";
 import { hasIssues, optionIssues, savedOptionIssues, type OptionIssues } from "./option-validation";
 import { formEdges } from "./form-edges";
-import { valuePhotosHref } from "./product-routes";
-import { ValuePhotoButton, valuePhotoLine } from "./value-photo-button";
 import { useProductEditor } from "./product-editor-state";
 import tokens from "../../../../../../docs/design-tokens.json";
 
@@ -50,8 +48,6 @@ function OptionsEditor({ initial }: { initial: EditorDraft }) {
   const { t } = useTranslation();
   const theme = useTheme();
   const editor = useProductEditor();
-  const { productId } = useLocalSearchParams<{ productId?: string }>();
-  const { photos } = editor;
   const [working, setWorking] = useState(initial);
   const [editing, setEditing] = useState<string | null>(initial.options.length === 0 ? "new" : null);
   const [card, setCard] = useState<NewOption>(blankOption);
@@ -61,18 +57,7 @@ function OptionsEditor({ initial }: { initial: EditorDraft }) {
   const [serial, setSerial] = useState<Readonly<Record<string, number>>>({});
   const [aliases, setAliases] = useState<Readonly<Record<string, string>>>({});
   const leaving = useRef(false);
-  /** Header Listo was pressed while a value photo was still uploading or failed: the message stays until the photos settle. */
-  const [warned, setWarned] = useState(false);
-  const buttons = useRef(new Map<string, View>());
-  const scroll = useRef<ScrollView>(null);
-  const cards = useRef(new Map<string, number>());
-  // The option editor works on a copy of the value photos: Listo applies it, leaving drops it with the uploads only it holds.
-  const { openWorking, discardWorking } = photos;
-  useEffect(() => { openWorking(); return () => discardWorking(); }, [openWorking, discardWorking]);
-  const changed = working !== initial || photos.hasWorkingChanges;
-  const fieldOf = (valueId: string) => photos.session.working?.[valueId];
-  const hasPhotos = (valueId: string) => (fieldOf(valueId)?.photos.length ?? 0) > 0;
-  const nameOf = (valueId: string) => working.options.flatMap((option) => option.values).find((value) => value.id === valueId)?.name.trim() || card.slots.find((slot) => slot.id === valueId)?.text.trim() || t("thisValue");
+  const changed = working !== initial;
   /** A rejection of the last save goes away once the seller touches or undoes what it points at. */
   const clearRejection = (kind: "options" | "values", key: string) => {
     if (!editor.errors[kind][key]) return;
@@ -87,16 +72,13 @@ function OptionsEditor({ initial }: { initial: EditorDraft }) {
   });
   usePreventRemove(changed, ({ data }) => {
     if (leaving.current) { navigation.dispatch(data.action); return; }
-    confirmDiscard(() => { leaving.current = true; discardWorking(); navigation.dispatch(data.action); });
+    confirmDiscard(() => { leaving.current = true; navigation.dispatch(data.action); });
   });
   const close = () => router.back();
 
   const names = (except: string) => working.options.filter((option) => option.id !== except && !option.marked).map((option) => option.name);
   const issuesOf = (option: EditorOption): OptionIssues => savedOptionIssues(option, names(option.id));
-  const typedIssues = optionIssues(card.name, card.slots, names(card.id));
-  // A value whose name was cleared keeps its photos, so it stays a value with an error until it is named again or removed.
-  const unnamedWithPhotos = card.slots.slice(0, -1).filter((slot) => !slot.text.trim() && hasPhotos(slot.id));
-  const cardIssues: OptionIssues = { ...typedIssues, values: { ...typedIssues.values, ...Object.fromEntries(unnamedWithPhotos.map((slot) => [slot.id, t("valueRequired")])) } };
+  const cardIssues = optionIssues(card.name, card.slots, names(card.id));
   const cardPreview = editing === "new" && !hasIssues(cardIssues)
     ? addOption(working, { id: card.id, name: card.name.trim(), values: filled(card.slots).map((slot) => ({ id: slot.id, name: slot.text.trim() })), ...(card.existing ? { valueForExistingVariants: card.existing } : {}) })
     : null;
@@ -111,53 +93,13 @@ function OptionsEditor({ initial }: { initial: EditorDraft }) {
     setCard(blankOption());
     return cardPreview.data;
   };
-  const valueOrder = [...working.options.flatMap((option) => option.values.map((value) => value.id)), ...card.slots.slice(0, -1).map((slot) => slot.id)];
-  const blocker = photos.workingBlocker(valueOrder);
-  /** Accessibility focus goes to a value's photo button once the screen has drawn it. */
-  const focusPhotoButton = useCallback((valueId: string) => {
-    setTimeout(() => {
-      const node = buttons.current.get(valueId);
-      const tag = node && Platform.OS !== "web" ? findNodeHandle(node) : null;
-      if (tag) AccessibilityInfo.setAccessibilityFocus(tag);
-    }, 250);
-  }, []);
-  /** The value whose «Fotos de X» was opened: focus returns to its button when «Opciones» is shown again. */
-  const returnTo = useRef<string | null>(null);
-  useFocusEffect(useCallback(() => {
-    const valueId = returnTo.current;
-    if (!valueId) return;
-    returnTo.current = null;
-    focusPhotoButton(valueId);
-  }, [focusPhotoButton]));
-  /** Pressing Listo with a value photo uploading or failed applies nothing and points at that value. */
-  const pointAtBlocker = (found: NonNullable<typeof blocker>) => {
-    setWarned(true);
-    const owner = working.options.find((option) => option.values.some((value) => value.id === found.valueId));
-    if (owner && !owner.marked) {
-      // The option being typed is kept: it joins the draft before another option opens.
-      if (editing === "new" && !commitCard()) return;
-      setEditing(owner.id);
-    }
-    const y = owner ? cards.current.get(owner.id) : undefined;
-    if (y !== undefined) scroll.current?.scrollTo({ y, animated: true });
-    focusPhotoButton(found.valueId);
-  };
-  const blockerMessage = warned && blocker ? t(blocker.kind === "failed" ? "valuePhotosFailedMessage" : "valuePhotosUploadingMessage", { name: nameOf(blocker.valueId) }) : null;
-  const openValuePhotos = (valueId: string, name: string) => { returnTo.current = valueId; router.push(valuePhotosHref(productId, valueId, name)); };
-  const photoButton = (valueId: string, name: string, disabled = false) => <ValuePhotoButton key={`${valueId}:photos`} ref={(node) => { if (node) buttons.current.set(valueId, node); else buttons.current.delete(valueId); }}
-    name={name.trim() || t("thisValue")} field={fieldOf(valueId)} previewOf={photos.value(valueId).previewOf} disabled={disabled} onPress={() => openValuePhotos(valueId, name)} />;
-  const photoLine = (valueId: string) => valuePhotoLine(fieldOf(valueId), t);
-  const withPhotos = (text: string, has: boolean) => has ? `${text}. ${t("alsoItsPhotos")}` : text;
-
   const apply = () => {
-    if (blocker) { pointAtBlocker(blocker); return; }
     const committed = editing === "new" ? commitCard() : working;
     if (!committed) return;
     const trimmed = committed.options.reduce((draft, option) => {
       const named = option.name === option.name.trim() ? draft : renameOption(draft, option.id, option.name.trim());
       return option.values.reduce((inner, value) => value.name === value.name.trim() ? inner : renameValue(inner, value.id, value.name.trim()), named);
     }, committed);
-    photos.applyWorking();
     editor.setDraft(trimmed);
     leaving.current = true;
     router.back();
@@ -175,7 +117,7 @@ function OptionsEditor({ initial }: { initial: EditorDraft }) {
       showConfirmation({
         title: t("removeOptionsTitle"), description: t("removeOptionsDescription", { count: editorSummary(working).count }),
         confirmLabel: t("removeOptions"), cancelLabel: t("keepOptions"), destructive: true,
-        onConfirm: () => { photos.dropWorkingValues(valueOrder); setWorking(clearOptions(working)); setEditing("new"); setCard(blankOption()); },
+        onConfirm: () => { setWorking(clearOptions(working)); setEditing("new"); setCard(blankOption()); },
       });
       return;
     }
@@ -194,20 +136,16 @@ function OptionsEditor({ initial }: { initial: EditorDraft }) {
     <ProductTopBar title={t("options")} onClose={close}>
       <Button onPress={apply} disabled={blocked}>{t("done")}</Button>
     </ProductTopBar>
-    <ScrollView ref={scroll} style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      {blockerMessage ? <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.error }}>{blockerMessage}</ThemedText> : null}
+    <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {working.options.map((option, index) => {
-        if (option.marked) {
-          const withValuePhotos = option.values.some((value) => hasPhotos(value.id));
-          return <View key={option.id} style={[styles.card, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+        if (option.marked) return <View key={option.id} style={[styles.card, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
           <ThemedText style={styles.struck}>{option.name}</ThemedText>
           <ThemedText type="small" themeColor="textSecondary">
-            {option.saved ? t(withValuePhotos ? "optionWillBeDeletedPhotos" : "optionWillBeDeleted", { name: option.name, kept: option.values[0]?.name ?? "" }) : t(withValuePhotos ? "optionWillBeRemovedPhotos" : "optionWillBeRemoved", { name: option.name, kept: (option.valueForExistingVariants ? option.values.find((value) => value.id === option.valueForExistingVariants) : option.values.find((value) => !value.marked))?.name ?? "" })}
+            {option.saved ? t("optionWillBeDeleted", { name: option.name, kept: option.values[0]?.name ?? "" }) : t("optionWillBeRemoved", { name: option.name, kept: (option.valueForExistingVariants ? option.values.find((value) => value.id === option.valueForExistingVariants) : option.values.find((value) => !value.marked))?.name ?? "" })}
           </ThemedText>
           {editor.errors.options[option.id] ? <FieldError>{editor.errors.options[option.id]}</FieldError> : null}
           <Button variant="ghost" onPress={() => { clearRejection("options", option.id); setWorking(undoRemoveOption(working, option.id)); }}>{t("undo")}</Button>
         </View>;
-        }
         if (editing !== option.id) return <View key={option.id} style={[styles.card, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
           <View style={styles.row}>
             <ReorderHandle name={option.name} position={index + 1} total={optionCount} onMove={(to) => setWorking(moveOption(working, option.id, to))} />
@@ -221,7 +159,7 @@ function OptionsEditor({ initial }: { initial: EditorDraft }) {
           {editor.errors.options[option.id] ? <FieldError>{editor.errors.options[option.id]}</FieldError> : null}
         </View>;
         const issues = issuesOf(option);
-        return <View key={option.id} onLayout={(event) => { cards.current.set(option.id, event.nativeEvent.layout.y); }} style={[styles.card, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+        return <View key={option.id} style={[styles.card, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
           <Field style={styles.nameField} invalid={!!issues.name}>
             <FieldLabel>{t("optionName")}</FieldLabel>
             <Input value={option.name} onChangeText={(text) => { clearRejection("options", option.id); setWorking(renameOption(working, option.id, text)); }} placeholder={t("optionNamePlaceholder")} accessibilityLabel={t("optionName")} />
@@ -231,20 +169,16 @@ function OptionsEditor({ initial }: { initial: EditorDraft }) {
           {/* The field that adds a value shares the array with the values: its key moves to the value it creates, so the Input keeps its text and focus. */}
           {[...option.values.map((value, position) => value.marked
             ? <View key={value.id} style={styles.marked}>
-              <View style={styles.row}>
-                {hasPhotos(value.id) ? photoButton(value.id, value.name, true) : null}
-                <ThemedText style={[styles.struck, styles.grow]}>{value.name}</ThemedText>
-              </View>
+              <ThemedText style={styles.struck}>{value.name}</ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
-                {withPhotos(option.saved && value.saved
+                {option.saved && value.saved
                   ? t("valueWillBeDeleted", { name: value.name, count: working.rows.filter((row) => row.id !== null && row.combination[option.id] === value.id).length })
-                  : t("valueWillBeRemoved", { name: value.name }), hasPhotos(value.id))}
+                  : t("valueWillBeRemoved", { name: value.name })}
               </ThemedText>
               {editor.errors.values[value.id] ? <FieldError>{editor.errors.values[value.id]}</FieldError> : null}
               <Button variant="ghost" onPress={() => { clearRejection("values", value.id); setWorking(undoRemoveValue(working, value.id)); }}>{t("undo")}</Button>
             </View>
             : <ValueRow key={aliases[value.id] ?? value.id} name={value.name} position={position + 1} total={option.values.length}
-              photo={photoButton(value.id, value.name)} photoLine={photoLine(value.id)}
               error={issues.values[value.id] ?? (notes[value.id] || editor.errors.values[value.id] || undefined)}
               before={value.saved && original(value.id) !== undefined && original(value.id) !== value.name ? t("valueRenamedFrom", { name: original(value.id) }) : undefined}
               onChange={(text) => { clearRejection("values", value.id); setWorking(renameValue(working, value.id, text)); }}
@@ -287,24 +221,17 @@ function OptionsEditor({ initial }: { initial: EditorDraft }) {
         {card.slots.map((slot, position) => <ValueRow key={slot.id} name={slot.text} position={position + 1} total={card.slots.length - 1}
           placeholder={position !== card.slots.length - 1 ? undefined : card.slots.length === 1 ? t("firstValuePlaceholder") : t("addAnotherValue")}
           label={position === card.slots.length - 1 ? t("addAnotherValue") : undefined}
-          photo={position !== card.slots.length - 1 ? photoButton(slot.id, slot.text) : undefined} photoLine={photoLine(slot.id)}
           error={cardIssues.values[slot.id]} isTrailing={position === card.slots.length - 1}
           onChange={(text) => setCard({ ...card, slots: card.slots.map((candidate) => candidate.id === slot.id ? { ...candidate, text } : candidate).concat(position === card.slots.length - 1 && text.trim() ? [{ id: newId(), text: "" }] : []) })}
           onMove={(to) => setCard({ ...card, slots: moveSlot(card.slots, position, to) })}
-          onRemove={() => {
-            const remove = () => { photos.dropWorkingValues([slot.id]); setCard({ ...card, slots: card.slots.filter((candidate) => candidate.id !== slot.id) }); };
-            if (hasPhotos(slot.id)) confirmDiscard(remove); else remove();
-          }} />)}
+          onRemove={() => setCard({ ...card, slots: card.slots.filter((candidate) => candidate.id !== slot.id) })} />)}
         {card.name && cardIssues.general ? <FieldError>{cardIssues.general}</FieldError> : null}
         {cardLimit ? <FieldError>{cardLimit}</FieldError> : null}
         {working.saved && working.rows.some((row) => row.id !== null) && filled(card.slots).length > 0 ? <ExistingValue
           option={{ id: card.id, name: card.name.trim(), saved: false, marked: false, valueForExistingVariants: card.existing ?? filled(card.slots)[0].id, values: filled(card.slots).map((slot) => ({ id: slot.id, name: slot.text.trim(), saved: false, marked: false })) }}
           count={working.rows.filter((row) => row.id !== null).length} onChange={(valueId) => setCard({ ...card, existing: valueId })} /> : null}
         <View style={styles.actions}>
-          <Button variant="ghost" onPress={() => {
-            const close = () => { photos.dropWorkingValues(card.slots.map((slot) => slot.id)); setEditing(null); setCard(blankOption()); };
-            if (card.slots.some((slot) => hasPhotos(slot.id))) confirmDiscard(close); else close();
-          }}>{t("deleteOption")}</Button>
+          <Button variant="ghost" onPress={() => { setEditing(null); setCard(blankOption()); }}>{t("deleteOption")}</Button>
           <Button onPress={() => { commitCard(); }} disabled={hasIssues(cardIssues) || !!cardLimit}>{t("confirmOption")}</Button>
         </View>
       </View> : atMaximum ? <ThemedText type="small" themeColor="textSecondary" style={styles.center}>{t("maxOptionsReached")}</ThemedText>
@@ -337,7 +264,7 @@ function ExistingValue({ option, count, onChange }: { option: EditorOption; coun
   </View>;
 }
 
-function ValueRow({ name, position, total, placeholder, label, error, before, photo, photoLine, isTrailing = false, onChange, onMove, onRemove }: {
+function ValueRow({ name, position, total, placeholder, label, error, before, isTrailing = false, onChange, onMove, onRemove }: {
   name: string;
   /** 1-based; 0 for the field that adds a value. */
   position: number;
@@ -347,10 +274,6 @@ function ValueRow({ name, position, total, placeholder, label, error, before, ph
   label?: string;
   error?: string | undefined;
   before?: string | undefined;
-  /** The photo button of a named value; the field that adds a value has none. */
-  photo?: ReactNode;
-  /** Why a photo of the value needs attention. */
-  photoLine?: string | null;
   isTrailing?: boolean;
   onChange: (text: string) => void;
   onMove?: (to: number) => void;
@@ -362,9 +285,8 @@ function ValueRow({ name, position, total, placeholder, label, error, before, ph
   return <View style={styles.valueRow}>
     <View style={styles.row}>
       {adding || !onMove ? <View style={styles.handleSpace} /> : <ReorderHandle name={name || t("optionValues")} position={position} total={total} onMove={onMove} />}
-      {photo}
       <View style={styles.grow}>
-        <Input value={name} onChangeText={onChange} placeholder={placeholder} accessibilityLabel={label ?? placeholder ?? (name || t("optionValues"))} />
+        <Input value={name} onChangeText={onChange} placeholder={placeholder} accessibilityLabel={label ?? placeholder ?? name} />
       </View>
       {adding || !onRemove ? <View style={styles.handleSpace} /> : <Pressable accessibilityRole="button" accessibilityLabel={t("deleteValue", { name })} onPress={onRemove}
         style={({ pressed }) => [styles.handleSpace, styles.center, { backgroundColor: pressed ? theme.accent : "transparent", borderRadius: tokens.sizing.touchTargetMinSize / 2 }]}>
@@ -373,7 +295,6 @@ function ValueRow({ name, position, total, placeholder, label, error, before, ph
     </View>
     {before ? <ThemedText type="small" themeColor="textSecondary" style={styles.indent}>{before}</ThemedText> : null}
     {error ? <ThemedText type="small" accessibilityRole="alert" style={[styles.indent, { color: theme.error }]}>{error}</ThemedText> : null}
-    {photoLine ? <ThemedText type="small" accessibilityRole="alert" style={[styles.indent, { color: theme.error }]}>{photoLine}</ThemedText> : null}
   </View>;
 }
 
