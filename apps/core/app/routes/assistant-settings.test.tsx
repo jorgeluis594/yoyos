@@ -112,9 +112,8 @@ test("shows the products in the introduction and the disconnect text, in Spanish
 
 test("shows the permission line under each connection row", async () => {
   await mount(page([claude, chatgpt]));
-  const rows = [...container.querySelectorAll("li[data-connection]")].map((row) => [...row.querySelectorAll("p")].map((line) => line.textContent));
-  expect(rows[0]).toEqual(["Claude", "claude.ai", "Conectado el 30/10/2026", "Sin uso todavía", "Solo puede ver"]);
-  expect(rows[1].at(-1)).toBe("Puede ver y cambiar productos");
+  const permissions = [...container.querySelectorAll("li[data-connection] [data-permission]")].map((badge) => badge.textContent);
+  expect(permissions).toEqual(["Solo puede ver", "Puede ver y cambiar productos"]);
 });
 
 test("shows the reconnect hint only while a read-only row exists", async () => {
