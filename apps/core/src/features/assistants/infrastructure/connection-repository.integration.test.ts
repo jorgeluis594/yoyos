@@ -17,7 +17,7 @@ const now = new Date("2026-10-30T12:00:00.000Z");
 
 const newConnection = (overrides: Partial<NewAssistantConnection> = {}): NewAssistantConnection => ({
   id: randomUUID() as AssistantConnectionId, companyId: companyA, authorizedByUserId: userA, oauthClientId: client("one"),
-  agentName: null, returnTarget: { kind: "web", domain: "claude.ai" }, scopes: ["orders:read", "products:read"], authorizedAt: now, ...overrides,
+  agentName: null, returnTarget: { kind: "web", domain: "claude.ai" }, scopes: ["orders:read", "products:read", "product_photos:read"], authorizedAt: now, ...overrides,
 });
 const rowsOf = (companyId: CompanyId, oauthClientId: OAuthClientId) =>
   withTenantIsolation(companyId, async () => await prisma.assistantConnection.findMany({ where: { oauthClientId } }));
@@ -61,6 +61,25 @@ test("allowing again an active connection keeps its name, dates and last use", a
   await withTenantIsolation(companyA, async () => await prisma.assistantConnection.updateMany({ where: { oauthClientId }, data: { lastUsedAt: used } }));
   expect(await connectionRepository.saveConnection(newConnection({ oauthClientId, agentName: parseAgentName("Nuevo"), authorizedAt: now }))).toEqual({ success: true, data: "unchanged" });
   expect((await rowsOf(companyA, oauthClientId))[0]).toMatchObject({ agentName: parseAgentName("Claude"), authorizedAt: new Date(now.getTime() - 5 * day), lastUsedAt: used });
+});
+
+test("allowing an active connection with another permission replaces only its scopes and logs it", async () => {
+  const oauthClientId = client("permission");
+  const used = new Date(now.getTime() - day);
+  const writes = ["orders:read", "products:read", "product_photos:read", "products:write"] as const;
+  await connectionRepository.saveConnection(newConnection({ oauthClientId, agentName: parseAgentName("Claude"), scopes: [...writes] }));
+  await withTenantIsolation(companyA, async () => await prisma.assistantConnection.updateMany({ where: { oauthClientId }, data: { lastUsedAt: used } }));
+  const info = vi.spyOn(log, "info").mockImplementation(() => undefined);
+  try {
+    expect(await connectionRepository.saveConnection(newConnection({ oauthClientId, agentName: parseAgentName("Otro"), authorizedAt: new Date(now.getTime() + 1000) }))).toEqual({ success: true, data: "unchanged" });
+    const [row] = await rowsOf(companyA, oauthClientId);
+    expect(row).toMatchObject({ agentName: "Claude", authorizedAt: now, lastUsedAt: used, scopes: ["orders:read", "products:read", "product_photos:read"] });
+    const changed = info.mock.calls.filter(([fields]) => (fields as { event?: string }).event === "assistant_connection_permission_changed");
+    expect(changed).toHaveLength(1);
+    expect(changed[0][0]).toMatchObject({ connectionId: row.id, permission: "read" });
+    await connectionRepository.saveConnection(newConnection({ oauthClientId }));
+    expect(info.mock.calls.filter(([fields]) => (fields as { event?: string }).event === "assistant_connection_permission_changed")).toHaveLength(1);
+  } finally { info.mockRestore(); }
 });
 
 test("reactivates an ended row that is still stored with the new authorization and no last use", async () => {

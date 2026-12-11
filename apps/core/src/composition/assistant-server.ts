@@ -37,11 +37,13 @@ async function end(...args: Parameters<typeof endConnection>): Promise<Result<nu
 /** The `/mcp` routes with the verifier, limiters, access resolution and the given tool modules wired. Each call gets its own limiters. */
 export function createAssistantMcpRoutes(modules: readonly ToolModule[]) {
   const toolCallLimiter = createFixedWindowLimiter(assistantConfig.toolCallLimitPerMinute, 60_000);
+  const writeLimiter = createFixedWindowLimiter(assistantConfig.writeLimitPerMinute, 60_000);
   const registry = createToolRegistry({
     modules,
     toolCallLimit: assistantConfig.toolCallLimitPerMinute,
+    writeLimit: assistantConfig.writeLimitPerMinute,
     now: Date.now,
-    answer: { allowCall: (companyId: CompanyId) => toolCallLimiter(companyId), touchConnection, clock },
+    answer: { allowCall: (companyId: CompanyId) => toolCallLimiter(companyId), allowWrite: (companyId: CompanyId) => writeLimiter(companyId), touchConnection, clock },
   });
   return mcpRoutes({
     verifyToken: createAssistantTokenVerifier({
@@ -58,6 +60,7 @@ export function createAssistantMcpRoutes(modules: readonly ToolModule[]) {
     }),
     inTenant: withTenantIsolation,
     createServer: registry.createServer,
+    writeToolScopes: registry.writeToolScopes,
     resourceUrl: mcpResourceUrl,
     resourceMetadataUrl: `${authIssuer}/.well-known/oauth-protected-resource/mcp`,
   });

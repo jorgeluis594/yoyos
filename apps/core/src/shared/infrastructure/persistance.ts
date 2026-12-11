@@ -178,6 +178,16 @@ export async function withinTransaction<R extends OperationResult>(callback: () 
   return committedResult;
 }
 
+/**
+ * Joins the active transaction of this company: for use cases that must run inside a caller's transaction and never open one of their own.
+ * Refuses (throws) when there is none, so a call outside it cannot open an unbounded transaction. Sets no options and catches nothing:
+ * the caller that owns the transaction is the one place that turns its failure into a result.
+ */
+export function joinActiveTransaction<R extends OperationResult>(companyId: string, work: () => Promise<R> | R): Promise<R> {
+  requireActiveTransaction(companyId);
+  return withinTransaction(work);
+}
+
 /** Runs several reads against one snapshot, so a concurrent commit cannot show up between two queries. Inside an active transaction it simply joins it. */
 export async function withinReadSnapshot<T>(read: () => Promise<T>): Promise<T> {
   const result = await withinTransaction(async () => ({ success: true as const, data: await read() }), { isolationLevel: "RepeatableRead" });

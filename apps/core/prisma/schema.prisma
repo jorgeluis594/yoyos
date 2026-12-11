@@ -137,6 +137,8 @@ model Company {
   socialPublicationProducts SocialPublicationProduct[]
   orders Order[]
   assistantConnections AssistantConnection[]
+  assistantWriteAudits AssistantWriteAudit[]
+  assistantCreateKeys AssistantCreateKey[]
   customers Customer[]
   orderMessages OrderMessage[]
   chatMessageOutcomes ChatMessageOutcome[]
@@ -412,6 +414,8 @@ model Image {
   companyId          String             @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
   company            Company            @relation(fields: [companyId], references: [id])
   storageKey         String
+  // The https link the image was imported from, when an assistant brought it in from a link.
+  sourceUrl          String?
   createdAt          DateTime           @default(now())
   messages           ChatMessage[]
   productPhotos ProductPhoto[]
@@ -443,9 +447,11 @@ model Product {
   optionValuePhotos ProductOptionValuePhoto[]
   categoryAssignments ProductCategoryAssignment[]
   socialPublicationProducts SocialPublicationProduct[]
+  assistantCreateKeys AssistantCreateKey[]
 
   @@unique([companyId, id])
   @@index([companyId])
+  @@index([companyId, createdAt])
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
 }
 
@@ -1040,9 +1046,50 @@ model AssistantConnection {
   scopes             String[]
   authorizedAt       DateTime  @db.Timestamptz(3)
   lastUsedAt         DateTime? @db.Timestamptz(3)
+  createKeys         AssistantCreateKey[]
 
+  @@unique([companyId, id])
   @@unique([companyId, oauthClientId, authorizedByUserId])
   @@index([companyId, authorizedByUserId])
+}
+
+// What an assistant changed in a store. No foreign key to the connection, the product or the user: the record outlives all three and goes only with the company.
+model AssistantWriteAudit {
+  id                 String   @id @db.Uuid
+  companyId          String   @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company            Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  connectionId       String   @db.Uuid
+  oauthClientId      String
+  agentName          String?
+  returnKind         String
+  returnDomain       String?
+  authorizedByUserId String
+  operation          String
+  productId          String   @db.Uuid
+  variantId          String?  @db.Uuid
+  variantLabel       String?
+  variantSku         String?
+  changes            Json
+  photoSources       Json
+  createdAt          DateTime @db.Timestamptz(3)
+
+  @@index([companyId, productId, createdAt])
+}
+
+// Idempotency of the create tool: one row per (connection, key), kept 24 hours. The fingerprint of the inputs tells a retry from a different request.
+model AssistantCreateKey {
+  companyId        String              @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company          Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  connectionId     String              @db.Uuid
+  connection       AssistantConnection @relation(fields: [companyId, connectionId], references: [companyId, id], onDelete: Cascade)
+  key              String
+  inputFingerprint String
+  productId        String              @db.Uuid
+  product          Product             @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Cascade)
+  createdAt        DateTime            @db.Timestamptz(3)
+
+  @@id([companyId, connectionId, key])
+  @@index([companyId, productId])
 }
 
 enum OrderItemChangeKind {

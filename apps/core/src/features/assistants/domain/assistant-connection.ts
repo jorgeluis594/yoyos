@@ -23,6 +23,13 @@ export type AssistantConnection = Readonly<{
   lastUsedAt: Date | null;
 }>;
 
+/** What the owner chose when connecting: reading only, or also changing products. Only the write scope makes the difference. */
+export type ConnectionPermission = "read" | "read_write";
+
+export function permissionOf(connection: Pick<AssistantConnection, "scopes">): ConnectionPermission {
+  return connection.scopes.includes("products:write") ? "read_write" : "read";
+}
+
 export type ConnectionWithPasswordChange = AssistantConnection & Readonly<{ passwordChangedAt: Date | null }>;
 
 export type NewAssistantConnection = Omit<AssistantConnection, "lastUsedAt">;

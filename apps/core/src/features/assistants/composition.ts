@@ -18,8 +18,8 @@ export function authorizationFor(request: Request) {
   const grant = createOAuthGrant(request, clock);
   return {
     read: (signed: SignedAuthorizationRequest) => grant.readRequest(signed, clock()),
-    allow: (signed: SignedAuthorizationRequest, access: AssistantOwnerAccess) =>
-      authorizeAssistant({ request: signed }, access, { ...grant, saveConnection: connectionRepository.saveConnection, generateId, clock }),
+    allow: (signed: SignedAuthorizationRequest, access: AssistantOwnerAccess, allowWrites: boolean) =>
+      authorizeAssistant({ request: signed, allowWrites }, access, { ...grant, saveConnection: connectionRepository.saveConnection, generateId, clock }),
     deny: (signed: SignedAuthorizationRequest, access: AssistantOwnerAccess) => denyAssistant({ request: signed }, access, { ...grant, clock }),
   };
 }

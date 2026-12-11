@@ -6,8 +6,9 @@ import type { Result } from "@shared/result";
 import type { CompanyId, UserId } from "@shared/identity";
 import { bindCompanyToRequest, log } from "@core/src/shared/infrastructure/logger";
 import type { LimiterDecision } from "@core/src/shared/application/limiter-decision";
-import { assistantScopes } from "@core/src/features/assistants/domain/scopes";
-import type { AssistantConnectionId } from "@core/src/features/assistants/domain/assistant-connection";
+import { grantableScopes, type AssistantScope } from "@core/src/features/assistants/domain/scopes";
+import type { AgentName, AssistantConnectionId, OAuthClientId } from "@core/src/features/assistants/domain/assistant-connection";
+import { readOnlyWriteMessage } from "@core/src/features/assistants/presentation/tools/product-writes-texts";
 import type { AssistantAccess, AssistantTokenError, RefusalReason, ResolveAssistantAccessError, VerifiedAssistantToken, VerifiedToken } from "@core/src/features/assistants/application/resolve-assistant-access";
 
 type AccessRefusal = "missing_token" | "invalid_token" | "request_limit" | RefusalReason;
@@ -19,13 +20,18 @@ export type McpRoutesDependencies = Readonly<{
   resolveAccess: (token: VerifiedAssistantToken) => Promise<Result<AssistantAccess, ResolveAssistantAccessError>>;
   inTenant: <T>(companyId: CompanyId, work: () => T) => T;
   createServer: (access: AssistantAccess) => McpServer;
+  /** The scopes each write tool needs, by tool name (from the registry). */
+  writeToolScopes: ReadonlyMap<string, readonly AssistantScope[]>;
   resourceUrl: string;
   resourceMetadataUrl: string;
 }>;
 
 const assistantAccessSchema = z.strictObject({
   companyId: z.uuid(), userId: z.string().min(1), connectionId: z.uuid(),
-  scopes: z.array(z.enum(assistantScopes)), lastUsedAt: z.date().nullable(),
+  scopes: z.array(z.enum(grantableScopes)), lastUsedAt: z.date().nullable(),
+  oauthClientId: z.string().min(1), agentName: z.string().min(1).nullable(),
+  returnTarget: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("web"), domain: z.string().min(1) }), z.strictObject({ kind: z.literal("this_device") })]),
+  authorizedByUserId: z.string().min(1),
 });
 
 /** The access the route stored in `authInfo.extra`, checked again here so the server factory needs no cast. */
@@ -35,7 +41,8 @@ export function assistantAccessOf(authInfo: AuthInfo | undefined): AssistantAcce
     log.error({ event: "assistant_access_missing", errorCode: "INVALID_STATE" }, "assistant_access_missing");
     throw new Error("Assistant access is missing from the request");
   }
-  return { ...parsed.data, companyId: parsed.data.companyId as CompanyId, userId: parsed.data.userId as UserId, connectionId: parsed.data.connectionId as AssistantConnectionId };
+  return { ...parsed.data, companyId: parsed.data.companyId as CompanyId, userId: parsed.data.userId as UserId, connectionId: parsed.data.connectionId as AssistantConnectionId,
+    oauthClientId: parsed.data.oauthClientId as OAuthClientId, agentName: parsed.data.agentName as AgentName | null, authorizedByUserId: parsed.data.authorizedByUserId as UserId };
 }
 
 const bearer = /^Bearer ([^\s]+)$/i;
@@ -63,6 +70,20 @@ export function mcpRoutes(deps: McpRoutesDependencies): Router {
         .json({ error: "rate_limited", error_description: "Too many requests", retry_after_seconds: fields.retryAfterSeconds });
     }
     return response.status(503).json({ error: "temporarily_unavailable" });
+  }
+
+  /**
+   * A `tools/call` that names a write tool the connection is not offered is answered here with the permission text, before the SDK would
+   * answer «unknown tool»; any other unknown tool keeps the SDK's answer. The body is the one `express.json` already parsed.
+   * A batch (an array) is not part of the protocol revision this server speaks, so it goes to the transport as is.
+   */
+  function writeCallRefusal(body: unknown, access: AssistantAccess): Readonly<{ tool: string; id: string | number | null }> | null {
+    if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
+    const message = body as { method?: unknown; id?: unknown; params?: { name?: unknown } };
+    if (message.method !== "tools/call" || typeof message.params?.name !== "string") return null;
+    const needed = deps.writeToolScopes.get(message.params.name);
+    if (needed === undefined || needed.every((scope) => access.scopes.includes(scope))) return null;
+    return { tool: message.params.name, id: typeof message.id === "string" || typeof message.id === "number" ? message.id : null };
   }
 
   const router = Router();
@@ -98,6 +119,11 @@ export function mcpRoutes(deps: McpRoutesDependencies): Router {
         token: "", clientId: token.oauthClientId, scopes: [...access.scopes], expiresAt: token.expiresAt, resource: new URL(deps.resourceUrl),
         extra: { assistantAccess: access },
       };
+      const refused = writeCallRefusal(request.body, access);
+      if (refused !== null) {
+        log.info({ event: "assistant_tool_called", companyId: access.companyId, connectionId: access.connectionId, tool: refused.tool, outcome: "not_permitted", durationMs: 0 }, "assistant_tool_called");
+        return response.json({ jsonrpc: "2.0", id: refused.id, result: { isError: true, content: [{ type: "text", text: readOnlyWriteMessage }] } });
+      }
       return await deps.inTenant(access.companyId, () => handler(Object.assign(request, { auth: authInfo }), response, request.body));
     } catch (cause) {
       return next(cause);

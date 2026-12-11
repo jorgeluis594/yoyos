@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { afterAll, expect, test } from "vitest";
+import { afterAll, expect, test, vi } from "vitest";
+import { log } from "@core/src/shared/infrastructure/logger";
 import { app } from "@core/src/app";
 import { limaCalendarDay, nextCalendarDay } from "@shared/orders-date";
 import type { CompanyId, UserId } from "@shared/identity";
@@ -13,7 +14,7 @@ import { toolModules } from "@core/src/composition/assistant-tools";
 
 // The seven order and product tools plus whatever the sales module registers; the ten names are pinned by the sales acceptance test.
 const expectedToolNames = [...["buscar_pedidos", "buscar_productos", "pedidos_por_cobrar", "pedidos_por_despachar_hoy", "ver_categorias", "ver_pedido", "ver_producto"],
-  ...toolModules.filter((module) => module.scopes.length === 2).flatMap((module) => module.tools.map((tool) => tool.name))].sort();
+  ...toolModules.filter((module) => module.scopes.includes("orders:read") && module.scopes.includes("products:read")).flatMap((module) => module.tools.map((tool) => tool.name))].sort();
 
 const baseUrl = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 const resource = `${baseUrl}/mcp`;
@@ -64,7 +65,7 @@ async function connectAgent(owner: Owner, clientId: string) {
 }
 
 async function authorizeLocation(clientId: string, cookie: string | null) {
-  const query = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirectUri, scope: "orders:read products:read offline_access",
+  const query = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirectUri, scope: "orders:read products:read product_photos:read products:write offline_access",
     code_challenge: createHash("sha256").update("verifier").digest("base64url"), code_challenge_method: "S256", state: "state-1", resource });
   const authorize = await fetch(`${api}/api/auth/oauth2/authorize?${query}`, { headers: cookie ? { cookie } : {}, redirect: "manual" });
   const location = authorize.headers.get("location") ?? (await authorize.json().catch(() => null))?.url ?? "";
@@ -74,7 +75,7 @@ async function authorizeLocation(clientId: string, cookie: string | null) {
 async function connectAgentTokens(owner: Owner, clientId: string) {
   const verifier = randomBytes(32).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
-  const query = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirectUri, scope: "orders:read products:read offline_access", code_challenge: challenge,
+  const query = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirectUri, scope: "orders:read products:read product_photos:read products:write offline_access", code_challenge: challenge,
     code_challenge_method: "S256", state: "state-1", resource });
   const authorize = await fetch(`${api}/api/auth/oauth2/authorize?${query}`, { headers: { cookie: owner.cookie }, redirect: "manual" });
   // A navigation answers 302 with a Location; any other fetch gets the same redirect as `{ url }`.
@@ -82,7 +83,7 @@ async function connectAgentTokens(owner: Owner, clientId: string) {
   const screen = new URL(location, baseUrl);
   expect(screen.pathname, location).toBe("/assistants/authorize");
   const allowed = await authorizationFor(new Request(`${baseUrl}/assistants/authorize`, { method: "POST", headers: { cookie: owner.cookie } }))
-    .allow(screen.search.slice(1) as SignedAuthorizationRequest, { companyId: owner.companyId, userId: owner.userId });
+    .allow(screen.search.slice(1) as SignedAuthorizationRequest, { companyId: owner.companyId, userId: owner.userId }, false);
   if (!allowed.success) throw new Error(`Allow failed: ${allowed.error.code}`);
   const exchanged = await fetch(`${api}/api/auth/oauth2/token`, {
     method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -208,6 +209,24 @@ test("hides an orders-only connection from the list, ends it on its next call an
   expect((await authorizeLocation(clientId, rosa.cookie)).pathname).toBe("/assistants/authorize");
 });
 
+test("ends lazily a connection authorized before the photos scope", async () => {
+  const rosa = await createOwner("Rosa");
+  const clientId = await registerClient();
+  const token = await connectAgent(rosa, clientId);
+  await withTenantIsolation(rosa.companyId, async () => await prisma.assistantConnection.updateMany({ data: { scopes: ["orders:read", "products:read"] } }));
+  const access = { companyId: rosa.companyId, userId: rosa.userId };
+  const listed = await withTenantIsolation(rosa.companyId, async () => await assistantConnections.list(access));
+  expect(listed.success && listed.data).toEqual([]);
+
+  const info = vi.spyOn(log, "info");
+  try {
+    const response = await mcp(token, rpc("tools/call", { name: "buscar_pedidos", arguments: {} }));
+    expect(response.status).toBe(401);
+    expect(info.mock.calls.some(([fields]) => (fields as { event?: string; reason?: string }).event === "assistant_connection_ended" && (fields as { reason?: string }).reason === "consent_outdated")).toBe(true);
+  } finally { info.mockRestore(); }
+  expect(await withTenantIsolation(rosa.companyId, async () => await prisma.assistantConnection.count())).toBe(0);
+});
+
 test("re-authorizes an agent registered before products with its own client and lists six tools", async () => {
   const rosa = await createOwner("Rosa");
   const clientId = await registerClient();
@@ -216,8 +235,8 @@ test("re-authorizes an agent registered before products with its own client and 
   const token = await connectAgent(rosa, clientId);
   const rows = await withTenantIsolation(rosa.companyId, async () => await prisma.assistantConnection.findMany());
   expect(rows).toHaveLength(1);
-  expect(rows[0]!.scopes.toSorted()).toEqual(["orders:read", "products:read"]);
-  expect((await systemPrisma.oauthClient.findUniqueOrThrow({ where: { clientId } })).scopes.toSorted()).toEqual(["offline_access", "orders:read", "products:read"]);
+  expect(rows[0]!.scopes.toSorted()).toEqual(["orders:read", "product_photos:read", "products:read"]);
+  expect((await systemPrisma.oauthClient.findUniqueOrThrow({ where: { clientId } })).scopes.toSorted()).toEqual(["offline_access", "orders:read", "product_photos:read", "products:read", "products:write"]);
   const tools = (await readRpc(await mcp(token, rpc("tools/list")))).result.tools as { name: string }[];
   expect(tools.map((tool) => tool.name).sort()).toEqual(expectedToolNames);
 });

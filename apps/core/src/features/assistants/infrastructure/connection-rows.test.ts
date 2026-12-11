@@ -21,6 +21,11 @@ describe("parseAssistantConnectionRow", () => {
     expect(parsed).toMatchObject({ success: true, data: { agentName: "Claude", returnTarget: { kind: "web", domain: "claude.ai" }, scopes: ["orders:read"], lastUsedAt: null } });
   });
 
+  test("parses a connection row holding the write scope", () => {
+    const parsed = parseAssistantConnectionRow({ ...row, scopes: ["orders:read", "products:read", "product_photos:read", "products:write"] });
+    expect(parsed).toMatchObject({ success: true, data: { scopes: ["orders:read", "products:read", "product_photos:read", "products:write"] } });
+  });
+
   test("reads a stored this-device connection without a name", () => {
     const parsed = parseAssistantConnectionRow({ ...row, agentName: null, returnKind: "this_device", returnDomain: null });
     expect(parsed).toMatchObject({ success: true, data: { agentName: null, returnTarget: { kind: "this_device" } } });

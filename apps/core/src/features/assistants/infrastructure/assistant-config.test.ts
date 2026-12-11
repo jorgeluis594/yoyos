@@ -6,6 +6,7 @@ test("uses the design's initial values when nothing is configured", () => {
     accessTokenTtlSeconds: 3600, refreshTokenTtlSeconds: 90 * 24 * 3600, refreshReuseSeconds: 10, authorizationRequestTtlSeconds: 600,
     connectionInactivityDays: 90, registerLimitPerMinute: 5, authorizeLimitPerMinute: 30, tokenLimitPerMinute: 300,
     toolCallLimitPerMinute: 60, requestLimitPerMinute: 300,
+    writeLimitPerMinute: 20, writeTransactionTimeoutMs: 4000, writeTransactionMaxWaitMs: 1000, writeLockTimeoutMs: 1000, writeStatementTimeoutMs: 2000, writeCallBudgetMs: 30_000,
   });
 });
 

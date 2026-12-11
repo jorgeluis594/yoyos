@@ -45,9 +45,9 @@ test("shows the Portuguese texts of the products consent", async () => {
   try {
     await mount(ready);
     expect(container.querySelector("h1")?.textContent).toBe("ChatGPT quer ler os pedidos e produtos de Tienda Rosa");
-    expect(container.textContent).toContain("Seus produtos: variantes, preços de venda, estoque e se estão no seu catálogo");
+    expect(container.textContent).toContain("Seus produtos: variantes, preços de venda, estoque, fotos e se estão no seu catálogo");
     expect(container.textContent).toContain("O preço de compra das suas variantes");
-    expect(container.textContent).toContain("Criar, alterar nem cancelar pedidos, preços nem estoque");
+    expect(container.textContent).toContain("Criar, alterar nem cancelar pedidos nem pagamentos");
   } finally {
     await i18n.changeLanguage("es");
   }
@@ -58,15 +58,99 @@ test("shows the agent, the verified return domain, what it can and never do, and
   expect(container.querySelector("h1")?.textContent).toBe("ChatGPT quiere leer los pedidos y productos de Tienda Rosa");
   expect(container.textContent).toContain("(nombre indicado por el asistente)");
   expect(container.textContent).toContain("Volverá a chatgpt.com");
-  expect([...container.querySelectorAll("h2")].map((heading) => heading.textContent)).toEqual(["Podrá ver", "Nunca podrá"]);
-  expect(container.querySelectorAll("ul li")).toHaveLength(7);
-  expect(container.textContent).toContain("Tus productos: variantes, precios de venta, stock y si están en tu catálogo");
+  expect([...container.querySelectorAll("h2")].map((heading) => heading.textContent)).toEqual(["Podrá ver", "Nunca podrá", "Cambios en tus productos"]);
+  expect(container.querySelectorAll("ul li")).toHaveLength(8);
+  expect(container.textContent).toContain("Tus productos: variantes, precios de venta, stock, fotos y si están en tu catálogo");
   expect(container.textContent).toContain("El precio de compra de tus variantes");
-  expect(container.textContent).toContain("Crear, cambiar ni cancelar pedidos, precios ni stock");
+  expect(container.textContent).toContain("Crear, cambiar ni cancelar pedidos ni pagos");
+  expect(container.textContent).toContain("Borrar productos ni variantes");
   expect(container.textContent).toContain("Conectado como rosa@ejemplo.com");
   expect(button("Usar otra cuenta")).toBeDefined();
   expect(button("Permitir acceso")).toBeDefined();
   expect(button("No permitir")).toBeDefined();
+});
+
+const writesSwitch = () => container.querySelector<HTMLButtonElement>('button[role="switch"]')!;
+const toggle = () => act(async () => { writesSwitch().click(); });
+const summary = () => [...container.querySelectorAll("p")].find((p) => p.textContent?.startsWith("Solo podrá ver") || p.textContent?.startsWith("Podrá ver y también"))!;
+
+test("shows the edit title and summary when the switch is on", async () => {
+  await mount(ready);
+  expect(summary().textContent).toBe("Solo podrá ver. No cambiará nada en tu tienda.");
+  await toggle();
+  expect(container.querySelector("h1")?.textContent).toBe("ChatGPT quiere leer los pedidos de Tienda Rosa y leer y editar sus productos");
+  expect(summary().textContent).toBe("Podrá ver y también crear y editar tus productos.");
+  expect(summary().getAttribute("aria-live")).toBe("polite");
+});
+
+test("shows the unnamed edit title when the agent sent no name and the switch is on", async () => {
+  await mount({ ...ready, agentName: null });
+  await toggle();
+  expect(container.querySelector("h1")?.textContent).toBe("Un asistente quiere leer los pedidos de Tienda Rosa y leer y editar sus productos");
+});
+
+test("orders the switch, the summary line, the buttons and the account line as the product draft says", async () => {
+  await mount(ready);
+  const nodes = [writesSwitch(), summary(), button("Permitir acceso")!, button("Usar otra cuenta")!];
+  for (let index = 0; index < nodes.length - 1; index++) {
+    expect(nodes[index].compareDocumentPosition(nodes[index + 1]) & Node.DOCUMENT_POSITION_FOLLOWING, `position ${index}`).toBeTruthy();
+  }
+});
+
+test("opens with the switch off even after a previous allow with it on", async () => {
+  await mount(ready, () => ({ answered: "allowed", redirectUrl: "https://chatgpt.com/cb?code=1" }));
+  await toggle();
+  await click("Permitir acceso");
+  act(() => root!.unmount()); container.remove();
+  await mount(ready);
+  expect(writesSwitch().getAttribute("aria-checked")).toBe("false");
+});
+
+test("announces the switch label and state", async () => {
+  await mount(ready);
+  const control = writesSwitch();
+  expect(container.querySelector(`label[for="${control.id}"]`)?.textContent).toBe("Permitir que cambie tus productos");
+  expect(control.getAttribute("aria-checked")).toBe("false");
+  expect(document.getElementById(control.getAttribute("aria-describedby")!)?.textContent).toContain("Yoyos aplica cada cambio apenas tu asistente lo envía");
+  await toggle();
+  expect(writesSwitch().getAttribute("aria-checked")).toBe("true");
+});
+
+test("posts allowWrites only when the switch is on", async () => {
+  const bodies: Record<string, string>[] = [];
+  const capture = async ({ request }: { request: Request }) => { bodies.push(Object.fromEntries(await request.formData()) as Record<string, string>); return { error: "not_sent" }; };
+  await mount(ready, capture as never);
+  await click("Permitir acceso");
+  await toggle();
+  await click("Permitir acceso");
+  await toggle();
+  await click("No permitir");
+  expect(bodies).toEqual([
+    { intent: "allow", request: ready.signed },
+    { intent: "allow", request: ready.signed, allowWrites: "on" },
+    { intent: "deny", request: ready.signed },
+  ]);
+});
+
+test("keeps the switch state after a failed allow", async () => {
+  await mount(ready, () => ({ error: "in_doubt" }));
+  await toggle();
+  await click("Permitir acceso");
+  expect(container.querySelector('[role="alert"]')).not.toBeNull();
+  expect(writesSwitch().getAttribute("aria-checked")).toBe("true");
+});
+
+test("the action passes the write choice to allow and ignores it on deny", async () => {
+  sessionOf();
+  authorization.allow.mockResolvedValue({ success: true, data: "https://chatgpt.com/cb?code=1" });
+  authorization.deny.mockResolvedValue({ success: true, data: "https://chatgpt.com/cb?error=access_denied" });
+  await post({ intent: "allow", request: "client_id=c1&sig=abc", allowWrites: "on" });
+  expect(authorization.allow).toHaveBeenLastCalledWith("client_id=c1&sig=abc", expect.anything(), true);
+  await post({ intent: "allow", request: "client_id=c1&sig=abc" });
+  expect(authorization.allow).toHaveBeenLastCalledWith("client_id=c1&sig=abc", expect.anything(), false);
+  await post({ intent: "deny", request: "client_id=c1&sig=abc", allowWrites: "on" });
+  expect(authorization.deny).toHaveBeenLastCalledWith("client_id=c1&sig=abc", expect.anything());
+  expect(await post({ intent: "allow", request: "x", allowWrites: "yes" })).toMatchObject({ data: { error: "invalid" } });
 });
 
 test("Usar otra cuenta keeps the button's flex display so its touch target applies", async () => {
@@ -206,7 +290,7 @@ test("the action takes the account and the store from the session, never from th
   authorization.allow.mockResolvedValue({ success: true, data: "https://chatgpt.com/cb?code=1" });
   const result = await post({ intent: "allow", request: "client_id=c1&sig=abc", companyId: "forged", userId: "forged" });
   expect(result).toMatchObject({ data: { answered: "allowed", redirectUrl: "https://chatgpt.com/cb?code=1" } });
-  expect(authorization.allow).toHaveBeenCalledWith("client_id=c1&sig=abc", { companyId: rosa.company.id, userId: "user-1" });
+  expect(authorization.allow).toHaveBeenCalledWith("client_id=c1&sig=abc", { companyId: rosa.company.id, userId: "user-1" }, false);
 });
 
 test("the action denies through the deny operation and answers the access denied redirect", async () => {

@@ -7,7 +7,7 @@ import {
   type OAuthHookContext, type OAuthHookDependencies,
 } from "@core/src/features/assistants/infrastructure/oauth-hooks";
 
-const normalized = "orders:read products:read offline_access";
+const normalized = "orders:read products:read product_photos:read products:write offline_access";
 const clientId = "client-1" as OAuthClientId;
 const userId = "user-1" as UserId;
 

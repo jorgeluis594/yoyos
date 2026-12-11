@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { ok } from "@shared/functional";
-import { afterTransactionCommit, getCompanyId, prisma, requireActiveTransaction, systemPrisma, withinSavepoint, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { afterTransactionCommit, getCompanyId, joinActiveTransaction, prisma, requireActiveTransaction, systemPrisma, withinSavepoint, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 
 const company = () => randomUUID();
 
@@ -157,4 +157,20 @@ test("rethrows an error that is not a statement-level database error and aborts 
       return ok(null);
     })).rejects.toThrow("programming error");
   });
+});
+
+test("joinActiveTransaction joins the caller's transaction, defers its observers to the outer commit and opens none of its own", async () => {
+  const companyId = company();
+  const seen: string[] = [];
+  const outcome = await withTenantIsolation(companyId, () => withinTransaction(async () => {
+    const joined = await joinActiveTransaction(companyId, async () => {
+      afterTransactionCommit(() => seen.push("observed"));
+      return ok(await setting("lock_timeout"));
+    });
+    expect(seen).toEqual([]);
+    return joined;
+  }, { lockTimeoutMs: 1000 }));
+  expect(outcome).toEqual({ success: true, data: "1s" });
+  expect(seen).toEqual(["observed"]);
+  await expect(withTenantIsolation(companyId, async () => await joinActiveTransaction(companyId, async () => ok(1)))).rejects.toThrow("An active transaction for this company is required");
 });
