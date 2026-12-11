@@ -68,7 +68,6 @@ export default function CreateProductScreen() {
     setConflict(false);
     productId.current = null;
     if (currency) editor.reset(emptyDraft(), currency);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [discardVersion, editor, currency]);
 
   // The review marks stay while the seller only looks at the tiers; confirming new ones with Listo is what clears them.
@@ -134,7 +133,6 @@ export default function CreateProductScreen() {
       name: values.name,
       ...(values.description === "" ? {} : { description: values.description }),
       photos: photos.toSave(),
-     
       hidden: values.hidden,
       categories: chips,
       draft: next,

@@ -15,7 +15,7 @@ const mockBack = jest.fn();
 let mockOpen: (route: string | null) => void = () => {};
 let mockParams: Record<string, string> = {};
 let mockUuid = 0;
-const renderScreen = () => render(<ProductEditorProvider><CreateProductScreen /></ProductEditorProvider>);
+const renderScreen = () => render(<ProductEditorProvider upload={jest.fn() as never}><CreateProductScreen /></ProductEditorProvider>);
 
 /** The create screen with the screens that open above it: push shows one, back returns to the form. */
 function Flow() {
@@ -28,7 +28,7 @@ function Flow() {
     {route === "/products/new/volume-prices" ? <VolumePricesScreen /> : null}
   </>;
 }
-const renderFlow = () => render(<ProductEditorProvider><Flow /></ProductEditorProvider>);
+const renderFlow = () => render(<ProductEditorProvider upload={jest.fn() as never}><Flow /></ProductEditorProvider>);
 const mockGuard = jest.fn();
 const mockCreate = jest.fn();
 const mockLoadCategories = jest.fn();

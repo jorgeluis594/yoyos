@@ -21,7 +21,7 @@ function Seed({ draft, children }: { draft: EditorDraft; children: ReactNode }) 
   useEffect(() => { editor.reset(draft, "PEN"); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return editor.draft ? <>{children}</> : null;
 }
-const renderOptions = (draft: EditorDraft) => render(<ProductEditorProvider><Seed draft={draft}><OptionsScreen /></Seed></ProductEditorProvider>);
+const renderOptions = (draft: EditorDraft) => render(<ProductEditorProvider upload={jest.fn() as never}><Seed draft={draft}><OptionsScreen /></Seed></ProductEditorProvider>);
 const must = (edit: ReturnType<typeof addOption>) => { if (!edit.success) throw new Error(edit.error.code); return edit.data; };
 const values = (prefix: number, names: string[]) => names.map((name, index) => ({ id: id(prefix + index), name }));
 const base = { sku: null, salePrice: 10, purchasePrice: null, stock: 0, volumePrices: [] };
@@ -134,7 +134,7 @@ test("a collapsed card lists the same rejection of two values without repeating 
       useEffect(() => { editor.setErrors({ rows: {}, options: {}, values: { [id(10)]: reason, [id(11)]: reason } }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
       return <>{children}</>;
     };
-    render(<ProductEditorProvider><Seed draft={draft}><Errors><OptionsScreen /></Errors></Seed></ProductEditorProvider>);
+    render(<ProductEditorProvider upload={jest.fn() as never}><Seed draft={draft}><Errors><OptionsScreen /></Errors></Seed></ProductEditorProvider>);
     expect(screen.getAllByText(reason)).toHaveLength(2);
     expect(error.mock.calls.filter((call) => String(call[0]).includes("same key"))).toEqual([]);
   } finally { error.mockRestore(); }
@@ -151,7 +151,7 @@ test("only one Listo is on screen while an option is being edited or added", () 
 });
 
 test("the option and value fields say what goes in them", () => {
-  const empty = render(<ProductEditorProvider><Seed draft={createDraft(base)}><OptionsScreen /></Seed></ProductEditorProvider>);
+  const empty = render(<ProductEditorProvider upload={jest.fn() as never}><Seed draft={createDraft(base)}><OptionsScreen /></Seed></ProductEditorProvider>);
   expect(screen.getByPlaceholderText("Ej. Talla o Color")).toBeTruthy();
   expect(screen.getByPlaceholderText("Ej. S, M o Negro")).toBeTruthy();
   fireEvent.changeText(screen.getByPlaceholderText("Ej. S, M o Negro"), "S");

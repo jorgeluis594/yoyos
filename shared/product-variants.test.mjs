@@ -685,3 +685,12 @@ test("choosing a photo and then the original one again leaves the draft unchange
   const bulk = applyBulk(draft, [rowOf(draft, "S / Azul").ref], { photoId: photo(3) });
   assert.equal(rowOf(bulk.draft, "S / Azul").photoId, photo(3));
 });
+
+test("adopting a modal answer keeps a saved row's null photo even when another device chose one", () => {
+  const draft = photoPolo();
+  const answered = fullPolo({ "S / Negro": { photoId: photo(1), price: 50 } });
+  const next = adoptVariant(draft, answered, rowOf(draft, "S / Negro").id);
+  const negro = rowOf(next, "S / Negro");
+  assert.deepEqual([negro.photoId, negro.original.photoId, negro.salePrice], [null, null, 50]);
+  assert.deepEqual(sentVariants(next, saveMeta({ savedPhotoIds: [photo(1), photo(2), photo(3)] })), []);
+});

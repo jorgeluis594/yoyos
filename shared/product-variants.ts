@@ -333,7 +333,7 @@ export function adoptVariant(draft: EditorDraft, answered: ProductDetailResponse
   if (!variant) return draft;
   const saved = { sku: variant.sku, salePrice: variant.salePrice.amount, purchasePrice: variant.purchasePrice?.amount ?? null, stock: variant.stock, volumePrices: tiersOf(variant) };
   // The chosen photo is not part of the variant modal: the row keeps its pending choice and its saved one.
-  return mapRows(draft, (row) => ({ ...row, ...saved, status: variant.status === "active" ? "active" : "inactive", hasOrders: variant.hasOrders, original: { ...saved, photoId: row.original?.photoId ?? variant.photoId } }),
+  return mapRows(draft, (row) => ({ ...row, ...saved, status: variant.status === "active" ? "active" : "inactive", hasOrders: variant.hasOrders, original: { ...saved, photoId: row.original ? row.original.photoId : variant.photoId } }),
     new Set(draft.rows.filter((row) => row.id === variantId).map((row) => row.ref)));
 }
 

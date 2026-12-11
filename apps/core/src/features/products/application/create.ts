@@ -130,7 +130,7 @@ async function createInTransaction(input: CreateInput, deps: CreateDependencies)
   const variants = value.variants.map((variant, index): ProductVariant => {
     const variantId = deps.newId() as VariantId;
     return {
-      id: variantId, productId: id, combination: variant.combination, photoId: input.variants[index].photoId ?? null,
+      id: variantId, productId: id, combination: variant.combination, photoId: typeof input.variants[index].photoId === "string" ? input.variants[index].photoId as ImageId : null,
       ...(variant.sku === undefined ? {} : { sku: variant.sku }),
       salePrice: { amount: variant.salePrice, currency: value.currency },
       ...(variant.purchasePrice === undefined ? {} : { purchasePrice: { amount: variant.purchasePrice, currency: value.currency } }),

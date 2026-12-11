@@ -91,7 +91,6 @@ export default function ProductManagementScreen() {
     setErrors({});
     setChanged(false);
     setSaved(null);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [discardVersion, product, editor]);
 
   // A saved variant's action answers the refreshed detail; the product screen takes it for its structure version and saved values, and keeps the pending edits.

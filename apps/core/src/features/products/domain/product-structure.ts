@@ -376,7 +376,8 @@ function buildChange(current: Product, input: SaveRequest, built: Built, ids: Re
     return key === combinationKey(variant.combination) ? [] : [{ id: variant.id, combinationKey: key }];
   });
   const supplied = new Map(listed.map((variant, index) => [variant.id as string, { ...data.variants[index], stockSent: variant.stock !== undefined }] as const));
-  const sentPhoto = new Map(listed.map((variant) => [variant.id as string, variant.photoId] as const));
+  // Only an id or null is a choice; anything else (a caller that skipped the contract) counts as untouched.
+  const sentPhoto = new Map(listed.map((variant) => [variant.id as string, typeof variant.photoId === "string" || variant.photoId === null ? variant.photoId : undefined] as const));
   const kept = new Set<ImageId>(finalPhotos);
   /** A sent choice that differs from the stored one wins; else a stored choice whose photo left the product is cleared; else untouched. */
   const photoOf = (variant: ProductVariant): ImageId | null | undefined => {
@@ -403,7 +404,7 @@ function buildChange(current: Product, input: SaveRequest, built: Built, ids: Re
     const combination = built.combinations[remaining.length + index];
     return {
       id: ids.newId() as VariantId, combination, combinationKey: combinationKey(combination), salePrice: variant.salePrice, qrCode: ids.newId(), initialStock: variant.initialStock,
-      photoId: input.newVariants[index].photoId ?? null,
+      photoId: typeof input.newVariants[index].photoId === "string" ? input.newVariants[index].photoId as ImageId : null,
       ...(variant.sku === undefined ? {} : { sku: variant.sku }),
       ...(variant.purchasePrice === undefined ? {} : { purchasePrice: variant.purchasePrice }),
     };
