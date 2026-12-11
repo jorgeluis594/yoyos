@@ -279,3 +279,18 @@ test("a save refused for a value photo opens its option on the photo button and 
   expect(page()).toContain("No pudimos usar una foto de Azul. Quítala o súbela de nuevo.");
   expect(document.activeElement).toBe(photoButton(azul));
 });
+
+test("Listo counts a marked value's uploading photo and shows the hint on its removal line", async () => {
+  mountSaved(sample());
+  editColor();
+  click(photoButton(azul));
+  choose(file("azul.jpg"));
+  closeDialog();
+  click(button("Quitar «Azul»"));
+  listo();
+  expect(page()).toContain("Pulsa «Listo» en la opción");
+  expect(rowText(azul)).toContain("Espera a que terminen de subir las fotos de Azul.");
+  await answer(0, uploaded(0));
+  listo();
+  expect(page()).not.toContain("Pulsa «Listo» en la opción");
+});

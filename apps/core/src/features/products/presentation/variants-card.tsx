@@ -143,8 +143,8 @@ export function VariantsCard({ draft, setDraft, variantHref, currency, originalN
   }
   function done() {
     if (!editing) return;
-    const marked = new Set(draft.options.find((option) => option.id === editing.optionId)?.values.filter((value) => value.marked).map((value) => value.id));
-    const blocker = valuePhotos.blocker(editing.values.map((value) => value.id).filter((id) => !marked.has(id)));
+    // Every value counts, marked ones too: Deshacer could bring a marked value's unfinished photo back into the save.
+    const blocker = valuePhotos.blocker(editing.values.map((value) => value.id));
     if (blocker) {
       setPhotoAttempt(true);
       cardRef.current?.querySelector<HTMLElement>(`[data-value-photo="${blocker.valueId}"]`)?.focus();

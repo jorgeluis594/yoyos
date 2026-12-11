@@ -131,6 +131,7 @@ export function OptionEditor({ draft, photos, buffer, issues, originalNames, not
               <ValuePhotoButton valueId={value.id} name={name} field={photos.fieldOf(value.id)} previews={photos.previews} disabled onOpen={() => undefined} />
               <span><s>{name}</s> · {saved ? t("productEditor.valueRemovedSaved", { name, count }) : t("productEditor.valueRemovedNew", { name })}{photos.hasPhotos(value.id) && `. ${t("productValuePhotos.alsoPhotos")}`}</span>
               <Button type="button" variant="link" size="sm" onClick={() => onUndoValue(value.id)}>{t("productEditor.undo")}</Button>
+              <PhotoLines photos={photos} valueId={value.id} name={name} />
               {valueText(value.id) && <FieldError>{valueText(value.id)}</FieldError>}
             </li>;
           }
