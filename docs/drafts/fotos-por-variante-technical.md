@@ -1,6 +1,6 @@
 # Photo per variant chosen from the product's photos: technical design
 
-**Status:** draft without open questions, round 2 of the architecture review gate ([17](#17-open-items-and-questions)). Based on `docs/drafts/fotos-por-variante.md` (closed at `dde7b3c4`). Base: branch `jorgeluis594/fotos-por-variante-picker-en-el-formular` at `4f33004d` (open PR #545), which already merged `origin/main` at `e19c576f`, PR #546 (AI assistant product writes) included. The branch carries photos per option value and the web variant modal; this design removes the first, keeps the second and adds one chosen photo per variant. «Base state» below means the content of a file at `git merge-base origin/main HEAD` (`e19c576f` when this was written): `main` with PR #546, so restoring a file keeps the assistant code.
+**Status:** design closed, pending implementation. The architecture review gate approved it in round 2 (design and performance, 2026-12-11); the round-2 suggestions are applied and its decisions are in [17](#17-questions-decided-by-the-review-gate). Based on `docs/drafts/fotos-por-variante.md` (closed at `dde7b3c4`). Base: branch `jorgeluis594/fotos-por-variante-picker-en-el-formular` at `4f33004d` (open PR #545), which already merged `origin/main` at `e19c576f`, PR #546 (AI assistant product writes) included. The branch carries photos per option value and the web variant modal; this design removes the first, keeps the second and adds one chosen photo per variant. «Base state» below means the content of a file at `git merge-base origin/main HEAD` (`e19c576f` when this was written): `main` with PR #546, so restoring a file keeps the assistant code.
 
 ## 1. Technical goal
 
@@ -35,7 +35,7 @@ catalog
 | Limit | `productPhotoLimits.maxPhotos` becomes 12 in `shared/contracts/products.ts` and in its domain mirror `apps/core/src/features/products/domain/photos.ts`; the database check `ProductPhoto_position_valid` goes from `0..7` to `0..11` in the new migration. Every client limit and text follows the constant or changes from 8 to 12: web, mobile and the AI assistant tools (`crear_producto` `fotos`, `editar_producto` `agregar_fotos` and `fotos`, their texts and read budget samples). Installed mobile builds made before this change reject the detail of a product with 9 to 12 photos ([8](#8-contracts-between-applications)). |
 | Catalog read model | `CatalogVariant.photoIndex: number \| null`, the position of the variant's chosen photo in `CatalogProduct.photoUrls` (resolved photos only). The public page never receives image ids. `CatalogProduct.variants` keeps the saved order the read already gives (`savedVariantOrder`), and that order is part of the read model's contract. |
 | Jump | One pure function `galleryJumpTarget(product, selection): number \| null` in `features/catalog/presentation/gallery-jump.ts` takes the first match in the order of `product.variants`, without sorting again; `CatalogGallery` receives `jumpTo` and moves only when it changes. |
-| Cart and checkout | `SaleVariant.primaryImageId` is renamed `imageId` and holds the variant's photo, else the product primary; `findVariantImages` returns the same. `refreshCart` resolves every distinct `imageId` in one batch lookup (`listImages` of the products composition, the resolver checkout already uses) instead of one lookup per image. |
+| Cart and checkout | `SaleVariant.primaryImageId` is renamed `imageId` and holds the variant's photo, else the product primary; `findVariantImages` returns the same. `refreshCart` resolves every distinct `imageId` in one batch lookup (`products.resolveListImages`, a facade method over the `listImages` resolver checkout already uses) instead of one lookup per image. |
 | Write of the choice | The chosen photo travels in `variantFieldChanges` (`photoId?: ImageId \| null`) and is written by the existing variant field `UPDATE … FROM (VALUES …)` with a `set_photo` flag: one statement and one row version per variant, whether its price, its photo or both change. |
 | Shared editor model | `EditorRow.photoId` and `original.photoId` in `shared/product-variants.ts`; chooser and row-thumbnail rules in a new `shared/variant-photos.ts`, used by both apps. |
 | Value photos | Deleted from core, web, mobile, shared, contracts and visual search. Files that only value photos touched return to their base state; files the web variant modal or the removal of change combination also touched keep those changes ([12.1](#121-removal-of-photos-per-option-value)). |
@@ -111,7 +111,7 @@ Returns to base. `Product.variants[].photoId` comes from the aggregate; the pres
 
 ### 5.4 Cart and checkout photo (modified)
 
-- **Cart.** `readSaleVariants` (`order-stock.ts`) selects the variant's `photoId` and the product's position-0 photo; `SaleVariant.imageId = photoId ?? primary ?? null`. `refreshCart` collects the distinct `imageId`s and resolves them with one `listImages.resolve` call (products composition, one `Image` query); unresolved ids and a failed lookup give `imageUrl: null` (the initial block) and are reported once with `listImages.report`, as checkout does. The cart no longer calls `resolvePublicImage` per image.
+- **Cart.** `readSaleVariants` (`order-stock.ts`) selects the variant's `photoId` and the product's position-0 photo; `SaleVariant.imageId = photoId ?? primary ?? null`. `refreshCart` collects the distinct `imageId`s and resolves them with one call to `products.resolveListImages` (one `Image` query), a new method of the `products` facade in `features/products/composition.ts` that runs `listImages.resolve` and reports unresolved ids and a failed lookup once with `listImages.report`, as checkout does; those give `imageUrl: null` (the initial block). Catalog keeps reaching products only through the facade, never by importing `listImages` directly. The cart no longer calls `resolvePublicImage` per image.
 - **Checkout.** `findVariantImages` (`variant-photo-repository.ts`) returns `imageId = photoId ?? primary ?? null` per variant, whatever the variant or product status. `findVariantPhotos` and `findItemPhotos` do not change.
 
 ### 5.5 `findCatalogProduct` (modified)
@@ -133,6 +133,8 @@ Returns to base, plus (the variants keep the saved order the repository already 
 ### 5.7 AI assistant product writes (modified only by the limit)
 
 `planProductPatch` keeps mapping every current variant to `{ id, sku, salePrice, purchasePrice }` and never sets `photoId`, so every assistant edit leaves chosen photos untouched except through the core clearing rule: an `editar_producto` call whose `fotos` list drops a photo clears the choice of the variants that pointed to it in the same save. `edit-product-for-assistant.ts` dry-runs `planProductSave` and reads only its issues and its emptiness, so the new `photoId` in `variantFieldChanges` changes nothing there; it must still compile against the new `ProductStructureChange`. `create-for-assistant.ts` sends no `photoId` (every variant starts without a choice). The tools accept up to 12 photos ([2](#2-decisions)); their read budget samples move to 12 photos and the budget test must still pass at 24 KB.
+
+Link imports at 12 are accepted with the current sizing: at most 3 slots per store and 6 per process (`ASSISTANT_LINK_IMPORT_SLOTS_PER_STORE`, `ASSISTANT_LINK_IMPORT_SLOTS`) inside one 19-second deadline (`ASSISTANT_LINK_IMPORT_DEADLINE_MS`). The worst case goes from 3 rounds of downloads per store (8 links) to 4 (12 links), so on a slow supplier a 12-link call can refuse its last links as `timeout`, and it holds the store's slots longer. The deadline still cuts every import, so the answer time and the 60 MB bound do not change; the seller repeats the refused links in a later call. Reason: sellers rarely send 12 links at once, and widening slots or the deadline would raise memory or the answer time for every call. The two timeout tests pinned at eight links move to 12 so the deadline guarantee is tested at the new maximum.
 
 ### 5.8 Web variant modal and change combination
 
@@ -219,12 +221,12 @@ ALTER TABLE "ProductPhoto"
   ADD CONSTRAINT "ProductPhoto_position_valid" CHECK ("position" BETWEEN 0 AND 11);
 ```
 
-   Lock footprint, all inside the one short transaction and bounded by `lock_timeout`:
-   - `ADD COLUMN` nullable without default: metadata only, ACCESS EXCLUSIVE on `ProductVariant` for an instant.
-   - FK: SHARE ROW EXCLUSIVE on `ProductVariant` and `Image` and one scan of `ProductVariant` to validate (every `photoId` is null, so nothing is looked up).
-   - `CREATE INDEX` (not concurrent, it runs in the transaction): blocks writes to `ProductVariant` (saves, variant updates and deletes) for the build; it does not block reads nor the `FOR KEY SHARE` taken by order item inserts.
-   - Check replacement: ACCESS EXCLUSIVE on `ProductPhoto` while the table is scanned, which blocks catalog and form reads of photos for that moment.
-   All are acceptable at today's size (production holds demo data only). `NOT VALID` plus `VALIDATE` would gain nothing inside one transaction, since the strongest lock is held until commit; if the tables grow, the index goes concurrent in its own migration file and the FK and check use `NOT VALID` plus `VALIDATE` in separate transactions.
+   Lock footprint. The whole migration runs in one `BEGIN … COMMIT` bounded by `lock_timeout`, and every lock is held until commit:
+   - `ADD COLUMN` nullable without default: metadata only, but it takes ACCESS EXCLUSIVE on `ProductVariant`, which stays until commit, so it covers the FK validation and the index build below. For the whole migration every read and write of `ProductVariant` waits: catalog, cart, POS, order creation and product forms.
+   - FK: SHARE ROW EXCLUSIVE on `Image` (writes to images wait until commit) and one scan of `ProductVariant` to validate (every `photoId` is null, so nothing is looked up).
+   - `CREATE INDEX` (not concurrent, it runs in the transaction): one build over `ProductVariant`, already fully locked by `ADD COLUMN`.
+   - Check replacement: ACCESS EXCLUSIVE on `ProductPhoto` until commit, so catalog and form reads of photos wait for the whole migration too.
+   At today's size the migration takes milliseconds, so all of this is acceptable (production holds demo data only). `NOT VALID` plus `VALIDATE` would gain nothing inside one transaction, since the strongest lock is held until commit; if the tables grow, the index goes concurrent in its own migration file and the FK and check use `NOT VALID` plus `VALIDATE` in separate transactions.
 4. No RLS change: `ProductVariant` already has its company policy. No data migration: every variant starts with `photoId = NULL`.
 5. The `onDelete: Restrict` must keep `companyId` untouched; check that the generated FK is `ON DELETE RESTRICT` (Prisma's default for an optional relation would be `SET NULL`, which would try to null `companyId`).
 6. Reads: the aggregate read (`repository.ts`) parses `photoId` with the variant row; a `photoId` not in the product's photo list makes the read `INVALID_STORED_DATA` (field `variantPhoto`), for the reasons in [2](#2-decisions) (Stray stored choice).
@@ -311,8 +313,9 @@ The branch diff against base is listed by `git diff $(git merge-base origin/main
 | Group | Paths | Action |
 | --- | --- | --- |
 | Value-photo-only files added on the branch | `apps/core/prisma/migrations/20261211041050_add_product_option_value_photos/`, `apps/core/src/features/catalog/presentation/gallery-photos.ts` (+ test), `apps/core/src/features/products/presentation/{use-photo-uploads.ts, use-value-photos.ts, value-photo-button.tsx, value-photos-dialog.tsx, value-photos.test.tsx}`, `apps/core/tests/e2e/value-photos.spec.ts`, `apps/mobile/src/app/products/{new,[productId]}/value-photos/[valueId].tsx`, `apps/mobile/src/features/products/presentation/{value-photo-button.tsx, value-photos-form.test.tsx, value-photos-options.test.tsx, value-photos-screen.tsx}`, `shared/product-value-photos.ts` (+ test) | Delete. |
-| Core server, catalog read model, visual search | `apps/core/prisma/schema.prisma` (value photo model and back-relations only; main's assistant models stay), `features/products/application/{catalog-products, create, get, identify-products-in-image, save-product}.ts` and their tests, `index-product-photos.integration.test.ts`, `variant-action-fixtures.ts`, `features/products/domain/{catalog-product, errors, image-identification, photos, product-structure, product}.ts` and their tests, `features/products/infrastructure/{catalog-products-repository, image-embeddings, product-seed, repository}.ts`, `hidden-filter-plans.integration.test.ts`, `image-embeddings.integration.test.ts`, `save-product.integration.test.ts`, `features/products/presentation/{messages, product-presenter, request-input}.ts` (+ tests), `photos.integration.test.ts`, `features/products/product-editing.ts`, `features/catalog/presentation/variant-selection.test.ts` | Base, then T1 adds the variant photo. `repository.ts` at base is `main`'s, with `loadRows(ids, withSources)` reading `photo-sources.ts` again. `get.test.ts` (added on the branch) keeps only cases that hold without value photos, or is deleted. |
+| Core server, catalog read model, visual search | `apps/core/prisma/schema.prisma` (value photo model and back-relations only; main's assistant models stay), `features/products/application/{catalog-products, create, get, identify-products-in-image, save-product}.ts` and their tests, `index-product-photos.integration.test.ts`, `variant-action-fixtures.ts`, `features/products/domain/{catalog-product, errors, image-identification, photos, product-structure, product}.ts` and their tests, `features/products/infrastructure/{catalog-products-repository, image-embeddings, product-seed, repository}.ts`, `hidden-filter-plans.integration.test.ts`, `image-embeddings.integration.test.ts`, `save-product.integration.test.ts`, `features/products/presentation/{messages, product-presenter, request-input}.ts` (+ tests), `photos.integration.test.ts`, `features/products/product-editing.ts`, `features/catalog/presentation/variant-selection.test.ts` | Base, then T1 adds the variant photo. `repository.ts` at base is `main`'s, with `loadRows(ids, withSources)` reading `photo-sources.ts` again. `features/products/application/get.test.ts` (added on the branch only for value photo resolution) is deleted; `photoId` in the detail is covered by «PUT answers each variant's photoId in the detail» in `photos.integration.test.ts`. |
 | AI assistant files touched by the merge | `features/products/product-assistant-edit.ts`, `features/products/application/edit-product-for-assistant.test.ts`, `features/products/domain/product-patch.test.ts` | Base (drops `valuePhotos: {}` and value `photoIds` added by the merge resolution). |
+| AI assistant value photo hooks from `main` (owned by T0) | `features/assistants/domain/write-audit.ts` (`"value_photos"` in `AuditField` and `auditFields`), `features/assistants/infrastructure/write-audit-repository.ts` (its `z.enum(auditFields)` follows), `features/assistants/domain/write-issues.ts` (`TOO_MANY_PHOTOS.value`), `src/composition/assistant-write-issues.ts` (stops setting `value: null`), `features/assistants/presentation/tools/write-issue-texts.ts` (the «<value> puede tener hasta N fotos» branch), `product-writes-texts.test.ts` (the «Rojo puede tener hasta 8 fotos.» case) | Remove. Nothing can produce these values once value photos are gone. No stored audit row holds `value_photos` (nothing ever wrote one), so narrowing the enum needs no data step. |
 | Storefront | `apps/core/app/storefront/layouts/*/product.tsx` (6), `storefront-fixtures.ts`, `use-product-purchase.test.tsx`, `apps/core/app/stories/page-patterns.stories.tsx`, `apps/core/app/routes/{catalog-layouts, catalog-page}.test.tsx` | Base. |
 | Catalog gallery | `apps/core/app/components/catalog-gallery.tsx` (+ test) | Base props (`photoUrls`) and behavior, keeping the texts through `useCatalogText` and the `catalogGallery.*` keys except `photoOfValue`. |
 | Web form, value-only files | `features/products/presentation/{option-editor.tsx, product-editor-model.ts (+ test), product-form.test.tsx, product-photos-field.tsx}`, `apps/core/app/routes/product-new.tsx` | Base. Create needs no extra field: its kept photos are the sent list. |
@@ -329,8 +332,9 @@ The branch diff against base is listed by `git diff $(git merge-base origin/main
 | core `products` application | `save-product.ts`, `create.ts` (membership issues, log fields), `catalog-products.ts` (urls map). |
 | core `products` infrastructure | `repository.ts` (read `photoId`, write it in the field `UPDATE` and the inserts), migration `add_product_variant_photo` (column, FK, index, position check), `catalog-products-repository.ts` (`photoId` of active variants), `order-stock.ts` (`imageId`), `variant-photo-repository.ts` (variant photo else primary). |
 | core `products` presentation | `request-input.ts` (`photoId` in variant inputs), `product-presenter.ts` (`photoId`), `messages.ts`, `product-editor-model.ts` (row issue for `photoId`), `variants-card.tsx` (row `<img loading="lazy" decoding="async">`, 32 px), `variant-photo-chooser.tsx` (new), `product-form.tsx`, `product-photos-field.tsx` (4 × 4 box). |
-| core `catalog` | `cart-composition.ts` (`imageId`, one batch resolve), `presentation/gallery-jump.ts` (new). |
-| core `assistants` | `presentation/tools/{create-product-tool, edit-product-tool, create-product-texts, edit-product-texts, products-tools}.ts` (12 photos, budget samples), `docs/assistants.md`. |
+| core `products` composition | `composition.ts`: `products.resolveListImages` (new facade method over `listImages`). |
+| core `catalog` | `cart-composition.ts` (`imageId`, one batch resolve through `products.resolveListImages`), `presentation/gallery-jump.ts` (new). |
+| core `assistants` | `presentation/tools/{create-product-tool, edit-product-tool, create-product-texts, edit-product-texts, products-tools}.ts` (12 photos, budget samples), the value photo hooks of [12.1](#121-removal-of-photos-per-option-value) (`write-audit.ts`, `write-audit-repository.ts`, `write-issues.ts`, `write-issue-texts.ts`, `src/composition/assistant-write-issues.ts`), `src/composition/assistant-photo-links{.test, .integration.test}.ts` (12 links), `docs/assistants.md`, `docs/images.md`. |
 | core app | `components/catalog-gallery.tsx` (`jumpTo`), six layouts, `locales.ts`. |
 | mobile `products` | [10](#10-mobile). |
 
@@ -408,6 +412,8 @@ Never logged: image URLs, product or value names, prices, SKUs.
   - `test("crear_producto accepts 12 photo links and refuses 13 with hasta 12 links")`
   - `test("editar_producto accepts 12 entries in fotos and agregar_fotos and refuses 13")`
   - `test("the product read with 12 photos at maximum lengths fits the 24 KB budget")`
+- AI assistant link imports (`src/composition/assistant-photo-links.test.ts`, `assistant-photo-links.integration.test.ts`): the existing eight-link cases move to 12 links (the unit case then expects 3 imported and 9 refused as `timeout`), and the integration title becomes `test("ends twelve links to a slow server as timeout within the import deadline")`.
+- AI assistant texts (`presentation/tools/product-writes-texts.test.ts`): the «Rojo puede tener hasta 8 fotos.» case is deleted; `test("too many photos reads El producto puede tener hasta 12 fotos")`.
 
 ### Core web components (Vitest + Testing Library)
 
@@ -506,11 +512,11 @@ Wave 2:              │                    ┌───────────
 Wave 3:  T5  Promote the drafts into the permanent docs
 ```
 
-Files are disjoint inside each wave. T0 touches only `apps/core/src/features/assistants/presentation/tools/` (create and edit product tools, their texts and `products-tools.ts`), `docs/assistants.md` and `docs/drafts/mcp-product-writes-value-photos.md`; T1 touches no file of T0. In wave 2, T2 owns the core web form and `apps/core/app/locales.ts`, T3 owns `apps/mobile`, and T4 owns the catalog, cart and checkout readers and the storefront components. At most three implementers run at once. T1 stays one task because removing value photos and changing the contract must land together for every app to compile; its diff is mostly restores.
+Files are disjoint inside each wave. T0 touches only `apps/core/src/features/assistants/` (the create and edit product tools, their texts, `products-tools.ts`, and the value photo hooks in `domain/write-audit.ts`, `domain/write-issues.ts`, `infrastructure/write-audit-repository.ts`, `presentation/tools/write-issue-texts.ts` and `product-writes-texts.test.ts`), `apps/core/src/composition/{assistant-write-issues.ts, assistant-photo-links.test.ts, assistant-photo-links.integration.test.ts}`, `docs/assistants.md`, `docs/images.md` and `docs/drafts/mcp-product-writes-value-photos.md`; T1 touches no file of T0. In wave 2, T2 owns the core web form and `apps/core/app/locales.ts`, T3 owns `apps/mobile`, and T4 owns the catalog, cart and checkout readers and the storefront components. At most three implementers run at once. T1 stays one task because removing value photos and changing the contract must land together for every app to compile; its diff is mostly restores.
 
 ### T0. AI assistant tools accept 12 photos
 
-**Scope:** `.max(12, …)` and texts «hasta 12 links» / «de 1 a 12» / «de 0 a 12» in `create-product-tool.ts`, `create-product-texts.ts`, `edit-product-tool.ts`, `edit-product-texts.ts`; the budget samples with 12 photos in `create-product-tool.ts` and `products-tools.ts`, and their comments; `docs/assistants.md` (limits and the 24 KB guarantee lines); delete `docs/drafts/mcp-product-writes-value-photos.md`.
+**Scope:** `.max(12, …)` and texts «hasta 12 links» / «de 1 a 12» / «de 0 a 12» in `create-product-tool.ts`, `create-product-texts.ts`, `edit-product-tool.ts`, `edit-product-texts.ts`; the budget samples with 12 photos in `create-product-tool.ts` and `products-tools.ts`, and their comments; remove main's assistant value photo hooks ([12.1](#121-removal-of-photos-per-option-value), row «AI assistant value photo hooks from `main`»: `"value_photos"` in `AuditField`/`auditFields` and the `write-audit-repository.ts` enum, `TOO_MANY_PHOTOS.value` in `write-issues.ts` and `src/composition/assistant-write-issues.ts`, the «<value> puede tener hasta N fotos» branch in `write-issue-texts.ts` and its case in `product-writes-texts.test.ts`); move the eight-link timeout tests in `src/composition/assistant-photo-links.test.ts` and `assistant-photo-links.integration.test.ts` to 12 links, with the current slots and deadline accepted as in [5.7](#57-ai-assistant-product-writes-modified-only-by-the-limit); `docs/assistants.md` (limits and the 24 KB guarantee lines) and `docs/images.md` («up to 8 images» becomes 12; Link imports states no link count, so its concurrency text stays); delete `docs/drafts/mcp-product-writes-value-photos.md`.
 
 **Out of scope:** `features/products/**` (T1); any assistant tool that shows or chooses a variant's photo.
 
@@ -518,8 +524,10 @@ Files are disjoint inside each wave. T0 touches only `apps/core/src/features/ass
 1. `crear_producto` with 12 photo links passes the schema; with 13 it is refused with the text that says 12.
 2. `editar_producto` accepts 12 entries in `fotos` and in `agregar_fotos` and refuses 13.
 3. The read budget tests pass with the 12-photo samples at maximum lengths.
-4. `docs/assistants.md` says 12 wherever it said 8 for product photos, and the value photos draft is gone.
-5. The AI assistant tests of [14](#14-tests) pass; `pnpm --dir apps/core lint` and `typecheck` are green.
+4. `docs/assistants.md` and `docs/images.md` say 12 wherever they said 8 for product photos, and the value photos draft is gone.
+5. `grep -rn "value_photos" apps/core/src` finds nothing; a too-many-photos issue reads «El producto puede tener hasta 12 fotos.».
+6. Twelve links to a slow server end as `timeout` within the import deadline (unit and integration).
+7. The AI assistant tests of [14](#14-tests) pass; `pnpm --dir apps/core lint` and `typecheck` are green.
 
 **Depends on:** nothing. Runs in parallel with T1; a create of 9 to 12 photos through the assistant succeeds end to end once T1 is merged too (checked in the final verification).
 
@@ -554,7 +562,7 @@ Files are disjoint inside each wave. T0 touches only `apps/core/src/features/ass
 **Out of scope:** mobile; catalog, cart, checkout; core server changes (T1 already accepts the field); assistant tools.
 
 **Acceptance criteria:**
-1. Product AC 1, 3, 4, 5, 6 (seller side), 7, 8 (rows), 9 and 10 (form side), 11, 12, 14 (web), 24 (web), 26, 27, 29 (inactive row not selectable), 34 (web) and 36 hold in the web form.
+1. Product AC 1, 3, 4, 5, 6 (seller side), 7, 8 (rows), 9 and 10 (form side), 11, 12, 14 (web), 24 (web), 26, 27, 29 (inactive row not selectable), 34 (web), 35 (seller side: a product without options shows no variants table and no **Elegir foto**) and 36 hold in the web form.
 2. With «Blusa» [P1–P4] and Color × Talla: tapping the «Rojo» chip, **Elegir foto**, P2, **Aplicar**, **Guardar cambios** and reloading shows P2 on the three Rojo rows.
 3. On a product being created, three photos uploaded and the third chosen for both Rojo variants before **Guardar producto**: the product opens with the Rojo rows on the third photo (product AC 3).
 4. At 390 px the variants table with thumbnails has no horizontal scroll.
@@ -570,7 +578,7 @@ Files are disjoint inside each wave. T0 touches only `apps/core/src/features/ass
 **Out of scope:** web; core; the inline variant editor showing or changing the photo.
 
 **Acceptance criteria:**
-1. Product AC 2, 4, 5, 7, 9 and 10 (form side), 11, 12, 14 (mobile), 24 (mobile), 25, 26, 27, 29 (inactive row not selectable), 34 (mobile) and 36 hold on mobile.
+1. Product AC 2, 4, 5, 6 (seller side: after «Sin foto» the rows show the dashed empty square), 7, 8 (rows: **Hacer principal** on P2 keeps P2 on the rows), 9 and 10 (form side), 11, 12, 14 (mobile), 24 (mobile), 25, 26, 27, 29 (inactive row not selectable), 34 (mobile), 35 (seller side: a product without options shows no variants and no **Elegir foto**) and 36 hold on mobile.
 2. Selecting only «L / Azul», **⋮** → **Elegir foto**, the sheet reads «Para L / Azul»; P1, **Aplicar**, **Guardar**: the web detail of «L / Azul» answers `photoId: P1` and no other variant changes.
 3. While a photo uploads in «Fotos», progress updates do not re-render the variant rows (checked with a render counter in the test).
 4. No hardcoded user-facing string; texts in `variant-editor-translations.ts` / `photo-strip-translations.ts`.
@@ -580,12 +588,12 @@ Files are disjoint inside each wave. T0 touches only `apps/core/src/features/ass
 
 ### T4. Storefront: gallery jump, cart and checkout show the variant's photo
 
-**Scope:** `StoredCatalogVariant.photoId`, `CatalogVariant.photoIndex`, `toCatalogProduct(stored, urls)` ([5.5](#55-findcatalogproduct-modified)); `gallery-jump.ts` over the read model's saved order and `CatalogGallery` `jumpTo` in the six layouts, fixtures and stories ([5.6](#56-gallery-jump-new)); `SaleVariant.imageId` and `refreshCart` with one batch resolve; `findVariantImages` ([5.4](#54-cart-and-checkout-photo-modified)); `tests/e2e/variant-photos-catalog.spec.ts` (data seeded through the product API).
+**Scope:** `StoredCatalogVariant.photoId`, `CatalogVariant.photoIndex`, `toCatalogProduct(stored, urls)` ([5.5](#55-findcatalogproduct-modified)); `gallery-jump.ts` over the read model's saved order and `CatalogGallery` `jumpTo` in the six layouts, fixtures and stories ([5.6](#56-gallery-jump-new)); `SaleVariant.imageId` and `refreshCart` with one batch resolve through the new facade method `products.resolveListImages` in `features/products/composition.ts`; `findVariantImages` ([5.4](#54-cart-and-checkout-photo-modified)); `tests/e2e/variant-photos-catalog.spec.ts` (data seeded through the product API).
 
 **Out of scope:** seller forms; catalog card, store home and «Apariencia de la tienda» preview (keep the primary); orders.
 
 **Acceptance criteria:**
-1. Product AC 15–23, 29 (catalog side), 35, and the catalog and cart parts of AC 8 (P2 made primary keeps Rojo on P2 in the jump and the cart) and AC 9 (after P2 is removed, the cart line and checkout row of «M / Rojo» show the primary) hold.
+1. Product AC 15–23, 29 (catalog side), 35 (cart and checkout side), and the catalog and cart parts of AC 8 (P2 made primary keeps Rojo on P2 in the jump and the cart) and AC 9 (after P2 is removed, the cart line and checkout row of «M / Rojo» show the primary) hold.
 2. «Blusa» with Rojo variants on P2 and Negro on P3: «Rojo» shows P2 large with thumbnails P1 P2 P3 P4 unchanged; «M» moves nothing; «Negro» shows P3; «Azul» returns to P1; no reload.
 3. The cart line of «M / Negro» shows P3 and the checkout row of its order shows P3; «M / Azul» (no photo) shows P1; a product without photos shows the initial block.
 4. A cart with four variants of four colors resolves its photos with one image lookup.
@@ -610,6 +618,13 @@ Files are disjoint inside each wave. T0 touches only `apps/core/src/features/ass
 
 On the integration branch after T5: `scripts/ci.sh` green; an assistant `crear_producto` with 12 photo links creates the product; the manual checks of [14](#14-tests) on a device and at 390 px; screenshots of the chooser (web and mobile), the variants table with thumbnails and the catalog jump in the pull request description.
 
-## 17. Open items and questions
+## 17. Questions decided by the review gate
 
-No open questions for the founder. The product draft's two items left to implementation are decided here: chosen photos do not raise `structureVersion` (a removed photo is caught by the membership rule), and the branch's value photo migration is deleted and replaced, not migrated.
+No question went to the founder. The architecture review gate (design and performance reviewers, round 2, 2026-12-11) approved the design with no blockers and agreed with the two items the product draft left to implementation.
+
+| Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| Does choosing or clearing a variant's photo raise `structureVersion`? | No. A photo-only save sets `updatedAt` and leaves `structureVersion` alone. | Writer; both reviewers agreed (gate round 2) | A stale form that chose a photo another save removed is caught by the membership rule under the product row lock (`PHOTO_NOT_FOUND` on that row), so the structure version does not need to cover photos; the change adds no read or lock. | Raising `structureVersion` on any photo change: every stale form would get `PRODUCT_CHANGED` for an unrelated photo edit. |
+| What happens to the branch's value photo migration and data? | `20261211041050_add_product_option_value_photos` is deleted and replaced by one new migration `add_product_variant_photo`, which also carries the position check `0..11`. | Writer; both reviewers agreed (gate round 2) | It never reached `main` nor a shared environment, and there is no production data to keep. | Migrating value photos into variant choices; keeping the `ProductOptionValuePhoto` table. |
+
+Round-2 suggestions applied when closing: main's assistant value photo hooks removed in T0; product AC 6, 8 (rows) and the seller part of 35 cited in T2 and T3; the migration lock footprint stated as held until commit; the cart reaches `listImages` through `products.resolveListImages`; `get.test.ts` deleted; link imports at 12 accepted with the current slots and deadline, and their timeout tests moved to 12.
