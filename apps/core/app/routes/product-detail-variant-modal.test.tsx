@@ -251,3 +251,19 @@ test("a newly opened modal does not show or adopt the previous variant's answer"
   await act(async () => { await router.navigate("/es-PE/other"); });
   expect(asksToDiscard()).toBe(true);
 });
+
+test("deactivating from the modal keeps the price typed in the table pending", async () => {
+  const product = sample();
+  const { router } = await mount(product, () => ({ intent: "status", saved: "Variante desactivada.", product: answered(product, variantIds[0], { status: "inactive" }) }));
+  typeInto(rowInput("Rojo / S", "Precio de venta de"), "60");
+  click(rowButton("Rojo / S"));
+  click(button("Desactivar variante", modal()!));
+  click(button("Desactivar", [...document.querySelectorAll("[role=dialog]")].at(-1)!));
+  await flush();
+  expect(modal()?.textContent).toContain("Variante desactivada.");
+  expect(field("#variant-salePrice").value).toBe("60.00");
+  click(button("Cerrar", modal()!));
+  expect(modal()).toBeNull();
+  await act(async () => { await router.navigate("/es-PE/other"); });
+  expect(asksToDiscard()).toBe(true);
+});

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { ProductDetailResponse } from "@shared/contracts/products";
 import { draftFromProduct, setRow } from "@shared/product-variants";
-import { adoptVariantKeepingStock } from "@core/src/features/products/presentation/variant-modal-model";
+import { adoptVariantKeepingStock, adoptVariantStatus } from "@core/src/features/products/presentation/variant-modal-model";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const [talla, s, xl] = [1, 2, 3].map(id);
@@ -41,4 +41,15 @@ test("adopting an answer leaves the row's stock notice as it was", () => {
   const typed = { ...setRow(draft, refOf(draft, id(21)).ref, { stock: 12 }), stockNotice: true };
   expect(adoptVariantKeepingStock(typed, answered(42), id(21)).stockNotice).toBe(true);
   expect(adoptVariantKeepingStock({ ...typed, stockNotice: false }, answered(42), id(21)).stockNotice).toBe(false);
+});
+
+test("adopting a status answer changes only the status and keeps typed prices, SKU, tiers and the original", () => {
+  const draft = draftFromProduct(product);
+  const ref = refOf(draft, id(21)).ref;
+  const typed = setRow(draft, ref, { salePrice: 60, sku: "X-1", volumePrices: [{ minQuantity: 3, unitPrice: 50 }], stock: 12 });
+  const adopted = adoptVariantStatus(typed, { ...product, variants: [{ ...product.variants[0], status: "inactive", salePrice: money(99) }, product.variants[1]] }, id(21));
+  const row = refOf(adopted, id(21));
+  expect(row).toMatchObject({ status: "inactive", salePrice: 60, sku: "X-1", stock: 12, volumePrices: [{ minQuantity: 3, unitPrice: 50 }] });
+  expect(row.original).toEqual(refOf(typed, id(21)).original);
+  expect(refOf(adopted, id(22))).toEqual(refOf(typed, id(22)));
 });

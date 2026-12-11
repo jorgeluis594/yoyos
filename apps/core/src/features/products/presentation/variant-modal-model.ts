@@ -14,3 +14,10 @@ export function adoptVariantKeepingStock(draft: EditorDraft, answered: Product, 
   const ref = typed.ref;
   return { ...setRow(adopted, ref, { stock: typed.stock }), stockNotice: adopted.stockNotice };
 }
+
+/** A status answer changes the variant's status only: prices, SKU, volume prices and stock typed in the form stay pending, and so does `original`. */
+export function adoptVariantStatus(draft: EditorDraft, answered: Product, variantId: string): EditorDraft {
+  const variant = answered.variants.find((candidate) => candidate.id === variantId);
+  if (!variant) return draft;
+  return { ...draft, rows: draft.rows.map((row) => row.id === variantId ? { ...row, status: variant.status === "active" ? "active" : "inactive", hasOrders: variant.hasOrders } : row) };
+}

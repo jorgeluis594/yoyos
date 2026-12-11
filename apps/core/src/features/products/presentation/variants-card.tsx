@@ -58,7 +58,7 @@ type Props = Readonly<{
 }>;
 
 /** What the form gives the card to open a saved variant: the modal's product, its action address and what happens after an answer. */
-export type VariantModalConfig = Readonly<Pick<VariantModalProps, "product" | "pendingEdits" | "onReload"> & { onAnswered: (answered: Product, variantId: string) => void; action: (variantId: string) => string }>;
+export type VariantModalConfig = Readonly<Pick<VariantModalProps, "product" | "pendingEdits" | "onReload"> & { onAnswered: (answered: Product, variantId: string, intent: "update" | "status" | "delete") => void; action: (variantId: string) => string }>;
 
 const { options: maxOptions, variants: maxVariants } = productOptionLimits;
 const noMarks: Readonly<Record<string, TierConflict>> = {};
@@ -375,7 +375,7 @@ export function VariantsCard({ draft, setDraft, variantModal, currency, original
     {variantId && variantModal && (() => {
       const row = draft.rows.find((candidate) => candidate.id === variantId);
       return row ? <VariantModal product={variantModal.product} row={row} action={variantModal.action(variantId)} pendingEdits={variantModal.pendingEdits}
-        onAnswered={(answered) => { variantModal.onAnswered(answered, variantId); setVersion((current) => current + 1); }} onReload={variantModal.onReload} onClose={() => setVariantId(null)} /> : null;
+        onAnswered={(answered, intent) => { variantModal.onAnswered(answered, variantId, intent); setVersion((current) => current + 1); }} onReload={variantModal.onReload} onClose={() => setVariantId(null)} /> : null;
     })()}
     {photosFor && editing && <ValuePhotosDialog valueId={photosFor} name={editing.values.find((value) => value.id === photosFor)?.text ?? ""} store={valuePhotos.storeOf(photosFor)} uploads={uploads} onClose={() => setPhotosFor(null)} />}
     {discarding && <ConfirmDialog title={t("productEditor.discardTitle")} description={t("productEditor.discardDescription")} confirm={t("productEditor.discard")} cancel={t("productEditor.keepEditing")}

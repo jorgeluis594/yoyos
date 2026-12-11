@@ -25,7 +25,7 @@ import { useDiscardGuard } from "@core/src/features/products/presentation/use-di
 import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
 import { salePriceBelowTierText, VolumePricesField } from "@core/src/features/products/presentation/volume-prices-panel";
 import { ProductCategoriesCard, useCategoryFetcher } from "@core/src/features/products/presentation/product-categories-card";
-import { adoptVariantKeepingStock } from "@core/src/features/products/presentation/variant-modal-model";
+import { adoptVariantKeepingStock, adoptVariantStatus } from "@core/src/features/products/presentation/variant-modal-model";
 import { VariantsCard } from "@core/src/features/products/presentation/variants-card";
 
 export type ProductFormValues = Readonly<{ name: string; description: string; sku: string; salePrice: string; purchasePrice: string; initialStock: string }>;
@@ -205,10 +205,11 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
 
   const commitOption = (buffer: OptionBuffer): Edit => applyOptionBuffer(withOptions ? draft : syncValues(draft, values), buffer);
 
-  /** A variant saved from the modal: the row adopts it keeping a typed stock, and the opened baseline adopts it whole. */
-  const adoptAnswered = (answered: ProductDetailResponse["product"], variantId: string) => {
-    setDraft((current) => adoptVariantKeepingStock(current, answered, variantId));
-    setOpenedDraft((current) => adoptVariant(current, answered, variantId));
+  /** A variant answered to the modal: an update is adopted keeping a typed stock and the opened baseline adopts it whole; a status change adopts only the status in both. */
+  const adoptAnswered = (answered: ProductDetailResponse["product"], variantId: string, intent: "update" | "status" | "delete") => {
+    const adopt = intent === "status" ? adoptVariantStatus : adoptVariantKeepingStock;
+    setDraft((current) => adopt(current, answered, variantId));
+    setOpenedDraft((current) => intent === "status" ? adoptVariantStatus(current, answered, variantId) : adoptVariant(current, answered, variantId));
   };
   const reload = () => dirty ? setConfirmReload(true) : onReload?.();
   const reviewed = Object.keys(targets.rows).length;

@@ -31,7 +31,8 @@ export type VariantModalProps = Readonly<{
   action: string;
   /** The form has edits that are not saved: **Eliminar variante** is not offered. */
   pendingEdits: boolean;
-  onAnswered: (answered: Product) => void;
+  /** The detail Yoyos answered to an update or a status change. */
+  onAnswered: (answered: Product, intent: VariantIntent) => void;
   onReload: () => void;
   onClose: () => void;
 }>;
@@ -77,7 +78,7 @@ export function VariantModal({ product, row, action, pendingEdits, onAnswered, o
   useEffect(() => {
     if (!outcome || handled.current === outcome) return;
     handled.current = outcome;
-    if ("saved" in outcome && outcome.product) onAnswered(outcome.product);
+    if ("saved" in outcome && outcome.product) onAnswered(outcome.product, outcome.intent);
   }, [outcome]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Back from the volume prices view the focus returns to its link.
@@ -213,7 +214,7 @@ export function VariantModal({ product, row, action, pendingEdits, onAnswered, o
           </form>}
       </DialogContent>
     </Dialog>
-    <VariantLabel ref={label} productName={product.name} combination={title} sku={row.sku} qrCode={variant.qrCode} />
+    <VariantLabel ref={label} productName={product.name} combination={title} sku={original.sku} qrCode={variant.qrCode} />
     {confirming === "discard" && <ConfirmDialog title={t("productEditor.discardTitle")} description={t("productEditor.discardDescription")} confirm={t("productEditor.discard")} cancel={t("productEditor.keepEditing")}
       onConfirm={() => { setConfirming(null); onClose(); }} onCancel={() => setConfirming(null)} />}
     {confirming === "deactivate" && <DeactivateDialog product={product} variant={shownVariant} pending={busy} onClose={() => setConfirming(null)} onConfirm={() => { setConfirming(null); submit({ intent: "status", status: "inactive" }); }} />}
