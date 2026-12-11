@@ -4,9 +4,8 @@ import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import { useTranslation } from "react-i18next";
 import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
+import { calendarDay, pickerDate } from "@mobile/features/orders/presentation/calendar-day";
 import { DeliveryRow, deliveryRowSymbols } from "@mobile/features/orders/presentation/order-delivery-parts";
-
-export const calendarDay = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 
 export function OrderDayField({ label, value, onChange, row = false }: { label: string; value: string; onChange: (day: string) => void; row?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -17,7 +16,7 @@ export function OrderDayField({ label, value, onChange, row = false }: { label: 
       <Button variant="secondary" accessibilityLabel={`${label}: ${value || t('chooseDay')}`} onPress={() => setOpen(true)}>{value || t('chooseDay')}</Button>
     </>}
     {value ? <Button variant="ghost" onPress={() => onChange("")}>{t('clearDay', { label: label.toLowerCase() })}</Button> : null}
-    {open ? <DateTimePicker testID={`order-${label.toLowerCase()}-picker`} value={value ? new Date(`${value}T12:00:00`) : new Date()}
+    {open ? <DateTimePicker testID={`order-${label.toLowerCase()}-picker`} value={value ? pickerDate(value) : new Date()}
       mode="date" onValueChange={(_event, date) => { onChange(calendarDay(date)); setOpen(false); }} onDismiss={() => setOpen(false)} /> : null}
   </View>;
 }
