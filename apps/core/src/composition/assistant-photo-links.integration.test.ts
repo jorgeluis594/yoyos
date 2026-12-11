@@ -88,11 +88,11 @@ test("refuses a redirect to loopback after the first hop and never connects to i
   } finally { redirectToLoopback = false; }
 });
 
-test("ends eight links to a slow server as timeout within the import deadline", async () => {
+test("ends twelve links to a slow server as timeout within the import deadline", async () => {
   slow = true;
-  const links = Array.from({ length: 8 }, (_, index) => `https://files.test/slow-${index}.jpg` as PhotoLink);
+  const links = Array.from({ length: 12 }, (_, index) => `https://files.test/slow-${index}.jpg` as PhotoLink);
   const started = Date.now();
   const outcomes = await withTenantIsolation(companyId, () => createPorts().importLinks(links, new Date(Date.now() + 700)));
-  expect(outcomes.map((outcome) => outcome.kind === "refused" ? outcome.reason : outcome.kind)).toEqual(Array(8).fill("timeout"));
+  expect(outcomes.map((outcome) => outcome.kind === "refused" ? outcome.reason : outcome.kind)).toEqual(Array(12).fill("timeout"));
   expect(Date.now() - started).toBeLessThan(2000);
 });

@@ -101,9 +101,9 @@ describe("importLinks", () => {
       slot.data();
       return ok({ id: "i", url: "https://cdn.test/i" });
     };
-    const outcomes = await store.run("c1", () => ports(importLink).importLinks(Array.from({ length: 8 }, (_, index) => link(`p${index}`)), deadlineIn(150)));
+    const outcomes = await store.run("c1", () => ports(importLink).importLinks(Array.from({ length: 12 }, (_, index) => link(`p${index}`)), deadlineIn(150)));
     expect(outcomes.filter((outcome) => outcome.kind === "imported")).toHaveLength(3);
-    expect(outcomes.filter((outcome) => outcome.kind === "refused" && outcome.reason === "timeout")).toHaveLength(5);
+    expect(outcomes.filter((outcome) => outcome.kind === "refused" && outcome.reason === "timeout")).toHaveLength(9);
     const busy = warn.mock.calls.filter(([entry]) => (entry as { event?: string }).event === "image_link_slots_busy");
     expect(busy).toHaveLength(1);
     expect(busy[0]![0]).toEqual({ event: "image_link_slots_busy", companyId: "c1", slotsInUse: 3, storeSlotsInUse: 3, waitedMs: expect.any(Number) });

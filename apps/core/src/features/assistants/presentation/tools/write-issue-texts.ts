@@ -26,7 +26,7 @@ export function writeIssueLine(issue: WriteIssue): string {
     case "OPTION_WITHOUT_VALUES": return `La opción ${issue.option} no tiene valores: agrega al menos uno o quítala.`;
     case "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE":
       return `El precio de ${issue.variant ?? "el producto"} (${issue.salePrice}) debe ser mayor que su primer precio por volumen (${issue.volumePrice}).`;
-    case "TOO_MANY_PHOTOS": return `${issue.value === null ? "El producto" : issue.value} puede tener hasta ${issue.limit} fotos.`;
+    case "TOO_MANY_PHOTOS": return `El producto puede tener hasta ${issue.limit} fotos.`;
     case "DUPLICATE_PHOTO": return "Una foto está repetida en la lista: envía cada foto una sola vez.";
     case "PHOTO_NOT_FOUND": return `Esa foto no es de ${issue.product}. Usa los identificadores de Ver producto.`;
     case "TOO_MANY_CATEGORIES": return `Un producto puede tener hasta ${issue.limit} categorías.`;

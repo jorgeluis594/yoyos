@@ -79,7 +79,7 @@ export function toWriteIssues(issues: readonly AssistantWriteIssue[], context: W
       case "OPTION_WITHOUT_VALUES": return issue.optionName === undefined ? other() : { reason: "OPTION_WITHOUT_VALUES", option: issue.optionName };
       case "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE":
         return issue.amountCents === undefined ? other() : { reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", variant, salePrice: amount ?? "", volumePrice: money(issue.amountCents / 100) };
-      case "TOO_MANY_PHOTOS": return issue.limit === undefined ? other() : { reason: "TOO_MANY_PHOTOS", limit: issue.limit, value: null };
+      case "TOO_MANY_PHOTOS": return issue.limit === undefined ? other() : { reason: "TOO_MANY_PHOTOS", limit: issue.limit };
       case "DUPLICATE_PHOTO": return { reason: "DUPLICATE_PHOTO" };
       case "TOO_MANY_CATEGORIES": return issue.limit === undefined ? other() : { reason: "TOO_MANY_CATEGORIES", limit: issue.limit };
       case "UNKNOWN_CATEGORY":
