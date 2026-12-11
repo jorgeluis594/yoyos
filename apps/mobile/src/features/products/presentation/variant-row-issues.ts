@@ -23,6 +23,7 @@ function reasonText(field: VariantIssueField, reason: string, t: Translate): str
 }
 
 function issueText(field: string, reason: string, t: Translate): VariantIssueText {
+  if (field === "photoId" && reason === "PHOTO_NOT_FOUND") return { kind: "form", text: t("variantPhotoNotFound") };
   const name = field === "initialStock" ? "stock" : field;
   if (!fields.includes(name)) return { kind: "form", text: t("unknownIssue", { field: field || reason }) };
   const known = name as VariantIssueField;

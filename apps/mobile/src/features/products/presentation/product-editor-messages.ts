@@ -67,6 +67,7 @@ function rowMessage(issue: Issue, currency: Currency): string {
     ? i18n.t("rowSaleBelowTier", { amount: moneyText(issue.minimum, currency, i18n.language), min: issue.minQuantity })
     : i18n.t("volumePricesRefused");
   if (hasVolumeSegment(issue.field)) return i18n.t("volumePricesRefused");
+  if (issue.field === "photoId") return i18n.t("variantPhotoNotFound");
   if (issue.field === "sku" || issue.reason === "DUPLICATE_SKU") return i18n.t("skuInUseByVariant");
   if (issue.field === "salePrice") return issue.reason === "INVALID_PRECISION" ? i18n.t("maxTwoDecimals") : i18n.t("missingPrice");
   if (issue.field === "purchasePrice") return issue.reason === "INVALID_PRECISION" ? i18n.t("maxTwoDecimals") : i18n.t("purchasePriceInvalid");
@@ -125,6 +126,12 @@ export function editorErrorsOf(error: Rejection, draft: EditorDraft, currency: C
     }
   }
   return { rows, options: optionErrors, values };
+}
+
+/** Whether the save was refused because a variant's chosen photo is not in the product: the form is stale, so it offers Recargar producto. */
+export function chosenPhotoRefused(error: Rejection): boolean {
+  if (error.code !== "VALIDATION_ERROR" && error.code !== "INVALID_INPUT") return false;
+  return (error.issues ?? []).some((issue) => (issue.scope === "variant" || issue.scope === "newVariant") && issue.field === "photoId" && issue.reason === "PHOTO_NOT_FOUND");
 }
 
 export const rowErrorCount = (errors: EditorErrors) => Object.keys(errors.rows).length;

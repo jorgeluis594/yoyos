@@ -173,3 +173,9 @@ test("typing several letters into «Agregar otro valor» of an option keeps the 
     expect(screen.getByLabelText("Agregar otro valor").props.value).toBe("");
   } finally { jest.useRealTimers(); }
 });
+
+test("no option value shows a photo button", () => {
+  renderOptions(tallaColor());
+  expect(screen.queryByLabelText(/foto/i)).toBeNull();
+  expect(screen.queryByRole("button", { name: /foto/i })).toBeNull();
+});
