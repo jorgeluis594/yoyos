@@ -5,6 +5,7 @@ export const pageOutOfRangeMessage = (total: number) => `Esa página no existe: 
 
 export const productToolsInstructions = [
   "Este conector lee los productos de una sola tienda, la que autorizó la conexión, y no puede cambiar nada.",
+  "ver_producto lista las fotos del producto, cada una con su id, su lugar («1.ª foto general (principal)») y su dirección de descarga. Si una foto trae direccion en null, dile al dueño «Esta foto no se pudo obtener»; si el producto no tiene fotos dice «Sin fotos». La dirección es solo para descargar la imagen: no la ofrezcas a un cliente, usa el enlace_cliente.",
   "Las categorías son grupos de productos que el dueño arma en Yoyos: si pregunta por ellas, usa ver_categorias; para ver los productos de una, usa categoria en buscar_productos.",
   "Si el dueño pide cambiar un producto (un precio, el stock, activar o desactivar una variante), dile que no puedes y dale el enlace del producto en Yoyos que viene en cada resultado.",
   "El stock es el conteo actual de cada variante, no una reserva: otro pedido puede descontarlo en cualquier momento.",
@@ -26,7 +27,7 @@ export const searchProductsDescription = [
 ].join(" ");
 
 export const viewProductDescription = [
-  "Muestra todo lo de un producto: nombre, descripción, categorías (en el orden del producto), opciones, cada variante con su combinación, SKU, precio de venta, precio de compra, stock, nivel y si está activa o desactivada, y los enlaces. Úsala cuando el dueño pida el detalle de un producto o pregunte cuánto le costó («¿cuánto me costó la casaca negra?»).",
+  "Muestra todo lo de un producto: nombre, descripción, categorías (en el orden del producto), opciones, cada variante con su combinación, SKU, precio de venta, precio de compra, stock, nivel y si está activa o desactivada, las fotos (id, lugar y dirección) y los enlaces. Úsala cuando el dueño pida el detalle de un producto o pregunte cuánto le costó («¿cuánto me costó la casaca negra?»).",
   "Indica exactamente uno: producto (el id que devuelve buscar_productos) o sku (un SKU exacto, sin distinguir mayúsculas ni espacios en los extremos). Con un SKU abre el producto de esa variante y la marca con buscada_por_sku: responde primero sobre ella. Si el dueño nombra el producto sin id ni SKU, usa primero buscar_productos.",
   "El stock es el conteo actual, no una reserva. precio_compra es «Sin precio de compra» si el dueño nunca lo ingresó; es para el dueño y no se ofrece a un cliente. Un producto o un SKU desconocido, o de otra tienda, responde igual: «No encontré ese producto en tu tienda. Búscalo con Buscar productos.».",
 ].join(" ");

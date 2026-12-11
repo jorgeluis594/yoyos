@@ -10,6 +10,7 @@ import type { AssistantSearchOutcome, SearchedProduct, SearchForAssistantError }
 import type { AssistantCategory } from "@core/src/features/products/application/list-categories-for-assistant";
 import type { FoundProduct } from "@core/src/features/products/application/find-for-assistant";
 import type { AssistantReadError } from "@core/src/features/products/application/assistant-read";
+import { publicImageUrl } from "@core/src/shared/images";
 import { authIssuer } from "@core/src/shared/infrastructure/auth";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { createReadSlots } from "@core/src/composition/assistant-read-slots";
@@ -20,7 +21,7 @@ import type {
 } from "@core/src/features/assistants/presentation/tools/products-tools";
 import { productReadFailureMessage } from "@core/src/features/assistants/presentation/tools/products-texts";
 import type {
-  ProjectableActive, ProjectableProduct, ProjectableProductSummary, ProjectableSku, ProjectableStorefront, ProjectableValueRejection,
+  ProjectableActive, ProjectablePhoto, ProjectableProduct, ProjectableProductSummary, ProjectableSku, ProjectableStorefront, ProjectableValueRejection,
 } from "@core/src/features/assistants/domain/product-projection";
 
 type ReadError = Readonly<{ code: string; message: string }>;
@@ -33,6 +34,7 @@ export type ProductCapabilityPorts = Readonly<{
   search: (request: ProductSearchRequest) => Promise<Result<AssistantSearchOutcome, SearchForAssistantError>>;
   find: (reference: ProductReferenceRequest) => Promise<Result<FoundProduct | null, AssistantReadError>>;
   listCategories: (currency: StorefrontState["currency"]) => Promise<Result<readonly AssistantCategory[], AssistantReadError>>;
+  photoUrl: (storageKey: string) => Promise<string | null>;   // from the storage key, no network; null when the address cannot be built
   storeUrl: (subdomain: string, path?: string) => string;
   appLink: (productId: string) => string;
   slots: number;                                // product reads in flight at once, per process
@@ -84,7 +86,22 @@ export function createProductToolsDependencies(ports: ProductCapabilityPorts): P
     };
   }
 
-  function productOf(found: Product, searchedVariantId: VariantId | null, categories: readonly string[], state: StorefrontState): ProjectableProduct {
+  async function photosOf(found: FoundProduct): Promise<readonly ProjectablePhoto[]> {
+    return Promise.all(found.product.photoIds.map(async (id, position): Promise<ProjectablePhoto> => {
+      const source = found.photoSources.get(id);
+      return { id, placement: { kind: "general", position }, url: source === undefined ? null : await urlOf(source.storageKey) };
+    }));
+  }
+
+  async function urlOf(storageKey: string): Promise<string | null> {
+    try {
+      return await ports.photoUrl(storageKey);
+    } catch {
+      return null;
+    }
+  }
+
+  function productOf(found: Product, searchedVariantId: VariantId | null, categories: readonly string[], state: StorefrontState, photos: readonly ProjectablePhoto[]): ProjectableProduct {
     const active = activeOf(found);
     const valueName = (variant: Product["variants"][number]) => found.options.map((option) => option.values.find((value) => value.id === variant.combination[option.id])?.name ?? "");
     return {
@@ -95,6 +112,7 @@ export function createProductToolsDependencies(ports: ProductCapabilityPorts): P
         values: valueName(variant), sku: variant.sku ?? null, salePrice: variant.salePrice, stock: variant.stock.quantity, level: stockLevelOf(variant.stock.quantity),
         purchasePrice: variant.purchasePrice ?? null, isActive: variant.status === "active", searched: variant.id === searchedVariantId,
       })),
+      photos,
     };
   }
 
@@ -155,7 +173,7 @@ export function createProductToolsDependencies(ports: ProductCapabilityPorts): P
         const found = await ports.find(reference);
         if (!found.success) return found;
         const storefront = projectStorefront(state, ports.storeUrl);
-        return ok({ storefront, product: found.data === null ? null : productOf(found.data.product, found.data.searchedVariantId, found.data.categories, state) });
+        return ok({ storefront, product: found.data === null ? null : productOf(found.data.product, found.data.searchedVariantId, found.data.categories, state, await photosOf(found.data)) });
       });
     },
   };
@@ -167,6 +185,7 @@ export const productToolsDependencies: ProductToolsDependencies = createProductT
   search: (request) => products.searchForAssistant(request),
   listCategories: (currency) => products.listCategoriesForAssistant({ currency }),
   find: (reference) => products.findForAssistant(reference.by === "id" ? { by: "id", id: reference.id as ProductId } : reference),
+  photoUrl: publicImageUrl,
   storeUrl: (subdomain, path) => storeUrl(subdomain as CatalogSubdomain, path).toString(),
   appLink: (productId) => `${authIssuer}/products/${productId}`,
   slots: 3, slotWaitMs: 300,

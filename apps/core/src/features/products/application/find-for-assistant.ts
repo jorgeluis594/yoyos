@@ -1,16 +1,17 @@
 import { ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { Product, ProductId, VariantId } from "@core/src/features/products/domain/product";
+import type { ImageId, Product, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { sortVariants } from "@core/src/features/products/domain/product-structure";
 import type { AssistantReadError, AssistantSnapshot } from "@core/src/features/products/application/assistant-read";
 import type { ProductReadError } from "@core/src/features/products/application/repository";
 
 export type AssistantProductReference = Readonly<{ by: "id"; id: ProductId }> | Readonly<{ by: "sku"; sku: string }>;
-export type FoundProduct = Readonly<{ product: Product; searchedVariantId: VariantId | null; categories: readonly string[] }>; // product.variants in saved order; categories in assignment order
+export type PhotoSource = Readonly<{ storageKey: string; sourceUrl: string | null }>;
+export type FoundProduct = Readonly<{ product: Product; searchedVariantId: VariantId | null; categories: readonly string[]; photoSources: ReadonlyMap<ImageId, PhotoSource> }>; // product.variants in saved order; categories in assignment order
 export type FindForAssistantDependencies = Readonly<{
   snapshot: AssistantSnapshot;
   findSkuOwner: (normalizedSku: string) => Promise<Result<Readonly<{ variantId: VariantId; productId: ProductId; categories: readonly string[] }> | null, AssistantReadError>>;
-  readProduct: (id: ProductId) => Promise<Result<Product | null, ProductReadError>>;
+  readProduct: (id: ProductId) => Promise<Result<Readonly<{ product: Product; photoSources: ReadonlyMap<ImageId, PhotoSource> }> | null, ProductReadError>>;
   readCategories: (id: ProductId) => Promise<Result<readonly string[], AssistantReadError>>;   // used by id only; by SKU the owner statement carries them
 }>;
 
@@ -42,6 +43,6 @@ export async function findForAssistant(reference: AssistantProductReference, dep
       if (!names.success) return names;
       categories = names.data;
     }
-    return ok({ product: { ...read.data, variants: sortVariants(read.data) }, searchedVariantId, categories });
+    return ok({ product: { ...read.data.product, variants: sortVariants(read.data.product) }, searchedVariantId, categories, photoSources: read.data.photoSources });
   });
 }

@@ -16,6 +16,7 @@ import type { SaveProductError } from "@core/src/features/products/application/s
 import type { Criteria, ProductReadError, ProductRepository } from "@core/src/features/products/application/repository";
 import { parseProductPhotos } from "@core/src/features/products/domain/photos";
 import type { ImageId, OptionId, OptionText, OptionValueId, Product, ProductId, ProductOption, ProductOptionValue, ProductVariant, VariantId } from "@core/src/features/products/domain/product";
+import { readPhotoSources, type PhotoSourceRow } from "@core/src/features/products/infrastructure/photo-sources";
 import { combinationKey, sortVariants, type ProductStructureChange } from "@core/src/features/products/domain/product-structure";
 
 type Rows = Readonly<{
@@ -24,9 +25,11 @@ type Rows = Readonly<{
   links: DbLink[];
   options: DbOption[];
   values: DbValue[];
-  photos: DbPhoto[];
+  photos: readonly Pick<DbPhoto, "productId" | "imageId" | "position">[];
   tiers: DbTier[];
 }>;
+
+class InvalidPhotoSourcesError extends Error {}
 
 class InvalidStoredProductError extends Error {
   constructor(readonly productId: string, readonly stage: string, readonly reason: string) { super(`Stored product is invalid: ${reason}`); }
@@ -39,15 +42,25 @@ const storedValue = z.strictObject({ id: z.string(), optionId: z.string(), name:
 const storedLink = z.strictObject({ variantId: z.string(), optionId: z.string(), valueId: z.string() });
 
 /** One batched query per table, whatever the number of products and variants; call it inside one read snapshot. */
-async function loadRows(ids: readonly string[]): Promise<Rows> {
+async function loadRows(ids: readonly string[], withSources = false): Promise<Rows & Readonly<{ sources: readonly PhotoSourceRow[] }>> {
   const products = await prisma.product.findMany({ where: { id: { in: [...ids] } } });
   const variants = await prisma.productVariant.findMany({ where: { productId: { in: [...ids] } }, include: { stock: true } });
   const links = variants.length ? await prisma.productVariantOptionValue.findMany({ where: { variantId: { in: variants.map((variant) => variant.id) } } }) : [];
   const options = await prisma.productOption.findMany({ where: { productId: { in: [...ids] } }, orderBy: { position: "asc" } });
   const values = options.length ? await prisma.productOptionValue.findMany({ where: { optionId: { in: options.map((option) => option.id) } }, orderBy: { position: "asc" } }) : [];
-  const photos = await prisma.productPhoto.findMany({ where: { productId: { in: [...ids] } }, orderBy: { position: "asc" } });
+  // Only the assistant snapshot reads the photos with their storage key and source link (one raw statement instead of the Prisma one); the form, the catalog and POS never do.
+  let sources: readonly PhotoSourceRow[] = [];
+  let photos: Rows["photos"];
+  if (withSources) {
+    const read = await readPhotoSources(ids);
+    if (!read.success) throw new InvalidPhotoSourcesError(read.error.message);
+    sources = read.data;
+    photos = sources;
+  } else {
+    photos = await prisma.productPhoto.findMany({ where: { productId: { in: [...ids] } }, orderBy: { position: "asc" } });
+  }
   const tiers = await prisma.productVariantVolumePrice.findMany({ where: { productId: { in: [...ids] } }, orderBy: { minQuantity: "asc" } });
-  return { products, variants, links, options, values, photos, tiers };
+  return { products, variants, links, options, values, photos, tiers, sources };
 }
 
 function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
@@ -66,7 +79,7 @@ function mapProducts(rows: Rows): Product[] {
   return rows.products.map((row) => mapProduct(row, variantsOf.get(row.id) ?? [], optionsOf.get(row.id) ?? [], valuesOf, linksOf, photosOf.get(row.id) ?? [], tiersOf));
 }
 
-function mapProduct(row: DbProduct, variantRows: (DbVariant & { stock: DbStock | null })[], optionRows: DbOption[], valuesOf: Map<string, DbValue[]>, linksOf: Map<string, DbLink[]>, photoRows: DbPhoto[], tiersOf: Map<string, DbTier[]>): Product {
+function mapProduct(row: DbProduct, variantRows: (DbVariant & { stock: DbStock | null })[], optionRows: DbOption[], valuesOf: Map<string, DbValue[]>, linksOf: Map<string, DbLink[]>, photoRows: Rows["photos"], tiersOf: Map<string, DbTier[]>): Product {
   const invalid = (stage: string, reason: string) => new InvalidStoredProductError(row.id, stage, reason);
   if (!isCurrency(row.currency)) throw invalid("product", "currency");
   const currency = row.currency;
@@ -122,17 +135,18 @@ function mapProduct(row: DbProduct, variantRows: (DbVariant & { stock: DbStock |
   return { ...product, variants: sortVariants(product) };
 }
 
-async function readProducts(ids: readonly string[], inTransaction = false): Promise<Result<Product[], ProductReadError>> {
-  let rows: Rows;
+async function readProductRows(ids: readonly string[], inTransaction: boolean, withSources: boolean): Promise<Result<Readonly<{ products: Product[]; sources: readonly PhotoSourceRow[] }>, ProductReadError>> {
+  let rows: Awaited<ReturnType<typeof loadRows>>;
   try {
-    rows = await withinReadSnapshot(() => loadRows(ids));
+    rows = await withinReadSnapshot(() => loadRows(ids, withSources));
   } catch (error) {
+    if (error instanceof InvalidPhotoSourcesError) return err({ code: "INVALID_STORED_DATA", message: "Stored product data is invalid" });
     if (inTransaction && transactionFailureStage(error)) throw error;
     log.error({ event: "product_read_persistence_failed", err: error }, "product_read_persistence_failed");
     return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read product" });
   }
   try {
-    return ok(mapProducts(rows));
+    return ok({ products: mapProducts(rows), sources: rows.sources });
   } catch (error) {
     if (error instanceof InvalidStoredProductError)
       log.error({ event: "invalid_stored_product_data", companyId: getCompanyId(), productId: error.productId, stage: error.stage, reason: error.reason }, "invalid_stored_product_data");
@@ -140,10 +154,24 @@ async function readProducts(ids: readonly string[], inTransaction = false): Prom
   }
 }
 
-/** The aggregate read of an assistant call, inside its snapshot: a timeout is rethrown for the snapshot to report, and no image is signed. */
-export async function readProductInSnapshot(id: ProductId): Promise<Result<Product | null, ProductReadError>> {
-  const read = await readProducts([id], true);
-  return read.success ? ok(read.data[0] ?? null) : read;
+async function readProducts(ids: readonly string[], inTransaction = false): Promise<Result<Product[], ProductReadError>> {
+  const read = await readProductRows(ids, inTransaction, false);
+  return read.success ? ok(read.data.products) : read;
+}
+
+export type PhotoSources = ReadonlyMap<ImageId, Readonly<{ storageKey: string; sourceUrl: string | null }>>;
+
+/**
+ * The aggregate read of an assistant call, inside its snapshot: a timeout is rethrown for the snapshot to report, and no image is signed.
+ * Its photo statement is `readPhotoSources`, so the photos come with their storage key and source link and the statement count does not grow.
+ */
+export async function readProductInSnapshot(id: ProductId): Promise<Result<Readonly<{ product: Product; photoSources: PhotoSources }> | null, ProductReadError>> {
+  const read = await readProductRows([id], true, true);
+  if (!read.success) return read;
+  const [product] = read.data.products;
+  if (!product) return ok(null);
+  const photoSources: PhotoSources = new Map(read.data.sources.map((source) => [source.imageId as ImageId, { storageKey: source.storageKey, sourceUrl: source.sourceUrl }]));
+  return ok({ product, photoSources });
 }
 
 const unavailable = (message: string) => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message });

@@ -64,7 +64,7 @@ async function measureStore(companyId: string, products: number): Promise<{ prod
     const detailStart = performance.now();
     const detail = await withinTransaction(async () => readProductInSnapshot(hundred!.id as ProductId));
     const detailMs = performance.now() - detailStart;
-    expect(detail.success && detail.data?.variants.length).toBe(100);
+    expect(detail.success && detail.data?.product.variants.length).toBe(100);
     return { products, measures: [
       { ...vocabularyMeasure, extra: { payloadBytes: Buffer.byteLength(JSON.stringify(rows)), rows: rows.length, zodParseMs: parseMs } },
       await explain("page with all filters", pageSql(companyId, full)),

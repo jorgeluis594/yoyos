@@ -21,7 +21,7 @@ const summary = (overrides: Partial<ProjectableProductSummary> = {}): Projectabl
 });
 const product = (overrides: Partial<ProjectableProduct> = {}): ProjectableProduct => ({
   id, name: "Polo básico", hidden: false, description: "Algodón pima", options: [{ name: "Talla", values: ["M", "L"] }, { name: "Color", values: ["Azul", "Rojo"] }], active: some(),
-  customerLink: null, categories: [], variants: [{ ...line(), purchasePrice: pen(20), isActive: true, searched: false }], ...overrides,
+  customerLink: null, categories: [], variants: [{ ...line(), purchasePrice: pen(20), isActive: true, searched: false }], photos: [], ...overrides,
 });
 
 describe("stock line", () => {
@@ -225,5 +225,29 @@ describe("categories", () => {
     expect(categoryLine({ name: "Gorras", productCount: 1, catalogCount: 1 })).toBe("Gorras: 1 producto, 1 en el catálogo");
     expect(categoryLine({ name: "Vacía", productCount: 0, catalogCount: 0 })).toBe("Vacía: 0 productos, 0 en el catálogo");
     expect(noCategoriesMessage).toBe("Tu tienda todavía no tiene categorías.");
+  });
+});
+
+describe("photos of Ver producto", () => {
+  const photo = (id: string, position: number, url: string | null) => ({ id, placement: { kind: "general" as const, position }, url });
+
+  test("lists 3 photos as principal, 2.ª and 3.ª general with their identifier and address", () => {
+    const answer = toAssistantProduct(product({ photos: [photo("p3", 2, "https://i/3"), photo("p1", 0, "https://i/1"), photo("p2", 1, "https://i/2")] }), published, context);
+    expect(answer.fotos).toEqual([
+      { id: "p1", lugar: "1.ª foto general (principal)", direccion: "https://i/1" },
+      { id: "p2", lugar: "2.ª foto general", direccion: "https://i/2" },
+      { id: "p3", lugar: "3.ª foto general", direccion: "https://i/3" },
+    ]);
+    expect(answer.sin_fotos).toBeUndefined();
+  });
+
+  test("says «Sin fotos» for a product without photos", () => {
+    const answer = toAssistantProduct(product(), published, context);
+    expect(answer.sin_fotos).toBe("Sin fotos");
+    expect(answer.fotos).toBeUndefined();
+  });
+
+  test("keeps a photo whose address could not be built with direccion null", () => {
+    expect(toAssistantProduct(product({ photos: [photo("p1", 0, null)] }), published, context).fotos).toEqual([{ id: "p1", lugar: "1.ª foto general (principal)", direccion: null }]);
   });
 });

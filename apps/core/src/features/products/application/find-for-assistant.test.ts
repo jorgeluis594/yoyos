@@ -20,7 +20,7 @@ function dependencies(overrides: Partial<FindForAssistantDependencies> = {}) {
   return {
     snapshot: (read) => read(),
     findSkuOwner: vi.fn(async () => ok({ variantId: "v-m" as VariantId, productId, categories: ["Polos", "Liquidación"] })),
-    readProduct: vi.fn(async () => ok(product)),
+    readProduct: vi.fn(async () => ok({ product, photoSources: new Map() })),
     readCategories: vi.fn(async () => ok(["Casacas"])),
     ...overrides,
   } as FindForAssistantDependencies & { findSkuOwner: ReturnType<typeof vi.fn>; readProduct: ReturnType<typeof vi.fn>; readCategories: ReturnType<typeof vi.fn> };
@@ -31,6 +31,12 @@ test("opens the product of a SKU written «pol-m-az » and marks that variant as
   const result = await findForAssistant({ by: "sku", sku: " POL-M-AZ " }, deps);
   expect(deps.findSkuOwner).toHaveBeenCalledWith("pol-m-az");
   expect(result).toMatchObject({ success: true, data: { searchedVariantId: "v-m", product: { id: productId } } });
+});
+
+test("returns the photo sources of the product next to it", async () => {
+  const photoSources = new Map([["img-1" as never, { storageKey: "k/1.jpg", sourceUrl: null }]]);
+  const result = await findForAssistant({ by: "id", id: productId }, dependencies({ readProduct: async () => ok({ product, photoSources }) }));
+  expect(result.success && result.data?.photoSources).toBe(photoSources);
 });
 
 test("returns the variants in saved order", async () => {

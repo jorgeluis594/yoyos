@@ -13,7 +13,7 @@ import { assistantScopes } from "@core/src/features/assistants/domain/scopes";
 import { orderToolsInstructions } from "@core/src/features/assistants/presentation/tools/orders-texts";
 
 // The tools of the sales module (none until MCP 3/4 lands them); the module requires both scopes.
-const salesModule = toolModules.find((module) => module.scopes.length === 2)!;
+const salesModule = toolModules.find((module) => module.scopes.includes("orders:read") && module.scopes.includes("products:read"))!;
 const salesToolNames = salesModule.tools.map((tool) => tool.name);
 
 type Input = { texto?: string };
@@ -69,7 +69,7 @@ describe("the registered tool modules", () => {
   });
 
   test("lists the seven order and product tools plus the tools of the sales module, all read only, for a connection with both scopes", async () => {
-    const { client, close } = await connect(toolModules, { ...access, scopes: ["orders:read", "products:read"] });
+    const { client, close } = await connect(toolModules, { ...access, scopes: ["orders:read", "products:read", "product_photos:read"] });
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toEqual(["buscar_pedidos", "ver_pedido", "pedidos_por_cobrar", "pedidos_por_despachar_hoy", "buscar_productos", "ver_producto", "ver_categorias", ...salesToolNames]);
     for (const tool of tools) expect(tool.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
@@ -78,7 +78,7 @@ describe("the registered tool modules", () => {
   });
 
   test("lists exactly the ten tools, all read only, for a connection with both scopes", async () => {
-    const { client, close } = await connect(toolModules, { ...access, scopes: ["orders:read", "products:read"] });
+    const { client, close } = await connect(toolModules, { ...access, scopes: ["orders:read", "products:read", "product_photos:read"] });
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toEqual([
       "buscar_pedidos", "ver_pedido", "pedidos_por_cobrar", "pedidos_por_despachar_hoy", "buscar_productos", "ver_producto", "ver_categorias",
@@ -96,7 +96,7 @@ describe("the registered tool modules", () => {
     const only = await connect(toolModules, { ...access, scopes: ["orders:read"] });
     expect(only.client.getInstructions()).not.toContain(salesToolsInstructions);
     await only.close();
-    const both = await connect(toolModules, { ...access, scopes: ["orders:read", "products:read"] });
+    const both = await connect(toolModules, { ...access, scopes: ["orders:read", "products:read", "product_photos:read"] });
     expect(both.client.getInstructions()).toContain(salesToolsInstructions);
     await both.close();
   });
@@ -108,7 +108,7 @@ describe("the registered tool modules", () => {
   });
 
   test("a connection with only the products scope lists the three product tools", async () => {
-    const { client, close } = await connect(toolModules, { ...access, scopes: ["products:read"] });
+    const { client, close } = await connect(toolModules, { ...access, scopes: ["products:read", "product_photos:read"] });
     expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(["buscar_productos", "ver_producto", "ver_categorias"]);
     await close();
   });
@@ -152,9 +152,18 @@ describe("the product tools' response budget", () => {
     expect(Buffer.byteLength(JSON.stringify(sample))).toBeLessThan(maxToolOutputBytes);
   });
 
-  test("keeps a product of 60 variants with a 1,000-character description at maximum ASCII lengths within 24 KB", () => {
+  test("keeps a product of 60 variants and 8 photos without description at maximum ASCII lengths within 24 KB", () => {
     const sample = sampleOf("ver_producto", 0);
     expect(sample.variantes).toHaveLength(60);
+    expect(sample.fotos).toHaveLength(8);
+    expect(sample.descripcion).toBeUndefined();
+    expect(Buffer.byteLength(JSON.stringify(sample))).toBeLessThan(maxToolOutputBytes);
+  });
+
+  test("keeps a product of 30 variants, 8 photos and a 1,000-character description at maximum ASCII lengths within 24 KB", () => {
+    const sample = sampleOf("ver_producto", 1);
+    expect(sample.variantes).toHaveLength(30);
+    expect(sample.fotos).toHaveLength(8);
     expect(sample.descripcion.length).toBeGreaterThan(1000);
     expect(Buffer.byteLength(JSON.stringify(sample))).toBeLessThan(maxToolOutputBytes);
   });
