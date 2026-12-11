@@ -36,7 +36,7 @@ export type VariantModalProps = Readonly<{
   onClose: () => void;
 }>;
 
-/** One modal at a time: the page reads the same fetcher to learn that a variant was deleted, because the reload that follows removes the modal. */
+/** One modal at a time: the page reads the same fetcher to learn that a variant was deleted, because the reload that follows removes the modal. It also keeps the last answer, so a modal ignores the data it finds when it mounts. */
 export const variantFetcherKey = "variant-modal";
 
 const money = (amount: number | null | undefined) => amount === null || amount === undefined ? "" : amount.toFixed(2);
@@ -56,14 +56,15 @@ export function VariantModal({ product, row, action, pendingEdits, onAnswered, o
   const [dismissals, setDismissals] = useState(0);
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [sent, setSent] = useState<Body>();
-  const [dismissed, setDismissed] = useState<VariantOutcome>();
+  // The keyed fetcher outlives each modal: what it already holds when this one opens is an old answer, neither shown nor adopted.
+  const [dismissed, setDismissed] = useState<VariantOutcome | undefined>(() => fetcher.data);
   const [stopped, setStopped] = useState(false);
   const [noFit, setNoFit] = useState(false);
   const salePriceInput = useRef<HTMLInputElement>(null);
   const tiersLink = useRef<HTMLButtonElement>(null);
   const returning = useRef(false);
   const label = useRef<LabelHandle>(null);
-  const handled = useRef<VariantOutcome>(undefined);
+  const handled = useRef<VariantOutcome | undefined>(fetcher.data);
 
   const outcome = fetcher.data && typeof fetcher.data === "object" && "intent" in fetcher.data ? fetcher.data : undefined;
   const busy = fetcher.state !== "idle";

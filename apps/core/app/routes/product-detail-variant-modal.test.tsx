@@ -233,3 +233,21 @@ test("an in-doubt status answer offers Recargar producto, which asks to discard 
   click(button("Recargar producto", modal()!));
   expect(asksToDiscard()).toBe(true);
 });
+
+test("a newly opened modal does not show or adopt the previous variant's answer", async () => {
+  const product = sample();
+  const { router } = await mount(product, () => ({ intent: "update", saved: "Variante guardada.", product: answered(product, variantIds[0], { sku: "A-1" }) }));
+  click(rowButton("Rojo / S"));
+  typeInto(field("#variant-sku"), "A-1");
+  click(button("Guardar variante", modal()!));
+  await flush();
+  click(button("Cerrar", modal()!));
+  typeInto(rowInput("Rojo / M", "Precio de venta de"), "60");
+  click(rowButton("Rojo / M"));
+  expect(modal()?.textContent).not.toContain("Variante guardada.");
+  expect(field("#variant-salePrice").value).toBe("60.00");
+  click(button("Cerrar", modal()!));
+  expect(rowInput("Rojo / M", "Precio de venta de").value).toBe("60");
+  await act(async () => { await router.navigate("/es-PE/other"); });
+  expect(asksToDiscard()).toBe(true);
+});
