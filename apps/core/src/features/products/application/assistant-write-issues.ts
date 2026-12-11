@@ -20,6 +20,8 @@ export type AssistantWriteIssue = Readonly<{
   amountCents?: number;
   limit?: number;
   categoryName?: string;
+  /** Position in the photo list the assistant sent, for the issues of one photo. */
+  photoIndex?: number;
   /** The store's category names, for `UNKNOWN_CATEGORY`. */
   storeCategories?: readonly string[];
 }>;
@@ -29,6 +31,8 @@ export type AssistantIssueContext = Readonly<{
   options?: readonly Readonly<{ name: string; values: readonly string[] }>[];
   variants?: readonly Readonly<{ values: readonly string[] }>[];
   variantIndexById?: ReadonlyMap<string, number>;
+  /** The category names sent, in order, to name the entry a category issue belongs to. */
+  categories?: readonly string[];
 }>;
 
 function limitOf(issue: ValidationIssue): number | undefined {
@@ -52,6 +56,8 @@ function locationOf(issue: ValidationIssue, context: AssistantIssueContext): Par
   switch (issue.scope) {
     case "option": return { optionName: context.options?.[issue.optionIndex]?.name };
     case "value": return { optionName: context.options?.[issue.optionIndex]?.name, valueName: context.options?.[issue.optionIndex]?.values[issue.valueIndex] };
+    case "photo": return { photoIndex: issue.index };
+    case "product": return issue.index === undefined || context.categories?.[issue.index] === undefined ? {} : { categoryName: context.categories[issue.index] };
     case "newVariant": return { variantIndex: issue.index, variantValues: context.variants?.[issue.index]?.values };
     case "variant": {
       const index = context.variantIndexById?.get(issue.variantId);
