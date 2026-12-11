@@ -95,10 +95,3 @@ test("the web card search behaves as before after moving its rules to shared", (
   expect(categoriesToSend([{ id: "c1" }], [{ id: "c1", name: "Polos" }])).toBeUndefined();
   expect(categoriesChanged([], [{ id: null, name: "Nueva" }])).toBe(true);
 });
-
-test("a value photo issue is not a value message: the form places it on the option and the photo button", () => {
-  const draft = poloDraft();
-  const valueId = draft.options[0].values[0].id;
-  const targets = feedbackTargets(draft, [{ scope: "value", valueId, field: "photoIds", reason: "TOO_MANY_PHOTOS", message: "x", index: 0 }]);
-  expect(targets.values).toEqual({});
-});

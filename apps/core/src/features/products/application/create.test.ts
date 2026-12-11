@@ -109,7 +109,7 @@ describe("create product", () => {
     expect(context.stored?.variants[0].id).toBe("00000000-0000-4000-8000-000000000002");
     expect(context.stored?.variants[0].qrCode).toBe("00000000-0000-4000-8000-000000000003");
     expect(context.stored?.qrCode).toBe("00000000-0000-4000-8000-000000000004");
-    expect(context.created).toEqual([{ productId: context.stored?.id, optionCount: 0, variantCount: 1, photoCount: 0, valuePhotoCount: 0, hidden: false, volumePriceVariants: 0, categoryCount: 0, createdCategories: 0 }]);
+    expect(context.created).toEqual([{ productId: context.stored?.id, optionCount: 0, variantCount: 1, photoCount: 0, hidden: false, volumePriceVariants: 0, categoryCount: 0, createdCategories: 0 }]);
   });
 
   test("creates Talla and Color combinations in saved order without the unused S / Azul", async () => {
@@ -124,7 +124,7 @@ describe("create product", () => {
     expect(context.stored?.variants.map((variant) => Object.values(variant.combination))).toEqual(combos);
     expect(new Set(context.stored?.variants.map((variant) => variant.qrCode)).size).toBe(5);
     expect(context.stored?.variants.every((variant) => variant.status === "active" && variant.stock.quantity === 2)).toBe(true);
-    expect(context.created).toEqual([{ productId: context.stored?.id, optionCount: 2, variantCount: 5, photoCount: 0, valuePhotoCount: 0, hidden: false, volumePriceVariants: 0, categoryCount: 0, createdCategories: 0 }]);
+    expect(context.created).toEqual([{ productId: context.stored?.id, optionCount: 2, variantCount: 5, photoCount: 0, hidden: false, volumePriceVariants: 0, categoryCount: 0, createdCategories: 0 }]);
   });
 
   test("a create whose variants never use Azul stores Color without Azul", async () => {
@@ -368,44 +368,6 @@ describe("create product volume prices", () => {
       const context = setup();
       const deps: CreateDependencies = { ...context.deps, findCategoriesForAssignment: async () => { throw new Error("must not read"); }, insertProductCategories: async () => { throw new Error("must not write"); } };
       expect((await createProduct(base, access, deps)).success).toBe(true);
-    });
-  });
-
-  describe("value photos", () => {
-    const colors = (rojo?: readonly ImageId[], azul?: readonly ImageId[]): CreateInput => ({ ...base, options: [{ id: "o-color", name: "Color", values: [
-      { id: "v-rojo", name: "Rojo", ...rojo === undefined ? {} : { photoIds: rojo } }, { id: "v-azul", name: "Azul", ...azul === undefined ? {} : { photoIds: azul } }] }],
-      variants: [row({ values: ["v-rojo"] }), row({ values: ["v-azul"] })] });
-
-    test("creates a product with photos on two values of one option", async () => {
-      const context = setup();
-      const result = await createProduct({ ...colors([image(1), image(2)], [image(3)]), photoIds: [image(4)] }, access, context.deps);
-      expect(result.success).toBe(true);
-      expect(context.stored?.options[0].values.map((value) => value.photoIds)).toEqual([[image(1), image(2)], [image(3)]]);
-      expect(context.imageLookups).toHaveLength(1);
-      expect([...context.imageLookups[0]].sort()).toEqual([image(1), image(2), image(3), image(4)]);
-      expect(context.published).toHaveLength(1);
-      expect(context.created).toEqual([expect.objectContaining({ photoCount: 1, valuePhotoCount: 3 })]);
-    });
-
-    test("a value without photoIds has none and a product without any photo publishes nothing", async () => {
-      const context = setup();
-      expect((await createProduct(colors(), access, context.deps)).success).toBe(true);
-      expect(context.stored?.options[0].values.map((value) => value.photoIds)).toEqual([[], []]);
-      expect(context.published).toEqual([]);
-      expect(context.imageLookups).toEqual([]);
-    });
-
-    test("rejects the same image in the general list and in a value, a ninth photo and a photo of another company", async () => {
-      const repeated = setup();
-      expect(await createProduct({ ...colors([image(1)]), photoIds: [image(1)] }, access, repeated.deps))
-        .toMatchObject({ success: false, error: { issues: [{ scope: "value", valueId: "v-rojo", index: 0, reason: "DUPLICATE_PHOTO" }] } });
-      const nine = setup();
-      expect(await createProduct(colors(undefined, Array.from({ length: 9 }, (_, index) => image(index + 1))), access, nine.deps))
-        .toMatchObject({ success: false, error: { issues: [{ scope: "value", valueId: "v-azul", reason: "TOO_MANY_PHOTOS", maximum: 8 }] } });
-      const foreign = setup({ known: [image(1)] });
-      expect(await createProduct(colors([image(1), image(2)]), access, foreign.deps))
-        .toMatchObject({ success: false, error: { issues: [{ scope: "value", valueId: "v-rojo", index: 1, reason: "PHOTO_NOT_FOUND" }] } });
-      expect(repeated.writes + nine.writes + foreign.writes).toBe(0);
     });
   });
 });

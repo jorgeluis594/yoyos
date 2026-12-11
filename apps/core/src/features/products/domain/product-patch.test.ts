@@ -3,7 +3,7 @@ import type { ImageId, OptionId, OptionText, OptionValueId, Product, ProductId, 
 import { planProductPatch } from "@core/src/features/products/domain/product-patch";
 
 const productId = "00000000-0000-4000-8000-0000000000a1" as ProductId;
-const talla = { id: "o-talla" as OptionId, name: "Talla" as OptionText, values: [{ id: "v-m" as OptionValueId, name: "M" as OptionText, photoIds: [] }, { id: "v-l" as OptionValueId, name: "L" as OptionText, photoIds: [] }] as unknown as Product["options"][number]["values"] };
+const talla = { id: "o-talla" as OptionId, name: "Talla" as OptionText, values: [{ id: "v-m" as OptionValueId, name: "M" as OptionText }, { id: "v-l" as OptionValueId, name: "L" as OptionText }] as Product["options"][number]["values"] };
 const image = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}` as ImageId;
 const photos = (...ids: ImageId[]) => ids as unknown as ProductPhotos;
 

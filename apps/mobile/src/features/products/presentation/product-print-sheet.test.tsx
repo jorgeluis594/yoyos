@@ -14,7 +14,7 @@ const variant = (id: string, size: keyof typeof sizes, status: "active" | "inact
   salePrice: { amount: 20, currency: "PEN" as const }, stock: 1, status, volumePrices: [], hasOrders: false,
 });
 const product: Product = { id: "p" as Product["id"], name: "Polo", currency: "PEN", photos: [], structureVersion: 1, hidden: false, categories: [],
-  options: [{ id: talla, name: "Talla", values: [{ id: sizes.S, name: "S", photos: [] }, { id: sizes.L, name: "L", photos: [] }] }],
+  options: [{ id: talla, name: "Talla", values: [{ id: sizes.S, name: "S" }, { id: sizes.L, name: "L" }] }],
   variants: [variant("v1", "S", "active"), variant("v2", "L", "inactive")] };
 
 test("opened from a variant preselects it and lists inactive ones marked", () => {

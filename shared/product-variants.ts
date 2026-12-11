@@ -38,12 +38,14 @@ export type EditorRow = Readonly<{
   id: string | null;
   combination: Readonly<Record<string, string>>;
   sku: string | null; salePrice: number; purchasePrice: number | null; stock: number; volumePrices: readonly EditorTier[];
+  /** The chosen photo: an image id of the product's photos, or none. */
+  photoId: string | null;
   status: "active" | "inactive";
   hasOrders: boolean;
   marked: boolean;
   /** A new combination whose prices come from an inactive variant. It is created active. */
   copiedFromInactive: boolean;
-  original: Readonly<{ sku: string | null; salePrice: number; purchasePrice: number | null; stock: number; volumePrices: readonly EditorTier[] }> | null;
+  original: Readonly<{ sku: string | null; salePrice: number; purchasePrice: number | null; stock: number; volumePrices: readonly EditorTier[]; photoId: string | null }> | null;
 }>;
 export type EditorDraft = Readonly<{
   saved: boolean; base: EditorBase; options: readonly EditorOption[]; rows: readonly EditorRow[]; nextRef: number; stockNotice: boolean;
@@ -56,10 +58,11 @@ export type EditFailureReason =
 export type EditFailure = AppError & Readonly<{ code: EditFailureReason; projected?: number; maximum?: number; blocked?: number }>;
 export type Edit = Result<EditorDraft, EditFailure>;
 export type RowRemoval = "self" | "value" | "option";
-export type RowPatch = Partial<Readonly<{ sku: string | null; salePrice: number; purchasePrice: number | null; stock: number; volumePrices: readonly EditorTier[] }>>;
+export type RowPatch = Partial<Readonly<{ sku: string | null; salePrice: number; purchasePrice: number | null; stock: number; volumePrices: readonly EditorTier[]; photoId: string | null }>>;
 export type Uncreated = Readonly<{ items: readonly Readonly<{ combination: Readonly<Record<string, string>>; label: string }>[]; hasMore: boolean }>;
-/** `valuePhotos` is by value id; omitted, or a value without an entry, means that value's photos are untouched (a saved value) or none (a new one). */
-export type ProductMeta = Readonly<{ name: string; description: string | null; photos: PhotosToSave; valuePhotos?: Readonly<Record<string, PhotosToSave>> }>;
+export type ProductMeta = Readonly<{ name: string; description: string | null; photos: PhotosToSave }>;
+/** `savedPhotoIds` are the product's loaded photos: what the save keeps when its photo field is untouched. */
+export type SaveProductMeta = ProductMeta & Readonly<{ structureVersion: number; visibility: VisibilityToSave; savedPhotoIds: readonly string[] }>;
 
 const { options: maxOptions, valuesPerOption: maxValues, variants: maxVariants } = productOptionLimits;
 const uncreatedPageSize = 50;
@@ -87,9 +90,9 @@ export function draftFromProduct(product: ProductDetailResponse["product"]): Edi
     })),
     rows: product.variants.map((variant) => ({
       ref: variant.id, id: variant.id, combination: Object.fromEntries(variant.combination.map((entry) => [entry.optionId, entry.valueId])),
-      sku: variant.sku, salePrice: variant.salePrice.amount, purchasePrice: variant.purchasePrice?.amount ?? null, stock: variant.stock, volumePrices: tiersOf(variant),
+      sku: variant.sku, salePrice: variant.salePrice.amount, purchasePrice: variant.purchasePrice?.amount ?? null, stock: variant.stock, volumePrices: tiersOf(variant), photoId: variant.photoId,
       status: variant.status === "active" ? "active" : "inactive", hasOrders: variant.hasOrders, marked: false, copiedFromInactive: false,
-      original: { sku: variant.sku, salePrice: variant.salePrice.amount, purchasePrice: variant.purchasePrice?.amount ?? null, stock: variant.stock, volumePrices: tiersOf(variant) },
+      original: { sku: variant.sku, salePrice: variant.salePrice.amount, purchasePrice: variant.purchasePrice?.amount ?? null, stock: variant.stock, volumePrices: tiersOf(variant), photoId: variant.photoId },
     })),
     nextRef: 1,
     stockNotice: false,
@@ -161,7 +164,7 @@ function sourceFor(draft: EditorDraft, combination: Readonly<Record<string, stri
 
 function newRow(draft: EditorDraft, ref: number, combination: Readonly<Record<string, string>>, source: Source): EditorRow {
   return {
-    ref: `new-${ref}`, id: null, combination, sku: null, salePrice: source.salePrice, purchasePrice: source.purchasePrice, volumePrices: source.volumePrices,
+    ref: `new-${ref}`, id: null, combination, sku: null, salePrice: source.salePrice, purchasePrice: source.purchasePrice, volumePrices: source.volumePrices, photoId: null,
     stock: draft.saved ? 0 : draft.base.stock, status: "active", hasOrders: false, marked: false, copiedFromInactive: source.inactive, original: null,
   };
 }
@@ -329,7 +332,8 @@ export function adoptVariant(draft: EditorDraft, answered: ProductDetailResponse
   const variant = answered.variants.find((candidate) => candidate.id === variantId);
   if (!variant) return draft;
   const saved = { sku: variant.sku, salePrice: variant.salePrice.amount, purchasePrice: variant.purchasePrice?.amount ?? null, stock: variant.stock, volumePrices: tiersOf(variant) };
-  return mapRows(draft, (row) => ({ ...row, ...saved, status: variant.status === "active" ? "active" : "inactive", hasOrders: variant.hasOrders, original: saved }),
+  // The chosen photo is not part of the variant modal: the row keeps its pending choice and its saved one.
+  return mapRows(draft, (row) => ({ ...row, ...saved, status: variant.status === "active" ? "active" : "inactive", hasOrders: variant.hasOrders, original: { ...saved, photoId: row.original?.photoId ?? variant.photoId } }),
     new Set(draft.rows.filter((row) => row.id === variantId).map((row) => row.ref)));
 }
 
@@ -420,55 +424,60 @@ const tiersBody = (tiers: readonly EditorTier[]) => tiers.map((tier) => ({ minQu
 /** Options without a live value are left out: they carry no variant, and core drops them anyway. */
 const bodyOptions = (draft: EditorDraft) => liveOptions(draft).filter((option) => liveValues(option).length > 0);
 
-function optionsBody(draft: EditorDraft, valuePhotos: ProductMeta["valuePhotos"]): CreateProductRequest["options"] {
+function optionsBody(draft: EditorDraft): CreateProductRequest["options"] {
   return bodyOptions(draft).map((option) => ({
-    id: option.id, name: option.name,
-    values: liveValues(option).map((value) => {
-      const photos = valuePhotos?.[value.id];
-      return { id: value.id, name: value.name, ...photos?.kind === "set" ? { photoIds: [...photos.photoIds] } : {} };
-    }),
+    id: option.id, name: option.name, values: liveValues(option).map((value) => ({ id: value.id, name: value.name })),
     ...(draft.saved && !option.saved ? { valueForExistingVariants: keptValueId(option) ?? option.valueForExistingVariants ?? "" } : {}),
   }));
 }
 
-function newVariantsBody(draft: EditorDraft): CreateProductRequest["variants"] {
+/** The choice the product keeps: the row's photo when the save keeps that photo, else none. */
+const effectivePhoto = (row: EditorRow, kept: ReadonlySet<string>): string | null => row.photoId !== null && kept.has(row.photoId) ? row.photoId : null;
+
+function newVariantsBody(draft: EditorDraft, kept: ReadonlySet<string>): CreateProductRequest["variants"] {
   const options = bodyOptions(draft);
   return liveRows(draft).filter((row) => row.id === null).map((row) => ({
     values: options.map((option) => row.combination[option.id]), sku: skuOf(row.sku), salePrice: row.salePrice,
     purchasePrice: row.purchasePrice, initialStock: row.stock,
     ...row.volumePrices.length > 0 ? { volumePrices: tiersBody(row.volumePrices) } : {},
+    ...effectivePhoto(row, kept) === null ? {} : { photoId: effectivePhoto(row, kept) as string },
   }));
 }
 
 export function buildCreateProductBody(draft: EditorDraft, meta: ProductMeta & Readonly<{ id: string; currency: CreateProductRequest["currency"]; hidden: boolean }>): CreateProductRequest {
   const { base } = draft;
+  const kept = new Set(meta.photos.kind === "set" ? meta.photos.photoIds : []);
   const withoutOptions = draft.options.length === 0;
   return {
     id: meta.id, name: meta.name, description: meta.description,
     photoIds: meta.photos.kind === "set" ? [...meta.photos.photoIds] : [], hidden: meta.hidden, currency: meta.currency,
-    options: optionsBody(draft, meta.valuePhotos),
+    options: optionsBody(draft),
     variants: withoutOptions
       ? [{ values: [], sku: skuOf(base.sku), salePrice: base.salePrice, purchasePrice: base.purchasePrice, initialStock: base.stock,
         ...base.volumePrices.length > 0 ? { volumePrices: tiersBody(base.volumePrices) } : {} }]
-      : newVariantsBody(draft),
+      : newVariantsBody(draft, kept),
   };
 }
 
-export function buildSaveProductBody(draft: EditorDraft, meta: ProductMeta & Readonly<{ structureVersion: number; visibility: VisibilityToSave }>): SaveProductRequest {
+export function buildSaveProductBody(draft: EditorDraft, meta: SaveProductMeta): SaveProductRequest {
   const live = liveRows(draft).filter((row) => row.id !== null);
-  const changed = live.filter((row) => row.original && (skuOf(row.sku) !== row.original.sku || row.salePrice !== row.original.salePrice || row.purchasePrice !== row.original.purchasePrice
+  const kept = new Set(meta.photos.kind === "set" ? meta.photos.photoIds : meta.savedPhotoIds);
+  // A saved row's photo is sent only when the seller changed it and the effective choice differs from the saved one; core clears the rest.
+  const photoChanged = (row: EditorRow) => row.original !== null && row.photoId !== row.original.photoId && effectivePhoto(row, kept) !== row.original.photoId;
+  const changed = live.filter((row) => row.original && (photoChanged(row) || skuOf(row.sku) !== row.original.sku || row.salePrice !== row.original.salePrice || row.purchasePrice !== row.original.purchasePrice
     || row.stock !== row.original.stock || !sameTiers(row.volumePrices, row.original.volumePrices)));
   return {
     structureVersion: meta.structureVersion, name: meta.name, description: meta.description,
     ...meta.photos.kind === "set" ? { photoIds: [...meta.photos.photoIds] } : {},
     ...meta.visibility.kind === "set" ? { hidden: meta.visibility.hidden } : {},
-    options: optionsBody(draft, meta.valuePhotos),
+    options: optionsBody(draft),
     // Stock only when the seller changed it, so a save never overwrites a sale made since the product was loaded.
     variants: changed.map((row) => ({ id: row.id as string, sku: skuOf(row.sku), salePrice: row.salePrice, purchasePrice: row.purchasePrice,
       ...row.stock === row.original?.stock ? {} : { stock: row.stock },
+      ...photoChanged(row) ? { photoId: effectivePhoto(row, kept) } : {},
       // The full list, only when the seller changed it; an empty list removes the tiers.
       ...row.original && sameTiers(row.volumePrices, row.original.volumePrices) ? {} : { volumePrices: tiersBody(row.volumePrices) } })),
-    newVariants: newVariantsBody(draft),
+    newVariants: newVariantsBody(draft, kept),
     deletedVariantIds: draft.rows.filter((row) => row.id !== null && removalOf(draft, row) !== null).map((row) => row.id as string),
   };
 }

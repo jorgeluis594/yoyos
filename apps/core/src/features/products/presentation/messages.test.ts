@@ -115,10 +115,3 @@ test("category issues show one text under the Categorías card in each language"
   const long = { code: "VALIDATION_ERROR" as const, message: "invalid", issues: [{ scope: "product" as const, field: "categories" as const, index: 0, reason: "TOO_LONG" as const, maxLength: 40, message: "x" }] as const };
   expect(saveFeedback(long).errors).toEqual({ categories: "Usa hasta 40 caracteres." });
 });
-
-test("a value photo issue leaves no form-level message and keeps the value, its reason and its index for the form to place", () => {
-  const rejected = { code: "VALIDATION_ERROR" as const, message: "invalid", issues: [{ scope: "value" as const, field: "photoIds" as const, optionIndex: 0, valueIndex: 1, valueId: "v1", index: 2, reason: "DUPLICATE_PHOTO" as const, message: "Photo repeated" }] as const };
-  const feedback = saveFeedback(rejected);
-  expect(feedback.errors).toEqual({});
-  expect(feedback.issues).toMatchObject([{ scope: "value", field: "photoIds", reason: "DUPLICATE_PHOTO", valueId: "v1", index: 2 }]);
-});

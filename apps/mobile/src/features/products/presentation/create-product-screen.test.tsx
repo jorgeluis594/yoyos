@@ -41,7 +41,6 @@ jest.mock("expo-router", () => ({
     mockPush(target); mockParams = typeof target === "string" ? {} : target.params ?? {}; mockOpen(typeof target === "string" ? target : target.pathname);
   }, canGoBack: () => false, back: () => { mockBack(); mockOpen(null); } }),
   useNavigation: () => ({ dispatch: jest.fn() }),
-  useFocusEffect: () => {},
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: jest.fn() }));

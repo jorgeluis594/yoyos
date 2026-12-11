@@ -3,7 +3,6 @@ import { ChevronDown, ChevronLeft } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { catalogAddress } from "@core/src/features/catalog/presentation/browse-schemas";
 import { CatalogCartButton } from "@core/app/components/catalog-cart";
-import { catalogGalleryPhotos } from "@core/src/features/catalog/presentation/gallery-photos";
 import { CatalogGallery } from "@core/app/components/catalog-gallery";
 import { CatalogAddToCart, CatalogPurchaseNotice, CatalogQuantityPicker, CatalogVariantPicker } from "@core/app/components/catalog-product-blocks";
 import { CatalogShell, formatCatalogAmount, formatCatalogPrice, headingFont } from "@core/app/components/catalog-sections";
@@ -45,7 +44,7 @@ export function RosaProduct({ data, companyId, purchase }: ProductLayoutProps) {
     footer={<RosaFooter store={store} chat={content?.chat ?? null} className="pb-24 md:pb-0" />}>
     <BackLink />
     <article className="grid gap-6 md:grid-cols-2 md:gap-10">
-      <div className="min-w-0 self-start rounded-[var(--radius-card)] bg-card p-3 shadow-sm"><CatalogGallery name={product.name} {...catalogGalleryPhotos(product, purchase.selection)} /></div>
+      <div className="min-w-0 self-start rounded-[var(--radius-card)] bg-card p-3 shadow-sm"><CatalogGallery name={product.name} photoUrls={product.photoUrls} /></div>
       <div ref={buying} className="flex flex-col gap-5">
         <div className="flex flex-col gap-3">
           <h1 className="text-3xl leading-tight text-balance [overflow-wrap:anywhere]" style={{ ...headingFont, fontWeight: 700 }}>{product.name}</h1>

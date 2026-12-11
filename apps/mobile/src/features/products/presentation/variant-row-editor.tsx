@@ -157,7 +157,7 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
     const valueId = product.variants.find((candidate) => candidate.id === row.id)?.combination[position]?.valueId;
     const shared = product.variants.some((other) => other.id !== row.id && other.combination[position]?.valueId === valueId);
     const value = option.values.find((candidate) => candidate.id === valueId);
-    return shared || !value ? [] : [[t("lostValueNotice", { value: value.name, option: option.name }), value.photos.length > 0 ? t("alsoItsPhotos") : null].filter(Boolean).join(" ")];
+    return shared || !value ? [] : [t("lostValueNotice", { value: value.name, option: option.name })];
   });
 
   /** Runs one request after the connection check. A lost answer is never shown as success. */

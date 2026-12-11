@@ -3,7 +3,7 @@ import type { Currency } from "@shared/money";
 import type { Result } from "@shared/result";
 import type { ListImageDependencies } from "@core/src/features/products/application/list";
 import type { ProductReadError } from "@core/src/features/products/application/repository";
-import { shownValuePhotoIds, toCatalogCard, toCatalogProduct, type CatalogCard, type CatalogProduct, type StoredCatalogCard, type StoredCatalogProduct } from "@core/src/features/products/domain/catalog-product";
+import { toCatalogCard, toCatalogProduct, type CatalogCard, type CatalogProduct, type StoredCatalogCard, type StoredCatalogProduct } from "@core/src/features/products/domain/catalog-product";
 import type { CategoryId } from "@core/src/features/products/domain/category";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
 
@@ -65,8 +65,7 @@ export async function findCatalogProduct(id: ProductId, currency: Currency, deps
   const found = await deps.repository.find(id, currency);
   if (!found.success) return found;
   if (!found.data) return ok(null);
-  // One lookup for the general photos and the photos of shown values; values nobody can pick are never resolved.
-  const urls = await resolveImages([...found.data.photoIds, ...shownValuePhotoIds(found.data)], deps.images);
+  const urls = await resolveImages(found.data.photoIds, deps.images);
   // A photo that does not resolve is dropped and was already reported; the rest keep the saved order.
-  return ok(toCatalogProduct(found.data, found.data.photoIds.flatMap((id) => urls.get(id) ?? []), urls));
+  return ok(toCatalogProduct(found.data, found.data.photoIds.flatMap((id) => urls.get(id) ?? [])));
 }

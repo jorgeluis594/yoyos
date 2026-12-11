@@ -6,7 +6,7 @@ import { editProductForAssistant, precheckEditForAssistant, type AssistantEditDe
 import type { SaveProductInput } from "@core/src/features/products/application/save-product";
 
 const productId = "00000000-0000-4000-8000-0000000000a1" as ProductId;
-const talla = { id: "o-talla" as OptionId, name: "Talla" as OptionText, values: [{ id: "v-m" as OptionValueId, name: "M" as OptionText, photoIds: [] }, { id: "v-l" as OptionValueId, name: "L" as OptionText, photoIds: [] }] as unknown as Product["options"][number]["values"] };
+const talla = { id: "o-talla" as OptionId, name: "Talla" as OptionText, values: [{ id: "v-m" as OptionValueId, name: "M" as OptionText }, { id: "v-l" as OptionValueId, name: "L" as OptionText }] as Product["options"][number]["values"] };
 const image = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}` as ImageId;
 const variant = (id: string, size: string, extra: Partial<Product["variants"][number]> = {}): Product["variants"][number] => ({
   id: id as VariantId, productId, combination: { [talla.id]: size as OptionValueId }, salePrice: { amount: 50, currency: "PEN" }, volumePrices: [], qrCode: `qr-${id}`, status: "active",
@@ -29,7 +29,7 @@ function setup(options: Readonly<{ product?: Product | null; categories?: readon
       if (options.save) return options.save(input);
       const names = input.categories?.flatMap((entry) => entry.kind === "existing" ? [store.find((candidate) => candidate.id === entry.id)!.name as CategoryName] : []);
       const product = { ...stored, name: input.name } as Product;
-      return ok({ detail: { product, orderedVariantIds: new Set<VariantId>(), categories: (names ?? options.categories ?? []).map(category), photos: [], valuePhotos: {} }, hidLastOffered: false });
+      return ok({ detail: { product, orderedVariantIds: new Set<VariantId>(), categories: (names ?? options.categories ?? []).map(category), photos: [] }, hidLastOffered: false });
     },
   };
   return { deps, saves };
