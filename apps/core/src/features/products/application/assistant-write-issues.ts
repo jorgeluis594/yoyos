@@ -1,3 +1,5 @@
+import { err } from "@shared/functional";
+import type { Result } from "@shared/result";
 import type { ValidationIssue } from "@core/src/features/products/domain/errors";
 
 /** Reasons only the assistant path produces. */
@@ -75,3 +77,9 @@ export function toAssistantWriteIssues(issues: readonly ValidationIssue[], conte
     return Object.fromEntries(Object.entries(mapped).filter(([, value]) => value !== undefined)) as AssistantWriteIssue;
   });
 }
+
+/** The rejection every assistant product write answers with when its input breaks product rules: each problem, together. */
+export type AssistantInvalid = Readonly<{ code: "ASSISTANT_INVALID"; message: string; issues: readonly [AssistantWriteIssue, ...AssistantWriteIssue[]] }>;
+
+export const assistantInvalid = (issues: readonly AssistantWriteIssue[]): Result<never, AssistantInvalid> =>
+  err({ code: "ASSISTANT_INVALID", message: "Invalid product", issues: issues as AssistantInvalid["issues"] });

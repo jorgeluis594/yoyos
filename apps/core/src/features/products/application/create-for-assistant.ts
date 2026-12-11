@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import type { Currency } from "@shared/money";
 import type { Result } from "@shared/result";
-import { cleanCategoryName, normalizeCategoryName, categoryLimits } from "@core/src/features/products/domain/category";
+import { cleanCategoryName } from "@core/src/features/products/domain/category";
 import { productNameKey } from "@core/src/features/products/domain/product-name-key";
 import { parsePriceAmount } from "@core/src/features/products/domain/price-amount";
 import { validateCreate, type RawVariant } from "@core/src/features/products/domain/rules";
@@ -10,7 +10,8 @@ import type { ValidationIssue } from "@core/src/features/products/domain/errors"
 import type { ImageId, Product, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { CreateError, CreateInput } from "@core/src/features/products/application/create";
 import type { ProductReadError } from "@core/src/features/products/application/repository";
-import { toAssistantWriteIssues, type AssistantWriteIssue } from "@core/src/features/products/application/assistant-write-issues";
+import { assistantInvalid, toAssistantWriteIssues, type AssistantInvalid, type AssistantWriteIssue } from "@core/src/features/products/application/assistant-write-issues";
+import { resolveStoreCategories, type StoreCategory } from "@core/src/features/products/application/store-categories";
 import { normalizeSku } from "@core/src/features/products/application/find-for-assistant";
 
 /** What an assistant sends to create a product, as plain data. Prices are the raw text or number, parsed here with the products rules. */
@@ -24,9 +25,7 @@ export type AssistantCreateRequest = Readonly<{
   variants: readonly Readonly<{ values: readonly string[]; price: string | number; stock: number; sku?: string | null; purchasePrice?: string | number | null }>[];
 }>;
 export type AssistantCreateInput = AssistantCreateRequest & Readonly<{ photoIds: readonly ImageId[] }>;
-export type StoreCategory = Readonly<{ id: string; name: string; normalizedName: string }>;
 export type AssistantCreated = Readonly<{ product: Product; categories: readonly string[] }>;
-export type AssistantInvalid = Readonly<{ code: "ASSISTANT_INVALID"; message: string; issues: readonly [AssistantWriteIssue, ...AssistantWriteIssue[]] }>;
 export type AssistantCreateError = AssistantInvalid | ProductReadError | Extract<CreateError, { code: "PRODUCT_ID_CONFLICT" | "ID_CONFLICT" }>;
 
 export type AssistantCreateDependencies = Readonly<{
@@ -78,28 +77,12 @@ function toIssues(issues: readonly ValidationIssue[], request: AssistantCreateRe
   return toAssistantWriteIssues(issues, { options: request.options, variants: request.variants });
 }
 
-/** The store's categories each name resolves to, in the order sent without repeats, and the names that match none. */
-function resolveCategories(names: readonly string[], store: readonly StoreCategory[]): Readonly<{ found: readonly StoreCategory[]; issues: readonly AssistantWriteIssue[] }> {
-  const found: StoreCategory[] = [];
-  const issues: AssistantWriteIssue[] = [];
-  for (const name of names) {
-    const match = store.find((category) => category.normalizedName === normalizeCategoryName(name));
-    if (!match) issues.push({ reason: "UNKNOWN_CATEGORY", field: "categories", categoryName: name, storeCategories: store.map((category) => category.name) });
-    else if (!found.includes(match)) found.push(match);
-  }
-  if (found.length > categoryLimits.perProduct) issues.push({ reason: "TOO_MANY_CATEGORIES", field: "categories", limit: categoryLimits.perProduct });
-  return { found, issues };
-}
-
-const invalid = (issues: readonly AssistantWriteIssue[]): Result<never, AssistantInvalid> =>
-  err({ code: "ASSISTANT_INVALID", message: "Invalid product", issues: issues as AssistantInvalid["issues"] });
-
 /** Every problem that needs no write, together: shape and limits, prices, combinations, unused values, unknown categories and SKUs already used. */
 export async function precheckCreateForAssistant(request: AssistantCreateRequest, deps: Pick<AssistantCreateDependencies, "listCategories" | "findSkuOwners" | "newId">): Promise<Result<readonly AssistantWriteIssue[], ProductReadError>> {
   const plan = planAssistantCreate(request, deps.newId);
   const store = await deps.listCategories();
   if (!store.success) return store;
-  const categories = resolveCategories(request.categoryNames, store.data);
+  const categories = resolveStoreCategories(request.categoryNames, store.data);
   const validated = validateCreate({ name: request.name, description: request.description, currency: request.currency, options: plan.options, variants: plan.variants });
   const ruleIssues = toIssues(validated.issues.filter((issue) => !(issue.scope === "newVariant" && plan.skippedVariants.has(issue.index))), request);
   const skus = request.variants.flatMap((variant, index) => typeof variant.sku === "string" && variant.sku.trim() ? [{ index, sku: normalizeSku(variant.sku) }] : []);
@@ -114,8 +97,8 @@ export async function createForAssistant(input: AssistantCreateInput, deps: Assi
   const plan = planAssistantCreate(input, deps.newId);
   const store = await deps.listCategories();
   if (!store.success) return store;
-  const categories = resolveCategories(input.categoryNames, store.data);
-  if (plan.issues.length || categories.issues.length) return invalid([...plan.issues, ...categories.issues]);
+  const categories = resolveStoreCategories(input.categoryNames, store.data);
+  if (plan.issues.length || categories.issues.length) return assistantInvalid([...plan.issues, ...categories.issues]);
   const created = await deps.createProduct({
     name: input.name, description: input.description, photoIds: input.photoIds, hidden: input.hidden, currency: input.currency,
     categories: categories.found.map((category) => ({ kind: "existing", id: category.id as never })),
@@ -123,9 +106,9 @@ export async function createForAssistant(input: AssistantCreateInput, deps: Assi
   });
   if (!created.success) {
     const { error } = created;
-    if (error.code === "VALIDATION_ERROR") return invalid(toIssues(error.issues, input));
-    if (error.code === "DUPLICATE_SKU") return invalid([{ reason: "DUPLICATE_SKU", field: "sku" }]);
-    if (error.code === "DUPLICATE_COMBINATION") return invalid([{ reason: "DUPLICATE_COMBINATION", field: "values" }]);
+    if (error.code === "VALIDATION_ERROR") return assistantInvalid(toIssues(error.issues, input));
+    if (error.code === "DUPLICATE_SKU") return assistantInvalid([{ reason: "DUPLICATE_SKU", field: "sku" }]);
+    if (error.code === "DUPLICATE_COMBINATION") return assistantInvalid([{ reason: "DUPLICATE_COMBINATION", field: "values" }]);
     return err(error);
   }
   const product = await deps.readProduct(created.data);

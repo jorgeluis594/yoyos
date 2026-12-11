@@ -1,18 +1,18 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { categoryLimits, normalizeCategoryName, type CategoryDraft, type CategoryId } from "@core/src/features/products/domain/category";
+import { type CategoryDraft, type CategoryId } from "@core/src/features/products/domain/category";
 import type { ValidationIssue } from "@core/src/features/products/domain/errors";
 import type { Product, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { planProductPatch, type ProductPatch } from "@core/src/features/products/domain/product-patch";
 import { planProductSave } from "@core/src/features/products/domain/product-structure";
+import { resolveStoreCategories, type StoreCategory } from "@core/src/features/products/application/store-categories";
 import type { ProductReadError } from "@core/src/features/products/application/repository";
 import type { SavedProduct, SaveProductError, SaveProductInput } from "@core/src/features/products/application/save-product";
-import { toAssistantWriteIssues, type AssistantIssueContext, type AssistantWriteIssue } from "@core/src/features/products/application/assistant-write-issues";
+import { assistantInvalid, toAssistantWriteIssues, type AssistantInvalid, type AssistantIssueContext, type AssistantWriteIssue } from "@core/src/features/products/application/assistant-write-issues";
 
 /** What an assistant sends to edit a product, as plain data. Prices are integer cents; category names are the store's own, matched ignoring case and accents. */
 export type AssistantEditPatch = ProductPatch & Readonly<{ categoryNames?: readonly string[] }>;
 export type AssistantEditRequest = Readonly<{ productId: ProductId; patch: AssistantEditPatch }>;
-export type StoreCategory = Readonly<{ id: string; name: string; normalizedName: string }>;
 export type AssistantEdited = Readonly<{
   before: Product;
   after: Product;
@@ -21,7 +21,6 @@ export type AssistantEdited = Readonly<{
   /** This edit hid the last product the store offered in its currency. */
   hidLastOffered: boolean;
 }>;
-export type AssistantInvalid = Readonly<{ code: "ASSISTANT_INVALID"; message: string; issues: readonly [AssistantWriteIssue, ...AssistantWriteIssue[]] }>;
 export type AssistantEditError = AssistantInvalid | Readonly<{ code: "PRODUCT_NOT_FOUND"; message: string }> | ProductReadError
   | Extract<SaveProductError, { code: "PRODUCT_CHANGED" | "DUPLICATE_SKU" | "DUPLICATE_COMBINATION" | "ID_CONFLICT" | "VARIANT_HAS_ORDERS" | "IMAGE_NOT_FOUND" }>;
 
@@ -41,22 +40,6 @@ export type AssistantEditPrecheckDependencies = Pick<AssistantEditDependencies, 
 }>;
 
 const notFound = (): Result<never, AssistantEditError> => err({ code: "PRODUCT_NOT_FOUND", message: "Product does not exist" });
-const invalid = (issues: readonly AssistantWriteIssue[]): Result<never, AssistantInvalid> =>
-  err({ code: "ASSISTANT_INVALID", message: "Invalid product", issues: issues as AssistantInvalid["issues"] });
-
-/** The store's categories each name resolves to, in the order sent without repeats, and the names that match none. */
-function resolveCategories(names: readonly string[], store: readonly StoreCategory[]): Readonly<{ found: readonly StoreCategory[]; issues: readonly AssistantWriteIssue[] }> {
-  const found: StoreCategory[] = [];
-  const issues: AssistantWriteIssue[] = [];
-  for (const name of names) {
-    const match = store.find((category) => category.normalizedName === normalizeCategoryName(name));
-    if (!match) issues.push({ reason: "UNKNOWN_CATEGORY", field: "categories", categoryName: name, storeCategories: store.map((category) => category.name) });
-    else if (!found.includes(match)) found.push(match);
-  }
-  if (found.length > categoryLimits.perProduct) issues.push({ reason: "TOO_MANY_CATEGORIES", field: "categories", limit: categoryLimits.perProduct });
-  return { found, issues };
-}
-
 /** The stored variants as the assistant reads them (option values in option order), so an issue can name the variant. */
 function contextOf(current: Product, patch: AssistantEditPatch): AssistantIssueContext {
   const valuesOf = (variant: Product["variants"][number]) => current.options.map((option) => option.values.find((value) => value.id === variant.combination[option.id])?.name ?? "");
@@ -80,7 +63,7 @@ export async function precheckEditForAssistant(request: AssistantEditRequest, de
   if (request.patch.categoryNames === undefined) return ok(ruleIssues);
   const store = await deps.listCategories();
   if (!store.success) return store;
-  return ok([...ruleIssues, ...resolveCategories(request.patch.categoryNames, store.data).issues]);
+  return ok([...ruleIssues, ...resolveStoreCategories(request.patch.categoryNames, store.data).issues]);
 }
 
 /** An existing photo entry must be one the product has; the save only checks that the image exists in the store. */
@@ -106,18 +89,18 @@ export async function editProductForAssistant(request: AssistantEditRequest, dep
   if (patch.categoryNames !== undefined) {
     const store = await deps.listCategories();
     if (!store.success) return store;
-    const resolved = resolveCategories(patch.categoryNames, store.data);
+    const resolved = resolveStoreCategories(patch.categoryNames, store.data);
     issues.push(...resolved.issues);
     categories = resolved.found.map((category) => ({ kind: "existing", id: category.id as CategoryId }));
     const stored = await deps.readProductCategories(request.productId);
     if (!stored.success) return stored;
     beforeCategories = stored.data;
   }
-  if (issues.length) return invalid(issues);
+  if (issues.length) return assistantInvalid(issues);
   const saved = await deps.saveProduct({ ...planProductPatch(current, patch), productId: request.productId, ...categories ? { categories } : {} });
   if (!saved.success) {
     const { error } = saved;
-    if (error.code === "VALIDATION_ERROR") return invalid(toIssues(error.issues, current, patch));
+    if (error.code === "VALIDATION_ERROR") return assistantInvalid(toIssues(error.issues, current, patch));
     if (error.code === "PRODUCT_NOT_FOUND") return notFound();
     return err(error as AssistantEditError);
   }
