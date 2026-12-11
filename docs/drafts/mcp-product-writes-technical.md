@@ -1,6 +1,6 @@
 # Product configuration through AI assistants: technical design
 
-**Status:** design closed, pending implementation (architecture gate round 1 answered: both questions decided, the two performance blockers and every suggestion applied; see [Questions decided by the review gate](#questions-decided-by-the-review-gate)). Based on `docs/drafts/mcp-product-writes.md` (definition ready to implement). Base: branch `jorgeluis594/configurar-productos-por-mcp-tools-de-es` at `d1cf2831` (code identical to `main`; the branch only adds the product draft). Slice 2 is designed against `docs/drafts/fotos-por-variante-technical.md` on branch `jorgeluis594/fotos-por-variante-picker-en-el-formular` at `954389a8` (design closed, not in `main`).
+**Status:** design closed, pending implementation (architecture gate rounds 1 and 2 answered: both questions decided, every blocker and suggestion applied; see [Questions decided by the review gate](#questions-decided-by-the-review-gate)). Based on `docs/drafts/mcp-product-writes.md` (definition ready to implement). Base: branch `jorgeluis594/configurar-productos-por-mcp-tools-de-es` at `d1cf2831` (code identical to `main`; the branch only adds the product draft). Slice 2 is designed against `docs/drafts/fotos-por-variante-technical.md` on branch `jorgeluis594/fotos-por-variante-picker-en-el-formular` at `954389a8` (design closed, not in `main`).
 
 ## 1. Technical goal
 
@@ -15,7 +15,7 @@ agent ── POST /mcp (bearer) ──> mcp-routes ── access (scopes) ──
       │    ∥ importLinkImage × n (parallel; each holds a process-wide import slot: download, decode, store)
       │       └─ R2 + Image row (sourceUrl)                                     [shared/images]
       ├─ transaction (tenant, assistant write options)
-      │    advisory lock on the connection id (create only) · re-check key / twin
+      │    advisory lock on (connection, key or name key) (create only) · re-check key / twin
       │    products.createForAssistant | editProductForAssistant | editVariantForAssistant
       │        └─ createProduct / saveProduct / updateVariant + changeVariantStatus (joined) ── setVariantStock
       │    AssistantCreateKey insert (create) · AssistantWriteAudit insert
@@ -35,18 +35,20 @@ agent ── POST /mcp (bearer) ──> mcp-routes ── access (scopes) ──
 | Direct write call from a read-only connection | `/mcp` recognizes a `tools/call` naming a write tool that the connection is not offered and answers the permission text as an `isError` result, writing nothing. Any other unknown tool keeps the SDK's answer. |
 | Write limit | A second in-memory fixed-window limiter, 20 per minute per company (`ASSISTANT_WRITE_LIMIT_PER_MINUTE`, initial value, adjustable), checked in `answerToolCall` after the store limit allowed the call. A call refused by the 60 limit does not count toward the 20. |
 | One path for product rules | The products feature exposes three assistant write operations that build the form's inputs from plain data and call the existing `createProduct`, `saveProduct`, `updateVariant` and `changeVariantStatus` inside the caller's transaction; stock goes through `setVariantStock` as it does inside those use cases. No product rule is reimplemented in `features/assistants`. |
-| Transaction | The write use case owns one transaction (`assistantWriteTransaction`: tenant isolation plus `withinTransaction` with assistant write options, the only place that catches a transaction-ending failure and logs it). The product use cases join it: the assistant-path entries bind their `transaction` dependency to a plain join (`withinTransaction` without catch), so a failure is logged once, as `assistant_product_write_failed`. Their `product_photos_added` publication is deferred to after the outer commit. |
+| Transaction | The write use case owns one transaction (`assistantWriteTransaction`: tenant isolation plus `withinTransaction` with assistant write options, the only place that catches a transaction-ending failure and logs it). The product use cases join it: the assistant-path entries bind their `transaction` dependency to `joinActiveTransaction(companyId, work)`, a new helper next to `withinTransaction` in `src/shared/infrastructure/persistance.ts` (T1) that calls `requireActiveTransaction(companyId)` and then `withinTransaction(work)` with no options and no catch, so an entry called outside an assistant transaction throws instead of opening an unbounded one, and a failure is logged once, as `assistant_product_write_failed`. The products entries import only the shared helper, never assistants code. Their `product_photos_added` publication is deferred to after the outer commit. |
 | Audit | New tenant table `AssistantWriteAudit` owned by `features/assistants`, inserted in the same transaction as the write; no foreign key to the connection, the product or the user, so it outlives them; cascades only with the company. |
 | Idempotency | New tenant table `AssistantCreateKey` (`companyId`, `connectionId`, `key`, `inputFingerprint`, `productId`, `createdAt`), primary key `(companyId, connectionId, key)`, index `(companyId, productId)`, cascading with the connection and the product. Expired keys (24 hours) are ignored on read and each create deletes its connection's expired keys before a plain insert. Founder decision 7 requires comparing inputs, so this design stores a fingerprint, as an explicit exception to guide rule 6.4. |
-| Keyless duplicate check | Inside the create transaction, after a transaction-scoped advisory lock on the connection id (`pg_advisory_xact_lock`), the products feature looks for a product of the store created in the 60 seconds before the call with the same name key and options, through a new index `Product (companyId, createdAt)`. The advisory lock serializes creates of one connection without touching the `AssistantConnection` row, which «Último uso», disconnecting and re-authorizing update. Creates from different connections or the form are not serialized against it (accepted). |
+| Keyless duplicate check | Inside the create transaction, after transaction-scoped advisory locks (`pg_advisory_xact_lock`) on what makes two creates of one connection the same: `(connectionId, clave)` when a key is sent, then always `(connectionId, name key)`, the products feature looks for a product of the store created in the 60 seconds before the call with the same name key and options, through a new index `Product (companyId, createdAt)`. Only true retries (same key or same name) of one connection wait on each other; creates of different products from one connection run in parallel. The locks never touch the `AssistantConnection` row, which «Último uso», disconnecting and re-authorizing update. Creates from different connections or the form are not serialized against it (accepted). |
 | Photo source link | New nullable column `Image.sourceUrl`, written when an image is imported from a link. A link «refers to a photo» only when it equals the `sourceUrl` or the current public URL of an image that is a photo of this product now (gate answer to question 2). No index on `sourceUrl`: the lookup is in memory over the product's photos. |
-| Photo import | `src/shared/images` gains `importLinkImage` (download, validate, then the existing `uploadImage` plus `sourceUrl`), with a guarded fetcher in infrastructure. Each link is stored as soon as it is valid, so its bytes are released at once; when another link or input of the call fails, the stored images stay without a product, like an abandoned form upload. The images API and its limits do not change. |
-| Import concurrency (process-wide) | Link imports hold a slot from the start of the download until the image is stored or refused: at most 6 per process (`ASSISTANT_LINK_IMPORT_SLOTS`) and at most 3 per store (`ASSISTANT_LINK_IMPORT_SLOTS_PER_STORE`), so at most 60 MB of downloaded bytes are held at once. Decoding (`validateImage`) takes a second pool of 2 slots per process (`ASSISTANT_LINK_DECODE_SLOTS`), leaving libuv threads for the rest of the process. A link waits for its slots inside its own deadline; one that cannot start in time is refused as «tardó demasiado en descargarse» and logs `image_link_slots_busy`. Initial values, adjustable. |
+| Photo import | `src/shared/images` gains `importLinkImage` (download, validate, then the existing `uploadImage` plus `sourceUrl`), with a guarded fetcher in infrastructure. Each link is stored as soon as it is valid, so its bytes are released at once; when another link or input of the call fails, the stored images stay without a product, like an abandoned form upload. No cleanup job; the number of images a call stored without writing anything is logged as `orphanedImages`, so retry loops that pile up images are visible (the product's «abuse seen in the logs» trigger for a download limit). The images API and its limits do not change. |
+| Import concurrency (process-wide) | Link imports hold a slot from the start of the download until the image is stored or refused: at most 6 per process (`ASSISTANT_LINK_IMPORT_SLOTS`) and at most 3 per store (`ASSISTANT_LINK_IMPORT_SLOTS_PER_STORE`), so at most 60 MB of downloaded bytes are held at once. Decoding (`validateImage`) takes a second pool of 2 slots per process (`ASSISTANT_LINK_DECODE_SLOTS`), leaving libuv threads for the rest of the process. The pools reuse the existing `createReadSlots` semaphore (`src/composition/assistant-read-slots.ts`); no second semaphore is written. A link waits for its slots inside its own deadline; one that cannot start in time is refused as «tardó demasiado en descargarse» and logs `image_link_slots_busy`. Initial values, adjustable. |
 | SSRF guards | `https:` only, port 443 only, no userinfo; the host is resolved by the fetcher's own lookup with `dns.resolve4` and `dns.resolve6` (c-ares, off the libuv threadpool, ignoring `/etc/hosts`) and every resolved address must be public (Node `net.BlockList` of reserved IPv4 and IPv6 ranges, IPv4-mapped and NAT64 addresses checked as IPv4); the connection uses the checked address; redirects are followed manually, at most 3, each one re-checked; 10 MB streamed cap; each link ends within the 19 s import deadline; content type sniffed from the bytes. |
-| Time budget of a call | Every link import (slot wait, download, decode and upload) ends within 19 s of the call start (`ASSISTANT_LINK_IMPORT_DEADLINE_MS`), and the precheck runs inside the same window; each upload is bounded by 5 s inside it (`ASSISTANT_PHOTO_STORE_TIMEOUT_MS`); the write transaction waits at most 1 s for a connection and runs at most 4 s (`ASSISTANT_WRITE_TRANSACTION_TIMEOUT_MS`); the post-commit answer read is the existing product snapshot (1 s wait, 5 s). A unit test pins `importDeadline + writeMaxWait + writeTimeout + snapshotMaxWait + snapshotTimeout ≤ ASSISTANT_WRITE_CALL_BUDGET_MS` (30 s). Initial values, adjustable; the 5 s upload value is measured on the production host before release. |
+| Time budget of a call | Every link import (slot wait, download, decode and upload) ends within 19 s of the call start (`ASSISTANT_LINK_IMPORT_DEADLINE_MS`), and the precheck runs inside the same window; each upload is bounded by 5 s inside it (`ASSISTANT_PHOTO_STORE_TIMEOUT_MS`); the write transaction waits at most 1 s for a connection and runs at most 4 s (`ASSISTANT_WRITE_TRANSACTION_TIMEOUT_MS`); the post-commit answer read is the existing product snapshot (1 s wait, 5 s). A unit test pins `importDeadline + writeMaxWait + writeTimeout + snapshotMaxWait + snapshotTimeout ≤ ASSISTANT_WRITE_CALL_BUDGET_MS` (30 s). The pinned 30 s covers the tool's own phases. Two short steps are outside it, each bounded by its existing timeout: «Último uso» (`touchConnection`, before the tool, at most once a minute per connection) and the post-commit storefront read of the edit tools (a failed or slow read only drops the last-visible notice). Where the constants live: the import deadline, upload timeout and slot counts in `src/composition/assistant-photo-links.ts` (T4); the write limit, write transaction values and call budget in `features/assistants/infrastructure/assistant-config.ts` (T3); the snapshot values are the existing ones. The sum test is in T12, the first task that can import all of them. Initial values, adjustable; the 5 s upload value and one call with 8 photos of about 5 MB are measured on the production host before release. |
 | Answer after commit | A write answer is projected after the commit. If projecting fails or the output breaks its schema, the agent receives the write module's answer-failure text (applied, answer lost), never the «No se aplicó nada» text. See «Decided unless objected». |
 | Value photos (slice 1) | Slice 1 code does not depend on fotos-por-variante. On either schema it never loses a value photo; value photos appear in **Ver producto** and can be moved back by `fotos` once tasks T13 and T14 land. While fotos-por-variante is in `main` and T13 is not, a link whose photo was moved to a value downloads again as a new image ([Meeting with fotos-por-variante](#meeting-with-fotos-por-variante)). |
-| **Ver producto** size | Each photo entry is `{ id, lugar, direccion }`. **Ver producto** lists every general photo and value photos in gallery order up to 40 photos in total; past 40 it adds «Hay N fotos más de valores que no se listan.» and the unlisted ones are still found by link in edits. Two budgeted samples stay under 24 KB: today's 60-variant product with 8 general photos and no description, and a 30-variant product with a 1,000-character description, 8 general and 32 value photos at maximum label length. A real product larger than both (many variants and many photos) is sent complete above 24 KB, as today's 100-variant product is; its worst case (100 variants and 40 photos) is about 50 KB. |
+| Edit answer size | The edit answers never echo long text: a changed description appears before and after cut to 1,000 characters each, followed by «… (la descripción continúa en Yoyos)» when longer, as **Ver producto** shows it; combinations in the price line are shown in full. The `editar_producto` worst-case sample is then about 18.3 KB. |
+| Photo address | Every output that lists photos (the three write tools and **Ver producto**) uses `direccion: string \| null`; `null` means the address could not be built, and the module paragraph says to answer «Esta foto no se pudo obtener». |
+| **Ver producto** size | Each photo entry is `{ id, lugar, direccion }`. **Ver producto** lists every general photo and value photos in gallery order up to 40 photos in total; past 40 it adds «Hay N fotos más de valores que no se listan.» and the unlisted ones are still found by link in edits. Two budgeted samples stay under 24 KB: today's 60-variant product with 8 general photos and no description, and a 30-variant product with a 1,000-character description, 8 general photos and 32 value photos at maximum label length (4 values × 8 photos, one principal per value, the «valor sin variantes activas» note on one value). If that sample goes over, it loses variants, never label length. A real product larger than both (many variants and many photos) is sent complete above 24 KB, as today's 100-variant product is; its worst case (100 variants and 40 photos) is about 50 KB. |
 | Mobile | No change. |
 | Deferred with real risk | A history screen of assistant changes and undo of an assistant write (product draft). No Todoist task yet. |
 
@@ -65,7 +67,7 @@ agent ── POST /mcp (bearer) ──> mcp-routes ── access (scopes) ──
 | Registry and validator | `presentation/tool-module.ts`, `tool-registry.ts`, `src/composition/assistant-tools.ts`, `assistant-tools.test.ts` | `access: "read"` only; `annotationsOf` throws for anything else; `checkToolModules` refuses non-read modules and write verbs. Extended. |
 | Server instructions | `presentation/server-instructions.ts` | General paragraph plus each offered module's paragraph. Extended. |
 | Limiter | `src/shared/infrastructure/fixed-window-limiter.ts`, `src/composition/assistant-server.ts` | Per-key fixed windows in memory; one 60/min tool-call limiter per company. Reused for writes. |
-| Product reads | `features/products/application/find-for-assistant.ts`, `infrastructure/repository.ts` (`readProductInSnapshot` → `readProducts(ids, true)` → `loadRows`, whose photo read is `prisma.productPhoto.findMany`; `relationJoins` is not enabled), `src/composition/assistant-product-capabilities.ts`, `presentation/tools/products-tools.ts`, `domain/product-projection.ts` | **Ver producto** is 12 statements by id and by SKU, the budget ceiling. `Product.photoIds` is read, never sent. Extended without a new statement. |
+| Product reads | `features/products/application/find-for-assistant.ts`, `infrastructure/repository.ts` (`readProductInSnapshot` → `readProducts(ids, true)` → `loadRows`, whose photo read is `prisma.productPhoto.findMany`; `relationJoins` is not enabled), `src/composition/assistant-product-capabilities.ts`, `presentation/tools/products-tools.ts`, `domain/product-projection.ts` | **Ver producto** is 12 statements by id and by SKU, the budget ceiling. `Product.photoIds` is read, never sent. Extended without a new statement. `lockProduct` also loads through `readProducts(ids, true)`, so that flag never selects the photo join. |
 | Product writes | `features/products/application/create.ts`, `save-product.ts`, `update-variant.ts`, `change-variant-status.ts`, `set-variant-stock.ts`, `variant-action.ts`; bindings in `product-editing.ts`, `product-variant-actions.ts` | Each use case runs `deps.transaction`; `saveProduct` locks the row, checks `structureVersion`, plans, writes, reloads, publishes `product_photos_added` after its transaction; variant actions lock and load through `runVariantAction`. Reused as is. |
 | Transactions | `src/shared/infrastructure/persistance.ts` (`withinTransaction`, `afterTransactionCommit`), `product-editing.ts` (`productTransaction`) | `withinTransaction` joins an active transaction of the same company; `afterTransactionCommit` defers to the outer commit. Reused. |
 | Categories | `features/products/domain/category.ts` (`CategoryDraft`), `application/assign-categories.ts` | A draft entry is `existing` (by id), `named` or `invalid`; the form may create categories. The assistant path sends only `existing`. |
@@ -140,21 +142,21 @@ export type PhotoLinkPorts = Readonly<{
   importLinks: (links: readonly PhotoLink[], deadline: Date) => Promise<readonly LinkImportOutcome[]>;        // in order, never throws
 }>;
 export type RecordWrite = (entry: WriteAuditEntry) => Promise<Result<null, WriteFailure>>;                    // joins the transaction
-export type LockConnectionWrites = (connectionId: AssistantConnectionId) => Promise<Result<null, WriteFailure>>; // pg_advisory_xact_lock
+export type LockCreate = (connectionId: AssistantConnectionId, request: Readonly<{ key: string | null; name: string }>) => Promise<Result<null, WriteFailure>>; // pg_advisory_xact_lock on (connection, key) when sent, then (connection, name key)
 ```
 
 `ImageRef = { imageId: string; url: string; sourceUrl: PhotoLink }`. Bytes never leave the images adapter: each link is downloaded, validated and stored inside its import slot.
 
 #### `createProductByAssistant`
 
-`input`: the parsed tool input as plain data (`clave?`, `nombre`, `descripcion?`, `en_catalogo`, `categorias?`, `fotos?`, `opciones?`, `variantes`). Deps: `PhotoLinkPorts`, `transaction`, `recordWrite`, `lockConnectionWrites`, `findCreateKey(connectionId, key, since)`, `saveCreateKey(row)`, `deleteExpiredKeys(connectionId, before)`, `findRecentTwin(request, since)`, `precheckCreate(request)`, `createProduct(request, photos)`, `readCreated(productId)`, `fingerprint(input)`, `clock`, `newId`. Output: `CreateAnswerSource` (the created or current product, storefront line data, photos with places and URLs). Errors (`code`): `KEY_REUSED` (with product link), `TWIN_CREATED` (with link), `INVALID_INPUT` (list of `WriteIssue`, photo refusals included), `PERSISTENCE_UNAVAILABLE`, `IMAGE_STORAGE_UNAVAILABLE`.
+`input`: the parsed tool input as plain data (`clave?`, `nombre`, `descripcion?`, `en_catalogo`, `categorias?`, `fotos?`, `opciones?`, `variantes`). Deps: `PhotoLinkPorts`, `transaction`, `recordWrite`, `lockCreate`, `findCreateKey(connectionId, key, since)`, `saveCreateKey(row)`, `deleteExpiredKeys(connectionId, before)`, `findRecentTwin(request, since)`, `precheckCreate(request)`, `createProduct(request, photos)`, `readCreated(productId)`, `fingerprint(input)`, `clock`, `newId`. Output: `CreateAnswerSource` (the created or current product, storefront line data, photos with places and URLs). Errors (`code`): `KEY_REUSED` (with product link), `TWIN_CREATED` (with link), `INVALID_INPUT` (list of `WriteIssue`, photo refusals included), `PERSISTENCE_UNAVAILABLE`, `IMAGE_STORAGE_UNAVAILABLE`.
 
 1. `since = now − 24 h`. With `clave`: `findCreateKey`; same fingerprint → step 8 with `replayed: true`; other fingerprint → `KEY_REUSED`.
 2. Without `clave`: `findRecentTwin(request, now − 60 s)`; found → `TWIN_CREATED`.
 3. Repeated links in `fotos` (compared after trimming) → issue, no download of the repeats.
 4. In parallel: `precheckCreate(request)` (products rules that need no write: shape, limits, prices, combinations, unused values, unknown categories, SKUs already used) and `importLinks(fotos, start + importDeadline)`.
-5. Any issue or refused link → `INVALID_INPUT` with every problem; any `failed` import → `IMAGE_STORAGE_UNAVAILABLE`. No product data is written; images already stored stay without a product.
-6. `transaction`: `lockConnectionWrites`; repeat step 1 or 2 under the lock (a concurrent retry won) and return its outcome; `createProduct(request, photos)` (authoritative rules; may still return issues such as an SKU taken meanwhile); `deleteExpiredKeys`; `saveCreateKey` when `clave` (plain insert: an expired key with the same value was just deleted, a live one returned earlier); `recordWrite(createdAuditEntry)`.
+5. Any issue or refused link → `INVALID_INPUT` with every problem; any `failed` import → `IMAGE_STORAGE_UNAVAILABLE`. No product data is written; images already stored stay without a product and are counted in the rejection log (`orphanedImages`).
+6. `transaction`: `lockCreate(connectionId, { key: clave, name: nombre })`; repeat step 1 or 2 under the lock (a concurrent retry won) and return its outcome; `createProduct(request, photos)` (authoritative rules; may still return issues such as an SKU taken meanwhile); `deleteExpiredKeys`; `saveCreateKey` when `clave` (plain insert: an expired key with the same value was just deleted, a live one returned earlier); `recordWrite(createdAuditEntry)`.
 7. After commit: log `assistant_product_written`.
 8. `readCreated(productId)` (snapshot read, storefront included) → output. A failure here is `APPLIED_WITHOUT_ANSWER` (or, for a replay, the products reading-failure text, since nothing was written).
 
@@ -178,7 +180,7 @@ export type LockConnectionWrites = (connectionId: AssistantConnectionId) => Prom
 
 ### 5.4 Products assistant write operations (new)
 
-Owner: products. Each lives in its own application file and is bound in its own entry file next to `product-editing.ts`. Each runs inside the caller's transaction (it opens none of its own: the use cases it calls join the active one, because the entry file binds their `transaction` dependency to `joinWriteTransaction`, a plain `withinTransaction` that neither sets options nor catches; `productTransaction` and its `product_save_failed` log are not used on this path) and takes plain data: strings, integer cents, literal unions, image ids already stored. It parses and matches with the products feature's own functions (`matchKeyOf`, `parsePriceCents`, the «Opción: valor» split, `productNameKey`).
+Owner: products. Each lives in its own application file and is bound in its own entry file next to `product-editing.ts`. Each runs inside the caller's transaction (it opens none of its own: the use cases it calls join the active one, because the entry file binds their `transaction` dependency to `joinActiveTransaction` from `src/shared/infrastructure/persistance.ts`, which requires an active transaction of the company and neither sets options nor catches; `productTransaction` and its `product_save_failed` log are not used on this path) and takes plain data: strings, integer cents, literal unions, image ids already stored. It parses and matches with the products feature's own functions (`matchKeyOf`, `parsePriceCents`, the «Opción: valor» split, `productNameKey`).
 
 | Operation | File | Input | Output | Calls |
 | --- | --- | --- | --- | --- |
@@ -186,7 +188,7 @@ Owner: products. Each lives in its own application file and is bound in its own 
 | `precheckCreateForAssistant` | same file | same input without photo ids | `AssistantWriteIssue[]` | `validateCreate` (pure), category lookup, `findSkuOwners` |
 | `findRecentTwin` | same file | `{ name, options }`, `since` | `{ productId } \| null` | one query: products of the company with `createdAt >= since`, their options and values; compared in TypeScript |
 | `editProductForAssistant` | `application/edit-product-for-assistant.ts`, entry `product-assistant-edit.ts` | `{ productId, patch: { name?, description?, priceCents?, categoryNames?, hidden?, photos?: { mode: "append" \| "replace"; entries: ({ kind: "existing" \| "new"; imageId })[] } } }` | `{ before: Product, after: Product, beforeCategories, afterCategories, hidLastOffered }`, or `PRODUCT_NOT_FOUND`, `ASSISTANT_INVALID` | `lockProduct` + load, `planProductPatch` (domain, pure) → `SaveRequest`, `saveProduct` |
-| `readProductForWrite` | same file | `productId` | photos `{ imageId, storageKey, sourceUrl, placement }`, categories, or `null` | snapshot read (not budgeted with the read tools) |
+| `readProductForWrite` | same file | `productId` | photos `{ imageId, storageKey, sourceUrl, placement }`, categories, or `null` | `readPhotoSources` (`infrastructure/photo-sources.ts`, T1) and the category names; snapshot read, not budgeted with the read tools |
 | `precheckEditForAssistant` | same file | patch without photo ids | issues | category lookup, price rules against the stored variants |
 | `editVariantForAssistant` | `application/edit-variant-for-assistant.ts`, entry `product-assistant-variant.ts` | `{ ref: { productId; combination: string \| null } \| { sku }, changes: { priceCents?, purchasePriceCents?: number \| null, sku?: string \| null, stock?, active?: boolean } }` | `{ product, before: ProductVariant, after: ProductVariant }`, or `PRODUCT_NOT_FOUND`, `VARIANT_NOT_FOUND`, `VARIANT_AMBIGUOUS`, `PRODUCT_WITHOUT_OPTIONS`, `ASSISTANT_INVALID` | lock + load, `matchVariantCombination` (domain), `updateVariant` (price, purchase, SKU, stock through its `setVariantStock`), `changeVariantStatus` |
 
@@ -206,7 +208,7 @@ Input schemas (`z.strictObject`, Spanish field names from the product draft): `c
 
 Output schemas (strict): `{ resumen: string[]; producto: { id; nombre; enlace_yoyos; enlace_cliente: string | null }; fotos?: { id; lugar; direccion: string | null }[]; avisos: string[] }`. `resumen` carries the before/after lines of the product draft; `avisos` the principal, last-visible, deactivation and stock notices. No customer field exists in these schemas.
 
-Budgeted samples (each ≤ 24 KB, checked by the validator): `crear_producto` with 100 variants at maximum lengths, 10 categories and 8 photos; `editar_producto` with a name and description change, `precio` on 100 active variants whose previous prices all differed (one line each in `resumen`), 8 removed and 8 added photos and both principal notices; `editar_variante` with every field changed and every notice. A real answer is never truncated.
+Budgeted samples (each ≤ 24 KB, checked by the validator): `crear_producto` with 100 variants at maximum lengths, 10 categories and 8 photos; `editar_producto` with a name and description change, `precio` on 100 active variants whose previous prices all differed (one line each in `resumen`), 8 removed and 8 added photos and both principal notices; `editar_variante` with every field changed and every notice. A real answer is never truncated; long text is never echoed whole (see «Edit answer size» in [Decisions](#2-decisions)): a changed description appears before and after cut to 1,000 characters plus «… (la descripción continúa en Yoyos)», and the `editar_producto` sample with a 5,000-character description, 99 «<combination>: S/ …» items of 96-character combinations, 16 photo lines and both notices is about 18.3 KB.
 
 `product-writes-module.ts`: `access: "write", scopes `["products:read", "product_photos:read", "products:write"]`, the write instructions paragraph of the product draft, the two failure texts, the three tools.
 
@@ -266,7 +268,7 @@ export async function importLinkImage(link: string, companyId: string, deadline:
    - A non-2xx final status → `http_status`. `Content-Length` above 10 MB → `too_large` before reading; the body is read as a stream and aborted past 10 MB (`imageUploadLimits.maxBytes`) → `too_large`.
    - The caller's `AbortSignal` (the link's import deadline, 19 s from the call start) → `timeout`. DNS failure or connection reset → `unreachable`.
 3. `validateImage`, inside a decode slot, with the sniffed type as the declared type (the server's `Content-Type` is ignored): `INVALID_IMAGE` → `not_image`; `IMAGE_TOO_LARGE` → `too_many_pixels` when the bytes are within 10 MB, else `too_large`.
-4. Store: the existing `uploadImage` with `filename` from the link's last path segment (sanitized, `photo` when empty) and `repository.create(storageKey, { sourceUrl: link })`, bounded by `uploadTimeoutMs` (5 s) and the deadline. Uploads of one call run in parallel, each in its own slot.
+4. Store: the existing `uploadImage` with `filename` from the link's last path segment (sanitized, `photo` when empty) and `repository.create(storageKey, { sourceUrl: link })`, bounded by `uploadTimeoutMs` (5 s) and the deadline. Uploads of one call run in parallel, each in its own slot. An upload cut by either bound is our storage being slow, not the supplier: it is a `failed` outcome with `IMAGE_STORAGE_UNAVAILABLE`, never a `timeout` refusal that blames the link.
 
 Memory bound: at most 6 × 10 MB of downloaded bytes per process at once, whatever the number of calls or stores; at most 2 decodes at once. The images HTTP route keeps its own path and is not counted.
 
@@ -274,16 +276,16 @@ Memory bound: at most 6 × 10 MB of downloaded bytes per process at once, whatev
 
 Owner: products read, assistants projection.
 
-1. In the snapshot path only (`readProducts(ids, true)`, used by the assistant reads), the photo statement becomes raw SQL `ProductPhoto JOIN Image` (company and product filters on both) returning `imageId`, `position`, `storageKey` and `sourceUrl`; `readProductInSnapshot` returns, next to the `Product`, `photoSources: ReadonlyMap<ImageId, { storageKey; sourceUrl: string | null }>`. The shared `loadRows` path used by the form, the catalog and POS keeps `prisma.productPhoto.findMany` and pays nothing. No new statement: **Ver producto** stays at 12 by id and 12 by SKU; the existing statement-count test pins it. `readProductForWrite` uses the same raw statement.
+1. The raw SQL `ProductPhoto JOIN Image` (company and product filters on both) returning `imageId`, `position`, `storageKey` and `sourceUrl` lives once, as `readPhotoSources(productIds)` in `features/products/infrastructure/photo-sources.ts` (T1, with the column it reads). It is selected by its own entry, never by the `inTransaction` flag of `readProducts`, which `lockProduct` (form saves and every variant action) also uses: `readProductInSnapshot` calls a `loadRows` variant whose photo statement is `readPhotoSources` (T5), and `readProductForWrite` calls it directly (T7). `lockProduct`, `readProducts` and the shared `loadRows` keep `prisma.productPhoto.findMany`; `readProductInSnapshot` returns, next to the `Product`, `photoSources: ReadonlyMap<ImageId, { storageKey; sourceUrl: string | null }>`. the form, the catalog and POS pay nothing. No new statement: **Ver producto** stays at 12 by id and 12 by SKU; the existing statement-count test pins it. T13 extends `readPhotoSources` alone for value photos.
 2. `assistant-product-capabilities.ts` builds each photo's URL with the image storage's `getUrl(storageKey)` (no network); a failure gives `url: null` («Esta foto no se pudo obtener»).
 3. `domain/photo-places.ts` (assistants, pure): `PhotoPlacement = { kind: "general"; position } | { kind: "value"; option; value; position; ambiguousValue: boolean; valueActive: boolean }` and `placeLabel(placement): string` («1.ª foto general (principal)», «2.ª foto general», «1.ª foto de Rojo (principal de Rojo)», «1.ª foto de Talla: M»); `orderPhotos` follows fotos-por-variante's gallery order without a selected value. Slice 1 produces only `general`.
-4. `ProjectableProduct` gains `photos: readonly { id; placement; url: string | null }[]`; the **Ver producto** output gains `fotos: { id; lugar; direccion?: string; nota?: "valor sin variantes activas" }[]` (`direccion` omitted when the address cannot be built, with «Esta foto no se pudo obtener» as `nota`) or the line «Sin fotos», plus `fotos_sin_listar?: number` past 40 photos ([Decisions](#2-decisions), «Ver producto size»). **Buscar productos** does not change. The products module declares scopes `["products:read", "product_photos:read"]`; its paragraph mentions photos.
+4. `ProjectableProduct` gains `photos: readonly { id; placement; url: string | null }[]`; the **Ver producto** output gains `fotos: { id; lugar; direccion: string | null; nota?: "valor sin variantes activas" }[]` (`null` when the address cannot be built, the same shape as the write answers) or the line «Sin fotos», plus `fotos_sin_listar?: number` past 40 photos ([Decisions](#2-decisions), «Ver producto size»). **Buscar productos** does not change. The products module declares scopes `["products:read", "product_photos:read"]`; its paragraph mentions photos.
 
 ### 5.9 Slice 2: value photos
 
 Designed against the fotos-por-variante technical draft (ProductOptionValuePhoto, `options[].values[].photoIds` in save with omitted = untouched for a saved value, `checkProductImages`).
 
-- **Read (T13).** `readProductInSnapshot` already loads value photos after fotos-por-variante (`ProductOptionValue.photoIds`); its value-photo statement joins `Image` the same way, so the statement count does not grow. `photo-places.ts` emits `value` placements, marks `ambiguousValue` when two options share the value name and `valueActive: false` when no active variant uses the value. The 40-photo listing cap applies here: general photos first, then value photos in gallery order until 40; the rest counted in `fotos_sin_listar`. The 30-variant sample with 8 general and 32 value photos at maximum label length is added to the validator samples. `readProductForWrite` returns value placements too, so links and identifiers of value photos resolve as `existing`.
+- **Read (T13).** `readProductInSnapshot` already loads value photos after fotos-por-variante (`ProductOptionValue.photoIds`); its value-photo statement joins `Image` the same way, so the statement count does not grow. `photo-places.ts` emits `value` placements, marks `ambiguousValue` when two options share the value name and `valueActive: false` when no active variant uses the value. The 40-photo listing cap applies here: general photos first, then value photos in gallery order until 40; the rest counted in `fotos_sin_listar`. The 30-variant sample (1,000-character description, 8 general photos, 4 values × 8 photos at maximum label length, one principal per value, the note on one value) is added to the validator samples; if it goes over 24 KB it loses variants, never label length. `readProductForWrite` returns value placements too, so links and identifiers of value photos resolve as `existing`.
 - **Write (T14).** `editar_producto` gains `fotos_de_valores: { valor: string; fotos: uuid[] (0–8) }[]` (1–60 entries, no duplicated value). `planProductPatch` gains value lists: for each named value, its new list; an identifier taken from the general list or another value leaves it there (the source value's list is recomputed without it); a photo a value had and its new list omits is appended to the general list unless `fotos` was sent, in which case the general list is exactly `fotos` and a photo in no list is removed. `fotos` naming a value photo identifier moves it to the general list and removes it from its value. Value resolution reuses `matchVariantCombination`'s value matcher: unknown value → issue with the product's options and values; a name in two options without `Opción: valor` → issue; a product without options → issue. The patch sends `photoIds` only for values whose list changed (others untouched). `checkProductImages` and the limit of 8 per value are enforced by `saveProduct` as for the form.
 - Audit: `value_photos` changes, one string per changed value, before and after.
 
@@ -366,12 +368,12 @@ model AssistantCreateKey {
 ```
 
 - `AssistantConnection` gains `@@unique([companyId, id])` (target of the composite FK; small table) and the back-relation; `Product` gains `@@index([companyId, createdAt])` (twin lookup) and the back-relation; `Company` gains back-relations. `AssistantCreateKey (companyId, productId)` serves the cascade from `Product`.
-- `Image` gains `sourceUrl String?` (adding a nullable column without default is a catalog-only change) and the check `Image_source_url_valid` `CHECK ("sourceUrl" IS NULL OR ("sourceUrl" LIKE 'https://%' AND char_length("sourceUrl") <= 2048))`, added `NOT VALID` and then `VALIDATE CONSTRAINT` in a separate statement, so the shared `Image` table is never scanned under `ACCESS EXCLUSIVE`.
+- `Image` gains `sourceUrl String?` (adding a nullable column without default is a catalog-only change) and the check `Image_source_url_valid` `CHECK ("sourceUrl" IS NULL OR ("sourceUrl" LIKE 'https://%' AND char_length("sourceUrl") <= 2048))`, added `NOT VALID` inside the migration's `BEGIN … COMMIT`, and `VALIDATE CONSTRAINT` after that `COMMIT` in the same file, in its own transaction, so the scan of the shared `Image` table takes only `SHARE UPDATE EXCLUSIVE`. The `Product (companyId, createdAt)` index is a plain `CREATE INDEX` inside the transaction (it blocks product writes while it builds, negligible with today's data; the migration says so in a comment, as the existing ones do for their locks).
 - `AssistantWriteAudit` checks: `operation IN ('create_product','edit_product','edit_variant')`; `returnKind IN ('web','this_device')` and `("returnKind" = 'web') = ("returnDomain" IS NOT NULL)`; `("operation" = 'edit_variant') = ("variantId" IS NOT NULL AND "variantLabel" IS NOT NULL)`; `jsonb_typeof("changes") = 'array' AND jsonb_array_length("changes") >= 1`; `jsonb_typeof("photoSources") = 'array'`; `agentName` 1–80 characters when present.
 - `AssistantCreateKey` checks: `char_length("key") BETWEEN 1 AND 100`; `"inputFingerprint" ~ '^[0-9a-f]{64}$'`.
 - Both tables: RLS enabled and forced with the company policy, created and secured in the same transaction (`lock_timeout` 5 s, as the existing migrations).
 - No foreign key from the audit to the connection, product or user: the record must survive all three. It cascades with the company («kept while the store exists»).
-- Keys: read with `"createdAt" > now − 24 h`; each create deletes `WHERE companyId AND connectionId AND createdAt <= cutoff` and then inserts with a plain `INSERT` (the expired key of the same value is already gone and a live one returned earlier, both under the connection's advisory lock). The primary key serves the three. Keys of a connection that stops creating stay until the connection or the product is deleted (bounded by that connection's creates in its last 24 h of creating).
+- Keys: read with `"createdAt" > now − 24 h`; each create deletes `WHERE companyId AND connectionId AND createdAt <= cutoff` and then inserts with a plain `INSERT` (the expired key of the same value is already gone and a live one returned earlier, both under the create's advisory lock on the key). The primary key serves the three. Keys of a connection that stops creating stay until the connection or the product is deleted (bounded by that connection's creates in its last 24 h of creating).
 - Twin lookup: `SELECT … FROM "Product" WHERE "companyId" = $c AND "createdAt" >= $since` (served by the new `(companyId, createdAt)` index: a range of 0 to a few rows), plus its options and values in one more statement.
 - Rows read (keys, audit in tests, photo sources) are parsed with `z.strictObject` schemas; invalid stored data is `INVALID_STORED_DATA`.
 - No data migration (no production data). Existing connections end lazily through the new required scope.
@@ -386,14 +388,14 @@ Cross-feature capabilities, bound only in composition:
 | --- | --- | --- |
 | `src/composition/assistant-product-capabilities.ts` (modified) | `products.findForAssistant` with photo sources, image storage `getUrl` | **Ver producto** photos |
 | `src/composition/assistant-photo-links.ts` (new) | `importLinkImage`, the process-wide import and decode slots, the R2 storage and image repository, budgets | `PhotoLinkPorts` |
-| `src/composition/assistant-write-transaction.ts` (new, T3) | `assistantWriteTransaction` (tenant isolation, `withinTransaction` with assistant write options, the one catch and log of a transaction-ending failure), `joinWriteTransaction` for the product entries, `recordWrite` (audit repository), `lockConnectionWrites` | `WriteTransaction`, `RecordWrite`, `LockConnectionWrites` |
+| `src/composition/assistant-write-transaction.ts` (new, T3) | `assistantWriteTransaction` (tenant isolation, `withinTransaction` with assistant write options, the one catch and log of a transaction-ending failure), `recordWrite` (audit repository), `lockCreate` (with products' `productNameKey`) | `WriteTransaction`, `RecordWrite`, `LockCreate` |
 | `src/composition/assistant-create-product-capabilities.ts` (new) | products create entry, key repository, `catalogStorefront.describe`, mappings | `createProductByAssistant` deps |
 | `src/composition/assistant-edit-product-capabilities.ts` (new) | products edit entry, storefront, `catalogEmptied` | `editProductByAssistant` deps |
 | `src/composition/assistant-edit-variant-capabilities.ts` (new) | products variant entry, storefront | `editVariantByAssistant` deps |
 
 | Failure window | What happens | Effect for the user |
 | --- | --- | --- |
-| A link fails or an input is refused | Valid links of the call may already be stored as images without a product, like an abandoned form upload | Every problem listed; no product data written |
+| A link fails or an input is refused | Valid links of the call may already be stored as images without a product, like an abandoned form upload; counted as `orphanedImages` in the log | Every problem listed; no product data written |
 | Images stored, transaction refused or failed | The same | Nothing written; the answer says so |
 | Transaction committed, `product_photos_added` publication failed | Logged; `products:index-images` indexes later | Visual search picks the photos up later |
 | Transaction committed, answer projection failed | `APPLIED_WITHOUT_ANSWER` | The agent is told the change was saved and to read the product before repeating |
@@ -413,13 +415,13 @@ Cross-feature capabilities, bound only in composition:
 Create:
 
 1. `assistantWriteTransaction(companyId, work)` with `timeout` 4 s, `maxWait` 1 s, `lockTimeoutMs` 1 s, `statementTimeoutMs` 2 s (initial values).
-2. `SELECT pg_advisory_xact_lock(hashtextextended('assistant_create:' || $connectionId, 0))`: serializes creates of one connection, so a concurrent retry with the same key or a keyless retry sees the first one's rows. It is a PostgreSQL primitive released at commit or rollback, not a new lock system; it never touches the `AssistantConnection` row, so «Último uso» (`touchConnection`), disconnecting and re-authorizing never wait behind a create. A second create of the same connection waits at most the 1 s `lock_timeout` (which also bounds advisory locks) and then answers the nothing-applied text.
+2. With `clave`: `SELECT pg_advisory_xact_lock(hashtextextended('assistant_create_key:' || $connectionId || ':' || $key, 0))`; then always `SELECT pg_advisory_xact_lock(hashtextextended('assistant_create_name:' || $connectionId || ':' || $nameKey, 0))` (`productNameKey(nombre)`). Always in that order, so two creates never wait on each other crosswise. A concurrent retry with the same key or a keyless retry (twins need an equal name) sees the first one's rows; creates of different products from one connection take different locks and run in parallel, so a batch of parallel creates never queues on one lock while holding pool connections. Two different names hashing to the same 64-bit value would only wait on each other. It is a PostgreSQL primitive released at commit or rollback, not a new lock system; it never touches the `AssistantConnection` row, so «Último uso» (`touchConnection`), disconnecting and re-authorizing never wait behind a create. A true retry waits at most the 1 s `lock_timeout` (which also bounds advisory locks) and then answers the nothing-applied text.
 3. Key or twin re-check; `createForAssistant` (its `createProduct` joins); `deleteExpiredKeys`; key insert; audit insert.
 4. Commit; then publication and answer.
 
 Edit product: the same transaction options; `saveProduct`'s `FOR UPDATE` on the product row is the lock; `editProductForAssistant` locks and loads first to build the patch (same transaction, so the save's lock is re-entrant and its `structureVersion` matches); audit insert; commit. Two concurrent edits of one product serialize on the row; photo lists follow «last save wins».
 
-Statement ceilings under the product lock: [5.4](#54-products-assistant-write-operations-new).
+Statement ceilings under the product lock: [5.4](#54-products-assistant-write-operations-new). The assistant edit and variant operations take `lockProduct` first and the joined `saveProduct` / `runVariantAction` lock again (re-entrant); the hold is bounded by the 4 s write transaction timeout, so a concurrent form save or POS action on the same product waits at most its own lock timeout behind an assistant write.
 
 Edit variant: the product row lock taken by the operation before matching; `updateVariant` and `changeVariantStatus` join and lock again (same transaction); stock through `setVariantStock`; the «before» stock is the locked value; audit insert; commit.
 
@@ -436,21 +438,23 @@ Duplicate policy: create with the same key and inputs replays (no write, no audi
 | `features/assistants/infrastructure/assistant-token-verifier.ts`, `connection-rows.ts` | Parse `grantableScopes` | T1 |
 | `features/assistants/domain/write-audit.ts`, `infrastructure/write-audit-repository.ts` | Audit entry, Zod row schema, insert joining the transaction | T1 |
 | `features/products/application/assistant-write-issues.ts` | `AssistantWriteIssue` and the mapping from `ValidationIssue`, used by T6, T7 and T8 | T1 |
+| `src/shared/infrastructure/persistance.ts` (`joinActiveTransaction`) | The join used by the products entries of T6, T7 and T8 | T1 |
+| `features/products/infrastructure/photo-sources.ts` (`readPhotoSources`) | The one raw `ProductPhoto JOIN Image` statement, used by T5 and T7 | T1 |
 | `features/assistants/application/authorize-assistant.ts`, `list-assistant-connections.ts`, `domain/assistant-connection.ts` (`permissionOf`), `infrastructure/connection-repository.ts`, `presentation/display.ts`, `composition.ts` (allow signature) | Permission | T2 |
 | `app/routes/assistant-authorize.tsx`, `app/routes/assistant-settings.tsx`, `app/locales.ts` | Screens and texts | T2 |
 | `presentation/tool-module.ts`, `presentation/tool-registry.ts`, `application/answer-tool-call.ts`, `presentation/server-instructions.ts`, `presentation/mcp-routes.ts` (access schema, read-only call), `infrastructure/assistant-config.ts`, `src/composition/assistant-server.ts`, `src/composition/assistant-tools.test.ts`, `presentation/tools/product-writes-texts.ts` | Write modules, limit, read-only call, instructions, shared write texts | T3 |
 | `application/product-write-ports.ts`, `domain/write-issues.ts`, `presentation/tools/write-issue-texts.ts`, `src/composition/assistant-write-transaction.ts` | The write framework shared by T9, T10 and T11 | T3 |
 | `application/resolve-assistant-access.ts` | `AssistantAccess` gains the connection's audit data | T3 |
-| `src/shared/images/application/link-images.ts`, `infrastructure/public-link-download.ts`, `infrastructure/public-address.ts`, `infrastructure/image-repository.ts` (`sourceUrl`), `src/composition/assistant-photo-links.ts` | Link import | T4 |
-| `features/products/infrastructure/repository.ts` (snapshot photo join), `application/find-for-assistant.ts`, `src/composition/assistant-product-capabilities.ts`, `features/assistants/domain/photo-places.ts`, `domain/product-projection.ts`, `presentation/tools/products-tools.ts`, `products-texts.ts` | **Ver producto** photos | T5 |
+| `src/shared/images/application/link-images.ts`, `infrastructure/public-link-download.ts`, `infrastructure/public-address.ts`, `infrastructure/image-repository.ts` (`sourceUrl`), `src/composition/assistant-photo-links.ts` (import constants and slots) | Link import | T4 |
+| `features/products/infrastructure/repository.ts` (snapshot `loadRows` variant using `readPhotoSources`), `application/find-for-assistant.ts`, `src/composition/assistant-product-capabilities.ts`, `features/assistants/domain/photo-places.ts`, `domain/product-projection.ts`, `presentation/tools/products-tools.ts`, `products-texts.ts` | **Ver producto** photos | T5 |
 | `features/products/application/create-for-assistant.ts`, `product-assistant-create.ts`, `infrastructure/recent-products.ts` | Products create operation, prechecks, twin | T6 |
 | `features/products/application/edit-product-for-assistant.ts`, `domain/product-patch.ts`, `product-assistant-edit.ts`, `infrastructure/write-photos.ts` | Products edit operation | T7 |
 | `features/products/application/edit-variant-for-assistant.ts`, `domain/variant-match.ts`, `product-assistant-variant.ts` | Products variant operation | T8 |
 | `features/assistants/application/create-product-by-assistant.ts`, `domain/write-diff-create.ts`, `infrastructure/create-key-repository.ts`, `presentation/tools/create-product-tool.ts`, `create-product-texts.ts`, `src/composition/assistant-create-product-capabilities.ts` | `crear_producto` | T9 |
 | `application/edit-product-by-assistant.ts`, `domain/photo-entries.ts`, `domain/write-diff-product.ts`, `presentation/tools/edit-product-tool.ts`, `edit-product-texts.ts`, `src/composition/assistant-edit-product-capabilities.ts` | `editar_producto` | T10 |
 | `application/edit-variant-by-assistant.ts`, `domain/write-diff-variant.ts`, `presentation/tools/edit-variant-tool.ts`, `edit-variant-texts.ts`, `src/composition/assistant-edit-variant-capabilities.ts` | `editar_variante` | T11 |
-| `presentation/tools/product-writes-module.ts`, `src/composition/assistant-tools.ts`, `tests/e2e/assistant-product-writes.spec.ts` | Registration, write paragraph, E2E | T12 |
-| Slice 2: snapshot read, `readProductForWrite` and `photo-places.ts` value placements (T13); `product-patch.ts`, `edit-product-for-assistant.ts`, `edit-product-tool.ts`, `edit-product-texts.ts`, `photo-entries.ts`, `write-diff-product.ts` (T14) | Value photos | T13, T14 |
+| `presentation/tools/product-writes-module.ts`, `src/composition/assistant-tools.ts`, `src/composition/assistant-call-budget.test.ts`, `tests/e2e/assistant-product-writes.spec.ts` | Registration, write paragraph, call budget test, E2E | T12 |
+| Slice 2: `photo-sources.ts`, snapshot read, `readProductForWrite` and `photo-places.ts` value placements (T13); `product-patch.ts`, `edit-product-for-assistant.ts`, `edit-product-tool.ts`, `edit-product-texts.ts`, `photo-entries.ts`, `write-diff-product.ts` (T14) | Value photos | T13, T14 |
 
 T9, T10 and T11 import the four shared files from T3 and never edit them. The permanent documents (`docs/assistants.md`, `docs/products.md`, `docs/images.md`) are rewritten once by the ship step from the final drafts, not by a task.
 
@@ -461,16 +465,17 @@ T9, T10 and T11 import the four shared files from T3 and never edit them. The pe
 | `assistant_tool_called` (existing) | info | registry, `mcp-routes` | `["companyId","connectionId","tool","outcome","durationMs"]`; outcome adds `write_limited`, `not_permitted` |
 | `assistant_product_written` | info | write use cases, after commit | `["companyId","connectionId","tool","productId","variantId","auditId","changedFields","photosAdded","photosRemoved","replayed","durationMs"]` |
 | `assistant_product_write_unchanged` | info | edit use cases | `["companyId","connectionId","tool","productId","variantId"]` |
-| `assistant_product_write_rejected` | info | write use cases | `["companyId","connectionId","tool","errorCode","reasons","issueCount","refusedLinks"]` |
+| `assistant_product_write_rejected` | info | write use cases | `["companyId","connectionId","tool","errorCode","reasons","issueCount","refusedLinks","orphanedImages"]`; `orphanedImages` counts images the call stored without writing anything |
 | `assistant_create_key_replayed` | info | create | `["companyId","connectionId","productId"]` |
 | `assistant_create_key_conflict`, `assistant_create_twin_refused` | info | create | `["companyId","connectionId","productId"]` |
 | `image_link_refused` | info | `link-images.ts` | `["companyId","reason","redirects","durationMs"]` |
 | `image_link_imported` | info | `link-images.ts` | `["companyId","imageId","mimeType","bytes","width","height","redirects","durationMs"]` |
 | `assistant_connection_permission_changed` | info | connection repository | `["companyId","connectionId","oauthClientId","permission"]` |
-| `assistant_product_write_failed` | error | `assistantWriteTransaction` and the write use cases | `["companyId","connectionId","tool","stage","errorCode","durationMs"]`; `stage` ∈ `import` (a link failed in storage or persistence), `transaction`, `audit`. The only error event of a failed write: the joined product use cases do not log `product_save_failed` or `product_variant_action_failed` on this path |
+| `assistant_product_write_failed` | error | `assistantWriteTransaction` and the write use cases | `["companyId","connectionId","tool","stage","errorCode","orphanedImages","durationMs"]`; `stage` ∈ `import` (a link failed in storage or persistence), `transaction`, `audit`. The only error event of a failed write: the joined product use cases do not log `product_save_failed` or `product_variant_action_failed` on this path |
 | `image_link_slots_busy` | warn | `assistant-photo-links.ts` | `["companyId","slotsInUse","storeSlotsInUse","waitedMs"]`, once per call |
 | `assistant_product_answer_failed` | error | write use cases, registry | `["companyId","connectionId","tool","productId","errorCode"]` |
-| `product_saved`, `product_created`, `product_save_rejected` (existing) | info | product entries | unchanged; logged after the outer commit through `afterTransactionCommit` |
+| `product_saved`, `product_created`, variant `completed` events (existing) | info | product entries | unchanged; logged after the outer commit through `afterTransactionCommit` |
+| `product_save_rejected`, `product_variant_action_rejected` (existing) | info | product entries | unchanged; logged at once (there is no commit on a refused write), next to `assistant_product_write_rejected` |
 
 Never logged: photo links or their hosts (a link may carry a signed token), tool inputs or outputs, product names, descriptions, SKUs, prices, stock values, category names, option values, the idempotency key or its fingerprint, the agent name, tokens. Audit rows are never logged.
 
@@ -484,6 +489,7 @@ T1
 - `test("keeps active a connection that lacks only the write scope")`
 - `test("keeps the write scope from a verified token and drops unknown scopes")`
 - `test("refuses an audit entry without changes before inserting it")`
+- `test("joinActiveTransaction refuses to run outside an active transaction of the company")`
 
 T2
 - `test("stores the write scope when the owner allows with the switch on")`
@@ -515,7 +521,6 @@ T3
 - `test("tells every connection how to reconnect after a not-authorized answer")`
 - `test("instructions never assume the owner's gender")`
 - `test("accepts the access of a write connection with its audit data")` (`mcp-routes` access schema)
-- `test("the write call budget of downloads, storage, transaction and answer read stays within 30 seconds")`
 
 T4
 - `test("refuses an http link without connecting")`
@@ -533,6 +538,7 @@ T4
 - `test("refuses an animated WebP")`
 - `test("refuses an image above 24 MP as too many pixels")`
 - `test("stores the link as the image source")`
+- `test("answers an upload cut by the deadline as storage unavailable, not as a link timeout")`
 - `test("waits for a free import slot within the deadline")`
 - `test("refuses as timeout when no import slot frees before the deadline")`
 - `test("never holds more than 6 imports or 3 of one store at once")`
@@ -548,6 +554,7 @@ T5
 - `test("lists a photo whose address cannot be built with its identifier and place")`
 - `test("Ver producto output with 8 photos and 60 variants stays within 24 KB")`
 - `test("lists a photo as id, place and address only")`
+- `test("gives a null address when the photo address cannot be built")`
 
 T6
 - `test("creates only the listed combinations")`
@@ -591,6 +598,7 @@ T9
 - `test("answers the create with each photo's place, identifier and address")`
 - `test("answers in an impersonal voice")`
 - `test("crear_producto worst-case output stays within 24 KB")`
+- `test("counts the images stored by a refused create in the rejection log")`
 
 T10
 - `test("resolves a link that is the source of a current photo to that photo")`
@@ -603,6 +611,7 @@ T10
 - `test("lists each variant whose previous price differed")`
 - `test("adds the last-visible notice only for a published catalog")`
 - `test("editar_producto worst-case output stays within 24 KB")`
+- `test("shows a changed description before and after cut to 1,000 characters")`
 - `test("records the previous price of each changed variant and the new price")`
 
 T11
@@ -618,6 +627,7 @@ T12
 - `test("the write module passes the static validator")` (`mcp:validate`)
 - `test("a connection with the permission lists thirteen tools and the writes carry the write annotations")`
 - `test("a read-only connection lists the ten read tools")`
+- `test("the write call budget of imports, transaction and answer read stays within 30 seconds")`
 - `test("the registered write tools are exactly crear_producto, editar_producto and editar_variante and no input accepts a category to create or a delete flag")`
 
 T13
@@ -641,12 +651,14 @@ T14
 - T1 `test("isolates audit rows and create keys by company")`
 - T1 `test("cascades create keys when the connection is deleted and keeps audit rows")`
 - T1 `test("refuses an audit row whose operation and variant fields disagree")`
+- T1 `test("readPhotoSources returns each photo with its storage key and source link in one statement")`
 - T2 `test("authorizes with the switch on and lists the connection as able to change products")`
 - T2 `test("ends lazily a connection authorized before the photos scope")`
 - T2 `test("allowing again on a forced screen with the switch off removes the write scope and keeps the connection")`
 - T3 `test("a write call from a read-only connection changes nothing and answers the permission text")`
 - T4 `test("imports a public https image from a local test server through the guarded agent")` (the local certificate and the resolver are passed to `createPublicLinkDownload` by the test; no environment variable or config flag can disable TLS or the public-address check)
 - T5 `test("Ver producto by id and by SKU stays at 12 statements with photos")`
+- T5 `test("a form save and a variant action do not read photo sources")`
 - T6 `test("creates a product with variants, categories and photos inside the caller's transaction")`
 - T6 `test("rolls back the product when the caller's transaction fails after the create")`
 - T7 `test("edits name, price and photos through saveProduct without touching a stock sold meanwhile")`
@@ -656,7 +668,9 @@ T14
 - T9 `test("crear_producto creates the product, the key and one audit row in one transaction")`
 - T9 `test("a failing audit insert leaves no product and no key")`
 - T9 `test("two concurrent creates with the same key create one product")`
-- T9 `test("a create holding the connection lock does not block the connection's last-used update")`
+- T9 `test("a create holding its lock does not block the connection's last-used update")`
+- T9 `test("five parallel creates of different products from one connection all succeed")`
+- T9 `test("two parallel keyless creates of the same product create one and refuse the twin")`
 - T10 `test("editar_producto with agregar_fotos repeated adds no photo and no audit")`
 - T10 `test("editar_producto publishes product_photos_added after the commit only")`
 - T11 `test("editar_variante stock goes through setVariantStock and records the audit")`
@@ -670,7 +684,7 @@ T14
 
 ### Manual checks
 
-- On the production host: the R2 upload time of a 10 MB image, to confirm or raise `ASSISTANT_PHOTO_STORE_TIMEOUT_MS` (5 s).
+- On the production host: the R2 upload time of a 10 MB image, to confirm or raise `ASSISTANT_PHOTO_STORE_TIMEOUT_MS` (5 s); and one call with 8 photos of about 5 MB from one store finishes inside the 19 s deadline (otherwise raise `ASSISTANT_LINK_IMPORT_SLOTS_PER_STORE`).
 - With ChatGPT and Claude: a write tool prompts the client's own approval; a connection with the switch off lists ten tools.
 - A connection authorized before deploy gets the not-authorized answer and the client reopens the normal screen with the photo line and the switch off.
 - Real supplier links (a CDN image, an Instagram post page, a Drive share page, a link behind sign-in) answer as the product draft says.
@@ -679,7 +693,7 @@ T14
 ## 15. Limits and checks during implementation
 
 - Verify that `planProductSave` applies the volume-price conflict rule to sale price changes of saved variants (the form's «Editar precio»); if it only checks sent tiers, `planProductPatch`'s caller must add `salePriceConflictIssues` per changed variant (T7).
-- Verify that `createProduct`, `saveProduct` and `runVariantAction` call `deps.transaction` and nothing else that opens its own transaction, so they join the outer one; the assistant entries bind `joinWriteTransaction`, which never catches, so a failure is logged once as `assistant_product_write_failed`.
+- Verify that `createProduct`, `saveProduct` and `runVariantAction` call `deps.transaction` and nothing else that opens its own transaction, so they join the outer one; the assistant entries bind `joinActiveTransaction`, which never catches, so a failure is logged once as `assistant_product_write_failed`.
 - Verify that undici's `connect.lookup` (backed by `dns.resolve4`/`resolve6`) is called for every connection, including after redirects, and is not bypassed for IP literals; keep the explicit literal check either way. Verify the guarded `Agent` is passed as the dispatcher on every hop and that no global dispatcher or environment proxy (`setGlobalDispatcher`, `EnvHttpProxyAgent`, `HTTPS_PROXY`) overrides it (T4).
 - Verify that the snapshot's raw `ProductPhoto JOIN Image` statement keeps **Ver producto** at 12 statements; do not enable Prisma `relationJoins` for this (T5).
 - Verify the R2 adapter's request timeout bounds the upload of `importLinkImage` within `ASSISTANT_PHOTO_STORE_TIMEOUT_MS`; if the SDK takes no signal, wrap the call with a deadline that abandons the result and logs the orphan risk (T4).
@@ -706,7 +720,7 @@ No two tasks of one wave edit the same file ([12](#12-code-organization)). Wave 
 
 ### T1. Schema, scopes and audit storage
 
-**Scope:** migration `add_assistant_product_writes` (both tables, `AssistantCreateKey (companyId, productId)` index, `Image.sourceUrl` with its check added `NOT VALID` and then validated, `AssistantConnection @@unique([companyId, id])`, `Product (companyId, createdAt)` index, checks, RLS); `write-audit.ts` holds `AuditValue`, `AuditChange` and `formatAuditPrice`; `scopes.ts` with `product_photos:read` required and `products:write` optional; verifier and connection rows parse `grantableScopes`; `domain/write-audit.ts` and `infrastructure/write-audit-repository.ts` (insert inside the active transaction, Zod-validated); `features/products/application/assistant-write-issues.ts` (`AssistantWriteIssue` with `UNKNOWN_CATEGORY` and `UNUSED_OPTION_VALUE`, and the pure mapping from `ValidationIssue`).
+**Scope:** migration `add_assistant_product_writes` (both tables, `AssistantCreateKey (companyId, productId)` index, `Image.sourceUrl` with its check added `NOT VALID` and then validated, `AssistantConnection @@unique([companyId, id])`, `Product (companyId, createdAt)` index as a plain `CREATE INDEX` with a lock comment, checks, RLS, and `VALIDATE CONSTRAINT` after the `COMMIT` in its own transaction); `joinActiveTransaction` in `persistance.ts`; `features/products/infrastructure/photo-sources.ts` (`readPhotoSources`); `write-audit.ts` holds `AuditValue`, `AuditChange` and `formatAuditPrice`; `scopes.ts` with `product_photos:read` required and `products:write` optional; verifier and connection rows parse `grantableScopes`; `domain/write-audit.ts` and `infrastructure/write-audit-repository.ts` (insert inside the active transaction, Zod-validated); `features/products/application/assistant-write-issues.ts` (`AssistantWriteIssue` with `UNKNOWN_CATEGORY` and `UNUSED_OPTION_VALUE`, and the pure mapping from `ValidationIssue`).
 **Out of scope:** consent texts, permission choice, any tool.
 **Acceptance criteria:**
 1. After migrating, inserting an audit row and a key with company A's context is invisible from company B's context.
@@ -728,7 +742,7 @@ No two tasks of one wave edit the same file ([12](#12-code-organization)). Wave 
 
 ### T3. Write modules in the registry, write limit and instructions
 
-**Scope:** `ToolModule` union, annotations, validator rules, `answerToolCall` write limit and outcomes, render texts, `writeToolNames` and the read-only call answer in `mcp-routes`, `assistantAccessSchema` in `mcp-routes` parsing `grantableScopes` and the new access fields, `AssistantAccess` with the connection's audit data, the shared write framework (`product-write-ports.ts`, `write-issues.ts`, `write-issue-texts.ts`, `assistant-write-transaction.ts` with `assistantWriteTransaction`, `joinWriteTransaction`, `recordWrite` and `lockConnectionWrites`), server instructions (reconnect for all, read-only paragraph), `ASSISTANT_WRITE_LIMIT_PER_MINUTE`, `product-writes-texts.ts` (shared write texts).
+**Scope:** `ToolModule` union, annotations, validator rules, `answerToolCall` write limit and outcomes, render texts, `writeToolNames` and the read-only call answer in `mcp-routes`, `assistantAccessSchema` in `mcp-routes` parsing `grantableScopes` and the new access fields, `AssistantAccess` with the connection's audit data, the shared write framework (`product-write-ports.ts`, `write-issues.ts`, `write-issue-texts.ts`, `assistant-write-transaction.ts` with `assistantWriteTransaction`, `recordWrite` and `lockCreate`), server instructions (reconnect for all, read-only paragraph), `assistant-config.ts` with `ASSISTANT_WRITE_LIMIT_PER_MINUTE`, the write transaction values and `ASSISTANT_WRITE_CALL_BUDGET_MS`, `product-writes-texts.ts` (shared write texts).
 **Out of scope:** the write tools themselves.
 **Acceptance criteria:**
 1. A test module with `access: "write"` and the write scope passes `checkToolModules`; with `access: "read"` and a write verb it fails.
@@ -740,7 +754,7 @@ No two tasks of one wave edit the same file ([12](#12-code-organization)). Wave 
 
 ### T4. Photos by link
 
-**Scope:** `importLinkImage`, guarded download (`createPublicLinkDownload`, c-ares resolver, dispatcher on every hop), `isPublicAddress`, `ImageRepository.create` with `sourceUrl`, budgets and slot counts in config, `src/composition/assistant-photo-links.ts` implementing `PhotoLinkPorts` (process-wide import slots 6 and 3 per store, decode slots 2, parallel imports with a shared deadline, ordered outcomes, `image_link_slots_busy`).
+**Scope:** `importLinkImage`, guarded download (`createPublicLinkDownload`, c-ares resolver, dispatcher on every hop), `isPublicAddress`, `ImageRepository.create` with `sourceUrl`, `src/composition/assistant-photo-links.ts` holding the import deadline, upload timeout and slot counts and implementing `PhotoLinkPorts` (process-wide import slots 6 and 3 per store, decode slots 2, all through the existing `createReadSlots`, parallel imports with a shared deadline, ordered outcomes, `image_link_slots_busy`).
 **Out of scope:** any tool; the images HTTP API.
 **Acceptance criteria:**
 1. A local https test server serving a JPEG is imported and its `Image` row has the link as `sourceUrl`.
@@ -752,17 +766,17 @@ No two tasks of one wave edit the same file ([12](#12-code-organization)). Wave 
 
 ### T5. Photos in **Ver producto**
 
-**Scope:** the snapshot photo statement becomes a raw `ProductPhoto JOIN Image` (snapshot path only); photo URLs in the product capability; `photo-places.ts`; projection with `{ id, lugar, direccion }` entries, output schema and texts; products module scopes and paragraph.
+**Scope:** `readProductInSnapshot` calls a `loadRows` variant whose photo statement is T1's `readPhotoSources` (never selected by the `inTransaction` flag); photo URLs in the product capability; `photo-places.ts`; projection with `{ id, lugar, direccion }` entries, output schema and texts; products module scopes and paragraph.
 **Out of scope:** value photos (T13), writes.
 **Acceptance criteria:**
 1. A product with 3 photos lists «1.ª foto general (principal)», «2.ª foto general», «3.ª foto general» with identifier and address; without photos «Sin fotos».
 2. The statement-count test still reads 12 by id and 12 by SKU.
 **Tests:** the T5 titles.
-**Depends on:** T1 (the scope literal).
+**Depends on:** T1 (the scope literal and `readPhotoSources`).
 
 ### T6. Products: create for assistants
 
-**Scope:** `createForAssistant`, `precheckCreateForAssistant`, `findRecentTwin` (`infrastructure/recent-products.ts`, served by the `(companyId, createdAt)` index), entry `product-assistant-create.ts` with deferred publication.
+**Scope:** `createForAssistant`, `precheckCreateForAssistant`, `findRecentTwin` (`infrastructure/recent-products.ts`, served by the `(companyId, createdAt)` index), entry `product-assistant-create.ts` binding `joinActiveTransaction`, with deferred publication.
 **Out of scope:** keys, audit, downloads, texts.
 **Acceptance criteria:**
 1. Called inside an open transaction, it creates «Blusa lino» with 6 variants, an existing category and 3 image ids; rolling the outer transaction back leaves nothing.
@@ -772,7 +786,7 @@ No two tasks of one wave edit the same file ([12](#12-code-organization)). Wave 
 
 ### T7. Products: edit product for assistants
 
-**Scope:** `editProductForAssistant`, `precheckEditForAssistant`, `readProductForWrite` (photos with storage key, source link and placement, same raw join as T5), `planProductPatch`, entry `product-assistant-edit.ts` binding `joinWriteTransaction`; the statement ceiling of [5.4](#54-products-assistant-write-operations-new).
+**Scope:** `editProductForAssistant`, `precheckEditForAssistant`, `readProductForWrite` (photos with storage key, source link and placement through T1's `readPhotoSources`), `planProductPatch`, entry `product-assistant-edit.ts` binding `joinActiveTransaction`; the statement ceiling of [5.4](#54-products-assistant-write-operations-new).
 **Out of scope:** value photo lists (T14), downloads, audit.
 **Acceptance criteria:**
 1. A price patch on a product with an inactive variant changes only the active variants; a stock sold between the lock and the save is not overwritten.
@@ -782,7 +796,7 @@ No two tasks of one wave edit the same file ([12](#12-code-organization)). Wave 
 
 ### T8. Products: edit variant for assistants
 
-**Scope:** `editVariantForAssistant`, `matchVariantCombination`, entry `product-assistant-variant.ts` binding `joinWriteTransaction`; one variant action per kind of change sent; the statement ceiling of [5.4](#54-products-assistant-write-operations-new).
+**Scope:** `editVariantForAssistant`, `matchVariantCombination`, entry `product-assistant-variant.ts` binding `joinActiveTransaction`; one variant action per kind of change sent; the statement ceiling of [5.4](#54-products-assistant-write-operations-new).
 **Out of scope:** audit, texts.
 **Acceptance criteria:**
 1. «m / rojo» and «Rojo / M» find the same variant; «M» in Talla and Color without option is `VARIANT_AMBIGUOUS`.
@@ -792,7 +806,7 @@ No two tasks of one wave edit the same file ([12](#12-code-organization)). Wave 
 
 ### T9. `crear_producto`
 
-**Scope:** `createProductByAssistant` (advisory lock on the connection, plain key insert after the per-create delete), key repository, `write-diff-create.ts`, tool, texts, worst-case sample, `assistant-create-product-capabilities.ts`.
+**Scope:** `createProductByAssistant` (advisory locks on (connection, key) and (connection, name key), plain key insert after the per-create delete, `orphanedImages` in the rejection log), key repository, `write-diff-create.ts`, tool, texts, worst-case sample, `assistant-create-product-capabilities.ts`.
 **Out of scope:** registering the module (T12).
 **Acceptance criteria:** product draft acceptance criteria 5, 6, 7, 8, 9 and 10 through a registry built in the test with the tool.
 **Tests:** the T9 titles.
@@ -800,7 +814,7 @@ No two tasks of one wave edit the same file ([12](#12-code-organization)). Wave 
 
 ### T10. `editar_producto` (slice 1)
 
-**Scope:** `editProductByAssistant`, `photo-entries.ts`, `write-diff-product.ts` (with the `precio` audit shape), tool, texts, worst-case sample, `assistant-edit-product-capabilities.ts`.
+**Scope:** `editProductByAssistant`, `photo-entries.ts`, `write-diff-product.ts` (with the `precio` audit shape), the description cut in the answer, tool, texts, worst-case sample, `assistant-edit-product-capabilities.ts`.
 **Out of scope:** `fotos_de_valores`, value photo moves (T14).
 **Acceptance criteria:** product draft acceptance criteria 11, 12, 14, 17 (product price) and 18 (product and photo identifier).
 **Tests:** the T10 titles.
@@ -816,7 +830,7 @@ No two tasks of one wave edit the same file ([12](#12-code-organization)). Wave 
 
 ### T12. Register the write tools and E2E
 
-**Scope:** `product-writes-module.ts` with the write paragraph of the product draft; the entry in `assistant-tools.ts`; `mcp:validate` green; E2E.
+**Scope:** `product-writes-module.ts` with the write paragraph of the product draft; the entry in `assistant-tools.ts`; `mcp:validate` green; the call budget test (`src/composition/assistant-call-budget.test.ts`, importing T3's and T4's constants); E2E.
 **Out of scope:** slice 2; promoting the drafts into `docs/` (the ship step does it once, from the final drafts).
 **Acceptance criteria:** product draft acceptance criteria 1, 2, 3, 4 (without value photos), 21, 22, 23, 24 and 25 end to end.
 **Tests:** the T12 titles.
@@ -824,7 +838,7 @@ No two tasks of one wave edit the same file ([12](#12-code-organization)). Wave 
 
 ### T13. Value photos in **Ver producto** (slice 2, read)
 
-**Scope:** value placements in the snapshot read and `readProductForWrite`; `photo-places.ts` value labels; the «valor sin variantes activas» note; the 40-photo cap with `fotos_sin_listar` and its sentence; the 30-variant value-photo sample.
+**Scope:** value placements in `readPhotoSources` (the one statement), the snapshot read and `readProductForWrite`; `photo-places.ts` value labels; the «valor sin variantes activas» note; the 40-photo cap with `fotos_sin_listar` and its sentence; the 30-variant value-photo sample (4 values × 8 photos, one principal per value, the note on one value; over 24 KB it loses variants, never label length).
 **Out of scope:** any write.
 **Acceptance criteria:** product draft acceptance criterion 4 with a photo on «Rojo» made from the form; statement count unchanged; a product with 8 general and 40 value photos lists 40 and says «Hay 8 fotos más de valores que no se listan.».
 **Tests:** the T13 titles.
@@ -870,15 +884,17 @@ Decided unless objected:
 - Write annotations: `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`, `openWorldHint: true`, the same for the three tools.
 - A direct write call from a read-only connection is answered by `/mcp` with the permission text; other unknown tools keep the SDK's answer.
 - The write limit is a second in-memory limiter (20/min/store) checked after the 60/min one; a call refused by the 60 does not count toward the 20.
+- Edit answers cut a changed description to 1,000 characters before and after, with «… (la descripción continúa en Yoyos)»; combinations are shown in full. Photo addresses are `direccion: string | null` in every output.
+- Refused calls log how many images they stored without writing (`orphanedImages`); no cleanup job.
 - Link imports are bounded per process: 6 at once, 3 per store, 2 decodes at once (at most about 60 MB of downloaded bytes held); a link that gets no slot before its deadline is refused as «tardó demasiado en descargarse»; each valid link is stored at once, so a refused call can leave stored images without a product, like an abandoned form upload.
 - One transaction per write owned by the assistants use case, with the product use cases joined inside without their own catch; a failure is logged once as `assistant_product_write_failed`; `product_photos_added` deferred to after the outer commit.
-- Time budget: link imports 19 s (precheck inside), each upload 5 s, write transaction 1 s wait + 4 s, answer read 1 s + 5 s, pinned ≤ 30 s by a unit test (initial values, adjustable; the upload value is measured on the production host).
+- Time budget: link imports 19 s (precheck inside), each upload 5 s, write transaction 1 s wait + 4 s, answer read 1 s + 5 s, pinned ≤ 30 s by a T12 unit test; «Último uso» and the post-commit storefront read stay outside the sum, each with its existing bound (initial values, adjustable; the upload value and an 8 × 5 MB call are measured on the production host). An upload cut by a bound answers storage unavailable, never a link timeout.
 - Statements under the product row lock are pinned (edit product ≤ 30, edit variant ≤ 36); the form's use cases are not changed to save the repeated loads.
 - After a committed write whose answer cannot be built, the agent receives «El cambio se guardó, pero no se pudo armar la respuesta. Lee el producto con Ver producto antes de repetirlo.» (new tool text, Spanish only, not in the product draft).
 - `AssistantWriteAudit` has no foreign key to connection, product or user and cascades only with the company; `AssistantCreateKey` stores an input fingerprint (sha256 of the canonical parsed input without `clave`), an exception to guide rule 6.4 required by founder decision 7.
 - Expired keys are ignored on read and deleted per connection on each create, before a plain insert; no scheduled job.
-- The keyless twin check serializes only creates of the same connection with a transaction-scoped advisory lock on the connection id (it never blocks «Último uso», disconnecting or re-authorizing); a concurrent create from the form or another connection is not caught.
-- The `Image.sourceUrl` check is added `NOT VALID` and validated in a second statement; `Product` gains a `(companyId, createdAt)` index for the twin lookup.
+- The keyless twin and key checks serialize only true retries of one connection, with transaction-scoped advisory locks on (connection, key) and (connection, name key); creates of different products from one connection run in parallel; the locks never block «Último uso», disconnecting or re-authorizing; a concurrent create from the form or another connection is not caught.
+- The `Image.sourceUrl` check is added `NOT VALID` and validated after the migration's `COMMIT`, in a second transaction of the same file; `Product` gains a `(companyId, createdAt)` index for the twin lookup.
 - SSRF rules: https, port 443, no userinfo, every resolved address public (reserved IPv4 and IPv6 ranges, mapped and NAT64 checked as IPv4), checked address used for the socket, at most 3 redirects each re-checked, 10 MB streamed, content sniffed; the server's `Content-Type` is ignored; no environment flag can turn the guards off.
 - Photo links and their hosts are never logged.
 - **Ver producto** lists at most 40 photos (every general photo first, then value photos in gallery order) and counts the rest; for a product with more than 40 photos this departs from product acceptance criterion 4 («every photo»). Write answers and **Ver producto** past their budgeted samples are sent complete, never truncated.
