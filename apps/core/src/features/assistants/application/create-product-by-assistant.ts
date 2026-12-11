@@ -104,9 +104,11 @@ export async function createProductByAssistant(
   const elapsed = () => deps.clock().getTime() - startedAt.getTime();
   const fingerprint = deps.fingerprint(input);
 
-  const conflict = (productId: string, event: "assistant_create_key_conflict" | "assistant_create_twin_refused", knownName: string | null): Result<never, CreateByAssistantError> => {
+  const conflict = (productId: string, event: "assistant_create_key_conflict" | "assistant_create_twin_refused", knownName: string | null, orphanedImages = 0): Result<never, CreateByAssistantError> => {
     log.info({ event, companyId, connectionId, productId }, event);
-    return event === "assistant_create_key_conflict"
+    const errorCode = event === "assistant_create_key_conflict" ? "KEY_REUSED" : "TWIN_CREATED";
+    log.info({ event: "assistant_product_write_rejected", ...base, errorCode, reasons: [], issueCount: 0, refusedLinks: 0, orphanedImages }, "assistant_product_write_rejected");
+    return errorCode === "KEY_REUSED"
       ? err({ code: "KEY_REUSED", message: "The key was used with other data", productId, productName: knownName })
       : err({ code: "TWIN_CREATED", message: "An identical product was just created", productId, productName: knownName ?? input.name });
   };
@@ -125,6 +127,7 @@ export async function createProductByAssistant(
   }
   const replay = async (productId: string): Promise<Result<CreateOutcome, CreateByAssistantError>> => {
     log.info({ event: "assistant_create_key_replayed", companyId, connectionId, productId }, "assistant_create_key_replayed");
+    log.info({ event: "assistant_product_written", ...base, productId, variantId: null, auditId: null, changedFields: [], photosAdded: 0, photosRemoved: 0, replayed: true, durationMs: elapsed() }, "assistant_product_written");
     const read = await readAnswer(productId);
     return read.success ? ok({ source: read.data, replayed: true }) : err({ code: "READ_FAILED", message: "The product could not be read" });
   };
@@ -204,11 +207,11 @@ export async function createProductByAssistant(
     if (input.key !== null) {
       const found = await deps.findCreateKey(companyId, connectionId, input.key, since);
       if (!found.success) return found;
-      if (found.data) return found.data.fingerprint === fingerprint ? ok({ kind: "replayed", productId: found.data.productId }) : conflict(found.data.productId, "assistant_create_key_conflict", null);
+      if (found.data) return found.data.fingerprint === fingerprint ? ok({ kind: "replayed", productId: found.data.productId }) : conflict(found.data.productId, "assistant_create_key_conflict", null, images.length);
     } else {
       const twin = await deps.findRecentTwin(companyId, request, new Date(startedAt.getTime() - twinWindowMs));
       if (!twin.success) return twin;
-      if (twin.data) return conflict(twin.data.productId, "assistant_create_twin_refused", twin.data.productName);
+      if (twin.data) return conflict(twin.data.productId, "assistant_create_twin_refused", twin.data.productName, images.length);
     }
     const created = await deps.createProduct(request, images, currency.data);
     if (!created.success) return created;

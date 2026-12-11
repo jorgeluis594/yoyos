@@ -203,4 +203,41 @@ describe("createProductByAssistant", () => {
     const logged = JSON.stringify([...vi.mocked(log.info).mock.calls, ...vi.mocked(log.error).mock.calls]);
     expect(logged).not.toMatch(/secret|token|k-1/);
   });
+
+  describe("log events", () => {
+    const events = (name: string) => vi.mocked(log.info).mock.calls.map(([fields]) => fields as Record<string, unknown>).filter((fields) => fields.event === name);
+
+    test("logs assistant_product_written after the commit, also when the answer cannot be built", async () => {
+      vi.mocked(log.info).mockClear();
+      await run(harness());
+      expect(events("assistant_product_written")).toEqual([expect.objectContaining({
+        tool: "crear_producto", productId: "p-1", variantId: null, auditId: "audit-1", changedFields: ["name", "variant_count", "categories", "hidden", "general_photos"],
+        photosAdded: 0, photosRemoved: 0, replayed: false,
+      })]);
+      vi.mocked(log.info).mockClear();
+      await run(harness({ readCreated: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "down" }) }));
+      expect(events("assistant_product_written")).toHaveLength(1);
+    });
+
+    test("logs a replay as written with replayed true and without an audit", async () => {
+      const first = harness();
+      await run(first);
+      vi.mocked(log.info).mockClear();
+      await run(harness({}, { keys: first.keys }));
+      expect(events("assistant_create_key_replayed")).toHaveLength(1);
+      expect(events("assistant_product_written")).toEqual([expect.objectContaining({ replayed: true, auditId: null, changedFields: [] })]);
+    });
+
+    test("logs a key conflict and a twin refusal as rejected, naming only codes", async () => {
+      const first = harness();
+      await run(first);
+      vi.mocked(log.info).mockClear();
+      await run(harness({}, { keys: first.keys }), input({ name: "Otra" }));
+      await run(harness({ findRecentTwin: async () => ok({ productId: "p-9", productName: "Blusa" }) }), input({ key: null }));
+      expect(events("assistant_product_write_rejected").map((fields) => fields.errorCode)).toEqual(["KEY_REUSED", "TWIN_CREATED"]);
+      expect(events("assistant_create_key_conflict")).toHaveLength(1);
+      expect(events("assistant_create_twin_refused")).toHaveLength(1);
+      expect(events("assistant_product_written")).toHaveLength(0);
+    });
+  });
 });
