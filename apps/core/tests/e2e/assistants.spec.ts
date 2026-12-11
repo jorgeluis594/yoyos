@@ -53,7 +53,7 @@ test("connects an agent on a screen that lists orders and products", async ({ pa
     clientId = await connectAgent(page, email);
 
     await browserExpect(page.getByRole("heading", { level: 1 })).toHaveText("Claude quiere leer los pedidos y productos de Tienda Rosa");
-    await browserExpect(page.getByText("Tus productos: variantes, precios de venta, stock y si están en tu catálogo")).toBeVisible();
+    await browserExpect(page.getByText("Tus productos: variantes, precios de venta, stock, fotos y si están en tu catálogo")).toBeVisible();
     await browserExpect(page.getByText("El precio de compra de tus variantes")).toBeVisible();
     await browserExpect(page.getByText("Volverá a claude.ai")).toBeVisible();
     await browserExpect(page.getByText(`Conectado como ${email}`)).toBeVisible();
@@ -94,7 +94,7 @@ test("an owner disconnects an agent from Asistentes de IA", async ({ page }) => 
     await page.getByRole("button", { name: "Desconectar asistente" }).click();
     await browserExpect(page.locator("li[data-connection]")).toHaveCount(0);
     await browserExpect(page.getByText(/Desconectaste Claude, conectado el/)).toBeVisible();
-    await browserExpect(page.getByText("Todavía no conectaste ningún asistente.")).toBeVisible();
+    await browserExpect(page.getByText("No tienes asistentes conectados.")).toBeVisible();
     expect(await withTenantIsolation(companyId, async () => await prisma.assistantConnection.count())).toBe(0);
     expect(await systemPrisma.oauthConsent.count({ where: { clientId } })).toBe(0);
   } finally { await cleanup(email, clientId, companyId); }

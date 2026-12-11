@@ -4,6 +4,7 @@ import { catalogStorefront, storeUrl } from "@core/src/features/catalog";
 import type { CatalogSubdomain } from "@shared/catalog-subdomain";
 import type { Product, ProductId } from "@core/src/features/products/domain/product";
 import { parsePriceAmount } from "@core/src/features/products/domain/price-amount";
+import { toWriteIssues } from "@core/src/composition/assistant-write-issues";
 import type { AssistantWriteIssue } from "@core/src/features/products/application/assistant-write-issues";
 import { productAssistantEdit } from "@core/src/features/products/product-assistant-edit";
 import { productRepository } from "@core/src/features/products/infrastructure/repository";
@@ -24,45 +25,6 @@ import { createEditProductTool } from "@core/src/features/assistants/presentatio
 
 const unavailable: WriteFailure = { code: "PERSISTENCE_UNAVAILABLE", message: "The change could not be saved" };
 const maxPriceCents = 99_999_999_999;
-
-// TEMPORARY. The shared mapper is `src/composition/assistant-write-issues.ts` (T9, `toWriteIssues` with this same signature). This local adapter handles only
-// the reasons an edit can reach and is replaced by that import once T9 is merged into the integration branch.
-type IssueContext = Readonly<{
-  currency: string;
-  display: Display;
-  variantLabelOf: (variantIndex: number | undefined) => string | null;
-  rawAmountOf: (issue: AssistantWriteIssue) => string | undefined;
-}>;
-const spanishFieldNames: Readonly<Record<string, string>> = { name: "nombre", description: "descripcion", photoIds: "fotos", categories: "categorias", salePrice: "precio" };
-const symbolOf = (context: IssueContext) => context.display.money({ amount: 0, currency: context.currency }).replace(/[\d.,\s]+$/, "").trim();
-
-function toWriteIssues(issues: readonly AssistantWriteIssue[], context: IssueContext): WriteIssue[] {
-  const symbol = symbolOf(context);
-  const money = (units: number) => context.display.money({ amount: units, currency: context.currency });
-  return issues.map((issue): WriteIssue => {
-    const variant = context.variantLabelOf(issue.variantIndex);
-    const field = spanishFieldNames[issue.field] ?? issue.field;
-    const other = (): WriteIssue => ({ reason: "OTHER", field, variant });
-    const raw = context.rawAmountOf(issue);
-    const amount = raw === undefined ? undefined : `${symbol} ${raw}`.trim();
-    switch (issue.reason) {
-      case "REQUIRED": return { reason: "REQUIRED", field };
-      case "TOO_LONG": return issue.limit === undefined ? other() : { reason: "TOO_LONG", field, limit: issue.limit };
-      case "INVALID_PRICE": {
-        const minimum = issue.amountCents === undefined ? 0.01 : issue.amountCents / 100;
-        return { reason: "INVALID_PRICE", variant, amount: amount ?? money(minimum), minimum: money(minimum), maximum: money(issue.limit ?? maxPriceCents / 100) };
-      }
-      case "INVALID_PRECISION": return { reason: "INVALID_PRECISION", variant, amount: amount ?? "", maxDecimals: issue.limit ?? 2 };
-      case "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE":
-        return issue.amountCents === undefined ? other() : { reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", variant, salePrice: amount ?? "", volumePrice: money(issue.amountCents / 100) };
-      case "TOO_MANY_PHOTOS": return issue.limit === undefined ? other() : { reason: "TOO_MANY_PHOTOS", limit: issue.limit, value: null };
-      case "DUPLICATE_PHOTO": return { reason: "DUPLICATE_PHOTO" };
-      case "TOO_MANY_CATEGORIES": return issue.limit === undefined ? other() : { reason: "TOO_MANY_CATEGORIES", limit: issue.limit };
-      case "UNKNOWN_CATEGORY": return issue.categoryName === undefined ? other() : { reason: "UNKNOWN_CATEGORY", category: issue.categoryName, storeCategories: issue.storeCategories ?? [] };
-      default: return other();
-    }
-  });
-}
 
 /** The price text the agent sent as the lines quote it, with the dot as the decimal separator. */
 const rawText = (raw: string | number) => String(raw).trim().replace(",", ".");

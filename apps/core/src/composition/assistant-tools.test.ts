@@ -5,7 +5,7 @@ import { ok } from "@shared/functional";
 import type { CompanyId, UserId } from "@shared/identity";
 import type { AssistantConnectionId } from "@core/src/features/assistants/domain/assistant-connection";
 import type { AssistantAccess } from "@core/src/features/assistants/application/resolve-assistant-access";
-import { checkToolModules, createToolRegistry, maxToolOutputBytes } from "@core/src/features/assistants/presentation/tool-registry";
+import { annotationsOf, checkToolModules, createToolRegistry, maxToolOutputBytes } from "@core/src/features/assistants/presentation/tool-registry";
 import type { RegisteredTool, ToolModule } from "@core/src/features/assistants/presentation/tool-module";
 import { toolModules } from "@core/src/composition/assistant-tools";
 import { salesToolsInstructions } from "@core/src/features/assistants/presentation/tools/sales-texts";
@@ -286,5 +286,50 @@ describe("the server built by the registry", () => {
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result)).not.toContain("987654789");
     await close();
+  });
+});
+
+describe("the product write module", () => {
+  const readScopes = ["orders:read", "products:read", "product_photos:read"] as const;
+  const writeNames = ["crear_producto", "editar_producto", "editar_variante"];
+  const readNames = [
+    "buscar_pedidos", "ver_pedido", "pedidos_por_cobrar", "pedidos_por_despachar_hoy", "buscar_productos", "ver_producto", "ver_categorias",
+    "resumen_de_ventas", "lo_mas_vendido", "productos_sin_ventas",
+  ];
+
+  test("the write module passes the static validator", () => {
+    const write = toolModules.filter((module) => module.access === "write");
+    expect(write).toHaveLength(1);
+    expect(checkToolModules(toolModules)).toEqual([]);
+  });
+
+  test("a connection with the permission lists thirteen tools and the writes carry the write annotations", async () => {
+    const { client, close } = await connect(toolModules, { ...access, scopes: [...readScopes, "products:write"] });
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name)).toEqual([...readNames, ...writeNames]);
+    expect(tools).toHaveLength(13);
+    for (const tool of tools) expect(tool.annotations).toEqual(annotationsOf(writeNames.includes(tool.name) ? "write" : "read"));
+    expect(annotationsOf("write").readOnlyHint).toBe(false);
+    expect(client.getInstructions()).toContain("crear_producto");
+    expect(client.getInstructions()).not.toContain("no tiene permiso para cambiar productos");
+    await close();
+  });
+
+  test("a read-only connection lists the ten read tools", async () => {
+    const { client, close } = await connect(toolModules, { ...access, scopes: [...readScopes] });
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name)).toEqual(readNames);
+    expect(client.getInstructions()).not.toContain("crear_producto");
+    expect(client.getInstructions()).toContain("no tiene permiso para cambiar productos");
+    await close();
+  });
+
+  test("the registered write tools are exactly crear_producto, editar_producto and editar_variante and no input accepts a category to create or a delete flag", () => {
+    const write = toolModules.find((module) => module.access === "write")!;
+    expect(write.tools.map((tool) => tool.name)).toEqual(writeNames);
+    for (const tool of write.tools) {
+      const properties = Object.keys((z.toJSONSchema(tool.inputSchema) as { properties: Record<string, unknown> }).properties);
+      for (const name of properties) expect(name).not.toMatch(/borr|elimin|delete|quitar_|crear_categor|nueva_categor|categorias_nuevas/i);
+    }
   });
 });

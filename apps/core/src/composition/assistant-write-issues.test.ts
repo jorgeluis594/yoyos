@@ -36,6 +36,10 @@ describe("toWriteIssues", () => {
     expect(map({ reason: "TOO_MANY_VARIANTS", field: "variants", limit: 100 })).toEqual({ reason: "TOO_MANY_VARIANTS", count: 120, limit: 100 });
   });
 
+  test("names a field with the tool's own input name when the context overrides it", () => {
+    expect(map({ reason: "CATEGORY_LIMIT_REACHED", field: "sku" }, { fieldNames: { sku: "nuevo_sku" } })).toEqual({ reason: "OTHER", field: "nuevo_sku", variant: null });
+  });
+
   test("answers a rule without a line of its own naming the field in Spanish", () => {
     expect(map({ reason: "CATEGORY_LIMIT_REACHED", field: "categories", limit: 100 })).toEqual({ reason: "OTHER", field: "categorias", variant: null });
     expect(map({ reason: "DUPLICATE_SKU", field: "sku" }, { skuOf: undefined })).toEqual({ reason: "OTHER", field: "sku", variant: null });

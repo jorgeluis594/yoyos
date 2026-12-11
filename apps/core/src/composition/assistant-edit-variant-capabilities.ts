@@ -20,6 +20,7 @@ import { writeIssueLines } from "@core/src/features/assistants/presentation/tool
 import { assistantWriteTransaction, recordWrite } from "@core/src/composition/assistant-write-transaction";
 import { productAssistantVariant } from "@core/src/features/products/product-assistant-variant";
 import type { AssistantVariantEdit, AssistantVariantEdited, EditVariantForAssistantError } from "@core/src/features/products/application/edit-variant-for-assistant";
+import { toWriteIssues } from "@core/src/composition/assistant-write-issues";
 import type { AssistantWriteIssue } from "@core/src/features/products/application/assistant-write-issues";
 import { parsePriceAmount } from "@core/src/features/products/domain/price-amount";
 import type { Product, ProductId, ProductVariant } from "@core/src/features/products/domain/product";
@@ -107,10 +108,7 @@ function logWritten(access: AssistantAccess, edited: Readonly<{ product: Readonl
   }, "assistant_product_written");
 }
 
-const maxAmountCents = 99_999_999_999;
-
 export function createEditVariantToolDependencies(ports: EditVariantCapabilityPorts): EditVariantToolDependencies {
-  const money = (cents: number, currency: string) => ports.display.money({ amount: cents / 100, currency });
 
   async function storeCurrency(access: AssistantAccess): Promise<string | null> {
     try {
@@ -129,24 +127,16 @@ export function createEditVariantToolDependencies(ports: EditVariantCapabilityPo
 
   /** The products feature's issues, or the unparsed prices, as the plain issues the texts word; `null` when the store currency cannot be read. */
   async function issuesOf(
-    found: readonly (AssistantWriteIssue | Readonly<{ reason: "INVALID_PRICE" | "INVALID_PRECISION"; field: string }>)[], request: EditVariantRequest, sent: Sent, access: AssistantAccess,
+    found: readonly AssistantWriteIssue[], request: EditVariantRequest, access: AssistantAccess,
   ): Promise<readonly WriteIssue[] | null> {
     const currency = await storeCurrency(access);
     if (currency === null) return null;
     const variant = variantName(request);
-    const amountOf = (field: string) => sentText(request, field);
-    return found.map((issue): WriteIssue => {
-      const detail = issue as AssistantWriteIssue;
-      switch (issue.reason) {
-        case "INVALID_PRICE":
-          return { reason: "INVALID_PRICE", variant, amount: amountOf(issue.field), minimum: money(detail.amountCents ?? 1, currency), maximum: money(Math.min(toCents(detail.limit ?? 999_999_999.99), maxAmountCents), currency) };
-        case "INVALID_PRECISION": return { reason: "INVALID_PRECISION", variant, amount: amountOf(issue.field), maxDecimals: detail.limit ?? 2 };
-        case "INVALID_STOCK": return { reason: "INVALID_STOCK", variant };
-        case "DUPLICATE_SKU": return { reason: "DUPLICATE_SKU", sku: typeof request.changes.newSku === "string" ? request.changes.newSku.trim() : "" };
-        case "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE":
-          return { reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", variant, salePrice: money(sent.price ?? 0, currency), volumePrice: money(detail.amountCents ?? 0, currency) };
-        default: return { reason: "OTHER", field: fieldNames[issue.field] ?? issue.field, variant };
-      }
+    return toWriteIssues(found, {
+      currency, display: ports.display, fieldNames,
+      variantLabelOf: () => variant,
+      rawAmountOf: (issue) => (issue.field === "salePrice" || issue.field === "purchasePrice" ? sentText(request, issue.field) : undefined),
+      skuOf: () => (typeof request.changes.newSku === "string" ? request.changes.newSku.trim() : ""),
     });
   }
 
@@ -199,7 +189,7 @@ export function createEditVariantToolDependencies(ports: EditVariantCapabilityPo
       const prices = parsePrices(request);
       if (prices.issues.length > 0) {
         rejected("INVALID_INPUT", prices.issues.map((issue) => issue.reason));
-        const issues = await issuesOf(prices.issues, request, {}, access);
+        const issues = await issuesOf(prices.issues, request, access);
         return err(issues === null ? { code: "FAILURE", message: writeFailureMessage } : toolError({ code: "INVALID_INPUT", message: "Invalid price", issues }));
       }
       const sent = prices.sent;
@@ -226,7 +216,7 @@ export function createEditVariantToolDependencies(ports: EditVariantCapabilityPo
       });
       if (!result.success && result.error.code === "INVALID_INPUT" && refusal.issues !== null) {
         rejected("INVALID_INPUT", [...new Set(refusal.issues.map((issue) => issue.reason))]);
-        const issues = await issuesOf(refusal.issues, request, sent, access);
+        const issues = await issuesOf(refusal.issues, request, access);
         return err(issues === null || issues.length === 0 ? { code: "FAILURE", message: writeFailureMessage } : toolError({ code: "INVALID_INPUT", message: result.error.message, issues }));
       }
       if (!result.success) {
