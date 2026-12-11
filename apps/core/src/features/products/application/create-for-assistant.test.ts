@@ -54,6 +54,12 @@ describe("create for assistants", () => {
     expect(result).toMatchObject({ success: false, error: { issues: [{ reason: "INVALID_PRECISION", field: "salePrice", variantIndex: 0 }] } });
     expect(created).toHaveLength(0);
   });
+  test("refuses a price written with thousands separators instead of saving it 1000 times smaller", async () => {
+    const { deps, created } = setup();
+    const result = await createForAssistant({ ...request({ variants: [{ values: ["S"], price: "1,500", stock: 0 }, { values: ["M"], price: 10, stock: 0 }] }), photoIds: [] }, deps);
+    expect(result).toMatchObject({ success: false, error: { issues: [{ reason: "INVALID_PRECISION", field: "salePrice", variantIndex: 0 }] } });
+    expect(created).toHaveLength(0);
+  });
   test("reports a repeated combination and a used SKU together", async () => {
     const { deps } = setup({ owners: new Map([["a-1", "v1" as VariantId]]) });
     const issues = await precheckCreateForAssistant(request({ variants: [{ values: ["S"], price: 10, stock: 0, sku: "A-1" }, { values: ["S"], price: 10, stock: 0 }] }), deps);

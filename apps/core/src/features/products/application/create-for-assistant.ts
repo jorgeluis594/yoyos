@@ -3,7 +3,7 @@ import type { Currency } from "@shared/money";
 import type { Result } from "@shared/result";
 import { cleanCategoryName, normalizeCategoryName, categoryLimits } from "@core/src/features/products/domain/category";
 import { productNameKey } from "@core/src/features/products/domain/product-name-key";
-import { parsePriceCents } from "@core/src/features/products/domain/price-cents";
+import { parsePriceAmount } from "@core/src/features/products/domain/price-amount";
 import { validateCreate, type RawVariant } from "@core/src/features/products/domain/rules";
 import type { RawOption } from "@core/src/features/products/domain/product-structure";
 import type { ValidationIssue } from "@core/src/features/products/domain/errors";
@@ -52,9 +52,9 @@ export function planAssistantCreate(request: AssistantCreateRequest, newId: () =
   const used = options.map(() => new Set<string>());
   const variants = request.variants.map((variant, index): RawVariant => {
     const at = { variantIndex: index, variantValues: variant.values };
-    const sale = parsePriceCents(variant.price);
+    const sale = parsePriceAmount(variant.price);
     if (!sale.success) { issues.push({ reason: sale.error.reason, field: "salePrice", ...at }); skipped.add(index); }
-    const purchase = variant.purchasePrice === undefined || variant.purchasePrice === null ? null : parsePriceCents(variant.purchasePrice);
+    const purchase = variant.purchasePrice === undefined || variant.purchasePrice === null ? null : parsePriceAmount(variant.purchasePrice);
     if (purchase && !purchase.success) { issues.push({ reason: purchase.error.reason, field: "purchasePrice", ...at }); skipped.add(index); }
     const ids: string[] = [];
     if (variant.values.length !== options.length) { issues.push({ reason: "INVALID_COMBINATION", field: "values", ...at }); skipped.add(index); }

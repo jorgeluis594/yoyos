@@ -44,7 +44,7 @@ function limitOf(issue: ValidationIssue): number | undefined {
 
 function amountOf(issue: ValidationIssue): number | undefined {
   if (issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE") return issue.minimum;
-  if (issue.reason === "INVALID_PRICE") return issue.minimum;
+  if (issue.reason === "INVALID_PRICE") return Math.round(issue.minimum * 100);
   return undefined;
 }
 
