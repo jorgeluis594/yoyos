@@ -26,6 +26,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetTrigger } from "@core/app/components/ui/sheet";
 import { Checkbox } from "@core/app/components/ui/checkbox";
 import { titleCase } from "@core/app/components/zone-entries";
+import { courierUploadFiles } from "@core/src/features/courier-upload-files/composition";
+import { CourierUploadButton } from "@core/src/features/courier-upload-files/presentation/courier-upload-button";
 import { DispatchLabelPrintDialog } from "@core/src/features/dispatch-labels/presentation/dispatch-label-print-dialog";
 import { OrderStatusText } from "@core/src/features/orders/presentation/order-status-labels";
 import { OrderLabelSelectionBar } from "@core/src/features/orders/presentation/order-label-selection-bar";
@@ -65,12 +67,13 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
     itemCount: result.data.items[index].items.reduce((sum, product) => sum + product.quantity, 0),
     ...toOrderListDispatchFields(result.data.items[index]),
   }));
-  return orderListLoaderSchema.parse({ list: { ...list, items }, filters: parsed.data, base: companyPath(new URL(request.url).pathname, company.country, "/orders") });
+  return orderListLoaderSchema.parse({ list: { ...list, items }, filters: parsed.data, base: companyPath(new URL(request.url).pathname, company.country, "/orders"),
+    courierUploadFormats: courierUploadFiles.formats(company.country) });
 }
 
 export default function OrderList() {
   const { t, i18n } = useTranslation();
-  const { list, filters, base } = useLoaderData<typeof loader>();
+  const { list, filters, base, courierUploadFormats } = useLoaderData<typeof loader>();
   const { search } = useLocation();
   type Sale = (typeof list.items)[number];
   const labels = useOrderLabelSelection(selectionScope(base, filters));
@@ -114,7 +117,7 @@ export default function OrderList() {
     ...(filters.search ? { search: filters.search } : {}), view, page: String(page),
   })}`;
   const filtered = filters.customer !== "all" || !!filters.search || !!filters.createdFrom || !!filters.createdBefore || (filters.view ?? "all") !== "all";
-  return <section className={summary.total > 0 ? "pb-20" : undefined}>
+  return <section>
     <PageHeader>
       <PageHeader.Heading>
         <PageHeader.Title>{t("orders.title")}<PageHeader.Count>{list.total}</PageHeader.Count></PageHeader.Title>
@@ -140,7 +143,8 @@ export default function OrderList() {
         {list.page * list.pageSize < list.total && <PaginationItem><PaginationNext asChild><Link to={listUrl(list.page + 1)}>{t("orders.next")}</Link></PaginationNext></PaginationItem>}
       </PaginationContent>
     </Pagination>
-    {summary.total > 0 && <OrderLabelSelectionBar summary={summary} onClear={labels.clear} onPrint={() => { setPrintIds(summary.printableIds); setPrintOpen(true); }} />}
+    {summary.total > 0 && <OrderLabelSelectionBar summary={summary} onClear={labels.clear} onPrint={() => { setPrintIds(summary.printableIds); setPrintOpen(true); }}
+      extraAction={courierUploadFormats.length > 0 ? <CourierUploadButton orderIds={summary.ids} formats={courierUploadFormats} /> : undefined} />}
     <DispatchLabelPrintDialog open={printOpen} onOpenChange={setPrintOpen} orderIds={printIds} />
   </section>;
 }

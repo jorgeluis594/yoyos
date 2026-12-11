@@ -50,6 +50,8 @@ export type SelectionSummary = Readonly<{
   skipped: Readonly<Record<SkipReason, number>>;
   skippedTotal: number;
   printableIds: readonly string[];
+  /** Every selected id in selection order, including orders skipped for labels; the export takes them all. */
+  ids: readonly string[];
   overLimit: boolean;
 }>;
 
@@ -61,7 +63,7 @@ export function summarizeSelection(selection: OrderLabelSelection): SelectionSum
     const reason = skipReason(order);
     if (reason) skipped[reason] += 1; else printableIds.push(order.id);
   }
-  return { total: orders.length, skipped, skippedTotal: orders.length - printableIds.length, printableIds, overLimit: orders.length > dispatchLabelMaxOrders };
+  return { total: orders.length, skipped, skippedTotal: orders.length - printableIds.length, printableIds, ids: orders.map((order) => order.id), overLimit: orders.length > dispatchLabelMaxOrders };
 }
 
 type ListFilters = Readonly<{ customer: string; search?: string | undefined; view?: string | undefined; createdFrom?: string | undefined; createdBefore?: string | undefined }>;
