@@ -32,18 +32,20 @@ export type VariantModalProps = Readonly<{
   /** The form has edits that are not saved: **Eliminar variante** is not offered. */
   pendingEdits: boolean;
   onAnswered: (answered: Product) => void;
-  onDeleted: () => void;
   onReload: () => void;
   onClose: () => void;
 }>;
+
+/** One modal at a time: the page reads the same fetcher to learn that a variant was deleted, because the reload that follows removes the modal. */
+export const variantFetcherKey = "variant-modal";
 
 const money = (amount: number | null | undefined) => amount === null || amount === undefined ? "" : amount.toFixed(2);
 const sameTiers = (a: readonly EditorTier[], b: readonly EditorTier[]) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The saved variant of a product form, edited without leaving it. It saves at once, only what differs from what Yoyos last answered. */
-export function VariantModal({ product, row, action, pendingEdits, onAnswered, onDeleted, onReload, onClose }: VariantModalProps) {
+export function VariantModal({ product, row, action, pendingEdits, onAnswered, onReload, onClose }: VariantModalProps) {
   const { t, i18n } = useTranslation();
-  const fetcher = useFetcher<VariantOutcome>({ key: `variant-modal-${row.id}` });
+  const fetcher = useFetcher<VariantOutcome>({ key: variantFetcherKey });
   const variant = product.variants.find((candidate) => candidate.id === row.id);
   const original = row.original ?? { sku: row.sku, salePrice: row.salePrice, purchasePrice: row.purchasePrice, stock: row.stock, volumePrices: row.volumePrices };
   const current = { salePrice: money(row.salePrice), purchasePrice: money(row.purchasePrice), sku: row.sku ?? "" };
@@ -69,11 +71,11 @@ export function VariantModal({ product, row, action, pendingEdits, onAnswered, o
   const errors: VariantErrors = shown && "failed" in shown ? shown.errors : {};
   const saved = shown && "saved" in shown ? shown.saved : undefined;
 
-  // An answer is adopted by the form once: the row then shows what Yoyos answered and becomes the baseline of this modal.
+  // An answer is adopted by the form once (a delete reloads the product, which remounts the form: the page itself reports it, see `variantFetcherKey`): the row then shows what Yoyos answered and becomes the baseline of this modal.
   useEffect(() => {
     if (!outcome || handled.current === outcome) return;
     handled.current = outcome;
-    if ("deleted" in outcome) { onDeleted(); onClose(); } else if ("saved" in outcome && outcome.product) onAnswered(outcome.product);
+    if ("saved" in outcome && outcome.product) onAnswered(outcome.product);
   }, [outcome]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Back from the volume prices view the focus returns to its link.

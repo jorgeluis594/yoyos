@@ -9,7 +9,9 @@ import { Checkbox } from "@core/app/components/ui/checkbox";
 import { FieldError } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@core/app/components/ui/table";
-import { productOptionLimits } from "@shared/contracts/products";
+import { productOptionLimits, type ProductDetailResponse } from "@shared/contracts/products";
+
+type Product = ProductDetailResponse["product"];
 import {
   addCombination, applyBulk, copiedStockNotice, hiddenSelectedCount, inactiveSourceCount, isChipActive, moveOption, removeOption, removeRow, removeValue,
   setRow, toggleAll, toggleChip, uncreatedCombinations, uncreatedCount, undoRemoveOption, undoRemoveRow, undoRemoveValue,
@@ -26,7 +28,6 @@ import { RowDialog } from "@core/src/features/products/presentation/row-dialog";
 import type { ValuePhotos } from "@core/src/features/products/presentation/use-value-photos";
 import type { PhotoUploads } from "@core/src/features/products/presentation/use-photo-uploads";
 import { VariantModal, type VariantModalProps } from "@core/src/features/products/presentation/variant-modal";
-import { adoptVariantKeepingStock } from "@core/src/features/products/presentation/variant-modal-model";
 import { ValuePhotosDialog } from "@core/src/features/products/presentation/value-photos-dialog";
 
 type Props = Readonly<{
@@ -57,7 +58,7 @@ type Props = Readonly<{
 }>;
 
 /** What the form gives the card to open a saved variant: the modal's product, its action address and what happens after an answer. */
-export type VariantModalConfig = Readonly<Pick<VariantModalProps, "product" | "pendingEdits" | "onDeleted" | "onReload"> & { action: (variantId: string) => string }>;
+export type VariantModalConfig = Readonly<Pick<VariantModalProps, "product" | "pendingEdits" | "onReload"> & { onAnswered: (answered: Product, variantId: string) => void; action: (variantId: string) => string }>;
 
 const { options: maxOptions, variants: maxVariants } = productOptionLimits;
 const noMarks: Readonly<Record<string, TierConflict>> = {};
@@ -374,7 +375,7 @@ export function VariantsCard({ draft, setDraft, variantModal, currency, original
     {variantId && variantModal && (() => {
       const row = draft.rows.find((candidate) => candidate.id === variantId);
       return row ? <VariantModal product={variantModal.product} row={row} action={variantModal.action(variantId)} pendingEdits={variantModal.pendingEdits}
-        onAnswered={(answered) => setDraft((current) => adoptVariantKeepingStock(current, answered, variantId))} onDeleted={variantModal.onDeleted} onReload={variantModal.onReload} onClose={() => setVariantId(null)} /> : null;
+        onAnswered={(answered) => { variantModal.onAnswered(answered, variantId); setVersion((current) => current + 1); }} onReload={variantModal.onReload} onClose={() => setVariantId(null)} /> : null;
     })()}
     {photosFor && editing && <ValuePhotosDialog valueId={photosFor} name={editing.values.find((value) => value.id === photosFor)?.text ?? ""} store={valuePhotos.storeOf(photosFor)} uploads={uploads} onClose={() => setPhotosFor(null)} />}
     {discarding && <ConfirmDialog title={t("productEditor.discardTitle")} description={t("productEditor.discardDescription")} confirm={t("productEditor.discard")} cancel={t("productEditor.keepEditing")}
