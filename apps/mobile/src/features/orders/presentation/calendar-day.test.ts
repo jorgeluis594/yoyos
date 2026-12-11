@@ -1,7 +1,5 @@
 // The Android picker (Compose DatePicker) delivers the chosen day as midnight UTC; the dispatch day is a Peru calendar day.
-process.env.TZ = "America/Lima";
-
-import { calendarDay, pickerDate } from "@mobile/features/orders/presentation/calendar-day";
+import { calendarDay, initialPickerDate, pickerDate } from "@mobile/features/orders/presentation/calendar-day";
 
 describe("calendarDay under America/Lima", () => {
   it("runs the suite in Lima time", () => {
@@ -39,5 +37,16 @@ describe("pickerDate under America/Lima", () => {
     for (const day of ["2026-10-12", "2026-10-31", "2026-12-31", "2027-01-01", "2028-02-29"]) {
       expect(calendarDay(pickerDate(day))).toBe(day);
     }
+  });
+});
+
+describe("initialPickerDate under America/Lima", () => {
+  it("opens on the stored day when there is one", () => {
+    expect(initialPickerDate("2026-10-12", new Date("2026-12-12T01:00:00.000Z")).toISOString().slice(0, 10)).toBe("2026-10-12");
+  });
+
+  it("opens on today in Lima after 19:00, when it is already tomorrow in UTC", () => {
+    const eveningInLima = new Date("2026-12-12T01:00:00.000Z");
+    expect(initialPickerDate("", eveningInLima).toISOString().slice(0, 10)).toBe("2026-12-11");
   });
 });
