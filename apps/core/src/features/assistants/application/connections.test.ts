@@ -17,7 +17,7 @@ describe("listAssistantConnections", () => {
     const result = await listAssistantConnections({}, ownerAccess, {
       findConnections: vi.fn(() => resolved([older, idle, newer, afterReset])), clock: () => now, inactivityDays: 90,
     });
-    expect(result).toEqual(ok([newer, older]));
+    expect(result).toEqual(ok([{ ...newer, permission: "read" }, { ...older, permission: "read" }]));
   });
 
   test("passes the company of the access to the read", async () => {

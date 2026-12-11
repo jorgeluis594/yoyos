@@ -6,7 +6,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import {
-  isConnectionActive,
+  isConnectionActive, permissionOf,
   type AssistantConnectionId, type ConnectionWithPasswordChange, type NewAssistantConnection,
 } from "@core/src/features/assistants/domain/assistant-connection";
 import type { AuthorizeAssistantError, SaveConnectionOutcome } from "@core/src/features/assistants/application/authorize-assistant";
@@ -27,6 +27,8 @@ function persistenceFailure(event: string, cause: unknown): typeof unavailable {
 type ReturnColumns = Readonly<{ returnKind: "web" | "this_device"; returnDomain: string | null }>;
 const returnColumns = (connection: NewAssistantConnection): ReturnColumns =>
   connection.returnTarget.kind === "web" ? { returnKind: "web", returnDomain: connection.returnTarget.domain } : { returnKind: "this_device", returnDomain: null };
+
+const sameScopes = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((scope) => b.includes(scope));
 
 /** The credential account's last change per account: a connection authorized before it is ended. */
 async function passwordChanges(userIds: readonly string[]): Promise<ReadonlyMap<string, Date>> {
@@ -49,7 +51,7 @@ async function saveConnection(connection: NewAssistantConnection): Promise<Resul
           ${returnKind}, ${returnDomain}, ${[...connection.scopes]}::text[], ${connection.authorizedAt})
         ON CONFLICT ("companyId", "oauthClientId", "authorizedByUserId") DO NOTHING
         RETURNING "id"`;
-      if (inserted.length > 0) return ok({ outcome: "inserted" as const, id: connection.id });
+      if (inserted.length > 0) return ok({ outcome: "inserted" as const, id: connection.id, permissionChanged: false });
       const [existing] = await prisma.$queryRaw<unknown[]>`
         SELECT * FROM "AssistantConnection"
         WHERE "companyId" = ${connection.companyId}::uuid AND "oauthClientId" = ${connection.oauthClientId} AND "authorizedByUserId" = ${connection.authorizedByUserId}
@@ -57,17 +59,25 @@ async function saveConnection(connection: NewAssistantConnection): Promise<Resul
       const parsed = parseAssistantConnectionRow(existing);
       if (!parsed.success) return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: parsed.error.message });
       const passwordChangedAt = (await passwordChanges([connection.authorizedByUserId])).get(connection.authorizedByUserId) ?? null;
-      if (isConnectionActive({ ...parsed.data, passwordChangedAt }, connection.authorizedAt, assistantConfig.connectionInactivityDays, assistantScopes)) return ok({ outcome: "unchanged" as const, id: parsed.data.id });
+      if (isConnectionActive({ ...parsed.data, passwordChangedAt }, connection.authorizedAt, assistantConfig.connectionInactivityDays, assistantScopes)) {
+        // A client that forced the screen while connected: the owner's new choice replaces the permission, nothing else changes.
+        const permissionChanged = !sameScopes(parsed.data.scopes, connection.scopes);
+        if (permissionChanged) await prisma.$executeRaw`UPDATE "AssistantConnection" SET "scopes" = ${[...connection.scopes]}::text[] WHERE "id" = ${parsed.data.id}::uuid`;
+        return ok({ outcome: "unchanged" as const, id: parsed.data.id, permissionChanged });
+      }
       await prisma.$executeRaw`
         UPDATE "AssistantConnection"
         SET "agentName" = ${connection.agentName}, "returnKind" = ${returnKind}, "returnDomain" = ${returnDomain},
           "scopes" = ${[...connection.scopes]}::text[], "authorizedAt" = ${connection.authorizedAt}, "lastUsedAt" = NULL
         WHERE "id" = ${parsed.data.id}::uuid`;
-      return ok({ outcome: "reactivated" as const, id: parsed.data.id });
+      return ok({ outcome: "reactivated" as const, id: parsed.data.id, permissionChanged: false });
     }));
     if (!outcome.success) return outcome;
     if (outcome.data.outcome !== "unchanged") {
       log.info({ event: "assistant_connection_created", companyId: connection.companyId, connectionId: outcome.data.id, userId: connection.authorizedByUserId, oauthClientId: connection.oauthClientId, returnKind, outcome: outcome.data.outcome }, "assistant_connection_created");
+    }
+    if (outcome.data.permissionChanged) {
+      log.info({ event: "assistant_connection_permission_changed", companyId: connection.companyId, connectionId: outcome.data.id, oauthClientId: connection.oauthClientId, permission: permissionOf(connection) }, "assistant_connection_permission_changed");
     }
     return ok(outcome.data.outcome);
   } catch (cause) {

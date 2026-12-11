@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import { ok } from "@shared/functional";
 import type { CompanyId, UserId } from "@shared/identity";
 import type { UserAccess } from "@core/src/features/users";
-import type { AssistantConnectionId, ConnectionWithPasswordChange, OAuthClientId } from "@core/src/features/assistants/domain/assistant-connection";
+import type { AgentName, AssistantConnectionId, ConnectionWithPasswordChange, OAuthClientId } from "@core/src/features/assistants/domain/assistant-connection";
 import {
   resolveAssistantAccess, type ResolveAssistantAccessDependencies, type VerifiedAssistantToken,
 } from "@core/src/features/assistants/application/resolve-assistant-access";
@@ -37,7 +37,17 @@ function dependencies(overrides: Partial<ResolveAssistantAccessDependencies> = {
 describe("resolveAssistantAccess", () => {
   test("resolves the store, connection and scopes of an active connection", async () => {
     const result = await resolveAssistantAccess(token, dependencies());
-    expect(result).toEqual({ success: true, data: { companyId, userId: "user-1", connectionId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0001", scopes: ["orders:read", "products:read", "product_photos:read"], lastUsedAt: daysAgo(1) } });
+    expect(result).toEqual({ success: true, data: { companyId, userId: "user-1", connectionId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0001", scopes: ["orders:read", "products:read", "product_photos:read"], lastUsedAt: daysAgo(1),
+      oauthClientId: "client-1", agentName: null, returnTarget: { kind: "this_device" }, authorizedByUserId: "user-1" } });
+  });
+
+  test("carries the audit data of a connection holding the write scope", async () => {
+    const writer = connection({ agentName: "Claude" as AgentName, returnTarget: { kind: "web", domain: "claude.ai" }, scopes: ["orders:read", "products:read", "product_photos:read", "products:write"] });
+    const writerToken = { ...token, scopes: [...token.scopes, "products:write" as const] };
+    const result = await resolveAssistantAccess(writerToken, dependencies({ findConnection: async () => ok(writer) }));
+    expect(result).toMatchObject({ success: true, data: {
+      scopes: expect.arrayContaining(["products:write"]), oauthClientId: "client-1", agentName: "Claude", returnTarget: { kind: "web", domain: "claude.ai" }, authorizedByUserId: "user-1",
+    } });
   });
 
   test("refuses access when the account is not ready, has no connection or the connection is inactive", async () => {
