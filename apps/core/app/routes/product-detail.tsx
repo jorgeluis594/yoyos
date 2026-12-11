@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { companyPath, languageForLocale, localizedPath } from "@core/app/locale";
 import resources from "@core/app/locales";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { data, isRouteErrorResponse, Link, PrefetchPageLinks, useActionData, useFetcher, useLoaderData, useLocation, useNavigation, useRevalidator, useSubmit, redirect, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { data, isRouteErrorResponse, Link, PrefetchPageLinks, UNSAFE_FrameworkContext, useActionData, useFetcher, useLoaderData, useLocation, useNavigation, useRevalidator, useSubmit, redirect, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/error-state";
@@ -143,11 +143,13 @@ export default function ProductDetail() {
     setReloads((current) => current + 1);
   }
 
+  // Only the framework router can prefetch routes; component tests render the page under a plain data router.
+  const framework = useContext(UNSAFE_FrameworkContext);
   const firstVariant = product.options.length > 0 ? product.variants[0] : undefined;
 
   return <PageContainer>
     {/* The modal's actions live in the variant route; its module is loaded now so they still run, and report a lost connection, when the seller is offline. */}
-    {firstVariant && <PrefetchPageLinks page={`${catalog}/${product.id}/variants/${firstVariant.id}`} />}
+    {framework && firstVariant && <PrefetchPageLinks page={`${catalog}/${product.id}/variants/${firstVariant.id}`} />}
     <PageHeader>
       <PageHeader.Heading>
         <PageHeader.Title>{product.name}</PageHeader.Title>
