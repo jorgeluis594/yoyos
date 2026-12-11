@@ -42,6 +42,8 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
+    await prisma.productPhoto.deleteMany();
+    await prisma.image.deleteMany();
     await prisma.company.deleteMany({ where: { id } });
   });
   (pg.Client.prototype as unknown as { query: unknown }).query = originalQuery;
