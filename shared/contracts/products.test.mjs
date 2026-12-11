@@ -12,7 +12,7 @@ const detail = () => ({
   product: {
     id: id(1), name: "Polo", description: null, hidden: false, photos: [], currency: "PEN", qrCode: id(2), createdAt: "2026-10-26T10:00:00.000Z", updatedAt: "2026-10-26T10:00:00.000Z",
     structureVersion: 1, categories: [],
-    options: [{ id: id(10), name: "Talla", values: [{ id: id(11), name: "S" }, { id: id(12), name: "M" }] }],
+    options: [{ id: id(10), name: "Talla", values: [{ id: id(11), name: "S", photos: [] }, { id: id(12), name: "M", photos: [] }] }],
     variants: [
       { id: id(20), combination: [{ optionId: id(10), valueId: id(11) }], sku: null, salePrice: money, purchasePrice: null, volumePrices: [], qrCode: id(21), status: "active", stock: 3, hasOrders: false },
       { id: id(22), combination: [{ optionId: id(10), valueId: id(12) }], sku: "P-M", salePrice: money, purchasePrice: money, volumePrices: [], qrCode: id(23), status: "inactive", stock: 0, hasOrders: true },
@@ -233,4 +233,38 @@ test("a category name is counted in code points: 40 emojis parse and 41 or an em
   assert.equal(productDetailResponseSchema.safeParse(withName("🔥".repeat(41))).success, false);
   assert.equal(productCategoryListResponseSchema.safeParse({ categories: [{ id: id(60), name: "🔥".repeat(41) }] }).success, false);
   assert.equal(productDetailResponseSchema.safeParse(withName("")).success, false);
+});
+
+test("accepts a value without photoIds in a save request", () => {
+  const option = (values) => ({ id: id(10), name: "Talla", values });
+  const save = (values) => ({ structureVersion: 2, name: "Polo", description: null, options: [option(values)], variants: [], newVariants: [], deletedVariantIds: [] });
+  assert.equal(saveProductRequestSchema.parse(save([{ id: id(11), name: "S" }])).options[0].values[0].photoIds, undefined);
+  assert.deepEqual(saveProductRequestSchema.parse(save([{ id: id(11), name: "S", photoIds: [id(30)] }])).options[0].values[0].photoIds, [id(30)]);
+  assert.deepEqual(saveProductRequestSchema.parse(save([{ id: id(11), name: "S", photoIds: [] }])).options[0].values[0].photoIds, []);
+  assert.equal(saveProductRequestSchema.safeParse(save([{ id: id(11), name: "S", photoIds: ["x"] }])).success, false);
+  assert.equal(saveProductRequestSchema.safeParse(save([{ id: id(11), name: "S", photos: [] }])).success, false);
+});
+
+test("a value in a create request takes photoIds and a detail value requires photos", () => {
+  const create = { id: id(1), name: "Polo", description: null, photoIds: [], hidden: false, currency: "PEN",
+    options: [{ id: id(10), name: "Talla", values: [{ id: id(11), name: "S", photoIds: [id(30)] }] }], variants: [{ values: [id(11)], sku: null, salePrice: 10, purchasePrice: null, initialStock: 0 }] };
+  assert.ok(createProductRequestSchema.safeParse(create).success);
+  const body = detail();
+  delete body.product.options[0].values[0].photos;
+  assert.equal(productDetailResponseSchema.safeParse(body).success, false);
+});
+
+test("rejects a detail that repeats an image across the general and a value list", () => {
+  const photo = (n) => ({ id: id(n), url: `https://img.test/${n}.jpg` });
+  const body = detail();
+  body.product.photos = [photo(30)];
+  body.product.options[0].values[0].photos = [photo(31), photo(32)];
+  assert.ok(productDetailResponseSchema.safeParse(body).success);
+  body.product.options[0].values[1].photos = [photo(32)];
+  assert.equal(productDetailResponseSchema.safeParse(body).success, false);
+  body.product.options[0].values[1].photos = [photo(30)];
+  assert.equal(productDetailResponseSchema.safeParse(body).success, false);
+  body.product.options[0].values[1].photos = [];
+  body.product.options[0].values[0].photos = Array.from({ length: productPhotoLimits.maxPhotos + 1 }, (_, index) => photo(40 + index));
+  assert.equal(productDetailResponseSchema.safeParse(body).success, false);
 });

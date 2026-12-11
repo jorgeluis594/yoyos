@@ -236,3 +236,83 @@ test("the catalog product page data lists every photo in saved order", async () 
     expect(found.success && found.data?.photoUrls).toEqual([b, c, a].map(urlOf));
   });
 });
+
+// Photos per option value
+
+const colorOptions = (rojoPhotos?: readonly string[], azulPhotos?: readonly string[]) => {
+  const ids = { option: randomUUID(), rojo: randomUUID(), azul: randomUUID() };
+  const value = (id: string, name: string, photoIds?: readonly string[]) => ({ id, name, ...photoIds === undefined ? {} : { photoIds } });
+  return { ids, options: [{ id: ids.option, name: "Color", values: [value(ids.rojo, "Rojo", rojoPhotos), value(ids.azul, "Azul", azulPhotos)] }],
+    variants: [{ values: [ids.rojo], sku: null, salePrice: 25, purchasePrice: null, initialStock: 0 }, { values: [ids.azul], sku: null, salePrice: 25, purchasePrice: null, initialStock: 0 }] };
+};
+const valuePhotos = (read: Detail, name: string) => read.product.options[0].values.find((value) => value.name === name)!.photos.map((photo) => photo.id);
+/** The editor's options exactly as loaded, with `photoIds` on the values named in `lists`. */
+const loadedOptions = (read: Detail, lists: Readonly<Record<string, readonly string[]>> = {}) => read.product.options.map((option) => ({
+  id: option.id, name: option.name, values: option.values.map((value) => ({ id: value.id, name: value.name, ...lists[value.name] ? { photoIds: lists[value.name] } : {} })) }));
+
+test("create takes value photos and PUT answers them in the detail without raising structureVersion", async () => {
+  const { cookie, companyId } = await seller();
+  const [a, b, c] = await images(companyId, 3);
+  const { options, variants } = colorOptions([a, b]);
+  const body = createBody([], { options, variants });
+  expect((await call("/api/products", cookie, body)).status).toBe(201);
+  const created = await detail(cookie, body.id);
+  expect(created.product.options[0].values.map((value) => value.photos)).toEqual([[a, b].map((id) => ({ id, url: urlOf(id) })), []]);
+  const updated = await put(cookie, body.id, formOf(created, { options: loadedOptions(created, { Rojo: [b, a], Azul: [c] }) }));
+  expect(updated.status).toBe(200);
+  const read = productDetailResponseSchema.parse(await updated.json());
+  expect(valuePhotos(read, "Rojo")).toEqual([b, a]);
+  expect(valuePhotos(read, "Azul")).toEqual([c]);
+  expect(read.product.structureVersion).toBe(created.product.structureVersion);
+  expect(read.product.updatedAt >= created.product.updatedAt).toBe(true);
+  // A second save that omits the lists leaves them.
+  const again = await put(cookie, body.id, formOf(read, { name: "Polo 2", options: loadedOptions(read) }));
+  expect(again.status).toBe(200);
+  const kept = await detail(cookie, body.id);
+  expect(valuePhotos(kept, "Rojo")).toEqual([b, a]);
+  expect(valuePhotos(kept, "Azul")).toEqual([c]);
+});
+
+test("PUT rejects 9 photos on a value with a value-scoped TOO_MANY_PHOTOS issue", async () => {
+  const { cookie, companyId } = await seller();
+  const nine = await images(companyId, 9);
+  const { ids, options, variants } = colorOptions();
+  const body = createBody([], { options, variants });
+  expect((await call("/api/products", cookie, body)).status).toBe(201);
+  const read = await detail(cookie, body.id);
+  const response = await put(cookie, body.id, formOf(read, { options: loadedOptions(read, { Rojo: nine }) }));
+  expect(response.status).toBe(422);
+  expect(productApiErrorSchema.parse(await response.json()).issues).toEqual([expect.objectContaining({ scope: "value", field: "photoIds", reason: "TOO_MANY_PHOTOS", maximum: 8, valueId: ids.rojo, optionIndex: 0, valueIndex: 0 })]);
+});
+
+test("POST rejects the same image in the general list and a value, and a photo of another company on a value", async () => {
+  const mine = await seller();
+  const theirs = await seller();
+  const [own, extra] = await images(mine.companyId, 2);
+  const [foreign] = await images(theirs.companyId, 1);
+  const repeated = colorOptions([own]);
+  const duplicate = await call("/api/products", mine.cookie, createBody([own], { options: repeated.options, variants: repeated.variants }));
+  expect(duplicate.status).toBe(422);
+  expect(productApiErrorSchema.parse(await duplicate.json()).issues).toEqual([expect.objectContaining({ scope: "value", field: "photoIds", valueId: repeated.ids.rojo, index: 0, reason: "DUPLICATE_PHOTO" })]);
+  const unknown = colorOptions(undefined, [extra, foreign]);
+  const missing = await call("/api/products", mine.cookie, createBody([], { options: unknown.options, variants: unknown.variants }));
+  expect(missing.status).toBe(422);
+  expect(productApiErrorSchema.parse(await missing.json()).issues).toEqual([expect.objectContaining({ scope: "value", valueId: unknown.ids.azul, index: 1, reason: "PHOTO_NOT_FOUND" })]);
+});
+
+test("saving without Azul removes its photos and keeps the image", async () => {
+  const { cookie, companyId } = await seller();
+  const [a, b] = await images(companyId, 2);
+  const { options, variants } = colorOptions([a], [b]);
+  const body = createBody([], { options, variants });
+  expect((await call("/api/products", cookie, body)).status).toBe(201);
+  const read = await detail(cookie, body.id);
+  const azul = read.product.options[0].values.find((value) => value.name === "Azul")!;
+  const azulVariant = read.product.variants.find((variant) => variant.combination[0].valueId === azul.id)!;
+  const response = await put(cookie, body.id, formOf(read, { options: loadedOptions(read).map((option) => ({ ...option, values: option.values.filter((value) => value.id !== azul.id) })),
+    variants: read.product.variants.filter((variant) => variant.id !== azulVariant.id).map((variant) => ({ id: variant.id, sku: variant.sku, salePrice: variant.salePrice.amount, purchasePrice: null })),
+    deletedVariantIds: [azulVariant.id] }));
+  expect(response.status).toBe(200);
+  expect(valuePhotos(await detail(cookie, body.id), "Rojo")).toEqual([a]);
+  expect(await withTenantIsolation(companyId, async () => ({ rows: await prisma.productOptionValuePhoto.count({ where: { imageId: b } }), image: await prisma.image.count({ where: { id: b } }) }))).toEqual({ rows: 0, image: 1 });
+});

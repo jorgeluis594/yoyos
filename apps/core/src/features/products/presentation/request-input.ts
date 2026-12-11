@@ -43,12 +43,17 @@ export function toCategoryDraft(entries: NonNullable<CreateProductRequest["categ
   });
 }
 
+/** The request's options with each value's photo ids typed; an omitted `photoIds` stays omitted (untouched, or none for a new value). */
+function toRawOptions(options: CreateProductRequest["options"]): CreateInput["options"] {
+  return options.map((option) => ({ ...option, values: option.values.map(({ photoIds, ...value }) => photoIds === undefined ? value : { ...value, photoIds: photoIds as ImageId[] }) }));
+}
+
 export function toCreateInput(request: CreateProductRequest): CreateInput {
   const [first, ...rest] = request.variants;
   return {
     id: request.id as ProductId, name: request.name, description: request.description, photoIds: request.photoIds as ImageId[], hidden: request.hidden,
     ...request.categories === undefined ? {} : { categories: toCategoryDraft(request.categories) },
-    currency: request.currency, options: request.options, variants: [first, ...rest],
+    currency: request.currency, options: toRawOptions(request.options), variants: [first, ...rest],
   };
 }
 
@@ -58,7 +63,7 @@ export function toSaveInput(productId: ProductId, request: SaveProductRequest): 
     ...request.photoIds === undefined ? {} : { photoIds: request.photoIds as ImageId[] },
     ...request.hidden === undefined ? {} : { hidden: request.hidden },
     ...request.categories === undefined ? {} : { categories: toCategoryDraft(request.categories) },
-    options: request.options,
+    options: toRawOptions(request.options),
     variants: request.variants.map((variant) => ({ ...variant, id: variant.id as VariantId })),
     newVariants: request.newVariants,
     deletedVariantIds: request.deletedVariantIds as VariantId[],

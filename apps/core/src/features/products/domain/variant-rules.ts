@@ -2,6 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { ProductBusinessError, ValidationIssue } from "@core/src/features/products/domain/errors";
 import type { OptionId, OptionText, OptionValueId, Product, ProductOption, ProductVariant, VariantId } from "@core/src/features/products/domain/product";
+import { emptyPhotos } from "@core/src/features/products/domain/photos";
 import { combinationKey, emptiedValues, parseOptionText, productOptionLimits } from "@core/src/features/products/domain/product-structure";
 
 type Combination = Readonly<Record<OptionId, OptionValueId>>;
@@ -96,7 +97,7 @@ export function planCombinationChange(product: Product, variantId: VariantId, en
     return err({ code: "DUPLICATE_COMBINATION", message: "Combination is already used" });
   const created = chosen.find((entry): entry is Chosen & { created: NonNullable<Chosen["created"]> } => entry.created !== undefined);
   const options = product.options.map((option): ProductOption => option.id === created?.optionId
-    ? { ...option, values: [...option.values, { id: created.created.id, name: created.created.name }] } : option);
+    ? { ...option, values: [...option.values, { id: created.created.id, name: created.created.name, photoIds: emptyPhotos }] } : option);
   const remaining = product.variants.map((other) => other.id === variantId ? { combination } : { combination: other.combination });
   const emptied = emptiedValues(options, remaining);
   return ok({

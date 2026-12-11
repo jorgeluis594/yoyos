@@ -126,6 +126,7 @@ model Company {
   productStocks ProductStock[]
   productOptions ProductOption[]
   productPhotos ProductPhoto[]
+  productOptionValuePhotos ProductOptionValuePhoto[]
   productCategories ProductCategory[]
   productCategoryAssignments ProductCategoryAssignment[]
   productOptionValues ProductOptionValue[]
@@ -414,6 +415,7 @@ model Image {
   createdAt          DateTime           @default(now())
   messages           ChatMessage[]
   productPhotos ProductPhoto[]
+  productOptionValuePhotos ProductOptionValuePhoto[]
   checkoutAppearances CompanyCheckoutAppearance[]
   storefrontContents CompanyStorefrontContent[]
   embeddings         ImageEmbedding[]
@@ -438,6 +440,7 @@ model Product {
   variants ProductVariant[]
   options ProductOption[]
   photos ProductPhoto[]
+  optionValuePhotos ProductOptionValuePhoto[]
   categoryAssignments ProductCategoryAssignment[]
   socialPublicationProducts SocialPublicationProduct[]
 
@@ -457,6 +460,24 @@ model ProductPhoto {
   position  Int
 
   @@id([companyId, productId, position])
+  @@unique([companyId, productId, imageId])
+  @@index([companyId, imageId])
+}
+
+// Ordered photos of one option value; position 0 is the value's first photo. Removed with the value.
+model ProductOptionValuePhoto {
+  companyId String             @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company   Company            @relation(fields: [companyId], references: [id])
+  productId String             @db.Uuid
+  product   Product            @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Cascade)
+  optionId  String             @db.Uuid
+  valueId   String             @db.Uuid
+  value     ProductOptionValue @relation(fields: [companyId, optionId, valueId], references: [companyId, optionId, id], onDelete: Cascade)
+  imageId   String             @db.Uuid
+  image     Image              @relation(fields: [companyId, imageId], references: [companyId, id], onDelete: Restrict)
+  position  Int
+
+  @@id([companyId, valueId, position])
   @@unique([companyId, productId, imageId])
   @@index([companyId, imageId])
 }
@@ -563,6 +584,7 @@ model ProductOptionValue {
   name String @db.VarChar(30)
   position Int
   variantLinks ProductVariantOptionValue[]
+  photos ProductOptionValuePhoto[]
 
   @@unique([companyId, optionId, id])
 }

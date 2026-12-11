@@ -2,7 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { ProductValidationReason, ValidationError, ValidationIssue } from "@core/src/features/products/domain/errors";
 import type { RawVolumePrice, ImageId, ProductPhotos, OptionId, OptionText, OptionValueId, Product, ProductId, ProductOption, ProductOptionValue, ProductVariant, VariantId } from "@core/src/features/products/domain/product";
-import { parseProductPhotos, samePhotos } from "@core/src/features/products/domain/photos";
+import { checkProductImages, emptyPhotos, parseListPhotos, parseProductPhotos, samePhotos, type PhotoList } from "@core/src/features/products/domain/photos";
 import type { StockCount } from "@core/src/features/products/domain/stock-level";
 import { createProductSchema, salePriceConflictIssues, toValidationIssues, usableSalePrice, volumePriceIssues } from "@core/src/features/products/domain/validation";
 import type { VolumePrice } from "@shared/volume-prices";
@@ -57,7 +57,8 @@ export function parseOptionText(raw: unknown): Result<OptionText, IssueDraft> {
   return ok(value as OptionText);
 }
 
-export type RawOptionValue = Readonly<{ id: string; name: string }>;
+/** `photoIds` omitted = untouched (a saved value) or none (a new one); present = the whole ordered list. */
+export type RawOptionValue = Readonly<{ id: string; name: string; photoIds?: readonly ImageId[] }>;
 export type RawOption = Readonly<{ id: string; name: string; values: readonly RawOptionValue[]; valueForExistingVariants?: string }>;
 export type RawStructure = Readonly<{ options: readonly RawOption[]; variants: readonly Readonly<{ values: readonly string[] }>[] }>;
 export type ParsedStructure = Readonly<{ options: readonly ProductOption[]; combinations: readonly Combination[] }>;
@@ -111,7 +112,7 @@ export function parseProductStructure(input: RawStructure): Readonly<{ issues: r
       ids.add(value.id);
       const valueName = parseOptionText(value.name);
       if (!valueName.success) issues.push({ scope: "value", ...valueAt, field: "name", ...valueName.error });
-      else values.push({ id: value.id as OptionValueId, name: valueName.data });
+      else values.push({ id: value.id as OptionValueId, name: valueName.data, photoIds: emptyPhotos });
     });
     for (const valueIndex of repeated(option.values.map((value) => nameKey(value.name))))
       issues.push({ scope: "value", optionIndex, valueIndex, valueId: option.values[valueIndex].id, field: "name", reason: "DUPLICATE_VALUE", message: "Value is repeated" });
@@ -190,11 +191,35 @@ export type ProductStructureChange = Readonly<{
   product: Readonly<{ name?: string; description?: string | null; hidden?: boolean; updatedAt?: Date; structureVersion?: number }>;
   /** The whole new photo list, only when it differs from the stored one in ids or order. A photo change never raises `structureVersion`. */
   photos?: ProductPhotos;
+  /** The whole new list of each value that remains and whose list differs from the stored one (`[]` removes all), and new values with photos. Never raises `structureVersion`. */
+  valuePhotos: ReadonlyMap<OptionValueId, ProductPhotos>;
 }>;
 
 export function isEmptyChange(change: ProductStructureChange): boolean {
-  return !Object.keys(change.product).length && change.photos === undefined && change.volumePrices.replace.size === 0
-    && Object.entries(change).every(([key, list]) => key === "productId" || key === "product" || key === "photos" || key === "volumePrices" || !(list as readonly unknown[]).length);
+  return !Object.keys(change.product).length && change.photos === undefined && change.volumePrices.replace.size === 0 && change.valuePhotos.size === 0
+    && Object.entries(change).every(([key, list]) => key === "productId" || key === "product" || key === "photos" || key === "volumePrices" || key === "valuePhotos" || !(list as readonly unknown[]).length);
+}
+
+/**
+ * The photo lists the save leaves behind, in product order (general, then options and values as sent): the sent list, else the stored one of a saved value, else none.
+ * Values outside `kept` (dropped by the save) have no list. A sent list that does not parse is reported and left out. Pure; the application reuses it for the image lookup.
+ */
+export function photoListsOf(general: PhotoList | null, options: readonly RawOption[], stored: ReadonlyMap<string, ProductPhotos>, kept?: ReadonlySet<string>): Readonly<{ lists: readonly PhotoList[]; issues: readonly ValidationIssue[] }> {
+  const issues: ValidationIssue[] = [];
+  const lists: PhotoList[] = general ? [general] : [];
+  options.forEach((option, optionIndex) => (Array.isArray(option?.values) ? option.values : []).forEach((value, valueIndex) => {
+    if (typeof value?.id !== "string" || (kept && !kept.has(value.id))) return;
+    const ref = { kind: "value", optionIndex, valueIndex, valueId: value.id } as const;
+    if (value.photoIds === undefined) {
+      lists.push({ ref, ids: stored.get(value.id) ?? emptyPhotos, sent: false });
+      return;
+    }
+    if (!Array.isArray(value.photoIds)) return;
+    const parsed = parseListPhotos(ref, value.photoIds);
+    if (parsed.success) lists.push({ ref, ids: parsed.data, sent: true });
+    else issues.push(...parsed.error.issues);
+  }));
+  return { lists, issues };
 }
 
 const duplicates = <T>(items: readonly T[]): ReadonlySet<T> => new Set(items.filter((item, index) => items.indexOf(item) !== index));
@@ -323,10 +348,14 @@ export function planProductSave(current: Product, input: SaveRequest, ordered: R
     return issue.reason === "DUPLICATE_COMBINATION" ? [{ scope: "variant", variantId: remaining[issue.index].id, field: "values", reason: issue.reason, message: issue.message }] : [];
   });
 
+  const storedValuePhotos = new Map(current.options.flatMap((option) => option.values.map((value) => [value.id as string, value.photoIds] as const)));
+  const keptValues = structure.value ? new Set<string>(structure.value.options.flatMap((option) => option.values.map((value) => value.id))) : undefined;
+  const generalList: PhotoList | null = photos === undefined ? { ref: { kind: "product" }, ids: current.photoIds, sent: false } : photos.success ? { ref: { kind: "product" }, ids: photos.data, sent: true } : null;
+  const valueLists = photoListsOf(generalList, input.options, storedValuePhotos, keptValues);
   const issues = [...fields.issues, ...volumeIssues(current, input, listed), ...photos?.success === false ? photos.error.issues : [], ...variantIssues(current, input, ordered, remaining.length + input.newVariants.length),
-    ...optionIssues(current, input, remaining), ...structural];
+    ...optionIssues(current, input, remaining), ...structural, ...valueLists.issues, ...checkProductImages(valueLists.lists)];
   if (issues.length || !structure.value || !fields.data) return err({ code: "VALIDATION_ERROR", message: "Invalid product", issues: issues as unknown as ValidationError["issues"] });
-  return ok(buildChange(current, input, { options: structure.value.options, combinations: structure.value.combinations, remaining, listed, data: fields.data }, ids, photos?.success ? photos.data : undefined));
+  return ok(buildChange(current, input, { options: structure.value.options, combinations: structure.value.combinations, remaining, listed, data: fields.data }, ids, photos?.success ? photos.data : undefined, valueLists.lists));
 }
 
 type Built = Readonly<{
@@ -337,7 +366,7 @@ type Built = Readonly<{
   data: NonNullable<ReturnType<typeof fieldRules>["data"]>;
 }>;
 
-function buildChange(current: Product, input: SaveRequest, built: Built, ids: Readonly<{ newId: () => string; now: Date }>, photos: ProductPhotos | undefined): ProductStructureChange {
+function buildChange(current: Product, input: SaveRequest, built: Built, ids: Readonly<{ newId: () => string; now: Date }>, photos: ProductPhotos | undefined, lists: readonly PhotoList[]): ProductStructureChange {
   const { options, remaining, listed, data } = built;
   const savedOptions = new Map(current.options.map((option, position) => [option.id as string, { option, position }] as const));
   const savedValues = new Map(current.options.flatMap((option) => option.values.map((value, position) => [value.id as string, { value, position }] as const)));
@@ -405,15 +434,21 @@ function buildChange(current: Product, input: SaveRequest, built: Built, ids: Re
   if ((data.description ?? null) !== (current.description ?? null)) productFields.description = data.description ?? null;
   if (input.hidden !== undefined && input.hidden !== current.hidden) productFields.hidden = input.hidden;
   const photosChanged = photos !== undefined && !samePhotos(photos, current.photoIds);
+  const valuePhotos = new Map<OptionValueId, ProductPhotos>(lists.flatMap((list): [OptionValueId, ProductPhotos][] => {
+    if (list.ref.kind !== "value" || !list.sent) return [];
+    const stored = savedValues.get(list.ref.valueId)?.value.photoIds ?? emptyPhotos;
+    return samePhotos(list.ids, stored) ? [] : [[list.ref.valueId as OptionValueId, list.ids]];
+  }));
 
   const structureChanged = [insertOptions, insertValues, renameOrMoveOptions, renameOrMoveValues, insertLinks, deleteOptions, deleteValueIds, rekeyVariants, insertVariants, deleteVariantIds]
     .some((list) => list.length > 0);
-  const changed = structureChanged || variantFieldChanges.length > 0 || stockCounts.length > 0 || replace.size > 0 || Object.keys(productFields).length > 0 || photosChanged;
+  const changed = structureChanged || variantFieldChanges.length > 0 || stockCounts.length > 0 || replace.size > 0 || Object.keys(productFields).length > 0 || photosChanged || valuePhotos.size > 0;
   return {
     productId: current.id, insertOptions, insertValues, renameOrMoveOptions, renameOrMoveValues, insertLinks,
     deleteLinksOfOptionIds: remaining.length ? deleteOptions.map((option) => option.id) : [],
     deleteValueIds, deleteOptionIds: deleteOptions.map((option) => option.id), rekeyVariants, variantFieldChanges, stockCounts, volumePrices: { replace }, insertVariants, deleteVariantIds,
     product: changed ? { ...productFields, updatedAt: ids.now, ...(structureChanged ? { structureVersion: current.structureVersion + 1 } : {}) } : {},
+    valuePhotos,
     ...photosChanged ? { photos } : {},
   };
 }

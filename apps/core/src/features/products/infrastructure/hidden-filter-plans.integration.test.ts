@@ -26,7 +26,7 @@ const message = "hola buenas tardes quiero la polera con capucha oversize negra 
 async function analyze() {
   const admin = new Client({ connectionString: process.env.MIGRATION_TEST_DATABASE_URL });
   await admin.connect();
-  try { await admin.query('ANALYZE "Product", "ProductVariant", "ProductPhoto", "ImageEmbedding", "Image"'); } finally { await admin.end(); }
+  try { await admin.query('ANALYZE "Product", "ProductVariant", "ProductPhoto", "ProductOptionValuePhoto", "ImageEmbedding", "Image"'); } finally { await admin.end(); }
 }
 
 async function embed(ids: readonly string[]) {
@@ -38,6 +38,26 @@ async function embed(ids: readonly string[]) {
       await prisma.$executeRaw(Prisma.sql`INSERT INTO "ImageEmbedding" ("imageId", model, embedding, "createdAt")
         SELECT i.id, ${model}, ('[' || (SELECT string_agg(random()::text, ',') FROM generate_series(1, ${dimensions}) g WHERE i.id IS NOT NULL) || ']')::vector, now()
         FROM "Image" i WHERE i.id = ANY(${chunk}::uuid[])`);
+      return { success: true as const, data: null };
+    });
+  }
+}
+
+/** A fifth of the products also get an option value with two embedded photos, so the visual search reads a populated `ProductOptionValuePhoto`. */
+async function embedValuePhotos(ids: readonly string[]) {
+  const owners = ids.filter((_, index) => index % 5 === 0);
+  for (let from = 0; from < owners.length; from += 1_000) {
+    const chunk = owners.slice(from, from + 1_000);
+    await withinTransaction(async () => {
+      const rows = chunk.flatMap((productId) => [0, 1].map((position) => ({ productId, optionId: randomUUID(), valueId: randomUUID(), imageId: randomUUID(), position })));
+      await prisma.image.createMany({ data: rows.map((row) => ({ id: row.imageId, storageKey: `images/${row.imageId}` })) });
+      await prisma.productOption.createMany({ data: chunk.map((productId) => ({ id: rows.find((row) => row.productId === productId)!.optionId, productId, name: "Color", position: 0 })) });
+      const first = new Map(rows.filter((row) => row.position === 0).map((row) => [row.productId, row]));
+      await prisma.productOptionValue.createMany({ data: chunk.map((productId) => ({ id: first.get(productId)!.valueId, optionId: first.get(productId)!.optionId, productId, name: "Rojo", position: 0 })) });
+      await prisma.productOptionValuePhoto.createMany({ data: rows.map((row) => ({ productId: row.productId, optionId: first.get(row.productId)!.optionId, valueId: first.get(row.productId)!.valueId, imageId: row.imageId, position: row.position })) });
+      await prisma.$executeRaw(Prisma.sql`INSERT INTO "ImageEmbedding" ("imageId", model, embedding, "createdAt")
+        SELECT i.id, ${model}, ('[' || (SELECT string_agg(random()::text, ',') FROM generate_series(1, ${dimensions}) g WHERE i.id IS NOT NULL) || ']')::vector, now()
+        FROM "Image" i WHERE i.id = ANY(${rows.map((row) => row.imageId)}::uuid[])`);
       return { success: true as const, data: null };
     });
   }
@@ -64,7 +84,9 @@ test.runIf(bench)("keeps the plans of the reads that filter hidden products, wit
     await withTenantIsolation(company, async () => await prisma.company.create({ data: { id: company, name: company, country: "PE" } }));
     const isHidden = (index: number) => index % 10 < hiddenShare * 10;
     const ids = await withTenantIsolation(company, () => insertProductNames(["Polera con capucha oversize negra edición limitada", ...catalogNames(total - 1)], isHidden));
-    await withTenantIsolation(company, () => embed(ids.filter((_, index) => (hiddenShare === 0 ? true : isHidden(index)))));
+    const embedded = ids.filter((_, index) => (hiddenShare === 0 ? true : isHidden(index)));
+    await withTenantIsolation(company, () => embed(embedded));
+    await withTenantIsolation(company, () => embedValuePhotos(embedded));
     await analyze();
     // The statement runs with the words the cap allows for the offered products, as `searchProductsByCoverage` does.
     const offered = total - ids.filter((_, index) => isHidden(index)).length;
@@ -97,6 +119,12 @@ test.runIf(bench)("keeps the plans of the reads that filter hidden products, wit
         times.sort((left, right) => left - right);
         summary[shape]![`${name} (${variant})`] = times[3]!;
         writeFileSync(out, `=== ${shape} · ${name} · ${variant} · median ${times[3]} ms\n${plan.join("\n")}\n\n`, { flag: "a" });
+        // The image union reads the seeded value photos (analyzed) and never joins the value or its option.
+        if (name === "findNearestProductImages" || name === "hasIndexedProducts") {
+          const joined = plan.join("\n");
+          expect(joined, `${shape} ${name}`).not.toMatch(/on "ProductOption(Value)?" /);
+          expect(joined, `${shape} ${name}`).toMatch(/on "ProductOptionValuePhoto"/);
+        }
       }
     }
     await withTenantIsolation(company, async () => {

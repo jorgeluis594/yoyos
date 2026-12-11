@@ -22,12 +22,14 @@ function variant(variantId: VariantId, combination: Record<OptionId, OptionValue
 }
 
 /** Talla M/L by Color Negro/Azul, four variants without stock unless said otherwise. */
+const noPhotos = [] as unknown as Product["photoIds"];
+
 export function shirts(stock: Partial<Record<VariantId, number>> = {}): Product {
   return {
     id: productId, name: "Polo", photoIds: [] as unknown as Product["photoIds"], currency: "PEN", qrCode: "qr-product", status: "active", hidden: false, createdAt: when, updatedAt: when, structureVersion: 3,
     options: [
-      { id: talla, name: text("Talla"), values: [{ id: medium, name: text("M") }, { id: large, name: text("L") }] },
-      { id: color, name: text("Color"), values: [{ id: negro, name: text("Negro") }, { id: azul, name: text("Azul") }] },
+      { id: talla, name: text("Talla"), values: [{ id: medium, name: text("M"), photoIds: noPhotos }, { id: large, name: text("L"), photoIds: noPhotos }] },
+      { id: color, name: text("Color"), values: [{ id: negro, name: text("Negro"), photoIds: noPhotos }, { id: azul, name: text("Azul"), photoIds: noPhotos }] },
     ],
     variants: [
       variant(mNegro, { [talla]: medium, [color]: negro }, stock[mNegro] ?? 0, { sku: "POLO-MN" }),
