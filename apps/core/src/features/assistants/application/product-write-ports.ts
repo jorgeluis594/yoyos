@@ -2,6 +2,7 @@ import type { Result } from "@shared/result";
 import type { CompanyId } from "@shared/identity";
 import type { AssistantConnectionId } from "@core/src/features/assistants/domain/assistant-connection";
 import type { WriteAuditEntry } from "@core/src/features/assistants/domain/write-audit";
+import type { PhotoLink } from "@core/src/features/assistants/domain/photo-link";
 import type { WriteIssue } from "@core/src/features/assistants/domain/write-issues";
 
 /**
@@ -9,17 +10,17 @@ import type { WriteIssue } from "@core/src/features/assistants/domain/write-issu
  * `src/composition/assistant-<tool>-capabilities.ts` binds these to the real adapters.
  */
 
-/** An `https://` link to a photo, trimmed and at most 2,048 characters (`parsePhotoLink` of `domain/photo-entries.ts`). The brand is the same one that file uses. */
-export type PhotoLink = string & { readonly __brand: "PhotoLink" };
-
 /** Why a link was refused; the same literals as `PhotoLinkRefusal` of `src/shared/images` (this feature does not import that module). */
 export type LinkRefusal = "not_https" | "not_public" | "unreachable" | "http_status" | "too_large" | "too_many_pixels" | "not_image" | "timeout";
 
 export type WriteFailure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "IMAGE_STORAGE_UNAVAILABLE"; message: string }>;
 
-/** The write transaction: opens it with the assistant write options, runs `work` and turns a failure that ends it into `WriteFailure`. */
+/** What the log of a failed write names besides the store: the connection and the tool. */
+export type WriteLogContext = Readonly<{ connectionId: AssistantConnectionId; tool: string }>;
+
+/** The write transaction: opens it with the assistant write options, runs `work` and turns a failure that ends it into `WriteFailure`, logged with `context`. */
 export type WriteTransaction = <T, E extends { code: string; message: string }>(
-  companyId: CompanyId, work: () => Promise<Result<T, E>>,
+  companyId: CompanyId, work: () => Promise<Result<T, E>>, context: WriteLogContext,
 ) => Promise<Result<T, E | WriteFailure>>;
 
 export type ImageRef = Readonly<{ imageId: string; url: string; sourceUrl: PhotoLink }>;

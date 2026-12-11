@@ -28,7 +28,7 @@ export function writeIssueLine(issue: WriteIssue): string {
       return `El precio de ${issue.variant ?? "el producto"} (${issue.salePrice}) debe ser mayor que su primer precio por volumen (${issue.volumePrice}).`;
     case "TOO_MANY_PHOTOS": return `${issue.value === null ? "El producto" : issue.value} puede tener hasta ${issue.limit} fotos.`;
     case "DUPLICATE_PHOTO": return "Una foto está repetida en la lista: envía cada foto una sola vez.";
-    case "PHOTO_NOT_FOUND": return "Esa foto no es de este producto. Lee el producto con Ver producto y usa los identificadores que devuelve.";
+    case "PHOTO_NOT_FOUND": return `Esa foto no es de ${issue.product}. Usa los identificadores de Ver producto.`;
     case "TOO_MANY_CATEGORIES": return `Un producto puede tener hasta ${issue.limit} categorías.`;
     case "UNKNOWN_CATEGORY":
       return issue.storeCategories.length === 0

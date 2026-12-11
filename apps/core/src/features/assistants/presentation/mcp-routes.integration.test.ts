@@ -13,6 +13,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { userRepository } from "@core/src/features/users/infrastructure/user-repository";
 import { createAssistantMcpRoutes } from "@core/src/composition/assistant-server";
+import { readOnlyWriteMessage } from "@core/src/features/assistants/presentation/tools/product-writes-texts";
 import type { ToolModule } from "@core/src/features/assistants/presentation/tool-module";
 
 const suffix = randomUUID();
@@ -243,8 +244,7 @@ describe("calls", () => {
     const response = await post(base, token, rpc("tools/call", { name: "crear_de_prueba", arguments: {} }));
     const result = (await readRpc(response)).result;
     expect(result.isError).toBe(true);
-    expect(result.content[0].text).toContain("no tiene permiso para cambiar productos");
-    expect(result.content[0].text).toContain("«Cambios en tus productos»");
+    expect(result.content[0].text).toBe(readOnlyWriteMessage);
     expect(writeRuns).not.toHaveBeenCalled();
     const called = info.mock.calls.map(([fields]) => fields as { event?: string; outcome?: string; tool?: string }).filter((fields) => fields.event === "assistant_tool_called");
     expect(called).toEqual([expect.objectContaining({ tool: "crear_de_prueba", outcome: "not_permitted" })]);

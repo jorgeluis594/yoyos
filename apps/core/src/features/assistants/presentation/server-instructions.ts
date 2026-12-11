@@ -21,7 +21,7 @@ const reconnectInstructions = [
 // Only a connection without the write permission.
 const readOnlyInstructions = [
   "Esta conexión no tiene permiso para cambiar productos, así que no intentes cambiar nada.",
-  "Si quien administra la tienda quiere que cambies productos, debe desconectar este asistente en Yoyos, volver a conectarlo desde los ajustes del asistente y activar «Cambios en tus productos» en la pantalla de Yoyos.",
+  "Si quien administra la tienda quiere que cambies productos, debe desconectar este asistente en Yoyos → Ajustes → Asistentes de IA y conectarlo de nuevo activando «Permitir que cambie tus productos» en la pantalla de Yoyos.",
 ].join(" ");
 
 /** The generic instructions of the server, the reconnect guidance, the read-only guidance when the permission is missing, then the paragraph of every module the connection holds. */

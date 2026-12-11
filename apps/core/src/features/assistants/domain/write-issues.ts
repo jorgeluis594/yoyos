@@ -21,7 +21,7 @@ export type WriteIssue =
   | Readonly<{ reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE"; variant: string | null; salePrice: string; volumePrice: string }>
   | Readonly<{ reason: "TOO_MANY_PHOTOS"; limit: number; value: string | null }>
   | Readonly<{ reason: "DUPLICATE_PHOTO" }>
-  | Readonly<{ reason: "PHOTO_NOT_FOUND" }>
+  | Readonly<{ reason: "PHOTO_NOT_FOUND"; product: string }>
   | Readonly<{ reason: "TOO_MANY_CATEGORIES"; limit: number }>
   | Readonly<{ reason: "UNKNOWN_CATEGORY"; category: string; storeCategories: readonly string[] }>
   | Readonly<{ reason: "UNUSED_OPTION_VALUE"; option: string; value: string }>

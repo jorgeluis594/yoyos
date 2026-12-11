@@ -39,8 +39,8 @@ describe("shared write texts", () => {
     expect(isImpersonal("No pudimos guardarlo.")).toBe(false);
   });
 
-  test("never names the gender of who manages the store", () => {
-    expect(readOnlyWriteMessage).toContain("quien administra la tienda");
+  test("words the permission text as the product draft does, without the gender of the owner", () => {
+    expect(readOnlyWriteMessage).toBe("Este asistente solo puede ver tus productos. Para que pueda cambiarlos, desconéctalo en Yoyos → Ajustes → Asistentes de IA y conéctalo de nuevo activando el permiso.");
     expect(readOnlyWriteMessage).not.toMatch(/dueñ[oa]/i);
   });
 });
@@ -53,6 +53,7 @@ describe("write issue lines", () => {
     [{ reason: "TOO_MANY_VARIANTS", count: 120, limit: 100 }, "Serían 120 variantes: el máximo es 100."],
     [{ reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", variant: "XL", salePrice: "S/ 20.00", volumePrice: "S/ 25.00" }, "El precio de XL (S/ 20.00) debe ser mayor que su primer precio por volumen (S/ 25.00)."],
     [{ reason: "TOO_MANY_PHOTOS", limit: 8, value: "Rojo" }, "Rojo puede tener hasta 8 fotos."],
+    [{ reason: "PHOTO_NOT_FOUND", product: "Blusa lino" }, "Esa foto no es de Blusa lino. Usa los identificadores de Ver producto."],
     [{ reason: "UNKNOWN_CATEGORY", category: "Blusas", storeCategories: ["Casacas", "Polos"] }, "Tu tienda no tiene la categoría \"Blusas\". Categorías de tu tienda: Casacas, Polos. Créala en Yoyos o usa una de estas."],
     [{ reason: "UNUSED_OPTION_VALUE", option: "Talla", value: "XL" }, "El valor XL de Talla no está en ninguna variante. Agrega sus variantes o quítalo de las opciones."],
   ];
@@ -76,7 +77,7 @@ describe("write issue lines", () => {
       { reason: "REQUIRED", field: "nombre" }, { reason: "TOO_LONG", field: "nombre", limit: 200 }, { reason: "INVALID_PRICE", variant: null, amount: "S/ 0.00", minimum: "S/ 0.01", maximum: "S/ 999,999.99" },
       { reason: "INVALID_STOCK", variant: "M" }, { reason: "INVALID_COMBINATION", variant: "M" }, { reason: "TOO_MANY_OPTIONS", limit: 3 }, { reason: "TOO_MANY_VALUES", option: "Talla", limit: 30 },
       { reason: "DUPLICATE_OPTION", option: "Talla" }, { reason: "DUPLICATE_VALUE", option: "Talla", value: "M" }, { reason: "OPTION_WITHOUT_VALUES", option: "Talla" },
-      { reason: "DUPLICATE_PHOTO" }, { reason: "PHOTO_NOT_FOUND" }, { reason: "TOO_MANY_CATEGORIES", limit: 10 }, { reason: "OTHER", field: "precio", variant: "M" },
+      { reason: "DUPLICATE_PHOTO" }, { reason: "TOO_MANY_CATEGORIES", limit: 10 }, { reason: "OTHER", field: "precio", variant: "M" },
     ];
     for (const issue of others) { const line = writeIssueLine(issue); expect(line.length, issue.reason).toBeGreaterThan(10); expect(isImpersonal(line), line).toBe(true); }
   });

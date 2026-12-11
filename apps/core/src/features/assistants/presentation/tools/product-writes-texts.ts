@@ -6,7 +6,7 @@ import type { LinkRefusal } from "@core/src/features/assistants/application/prod
 
 /** Told to a read-only connection that calls a write tool by name. */
 export const readOnlyWriteMessage =
-  "Esta conexión no tiene permiso para cambiar productos. Para darlo, quien administra la tienda debe desconectar este asistente en Yoyos, volver a conectarlo desde los ajustes del asistente y activar «Cambios en tus productos» en la pantalla de Yoyos. No se cambió nada.";
+  "Este asistente solo puede ver tus productos. Para que pueda cambiarlos, desconéctalo en Yoyos → Ajustes → Asistentes de IA y conéctalo de nuevo activando el permiso.";
 
 /** Nothing was applied: the transaction was refused, timed out or could not start. */
 export const writeFailureMessage = "El cambio no se pudo guardar en este momento. No se aplicó nada; inténtalo de nuevo en unos segundos.";

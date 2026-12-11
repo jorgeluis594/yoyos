@@ -6,7 +6,7 @@ import { getCompanyId, prisma, requireActiveTransaction, withinTransaction, with
 import { assistantConfig } from "@core/src/features/assistants/infrastructure/assistant-config";
 import { insertWriteAudit } from "@core/src/features/assistants/infrastructure/write-audit-repository";
 import { productNameKey } from "@core/src/features/products/domain/product-name-key";
-import type { LockCreate, RecordWrite, WriteFailure, WriteTransaction } from "@core/src/features/assistants/application/product-write-ports";
+import type { LockCreate, WriteLogContext, RecordWrite, WriteFailure, WriteTransaction } from "@core/src/features/assistants/application/product-write-ports";
 
 const unavailable: WriteFailure = { code: "PERSISTENCE_UNAVAILABLE", message: "The change could not be saved" };
 
@@ -21,7 +21,7 @@ const errorCodeOf = (cause: unknown): string => {
  * once and answers `PERSISTENCE_UNAVAILABLE`. A business refusal returned by `work` rolls the transaction back and comes out unchanged.
  */
 export const assistantWriteTransaction: WriteTransaction = async <T, E extends { code: string; message: string }>(
-  companyId: CompanyId, work: () => Promise<Result<T, E>>,
+  companyId: CompanyId, work: () => Promise<Result<T, E>>, context: WriteLogContext,
 ): Promise<Result<T, E | WriteFailure>> => {
   const startedAt = Date.now();
   try {
@@ -30,7 +30,7 @@ export const assistantWriteTransaction: WriteTransaction = async <T, E extends {
       lockTimeoutMs: assistantConfig.writeLockTimeoutMs, statementTimeoutMs: assistantConfig.writeStatementTimeoutMs,
     }));
   } catch (cause) {
-    log.error({ event: "assistant_product_write_failed", companyId, stage: "transaction", errorCode: errorCodeOf(cause), durationMs: Date.now() - startedAt, err: cause }, "assistant_product_write_failed");
+    log.error({ event: "assistant_product_write_failed", companyId, connectionId: context.connectionId, tool: context.tool, stage: "transaction", errorCode: errorCodeOf(cause), durationMs: Date.now() - startedAt, err: cause }, "assistant_product_write_failed");
     return err(unavailable);
   }
 };

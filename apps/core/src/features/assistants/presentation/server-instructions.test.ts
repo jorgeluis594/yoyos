@@ -23,7 +23,8 @@ describe("serverInstructions", () => {
   test("tells a read-only connection how to grant the permission in the instructions", () => {
     const text = serverInstructions([], readOnly);
     expect(text).toContain("no tiene permiso para cambiar productos");
-    expect(text).toContain("«Cambios en tus productos»");
+    expect(text).toContain("«Permitir que cambie tus productos»");
+    expect(text).toContain("Yoyos → Ajustes → Asistentes de IA");
     expect(text).toContain("solo lee");
   });
 
