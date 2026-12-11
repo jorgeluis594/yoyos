@@ -15,7 +15,8 @@ export type ImageLookupError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; messa
 export type StoredImage = Readonly<{ id: string; storageKey: string }>;
 
 export type ImageRepository = {
-  create(storageKey: string): Promise<Result<{ id: string }>>;
+  /** `sourceUrl` is the https link an assistant imported the image from. */
+  create(storageKey: string, options?: Readonly<{ sourceUrl: string }>): Promise<Result<{ id: string }>>;
   find(id: string): Promise<Result<StoredImage | null, ImageLookupError>>;
   /** Looks up several images in one query; missing IDs are simply absent from the result. */
   findMany(ids: readonly string[]): Promise<Result<readonly StoredImage[], ImageLookupError>>;
@@ -50,6 +51,7 @@ export async function uploadImage(
   input: { bytes: Uint8Array; filename: string; contentType: string },
   storage: ImageStorage,
   repository: ImageRepository,
+  options?: Readonly<{ sourceUrl: string }>,
 ): Promise<Result<{ id: string; url: string }>> {
   const uploaded = await storage.upload(input);
   if (!uploaded.success) return uploaded;
@@ -60,7 +62,7 @@ export async function uploadImage(
       await compensate(storage, key);
       return url;
     }
-    const image = await repository.create(key);
+    const image = options ? await repository.create(key, options) : await repository.create(key);
     if (!image.success) {
       await compensate(storage, key);
       return image;
