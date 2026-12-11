@@ -52,7 +52,7 @@ test("the mobile list JSON never carries the web-only dispatch fields", () => {
 test("the web loader item schema requires the dispatch fields", () => {
   const json = toOrderAggregateListJson({ items: [order(snapshots.home)], page: 1, pageSize: 20, total: 1 });
   const item = { ...json.items[0], itemCount: 1, balanceDue: { amount: 10, currency: "PEN" } };
-  const parse = (extra: object) => orderListLoaderSchema.safeParse({ list: { ...json, items: [{ ...item, ...extra }] }, filters: { page: 1, customer: "all" }, base: "/orders" });
+  const parse = (extra: object) => orderListLoaderSchema.safeParse({ list: { ...json, items: [{ ...item, ...extra }] }, filters: { page: 1, customer: "all" }, base: "/orders", courierUploadFormats: [] });
   expect(parse({ deliveryMethod: "home", district: "MIRAFLORES" }).success).toBe(true);
   expect(parse({ deliveryMethod: "none", district: null }).success).toBe(true);
   expect(parse({}).success).toBe(false);

@@ -64,3 +64,12 @@ test("the scope ignores the page but changes with any filter, search, view or lo
     expect(selectionScope("/es-PE/orders", { ...filters, ...changed })).not.toBe(scope);
   expect(selectionScope("/pt-BR/orders", filters)).not.toBe(scope);
 });
+
+test("summary lists every selected id for export, including orders skipped for labels", () => {
+  const selection = togglePage(emptySelection, [order(1), order(2, "pickup"), order(3, "none"), order(4, "home", "cancelled")]);
+  const summary = summarizeSelection(selection);
+
+  expect(summary.ids).toEqual(Object.keys(selection));
+  expect(summary.ids).toHaveLength(4);
+  expect(summary.printableIds).toHaveLength(1);
+});
