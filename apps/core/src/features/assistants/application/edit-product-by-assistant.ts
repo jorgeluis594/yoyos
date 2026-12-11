@@ -63,7 +63,7 @@ export type EditProductDependencies = PhotoLinkPorts & Readonly<{
   /** Product rules that need no write and no photo. */
   precheckEdit: (request: EditProductPrecheckRequest) => Promise<Result<readonly WriteIssue[], ProductNotFound | WriteFailure>>;
   /** The product's own edit; runs inside the caller's transaction. */
-  editProduct: (request: EditProductRequest) => Promise<Result<EditedProduct, ProductNotFound | ProductIssues | WriteFailure>>;
+  editProduct: (request: EditProductRequest) => Promise<Result<EditedProduct, ProductNotFound | ProductIssues | (WriteFailure & Readonly<{ errorCode?: string }>)>>;
   readStorefront: () => Promise<Result<StorefrontForWrite, WriteFailure>>;
   clock: () => Date;
   newId: () => string;
@@ -115,8 +115,13 @@ export async function editProductByAssistant(input: EditProductInput, access: As
     return err(error);
   };
 
+  // The one error event of a failed edit written by this use case; the transaction and the audit insert log their own failures once.
+  const failed = (stage: "import" | "transaction", errorCode: string, orphanedImages: number) => {
+    deps.log.error("assistant_product_write_failed", { ...context, stage, errorCode, orphanedImages, durationMs: deps.clock().getTime() - startedAt.getTime() });
+  };
+
   const read = await deps.readForEdit(input.productId);
-  if (!read.success) return err(read.error);
+  if (!read.success) { failed("transaction", read.error.code, 0); return err(read.error); }
   if (read.data === null) return rejected({ code: "PRODUCT_NOT_FOUND", message: "Product does not exist" }, 0);
   const current = read.data;
 
@@ -135,12 +140,16 @@ export async function editProductByAssistant(input: EditProductInput, access: As
     newLinks.length === 0 ? Promise.resolve([]) : deps.importLinks(newLinks.map(({ link }) => link), new Date(startedAt.getTime() + deps.importDeadlineMs)),
   ]);
   const imported = outcomes.flatMap((outcome) => (outcome.kind === "imported" ? [outcome] : []));
-  if (!prechecked.success) return prechecked.error.code === "PRODUCT_NOT_FOUND" ? rejected(prechecked.error, imported.length) : err(prechecked.error);
+  if (!prechecked.success) {
+    if (prechecked.error.code === "PRODUCT_NOT_FOUND") return rejected(prechecked.error, imported.length);
+    failed("transaction", prechecked.error.code, imported.length);
+    return err(prechecked.error);
+  }
 
-  const failed = outcomes.find((outcome) => outcome.kind === "failed");
-  if (failed?.kind === "failed") {
-    deps.log.error("assistant_product_write_failed", { ...context, stage: "import", errorCode: failed.error.code, orphanedImages: imported.length, durationMs: deps.clock().getTime() - startedAt.getTime() });
-    return err(failed.error);
+  const failedImport = outcomes.find((outcome) => outcome.kind === "failed");
+  if (failedImport?.kind === "failed") {
+    failed("import", failedImport.error.code, imported.length);
+    return err(failedImport.error);
   }
   const refusals = new Map<string, LinkRefusal>(outcomes.flatMap((outcome) => (outcome.kind === "refused" ? [[outcome.link, outcome.reason] as const] : [])));
   const photoProblems = [...resolved?.problems ?? [], ...refusalProblems(newLinks, refusals)].sort((a, b) => a.position - b.position);
@@ -159,9 +168,16 @@ export async function editProductByAssistant(input: EditProductInput, access: As
   const request: EditProductRequest = { ...precheckRequest, ...photos === undefined ? {} : { photos } };
   const photoSources = imported.map((outcome) => ({ imageId: outcome.image.imageId, link: outcome.link as string }));
 
+  let editFailureCause: string | null = null;
   const applied = await deps.transaction(access.companyId as CompanyId, async (): Promise<Result<Readonly<{ edited: EditedProduct; auditId: string | null; changedFields: readonly string[] }>, ProductNotFound | ProductIssues | WriteFailure>> => {
     const edited = await deps.editProduct(request);
-    if (!edited.success) return edited;
+    if (!edited.success) {
+      if (edited.error.code !== "PRODUCT_NOT_FOUND" && edited.error.code !== "INVALID_INPUT") {
+        editFailureCause = "errorCode" in edited.error && edited.error.errorCode ? edited.error.errorCode : edited.error.code;
+        return err({ code: edited.error.code, message: edited.error.message });
+      }
+      return edited;
+    }
     const changes = diffProductWrite(edited.data.before, edited.data.after);
     if (changes.length === 0) return ok({ edited: edited.data, auditId: null, changedFields: [] });
     const entry: WriteAuditEntry = {
@@ -177,6 +193,7 @@ export async function editProductByAssistant(input: EditProductInput, access: As
     const { error } = applied;
     if (error.code === "PRODUCT_NOT_FOUND") return rejected(error, imported.length);
     if (error.code === "INVALID_INPUT") return rejected({ code: "INVALID_INPUT", message: error.message, issues: unwrapProduct(error.issues, current.name), photoProblems: [] }, imported.length);
+    if (editFailureCause !== null) failed("transaction", editFailureCause, imported.length);
     return err(error);
   }
 

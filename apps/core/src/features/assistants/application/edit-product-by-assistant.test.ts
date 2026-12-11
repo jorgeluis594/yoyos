@@ -116,7 +116,7 @@ describe("editProductByAssistant", () => {
     const result = await run({ photos: { mode: "append", entries: ["https://x.pe/a.jpg"] } }, deps);
     expect(!result.success && result.error.code).toBe("IMAGE_STORAGE_UNAVAILABLE");
     expect(editProduct).not.toHaveBeenCalled();
-    expect(log.error).toHaveBeenCalledWith("assistant_product_write_failed", expect.objectContaining({ stage: "import", errorCode: "IMAGE_STORAGE_UNAVAILABLE" }));
+    expect(log.error).toHaveBeenCalledWith("assistant_product_write_failed", expect.objectContaining({ connectionId: access.connectionId, stage: "import", errorCode: "IMAGE_STORAGE_UNAVAILABLE", orphanedImages: 0, durationMs: 0 }));
   });
 
   test("refuses the same link twice before downloading it twice", async () => {
@@ -159,5 +159,34 @@ describe("editProductByAssistant", () => {
     const wrapped = vi.fn(deps.editProduct);
     await run({ price: "64.90", inCatalog: false }, { ...deps, editProduct: wrapped });
     expect(wrapped).toHaveBeenCalledWith({ productId, productName: "Blusa lino", currency: "PEN", price: "64.90", hidden: true });
+  });
+
+  test("logs the read failure with connection, no orphans and duration", async () => {
+    const { deps, log } = build({ readForEdit: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "x" }) });
+    const result = await run({ name: "x" }, deps);
+    expect(!result.success && result.error.code).toBe("PERSISTENCE_UNAVAILABLE");
+    expect(log.error).toHaveBeenCalledTimes(1);
+    expect(log.error).toHaveBeenCalledWith("assistant_product_write_failed", expect.objectContaining({ connectionId: access.connectionId, tool: "editar_producto", stage: "transaction", orphanedImages: 0, durationMs: 0 }));
+  });
+
+  test("logs a precheck persistence failure with the images already stored", async () => {
+    const { deps, log } = build({ precheckEdit: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "x" }) });
+    await run({ photos: { mode: "append", entries: ["https://x.pe/a.jpg", "https://x.pe/b.jpg"] } }, deps);
+    expect(log.error).toHaveBeenCalledTimes(1);
+    expect(log.error).toHaveBeenCalledWith("assistant_product_write_failed", expect.objectContaining({ stage: "transaction", errorCode: "PERSISTENCE_UNAVAILABLE", orphanedImages: 2 }));
+  });
+
+  test("logs an edit persistence failure once with its cause and orphaned images", async () => {
+    const { deps, log } = build({ editProduct: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "x", errorCode: "IMAGE_NOT_FOUND" }) });
+    const result = await run({ photos: { mode: "append", entries: ["https://x.pe/a.jpg"] } }, deps);
+    expect(result).toEqual({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE", message: "x" } });
+    expect(log.error).toHaveBeenCalledTimes(1);
+    expect(log.error).toHaveBeenCalledWith("assistant_product_write_failed", expect.objectContaining({ connectionId: access.connectionId, stage: "transaction", errorCode: "IMAGE_NOT_FOUND", orphanedImages: 1, durationMs: 0 }));
+  });
+
+  test("does not log a failed audit insert again", async () => {
+    const { deps, log } = build({ recordWrite: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "audit" }) });
+    await run({ name: "Blusa de lino" }, deps);
+    expect(log.error).not.toHaveBeenCalled();
   });
 });

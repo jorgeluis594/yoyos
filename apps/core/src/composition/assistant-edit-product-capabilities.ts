@@ -202,8 +202,7 @@ export function editProductDependencies(companyId: () => string, overrides: Part
       const { error } = edited;
       if (error.code === "PRODUCT_NOT_FOUND") return err({ code: "PRODUCT_NOT_FOUND" as const, message: error.message });
       if (error.code === "ASSISTANT_INVALID") return err(invalid(issuesOf(error.issues, request, display)));
-      log.error({ event: "assistant_product_write_failed", companyId: companyId(), tool: "editar_producto", stage: "transaction", errorCode: error.code }, "assistant_product_write_failed");
-      return err(unavailable);
+      return err({ ...unavailable, errorCode: error.code });
     },
     async readStorefront() {
       const described = await ports.describe(companyId() as never);
