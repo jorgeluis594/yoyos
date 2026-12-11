@@ -3,17 +3,16 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma } from "@core/src/shared/infrastructure/persistance";
-import type { ChangeVariantCombinationError } from "@core/src/features/products/application/change-variant-combination";
 import type { ChangeVariantStatusError } from "@core/src/features/products/application/change-variant-status";
 import type { DeleteVariantError } from "@core/src/features/products/application/delete-variant";
 import type { ProductReadError } from "@core/src/features/products/application/repository";
 import type { UpdateVariantError, VariantFieldChanges } from "@core/src/features/products/application/update-variant";
 import type { ProductId, VariantId, VariantStatus } from "@core/src/features/products/domain/product";
-import { isDuplicateCombination, isDuplicateSku, isDuplicateValueId, isForeignKeyViolation, isMissingRow } from "@core/src/features/products/infrastructure/prisma-errors";
+import { isDuplicateSku, isForeignKeyViolation, isMissingRow } from "@core/src/features/products/infrastructure/prisma-errors";
 import { transactionFailureStage } from "@core/src/shared/infrastructure/persistence-error";
 import { replaceVolumePrices } from "@core/src/features/products/infrastructure/volume-price-writes";
 import type { VolumePrice } from "@shared/volume-prices";
-import type { CombinationPlan, VariantDeletionPlan } from "@core/src/features/products/domain/variant-rules";
+import type { VariantDeletionPlan } from "@core/src/features/products/domain/variant-rules";
 
 const decimal = (amount: number) => new Prisma.Decimal(amount.toString());
 
@@ -86,35 +85,6 @@ export async function setVariantStatus(variantId: VariantId, status: VariantStat
 
 const bumpStructure = (productId: ProductId, updatedAt: Date) =>
   prisma.product.update({ where: { id: productId }, data: { structureVersion: { increment: 1 }, updatedAt } });
-
-/**
- * At most five statements: the new value with its position, the variant's links (one UPDATE … FROM (VALUES …)), the variant's key,
- * the emptied values in one deleteMany, and the structure version.
- */
-export async function applyCombinationChange(productId: ProductId, plan: CombinationPlan, updatedAt: Date, context: VariantActionContext): Promise<Result<void, ChangeVariantCombinationError>> {
-  try {
-    if (plan.newValue) {
-      // The position comes from the same statement, so values removed earlier leave no gap or tie.
-      await prisma.$executeRaw(Prisma.sql`INSERT INTO "ProductOptionValue" (id, "optionId", "productId", name, position)
-        SELECT ${plan.newValue.id}::uuid, ${plan.newValue.optionId}::uuid, ${productId}::uuid, ${plan.newValue.name}, coalesce(max(position) + 1, 0)
-        FROM "ProductOptionValue" WHERE "companyId" = ${getCompanyId()}::uuid AND "optionId" = ${plan.newValue.optionId}::uuid`);
-    }
-    if (plan.changedLinks.length) {
-      const values = Prisma.join(plan.changedLinks.map((link) => Prisma.sql`(${link.optionId}::uuid, ${link.valueId}::uuid)`));
-      await prisma.$executeRaw(Prisma.sql`UPDATE "ProductVariantOptionValue" AS l SET "valueId" = v."valueId"
-        FROM (VALUES ${values}) AS v("optionId", "valueId")
-        WHERE l."companyId" = ${getCompanyId()}::uuid AND l."variantId" = ${plan.variantId}::uuid AND l."optionId" = v."optionId"`);
-    }
-    await prisma.productVariant.update({ where: { id: plan.variantId }, data: { combinationKey: plan.combinationKey } });
-    if (plan.deleteValueIds.length) await prisma.productOptionValue.deleteMany({ where: { id: { in: [...plan.deleteValueIds] } } });
-    if (plan.deleteOptionIds.length) await prisma.productOption.deleteMany({ where: { id: { in: [...plan.deleteOptionIds] } } });
-    await bumpStructure(productId, updatedAt);
-    return ok(undefined);
-  } catch (error) {
-    return failure<ChangeVariantCombinationError>(error, context, (cause) => isDuplicateCombination(cause) ? { code: "DUPLICATE_COMBINATION", message: "Combination is already used" }
-      : isDuplicateValueId(cause) ? { code: "ID_CONFLICT", message: "Identifier is already used" } : undefined);
-  }
-}
 
 /** Stock and variant first (the links cascade), then the emptied values and options, then the structure version. A foreign key from an order answers `VARIANT_HAS_ORDERS`. */
 export async function applyVariantDeletion(productId: ProductId, plan: VariantDeletionPlan, updatedAt: Date, context: VariantActionContext): Promise<Result<void, DeleteVariantError>> {

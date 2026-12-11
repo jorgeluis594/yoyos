@@ -49,7 +49,7 @@ export function createProductOperations(api: ProductApi) {
       return api.save(command.current.id, {
         ...buildSaveProductBody(command.draft, {
           structureVersion: command.current.structureVersion, name: command.name, description: command.description,
-          photos: command.photos, visibility: visibilityToSave(command.current.hidden, command.hidden),
+          photos: command.photos, savedPhotoIds: command.current.photos.map((photo) => photo.id), visibility: visibilityToSave(command.current.hidden, command.hidden),
         }),
         ...categories === undefined ? {} : { categories: [...categories] },
       });

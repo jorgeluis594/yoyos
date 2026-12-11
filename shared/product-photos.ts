@@ -104,12 +104,13 @@ export function saveBlocker(field: PhotoField): Readonly<{ kind: "uploading" | "
   return failed ? { kind: "failed", key: failed.key } : null;
 }
 
-function keptImageIds(field: PhotoField): ImageId[] {
+/** Image ids the product keeps after saving this field: kept and uploaded photos, not marked, in field order. */
+export function keptPhotoIds(field: PhotoField): readonly ImageId[] {
   return field.photos.filter(isKept).filter((photo) => !photo.marked).map((photo) => photo.imageId);
 }
 
 export function photosToSave(field: PhotoField): PhotosToSave {
-  const photoIds = keptImageIds(field);
+  const photoIds = keptPhotoIds(field);
   const untouched = photoIds.length === field.loaded.length && photoIds.every((id, index) => id === field.loaded[index]);
   return untouched ? { kind: "untouched" } : { kind: "set", photoIds };
 }

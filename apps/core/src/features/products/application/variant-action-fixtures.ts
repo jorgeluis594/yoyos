@@ -18,7 +18,7 @@ export const when = new Date("2026-10-01T00:00:00.000Z");
 const text = (value: string) => value as OptionText;
 
 function variant(variantId: VariantId, combination: Record<OptionId, OptionValueId>, stock: number, extra: Partial<ProductVariant> = {}): ProductVariant {
-  return { id: variantId, productId, combination, salePrice: { amount: 20, currency: "PEN" }, volumePrices: [], qrCode: `qr-${variantId}`, status: "active", stock: { variantId, quantity: stock }, ...extra };
+  return { id: variantId, productId, combination, salePrice: { amount: 20, currency: "PEN" }, volumePrices: [], photoId: null, qrCode: `qr-${variantId}`, status: "active", stock: { variantId, quantity: stock }, ...extra };
 }
 
 /** Talla M/L by Color Negro/Azul, four variants without stock unless said otherwise. */

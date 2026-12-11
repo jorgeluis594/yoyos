@@ -27,7 +27,7 @@ function toCatalogItem(row: SellableRow, attributes: VariantAttributes): Catalog
 }
 
 /** The products-side row of the sale reads only: the reading, QR and pending item types stay free of tiers. */
-export type SaleVariant = CatalogItem & Readonly<{ productId: string; primaryImageId: string | null; available: number; volumePrices: readonly VolumePrice[] }>;
+export type SaleVariant = CatalogItem & Readonly<{ productId: string; imageId: string | null; available: number; volumePrices: readonly VolumePrice[] }>;
 
 /** Stored tiers of one variant as money of the product's currency; an invalid stored tier makes the whole read INVALID_STORED_DATA. */
 function toVolumePrices(variantId: string, tiers: readonly Readonly<{ minQuantity: number; unitPrice: Prisma.Decimal }>[], currency: Currency): readonly VolumePrice[] | null {
@@ -57,7 +57,7 @@ async function readSaleVariants(ids: readonly string[], product: Prisma.ProductW
       }
       const volumePrices = toVolumePrices(row.id, row.volumePrices, item.unitPrice.currency);
       if (!volumePrices) return err({ code: "INVALID_STORED_DATA" as const, message: "Unable to read catalog" });
-      items.push({ ...item, productId: row.productId, primaryImageId: row.product.photos[0]?.imageId ?? null, available: stock > 99n ? 99 : Number(stock), volumePrices });
+      items.push({ ...item, productId: row.productId, imageId: row.photoId ?? row.product.photos[0]?.imageId ?? null, available: stock > 99n ? 99 : Number(stock), volumePrices });
     }
     return ok<readonly SaleVariant[]>(items);
   } catch (cause) {

@@ -1,6 +1,6 @@
 import express from "express";
 import type { Request, Response } from "express";
-import { changeCombinationRequestSchema, changeVariantStatusRequestSchema, updateVariantRequestSchema } from "@shared/contracts/products";
+import { changeVariantStatusRequestSchema, updateVariantRequestSchema } from "@shared/contracts/products";
 import { apiError } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { productVariantActions } from "@core/src/features/products/product-variant-actions";
 import { handleUnexpected, productIdFrom, sendInvalid, sendOperationError, zodIssues } from "@core/src/features/products/presentation/api-errors";
@@ -46,13 +46,6 @@ variantRoutes.patch("/:variantId", async (request, response) => {
   const parsed = updateVariantRequestSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid variant input", zodIssues(parsed.error));
   return run(request, response, (target) => productVariantActions.update({ ...target, ...parsed.data }));
-});
-
-variantRoutes.put("/:variantId/combination", async (request, response) => {
-  if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
-  const parsed = changeCombinationRequestSchema.safeParse(request.body);
-  if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid combination input", zodIssues(parsed.error));
-  return run(request, response, (target) => productVariantActions.changeCombination({ ...target, values: parsed.data.values }));
 });
 
 variantRoutes.put("/:variantId/status", async (request, response) => {

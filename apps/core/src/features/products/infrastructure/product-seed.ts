@@ -17,6 +17,8 @@ export type SeedVariant = Readonly<{
   stock?: number | bigint;
   status?: "active" | "inactive";
   qrCode?: string;
+  /** One of the product's `photoIds`: the variant's chosen photo. */
+  photoId?: string | null;
   /** Tiers of the variant (minimum quantity and unit price), in any order. */
   volumePrices?: readonly Readonly<{ minQuantity: number; unitPrice: number }>[];
 }>;
@@ -97,7 +99,7 @@ export async function seedProduct(input: SeedProduct = {}): Promise<SeededProduc
       }
       return { id: variantIds[index], productId, combinationKey: combinationKey(combination), sku: variant.sku ?? null,
         salePrice: decimal(variant.salePrice ?? 10), purchasePrice: variant.purchasePrice == null ? null : decimal(variant.purchasePrice),
-        qrCode: variant.qrCode ?? randomUUID(), status: variant.status ?? "active" };
+        photoId: variant.photoId ?? null, qrCode: variant.qrCode ?? randomUUID(), status: variant.status ?? "active" };
     });
     await prisma.productVariant.createMany({ data: rows });
     await prisma.productStock.createMany({ data: variants.map((variant, index) => ({ variantId: variantIds[index], quantity: BigInt(variant.stock ?? 0) })) });

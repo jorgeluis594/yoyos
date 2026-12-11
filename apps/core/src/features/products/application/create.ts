@@ -2,7 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Currency } from "@shared/money";
 import type { Result } from "@shared/result";
 import { validateCreate, type RawVariant } from "@core/src/features/products/domain/rules";
-import { parseProductPhotos } from "@core/src/features/products/domain/photos";
+import { parseProductPhotos, variantPhotoIssues } from "@core/src/features/products/domain/photos";
 import type { RawOption } from "@core/src/features/products/domain/product-structure";
 import type { ProductBusinessError, ValidationError, ValidationIssue } from "@core/src/features/products/domain/errors";
 import type { ImageId, Product, ProductId, ProductPhotos, ProductVariant, VariantId } from "@core/src/features/products/domain/product";
@@ -32,7 +32,7 @@ export type CreateError = Extract<ProductBusinessError, { code: "VALIDATION_ERRO
   | ImageLookupError;
 /** What the composition logs after the commit or on a rejection. Never names, SKUs or prices. */
 export type CreateObserver = Readonly<{
-  created?: (summary: Readonly<{ productId: ProductId; optionCount: number; variantCount: number; photoCount: number; hidden: boolean; volumePriceVariants: number; categoryCount: number; createdCategories: number }>) => void;
+  created?: (summary: Readonly<{ productId: ProductId; optionCount: number; variantCount: number; photoCount: number; hidden: boolean; volumePriceVariants: number; variantPhotoCount: number; categoryCount: number; createdCategories: number }>) => void;
   rejected?: (summary: Readonly<{ productId: ProductId; error: CreateError }>) => void;
 }>;
 export type CreateDependencies = AssignCategoriesDependencies & Readonly<{
@@ -101,6 +101,12 @@ async function photoIssues(input: CreateInput, deps: CreateDependencies): Promis
   return ok({ photos: parsed.data, issues });
 }
 
+/** Each chosen photo must be one of the request's photos; skipped when the photo list did not parse (the create is rejected anyway). */
+function chosenPhotoIssues(input: CreateInput, photos: ProductPhotos | null): readonly ValidationIssue[] {
+  if (!photos || !Array.isArray(input.variants)) return [];
+  return variantPhotoIssues(photos, input.variants.flatMap((variant, index) => typeof variant?.photoId === "string" ? [{ ref: { scope: "newVariant", index } as const, photoId: variant.photoId }] : []));
+}
+
 async function createInTransaction(input: CreateInput, deps: CreateDependencies): Promise<Result<ProductId, CreateError>> {
   const id = input.id ?? deps.newId() as ProductId;
   if (input.id !== undefined) {
@@ -117,14 +123,14 @@ async function createInTransaction(input: CreateInput, deps: CreateDependencies)
   if (!photos.success) return photos;
   const categoryPlan = input.categories === undefined ? null : await planCategoryDraft(input.categories, deps);
   if (categoryPlan && !categoryPlan.success) return categoryPlan;
-  const issues = [...validated.issues, ...photos.data.issues, ...skus.data, ...ids.data, ...categoryPlan?.data.issues ?? []];
+  const issues = [...validated.issues, ...photos.data.issues, ...chosenPhotoIssues(input, photos.data.photos), ...skus.data, ...ids.data, ...categoryPlan?.data.issues ?? []];
   if (issues.length || !validated.value || !photos.data.photos) return err({ code: "VALIDATION_ERROR", message: "Invalid product", issues: issues as unknown as ValidationError["issues"] });
   const value = validated.value;
   const now = deps.clock();
-  const variants = value.variants.map((variant): ProductVariant => {
+  const variants = value.variants.map((variant, index): ProductVariant => {
     const variantId = deps.newId() as VariantId;
     return {
-      id: variantId, productId: id, combination: variant.combination,
+      id: variantId, productId: id, combination: variant.combination, photoId: typeof input.variants[index].photoId === "string" ? input.variants[index].photoId as ImageId : null,
       ...(variant.sku === undefined ? {} : { sku: variant.sku }),
       salePrice: { amount: variant.salePrice, currency: value.currency },
       ...(variant.purchasePrice === undefined ? {} : { purchasePrice: { amount: variant.purchasePrice, currency: value.currency } }),
@@ -153,7 +159,7 @@ async function createInTransaction(input: CreateInput, deps: CreateDependencies)
     }
   }
   deps.observe?.created?.({ productId: id, categoryCount: categoryIds.length, createdCategories, optionCount: product.options.length, variantCount: variants.length, photoCount: product.photoIds.length, hidden: product.hidden,
-    volumePriceVariants: variants.filter((variant) => variant.volumePrices.length > 0).length });
+    volumePriceVariants: variants.filter((variant) => variant.volumePrices.length > 0).length, variantPhotoCount: variants.filter((variant) => variant.photoId !== null).length });
   return inserted;
 }
 

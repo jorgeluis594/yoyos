@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   addSelection, cancelUpload, counter, failUpload, finishUpload, freePlaces, hasUnsavedPhotos, loadPhotoField, makePrimary, markForRemoval,
-  markRejected, photosToSave, photoUploadSettings, primaryKey, retryUpload, saveBlocker, startUpload, undoRemoval, uploadFailure,
+  keptPhotoIds, markRejected, photosToSave, photoUploadSettings, primaryKey, retryUpload, saveBlocker, startUpload, undoRemoval, uploadFailure,
 } from "./product-photos.ts";
 
 const saved = (...ids) => ids.map((id) => ({ id, url: `https://img/${id}` }));
@@ -57,25 +57,25 @@ test("a photo added in this session is marked to be removed and a saved one to b
 test("every photo in the field takes a place until it leaves or the product is saved", () => {
   let { field } = addSelection(loadPhotoField(saved("A", "B")), ["u", "f"]);
   field = failUpload(startUpload(field, "f", 1), "f", { failure: "format", retryable: false });
-  assert.equal(freePlaces(field), 4);
-  assert.equal(freePlaces(cancelUpload(field, "f")), 5);
+  assert.equal(freePlaces(field), 8);
+  assert.equal(freePlaces(cancelUpload(field, "f")), 9);
   assert.deepEqual(keys(cancelUpload(field, "u")), ["A", "B", "f"]);
   assert.deepEqual(keys(cancelUpload(field, "A")), ["A", "B", "u", "f"]);
 });
 
 test("a marked photo frees its place only after the save", () => {
-  const field = markForRemoval(loadPhotoField(saved("A", "B", "C", "D", "E", "F", "G")), "G");
+  const field = markForRemoval(loadPhotoField(saved("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K")), "K");
   assert.equal(freePlaces(field), 1);
-  assert.equal(freePlaces(loadPhotoField(saved("A", "B", "C", "D", "E", "F"))), 2);
+  assert.equal(freePlaces(loadPhotoField(saved("A", "B", "C", "D", "E", "F", "G", "H", "I", "J"))), 2);
 });
 
 test("a selection over the free places adds only the first ones and reports the rest", () => {
-  const field = loadPhotoField(saved("A", "B", "C", "D", "E", "F"));
+  const field = loadPhotoField(saved("A", "B", "C", "D", "E", "F", "G", "H", "I", "J"));
   const result = addSelection(field, ["k1", "k2", "k3", "k4"]);
   assert.equal(result.added, 2);
   assert.equal(result.skipped, 2);
   assert.equal(freePlaces(result.field), 0);
-  assert.deepEqual(keys(result.field).slice(6), ["k1", "k2"]);
+  assert.deepEqual(keys(result.field).slice(10), ["k1", "k2"]);
   assert.deepEqual(addSelection(result.field, ["z"]), { field: result.field, added: 0, skipped: 1 });
   assert.equal(photoUploadSettings.concurrency, 2);
 });
@@ -159,4 +159,13 @@ test("a primary that fails keeps primary until it is retried or removed", () => 
   assert.equal(retried.photos[0].kind, "uploading");
   assert.equal(primaryKey(retried), "k1");
   assert.equal(primaryKey(cancelUpload(field, "k1")), "k2");
+});
+
+test("keptPhotoIds keeps saved and uploaded photos without marked ones in field order", () => {
+  let field = loadPhotoField(saved("A", "B"));
+  field = addSelection(field, ["u1", "u2"]).field;
+  field = upload(field, "u1", "C");
+  field = markForRemoval(field, "A");
+  assert.deepEqual(keptPhotoIds(field), ["B", "C"]);
+  assert.deepEqual(keptPhotoIds(loadPhotoField([])), []);
 });

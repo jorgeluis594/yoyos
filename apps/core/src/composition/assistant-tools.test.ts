@@ -153,18 +153,18 @@ describe("the product tools' response budget", () => {
     expect(Buffer.byteLength(JSON.stringify(sample))).toBeLessThan(maxToolOutputBytes);
   });
 
-  test("keeps a product of 60 variants and 8 photos without description at maximum ASCII lengths within 24 KB", () => {
+  test("keeps a product of 58 variants and 12 photos without description at maximum ASCII lengths within 24 KB", () => {
     const sample = sampleOf("ver_producto", 0);
-    expect(sample.variantes).toHaveLength(60);
-    expect(sample.fotos).toHaveLength(8);
+    expect(sample.variantes).toHaveLength(58);
+    expect(sample.fotos).toHaveLength(12);
     expect(sample.descripcion).toBeUndefined();
     expect(Buffer.byteLength(JSON.stringify(sample))).toBeLessThan(maxToolOutputBytes);
   });
 
-  test("keeps a product of 30 variants, 8 photos and a 1,000-character description at maximum ASCII lengths within 24 KB", () => {
+  test("keeps a product of 30 variants, 12 photos and a 1,000-character description at maximum ASCII lengths within 24 KB", () => {
     const sample = sampleOf("ver_producto", 1);
     expect(sample.variantes).toHaveLength(30);
-    expect(sample.fotos).toHaveLength(8);
+    expect(sample.fotos).toHaveLength(12);
     expect(sample.descripcion.length).toBeGreaterThan(1000);
     expect(Buffer.byteLength(JSON.stringify(sample))).toBeLessThan(maxToolOutputBytes);
   });

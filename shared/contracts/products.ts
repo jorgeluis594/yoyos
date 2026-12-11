@@ -7,7 +7,7 @@ const uuidSchema = z.uuid();
 const moneySchema = z.object({ amount: z.number(), currency: z.enum(currencies) }).readonly();
 
 export const productOptionLimits = { options: 3, valuesPerOption: 30, variants: 100, nameLength: 30 } as const;
-export const productPhotoLimits = { maxPhotos: 8 } as const;
+export const productPhotoLimits = { maxPhotos: 12 } as const;
 export const normalizeOptionText = (value: string) => value.trim().toLowerCase();
 
 // Requests are strict: an unknown field is a client bug.
@@ -28,6 +28,8 @@ const newVariantSchema = z.strictObject({
   purchasePrice: z.number().nullable(),
   initialStock: z.number(),
   volumePrices: volumePricesRequestSchema,
+  // One of the request's (create) or the product's final (save) photos; core checks it. Omitted = none.
+  photoId: uuidSchema.optional(),
 });
 
 // Both apps send it. Omitted on create = none; omitted on save = untouched; present = the whole ordered list.
@@ -67,7 +69,9 @@ export const saveProductRequestSchema = z.strictObject({
   categories: categoriesRequestSchema,
   options: z.array(optionRequestSchema),
   // `stock` only when the seller changed it: it replaces the count, so an omitted one never overwrites a sale made meanwhile.
-  variants: z.array(z.strictObject({ id: uuidSchema, sku: z.string().nullable(), salePrice: z.number(), purchasePrice: z.number().nullable(), stock: z.number().optional(), volumePrices: volumePricesRequestSchema })),
+  variants: z.array(z.strictObject({ id: uuidSchema, sku: z.string().nullable(), salePrice: z.number(), purchasePrice: z.number().nullable(), stock: z.number().optional(), volumePrices: volumePricesRequestSchema,
+    // Omitted = untouched; null = none; an id = one of the product's photos after the save (core checks it).
+    photoId: uuidSchema.nullable().optional() })),
   newVariants: z.array(newVariantSchema),
   deletedVariantIds: z.array(uuidSchema),
 }).readonly();
@@ -78,13 +82,6 @@ export const updateVariantRequestSchema = z.strictObject({
   purchasePrice: z.number().nullable().optional(),
   stock: z.number().optional(), // replaces the count; whole number ≥ 0, validated by core
   volumePrices: volumePricesRequestSchema,
-}).readonly();
-
-export const changeCombinationRequestSchema = z.strictObject({
-  values: z.array(z.union([
-    z.strictObject({ optionId: uuidSchema, valueId: uuidSchema }),
-    z.strictObject({ optionId: uuidSchema, newValue: z.strictObject({ id: uuidSchema, name: z.string() }) }),
-  ])),
 }).readonly();
 
 export const changeVariantStatusRequestSchema = z.strictObject({ status: z.enum(["active", "inactive"]) }).readonly();
@@ -133,6 +130,8 @@ const variantResponseSchema = z.object({
   status: z.string(),
   stock: z.number().int().nonnegative(),
   hasOrders: z.boolean(),
+  // One of `product.photos`, or none.
+  photoId: uuidSchema.nullable(),
 });
 
 const productDetailBaseSchema = z.object({
@@ -177,6 +176,9 @@ function checkProductDetail(response: z.infer<typeof productDetailBaseSchema>, c
     const path = ["product", "variants", index];
     if (variant.salePrice.currency !== product.currency || variant.purchasePrice !== null && variant.purchasePrice.currency !== product.currency) {
       context.addIssue({ code: "custom", path, message: "Variant currency must match product currency" });
+    }
+    if (variant.photoId !== null && !product.photos.some((photo) => photo.id === variant.photoId)) {
+      context.addIssue({ code: "custom", path: [...path, "photoId"], message: "Variant photo must be a product photo" });
     }
     const tiers = variant.volumePrices;
     tiers.forEach((tier, tierIndex) => {
@@ -242,7 +244,6 @@ export const productApiErrorSchema = z.object({
 export type CreateProductRequest = z.infer<typeof createProductRequestSchema>;
 export type SaveProductRequest = z.infer<typeof saveProductRequestSchema>;
 export type UpdateVariantRequest = z.infer<typeof updateVariantRequestSchema>;
-export type ChangeCombinationRequest = z.infer<typeof changeCombinationRequestSchema>;
 export type ChangeVariantStatusRequest = z.infer<typeof changeVariantStatusRequestSchema>;
 export type ProductApiErrorCode = z.infer<typeof productApiErrorCodeSchema>;
 export type ProductIssueReason = z.infer<typeof productIssueReasonSchema>;

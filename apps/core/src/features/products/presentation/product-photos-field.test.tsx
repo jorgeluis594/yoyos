@@ -27,7 +27,7 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")
 const savedPhotos = (count: number) => Array.from({ length: count }, (_, index) => ({ id: id(200 + index), url: `https://img.test/${index}.png` }));
 const emptyProduct: ProductDetailResponse["product"] = {
   id: id(50), name: "Polo", description: null, hidden: false, photos: [], currency: "PEN", qrCode: id(51), createdAt: "2026-10-26T00:00:00.000Z", updatedAt: "2026-10-26T00:00:00.000Z", structureVersion: 1, categories: [],
-  options: [], variants: [{ id: id(60), combination: [], sku: null, salePrice: { amount: 10, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: id(70), status: "active", stock: 0, hasOrders: false }],
+  options: [], variants: [{ id: id(60), combination: [], sku: null, salePrice: { amount: 10, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: id(70), status: "active", stock: 0, hasOrders: false, photoId: null }],
 };
 
 let container: HTMLDivElement;
@@ -83,19 +83,19 @@ const lastSaved = (onSave: ReturnType<typeof vi.fn>) => onSave.mock.calls.at(-1)
 
 test("selecting three files shows three uploading thumbnails in order with the first as primary", () => {
   mount();
-  expect(field()).toContain("Hasta 8 fotos. La primera es la principal.");
+  expect(field()).toContain("Hasta 12 fotos. La primera es la principal.");
   select(file("frente.jpg"), file("espalda.jpg"), file("puesto.jpg"));
   expect(names()).toEqual(["Foto 1 de 3, principal, subiendo", "Foto 2 de 3, subiendo", "Foto 3 de 3, subiendo"]);
   expect(thumbText(0)).toContain("Principal");
   expect(thumbText(1)).not.toContain("Principal");
-  expect(field()).toContain("3 de 8 fotos");
-  expect(field()).not.toContain("Hasta 8 fotos");
+  expect(field()).toContain("3 de 12 fotos");
+  expect(field()).not.toContain("Hasta 12 fotos");
   expect(uploads.map((upload) => upload.file.name)).toEqual(["frente.jpg", "espalda.jpg"]);
 });
 
-test("a product created before the change opens with its photo as 1 de 8 fotos and Principal", () => {
+test("a product created before the change opens with its photo as 1 de 12 fotos and Principal", () => {
   mount({ photos: savedPhotos(1) });
-  expect(field()).toContain("1 de 8 fotos");
+  expect(field()).toContain("1 de 12 fotos");
   expect(names()).toEqual(["Foto 1 de 1, principal"]);
   expect(thumbText(0)).toContain("Principal");
 });
@@ -171,7 +171,7 @@ test("removing a saved photo marks it Se eliminará with Deshacer and moves prim
   expect(names()[0]).toBe("Foto 1 de 3, se eliminará al guardar");
   expect(document.activeElement).toBe(button("Deshacer quitar la foto 1 de 3"));
   expect(live()).toContain("Foto 1 de 3 se eliminará al guardar. La foto 2 ahora es la principal.");
-  expect(field()).toContain("3 de 8 fotos · 1 se eliminará");
+  expect(field()).toContain("3 de 12 fotos · 1 se eliminará");
   expect(button("Hacer principal la foto 1 de 3")).toBeUndefined();
 });
 
@@ -182,7 +182,7 @@ test("removing a photo added in this session shows Se quitará and announces it"
   click(button("Quitar la foto 2 de 3"));
   expect(thumbText(1)).toContain("Se quitará");
   expect(live()).toContain("Foto 2 de 3 se quitará al guardar.");
-  expect(field()).toContain("3 de 8 fotos · 1 se quitará");
+  expect(field()).toContain("3 de 12 fotos · 1 se quitará");
 });
 
 test("Deshacer returns a marked first photo to primary and keeps the other edits", () => {
@@ -201,38 +201,38 @@ test("Deshacer returns a marked first photo to primary and keeps the other edits
   expect(lastSaved(onSave).photos).toEqual({ kind: "untouched" });
 });
 
-test("marking one of 8 saved photos does not bring back Agregar fotos until the save", () => {
-  mount({ photos: savedPhotos(8) });
+test("marking one of 12 saved photos does not bring back Agregar fotos until the save", () => {
+  mount({ photos: savedPhotos(12) });
   expect(button("Agregar fotos")).toBeUndefined();
-  expect(status()).toBe("8 de 8 fotos. Llegaste al máximo.");
-  click(button("Quitar la foto 8 de 8"));
+  expect(status()).toBe("12 de 12 fotos. Llegaste al máximo.");
+  click(button("Quitar la foto 12 de 12"));
   expect(button("Agregar fotos")).toBeUndefined();
-  expect(status()).toBe("8 de 8 fotos · 1 se eliminará. Guarda para liberar lugar.");
+  expect(status()).toBe("12 de 12 fotos · 1 se eliminará. Guarda para liberar lugar.");
 });
 
 test("selecting four files with two free places adds two and shows the notice before any upload ends", () => {
-  mount({ photos: savedPhotos(6) });
+  mount({ photos: savedPhotos(10) });
   select(file("a.png"), file("b.png"), file("c.png"), file("d.png"));
-  expect(thumbs()).toHaveLength(8);
+  expect(thumbs()).toHaveLength(12);
   expect(status()).toBe("Elegiste 4 fotos y quedan 2 lugares. Se agregan las 2 primeras.");
   expect(button("Agregar fotos")).toBeUndefined();
   expect(uploads.map((upload) => upload.file.name)).toEqual(["a.png", "b.png"]);
 });
 
 test("with seven photos and three selected the notice uses the singular", () => {
-  mount({ photos: savedPhotos(7) });
+  mount({ photos: savedPhotos(11) });
   select(file("a.png"), file("b.png"), file("c.png"));
   expect(status()).toBe("Elegiste 3 fotos y queda 1 lugar. Se agrega la primera.");
 });
 
 test("filling the last place removes the add tile, merges the limit into the counter and moves focus to it", () => {
-  mount({ photos: savedPhotos(7) });
+  mount({ photos: savedPhotos(11) });
   select(file("a.png"));
   expect(button("Agregar fotos")).toBeUndefined();
   const limit = container.querySelector("[data-photos-limit]")!;
-  expect(limit.textContent).toBe("8 de 8 fotos. Llegaste al máximo.");
+  expect(limit.textContent).toBe("12 de 12 fotos. Llegaste al máximo.");
   expect(document.activeElement).toBe(limit);
-  expect(live()).toContain("Llegaste al máximo de 8 fotos.");
+  expect(live()).toContain("Llegaste al máximo de 12 fotos.");
 });
 
 test("while an upload runs, Agregar fotos stays available and Guardar explains and sends nothing", () => {
@@ -341,8 +341,8 @@ test("a save rejected with TOO_MANY_PHOTOS shows the field message with the form
   mount({ photos: savedPhotos(2) });
   const name = container.querySelector<HTMLInputElement>("#name")!;
   act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "Polo nuevo"); name.dispatchEvent(new Event("input", { bubbles: true })); });
-  update({ photos: savedPhotos(2), feedback: { errors: { photos: "Un producto puede tener hasta 8 fotos. Quita alguna y guarda de nuevo." }, issues: [] } });
-  expect(field()).toContain("Un producto puede tener hasta 8 fotos. Quita alguna y guarda de nuevo.");
+  update({ photos: savedPhotos(2), feedback: { errors: { photos: "Un producto puede tener hasta 12 fotos. Quita alguna y guarda de nuevo." }, issues: [] } });
+  expect(field()).toContain("Un producto puede tener hasta 12 fotos. Quita alguna y guarda de nuevo.");
   expect(document.activeElement).toBe(container.querySelector("[data-photos-message]"));
   expect(container.querySelector<HTMLInputElement>("#name")!.value).toBe("Polo nuevo");
   expect(thumbs()).toHaveLength(2);
@@ -390,7 +390,7 @@ test("a weight failure found at selection is announced and a late answer after t
 });
 
 test("the selection notice is cleared by the next Guardar", () => {
-  mount({ photos: savedPhotos(7) });
+  mount({ photos: savedPhotos(11) });
   select(file("a.png"), file("b.png"), file("c.png"));
   expect(container.querySelector("[data-photo-notice]")?.textContent).toContain("Elegiste 3 fotos");
   submit();
@@ -420,12 +420,12 @@ test("with the keyboard only, make primary, remove and save leave A, B, D, E and
 test("shows the Portuguese texts and singular counts", async () => {
   mount({ photos: savedPhotos(1) }, "pt");
   expect(field()).toContain("Fotos");
-  expect(field()).toContain("1 de 8 fotos");
+  expect(field()).toContain("1 de 12 fotos");
   expect(button("Adicionar fotos")).toBeDefined();
   expect(thumbText(0)).toContain("Principal");
   click(button("Remover a foto 1 de 1"));
   expect(thumbText(0)).toContain("Será excluída");
-  expect(field()).toContain("1 de 8 fotos · 1 será excluída");
+  expect(field()).toContain("1 de 12 fotos · 1 será excluída");
   expect(live()).toContain("Foto 1 de 1 será excluída ao salvar.");
   click(button("Desfazer a remoção da foto 1 de 1"));
   expect(live()).toContain("Foto 1 de 1 será mantida. Agora é a principal.");
@@ -441,9 +441,9 @@ test("shows the Portuguese texts and singular counts", async () => {
   expect(live()).toBe("Foto removida. Restam 2 fotos.");
   click(button("Remover a foto 2 de 2"));
   expect(live()).toBe("Foto removida. Resta 1 foto.");
-  select(file("b.png"), file("c.png"), file("d.png"), file("e.png"), file("f.png"), file("g.png"), file("h.png"), file("i.png"), file("j.png"));
-  expect(live()).toContain("Você escolheu 9 fotos e restam 7 lugares. As 7 primeiras foram adicionadas.");
-  expect(live()).toContain("Você chegou ao máximo de 8 fotos.");
+  select(file("b.png"), file("c.png"), file("d.png"), file("e.png"), file("f.png"), file("g.png"), file("h.png"), file("i.png"), file("j.png"), file("k.png"), file("l.png"), file("m.png"), file("n.png"));
+  expect(live()).toContain("Você escolheu 13 fotos e restam 11 lugares. As 11 primeiras foram adicionadas.");
+  expect(live()).toContain("Você chegou ao máximo de 12 fotos.");
 });
 
 test("focus on Cancelar subida moves to the thumbnail's first action when its upload finishes, fails or times out", async () => {
@@ -488,18 +488,23 @@ test("each thumbnail keeps its actions as icon buttons overlaid on the photo, wi
   expect(overlay(3)).toEqual(["Reintentar la foto 4 de 5|Reintentar", "Quitar la foto 4 de 5|Quitar la foto 4 de 5"]);
 });
 
-test("the primary spans 2×2 and the box reserves the same cells from one to eight photos", () => {
-  const cells = () => container.querySelectorAll("[aria-label='Fotos del producto'] > li").length;
+test("the primary spans 2×2 and the box reserves the same sixteen cells with one photo", () => {
   mount({ photos: savedPhotos(1) });
   expect(thumbs()[0].className).toContain("col-span-2 row-span-2");
   expect(thumbs()[1]).toBeUndefined();
-  const one = cells();
-  update({ photos: savedPhotos(8) });
-  expect(cells()).toBe(1 + 8);
-  expect(one).toBe(1 + 8);
+  // 2×2 primary (4 cells) + add tile + 11 free cells = 16 grid cells in 13 items.
+  expect(container.querySelectorAll("[aria-label='Fotos del producto'] > li").length).toBe(1 + 1 + 11);
 });
 
-test("the add tile opens the file picker, follows the last photo and disappears at 8", () => {
+test("lays out twelve photos in a four by four box and says 12 de 12 fotos", () => {
+  mount({ photos: savedPhotos(12) });
+  expect(container.querySelector("[aria-label='Fotos del producto']")!.className).toContain("grid-cols-4");
+  // 2×2 primary (4 cells) + 11 photos + 1 free cell = 16 grid cells in 13 items.
+  expect(container.querySelectorAll("[aria-label='Fotos del producto'] > li").length).toBe(12 + 1);
+  expect(status()).toBe("12 de 12 fotos. Llegaste al máximo.");
+});
+
+test("the add tile opens the file picker, follows the last photo and disappears at 12", () => {
   mount({ photos: savedPhotos(2) });
   const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!;
   const open = vi.spyOn(picker, "click");
@@ -507,8 +512,8 @@ test("the add tile opens the file picker, follows the last photo and disappears 
   expect(open).toHaveBeenCalledTimes(1);
   const items = [...container.querySelectorAll("[aria-label='Fotos del producto'] > li")];
   expect(items[2].contains(button("Agregar fotos")!)).toBe(true);
-  select(...Array.from({ length: 6 }, (_, at) => file(`n${at}.png`)));
-  expect(thumbs()).toHaveLength(8);
+  select(...Array.from({ length: 10 }, (_, at) => file(`n${at}.png`)));
+  expect(thumbs()).toHaveLength(12);
   expect(button("Agregar fotos")).toBeUndefined();
 });
 
@@ -516,7 +521,7 @@ test("without photos the 2×2 primary cell is the add tile with the hint and no 
   mount();
   const tile = button("Agregar fotos")!;
   expect(tile.closest("li")!.className).toContain("col-span-2 row-span-2");
-  expect(tile.textContent).toContain("Hasta 8 fotos. La primera es la principal.");
+  expect(tile.textContent).toContain("Hasta 12 fotos. La primera es la principal.");
   expect(tile.getAttribute("aria-describedby")).toBe("photos-hint");
   expect(thumbs()).toHaveLength(0);
   expect(status()).toBe("");
@@ -527,8 +532,8 @@ test("without photos the 2×2 primary cell is the add tile with the hint and no 
 });
 
 test("the single status line shows the validation message, then the notice, then failed or rejected photos, then the counter", async () => {
-  mount({ photos: savedPhotos(3) });
-  expect(status()).toBe("3 de 8 fotos");
+  mount({ photos: savedPhotos(7) });
+  expect(status()).toBe("7 de 12 fotos");
   select(file("grande.png", 12_000_000), file("b.png"), file("c.png"), file("d.png"), file("e.png"), file("f.png"));
   // Notice beats the failed photo's reason and the counter.
   expect(status()).toBe("Elegiste 6 fotos y quedan 5 lugares. Se agregan las 5 primeras.");
@@ -541,9 +546,9 @@ test("the single status line shows the validation message, then the notice, then
   // The next Guardar clears the notice; the failed photo blocks the save and its message leads.
   submit();
   expect(status()).toBe("Reintenta o quita las fotos que no se subieron.");
-  click(button("Quitar la foto 4 de 8"));
+  click(button("Quitar la foto 8 de 12"));
   submit();
-  expect(status()).toBe("7 de 8 fotos");
+  expect(status()).toBe("11 de 12 fotos");
 });
 
 test("a failed photo's reason takes the status line while no message or notice is up", async () => {
@@ -555,10 +560,10 @@ test("a failed photo's reason takes the status line while no message or notice i
 });
 
 test("a failed tile carries its reason in its name and is not described a second time", () => {
-  mount({ photos: savedPhotos(2) });
+  mount({ photos: savedPhotos(6) });
   select(file("grande.png", 12_000_000), file("b.png"), file("c.png"), file("d.png"), file("e.png"), file("f.png"), file("g.png"));
   expect(status()).toContain("Elegiste");
-  const group = thumbs()[2].querySelector("[role='group']")!;
+  const group = thumbs()[6].querySelector("[role='group']")!;
   expect(group.getAttribute("aria-label")).toContain("no se subió: pesa más de 10 MB");
   expect(group.getAttribute("aria-describedby")).toBeNull();
 });
@@ -590,10 +595,10 @@ test("the 2×2 cell stays on the photo at index 0 while marked photos pass the p
   click(button("Quitar la foto 2 de 4")); click(button("Quitar la foto 3 de 4"));
   expect(thumbs().map((thumb) => thumb.className.includes("col-span-2"))).toEqual([true, false, false, false]);
   expect(thumbText(3)).toContain("Principal");
-  expect(container.querySelectorAll("[aria-label='Fotos del producto'] > li")).toHaveLength(9);
+  expect(container.querySelectorAll("[aria-label='Fotos del producto'] > li")).toHaveLength(13);
   click(button("Quitar la foto 4 de 4"));
   expect(thumbs()[0].className).toContain("col-span-2");
-  expect(container.querySelectorAll("[aria-label='Fotos del producto'] > li")).toHaveLength(9);
+  expect(container.querySelectorAll("[aria-label='Fotos del producto'] > li")).toHaveLength(13);
 });
 
 const dialog = () => document.body.querySelector<HTMLElement>("[role='dialog']");

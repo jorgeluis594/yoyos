@@ -34,7 +34,7 @@ export function useProductPurchase(companyId: string, product: CatalogProduct): 
   const add = () => {
     if (!variant) return;
     const result = addToCart(cart, { variantId: variant.id, productId: product.id, quantity, price: variant.price,
-      productName: product.name, attributes: { ...variant.attributes }, imageUrl: product.photoUrls[0] ?? null, volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: { ...tier.unitPrice } })) }, variant.maxQuantity);
+      productName: product.name, attributes: { ...variant.attributes }, imageUrl: product.photoUrls[variant.photoIndex ?? 0] ?? null, volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: { ...tier.unitPrice } })) }, variant.maxQuantity);
     if (result.kind === "line_limit") { notify(text("catalogProduct.lineLimit", { limit: maxCartLines })); return; }
     if (result.kind === "at_limit") { notify(text("catalogProduct.atLimit")); return; }
     updateCart(result.cart);

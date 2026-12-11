@@ -12,6 +12,11 @@ import * as presenter from "@core/src/features/products/presentation/product-pre
 import { productEditing } from "@core/src/features/products/product-editing";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
+const uploaded = vi.hoisted(() => ({ count: 0 }));
+vi.mock("@core/src/shared/images/presentation/client", () => ({
+  uploadImageFile: vi.fn(async () => { uploaded.count += 1; return { success: true, data: { id: `00000000-0000-4000-8000-0000000002${String(uploaded.count).padStart(2, "0")}`, url: `https://img.test/${uploaded.count}.png` } }; }),
+}));
+
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "es", resources });
@@ -59,4 +64,37 @@ test("creating a hidden product opens its page with the switch on and no last-vi
   expect(container.querySelector('[role="status"]')?.textContent).toBe("Producto guardado correctamente.Crear otro producto");
   expect(container.textContent).not.toContain("sin productos visibles");
   expect(container.querySelector('button[role="switch"]')!.getAttribute("aria-checked")).toBe("true");
+});
+
+test("a photo chosen for the Rojo variants before the first save is created with the product", async () => {
+  uploaded.count = 0;
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:preview"), revokeObjectURL: vi.fn() }));
+  const create = vi.spyOn(productEditing, "create").mockResolvedValue({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE", message: "x" } } as never);
+  const router = createMemoryRouter([
+    { path: "/es-PE/products/new", element: <ProductNew />, loader: () => ({ currency: "PEN", catalog: "/es-PE/products" }), action: (args: ActionFunctionArgs) => createAction({ ...args, context }) },
+  ], { initialEntries: ["/es-PE/products/new"] });
+  await act(async () => { root.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>); });
+  const text = (selector: string) => container.querySelector<HTMLInputElement>(selector)!;
+  const byLabel = (label: string) => container.querySelector<HTMLInputElement>(`[aria-label="${label}"]`) ?? [...container.querySelectorAll<HTMLInputElement>("input")].find((candidate) => container.querySelector(`label[for="${candidate.id}"]`)?.textContent?.startsWith(label))!;
+  const named = (name: string, scope: ParentNode = container) => [...scope.querySelectorAll("button, [role=radio]")].find((candidate) => candidate.textContent?.trim() === name || candidate.getAttribute("aria-label") === name)!;
+  type(text("#name"), "Blusa");
+  click(named("Agregar opciones como talla o color"));
+  type(byLabel("Nombre de la opción"), "Color");
+  type(byLabel("Agregar otro valor"), "Rojo");
+  type(byLabel("Agregar otro valor"), "Azul");
+  click(named("Listo"));
+  const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const files = ["a", "b", "c"].map((name) => new File(["x"], `${name}.png`, { type: "image/png" }));
+  await act(async () => { Object.defineProperty(input, "files", { value: files, configurable: true }); input.dispatchEvent(new Event("change", { bubbles: true })); });
+  click(named("Rojo", container.querySelector("[role=group][aria-label='Seleccionar:']")!));
+  click(named("Elegir foto"));
+  click(named("Foto 3 de 3", document.querySelector("[role=dialog]")!));
+  click(named("Aplicar", document.querySelector("[role=dialog]")!));
+  for (const label of ["Rojo", "Azul"]) type(container.querySelector<HTMLInputElement>(`input[aria-label="Precio de venta de ${label}"]`)!, "10");
+  await act(async () => { container.querySelector("form")!.requestSubmit(); });
+  await vi.waitFor(() => expect(create).toHaveBeenCalled());
+  const request = create.mock.calls[0][0] as { photoIds: string[]; variants: { values: string[]; photoId?: string }[] };
+  expect(request.photoIds).toHaveLength(3);
+  expect(request.variants.map(({ photoId }) => photoId)).toEqual([request.photoIds[2], undefined]);
 });

@@ -131,3 +131,15 @@ test("the sale catalog search and the QR lookup still offer a hidden product", a
     expect(byQr.success && byQr.data.map((item) => item.variantId)).toEqual([hidden.variantIds[0]]);
   });
 });
+
+test("a sale variant carries its chosen photo before the product primary", async () => {
+  const companyId = randomUUID();
+  await withTenantIsolation(companyId, async () => { await prisma.company.create({ data: { id: companyId, name: companyId, country: "PE" } }); });
+  await withTenantIsolation(companyId, async () => {
+    const [primary, second] = [randomUUID(), randomUUID()];
+    for (const id of [primary, second]) await prisma.image.create({ data: { id, storageKey: `images/${id}` } });
+    const seeded = await seedProduct({ photoIds: [primary, second], variants: [{ attributes: { Color: "Rojo" }, stock: 2, photoId: second }, { attributes: { Color: "Azul" }, stock: 2 }] });
+    const found = await findSellableVariants([...seeded.variantIds]);
+    expect(found.success && found.data.map((item) => [item.variantAttributes.Color, item.imageId])).toEqual(expect.arrayContaining([["Rojo", second], ["Azul", primary]]));
+  });
+});

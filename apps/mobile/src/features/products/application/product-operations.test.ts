@@ -35,12 +35,12 @@ test("creating with options sends them in order with one variant per live combin
 
 const saved: Product = {
   id: productId, name: "Camisa", currency: "PEN", structureVersion: 7, hidden: false, categories: [], photos: [{ id: id(77) as never, url: "https://cdn.example/a.jpg" }], options: [],
-  variants: [{ id: id(100) as never, qrCode: id(200) as never, combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false }],
+  variants: [{ id: id(100) as never, qrCode: id(200) as never, combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false, photoId: null }],
 };
 
 test("saving without touching photos omits photoIds", async () => {
   const request = jest.fn().mockResolvedValue(ok({ catalogEmptied: false, product: { ...saved, description: null, hidden: false, photos: [{ id: id(77), url: "https://cdn.example/a.jpg" }], qrCode: id(300), categories: [], createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
-    variants: [{ id: id(100), combination: [], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: id(200), status: "active", stock: 1, hasOrders: false }] },
+    variants: [{ id: id(100), combination: [], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: id(200), status: "active", stock: 1, hasOrders: false, photoId: null }] },
   }));
   const operations = createProductOperations(createProductApi(request, () => 0));
   const result = await operations.saveProduct({ current: saved, name: "Camisa nueva", description: null, photos: { kind: "untouched" }, hidden: false, draft: editorDraftOf(saved), categories: [] });
@@ -59,7 +59,7 @@ test("the editor draft of a saved product starts without changes", () => {
 });
 
 const detailOf = (hidden: boolean, catalogEmptied: boolean) => ok({ catalogEmptied, product: { ...saved, description: null, hidden, photos: [], qrCode: id(300), categories: [], createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
-  variants: [{ id: id(100), combination: [], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: id(200), status: "active", stock: 1, hasOrders: false }] } });
+  variants: [{ id: id(100), combination: [], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: id(200), status: "active", stock: 1, hasOrders: false, photoId: null }] } });
 
 test("saving a switch turned on sends hidden and omits it once toggled back", async () => {
   const request = jest.fn().mockResolvedValue(detailOf(true, true));

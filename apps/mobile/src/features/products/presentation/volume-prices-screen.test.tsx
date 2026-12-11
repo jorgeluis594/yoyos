@@ -25,7 +25,7 @@ function Seed({ draft, children }: { draft: EditorDraft; children: ReactNode }) 
 const base = { sku: null, salePrice: 10, purchasePrice: null, stock: 0, volumePrices: [] as { minQuantity: number; unitPrice: number }[] };
 const open = (params: Record<string, string>, volumePrices = base.volumePrices) => {
   mockParams = params;
-  return render(<ProductEditorProvider><Seed draft={createDraft({ ...base, volumePrices })}><VolumePricesScreen /></Seed></ProductEditorProvider>);
+  return render(<ProductEditorProvider upload={jest.fn() as never}><Seed draft={createDraft({ ...base, volumePrices })}><VolumePricesScreen /></Seed></ProductEditorProvider>);
 };
 const type = (label: string, value: string) => fireEvent.changeText(screen.getByLabelText(label), value);
 const done = () => fireEvent.press(screen.getByRole("button", { name: "Listo" }));
@@ -131,7 +131,7 @@ test("on «Variantes» a row's tiers go to its pending tiers and the draft keeps
   if (!withRow.success) throw new Error("draft");
   const ref = withRow.data.rows[0].ref;
   mockParams = { target: ref, scope: "row", salePrice: "10" };
-  render(<ProductEditorProvider><Seed draft={withRow.data}><VolumePricesScreen /></Seed></ProductEditorProvider>);
+  render(<ProductEditorProvider upload={jest.fn() as never}><Seed draft={withRow.data}><VolumePricesScreen /></Seed></ProductEditorProvider>);
   expect(screen.getByText("S")).toBeTruthy();
   type("Desde, tramo 1", "10"); type("Precio por unidad, tramo 1", "8");
   done();

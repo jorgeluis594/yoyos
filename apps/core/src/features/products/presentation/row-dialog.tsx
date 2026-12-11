@@ -12,7 +12,7 @@ import { useTierEditor, VolumePricesLink, VolumePricesRows } from "@core/src/fea
 const amount = (text: string): number | null => text.trim() === "" ? null : Number(text);
 
 /** The dialog's second view: the same rows, texts and checks as the side panel, with Confirmar and Volver instead of a second «Listo». */
-function VolumePricesView({ label, tiers, salePrice, currency, onConfirm, onBack, dismissals }: Readonly<{
+export function VolumePricesView({ label, tiers, salePrice, currency, onConfirm, onBack, dismissals }: Readonly<{
   label: string; tiers: readonly EditorTier[]; salePrice: number | null; currency: string; onConfirm: (tiers: readonly EditorTier[]) => void; onBack: () => void;
   /** Counts the Esc and scrim presses of the dialog; each one is a Volver. */
   dismissals: number;

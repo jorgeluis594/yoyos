@@ -26,7 +26,7 @@ export type CatalogProductRepository = Readonly<{
 export type CatalogProductDependencies = Readonly<{ repository: CatalogProductRepository; images: ListImageDependencies }>;
 
 // Photos are decorative: an unavailable one shows the placeholder instead of hiding the product.
-async function resolveImages(imageIds: readonly ImageId[], images: ListImageDependencies): Promise<ReadonlyMap<ImageId, string>> {
+export async function resolveImages(imageIds: readonly ImageId[], images: ListImageDependencies): Promise<ReadonlyMap<ImageId, string>> {
   const ids = [...new Set(imageIds)];
   const resolved = ids.length ? await images.resolve(ids) : ok({ images: [], failures: [] });
   const failures = resolved.success ? resolved.data.failures : ids.map((imageId) => ({ imageId, code: resolved.error.code, message: resolved.error.message }));
@@ -67,5 +67,5 @@ export async function findCatalogProduct(id: ProductId, currency: Currency, deps
   if (!found.data) return ok(null);
   const urls = await resolveImages(found.data.photoIds, deps.images);
   // A photo that does not resolve is dropped and was already reported; the rest keep the saved order.
-  return ok(toCatalogProduct(found.data, found.data.photoIds.flatMap((id) => urls.get(id) ?? [])));
+  return ok(toCatalogProduct(found.data, urls));
 }

@@ -117,13 +117,15 @@ function mapProduct(row: DbProduct, variantRows: (DbVariant & { stock: DbStock |
       ...(variant.sku === null ? {} : { sku: variant.sku }),
       salePrice: { amount: variant.salePrice.toNumber(), currency },
       ...(variant.purchasePrice === null ? {} : { purchasePrice: { amount: variant.purchasePrice.toNumber(), currency } }),
-      qrCode: variant.qrCode, status: status.data,
+      photoId: variant.photoId as ImageId | null, qrCode: variant.qrCode, status: status.data,
       stock: { variantId: variant.stock.variantId as VariantId, quantity: Number(variant.stock.quantity) },
     };
   });
   if (!options.length && (variants.length !== 1 || variants[0].status !== "active")) throw invalid("product", "product_without_options");
   const photos = parseProductPhotos(photoRows.map((photo) => photo.imageId as ImageId));
   if (!photos.success || photoRows.some((photo, position) => photo.position !== position)) throw invalid("photos", "photo_list");
+  // The writers keep the choice inside the product's photos under the product lock, so a stray value is a bug that must surface.
+  if (variants.some((variant) => variant.photoId !== null && !photos.data.includes(variant.photoId))) throw invalid("variantPhoto", "not_a_product_photo");
   const product: Product = {
     id: row.id as ProductId, name: row.name,
     ...(row.description === null ? {} : { description: row.description }),
@@ -197,7 +199,7 @@ export async function insertProduct(product: Product): Promise<Result<ProductId,
     await prisma.productVariant.createMany({ data: product.variants.map((variant) => ({
       id: variant.id, productId: variant.productId, combinationKey: combinationKey(variant.combination), sku: variant.sku,
       salePrice: decimal(variant.salePrice.amount), purchasePrice: variant.purchasePrice === undefined ? null : decimal(variant.purchasePrice.amount),
-      qrCode: variant.qrCode, status: variant.status })) });
+      photoId: variant.photoId, qrCode: variant.qrCode, status: variant.status })) });
     await prisma.productStock.createMany({ data: product.variants.map((variant) => ({ variantId: variant.stock.variantId, quantity: BigInt(variant.stock.quantity) })) });
     const tiers = product.variants.flatMap((variant) => variant.volumePrices.map((tier) => ({ productId: product.id, variantId: variant.id, minQuantity: tier.minQuantity, unitPrice: decimal(tier.unitPrice.amount) })));
     if (tiers.length) await prisma.productVariantVolumePrice.createMany({ data: tiers });
@@ -329,20 +331,22 @@ export async function applyStructureChange(change: ProductStructureChange): Prom
     // Clearing the changed SKUs first lets two variants swap them: the SKU index is not deferrable.
     const skuChanges = change.variantFieldChanges.filter((item) => item.sku !== undefined);
     if (skuChanges.length) await prisma.$executeRaw(Prisma.sql`UPDATE "ProductVariant" SET sku = NULL WHERE "companyId" = ${companyId}::uuid AND id IN (${uuidList(skuChanges.map((item) => item.id))})`);
-    const fieldChanges = change.variantFieldChanges.filter((item) => item.sku !== undefined || item.salePrice !== undefined || item.purchasePrice !== undefined);
+    const fieldChanges = change.variantFieldChanges.filter((item) => item.sku !== undefined || item.salePrice !== undefined || item.purchasePrice !== undefined || item.photoId !== undefined);
     if (fieldChanges.length) await prisma.$executeRaw(Prisma.sql`UPDATE "ProductVariant" p SET
         sku = CASE WHEN v.set_sku THEN v.sku ELSE p.sku END,
         "salePrice" = CASE WHEN v.set_sale THEN v."salePrice" ELSE p."salePrice" END,
-        "purchasePrice" = CASE WHEN v.set_purchase THEN v."purchasePrice" ELSE p."purchasePrice" END
+        "purchasePrice" = CASE WHEN v.set_purchase THEN v."purchasePrice" ELSE p."purchasePrice" END,
+        "photoId" = CASE WHEN v.set_photo THEN v."photoId" ELSE p."photoId" END
       FROM (VALUES ${rowsOf(fieldChanges.map((item) => Prisma.sql`${item.id}::uuid, ${item.sku !== undefined}::boolean, ${item.sku ?? null}::text,
         ${item.salePrice !== undefined}::boolean, ${item.salePrice === undefined ? null : decimal(item.salePrice)}::numeric,
-        ${item.purchasePrice !== undefined}::boolean, ${item.purchasePrice === undefined || item.purchasePrice === null ? null : decimal(item.purchasePrice)}::numeric`))})
-        AS v(id, set_sku, sku, set_sale, "salePrice", set_purchase, "purchasePrice")
+        ${item.purchasePrice !== undefined}::boolean, ${item.purchasePrice === undefined || item.purchasePrice === null ? null : decimal(item.purchasePrice)}::numeric,
+        ${item.photoId !== undefined}::boolean, ${item.photoId ?? null}::uuid`))})
+        AS v(id, set_sku, sku, set_sale, "salePrice", set_purchase, "purchasePrice", set_photo, "photoId")
       WHERE p.id = v.id AND p."companyId" = ${companyId}::uuid`);
     if (change.insertVariants.length) {
       await prisma.productVariant.createMany({ data: change.insertVariants.map((variant) => ({
         id: variant.id, productId, combinationKey: variant.combinationKey, sku: variant.sku, salePrice: decimal(variant.salePrice),
-        purchasePrice: variant.purchasePrice === undefined ? null : decimal(variant.purchasePrice), qrCode: variant.qrCode, status: "active" })) });
+        purchasePrice: variant.purchasePrice === undefined ? null : decimal(variant.purchasePrice), photoId: variant.photoId, qrCode: variant.qrCode, status: "active" })) });
       await prisma.productStock.createMany({ data: change.insertVariants.map((variant) => ({ variantId: variant.id, quantity: BigInt(variant.initialStock) })) });
       const links = change.insertVariants.flatMap((variant) => Object.entries(variant.combination).map(([optionId, valueId]) => ({ productId, variantId: variant.id, optionId, valueId })));
       if (links.length) await prisma.productVariantOptionValue.createMany({ data: links });

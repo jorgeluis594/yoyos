@@ -21,7 +21,7 @@ import { isOnline } from "./is-online";
 import { productPath, volumePricesHref } from "./product-routes";
 import { useProductNavigationGuard } from "./use-product-navigation-guard";
 import { useProductDraft } from "./draft-guard";
-import { messageTarget, usePhotoField } from "./use-photo-field";
+import { messageTarget } from "./use-photo-field";
 import { useCategorySource } from "./use-category-source";
 import { photoFormError, photoSaveBlocker, rejectedPhotoIndexes } from "./photo-save-errors";
 
@@ -39,7 +39,9 @@ export default function CreateProductScreen() {
   const [uncertain, setUncertain] = useState(false);
   const productId = useRef<ProductId | null>(null);
   const editor = useProductEditor();
-  const photos = usePhotoField({ upload: products.uploadImage, onAction: () => setErrors((current) => ({ ...current, form: undefined })) });
+  const photos = editor.photos.general;
+  const { setOnAction } = editor.photos;
+  useEffect(() => { setOnAction(() => setErrors((current) => ({ ...current, form: undefined }))); return () => setOnAction(undefined); }, [setOnAction]);
   const [chips, setChips] = useState<readonly CategoryChip[]>([]);
   const categorySource = useCategorySource(products.loadCategories);
   const [started, setStarted] = useState(false);
@@ -61,12 +63,11 @@ export default function CreateProductScreen() {
     discardVersionRef.current = discardVersion;
     setValues(emptyProductForm);
     setChips([]);
-    photos.reset([]);
+    editor.photos.reset([]);
     setErrors({});
     setConflict(false);
     productId.current = null;
     if (currency) editor.reset(emptyDraft(), currency);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [discardVersion, editor, currency]);
 
   // The review marks stay while the seller only looks at the tiers; confirming new ones with Listo is what clears them.

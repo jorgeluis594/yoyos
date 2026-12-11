@@ -2,7 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { ProductValidationReason, ValidationError, ValidationIssue } from "@core/src/features/products/domain/errors";
 import type { RawVolumePrice, ImageId, ProductPhotos, OptionId, OptionText, OptionValueId, Product, ProductId, ProductOption, ProductOptionValue, ProductVariant, VariantId } from "@core/src/features/products/domain/product";
-import { parseProductPhotos, samePhotos } from "@core/src/features/products/domain/photos";
+import { parseProductPhotos, samePhotos, variantPhotoIssues } from "@core/src/features/products/domain/photos";
 import type { StockCount } from "@core/src/features/products/domain/stock-level";
 import { createProductSchema, salePriceConflictIssues, toValidationIssues, usableSalePrice, volumePriceIssues } from "@core/src/features/products/domain/validation";
 import type { VolumePrice } from "@shared/volume-prices";
@@ -148,8 +148,12 @@ export function parseProductStructure(input: RawStructure): Readonly<{ issues: r
   return { issues, value: { options: final, combinations: valid } };
 }
 
-export type SaveVariantInput = Readonly<{ id: VariantId; sku: string | null; salePrice: number; purchasePrice: number | null; stock?: number; volumePrices?: readonly RawVolumePrice[] }>;
-export type SaveNewVariantInput = Readonly<{ values: readonly string[]; sku?: string | null; salePrice: number; purchasePrice?: number | null; initialStock?: number; volumePrices?: readonly RawVolumePrice[] }>;
+export type SaveVariantInput = Readonly<{ id: VariantId; sku: string | null; salePrice: number; purchasePrice: number | null; stock?: number; volumePrices?: readonly RawVolumePrice[];
+  /** Omitted = untouched; null = none; an id = one of the product's photos after the save. */
+  photoId?: ImageId | null }>;
+export type SaveNewVariantInput = Readonly<{ values: readonly string[]; sku?: string | null; salePrice: number; purchasePrice?: number | null; initialStock?: number; volumePrices?: readonly RawVolumePrice[];
+  /** Omitted = none. */
+  photoId?: ImageId }>;
 /** The editor's «Guardar cambios»: the complete ordered options and the variants it edits, adds or removes. */
 export type SaveRequest = Readonly<{
   structureVersion: number;
@@ -177,13 +181,14 @@ export type ProductStructureChange = Readonly<{
   deleteValueIds: readonly OptionValueId[];
   deleteOptionIds: readonly OptionId[];
   rekeyVariants: readonly Readonly<{ id: VariantId; combinationKey: string }>[];
-  variantFieldChanges: readonly Readonly<{ id: VariantId; sku?: string | null; salePrice?: number; purchasePrice?: number | null }>[];
+  /** `photoId`: undefined = untouched; null = none; an id = that photo. */
+  variantFieldChanges: readonly Readonly<{ id: VariantId; sku?: string | null; salePrice?: number; purchasePrice?: number | null; photoId?: ImageId | null }>[];
   /** Counts that replace the saved variants' stock, written by `setVariantStock`; they do not raise `structureVersion`. */
   stockCounts: readonly StockCount[];
   /** Tiers written after the variant rows: each variant's whole new list (`[]` removes all). Only variants whose sent list differs from the stored one, and new variants with tiers. */
   volumePrices: Readonly<{ replace: ReadonlyMap<VariantId, readonly VolumePrice[]> }>;
   insertVariants: readonly Readonly<{
-    id: VariantId; combination: Combination; combinationKey: string; sku?: string; salePrice: number; purchasePrice?: number; qrCode: string; initialStock: number;
+    id: VariantId; combination: Combination; combinationKey: string; sku?: string; salePrice: number; purchasePrice?: number; qrCode: string; initialStock: number; photoId: ImageId | null;
   }>[];
   deleteVariantIds: readonly VariantId[];
   /** Empty when nothing changed; otherwise the changed fields, `updatedAt` and, for a structural change, the next `structureVersion`. */
@@ -308,6 +313,12 @@ export function planProductSave(current: Product, input: SaveRequest, ordered: R
   const listed = input.variants.filter((variant, index) => known.has(variant.id) && !deleted.has(variant.id) && input.variants.findIndex((other) => other.id === variant.id) === index);
   const fields = fieldRules(current, input, listed);
   const photos = input.photoIds === undefined ? undefined : parseProductPhotos(input.photoIds);
+  // The final photo list; when the sent one does not parse its issues are reported and the chosen photo checks are skipped.
+  const finalPhotos = photos === undefined ? current.photoIds : photos.success ? photos.data : undefined;
+  const chosen = [
+    ...listed.flatMap((variant) => typeof variant.photoId === "string" ? [{ ref: { scope: "variant", variantId: variant.id } as const, photoId: variant.photoId }] : []),
+    ...input.newVariants.flatMap((variant, index) => variant.photoId === undefined ? [] : [{ ref: { scope: "newVariant", index } as const, photoId: variant.photoId }]),
+  ];
 
   const savedOptionIds = new Set<string>(current.options.map((option) => option.id));
   const savedRows = remaining.map((variant) => ({ values: input.options.flatMap((option) => {
@@ -323,10 +334,10 @@ export function planProductSave(current: Product, input: SaveRequest, ordered: R
     return issue.reason === "DUPLICATE_COMBINATION" ? [{ scope: "variant", variantId: remaining[issue.index].id, field: "values", reason: issue.reason, message: issue.message }] : [];
   });
 
-  const issues = [...fields.issues, ...volumeIssues(current, input, listed), ...photos?.success === false ? photos.error.issues : [], ...variantIssues(current, input, ordered, remaining.length + input.newVariants.length),
+  const issues = [...fields.issues, ...volumeIssues(current, input, listed), ...photos?.success === false ? photos.error.issues : [], ...finalPhotos ? variantPhotoIssues(finalPhotos, chosen) : [], ...variantIssues(current, input, ordered, remaining.length + input.newVariants.length),
     ...optionIssues(current, input, remaining), ...structural];
   if (issues.length || !structure.value || !fields.data) return err({ code: "VALIDATION_ERROR", message: "Invalid product", issues: issues as unknown as ValidationError["issues"] });
-  return ok(buildChange(current, input, { options: structure.value.options, combinations: structure.value.combinations, remaining, listed, data: fields.data }, ids, photos?.success ? photos.data : undefined));
+  return ok(buildChange(current, input, { options: structure.value.options, combinations: structure.value.combinations, remaining, listed, data: fields.data }, ids, photos?.success ? photos.data : undefined, finalPhotos as ProductPhotos));
 }
 
 type Built = Readonly<{
@@ -337,7 +348,7 @@ type Built = Readonly<{
   data: NonNullable<ReturnType<typeof fieldRules>["data"]>;
 }>;
 
-function buildChange(current: Product, input: SaveRequest, built: Built, ids: Readonly<{ newId: () => string; now: Date }>, photos: ProductPhotos | undefined): ProductStructureChange {
+function buildChange(current: Product, input: SaveRequest, built: Built, ids: Readonly<{ newId: () => string; now: Date }>, photos: ProductPhotos | undefined, finalPhotos: ProductPhotos): ProductStructureChange {
   const { options, remaining, listed, data } = built;
   const savedOptions = new Map(current.options.map((option, position) => [option.id as string, { option, position }] as const));
   const savedValues = new Map(current.options.flatMap((option) => option.values.map((value, position) => [value.id as string, { value, position }] as const)));
@@ -365,13 +376,23 @@ function buildChange(current: Product, input: SaveRequest, built: Built, ids: Re
     return key === combinationKey(variant.combination) ? [] : [{ id: variant.id, combinationKey: key }];
   });
   const supplied = new Map(listed.map((variant, index) => [variant.id as string, { ...data.variants[index], stockSent: variant.stock !== undefined }] as const));
+  // Only an id or null is a choice; anything else (a caller that skipped the contract) counts as untouched.
+  const sentPhoto = new Map(listed.map((variant) => [variant.id as string, typeof variant.photoId === "string" || variant.photoId === null ? variant.photoId : undefined] as const));
+  const kept = new Set<ImageId>(finalPhotos);
+  /** A sent choice that differs from the stored one wins; else a stored choice whose photo left the product is cleared; else untouched. */
+  const photoOf = (variant: ProductVariant): ImageId | null | undefined => {
+    const sent = sentPhoto.get(variant.id);
+    if (sent !== undefined && sent !== variant.photoId) return sent;
+    return variant.photoId !== null && !kept.has(variant.photoId) ? null : undefined;
+  };
   const variantFieldChanges = remaining.flatMap((variant) => {
     const next = supplied.get(variant.id);
-    if (!next) return [];
-    const changes: { id: VariantId; sku?: string | null; salePrice?: number; purchasePrice?: number | null } = { id: variant.id };
-    if (next.sku !== variant.sku) changes.sku = next.sku ?? null;
-    if (next.salePrice !== variant.salePrice.amount) changes.salePrice = next.salePrice;
-    if (next.purchasePrice !== variant.purchasePrice?.amount) changes.purchasePrice = next.purchasePrice ?? null;
+    const changes: { id: VariantId; sku?: string | null; salePrice?: number; purchasePrice?: number | null; photoId?: ImageId | null } = { id: variant.id };
+    if (next && next.sku !== variant.sku) changes.sku = next.sku ?? null;
+    if (next && next.salePrice !== variant.salePrice.amount) changes.salePrice = next.salePrice;
+    if (next && next.purchasePrice !== variant.purchasePrice?.amount) changes.purchasePrice = next.purchasePrice ?? null;
+    const photoId = photoOf(variant);
+    if (photoId !== undefined) changes.photoId = photoId;
     return Object.keys(changes).length > 1 ? [changes] : [];
   });
   const stockCounts = remaining.flatMap((variant): StockCount[] => {
@@ -383,6 +404,7 @@ function buildChange(current: Product, input: SaveRequest, built: Built, ids: Re
     const combination = built.combinations[remaining.length + index];
     return {
       id: ids.newId() as VariantId, combination, combinationKey: combinationKey(combination), salePrice: variant.salePrice, qrCode: ids.newId(), initialStock: variant.initialStock,
+      photoId: typeof input.newVariants[index].photoId === "string" ? input.newVariants[index].photoId as ImageId : null,
       ...(variant.sku === undefined ? {} : { sku: variant.sku }),
       ...(variant.purchasePrice === undefined ? {} : { purchasePrice: variant.purchasePrice }),
     };

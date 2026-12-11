@@ -9,7 +9,8 @@ import { Switch } from "@core/app/components/ui/switch";
 import { Textarea } from "@core/app/components/ui/textarea";
 import { ProductPhotosField, useProductPhotos, type SavedPhoto } from "@core/src/features/products/presentation/product-photos-field";
 import { useClientReady } from "@core/app/use-client-ready";
-import { clearOptions, createDraft, setRow, type EditorDraft, type EditorTier } from "@shared/product-variants";
+import type { ProductDetailResponse } from "@shared/contracts/products";
+import { adoptVariant, clearOptions, createDraft, setRow, type EditorDraft, type EditorTier } from "@shared/product-variants";
 import type { Currency } from "@shared/money";
 import type { PhotosToSave } from "@shared/product-photos";
 import type { Edit } from "@shared/product-variants";
@@ -21,6 +22,7 @@ import { useDiscardGuard } from "@core/src/features/products/presentation/use-di
 import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
 import { salePriceBelowTierText, VolumePricesField } from "@core/src/features/products/presentation/volume-prices-panel";
 import { ProductCategoriesCard, useCategoryFetcher } from "@core/src/features/products/presentation/product-categories-card";
+import { adoptVariantKeepingStock, adoptVariantStatus } from "@core/src/features/products/presentation/variant-modal-model";
 import { VariantsCard } from "@core/src/features/products/presentation/variants-card";
 
 export type ProductFormValues = Readonly<{ name: string; description: string; sku: string; salePrice: string; purchasePrice: string; initialStock: string }>;
@@ -36,7 +38,7 @@ function ConnectedCategories({ href, chips, onChange, error, disabled }: Readonl
 }
 
 const noFeedback: SaveFeedback = { errors: {}, issues: [] };
-const noTargets: FeedbackTargets = { rows: {}, cells: {}, options: {}, values: {}, blockedValues: new Set() };
+const noTargets: FeedbackTargets = { rows: {}, cells: {}, options: {}, values: {}, blockedValues: new Set(), photoGone: new Set() };
 const noPhotos: readonly SavedPhoto[] = [];
 const noTiers: readonly EditorTier[] = [];
 
@@ -70,8 +72,8 @@ export type ProductFormProps = {
   onSave: (submission: ProductFormSubmission) => void;
   /** Reloads the saved product, after the discard confirmation when the form has changes. */
   onReload?: () => void;
-  /** Where a saved variant's detail lives; without it saved rows are plain text. */
-  variantHref?: (variantId: string) => string;
+  /** Edits a saved variant in a modal over the form; without it saved rows are plain text. */
+  variantModal?: Readonly<{ product: ProductDetailResponse["product"]; action: (variantId: string) => string }>;
   values?: ProductFormValues;
   draft?: EditorDraft;
   /** The names the saved product had, to show «Antes …» for renamed values. */
@@ -87,7 +89,7 @@ export type ProductFormProps = {
   categoriesHref?: string;
 };
 
-export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending, onSave, onReload, variantHref, values: initialValues = emptyProductFormValues, draft: initialDraft = emptyDraft, originalNames = {}, submitLabel, photos: savedPhotos = noPhotos, hidden: storedHidden = false, categories: storedCategories = noCategories, categoriesHref }: ProductFormProps) {
+export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending, onSave, onReload, variantModal, values: initialValues = emptyProductFormValues, draft: initialDraft = emptyDraft, originalNames = {}, submitLabel, photos: savedPhotos = noPhotos, hidden: storedHidden = false, categories: storedCategories = noCategories, categoriesHref }: ProductFormProps) {
   const { t, i18n } = useTranslation();
   const errors: FormErrors = feedback.errors;
   const [values, setValues] = useState<ProductFormValues>(initialValues);
@@ -108,7 +110,9 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   const [bulkPriced, setBulkPriced] = useState(false);
   const salePriceField = useRef<HTMLInputElement>(null);
   const submitted = useRef<EditorDraft>(initialDraft);
-  const [opened] = useState(() => draftSnapshot([initialValues, initialDraft, "keep", storedHidden, chipsOf(storedCategories)]));
+  // The draft the form opened with follows the variants the modal saves, so what the modal saved stops counting as an edit of the form.
+  const [openedDraft, setOpenedDraft] = useState(initialDraft);
+  const opened = useMemo(() => draftSnapshot([initialValues, openedDraft, "keep", storedHidden, chipsOf(storedCategories)]), [initialValues, openedDraft, storedHidden, storedCategories]);
   // The form submits only through React, so a click before hydration would navigate with a native GET.
   const ready = useClientReady();
   const withOptions = hasOptions(draft);
@@ -167,6 +171,12 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
 
   const commitOption = (buffer: OptionBuffer): Edit => applyOptionBuffer(withOptions ? draft : syncValues(draft, values), buffer);
 
+  /** A variant answered to the modal: an update is adopted keeping a typed stock and the opened baseline adopts it whole; a status change adopts only the status in both. */
+  const adoptAnswered = (answered: ProductDetailResponse["product"], variantId: string, intent: "update" | "status" | "delete") => {
+    const adopt = intent === "status" ? adoptVariantStatus : adoptVariantKeepingStock;
+    setDraft((current) => adopt(current, answered, variantId));
+    setOpenedDraft((current) => intent === "status" ? adoptVariantStatus(current, answered, variantId) : adoptVariant(current, answered, variantId));
+  };
   const reload = () => dirty ? setConfirmReload(true) : onReload?.();
   const reviewed = Object.keys(targets.rows).length;
   const notice = errors.changed ?? errors.inDoubt;
@@ -204,7 +214,7 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
         <p id="stock-help" className="text-sm text-muted-foreground">{saved ? t("productEditor.stockSumActive") : t("productEditor.stockSum")}</p>
       </Field>}
       </section>
-      <VariantsCard draft={draft} setDraft={setDraft} variantHref={variantHref} currency={currency} originalNames={originalNames} targets={targets} tableMarks={tableMarks} focusMarks={stops} onBulkPrice={() => setBulkPriced(true)} commitOption={commitOption} onEditingChange={setEditingKind}
+      <VariantsCard draft={draft} setDraft={setDraft} photoField={photos.field} onReload={onReload && reload} variantModal={variantModal && { ...variantModal, pendingEdits: dirty, onReload: reload, onAnswered: adoptAnswered }} currency={currency} originalNames={originalNames} targets={targets} tableMarks={tableMarks} focusMarks={stops} onBulkPrice={() => setBulkPriced(true)} commitOption={commitOption} onEditingChange={setEditingKind}
         onClearOptions={() => setDraft((current) => clearOptions(current))} />
       </div>
       <aside className="grid gap-5 lg:col-start-2 lg:row-start-2">

@@ -52,7 +52,7 @@ describe("write issue lines", () => {
     [{ reason: "DUPLICATE_COMBINATION", variant: "M / Azul" }, "La combinación M / Azul está repetida."],
     [{ reason: "TOO_MANY_VARIANTS", count: 120, limit: 100 }, "Serían 120 variantes: el máximo es 100."],
     [{ reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", variant: "XL", salePrice: "S/ 20.00", volumePrice: "S/ 25.00" }, "El precio de XL (S/ 20.00) debe ser mayor que su primer precio por volumen (S/ 25.00)."],
-    [{ reason: "TOO_MANY_PHOTOS", limit: 8, value: "Rojo" }, "Rojo puede tener hasta 8 fotos."],
+    [{ reason: "TOO_MANY_PHOTOS", limit: 12 }, "El producto puede tener hasta 12 fotos."],
     [{ reason: "PHOTO_NOT_FOUND", product: "Blusa lino" }, "Esa foto no es de Blusa lino. Usa los identificadores de Ver producto."],
     [{ reason: "UNKNOWN_CATEGORY", category: "Blusas", storeCategories: ["Casacas", "Polos"] }, "Tu tienda no tiene la categoría \"Blusas\". Categorías de tu tienda: Casacas, Polos. Créala en Yoyos o usa una de estas."],
     [{ reason: "UNUSED_OPTION_VALUE", option: "Talla", value: "XL" }, "El valor XL de Talla no está en ninguna variante. Agrega sus variantes o quítalo de las opciones."],

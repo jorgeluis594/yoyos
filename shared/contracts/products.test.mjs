@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  changeCombinationRequestSchema, createProductRequestSchema, productApiIssueSchema, updateVariantRequestSchema, normalizeOptionText, productApiErrorCodeSchema, productDetailResponseSchema,
+  createProductRequestSchema, productApiIssueSchema, updateVariantRequestSchema, normalizeOptionText, productApiErrorCodeSchema, productDetailResponseSchema,
   productCategoryListResponseSchema, productIssueReasonSchema, productListResponseSchema, productOptionLimits, productPhotoLimits, saveProductRequestSchema, saveProductResponseSchema,
 } from "./products.ts";
 import { apiErrorCodeSchema } from "./registration.ts";
@@ -14,8 +14,8 @@ const detail = () => ({
     structureVersion: 1, categories: [],
     options: [{ id: id(10), name: "Talla", values: [{ id: id(11), name: "S" }, { id: id(12), name: "M" }] }],
     variants: [
-      { id: id(20), combination: [{ optionId: id(10), valueId: id(11) }], sku: null, salePrice: money, purchasePrice: null, volumePrices: [], qrCode: id(21), status: "active", stock: 3, hasOrders: false },
-      { id: id(22), combination: [{ optionId: id(10), valueId: id(12) }], sku: "P-M", salePrice: money, purchasePrice: money, volumePrices: [], qrCode: id(23), status: "inactive", stock: 0, hasOrders: true },
+      { id: id(20), combination: [{ optionId: id(10), valueId: id(11) }], sku: null, salePrice: money, purchasePrice: null, volumePrices: [], qrCode: id(21), status: "active", stock: 3, hasOrders: false, photoId: null },
+      { id: id(22), combination: [{ optionId: id(10), valueId: id(12) }], sku: "P-M", salePrice: money, purchasePrice: money, volumePrices: [], qrCode: id(23), status: "inactive", stock: 0, hasOrders: true, photoId: null },
     ],
   },
 });
@@ -82,13 +82,12 @@ test("create request is strict and takes ordered options with variants that refe
   assert.equal(createProductRequestSchema.safeParse({ ...request, options: [{ ...request.options[0], extra: 1 }] }).success, false);
 });
 
-test("save and combination requests are strict", () => {
+test("save requests are strict", () => {
   const save = { structureVersion: 2, name: "Polo", description: null, options: [], variants: [], newVariants: [], deletedVariantIds: [] };
   assert.ok(saveProductRequestSchema.safeParse(save).success);
   assert.equal(saveProductRequestSchema.safeParse({ ...save, structureVersion: -1 }).success, false);
   assert.deepEqual(saveProductRequestSchema.parse({ ...save, photoIds: [] }).photoIds, []);
   assert.equal(saveProductRequestSchema.parse(save).photoIds, undefined);
-  assert.ok(changeCombinationRequestSchema.safeParse({ values: [{ optionId: id(10), valueId: id(11) }, { optionId: id(12), newValue: { id: id(13), name: "XL" } }] }).success);
 });
 
 test("list items report active variants and a nullable minimum price", () => {
@@ -103,7 +102,7 @@ test("limits, text normalization and typed codes", () => {
   assert.equal(productApiErrorCodeSchema.safeParse("NOPE").success, false);
   assert.ok(productIssueReasonSchema.safeParse("ID_CONFLICT").success);
   for (const reason of ["TOO_MANY_PHOTOS", "DUPLICATE_PHOTO", "PHOTO_NOT_FOUND"]) assert.ok(productIssueReasonSchema.safeParse(reason).success, reason);
-  assert.deepEqual(productPhotoLimits, { maxPhotos: 8 });
+  assert.deepEqual(productPhotoLimits, { maxPhotos: 12 });
   assert.equal(productIssueReasonSchema.safeParse("INVALID_ATTRIBUTES").success, false);
   for (const code of ["PRODUCT_CHANGED", "ID_CONFLICT", "DUPLICATE_COMBINATION", "VARIANT_HAS_ORDERS", "VARIANT_HAS_STOCK", "LAST_VARIANT", "PRODUCT_WITHOUT_OPTIONS"])
     assert.ok(apiErrorCodeSchema.safeParse(code).success, code);
@@ -233,4 +232,48 @@ test("a category name is counted in code points: 40 emojis parse and 41 or an em
   assert.equal(productDetailResponseSchema.safeParse(withName("🔥".repeat(41))).success, false);
   assert.equal(productCategoryListResponseSchema.safeParse({ categories: [{ id: id(60), name: "🔥".repeat(41) }] }).success, false);
   assert.equal(productDetailResponseSchema.safeParse(withName("")).success, false);
+});
+
+test("accepts a save variant with photoId null to clear its chosen photo", () => {
+  const save = (variant) => ({ structureVersion: 2, name: "Polo", description: null, options: [], variants: [variant], newVariants: [], deletedVariantIds: [] });
+  const variant = { id: id(20), sku: null, salePrice: 10, purchasePrice: null };
+  assert.equal(saveProductRequestSchema.parse(save(variant)).variants[0].photoId, undefined);
+  assert.equal(saveProductRequestSchema.parse(save({ ...variant, photoId: null })).variants[0].photoId, null);
+  assert.equal(saveProductRequestSchema.parse(save({ ...variant, photoId: id(30) })).variants[0].photoId, id(30));
+  assert.equal(saveProductRequestSchema.safeParse(save({ ...variant, photoId: "x" })).success, false);
+  const added = { values: [], sku: null, salePrice: 10, purchasePrice: null, initialStock: 0 };
+  const withNew = (newVariant) => ({ ...save(variant), newVariants: [newVariant] });
+  assert.equal(saveProductRequestSchema.parse(withNew({ ...added, photoId: id(30) })).newVariants[0].photoId, id(30));
+  assert.equal(saveProductRequestSchema.safeParse(withNew({ ...added, photoId: null })).success, false);
+});
+
+test("rejects a value with photoIds as an unknown field", () => {
+  const option = (values) => ({ id: id(10), name: "Talla", values });
+  const save = (values) => ({ structureVersion: 2, name: "Polo", description: null, options: [option(values)], variants: [], newVariants: [], deletedVariantIds: [] });
+  assert.ok(saveProductRequestSchema.safeParse(save([{ id: id(11), name: "S" }])).success);
+  assert.equal(saveProductRequestSchema.safeParse(save([{ id: id(11), name: "S", photoIds: [id(30)] }])).success, false);
+  const create = { id: id(1), name: "Polo", description: null, photoIds: [], hidden: false, currency: "PEN",
+    options: [option([{ id: id(11), name: "S", photoIds: [] }])], variants: [{ values: [id(11)], sku: null, salePrice: 10, purchasePrice: null, initialStock: 0 }] };
+  assert.equal(createProductRequestSchema.safeParse(create).success, false);
+});
+
+test("rejects a detail whose variant photoId is not one of the product photos", () => {
+  const photo = (n) => ({ id: id(n), url: `https://img.test/${n}.jpg` });
+  const body = detail();
+  body.product.photos = [photo(30), photo(31)];
+  body.product.variants[0].photoId = id(31);
+  assert.ok(productDetailResponseSchema.safeParse(body).success);
+  body.product.variants[0].photoId = id(32);
+  assert.equal(productDetailResponseSchema.safeParse(body).success, false);
+  delete body.product.variants[0].photoId;
+  assert.equal(productDetailResponseSchema.safeParse(body).success, false);
+});
+
+test("accepts a detail with twelve photos and rejects one with thirteen", () => {
+  const photos = (count) => Array.from({ length: count }, (_, index) => ({ id: id(40 + index), url: `https://img.test/${index}.jpg` }));
+  const body = detail();
+  body.product.photos = photos(12);
+  assert.ok(productDetailResponseSchema.safeParse(body).success);
+  body.product.photos = photos(13);
+  assert.equal(productDetailResponseSchema.safeParse(body).success, false);
 });

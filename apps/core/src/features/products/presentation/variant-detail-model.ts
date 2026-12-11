@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { changeCombinationRequestSchema, changeVariantStatusRequestSchema, updateVariantRequestSchema, type ProductDetailResponse } from "@shared/contracts/products";
+import { changeVariantStatusRequestSchema, updateVariantRequestSchema, type ProductDetailResponse } from "@shared/contracts/products";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { combinationLabel } from "@shared/product-variants";
@@ -23,7 +23,7 @@ export function deleteBlock(product: Product, variant: Variant): DeleteBlock | n
   return null;
 }
 
-/** The values of this variant that no other variant uses: deleting it or moving it to another combination removes them. */
+/** The values of this variant that no other variant uses: deleting it removes them. */
 export function valuesLeftWithoutVariants(product: Product, variant: Variant): readonly Readonly<{ optionId: string; optionName: string; valueName: string }>[] {
   const others = product.variants.filter((candidate) => candidate.id !== variant.id);
   return variant.combination.flatMap(({ optionId, valueId }) => {
@@ -34,10 +34,9 @@ export function valuesLeftWithoutVariants(product: Product, variant: Variant): r
   });
 }
 
-export type VariantIntent = "update" | "combination" | "status" | "delete";
+export type VariantIntent = "update" | "status" | "delete";
 export type VariantRequest =
   | Readonly<{ intent: "update"; request: z.output<typeof updateVariantRequestSchema> }>
-  | Readonly<{ intent: "combination"; request: z.output<typeof changeCombinationRequestSchema> }>
   | Readonly<{ intent: "status"; request: z.output<typeof changeVariantStatusRequestSchema> }>
   | Readonly<{ intent: "delete"; request: Record<string, never> }>;
 
@@ -51,7 +50,6 @@ export function parseVariantAction(text: string): Result<VariantRequest, InputEr
   const { intent, ...rest } = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : { intent: undefined };
   const message = "Invalid variant input";
   const parsed = intent === "update" ? parseRequestValue(updateVariantRequestSchema.unwrap().omit({ stock: true }), rest, message)
-    : intent === "combination" ? parseRequestValue(changeCombinationRequestSchema, rest, message)
     : intent === "status" ? parseRequestValue(changeVariantStatusRequestSchema, rest, message)
     : intent === "delete" ? parseRequestValue(noBody, rest, message)
     : null;
@@ -61,12 +59,13 @@ export function parseVariantAction(text: string): Result<VariantRequest, InputEr
 }
 
 /** `tiers`: how many tiers core refused, plus one for a sale price not above a stored tier, for the link's «revisa N tramos». */
-export type VariantErrors = Readonly<{ form?: string; inDoubt?: string; sku?: string; salePrice?: string; purchasePrice?: string; combination?: string; tiers?: number }>;
+export type VariantErrors = Readonly<{ gone?: boolean; form?: string; inDoubt?: string; sku?: string; salePrice?: string; purchasePrice?: string; tiers?: number }>;
+/** `product` is the detail core answered to an update or a status change, for the form to adopt the variant; a delete answers only `deleted`. */
 export type VariantOutcome =
-  | Readonly<{ intent: VariantIntent; saved: string }>
+  | Readonly<{ intent: VariantIntent; saved: string; product?: Product }>
+  | Readonly<{ intent: "delete"; deleted: true }>
   | Readonly<{ intent: VariantIntent; failed: true; errors: VariantErrors }>;
-type Entries = z.output<typeof changeCombinationRequestSchema>["values"];
-type Context = Readonly<{ product: Product | null; variantId: string; entries?: Entries; status?: "active" | "inactive" }>;
+type Context = Readonly<{ product: Product | null; variantId: string; status?: "active" | "inactive" }>;
 type Failure = Readonly<{ code: string; message: string; issues?: readonly ValidationIssue[] }>;
 
 const text = productText;
@@ -88,36 +87,17 @@ function validation(issues: readonly ValidationIssue[], language: Language, cont
         : issue.field === "salePrice" ? t("variantDetail.priceRequired") : t("variantDetail.purchasePriceInvalid");
     } else if (issue.scope === "variant" && issue.field === "sku") {
       errors.sku ??= issue.reason === "DUPLICATE_SKU" ? t("variantDetail.skuInUse") : t("variantDetail.skuInvalid");
-    } else if (issue.scope === "value") {
-      const entry = context.entries?.find((candidate) => "newValue" in candidate && candidate.newValue.id === issue.valueId);
-      const name = entry && "newValue" in entry ? entry.newValue.name.trim() : "";
-      errors.combination ??= issue.reason === "DUPLICATE_VALUE" ? t("variantDetail.valueRepeated", { name })
-        : issue.reason === "TOO_LONG" ? t("variantDetail.valueTooLong", { count: issue.maxLength })
-        : issue.reason === "REQUIRED" ? t("variantDetail.valueRequired") : t("variantDetail.valueInvalid");
-    } else if (issue.scope === "option" && issue.reason === "TOO_MANY_VALUES") {
-      errors.combination ??= t("variantDetail.tooManyValues", { count: issue.maximum });
     } else errors.form ??= t("productErrors.invalidValue");
   }
   if (marked.size > 0) errors.tiers = marked.size;
   return errors as VariantErrors;
 }
 
-function duplicatedLabel(context: Context): string {
-  const { product, entries } = context;
-  if (!product || !entries) return "";
-  return product.options.flatMap((option) => {
-    const entry = entries.find((candidate) => candidate.optionId === option.id);
-    if (!entry) return [];
-    return "valueId" in entry ? option.values.find((value) => value.id === entry.valueId)?.name ?? [] : entry.newValue.name.trim();
-  }).join(" / ");
-}
-
 function rejection(intent: VariantIntent, error: Failure, language: Language, context: Context): VariantErrors {
   const t = text(language);
-  const missing = { form: t("variantDetail.missing") };
+  const missing = { form: t("variantDetail.missing"), gone: true as const };
   switch (error.code) {
     case "DUPLICATE_SKU": return { sku: t("variantDetail.skuInUse") };
-    case "DUPLICATE_COMBINATION": return { combination: t("variantDetail.combinationExists", { label: duplicatedLabel(context) }) };
     case "VALIDATION_ERROR": return validation(error.issues ?? [], language, context);
     case "VARIANT_HAS_ORDERS": return { form: t("variantDetail.blockedOrdersDeactivate") };
     case "VARIANT_HAS_STOCK": {

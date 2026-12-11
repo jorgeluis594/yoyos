@@ -4,16 +4,15 @@ import type { Result } from "@shared/result";
 import { afterTransactionCommit, getCompanyId, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { findOrderedVariantIds } from "@core/src/features/products/infrastructure/ordered-variants";
-import { changeVariantCombination, type ChangeVariantCombinationInput } from "@core/src/features/products/application/change-variant-combination";
 import { changeVariantStatus, type ChangeVariantStatusInput } from "@core/src/features/products/application/change-variant-status";
 import { deleteVariant, type DeleteVariantInput } from "@core/src/features/products/application/delete-variant";
 import { setVariantStock } from "@core/src/features/products/application/set-variant-stock";
 import { writeStock } from "@core/src/features/products/infrastructure/stock-repository";
 import { updateVariant, type UpdateVariantInput } from "@core/src/features/products/application/update-variant";
 import type { VariantActionDependencies, VariantActionName } from "@core/src/features/products/application/variant-action";
-import { findForeignOptionIds, findSkuOwners, productRepository } from "@core/src/features/products/infrastructure/repository";
+import { findSkuOwners, productRepository } from "@core/src/features/products/infrastructure/repository";
 import { transactionFailureStage } from "@core/src/shared/infrastructure/persistence-error";
-import { applyCombinationChange, applyVariantDeletion, lockProduct, replaceVariantVolumePrices, setVariantStatus, updateVariantFields, type VariantActionContext } from "@core/src/features/products/infrastructure/variant-repository";
+import { applyVariantDeletion, lockProduct, replaceVariantVolumePrices, setVariantStatus, updateVariantFields, type VariantActionContext } from "@core/src/features/products/infrastructure/variant-repository";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { productEditing, productWriteTransactionOptions } from "@core/src/features/products/product-editing";
 
@@ -82,16 +81,6 @@ export const productVariantActions = {
       setVariantStock: (stock) => setVariantStock(stock, access(), { writeStock }),
       updateVariantFields: (variantId, changes) => updateVariantFields(variantId, changes, context(ids, "update", started)),
       replaceVolumePrices: (replace) => replaceVariantVolumePrices(ids.productId, replace, context(ids, "update", started)),
-    }).then(withDetail);
-  },
-  changeCombination: (input: ChangeVariantCombinationInput) => {
-    const started = performance.now();
-    const ids = { productId: input.productId, variantId: input.variantId };
-    return changeVariantCombination(input, access(), {
-      ...base(ids, "change_combination", started, (done, companyId, durationMs) => log.info({ event: "product_variant_combination_changed", companyId, ...ids,
-        createdValue: done.createdValue, removedValues: done.removedValues, durationMs }, "product_variant_combination_changed")),
-      findForeignOptionIds,
-      applyCombinationChange: (productId, plan, updatedAt) => applyCombinationChange(productId, plan, updatedAt, context(ids, "change_combination", started)),
     }).then(withDetail);
   },
   changeStatus: (input: ChangeVariantStatusInput) => {

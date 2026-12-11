@@ -52,7 +52,7 @@ function savedProduct(optionList, variants, overrides = {}) {
       id: uuid(5000 + index),
       combination: optionList.map((option) => ({ optionId: option.id, valueId: valueId(option.name, entry.values[optionList.indexOf(option)]) })),
       sku: null, salePrice: money(entry.price ?? 30), purchasePrice: money(15), qrCode: uuid(6000 + index), status: entry.status ?? "active",
-      stock: entry.stock ?? 0, hasOrders: entry.hasOrders ?? false,
+      stock: entry.stock ?? 0, hasOrders: entry.hasOrders ?? false, photoId: entry.photoId ?? null,
       volumePrices: (entry.tiers ?? []).map(([minQuantity, amount]) => ({ minQuantity, unitPrice: money(amount) })),
     })),
     ...overrides,
@@ -210,7 +210,7 @@ test("adding Manga and then deleting it leaves the Corta combinations with their
   draft = must(removeOption(draft, uuid(300)));
   assert.equal(variantCounter(draft).count, 4);
   assert.deepEqual(labels(draft).filter((label) => removalOf(draft, rowOf(draft, label)) === null), ["S / Negro / Corta", "S / Azul / Corta", "M / Negro / Corta", "M / Azul / Corta"]);
-  const body = buildSaveProductBody(draft, { structureVersion: 3, name: "Polo", description: null, photos: { kind: "untouched" }, visibility: { kind: "unchanged" } });
+  const body = buildSaveProductBody(draft, { structureVersion: 3, name: "Polo", description: null, photos: { kind: "untouched" }, savedPhotoIds: [], visibility: { kind: "unchanged" } });
   const parsed = saveProductRequestSchema.parse(body);
   assert.deepEqual(parsed.options.map((option) => option.name), ["Talla", "Color"]);
   assert.deepEqual([parsed.newVariants.length, parsed.deletedVariantIds.length], [0, 0]);
@@ -219,7 +219,7 @@ test("adding Manga and then deleting it leaves the Corta combinations with their
 
 test("the body for a saved product that adds Manga carries valueForExistingVariants", () => {
   const draft = must(addOption(draftFromProduct(fullPolo({ "S / Azul": { status: "inactive" } })), optionSpec(3, "Manga", ["Corta", "Larga"])));
-  const body = saveProductRequestSchema.parse(buildSaveProductBody(draft, { structureVersion: 3, name: "Polo", description: "x", photos: { kind: "untouched" }, visibility: { kind: "unchanged" } }));
+  const body = saveProductRequestSchema.parse(buildSaveProductBody(draft, { structureVersion: 3, name: "Polo", description: "x", photos: { kind: "untouched" }, savedPhotoIds: [], visibility: { kind: "unchanged" } }));
   const manga = body.options[2];
   assert.deepEqual([manga.name, manga.valueForExistingVariants, manga.values.map((value) => value.name)], ["Manga", uuid(301), ["Corta", "Larga"]]);
   assert.equal(body.options[0].valueForExistingVariants, undefined);
@@ -316,7 +316,7 @@ test("marking a value and deleting its option in the same draft builds a valid s
   assert.equal(removeOption(draft, uuid(200)).error.code, "OPTION_HAS_SEVERAL_VALUES");
   const marked = must(removeValue(draft, uuid(202)));
   const removed = must(removeOption(marked, uuid(200)));
-  const body = saveProductRequestSchema.parse(buildSaveProductBody(removed, { structureVersion: 3, name: "Polo", description: null, photos: { kind: "untouched" }, visibility: { kind: "unchanged" } }));
+  const body = saveProductRequestSchema.parse(buildSaveProductBody(removed, { structureVersion: 3, name: "Polo", description: null, photos: { kind: "untouched" }, savedPhotoIds: [], visibility: { kind: "unchanged" } }));
   assert.deepEqual(body.options.map((option) => option.name), ["Talla"]);
   assert.deepEqual(body.deletedVariantIds, [uuid(5001), uuid(5003)]);
   assert.deepEqual([body.variants, body.newVariants], [[], []]);
@@ -331,7 +331,7 @@ test("a value whose variants have orders or stock cannot be marked, and the last
   const single = draftFromProduct(savedProduct([talla], [{ values: ["S"], status: "inactive" }]));
   assert.equal(removeOption(single, talla.id).error.code, "LAST_OPTION_VARIANT_INACTIVE");
   const active = must(removeOption(draftFromProduct(savedProduct([talla], [{ values: ["S"], price: 33 }])), talla.id));
-  const body = saveProductRequestSchema.parse(buildSaveProductBody(active, { structureVersion: 3, name: "Polo", description: null, photos: { kind: "untouched" }, visibility: { kind: "unchanged" } }));
+  const body = saveProductRequestSchema.parse(buildSaveProductBody(active, { structureVersion: 3, name: "Polo", description: null, photos: { kind: "untouched" }, savedPhotoIds: [], visibility: { kind: "unchanged" } }));
   assert.deepEqual([body.options, body.variants, body.deletedVariantIds], [[], [], []]);
 });
 
@@ -347,9 +347,9 @@ test("the photo list goes to the create body and the save body omits it when unt
   assert.deepEqual(buildCreateProductBody(draft, { ...meta, photos: { kind: "untouched" } }).photoIds, []);
   assert.deepEqual(buildCreateProductBody(draft, { ...meta, photos: { kind: "set", photoIds: [uuid(900), uuid(901)] } }).photoIds, [uuid(900), uuid(901)]);
   const saved = draftFromProduct(fullPolo());
-  const untouched = buildSaveProductBody(saved, { structureVersion: 3, name: "Polo", description: null, photos: { kind: "untouched" }, visibility: { kind: "unchanged" } });
+  const untouched = buildSaveProductBody(saved, { structureVersion: 3, name: "Polo", description: null, photos: { kind: "untouched" }, savedPhotoIds: [], visibility: { kind: "unchanged" } });
   assert.equal("photoIds" in untouched, false);
-  assert.deepEqual(buildSaveProductBody(saved, { structureVersion: 3, name: "Polo", description: null, photos: { kind: "set", photoIds: [] }, visibility: { kind: "unchanged" } }).photoIds, []);
+  assert.deepEqual(buildSaveProductBody(saved, { structureVersion: 3, name: "Polo", description: null, photos: { kind: "set", photoIds: [] }, savedPhotoIds: [], visibility: { kind: "unchanged" } }).photoIds, []);
 });
 
 test("builds the create body from the draft without the removed rows", () => {
@@ -377,7 +377,7 @@ test("changing the value for existing variants keeps saved variants and swaps wh
   assert.equal(rowOf(swapped, "S / Negro / Larga").sku, "S-N");
   assert.equal(rowOf(swapped, "S / Azul / Corta").copiedFromInactive, true);
   assert.equal(swapped.options.length, 3);
-  const body = saveProductRequestSchema.parse(buildSaveProductBody(swapped, { structureVersion: 3, name: "Polo", description: null, photos: { kind: "untouched" }, visibility: { kind: "unchanged" } }));
+  const body = saveProductRequestSchema.parse(buildSaveProductBody(swapped, { structureVersion: 3, name: "Polo", description: null, photos: { kind: "untouched" }, savedPhotoIds: [], visibility: { kind: "unchanged" } }));
   assert.deepEqual([body.options[2].valueForExistingVariants, body.deletedVariantIds, body.newVariants.length], [uuid(302), [], 4]);
   assert.equal(setValueForExistingVariants(draft, uuid(100), uuid(101)).error.code, "OPTION_NOT_NEW");
   assert.equal(setValueForExistingVariants(draft, uuid(999), uuid(101)).error.code, "OPTION_NOT_FOUND");
@@ -389,7 +389,7 @@ test("a row removed before the value for existing variants changes is not remove
   const marked = must(removeRow(draft, rowOf(draft, "S / Negro / Larga").ref));
   const swapped = must(setValueForExistingVariants(marked, uuid(300), uuid(302)));
   assert.deepEqual(swapped.rows.filter((row) => row.marked), []);
-  const body = saveProductRequestSchema.parse(buildSaveProductBody(swapped, { structureVersion: 3, name: "Polo", description: null, photos: { kind: "untouched" }, visibility: { kind: "unchanged" } }));
+  const body = saveProductRequestSchema.parse(buildSaveProductBody(swapped, { structureVersion: 3, name: "Polo", description: null, photos: { kind: "untouched" }, savedPhotoIds: [], visibility: { kind: "unchanged" } }));
   assert.deepEqual([body.deletedVariantIds, body.newVariants.length], [[], 4]);
 });
 
@@ -401,7 +401,7 @@ test("a removal mark follows its combination when two new rows trade values", ()
   draft = must(removeRow(draft, rowOf(draft, "L / Corta").ref));
   const swapped = must(setValueForExistingVariants(draft, uuid(300), uuid(302)));
   assert.deepEqual(swapped.rows.filter((row) => removalOf(swapped, row) !== null).map((row) => rowLabel(swapped, row)), ["L / Corta"]);
-  const body = saveProductRequestSchema.parse(buildSaveProductBody(swapped, { structureVersion: 3, name: "Polo", description: null, photos: { kind: "untouched" }, visibility: { kind: "unchanged" } }));
+  const body = saveProductRequestSchema.parse(buildSaveProductBody(swapped, { structureVersion: 3, name: "Polo", description: null, photos: { kind: "untouched" }, savedPhotoIds: [], visibility: { kind: "unchanged" } }));
   assert.deepEqual([body.deletedVariantIds, body.newVariants.length], [[], 3]);
 });
 
@@ -439,7 +439,7 @@ test("the value given to existing variants cannot be removed, so saved variants 
   assert.equal(removeValue(draft, uuid(301)).error.code, "VALUE_FOR_EXISTING_VARIANTS");
   const swapped = must(setValueForExistingVariants(draft, uuid(300), uuid(302)));
   const marked = must(removeValue(swapped, uuid(301)));
-  const body = saveProductRequestSchema.parse(buildSaveProductBody(marked, { structureVersion: 3, name: "Polo", description: null, photos: { kind: "untouched" }, visibility: { kind: "unchanged" } }));
+  const body = saveProductRequestSchema.parse(buildSaveProductBody(marked, { structureVersion: 3, name: "Polo", description: null, photos: { kind: "untouched" }, savedPhotoIds: [], visibility: { kind: "unchanged" } }));
   assert.deepEqual([body.deletedVariantIds, body.newVariants.length, body.options[2].values.map((value) => value.name)], [[], 0, ["Larga"]]);
 });
 
@@ -474,10 +474,10 @@ test("visibility toggled and toggled back is unchanged", () => {
 test("the save body omits hidden when unchanged and sends it when set", () => {
   const saved = draftFromProduct(fullPolo());
   const meta = { structureVersion: 3, name: "Polo", description: null, photos: { kind: "untouched" } };
-  assert.equal("hidden" in buildSaveProductBody(saved, { ...meta, visibility: { kind: "unchanged" } }), false);
-  const hiding = saveProductRequestSchema.parse(buildSaveProductBody(saved, { ...meta, visibility: { kind: "set", hidden: true } }));
+  assert.equal("hidden" in buildSaveProductBody(saved, { ...meta, savedPhotoIds: [], visibility: { kind: "unchanged" } }), false);
+  const hiding = saveProductRequestSchema.parse(buildSaveProductBody(saved, { ...meta, savedPhotoIds: [], visibility: { kind: "set", hidden: true } }));
   assert.equal(hiding.hidden, true);
-  assert.equal(saveProductRequestSchema.parse(buildSaveProductBody(saved, { ...meta, visibility: { kind: "set", hidden: false } })).hidden, false);
+  assert.equal(saveProductRequestSchema.parse(buildSaveProductBody(saved, { ...meta, savedPhotoIds: [], visibility: { kind: "set", hidden: false } })).hidden, false);
 });
 
 test("the create body always sends hidden", () => {
@@ -544,7 +544,7 @@ test("a combination created by adding a value copies the volume prices of the va
   assert.deepEqual(rowOf(draft, "XL / Negro").volumePrices, [tier(10, 8)]);
   assert.deepEqual(rowOf(draft, "XL / Azul").volumePrices, [tier(5, 9), tier(20, 7)]);
   assert.equal(rowOf(draft, "XL / Azul").salePrice, 12);
-  const body = buildSaveProductBody(draft, { name: "Polo", description: null, photos: { kind: "unchanged" }, structureVersion: 3, visibility: visibilityToSave({ hidden: false }, false) });
+  const body = buildSaveProductBody(draft, { name: "Polo", description: null, photos: { kind: "unchanged" }, structureVersion: 3, savedPhotoIds: [], visibility: visibilityToSave({ hidden: false }, false) });
   assert.deepEqual(body.newVariants.map((variant) => variant.volumePrices), [[tier(10, 8)], [tier(5, 9), tier(20, 7)]]);
 });
 
@@ -591,7 +591,7 @@ test("adopting a variant answer keeps the answered tiers as original", () => {
   const answered = { ...product, variants: product.variants.map((variant, index) => index === 0 ? { ...variant, volumePrices: [tier(10, 7)].map((entry) => ({ minQuantity: entry.minQuantity, unitPrice: money(entry.unitPrice) })) } : variant) };
   const next = adoptVariant(draft, answered, draft.rows[0].id);
   assert.deepEqual(next.rows[0].original.volumePrices, [tier(10, 7)]);
-  assert.deepEqual(buildSaveProductBody(next, { name: "P", description: null, photos: { kind: "unchanged" }, structureVersion: 3, visibility: visibilityToSave({ hidden: false }, false) }).variants, []);
+  assert.deepEqual(buildSaveProductBody(next, { name: "P", description: null, photos: { kind: "unchanged" }, structureVersion: 3, savedPhotoIds: [], visibility: visibilityToSave({ hidden: false }, false) }).variants, []);
 });
 
 test("salePriceConflicts lists the rows whose pending sale price is not above their first tier", () => {
@@ -601,4 +601,96 @@ test("salePriceConflicts lists the rows whose pending sale price is not above th
   draft = dropRow(draft, draft.rows[1].ref);
   assert.deepEqual(salePriceConflicts(draft).map((row) => row.ref), [draft.rows[0].ref]);
   assert.deepEqual(salePriceConflicts(createDraft({ ...tiered, salePrice: 8 })), []);
+});
+
+const photo = (n) => uuid(900 + n);
+const saveMeta = (extra = {}) => ({ structureVersion: 3, name: "Polo", description: null, photos: { kind: "untouched" }, savedPhotoIds: [photo(1), photo(2), photo(3)], visibility: { kind: "unchanged" }, ...extra });
+const photoPolo = (customize = {}) => draftFromProduct(fullPolo({ ...customize }));
+const setPhoto = (draft, label, photoId) => setRow(draft, rowOf(draft, label).ref, { photoId });
+const sentVariants = (draft, meta) => saveProductRequestSchema.parse(buildSaveProductBody(draft, meta)).variants;
+
+test("loads each variant's chosen photo as the row's pending and original choice", () => {
+  const draft = photoPolo({ "S / Negro": { photoId: photo(2) } });
+  const row = rowOf(draft, "S / Negro");
+  assert.equal(row.photoId, photo(2));
+  assert.equal(row.original.photoId, photo(2));
+  assert.equal(rowOf(draft, "S / Azul").photoId, null);
+  assert.equal(rowOf(draft, "S / Azul").original.photoId, null);
+});
+
+test("sends photoId only for saved rows whose choice changed", () => {
+  let draft = photoPolo({ "S / Azul": { photoId: photo(1) } });
+  assert.deepEqual(sentVariants(draft, saveMeta()), []);
+  draft = setPhoto(draft, "S / Negro", photo(2));
+  draft = setPhoto(draft, "S / Azul", null);
+  const sent = sentVariants(draft, saveMeta());
+  assert.deepEqual(sent.map((variant) => [variant.id, variant.photoId]), [[rowOf(draft, "S / Azul").id, null], [rowOf(draft, "S / Negro").id, photo(2)]].sort((a, b) => sent.findIndex((v) => v.id === a[0]) - sent.findIndex((v) => v.id === b[0])));
+  assert.equal(sent.every((variant) => "photoId" in variant), true);
+});
+
+test("sends photoId null for a row whose newly chosen photo the same save removes", () => {
+  let draft = photoPolo({ "S / Negro": { photoId: photo(1) } });
+  draft = setPhoto(draft, "S / Negro", photo(2));
+  const sent = sentVariants(draft, saveMeta({ photos: { kind: "set", photoIds: [photo(1), photo(3)] } }));
+  assert.deepEqual(sent.map((variant) => variant.photoId), [null]);
+});
+
+test("does not send a saved row whose unchanged saved photo the same save removes", () => {
+  const draft = photoPolo({ "S / Negro": { photoId: photo(2) } });
+  assert.deepEqual(sentVariants(draft, saveMeta({ photos: { kind: "set", photoIds: [photo(1), photo(3)] } })), []);
+});
+
+test("does not send a row whose new choice was removed in the form and that had no saved photo", () => {
+  const draft = setPhoto(photoPolo(), "S / Negro", photo(2));
+  assert.deepEqual(sentVariants(draft, saveMeta({ photos: { kind: "set", photoIds: [photo(1)] } })), []);
+  const created = createProductRequestSchema.parse(buildCreateProductBody(setPhoto(newPolo(), "S / Negro", photo(2)), { id: "11111111-1111-4111-8111-111111111111", name: "Polo", description: null, photos: { kind: "set", photoIds: [photo(1)] }, currency: "PEN", hidden: false }));
+  assert.equal(created.variants.every((variant) => !("photoId" in variant)), true);
+});
+
+test("derives the kept photos from the sent photo list, else from the saved photo ids", () => {
+  const draft = setPhoto(photoPolo(), "S / Negro", photo(2));
+  assert.equal(sentVariants(draft, saveMeta({ savedPhotoIds: [photo(2)] }))[0].photoId, photo(2));
+  assert.deepEqual(sentVariants(draft, saveMeta({ savedPhotoIds: [photo(1)] })), []);
+  assert.equal(sentVariants(draft, saveMeta({ photos: { kind: "set", photoIds: [photo(2)] }, savedPhotoIds: [photo(1)] }))[0].photoId, photo(2));
+  const created = createProductRequestSchema.parse(buildCreateProductBody(setPhoto(newPolo(), "S / Negro", photo(2)), { id: "11111111-1111-4111-8111-111111111111", name: "Polo", description: null, photos: { kind: "set", photoIds: [photo(1), photo(2)] }, currency: "PEN", hidden: false }));
+  assert.deepEqual(created.variants.filter((variant) => variant.photoId).map((variant) => variant.photoId), [photo(2)]);
+});
+
+test("never copies a chosen photo into generated combinations", () => {
+  let draft = photoPolo({ "S / Negro": { photoId: photo(1) }, "S / Azul": { photoId: photo(1) }, "M / Negro": { photoId: photo(1) }, "M / Azul": { photoId: photo(1) } });
+  draft = must(addValue(draft, draft.options[0].id, { id: uuid(777), name: "L" }));
+  draft = must(addOption(draft, optionSpec(3, "Manga", ["Corta", "Larga"])));
+  assert.equal(draft.rows.filter((row) => row.id === null).every((row) => row.photoId === null && row.original === null), true);
+  const copied = photoPolo({ "S / Negro": { photoId: photo(1), status: "inactive" } });
+  const next = must(addValue(copied, copied.options[1].id, { id: uuid(778), name: "Rojo" }));
+  assert.equal(next.rows.filter((row) => row.id === null).every((row) => row.photoId === null), true);
+});
+
+test("keeps a pending chosen photo when a variant modal answer is adopted", () => {
+  let draft = photoPolo({ "S / Negro": { photoId: photo(1) } });
+  draft = setPhoto(draft, "S / Negro", photo(2));
+  draft = setPhoto(draft, "S / Azul", photo(3));
+  const answered = fullPolo({ "S / Negro": { photoId: photo(1), price: 50 }, "S / Azul": { price: 30 } });
+  const next = adoptVariant(draft, answered, rowOf(draft, "S / Negro").id);
+  const negro = rowOf(next, "S / Negro");
+  assert.deepEqual([negro.photoId, negro.original.photoId, negro.salePrice], [photo(2), photo(1), 50]);
+  assert.equal(rowOf(next, "S / Azul").photoId, photo(3));
+});
+
+test("choosing a photo and then the original one again leaves the draft unchanged", () => {
+  const draft = photoPolo({ "S / Negro": { photoId: photo(1) } });
+  const changed = setPhoto(setPhoto(draft, "S / Negro", photo(2)), "S / Negro", photo(1));
+  assert.deepEqual(changed, draft);
+  assert.deepEqual(sentVariants(changed, saveMeta()), []);
+  const bulk = applyBulk(draft, [rowOf(draft, "S / Azul").ref], { photoId: photo(3) });
+  assert.equal(rowOf(bulk.draft, "S / Azul").photoId, photo(3));
+});
+
+test("adopting a modal answer keeps a saved row's null photo even when another device chose one", () => {
+  const draft = photoPolo();
+  const answered = fullPolo({ "S / Negro": { photoId: photo(1), price: 50 } });
+  const next = adoptVariant(draft, answered, rowOf(draft, "S / Negro").id);
+  const negro = rowOf(next, "S / Negro");
+  assert.deepEqual([negro.photoId, negro.original.photoId, negro.salePrice], [null, null, 50]);
+  assert.deepEqual(sentVariants(next, saveMeta({ savedPhotoIds: [photo(1), photo(2), photo(3)] })), []);
 });

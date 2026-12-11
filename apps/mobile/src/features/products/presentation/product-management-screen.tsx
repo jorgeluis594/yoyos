@@ -23,13 +23,13 @@ import { ProductPrintSheet } from "@mobile/features/products/presentation/produc
 import type { CopyCount } from "@mobile/features/printing/composition";
 import type { ProductFormField, ProductFormValues } from "./product-form";
 import { baseOf, isVolumeRefusal, productErrors, rowErrors, uncertainCodes, validateProductForm, valuesForProduct, volumeConflictErrors } from "./product-form-state";
-import { editorErrorsOf, errorSummary, rowErrorCount } from "./product-editor-messages";
+import { chosenPhotoRefused, editorErrorsOf, errorSummary, rowErrorCount } from "./product-editor-messages";
 import { noEditorErrors, useProductEditor } from "./product-editor-state";
 import { isOnline } from "./is-online";
 import { productPath } from "./product-routes";
 import { useProductNavigationGuard } from "./use-product-navigation-guard";
 import { useProductDraft } from "./draft-guard";
-import { messageTarget, usePhotoField } from "./use-photo-field";
+import { messageTarget } from "./use-photo-field";
 import { useCategorySource } from "./use-category-source";
 import { photoFormError, photoSaveBlocker, rejectedPhotoIndexes } from "./photo-save-errors";
 import { usePrint } from "@mobile/features/printing/presentation/print-provider";
@@ -53,7 +53,9 @@ export default function ProductManagementScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const photos = usePhotoField({ upload: products.uploadImage, onAction: () => setErrors((current) => ({ ...current, form: undefined })) });
+  const photos = editor.photos.general;
+  const { setOnAction } = editor.photos;
+  useEffect(() => { setOnAction(() => setErrors((current) => ({ ...current, form: undefined }))); return () => setOnAction(undefined); }, [setOnAction]);
   const [uncertain, setUncertain] = useState(false);
   const [changed, setChanged] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -85,11 +87,10 @@ export default function ProductManagementScreen() {
     discardVersionRef.current = discardVersion;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- discard is an explicit user event from the global navigation guard.
     if (product) { setValues(valuesForProduct(product)); setChips(chipsOf(product.categories)); editor.reset(editorDraftOf(product), product.currency); }
-    photos.reset(product?.photos ?? []);
+    editor.photos.reset(product?.photos ?? []);
     setErrors({});
     setChanged(false);
     setSaved(null);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [discardVersion, product, editor]);
 
   // A saved variant's action answers the refreshed detail; the product screen takes it for its structure version and saved values, and keeps the pending edits.
@@ -125,7 +126,7 @@ export default function ProductManagementScreen() {
       setValues(valuesForProduct(result.data));
       setChips(chipsOf(result.data.categories));
       editor.reset(editorDraftOf(result.data), result.data.currency);
-      photos.reset(result.data.photos);
+      editor.photos.reset(result.data.photos);
     });
     return () => { active = false; };
   // The editor session restarts with each load; its identity changes with its own state.
@@ -217,7 +218,7 @@ export default function ProductManagementScreen() {
       const volume = draft.options.length === 0 && isVolumeRefusal(result.error);
       setErrors(photoError ? { form: photoError } : volume ? productErrors(result.error, false, product.currency) : summary ? { form: summary } : isUncertain ? { form: t('saveUncertain') } : productErrors(result.error, draft.options.length > 0, product.currency));
       setUncertain(isUncertain);
-      setChanged(result.error.code === "PRODUCT_CHANGED");
+      setChanged(result.error.code === "PRODUCT_CHANGED" || chosenPhotoRefused(result.error));
       return;
     }
     // The response is the saved detail: the screen takes it as is, with no follow-up read.
@@ -229,7 +230,7 @@ export default function ProductManagementScreen() {
     setChips(chipsOf(saved.categories));
     categorySource.reload();
     editor.reset(editorDraftOf(saved), saved.currency);
-    photos.reset(saved.photos);
+    editor.photos.reset(saved.photos);
     setErrors({});
     setUncertain(false);
     setChanged(false);
@@ -249,7 +250,7 @@ export default function ProductManagementScreen() {
       setValues(valuesForProduct(result.data));
       setChips(chipsOf(result.data.categories));
       editor.reset(editorDraftOf(result.data), result.data.currency);
-      photos.reset(result.data.photos);
+      editor.photos.reset(result.data.photos);
       setErrors({});
       setUncertain(false);
       setChanged(false);

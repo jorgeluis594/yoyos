@@ -1,7 +1,7 @@
 import { log } from "@core/src/shared/infrastructure/logger";
 import { afterEach, expect, test, vi } from "vitest";
 import type { ActionFunctionArgs, ClientActionFunctionArgs, LoaderFunctionArgs } from "react-router";
-import { action, clientAction, loader } from "@core/app/routes/product-detail";
+import { action, clientAction, loader, shouldRevalidate } from "@core/app/routes/product-detail";
 import { catalogStorefront } from "@core/src/features/catalog";
 import * as presenter from "@core/src/features/products/presentation/product-presenter";
 import { productEditing } from "@core/src/features/products/product-editing";
@@ -90,4 +90,19 @@ test("the loader exposes the saved and last-visible flags from the query", async
   const load = (query: string) => loader({ context, params: { productId: id }, request: new Request(`http://localhost/es-PE/products/${id}${query}`) } as unknown as LoaderFunctionArgs);
   expect(await load("?saved=1&catalogEmptied=1")).toMatchObject({ saved: true, catalogEmptied: true });
   expect(await load("?saved=1")).toMatchObject({ saved: true, catalogEmptied: false });
+});
+
+const variantPath = "/es-PE/products/1/variants/2";
+
+test("the product page does not revalidate after a variant update from the modal", () => {
+  const modal = (intent: string, actionResult: unknown) => shouldRevalidate({ formAction: variantPath, json: { intent }, actionResult, defaultShouldRevalidate: true });
+  expect(modal("update", { intent: "update", saved: "Variante guardada." })).toBe(false);
+  expect(modal("status", { intent: "status", saved: "Variante desactivada." })).toBe(false);
+  expect(modal("delete", { intent: "delete", failed: true, errors: {} })).toBe(false);
+});
+
+test("the product page reloads once after a variant delete from the modal", () => {
+  expect(shouldRevalidate({ formAction: variantPath, json: { intent: "delete" }, actionResult: { intent: "delete", deleted: true }, defaultShouldRevalidate: true })).toBe(true);
+  expect(shouldRevalidate({ formAction: "/es-PE/products/1", actionResult: { errors: {}, issues: [] }, defaultShouldRevalidate: true })).toBe(false);
+  expect(shouldRevalidate({ formAction: "/es-PE/products/1", actionResult: undefined, defaultShouldRevalidate: true })).toBe(true);
 });

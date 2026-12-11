@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 import { AccessibilityInfo, Alert, type AlertButton } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { err, ok } from "@shared/functional";
+import { applyBulk } from "@shared/product-variants";
 import { createProductApi } from "@mobile/features/products/infrastructure/product-api";
 import { createProductOperations } from "@mobile/features/products/application/product-operations";
 import { createProductPrintingOperations, type ProductPrintingDependencies } from "@mobile/features/products/application/product-printing";
@@ -22,13 +23,13 @@ const mockUpload = jest.fn();
 const productId = "00000000-0000-4000-8000-000000000001";
 const product = {
   id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, hidden: false, categories: [], options: [],
-  variants: [{ id: "variant-1", qrCode: "qr-1", combination: [], sku: "CAM-1", salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false }],
+  variants: [{ id: "variant-1", qrCode: "qr-1", combination: [], sku: "CAM-1", salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false, photoId: null }],
 };
 
 let mockOnline = true;
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
-const renderScreen = () => render(<ProductEditorProvider><ProductManagementScreen /></ProductEditorProvider>);
+const renderScreen = () => render(<ProductEditorProvider upload={(...args) => mockUpload(...args)}><ProductManagementScreen /></ProductEditorProvider>);
 jest.mock("expo-network", () => ({ getNetworkStateAsync: async () => ({ isConnected: mockOnline, isInternetReachable: mockOnline }) }));
 let mockParams: Record<string, string> = { productId };
 jest.mock("expo-router", () => ({ useLocalSearchParams: () => mockParams, useRouter: () => ({ replace: mockReplace, push: mockPush, canGoBack: () => false, back: jest.fn() }) }));
@@ -82,8 +83,8 @@ test("an explicit variant prints saved data and copies while saving the draft do
       createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", structureVersion: 1, categories: [],
       options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo" }, { id: blueId, name: "Azul" }] }],
       variants: [
-        { id: firstId, combination: [{ optionId: colorId, valueId: redId }], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: "00000000-0000-4000-8000-000000000004", status: "active", stock: 1, hasOrders: false },
-        { id: secondId, combination: [{ optionId: colorId, valueId: blueId }], sku: "AZUL-1", salePrice: { amount: 22, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: secondQr, status: "active", stock: 2, hasOrders: false },
+        { id: firstId, combination: [{ optionId: colorId, valueId: redId }], sku: null, salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: "00000000-0000-4000-8000-000000000004", status: "active", stock: 1, hasOrders: false, photoId: null },
+        { id: secondId, combination: [{ optionId: colorId, valueId: blueId }], sku: "AZUL-1", salePrice: { amount: 22, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: secondQr, status: "active", stock: 2, hasOrders: false, photoId: null },
       ],
     } });
   });
@@ -333,7 +334,7 @@ describe("photos", () => {
     await addPhoto();
     expect(mockGuard).toHaveBeenLastCalledWith(true);
     mockDiscardVersion = 1;
-    view.rerender(<ProductEditorProvider><ProductManagementScreen /></ProductEditorProvider>);
+    view.rerender(<ProductEditorProvider upload={(...args) => mockUpload(...args)}><ProductManagementScreen /></ProductEditorProvider>);
     await act(async () => { release(uploaded); });
     expect(screen.getByLabelText("Foto 1 de 1, principal")).toBeTruthy();
     expect(screen.queryByLabelText(/Foto 2 de/)).toBeNull();
@@ -343,19 +344,19 @@ describe("photos", () => {
   test("a save rejected with TOO_MANY_PHOTOS shows the form-level message and keeps the form", async () => {
     jest.useFakeTimers();
     jest.spyOn(jest.requireActual("react-native"), "findNodeHandle").mockReturnValue(9);
-    mockSaveProduct.mockResolvedValue(err({ code: "VALIDATION_ERROR", message: "x", issues: [{ scope: "product", field: "photoIds", reason: "TOO_MANY_PHOTOS", maximum: 8 }] }));
+    mockSaveProduct.mockResolvedValue(err({ code: "VALIDATION_ERROR", message: "x", issues: [{ scope: "product", field: "photoIds", reason: "TOO_MANY_PHOTOS", maximum: 12 }] }));
     renderScreen();
     fireEvent.changeText(await screen.findByLabelText("Nombre *"), "Camisa nueva");
     await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Guardar" })); });
-    expect(screen.getByText("Un producto puede tener hasta 8 fotos. Quita alguna y guarda de nuevo.")).toBeTruthy();
+    expect(screen.getByText("Un producto puede tener hasta 12 fotos. Quita alguna y guarda de nuevo.")).toBeTruthy();
     await act(async () => { jest.advanceTimersByTime(300); });
     expect(AccessibilityInfo.setAccessibilityFocus).toHaveBeenCalledWith(9);
     expect(screen.getByLabelText("Nombre *").props.value).toBe("Camisa nueva");
   });
 
-  test("a product created before the change shows its photo as 1 de 8 fotos and Principal", async () => {
+  test("a product created before the change shows its photo as 1 de 12 fotos and Principal", async () => {
     renderScreen();
-    expect(await screen.findByText("1 de 8 fotos")).toBeTruthy();
+    expect(await screen.findByText("1 de 12 fotos")).toBeTruthy();
     expect(screen.getByText("Principal")).toBeTruthy();
   });
 });
@@ -452,7 +453,7 @@ test("a published variant answer keeps a pending product rename and the editor d
   mockLoadProduct.mockResolvedValue(ok(product));
   let editor!: ReturnType<typeof useProductEditor>;
   function Capture() { editor = useProductEditor(); return null; }
-  render(<ProductEditorProvider><ProductManagementScreen /><Capture /></ProductEditorProvider>);
+  render(<ProductEditorProvider upload={(...args) => mockUpload(...args)}><ProductManagementScreen /><Capture /></ProductEditorProvider>);
   const name = await screen.findByLabelText("Nombre *");
   fireEvent.changeText(name, "Camisa editada");
   const draft = editor.draft;
@@ -488,7 +489,7 @@ test("changing only the tiers makes the product form dirty and the save sends th
   mockSaveProduct.mockResolvedValue(ok({ product, catalogEmptied: false }));
   let editor!: ReturnType<typeof useProductEditor>;
   const Capture = () => { editor = useProductEditor(); return null; };
-  render(<ProductEditorProvider><ProductManagementScreen /><Capture /></ProductEditorProvider>);
+  render(<ProductEditorProvider upload={(...args) => mockUpload(...args)}><ProductManagementScreen /><Capture /></ProductEditorProvider>);
   await screen.findByLabelText("Nombre *");
   act(() => editor.setDraft({ ...editor.draft!, rows: editor.draft!.rows.map((row) => ({ ...row, volumePrices: [{ minQuantity: 10, unitPrice: 15 }] })) }));
   expect(mockGuard).toHaveBeenLastCalledWith(true);
@@ -501,7 +502,7 @@ test("opening the tiers keeps the review marks and new tiers on the variant clea
   mockLoadProduct.mockResolvedValue(ok(withTiers));
   let editor!: ReturnType<typeof useProductEditor>;
   const Capture = () => { editor = useProductEditor(); return null; };
-  render(<ProductEditorProvider><ProductManagementScreen /><Capture /></ProductEditorProvider>);
+  render(<ProductEditorProvider upload={(...args) => mockUpload(...args)}><ProductManagementScreen /><Capture /></ProductEditorProvider>);
   fireEvent.changeText(await screen.findByLabelText(/Precio de venta/), "15");
   await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
   fireEvent.press(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" }));
@@ -546,10 +547,10 @@ describe("categories", () => {
     mockLoadProduct.mockResolvedValue(ok(stored));
     const view = renderScreen();
     fireEvent.press(await screen.findByRole("button", { name: "Quitar Liquidación" }));
-    view.rerender(<ProductEditorProvider><ProductManagementScreen /></ProductEditorProvider>);
+    view.rerender(<ProductEditorProvider upload={(...args) => mockUpload(...args)}><ProductManagementScreen /></ProductEditorProvider>);
     expect(screen.queryByText("Liquidación")).toBeNull();
     mockDiscardVersion = 1;
-    view.rerender(<ProductEditorProvider><ProductManagementScreen /></ProductEditorProvider>);
+    view.rerender(<ProductEditorProvider upload={(...args) => mockUpload(...args)}><ProductManagementScreen /></ProductEditorProvider>);
     expect(screen.getByText("Liquidación")).toBeTruthy();
     expect(screen.getByText("Polos")).toBeTruthy();
     expect(mockGuard).toHaveBeenLastCalledWith(false);
@@ -610,5 +611,45 @@ describe("categories", () => {
     expect(mockSaveProduct).not.toHaveBeenCalled();
     expect(screen.getByText("Polos")).toBeTruthy();
     expect(screen.queryByText("Liquidación")).toBeNull();
+  });
+});
+
+describe("chosen photo per variant", () => {
+  const colorId = "00000000-0000-4000-8000-000000000010";
+  const redId = "00000000-0000-4000-8000-000000000011";
+  const blueId = "00000000-0000-4000-8000-000000000012";
+  const photos = [{ id: "00000000-0000-4000-8000-0000000000a1", url: "https://cdn.example/a.jpg" }, { id: "00000000-0000-4000-8000-0000000000a2", url: "https://cdn.example/b.jpg" }];
+  const variant = (id: string, valueId: string, photoId: string | null) => ({ id, qrCode: `qr-${id}`, combination: [{ optionId: colorId, valueId }], sku: null, salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false, photoId });
+  const detail = (red: string | null) => ({ ...product, photos, options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo" }, { id: blueId, name: "Azul" }] }],
+    variants: [variant("00000000-0000-4000-8000-000000000021", redId, red), variant("00000000-0000-4000-8000-000000000022", blueId, null)] });
+  let editor!: ReturnType<typeof useProductEditor>;
+  function Capture() { editor = useProductEditor(); return null; }
+  const renderWithEditor = () => render(<ProductEditorProvider upload={(...args) => mockUpload(...args)}><ProductManagementScreen /><Capture /></ProductEditorProvider>);
+  const choose = (photoId: string | null) => act(() => editor.setDraft(applyBulk(editor.draft!, [editor.draft!.rows[0].ref], { photoId }).draft));
+
+  test("saves a chosen photo with the product and answers the saved photo", async () => {
+    mockLoadProduct.mockResolvedValue(ok(detail(null)));
+    mockSaveProduct.mockResolvedValue(ok({ product: detail(photos[1].id), catalogEmptied: false }));
+    renderWithEditor();
+    await screen.findByText("Editar producto");
+    choose(photos[1].id);
+    await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Guardar" })); });
+    expect(mockSaveProduct).toHaveBeenCalledTimes(1);
+    expect(mockSaveProduct.mock.calls[0][0].draft.rows[0].photoId).toBe(photos[1].id);
+    expect(editor.draft!.rows[0].photoId).toBe(photos[1].id);
+    expect(editor.draft!.rows[0].original?.photoId).toBe(photos[1].id);
+    expect(editor.dirty).toBe(false);
+  });
+
+  test("marks the row with the reload message when the chosen photo is no longer in the product", async () => {
+    mockLoadProduct.mockResolvedValue(ok(detail(photos[1].id)));
+    mockSaveProduct.mockResolvedValue(err({ code: "VALIDATION_ERROR", message: "x", issues: [{ scope: "variant", variantId: "00000000-0000-4000-8000-000000000021", field: "photoId", reason: "PHOTO_NOT_FOUND" }] }));
+    renderWithEditor();
+    await screen.findByText("Editar producto");
+    choose(photos[0].id);
+    await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Guardar" })); });
+    expect(screen.getByText("1 con error")).toBeTruthy();
+    expect(editor.errors.rows[editor.draft!.rows[0].ref]).toBe("La foto elegida ya no está en el producto. Recarga el producto para ver sus fotos actuales.");
+    expect(screen.getByRole("button", { name: "Recargar producto" })).toBeTruthy();
   });
 });

@@ -49,7 +49,7 @@ export function fixtureStoreHome(overrides: Partial<StoreHomeData> = {}): StoreH
 }
 
 export function fixtureProduct(): CatalogProduct {
-  const variant = (id: string, attributes: Record<string, string>) => ({ id: id as VariantId, attributes, price: pen(89.9), maxQuantity: 5, volumePrices: [] });
+  const variant = (id: string, attributes: Record<string, string>) => ({ id: id as VariantId, attributes, price: pen(89.9), maxQuantity: 5, volumePrices: [], photoIndex: null });
   return {
     id: "00000000-0000-4000-8000-0000000000aa" as ProductId, name: "Vestido Lila Midi", description: "Vestido de tela fresca.", photoUrls: [], price: { kind: "single", amount: pen(89.9) }, soldOut: false,
     attributes: [{ name: "Talla", values: ["S", "M"] }, { name: "Color", values: ["Azul"] }],

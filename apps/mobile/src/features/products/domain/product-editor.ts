@@ -11,7 +11,7 @@ export function editorProductOf(product: Product): Parameters<typeof draftFromPr
     variants: product.variants.map((variant) => ({
       id: variant.id, combination: variant.combination.map((entry) => ({ optionId: entry.optionId, valueId: entry.valueId })),
       sku: variant.sku ?? null, salePrice: variant.salePrice, purchasePrice: variant.purchasePrice ?? null, volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice })), qrCode: variant.qrCode,
-      status: variant.status, stock: variant.stock, hasOrders: variant.hasOrders,
+      status: variant.status, stock: variant.stock, hasOrders: variant.hasOrders, photoId: variant.photoId,
     })),
   };
 }

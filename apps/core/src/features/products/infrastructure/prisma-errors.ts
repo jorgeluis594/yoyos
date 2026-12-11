@@ -19,7 +19,6 @@ const violates = (error: unknown, ...names: readonly string[]) => names.some((na
 export const isDuplicateSku = (error: unknown) => violates(error, "ProductVariant_companyId_sku_normalized_key");
 export const isDuplicateCombination = (error: unknown) => violates(error, "ProductVariant_companyId_productId_combinationKey_key");
 export const isDuplicateOptionId = (error: unknown) => violates(error, "ProductOption_pkey", "ProductOptionValue_pkey");
-export const isDuplicateValueId = (error: unknown) => violates(error, "ProductOptionValue_pkey");
 export const isDuplicateProductId = (error: unknown) => ["Product_pkey", "Product_id_key"].includes(violatedIndex(error) ?? "");
 export const isForeignKeyOfOrders = (error: unknown) => mentions(error, "OrderItem_companyId_variantId_fkey");
 export const isForeignKeyViolation = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003";

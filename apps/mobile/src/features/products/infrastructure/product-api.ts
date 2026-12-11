@@ -169,7 +169,7 @@ function productDetail(dto: ReturnType<typeof productDetailResponseSchema.parse>
       volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice })),
       stock: variant.stock,
       status: variant.status === "active" ? "active" as const : "inactive" as const,
-      hasOrders: variant.hasOrders,
+      hasOrders: variant.hasOrders, photoId: variant.photoId as ImageId | null,
     })),
   };
 }

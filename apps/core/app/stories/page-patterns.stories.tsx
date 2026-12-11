@@ -174,7 +174,7 @@ const storyProduct = (variants: readonly { id: string; value?: string; stock: nu
   options: variants.some((variant) => variant.value) ? [{ id: ids.talla, name: "Talla", values: [{ id: ids.m, name: "M" }, { id: ids.l, name: "L" }] }] : [],
   variants: variants.map((variant) => ({
     id: variant.id, combination: variant.value ? [{ optionId: ids.talla, valueId: variant.value }] : [], sku: null, salePrice: money(59.9), purchasePrice: money(32), volumePrices: [],
-    qrCode: variant.id, status: "active", stock: variant.stock, hasOrders: false,
+    qrCode: variant.id, status: "active", stock: variant.stock, hasOrders: false, photoId: null,
   })),
 });
 

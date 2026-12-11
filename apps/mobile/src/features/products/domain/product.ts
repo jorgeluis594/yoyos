@@ -32,6 +32,8 @@ export type ProductVariant = Readonly<{
   stock: number;
   status: VariantStatus;
   hasOrders: boolean;
+  /** One of the product's photos, or none. */
+  photoId: ImageId | null;
 }>;
 
 export type Product = Readonly<{

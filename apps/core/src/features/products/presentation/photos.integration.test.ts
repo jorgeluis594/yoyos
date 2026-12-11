@@ -146,17 +146,44 @@ test("a photo of another company answers PHOTO_NOT_FOUND at its index on create 
   expect(photoIdsOf(await detail(mine.cookie, body.id))).toEqual([own]);
 });
 
-test("POST /api/products with nine photos answers 422 TOO_MANY_PHOTOS and creates nothing", async () => {
+test("PUT answers each variant's photoId in the detail", async () => {
   const { cookie, companyId } = await seller();
-  const nine = await images(companyId, 9);
-  const body = createBody(nine);
+  const [a, b] = await images(companyId, 2);
+  const [rojo, azul, color] = [randomUUID(), randomUUID(), randomUUID()];
+  const body = createBody([a, b], { options: [{ id: color, name: "Color", values: [{ id: rojo, name: "Rojo" }, { id: azul, name: "Azul" }] }],
+    variants: [{ values: [rojo], sku: null, salePrice: 25, purchasePrice: null, initialStock: 1, photoId: b }, { values: [azul], sku: null, salePrice: 25, purchasePrice: null, initialStock: 1 }] });
+  expect((await call("/api/products", cookie, body)).status).toBe(201);
+  const created = await detail(cookie, body.id);
+  expect(created.product.variants.map((variant) => variant.photoId)).toEqual([b, null]);
+  const form = (read: Detail, overrides: Record<string, unknown> = {}) => formOf(read, { options: read.product.options.map((option) => ({ id: option.id, name: option.name, values: option.values })), ...overrides });
+  const [first, second] = created.product.variants;
+  const chosen = await put(cookie, body.id, form(created, { variants: [{ id: first.id, sku: null, salePrice: 25, purchasePrice: null, photoId: a }, { id: second.id, sku: null, salePrice: 25, purchasePrice: null, photoId: b }] }));
+  expect(chosen.status).toBe(200);
+  const read = productDetailResponseSchema.parse(await chosen.json());
+  expect(read.product.variants.map((variant) => variant.photoId)).toEqual([a, b]);
+  expect(read.product.structureVersion).toBe(created.product.structureVersion);
+  expect(new Date(read.product.updatedAt).getTime()).toBeGreaterThan(new Date(created.product.updatedAt).getTime());
+  const cleared = await put(cookie, body.id, form(read, { photoIds: [a] }));
+  expect(productDetailResponseSchema.parse(await cleared.json()).product.variants.map((variant) => variant.photoId)).toEqual([a, null]);
+  const stray = await put(cookie, body.id, form(read, { variants: [{ id: first.id, sku: null, salePrice: 25, purchasePrice: null, photoId: randomUUID() }] }));
+  expect(stray.status).toBe(422);
+  expect(productApiErrorSchema.parse(await stray.json()).issues).toEqual([expect.objectContaining({ scope: "variant", variantId: first.id, field: "photoId", reason: "PHOTO_NOT_FOUND" })]);
+});
+
+test("POST /api/products with thirteen photos answers 422 TOO_MANY_PHOTOS and creates nothing", async () => {
+  const { cookie, companyId } = await seller();
+  const thirteen = await images(companyId, 13);
+  const body = createBody(thirteen);
   const response = await call("/api/products", cookie, body);
   expect(response.status).toBe(422);
-  expect(productApiErrorSchema.parse(await response.json()).issues).toEqual([expect.objectContaining({ scope: "product", field: "photoIds", reason: "TOO_MANY_PHOTOS", maximum: 8 })]);
+  expect(productApiErrorSchema.parse(await response.json()).issues).toEqual([expect.objectContaining({ scope: "product", field: "photoIds", reason: "TOO_MANY_PHOTOS", maximum: 12 })]);
   expect((await call(`/api/products/${body.id}`, cookie)).status).toBe(404);
-  const eight = createBody(nine.slice(0, 8));
-  expect((await call("/api/products", cookie, eight)).status).toBe(201);
-  expect((await detail(cookie, eight.id)).product.photos).toHaveLength(8);
+  const twelve = createBody(thirteen.slice(0, 12));
+  expect((await call("/api/products", cookie, twelve)).status).toBe(201);
+  expect((await detail(cookie, twelve.id)).product.photos).toHaveLength(12);
+  const save = await put(cookie, twelve.id, formOf(await detail(cookie, twelve.id), { photoIds: thirteen }));
+  expect(save.status).toBe(422);
+  expect(productApiErrorSchema.parse(await save.json()).issues).toEqual([expect.objectContaining({ scope: "product", field: "photoIds", reason: "TOO_MANY_PHOTOS", maximum: 12 })]);
 });
 
 test("two saves with different photo lists leave the last one", async () => {
@@ -184,7 +211,7 @@ test("after a save that moves C first, catalog cards, cart lines and the checkou
     const found = await products.findForCatalog(body.id as never, "PEN");
     expect(found.success && found.data?.photoUrls).toEqual([c, a, b].map(urlOf));
     const sellable = await findSellableVariants([variantId]);
-    expect(sellable.success && sellable.data.map((item) => item.primaryImageId)).toEqual([c]);
+    expect(sellable.success && sellable.data.map((item) => item.imageId)).toEqual([c]);
     const checkout = await findVariantImages([variantId as never]);
     expect(checkout).toEqual({ success: true, data: [{ variantId, imageId: c }] });
     const listed = await productEditing.list({ page: 1, pageSize: 20, sort: "recent" } as never, { includeImages: true });
@@ -201,7 +228,7 @@ test("product list, catalog cards and checkout thumbnails show no photo for a pr
     const found = await products.findForCatalog(seeded.productId as never, "PEN");
     expect(found.success && found.data?.photoUrls).toEqual([]);
     const sellable = await findSellableVariants([seeded.variantIds[0]]);
-    expect(sellable.success && sellable.data.map((item) => item.primaryImageId)).toEqual([null]);
+    expect(sellable.success && sellable.data.map((item) => item.imageId)).toEqual([null]);
     expect(await findVariantImages([seeded.variantIds[0] as never])).toEqual({ success: true, data: [{ variantId: seeded.variantIds[0], imageId: null }] });
     const listed = await productEditing.list({ page: 1, pageSize: 20, sort: "recent" } as never, { includeImages: true });
     expect(listed.success && listed.data.items.map((item) => item.image)).toEqual([undefined]);
@@ -234,5 +261,17 @@ test("the catalog product page data lists every photo in saved order", async () 
   await withTenantIsolation(companyId, async () => {
     const found = await products.findForCatalog(body.id as never, "PEN");
     expect(found.success && found.data?.photoUrls).toEqual([b, c, a].map(urlOf));
+  });
+});
+
+test("the catalog product read returns each active variant's chosen photo", async () => {
+  const { companyId } = await seller();
+  const [a, b, c] = await images(companyId, 3);
+  const seeded = await withTenantIsolation(companyId, () => seedProduct({ photoIds: [a, b, c],
+    variants: [{ attributes: { Color: "Rojo" }, stock: 2, photoId: c }, { attributes: { Color: "Azul" }, stock: 2 }] }));
+  await withTenantIsolation(companyId, async () => {
+    const found = await products.findForCatalog(seeded.productId as never, "PEN");
+    expect(found.success && found.data?.photoUrls).toEqual([a, b, c].map(urlOf));
+    expect(found.success && found.data?.variants.map((variant) => [variant.attributes.Color, variant.photoIndex])).toEqual(expect.arrayContaining([["Rojo", 2], ["Azul", null]]));
   });
 });

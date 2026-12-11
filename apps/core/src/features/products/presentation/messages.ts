@@ -32,7 +32,7 @@ const isLabelled = (field: string): field is Labelled => labelled.some((candidat
 function field(issue: ValidationIssue): keyof FormErrors | null {
   if (issue.scope === "photo") return null;
   // A tier issue marks the link, not a form text.
-  if ((issue.scope === "variant" || issue.scope === "newVariant") && issue.field === "volumePrices") return null;
+  if ((issue.scope === "variant" || issue.scope === "newVariant") && (issue.field === "volumePrices" || issue.field === "photoId")) return null;
   if (issue.scope === "product" && issue.field === "categories") return "categories";
   if (issue.scope === "product") return issue.reason === "TOO_MANY_PHOTOS" ? "photos" : issue.field === "name" || issue.field === "description" ? issue.field : "form";
   if (issue.scope === "variant" || issue.scope === "newVariant") return issue.field === "sku" || issue.field === "salePrice" || issue.field === "purchasePrice" || issue.field === "initialStock" ? issue.field : "form";
@@ -121,6 +121,8 @@ export function saveErrors(error: SaveProductError | InputError, language: Langu
 
 function issueText(issue: ValidationIssue, language: Language, currency?: string): string {
   const t = translations.getFixedT(language, "translation");
+  // A chosen photo the product no longer has: the row says so and the seller reloads; choosing again would not help.
+  if ((issue.scope === "variant" || issue.scope === "newVariant") && issue.field === "photoId") return t("productEditor.variantPhoto.gone");
   switch (issue.reason) {
     case "DUPLICATE_SKU": return t("productEditor.skuInUse");
     case "REQUIRED": return issue.scope === "variant" || issue.scope === "newVariant" ? (issue.field === "salePrice" ? t("productEditor.priceMissing") : message(issue, language)) : message(issue, language);

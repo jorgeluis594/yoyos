@@ -68,8 +68,8 @@ test("rejected saves name the row, option or value with a short text", () => {
 
 test("a save with too many photos names the field and a rejected photo leaves the form-level message to its thumbnail", () => {
   const tooMany = { code: "VALIDATION_ERROR" as const, message: "invalid", issues: [{ scope: "product" as const, field: "photoIds" as const, reason: "TOO_MANY_PHOTOS" as const, maximum: 8, message: "Too many photos" }] as const };
-  expect(saveFeedback(tooMany).errors).toEqual({ photos: "Un producto puede tener hasta 8 fotos. Quita alguna y guarda de nuevo." });
-  expect(saveFeedback(tooMany, "pt").errors).toEqual({ photos: "Um produto pode ter até 8 fotos. Remova alguma e salve de novo." });
+  expect(saveFeedback(tooMany).errors).toEqual({ photos: "Un producto puede tener hasta 12 fotos. Quita alguna y guarda de nuevo." });
+  expect(saveFeedback(tooMany, "pt").errors).toEqual({ photos: "Um produto pode ter até 12 fotos. Remova alguma e salve de novo." });
   const missing = { code: "VALIDATION_ERROR" as const, message: "invalid", issues: [{ scope: "photo" as const, field: "photoIds" as const, index: 1, reason: "PHOTO_NOT_FOUND" as const, message: "Photo is unavailable" }] as const };
   const feedback = saveFeedback(missing);
   expect(feedback.errors).toEqual({});
@@ -114,4 +114,16 @@ test("category issues show one text under the Categorías card in each language"
   expect(saveFeedback(issue("CATEGORY_LIMIT_REACHED", 100), "pt").errors).toEqual({ categories: "Você chegou ao máximo de 100 categorias." });
   const long = { code: "VALIDATION_ERROR" as const, message: "invalid", issues: [{ scope: "product" as const, field: "categories" as const, index: 0, reason: "TOO_LONG" as const, maxLength: 40, message: "x" }] as const };
   expect(saveFeedback(long).errors).toEqual({ categories: "Usa hasta 40 caracteres." });
+});
+
+test("a rejected chosen photo marks its row with the reload text and adds nothing to the form", () => {
+  const issues = [
+    { scope: "variant" as const, variantId: "v1", field: "photoId", reason: "PHOTO_NOT_FOUND" as const, message: "x" },
+    { scope: "newVariant" as const, index: 0, field: "photoId", reason: "PHOTO_NOT_FOUND" as const, message: "x" },
+  ] as const;
+  const error = { code: "VALIDATION_ERROR" as const, message: "invalid", issues };
+  const feedback = saveFeedback(error);
+  expect(feedback.errors).toEqual({});
+  expect(feedback.issues.map((issue) => issue.message)).toEqual(Array(2).fill("La foto elegida ya no está en el producto. Recarga el producto para ver sus fotos actuales."));
+  expect(saveFeedback(error, "pt").issues[0].message).toBe("A foto escolhida não está mais no produto. Recarregue o produto para ver as fotos atuais.");
 });

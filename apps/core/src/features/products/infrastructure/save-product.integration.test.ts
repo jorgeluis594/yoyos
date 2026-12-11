@@ -12,7 +12,7 @@ import { applyStructureChange, productRepository } from "@core/src/features/prod
 import { replaceVolumePrices } from "@core/src/features/products/infrastructure/volume-price-writes";
 import { deleteSeededProducts, seedProduct, type SeededProduct } from "@core/src/features/products/infrastructure/product-seed";
 import type { ProductStructureChange } from "@core/src/features/products/domain/product-structure";
-import type { OptionId, OptionValueId, Product, ProductId, VariantId } from "@core/src/features/products/domain/product";
+import type { ImageId, OptionId, OptionValueId, Product, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { CompanyId } from "@shared/identity";
 
 const companyA = randomUUID();
@@ -241,7 +241,7 @@ test("the combination unique index rejects a duplicate combination", async () =>
     const seeded = await seedProduct({ name: "Duplicado", options: [{ name: "Talla", values: ["S"] }], variants: [{ attributes: { Talla: "S" } }] });
     const product = await load(seeded.productId);
     const combination = product.variants[0].combination;
-    const error = await applied({ ...emptyChange(seeded.productId), insertVariants: [{ id: randomUUID() as VariantId, combination, combinationKey: Object.values(combination)[0].toLowerCase(), salePrice: 1, qrCode: randomUUID(), initialStock: 0 }] });
+    const error = await applied({ ...emptyChange(seeded.productId), insertVariants: [{ id: randomUUID() as VariantId, combination, combinationKey: Object.values(combination)[0].toLowerCase(), salePrice: 1, qrCode: randomUUID(), initialStock: 0, photoId: null }] });
     expect(error).toMatchObject({ code: "DUPLICATE_COMBINATION" });
   });
 });
@@ -320,9 +320,9 @@ test("a lock timeout in a variant action is logged once as lock_conflict with th
   }
 }, 30_000);
 
-test("a save that sets 8 photos uses the same number of statements as one that sets 1", async () => {
+test("a save that sets 12 photos uses the same number of statements as one that sets 1", async () => {
   const counts: number[] = [];
-  for (const photoCount of [1, 8]) {
+  for (const photoCount of [1, 12]) {
     await asCompany(companyA, async () => {
       const images = Array.from({ length: photoCount }, () => randomUUID());
       for (const id of images) await prisma.image.create({ data: { id, storageKey: `images/${id}` } });
@@ -462,4 +462,134 @@ test("company B cannot replace or delete the tiers of company A's variant", asyn
     await productTransaction(companyB, async () => { await replaceVolumePrices(seeded.productId as ProductId, new Map([[variantId as VariantId, []]])); return ok(null); });
   });
   expect(tierRows(await asCompany(companyA, () => load(seeded.productId)), variantId)).toEqual([[10, 8]]);
+});
+
+// Chosen photos: Color [Rojo, Azul] x Talla [S, M] with the first `photoCount` images as photos; `chosen` maps a variant label to the index of its photo.
+type PhotoProduct = Readonly<{ seeded: SeededProduct; images: readonly string[]; idOf: (label: string) => string }>;
+const labels = ["Rojo / S", "Rojo / M", "Azul / S", "Azul / M"];
+async function seedPhotoProduct(chosen: Readonly<Record<string, number>> = {}, photoCount = 3): Promise<PhotoProduct> {
+  const images = Array.from({ length: photoCount }, () => randomUUID());
+  for (const id of images) await prisma.image.create({ data: { id, storageKey: `images/${id}` } });
+  const seeded = await seedProduct({ name: "Blusa", photoIds: images, options: [{ name: "Color", values: ["Rojo", "Azul"] }, { name: "Talla", values: ["S", "M"] }],
+    variants: labels.map((label) => { const [Color, Talla] = label.split(" / "); return { attributes: { Color, Talla }, salePrice: 10, photoId: chosen[label] === undefined ? null : images[chosen[label]] }; }) });
+  return { seeded, images, idOf: (label) => seeded.variantIds[labels.indexOf(label)] };
+}
+/** The stored choice of every variant by label, as the index of its photo among the images (null = none). */
+async function choices(fixture: PhotoProduct) {
+  const product = await load(fixture.seeded.productId);
+  return Object.fromEntries(labels.map((label) => {
+    const photoId = product.variants.find((variant) => variant.id === fixture.idOf(label))?.photoId ?? null;
+    return [label, photoId === null ? null : fixture.images.indexOf(photoId)];
+  }));
+}
+
+async function savePhotos(fixture: PhotoProduct, edit: (form: SaveProductInput, product: Product) => SaveProductInput) {
+  const product = await load(fixture.seeded.productId);
+  const deps = { ...productSaveDependencies(companyA, fixture.seeded.productId), reload: async () => ok({ product: await load(fixture.seeded.productId), orderedVariantIds: new Set<VariantId>(), categories: [], photos: [] }) };
+  return saveProduct(edit(formOf(product), product), { companyId: companyA as CompanyId }, deps);
+}
+const withChoice = (form: SaveProductInput, id: string, photoId: string | null): SaveProductInput =>
+  ({ ...form, variants: form.variants.map((variant) => variant.id === id ? { ...variant, photoId: photoId as ImageId | null } : variant) });
+
+test("saves and reads back twelve photos at positions 0 to 11", async () => {
+  await asCompany(companyA, async () => {
+    const fixture = await seedPhotoProduct({}, 12);
+    const result = await savePhotos(fixture, (form) => ({ ...form, photoIds: [...fixture.images].reverse() as never }));
+    expect(result.success).toBe(true);
+    expect((await load(fixture.seeded.productId)).photoIds).toEqual([...fixture.images].reverse());
+    const rows = await prisma.productPhoto.findMany({ where: { productId: fixture.seeded.productId }, orderBy: { position: "asc" } });
+    expect(rows.map((row) => row.position)).toEqual(Array.from({ length: 12 }, (_, position) => position));
+    await expect(prisma.productPhoto.create({ data: { productId: fixture.seeded.productId, imageId: fixture.images[0], position: 12 } })).rejects.toThrow();
+  });
+});
+
+test("saves a chosen photo for every variant of a value and reads it back", async () => {
+  await asCompany(companyA, async () => {
+    const fixture = await seedPhotoProduct();
+    const before = await load(fixture.seeded.productId);
+    const result = await savePhotos(fixture, (form) => ["Rojo / S", "Rojo / M"].reduce((next, label) => withChoice(next, fixture.idOf(label), fixture.images[1]), form));
+    expect(result.success).toBe(true);
+    expect(await choices(fixture)).toEqual({ "Rojo / S": 1, "Rojo / M": 1, "Azul / S": null, "Azul / M": null });
+    const after = await load(fixture.seeded.productId);
+    expect(after.structureVersion).toBe(before.structureVersion);
+    expect(after.updatedAt.getTime()).toBeGreaterThan(before.updatedAt.getTime());
+  });
+});
+
+test("a save that removes a chosen photo and re-chooses another for one of its variants keeps the sent choice and clears the rest", async () => {
+  await asCompany(companyA, async () => {
+    const fixture = await seedPhotoProduct({ "Rojo / S": 1, "Rojo / M": 1, "Azul / S": 2 });
+    const result = await savePhotos(fixture, (form) => ({ ...withChoice(form, fixture.idOf("Rojo / S"), fixture.images[0]), photoIds: [fixture.images[0], fixture.images[2]] as never }));
+    expect(result.success).toBe(true);
+    expect(await choices(fixture)).toEqual({ "Rojo / S": 0, "Rojo / M": null, "Azul / S": 2, "Azul / M": null });
+  });
+});
+
+test("a save that changes a variant's price and photo writes both in one statement", async () => {
+  await asCompany(companyA, async () => {
+    const fixture = await seedPhotoProduct();
+    const product = await load(fixture.seeded.productId);
+    const deps = { ...productSaveDependencies(companyA, fixture.seeded.productId), reload: async () => ok({ product: await load(fixture.seeded.productId), orderedVariantIds: new Set<VariantId>(), categories: [], photos: [] }) };
+    const form = withChoice(formOf(product), fixture.idOf("Azul / M"), fixture.images[2]);
+    const priced = { ...form, variants: form.variants.map((variant) => variant.id === fixture.idOf("Azul / M") ? { ...variant, salePrice: 25 } : variant) };
+    const { result, statements } = await countedStatements(() => saveProduct(priced, { companyId: companyA as CompanyId }, deps));
+    expect(result.success).toBe(true);
+    expect(statements.filter((text) => /UPDATE "ProductVariant" p SET/.test(text))).toHaveLength(1);
+    const stored = (await load(fixture.seeded.productId)).variants.find((variant) => variant.id === fixture.idOf("Azul / M"));
+    expect([stored?.salePrice.amount, stored?.photoId]).toEqual([25, fixture.images[2]]);
+  });
+});
+
+test("clears chosen photos in the same save that removes their photo", async () => {
+  await asCompany(companyA, async () => {
+    const fixture = await seedPhotoProduct({ "Rojo / S": 1, "Azul / M": 1, "Azul / S": 0 });
+    const before = await load(fixture.seeded.productId);
+    const result = await savePhotos(fixture, (form) => ({ ...form, photoIds: [fixture.images[0], fixture.images[2]] as never }));
+    expect(result.success).toBe(true);
+    expect(await choices(fixture)).toEqual({ "Rojo / S": null, "Rojo / M": null, "Azul / S": 0, "Azul / M": null });
+    expect((await load(fixture.seeded.productId)).structureVersion).toBe(before.structureVersion);
+  });
+});
+
+test("rejects a chosen photo removed by an earlier save and writes nothing", async () => {
+  await asCompany(companyA, async () => {
+    const fixture = await seedPhotoProduct({}, 3);
+    const stale = await load(fixture.seeded.productId);
+    expect((await savePhotos(fixture, (form) => ({ ...form, photoIds: [fixture.images[0], fixture.images[1]] as never }))).success).toBe(true);
+    const deps = productSaveDependencies(companyA, fixture.seeded.productId);
+    const form = withChoice(formOf(stale), fixture.idOf("Rojo / S"), fixture.images[2]);
+    const rejected = await saveProduct({ ...form, structureVersion: (await load(fixture.seeded.productId)).structureVersion }, { companyId: companyA as CompanyId }, deps);
+    expect(rejected).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", issues: [{ scope: "variant", variantId: fixture.idOf("Rojo / S"), field: "photoId", reason: "PHOTO_NOT_FOUND" }] } });
+    expect(await choices(fixture)).toEqual({ "Rojo / S": null, "Rojo / M": null, "Azul / S": null, "Azul / M": null });
+  });
+});
+
+test("rejects a chosen photo of another product", async () => {
+  await asCompany(companyA, async () => {
+    const fixture = await seedPhotoProduct();
+    const other = await seedPhotoProduct();
+    const result = await savePhotos(fixture, (form) => withChoice(form, fixture.idOf("Azul / S"), other.images[0]));
+    expect(result).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", issues: [{ scope: "variant", field: "photoId", reason: "PHOTO_NOT_FOUND" }] } });
+    expect(await choices(fixture)).toEqual({ "Rojo / S": null, "Rojo / M": null, "Azul / S": null, "Azul / M": null });
+  });
+});
+
+test("keeps a variant's chosen photo when a form that did not touch it saves", async () => {
+  await asCompany(companyA, async () => {
+    const fixture = await seedPhotoProduct({ "Azul / M": 2, "Rojo / S": 1 });
+    const result = await savePhotos(fixture, (form) => ({ ...form, name: "Blusa nueva", variants: form.variants.filter((variant) => variant.id !== fixture.idOf("Azul / M")) }));
+    expect(result.success).toBe(true);
+    expect(await choices(fixture)).toEqual({ "Rojo / S": 1, "Rojo / M": null, "Azul / S": null, "Azul / M": 2 });
+  });
+});
+
+test("deleting a variant drops its choice and keeps the photo in the product", async () => {
+  await asCompany(companyA, async () => {
+    const fixture = await seedPhotoProduct({ "Azul / M": 2 });
+    const result = await savePhotos(fixture, (form) => ({ ...form, variants: form.variants.filter((variant) => variant.id !== fixture.idOf("Azul / M")), deletedVariantIds: [fixture.idOf("Azul / M")] as never }));
+    expect(result.success).toBe(true);
+    const product = await load(fixture.seeded.productId);
+    expect(product.variants.map((variant) => variant.id)).not.toContain(fixture.idOf("Azul / M"));
+    expect(product.photoIds).toEqual(fixture.images);
+  });
 });

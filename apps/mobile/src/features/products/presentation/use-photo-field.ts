@@ -1,21 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo } from "react-native";
 import i18n from "@mobile/i18n";
-import { imageUploadLimits } from "@shared/contracts/images";
 import { productPhotoLimits } from "@shared/contracts/products";
 import {
-  addSelection, cancelUpload, counter, failUpload, finishUpload, freePlaces, hasUnsavedPhotos, loadPhotoField, makePrimary, markForRemoval,
-  markRejected, photosToSave, photoUploadSettings, primaryKey, retryUpload, saveBlocker, startUpload, undoRemoval, uploadFailure,
-  type PhotoField, type PhotoFailure,
+  addSelection, cancelUpload, counter, freePlaces, hasUnsavedPhotos, loadPhotoField, makePrimary, markForRemoval,
+  markRejected, photosToSave, primaryKey, retryUpload, saveBlocker, undoRemoval, type PhotoField,
 } from "@shared/product-photos";
-import type { Result } from "@shared/result";
-import { fitJpeg } from "@mobile/shared/infrastructure/jpeg-fitting";
+import { prepareJpeg, usePhotoUploads, type PhotoAsset, type Prepare, type Upload } from "./use-photo-uploads";
 
-export type PhotoAsset = Readonly<{ uri: string; width: number; height: number }>;
+export type { PhotoAsset };
 export type SavedPhoto = Readonly<{ id: string; url: string }>;
-type Upload = (uri: string, options: Readonly<{ signal: AbortSignal }>) => Promise<Result<Readonly<{ id: string; url: string }>, Readonly<{ code: string; message: string; http?: Readonly<{ status: number }> }>>>;
-type Prepare = (asset: PhotoAsset) => Promise<Result<string, Readonly<{ message: string }>>>;
-type Job = { controller: AbortController; timer: ReturnType<typeof setTimeout> | null };
 /** The strip moves accessibility focus (and the form scrolls) to a thumbnail, the add tile or the line under the strip. */
 export type PhotoFocus = Readonly<{ target: string; nonce: number; reveal: boolean }>;
 export const addTileTarget = "add";
@@ -23,200 +17,163 @@ export const lineTarget = "line";
 /** The form-level message above the strip, which the form itself focuses. */
 export const messageTarget = "message";
 
-const bounds = { maxSide: imageUploadLimits.maxSide, maxPixels: imageUploadLimits.maxPixels, maxBytes: imageUploadLimits.maxBytes } as const;
-const prepareJpeg: Prepare = (asset) => fitJpeg(asset.uri, asset.width, asset.height, bounds);
 const announce = (message: string) => { void AccessibilityInfo.announceForAccessibility(message); };
+type Ui = Readonly<{ notice: Readonly<{ selected: number; added: number }> | null; focus: PhotoFocus | null }>;
+const noUi: Ui = { notice: null, focus: null };
 
-/** Photo field state of a product form: the shared field rules plus the device side (queue of two jobs, abort, timeout, previews, announcements). */
-export function usePhotoField({ upload, prepare = prepareJpeg, saved = [], onAction }: { upload: Upload; prepare?: Prepare; saved?: readonly SavedPhoto[]; onAction?: () => void }) {
+/** The product's photo field as a strip needs it. The controller shares the form's queue. */
+function makeController(form: FormInternals) {
+  const { field, ui, queue, focusOn, setUi, update, fieldOf, onAction } = form;
+  const apply = (change: (current: PhotoField) => PhotoField) => update(change);
+  const focus = (target: string, reveal = false) => focusOn(target, reveal);
+  const positionOf = (key: string) => fieldOf().photos.findIndex((photo) => photo.key === key) + 1;
+  const clearNotice = () => setUi({ notice: null });
+
+  const add = (picked: readonly PhotoAsset[]) => {
+    onAction();
+    const keys = picked.map((asset) => { const key = form.nextKey(); queue.register(key, asset); return key; });
+    const selection = addSelection(fieldOf(), keys);
+    apply(() => selection.field);
+    for (const key of keys.slice(selection.added)) queue.forget(key);
+    setUi({ notice: selection.skipped > 0 ? { selected: keys.length, added: selection.added } : null });
+    if (selection.added > 0) announce(i18n.t("photosAdded", { count: selection.added }));
+    if (freePlaces(selection.field) === 0 && selection.added > 0) focus(lineTarget);
+    queue.pump();
+    return selection;
+  };
+  const makePrimaryPhoto = (key: string) => {
+    clearNotice();
+    onAction();
+    const next = apply((current) => makePrimary(current, key));
+    announce(i18n.t("photoNowPrimary", { total: next.photos.length }));
+    focus(key);
+  };
+  const mark = (key: string) => {
+    clearNotice();
+    onAction();
+    const before = fieldOf();
+    const wasPrimary = primaryKey(before) === key;
+    const photo = before.photos.find((candidate) => candidate.key === key);
+    const next = apply((current) => markForRemoval(current, key));
+    const message = i18n.t(photo?.kind === "saved" ? "photoWillDelete" : "photoWillRemove", { position: positionOf(key), total: next.photos.length });
+    const nextPrimary = primaryKey(next);
+    announce(wasPrimary && nextPrimary ? `${message} ${i18n.t("photoNextPrimary", { position: next.photos.findIndex((candidate) => candidate.key === nextPrimary) + 1 })}` : message);
+    focus(key);
+  };
+  const undo = (key: string) => {
+    clearNotice();
+    onAction();
+    const before = primaryKey(fieldOf());
+    const next = apply((current) => undoRemoval(current, key));
+    const message = i18n.t("photoKept", { position: positionOf(key), total: next.photos.length });
+    announce(primaryKey(next) === key && before !== key ? `${message} ${i18n.t("photoPrimaryAgain")}` : message);
+    focus(key);
+  };
+  /** Cancel an upload or drop a failed photo: it leaves the field at once and its place is freed. */
+  const drop = (key: string) => {
+    clearNotice();
+    onAction();
+    const index = fieldOf().photos.findIndex((photo) => photo.key === key);
+    queue.stop(key);
+    queue.forget(key);
+    const next = apply((current) => cancelUpload(current, key));
+    announce(next.photos.length === 0 ? i18n.t("photoRemovedNone") : i18n.t("photoRemovedLeft", { count: next.photos.length }));
+    focus(next.photos[index]?.key ?? next.photos[index - 1]?.key ?? addTileTarget);
+    queue.pump();
+  };
+  const retry = (key: string) => {
+    clearNotice();
+    onAction();
+    const photo = fieldOf().photos.find((candidate) => candidate.key === key);
+    if (photo?.kind !== "failed" || !photo.retryable) return;
+    apply((current) => retryUpload(current, key));
+    focus(key);
+    queue.pump();
+  };
+
+  return {
+    field, notice: ui.notice, focus: ui.focus, previewOf: queue.previewOf,
+    toSave: () => photosToSave(fieldOf()),
+    blocker: () => saveBlocker(fieldOf()),
+    unsaved: hasUnsavedPhotos(field),
+    summary: counter(field), free: freePlaces(field), primary: primaryKey(field),
+    max: productPhotoLimits.maxPhotos,
+    add, retry, makePrimary: makePrimaryPhoto, mark, undo, drop,
+    reject: (indexes: readonly number[]) => { apply((current) => markRejected(current, indexes)); },
+    reveal: (key: string) => focus(key, true), focusOn: focus, clearNotice,
+  };
+}
+
+type FormInternals = Readonly<{
+  field: PhotoField;
+  ui: Ui;
+  queue: ReturnType<typeof usePhotoUploads>;
+  nextKey: () => string;
+  focusOn: (target: string, reveal: boolean) => void;
+  setUi: (patch: Partial<Ui>) => void;
+  update: (change: (current: PhotoField) => PhotoField) => PhotoField;
+  fieldOf: () => PhotoField;
+  onAction: () => void;
+}>;
+
+/**
+ * The product's photo field of the form: one upload queue (two jobs, two minutes) and the device side (previews, announcements).
+ * The pure rules are the shared ones. The product editor provider owns it so the «Variantes» screen can read it.
+ */
+export function useFormPhotos({ upload, prepare = prepareJpeg, saved = [] }: { upload: Upload; prepare?: Prepare; saved?: readonly SavedPhoto[] }) {
   const [field, setField] = useState<PhotoField>(() => loadPhotoField(saved));
-  const [notice, setNotice] = useState<Readonly<{ selected: number; added: number }> | null>(null);
-  const [focus, setFocus] = useState<PhotoFocus | null>(null);
+  const [ui, setUiState] = useState<Ui>(noUi);
   const fieldRef = useRef(field);
-  const assets = useRef(new Map<string, PhotoAsset>());
-  const attempts = useRef(new Map<string, number>());
-  const jobs = useRef(new Map<string, Job>());
   const sequence = useRef(0);
   const nonce = useRef(0);
   const mounted = useRef(true);
-  const uploadRef = useRef(upload);
-  const prepareRef = useRef(prepare);
-  const actionRef = useRef(onAction);
-  const pumpRef = useRef<() => void>(() => {});
-  useEffect(() => { uploadRef.current = upload; prepareRef.current = prepare; actionRef.current = onAction; });
+  const actionRef = useRef<(() => void) | undefined>(undefined);
 
-  const apply = useCallback((change: (current: PhotoField) => PhotoField) => {
+  const update = useCallback((change: (current: PhotoField) => PhotoField) => {
     const next = change(fieldRef.current);
     fieldRef.current = next;
     if (mounted.current) setField(next);
     return next;
   }, []);
-  const focusOn = useCallback((target: string, reveal = false) => { nonce.current += 1; setFocus({ target, nonce: nonce.current, reveal }); }, []);
+  const queue = usePhotoUploads({
+    upload, prepare,
+    apply: (key, change) => { if (fieldRef.current.photos.some((photo) => photo.key === key)) update(change); },
+    waiting: () => fieldRef.current.photos.filter((photo) => photo.kind === "uploading" && photo.startedAt === null).map((photo) => photo.key),
+  });
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
-  const stop = useCallback((key: string) => {
-    const job = jobs.current.get(key);
-    if (!job) return;
-    jobs.current.delete(key);
-    if (job.timer) clearTimeout(job.timer);
-    job.controller.abort();
-  }, []);
+  const setUi = useCallback((patch: Partial<Ui>) => setUiState((current) => ({ ...current, ...patch })), []);
+  const focusOn = useCallback((target: string, reveal: boolean) => { nonce.current += 1; setUi({ focus: { target, nonce: nonce.current, reveal } }); }, [setUi]);
+  const fieldOf = useCallback(() => fieldRef.current, []);
+  const nextKey = useCallback(() => { sequence.current += 1; return `upload-${sequence.current}`; }, []);
+  const onAction = useCallback(() => actionRef.current?.(), []);
 
-  const fail = useCallback((key: string, reason: Readonly<{ failure: PhotoFailure; retryable: boolean }>) => { apply((current) => failUpload(current, key, reason)); }, [apply]);
+  // The controller reads the refs only inside its handlers, never while rendering.
+  // eslint-disable-next-line react-hooks/refs
+  const general = makeController({ field, ui, queue, nextKey, focusOn, setUi, update, fieldOf, onAction });
 
-  const run = useCallback(async (key: string) => {
-    const job: Job = { controller: new AbortController(), timer: null };
-    jobs.current.set(key, job);
-    const asset = assets.current.get(key);
-    const attempt = attempts.current.get(key) ?? 0;
-    attempts.current.set(key, attempt + 1);
-    apply((current) => startUpload(current, key, Date.now(), asset?.uri ?? null));
-    try {
-      if (!asset) { fail(key, { failure: "file_gone", retryable: false }); return; }
-      let uri: string;
-      try {
-        const prepared = await prepareRef.current(asset);
-        if (jobs.current.get(key) !== job) return;
-        if (!prepared.success) { fail(key, { failure: "prepare", retryable: false }); return; }
-        uri = prepared.data;
-      } catch {
-        if (jobs.current.get(key) === job) fail(key, { failure: attempt > 0 ? "file_gone" : "prepare", retryable: false });
-        return;
-      }
-      // The timeout settles the photo itself, so a transport that never answers cannot keep the photo uploading or hold its slot.
-      job.timer = setTimeout(() => {
-        if (jobs.current.get(key) !== job) return;
-        jobs.current.delete(key);
-        job.controller.abort();
-        fail(key, { failure: "connection", retryable: true });
-        pumpRef.current();
-      }, photoUploadSettings.timeoutMs);
-      const result = await uploadRef.current(uri, { signal: job.controller.signal });
-      // A cancelled or replaced job ignores its late answer.
-      if (jobs.current.get(key) !== job) return;
-      if (result.success) apply((current) => finishUpload(current, key, { imageId: result.data.id, url: result.data.url }));
-      else if (result.error.code === "ABORTED") return;
-      else fail(key, uploadFailure({ code: result.error.code, ...(result.error.http ? { status: result.error.http.status } : {}) }));
-    } finally {
-      if (job.timer) clearTimeout(job.timer);
-      if (jobs.current.get(key) === job) jobs.current.delete(key);
-      pumpRef.current();
-    }
-  }, [apply, fail]);
-
-  const pump = useCallback(() => {
-    if (!mounted.current) return;
-    for (const photo of fieldRef.current.photos) {
-      if (jobs.current.size >= photoUploadSettings.concurrency) return;
-      if (photo.kind === "uploading" && photo.startedAt === null && !jobs.current.has(photo.key)) void run(photo.key);
-    }
-  }, [run]);
-
-  useEffect(() => { pumpRef.current = pump; });
-
-  useEffect(() => {
-    mounted.current = true;
-    const running = jobs.current;
-    return () => { mounted.current = false; for (const key of [...running.keys()]) stop(key); };
-  }, [stop]);
-
-  const reset = useCallback((next: readonly SavedPhoto[]) => {
-    for (const key of [...jobs.current.keys()]) stop(key);
-    assets.current.clear();
-    attempts.current.clear();
-    const loaded = loadPhotoField(next);
-    fieldRef.current = loaded;
-    setField(loaded);
-    setNotice(null);
-    setFocus(null);
-  }, [stop]);
-
-  const add = useCallback((picked: readonly PhotoAsset[]) => {
-    actionRef.current?.();
-    const keys = picked.map((asset) => { sequence.current += 1; const key = `upload-${sequence.current}`; assets.current.set(key, asset); return key; });
-    const before = fieldRef.current;
-    const selection = addSelection(before, keys);
-    fieldRef.current = selection.field;
-    setField(selection.field);
-    for (const key of keys.slice(selection.added)) assets.current.delete(key);
-    setNotice(selection.skipped > 0 ? { selected: keys.length, added: selection.added } : null);
-    if (selection.added > 0) announce(i18n.t("photosAdded", { count: selection.added }));
-    if (freePlaces(selection.field) === 0 && selection.added > 0) focusOn(lineTarget);
-    pump();
-    return selection;
-  }, [focusOn, pump]);
-
-  const positionOf = (key: string) => fieldRef.current.photos.findIndex((photo) => photo.key === key) + 1;
-
-  const makePrimaryPhoto = useCallback((key: string) => {
-    setNotice(null);
-    actionRef.current?.();
-    const next = apply((current) => makePrimary(current, key));
-    announce(i18n.t("photoNowPrimary", { total: next.photos.length }));
-    focusOn(key);
-  }, [apply, focusOn]);
-
-  const markPhoto = useCallback((key: string) => {
-    setNotice(null);
-    actionRef.current?.();
-    const before = fieldRef.current;
-    const wasPrimary = primaryKey(before) === key;
-    const photo = before.photos.find((candidate) => candidate.key === key);
-    const next = apply((current) => markForRemoval(current, key));
-    const total = next.photos.length;
-    const message = i18n.t(photo?.kind === "saved" ? "photoWillDelete" : "photoWillRemove", { position: positionOf(key), total });
-    const nextPrimary = primaryKey(next);
-    announce(wasPrimary && nextPrimary ? `${message} ${i18n.t("photoNextPrimary", { position: next.photos.findIndex((candidate) => candidate.key === nextPrimary) + 1 })}` : message);
-    focusOn(key);
-  }, [apply, focusOn]);
-
-  const undoPhoto = useCallback((key: string) => {
-    setNotice(null);
-    actionRef.current?.();
-    const before = primaryKey(fieldRef.current);
-    const next = apply((current) => undoRemoval(current, key));
-    const message = i18n.t("photoKept", { position: positionOf(key), total: next.photos.length });
-    announce(primaryKey(next) === key && before !== key ? `${message} ${i18n.t("photoPrimaryAgain")}` : message);
-    focusOn(key);
-  }, [apply, focusOn]);
-
-  /** Cancel an upload or drop a failed photo: it leaves the field at once and its place is freed. */
-  const dropPhoto = useCallback((key: string) => {
-    setNotice(null);
-    actionRef.current?.();
-    const index = fieldRef.current.photos.findIndex((photo) => photo.key === key);
-    stop(key);
-    assets.current.delete(key);
-    const next = apply((current) => cancelUpload(current, key));
-    const left = next.photos.length;
-    announce(left === 0 ? i18n.t("photoRemovedNone") : i18n.t("photoRemovedLeft", { count: left }));
-    focusOn(next.photos[index]?.key ?? next.photos[index - 1]?.key ?? addTileTarget);
-    pump();
-  }, [apply, focusOn, pump, stop]);
-
-  const retry = useCallback((key: string) => {
-    setNotice(null);
-    actionRef.current?.();
-    const photo = fieldRef.current.photos.find((candidate) => candidate.key === key);
-    if (photo?.kind !== "failed" || !photo.retryable) return;
-    apply((current) => retryUpload(current, key));
-    focusOn(key);
-    pump();
-  }, [apply, focusOn, pump]);
-
-  const previewOf = useCallback((key: string) => assets.current.get(key)?.uri ?? null, []);
-  const toSave = useCallback(() => photosToSave(fieldRef.current), []);
-  const blocker = useCallback(() => saveBlocker(fieldRef.current), []);
-
-  const reject = useCallback((indexes: readonly number[]) => { apply((current) => markRejected(current, indexes)); }, [apply]);
+  /** A new form state: the saved product's photos (none for a new product). Running uploads are cancelled. */
+  const reset = useCallback((nextSaved: readonly SavedPhoto[]) => {
+    queue.clear();
+    const next = loadPhotoField(nextSaved);
+    fieldRef.current = next;
+    setField(next);
+    setUiState(noUi);
+  }, [queue]);
 
   return {
-    field, notice, focus, previewOf, toSave, blocker,
-    unsaved: hasUnsavedPhotos(field),
-    summary: counter(field), free: freePlaces(field), primary: primaryKey(field),
-    max: productPhotoLimits.maxPhotos,
-    add, reset, reject, retry, makePrimary: makePrimaryPhoto, mark: markPhoto, undo: undoPhoto, drop: dropPhoto,
-    reveal: (key: string) => focusOn(key, true), focusOn, clearNotice: () => setNotice(null),
+    general, reset,
+    setOnAction: useCallback((action: (() => void) | undefined) => { actionRef.current = action; }, []),
   };
 }
 
-export type PhotoFieldController = ReturnType<typeof usePhotoField>;
+export type FormPhotos = ReturnType<typeof useFormPhotos>;
+export type PhotoFieldController = ReturnType<typeof makeController>;
+
+/** The product's own photo field alone, with its own queue. */
+export function usePhotoField({ upload, prepare, saved = [], onAction }: { upload: Upload; prepare?: Prepare; saved?: readonly SavedPhoto[]; onAction?: () => void }) {
+  const form = useFormPhotos({ upload, ...prepare ? { prepare } : {}, saved });
+  const { setOnAction } = form;
+  useEffect(() => { setOnAction(onAction); }, [setOnAction, onAction]);
+  return { ...form.general, reset: (next: readonly SavedPhoto[]) => form.reset(next) };
+}
