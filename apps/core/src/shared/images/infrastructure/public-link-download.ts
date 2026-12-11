@@ -20,7 +20,7 @@ const refuse = (code: PhotoLinkRefusal, message: string) => err<Refusal>({ code,
  */
 export type PublicLinkDownloadOptions = Readonly<{
   resolve?: (host: string) => Promise<readonly string[]>;
-  connectOptions?: Readonly<{ ca?: string | Buffer | readonly (string | Buffer)[] }>;
+  connectOptions?: Readonly<{ ca?: string | Buffer }>;
   connectTarget?: Readonly<{ address: string; port: number }>;
 }>;
 

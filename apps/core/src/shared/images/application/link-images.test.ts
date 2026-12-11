@@ -9,7 +9,7 @@ const farDeadline = () => new Date(Date.now() + 10_000);
 const jpeg = (width = 40, height = 30) => sharp({ create: { width, height, channels: 3, background: "#c00" } }).jpeg().toBuffer();
 
 function setup(overrides: Partial<ImportLinkImageDependencies> = {}) {
-  const create = vi.fn(async (_key: string, _options?: Readonly<{ sourceUrl: string }>) => ({ success: true as const, data: { id: "image-1" } }));
+  const create = vi.fn<ImageRepository["create"]>(async () => ({ success: true, data: { id: "image-1" } }));
   const storage: ImageStorage = {
     upload: vi.fn(async () => ({ success: true as const, data: { key: "stored" } })),
     read: vi.fn(),

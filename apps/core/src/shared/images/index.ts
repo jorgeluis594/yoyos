@@ -1,4 +1,6 @@
 import { getImage, getImages, readImageBytes as readBytes, uploadImage, validateImage, type DownloadedImage } from "@core/src/shared/images/application/images";
+import { importLinkImage, type ImportLinkImageDependencies } from "@core/src/shared/images/application/link-images";
+import { createPublicLinkDownload } from "@core/src/shared/images/infrastructure/public-link-download";
 import { imageRepository } from "@core/src/shared/images/infrastructure/image-repository";
 import { createR2ImageStorage } from "@core/src/shared/images/infrastructure/r2-image-storage";
 
@@ -29,7 +31,14 @@ export async function storeCompanyImage(file: DownloadedImage) {
   return uploaded.success ? { success: true as const, data: { id: uploaded.data.id, ...checked.data } satisfies StoredCompanyImage } : uploaded;
 }
 
+const downloadPublicLink = createPublicLinkDownload();
+
+/** Downloads one public https link and stores it as an image of the company with the link as its source; the caller supplies the slots and the upload bound. */
+export const importPublicLinkImage = (link: string, companyId: string, deadline: Date, limits: Pick<ImportLinkImageDependencies, "acquireImportSlot" | "withDecodeSlot" | "uploadTimeoutMs">) =>
+  importLinkImage(link, companyId, deadline, { ...limits, download: downloadPublicLink, storage, repository: imageRepository });
+
 export const readImageBytes = (imageId: string, options?: Readonly<{ signal: AbortSignal }>) => readBytes(imageId, storage, imageRepository, options);
 
+export type { LinkImportError, PhotoLinkRefusal } from "@core/src/shared/images/application/link-images";
 export type { ImageReadError } from "@core/src/shared/images/application/images";
 export type { DownloadedImage } from "@core/src/shared/images/application/images";
