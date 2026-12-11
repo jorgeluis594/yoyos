@@ -76,7 +76,7 @@ test("an unavailable catalog and a failed load show their own messages, never an
 
 test("a sold-out variant is not selectable and the quantity stops at the available stock", async () => {
   const variant = (talla: string, amount: number, maxQuantity: number) => ({ id: crypto.randomUUID(), attributes: { Talla: talla, Color: "Negro" }, price: pen(amount), maxQuantity });
-  const product = { id: crypto.randomUUID(), name: "Polo básico", description: null, photoUrls: [], price: { kind: "from", amount: pen(45) }, soldOut: false,
+  const product = { id: crypto.randomUUID(), name: "Polo básico", description: null, photoUrls: [], valuePhotos: [], price: { kind: "from", amount: pen(45) }, soldOut: false,
     attributes: [{ name: "Color", values: ["Negro"] }, { name: "Talla", values: ["M", "L"] }], categories: [], variants: [variant("M", 45, 3), variant("L", 49, 0)] };
   await mount(`/productos/${product.id}`, [{ path: "/productos/:productId", Component: CatalogProductPage,
     loader: () => ({ kind: "found", storeName: "Moda Lucía", companyId, appearance: { logoUrl: null, theme: "classic" }, product }) }]);
@@ -91,7 +91,7 @@ test("a sold-out variant is not selectable and the quantity stops at the availab
 
 test("the catalog product page shows the primary of a product with three photos", async () => {
   const photoUrls = ["https://img.test/primary.jpg", "https://img.test/second.jpg", "https://img.test/third.jpg"];
-  const product = { id: crypto.randomUUID(), name: "Polo básico", description: null, photoUrls, price: { kind: "single", amount: pen(45) }, soldOut: false,
+  const product = { id: crypto.randomUUID(), name: "Polo básico", description: null, photoUrls, valuePhotos: [], price: { kind: "single", amount: pen(45) }, soldOut: false,
     attributes: [], categories: [], variants: [{ id: crypto.randomUUID(), attributes: {}, price: pen(45), maxQuantity: 3 }] };
   await mount(`/productos/${product.id}`, [{ path: "/productos/:productId", Component: CatalogProductPage,
     loader: () => ({ kind: "found", storeName: "Moda Lucía", companyId, appearance: { logoUrl: null, theme: "classic" }, product }) }]);
@@ -104,7 +104,7 @@ test("the catalog product page shows the primary of a product with three photos"
 });
 
 test("a product without photos keeps the neutral block with the initial in the product page", async () => {
-  const product = { id: crypto.randomUUID(), name: "Polo básico", description: null, photoUrls: [], price: { kind: "single", amount: pen(45) }, soldOut: false,
+  const product = { id: crypto.randomUUID(), name: "Polo básico", description: null, photoUrls: [], valuePhotos: [], price: { kind: "single", amount: pen(45) }, soldOut: false,
     attributes: [], categories: [], variants: [{ id: crypto.randomUUID(), attributes: {}, price: pen(45), maxQuantity: 3 }] };
   await mount(`/productos/${product.id}`, [{ path: "/productos/:productId", Component: CatalogProductPage,
     loader: () => ({ kind: "found", storeName: "Moda Lucía", companyId, appearance: { logoUrl: null, theme: "classic" }, product }) }]);
@@ -205,7 +205,7 @@ test("the panel behind «Ver todas» lists every category and filters by search"
 const polosId = "6f0c8f54-2f5b-4b52-9d0c-0a4f2f6f9b01";
 const liquidacionId = "6f0c8f54-2f5b-4b52-9d0c-0a4f2f6f9b02";
 const productPage = (categories: readonly { id: string; name: string }[]) => {
-  const product = { id: crypto.randomUUID(), name: "Polo básico", description: null, photoUrls: [], price: { kind: "single", amount: pen(45) }, soldOut: false, attributes: [],
+  const product = { id: crypto.randomUUID(), name: "Polo básico", description: null, photoUrls: [], valuePhotos: [], price: { kind: "single", amount: pen(45) }, soldOut: false, attributes: [],
     variants: [{ id: crypto.randomUUID(), attributes: {}, price: pen(45), maxQuantity: 3 }], categories };
   return { product, routes: [{ path: "/productos/:productId", Component: CatalogProductPage,
     loader: () => ({ kind: "found", storeName: "Moda Lucía", companyId, appearance: { logoUrl: null, theme: "classic" }, product }) }] satisfies Parameters<typeof createRoutesStub>[0] };

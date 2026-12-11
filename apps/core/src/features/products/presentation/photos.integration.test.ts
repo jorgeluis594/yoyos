@@ -316,3 +316,18 @@ test("saving without Azul removes its photos and keeps the image", async () => {
   expect(valuePhotos(await detail(cookie, body.id), "Rojo")).toEqual([a]);
   expect(await withTenantIsolation(companyId, async () => ({ rows: await prisma.productOptionValuePhoto.count({ where: { imageId: b } }), image: await prisma.image.count({ where: { id: b } }) }))).toEqual({ rows: 0, image: 1 });
 });
+
+test("the catalog product carries value photos in option and value order and keeps photoUrls general", async () => {
+  const { cookie, companyId } = await seller();
+  const [g, a, b, c] = await images(companyId, 4);
+  // Azul is saved after Rojo; its photo comes second whatever the image ids are.
+  const { options, variants } = colorOptions([b, a], [c]);
+  const body = createBody([g], { options, variants });
+  expect((await call("/api/products", cookie, body)).status).toBe(201);
+  await withTenantIsolation(companyId, async () => {
+    const found = await products.findForCatalog(body.id as never, "PEN");
+    expect(found.success && found.data && { photoUrls: found.data.photoUrls, valuePhotos: found.data.valuePhotos }).toEqual({
+      photoUrls: [urlOf(g)],
+      valuePhotos: [{ option: "Color", value: "Rojo", photoUrls: [b, a].map(urlOf) }, { option: "Color", value: "Azul", photoUrls: [urlOf(c)] }] });
+  });
+});

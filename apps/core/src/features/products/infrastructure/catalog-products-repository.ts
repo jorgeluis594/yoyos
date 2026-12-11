@@ -18,7 +18,7 @@ const variantSchema = z.object({ id: z.string().transform((value) => value as Va
 const storedSchema = z.object({
   id: z.string().transform((value) => value as ProductId), name: z.string(), description: z.string().nullable(),
   photoIds: z.array(z.string().transform((value) => value as ImageId)), currency: z.enum(currencies),
-  options: z.array(z.object({ name: z.string(), values: z.array(z.string()) })),
+  options: z.array(z.object({ name: z.string(), values: z.array(z.object({ name: z.string(), photoIds: z.array(z.string().transform((value) => value as ImageId)) })) })),
   variants: z.tuple([variantSchema], variantSchema),
   categories: z.array(z.object({ id: z.uuid().transform((value) => value as CategoryId), name: categoryNameSchema })).max(categoryLimits.perProduct),
 });
@@ -40,10 +40,11 @@ const include = {
   photos: { orderBy: { position: "asc" }, select: { imageId: true } },
 } as const;
 type Row = Prisma.ProductGetPayload<{ include: typeof include }>;
-type Option = Prisma.ProductOptionGetPayload<{ include: { values: true } }>;
+const valueInclude = { include: { photos: { orderBy: { position: "asc" }, select: { imageId: true } } }, orderBy: { position: "asc" } } as const;
+type Option = Prisma.ProductOptionGetPayload<{ include: { values: typeof valueInclude } }>;
 
 function parseRow(row: Row, attributes: VariantAttributes, options: readonly Option[], categories: unknown): StoredCatalogProduct | null {
-  const parsed = storedSchema.safeParse({ ...row, categories, photoIds: row.photos.map((photo) => photo.imageId), options: options.map(({ name, values }) => ({ name, values: values.map((value) => value.name) })), variants: row.variants.map((variant) => ({ id: variant.id, attributes: attributes.get(variant.id) ?? {},
+  const parsed = storedSchema.safeParse({ ...row, categories, photoIds: row.photos.map((photo) => photo.imageId), options: options.map(({ name, values }) => ({ name, values: values.map((value) => ({ name: value.name, photoIds: value.photos.map((photo) => photo.imageId) })) })), variants: row.variants.map((variant) => ({ id: variant.id, attributes: attributes.get(variant.id) ?? {},
     salePrice: variant.salePrice.toNumber(), stock: variant.stock && variant.stock.quantity <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(variant.stock.quantity) : null,
     volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice.toNumber() })) })) });
   return parsed.success ? parsed.data : null;
@@ -153,7 +154,7 @@ export const catalogProductRepository: CatalogProductRepository = {
         const row = await prisma.product.findFirst({ where: { id, currency, ...offered }, include });
         if (!row) return { row, attributes: new Map<string, Record<string, string>>(), options: [], categories: [] };
         const options = await prisma.productOption.findMany({ where: { productId: row.id }, orderBy: { position: "asc" },
-          include: { values: { orderBy: { position: "asc" } } } });
+          include: { values: valueInclude } });
         const categoryRows = await prisma.$queryRaw<{ id: string; name: string }[]>(Prisma.sql`SELECT c.id, c.name FROM "ProductCategoryAssignment" a
           JOIN "ProductCategory" c ON c."companyId" = a."companyId" AND c.id = a."categoryId"
           WHERE a."companyId" = ${getCompanyId()}::uuid AND a."productId" = ${row.id}::uuid ORDER BY a.position`);
