@@ -22,9 +22,9 @@ let container: HTMLDivElement;
 beforeEach(() => { connectionsOf.mockReset(); disconnect.mockReset(); });
 afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); document.body.innerHTML = ""; vi.unstubAllGlobals(); });
 
-type Row = { id: string; agentName: string | null; domain: string | null; connectedAt: string; lastUsedAt: string | null };
-const claude: Row = { id: "00000000-0000-4000-8000-000000000001", agentName: "Claude", domain: "claude.ai", connectedAt: "2026-10-30T15:00:00.000Z", lastUsedAt: null };
-const chatgpt: Row = { id: "00000000-0000-4000-8000-000000000002", agentName: "ChatGPT", domain: "chatgpt.com", connectedAt: "2026-10-28T15:00:00.000Z", lastUsedAt: "2026-10-28T15:42:00.000Z" };
+type Row = { id: string; agentName: string | null; domain: string | null; connectedAt: string; lastUsedAt: string | null; permission: "read" | "read_write" };
+const claude: Row = { id: "00000000-0000-4000-8000-000000000001", agentName: "Claude", domain: "claude.ai", connectedAt: "2026-10-30T15:00:00.000Z", lastUsedAt: null, permission: "read" };
+const chatgpt: Row = { id: "00000000-0000-4000-8000-000000000002", agentName: "ChatGPT", domain: "chatgpt.com", connectedAt: "2026-10-28T15:00:00.000Z", lastUsedAt: "2026-10-28T15:42:00.000Z", permission: "read_write" };
 
 async function mount(loader: () => unknown, action?: (args: { request: Request }) => unknown) {
   const Stub = createRoutesStub([{ path: "/settings/assistants", Component: AssistantSettings, loader: loader as never, action: action as never }]);
@@ -39,13 +39,13 @@ const tick = async () => { await act(async () => { await new Promise((resolve) =
 test("shows the connector address complete, the steps open and the empty state when the store has no connection", async () => {
   await mount(page([]));
   expect(container.querySelector("h1")?.textContent).toBe("Asistentes de IA");
-  expect(container.textContent).toContain("Solo puede leer: no crea, cambia ni cancela nada.");
+  expect(container.textContent).toContain("Si se lo permites al conectarlo, también puede crear y editar tus productos. Nunca crea, cambia ni cancela pedidos.");
   const address = container.querySelector("#connector-address")!;
   expect(address.textContent).toBe("https://app.yoyos.lat/mcp");
   expect(address.className).toContain("break-all");
   expect(container.querySelector("details")?.hasAttribute("open")).toBe(true);
-  expect(container.textContent).toContain("Todavía no conectaste ningún asistente.");
-  expect(container.textContent).toContain("Los asistentes se desconectan solos tras 90 días sin uso o si cambias tu contraseña.");
+  expect(container.textContent).toContain("No tienes asistentes conectados.");
+  expect(container.textContent).toContain("Los asistentes se desconectan solos tras 90 días sin uso, si cambias tu contraseña o cuando Yoyos amplía lo que pueden ver.");
   expect([...container.querySelectorAll("h2")].map((heading) => heading.textContent)).toEqual(expect.arrayContaining(["Dirección del conector", "Asistentes conectados"]));
 });
 
@@ -83,13 +83,13 @@ test("keeps the address and the steps and offers Reintentar when the list cannot
   expect(container.querySelector("#connector-address")?.textContent).toBe("https://app.yoyos.lat/mcp");
   expect(container.textContent).toContain("No pudimos cargar la lista de asistentes.");
   expect(buttons("Reintentar")).toHaveLength(1);
-  expect(container.textContent).not.toContain("Todavía no conectaste ningún asistente.");
+  expect(container.textContent).not.toContain("No tienes asistentes conectados.");
 });
 
 test("lists a newly connected agent when the page regains focus without reloading", async () => {
   let rows: Row[] = [];
   await mount(() => ({ address: "https://app.yoyos.lat/mcp", connections: rows }));
-  expect(container.textContent).toContain("Todavía no conectaste ningún asistente.");
+  expect(container.textContent).toContain("No tienes asistentes conectados.");
   rows = [claude];
   await act(async () => { window.dispatchEvent(new Event("focus")); });
   await tick();
@@ -101,7 +101,7 @@ test("shows the products in the introduction and the disconnect text, in Spanish
   await i18n.changeLanguage("pt");
   try {
     await mount(page([claude]));
-    expect(container.textContent).toContain("perguntar sobre seus pedidos e produtos. Ele só pode ler");
+    expect(container.textContent).toContain("perguntar sobre seus pedidos e produtos. Se você permitir ao conectar");
     await act(async () => buttons("Desconectar")[0].click());
     expect(document.querySelector('[role="dialog"]')!.textContent).toContain("Ele deixará de ver seus pedidos e produtos até você conectá-lo novamente.");
   } finally {
@@ -110,12 +110,52 @@ test("shows the products in the introduction and the disconnect text, in Spanish
   expect(resources.es.translation.assistants.settingsIntro).toContain("tus pedidos y productos");
 });
 
+test("shows the permission line under each connection row", async () => {
+  await mount(page([claude, chatgpt]));
+  const permissions = [...container.querySelectorAll("li[data-connection] [data-permission]")].map((badge) => badge.textContent);
+  expect(permissions).toEqual(["Solo puede ver", "Puede ver y cambiar productos"]);
+});
+
+test("shows the reconnect hint only while a read-only row exists", async () => {
+  const hint = "Para que un asistente que solo puede ver también cambie productos, desconéctalo y conéctalo de nuevo desde tu asistente activando el permiso.";
+  await mount(page([claude, chatgpt]));
+  expect(container.textContent).toContain(hint);
+  act(() => root!.unmount()); container.remove();
+  await mount(page([chatgpt]));
+  expect(container.textContent).not.toContain(hint);
+  act(() => root!.unmount()); container.remove();
+  await mount(page([]));
+  expect(container.textContent).not.toContain(hint);
+});
+
+test("keeps only the first sentence of the disconnection line in the empty state", async () => {
+  await mount(page([]));
+  expect(container.textContent).not.toContain("Para seguir usando uno, conéctalo de nuevo desde tu asistente.");
+  act(() => root!.unmount()); container.remove();
+  await mount(page([claude]));
+  expect(container.textContent).toContain("Para seguir usando uno, conéctalo de nuevo desde tu asistente.");
+});
+
+test("uses the writer confirmation text when disconnecting a writer and today's text for a read-only row", async () => {
+  await mount(page([claude, chatgpt]));
+  await act(async () => buttons("Desconectar")[0].click());
+  expect(document.querySelector('[role="dialog"]')!.textContent).toContain("Dejará de ver tus pedidos y productos hasta que lo conectes de nuevo.");
+  await act(async () => buttons("Mantener conectado")[0].click());
+  await act(async () => buttons("Desconectar")[1].click());
+  expect(document.querySelector('[role="dialog"]')!.textContent).toContain("no podrá cambiar más tus productos. Los cambios que ya hizo se mantienen.");
+});
+
+test("the step to connect mentions the switch", async () => {
+  await mount(page([]));
+  expect(container.textContent).toContain("elige si también puede cambiar tus productos y toca Permitir acceso");
+});
+
 test("the disconnect dialog names the agent and its connection date", async () => {
   await mount(page([claude, chatgpt]));
   await act(async () => buttons("Desconectar")[1].click());
   const dialog = document.querySelector('[role="dialog"]')!;
   expect(dialog.textContent).toContain("¿Desconectar ChatGPT, conectado el 28/10/2026?");
-  expect(dialog.textContent).toContain("Dejará de ver tus pedidos y productos hasta que lo conectes de nuevo.");
+  expect(dialog.textContent).toContain("Dejará de ver tus pedidos y productos y no podrá cambiar más tus productos. Los cambios que ya hizo se mantienen.");
   expect([...dialog.querySelectorAll("button")].map((element) => element.textContent)).toEqual(expect.arrayContaining(["Desconectar asistente", "Mantener conectado"]));
 });
 
@@ -166,8 +206,8 @@ const context = { get: () => owner } as never;
 
 test("the loader reads the connections of the session's store and serializes them", async () => {
   connectionsOf.mockResolvedValue({ success: true, data: [{
-    id: claude.id, agentName: "Claude", returnTarget: { kind: "web", domain: "claude.ai" }, authorizedAt: new Date(claude.connectedAt), lastUsedAt: null,
-  }, { id: chatgpt.id, agentName: null, returnTarget: { kind: "this_device" }, authorizedAt: new Date(chatgpt.connectedAt), lastUsedAt: new Date(chatgpt.lastUsedAt!) }] });
+    id: claude.id, agentName: "Claude", returnTarget: { kind: "web", domain: "claude.ai" }, authorizedAt: new Date(claude.connectedAt), lastUsedAt: null, permission: "read",
+  }, { id: chatgpt.id, agentName: null, returnTarget: { kind: "this_device" }, authorizedAt: new Date(chatgpt.connectedAt), lastUsedAt: new Date(chatgpt.lastUsedAt!), permission: "read_write" }] });
   const loaded = await settingsModule.loader({ context, request: new Request("http://localhost/settings/assistants"), params: {} } as never);
   expect(connectionsOf).toHaveBeenCalledWith({ companyId: owner.company.id, userId: "user-1" });
   expect(loaded).toEqual({ address: "https://app.yoyos.lat/mcp", connections: [claude, { ...chatgpt, agentName: null, domain: null }] });
@@ -192,4 +232,14 @@ test("the action answers a failure the page can show, and refuses a malformed fo
   const send = (fields: Record<string, string>) => settingsModule.action({ context, request: new Request("http://localhost/settings/assistants", { method: "POST", body: new URLSearchParams(fields) }), params: {} } as never);
   expect(await send({ intent: "disconnect", connectionId: claude.id })).toMatchObject({ data: { error: "disconnect_failed", id: claude.id } });
   expect(await send({ intent: "disconnect", connectionId: "not-a-uuid" })).toMatchObject({ data: { error: "disconnect_failed" } });
+});
+
+test("every assistants text exists in Spanish and Portuguese", () => {
+  const es = resources.es.translation.assistants as Record<string, string>;
+  const pt = (resources as unknown as Record<string, { translation: { assistants: Record<string, string> } }>)["pt"].translation.assistants;
+  expect(Object.keys(pt).sort()).toEqual(Object.keys(es).sort());
+  for (const key of ["allowWrites", "allowWritesHint", "changesTitle", "titleWrites", "titleUnnamedWrites", "summaryRead", "summaryWrites", "permissionRead", "permissionReadWrite", "reconnectHint", "disconnectBodyWriter", "autoDisconnectEmpty", "never3"]) {
+    expect(pt[key], key).toBeTruthy();
+    expect(pt[key]).not.toBe(es[key]);
+  }
 });

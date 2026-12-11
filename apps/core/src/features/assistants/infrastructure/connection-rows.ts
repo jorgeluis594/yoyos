@@ -3,7 +3,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CompanyId, UserId } from "@shared/identity";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { assistantScopes } from "@core/src/features/assistants/domain/scopes";
+import { grantableScopes } from "@core/src/features/assistants/domain/scopes";
 import type { EndedConnection } from "@core/src/features/assistants/application/disconnect-assistant";
 import { agentNameLengthIsValid, type AgentName, AssistantConnection, AssistantConnectionId, OAuthClientId, ReturnTarget } from "@core/src/features/assistants/domain/assistant-connection";
 
@@ -17,7 +17,7 @@ const connectionRowSchema = z.strictObject({
   agentName: z.string().refine(agentNameLengthIsValid).nullable(),
   returnKind: z.enum(["web", "this_device"]),
   returnDomain: z.string().min(1).max(253).nullable(),
-  scopes: z.array(z.enum(assistantScopes)).min(1),
+  scopes: z.array(z.enum(grantableScopes)).min(1),
   authorizedAt: z.date(),
   lastUsedAt: z.date().nullable(),
 }).refine((row) => (row.returnKind === "web") === (row.returnDomain !== null));

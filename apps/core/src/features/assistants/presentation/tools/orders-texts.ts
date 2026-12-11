@@ -48,7 +48,7 @@ const dateFormat = "Usa el formato AAAA-MM-DD, por ejemplo 2026-10-30.";
 export const dateFormatMessage = dateFormat;
 
 export const orderToolsInstructions = [
-  "Este conector lee los pedidos de una sola tienda, la que autorizó la conexión, y no puede cambiar nada.",
+  "Este conector lee los pedidos de una sola tienda, la que autorizó la conexión, y no puede cambiarlos.",
   "Si el dueño pide cambiar un pedido (cancelarlo, registrar un pago, marcarlo como enviado), dile que lo haga en Yoyos y dale el enlace del pedido que viene en cada resultado.",
   "Los montos, las fechas y los estados ya vienen listos para mostrar; no los recalcules.",
   "Los teléfonos y las direcciones de los clientes se ocultan a propósito: nunca digas que puedes obtenerlos.",

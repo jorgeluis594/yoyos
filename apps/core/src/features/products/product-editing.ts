@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { err } from "@shared/functional";
+import { err, ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import type { AppError, Result } from "@shared/result";
 import { afterTransactionCommit, getCompanyId, withinReadSnapshot, withinTransaction, withTenantIsolation, type TransactionOptions } from "@core/src/shared/infrastructure/persistance";
@@ -13,6 +13,9 @@ import { writeStock } from "@core/src/features/products/infrastructure/stock-rep
 import { saveProduct, type SaveProductDependencies, type SaveProductError, type SaveProductInput } from "@core/src/features/products/application/save-product";
 import { listProducts, type ListInput } from "@core/src/features/products/application/list";
 import { findImages, listImages, publishProductPhotosAdded } from "@core/src/features/products/composition";
+import { readAssistantCategories } from "@core/src/features/products/infrastructure/assistant-categories";
+import type { StoreCategory } from "@core/src/features/products/application/store-categories";
+import type { ProductReadError } from "@core/src/features/products/application/repository";
 import { applyStructureChange, findForeignOptionIds, findSkuOwners, insertProduct, hasOtherOfferedProduct, lockProduct, productExists, productRepository } from "@core/src/features/products/infrastructure/repository";
 import { transactionFailureStage } from "@core/src/shared/infrastructure/persistence-error";
 import { insertCategories } from "@core/src/features/products/infrastructure/category-repository";
@@ -111,3 +114,17 @@ export const productEditing = {
   list: (input: ListInput, options: Readonly<{ includeImages?: boolean }> = {}) =>
     listProducts(input, { repository: productRepository, ...(options.includeImages ? { images: listImages } : {}) }),
 };
+
+/** Every category of the store, for the assistant writes that resolve category names. */
+export async function listStoreCategories(): Promise<Result<readonly StoreCategory[], ProductReadError>> {
+  const read = await readAssistantCategories();
+  if (read.success) return ok(read.data.map((category) => ({ id: category.id as string, name: category.name as string, normalizedName: category.normalizedName as string })));
+  const { code, message } = read.error;
+  return err<ProductReadError>({ code: code === "INVALID_STORED_DATA" ? code : "PERSISTENCE_UNAVAILABLE", message });
+}
+
+/** The photo event of an assistant write goes out when the outer transaction commits, never inside it. */
+export function publishPhotosAfterCommit(id: ProductId) {
+  afterTransactionCommit(() => void publishProductPhotosAdded(id));
+  return Promise.resolve(ok(undefined));
+}

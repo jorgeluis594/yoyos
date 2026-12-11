@@ -5,15 +5,16 @@ import { ok } from "@shared/functional";
 import type { CompanyId, UserId } from "@shared/identity";
 import type { AssistantConnectionId } from "@core/src/features/assistants/domain/assistant-connection";
 import type { AssistantAccess } from "@core/src/features/assistants/application/resolve-assistant-access";
-import { checkToolModules, createToolRegistry, maxToolOutputBytes } from "@core/src/features/assistants/presentation/tool-registry";
+import { annotationsOf, checkToolModules, createToolRegistry, maxToolOutputBytes } from "@core/src/features/assistants/presentation/tool-registry";
 import type { RegisteredTool, ToolModule } from "@core/src/features/assistants/presentation/tool-module";
 import { toolModules } from "@core/src/composition/assistant-tools";
 import { salesToolsInstructions } from "@core/src/features/assistants/presentation/tools/sales-texts";
 import { assistantScopes } from "@core/src/features/assistants/domain/scopes";
 import { orderToolsInstructions } from "@core/src/features/assistants/presentation/tools/orders-texts";
+import { auditAccessData } from "@core/src/features/assistants/application/assistant-fixtures";
 
 // The tools of the sales module (none until MCP 3/4 lands them); the module requires both scopes.
-const salesModule = toolModules.find((module) => module.scopes.length === 2)!;
+const salesModule = toolModules.find((module) => module.scopes.includes("orders:read") && module.scopes.includes("products:read"))!;
 const salesToolNames = salesModule.tools.map((tool) => tool.name);
 
 type Input = { texto?: string };
@@ -31,19 +32,19 @@ function fixtureTool(overrides: Partial<RegisteredTool<Input, Output>> = {}): Re
   };
 }
 
-function fixtureModule(tools: readonly RegisteredTool<Input, Output>[] = [fixtureTool()], overrides: Partial<ToolModule> = {}): ToolModule {
+function fixtureModule(tools: readonly RegisteredTool<Input, Output>[] = [fixtureTool()], overrides: Partial<Extract<ToolModule, { access: "read" }>> = {}): ToolModule {
   return { scopes: ["orders:read"], access: "read", instructions: "Las herramientas de prueba solo leen.", readFailureMessage: "No pudimos leer los datos de prueba.", tools, ...overrides };
 }
 
 const access: AssistantAccess = {
   companyId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0002" as CompanyId, userId: "user-1" as UserId,
-  connectionId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0001" as AssistantConnectionId, scopes: ["orders:read"], lastUsedAt: null,
+  connectionId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0001" as AssistantConnectionId, ...auditAccessData, scopes: ["orders:read"], lastUsedAt: null,
 };
 
 function registryFor(modules: readonly ToolModule[]) {
   return createToolRegistry({
-    modules, toolCallLimit: 60, now: () => 0,
-    answer: { allowCall: () => ({ allowed: true }), touchConnection: async () => ok(null), clock: () => new Date("2026-10-30T12:00:00Z") },
+    modules, toolCallLimit: 60, writeLimit: 20, now: () => 0,
+    answer: { allowCall: () => ({ allowed: true }), allowWrite: () => ({ allowed: true }), touchConnection: async () => ok(null), clock: () => new Date("2026-10-30T12:00:00Z") },
   });
 }
 
@@ -69,7 +70,7 @@ describe("the registered tool modules", () => {
   });
 
   test("lists the seven order and product tools plus the tools of the sales module, all read only, for a connection with both scopes", async () => {
-    const { client, close } = await connect(toolModules, { ...access, scopes: ["orders:read", "products:read"] });
+    const { client, close } = await connect(toolModules, { ...access, scopes: ["orders:read", "products:read", "product_photos:read"] });
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toEqual(["buscar_pedidos", "ver_pedido", "pedidos_por_cobrar", "pedidos_por_despachar_hoy", "buscar_productos", "ver_producto", "ver_categorias", ...salesToolNames]);
     for (const tool of tools) expect(tool.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
@@ -78,7 +79,7 @@ describe("the registered tool modules", () => {
   });
 
   test("lists exactly the ten tools, all read only, for a connection with both scopes", async () => {
-    const { client, close } = await connect(toolModules, { ...access, scopes: ["orders:read", "products:read"] });
+    const { client, close } = await connect(toolModules, { ...access, scopes: ["orders:read", "products:read", "product_photos:read"] });
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toEqual([
       "buscar_pedidos", "ver_pedido", "pedidos_por_cobrar", "pedidos_por_despachar_hoy", "buscar_productos", "ver_producto", "ver_categorias",
@@ -92,11 +93,11 @@ describe("the registered tool modules", () => {
   test("the sales module needs both scopes and adds no scope literal", async () => {
     expect(salesModule.scopes).toEqual(["orders:read", "products:read"]);
     // A new literal would end every live connection: the sales group reuses the two existing ones.
-    expect(assistantScopes).toEqual(["orders:read", "products:read"]);
+    expect(assistantScopes).toEqual(["orders:read", "products:read", "product_photos:read"]);
     const only = await connect(toolModules, { ...access, scopes: ["orders:read"] });
     expect(only.client.getInstructions()).not.toContain(salesToolsInstructions);
     await only.close();
-    const both = await connect(toolModules, { ...access, scopes: ["orders:read", "products:read"] });
+    const both = await connect(toolModules, { ...access, scopes: ["orders:read", "products:read", "product_photos:read"] });
     expect(both.client.getInstructions()).toContain(salesToolsInstructions);
     await both.close();
   });
@@ -108,7 +109,7 @@ describe("the registered tool modules", () => {
   });
 
   test("a connection with only the products scope lists the three product tools", async () => {
-    const { client, close } = await connect(toolModules, { ...access, scopes: ["products:read"] });
+    const { client, close } = await connect(toolModules, { ...access, scopes: ["products:read", "product_photos:read"] });
     expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(["buscar_productos", "ver_producto", "ver_categorias"]);
     await close();
   });
@@ -152,9 +153,18 @@ describe("the product tools' response budget", () => {
     expect(Buffer.byteLength(JSON.stringify(sample))).toBeLessThan(maxToolOutputBytes);
   });
 
-  test("keeps a product of 60 variants with a 1,000-character description at maximum ASCII lengths within 24 KB", () => {
+  test("keeps a product of 60 variants and 8 photos without description at maximum ASCII lengths within 24 KB", () => {
     const sample = sampleOf("ver_producto", 0);
     expect(sample.variantes).toHaveLength(60);
+    expect(sample.fotos).toHaveLength(8);
+    expect(sample.descripcion).toBeUndefined();
+    expect(Buffer.byteLength(JSON.stringify(sample))).toBeLessThan(maxToolOutputBytes);
+  });
+
+  test("keeps a product of 30 variants, 8 photos and a 1,000-character description at maximum ASCII lengths within 24 KB", () => {
+    const sample = sampleOf("ver_producto", 1);
+    expect(sample.variantes).toHaveLength(30);
+    expect(sample.fotos).toHaveLength(8);
     expect(sample.descripcion.length).toBeGreaterThan(1000);
     expect(Buffer.byteLength(JSON.stringify(sample))).toBeLessThan(maxToolOutputBytes);
   });
@@ -201,10 +211,9 @@ describe("static validator", () => {
     await close();
   });
 
-  test("refuses a module that is not declared read", () => {
-    const write = fixtureModule([fixtureTool()], { access: "write" as never });
-    expect(checkToolModules([write]).join(" ")).toContain("is not declared read");
-    expect(() => registryFor([write])).toThrow("Unsupported tool module access");
+  test("refuses a module whose access is neither read nor write", () => {
+    const unknown = fixtureModule([fixtureTool()], { access: "admin" as never });
+    expect(checkToolModules([unknown]).join(" ")).toContain("unknown access");
   });
 
   test("no tool name or title names a write action", () => {
@@ -244,7 +253,7 @@ describe("static validator", () => {
   });
 
   test("rejects a fixture module that breaks any of these rules", () => {
-    const broken = fixtureModule([fixtureTool({ name: "BORRAR", title: "x", description: "", sampleOutputs: [] })], { access: "write" as never });
+    const broken = fixtureModule([fixtureTool({ name: "BORRAR", title: "x", description: "", sampleOutputs: [] })], { access: "admin" as never });
     expect(checkToolModules([broken]).length).toBeGreaterThanOrEqual(2);
   });
 });
@@ -277,5 +286,50 @@ describe("the server built by the registry", () => {
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result)).not.toContain("987654789");
     await close();
+  });
+});
+
+describe("the product write module", () => {
+  const readScopes = ["orders:read", "products:read", "product_photos:read"] as const;
+  const writeNames = ["crear_producto", "editar_producto", "editar_variante"];
+  const readNames = [
+    "buscar_pedidos", "ver_pedido", "pedidos_por_cobrar", "pedidos_por_despachar_hoy", "buscar_productos", "ver_producto", "ver_categorias",
+    "resumen_de_ventas", "lo_mas_vendido", "productos_sin_ventas",
+  ];
+
+  test("the write module passes the static validator", () => {
+    const write = toolModules.filter((module) => module.access === "write");
+    expect(write).toHaveLength(1);
+    expect(checkToolModules(toolModules)).toEqual([]);
+  });
+
+  test("a connection with the permission lists thirteen tools and the writes carry the write annotations", async () => {
+    const { client, close } = await connect(toolModules, { ...access, scopes: [...readScopes, "products:write"] });
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name)).toEqual([...readNames, ...writeNames]);
+    expect(tools).toHaveLength(13);
+    for (const tool of tools) expect(tool.annotations).toEqual(annotationsOf(writeNames.includes(tool.name) ? "write" : "read"));
+    expect(annotationsOf("write").readOnlyHint).toBe(false);
+    expect(client.getInstructions()).toContain("crear_producto");
+    expect(client.getInstructions()).not.toContain("no tiene permiso para cambiar productos");
+    await close();
+  });
+
+  test("a read-only connection lists the ten read tools", async () => {
+    const { client, close } = await connect(toolModules, { ...access, scopes: [...readScopes] });
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name)).toEqual(readNames);
+    expect(client.getInstructions()).not.toContain("crear_producto");
+    expect(client.getInstructions()).toContain("no tiene permiso para cambiar productos");
+    await close();
+  });
+
+  test("the registered write tools are exactly crear_producto, editar_producto and editar_variante and no input accepts a category to create or a delete flag", () => {
+    const write = toolModules.find((module) => module.access === "write")!;
+    expect(write.tools.map((tool) => tool.name)).toEqual(writeNames);
+    for (const tool of write.tools) {
+      const properties = Object.keys((z.toJSONSchema(tool.inputSchema) as { properties: Record<string, unknown> }).properties);
+      for (const name of properties) expect(name).not.toMatch(/borr|elimin|delete|quitar_|crear_categor|nueva_categor|categorias_nuevas/i);
+    }
   });
 });

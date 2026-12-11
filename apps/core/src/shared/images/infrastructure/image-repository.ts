@@ -12,9 +12,9 @@ function isPersistenceFailure(cause: unknown) {
 }
 
 export const imageRepository: ImageRepository = {
-  async create(storageKey) {
+  async create(storageKey, options) {
     try {
-      return ok(await prisma.image.create({ data: { storageKey }, select: { id: true } }));
+      return ok(await prisma.image.create({ data: options ? { storageKey, sourceUrl: options.sourceUrl } : { storageKey }, select: { id: true } }));
     } catch (cause) {
       if (!isPersistenceFailure(cause)) throw cause;
       log.error({ event: "unable_to_create_image_record", err: cause }, "unable_to_create_image_record");

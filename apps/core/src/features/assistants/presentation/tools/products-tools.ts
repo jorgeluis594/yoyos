@@ -8,7 +8,7 @@ import { maxCombination, maxProductName, type Display } from "@core/src/features
 import {
   catalogLine, categoryLine, emptySearchMessage, maxDescription, maxSearchSku, moreProductsLine, noCategoriesMessage, toAssistantProduct, toAssistantProductSummary,
   unknownCategoryMessage, vocabularyMessage,
-  type AssistantProduct, type AssistantProductSummary, type InCatalogLine, type AssistantVariantMatch, type ProductProjectionContext, type ProjectableCategory, type ProjectableProduct, type ProjectableProductSummary, type ProjectableStorefront,
+  noPhotosLine, type AssistantProduct, type AssistantProductSummary, type InCatalogLine, type AssistantVariantMatch, type ProductProjectionContext, type ProjectableCategory, type ProjectableProduct, type ProjectableProductSummary, type ProjectableStorefront,
   type ProjectableValueRejection,
 } from "@core/src/features/assistants/domain/product-projection";
 import { page, unknownField } from "@core/src/features/assistants/presentation/tools/input-fields";
@@ -95,6 +95,7 @@ const searchOutput = z.strictObject({ catalogo: text, pagina: z.number(), total:
 const productOutput = z.strictObject({
   catalogo: text, id: text, nombre: text, descripcion: text.optional(), opciones: z.array(z.strictObject({ nombre: text, valores: z.array(text).readonly() })).readonly(),
   en_catalogo: inCatalog, stock: text.optional(), categorias: text.optional(), enlace: text, enlace_cliente: text.optional(),
+  fotos: z.array(z.strictObject({ id: text, lugar: text, direccion: text.nullable() })).readonly().optional(), sin_fotos: z.literal(noPhotosLine).optional(),
   variantes: z.array(z.strictObject({
     combinacion: text, sku: text, precio: text, precio_compra: text, stock: z.number(), nivel: level.optional(), estado: z.enum(["Activa", "Desactivada"]), buscada_por_sku: z.literal(true).optional(),
   })).readonly(),
@@ -159,7 +160,8 @@ export function createProductToolsModule(deps: ProductToolsDependencies, options
 
   const viewProduct: RegisteredTool<z.output<typeof viewInput>, z.output<typeof productOutput>> = {
     name: "ver_producto", title: "Ver producto", description: viewProductDescription, inputSchema: viewInput, outputSchema: productOutput,
-    sampleOutputs: [sampleProductOutput(60)],
+    // The two budgeted samples: today's 60-variant product with 8 photos and no description, and 30 variants with a 1,000-character description and 8 photos.
+    sampleOutputs: [sampleProductOutput(60, false), sampleProductOutput(30, true)],
     async run(input, access) {
       const notFound = err<Failure>({ code: "NOT_FOUND", message: noProductMessage });
       let reference: ProductReferenceRequest;
@@ -190,7 +192,7 @@ export function createProductToolsModule(deps: ProductToolsDependencies, options
     },
   };
 
-  return { scopes: ["products:read"], access: "read", instructions: productToolsInstructions, readFailureMessage: productReadFailureMessage, tools: [searchProducts, viewProduct, viewCategories] };
+  return { scopes: ["products:read", "product_photos:read"], access: "read", instructions: productToolsInstructions, readFailureMessage: productReadFailureMessage, tools: [searchProducts, viewProduct, viewCategories] };
 }
 
 // Sample outputs for the static validator: maximum-length ASCII texts, so the 24 KB budget is checked on realistic worst cases.
@@ -216,12 +218,14 @@ function sampleSearchOutput(withMatches: boolean): z.output<typeof searchOutput>
     productos: Array.from({ length: 20 }, () => sampleSummary(withMatches)),
   };
 }
-function sampleProductOutput(variantCount: number): z.output<typeof productOutput> {
+function sampleProductOutput(variantCount: number, withDescription: boolean): z.output<typeof productOutput> {
   return {
     catalogo: `Tu catálogo está publicado en ${storeLink}/.`, id: uuidSample, nombre: long(maxProductName, "Polo "),
-    descripcion: `${long(maxDescription, "Algodón pima ")}… (la descripción continúa en Yoyos)`,
+    ...withDescription ? { descripcion: `${long(maxDescription, "Algodón pima ")}… (la descripción continúa en Yoyos)` } : {},
     opciones: ["Talla", "Color", "Material"].map((name) => ({ nombre: long(maxNameLength, name), valores: Array.from({ length: 10 }, (_, index) => long(maxNameLength - 2, `${index}v`)) })),
     en_catalogo: "En el catálogo", stock: "Stock: 99999 · 99 agotadas, 99 con stock bajo", categorias: sampleCategories, enlace: `https://app.yoyos.lat/products/${uuidSample}`, enlace_cliente: `${storeLink}/productos/${uuidSample}`,
+    // 8 general photos, the most a product holds, with a long image address each.
+    fotos: Array.from({ length: 8 }, (_, index) => ({ id: uuidSample, lugar: `${index + 1}.ª foto general`, direccion: `https://imagenes.yoyos.lat/${long(150, "fotos%2F")}` })),
     variantes: Array.from({ length: variantCount }, (_, index) => ({
       combinacion: long(maxCombination, "M / Azul "), sku: long(100, `SKU${index}`), precio: "S/ 99,999,999.00", precio_compra: "S/ 99,999,999.00", stock: 99999, nivel: "Stock bajo" as const,
       estado: "Desactivada" as const, buscada_por_sku: true as const,

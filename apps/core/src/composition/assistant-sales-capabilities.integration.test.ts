@@ -12,10 +12,11 @@ import type { AssistantAccess } from "@core/src/features/assistants/application/
 import { salesReadFailureMessage, tooManyOrdersMessage } from "@core/src/features/assistants/presentation/tools/sales-texts";
 import { createSalesReadGuard, type SalesOperation } from "@core/src/composition/assistant-sales-capabilities";
 import { createProductToolsDependencies } from "@core/src/composition/assistant-product-capabilities";
+import { auditAccessData } from "@core/src/features/assistants/application/assistant-fixtures";
 
 const companyId = randomUUID() as CompanyId;
 const access: AssistantAccess = {
-  companyId, userId: "user-1" as UserId, connectionId: randomUUID() as AssistantConnectionId, scopes: ["orders:read", "products:read"], lastUsedAt: null,
+  companyId, userId: "user-1" as UserId, connectionId: randomUUID() as AssistantConnectionId, ...auditAccessData, scopes: ["orders:read", "products:read"], lastUsedAt: null,
 };
 
 beforeAll(async () => {
@@ -111,7 +112,7 @@ describe("the sales slots", () => {
     const products = createProductToolsDependencies({
       snapshot: async (work) => work(), describe: async () => ok({ currency: "PEN", catalog: { kind: "hidden", subdomain: "rosa" as never } }),
       search: async () => ok({ items: [], page: 1, total: 0, storeHasProducts: false }), find: async () => ok(null), listCategories: async () => ok([]),
-      storeUrl: () => "", appLink: () => "", slots: 1, slotWaitMs: 20,
+      photoUrl: async () => null, storeUrl: () => "", appLink: () => "", slots: 1, slotWaitMs: 20,
     });
     expect((await products.search({ sort: "recent", page: 1 }, access)).success).toBe(true);
     hold.open();

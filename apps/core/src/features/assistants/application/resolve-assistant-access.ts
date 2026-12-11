@@ -5,15 +5,17 @@ import type { UserAccess } from "@core/src/features/users";
 import {
   connectionEndReason,
   type ConnectionEndReason,
-  type AssistantConnection, type AssistantConnectionId, type ConnectionWithPasswordChange, type OAuthClientId,
+  type AgentName, type AssistantConnection, type AssistantConnectionId, type ConnectionWithPasswordChange, type OAuthClientId, type ReturnTarget,
 } from "@core/src/features/assistants/domain/assistant-connection";
 import { assistantScopes, type AssistantScope } from "@core/src/features/assistants/domain/scopes";
 
 export type VerifiedAssistantToken = Readonly<{ userId: UserId; oauthClientId: OAuthClientId; scopes: readonly AssistantScope[] }>;
 export type VerifiedToken = VerifiedAssistantToken & Readonly<{ expiresAt: number }>;
 export type AssistantTokenError = Readonly<{ code: "INVALID_TOKEN" | "AUTH_SERVICE_UNAVAILABLE"; message: string }>;
+/** The access of one call. Besides what the call may use, it carries what the connection's audit record needs, read with the same row. */
 export type AssistantAccess = Readonly<{
   companyId: CompanyId; userId: UserId; connectionId: AssistantConnectionId; scopes: readonly AssistantScope[]; lastUsedAt: Date | null;
+  oauthClientId: OAuthClientId; agentName: AgentName | null; returnTarget: ReturnTarget; authorizedByUserId: UserId;
 }>;
 export type RefusalReason = "not_ready" | "no_connection" | "inactive" | "password_changed" | "consent_outdated" | "scope";
 export type ResolveAssistantAccessError =
@@ -59,6 +61,9 @@ export async function resolveAssistantAccess(
     }
     const scopes = token.scopes.filter((scope) => connection.scopes.includes(scope));
     if (scopes.length === 0) return notAuthorized("scope", companyId);
-    return ok({ companyId, userId: token.userId, connectionId: connection.id, scopes, lastUsedAt: connection.lastUsedAt });
+    return ok({
+      companyId, userId: token.userId, connectionId: connection.id, scopes, lastUsedAt: connection.lastUsedAt,
+      oauthClientId: connection.oauthClientId, agentName: connection.agentName, returnTarget: connection.returnTarget, authorizedByUserId: connection.authorizedByUserId,
+    });
   });
 }

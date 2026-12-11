@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
 import {
-  connectionEndReason, isAllowedRedirectUri, isConnectionActive, parseAgentName, returnTargetOf, sameMinute,
+  connectionEndReason, isAllowedRedirectUri, isConnectionActive, parseAgentName, permissionOf, returnTargetOf, sameMinute,
   type AssistantConnectionId, type ConnectionWithPasswordChange, type OAuthClientId,
 } from "@core/src/features/assistants/domain/assistant-connection";
 import type { CompanyId, UserId } from "@shared/identity";
-import { assistantScopes } from "@core/src/features/assistants/domain/scopes";
+import { assistantScopes, grantableScopes } from "@core/src/features/assistants/domain/scopes";
 
 const now = new Date("2026-10-30T12:00:00.000Z");
 const daysAgo = (days: number) => new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
@@ -17,7 +17,7 @@ function connection(overrides: Partial<ConnectionWithPasswordChange> = {}): Conn
     oauthClientId: "client-1" as OAuthClientId,
     agentName: null,
     returnTarget: { kind: "this_device" },
-    scopes: ["orders:read", "products:read"],
+    scopes: ["orders:read", "products:read", "product_photos:read"],
     authorizedAt: daysAgo(100),
     lastUsedAt: daysAgo(1),
     passwordChangedAt: null,
@@ -45,6 +45,15 @@ describe("isConnectionActive", () => {
 });
 
 describe("connectionEndReason", () => {
+  test("ends a connection without the product photos scope as consent_outdated", () => {
+    expect(connectionEndReason(connection({ scopes: ["orders:read", "products:read"] }), now, 90, assistantScopes)).toBe("consent_outdated");
+  });
+
+  test("keeps active a connection that lacks only the write scope", () => {
+    expect(connectionEndReason(connection({ scopes: ["orders:read", "products:read", "product_photos:read"] }), now, 90, assistantScopes)).toBeNull();
+    expect(connectionEndReason(connection({ scopes: [...grantableScopes] as typeof assistantScopes }), now, 90, assistantScopes)).toBeNull();
+  });
+
   test("ends a connection that lacks a required data scope as consent_outdated", () => {
     const ordersOnly = connection({ scopes: ["orders:read"] });
     expect(connectionEndReason(ordersOnly, now, 90, assistantScopes)).toBe("consent_outdated");
@@ -62,7 +71,7 @@ describe("connectionEndReason", () => {
     const outdated = { scopes: ["orders:read"] as ["orders:read"], authorizedAt, lastUsedAt: daysAgo(150) };
     expect(connectionEndReason(connection({ ...outdated, passwordChangedAt: daysAgo(10) }), now, 90, assistantScopes)).toBe("password_reset");
     expect(connectionEndReason(connection(outdated), now, 90, assistantScopes)).toBe("consent_outdated");
-    expect(connectionEndReason(connection({ ...outdated, scopes: ["orders:read", "products:read"] }), now, 90, assistantScopes)).toBe("inactive");
+    expect(connectionEndReason(connection({ ...outdated, scopes: ["orders:read", "products:read", "product_photos:read"] }), now, 90, assistantScopes)).toBe("inactive");
   });
 });
 
@@ -133,5 +142,13 @@ describe("sameMinute", () => {
     expect(sameMinute(new Date("2026-10-30T12:00:00.000Z"), new Date("2026-10-30T12:00:59.999Z"))).toBe(true);
     expect(sameMinute(new Date("2026-10-30T12:00:59.999Z"), new Date("2026-10-30T12:01:00.000Z"))).toBe(false);
     expect(sameMinute(new Date("2026-10-30T12:00:00.000Z"), new Date("2026-10-30T13:00:00.000Z"))).toBe(false);
+  });
+});
+
+describe("permissionOf", () => {
+  test("derives read_write only from the write scope", () => {
+    expect(permissionOf(connection())).toBe("read");
+    expect(permissionOf(connection({ scopes: ["orders:read", "products:read", "product_photos:read", "products:write"] }))).toBe("read_write");
+    expect(permissionOf(connection({ scopes: ["orders:read", "products:read", "products:write"] }))).toBe("read_write");
   });
 });

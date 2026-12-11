@@ -80,6 +80,11 @@ describe("assistant token verifier", () => {
     expect(refreshes).toBe(1);
   });
 
+  test("keeps the write scope from a verified token and drops unknown scopes", async () => {
+    const result = await verifier().verify(await sign(claims({ scope: "orders:read products:read product_photos:read products:write offline_access admin:all" })));
+    expect(result).toMatchObject({ success: true, data: { scopes: ["orders:read", "products:read", "product_photos:read", "products:write"] } });
+  });
+
   test("ignores scopes it does not know and keeps an empty list for a token with only offline access", async () => {
     const result = await verifier().verify(await sign(claims({ scope: "offline_access openid" })));
     expect(result).toMatchObject({ success: true, data: { scopes: [] } });

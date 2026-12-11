@@ -71,3 +71,11 @@ it("findMany rethrows a lock timeout inside a transaction and answers unavailabl
   transaction.active = true;
   await expect(imageRepository.findMany(["image"])).rejects.toBe(timeout);
 });
+
+it("records the source link only when the image comes from a link", async () => {
+  queries.create.mockReset().mockResolvedValue({ id: "image" });
+  await imageRepository.create("remote");
+  await imageRepository.create("remote", { sourceUrl: "https://files.test/a.jpg" });
+  expect(queries.create).toHaveBeenNthCalledWith(1, { data: { storageKey: "remote" }, select: { id: true } });
+  expect(queries.create).toHaveBeenNthCalledWith(2, { data: { storageKey: "remote", sourceUrl: "https://files.test/a.jpg" }, select: { id: true } });
+});

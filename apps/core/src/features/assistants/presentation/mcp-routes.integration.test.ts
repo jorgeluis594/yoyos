@@ -13,6 +13,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { userRepository } from "@core/src/features/users/infrastructure/user-repository";
 import { createAssistantMcpRoutes } from "@core/src/composition/assistant-server";
+import { readOnlyWriteMessage } from "@core/src/features/assistants/presentation/tools/product-writes-texts";
 import type { ToolModule } from "@core/src/features/assistants/presentation/tool-module";
 
 const suffix = randomUUID();
@@ -34,6 +35,17 @@ const fixtureModule: ToolModule = {
   }],
 };
 
+const writeRuns = vi.fn();
+const writeFixtureModule: ToolModule = {
+  scopes: ["products:read", "product_photos:read", "products:write"], access: "write", instructions: "Las herramientas de escritura de prueba cambian datos.",
+  failureMessage: "El cambio no se pudo guardar. No se aplicó nada.", answerFailureMessage: "El cambio se guardó, pero no se pudo preparar la respuesta.",
+  tools: [{
+    name: "crear_de_prueba", title: "Crear de prueba", description: "Crea un registro de prueba y devuelve su total.",
+    inputSchema: z.strictObject({}), outputSchema: z.strictObject({ total: z.number() }), sampleOutputs: [{ total: 1 }],
+    run: async () => { writeRuns(); return ok({ output: { total: 1 }, empty: false }); },
+  }],
+};
+
 const servers: Server[] = [];
 async function serve(build: (api: express.Express) => void): Promise<string> {
   const api = express();
@@ -50,7 +62,7 @@ async function mint(subject: string, claims: Record<string, unknown> = {}, heade
   return signJWT({ context: await auth.$context } as never, {
     options: {}, header,
     payload: {
-      sub: subject, aud: mcpResourceUrl, client_id: clientId, azp: clientId, scope: "orders:read products:read offline_access", iss: authIssuer,
+      sub: subject, aud: mcpResourceUrl, client_id: clientId, azp: clientId, scope: "orders:read products:read product_photos:read products:write offline_access", iss: authIssuer,
       iat: now, exp: now + 3600, jti: randomUUID(), ...claims,
     },
   } as never);
@@ -82,7 +94,7 @@ async function createStore(store: Store, name: string) {
 async function connect(store: Store, data: Record<string, unknown> = {}) {
   await withTenantIsolation(store.companyId, async () => await prisma.assistantConnection.create({ data: {
     id: store.connectionId, authorizedByUserId: store.userId, oauthClientId: clientId, agentName: "Claude", returnKind: "web", returnDomain: "claude.ai",
-    scopes: ["orders:read", "products:read"], authorizedAt: new Date(Date.now() - 10 * day), ...data,
+    scopes: ["orders:read", "products:read", "product_photos:read"], authorizedAt: new Date(Date.now() - 10 * day), ...data,
   } }));
 }
 // Prisma promises are lazy: await inside the tenant callback so the query runs with the company context.
@@ -219,6 +231,39 @@ describe("calls", () => {
     expect(called).toHaveLength(62);
     expect(called.filter((fields) => fields.outcome === "rate_limited")).toHaveLength(1);
     expect(called.filter((fields) => fields.outcome === "answered")).toHaveLength(61);
+  });
+
+  test("a write call from a read-only connection changes nothing and answers the permission text", async () => {
+    await connect(rosa);
+    writeRuns.mockClear();
+    const base = await serve((api) => { api.use(createAssistantMcpRoutes([fixtureModule, writeFixtureModule])); });
+    const token = await mint(rosa.userId);
+    const info = vi.spyOn(log, "info");
+    const listed = await readRpc(await post(base, token, rpc("tools/list")));
+    expect(listed.result.tools.map((tool: { name: string }) => tool.name)).toEqual(["consulta_de_prueba"]);
+    const response = await post(base, token, rpc("tools/call", { name: "crear_de_prueba", arguments: {} }));
+    const result = (await readRpc(response)).result;
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toBe(readOnlyWriteMessage);
+    expect(writeRuns).not.toHaveBeenCalled();
+    const called = info.mock.calls.map(([fields]) => fields as { event?: string; outcome?: string; tool?: string }).filter((fields) => fields.event === "assistant_tool_called");
+    expect(called).toEqual([expect.objectContaining({ tool: "crear_de_prueba", outcome: "not_permitted" })]);
+    // Any other unknown tool keeps the SDK's answer.
+    const unknown = await readRpc(await post(base, token, rpc("tools/call", { name: "no_existe", arguments: {} })));
+    expect(JSON.stringify(unknown)).not.toContain("no tiene permiso");
+  });
+
+  test("a connection holding the write scope lists and runs the write tool with the write annotations", async () => {
+    await connect(rosa, { scopes: ["orders:read", "products:read", "product_photos:read", "products:write"] });
+    writeRuns.mockClear();
+    const base = await serve((api) => { api.use(createAssistantMcpRoutes([fixtureModule, writeFixtureModule])); });
+    const token = await mint(rosa.userId);
+    const listed = await readRpc(await post(base, token, rpc("tools/list")));
+    const write = listed.result.tools.find((tool: { name: string }) => tool.name === "crear_de_prueba");
+    expect(write.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true });
+    const result = (await readRpc(await post(base, token, rpc("tools/call", { name: "crear_de_prueba", arguments: {} })))).result;
+    expect(result.structuredContent).toEqual({ total: 1 });
+    expect(writeRuns).toHaveBeenCalledTimes(1);
   });
 
   test("answers an invalid input as a tool error and keeps the connection", async () => {
