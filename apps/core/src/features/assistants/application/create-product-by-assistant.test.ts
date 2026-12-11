@@ -52,6 +52,7 @@ function harness(overrides: Partial<CreateProductDependencies> = {}, options: { 
     saveCreateKey: async (row) => { keys.push(row); return ok(null); },
     deleteExpiredKeys: async () => ok(null),
     findRecentTwin: async () => ok(null),
+    storeCurrency: async () => ok("PEN"),
     precheckCreate: async () => ok([]),
     createProduct: async (request, photos) => {
       created.push(1);

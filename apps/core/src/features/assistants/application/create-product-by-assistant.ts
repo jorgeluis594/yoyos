@@ -66,10 +66,12 @@ export type CreateProductDependencies = Readonly<{
   saveCreateKey: (row: CreateKeyRow) => Promise<Result<null, WriteFailure>>;
   deleteExpiredKeys: (connectionId: AssistantConnectionId, before: Date) => Promise<Result<null, WriteFailure>>;
   findRecentTwin: (companyId: CompanyId, request: Pick<CreateRequest, "name" | "options">, since: Date) => Promise<Result<Readonly<{ productId: string; productName: string }> | null, WriteFailure>>;
+  /** The store currency code, read once before the photos and the write so the products rules and the issue texts agree on it. */
+  storeCurrency: (companyId: CompanyId) => Promise<Result<string, WriteFailure>>;
   /** Every problem that needs no write, together. */
-  precheckCreate: (companyId: CompanyId, request: CreateRequest) => Promise<Result<readonly WriteIssue[], WriteFailure>>;
+  precheckCreate: (companyId: CompanyId, request: CreateRequest, currency: string) => Promise<Result<readonly WriteIssue[], WriteFailure>>;
   /** The products rules, authoritative; joins the transaction. May still refuse (a SKU taken meanwhile). */
-  createProduct: (request: CreateRequest, photos: readonly ImageRef[]) => Promise<Result<CreatedProduct, CreateInvalid | WriteFailure>>;
+  createProduct: (request: CreateRequest, photos: readonly ImageRef[], currency: string) => Promise<Result<CreatedProduct, CreateInvalid | WriteFailure>>;
   /** A snapshot read of the product with the storefront; `null` when it does not exist. */
   readCreated: (access: AssistantAccess, productId: string) => Promise<Result<CreateAnswerSource | null, WriteFailure>>;
   fingerprint: (input: CreateProductInput) => string;
@@ -160,10 +162,13 @@ export async function createProductByAssistant(
     toImport.push({ position, link: parsed.data });
   });
 
+  const currency = await deps.storeCurrency(companyId);
+  if (!currency.success) return currency;
+
   // 4: the products precheck and the downloads run together inside one window.
   const deadline = new Date(startedAt.getTime() + deps.importDeadlineMs);
   const [prechecked, outcomes] = await Promise.all([
-    deps.precheckCreate(companyId, request),
+    deps.precheckCreate(companyId, request, currency.data),
     toImport.length === 0 ? Promise.resolve([]) : deps.photos.importLinks(toImport.map(({ link }) => link), deadline),
   ]);
   const images: ImageRef[] = [];
@@ -205,7 +210,7 @@ export async function createProductByAssistant(
       if (!twin.success) return twin;
       if (twin.data) return conflict(twin.data.productId, "assistant_create_twin_refused", twin.data.productName);
     }
-    const created = await deps.createProduct(request, images);
+    const created = await deps.createProduct(request, images, currency.data);
     if (!created.success) return created;
     const at = deps.clock();
     const expired = await deps.deleteExpiredKeys(connectionId, since);
