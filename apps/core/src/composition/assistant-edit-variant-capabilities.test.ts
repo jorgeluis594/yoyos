@@ -34,7 +34,7 @@ function setup(overrides: Partial<EditVariantCapabilityPorts> = {}, result: Resu
   return createEditVariantToolDependencies(ports);
 }
 
-const events = (spy: ReturnType<typeof vi.spyOn>, name: string) => spy.mock.calls.map(([fields]) => fields as Record<string, unknown>).filter((fields) => fields.event === name);
+const events = (spy: Readonly<{ mock: Readonly<{ calls: readonly (readonly unknown[])[] }> }>, name: string) => spy.mock.calls.map(([fields]) => fields as Record<string, unknown>).filter((fields) => fields.event === name);
 const logs = () => vi.spyOn(log, "info").mockImplementation(() => undefined);
 
 afterEach(() => vi.restoreAllMocks());
