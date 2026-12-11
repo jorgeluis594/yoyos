@@ -23,7 +23,7 @@ const variants = (override: Partial<ProductDetailResponse["product"]["variants"]
 ];
 const product = (override = {}): ProductDetailResponse["product"] => ({
   id: id(50), name: "Polo básico", description: null, hidden: false, photos: [], currency: "PEN", qrCode: id(51), createdAt: "2026-10-26T00:00:00.000Z", updatedAt: "2026-10-26T00:00:00.000Z", structureVersion: 1, categories: [],
-  options: [{ id: talla, name: "Talla", values: [{ id: l, name: "L" }, { id: m, name: "M" }] }, { id: color, name: "Color", values: [{ id: azul, name: "Azul" }] }],
+  options: [{ id: talla, name: "Talla", values: [{ id: l, name: "L", photos: [] }, { id: m, name: "M", photos: [] }] }, { id: color, name: "Color", values: [{ id: azul, name: "Azul", photos: [] }] }],
   variants: variants(override),
 });
 

@@ -58,7 +58,8 @@ export type Edit = Result<EditorDraft, EditFailure>;
 export type RowRemoval = "self" | "value" | "option";
 export type RowPatch = Partial<Readonly<{ sku: string | null; salePrice: number; purchasePrice: number | null; stock: number; volumePrices: readonly EditorTier[] }>>;
 export type Uncreated = Readonly<{ items: readonly Readonly<{ combination: Readonly<Record<string, string>>; label: string }>[]; hasMore: boolean }>;
-export type ProductMeta = Readonly<{ name: string; description: string | null; photos: PhotosToSave }>;
+/** `valuePhotos` is by value id; omitted, or a value without an entry, means that value's photos are untouched (a saved value) or none (a new one). */
+export type ProductMeta = Readonly<{ name: string; description: string | null; photos: PhotosToSave; valuePhotos?: Readonly<Record<string, PhotosToSave>> }>;
 
 const { options: maxOptions, valuesPerOption: maxValues, variants: maxVariants } = productOptionLimits;
 const uncreatedPageSize = 50;
@@ -419,9 +420,13 @@ const tiersBody = (tiers: readonly EditorTier[]) => tiers.map((tier) => ({ minQu
 /** Options without a live value are left out: they carry no variant, and core drops them anyway. */
 const bodyOptions = (draft: EditorDraft) => liveOptions(draft).filter((option) => liveValues(option).length > 0);
 
-function optionsBody(draft: EditorDraft): CreateProductRequest["options"] {
+function optionsBody(draft: EditorDraft, valuePhotos: ProductMeta["valuePhotos"]): CreateProductRequest["options"] {
   return bodyOptions(draft).map((option) => ({
-    id: option.id, name: option.name, values: liveValues(option).map((value) => ({ id: value.id, name: value.name })),
+    id: option.id, name: option.name,
+    values: liveValues(option).map((value) => {
+      const photos = valuePhotos?.[value.id];
+      return { id: value.id, name: value.name, ...photos?.kind === "set" ? { photoIds: [...photos.photoIds] } : {} };
+    }),
     ...(draft.saved && !option.saved ? { valueForExistingVariants: keptValueId(option) ?? option.valueForExistingVariants ?? "" } : {}),
   }));
 }
@@ -441,7 +446,7 @@ export function buildCreateProductBody(draft: EditorDraft, meta: ProductMeta & R
   return {
     id: meta.id, name: meta.name, description: meta.description,
     photoIds: meta.photos.kind === "set" ? [...meta.photos.photoIds] : [], hidden: meta.hidden, currency: meta.currency,
-    options: optionsBody(draft),
+    options: optionsBody(draft, meta.valuePhotos),
     variants: withoutOptions
       ? [{ values: [], sku: skuOf(base.sku), salePrice: base.salePrice, purchasePrice: base.purchasePrice, initialStock: base.stock,
         ...base.volumePrices.length > 0 ? { volumePrices: tiersBody(base.volumePrices) } : {} }]
@@ -457,7 +462,7 @@ export function buildSaveProductBody(draft: EditorDraft, meta: ProductMeta & Rea
     structureVersion: meta.structureVersion, name: meta.name, description: meta.description,
     ...meta.photos.kind === "set" ? { photoIds: [...meta.photos.photoIds] } : {},
     ...meta.visibility.kind === "set" ? { hidden: meta.visibility.hidden } : {},
-    options: optionsBody(draft),
+    options: optionsBody(draft, meta.valuePhotos),
     // Stock only when the seller changed it, so a save never overwrites a sale made since the product was loaded.
     variants: changed.map((row) => ({ id: row.id as string, sku: skuOf(row.sku), salePrice: row.salePrice, purchasePrice: row.purchasePrice,
       ...row.stock === row.original?.stock ? {} : { stock: row.stock },

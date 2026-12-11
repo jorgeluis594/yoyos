@@ -32,8 +32,8 @@ export function selectProductCode(decoded: readonly string[]): ScanSelection {
 
 export type CatalogItem = Readonly<{ variantId: VariantId; productName: string; variantAttributes: Readonly<Record<string, string>>; sku: string | null; unitPrice: Money }>;
 export type MatchConfidence = number & { readonly __brand: "MatchConfidence" };
-/** The product's closest photo to the customer image and its position among the product's photos. */
-export type VisualCandidate = Readonly<{ productId: ProductId; imageId: ImageId; position: number; distance: number }>;
+/** The product's closest image to the customer image, where it lives (`source`: a general photo or one of an option value) and its position in that list. A value photo identifies the product, never a variant. */
+export type VisualCandidate = Readonly<{ productId: ProductId; imageId: ImageId; source: "product" | "value"; position: number; distance: number }>;
 /** What the chooser's model call used, for the trace and the cost; absent when the provider reports none. */
 export type ChooserUsage = Readonly<{ inputTokens: number; outputTokens: number }>;
 /** `showsProduct` is the probability that the first image shows a product offered for sale (not a payment screenshot, selfie, map or document). */

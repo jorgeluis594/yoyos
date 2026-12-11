@@ -28,7 +28,7 @@ test("combinationLabel is empty for a product without options and skips unknown 
 // Fixtures. Ids are real UUIDs because the bodies are parsed with the request schemas.
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const base = { sku: null, salePrice: 39.9, purchasePrice: 20, stock: 4, volumePrices: [] };
-const optionSpec = (n, name, values) => ({ id: uuid(n * 100), name, values: values.map((valueName, index) => ({ id: uuid(n * 100 + index + 1), name: valueName })) });
+const optionSpec = (n, name, values) => ({ id: uuid(n * 100), name, values: values.map((valueName, index) => ({ id: uuid(n * 100 + index + 1), name: valueName, photos: [] })) });
 const must = (edit) => {
   assert.equal(edit.success, true, JSON.stringify(edit));
   return edit.data;
@@ -601,4 +601,24 @@ test("salePriceConflicts lists the rows whose pending sale price is not above th
   draft = dropRow(draft, draft.rows[1].ref);
   assert.deepEqual(salePriceConflicts(draft).map((row) => row.ref), [draft.rows[0].ref]);
   assert.deepEqual(salePriceConflicts(createDraft({ ...tiered, salePrice: 8 })), []);
+});
+
+test("puts photoIds only on the values with a set list", () => {
+  const draft = newPolo();
+  const color = draft.options[0];
+  const [first, second] = color.values;
+  const meta = { id: "11111111-1111-4111-8111-111111111111", name: "Polo", description: null, currency: "PEN", hidden: false, photos: { kind: "untouched" },
+    valuePhotos: { [first.id]: { kind: "set", photoIds: [uuid(900), uuid(901)] }, [second.id]: { kind: "untouched" } } };
+  const created = createProductRequestSchema.parse(buildCreateProductBody(draft, meta));
+  const values = created.options.find((option) => option.id === color.id).values;
+  assert.deepEqual(values.find((value) => value.id === first.id).photoIds, [uuid(900), uuid(901)]);
+  assert.equal("photoIds" in values.find((value) => value.id === second.id), false);
+  assert.ok(created.options.flatMap((option) => option.values).filter((value) => value.id !== first.id).every((value) => !("photoIds" in value)));
+  const saved = draftFromProduct(fullPolo());
+  const savedColor = saved.options[0].values[0];
+  const body = saveProductRequestSchema.parse(buildSaveProductBody(saved, { structureVersion: 3, name: "Polo", description: null, photos: { kind: "untouched" }, visibility: { kind: "unchanged" },
+    valuePhotos: { [savedColor.id]: { kind: "set", photoIds: [] } } }));
+  assert.deepEqual(body.options[0].values[0].photoIds, []);
+  assert.ok(body.options.flatMap((option) => option.values).filter((value) => value.id !== savedColor.id).every((value) => !("photoIds" in value)));
+  assert.ok(buildSaveProductBody(saved, { structureVersion: 3, name: "Polo", description: null, photos: { kind: "untouched" }, visibility: { kind: "unchanged" } }).options.flatMap((option) => option.values).every((value) => !("photoIds" in value)));
 });

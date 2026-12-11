@@ -9,7 +9,7 @@ import type { ImageId, OptionId, OptionText, OptionValueId, Product, ProductId, 
 
 const access = { companyId: "00000000-0000-4000-8000-0000000000c1" as CompanyId };
 const productId = "00000000-0000-4000-8000-0000000000a1" as ProductId;
-const talla = { id: "o-talla" as OptionId, name: "Talla" as OptionText, values: [{ id: "v-m" as OptionValueId, name: "M" as OptionText }, { id: "v-l" as OptionValueId, name: "L" as OptionText }] as Product["options"][number]["values"] };
+const talla = { id: "o-talla" as OptionId, name: "Talla" as OptionText, values: [{ id: "v-m" as OptionValueId, name: "M" as OptionText, photoIds: [] as unknown as ProductPhotos }, { id: "v-l" as OptionValueId, name: "L" as OptionText, photoIds: [] as unknown as ProductPhotos }] as Product["options"][number]["values"] };
 
 function variant(id: string, size: string, sku?: string): Product["variants"][number] {
   return { id: id as VariantId, productId, combination: { [talla.id]: size as OptionValueId }, ...(sku ? { sku } : {}), salePrice: { amount: 10, currency: "PEN" }, volumePrices: [],
@@ -53,7 +53,7 @@ function setup(options: Readonly<{ product?: Product | null; skuOwners?: Readonl
     hasOtherOfferedProduct: async (id, currency) => { offeredLookups.push([id, currency]); return ok(options.otherOffered ?? true); },
     applyStructureChange: async (change) => { if (options.applyFails) return err(options.applyFails); order.push("structure"); applied.push(change); return ok(null); },
     setVariantStock: async (input) => { order.push("stock"); stockWrites.push(input); return ok(undefined); },
-    reload: async (id) => ok({ product: { ...(options.product ?? stored), id }, orderedVariantIds: new Set<VariantId>(), categories: [], photos: [] }),
+    reload: async (id) => ok({ product: { ...(options.product ?? stored), id }, orderedVariantIds: new Set<VariantId>(), categories: [], photos: [], valuePhotos: {} }),
     newId: () => `00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`,
     clock: () => new Date("2026-10-26T00:00:00.000Z"),
     publishProductPhotosAdded: async (id) => { published.push(id); return ok(undefined); },
@@ -94,7 +94,7 @@ describe("save product", () => {
     expect(context.applied).toHaveLength(1);
     expect(context.applied[0].product).toEqual({ name: "Polo básico", updatedAt: new Date("2026-10-26T00:00:00.000Z"), structureVersion: 4 });
     expect(context.applied[0].deleteVariantIds).toEqual(["b"]);
-    expect(context.saved).toEqual([{ productId, structureVersion: 4, optionCount: 1, variantCount: 1, createdVariants: 0, updatedVariants: 0, stockChanges: 0, deletedVariants: 1, rekeyedVariants: 0, removedValues: 1, photoCount: 0, photosChanged: false, hiddenChanged: false, hidden: false, hidLastOffered: false, volumePriceVariants: 0, categoriesChanged: false, categoryCount: 0, createdCategories: 0 }]);
+    expect(context.saved).toEqual([{ productId, structureVersion: 4, optionCount: 1, variantCount: 1, createdVariants: 0, updatedVariants: 0, stockChanges: 0, deletedVariants: 1, rekeyedVariants: 0, removedValues: 1, photoCount: 0, photosChanged: false, valuePhotoCount: 0, valuePhotoValuesChanged: 0, hiddenChanged: false, hidden: false, hidLastOffered: false, volumePriceVariants: 0, categoriesChanged: false, categoryCount: 0, createdCategories: 0 }]);
   });
 
   test("writes saved-variant stock through setVariantStock after the structure change", async () => {
@@ -394,6 +394,63 @@ describe("save product volume prices", () => {
       expect(result.success).toBe(true);
       expect(context.applied).toEqual([]);
       expect(replaced).toEqual([[productId, [polos.id]]]);
+    });
+  });
+
+  describe("value photos", () => {
+    const withValuePhotos = (m: ImageId[], l: ImageId[] = []): Product => ({ ...stored, options: [{ ...talla, values: [
+      { ...talla.values[0], photoIds: photos(...m) }, { ...talla.values[1], photoIds: photos(...l) }] as unknown as Product["options"][number]["values"] }] });
+    const sendValues = (m?: readonly ImageId[], l?: readonly ImageId[]): SaveProductInput => ({ ...unchanged(), options: [{ id: talla.id, name: "Talla", values: [
+      { id: talla.values[0].id, name: "M", ...m === undefined ? {} : { photoIds: m } }, { id: talla.values[1].id, name: "L", ...l === undefined ? {} : { photoIds: l } }] }] });
+
+    test("rejects a value photo of another company as PHOTO_NOT_FOUND with the value and index", async () => {
+      const context = setup({ known: [image(1)] });
+      const result = await saveProduct(sendValues(undefined, [image(1), image(2)]), access, context.deps);
+      expect(result).toMatchObject({ success: false, error: { issues: [{ scope: "value", field: "photoIds", valueId: "v-l", optionIndex: 0, valueIndex: 1, index: 1, reason: "PHOTO_NOT_FOUND" }] } });
+      expect(context.applied).toEqual([]);
+    });
+
+    test("looks up every added id of every list once", async () => {
+      const context = setup({ product: withValuePhotos([image(1)]) });
+      await saveProduct({ ...sendValues([image(1), image(2)], [image(3)]), photoIds: [image(4)] }, access, context.deps);
+      expect(context.imageLookups).toHaveLength(1);
+      expect([...context.imageLookups[0]].sort()).toEqual([image(2), image(3), image(4)]);
+    });
+
+    test("publishes product photos added after commit when only a value photo was added", async () => {
+      const context = setup();
+      expect(await saveProduct(sendValues([image(1)]), access, context.deps)).toMatchObject({ success: true });
+      expect(context.applied[0].valuePhotos.get("v-m" as OptionValueId)).toEqual([image(1)]);
+      expect(context.published).toEqual([productId]);
+      expect(context.saved).toEqual([expect.objectContaining({ structureVersion: 3, valuePhotoCount: 1, valuePhotoValuesChanged: 1 })]);
+    });
+
+    test("publishes nothing when the save only removes value photos", async () => {
+      const context = setup({ product: withValuePhotos([image(1), image(2)]) });
+      expect(await saveProduct(sendValues([image(2)]), access, context.deps)).toMatchObject({ success: true });
+      expect(context.published).toEqual([]);
+      expect(context.imageLookups).toEqual([]);
+    });
+
+    test("an image moved between values is not looked up and does not publish", async () => {
+      const context = setup({ product: withValuePhotos([image(1)]) });
+      expect(await saveProduct(sendValues([], [image(1)]), access, context.deps)).toMatchObject({ success: true });
+      expect(context.applied[0].valuePhotos.size).toBe(2);
+      expect(context.imageLookups).toEqual([]);
+      expect(context.published).toEqual([]);
+    });
+
+    test("rejects an image shared with an untouched stored value list", async () => {
+      const context = setup({ product: withValuePhotos([image(1)]) });
+      const result = await saveProduct(sendValues(undefined, [image(1)]), access, context.deps);
+      expect(result).toMatchObject({ success: false, error: { issues: [{ scope: "value", valueId: "v-l", index: 0, reason: "DUPLICATE_PHOTO" }] } });
+    });
+
+    test("rejects a stale structure version before checking value photos", async () => {
+      const context = setup();
+      const result = await saveProduct({ ...sendValues([image(1), image(1)]), structureVersion: 2 }, access, context.deps);
+      expect(result).toMatchObject({ success: false, error: { code: "PRODUCT_CHANGED" } });
+      expect(context.imageLookups).toEqual([]);
     });
   });
 });

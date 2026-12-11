@@ -212,7 +212,7 @@ test("findNearestProductImages returns the closest photo of each product once", 
     const found = await findNearestProductImages(vector(1, 0, 0), searchModel, 50);
     expect(found.success).toBe(true);
     if (!found.success) return;
-    expect(found.data.filter(({ productId }) => productId === multi)).toEqual([{ productId: multi, imageId: near, position: 1, distance: 0 }]);
+    expect(found.data.filter(({ productId }) => productId === multi)).toEqual([{ productId: multi, imageId: near, source: "product", position: 1, distance: 0 }]);
     expect(found.data.filter(({ productId }) => productId === single)).toMatchObject([{ imageId: other, position: 0 }]);
     expect(new Set(found.data.map(({ productId }) => productId)).size).toBe(found.data.length);
     expect(found.data.map(({ distance }) => distance)).toEqual([...found.data.map(({ distance }) => distance)].sort((a, b) => a - b));
@@ -308,4 +308,54 @@ test("nearest images and indexed products exclude hidden products and show them 
       await prisma.company.delete({ where: { id: company } });
     });
   }
+});
+
+/** A product whose only photo belongs to its "Rojo" value, with `general` as its general photos. */
+async function valuePhotoProduct(companyId: string, valueImages: readonly string[], general: readonly string[] = []) {
+  const id = randomUUID() as ProductId;
+  await withTenantIsolation(companyId, async () => {
+    await seedProduct({ id, name: "Polo", qrCode: id, photoIds: general, options: [{ name: "Color", values: ["Rojo"], valuePhotos: { Rojo: valueImages } }], variants: [{ attributes: { Color: "Rojo" } }] });
+  });
+  return id;
+}
+
+test("lists a product whose only unindexed photo is a value photo", async () => {
+  const [general, byValue] = [await image(companyA), await image(companyA)];
+  const productId = await valuePhotoProduct(companyA, [byValue], [general]);
+  await withTenantIsolation(companyA, async () => {
+    await saveEmbedding({ imageId: general, model: otherModel, vector: vector(1, 0, 0) });
+    const missing = await listProductsMissingEmbedding(otherModel);
+    expect(missing.success && missing.data).toContain(productId);
+    expect(await findPhotoIndexState(productId, otherModel)).toEqual({ success: true, data: [{ imageId: general, indexed: true }, { imageId: byValue, indexed: false }] });
+    await saveEmbedding({ imageId: byValue, model: otherModel, vector: vector(0, 1, 0) });
+    const after = await listProductsMissingEmbedding(otherModel);
+    expect(after.success && after.data).not.toContain(productId);
+  });
+});
+
+test("finds a product by the embedding of a value photo", async () => {
+  const byValue = await image(companyA);
+  const productId = await valuePhotoProduct(companyA, [byValue]);
+  await withTenantIsolation(companyA, async () => {
+    expect(await hasIndexedProducts(searchModel)).toBeDefined();
+    await saveEmbedding({ imageId: byValue, model: searchModel, vector: vector(0.3, 0.3, 0.9) });
+    const found = await findNearestProductImages(vector(0.3, 0.3, 0.9), searchModel, 5);
+    expect(found.success && found.data.find((row) => row.productId === productId)).toMatchObject({ imageId: byValue, source: "value", position: 0, distance: 0 });
+  });
+  // Another company never sees it.
+  await withTenantIsolation(companyB, async () => {
+    const found = await findNearestProductImages(vector(0.3, 0.3, 0.9), searchModel, 5);
+    expect(found.success && found.data.map((row) => row.productId)).not.toContain(productId);
+  });
+});
+
+test("ranks a general photo before a value photo at equal distance", async () => {
+  const [general, byValue] = [await image(companyA), await image(companyA)];
+  const productId = await valuePhotoProduct(companyA, [byValue], [general]);
+  await withTenantIsolation(companyA, async () => {
+    await saveEmbedding({ imageId: byValue, model: searchModel, vector: vector(0.7, 0.2, 0.1) });
+    await saveEmbedding({ imageId: general, model: searchModel, vector: vector(0.7, 0.2, 0.1) });
+    const found = await findNearestProductImages(vector(0.7, 0.2, 0.1), searchModel, 5);
+    expect(found.success && found.data.find((row) => row.productId === productId)).toMatchObject({ imageId: general, source: "product", position: 0 });
+  });
 });

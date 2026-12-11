@@ -148,7 +148,7 @@ export function feedbackIssues(error: CreateError | SaveProductError | InputErro
     ...(issue.scope === "option" && issue.optionId ? { optionId: issue.optionId } : {}),
     ...(issue.scope === "value" && issue.valueId ? { valueId: issue.valueId } : {}),
     ...(issue.scope === "variant" ? { variantId: issue.variantId } : {}),
-    ...(issue.scope === "newVariant" || issue.scope === "photo" ? { index: issue.index } : {}),
+    ...(issue.scope === "newVariant" || issue.scope === "photo" || issue.scope === "value" && issue.index !== undefined ? { index: issue.index } : {}),
     ...((issue.scope === "variant" || issue.scope === "newVariant") && issue.tierIndex !== undefined ? { tierIndex: issue.tierIndex } : {}),
     ...(issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE" ? { minQuantity: issue.minQuantity, minimum: issue.minimum } : {}),
   }));

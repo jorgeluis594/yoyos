@@ -1,6 +1,6 @@
 export type ProductField = "name" | "description" | "photoIds" | "currency" | "options" | "variants" | "categories";
 export type OptionField = "id" | "name" | "values" | "valueForExistingVariants";
-export type ValueField = "id" | "name";
+export type ValueField = "id" | "name" | "photoIds";
 export type VariantField = "id" | "values" | "sku" | "salePrice" | "purchasePrice" | "initialStock" | "stock" | "volumePrices";
 export type ProductValidationReason =
   | { readonly reason: "REQUIRED" }
@@ -46,7 +46,7 @@ export type ProductValidationReason =
 export type ValidationIssue = (
   | { readonly scope: "product"; readonly field: ProductField; /** The category entry a name issue belongs to. */ readonly index?: number; readonly message: string }
   | { readonly scope: "option"; readonly optionIndex: number; readonly optionId?: string; readonly field: OptionField; readonly message: string }
-  | { readonly scope: "value"; readonly optionIndex: number; readonly valueIndex: number; readonly valueId?: string; readonly field: ValueField; readonly message: string }
+  | { readonly scope: "value"; readonly optionIndex: number; readonly valueIndex: number; readonly valueId?: string; readonly field: ValueField; /** The photo of a `photoIds` issue, as an index into the value's sent list. */ readonly index?: number; readonly message: string }
   | { readonly scope: "variant"; readonly variantId: string; readonly field: VariantField; readonly tierIndex?: number; readonly message: string }
   | { readonly scope: "newVariant"; readonly index: number; readonly field: VariantField; readonly tierIndex?: number; readonly message: string }
   | { readonly scope: "photo"; readonly index: number; readonly field: "photoIds"; readonly message: string }

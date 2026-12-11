@@ -1,7 +1,7 @@
 import { transactionFailureStage } from "@core/src/shared/infrastructure/persistence-error";
 import { isDuplicateCombination, isDuplicateOptionId, isDuplicateProductId, isDuplicateSku, isForeignKeyOfOrders } from "@core/src/features/products/infrastructure/prisma-errors";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { Prisma, type Product as DbProduct, type ProductVariant as DbVariant, type ProductStock as DbStock, type ProductPhoto as DbPhoto, type ProductOption as DbOption, type ProductOptionValue as DbValue, type ProductVariantOptionValue as DbLink, type ProductVariantVolumePrice as DbTier } from "@prisma/client";
+import { Prisma, type Product as DbProduct, type ProductVariant as DbVariant, type ProductStock as DbStock, type ProductPhoto as DbPhoto, type ProductOptionValuePhoto as DbValuePhoto, type ProductOption as DbOption, type ProductOptionValue as DbValue, type ProductVariantOptionValue as DbLink, type ProductVariantVolumePrice as DbTier } from "@prisma/client";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
@@ -25,6 +25,7 @@ type Rows = Readonly<{
   options: DbOption[];
   values: DbValue[];
   photos: DbPhoto[];
+  valuePhotos: DbValuePhoto[];
   tiers: DbTier[];
 }>;
 
@@ -46,8 +47,9 @@ async function loadRows(ids: readonly string[]): Promise<Rows> {
   const options = await prisma.productOption.findMany({ where: { productId: { in: [...ids] } }, orderBy: { position: "asc" } });
   const values = options.length ? await prisma.productOptionValue.findMany({ where: { optionId: { in: options.map((option) => option.id) } }, orderBy: { position: "asc" } }) : [];
   const photos = await prisma.productPhoto.findMany({ where: { productId: { in: [...ids] } }, orderBy: { position: "asc" } });
+  const valuePhotos = await prisma.productOptionValuePhoto.findMany({ where: { productId: { in: [...ids] } }, orderBy: { position: "asc" } });
   const tiers = await prisma.productVariantVolumePrice.findMany({ where: { productId: { in: [...ids] } }, orderBy: { minQuantity: "asc" } });
-  return { products, variants, links, options, values, photos, tiers };
+  return { products, variants, links, options, values, photos, valuePhotos, tiers };
 }
 
 function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
@@ -63,10 +65,11 @@ function mapProducts(rows: Rows): Product[] {
   const linksOf = groupBy(rows.links, (link) => link.variantId);
   const photosOf = groupBy(rows.photos, (photo) => photo.productId);
   const tiersOf = groupBy(rows.tiers, (tier) => tier.variantId);
-  return rows.products.map((row) => mapProduct(row, variantsOf.get(row.id) ?? [], optionsOf.get(row.id) ?? [], valuesOf, linksOf, photosOf.get(row.id) ?? [], tiersOf));
+  const valuePhotosOf = groupBy(rows.valuePhotos, (photo) => photo.valueId);
+  return rows.products.map((row) => mapProduct(row, variantsOf.get(row.id) ?? [], optionsOf.get(row.id) ?? [], valuesOf, linksOf, photosOf.get(row.id) ?? [], tiersOf, valuePhotosOf));
 }
 
-function mapProduct(row: DbProduct, variantRows: (DbVariant & { stock: DbStock | null })[], optionRows: DbOption[], valuesOf: Map<string, DbValue[]>, linksOf: Map<string, DbLink[]>, photoRows: DbPhoto[], tiersOf: Map<string, DbTier[]>): Product {
+function mapProduct(row: DbProduct, variantRows: (DbVariant & { stock: DbStock | null })[], optionRows: DbOption[], valuesOf: Map<string, DbValue[]>, linksOf: Map<string, DbLink[]>, photoRows: DbPhoto[], tiersOf: Map<string, DbTier[]>, valuePhotosOf: Map<string, DbValuePhoto[]>): Product {
   const invalid = (stage: string, reason: string) => new InvalidStoredProductError(row.id, stage, reason);
   if (!isCurrency(row.currency)) throw invalid("product", "currency");
   const currency = row.currency;
@@ -75,7 +78,10 @@ function mapProduct(row: DbProduct, variantRows: (DbVariant & { stock: DbStock |
     if (!storedOption.safeParse({ id: option.id, name: option.name, position: option.position }).success) throw invalid("options", "option");
     const values = (valuesOf.get(option.id) ?? []).map((value): ProductOptionValue => {
       if (!storedValue.safeParse({ id: value.id, optionId: value.optionId, name: value.name, position: value.position }).success) throw invalid("options", "value");
-      return { id: value.id as OptionValueId, name: value.name as OptionText };
+      const valuePhotoRows = valuePhotosOf.get(value.id) ?? [];
+      const valuePhotos = parseProductPhotos(valuePhotoRows.map((photo) => photo.imageId as ImageId));
+      if (!valuePhotos.success || valuePhotoRows.some((photo, position) => photo.position !== position)) throw invalid("valuePhotos", "photo_list");
+      return { id: value.id as OptionValueId, name: value.name as OptionText, photoIds: valuePhotos.data };
     });
     if (!values.length) throw invalid("options", "option_without_values");
     return { id: option.id as OptionId, name: option.name as OptionText, values: values as unknown as ProductOption["values"] };
@@ -166,6 +172,8 @@ export async function insertProduct(product: Product): Promise<Result<ProductId,
         id: value.id, optionId: option.id, productId: product.id, name: value.name, position }))) });
     }
     if (product.photoIds.length) await prisma.productPhoto.createMany({ data: product.photoIds.map((imageId, position) => ({ productId: product.id, imageId, position })) });
+    const valuePhotos = product.options.flatMap((option) => option.values.flatMap((value) => value.photoIds.map((imageId, position) => ({ productId: product.id, optionId: option.id, valueId: value.id, imageId, position }))));
+    if (valuePhotos.length) await prisma.productOptionValuePhoto.createMany({ data: valuePhotos });
     await prisma.productVariant.createMany({ data: product.variants.map((variant) => ({
       id: variant.id, productId: variant.productId, combinationKey: combinationKey(variant.combination), sku: variant.sku,
       salePrice: decimal(variant.salePrice.amount), purchasePrice: variant.purchasePrice === undefined ? null : decimal(variant.purchasePrice.amount),
@@ -321,6 +329,16 @@ export async function applyStructureChange(change: ProductStructureChange): Prom
     }
     // One statement for the tiers of every touched variant; the variant rows it references exist by now, and deleted variants lost theirs by cascade.
     await replaceVolumePrices(productId, change.volumePrices.replace);
+    // Two statements whatever the number of values or photos, after the values they belong to exist and the deleted ones took theirs by cascade; positions are contiguous by construction.
+    if (change.valuePhotos.size) {
+      const rows = [...change.valuePhotos].flatMap(([valueId, list]) => list.map((imageId, position) => ({ valueId, imageId, position })));
+      await prisma.$executeRaw(Prisma.sql`DELETE FROM "ProductOptionValuePhoto" WHERE "companyId" = ${companyId}::uuid AND "productId" = ${productId}::uuid AND "valueId" = ANY(${[...change.valuePhotos.keys()]}::uuid[])`);
+      // The join reads each value's option and keeps a photo from being tied to a value of another product.
+      if (rows.length) await prisma.$executeRaw(Prisma.sql`INSERT INTO "ProductOptionValuePhoto" ("companyId", "productId", "optionId", "valueId", "imageId", "position")
+        SELECT ${companyId}::uuid, v."productId", v."optionId", v.id, t."imageId", t.position
+        FROM unnest(${rows.map((row) => row.valueId)}::uuid[], ${rows.map((row) => row.imageId)}::uuid[], ${rows.map((row) => row.position)}::int[]) AS t("valueId", "imageId", position)
+        JOIN "ProductOptionValue" v ON v."companyId" = ${companyId}::uuid AND v."productId" = ${productId}::uuid AND v.id = t."valueId"`);
+    }
     // Two statements whatever the number of photos; positions are contiguous by construction. Call it under the product row lock.
     if (change.photos) {
       await prisma.$executeRaw(Prisma.sql`DELETE FROM "ProductPhoto" WHERE "companyId" = ${companyId}::uuid AND "productId" = ${productId}::uuid`);

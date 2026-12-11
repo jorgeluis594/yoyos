@@ -6,7 +6,8 @@ import { combinationKey } from "@core/src/features/products/domain/product-struc
 import type { OptionId, OptionValueId } from "@core/src/features/products/domain/product";
 
 /** Test and seed helper. Writes directly through Prisma, so call it inside withTenantIsolation. */
-export type SeedOption = Readonly<{ name: string; values: readonly string[] }>;
+/** `valuePhotos`: image ids in position order by value name; the images must exist for the tenant. */
+export type SeedOption = Readonly<{ name: string; values: readonly string[]; valuePhotos?: Readonly<Record<string, readonly string[]>> }>;
 export type SeedVariant = Readonly<{
   id?: string;
   /** Option name to value name. Needs one entry per option of the product. */
@@ -85,6 +86,9 @@ export async function seedProduct(input: SeedProduct = {}): Promise<SeededProduc
       await prisma.productOptionValue.createMany({ data: options.flatMap((option) => option.values.map((value, position) => ({
         id: valueIds[option.name][value], optionId: optionIds[option.name], productId, name: value, position }))) });
     }
+    const valuePhotos = options.flatMap((option) => Object.entries(option.valuePhotos ?? {}).flatMap(([value, imageIds]) => imageIds.map((imageId, position) => ({
+      productId, optionId: optionIds[option.name], valueId: valueIds[option.name][value], imageId, position }))));
+    if (valuePhotos.length) await prisma.productOptionValuePhoto.createMany({ data: valuePhotos });
     const links: { productId: string; variantId: string; optionId: string; valueId: string }[] = [];
     const rows = variants.map((variant, index) => {
       const combination: Record<OptionId, OptionValueId> = {};
@@ -116,6 +120,7 @@ export async function deleteSeededProducts(): Promise<void> {
   await prisma.productStock.deleteMany({});
   await prisma.productVariantVolumePrice.deleteMany({});
   await prisma.productVariant.deleteMany({});
+  await prisma.productOptionValuePhoto.deleteMany({});
   await prisma.productOption.deleteMany({});
   await prisma.productPhoto.deleteMany({});
   await prisma.product.deleteMany({});

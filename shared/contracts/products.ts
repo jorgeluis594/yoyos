@@ -11,10 +11,16 @@ export const productPhotoLimits = { maxPhotos: 8 } as const;
 export const normalizeOptionText = (value: string) => value.trim().toLowerCase();
 
 // Requests are strict: an unknown field is a client bug.
+const optionValueRequestSchema = z.strictObject({
+  id: uuidSchema,
+  name: z.string(),
+  // Omitted = untouched (saved value) or none (new value); present = the whole ordered list. Limit and repeats are checked by core.
+  photoIds: z.array(uuidSchema).optional(),
+});
 const optionRequestSchema = z.strictObject({
   id: uuidSchema,
   name: z.string(),
-  values: z.array(z.strictObject({ id: uuidSchema, name: z.string() })),
+  values: z.array(optionValueRequestSchema),
   valueForExistingVariants: uuidSchema.optional(),
 });
 // Core checks every rule of the tiers (shared/volume-prices.ts) and answers typed issues with the tier index.
@@ -118,7 +124,8 @@ export const productListResponseSchema = z.object({
 });
 
 // Responses are tolerant: their own non-strict objects, so a later optional field does not break a shipped build.
-const optionValueResponseSchema = z.object({ id: uuidSchema, name: z.string() });
+// `photos` are the value's own ordered photos, none repeated across the product (checked by `checkProductDetail`).
+const optionValueResponseSchema = z.object({ id: uuidSchema, name: z.string(), photos: z.array(productImageSchema).max(productPhotoLimits.maxPhotos) });
 const optionResponseSchema = z.object({ id: uuidSchema, name: z.string(), values: z.array(optionValueResponseSchema) });
 const variantResponseSchema = z.object({
   id: uuidSchema,
@@ -171,6 +178,10 @@ function checkProductDetail(response: z.infer<typeof productDetailBaseSchema>, c
       if (valueIds.has(value.id)) context.addIssue({ code: "custom", path: ["product", "options", optionIndex, "values", valueIndex, "id"], message: "Value must be unique" });
       valueIds.add(value.id);
       valueOwner.set(value.id, option.id);
+      value.photos.forEach((photo, photoIndex) => {
+        if (photoIds.has(photo.id)) context.addIssue({ code: "custom", path: ["product", "options", optionIndex, "values", valueIndex, "photos", photoIndex, "id"], message: "Photo must be unique" });
+        photoIds.add(photo.id);
+      });
     });
   });
   product.variants.forEach((variant, index) => {

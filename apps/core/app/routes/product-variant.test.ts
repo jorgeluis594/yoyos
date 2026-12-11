@@ -21,6 +21,7 @@ const detail = (options: readonly object[] = [{ id: color, name: "Color", values
   orderedVariantIds: new Set<string>(),
   categories: [],
   photos: [],
+  valuePhotos: {},
 }) as unknown as Detail;
 
 afterEach(() => vi.restoreAllMocks());

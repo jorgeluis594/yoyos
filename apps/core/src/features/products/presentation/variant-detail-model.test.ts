@@ -12,8 +12,8 @@ const variant = (n: number, size: string, tint: string, extra: Partial<ProductDe
 const product = (variants = [variant(1, s, negro), variant(2, xl, azul), variant(3, s, azul)]): ProductDetailResponse["product"] => ({
   id: id(50), name: "Polo", description: null, hidden: false, photos: [], currency: "PEN", qrCode: id(51), createdAt: "2026-10-26T00:00:00.000Z", updatedAt: "2026-10-26T00:00:00.000Z", structureVersion: 1, categories: [],
   options: [
-    { id: talla, name: "Talla", values: [{ id: s, name: "S" }, { id: xl, name: "XL" }] },
-    { id: color, name: "Color", values: [{ id: negro, name: "Negro" }, { id: azul, name: "Azul" }] },
+    { id: talla, name: "Talla", values: [{ id: s, name: "S", photos: [] }, { id: xl, name: "XL", photos: [] }] },
+    { id: color, name: "Color", values: [{ id: negro, name: "Negro", photos: [] }, { id: azul, name: "Azul", photos: [] }] },
   ],
   variants,
 });

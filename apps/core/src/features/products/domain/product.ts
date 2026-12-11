@@ -13,7 +13,8 @@ export type OptionValueId = string & { readonly __brand: "OptionValueId" };
 export type OptionText = string & { readonly __brand: "OptionText" };
 export type VariantStatus = "active" | "inactive";
 
-export type ProductOptionValue = Readonly<{ id: OptionValueId; name: OptionText }>;
+/** `photoIds` are the value's own ordered photos: at most the limit, no repeats, and never an image of the product's general list or of another value. */
+export type ProductOptionValue = Readonly<{ id: OptionValueId; name: OptionText; photoIds: ProductPhotos }>;
 export type ProductOption = Readonly<{ id: OptionId; name: OptionText; values: readonly [ProductOptionValue, ...ProductOptionValue[]] }>;
 export type ProductStock = Readonly<{ variantId: VariantId; quantity: number }>;
 /** A tier as the request sends it; core checks it with shared/volume-prices.ts when it starts writing tiers. */

@@ -22,12 +22,12 @@ const color = id(1), negro = id(2), azul = id(3);
 const rojo = id(4);
 const threeColors = (): ProductDetailResponse["product"] => {
   const base = product(false);
-  return { ...base, options: [{ id: color, name: "Color", values: [{ id: negro, name: "Negro" }, { id: azul, name: "Azul" }, { id: rojo, name: "Rojo" }] }],
+  return { ...base, options: [{ id: color, name: "Color", values: [{ id: negro, name: "Negro", photos: [] }, { id: azul, name: "Azul", photos: [] }, { id: rojo, name: "Rojo", photos: [] }] }],
     variants: [negro, azul, rojo].map((value, index) => ({ ...base.variants[0], id: id(80 + index), qrCode: id(90 + index), combination: [{ optionId: color, valueId: value }] })) };
 };
 const product = (blocked: boolean): ProductDetailResponse["product"] => ({
   id: id(50), name: "Polo", description: null, hidden: false, photos: [], currency: "PEN", qrCode: id(51), createdAt: "2026-10-26T00:00:00.000Z", updatedAt: "2026-10-26T00:00:00.000Z", structureVersion: 1, categories: [],
-  options: [{ id: color, name: "Color", values: [{ id: negro, name: "Negro" }, { id: azul, name: "Azul" }] }],
+  options: [{ id: color, name: "Color", values: [{ id: negro, name: "Negro", photos: [] }, { id: azul, name: "Azul", photos: [] }] }],
   variants: [negro, azul].map((value, index) => ({
     id: id(60 + index), combination: [{ optionId: color, valueId: value }], sku: null, salePrice: money(10), purchasePrice: null, volumePrices: [], qrCode: id(70 + index), status: "active",
     stock: blocked && value === azul ? 3 : 0, hasOrders: false,
