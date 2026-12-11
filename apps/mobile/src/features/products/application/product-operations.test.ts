@@ -119,3 +119,24 @@ test("save sends the whole list when a chip was removed or a name added", async 
   await operations.saveProduct({ ...saveCommand, current: stored, categories: [] });
   expect(JSON.parse(request.mock.calls[2][1].body).categories).toEqual([]);
 });
+
+test("saving sends photoIds only for the values whose list changed", async () => {
+  const request = jest.fn().mockResolvedValue(ok({}));
+  const operations = createProductOperations(createProductApi(request, () => 0));
+  const withColors: Product = { ...saved, options: [{ id: id(1) as never, name: "Color", values: [{ id: id(10) as never, name: "Rojo", photos: [] }, { id: id(11) as never, name: "Azul", photos: [] }] }],
+    variants: [{ ...saved.variants[0]!, combination: [{ optionId: id(1) as never, valueId: id(10) as never }] }, { ...saved.variants[0]!, id: id(101) as never, combination: [{ optionId: id(1) as never, valueId: id(11) as never }] }] };
+  await operations.saveProduct({
+    current: withColors, name: "Camisa", description: null, photos: { kind: "untouched" }, hidden: false, categories: [], draft: editorDraftOf(withColors),
+    valuePhotos: { [id(10)]: { kind: "set", photoIds: [id(80), id(81)] }, [id(11)]: { kind: "untouched" } },
+  });
+  const sent = JSON.parse(request.mock.calls[0][1].body).options;
+  expect(sent).toEqual([{ id: id(1), name: "Color", values: [{ id: id(10), name: "Rojo", photoIds: [id(80), id(81)] }, { id: id(11), name: "Azul" }] }]);
+});
+
+test("creating sends the photo ids of a new value", async () => {
+  const request = jest.fn().mockResolvedValue(ok({ id: productId }));
+  const operations = createProductOperations(createProductApi(request, () => 0));
+  const draft = must(addOption(createDraft(base), { id: id(1), name: "Color", values: [{ id: id(10), name: "Rojo" }, { id: id(11), name: "Azul" }] }));
+  await operations.createProduct({ id: productId, country: "PE", name: "Polo", photos: { kind: "untouched" }, hidden: false, categories: [], draft, valuePhotos: { [id(10)]: { kind: "set", photoIds: [id(80)] } } });
+  expect(JSON.parse(request.mock.calls[0][1].body).options[0].values).toEqual([{ id: id(10), name: "Rojo", photoIds: [id(80)] }, { id: id(11), name: "Azul" }]);
+});

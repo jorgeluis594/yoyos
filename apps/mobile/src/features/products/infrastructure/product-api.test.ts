@@ -232,3 +232,10 @@ test("the category list response rejects more than 100 categories and a name ove
   expect(await api({ categories: many })).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } });
   expect(await api({ categories: [{ id: polos.id, name: "x".repeat(41) }] })).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } });
 });
+
+test("maps the photos of each option value from the detail", async () => {
+  const photo = { id: "00000000-0000-4000-8000-0000000000a1", url: "https://cdn.example/rojo.jpg" };
+  const body = { ...withOptions("active"), product: { ...withOptions("active").product, options: [{ id: optionId, name: "Color", values: [{ id: valueId, name: "Rojo", photos: [photo] }] }] } };
+  const result = await createProductApi(async () => ok(body), () => 0).get(productId);
+  expect(result.success && result.data.options[0]?.values[0]?.photos).toEqual([photo]);
+});

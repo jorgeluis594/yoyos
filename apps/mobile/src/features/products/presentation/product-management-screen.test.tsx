@@ -233,7 +233,7 @@ test("a product with options shows its variants card instead of the price and SK
   const colorId = "00000000-0000-4000-8000-000000000010";
   const blueId = "00000000-0000-4000-8000-000000000011";
   const redId = "00000000-0000-4000-8000-000000000012";
-  const withOptions = { ...product, options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo" }, { id: blueId, name: "Azul" }] }],
+  const withOptions = { ...product, options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo", photos: [] }, { id: blueId, name: "Azul", photos: [] }] }],
     variants: [
       { ...product.variants[0], id: "variant-1", combination: [{ optionId: colorId, valueId: redId }], stock: 3, status: "active" },
       { ...product.variants[0], id: "variant-2", combination: [{ optionId: colorId, valueId: blueId }], stock: 2, status: "inactive", salePrice: { amount: 18, currency: "PEN" } },
@@ -253,7 +253,7 @@ test("a product with options shows its variants card instead of the price and SK
 test("a product without active variants says so", async () => {
   const colorId = "00000000-0000-4000-8000-000000000010";
   const redId = "00000000-0000-4000-8000-000000000012";
-  mockLoadProduct.mockResolvedValue(ok({ ...product, options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo" }] }],
+  mockLoadProduct.mockResolvedValue(ok({ ...product, options: [{ id: colorId, name: "Color", values: [{ id: redId, name: "Rojo", photos: [] }] }],
     variants: [{ ...product.variants[0], combination: [{ optionId: colorId, valueId: redId }], status: "inactive" }] }));
   renderScreen();
   expect(await screen.findByText("Ninguna variante está a la venta. Activa una para volver a venderla en tu tienda y en «Nueva venta».")).toBeTruthy();
