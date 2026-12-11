@@ -43,6 +43,8 @@ function updateInput(productId: ProductId, variantId: VariantId, changes: Assist
 /** The form's validation of a variant, as the issues the assistant's texts need. Anything else passes through. */
 function translate(error: Failure): EditVariantForAssistantError {
   const issues = "issues" in error && Array.isArray(error.issues) ? toAssistantWriteIssues(error.issues) : [];
+  // The unique index can refuse a SKU another write took after the precheck: the form's issue, on sku.
+  if (error.code === "DUPLICATE_SKU") return { code: "ASSISTANT_INVALID", message: error.message, issues: [{ reason: "DUPLICATE_SKU", field: "sku" }] };
   if (error.code === "VALIDATION_ERROR" && issues.length > 0) return { code: "ASSISTANT_INVALID", message: error.message, issues: issues as AssistantVariantInvalid["issues"] };
   return error as EditVariantForAssistantError;
 }

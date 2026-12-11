@@ -88,6 +88,9 @@ describe("edit variant for assistant", () => {
     const context = setup(shirts(), { "polo-x": lAzul });
     const invalid = await editVariantForAssistant({ ref: { productId, combination: "M / Negro" }, changes: { sku: "POLO-X", priceCents: 0 } }, context.deps);
     expect(invalid).toEqual({ success: false, error: expect.objectContaining({ code: "ASSISTANT_INVALID", issues: expect.arrayContaining([expect.objectContaining({ field: "salePrice", reason: "INVALID_PRICE" })]) }) });
+    const raced = { ...context.deps, updateVariant: async () => ({ success: false as const, error: { code: "DUPLICATE_SKU", message: "SKU is already used" } }) };
+    expect(await editVariantForAssistant({ ref: { productId, combination: "M / Negro" }, changes: { sku: "POLO-X" } }, raced))
+      .toEqual({ success: false, error: expect.objectContaining({ code: "ASSISTANT_INVALID", issues: [{ reason: "DUPLICATE_SKU", field: "sku" }] }) });
     expect(await editVariantForAssistant({ ref: { productId, combination: "XXL / Negro" }, changes: { stock: 1 } }, context.deps)).toEqual({ success: false, error: expect.objectContaining({ code: "VARIANT_NOT_FOUND" }) });
   });
 });

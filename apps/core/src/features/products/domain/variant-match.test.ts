@@ -15,7 +15,7 @@ describe("match variant combination", () => {
 
   test("answers VARIANT_NOT_FOUND for a value or option that does not exist or a partial combination", () => {
     const product = shirts();
-    for (const text of ["XL / Negro", "M / Verde", "Material: M / Negro", "M", "", "M / Negro / Azul"]) {
+    for (const text of ["XL / Negro", "M / Verde", "Material: M / Negro", "M", "", "M / Negro / Azul", "M / / Negro"]) {
       expect(matchVariantCombination(product, text), text).toEqual({ success: false, error: expect.objectContaining({ code: "VARIANT_NOT_FOUND" }) });
     }
   });
@@ -33,5 +33,18 @@ describe("match variant combination", () => {
     expect(matchVariantCombination(product, null)).toEqual({ success: true, data: product.variants[0] });
     expect(matchVariantCombination(product, "M")).toEqual({ success: false, error: expect.objectContaining({ code: "VARIANT_NOT_FOUND" }) });
     expect(matchVariantCombination(shirts(), null)).toEqual({ success: false, error: expect.objectContaining({ code: "VARIANT_NOT_FOUND" }) });
+  });
+
+  test("finds a variant whose value contains a slash, as Ver producto shows it, in any order and with its option", () => {
+    const base = shirts();
+    const product = { ...base, options: [
+      { ...base.options[0]!, values: [{ id: base.options[0]!.values[0]!.id, name: "10/12" as OptionText }, { id: base.options[0]!.values[1]!.id, name: "4/6" as OptionText }] },
+      base.options[1]!,
+    ] } as unknown as ReturnType<typeof shirts>;
+    for (const text of ["10/12 / Negro", "Negro/10 / 12", "negro / 10/12", "10 / 12 / Negro", "Talla: 10/12 / Color: Negro"]) {
+      expect(matchVariantCombination(product, text), text).toEqual({ success: true, data: expect.objectContaining({ id: mNegro }) });
+    }
+    expect(matchVariantCombination(product, "4/6 / Negro")).toEqual({ success: true, data: expect.objectContaining({ id: lNegro }) });
+    expect(matchVariantCombination(product, "10 / Negro")).toEqual({ success: false, error: expect.objectContaining({ code: "VARIANT_NOT_FOUND" }) });
   });
 });
