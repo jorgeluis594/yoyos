@@ -602,3 +602,31 @@ test("rows of value photos are invisible to another company", async () => {
   expect(await asCompany(companyB, async () => await prisma.productOptionValuePhoto.count({ where: { imageId: a } }))).toBe(0);
   expect(await asCompany(companyA, async () => await prisma.productOptionValuePhoto.count({ where: { imageId: a } }))).toBe(1);
 });
+
+test("product_created logs how many value photos the product was created with", async () => {
+  await asCompany(companyA, async () => {
+    const [a, b] = await newImages(2);
+    const info = vi.spyOn(log, "info").mockImplementation(() => undefined);
+    const [rojo, azul, option] = [randomUUID(), randomUUID(), randomUUID()];
+    try {
+      const created = await productEditing.create({ id: randomUUID() as ProductId, name: "Polo", description: null, photoIds: [], hidden: false, currency: "PEN",
+        options: [{ id: option, name: "Color", values: [{ id: rojo, name: "Rojo", photoIds: [a, b] as never }, { id: azul, name: "Azul" }] }],
+        variants: [{ values: [rojo], salePrice: 10 }, { values: [azul], salePrice: 10 }] });
+      expect(created.success).toBe(true);
+      expect(info).toHaveBeenCalledWith(expect.objectContaining({ event: "product_created", photoCount: 0, valuePhotoCount: 2 }), "product_created");
+    } finally { info.mockRestore(); }
+  });
+});
+
+test("rejects a malformed photo row of a value as invalid stored data", async () => {
+  await asCompany(companyA, async () => {
+    const seeded = await seedColors();
+    const stored = vi.spyOn(prisma, "$queryRaw").mockResolvedValueOnce([{ source: 1, productId: seeded.productId, valueId: null, imageId: randomUUID(), position: 0 }] as never);
+    const errorLog = vi.spyOn(log, "error").mockImplementation(() => undefined);
+    try {
+      const result = await productRepository.get(seeded.productId as ProductId);
+      expect(result).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });
+      expect(errorLog).toHaveBeenCalledWith(expect.objectContaining({ event: "invalid_stored_product_data", productId: seeded.productId, stage: "valuePhotos" }), "invalid_stored_product_data");
+    } finally { stored.mockRestore(); errorLog.mockRestore(); }
+  });
+});

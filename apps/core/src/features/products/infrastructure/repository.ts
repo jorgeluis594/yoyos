@@ -18,7 +18,7 @@ import { parseProductPhotos } from "@core/src/features/products/domain/photos";
 import type { ImageId, OptionId, OptionText, OptionValueId, Product, ProductId, ProductOption, ProductOptionValue, ProductVariant, VariantId } from "@core/src/features/products/domain/product";
 import { combinationKey, sortVariants, type ProductStructureChange } from "@core/src/features/products/domain/product-structure";
 
-type ImageRow = Readonly<{ source: number; productId: string; valueId: string | null; imageId: string; position: number }>;
+type ImageRow = z.infer<typeof storedImage>;
 
 type Rows = Readonly<{
   products: DbProduct[];
@@ -26,8 +26,8 @@ type Rows = Readonly<{
   links: DbLink[];
   options: DbOption[];
   values: DbValue[];
-  photos: ImageRow[];
-  valuePhotos: ImageRow[];
+  /** Raw rows of the general and value photos; `mapProducts` parses them. */
+  images: unknown[];
   tiers: DbTier[];
 }>;
 
@@ -39,6 +39,10 @@ const optionName = z.string().min(1).max(30);
 const storedStatus = z.enum(["active", "inactive"]);
 const storedOption = z.strictObject({ id: z.string(), name: optionName, position: z.number().int().nonnegative() });
 const storedValue = z.strictObject({ id: z.string(), optionId: z.string(), name: optionName, position: z.number().int().nonnegative() });
+const storedImage = z.discriminatedUnion("source", [
+  z.strictObject({ source: z.literal(0), productId: z.uuid(), valueId: z.null(), imageId: z.uuid(), position: z.number().int().nonnegative() }),
+  z.strictObject({ source: z.literal(1), productId: z.uuid(), valueId: z.uuid(), imageId: z.uuid(), position: z.number().int().nonnegative() }),
+]);
 const storedLink = z.strictObject({ variantId: z.string(), optionId: z.string(), valueId: z.string() });
 
 /** One batched query per table, whatever the number of products and variants; call it inside one read snapshot. */
@@ -49,14 +53,12 @@ async function loadRows(ids: readonly string[]): Promise<Rows> {
   const options = await prisma.productOption.findMany({ where: { productId: { in: [...ids] } }, orderBy: { position: "asc" } });
   const values = options.length ? await prisma.productOptionValue.findMany({ where: { optionId: { in: options.map((option) => option.id) } }, orderBy: { position: "asc" } }) : [];
   // The general and the value photos come in one statement, so reading the aggregate keeps its statement count.
-  const images = await prisma.$queryRaw<ImageRow[]>(Prisma.sql`
+  const images = await prisma.$queryRaw<unknown[]>(Prisma.sql`
     SELECT 0 AS source, "productId", NULL::uuid AS "valueId", "imageId", position FROM "ProductPhoto" WHERE "productId" = ANY(${[...ids]}::uuid[])
     UNION ALL SELECT 1, "productId", "valueId", "imageId", position FROM "ProductOptionValuePhoto" WHERE "productId" = ANY(${[...ids]}::uuid[])
     ORDER BY position`);
-  const photos = images.filter((row) => row.source === 0);
-  const valuePhotos = images.filter((row) => row.source === 1);
   const tiers = await prisma.productVariantVolumePrice.findMany({ where: { productId: { in: [...ids] } }, orderBy: { minQuantity: "asc" } });
-  return { products, variants, links, options, values, photos, valuePhotos, tiers };
+  return { products, variants, links, options, values, images, tiers };
 }
 
 function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
@@ -70,8 +72,16 @@ function mapProducts(rows: Rows): Product[] {
   const optionsOf = groupBy(rows.options, (option) => option.productId);
   const valuesOf = groupBy(rows.values, (value) => value.optionId);
   const linksOf = groupBy(rows.links, (link) => link.variantId);
-  const photosOf = groupBy(rows.photos, (photo) => photo.productId);
-  const valuePhotosOf = groupBy(rows.valuePhotos, (photo) => photo.valueId ?? "");
+  const images = rows.images.map((row) => {
+    const parsed = storedImage.safeParse(row);
+    if (!parsed.success) {
+      const raw = row as { source?: unknown; productId?: unknown } | null;
+      throw new InvalidStoredProductError(typeof raw?.productId === "string" ? raw.productId : "", raw?.source === 1 ? "valuePhotos" : "photos", "image_row");
+    }
+    return parsed.data;
+  });
+  const photosOf = groupBy(images.filter((row) => row.source === 0), (photo) => photo.productId);
+  const valuePhotosOf = groupBy(images.filter((row) => row.source === 1), (photo) => photo.valueId as string);
   const tiersOf = groupBy(rows.tiers, (tier) => tier.variantId);
   return rows.products.map((row) => mapProduct(row, variantsOf.get(row.id) ?? [], optionsOf.get(row.id) ?? [], valuesOf, linksOf, photosOf.get(row.id) ?? [], tiersOf, valuePhotosOf));
 }
