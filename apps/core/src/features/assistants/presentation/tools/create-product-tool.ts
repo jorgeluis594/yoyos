@@ -41,7 +41,7 @@ export const createProductInput = z.strictObject({
   descripcion: z.string({ error: "descripcion debe ser un texto." }).max(5000, "descripcion admite como máximo 5000 caracteres.").optional(),
   en_catalogo: z.enum(["sí", "si", "no"], { error: 'en_catalogo es obligatorio: "sí" o "no".' }),
   categorias: z.array(name("cada categoría", 200), { error: "categorias debe ser una lista de nombres." }).max(10, "categorias admite hasta 10 nombres.").optional(),
-  fotos: z.array(z.string({ error: "fotos debe ser una lista de links." }).max(4000, "Cada link de fotos admite como máximo 4000 caracteres."), { error: "fotos debe ser una lista de links." }).max(8, "fotos admite hasta 8 links.").optional(),
+  fotos: z.array(z.string({ error: "fotos debe ser una lista de links." }).max(4000, "Cada link de fotos admite como máximo 4000 caracteres."), { error: "fotos debe ser una lista de links." }).max(12, "fotos admite hasta 12 links.").optional(),
   opciones: z.array(optionInput, { error: "opciones debe ser una lista." }).max(3, "opciones admite hasta 3 opciones.").optional(),
   variantes: z.array(variantInput, { error: "variantes debe ser una lista." }).min(1, "variantes necesita al menos una variante.").max(100, "variantes admite hasta 100 variantes."),
 }, unknownField);
@@ -104,7 +104,7 @@ export function createCreateProductTool(deps: CreateProductToolDependencies, opt
   };
 }
 
-// The budgeted sample: 100 variants at maximum lengths, 10 categories of 40 characters and 8 photos with long addresses, built through the same projection the answer uses.
+// The budgeted sample: 100 variants at maximum lengths, 10 categories of 40 characters and 12 photos with long addresses, built through the same projection the answer uses.
 const long = (length: number, seed = "x") => seed.repeat(length).slice(0, length);
 const uuidSample = "0123abcd-0000-4000-8000-000000000000";
 
@@ -117,7 +117,7 @@ function worstCaseSample(context: Readonly<{ display: Display; appLink: (product
       values: [long(30, `A${index}`), long(30, `B${index}`)], sku: long(100, `SKU${index}`), salePrice: { amount: 99_999_999 - index, currency: "PEN" }, stock: 99999, level: "available" as const,
       purchasePrice: null, isActive: true, searched: false,
     })),
-    photos: Array.from({ length: 8 }, (_, index) => ({ id: uuidSample, placement: { kind: "general" as const, position: index }, url: `https://imagenes.yoyos.lat/${long(150, "fotos%2F")}` })),
+    photos: Array.from({ length: 12 }, (_, index) => ({ id: uuidSample, placement: { kind: "general" as const, position: index }, url: `https://imagenes.yoyos.lat/${long(150, "fotos%2F")}` })),
   };
   return toCreateAnswer(product, true, context);
 }
