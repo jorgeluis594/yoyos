@@ -210,7 +210,7 @@ export function VariantsCard({ draft, setDraft, variantModal, currency, original
         onCheckedChange={(checked) => setSelected((current) => checked ? [...current, row.ref] : current.filter((ref) => ref !== row.ref))} /></TableCell>
       <TableCell className="whitespace-normal break-words">
         <div className="flex flex-wrap items-center gap-2">
-          {withPhotos && <RowThumb photo={photo} />}
+          {withPhotos && <RowThumb key={photo.kind === "photo" ? photo.url : "none"} photo={photo} struck={removal !== null} />}
           {unsaved && removal === null
             ? <Button type="button" variant="link" className="h-auto whitespace-normal p-0 text-left" {...buttonName} onClick={() => setRowRef(row.ref)}>{label}<span className="sr-only"> · {t("productEditor.openRow", { label })}</span></Button>
             : row.id !== null && removal === null && variantModal && !editing ? <Button type="button" variant="link" className="h-auto whitespace-normal p-0 text-left" aria-haspopup="dialog" {...buttonName} onClick={() => setVariantId(row.id)}>{label}</Button>
@@ -344,12 +344,14 @@ function photoSummary(t: TFunction, photo: RowPhoto): string {
   return [t("productEditor.variantPhoto.at", { position: photo.number, total: photo.total }), state].filter(Boolean).join(", ");
 }
 
-/** The 32 px square of a row: its chosen photo (dimmed when the field marks it), or a dashed empty square. The name goes in the row's button. */
-function RowThumb({ photo }: Readonly<{ photo: RowPhoto }>) {
+/** The 32 px square of a row: its chosen photo (dimmed when the field marks it), or a dashed empty square; a row marked for removal dims it and crosses it out like its label. The name goes in the row's button. */
+function RowThumb({ photo, struck }: Readonly<{ photo: RowPhoto; struck: boolean }>) {
   const [failed, setFailed] = useState(false);
-  if (photo.kind === "none") return <span aria-hidden="true" data-row-photo="none" className="size-8 shrink-0 rounded border border-dashed border-muted-foreground/50" />;
-  return <span aria-hidden="true" data-row-photo="photo" className="size-8 shrink-0 overflow-hidden rounded border border-border bg-muted">
-    {!failed && <img key={photo.url} src={photo.url} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} className={`size-8 object-cover${photo.marked ? " opacity-40" : ""}`} />}
+  const strike = struck && <span aria-hidden="true" className="absolute inset-0 m-auto h-px w-full rotate-45 bg-foreground" />;
+  if (photo.kind === "none") return <span aria-hidden="true" data-row-photo="none" data-struck={struck || undefined} className={`relative size-8 shrink-0 overflow-hidden rounded border border-dashed border-muted-foreground/50${struck ? " opacity-40" : ""}`}>{strike}</span>;
+  return <span aria-hidden="true" data-row-photo="photo" data-struck={struck || undefined} className="relative size-8 shrink-0 overflow-hidden rounded border border-border bg-muted">
+    {!failed && <img src={photo.url} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} className={`size-8 object-cover${photo.marked || struck ? " opacity-40" : ""}`} />}
+    {strike}
   </span>;
 }
 

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { act } from "react";
 import { afterEach, expect, test } from "vitest";
 import { blusa, click, find, mountForm, photoId, unmount, type Mounted } from "@core/src/features/products/presentation/variant-photos-test-kit";
 
@@ -35,4 +36,25 @@ test("dims a row thumbnail whose photo is marked Se eliminará", () => {
   const image = row("L / Rojo").querySelector("img")!;
   expect(image.className).toContain("opacity-40");
   expect(find("Editar L / Rojo, foto 2 de 5, se eliminará al guardar")).toBeDefined();
+});
+
+test("strikes the thumbnail of a row marked Se eliminará with the row", () => {
+  open(blusa(5, { "L / Rojo": photoId(1) }));
+  click(find("Editar Color"));
+  click(find("Quitar «Rojo»"));
+  click(find("Listo"));
+  expect(row("L / Rojo").querySelector("[data-row-photo]")?.hasAttribute("data-struck")).toBe(true);
+  expect(row("L / Rojo").querySelector("img")?.className).toContain("opacity-40");
+  expect(row("S / Azul").querySelector("[data-row-photo]")?.hasAttribute("data-struck")).toBe(false);
+});
+
+test("a row thumbnail that failed to load tries again when another photo is chosen", () => {
+  open(blusa(5, { "L / Rojo": photoId(1) }));
+  act(() => { row("L / Rojo").querySelector("img")!.dispatchEvent(new Event("error")); });
+  expect(row("L / Rojo").querySelector("img")).toBeNull();
+  click(document.querySelector('[aria-label="Seleccionar L / Rojo"]')!);
+  click(find("Elegir foto"));
+  click(find("Foto 3 de 5"));
+  click(find("Aplicar", document.querySelector("[role=dialog]")!));
+  expect(row("L / Rojo").querySelector("img")?.getAttribute("src")).toBe("https://img.test/2.png");
 });

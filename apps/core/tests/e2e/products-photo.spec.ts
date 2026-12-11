@@ -33,10 +33,10 @@ test("a seller creates a product with three photos and the catalog grid and the 
     await page.getByLabel("Nombre *").fill("Polo perro rayas");
     await page.getByLabel("Precio de venta (PEN) *").fill("30");
     await page.getByLabel("Stock inicial").fill("5");
-    await browserExpect(page.getByText("Hasta 8 fotos. La primera es la principal.")).toBeVisible();
+    await browserExpect(page.getByText("Hasta 12 fotos. La primera es la principal.")).toBeVisible();
 
     await page.locator("input[type=file]").setInputFiles(names.map(file));
-    await browserExpect(page.getByText("3 de 8 fotos")).toBeVisible();
+    await browserExpect(page.getByText("3 de 12 fotos")).toBeVisible();
     await browserExpect(page.getByRole("button", { name: "Cancelar la subida de la foto 1 de 3" })).toHaveCount(0);
     await browserExpect(page.getByRole("group", { name: "Foto 1 de 3, principal" })).toBeVisible();
 
@@ -48,7 +48,7 @@ test("a seller creates a product with three photos and the catalog grid and the 
     await browserExpect(page).toHaveURL(/\/es-PE\/products\/[0-9a-f-]+\?saved=1&created=1$/);
     await browserExpect(page.getByRole("link", { name: "Crear otro producto" })).toBeVisible();
     const productUrl = page.url().replace(/\?.*$/, "");
-    await browserExpect(page.getByText("3 de 8 fotos")).toBeVisible();
+    await browserExpect(page.getByText("3 de 12 fotos")).toBeVisible();
     await browserExpect(page.getByRole("group", { name: "Foto 1 de 3, principal" }).locator("img")).toHaveAttribute("src", /puesto\.png$/);
     await browserExpect(page.getByRole("group", { name: "Foto 2 de 3" }).locator("img")).toHaveAttribute("src", /frente\.png$/);
     await browserExpect(page.getByRole("group", { name: "Foto 3 de 3" }).locator("img")).toHaveAttribute("src", /espalda\.png$/);
@@ -73,7 +73,7 @@ test("a seller creates a product with three photos and the catalog grid and the 
     await browserExpect(page.getByRole("group", { name: "Foto 1 de 3, se eliminará al guardar" })).toBeVisible();
     await page.getByRole("button", { name: "Guardar cambios" }).click();
     await browserExpect(page).toHaveURL(`${productUrl}?saved=1`);
-    await browserExpect(page.getByText("2 de 8 fotos")).toBeVisible();
+    await browserExpect(page.getByText("2 de 12 fotos")).toBeVisible();
     await browserExpect(page.getByRole("group", { name: "Foto 1 de 2, principal" }).locator("img")).toHaveAttribute("src", /frente\.png$/);
   } finally {
     await buyer.close();
