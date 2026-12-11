@@ -1,6 +1,6 @@
 # Photos per option value and variant editing in the product form: product definition
 
-**Status:** draft with open questions. Extends [Products · Photos](../products.md#photos) (up to 8 ordered photos per product, the first is the primary) and [Public catalog · Product page gallery](../public-catalog.md#product-page-gallery). Options, values and variants already exist ([Products · Model](../products.md#model)). Founder addenda of 2026-12-08 in the same task: the saved variant opens in a modal inside the web product form, and **Cambiar combinación** is removed. Todoist task 6j8fM8rmFMmWM6PV, 2026-12-10. The technical design goes in `docs/drafts/fotos-por-variante-technical.md`.
+**Status:** definition ready to implement; the review gate decided the open questions (see [Questions decided by the review gate](#questions-decided-by-the-review-gate)) and the founder confirms them in the pull request. Extends [Products · Photos](../products.md#photos) (up to 8 ordered photos per product, the first is the primary) and [Public catalog · Product page gallery](../public-catalog.md#product-page-gallery). Options, values and variants already exist ([Products · Model](../products.md#model)). Founder addenda of 2026-12-08 in the same task: the saved variant opens in a modal inside the web product form, and **Cambiar combinación** is removed. Todoist task 6j8fM8rmFMmWM6PV, 2026-12-10. The technical design goes in `docs/drafts/fotos-por-variante-technical.md`.
 
 ## Problem and situation
 
@@ -31,7 +31,7 @@ Hypothesis: if it works, buyers stop asking in the chat how a color looks before
 - Value photos identify the product in [visual search](../image-product-search.md) like any other photo of the product.
 - Web product form: clicking a saved variant opens its editor in a modal inside the form; the separate variant page disappears ([Variant modal](#variant-modal-web)).
 - **Cambiar combinación** is removed from every surface: button, dialog, flow and texts. A seller who needs another combination deactivates the variant and adds the new one ([Removing «Cambiar combinación»](#removing-cambiar-combinación)).
-- Every other surface keeps showing the product's primary: catalog card, cart, checkout, the seller's product list, orders (see question 2).
+- Every other surface keeps showing the product's primary: catalog card, cart, checkout, the seller's product list, orders, whatever variant was chosen.
 - Meeting point with task 6j86F9W4gwq4jHM3 (on hold: tapping a thumbnail changes the large photo instead of opening the lightbox): this feature changes which photos the gallery receives, their order and the large photo after a selection; it does not define what a tap on a thumbnail does. Whatever thumbnails do at the time applies to value photos too.
 
 ## Out of this version
@@ -41,7 +41,7 @@ Hypothesis: if it works, buyers stop asking in the chat how a color looks before
 - Videos per value. Trigger: product videos exist.
 - Reordering by drag in any photo field; **Hacer principal** stays the only way to change order. Trigger: the drag task for product photos.
 - Choosing a value's photos from the product's photos already uploaded (instead of uploading them). Trigger: sellers report uploading the same photo twice.
-- Cart and checkout thumbnails per variant, unless question 2 says otherwise.
+- Cart and checkout thumbnails per variant, and a primary taken from value photos when the product has no general photos. Trigger: buyers confuse cart lines, or sellers report catalogs with color-only photos.
 - Any replacement for changing a variant's combination. Trigger: sellers report that deactivate-and-create loses something they need.
 - Recognizing the variant (not only the product) from a buyer's photo in [message-to-order](../message-to-order.md). Trigger: photo-to-variant identification is defined.
 - Resized photos for the gallery. Real risk, flagged: the gallery downloads originals (up to 10 MB each); a product with 8 colors and 3 photos each has 24 value photos plus the general ones, so the page weight grows with this feature on mobile data. It is already a [known risk](../public-catalog.md#known-risks); this feature makes it larger. Trigger: resized image variants ([Images](../images.md)).
@@ -50,15 +50,17 @@ Hypothesis: if it works, buyers stop asking in the chat how a color looks before
 
 Seller, web or mobile:
 
-1. In the product form, she adds the option «Color» with the values «Rojo», «Azul» and «Negro».
+1. In the product form she opens the option editor (web: the option inside the Variants card; mobile: the «Opciones» screen) and adds «Color» with the values «Rojo», «Azul» and «Negro».
 2. Next to «Rojo» she taps the photo button, which opens «Fotos de Rojo», and adds two photos from the computer, the gallery or the camera. They start uploading at once.
-3. She closes it with **Listo**; the button next to «Rojo» now shows the first photo and «2». She repeats it for «Azul». «Negro» stays without photos.
-4. She saves the product with **Guardar producto** / **Guardar cambios**. Value photos are saved with everything else, all or nothing.
+3. She goes back to the option editor (web **Cerrar**; mobile the header back arrow). The button next to «Rojo» shows the first photo and «2», with a spinner while they upload. She does the same for «Azul». «Negro» stays without photos.
+4. When the uploads end she presses the option editor's **Listo** (web: the option's; mobile: the «Opciones» header). The options, values and value photos go into the form as pending edits.
+5. She saves the product with **Guardar producto** / **Guardar cambios** (web) or **Guardar** (mobile). Value photos are saved with everything else, all or nothing.
 
 Alternatives:
-- She saves while a value photo is still uploading or failed: nothing is sent and the form points at that value (see [When something fails](#when-something-fails)).
+- She presses the option editor's **Listo** while a value photo is still uploading or failed: nothing is applied and the editor points at that value ([Value photos and the option editor](#value-photos-and-the-option-editor)).
+- She leaves the option editor without applying (web **Cancelar**; mobile **X** → **Descartar**): the photos added there are dropped with the rest of that edit, uploads included.
 - She removes the value «Azul» (unsaved: «Se quitará»; saved: «Se eliminará»): its photos go with it; **Deshacer** brings the value back with its photos.
-- She leaves the form with value photo changes: «¿Descartar cambios?».
+- She leaves the product form with applied value photo changes: «¿Descartar cambios?».
 
 Buyer, public catalog product page:
 
@@ -83,10 +85,11 @@ Seller who typed «L / Azul» when she meant «L / Rojo»:
 ## Screens
 
 **Option editor, value row (web and mobile):**
-- Each named value row gets a square photo button before the value's text field: web 32 px, mobile 44 pt. Without photos it is a dashed square with the photo icon; with photos it shows the value's first photo and a small counter «2». While any of its photos is uploading it carries a small spinner; with a failed or rejected photo, a warning icon. The empty last field «Agregar otro valor» has no photo button until it has a name.
+- Each named value row gets a square photo button before the value's text field: 44 px on mobile and on web below the `sm` breakpoint (phone-width browsers), 32 px on web from `sm` up, the web control size of the product screens. Without photos it is a dashed square with the photo icon; with photos it shows the value's first photo and a small counter «2». While any of its photos is uploading it carries a small spinner; with a failed or rejected photo, a warning icon. The empty last field «Agregar otro valor» has no photo button until it has a name.
+- With a failed or rejected photo, the value row also shows one visible line under the value field, in the error color: «1 foto no se subió. Ábrelas para ver por qué.» / «2 fotos no se subieron. Ábrelas para ver por qué.», or for a photo the save rejected «No pudimos usar una foto. Ábrelas para quitarla o subirla de nuevo.». The icon is never the only sign. Uploading shows no line.
 - Accessible name: «Fotos de Rojo, 2 fotos» / «Fotos de Rojo, sin fotos» / «Fotos de Rojo, 1 foto no se subió».
 - A value marked «Se quitará» or «Se eliminará» keeps its button dimmed and disabled; **Deshacer** on the value enables it again with its photos as they were.
-- The collapsed option summary does not change.
+- The collapsed option summary (web) and the options summary in the mobile product form do not change. They never need an upload or failure state: the option editor applies only with every value photo uploaded.
 - Product without options: no value photos; the product's «Fotos» field is the only one.
 
 **«Fotos de Rojo» (web dialog, mobile full screen without the tab bar):**
@@ -94,22 +97,44 @@ Seller who typed «L / Azul» when she meant «L / Rojo»:
 - Web: the same «Fotos» box as the product (grid of 4 × 3, 2×2 first cell, actions on the photo, status line, photo viewer). Mobile: the same photo strip and its sheets. Same 8 places, thumbnail states, marks, texts, failures, focus and announcements as [Products · Photos](../products.md#photos), with these value texts:
   - Hint without photos (web tile, mobile sheet): «Hasta 8 fotos de Rojo. La primera se muestra cuando el comprador elige Rojo.»
   - Counter and limit texts as in the product field («2 de 8 fotos», «8 de 8 fotos. Llegaste al máximo.»).
-- **Listo** closes it (web also Escape and the dialog's **Cerrar**; mobile also Android back and the iOS swipe). Nothing is applied or discarded on closing: the value's photo list is part of the form, uploads in progress keep running after closing, and the row button reflects their state. There is no **Cancelar** that reverts; changes are reverted with **Deshacer** on each photo or by discarding the form.
+- It has no **Listo** and no **Cancelar**: it is a view of one value inside the option editor, not a separate edit. Web closes it with **Cerrar**, Escape or a click outside; mobile with the header back arrow, Android back or the iOS swipe. Closing applies and discards nothing: the changes stay in the option editor's working copy, uploads keep running there and the row button shows their state. They are applied by the option editor's **Listo** and dropped by leaving it without applying ([Value photos and the option editor](#value-photos-and-the-option-editor)).
 - Focus returns to the value's photo button on close.
 
 **Product form, save and discard:**
-- **Guardar producto** / **Guardar cambios** (web) and **Guardar** (mobile) stay enabled while value photos upload or failed. Pressing it sends nothing and says «Espera a que terminen de subir las fotos de Rojo.» or «Reintenta o quita las fotos de Rojo que no se subieron.» (web next to the option, mobile as the form-level message), opens the option editor on that option if collapsed, scrolls to the value and moves focus to its photo button. The product's own «Fotos» field is checked first, then options in order, then values in order; the first problem found is the one shown.
-- «¿Descartar cambios?» also counts value photos: a value's list to save differs from the loaded one, or any value photo is uploading or failed. Discarding drops uploads in progress.
+- The product save never meets a value photo uploading or failed: the option editor applies only when all its value photos are uploaded, and on web **Guardar** stays disabled while an option editor is open, as today («Pulsa «Listo» en la opción…»). The product's own «Fotos» field keeps its blocked-save behavior.
+- «¿Descartar cambios?» on the product form also counts value photos: an applied value list that differs from the loaded one. Discarding the form drops them.
+- A save rejected for a value photo is in [When something fails](#when-something-fails).
 
 **Variant modal (web):** see [Variant modal](#variant-modal-web).
 
+### Value photos and the option editor
+
+Ownership rule: **value photo changes are part of the option edit**, exactly like a value's name. While the option editor is open they live in its working copy (web: the open option's buffer; mobile: the «Opciones» screen's working copy); its **Listo** moves them into the form as pending edits, and leaving it without applying drops them. The product save writes the applied edits to core. Nothing about value photos is ever pending in two places.
+
+| Level | Action | Effect on value photos |
+| --- | --- | --- |
+| «Fotos de Rojo» (web dialog; mobile screen stacked on «Opciones») | **Cerrar**, Escape, click outside (web); back arrow, Android back, iOS swipe (mobile) | Returns to the option editor; changes and running uploads stay in the working copy. No confirmation. |
+| Option editor, web (one option open) | **Listo** with every value photo uploaded | Applies the option, its values and their photos to the form; the option collapses. |
+| Option editor, web | **Listo** with a value photo uploading or failed | Applies nothing. Next to the value: «Espera a que terminen de subir las fotos de Rojo.» or «Reintenta o quita las fotos de Rojo que no se subieron.»; focus to Rojo's photo button. **Listo** stays enabled, as the product's **Guardar** does with photos. |
+| Option editor, web | **Cancelar** | Drops the option's changes, value photos included: uploads in progress are cancelled, photos added in this edit leave, marks made in this edit are undone. It asks first exactly as it does today for the option's other changes; value photo changes count as changes. |
+| «Opciones», mobile | Header **Listo** with every value photo uploaded | Applies every option, value and value photo to the form and returns to it. |
+| «Opciones», mobile | Header **Listo** with a value photo uploading or failed | Applies nothing; the form-level message of «Opciones» says «Espera a que terminen de subir las fotos de Rojo.» or «Reintenta o quita las fotos de Rojo que no se subieron.», the screen scrolls to Rojo and accessibility focus goes to its photo button. |
+| «Opciones», mobile | **X** or Android back | With any change, value photos included, asks «¿Descartar cambios?»; **Descartar** drops them, cancelling uploads, and returns to the form; **Seguir editando** stays. Without changes it leaves at once. |
+| Product form, both | **Guardar** | Saves the applied value photos with everything else, all or nothing. |
+| Product form, both | Leave or cancel with applied value photo changes | «¿Descartar cambios?», as for any other change. |
+
+Reopening the option editor after **Listo** starts a new working copy from the form's pending state: photos applied before are there, kept or marked as they were.
+
 **Public catalog product page gallery:**
+
 - Receives the product's photos and the photos of every value shown on the page, in the [gallery order](#rules). Values not shown (all their variants inactive) bring no photos.
 - Counts by total photos: one photo in total looks as today's single photo, none in total shows the neutral block with the initial, two or more show the large photo with the thumbnail row.
-- When the featured value changes, the large photo shows the first photo of the new order at once, without animation, and the thumbnail row scrolls to show it with `aria-current`. When a selection does not change the featured value, the large photo and the row stay where the buyer left them.
+- When the featured value changes, the large photo shows the first photo of the new order at once, without animation, and its thumbnail (first in the row) takes `aria-current`. When a selection does not change the featured value, the large photo and the row stay where the buyer left them.
+- While the jumped-to photo loads, the large photo shows the gallery's existing loading state for a photo not yet loaded (the neutral photo surface) and then the photo; a photo that fails shows the gallery's existing failure state. Nothing new.
+- The jump has no screen-reader announcement in v1: focus stays on the selector the buyer used, and the large photo's accessible name changes («Ver foto 1 de 12, Rojo»). Today's gallery announces nothing when the large photo changes either; the only live region is the lightbox's indicator.
 - Thumbnails of value photos keep the gallery's look; there is no label per value on the thumbnail. Their accessible names add the value: «Ver foto 1 de 12, Rojo». The lightbox steps through the same order, with the same indicator («1 de 12»).
 - The large photo is never filtered or framed differently for value photos; themes apply as today.
-- Loading: the large photo loads first, eagerly; thumbnails off-screen in the row load when they are about to scroll into view.
+- Loading: as today. The first large photo loads first, eagerly; thumbnails are requested after it loaded or failed and wrap onto more lines as today. More photos means more downloads ([Out of this version](#out-of-this-version)).
 
 ## Rules
 
@@ -119,17 +144,20 @@ Seller who typed «L / Azul» when she meant «L / Rojo»:
 | Limit per value | Up to 8 photos per value, the same limit as the product's general photos and independent of them: the product keeps its 8 places and each value has 8 of its own. Core rejects a save with more from any client. |
 | Order and first photo | Inside a value, the same rules as product photos: order of addition, the first unmarked one is «Principal» (the one the page jumps to), **Hacer principal** is the only way to reorder. |
 | Files and uploads | The [image rules](../images.md#rules) and the upload rules of product photos. The limit of 2 photo jobs at a time and the 2-minute timeout are per form, shared by the product field and every value: 3 photos uploading for «Rojo» and 2 for the product still run 2 at a time. |
+| Ownership while editing | See [Value photos and the option editor](#value-photos-and-the-option-editor): they follow the option editor's apply and discard, and the option editor applies only with every value photo uploaded. |
 | Saving | Value photos are saved with the product, all or nothing, and only when the form changed them: each value's list is compared with its loaded list, as product photos are. A form that did not touch Azul's photos leaves them as they are in core. |
 | Value renamed or reordered | Keeps its photos. Options reordered keep them too, and change which option is featured first (rule below). |
-| Value removed or deleted | Its photos leave the product with it, in the same save. The value dropped by a save because it has no variants left (deleting a variant) also loses its photos; the confirmation that already says the value is dropped adds «y sus fotos» when it has photos. Files are not erased ([Images](../images.md)). |
-| Option deleted | The photos of its only value leave with it. |
+| Value removed or deleted | Its photos leave the product with it, in the same save. The value dropped by a save because it has no variants left (deleting a variant) also loses its photos; the confirmation that already says the value is dropped adds one sentence when it has photos: «“Azul” se quitará de Color porque no le quedan variantes. También sus fotos.» Files are not erased ([Images](../images.md)). |
+| Option removed or deleted | The photos of every value of the option leave with it, the value the variants keep included (they lose that attribute and its photos; general photos stay). |
+| Removal texts | When the affected values have photos, the existing removal lines add one sentence. Value line: «Rojo se eliminará al guardar con 3 variantes y sus QR. También sus fotos.» / «Rojo se quitará al guardar. También sus fotos.». Option line: «Color se eliminará al guardar. Las variantes pierden «Rojo» y conservan todo lo demás, salvo las fotos de sus valores.» / «Color se quitará al guardar. Quedan las combinaciones con «Rojo». También se quitan las fotos de sus valores.». Without photos the lines are as today. |
 | New option on a product with photos | The product's general photos stay general; no photo moves to a value. |
 | Featured value | On the catalog product page, the featured value is the selected value of the **first option, in the seller's saved order, whose selected value has photos**. Example: options Color, Talla; Rojo and M both have photos; «Rojo / M» features Rojo. With Talla before Color, it features M. The seller decides by ordering options. If no selected value has photos, there is no featured value. |
 | Gallery order | Without a featured value: the general photos in their order, then each shown value's photos, options in saved order and values in saved order. With a featured value: its photos first, then the general photos, then the other values' photos in the same order. Nothing is filtered. Example: general [G1, G2], Rojo [R1, R2], Azul [A1]: no selection → G1 G2 R1 R2 A1; «Rojo» → R1 R2 G1 G2 A1; «Azul» → A1 G1 G2 R1 R2. |
-| Large photo on selection | When a selection changes the featured value (none → Rojo, Rojo → Azul, Azul → none), the large photo jumps to the first photo of the new order: the featured value's first photo, or the product's primary when there is none. Selecting a value of an option without photos, or another value of an option behind the featured one, does not move it. |
-| Product without general photos | The gallery shows only value photos, in the order above; without a selection the large photo is the first value photo of that order. What the card, cart and checkout show is question 1. |
+| Large photo on selection | When a selection changes the featured value (none → Rojo, Rojo → Azul, Azul → none), the large photo jumps to the first photo of the new order: the featured value's first photo, or, when there is none, the first photo of the order without a featured value (the product's primary, or the first value photo when the product has no general photos). Selecting a value of an option without photos, or another value of an option behind the featured one, does not move it. |
+| Product without general photos | The product has no primary: the catalog card, cart, checkout, store home and the seller's mobile list show their placeholder, as for a product without photos. The product page gallery shows only value photos, in the order above; without a selection the large photo is the first value photo of that order (Rojo's first, when Color is the first option and Rojo its first value with photos). The seller adds a general photo in «Fotos» to give the card a photo. |
 | Initial state | The page opens with no featured value, as today the page opens with nothing selected. A product with a single variant has nothing to select and shows general photos first. |
-| Where value photos are shown | Only the seller's option editor and the public catalog product page gallery with its lightbox. The card, cart, checkout, the seller's product list, the «Apariencia de la tienda» preview and orders show the product's primary (see question 2). |
+| Where value photos are shown | Only the seller's option editor and the public catalog product page gallery with its lightbox. The card, cart, checkout, store home, the seller's product list, the «Apariencia de la tienda» preview and orders show the product's primary, whatever variant was chosen. |
+| Repeated image | The same image may appear only once in the whole product: core rejects a save that lists it twice in one list, in the general list and a value list, or in two values, like a repeat inside one list. The forms never send it, because every photo of a value is uploaded in that value. |
 | Visual search | Value photos are photos of the product: they are indexed and identify the product, not the variant, as general photos do. |
 | Current, not copied | Orders copy nothing about photos; every view shows the current photos. |
 | Parity | Web and mobile apply the same limit, order, marks, texts and save rule. Core is the source of truth. |
@@ -142,12 +170,12 @@ Web only. Mobile already edits a saved variant inline in its row ([Products · M
 
 | Aspect | Behavior |
 | --- | --- |
-| Opening | Clicking the combination of a saved row in «Variantes del producto» (today a link to the variant page) opens the modal. A «Nueva» row keeps its existing unsaved-variant dialog. A product without options has no rows and does not change. Opening never asks «¿Descartar cambios?»: the form's pending edits stay pending. |
-| Title | The combination, «L / Azul», with «Variante de Blusa» under it; «Desactivada» as text when inactive. No **Cambiar combinación**. |
-| Content | Today's variant page content: **Precio de venta** with the volume prices link, **Precio de compra**, **Stock**, **SKU**, the QR with **Imprimir**, **Desactivar variante** / **Activar variante** and **Eliminar variante** or the first reason it cannot be deleted (orders, then stock, then only variant). |
-| Stock | Editable in the modal, as in the mobile row, and still editable in the table. The text «El stock se cambia en la tabla de variantes del producto.» disappears. |
+| Opening | Clicking the combination of a saved row in «Variantes del producto» (today a link to the variant page) opens the modal. A «Nueva» row keeps its existing unsaved-variant dialog. A row marked «Se quitará» or «Se eliminará» (by itself, its value or its option) does not open it: its combination is plain text, as mobile rows so marked do not expand. A product without options has no rows and does not change. Opening never asks «¿Descartar cambios?»: the form's pending edits stay pending. |
+| Title | The saved combination, «L / Azul», with «Variante de Blusa» under it (the saved product name); «Desactivada» as text when inactive. A value or product rename pending in the form does not change it until the product is saved. No **Cambiar combinación**. |
+| Content | Today's variant page content, unchanged: **Precio de venta** with the volume prices link, **Precio de compra**, **SKU**, the QR with **Imprimir**, **Desactivar variante** / **Activar variante** and **Eliminar variante** or the first reason it cannot be deleted (orders, then stock, then only variant). |
+| Stock | Read-only, as today, with «El stock se cambia en la tabla de variantes del producto.». Stock is edited in the table behind the modal and saved with **Guardar cambios**. |
 | Volume prices | The link opens the volume prices view inside the same modal, as the unsaved-variant dialog does today, and returns to it with its typed values. |
-| Saving | **Guardar variante** saves at once only the fields that differ from what Yoyos last answered for the variant (question 3). It is disabled until a field differs and while a value is invalid. It also saves this variant's pending product edits (a bulk price or a stock typed in the table), which then stop being pending; the other pending edits of the form stay untouched. «Variante guardada.» shows inside the modal and the table row shows the answered values. |
+| Saving | **Guardar variante** saves at once only the fields that differ from what Yoyos last answered for the variant. It is disabled until a field differs and while a value is invalid. It saves what the modal shows. A price of this variant pending in the form (a bulk price) shows in the modal's field and is saved with **Guardar variante**, then stops being pending; the variant's stock pending in the table, and every other pending edit, stay pending for **Guardar cambios**. «Variante guardada.» shows inside the modal and the table row shows the answered values. |
 | Status and delete | **Desactivar variante**, **Activar variante** and **Eliminar variante** keep today's confirmations and are saved when confirmed. **Eliminar variante** is offered only without pending product edits; otherwise its place says «Guarda o descarta los cambios del producto para eliminar esta variante.». Deleting closes the modal, removes the row and says «Variante eliminada.». |
 | Closing | **Cerrar**, Escape or a click outside. With typed values not saved, it asks «¿Descartar cambios?» (**Descartar** / **Seguir editando**) about the modal's values only; the form is never discarded from the modal. Focus returns to the row's combination. The modal is not a browser history entry: the back button leaves the product page as today. |
 | Actions in flight | The pressed button shows «Guardando…», «Desactivando…», «Activando…» or «Eliminando…»; the other actions and closing are disabled until the answer. |
@@ -167,7 +195,7 @@ Web only. Mobile already edits a saved variant inline in its row ([Products · M
 
 | Aspect | Behavior |
 | --- | --- |
-| What goes away | The **Cambiar combinación** button of the web variant page, its dialog («Cambiar combinación de L / Azul», «Otro valor…», «Otro valor de Talla», «Los pedidos anteriores conservan «L / Azul».», «Guardar combinación»), its success, failure and in-doubt texts, and the operation itself in core, for every client. Mobile never had it. To be resolved in implementation: removing the endpoint and contract in place (there is no production data, so no versioning). |
+| What goes away | The **Cambiar combinación** button of the web variant page, its dialog («Cambiar combinación de L / Azul», «Otro valor…», «Otro valor de Talla», «Los pedidos anteriores conservan «L / Azul».», «Guardar combinación»), its success, failure and in-doubt texts, and the operation itself in core, for every client. Mobile had a change-combination sheet until 2026-11-06 (commit ebb4e7e7); today docs/products.md says core keeps the operation for the web and for installed apps. That sentence goes away with the operation: there is no production data, so installed apps of that age need no support. To be resolved in implementation: removing the endpoint and contract in place, without versioning. |
 | Combination of a saved variant | Fixed from creation. It changes only by renaming a value or an option, which renames it in every variant as today. |
 | Getting another combination | Deactivate the variant (or delete it when it meets the deletion conditions) and create the right one: **Agregar** on an uncreated combination, or a new value. The new variant has its own QR; printed labels of the old one keep pointing to it. |
 | Orders | Unchanged: every order keeps the combination text it copied, so nothing is lost. |
@@ -181,9 +209,9 @@ Each value's photo field has exactly the failures, texts and remedies of [Produc
 | Situation | What the seller sees | What she can do |
 | --- | --- | --- |
 | Save succeeds | The usual save outcome; value buttons show the saved first photos | Continue |
-| Save while a value photo uploads or failed | «Espera a que terminen de subir las fotos de Rojo.» / «Reintenta o quita las fotos de Rojo que no se subieron.», focus on Rojo's photo button, nothing sent | Wait, retry or remove, then save |
-| Save rejected for more than 8 photos in a value (another client) | «Rojo puede tener hasta 8 fotos. Quita alguna y guarda de nuevo.» next to the option (web) or as the form-level message (mobile), focus on Rojo's photo button, form intact | Remove photos and save |
-| Save rejected because a value photo no longer exists, belongs to another business or is repeated | That thumbnail in «Fotos de Rojo»: «No pudimos usar esta foto. Quítala o súbela de nuevo.»; Rojo's button shows the warning; message «No pudimos usar una foto de Rojo. Quítala o súbela de nuevo.», focus on Rojo's photo button. Without a usable value: «No pudimos usar una de las fotos. Quítala o súbela de nuevo.» | Remove or re-upload |
+| Option editor **Listo** while a value photo uploads or failed | «Espera a que terminen de subir las fotos de Rojo.» / «Reintenta o quita las fotos de Rojo que no se subieron.» (web next to the value; mobile as «Opciones» form-level message), focus on Rojo's photo button, nothing applied | Wait, retry or remove, then **Listo** |
+| Save rejected for more than 8 photos in a value (another client) | «Rojo puede tener hasta 8 fotos. Quita alguna y guarda de nuevo.» Web: next to the option, which opens in the option editor with focus on Rojo's photo button. Mobile: the product form-level message, with focus on it; the seller opens «Opciones», where Rojo's row shows the warning. Form intact | Remove photos, **Listo**, save |
+| Save rejected because a value photo no longer exists, belongs to another business or is repeated | Message «No pudimos usar una foto de Rojo. Quítala o súbela de nuevo.» Web: next to the option, which opens in the option editor with focus on Rojo's photo button. Mobile: the product form-level message with focus on it; in «Opciones», Rojo's row shows the warning and «No pudimos usar una foto. Ábrelas para quitarla o subirla de nuevo.». Inside «Fotos de Rojo» the thumbnail says «No pudimos usar esta foto. Quítala o súbela de nuevo.». Without a usable value: «No pudimos usar una de las fotos. Quítala o súbela de nuevo.» at the form level. Form intact | Remove or re-upload, **Listo**, save |
 | No connection or answer in doubt on save | The product form's existing texts; nothing about photos is assumed saved | The form's existing remedy |
 | Catalog: a value photo URL cannot be resolved | The photo is left out of the gallery and reported, as with general photos; if it was the featured value's only photo, that value counts as without photos | Nothing for the buyer |
 | Catalog: the large photo fails to load after a jump | The gallery's existing failure behavior for that photo | Nothing new |
@@ -219,63 +247,76 @@ Each value's photo field has exactly the failures, texts and remedies of [Produc
 | A saved variant is edited in a modal inside the web product form | Founder addendum 2026-12-08: simpler navigation, no separate variant page. |
 | **Cambiar combinación** does not exist | Founder addendum 2026-12-08: it complicates more than it helps; deactivate and create covers it and orders keep their text. |
 | With several options with photos, the first option in saved order decides | Deterministic and controlled by the seller with the order she already manages; «last option touched» would jump away from the color when choosing a size. |
-| Only the product page changes for buyers; card, cart and checkout keep the primary | Founder decision of 2026-10-27 that only the product page shows more than the primary. |
+| Only the product page changes for buyers; card, cart, checkout and store home keep the primary, which is only the first general photo | Founder decision of 2026-10-27 that the primary is the product's first photo and only the product page shows more; review gate 2026-12-10 (questions 1 and 2). |
+| Value photo changes follow the option editor's apply and discard | One owner for pending changes; the option editor already works on a copy on web and mobile (founder decision 2026-11-18 on the web option **Listo**). |
+| The web variant modal keeps the variant page content, stock read-only | Founder addendum asks to move the page into a modal, not to change it; stock is edited in the table. |
+| **Guardar variante** in the modal saves at once | Today's variant page and the mobile inline editor do so; review gate 2026-12-10 (question 3). |
 
 ## Acceptance criteria
 
-1. On web, in a new product, the seller adds «Color: Rojo, Azul», opens «Fotos de Rojo», adds 2 photos and saves: the product opens and Rojo's button shows its first photo and «2».
-2. On mobile, in a saved product, the seller opens «Fotos de Azul», takes 1 photo with the camera, taps **Listo** and **Guardar**: the product is saved and the web shows the same photo on Azul.
-3. With a Rojo photo still uploading, **Guardar cambios** sends nothing, says «Espera a que terminen de subir las fotos de Rojo.» and focuses Rojo's photo button; once the upload ends, saving succeeds.
-4. In «Fotos de Rojo» with 8 photos, the add tile is gone and «8 de 8 fotos. Llegaste al máximo.» shows; the product's own «Fotos» field still allows its 8.
-5. The seller marks the value «Azul» «Se eliminará» (no orders, no stock) and saves: Azul and its photos are gone from the form and the catalog; before saving, **Deshacer** restores Azul with its photo.
-6. The seller renames «Rojo» to «Rojo vino» and saves: the photos stay on the value and the dialog title is «Fotos de Rojo vino».
-7. A form that did not touch Azul's photos saves after another device added a photo to Azul: Azul keeps the other device's photo.
-8. Buyer, product with general [G1, G2], Rojo [R1, R2], Azul [A1], Talla without photos: the page opens on G1 with thumbnails G1 G2 R1 R2 A1; choosing «Rojo» shows R1 large at once with thumbnails R1 R2 G1 G2 A1; choosing «M» moves nothing; choosing «Azul» shows A1 with A1 G1 G2 R1 R2; choosing «Negro» (no photos) shows G1 with G1 G2 R1 R2 A1. No reload.
-9. Buyer swipes to G2 after choosing «Negro», then chooses «M»: the large photo stays on G2.
-10. Product with options Color and Talla, both with photos for «Rojo» and «M»: «Rojo / M» features Rojo; after the seller moves Talla before Color, «Rojo / M» features M.
-11. A value whose variants are all inactive is not shown and its photos are not in the gallery or the lightbox.
-12. The catalog card, the cart line and the checkout thumbnail of a product whose «Rojo» has photos show the product's primary, whichever variant was chosen (unless question 2 changes it).
-13. A product with one general photo and no value photos looks exactly as today; a product with no photos at all shows the neutral block with its initial.
-14. Web, product «Blusa» with a pending name change: clicking «L / Azul» opens the modal without asking to discard; changing the price to S/ 42.00 and pressing **Guardar variante** saves it; closing the modal, the name change is still pending and **Guardar cambios** saves it.
-15. Web, a bulk price of S/ 39.00 pending on «L / Azul»: the modal shows S/ 39.00 in **Precio de venta**; **Guardar variante** saves it and the row is no longer pending.
-16. Web, the seller types a SKU in the modal and presses Escape: «¿Descartar cambios?»; **Descartar** closes the modal and the SKU is not saved; the form's other edits remain.
-17. Web, with the form's edits pending, the modal shows «Guarda o descarta los cambios del producto para eliminar esta variante.» instead of **Eliminar variante**.
-18. Web, saving in the modal with no connection shows «No se pudo guardar. Revisa tu conexión e inténtalo otra vez.» and keeps the typed values.
-19. Opening `/products/<id>/variants/<variantId>` shows the product page.
-20. No screen on web or mobile offers **Cambiar combinación**, and core no longer accepts changing a saved variant's combination.
-21. The seller deactivates «L / Azul» and adds «L / Rojo» with **Agregar**: the old orders still read «L / Azul» and the new variant has a new QR.
-22. A buyer photo of the red blouse identifies the product in message-to-order even when the red photo exists only as a value photo.
+1. On web, in a new product, the seller adds «Color: Rojo, Azul», opens «Fotos de Rojo», adds 2 photos, closes it, presses the option's **Listo** once they uploaded and saves: the product opens and, reopening the option, Rojo's button shows its first photo and «2».
+2. On mobile, in a saved product, the seller opens «Opciones», then «Fotos de Azul», takes 1 photo with the camera, goes back, taps the header **Listo** and then **Guardar**: the product is saved and the web shows the same photo on Azul.
+3. Web, with a Rojo photo still uploading, the option's **Listo** applies nothing, says «Espera a que terminen de subir las fotos de Rojo.» next to Rojo and focuses Rojo's photo button; **Guardar cambios** stays disabled with «Pulsa «Listo» en la opción…»; once the upload ends, **Listo** applies and **Guardar cambios** saves.
+4. Mobile, with a Rojo photo still uploading, the «Opciones» header **Listo** stays on «Opciones», shows «Espera a que terminen de subir las fotos de Rojo.» at the top and moves accessibility focus to Rojo's photo button; once the upload ends, **Listo** returns to the form and **Guardar** saves.
+5. Mobile, the seller adds 2 photos to «Rojo» in «Opciones» (one still uploading) and taps **X**: «¿Descartar cambios?»; **Descartar** returns to the form, the upload is cancelled and Rojo has no photos; **Seguir editando** keeps both.
+6. Web, the seller adds a photo to «Rojo» and presses the option's **Cancelar**: the option returns to its previous state without that photo and its upload is cancelled.
+7. A saved product where the seller only marked one of Rojo's photos «Se eliminará» and applied it: leaving the product form asks «¿Descartar cambios?»; marking and then **Deshacer** on the same photo leaves without asking.
+8. Web, a Rojo photo fails («Pesa más de 10 MB.»): Rojo's row shows the warning icon and «1 foto no se subió. Ábrelas para ver por qué.»; the option's **Listo** says «Reintenta o quita las fotos de Rojo que no se subieron.».
+9. In «Fotos de Rojo» with 8 photos, the add tile is gone and «8 de 8 fotos. Llegaste al máximo.» shows; the product's own «Fotos» field still allows its 8.
+10. The seller marks the value «Azul» «Se eliminará» (no orders, no stock, 1 photo): its line reads «Azul se eliminará al guardar con 2 variantes y sus QR. También sus fotos.»; after saving Azul and its photos are gone from the form and the catalog; before saving, **Deshacer** restores Azul with its photo.
+11. The seller renames «Rojo» to «Rojo vino» and saves: the photos stay on the value and the dialog title is «Fotos de Rojo vino».
+12. A form that did not touch Azul's photos saves after another device added a photo to Azul: Azul keeps the other device's photo.
+13. Buyer, product with general [G1, G2], Rojo [R1, R2], Azul [A1], Talla without photos: the page opens on G1 with thumbnails G1 G2 R1 R2 A1; choosing «Rojo» shows R1 large at once with thumbnails R1 R2 G1 G2 A1; choosing «M» moves nothing; choosing «Azul» shows A1 with A1 G1 G2 R1 R2; choosing «Negro» (no photos) shows G1 with G1 G2 R1 R2 A1. No reload.
+14. Buyer swipes to G2 after choosing «Negro», then chooses «M»: the large photo stays on G2.
+15. Product with options Color and Talla, both with photos for «Rojo» and «M»: «Rojo / M» features Rojo; after the seller moves Talla before Color, «Rojo / M» features M.
+16. A value whose variants are all inactive is not shown and its photos are not in the gallery or the lightbox.
+17. The catalog card, the cart line and the checkout thumbnail of a product whose «Rojo» has photos show the product's primary, whichever variant was chosen.
+18. A product with one general photo and no value photos looks exactly as today; a product with no photos at all shows the neutral block with its initial.
+19. Web, product «Blusa» with a pending name change: clicking «L / Azul» opens the modal without asking to discard; changing the price to S/ 42.00 and pressing **Guardar variante** saves it; closing the modal, the name change is still pending and **Guardar cambios** saves it.
+20. Web, a bulk price of S/ 39.00 pending on «L / Azul»: the modal shows S/ 39.00 in **Precio de venta**; **Guardar variante** saves it and the row is no longer pending.
+21. Web, the seller types a SKU in the modal and presses Escape: «¿Descartar cambios?»; **Descartar** closes the modal and the SKU is not saved; the form's other edits remain.
+22. Web, with the form's edits pending, the modal shows «Guarda o descarta los cambios del producto para eliminar esta variante.» instead of **Eliminar variante**.
+23. Web, saving in the modal with no connection shows «No se pudo guardar. Revisa tu conexión e inténtalo otra vez.» and keeps the typed values.
+24. Opening `/products/<id>/variants/<variantId>` shows the product page.
+25. No screen on web or mobile offers **Cambiar combinación**, and core no longer accepts changing a saved variant's combination.
+26. Web, the seller deletes the only variant with «Azul» (no orders, stock 0) and Azul has photos: the confirmation says «“Azul” se quitará de Color porque no le quedan variantes. También sus fotos.»; after it, Azul and its photos are gone.
+27. Web, with «Azul» marked «Se eliminará», the rows «S / Azul» and «M / Azul» show their combination as plain text and do not open the modal; with «Azul» renamed to «Azul marino» and not saved, «M / Azul» opens with the title «M / Azul».
+28. The web modal shows stock read-only with «El stock se cambia en la tabla de variantes del producto.».
+29. The seller deactivates «L / Azul» and adds «L / Rojo» with **Agregar**: the old orders still read «L / Azul» and the new variant has a new QR.
+30. Mobile, a save rejected because a Rojo photo no longer exists shows «No pudimos usar una foto de Rojo. Quítala o súbela de nuevo.» at the top of the form with the form intact; in «Opciones», Rojo's row shows the warning and «No pudimos usar una foto. Ábrelas para quitarla o subirla de nuevo.»; on web the option opens with focus on Rojo's photo button.
+31. A product with no general photos and photos only on «Rojo» [R1, R2] and «Azul» [A1]: the catalog card and the cart show the placeholder with the initial; the product page opens on R1 with thumbnails R1 R2 A1; choosing «Azul» shows A1.
+32. A value photo whose address cannot be resolved is left out of the gallery and reported; if it was Azul's only photo, choosing «Azul» returns the large photo to the first photo of the order without a featured value, as for a value without photos.
+33. A save listing the same image in the general photos and in «Rojo» is rejected like a repeated photo.
+34. A buyer photo of the red blouse identifies the product in message-to-order even when the red photo exists only as a value photo.
 
-## Open items and questions
+## Questions decided by the review gate
 
-Questions (answer with the option number):
+The founder confirms these answers in the final pull request.
 
-1. A product with value photos but no general photos has no primary today, so its catalog card, cart line, checkout thumbnail and the seller's mobile list show the placeholder.
-   (1) Fall back to the first value photo (first option in saved order with photos, first value with photos, its first photo) wherever the primary is shown, and the form says so. Recommended: the seller who only uploads per color still gets a card with a photo; no new field.
-   (2) Keep the placeholder; the seller must add a general photo for the card. No change outside the product page, but a catalog with color-only photos looks empty.
+| Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| 1. What does a product with value photos but no general photos show where the primary is shown? | Keep the placeholder; the primary is only the first general photo. The product page opens on the first value photo of the gallery order. | Coordinator, review gate 2026-12-10 (reviewers split) | Founder decision of 2026-10-27 fixes the primary as the product's first photo; the task bounds the change to the product page, and a gate does not add cross-surface scope. The remedy is one upload in «Fotos». | The first value photo as primary on card, store home, cart, checkout, preview and mobile list. |
+| 2. Do cart and checkout lines show the variant's value photo? | No: the product's primary. | Both reviewers, review gate 2026-12-10 | Task bounded to the product page; the line already names its combination. | The line's featured value photo in cart and checkout. |
+| 3. Does **Guardar variante** in the web modal save at once? | Yes, only the variant's changed fields. | Both reviewers, review gate 2026-12-10 | Today's variant page and the mobile inline editor do so; no mix of immediate and pending actions in one modal. | **Listo** applying to the form, saved with **Guardar cambios**. |
 
-2. The cart and the checkout show one line per variant, today with the product's primary, so «Rojo / M» and «Azul / M» of the same blouse show the same photo.
-   (1) Keep the product's primary in the cart and the checkout. Recommended: the task bounds the change to the product page; the line already names its combination.
-   (2) Show the line's featured value photo (falling back to the primary) in the cart and the checkout. The buyer sees each color she ordered; it extends this feature to the cart, the checkout and open checkout links.
+## Decided unless objected
 
-3. In the web variant modal, does **Guardar variante** save at once or join the form's save?
-   (1) Saves at once, only that variant's changed fields, like today's variant page and the mobile inline editor; status, delete and print are immediate too. Recommended: same behavior on web and mobile, and a price fix does not wait for the whole form.
-   (2) **Listo** applies the values to the form's pending edits and **Guardar cambios** saves everything together; status, delete and print stay immediate. One save button for everything, but two kinds of action in the same modal (some immediate, some pending) and a web behavior different from mobile.
-
-Decided unless objected:
-- The web variant modal includes **Stock**, editable there as well as in the table; the text sending the seller to the table disappears.
+- Value photo changes belong to the option edit: they live in the option editor's working copy, its **Listo** applies them (only with every value photo uploaded), and **Cancelar** (web) or **X** → **Descartar** (mobile) drops them, cancelling uploads.
+- «Fotos de Rojo» has no **Listo**: web **Cerrar** and mobile back return to the option editor without applying or discarding.
+- The value photo button is 44 px on mobile and on phone-width web, 32 px on web from `sm` up; a failed or rejected value photo also shows a text line under the value.
+- Removal lines of values and options add «También sus fotos.» (or «salvo las fotos de sus valores» / «También se quitan las fotos de sus valores.») only when photos are affected.
+- The jump of the large photo has no screen-reader announcement; while the new photo loads, the gallery's existing loading state shows.
+- Core rejects the same image twice anywhere in one product (general and value lists together).
+- Rows marked «Se quitará» or «Se eliminará» do not open the web variant modal; its title is the saved combination even with a rename pending.
 - Opening the modal never asks to discard the form; closing it with typed values asks only about the modal's values.
 - **Eliminar variante** in the modal needs no pending product edits, as on mobile.
 - The old variant address leads to the product page without opening the modal; the modal is not a history entry.
 - With **Cambiar combinación** gone, a value is only created in the option editor, and a different combination is obtained by deactivating (or deleting) and adding the right one.
 - With several options with photos, the page follows the first option in saved order whose selected value has photos; selecting a value of an option behind it does not move the photo.
-- Selecting a value without photos when nothing else is featured returns the large photo to the product's primary; a selection that does not change the featured value leaves the large photo where the buyer swiped.
-- Value photos are uploaded in «Fotos de Rojo»; there is no choosing from the product's already uploaded photos, so the same photo uploaded in both places appears twice in the gallery.
-- The picker is a photo button before each value in the option editor that opens «Fotos de Rojo» (web dialog, mobile full screen) with the same field as the product; **Listo** closes without applying or discarding, uploads keep running.
+- Selecting a value without photos when nothing else is featured returns the large photo to the first photo of the order without a featured value; a selection that does not change the featured value leaves the large photo where the buyer swiped.
+- Value photos are uploaded in «Fotos de Rojo»; there is no choosing from the product's already uploaded photos, so the same picture uploaded in both places is two photos and appears twice in the gallery.
 - Each value has 8 places of its own; the upload queue (2 at a time) is shared by the whole form.
-- Removing or deleting a value removes its photos in the same save; **Deshacer** restores them; the automatic drop of a value without variants says «y sus fotos» in its confirmation.
 - Value photos of values not shown in the catalog (all variants inactive) are left out of the gallery.
 - Value photo thumbnails carry the value in their accessible name («Ver foto 1 de 12, Rojo»), with no visible label per value.
-- Off-screen thumbnails load as they approach view; the large photo loads first.
 - Value photos are indexed for visual search and identify the product, not the variant.
 - The collapsed option summary does not change.
