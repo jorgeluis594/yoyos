@@ -9,10 +9,11 @@ import { createSalesToolsModule } from "@core/src/features/assistants/presentati
 import { createBestSellersTool, type BestSellersAnswer, type BestSellersDependencies, type BestSellersOutput } from "@core/src/features/assistants/presentation/tools/best-sellers-tool";
 import { noProductMessage, pageOutOfRangeMessage } from "@core/src/features/assistants/presentation/tools/products-texts";
 import { salesReadFailureMessage, tooManyOrdersMessage } from "@core/src/features/assistants/presentation/tools/sales-texts";
+import { auditAccessData } from "@core/src/features/assistants/application/assistant-fixtures";
 
 const access: AssistantAccess = {
   companyId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0002" as CompanyId, userId: "user-1" as UserId,
-  connectionId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0001" as AssistantConnectionId, scopes: ["orders:read", "products:read"], lastUsedAt: null,
+  connectionId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0001" as AssistantConnectionId, ...auditAccessData, scopes: ["orders:read", "products:read"], lastUsedAt: null,
 };
 const pen = (amount: number) => ({ amount, currency: "PEN" as const });
 const usd = (amount: number) => ({ amount, currency: "USD" as const });

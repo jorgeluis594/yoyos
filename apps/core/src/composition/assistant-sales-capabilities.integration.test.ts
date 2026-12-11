@@ -12,10 +12,11 @@ import type { AssistantAccess } from "@core/src/features/assistants/application/
 import { salesReadFailureMessage, tooManyOrdersMessage } from "@core/src/features/assistants/presentation/tools/sales-texts";
 import { createSalesReadGuard, type SalesOperation } from "@core/src/composition/assistant-sales-capabilities";
 import { createProductToolsDependencies } from "@core/src/composition/assistant-product-capabilities";
+import { auditAccessData } from "@core/src/features/assistants/application/assistant-fixtures";
 
 const companyId = randomUUID() as CompanyId;
 const access: AssistantAccess = {
-  companyId, userId: "user-1" as UserId, connectionId: randomUUID() as AssistantConnectionId, scopes: ["orders:read", "products:read"], lastUsedAt: null,
+  companyId, userId: "user-1" as UserId, connectionId: randomUUID() as AssistantConnectionId, ...auditAccessData, scopes: ["orders:read", "products:read"], lastUsedAt: null,
 };
 
 beforeAll(async () => {

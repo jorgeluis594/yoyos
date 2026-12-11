@@ -133,7 +133,7 @@ Common ports (declared once in `application/product-write-ports.ts`, created by 
 
 ```ts
 export type WriteFailure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "IMAGE_STORAGE_UNAVAILABLE"; message: string }>;
-export type WriteTransaction = <T, E extends { code: string; message: string }>(companyId: CompanyId, work: () => Promise<Result<T, E>>) => Promise<Result<T, E | WriteFailure>>;
+export type WriteTransaction = <T, E extends { code: string; message: string }>(companyId: CompanyId, work: () => Promise<Result<T, E>>, context: { connectionId: AssistantConnectionId; tool: string }) => Promise<Result<T, E | WriteFailure>>;
 export type LinkImportOutcome =
   | Readonly<{ kind: "imported"; link: PhotoLink; image: ImageRef }>
   | Readonly<{ kind: "refused"; link: PhotoLink; reason: LinkRefusal }>
@@ -305,7 +305,7 @@ Rule: T13 and T14 ship together, in whichever pull request merges second (the sl
 | `AssistantScope` gains `"product_photos:read"`, `"products:write"`; `assistantScopes` (required) gains `product_photos:read`; `optionalAssistantScopes = ["products:write"]`; `grantableScopes = [...assistantScopes, ...optionalAssistantScopes]` | assistants `domain/scopes.ts` | The required set ends old connections; the optional one is the permission. |
 | `AssistantPermission = "read" \| "read_write"`, `permissionOf` | assistants `domain/assistant-connection.ts` | The row's display and the read-only paragraph read the permission, not raw scopes. |
 | `ToolModule` union on `access` | assistants `presentation/tool-module.ts` | A write module needs two failure texts with different meanings. |
-| `PhotoLink` (branded, `parsePhotoLink`: trimmed, `https://`, at most 2,048 characters) | assistants `domain/photo-entries.ts` | Links are compared exactly after trimming and stored in the audit. |
+| `PhotoLink` (branded, `parsePhotoLink`: trimmed, `https://`, at most 2,048 characters) | assistants `domain/photo-link.ts` (T3) | Links are compared exactly after trimming and stored in the audit. T4, T9 and T10 import it; `domain/photo-entries.ts` (T10) reuses it. |
 | `PhotoEntry = { kind: "existing"; imageId } \| { kind: "new"; link: PhotoLink }` | same | The edit list mixes both; the transaction treats them differently. |
 | `PhotoPlacement`, `placeLabel` | assistants `domain/photo-places.ts` | One definition of places for reads, answers and audit. |
 | `WriteAuditEntry`, `AuditChange`, `formatAuditPrice` | assistants `domain/write-audit.ts` (T1) | The audit row's content, validated before insert and on read. |
@@ -421,7 +421,7 @@ Mobile: no change.
 
 Create:
 
-1. `assistantWriteTransaction(companyId, work)` with `timeout` 4 s, `maxWait` 1 s, `lockTimeoutMs` 1 s, `statementTimeoutMs` 2 s (initial values).
+1. `assistantWriteTransaction(companyId, work, { connectionId, tool })` (the context names the connection and tool in the failure log) with `timeout` 4 s, `maxWait` 1 s, `lockTimeoutMs` 1 s, `statementTimeoutMs` 2 s (initial values).
 2. With `clave`: `SELECT pg_advisory_xact_lock(hashtextextended('assistant_create_key:' || $connectionId || ':' || $key, 0))`; then always `SELECT pg_advisory_xact_lock(hashtextextended('assistant_create_name:' || $connectionId || ':' || $nameKey, 0))` (`productNameKey(nombre)`). Always in that order, so two creates never wait on each other crosswise. A concurrent retry with the same key or a keyless retry (twins need an equal name) sees the first one's rows; creates of different products from one connection take different locks and run in parallel, so a batch of parallel creates never queues on one lock while holding pool connections. Two different names hashing to the same 64-bit value would only wait on each other. It is a PostgreSQL primitive released at commit or rollback, not a new lock system; it never touches the `AssistantConnection` row, so «Último uso» (`touchConnection`), disconnecting and re-authorizing never wait behind a create. A true retry waits at most the 1 s `lock_timeout` (which also bounds advisory locks) and then answers the nothing-applied text.
 3. Key or twin re-check; `createForAssistant` (its `createProduct` joins); `deleteExpiredKeys`; key insert; audit insert.
 4. Commit; then publication and answer.
@@ -450,7 +450,7 @@ Duplicate policy: create with the same key and inputs replays (no write, no audi
 | `features/assistants/application/authorize-assistant.ts`, `list-assistant-connections.ts`, `domain/assistant-connection.ts` (`permissionOf`), `infrastructure/connection-repository.ts`, `presentation/display.ts`, `composition.ts` (allow signature) | Permission | T2 |
 | `app/routes/assistant-authorize.tsx`, `app/routes/assistant-settings.tsx`, `app/locales.ts` | Screens and texts | T2 |
 | `presentation/tool-module.ts`, `presentation/tool-registry.ts`, `application/answer-tool-call.ts`, `presentation/server-instructions.ts`, `presentation/mcp-routes.ts` (access schema, read-only call), `infrastructure/assistant-config.ts`, `src/composition/assistant-server.ts`, `src/composition/assistant-tools.test.ts`, `presentation/tools/product-writes-texts.ts` | Write modules, limit, read-only call, instructions, shared write texts | T3 |
-| `application/product-write-ports.ts`, `domain/write-issues.ts`, `presentation/tools/write-issue-texts.ts`, `src/composition/assistant-write-transaction.ts` | The write framework shared by T9, T10 and T11 | T3 |
+| `application/product-write-ports.ts`, `domain/write-issues.ts`, `domain/photo-link.ts`, `presentation/tools/write-issue-texts.ts`, `src/composition/assistant-write-transaction.ts` | The write framework shared by T9, T10 and T11 | T3 |
 | `application/resolve-assistant-access.ts` | `AssistantAccess` gains the connection's audit data | T3 |
 | `src/shared/images/application/link-images.ts`, `infrastructure/public-link-download.ts`, `infrastructure/public-address.ts`, `infrastructure/image-repository.ts` (`sourceUrl`), `src/composition/assistant-photo-links.ts` (import constants and slots) | Link import | T4 |
 | `features/products/infrastructure/repository.ts` (snapshot `loadRows` variant using `readPhotoSources`), `application/find-for-assistant.ts`, `src/composition/assistant-product-capabilities.ts`, `features/assistants/domain/photo-places.ts`, `domain/product-projection.ts`, `presentation/tools/products-tools.ts`, `products-texts.ts` | **Ver producto** photos | T5 |
@@ -463,7 +463,7 @@ Duplicate policy: create with the same key and inputs replays (no write, no audi
 | `presentation/tools/product-writes-module.ts`, `src/composition/assistant-tools.ts`, `src/composition/assistant-call-budget.test.ts`, `tests/e2e/assistant-product-writes.spec.ts` | Registration, write paragraph, call budget test, E2E | T12 |
 | Slice 2: `photo-sources.ts`, snapshot read, `readProductForWrite` and `photo-places.ts` value placements (T13); `product-patch.ts`, `edit-product-for-assistant.ts`, `edit-product-tool.ts`, `edit-product-texts.ts`, `photo-entries.ts`, `write-diff-product.ts` (T14) | Value photos | T13, T14 |
 
-T9, T10 and T11 import the four shared files from T3 and never edit them. The permanent documents (`docs/assistants.md`, `docs/products.md`, `docs/images.md`) are rewritten once by the ship step from the final drafts, not by a task.
+T9, T10 and T11 import the five shared files from T3 and never edit them. The permanent documents (`docs/assistants.md`, `docs/products.md`, `docs/images.md`) are rewritten once by the ship step from the final drafts, not by a task.
 
 ## 13. Observability
 
@@ -721,7 +721,7 @@ Wave 5, slice 2 (only after fotos-por-variante is merged to main; the coordinato
 Wave 6, slice 2: T14 (after T13)
 ```
 
-T9, T10 and T11 share four files that T3 creates (`application/product-write-ports.ts`, `domain/write-issues.ts`, `presentation/tools/write-issue-texts.ts`, `src/composition/assistant-write-transaction.ts`) and only import them, so wave 3 has no handoff inside the wave. T13 and T14 ship together in whichever pull request merges second: the slice-1 pull request, or the first one after fotos-por-variante reaches `main`.
+T9, T10 and T11 share five files that T3 creates (`application/product-write-ports.ts`, `domain/write-issues.ts`, `domain/photo-link.ts`, `presentation/tools/write-issue-texts.ts`, `src/composition/assistant-write-transaction.ts`) and only import them, so wave 3 has no handoff inside the wave. T13 and T14 ship together in whichever pull request merges second: the slice-1 pull request, or the first one after fotos-por-variante reaches `main`.
 
 No two tasks of one wave edit the same file ([12](#12-code-organization)). Inside wave 2 the coordinator merges T3 into the integration branch before T2: until T3 widens `assistantAccessSchema`, a connection stored by T2 with `products:write` fails every `/mcp` call, which a manual check would report as a false bug. Wave 2 has seven tasks; at most four run tests at once on this machine, so the coordinator staggers them (T2, T3, T5, T6 first).
 
@@ -749,7 +749,7 @@ No two tasks of one wave edit the same file ([12](#12-code-organization)). Insid
 
 ### T3. Write modules in the registry, write limit and instructions
 
-**Scope:** `ToolModule` union, annotations, validator rules, `answerToolCall` write limit and outcomes, render texts, `writeToolNames` and the read-only call answer in `mcp-routes`, `assistantAccessSchema` in `mcp-routes` parsing `grantableScopes` and the new access fields, `AssistantAccess` with the connection's audit data, the shared write framework (`product-write-ports.ts`, `write-issues.ts`, `write-issue-texts.ts`, `assistant-write-transaction.ts` with `assistantWriteTransaction`, `recordWrite` and `lockCreate`), server instructions (reconnect for all, read-only paragraph), `assistant-config.ts` with `ASSISTANT_WRITE_LIMIT_PER_MINUTE`, the write transaction values and `ASSISTANT_WRITE_CALL_BUDGET_MS`, `product-writes-texts.ts` (shared write texts).
+**Scope:** `ToolModule` union, annotations, validator rules, `answerToolCall` write limit and outcomes, render texts, `writeToolNames` and the read-only call answer in `mcp-routes`, `assistantAccessSchema` in `mcp-routes` parsing `grantableScopes` and the new access fields, `AssistantAccess` with the connection's audit data, the shared write framework (`product-write-ports.ts`, `write-issues.ts`, `photo-link.ts`, `write-issue-texts.ts`, `assistant-write-transaction.ts` with `assistantWriteTransaction`, `recordWrite` and `lockCreate`), server instructions (reconnect for all, read-only paragraph), `assistant-config.ts` with `ASSISTANT_WRITE_LIMIT_PER_MINUTE`, the write transaction values and `ASSISTANT_WRITE_CALL_BUDGET_MS`, `product-writes-texts.ts` (shared write texts).
 **Out of scope:** the write tools themselves.
 **Acceptance criteria:**
 1. A test module with `access: "write"` and the write scope passes `checkToolModules`; with `access: "read"` and a write verb it fails.

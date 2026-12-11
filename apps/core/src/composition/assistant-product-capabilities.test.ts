@@ -8,10 +8,11 @@ import type { SearchedProduct } from "@core/src/features/products/application/se
 import type { StorefrontState } from "@core/src/features/catalog";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { createProductToolsDependencies, type ProductCapabilityPorts } from "@core/src/composition/assistant-product-capabilities";
+import { auditAccessData } from "@core/src/features/assistants/application/assistant-fixtures";
 
 const access: AssistantAccess = {
   companyId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0002" as CompanyId, userId: "user-1" as UserId,
-  connectionId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0001" as AssistantConnectionId, scopes: ["orders:read", "products:read"], lastUsedAt: null,
+  connectionId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0001" as AssistantConnectionId, ...auditAccessData, scopes: ["orders:read", "products:read"], lastUsedAt: null,
 };
 const productId = "0123abcd-0000-4000-8000-000000000001" as ProductId;
 const published: StorefrontState = { currency: "PEN", catalog: { kind: "published", subdomain: "rosa" as never } };

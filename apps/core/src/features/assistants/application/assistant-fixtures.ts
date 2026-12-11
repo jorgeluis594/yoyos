@@ -23,3 +23,8 @@ export function storedConnection(overrides: Partial<ConnectionWithPasswordChange
 }
 
 export const resolved = <T>(value: T) => Promise.resolve(ok(value));
+
+/** The audit data every `AssistantAccess` carries; tests spread it into the access they build. */
+export const auditAccessData = {
+  oauthClientId: clientId, agentName: null, returnTarget: { kind: "web", domain: "claude.ai" }, authorizedByUserId: ownerAccess.userId,
+} as const;

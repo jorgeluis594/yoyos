@@ -5,10 +5,11 @@ import type { AssistantConnectionId } from "@core/src/features/assistants/domain
 import type { AssistantAccess } from "@core/src/features/assistants/application/resolve-assistant-access";
 import type { ProjectableOrder } from "@core/src/features/assistants/domain/order-projection";
 import { createOrderToolsModule, type OrderToolsDependencies } from "@core/src/features/assistants/presentation/tools/orders-tools";
+import { auditAccessData } from "@core/src/features/assistants/application/assistant-fixtures";
 
 const access: AssistantAccess = {
   companyId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0002" as CompanyId, userId: "user-1" as UserId,
-  connectionId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0001" as AssistantConnectionId, scopes: ["orders:read"], lastUsedAt: null,
+  connectionId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0001" as AssistantConnectionId, ...auditAccessData, scopes: ["orders:read"], lastUsedAt: null,
 };
 const pen = (amount: number) => ({ amount, currency: "PEN" });
 const order = (number: number, overrides: Partial<ProjectableOrder> = {}): ProjectableOrder => ({

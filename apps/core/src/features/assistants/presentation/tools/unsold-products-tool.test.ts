@@ -9,10 +9,11 @@ import { createSalesToolsModule } from "@core/src/features/assistants/presentati
 import { createUnsoldProductsTool, type UnsoldProductsAnswer, type UnsoldProductsDependencies, type UnsoldProductsOutput } from "@core/src/features/assistants/presentation/tools/unsold-products-tool";
 import { pageOutOfRangeMessage } from "@core/src/features/assistants/presentation/tools/products-texts";
 import { salesReadFailureMessage } from "@core/src/features/assistants/presentation/tools/sales-texts";
+import { auditAccessData } from "@core/src/features/assistants/application/assistant-fixtures";
 
 const access: AssistantAccess = {
   companyId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0002" as CompanyId, userId: "user-1" as UserId,
-  connectionId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0001" as AssistantConnectionId, scopes: ["orders:read", "products:read"], lastUsedAt: null,
+  connectionId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0001" as AssistantConnectionId, ...auditAccessData, scopes: ["orders:read", "products:read"], lastUsedAt: null,
 };
 const now = new Date("2026-11-05T15:00:00Z");
 const october = { desde: "2026-10-01", hasta: "2026-10-31" };
