@@ -23,7 +23,7 @@ export type AuthorizeAssistantError = Readonly<{
 }>;
 export type SaveConnectionOutcome = "inserted" | "reactivated" | "unchanged";
 
-export type AuthorizeAssistantInput = Readonly<{ request: SignedAuthorizationRequest }>;
+export type AuthorizeAssistantInput = Readonly<{ request: SignedAuthorizationRequest; allowWrites: boolean }>;
 export type AuthorizeAssistantDependencies = Readonly<{
   readRequest: (request: SignedAuthorizationRequest, now: Date) => Promise<Result<AuthorizationRequest, AuthorizeAssistantError>>;
   acceptRequest: (request: SignedAuthorizationRequest, grant: AuthorizationGrant) => Promise<Result<RedirectUrl, AuthorizeAssistantError>>;
@@ -51,7 +51,7 @@ export async function authorizeAssistant(input: AuthorizeAssistantInput, access:
     oauthClientId: read.data.oauthClientId,
     agentName: parseAgentName(read.data.clientName),
     returnTarget,
-    scopes: [...assistantScopes],
+    scopes: input.allowWrites ? [...assistantScopes, "products:write"] : [...assistantScopes],
     authorizedAt: now,
   });
   return saved.success ? ok(accepted.data) : saved;

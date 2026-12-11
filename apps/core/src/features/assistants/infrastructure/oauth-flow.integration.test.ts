@@ -3,7 +3,7 @@ import { afterAll, expect, test } from "vitest";
 import { app } from "@core/src/app";
 import type { CompanyId, UserId } from "@shared/identity";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { authorizationFor } from "@core/src/features/assistants/composition";
+import { assistantConnections, authorizationFor } from "@core/src/features/assistants/composition";
 import { createOAuthGrant } from "@core/src/features/assistants/infrastructure/oauth-grant";
 import { connectionRepository } from "@core/src/features/assistants/infrastructure/connection-repository";
 import { revokeEndedConnectionGrant } from "@core/src/features/assistants/infrastructure/oauth-grant-revocation";
@@ -100,10 +100,10 @@ const requestOf = (cookie: string) => new Request(`${baseUrl}/assistants/authori
 const connectionsOf = (owner: Owner) => withTenantIsolation(owner.companyId, async () => await prisma.assistantConnection.findMany());
 
 /** Walks signed-in authorize → screen → allow → redirect carrying the code. */
-async function connect(owner: Owner, clientId: string, challenge: string) {
+async function connect(owner: Owner, clientId: string, challenge: string, allowWrites = false) {
   const screen = await authorizeGet(clientId, owner.cookie, {}, challenge);
   expect(screen.kind).toBe("screen");
-  const allowed = await authorizationFor(requestOf(owner.cookie)).allow(screen.signed, accessFor(owner));
+  const allowed = await authorizationFor(requestOf(owner.cookie)).allow(screen.signed, accessFor(owner), allowWrites);
   if (!allowed.success) throw new Error(`Allow failed: ${allowed.error.code}`);
   return allowed.data;
 }
@@ -154,6 +154,16 @@ test("allowing a first-time request returns the agent redirect with a code on th
   expect(rows[0]).toMatchObject({ agentName: "Claude", returnKind: "web", returnDomain: "claude.ai", scopes: ["orders:read", "products:read", "product_photos:read"], lastUsedAt: null, oauthClientId: clientId });
 });
 
+test("authorizes with the switch on and lists the connection as able to change products", async () => {
+  const owner = await createOwner();
+  const { clientId } = await registerClient({ name: "Claude" });
+  const redirect = await connect(owner, clientId, pkce().challenge, true);
+  expect(codeOf(redirect)).not.toBe("");
+  expect((await connectionsOf(owner))[0].scopes).toEqual(["orders:read", "products:read", "product_photos:read", "products:write"]);
+  const listed = await withTenantIsolation(owner.companyId, async () => await assistantConnections.list(accessFor(owner)));
+  expect(listed.success && listed.data.map((connection) => connection.permission)).toEqual(["read_write"]);
+});
+
 test("registration refuses a custom scheme redirect URI and accepts a loopback one", async () => {
   const custom = await registerClient({ redirectUris: ["evil://chatgpt.com/cb"] });
   expect(custom.response.status).toBe(400);
@@ -169,7 +179,7 @@ test("registration with openid profile email scopes succeeds and the connection 
   const screen = await authorizeGet(clientId, owner.cookie, { scope: "openid profile email" }, pkce().challenge);
   expect(screen.kind).toBe("screen");
   expect(new URLSearchParams(screen.signed).get("scope")).toBe("orders:read products:read product_photos:read products:write offline_access");
-  expect((await authorizationFor(requestOf(owner.cookie)).allow(screen.signed, accessFor(owner))).success).toBe(true);
+  expect((await authorizationFor(requestOf(owner.cookie)).allow(screen.signed, accessFor(owner), false)).success).toBe(true);
   expect((await systemPrisma.oauthConsent.findFirstOrThrow({ where: { clientId, userId: owner.userId } })).scopes.toSorted()).toEqual(["offline_access", "orders:read", "product_photos:read", "products:read", "products:write"]);
   expect((await connectionsOf(owner))[0].scopes).toEqual(["orders:read", "products:read", "product_photos:read"]);
 });
@@ -284,7 +294,7 @@ test("two concurrent first allows keep one connection and both answer the agent 
   const owner = await createOwner();
   const { clientId } = await registerClient();
   const screen = await authorizeGet(clientId, owner.cookie);
-  const results = await Promise.all([1, 2].map(() => authorizationFor(requestOf(owner.cookie)).allow(screen.signed, accessFor(owner))));
+  const results = await Promise.all([1, 2].map(() => authorizationFor(requestOf(owner.cookie)).allow(screen.signed, accessFor(owner), false)));
   for (const result of results) expect(result.success && result.data.startsWith(`${redirectUri}?`)).toBe(true);
   expect(await connectionsOf(owner)).toHaveLength(1);
 });
@@ -375,7 +385,7 @@ test("a password reset ends the connections that account authorized and not the 
   const { verifier, challenge } = pkce();
   const tokens = await (await exchange(clientId, codeOf(await connect(rosa, clientId, challenge)), verifier)).json();
   const luisScreen = await authorizeGet(clientId, luis.cookie);
-  expect((await authorizationFor(requestOf(luis.cookie)).allow(luisScreen.signed, accessFor({ ...luis, companyId: rosa.companyId }))).success).toBe(true);
+  expect((await authorizationFor(requestOf(luis.cookie)).allow(luisScreen.signed, accessFor({ ...luis, companyId: rosa.companyId }), false)).success).toBe(true);
   expect(await connectionsOf(rosa)).toHaveLength(2);
   const authorizedAt = (await connectionsOf(rosa)).map((row) => row.authorizedAt).sort((a, b) => a.getTime() - b.getTime())[0];
 
