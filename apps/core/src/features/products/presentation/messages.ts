@@ -31,6 +31,8 @@ const isLabelled = (field: string): field is Labelled => labelled.some((candidat
 
 function field(issue: ValidationIssue): keyof FormErrors | null {
   if (issue.scope === "photo") return null;
+  // Value photos are told next to their option and thumbnails, not in the form message.
+  if (issue.scope === "value" && issue.field === "photoIds") return null;
   // A tier issue marks the link, not a form text.
   if ((issue.scope === "variant" || issue.scope === "newVariant") && issue.field === "volumePrices") return null;
   if (issue.scope === "product" && issue.field === "categories") return "categories";

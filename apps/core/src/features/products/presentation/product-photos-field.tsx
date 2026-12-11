@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, Plus, RotateCcw, Star, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
 import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { ProductPhotoViewer } from "@core/src/features/products/presentation/product-photo-viewer";
-import { uploadImageFile } from "@core/src/shared/images/presentation/client";
+import { type PhotoUploads } from "@core/src/features/products/presentation/use-photo-uploads";
 import { imageUploadLimits } from "@shared/contracts/images";
 import {
-  addSelection, cancelUpload, counter, failUpload, finishUpload, freePlaces, loadPhotoField, makePrimary, markForRemoval, markRejected, photosToSave, photoUploadSettings,
+  addSelection, cancelUpload, counter, failUpload, finishUpload, freePlaces, loadPhotoField, makePrimary, markForRemoval, markRejected, photosToSave,
   primaryKey, retryUpload, saveBlocker, startUpload, undoRemoval, uploadFailure, hasUnsavedPhotos,
   type FieldPhoto, type PhotoField, type PhotoFailure, type PhotosToSave,
 } from "@shared/product-photos";
@@ -18,8 +18,6 @@ type Focus =
   | Readonly<{ kind: "add" }>
   | Readonly<{ kind: "limit" }>
   | Readonly<{ kind: "message" }>;
-type Local = Readonly<{ file: File; previewUrl: string | null }>;
-type Attempt = Readonly<{ controller: AbortController; timer: ReturnType<typeof setTimeout> }>;
 type Blocked = "uploading" | "failed" | null;
 
 type Translate = (key: (typeof failureKeys)[PhotoFailure]) => string;
@@ -38,108 +36,61 @@ const shortName = (name: string) => name.length > 20 ? `${name.slice(0, 11)}…$
 // The box always reserves a 2×2 primary plus 8 small cells (4 columns × 3 rows), so its height never depends on how many photos there are.
 const smallCells = 8;
 
-/** State, upload queue and focus rules of the «Fotos» field; the pure rules live in `shared/product-photos`. */
-export function useProductPhotos(saved: readonly SavedPhoto[]) {
+/** Where a controller reads and writes its field: the «Fotos» field's own state, or one value's working copy. `get` is always current. */
+export type FieldStore = Readonly<{ get: () => PhotoField; set: (next: PhotoField) => void }>;
+
+/** Selection, marks, focus and announcements of one photo field; the pure rules live in `shared/product-photos`, the queue in `use-photo-uploads`. */
+export function usePhotoFieldController(store: FieldStore, uploads: PhotoUploads) {
   const { t } = useTranslation();
-  const [initial] = useState(() => loadPhotoField(saved));
-  const [field, setField] = useState<PhotoField>(initial);
-  const fieldRef = useRef<PhotoField>(initial);
-  const locals = useRef(new Map<string, Local>());
-  const attempts = useRef(new Map<string, Attempt>());
-  const sequence = useRef(0);
-  const [previews, setPreviews] = useState<Readonly<Record<string, Local>>>({});
   const [notice, setNotice] = useState("");
   // Each announcement is a new value, so the same text twice in a row reaches the screen reader twice.
   const [announcement, setAnnouncement] = useState<Readonly<{ text: string; id: number }>>({ text: "", id: 0 });
-  const sent = useRef<readonly string[]>([]);
-  const [blocked, setBlocked] = useState<Blocked>(null);
   const [focus, setFocus] = useState<Focus | null>(null);
   // The translator changes identity with the language; the queue reads the latest one.
   const translate = useRef(t);
-  translate.current = t;
+  const storeRef = useRef(store);
+  useEffect(() => { translate.current = t; storeRef.current = store; });
+  const { previews, newKey, register, enqueue, release, subscribe } = uploads;
 
   const announce = useCallback((text: string) => setAnnouncement((current) => ({ text, id: current.id + 1 })), []);
-  const commit = useCallback((next: PhotoField) => { fieldRef.current = next; setField(next); }, []);
-  const positionOf = (key: string, from: PhotoField = fieldRef.current) => from.photos.findIndex((photo) => photo.key === key) + 1;
+  const current = () => storeRef.current.get();
+  const commit = (next: PhotoField) => storeRef.current.set(next);
+  const positionOf = (key: string, from: PhotoField = current()) => from.photos.findIndex((photo) => photo.key === key) + 1;
   // The announcement reads «no se subió: pesa más de 10 MB.»: lowercase, and the template adds the final period.
   const reasonText = (failure: PhotoFailure) => lowerFirst(failureText((key) => translate.current(key), failure)).replace(/\.$/, "");
 
   // An upload that settles removes the buttons of its thumbnail; focus that was on them moves to the thumbnail's first action instead of falling to the page.
   const holdsFocus = (key: string) => typeof document !== "undefined" && Boolean(document.activeElement?.closest(`[data-photo="${key}"]`));
-  const keepFocus = (key: string) => { if (holdsFocus(key)) setFocus({ kind: "action", key, action: "first" }); };
 
-  const release = useCallback((key: string) => {
-    const attempt = attempts.current.get(key);
-    if (attempt) { clearTimeout(attempt.timer); attempt.controller.abort(); attempts.current.delete(key); }
-    const local = locals.current.get(key);
-    if (local?.previewUrl) URL.revokeObjectURL(local.previewUrl);
-    locals.current.delete(key);
-    setPreviews((current) => Object.fromEntries(Object.entries(current).filter(([other]) => other !== key)));
-  }, []);
-
-  const settle = useCallback((key: string, attempt: Attempt, outcome: Readonly<{ imageId: string; url: string }> | Readonly<{ code: string; status?: number }>) => {
-    if (attempts.current.get(key) !== attempt) return;
-    clearTimeout(attempt.timer);
-    attempts.current.delete(key);
-    keepFocus(key);
-    if ("imageId" in outcome) commit(finishUpload(fieldRef.current, key, outcome));
-    else {
-      const reason = uploadFailure(outcome);
-      commit(failUpload(fieldRef.current, key, reason));
-      announce(translate.current("productPhotos.uploadFailed", { position: positionOf(key), reason: reasonText(reason.failure) }));
-    }
-    pump();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  function pump() {
-    for (;;) {
-      const current = fieldRef.current;
-      const running = current.photos.filter((photo) => photo.kind === "uploading" && photo.startedAt !== null).length;
-      const next = current.photos.find((photo) => photo.kind === "uploading" && photo.startedAt === null && locals.current.has(photo.key));
-      if (!next || running >= photoUploadSettings.concurrency) return;
-      begin(next.key);
-    }
-  }
-
-  function begin(key: string) {
-    const local = locals.current.get(key)!;
-    commit(startUpload(fieldRef.current, key, Date.now(), local.previewUrl));
-    const controller = new AbortController();
-    const attempt: Attempt = {
-      controller,
-      timer: setTimeout(() => {
-        if (attempts.current.get(key) !== attempt) return;
-        attempts.current.delete(key);
-        keepFocus(key);
-        controller.abort();
-        const reason = { failure: "connection", retryable: true } as const;
-        commit(failUpload(fieldRef.current, key, reason));
-        announce(translate.current("productPhotos.uploadFailed", { position: positionOf(key), reason: reasonText("connection") }));
-        pump();
-      }, photoUploadSettings.timeoutMs),
-    };
-    attempts.current.set(key, attempt);
-    void uploadImageFile(local.file, { signal: controller.signal }).then((result) =>
-      settle(key, attempt, result.success ? { imageId: result.data.id, url: result.data.url } : result.error));
-  }
-
-  useEffect(() => () => { for (const key of [...locals.current.keys()]) release(key); }, [release]);
+  // The field that holds the photo announces its failure and keeps the focus; whoever owns the state has already recorded the outcome.
+  useEffect(() => subscribe({
+    started: () => undefined,
+    settled: (key, outcome) => {
+      const field = storeRef.current.get();
+      if (!field.photos.some((photo) => photo.key === key)) return;
+      if (holdsFocus(key)) setFocus({ kind: "action", key, action: "first" });
+      if (!("imageId" in outcome)) {
+        const failure = uploadFailure(outcome).failure;
+        announce(translate.current("productPhotos.uploadFailed", { position: positionOf(key, field), reason: reasonText(failure) }));
+      }
+    },
+  }), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   function select(files: readonly File[]) {
-    const before = fieldRef.current;
-    const keys = files.map(() => `photo-${(sequence.current += 1)}`);
+    const before = current();
+    const keys = files.map(() => newKey());
     const result = addSelection(before, keys);
     if (result.added === 0) return;
     let next = result.field;
     const heavy: string[] = [];
-    keys.slice(0, result.added).forEach((key, index) => {
+    const accepted = keys.slice(0, result.added);
+    accepted.forEach((key, index) => {
       const file = files[index]!;
-      locals.current.set(key, { file, previewUrl: typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : null });
+      register(key, file);
       if (file.size > imageUploadLimits.maxBytes) { next = failUpload(next, key, { failure: "weight", retryable: false }); heavy.push(key); }
     });
     const weightFailures = heavy.map((key) => t("productPhotos.uploadFailed", { position: positionOf(key, next), reason: reasonText("weight") }));
     commit(next);
-    setPreviews((current) => ({ ...current, ...Object.fromEntries(keys.slice(0, result.added).map((key) => [key, locals.current.get(key)!])) }));
     const free = freePlaces(before);
     const text = result.skipped === 0 ? "" : free === 1
       ? t("productPhotos.noticeOne", { chosen: files.length }) : t("productPhotos.noticeMany", { chosen: files.length, places: free });
@@ -148,18 +99,18 @@ export function useProductPhotos(saved: readonly SavedPhoto[]) {
     const limit = full ? t(counter(next).marked > 0 ? "productPhotos.limitMarked" : "productPhotos.limit") : "";
     announce([text || t("productPhotos.added", { count: result.added }), ...weightFailures, limit].filter(Boolean).join(" "));
     if (full) setFocus({ kind: "limit" });
-    pump();
+    accepted.filter((key) => !heavy.includes(key)).forEach(enqueue);
   }
 
   function promote(key: string) {
-    const before = fieldRef.current;
+    const before = current();
     commit(makePrimary(before, key));
     announce(t("productPhotos.madePrimary", { total: before.photos.length }));
     setFocus({ kind: "action", key, action: "remove" });
   }
 
   function remove(key: string) {
-    const before = fieldRef.current;
+    const before = current();
     const next = markForRemoval(before, key);
     const photo = before.photos.find((candidate) => candidate.key === key);
     const wasPrimary = primaryKey(before) === key;
@@ -171,7 +122,7 @@ export function useProductPhotos(saved: readonly SavedPhoto[]) {
   }
 
   function undo(key: string) {
-    const before = fieldRef.current;
+    const before = current();
     const next = undoRemoval(before, key);
     commit(next);
     const again = primaryKey(next) === key && primaryKey(before) !== key;
@@ -181,7 +132,7 @@ export function useProductPhotos(saved: readonly SavedPhoto[]) {
 
   /** Drops an uploading or failed photo: it was never part of the product, so it leaves without a mark. */
   function discard(key: string) {
-    const before = fieldRef.current;
+    const before = current();
     const index = before.photos.findIndex((photo) => photo.key === key);
     const neighbour = before.photos[index + 1] ?? before.photos[index - 1];
     release(key);
@@ -190,17 +141,39 @@ export function useProductPhotos(saved: readonly SavedPhoto[]) {
     const left = next.photos.length;
     announce(left === 0 ? t("productPhotos.removedNone") : t("productPhotos.removed", { count: left }));
     setFocus(neighbour ? { kind: "action", key: neighbour.key, action: "first" } : { kind: "add" });
-    pump();
   }
 
   function retry(key: string) {
-    const photo = fieldRef.current.photos.find((candidate) => candidate.key === key);
+    const photo = current().photos.find((candidate) => candidate.key === key);
     if (photo?.kind !== "failed" || !photo.retryable) return;
-    commit(retryUpload(fieldRef.current, key));
+    commit(retryUpload(current(), key));
     // The retried button unmounts; focus stays on the same thumbnail, on its Cancelar subida.
     setFocus({ kind: "action", key, action: "first" });
-    pump();
+    enqueue(key);
   }
+
+  return { notice, setNotice, announcement, focus, setFocus, previews, announce, select, promote, remove, undo, discard, retry };
+}
+
+/** State of the product's own «Fotos» field and the rules around saving it. */
+export function useProductPhotos(saved: readonly SavedPhoto[], uploads: PhotoUploads) {
+  const [initial] = useState(() => loadPhotoField(saved));
+  const [field, setField] = useState<PhotoField>(initial);
+  const fieldRef = useRef<PhotoField>(initial);
+  const commit = useCallback((next: PhotoField) => { fieldRef.current = next; setField(next); }, []);
+  const store = useMemo<FieldStore>(() => ({ get: () => fieldRef.current, set: commit }), [commit]);
+  const sent = useRef<readonly string[]>([]);
+  const [blocked, setBlocked] = useState<Blocked>(null);
+
+  // The queue's answers are recorded here for the photos this field holds, before the controller announces them.
+  useEffect(() => uploads.subscribe({
+    started: (key, previewUrl) => { if (fieldRef.current.photos.some((photo) => photo.key === key)) commit(startUpload(fieldRef.current, key, Date.now(), previewUrl)); },
+    settled: (key, outcome) => {
+      if (!fieldRef.current.photos.some((photo) => photo.key === key)) return;
+      commit("imageId" in outcome ? finishUpload(fieldRef.current, key, outcome) : failUpload(fieldRef.current, key, uploadFailure(outcome)));
+    },
+  }), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const controller = usePhotoFieldController(store, uploads);
 
   /** Maps the rejected indexes of a save to thumbnails; false when none could be identified. */
   function reject(indexes: readonly number[]): boolean {
@@ -210,37 +183,39 @@ export function useProductPhotos(saved: readonly SavedPhoto[]) {
     const next = markRejected(fieldRef.current, mapped);
     commit(next);
     const hit = next.photos.find((photo) => isKept(photo) && photo.rejected);
-    if (hit) setFocus({ kind: "action", key: hit.key, action: "first" });
+    if (hit) controller.setFocus({ kind: "action", key: hit.key, action: "first" });
     return Boolean(hit);
   }
 
   /** Clears earlier rejections and the selection notice; returns what to send, or null (with the reason shown) while a photo is uploading or failed. */
   function prepareSave(): PhotosToSave | null {
     commit(markRejected(fieldRef.current, []));
-    setNotice("");
+    controller.setNotice("");
     sent.current = keptKeys(fieldRef.current);
     const blocker = saveBlocker(fieldRef.current);
     setBlocked(blocker?.kind ?? null);
     if (!blocker) return photosToSave(fieldRef.current);
-    setFocus({ kind: "action", key: blocker.key, action: "first" });
+    controller.setFocus({ kind: "action", key: blocker.key, action: "first" });
     return null;
   }
 
-  function focusMessage() { setFocus({ kind: "message" }); }
+  function focusMessage() { controller.setFocus({ kind: "message" }); }
 
   return {
-    field, notice, announcement, blocked, focus, previews,
+    ...controller, field, blocked,
     dirty: hasUnsavedPhotos(field),
-    select, promote, remove, undo, discard, retry, reject, prepareSave, focusMessage,
+    reject, prepareSave, focusMessage,
   };
 }
 
 export type ProductPhotos = ReturnType<typeof useProductPhotos>;
+/** What the «Fotos» box needs from a field: the product's own, or one value's. */
+export type PhotoFieldView = ReturnType<typeof usePhotoFieldController> & Readonly<{ field: PhotoField; blocked?: Blocked }>;
 
 // Plain buttons, not the design-system Button: its touch rule would grow them to the touch minimum (two of them no longer fit a 4-column tile on a phone); 32 px is the field's approved hit area.
 const overlayButton = "inline-flex size-8 items-center justify-center rounded-md bg-background/95 text-foreground shadow-sm transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background dark:bg-background [&_svg]:size-4";
 
-function Thumbnail({ photo, index, total, photos, onOpen }: { photo: FieldPhoto; index: number; total: number; photos: ProductPhotos; onOpen: (key: string) => void }) {
+function Thumbnail({ photo, index, total, photos, onOpen }: { photo: FieldPhoto; index: number; total: number; photos: PhotoFieldView; onOpen: (key: string) => void }) {
   const { t } = useTranslation();
   const local = photos.previews[photo.key];
   const primary = primaryKey(photos.field) === photo.key;
@@ -294,7 +269,7 @@ type StatusText = Readonly<{
 type Status = Readonly<{ kind: "message" | "notice" | "photos" | "counter" | "none"; text: ReactNode }>;
 
 /** The single line under the box: validation message, selection notice, failed or rejected photos, or the counter, in that order. */
-function photoStatus(photos: Pick<ProductPhotos, "field" | "notice" | "previews">, message: string | undefined, text: StatusText): Status {
+function photoStatus(photos: Pick<PhotoFieldView, "field" | "notice" | "previews">, message: string | undefined, text: StatusText): Status {
   if (message) return { kind: "message", text: message };
   if (photos.notice) return { kind: "notice", text: photos.notice };
   const { field, previews } = photos;
@@ -316,7 +291,8 @@ function photoStatus(photos: Pick<ProductPhotos, "field" | "notice" | "previews"
   return { kind: "counter", text: marked > 0 ? text.count(count) + marks + text.freeUp : text.countFull(count) };
 }
 
-export function ProductPhotosField({ photos, error }: { photos: ProductPhotos; error?: string }) {
+/** `ids` keeps the ids of two boxes on one page apart; `hint` and `list` replace the product's texts (a value's box says whose photos these are). */
+export function ProductPhotosField({ photos, error, ids = "photos", hint, list }: { photos: PhotoFieldView; error?: string; ids?: string; hint?: string; list?: string }) {
   const { t } = useTranslation();
   const { field } = photos;
   const input = useRef<HTMLInputElement>(null);
@@ -355,25 +331,25 @@ export function ProductPhotosField({ photos, error }: { photos: ProductPhotos; e
   const addTile = "flex size-full flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed border-muted-foreground/50 bg-background p-1 text-center text-xs font-medium text-muted-foreground transition-colors hover:border-primary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background";
 
   return <Field data-invalid={Boolean(message)}>
-    <div ref={root} data-photos-field role="group" aria-labelledby="photos-label" className="grid gap-3">
-      <FieldLabel id="photos-label">{t("productPhotos.label")}</FieldLabel>
-      <input ref={input} id="photos" name="photos" type="file" multiple accept={accepted} tabIndex={-1} aria-hidden="true" className="sr-only"
+    <div ref={root} data-photos-field role="group" aria-labelledby={`${ids}-label`} className="grid gap-3">
+      <FieldLabel id={`${ids}-label`}>{t("productPhotos.label")}</FieldLabel>
+      <input ref={input} id={ids} name={ids} type="file" multiple accept={accepted} tabIndex={-1} aria-hidden="true" className="sr-only"
         onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ""; if (files.length > 0) photos.select(files); }} />
-      <ul aria-label={t("productPhotos.list")} className="grid grid-cols-4 gap-1">
+      <ul aria-label={list ?? t("productPhotos.list")} className="grid grid-cols-4 gap-1">
         {empty && <li className="col-span-2 row-span-2 aspect-square">
-          <button type="button" data-photos-add aria-label={t("productPhotos.add")} aria-describedby="photos-hint" className={addTile} onClick={open}>
-            <Plus aria-hidden="true" className="size-5" /><span className="text-sm text-foreground">{t("productPhotos.add")}</span><span id="photos-hint" className="font-normal">{t("productPhotos.hint")}</span>
+          <button type="button" data-photos-add aria-label={t("productPhotos.add")} aria-describedby={`${ids}-hint`} className={addTile} onClick={open}>
+            <Plus aria-hidden="true" className="size-5" /><span className="text-sm text-foreground">{t("productPhotos.add")}</span><span id={`${ids}-hint`} className="font-normal">{hint ?? t("productPhotos.hint")}</span>
           </button>
         </li>}
         {field.photos.map((photo, index) => <Thumbnail key={photo.key} photo={photo} index={index} total={field.photos.length} photos={photos} onOpen={setViewing} />)}
         {!empty && !full && <li className="aspect-square">
-          <button type="button" data-photos-add aria-describedby="photos-status" className={addTile} onClick={open}><Plus aria-hidden="true" className="size-5" />{t("productPhotos.add")}</button>
+          <button type="button" data-photos-add aria-describedby={`${ids}-status`} className={addTile} onClick={open}><Plus aria-hidden="true" className="size-5" />{t("productPhotos.add")}</button>
         </li>}
         {Array.from({ length: rest }, (_, at) => <li key={`free-${at}`} aria-hidden="true" className="aspect-square" />)}
       </ul>
       {status.kind !== "none" && (status.kind === "message"
-        ? <FieldError id="photos-status" data-photos-message {...(full ? { "data-photos-limit": "" } : {})} tabIndex={-1} className={`${statusClass} text-destructive`}>{status.text}</FieldError>
-        : <p id="photos-status" tabIndex={full ? -1 : undefined} {...(full ? { "data-photos-limit": "" } : {})} {...(status.kind === "notice" ? { "data-photo-notice": "" } : {})}
+        ? <FieldError id={`${ids}-status`} data-photos-message {...(full ? { "data-photos-limit": "" } : {})} tabIndex={-1} className={`${statusClass} text-destructive`}>{status.text}</FieldError>
+        : <p id={`${ids}-status`} tabIndex={full ? -1 : undefined} {...(full ? { "data-photos-limit": "" } : {})} {...(status.kind === "notice" ? { "data-photo-notice": "" } : {})}
             className={`${statusClass} ${status.kind === "photos" ? "text-destructive" : "text-muted-foreground"}`}>{status.text}</p>)}
       {viewing !== null && <ProductPhotoViewer photos={viewable} current={viewing} onChange={setViewing} onClose={() => setViewing(null)}
         onCloseAutoFocus={(event) => { event.preventDefault(); root.current?.querySelector<HTMLElement>(`[data-photo="${viewing}"] [data-photo-open]`)?.focus(); }} />}
