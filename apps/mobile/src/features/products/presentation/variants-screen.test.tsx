@@ -32,6 +32,10 @@ jest.mock("expo-router", () => ({
   useNavigation: () => ({ dispatch: jest.fn() }),
   useLocalSearchParams: () => ({ productId: "00000000-0000-4000-8000-000000000900" }),
 }));
+const mockImageRender = jest.fn();
+jest.mock("expo-image", () => ({ Image: (props: { source?: { uri?: string } }) => { mockImageRender(props.source?.uri); return jest.requireActual("react").createElement(jest.requireActual("react-native").View, { testID: "variant-photo", ...props }); } }));
+jest.mock("@mobile/shared/infrastructure/jpeg-fitting", () => ({ fitJpeg: async (uri: string) => ({ success: true, data: uri }) }));
+const mockUploadImage = jest.fn();
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: jest.fn() }));
 jest.mock("expo-network", () => ({ getNetworkStateAsync: async () => ({ isConnected: mockOnline, isInternetReachable: mockOnline }) }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-000000000901" }));
@@ -139,7 +143,7 @@ function Publish({ product, children }: { product: unknown; children: ReactNode 
   return editor.detail ? <>{children}</> : null;
 }
 const renderSaved = (draft: EditorDraft = savedProduct(), product: unknown = detailOf(draft)) =>
-  render(<ProductEditorProvider upload={jest.fn() as never}><Seed draft={draft}><Publish product={product}><VariantsScreen /><Capture onEditor={(value) => { mockEditor = value; }} /></Publish></Seed></ProductEditorProvider>);
+  render(<ProductEditorProvider upload={((...args: unknown[]) => mockUploadImage(...args)) as never}><Seed draft={draft}><Publish product={product}><VariantsScreen /><Capture onEditor={(value) => { mockEditor = value; }} /></Publish></Seed></ProductEditorProvider>);
 let mockEditor!: ReturnType<typeof useProductEditor>;
 const open = (name: string) => fireEvent.press(screen.getByRole("button", { name: `Editar ${name}` }));
 const answered = (draft: EditorDraft, index: number, patch: Record<string, unknown>) => ok(detailOf(draft, (position) => position === index ? patch : {}));
@@ -559,7 +563,7 @@ test("the bulk actions bar also shows while a row is expanded and chips select v
 
 test("the Seleccionar heading says what selecting is for", () => {
   renderSaved();
-  expect(screen.getByText("Selecciona variantes para cambiar su precio o stock a la vez")).toBeTruthy();
+  expect(screen.getByText("Selecciona variantes para cambiar su precio, stock o foto a la vez")).toBeTruthy();
 });
 
 test("an invalid price on a saved row is flagged on leaving the field and disables Guardar variante", async () => {
@@ -803,4 +807,123 @@ test("the list scrolls to the first mark but not when a mark is removed", async 
     act(() => editor.setErrors({ ...editor.errors, rows: { [second.ref]: editor.errors.rows[second.ref] } }));
     expect(scroll).not.toHaveBeenCalled();
   } finally { scroll.mockRestore(); }
+});
+
+// Photo per variant (T3)
+const photoIds = [id(801), id(802), id(803)];
+const seedPhotos = (count = 3) => act(() => mockEditor.photos.reset(photoIds.slice(0, count).map((photoId, index) => ({ id: photoId, url: `https://cdn.example/${index + 1}.jpg` }))));
+const choosePhotoFor = (...names: string[]) => { for (const name of names) fireEvent.press(screen.getByRole("checkbox", { name: `Seleccionar ${name}` })); fireEvent.press(screen.getByRole("button", { name: "Elegir foto" })); };
+
+test("Elegir foto in the menu opens the sheet for the selected variants", () => {
+  renderSaved();
+  seedPhotos();
+  fireEvent.press(screen.getByRole("button", { name: "Negro" }));
+  fireEvent.press(screen.getByRole("button", { name: "Elegir foto" }));
+  expect(screen.getByRole("header", { name: "Elegir foto" })).toBeTruthy();
+  expect(screen.getByText("Para 3 variantes")).toBeTruthy();
+  expect(screen.getByText("Aplicar a las 3 seleccionadas (color Negro).")).toBeTruthy();
+});
+
+test("reads Selecciona variantes para cambiar su precio, stock o foto a la vez", () => {
+  renderSaved();
+  expect(screen.getByText("Selecciona variantes para cambiar su precio, stock o foto a la vez")).toBeTruthy();
+});
+
+test("shows the chosen photo thumbnail on each row when the product has photos", () => {
+  const draft = savedProduct();
+  renderSaved({ ...draft, rows: draft.rows.map((row, index) => index === 0 ? { ...row, photoId: photoIds[1] } : row) });
+  expect(screen.queryAllByTestId("variant-photo", { includeHiddenElements: true })).toHaveLength(0);
+  seedPhotos();
+  expect(screen.getAllByTestId("variant-photo", { includeHiddenElements: true })).toHaveLength(1);
+  expect(screen.getAllByTestId("variant-photo-empty")).toHaveLength(5);
+  expect(screen.getByRole("button", { name: "Editar S / Negro, foto 2 de 3" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Editar M / Negro, sin foto elegida" })).toBeTruthy();
+});
+
+test("a chosen photo marked in Fotos is dimmed and named with its mark", () => {
+  const draft = savedProduct();
+  renderSaved({ ...draft, rows: draft.rows.map((row, index) => index === 0 ? { ...row, photoId: photoIds[1] } : row) });
+  seedPhotos();
+  act(() => mockEditor.photos.general.mark(photoIds[1]));
+  expect(screen.getByRole("button", { name: "Editar S / Negro, foto 2 de 3, se eliminará al guardar" })).toBeTruthy();
+});
+
+test("Aplicar keeps the chosen photo pending until Guardar", () => {
+  renderSaved();
+  seedPhotos();
+  choosePhotoFor("S / Negro");
+  expect(screen.getByText("Para S / Negro")).toBeTruthy();
+  expect(screen.queryByText(/Aplicar a las/)).toBeNull();
+  expect(screen.getByRole("radio", { name: "Sin foto" }).props.accessibilityState.checked).toBe(true);
+  fireEvent.press(screen.getByRole("radio", { name: "Foto 1 de 3, principal" }));
+  fireEvent.press(screen.getByRole("button", { name: "Aplicar" }));
+  expect(screen.queryByText("Para S / Negro")).toBeNull();
+  expect(mockEditor.draft!.rows[0].photoId).toBe(photoIds[0]);
+  expect(mockEditor.draft!.rows[1].photoId).toBeNull();
+  expect(mockEditor.dirty).toBe(true);
+  expect(mockSave).not.toHaveBeenCalled();
+  expect(checked("S / Negro")).toBe(true);
+});
+
+test("Sin foto and Aplicar clear the choice of the selected variants", () => {
+  const draft = savedProduct();
+  renderSaved({ ...draft, rows: draft.rows.map((row, index) => index === 0 ? { ...row, photoId: photoIds[1] } : row) });
+  seedPhotos();
+  choosePhotoFor("S / Negro");
+  expect(screen.getByRole("radio", { name: "Foto 2 de 3" }).props.accessibilityState.checked).toBe(true);
+  fireEvent.press(screen.getByRole("radio", { name: "Sin foto" }));
+  fireEvent.press(screen.getByRole("button", { name: "Aplicar" }));
+  expect(mockEditor.draft!.rows[0].photoId).toBeNull();
+  expect(screen.getByRole("button", { name: "Editar S / Negro, sin foto elegida" })).toBeTruthy();
+});
+
+test("Hacer principal on a chosen photo keeps the rows on that photo", () => {
+  const draft = savedProduct();
+  renderSaved({ ...draft, rows: draft.rows.map((row, index) => index === 0 ? { ...row, photoId: photoIds[1] } : row) });
+  seedPhotos();
+  act(() => mockEditor.photos.general.makePrimary(photoIds[1]));
+  expect(screen.getByRole("button", { name: "Editar S / Negro, foto 1 de 3" })).toBeTruthy();
+  expect(mockEditor.draft!.rows[0].photoId).toBe(photoIds[1]);
+});
+
+test("a product without photos shows no thumbnails on its rows", () => {
+  renderSaved();
+  expect(screen.queryAllByTestId("variant-photo-empty")).toHaveLength(0);
+  expect(screen.getByRole("button", { name: "Editar S / Negro" })).toBeTruthy();
+});
+
+test("a row marked PHOTO_NOT_FOUND keeps its error text", () => {
+  renderSaved();
+  act(() => mockEditor.setErrors({ ...mockEditor.errors, rows: { [mockEditor.draft!.rows[0].ref]: "La foto elegida ya no está en el producto. Recarga el producto para ver sus fotos actuales." } }));
+  expect(screen.getByText("La foto elegida ya no está en el producto. Recarga el producto para ver sus fotos actuales.")).toBeTruthy();
+});
+
+test("upload progress in Fotos does not re-render the variant rows", async () => {
+  const pending: ((answer: unknown) => void)[] = [];
+  mockUploadImage.mockImplementation(() => new Promise((resolve) => { pending.push(resolve); }));
+  renderSaved();
+  seedPhotos(2);
+  await act(async () => { mockEditor.photos.general.add([1, 2, 3].map((n) => ({ uri: `file:///p${n}.jpg`, width: 10, height: 10 }))); });
+  mockImageRender.mockClear();
+  // The first upload fails and the waiting third one starts: the field changes, the thumbnails do not.
+  await act(async () => { pending[0]({ success: false, error: { code: "NETWORK", message: "x" } }); });
+  expect(pending).toHaveLength(3);
+  expect(mockImageRender).not.toHaveBeenCalled();
+});
+
+test("Guardar variante does not save a pending chosen photo and blocks Eliminar variante", async () => {
+  const draft = savedProduct();
+  const zero = { ...draft, rows: draft.rows.map((row) => ({ ...row, stock: 0, original: { ...row.original!, stock: 0 } })) };
+  renderSaved(zero);
+  seedPhotos();
+  act(() => mockEditor.setDraft(applyBulk(mockEditor.draft!, [zero.rows[0].ref], { photoId: photoIds[0] }).draft));
+  open("S / Negro, foto 1 de 3");
+  expect(screen.queryByRole("button", { name: "Eliminar variante" })).toBeNull();
+  expect(screen.getByText("Guarda o descarta los cambios del producto para eliminar esta variante.")).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText(/Precio de venta/), "50");
+  mockUpdate.mockResolvedValue(answered(zero, 0, { salePrice: { amount: 50, currency: "PEN" }, photoId: null }));
+  await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar variante" })));
+  expect(mockUpdate).toHaveBeenCalledWith(productId, id(100), { salePrice: 50 });
+  expect(mockEditor.draft!.rows[0].photoId).toBe(photoIds[0]);
+  expect(mockEditor.draft!.rows[0].original?.photoId).toBeNull();
 });
