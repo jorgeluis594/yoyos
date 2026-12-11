@@ -109,7 +109,8 @@ export function createCreateProductCapabilities(ports: CreateProductCapabilityPo
   };
 }
 
-export const createProductToolDependencies: CreateProductToolDependencies = createCreateProductCapabilities({
+/** The real bindings; the integration tests spread them and replace one port. */
+export const createProductCapabilityPorts: CreateProductCapabilityPorts = {
   create: (input) => productAssistantCreate.create(input),
   precheck: (request) => productAssistantCreate.precheck(request),
   findRecentTwin: (request, since) => productAssistantCreate.findRecentTwin(request, since),
@@ -123,4 +124,6 @@ export const createProductToolDependencies: CreateProductToolDependencies = crea
   keys: { findCreateKey: (_companyId, connectionId, key, since) => findCreateKey(connectionId, key, since), saveCreateKey, deleteExpiredKeys: deleteExpiredCreateKeys },
   display: defaultDisplay, appLink: (productId) => `${authIssuer}/products/${productId}`,
   clock: () => new Date(), newId: randomUUID, importDeadlineMs: photoLinkConfig.importDeadlineMs,
-});
+};
+
+export const createProductToolDependencies: CreateProductToolDependencies = createCreateProductCapabilities(createProductCapabilityPorts);
