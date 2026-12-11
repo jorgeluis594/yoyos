@@ -121,7 +121,15 @@ describe("crear_producto", () => {
     expect(inputSchema.safeParse({ ...validInput, en_catalogo: undefined }).success).toBe(false);
     expect(inputSchema.safeParse({ ...validInput, variantes: [] }).success).toBe(false);
     expect(inputSchema.safeParse({ ...validInput, moneda: "USD" }).success).toBe(false);
-    expect(inputSchema.safeParse({ ...validInput, fotos: Array.from({ length: 9 }, (_, index) => `https://a.test/${index}.jpg`) }).success).toBe(false);
+  });
+
+  test("crear_producto accepts 12 photo links and refuses 13 with hasta 12 links", () => {
+    const { inputSchema } = createCreateProductTool({ create: async () => ok(outcome(blusa())), appLink });
+    const links = (length: number) => Array.from({ length }, (_, index) => `https://a.test/${index}.jpg`);
+    expect(inputSchema.safeParse({ ...validInput, fotos: links(12) }).success).toBe(true);
+    const refused = inputSchema.safeParse({ ...validInput, fotos: links(13) });
+    expect(refused.success).toBe(false);
+    expect(refused.error?.issues.map((issue) => issue.message)).toContain("fotos admite hasta 12 links.");
   });
 
   test("crear_producto worst-case output stays within 24 KB", () => {

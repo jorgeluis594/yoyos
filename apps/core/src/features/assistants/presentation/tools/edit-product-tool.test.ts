@@ -150,7 +150,20 @@ describe("editar_producto", () => {
     expect(parse({ producto: productId, precio: 64.9 }).success).toBe(true);
     expect(parse({ producto: productId, precio: "64.90" }).success).toBe(true);
     expect(parse({ producto: productId, categorias: Array(11).fill("a") }).success).toBe(false);
-    expect(parse({ producto: productId, fotos: Array(9).fill("https://x.pe/a.jpg") }).success).toBe(false);
+  });
+
+  test("editar_producto accepts 12 entries in fotos and agregar_fotos and refuses 13", () => {
+    const { tool } = dependencies();
+    const parse = (input: unknown) => tool.inputSchema.safeParse(input);
+    const entries = (length: number) => Array.from({ length }, (_, index) => `https://x.pe/${index}.jpg`);
+    expect(parse({ producto: productId, fotos: entries(12) }).success).toBe(true);
+    expect(parse({ producto: productId, agregar_fotos: entries(12) }).success).toBe(true);
+    const tooManyFotos = parse({ producto: productId, fotos: entries(13) });
+    const tooManyAdded = parse({ producto: productId, agregar_fotos: entries(13) });
+    expect(tooManyFotos.success).toBe(false);
+    expect(tooManyAdded.success).toBe(false);
+    expect(tooManyFotos.error?.issues.map((issue) => issue.message)).toContain("fotos admite como máximo 12 entradas.");
+    expect(tooManyAdded.error?.issues.map((issue) => issue.message)).toContain("agregar_fotos admite como máximo 12 links.");
   });
 
   test("sends the plain request to the use case", async () => {

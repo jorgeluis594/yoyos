@@ -19,7 +19,7 @@ export type WriteIssue =
   | Readonly<{ reason: "DUPLICATE_VALUE"; option: string; value: string }>
   | Readonly<{ reason: "OPTION_WITHOUT_VALUES"; option: string }>
   | Readonly<{ reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE"; variant: string | null; salePrice: string; volumePrice: string }>
-  | Readonly<{ reason: "TOO_MANY_PHOTOS"; limit: number; value: string | null }>
+  | Readonly<{ reason: "TOO_MANY_PHOTOS"; limit: number }>
   | Readonly<{ reason: "DUPLICATE_PHOTO" }>
   | Readonly<{ reason: "PHOTO_NOT_FOUND"; product: string }>
   | Readonly<{ reason: "TOO_MANY_CATEGORIES"; limit: number }>

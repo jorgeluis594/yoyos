@@ -39,8 +39,8 @@ const editInput = z.strictObject({
   categorias: z.array(z.string({ error: "categorias debe ser una lista de nombres." }).trim().min(1, "Una categoría no puede estar vacía.").max(maxCategoryName, `Un nombre de categoría admite como máximo ${maxCategoryName} caracteres.`),
     { error: "categorias debe ser una lista de nombres, o [] para quitarlas todas." }).max(10, "categorias admite como máximo 10 nombres.").optional(),
   en_catalogo: z.enum(["sí", "si", "no"], { error: 'en_catalogo admite "sí" o "no".' }).optional(),
-  agregar_fotos: z.array(photoEntry, { error: "agregar_fotos debe ser una lista de links." }).min(1, "agregar_fotos necesita al menos un link; quítalo si no agregas fotos.").max(8, "agregar_fotos admite como máximo 8 links.").optional(),
-  fotos: z.array(photoEntry, { error: "fotos debe ser una lista de ids o links." }).max(8, "fotos admite como máximo 8 entradas.").optional(),
+  agregar_fotos: z.array(photoEntry, { error: "agregar_fotos debe ser una lista de links." }).min(1, "agregar_fotos necesita al menos un link; quítalo si no agregas fotos.").max(12, "agregar_fotos admite como máximo 12 links.").optional(),
+  fotos: z.array(photoEntry, { error: "fotos debe ser una lista de ids o links." }).max(12, "fotos admite como máximo 12 entradas.").optional(),
 }, unknownField)
   .refine((input) => changeFields.some((field) => input[field] !== undefined), "Envía al menos un cambio: nombre, descripcion, precio, categorias, en_catalogo, agregar_fotos o fotos.")
   .refine((input) => input.agregar_fotos === undefined || input.fotos === undefined, "Envía agregar_fotos o fotos, no ambos.");
@@ -195,14 +195,14 @@ export function createEditProductTool(deps: EditProductToolDependencies): Regist
 }
 
 // The budgeted worst case: a name change and a 5,000-character description (shown cut), `precio` on 100 active variants whose previous prices all differed,
-// 8 photos removed and 8 added, and both principal notices.
+// 12 photos removed and 12 added, and both principal notices.
 const long = (length: number, seed = "x") => seed.repeat(Math.ceil(length / seed.length)).slice(0, length);
 const sampleId = "0123abcd-0000-4000-8000-000000000000";
 const sampleAddress = (index: number) => `https://imagenes.yoyos.lat/${long(150, `fotos%2F${index}`)}`;
 
 function sampleEditOutput(): EditProductOutput {
   const variants = Array.from({ length: 100 }, (_, index) => ({ id: `v${index}`, label: long(maxCombination, `Talla${index} / Azul `), active: true, priceCents: 5000 + index * 10 }));
-  const photos = (from: number) => Array.from({ length: 8 }, (_, index) => ({ imageId: `${sampleId.slice(0, -3)}${String(from + index).padStart(3, "0")}`, url: sampleAddress(from + index) }));
+  const photos = (from: number) => Array.from({ length: 12 }, (_, index) => ({ imageId: `${sampleId.slice(0, -3)}${String(from + index).padStart(3, "0")}`, url: sampleAddress(from + index) }));
   const removed = photos(0);
   const added = photos(100);
   const base: AuditableProduct = { name: long(maxProductName, "Polo "), description: long(5000, "Algodón pima "), hidden: false, currency: "PEN", categories: [], photoIds: removed.map((photo) => photo.imageId), variants };

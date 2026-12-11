@@ -160,8 +160,8 @@ export function createProductToolsModule(deps: ProductToolsDependencies, options
 
   const viewProduct: RegisteredTool<z.output<typeof viewInput>, z.output<typeof productOutput>> = {
     name: "ver_producto", title: "Ver producto", description: viewProductDescription, inputSchema: viewInput, outputSchema: productOutput,
-    // The two budgeted samples: today's 60-variant product with 8 photos and no description, and 30 variants with a 1,000-character description and 8 photos.
-    sampleOutputs: [sampleProductOutput(60, false), sampleProductOutput(30, true)],
+    // The two budgeted samples: a 58-variant product with 12 photos and no description, and 30 variants with a 1,000-character description and 12 photos.
+    sampleOutputs: [sampleProductOutput(58, false), sampleProductOutput(30, true)],
     async run(input, access) {
       const notFound = err<Failure>({ code: "NOT_FOUND", message: noProductMessage });
       let reference: ProductReferenceRequest;
@@ -224,8 +224,8 @@ function sampleProductOutput(variantCount: number, withDescription: boolean): z.
     ...withDescription ? { descripcion: `${long(maxDescription, "Algodón pima ")}… (la descripción continúa en Yoyos)` } : {},
     opciones: ["Talla", "Color", "Material"].map((name) => ({ nombre: long(maxNameLength, name), valores: Array.from({ length: 10 }, (_, index) => long(maxNameLength - 2, `${index}v`)) })),
     en_catalogo: "En el catálogo", stock: "Stock: 99999 · 99 agotadas, 99 con stock bajo", categorias: sampleCategories, enlace: `https://app.yoyos.lat/products/${uuidSample}`, enlace_cliente: `${storeLink}/productos/${uuidSample}`,
-    // 8 general photos, the most a product holds, with a long image address each.
-    fotos: Array.from({ length: 8 }, (_, index) => ({ id: uuidSample, lugar: `${index + 1}.ª foto general`, direccion: `https://imagenes.yoyos.lat/${long(150, "fotos%2F")}` })),
+    // 12 general photos, the most a product holds, with a long image address each.
+    fotos: Array.from({ length: 12 }, (_, index) => ({ id: uuidSample, lugar: `${index + 1}.ª foto general`, direccion: `https://imagenes.yoyos.lat/${long(150, "fotos%2F")}` })),
     variantes: Array.from({ length: variantCount }, (_, index) => ({
       combinacion: long(maxCombination, "M / Azul "), sku: long(100, `SKU${index}`), precio: "S/ 99,999,999.00", precio_compra: "S/ 99,999,999.00", stock: 99999, nivel: "Stock bajo" as const,
       estado: "Desactivada" as const, buscada_por_sku: true as const,

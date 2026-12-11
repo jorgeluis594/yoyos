@@ -6,9 +6,9 @@ export const writeOperations: readonly [WriteOperation, ...WriteOperation[]] = [
 
 export type AuditValue = string | number | boolean | null | readonly string[];
 export type AuditField = "name" | "description" | "sale_price" | "purchase_price" | "sku" | "stock" | "active" | "categories" | "hidden"
-  | "general_photos" | "value_photos" | "variant_count";
+  | "general_photos" | "variant_count";
 export const auditFields: readonly [AuditField, ...AuditField[]] = [
-  "name", "description", "sale_price", "purchase_price", "sku", "stock", "active", "categories", "hidden", "general_photos", "value_photos", "variant_count",
+  "name", "description", "sale_price", "purchase_price", "sku", "stock", "active", "categories", "hidden", "general_photos", "variant_count",
 ];
 export type AuditChange = Readonly<{ field: AuditField; before: AuditValue; after: AuditValue }>;
 

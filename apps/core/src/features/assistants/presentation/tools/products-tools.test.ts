@@ -271,6 +271,16 @@ describe("ver_producto", () => {
 });
 
 describe("the sample outputs", () => {
+  test("the product read with 12 photos at maximum lengths fits the 24 KB budget", () => {
+    const { module } = dependencies();
+    const viewProduct = module.tools.find((tool) => tool.name === "ver_producto")!;
+    expect(viewProduct.sampleOutputs.length).toBeGreaterThan(0);
+    for (const sample of viewProduct.sampleOutputs) {
+      expect((sample as { fotos: unknown[] }).fotos).toHaveLength(12);
+      expect(Buffer.byteLength(JSON.stringify(sample))).toBeLessThan(maxToolOutputBytes);
+    }
+  });
+
   test("stay within 24 KB with maximum ASCII lengths and validate against their schemas", () => {
     const { module } = dependencies();
     for (const tool of module.tools) tool.sampleOutputs.forEach((sample) => {
