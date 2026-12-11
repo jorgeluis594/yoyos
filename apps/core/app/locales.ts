@@ -43,6 +43,14 @@ const es = {
     title: "Remitente", description: "Aparece en tus rótulos de despacho. Si lo dejas vacío, usamos el nombre de tu negocio.",
     name: "Nombre del remitente", phone: "Teléfono del remitente (opcional)",
   },
+  courierUploads: {
+    export: "Exportar Excel", limit: "Máximo {{max}} pedidos", close: "Cerrar", title: "Exportar Excel", titleCount_one: "{{count}} pedido", titleCount_other: "{{count}} pedidos",
+    description: "Elige el courier y descarga el archivo para subirlo a su carga masiva.", format: "Formato", cancel: "Cancelar", download: "Descargar",
+    error: {
+      generic: "No pudimos generar el archivo. Inténtalo de nuevo.", FORMAT_NOT_AVAILABLE: "Este formato no está disponible para tu empresa.",
+      ORDERS_NOT_FOUND: "No encontramos los pedidos seleccionados. Actualiza la lista e inténtalo de nuevo.", SERVICE_UNAVAILABLE: "El servicio no está disponible por ahora. Inténtalo en unos minutos.",
+    },
+  },
   dispatchLabels: {
     print: "Imprimir rótulo", printMany: "Imprimir rótulos ({{count}})", titleOne: "Imprimir rótulo · Pedido #{{number}}", titleMany: "Imprimir rótulos", titleManyCount_one: "{{count}} pedido", titleManyCount_other: "{{count}} pedidos",
     description: "Revisa la vista previa y descarga o imprime el PDF.",
@@ -711,6 +719,14 @@ const pt = {
   dispatchSender: {
     title: "Remetente", description: "Aparece nas suas etiquetas de despacho. Se você deixar vazio, usamos o nome do seu negócio.",
     name: "Nome do remetente", phone: "Telefone do remetente (opcional)",
+  },
+  courierUploads: {
+    export: "Exportar Excel", limit: "Máximo {{max}} pedidos", close: "Fechar", title: "Exportar Excel", titleCount_one: "{{count}} pedido", titleCount_other: "{{count}} pedidos",
+    description: "Escolha a transportadora e baixe o arquivo para enviá-lo ao carregamento em massa dela.", format: "Formato", cancel: "Cancelar", download: "Baixar",
+    error: {
+      generic: "Não foi possível gerar o arquivo. Tente novamente.", FORMAT_NOT_AVAILABLE: "Este formato não está disponível para a sua empresa.",
+      ORDERS_NOT_FOUND: "Não encontramos os pedidos selecionados. Atualize a lista e tente novamente.", SERVICE_UNAVAILABLE: "O serviço não está disponível no momento. Tente novamente em alguns minutos.",
+    },
   },
   dispatchLabels: {
     print: "Imprimir etiqueta", printMany: "Imprimir etiquetas ({{count}})", titleOne: "Imprimir etiqueta · Pedido #{{number}}", titleMany: "Imprimir etiquetas", titleManyCount_one: "{{count}} pedido", titleManyCount_other: "{{count}} pedidos",

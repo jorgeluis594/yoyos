@@ -25,12 +25,13 @@ const pages: Record<string, ReturnType<typeof sale>[]> = {
   "2": [sale(4, "agency"), sale(5, "home", "cancelled")],
 };
 const filters = (view: string) => ({ customer: "all", page: 1, view });
+let courierUploadFormats: { id: string; name: string }[] = [];
 const loaded = (url: URL) => ({ list: { items: pages[url.searchParams.get("page") ?? "1"] ?? [], page: Number(url.searchParams.get("page") ?? 1), pageSize: 3, total: 5 },
-  filters: filters(url.searchParams.get("view") ?? "all"), base: "/es-PE/orders" });
+  filters: filters(url.searchParams.get("view") ?? "all"), base: "/es-PE/orders", courierUploadFormats });
 
 let root: Root | undefined;
 let container: HTMLDivElement;
-beforeEach(() => { container = document.body.appendChild(document.createElement("div")); });
+beforeEach(() => { courierUploadFormats = []; container = document.body.appendChild(document.createElement("div")); });
 afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); vi.unstubAllGlobals(); });
 
 async function mount(initial = "/es-PE/orders?page=1") {
@@ -147,4 +148,16 @@ test("the narrow-screen control selects the page like the header checkbox and mi
   await click(narrow());
   await click(narrow());
   expect(bar()).toBeNull();
+});
+
+test("the bar offers Exportar Excel only when the loader brings formats", async () => {
+  await mount();
+  await click(checkbox("Seleccionar los pedidos de esta página"));
+  expect(barButton("Exportar Excel")).toBeUndefined();
+  act(() => root?.unmount()); root = undefined;
+
+  courierUploadFormats = [{ id: "olva", name: "Olva" }];
+  await mount();
+  await click(checkbox("Seleccionar los pedidos de esta página"));
+  expect(barButton("Exportar Excel")).toBeDefined();
 });
