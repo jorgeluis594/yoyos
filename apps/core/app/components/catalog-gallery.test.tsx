@@ -10,6 +10,7 @@ import { storefrontThemeIds } from "@core/src/features/store-appearance/domain/p
 import { CatalogGallery, lightboxColors } from "@core/app/components/catalog-gallery";
 import { CatalogShell } from "@core/app/components/catalog-sections";
 import { storefrontLayouts } from "@core/app/storefront/layouts";
+import type { GalleryPhoto } from "@core/src/features/catalog/presentation/gallery-photos";
 import type { CatalogProduct } from "@core/src/features/products/domain/catalog-product";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -21,17 +22,22 @@ let root: Root | undefined;
 let container: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); });
 
-async function mount(photoUrls: string[], theme: (typeof storefrontThemeIds)[number] = "classic") {
+type Photos = readonly string[] | readonly GalleryPhoto[];
+const toPhotos = (photos: Photos): readonly GalleryPhoto[] => photos.map((photo) => typeof photo === "string" ? { url: photo, value: null } : photo);
+const galleryElement = (photos: Photos, featuredKey: string | null, theme: (typeof storefrontThemeIds)[number]) =>
+  <I18nextProvider i18n={i18n}><MemoryRouter><CatalogShell appearance={{ logoUrl: null, theme }} storeName="Moda Lucía">
+    <CatalogGallery name="Polo básico" photos={toPhotos(photos)} featuredKey={featuredKey} />
+  </CatalogShell></MemoryRouter></I18nextProvider>;
+async function mount(photos: Photos, theme: (typeof storefrontThemeIds)[number] = "classic", featuredKey: string | null = null) {
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<MemoryRouter><CatalogShell appearance={{ logoUrl: null, theme }} storeName="Moda Lucía">
-    <CatalogGallery name="Polo básico" photoUrls={photoUrls} />
-  </CatalogShell></MemoryRouter>));
+  await act(async () => root!.render(galleryElement(photos, featuredKey, theme)));
 }
+const rerender = (photos: Photos, featuredKey: string | null) => act(async () => root!.render(galleryElement(photos, featuredKey, "classic")));
 /** The product page of a theme, through the registry, with a static purchase: only the gallery's markup matters here. */
 async function mountProductLayout(photoUrls: string[], theme: (typeof storefrontThemeIds)[number]) {
   const Product = storefrontLayouts[theme].product;
-  const product = { id: "p1", name: "Polo básico", description: null, photoUrls, price: { kind: "single", amount: { amount: 45, currency: "PEN" } }, soldOut: false, attributes: [], categories: [], variants: [] } as unknown as CatalogProduct;
+  const product = { id: "p1", name: "Polo básico", description: null, photoUrls, valuePhotos: [], price: { kind: "single", amount: { amount: 45, currency: "PEN" } }, soldOut: false, attributes: [], categories: [], variants: [] } as unknown as CatalogProduct;
   const purchase = { selection: {}, select: () => {}, variant: null, quantity: 1, max: 0, setQuantity: () => {}, add: () => {}, notice: { text: "", id: 0 } };
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
@@ -351,5 +357,43 @@ describe("catalog gallery", () => {
     await click(thumbnails()[1]);
     const shown = [...lightbox()!.querySelectorAll("img")].map((img) => img.getAttribute("loading"));
     expect(shown).toEqual(["lazy", "eager", "lazy"]);
+  });
+
+  test("changing the featured value shows its first photo large at once", async () => {
+    const before = toPhotos(["G1", "G2", "G3"]);
+    await mount(before);
+    await scrollTo(part("catalog-gallery-track")!, 1);
+    expect(largeButton().getAttribute("aria-label")).toBe("Ver foto 2 de 3");
+    const rojo = [{ url: "R1", value: "Rojo" }, { url: "R2", value: "Rojo" }, ...before];
+    await rerender(rojo, "Color\u0000Rojo");
+    expect(largeButton().querySelector("img")!.getAttribute("src")).toBe("R1");
+    expect(thumbnails().map((thumb) => thumb.getAttribute("aria-current"))).toEqual(["true", null, null, null, null]);
+    expect(thumbnails().map((thumb) => thumb.getAttribute("aria-label"))).toEqual(["Ver foto 1 de 5, Rojo", "Ver foto 2 de 5, Rojo", "Ver foto 3 de 5", "Ver foto 4 de 5", "Ver foto 5 de 5"]);
+  });
+
+  test("a selection that keeps the featured value leaves the large photo where the buyer swiped", async () => {
+    const photos = [{ url: "R1", value: "Rojo" }, { url: "G1", value: null }, { url: "G2", value: null }];
+    await mount(photos, "classic", "Color\u0000Rojo");
+    await scrollTo(part("catalog-gallery-track")!, 2);
+    // Choosing a size changes the selection but not the featured value: same key, same order.
+    await rerender([...photos], "Color\u0000Rojo");
+    expect(largeButton().querySelector("img")!.getAttribute("src")).toBe("G2");
+    expect(thumbnails().map((thumb) => thumb.getAttribute("aria-current"))).toEqual([null, null, "true"]);
+  });
+
+  test("thumbnails of value photos carry the value in their accessible name", async () => {
+    await mount([{ url: "G1", value: null }, { url: "R1", value: "Rojo" }]);
+    expect(thumbnails().map((thumb) => thumb.getAttribute("aria-label"))).toEqual(["Ver foto 1 de 2", "Ver foto 2 de 2, Rojo"]);
+    await click(thumbnails()[1]);
+    expect(indicator()).toBe("2 de 2");
+    expect(lightbox()!.querySelectorAll("img")).toHaveLength(2);
+  });
+
+  test("thumbnails load lazily after the large photo", async () => {
+    await mount(urls(3));
+    expect(thumbnails().every((thumb) => thumb.querySelector("img")!.getAttribute("loading") === "lazy")).toBe(true);
+    expect(thumbnails().every((thumb) => !thumb.querySelector("img")!.getAttribute("src"))).toBe(true);
+    await act(async () => { part("catalog-product-photo")!.querySelector("img")!.dispatchEvent(new Event("load")); });
+    expect(thumbnails().map((thumb) => thumb.querySelector("img")!.getAttribute("src"))).toEqual(urls(3));
   });
 });

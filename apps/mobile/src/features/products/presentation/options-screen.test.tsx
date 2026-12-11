@@ -11,7 +11,7 @@ const mockPrevent = jest.fn();
 let mockUuid = 0;
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-jest.mock("expo-router", () => ({ useRouter: () => ({ back: mockBack }), useNavigation: () => ({ dispatch: mockDispatch }) }));
+jest.mock("expo-router", () => ({ useRouter: () => ({ back: mockBack, push: jest.fn() }), useNavigation: () => ({ dispatch: mockDispatch }), useLocalSearchParams: () => ({}), useFocusEffect: () => {} }));
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: (prevent: boolean, callback: unknown) => mockPrevent(prevent, callback) }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => `00000000-0000-4000-8000-${String(1000 + ++mockUuid).padStart(12, "0")}` }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));

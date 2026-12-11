@@ -30,6 +30,7 @@ const productId = id(900);
 jest.mock("expo-router", () => ({
   useRouter: () => ({ replace: mockReplace, push: (path: unknown) => { mockPush(path); mockOpen("push"); }, canGoBack: () => false, back: () => { mockBack(); mockOpen(null); } }),
   useNavigation: () => ({ dispatch: jest.fn() }),
+  useFocusEffect: () => {},
   useLocalSearchParams: () => ({ productId: "00000000-0000-4000-8000-000000000900" }),
 }));
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: jest.fn() }));
@@ -100,7 +101,7 @@ test("a rejected save marks rows and the product shows '2 con errores'", async (
 test("a successful save shows the returned detail without another request", async () => {
   const colorId = id(20);
   const detail = (variants: number) => ({
-    id: productId, name: "Camisa", currency: "PEN", photos: [], categories: [], structureVersion: variants, options: [{ id: colorId, name: "Color", values: Array.from({ length: variants }, (_, index) => ({ id: id(30 + index), name: `C${index}` })) }],
+    id: productId, name: "Camisa", currency: "PEN", photos: [], categories: [], structureVersion: variants, options: [{ id: colorId, name: "Color", values: Array.from({ length: variants }, (_, index) => ({ id: id(30 + index), name: `C${index}`, photos: [] })) }],
     variants: Array.from({ length: variants }, (_, index) => ({ id: id(40 + index), qrCode: id(50 + index), combination: [{ optionId: colorId, valueId: id(30 + index) }], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false })),
   });
   mockLoad.mockResolvedValue(ok(detail(2)));
@@ -125,7 +126,7 @@ const savedProduct = (): EditorDraft => ({ ...polo(), saved: true, rows: polo().
 function detailOf(draft: EditorDraft, patch: (index: number) => Record<string, unknown> = () => ({})) {
   return {
     id: productId, name: "Polo", currency: "PEN", photos: [], structureVersion: 1, hidden: false, categories: [],
-    options: draft.options.map((option) => ({ id: option.id, name: option.name, values: option.values.map((value) => ({ id: value.id, name: value.name })) })),
+    options: draft.options.map((option) => ({ id: option.id, name: option.name, values: option.values.map((value) => ({ id: value.id, name: value.name, photos: [] })) })),
     variants: draft.rows.map((row, index) => ({
       id: row.id, qrCode: id(500 + index), combination: draft.options.map((option) => ({ optionId: option.id, valueId: row.combination[option.id] })), sku: row.sku,
       salePrice: { amount: row.salePrice, currency: "PEN" }, purchasePrice: row.purchasePrice === null ? null : { amount: row.purchasePrice, currency: "PEN" },
@@ -324,6 +325,20 @@ test("deleting without pending edits removes the row and pins Variante eliminada
   } finally { alert.mockRestore(); }
 });
 
+test("deleting the last variant of a value with photos says its photos go too", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    const colors = must(addOption(createDraft(base), { id: id(2), name: "Color", values: named(20, ["Negro", "Azul"]) }));
+    const draft = { ...colors, saved: true, rows: colors.rows.map((row, index) => ({ ...row, id: id(100 + index), stock: 0, original: { sku: null, salePrice: 39.9, purchasePrice: null, stock: 0, volumePrices: [] } })) };
+    const product = detailOf(draft);
+    const withPhotos = { ...product, options: product.options.map((option) => ({ ...option, values: option.values.map((value) => ({ ...value, photos: value.name === "Azul" ? [{ id: id(900), url: "https://cdn.example/a.jpg" }] : [] })) })) };
+    renderSaved(draft, withPhotos as never);
+    open("Azul");
+    fireEvent.press(screen.getByRole("button", { name: "Eliminar variante" }));
+    expect(alert.mock.calls[0][1]).toContain("«Azul» se quitará de Color porque no le quedan variantes. También sus fotos.");
+  } finally { alert.mockRestore(); }
+});
+
 test("a Nueva row applies its values to the draft without sending", () => {
   renderVariants(polo());
   open("S / Negro");
@@ -473,7 +488,7 @@ test("a bulk price edit on the variant of a product that had no options survives
 
 test("a save rejected because a marked value now has orders shows the reason on the value in Opciones", async () => {
   const colorId = id(20);
-  const saved = { id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, categories: [], options: [{ id: colorId, name: "Color", values: [{ id: id(30), name: "Negro" }, { id: id(31), name: "Azul" }] }],
+  const saved = { id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, categories: [], options: [{ id: colorId, name: "Color", values: [{ id: id(30), name: "Negro", photos: [] }, { id: id(31), name: "Azul", photos: [] }] }],
     variants: [30, 31].map((value, index) => ({ id: id(40 + index), qrCode: id(50 + index), combination: [{ optionId: colorId, valueId: id(value) }], salePrice: { amount: 20, currency: "PEN" }, stock: 0, status: "active", volumePrices: [], hasOrders: false })) };
   mockLoad.mockResolvedValue(ok(saved));
   mockSave.mockResolvedValue(err({ code: "VALIDATION_ERROR", message: "x", issues: [{ scope: "variant", variantId: id(41), field: "id", reason: "VARIANT_HAS_ORDERS" }] }));
@@ -723,7 +738,7 @@ test("a «Nueva» row's link turns into «revisa 1 tramo» when Aplicar refuses 
 /** A saved product with two colors; «Negro» has a tier at S/ 8.00 from 10 units. */
 const withTier = () => {
   const colorId = id(20);
-  return { id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, hidden: false, categories: [], options: [{ id: colorId, name: "Color", values: [{ id: id(30), name: "Negro" }, { id: id(31), name: "Azul" }] }],
+  return { id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, hidden: false, categories: [], options: [{ id: colorId, name: "Color", values: [{ id: id(30), name: "Negro", photos: [] }, { id: id(31), name: "Azul", photos: [] }] }],
     variants: [30, 31].map((value, index) => ({ id: id(40 + index), qrCode: id(50 + index), combination: [{ optionId: colorId, valueId: id(value) }], salePrice: { amount: 20, currency: "PEN" }, stock: 3, status: "active",
       volumePrices: index === 0 ? [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }] : [], hasOrders: false })) };
 };

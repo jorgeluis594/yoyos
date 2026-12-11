@@ -158,7 +158,7 @@ function productDetail(dto: ReturnType<typeof productDetailResponseSchema.parse>
     structureVersion: dto.product.structureVersion,
     hidden: dto.product.hidden,
     categories: dto.product.categories.map((category) => ({ id: category.id as CategoryId, name: category.name })),
-    options: dto.product.options.map((option) => ({ id: option.id as OptionId, name: option.name, values: option.values.map((value) => ({ id: value.id as OptionValueId, name: value.name })) })),
+    options: dto.product.options.map((option) => ({ id: option.id as OptionId, name: option.name, values: option.values.map((value) => ({ id: value.id as OptionValueId, name: value.name, photos: value.photos.map((photo) => ({ id: photo.id as ImageId, url: photo.url })) })) })),
     variants: dto.product.variants.map((variant) => ({
       id: variant.id as VariantId,
       qrCode: variant.qrCode as VariantQrCode,

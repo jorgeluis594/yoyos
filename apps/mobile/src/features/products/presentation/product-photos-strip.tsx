@@ -68,7 +68,12 @@ function lineOf(photos: PhotoFieldController, t: TFunction): Readonly<{ text: st
 }
 
 /** The photos of the product form: a fixed add tile and 64 px thumbnails scrolling to its right. */
-export function ProductPhotosStrip({ photos, disabled = false }: { photos: PhotoFieldController; disabled?: boolean }) {
+export function ProductPhotosStrip({ photos, disabled = false, valueName }: {
+  photos: PhotoFieldController;
+  disabled?: boolean;
+  /** The photos of an option value: the sheet names it instead of the product. */
+  valueName?: string;
+}) {
   const { t } = useTranslation();
   const theme = useTheme();
   const scroll = useRef<ScrollView>(null);
@@ -105,8 +110,8 @@ export function ProductPhotosStrip({ photos, disabled = false }: { photos: Photo
     photos.add(result.assets.map((asset) => ({ uri: asset.uri, width: asset.width, height: asset.height })));
   };
   const chooseSource = () => Alert.alert(
-    t("photosLabel"),
-    photos.field.photos.length === 0 ? t("photoSourceEmpty", { max: photos.max }) : t("photoSourceMore", { count: photos.free }),
+    valueName === undefined ? t("photosLabel") : t("valuePhotosTitle", { name: valueName }),
+    photos.field.photos.length === 0 ? valueName === undefined ? t("photoSourceEmpty", { max: photos.max }) : t("valuePhotosHint", { max: photos.max, name: valueName }) : t("photoSourceMore", { count: photos.free }),
     [
       { text: t("chooseGallery"), onPress: () => void choose("gallery") },
       { text: t("takePhoto"), onPress: () => void choose("camera") },

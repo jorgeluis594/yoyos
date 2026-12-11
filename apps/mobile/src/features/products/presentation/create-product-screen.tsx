@@ -21,9 +21,9 @@ import { isOnline } from "./is-online";
 import { productPath, volumePricesHref } from "./product-routes";
 import { useProductNavigationGuard } from "./use-product-navigation-guard";
 import { useProductDraft } from "./draft-guard";
-import { messageTarget, usePhotoField } from "./use-photo-field";
+import { messageTarget } from "./use-photo-field";
 import { useCategorySource } from "./use-category-source";
-import { photoFormError, photoSaveBlocker, rejectedPhotoIndexes } from "./photo-save-errors";
+import { issuesOf, photoFormError, photoSaveBlocker, rejectedPhotoIndexes } from "./photo-save-errors";
 
 const emptyDraft = () => createDraft(baseOf(emptyProductForm));
 
@@ -39,14 +39,16 @@ export default function CreateProductScreen() {
   const [uncertain, setUncertain] = useState(false);
   const productId = useRef<ProductId | null>(null);
   const editor = useProductEditor();
-  const photos = usePhotoField({ upload: products.uploadImage, onAction: () => setErrors((current) => ({ ...current, form: undefined })) });
+  const photos = editor.photos.general;
+  const { setOnAction } = editor.photos;
+  useEffect(() => { setOnAction(() => setErrors((current) => ({ ...current, form: undefined }))); return () => setOnAction(undefined); }, [setOnAction]);
   const [chips, setChips] = useState<readonly CategoryChip[]>([]);
   const categorySource = useCategorySource(products.loadCategories);
   const [started, setStarted] = useState(false);
   const { discardVersion } = useProductDraft();
   const setDirty = useProductNavigationGuard(
     values.name !== emptyProductForm.name || values.description !== emptyProductForm.description || values.sku !== emptyProductForm.sku ||
-    values.salePrice !== emptyProductForm.salePrice || values.purchasePrice !== emptyProductForm.purchasePrice || values.stock !== emptyProductForm.stock || values.hidden !== emptyProductForm.hidden || chips.length > 0 || photos.unsaved || editor.dirty,
+    values.salePrice !== emptyProductForm.salePrice || values.purchasePrice !== emptyProductForm.purchasePrice || values.stock !== emptyProductForm.stock || values.hidden !== emptyProductForm.hidden || chips.length > 0 || photos.unsaved || editor.photos.hasAppliedChanges || editor.dirty,
   );
   const discardVersionRef = useRef(discardVersion);
   useEffect(() => {
@@ -61,7 +63,7 @@ export default function CreateProductScreen() {
     discardVersionRef.current = discardVersion;
     setValues(emptyProductForm);
     setChips([]);
-    photos.reset([]);
+    editor.photos.reset([]);
     setErrors({});
     setConflict(false);
     productId.current = null;
@@ -104,6 +106,7 @@ export default function CreateProductScreen() {
     const blocker = photoSaveBlocker(photos);
     if (blocker) { setErrors({ form: blocker }); return; }
     photos.reject([]);
+    editor.photos.rejectValues([]);
     if (!hasOptions) {
       const conflicts = volumeConflictErrors(values, draft.base.volumePrices, currency);
       if (Object.keys(conflicts).length) { setErrors(conflicts); return; }
@@ -132,6 +135,7 @@ export default function CreateProductScreen() {
       name: values.name,
       ...(values.description === "" ? {} : { description: values.description }),
       photos: photos.toSave(),
+      valuePhotos: editor.photos.valuePhotosToSave(next),
       hidden: values.hidden,
       categories: chips,
       draft: next,
@@ -142,8 +146,9 @@ export default function CreateProductScreen() {
       editor.setErrors(mapped);
       const summary = errorSummary(mapped);
       setUncertain(uncertainCodes.includes(result.error.code));
-      const photoError = photoFormError(result.error, rejectedPhotoIndexes(result.error));
+      const photoError = photoFormError(result.error, rejectedPhotoIndexes(result.error), next);
       photos.reject(rejectedPhotoIndexes(result.error));
+      editor.photos.rejectValues(issuesOf(result.error) as Parameters<typeof editor.photos.rejectValues>[0]);
       if (photoError) photos.reveal(messageTarget);
       const volume = !hasOptions && isVolumeRefusal(result.error);
       setErrors(photoError ? { form: photoError } : volume ? productErrors(result.error, false, currency) : summary ? { form: summary } : uncertainCodes.includes(result.error.code) ? { form: t('productCreationUncertain') } : productErrors(result.error, hasOptions, currency));
