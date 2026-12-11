@@ -119,3 +119,44 @@ test("a buyer chooses Rojo and the large photo jumps to Rojo's first photo", asy
     });
   }
 });
+
+test("a seller edits a variant's price in the modal without leaving the product", async ({ page }) => {
+  const email = `variant-modal-${randomUUID()}@example.test`;
+  const companyId = await prepareVerifiedCompany(page, { email, name: "Ana Modal", companyName: "Empresa Modal", country: "PE" });
+  try {
+    const ids = { id: randomUUID(), option: randomUUID(), rojo: randomUUID(), azul: randomUUID() };
+    const created = await page.request.post("/api/products", { data: { id: ids.id, name: "Polo modal", description: null, currency: "PEN", hidden: false, photoIds: [],
+      options: [{ id: ids.option, name: "Color", values: [{ id: ids.rojo, name: "Rojo" }, { id: ids.azul, name: "Azul" }] }],
+      variants: [ids.rojo, ids.azul].map((value) => ({ values: [value], sku: null, salePrice: 45, purchasePrice: null, initialStock: 5 })) } });
+    expect(created.status()).toBe(201);
+    const productUrl = `/es-PE/products/${ids.id}`;
+    await page.goto(productUrl);
+    await page.getByLabel("Nombre *").fill("Polo modal nuevo");
+    await browserExpect(async () => {
+      await page.locator("table").getByRole("button", { name: "Rojo", exact: true }).click();
+      await browserExpect(page.getByRole("dialog")).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10_000 });
+    const modal = page.getByRole("dialog");
+    await browserExpect(modal.getByRole("heading", { name: "Rojo" })).toBeVisible();
+    await browserExpect(page).toHaveURL(new RegExp(`${productUrl}$`));
+    await modal.getByLabel(/^Precio de venta/).fill("52");
+    await modal.getByRole("button", { name: "Guardar variante" }).click();
+    await browserExpect(modal.getByText("Variante guardada.")).toBeVisible();
+    await modal.getByRole("button", { name: "Cerrar" }).click();
+    await browserExpect(modal).toBeHidden();
+    await browserExpect(page.getByLabel("Precio de venta de Rojo")).toHaveValue("52.00");
+    await browserExpect(page.getByLabel("Nombre *")).toHaveValue("Polo modal nuevo");
+    await page.getByRole("button", { name: "Guardar cambios" }).click();
+    await browserExpect(page).toHaveURL(/\?saved=1$/);
+    const stored = await withTenantIsolation(companyId, async () => await prisma.productVariant.findMany({ where: { productId: ids.id }, select: { salePrice: true }, orderBy: { salePrice: "desc" } }));
+    expect(stored.map((variant) => Number(variant.salePrice))).toEqual([52, 45]);
+    await page.goto(`${productUrl}/variants/${ids.rojo}`);
+    await browserExpect(page).toHaveURL(new RegExp(`${productUrl}$`));
+    await browserExpect(page.getByRole("dialog")).toHaveCount(0);
+  } finally {
+    await withTenantIsolation(companyId, async () => {
+      await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.company.delete({ where: { id: companyId } });
+    });
+  }
+});

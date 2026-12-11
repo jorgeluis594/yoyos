@@ -112,6 +112,7 @@ test("the modal shows a pending bulk price and stops it being pending after savi
   expect(posts()).toEqual([{ intent: "update", salePrice: 39 }]);
   expect(modal()?.textContent).toContain("Variante guardada.");
   click(button("Cerrar", modal()!));
+  expect(modal()).toBeNull();
   expect(rowInput("Rojo / S", "Precio de venta de").value).toBe("39.00");
   await act(async () => { await router.navigate("/es-PE/other"); });
   expect(router.state.location.pathname).toBe("/es-PE/other");
@@ -127,6 +128,7 @@ test("the modal keeps the table's pending stock after saving a price", async () 
   click(button("Guardar variante", modal()!));
   await flush();
   click(button("Cerrar", modal()!));
+  expect(modal()).toBeNull();
   expect(rowInput("Rojo / S", "Precio de venta de").value).toBe("42.00");
   expect(rowInput("Rojo / S", "Stock de").value).toBe("12");
   await act(async () => { await router.navigate("/es-PE/other"); });

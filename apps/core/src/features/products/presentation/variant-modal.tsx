@@ -40,6 +40,8 @@ export type VariantModalProps = Readonly<{
 export const variantFetcherKey = "variant-modal";
 
 const money = (amount: number | null | undefined) => amount === null || amount === undefined ? "" : amount.toFixed(2);
+/** What was typed holds the same amount as the stored one: «52» and «52.00» are the same price. */
+const sameAmount = (text: string, amount: number | null) => text.trim() === "" ? amount === null : Number(text) === amount;
 const sameTiers = (a: readonly EditorTier[], b: readonly EditorTier[]) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The saved variant of a product form, edited without leaving it. It saves at once, only what differs from what Yoyos last answered. */
@@ -48,8 +50,7 @@ export function VariantModal({ product, row, action, pendingEdits, onAnswered, o
   const fetcher = useFetcher<VariantOutcome>({ key: variantFetcherKey });
   const variant = product.variants.find((candidate) => candidate.id === row.id);
   const original = row.original ?? { sku: row.sku, salePrice: row.salePrice, purchasePrice: row.purchasePrice, stock: row.stock, volumePrices: row.volumePrices };
-  const current = { salePrice: money(row.salePrice), purchasePrice: money(row.purchasePrice), sku: row.sku ?? "" };
-  const [values, setValues] = useState(current);
+  const [values, setValues] = useState({ salePrice: money(row.salePrice), purchasePrice: money(row.purchasePrice), sku: row.sku ?? "" });
   const [tiers, setTiers] = useState<readonly EditorTier[]>(row.volumePrices);
   const [view, setView] = useState<"variant" | "tiers">("variant");
   const [dismissals, setDismissals] = useState(0);
@@ -98,7 +99,7 @@ export function VariantModal({ product, row, action, pendingEdits, onAnswered, o
   };
   const differs = Object.values(changes).some(Boolean);
   // What the seller typed here that the form's row does not hold yet: after an answer the row holds it.
-  const typed = values.salePrice !== current.salePrice || values.purchasePrice !== current.purchasePrice || values.sku !== current.sku || !sameTiers(tiers, row.volumePrices);
+  const typed = !sameAmount(values.salePrice, row.salePrice) || !sameAmount(values.purchasePrice, row.purchasePrice) || values.sku.trim() !== (row.sku ?? "") || !sameTiers(tiers, row.volumePrices);
   const liveConflict = salePrice !== null ? tierConflict(salePrice, tiers) : null;
   const localMark = stopped && liveConflict && salePrice !== null ? tiersAtOrAbove(salePrice, tiers) : 0;
   const inactive = row.status !== "active";
