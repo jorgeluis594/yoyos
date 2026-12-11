@@ -28,7 +28,7 @@ const product = {
 let mockOnline = true;
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
-const renderScreen = () => render(<ProductEditorProvider><ProductManagementScreen /></ProductEditorProvider>);
+const renderScreen = () => render(<ProductEditorProvider upload={(...args) => mockUpload(...args)}><ProductManagementScreen /></ProductEditorProvider>);
 jest.mock("expo-network", () => ({ getNetworkStateAsync: async () => ({ isConnected: mockOnline, isInternetReachable: mockOnline }) }));
 let mockParams: Record<string, string> = { productId };
 jest.mock("expo-router", () => ({ useLocalSearchParams: () => mockParams, useRouter: () => ({ replace: mockReplace, push: mockPush, canGoBack: () => false, back: jest.fn() }) }));
@@ -333,7 +333,7 @@ describe("photos", () => {
     await addPhoto();
     expect(mockGuard).toHaveBeenLastCalledWith(true);
     mockDiscardVersion = 1;
-    view.rerender(<ProductEditorProvider><ProductManagementScreen /></ProductEditorProvider>);
+    view.rerender(<ProductEditorProvider upload={(...args) => mockUpload(...args)}><ProductManagementScreen /></ProductEditorProvider>);
     await act(async () => { release(uploaded); });
     expect(screen.getByLabelText("Foto 1 de 1, principal")).toBeTruthy();
     expect(screen.queryByLabelText(/Foto 2 de/)).toBeNull();
@@ -452,7 +452,7 @@ test("a published variant answer keeps a pending product rename and the editor d
   mockLoadProduct.mockResolvedValue(ok(product));
   let editor!: ReturnType<typeof useProductEditor>;
   function Capture() { editor = useProductEditor(); return null; }
-  render(<ProductEditorProvider><ProductManagementScreen /><Capture /></ProductEditorProvider>);
+  render(<ProductEditorProvider upload={(...args) => mockUpload(...args)}><ProductManagementScreen /><Capture /></ProductEditorProvider>);
   const name = await screen.findByLabelText("Nombre *");
   fireEvent.changeText(name, "Camisa editada");
   const draft = editor.draft;
@@ -488,7 +488,7 @@ test("changing only the tiers makes the product form dirty and the save sends th
   mockSaveProduct.mockResolvedValue(ok({ product, catalogEmptied: false }));
   let editor!: ReturnType<typeof useProductEditor>;
   const Capture = () => { editor = useProductEditor(); return null; };
-  render(<ProductEditorProvider><ProductManagementScreen /><Capture /></ProductEditorProvider>);
+  render(<ProductEditorProvider upload={(...args) => mockUpload(...args)}><ProductManagementScreen /><Capture /></ProductEditorProvider>);
   await screen.findByLabelText("Nombre *");
   act(() => editor.setDraft({ ...editor.draft!, rows: editor.draft!.rows.map((row) => ({ ...row, volumePrices: [{ minQuantity: 10, unitPrice: 15 }] })) }));
   expect(mockGuard).toHaveBeenLastCalledWith(true);
@@ -501,7 +501,7 @@ test("opening the tiers keeps the review marks and new tiers on the variant clea
   mockLoadProduct.mockResolvedValue(ok(withTiers));
   let editor!: ReturnType<typeof useProductEditor>;
   const Capture = () => { editor = useProductEditor(); return null; };
-  render(<ProductEditorProvider><ProductManagementScreen /><Capture /></ProductEditorProvider>);
+  render(<ProductEditorProvider upload={(...args) => mockUpload(...args)}><ProductManagementScreen /><Capture /></ProductEditorProvider>);
   fireEvent.changeText(await screen.findByLabelText(/Precio de venta/), "15");
   await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
   fireEvent.press(screen.getByRole("link", { name: "Precios por volumen, revisa 1 tramo" }));
@@ -546,10 +546,10 @@ describe("categories", () => {
     mockLoadProduct.mockResolvedValue(ok(stored));
     const view = renderScreen();
     fireEvent.press(await screen.findByRole("button", { name: "Quitar Liquidación" }));
-    view.rerender(<ProductEditorProvider><ProductManagementScreen /></ProductEditorProvider>);
+    view.rerender(<ProductEditorProvider upload={(...args) => mockUpload(...args)}><ProductManagementScreen /></ProductEditorProvider>);
     expect(screen.queryByText("Liquidación")).toBeNull();
     mockDiscardVersion = 1;
-    view.rerender(<ProductEditorProvider><ProductManagementScreen /></ProductEditorProvider>);
+    view.rerender(<ProductEditorProvider upload={(...args) => mockUpload(...args)}><ProductManagementScreen /></ProductEditorProvider>);
     expect(screen.getByText("Liquidación")).toBeTruthy();
     expect(screen.getByText("Polos")).toBeTruthy();
     expect(mockGuard).toHaveBeenLastCalledWith(false);

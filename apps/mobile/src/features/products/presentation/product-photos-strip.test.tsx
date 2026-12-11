@@ -14,7 +14,7 @@ type Pending = { uri: string; resolve: (answer: Answer) => void };
 let pending: Pending[] = [];
 let busy = 0;
 let peak = 0;
-let controller: PhotoFieldController;
+let controller: ReturnType<typeof usePhotoField>;
 let alert: jest.SpyInstance;
 const picker = ImagePicker as jest.Mocked<typeof ImagePicker>;
 
