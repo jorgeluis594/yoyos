@@ -263,3 +263,15 @@ test("the catalog product page data lists every photo in saved order", async () 
     expect(found.success && found.data?.photoUrls).toEqual([b, c, a].map(urlOf));
   });
 });
+
+test("the catalog product read returns each active variant's chosen photo", async () => {
+  const { companyId } = await seller();
+  const [a, b, c] = await images(companyId, 3);
+  const seeded = await withTenantIsolation(companyId, () => seedProduct({ photoIds: [a, b, c],
+    variants: [{ attributes: { Color: "Rojo" }, stock: 2, photoId: c }, { attributes: { Color: "Azul" }, stock: 2 }] }));
+  await withTenantIsolation(companyId, async () => {
+    const found = await products.findForCatalog(seeded.productId as never, "PEN");
+    expect(found.success && found.data?.photoUrls).toEqual([a, b, c].map(urlOf));
+    expect(found.success && found.data?.variants.map((variant) => [variant.attributes.Color, variant.photoIndex])).toEqual(expect.arrayContaining([["Rojo", 2], ["Azul", null]]));
+  });
+});

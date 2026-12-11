@@ -65,3 +65,10 @@ test("asks for nothing when there are no variants", async () => {
   expect(deps.images.resolve).not.toHaveBeenCalled();
   expect(deps.images.report).not.toHaveBeenCalled();
 });
+
+test("resolves the chosen photo of a variant before the product primary", async () => {
+  // The repository already answers the chosen photo, else the primary; the use case resolves exactly that id.
+  const deps = setup([row("v1", "chosen"), row("v2", "primary")], { images: [{ id: "chosen", url: "https://cdn.example/chosen.webp" }, { id: "primary", url: "https://cdn.example/primary.webp" }] });
+  const result = await findVariantPhotos([variant("v1"), variant("v2")], deps);
+  expect(result).toEqual(ok(new Map([[variant("v1"), "https://cdn.example/chosen.webp"], [variant("v2"), "https://cdn.example/primary.webp"]])));
+});

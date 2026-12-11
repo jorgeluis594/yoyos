@@ -79,3 +79,26 @@ test("does not return variants of another company", async () => {
     });
   }
 });
+
+test("returns the variant's chosen photo, else the product primary, whatever the status", async () => {
+  const company = randomUUID();
+  try {
+    await withTenantIsolation(company, async () => await prisma.company.create({ data: { id: company, name: company, country: "PE" } }));
+    const { chosen, inactiveChosen, plain, first, second } = await withTenantIsolation(company, async () => {
+      const [first, second] = [await addImage(), await addImage()];
+      const seeded = await seedProduct({ photoIds: [first, second], variants: [{ attributes: { Color: "Rojo" }, photoId: second }, { attributes: { Color: "Negro" }, photoId: second, status: "inactive" }, { attributes: { Color: "Azul" } }] });
+      const [chosen, inactiveChosen, plain] = seeded.variantIds as VariantId[];
+      return { chosen, inactiveChosen, plain, first, second };
+    });
+    const result = await withTenantIsolation(company, () => findVariantImages([chosen, inactiveChosen, plain]));
+    expect(result.success && [...result.data].sort((a, b) => a.variantId.localeCompare(b.variantId))).toEqual([
+      { variantId: chosen, imageId: second }, { variantId: inactiveChosen, imageId: second }, { variantId: plain, imageId: first },
+    ].sort((a, b) => a.variantId.localeCompare(b.variantId)));
+  } finally {
+    await withTenantIsolation(company, async () => {
+      await deleteSeededProducts();
+      await prisma.image.deleteMany({});
+      await prisma.company.delete({ where: { id: company } });
+    });
+  }
+});
