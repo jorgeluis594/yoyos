@@ -14,7 +14,8 @@ import type { ImageId, ProductId, VariantId } from "@core/src/features/products/
 /** Counts code points like the domain parser and the database check, not UTF-16 units: a name with an emoji must still read. */
 const categoryNameSchema = z.string().min(1).refine((name) => [...name].length <= categoryLimits.nameLength);
 const variantSchema = z.object({ id: z.string().transform((value) => value as VariantId), attributes: z.record(z.string(), z.string()),
-  salePrice: z.number().nonnegative(), stock: z.number().int().nonnegative(), volumePrices: z.array(volumePriceRowSchema) });
+  salePrice: z.number().nonnegative(), stock: z.number().int().nonnegative(), volumePrices: z.array(volumePriceRowSchema),
+  photoId: z.uuid().transform((value) => value as ImageId).nullable() });
 const storedSchema = z.object({
   id: z.string().transform((value) => value as ProductId), name: z.string(), description: z.string().nullable(),
   photoIds: z.array(z.string().transform((value) => value as ImageId)), currency: z.enum(currencies),
@@ -45,7 +46,7 @@ type Option = Prisma.ProductOptionGetPayload<{ include: { values: true } }>;
 function parseRow(row: Row, attributes: VariantAttributes, options: readonly Option[], categories: unknown): StoredCatalogProduct | null {
   const parsed = storedSchema.safeParse({ ...row, categories, photoIds: row.photos.map((photo) => photo.imageId), options: options.map(({ name, values }) => ({ name, values: values.map((value) => value.name) })), variants: row.variants.map((variant) => ({ id: variant.id, attributes: attributes.get(variant.id) ?? {},
     salePrice: variant.salePrice.toNumber(), stock: variant.stock && variant.stock.quantity <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(variant.stock.quantity) : null,
-    volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice.toNumber() })) })) });
+    photoId: variant.photoId, volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice.toNumber() })) })) });
   return parsed.success ? parsed.data : null;
 }
 

@@ -211,7 +211,7 @@ test("after a save that moves C first, catalog cards, cart lines and the checkou
     const found = await products.findForCatalog(body.id as never, "PEN");
     expect(found.success && found.data?.photoUrls).toEqual([c, a, b].map(urlOf));
     const sellable = await findSellableVariants([variantId]);
-    expect(sellable.success && sellable.data.map((item) => item.primaryImageId)).toEqual([c]);
+    expect(sellable.success && sellable.data.map((item) => item.imageId)).toEqual([c]);
     const checkout = await findVariantImages([variantId as never]);
     expect(checkout).toEqual({ success: true, data: [{ variantId, imageId: c }] });
     const listed = await productEditing.list({ page: 1, pageSize: 20, sort: "recent" } as never, { includeImages: true });
@@ -228,7 +228,7 @@ test("product list, catalog cards and checkout thumbnails show no photo for a pr
     const found = await products.findForCatalog(seeded.productId as never, "PEN");
     expect(found.success && found.data?.photoUrls).toEqual([]);
     const sellable = await findSellableVariants([seeded.variantIds[0]]);
-    expect(sellable.success && sellable.data.map((item) => item.primaryImageId)).toEqual([null]);
+    expect(sellable.success && sellable.data.map((item) => item.imageId)).toEqual([null]);
     expect(await findVariantImages([seeded.variantIds[0] as never])).toEqual({ success: true, data: [{ variantId: seeded.variantIds[0], imageId: null }] });
     const listed = await productEditing.list({ page: 1, pageSize: 20, sort: "recent" } as never, { includeImages: true });
     expect(listed.success && listed.data.items.map((item) => item.image)).toEqual([undefined]);
