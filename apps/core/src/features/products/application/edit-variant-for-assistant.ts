@@ -4,7 +4,7 @@ import type { ProductBusinessError } from "@core/src/features/products/domain/er
 import type { Product, ProductId, ProductVariant, VariantId } from "@core/src/features/products/domain/product";
 import { matchVariantCombination } from "@core/src/features/products/domain/variant-match";
 import type { ProductReadError } from "@core/src/features/products/application/repository";
-import { toAssistantWriteIssues, type AssistantWriteIssue } from "@core/src/features/products/application/assistant-write-issues";
+import { toAssistantWriteIssues, type AssistantInvalid } from "@core/src/features/products/application/assistant-write-issues";
 import { normalizeSku } from "@core/src/features/products/application/find-for-assistant";
 import type { UpdateVariantInput } from "@core/src/features/products/application/update-variant";
 import type { ChangeVariantStatusInput } from "@core/src/features/products/application/change-variant-status";
@@ -14,8 +14,7 @@ export type AssistantVariantRef = Readonly<{ productId: ProductId; combination: 
 export type AssistantVariantChanges = Readonly<{ priceCents?: number; purchasePriceCents?: number | null; sku?: string | null; stock?: number; active?: boolean }>;
 export type AssistantVariantEdit = Readonly<{ ref: AssistantVariantRef; changes: AssistantVariantChanges }>;
 export type AssistantVariantEdited = Readonly<{ product: Product; before: ProductVariant; after: ProductVariant }>;
-export type AssistantVariantInvalid = Readonly<{ code: "ASSISTANT_INVALID"; message: string; issues: readonly [AssistantWriteIssue, ...AssistantWriteIssue[]] }>;
-export type EditVariantForAssistantError = AssistantVariantInvalid | ProductReadError
+export type EditVariantForAssistantError = AssistantInvalid | ProductReadError
   | Extract<ProductBusinessError, { code: "PRODUCT_NOT_FOUND" | "VARIANT_NOT_FOUND" | "PRODUCT_WITHOUT_OPTIONS" }> | Readonly<{ code: "VARIANT_AMBIGUOUS"; message: string }>;
 
 type Failure = Readonly<{ code: string; message: string }>;
@@ -45,7 +44,7 @@ function translate(error: Failure): EditVariantForAssistantError {
   const issues = "issues" in error && Array.isArray(error.issues) ? toAssistantWriteIssues(error.issues) : [];
   // The unique index can refuse a SKU another write took after the precheck: the form's issue, on sku.
   if (error.code === "DUPLICATE_SKU") return { code: "ASSISTANT_INVALID", message: error.message, issues: [{ reason: "DUPLICATE_SKU", field: "sku" }] };
-  if (error.code === "VALIDATION_ERROR" && issues.length > 0) return { code: "ASSISTANT_INVALID", message: error.message, issues: issues as AssistantVariantInvalid["issues"] };
+  if (error.code === "VALIDATION_ERROR" && issues.length > 0) return { code: "ASSISTANT_INVALID", message: error.message, issues: issues as AssistantInvalid["issues"] };
   return error as EditVariantForAssistantError;
 }
 
