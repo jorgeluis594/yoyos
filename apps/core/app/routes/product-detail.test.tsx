@@ -28,7 +28,7 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
 
 async function open(loaded: { hidden: boolean; saved: boolean; catalogEmptied: boolean; created?: boolean }, action?: (request: Request) => Promise<null>) {
-  const data = { product: product(loaded.hidden), catalog: "/es-PE/products", saved: loaded.saved, created: loaded.created ?? false, catalogEmptied: loaded.catalogEmptied, variantDeleted: false, categories: [] as { id: string; name: string }[] };
+  const data = { product: product(loaded.hidden), catalog: "/es-PE/products", saved: loaded.saved, created: loaded.created ?? false, catalogEmptied: loaded.catalogEmptied, categories: [] as { id: string; name: string }[] };
   const router = createMemoryRouter([{ path: "/es-PE/products/:productId", element: <ProductDetail />, loader: () => data, action: ({ request }) => action ? action(request) : null }], { initialEntries: [`/es-PE/products/${id(50)}`] });
   await act(async () => { root.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>); });
   return router;
@@ -71,7 +71,7 @@ test("the save body sends hidden only when the switch differs from the stored va
 const polos = { id: id(300), name: "Polos" };
 
 async function openWithCategories(stored: { id: string; name: string }[], bodies: unknown[]) {
-  const data = { product: product(false), catalog: "/es-PE/products", saved: false, created: false, catalogEmptied: false, variantDeleted: false, categories: stored };
+  const data = { product: product(false), catalog: "/es-PE/products", saved: false, created: false, catalogEmptied: false, categories: stored };
   const router = createMemoryRouter([
     { path: "/es-PE/products/categories", loader: () => ({ categories: [{ ...polos, productCount: 1 }], failed: false }) },
     { path: "/es-PE/products/:productId", element: <ProductDetail />, loader: () => data,

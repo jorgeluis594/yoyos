@@ -30,10 +30,10 @@ test("explains why a variant cannot be deleted: orders first, then stock, then b
   expect(deleteBlock(base, variant(1, s, negro))).toBeNull();
 });
 
-test("lists the values a deletion or a combination change leaves without variants", () => {
+test("lists the values a deletion leaves without variants", () => {
   const base = product();
-  expect(valuesLeftWithoutVariants(base, base.variants[1])).toEqual([{ optionId: talla, optionName: "Talla", valueName: "XL" }]);
-  expect(valuesLeftWithoutVariants(base, base.variants[0])).toEqual([{ optionId: color, optionName: "Color", valueName: "Negro" }]);
+  expect(valuesLeftWithoutVariants(base, base.variants[1])).toEqual([{ optionId: talla, optionName: "Talla", valueName: "XL", hasPhotos: false }]);
+  expect(valuesLeftWithoutVariants(base, base.variants[0])).toEqual([{ optionId: color, optionName: "Color", valueName: "Negro", hasPhotos: false }]);
   expect(valuesLeftWithoutVariants(base, base.variants[2])).toEqual([]);
 });
 
@@ -49,36 +49,24 @@ test("parses the action body per intent and rejects what the intent does not acc
 test("answers every business rejection with the text the seller reads next to the field", () => {
   const detail = product();
   const issue = (field: string, reason: string, extra: object = {}) => ({ scope: "variant", variantId: id(21), field, reason, message: "x", ...extra });
-  const rejected = (error: object, intent: "update" | "combination" | "status" | "delete" = "update") => outcomeFor(intent, { success: false, error } as never, { product: detail, variantId: id(21) }, "es");
+  const rejected = (error: object, intent: "update" | "status" | "delete" = "update") => outcomeFor(intent, { success: false, error } as never, { product: detail, variantId: id(21) }, "es");
   expect(rejected({ code: "DUPLICATE_SKU", message: "" })).toEqual({ intent: "update", failed: true, errors: { sku: "Este SKU ya lo usa otra variante." } });
   expect(rejected({ code: "VALIDATION_ERROR", message: "", issues: [issue("salePrice", "INVALID_PRICE", { minimum: 0.01, maximum: 9 })] }))
     .toMatchObject({ errors: { salePrice: "Escribe un precio mayor que 0." } });
   expect(rejected({ code: "VALIDATION_ERROR", message: "", issues: [issue("salePrice", "INVALID_PRECISION", { maxDecimals: 2 })] }))
     .toMatchObject({ errors: { salePrice: "Usa como máximo 2 decimales." } });
   expect(rejected({ code: "VARIANT_NOT_FOUND", message: "" })).toMatchObject({ errors: { form: "Esta variante ya no existe." } });
-  expect(rejected({ code: "PERSISTENCE_UNAVAILABLE", message: "" })).toMatchObject({ errors: { inDoubt: "Puede que se hayan guardado los cambios. Recarga la variante para revisarlos." } });
-  expect(rejected({ code: "PERSISTENCE_UNAVAILABLE", message: "" }, "status")).toMatchObject({ errors: { inDoubt: "No se pudo confirmar el cambio. Recarga la variante para ver su estado." } });
+  expect(rejected({ code: "PERSISTENCE_UNAVAILABLE", message: "" })).toMatchObject({ errors: { inDoubt: "No se pudo confirmar si se guardó la variante. Inténtalo otra vez." } });
+  expect(rejected({ code: "PERSISTENCE_UNAVAILABLE", message: "" }, "status")).toMatchObject({ errors: { inDoubt: "No se pudo confirmar el cambio. Recarga el producto para ver su estado." } });
   expect(rejected({ code: "VARIANT_HAS_ORDERS", message: "" }, "delete")).toMatchObject({ errors: { form: "Tiene pedidos, por eso no se puede eliminar. Puedes desactivarla." } });
   expect(rejected({ code: "LAST_VARIANT", message: "" }, "delete")).toMatchObject({ errors: { form: "Es la única variante del producto, por eso no se puede eliminar." } });
 });
 
-test("answers a repeated or invalid combination with the reason next to the selectors", () => {
-  const detail = product();
-  const entries = [{ optionId: talla, valueId: s }, { optionId: color, valueId: azul }];
-  const run = (error: object) => outcomeFor("combination", { success: false, error } as never, { product: detail, variantId: id(21), entries }, "es");
-  expect(run({ code: "DUPLICATE_COMBINATION", message: "" })).toEqual({ intent: "combination", failed: true, errors: { combination: "Ya existe la variante S / Azul. Elige otra combinación." } });
-  const value = (reason: string, extra: object = {}) => ({ scope: "value", optionIndex: 0, valueIndex: 2, valueId: id(90), field: "name", reason, message: "x", ...extra });
-  expect(run({ code: "VALIDATION_ERROR", message: "", issues: [value("DUPLICATE_VALUE")] }, )).toMatchObject({ errors: { combination: expect.stringContaining("ya está en esta opción") } });
-  expect(run({ code: "VALIDATION_ERROR", message: "", issues: [{ scope: "option", optionIndex: 0, field: "values", reason: "TOO_MANY_VALUES", maximum: 30, message: "x" }] }))
-    .toMatchObject({ errors: { combination: "Máximo 30 valores por opción." } });
-});
-
 test("confirms each action with its own text", () => {
-  const ok = (intent: "update" | "combination" | "status" | "delete", status?: "active" | "inactive") => outcomeFor(intent, { success: true, data: undefined } as never, { product: product(), variantId: id(21), status }, "es");
-  expect(ok("update")).toEqual({ intent: "update", saved: "Variante guardada" });
-  expect(ok("combination")).toEqual({ intent: "combination", saved: "Combinación cambiada" });
-  expect(ok("status", "inactive")).toEqual({ intent: "status", saved: "Variante desactivada" });
-  expect(ok("status", "active")).toEqual({ intent: "status", saved: "Variante activada" });
+  const ok = (intent: "update" | "status" | "delete", status?: "active" | "inactive") => outcomeFor(intent, { success: true, data: undefined } as never, { product: product(), variantId: id(21), status }, "es");
+  expect(ok("update")).toEqual({ intent: "update", saved: "Variante guardada." });
+  expect(ok("status", "inactive")).toEqual({ intent: "status", saved: "Variante desactivada." });
+  expect(ok("status", "active")).toEqual({ intent: "status", saved: "Variante activada." });
 });
 
 test("a sale price at or below a stored tier says which tier, built from the issue's minQuantity and minimum, not the generic price text", () => {

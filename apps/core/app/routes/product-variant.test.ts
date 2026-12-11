@@ -26,28 +26,16 @@ const detail = (options: readonly object[] = [{ id: color, name: "Color", values
 
 afterEach(() => vi.restoreAllMocks());
 
-test("variant detail loader answers not-found with the product link for a deleted variant and without it for another company's product", async () => {
-  vi.spyOn(productEditing, "get").mockResolvedValue({ success: true, data: detail() });
-  const deleted = await loader(loadArgs(id(99))) as { data: unknown; init: { status: number } };
-  expect(deleted.init.status).toBe(404);
-  expect(deleted.data).toEqual({ state: "missing", productHref: `/es-PE/products/${productId}` });
-  vi.spyOn(productEditing, "get").mockResolvedValue({ success: true, data: null });
-  const foreign = await loader(loadArgs()) as { data: unknown; init: { status: number } };
-  expect(foreign.init.status).toBe(404);
-  expect(foreign.data).toEqual({ state: "missing", productHref: null });
-});
-
-test("variant detail of a simple product redirects to the product page", async () => {
-  vi.spyOn(productEditing, "get").mockResolvedValue({ success: true, data: detail([]) });
+test("opening the old variant address redirects to the product page", async () => {
   const response = await loader(loadArgs()) as Response;
   expect(response.status).toBe(302);
   expect(response.headers.get("Location")).toBe(`/es-PE/products/${productId}`);
+  const other = await loader(loadArgs(id(99))) as Response;
+  expect(other.headers.get("Location")).toBe(`/es-PE/products/${productId}`);
 });
 
-test("variant detail loader returns the variant with its combination, siblings and stock", async () => {
-  vi.spyOn(productEditing, "get").mockResolvedValue({ success: true, data: detail() });
-  const result = await loader(loadArgs()) as { state: string; variant: { id: string }; product: { name: string } };
-  expect(result).toMatchObject({ state: "ready", variant: { id: variantId }, product: { name: "Polo" } });
+test("the old variant address of an id that is not a product answers not found", () => {
+  expect(() => loader({ ...loadArgs(), params: { productId: "x", variantId } } as unknown as LoaderFunctionArgs)).toThrow();
 });
 
 test("variant detail action runs the requested use case and answers the rejection next to its field", async () => {
@@ -55,7 +43,7 @@ test("variant detail action runs the requested use case and answers the rejectio
   expect(await action(post({ intent: "update", sku: "A-1" }))).toEqual({ intent: "update", failed: true, errors: { sku: "Este SKU ya lo usa otra variante." } });
   expect(update).toHaveBeenCalledWith({ productId, variantId, sku: "A-1" });
   const status = vi.spyOn(productVariantActions, "changeStatus").mockResolvedValue({ success: true, data: detail() });
-  expect(await action(post({ intent: "status", status: "inactive" }))).toEqual({ intent: "status", saved: "Variante desactivada" });
+  expect(await action(post({ intent: "status", status: "inactive" }))).toMatchObject({ intent: "status", saved: "Variante desactivada.", product: { id: productId } });
   expect(status).toHaveBeenCalledWith({ productId, variantId, status: "inactive" });
 });
 
@@ -65,20 +53,21 @@ test("variant detail action rejects unknown fields and reports an uncertain resu
   expect(update).not.toHaveBeenCalled();
   update.mockRejectedValue(new Error("secret"));
   vi.spyOn(log, "error").mockImplementation(() => {});
-  expect(await action(post({ intent: "update", sku: "A" }))).toEqual({ intent: "update", failed: true, errors: { inDoubt: "Puede que se hayan guardado los cambios. Recarga la variante para revisarlos." } });
+  expect(await action(post({ intent: "update", sku: "A" }))).toEqual({ intent: "update", failed: true, errors: { inDoubt: "No se pudo confirmar si se guardó la variante. Inténtalo otra vez." } });
 });
 
-test("variant detail action explains why a variant cannot be deleted and redirects after deleting it", async () => {
+test("variant detail action explains why a variant cannot be deleted and answers only that it was deleted", async () => {
   const remove = vi.spyOn(productVariantActions, "delete").mockResolvedValue({ success: false, error: { code: "VARIANT_HAS_STOCK", message: "stock" } });
   vi.spyOn(productEditing, "get").mockResolvedValue({ success: true, data: detail(undefined, 6) });
   expect(await action(post({ intent: "delete" }))).toEqual({ intent: "delete", failed: true, errors: { form: "Tiene 6 unidades en stock, por eso no se puede eliminar. Puedes desactivarla." } });
   remove.mockResolvedValue({ success: true, data: detail() });
-  const response = await action(post({ intent: "delete" })) as Response;
-  expect(response.headers.get("Location")).toBe(`/es-PE/products/${productId}?variantDeleted=1`);
+  const get = vi.spyOn(productEditing, "get");
+  expect(await action(post({ intent: "delete" }))).toEqual({ intent: "delete", deleted: true });
+  expect(get).toHaveBeenCalledTimes(1);
 });
 
 test("variant detail action reports a malformed body under the intent it names", async () => {
-  expect(await action(post({ intent: "combination", values: "x" }))).toMatchObject({ intent: "combination", failed: true });
+  expect(await action(post({ intent: "combination", values: "x" }))).toMatchObject({ intent: "update", failed: true });
   expect(await action(post({ intent: "status", status: "paused" }))).toMatchObject({ intent: "status", failed: true });
   expect(await action(post({ intent: "nope" }))).toMatchObject({ intent: "update", failed: true });
 });
@@ -97,7 +86,7 @@ test("a variant action that gets no response keeps the form with the connection 
 
 test("a gateway failure on a variant action keeps the form with the uncertain-result notice", async () => {
   expect(await clientRun({ intent: "update", sku: "A" }, async () => { throw new Response("Gateway timeout", { status: 504 }); })).toMatchObject({
-    data: { intent: "update", failed: true, errors: { inDoubt: "Puede que se hayan guardado los cambios. Recarga la variante para revisarlos." } }, init: { status: 503 },
+    data: { intent: "update", failed: true, errors: { inDoubt: "No se pudo confirmar si se guardó la variante. Inténtalo otra vez." } }, init: { status: 503 },
   });
 });
 
