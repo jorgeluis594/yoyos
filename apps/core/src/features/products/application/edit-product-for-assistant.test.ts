@@ -73,7 +73,7 @@ describe("editProductForAssistant", () => {
   });
 
   test("passes the save's rejection as issues naming the variant", async () => {
-    const { deps } = setup({ save: async () => err({ code: "VALIDATION_ERROR", message: "Invalid", issues: [{ scope: "variant", variantId: "b", field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minimum: 4500, minQuantity: 6, message: "x" }] }) });
+    const { deps } = setup({ save: async () => err({ code: "VALIDATION_ERROR", message: "Invalid", issues: [{ scope: "variant", variantId: "b", field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minimum: 45, minQuantity: 6, message: "x" }] }) });
     const edited = await editProductForAssistant({ productId, patch: { priceCents: 4000 } }, deps);
     expect(edited).toMatchObject({ success: false, error: { code: "ASSISTANT_INVALID", issues: [{ reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", amountCents: 4500, variantIndex: 1, variantValues: ["L"] }] } });
   });
@@ -87,7 +87,7 @@ describe("precheckEditForAssistant", () => {
 
   test("refuses a price below a variant's first volume price naming the variant", async () => {
     const checked = await precheck({ priceCents: 4000 });
-    expect(checked).toMatchObject({ success: true, data: [{ reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", field: "salePrice", variantIndex: 1, variantValues: ["L"] }] });
+    expect(checked).toMatchObject({ success: true, data: [{ reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", field: "salePrice", amountCents: 4500, variantIndex: 1, variantValues: ["L"] }] });
   });
 
   test("accepts a price above every volume price", async () => {
