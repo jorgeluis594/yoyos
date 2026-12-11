@@ -9,7 +9,8 @@ export function createReadSlots(count: number, waitMs: number) {
     if (next) next(); else free += 1;
   };
   return {
-    async acquire(): Promise<ReadSlot | null> {
+    /** `waitOverrideMs` replaces the semaphore's own wait for this call (a caller with a deadline of its own). */
+    async acquire(waitOverrideMs: number = waitMs): Promise<ReadSlot | null> {
       const started = Date.now();
       if (free > 0) { free -= 1; return { release, waitedMs: 0 }; }
       return new Promise((resolve) => {
@@ -18,7 +19,7 @@ export function createReadSlots(count: number, waitMs: number) {
           const at = waiting.indexOf(grant);
           if (at >= 0) waiting.splice(at, 1);
           resolve(null);
-        }, waitMs);
+        }, Math.max(0, waitOverrideMs));
         waiting.push(grant);
       });
     },

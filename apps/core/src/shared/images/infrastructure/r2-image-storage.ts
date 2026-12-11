@@ -47,13 +47,16 @@ export function createR2ImageStorage(config: Config): ImageStorage {
   }) : null;
 
   return {
-    async upload({ bytes, contentType }) {
+    async upload({ bytes, contentType }, options) {
       if (!client) return configurationFailed("Image storage is not configured");
       const key = randomUUID();
       try {
-        await client.send(new PutObjectCommand({ Bucket: config.bucket, Key: key, Body: bytes, ContentType: contentType }));
+        const command = new PutObjectCommand({ Bucket: config.bucket, Key: key, Body: bytes, ContentType: contentType });
+        await (options ? client.send(command, { abortSignal: options.signal }) : client.send(command));
         return { success: true, data: { key } };
       } catch (error) {
+        // An aborted upload is the caller's bound, not a storage failure; the caller decides what to log.
+        if (options?.signal.aborted) return failed("IMAGE_STORAGE_UNAVAILABLE", "Image upload failed");
         log.error({ event: "r2_image_upload_failed", err: error, ...providerFailure(error) }, "r2_image_upload_failed");
         return failed("IMAGE_STORAGE_UNAVAILABLE", "Image upload failed");
       }
