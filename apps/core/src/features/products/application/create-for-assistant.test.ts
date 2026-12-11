@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import { err, ok } from "@shared/functional";
 import type { Product, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { CreateInput } from "@core/src/features/products/application/create";
-import { createForAssistant, precheckCreateForAssistant, type AssistantCreateDependencies, type AssistantCreateRequest, type StoreCategory } from "@core/src/features/products/application/create-for-assistant";
+import { createForAssistant, precheckCreateForAssistant, type AssistantCreateDependencies, type AssistantCreateRequest } from "@core/src/features/products/application/create-for-assistant";
+import type { StoreCategory } from "@core/src/features/products/application/store-categories";
 
 const store: StoreCategory[] = [{ id: "c1", name: "Blusas", normalizedName: "blusas" }, { id: "c2", name: "Ropa de verano", normalizedName: "ropa de verano" }];
 const request = (extra: Partial<AssistantCreateRequest> = {}): AssistantCreateRequest => ({

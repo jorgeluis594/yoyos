@@ -1,3 +1,5 @@
+import { err } from "@shared/functional";
+import type { Result } from "@shared/result";
 import type { ValidationIssue } from "@core/src/features/products/domain/errors";
 
 /** Reasons only the assistant path produces. */
@@ -20,6 +22,8 @@ export type AssistantWriteIssue = Readonly<{
   amountCents?: number;
   limit?: number;
   categoryName?: string;
+  /** Position in the photo list the assistant sent, for the issues of one photo. */
+  photoIndex?: number;
   /** The store's category names, for `UNKNOWN_CATEGORY`. */
   storeCategories?: readonly string[];
 }>;
@@ -29,6 +33,8 @@ export type AssistantIssueContext = Readonly<{
   options?: readonly Readonly<{ name: string; values: readonly string[] }>[];
   variants?: readonly Readonly<{ values: readonly string[] }>[];
   variantIndexById?: ReadonlyMap<string, number>;
+  /** The category names sent, in order, to name the entry a category issue belongs to. */
+  categories?: readonly string[];
 }>;
 
 function limitOf(issue: ValidationIssue): number | undefined {
@@ -43,7 +49,8 @@ function limitOf(issue: ValidationIssue): number | undefined {
 }
 
 function amountOf(issue: ValidationIssue): number | undefined {
-  if (issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE") return issue.minimum;
+  /** Tier prices are stored in units of the currency (soles); the issue speaks in integer cents. */
+  if (issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE") return Math.round(issue.minimum * 100);
   if (issue.reason === "INVALID_PRICE") return Math.round(issue.minimum * 100);
   return undefined;
 }
@@ -52,6 +59,8 @@ function locationOf(issue: ValidationIssue, context: AssistantIssueContext): Par
   switch (issue.scope) {
     case "option": return { optionName: context.options?.[issue.optionIndex]?.name };
     case "value": return { optionName: context.options?.[issue.optionIndex]?.name, valueName: context.options?.[issue.optionIndex]?.values[issue.valueIndex] };
+    case "photo": return { photoIndex: issue.index };
+    case "product": return issue.index === undefined || context.categories?.[issue.index] === undefined ? {} : { categoryName: context.categories[issue.index] };
     case "newVariant": return { variantIndex: issue.index, variantValues: context.variants?.[issue.index]?.values };
     case "variant": {
       const index = context.variantIndexById?.get(issue.variantId);
@@ -68,3 +77,9 @@ export function toAssistantWriteIssues(issues: readonly ValidationIssue[], conte
     return Object.fromEntries(Object.entries(mapped).filter(([, value]) => value !== undefined)) as AssistantWriteIssue;
   });
 }
+
+/** The rejection every assistant product write answers with when its input breaks product rules: each problem, together. */
+export type AssistantInvalid = Readonly<{ code: "ASSISTANT_INVALID"; message: string; issues: readonly [AssistantWriteIssue, ...AssistantWriteIssue[]] }>;
+
+export const assistantInvalid = (issues: readonly AssistantWriteIssue[]): Result<never, AssistantInvalid> =>
+  err({ code: "ASSISTANT_INVALID", message: "Invalid product", issues: issues as AssistantInvalid["issues"] });

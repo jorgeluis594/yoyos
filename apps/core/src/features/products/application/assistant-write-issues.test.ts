@@ -27,9 +27,19 @@ describe("toAssistantWriteIssues", () => {
     ]);
   });
 
-  test("quotes the volume tier price a sale price must exceed", () => {
-    const issues: ValidationIssue[] = [{ scope: "variant", variantId: "unknown", field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minimum: 4500, minQuantity: 6, message: "x" }];
-    expect(toAssistantWriteIssues(issues, context)).toEqual([{ reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", field: "salePrice", amountCents: 4500 }]);
+  test("quotes the volume tier price, stored in soles, as integer cents", () => {
+    const issues: ValidationIssue[] = [{ scope: "variant", variantId: "unknown", field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minimum: 45.5, minQuantity: 6, message: "x" }];
+    expect(toAssistantWriteIssues(issues, context)).toEqual([{ reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", field: "salePrice", amountCents: 4550 }]);
+  });
+  test("names the photo position and the category entry of an issue", () => {
+    const issues: ValidationIssue[] = [
+      { scope: "photo", index: 2, field: "photoIds", reason: "PHOTO_NOT_FOUND", message: "x" },
+      { scope: "product", field: "categories", index: 1, reason: "REQUIRED", message: "x" },
+    ];
+    expect(toAssistantWriteIssues(issues, { categories: ["Blusas", "Faldas"] })).toEqual([
+      { reason: "PHOTO_NOT_FOUND", field: "photoIds", photoIndex: 2 },
+      { reason: "REQUIRED", field: "categories", categoryName: "Faldas" },
+    ]);
   });
 
   test("gives the minimum price of an invalid price in cents", () => {
