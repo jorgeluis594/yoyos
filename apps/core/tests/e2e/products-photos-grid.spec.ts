@@ -73,7 +73,7 @@ const cleanup = async (email: string) => {
   }
 };
 
-test("the photos box keeps the same height with 1, 4 and 8 photos and while photos ahead of the primary are marked", async ({ page }) => {
+test("the photos box keeps the same height with 1, 4 and 12 photos and while photos ahead of the primary are marked", async ({ page }) => {
   const email = `height-${crypto.randomUUID()}@example.test`;
   try {
     await page.setViewportSize({ width: 1280, height: 1000 });
@@ -83,20 +83,20 @@ test("the photos box keeps the same height with 1, 4 and 8 photos and while phot
     const empty = await boxHeight(page);
     const input = page.locator("input[type=file]");
     await input.setInputFiles(photos(1));
-    await browserExpect(page.getByText("1 de 8 fotos")).toBeVisible();
+    await browserExpect(page.getByText("1 de 12 fotos")).toBeVisible();
     browserExpect(await boxHeight(page)).toBe(empty);
     await input.setInputFiles(photos(3));
-    await browserExpect(page.getByText("4 de 8 fotos")).toBeVisible();
+    await browserExpect(page.getByText("4 de 12 fotos")).toBeVisible();
     browserExpect(await boxHeight(page)).toBe(empty);
-    await input.setInputFiles(photos(4));
-    await browserExpect(page.getByText("8 de 8 fotos. Llegaste al máximo.")).toBeVisible();
+    await input.setInputFiles(photos(8));
+    await browserExpect(page.getByText("12 de 12 fotos. Llegaste al máximo.")).toBeVisible();
     browserExpect(await boxHeight(page)).toBe(empty);
-    // Marking from the front passes the primary along the row: the reviewer's repro, and every leading count up to seven.
-    for (let marked = 1; marked <= 7; marked += 1) {
-      await page.getByRole("button", { name: `Quitar la foto ${marked} de 8` }).click();
+    // Marking from the front passes the primary along the row: the reviewer's repro, and every leading count up to eleven.
+    for (let marked = 1; marked <= 11; marked += 1) {
+      await page.getByRole("button", { name: `Quitar la foto ${marked} de 12` }).click();
       browserExpect(await boxHeight(page), `${marked} marked`).toBe(empty);
     }
-    await page.getByRole("button", { name: "Quitar la foto 8 de 8" }).click();
+    await page.getByRole("button", { name: "Quitar la foto 12 de 12" }).click();
     browserExpect(await boxHeight(page), "all marked").toBe(empty);
   } finally { await cleanup(email); }
 });
