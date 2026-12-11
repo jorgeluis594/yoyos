@@ -26,7 +26,7 @@ import { useProductEditor } from "./product-editor-state";
 import { photoChoices, rowPhoto, showsRowPhotos, type RowPhoto } from "@shared/variant-photos";
 import { VariantPhotoSheet } from "./variant-photo-sheet";
 import { sameTiers } from "./variant-fields";
-import { productPath, volumePricesHref } from "./product-routes";
+import { volumePricesHref } from "./product-routes";
 import { announceFocus, formOf, NewVariantEditor, sameForm, VariantRowEditor, type VariantForm } from "./variant-row-editor";
 import { useProductDraft } from "./draft-guard";
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
@@ -159,7 +159,9 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
     return <VariantRow row={row} label={rowLabel(draft, row) || t("numberedVariant", { count: 1 })} removal={removalOf(draft, row)} saved={draft.saved}
       error={editor.errors.rows[row.ref]} checked={selection.includes(row.ref)} expanded={open} locked={busy} price={price(row)} photo={photoOf(row)}
       register={register} onToggle={onToggle} onCheck={onCheck} onUndo={onUndo}>
-      {open && row.id === null ? <NewVariantEditor row={row} form={typed[row.ref] ?? formOf(row)} tiers={tiersOf(row)} onOpenTiers={() => openTiers(row)} onChange={(form) => setTyped((current) => ({ ...current, [row.ref]: form }))}
+      {/* One child, null when closed: two child expressions would be a new array on every render and defeat the row's memo. */}
+      {open ? <>
+      {row.id === null ? <NewVariantEditor row={row} form={typed[row.ref] ?? formOf(row)} tiers={tiersOf(row)} onOpenTiers={() => openTiers(row)} onChange={(form) => setTyped((current) => ({ ...current, [row.ref]: form }))}
         onApply={(values) => { set(setRow(draft, row.ref, values)); collapse(); }}
         onCancel={() => { if (typedFor(row) || tiersPending(row)) discardAsk(collapse); else collapse(); }}
         onRemove={() => removeNew(row)} /> : null}
@@ -168,6 +170,7 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
         onChange={(form) => setTyped((current) => ({ ...current, [row.ref]: form }))} typed={typedFor(row) || tiersPending(row)} pendingEdits={editor.dirty || productDirty}
         onBusy={setBusy} onCancel={() => { if (typedFor(row) || tiersPending(row)) discardAsk(collapse); else collapse(); }} onSaved={() => dropTyped(row.ref)}
         onDeleted={() => { dropTyped(row.ref); setExpanded(null); setDeleted(true); editor.setSelection(selection.filter((ref) => ref !== row.ref)); }} onReload={() => { editor.requestReload(); router.back(); }} /> : null}
+      </> : null}
     </VariantRow>;
   };
 
@@ -277,7 +280,7 @@ const VariantRow = memo(function VariantRow({ row, label, removal, saved, error,
         <ThemedText type="smallBold">{price}</ThemedText>
         <SymbolView name={expanded ? { ios: "chevron.up", android: "expand_less" } : { ios: "chevron.right", android: "chevron_right" }} size={tokens.sizing.iconAction} tintColor={theme.textSecondary} />
       </Pressable> : <View style={styles.rowPress}>
-        {thumb}
+        <View style={styles.removedThumb}>{thumb}</View>
         {body}
       </View>}
     </View>
@@ -347,6 +350,7 @@ const styles = StyleSheet.create({
   rowPress: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: tokens.spacing["2"], paddingVertical: tokens.spacing["2"], paddingRight: tokens.spacing["3"] },
   rowText: { flex: 1, minWidth: 0 },
   thumb: { width: thumbSize, height: thumbSize, borderRadius: tokens.radius.control, overflow: "hidden" },
+  removedThumb: { opacity: 0.4 },
   thumbEmpty: { borderWidth: tokens.sizing.borderWidth, borderStyle: "dashed" },
   thumbImage: { width: "100%", height: "100%" },
   struck: { textDecorationLine: "line-through" },

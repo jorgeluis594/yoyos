@@ -13,7 +13,8 @@ import { useTheme } from "@mobile/hooks/use-theme";
 import { chooserPreselection, type PhotoChoice } from "@shared/variant-photos";
 import tokens from "../../../../../../docs/design-tokens.json";
 
-const tile = 76;
+// Four tiles and their gaps fit the 326 px of a 360 px screen.
+const tile = 74;
 /** `undefined`: nothing chosen yet; `null`: «Sin foto». */
 type Picked = string | null | undefined;
 

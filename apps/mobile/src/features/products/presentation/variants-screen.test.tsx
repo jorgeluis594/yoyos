@@ -901,8 +901,10 @@ test("a row marked PHOTO_NOT_FOUND keeps its error text", () => {
 test("upload progress in Fotos does not re-render the variant rows", async () => {
   const pending: ((answer: unknown) => void)[] = [];
   mockUploadImage.mockImplementation(() => new Promise((resolve) => { pending.push(resolve); }));
-  renderSaved();
+  const draft = savedProduct();
+  renderSaved({ ...draft, rows: draft.rows.map((row, index) => ({ ...row, photoId: photoIds[index % 2] })) });
   seedPhotos(2);
+  expect(mockImageRender).toHaveBeenCalled();
   await act(async () => { mockEditor.photos.general.add([1, 2, 3].map((n) => ({ uri: `file:///p${n}.jpg`, width: 10, height: 10 }))); });
   mockImageRender.mockClear();
   // The first upload fails and the waiting third one starts: the field changes, the thumbnails do not.
