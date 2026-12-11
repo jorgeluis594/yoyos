@@ -32,7 +32,7 @@ type ReadError = Readonly<{ code: string; message: string }>;
 export type CreateProductCapabilityPorts = Readonly<{
   create: (input: AssistantCreateInput) => Promise<Result<AssistantCreated, AssistantCreateError>>;
   precheck: (request: AssistantCreateRequest) => Promise<Result<readonly AssistantWriteIssue[], ProductReadError>>;
-  findRecentTwin: (request: TwinRequest, since: Date) => Promise<Result<Readonly<{ productId: string }> | null, ProductReadError>>;
+  findRecentTwin: (request: TwinRequest, since: Date) => Promise<Result<Readonly<{ productId: string; productName: string }> | null, ProductReadError>>;
   describe: (companyId: AssistantAccess["companyId"]) => Promise<Result<Readonly<{ currency: string }>, ReadError>>;
   readProduct: (productId: string, access: AssistantAccess) => Promise<Result<CreateAnswerSource | null, ReadError>>;
   photos: PhotoLinkPorts;
@@ -76,8 +76,7 @@ export function createCreateProductCapabilities(ports: CreateProductCapabilityPo
     async findRecentTwin(_companyId, request, since) {
       const twin = await ports.findRecentTwin(request, since);
       if (!twin.success) return err(unavailable);
-      // The twin's name equals the request's ignoring case, accents and spaces.
-      return ok(twin.data ? { productId: twin.data.productId, productName: request.name.trim() } : null);
+      return ok(twin.data ? { productId: twin.data.productId, productName: twin.data.productName } : null);
     },
     async precheckCreate(_companyId, request, currency) {
       const issues = await ports.precheck(productsRequest(request, currency));

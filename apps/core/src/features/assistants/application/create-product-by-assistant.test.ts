@@ -107,10 +107,17 @@ describe("createProductByAssistant", () => {
   test("refuses a keyless twin of the last 60 seconds with its link", async () => {
     const seen: Date[] = [];
     const h = harness({ findRecentTwin: async (_c, _request, since) => { seen.push(since); return ok({ productId: "p-9", productName: "Blusa Lino" }); } });
-    const error = failed(await run(h, input({ key: null })));
+    const error = failed(await run(h, input({ key: null, name: "blusa  LINO" })));
     expect(error).toMatchObject({ code: "TWIN_CREATED", productId: "p-9", productName: "Blusa Lino" });
     expect(now.getTime() - seen[0]!.getTime()).toBe(60_000);
     expect(h.created).toHaveLength(0);
+  });
+
+  test("locks a keyless create on its name with repeated spaces collapsed", async () => {
+    const locked: string[] = [];
+    const h = harness({ lockCreate: async (_connection, request) => { locked.push(request.name); return ok(null); } });
+    await run(h, input({ key: null, name: "Blusa   lino" }));
+    expect(locked).toEqual(["Blusa lino"]);
   });
 
   test("lists every failed link with its position and reason and writes nothing", async () => {

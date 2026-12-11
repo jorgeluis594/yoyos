@@ -202,7 +202,7 @@ export async function createProductByAssistant(
 
   // 6: the write.
   const committed = await deps.transaction<Inside, CreateByAssistantError>(companyId, async () => {
-    const locked = await deps.lockCreate(connectionId, { key: input.key, name: input.name });
+    const locked = await deps.lockCreate(connectionId, { key: input.key, name: input.name.replace(/\s+/g, " ") });
     if (!locked.success) return locked;
     if (input.key !== null) {
       const found = await deps.findCreateKey(companyId, connectionId, input.key, since);

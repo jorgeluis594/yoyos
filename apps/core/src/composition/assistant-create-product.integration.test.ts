@@ -173,4 +173,21 @@ describe("crear_producto with a real database", () => {
     expect(message).toContain("No se creó nada.");
     expect(await productsNamed("Blusa rechazada")).toBe(0);
   });
+
+  test("refuses a keyless create of «blusa  LINO» 30 seconds after «Blusa lino» and names the existing product", async () => {
+    const { deps } = toolWith();
+    const base = { key: null, description: null, hidden: false, categoryNames: [], photoLinks: [], options: [], variants: [{ values: [], price: "10", stock: 1 }] } satisfies Omit<CreateProductInput, "name">;
+    expect((await deps.create({ ...base, name: "Blusa lino espaciada" }, access)).success).toBe(true);
+    const twin = await deps.create({ ...base, name: "blusa  LINO  ESPACIADA" }, access);
+    expect(twin).toMatchObject({ success: false, error: { code: "TWIN_CREATED", productName: "Blusa lino espaciada" } });
+    expect(await productsNamed("Blusa lino espaciada")).toBe(1);
+  });
+
+  test("two parallel keyless creates differing only in inner spaces create one and refuse the twin", async () => {
+    const { deps } = toolWith();
+    const base = { key: null, description: null, hidden: false, categoryNames: [], photoLinks: [], options: [], variants: [{ values: [], price: "10", stock: 1 }] } satisfies Omit<CreateProductInput, "name">;
+    const results = await Promise.all([deps.create({ ...base, name: "Blusa doble" }, access), deps.create({ ...base, name: "blusa   DOBLE" }, access)]);
+    expect(results.filter((result) => result.success)).toHaveLength(1);
+    expect(results.find((result) => !result.success)).toMatchObject({ error: { code: "TWIN_CREATED" } });
+  });
 });
