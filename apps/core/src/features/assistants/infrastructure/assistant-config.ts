@@ -11,6 +11,14 @@ const assistantEnvSchema = z.object({
   ASSISTANT_AUTHORIZE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(30),
   ASSISTANT_TOKEN_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(300),
   ASSISTANT_TOOL_CALL_LIMIT: z.coerce.number().int().positive().default(60),
+  // Writes: 20 per minute per store, applied or refused. The transaction values and the call budget are pinned together by a unit test
+  // (import deadline + wait + timeout + snapshot wait + snapshot timeout must fit the budget).
+  ASSISTANT_WRITE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(20),
+  ASSISTANT_WRITE_TRANSACTION_TIMEOUT_MS: z.coerce.number().int().positive().default(4000),
+  ASSISTANT_WRITE_TRANSACTION_MAX_WAIT_MS: z.coerce.number().int().positive().default(1000),
+  ASSISTANT_WRITE_LOCK_TIMEOUT_MS: z.coerce.number().int().positive().default(1000),
+  ASSISTANT_WRITE_STATEMENT_TIMEOUT_MS: z.coerce.number().int().positive().default(2000),
+  ASSISTANT_WRITE_CALL_BUDGET_MS: z.coerce.number().int().positive().default(30_000),
   ASSISTANT_REQUEST_LIMIT: z.coerce.number().int().positive().default(300),
   // Addresses or CIDR ranges of the reverse proxies in front of core, used to find the real client IP in x-forwarded-for.
   ASSISTANT_TRUSTED_PROXIES: z.string().default("127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"),
@@ -27,6 +35,14 @@ export type AssistantConfig = Readonly<{
   tokenLimitPerMinute: number;
   toolCallLimitPerMinute: number;
   requestLimitPerMinute: number;
+  writeLimitPerMinute: number;
+  /** Prisma timer, connection wait, lock wait and statement limit of the transaction of one assistant write. */
+  writeTransactionTimeoutMs: number;
+  writeTransactionMaxWaitMs: number;
+  writeLockTimeoutMs: number;
+  writeStatementTimeoutMs: number;
+  /** What the phases of one write call (imports, transaction, answer read) must fit in. */
+  writeCallBudgetMs: number;
   trustedProxies: readonly string[];
 }>;
 
@@ -43,6 +59,12 @@ export function parseAssistantConfig(env: Readonly<Record<string, string | undef
     tokenLimitPerMinute: parsed.ASSISTANT_TOKEN_LIMIT_PER_MINUTE,
     toolCallLimitPerMinute: parsed.ASSISTANT_TOOL_CALL_LIMIT,
     requestLimitPerMinute: parsed.ASSISTANT_REQUEST_LIMIT,
+    writeLimitPerMinute: parsed.ASSISTANT_WRITE_LIMIT_PER_MINUTE,
+    writeTransactionTimeoutMs: parsed.ASSISTANT_WRITE_TRANSACTION_TIMEOUT_MS,
+    writeTransactionMaxWaitMs: parsed.ASSISTANT_WRITE_TRANSACTION_MAX_WAIT_MS,
+    writeLockTimeoutMs: parsed.ASSISTANT_WRITE_LOCK_TIMEOUT_MS,
+    writeStatementTimeoutMs: parsed.ASSISTANT_WRITE_STATEMENT_TIMEOUT_MS,
+    writeCallBudgetMs: parsed.ASSISTANT_WRITE_CALL_BUDGET_MS,
     trustedProxies: parsed.ASSISTANT_TRUSTED_PROXIES.split(",").map((entry) => entry.trim()).filter((entry) => entry !== ""),
   };
 }

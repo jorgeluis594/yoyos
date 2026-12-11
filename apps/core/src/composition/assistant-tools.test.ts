@@ -11,6 +11,7 @@ import { toolModules } from "@core/src/composition/assistant-tools";
 import { salesToolsInstructions } from "@core/src/features/assistants/presentation/tools/sales-texts";
 import { assistantScopes } from "@core/src/features/assistants/domain/scopes";
 import { orderToolsInstructions } from "@core/src/features/assistants/presentation/tools/orders-texts";
+import { auditAccessData } from "@core/src/features/assistants/application/assistant-fixtures";
 
 // The tools of the sales module (none until MCP 3/4 lands them); the module requires both scopes.
 const salesModule = toolModules.find((module) => module.scopes.length === 2)!;
@@ -31,19 +32,19 @@ function fixtureTool(overrides: Partial<RegisteredTool<Input, Output>> = {}): Re
   };
 }
 
-function fixtureModule(tools: readonly RegisteredTool<Input, Output>[] = [fixtureTool()], overrides: Partial<ToolModule> = {}): ToolModule {
+function fixtureModule(tools: readonly RegisteredTool<Input, Output>[] = [fixtureTool()], overrides: Partial<Extract<ToolModule, { access: "read" }>> = {}): ToolModule {
   return { scopes: ["orders:read"], access: "read", instructions: "Las herramientas de prueba solo leen.", readFailureMessage: "No pudimos leer los datos de prueba.", tools, ...overrides };
 }
 
 const access: AssistantAccess = {
   companyId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0002" as CompanyId, userId: "user-1" as UserId,
-  connectionId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0001" as AssistantConnectionId, scopes: ["orders:read"], lastUsedAt: null,
+  connectionId: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0001" as AssistantConnectionId, ...auditAccessData, scopes: ["orders:read"], lastUsedAt: null,
 };
 
 function registryFor(modules: readonly ToolModule[]) {
   return createToolRegistry({
-    modules, toolCallLimit: 60, now: () => 0,
-    answer: { allowCall: () => ({ allowed: true }), touchConnection: async () => ok(null), clock: () => new Date("2026-10-30T12:00:00Z") },
+    modules, toolCallLimit: 60, writeLimit: 20, now: () => 0,
+    answer: { allowCall: () => ({ allowed: true }), allowWrite: () => ({ allowed: true }), touchConnection: async () => ok(null), clock: () => new Date("2026-10-30T12:00:00Z") },
   });
 }
 
@@ -201,10 +202,9 @@ describe("static validator", () => {
     await close();
   });
 
-  test("refuses a module that is not declared read", () => {
-    const write = fixtureModule([fixtureTool()], { access: "write" as never });
-    expect(checkToolModules([write]).join(" ")).toContain("is not declared read");
-    expect(() => registryFor([write])).toThrow("Unsupported tool module access");
+  test("refuses a module whose access is neither read nor write", () => {
+    const unknown = fixtureModule([fixtureTool()], { access: "admin" as never });
+    expect(checkToolModules([unknown]).join(" ")).toContain("unknown access");
   });
 
   test("no tool name or title names a write action", () => {
@@ -244,7 +244,7 @@ describe("static validator", () => {
   });
 
   test("rejects a fixture module that breaks any of these rules", () => {
-    const broken = fixtureModule([fixtureTool({ name: "BORRAR", title: "x", description: "", sampleOutputs: [] })], { access: "write" as never });
+    const broken = fixtureModule([fixtureTool({ name: "BORRAR", title: "x", description: "", sampleOutputs: [] })], { access: "admin" as never });
     expect(checkToolModules([broken]).length).toBeGreaterThanOrEqual(2);
   });
 });
