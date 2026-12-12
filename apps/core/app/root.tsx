@@ -19,6 +19,7 @@ import { storefrontMiddleware } from "@/middleware/storefront";
 import { storefrontErrorOf } from "@/storefront-error";
 import { CatalogLoadError, CatalogMessage, StoreNotFound } from "@/components/catalog-sections";
 import { ErrorState } from "@/components/ui/error-state";
+import { TopLoadingBar } from "@/components/top-loading-bar";
 import { useTranslation } from "react-i18next";
 
 /** The document for every page, the error pages included: a themed store page keeps its fixed scheme when it is the error. */
@@ -70,7 +71,7 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 }
 
 export default function App() {
-  return <Outlet />;
+  return <><TopLoadingBar /><Outlet /></>;
 }
 
 /** Brand hosts refuse with typed data; anything else keeps a plain page, with the localized text for a missing one. */

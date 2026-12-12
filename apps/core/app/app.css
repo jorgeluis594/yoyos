@@ -156,3 +156,20 @@
   .checkout-page details > .checkout-products { display: block; }
   .checkout-page aside summary { pointer-events: none; }
 }
+
+.top-loading-bar {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 100;
+  height: 3px;
+  width: 0;
+  background: var(--primary);
+  pointer-events: none;
+}
+.top-loading-bar[data-state="loading"] { animation: top-loading-bar-grow 8s cubic-bezier(0.1, 0.7, 0.2, 1) forwards; }
+.top-loading-bar[data-state="done"] { width: 100%; opacity: 0; transition: width 200ms ease-out, opacity 200ms ease-out 200ms; }
+@keyframes top-loading-bar-grow { from { width: 0; } 10% { width: 30%; } to { width: 90%; } }
+@media (prefers-reduced-motion: reduce) {
+  .top-loading-bar[data-state="loading"] { animation: none; width: 100%; opacity: 0.6; }
+  .top-loading-bar[data-state="done"] { transition: none; }
+}
