@@ -62,6 +62,7 @@ function CopyLink({ link, review }: Readonly<{ link: OrderLink; review: OrderLin
       aria-describedby={blocked ? "order-link-blocked" : undefined} onClick={() => void copy(link.url)}><Copy className="size-3.5" aria-hidden="true" />{t("orderSaved.header.copyLink")}</button>
     {blocked && <span id="order-link-blocked" className="sr-only">{t("orderReview.card.blocked")}</span>}
     <span role={said === "copyFailed" ? "alert" : "status"} className={cn("empty:hidden", said === "copyFailed" ? "text-destructive" : "sr-only")}>{said ? t(`orderSaved.header.${said}`) : ""}</span>
+    {review?.gated && <span className="basis-full">{t("orderReview.card.reviewFirst")}{review.counts && <> <span className="font-medium text-foreground">{review.counts}</span></>}</span>}
     {review?.statusLine && <span role="status" className="basis-full">{review.statusLine}</span>}
   </>;
 }
@@ -140,9 +141,9 @@ export function SavedHeader({ order, format, headerRef, unsaved, busy, saving, s
 }
 
 /** The alerts under the header that only a saved order has: the conflict, the order that moved on, and the result of the last save. */
-export function SavedNotices({ notice, order, hasCustomerEdit, onReload, onSaveCustomerOnly, alertRef }: Readonly<{
+export function SavedNotices({ notice, order, onReload, alertRef }: Readonly<{
   notice: Readonly<{ kind: "success"; text: string }> | Readonly<{ kind: "conflict" }> | Readonly<{ kind: "locked"; code: "DELIVERY_LOCKED" | "ORDER_CANCELLED" }>;
-  order: Order; hasCustomerEdit: boolean; onReload: () => void; onSaveCustomerOnly: () => void; alertRef: RefObject<HTMLDivElement | null>;
+  order: Order; onReload: () => void; alertRef: RefObject<HTMLDivElement | null>;
 }>): ReactNode {
   const { t } = useTranslation();
   if (notice.kind === "success") return <p role="status" className="text-sm text-[var(--success)]">{notice.text}</p>;
@@ -152,8 +153,6 @@ export function SavedNotices({ notice, order, hasCustomerEdit, onReload, onSaveC
     <AlertDescription className="flex flex-wrap items-center gap-3">
       <span>{text}</span>
       {(notice.kind === "conflict" || notice.kind === "locked") && <Button type="button" variant="outline" onClick={onReload}>{t("orderView.failure.reload")}</Button>}
-      {notice.kind === "locked" && notice.code !== "ORDER_CANCELLED" && !order.cancelled && hasCustomerEdit
-        && <Button type="button" variant="outline" onClick={onSaveCustomerOnly}>{t("orderView.failure.saveOnlyCustomer")}</Button>}
     </AlertDescription>
   </Alert>;
 }

@@ -476,13 +476,6 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     send(state);
   }
 
-  function saveOnlyCustomer() {
-    if (!state.loaded) return;
-    const next = refreshFromLoader(discardChanges(state, ["items", "delivery"]), state.loaded);
-    setState(next);
-    send(next);
-  }
-
   function discard() {
     setState(discardChanges(state));
     setAttempts(0);
@@ -537,7 +530,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     unavailableVariantId={unavailableVariantId} coverRequired={false} format={{ amount: money, date }}
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")}
     saved={{ link, receiptUrls, manualPaymentId, voidResult, actionBusy: blocked && !saving && doubt === null, underHeader, onFulfill: operation => submit({ operation }, { method: "post" }), fulfillmentFeedback,
-      onPrint: () => setPrintOpen(true), onDiscardChanges: discard, onReload: reload, onSaveCustomerOnly: saveOnlyCustomer,
+      onPrint: () => setPrintOpen(true), onDiscardChanges: discard, onReload: reload,
       review: { review: loaded.review, onChanged: () => void revalidator.revalidate() }, receiptLock, receipt, onCancel: () => setCancelOpen(true) }} />;
 }
 

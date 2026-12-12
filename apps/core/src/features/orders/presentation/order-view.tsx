@@ -64,8 +64,6 @@ export type SavedViewProps = Readonly<{
   onDiscardChanges: () => void;
   /** **Descartar y recargar**, once confirmed: the route loads the order again and pins every part. */
   onReload: () => void;
-  /** **Guardar solo el cliente**: the route drops the other edits and saves the customer. */
-  onSaveCustomerOnly: () => void;
   /** The seller's review of a chat order: its marks, points, message rows and the dialog. Absent when the order has none. */
   review?: ReviewViewProps;
   /** The live boleta or factura the save confirmation names; absent when the card could not be read (the confirmation then uses the generic text). */
@@ -298,8 +296,8 @@ export function OrderView(props: OrderViewProps) {
       {notice?.kind === "alert" && <Alert ref={noticeRef} variant="destructive" tabIndex={-1} className="outline-none">
         <AlertDescription>{notice.text}{notice.link && <> <Link to={notice.link.to} className="font-medium underline underline-offset-4">{notice.link.label}</Link></>}</AlertDescription></Alert>}
       {saved && order && notice && !(order.cancelled && notice.kind === "success") && (notice.kind === "success" || notice.kind === "conflict" || notice.kind === "locked")
-        && <SavedNotices notice={notice} order={order} hasCustomerEdit={edits.includes("customer")} alertRef={noticeRef}
-          onReload={() => setReloading(true)} onSaveCustomerOnly={saved.onSaveCustomerOnly} />}
+        && <SavedNotices notice={notice} order={order} alertRef={noticeRef}
+          onReload={() => setReloading(true)} />}
       {marks.length > 0 && <Alert variant="destructive"><AlertDescription>
         {firstTarget
           ? <a href={`#${firstTarget}`} onClick={(event) => { event.preventDefault(); focusTarget(firstTarget); }}>{t(marks.every((mark) => mark.section === "items") ? "orderView.status.productsInvalid" : "orderView.status.fieldsInvalid", { count: marks.length })}</a>

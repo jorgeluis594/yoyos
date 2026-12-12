@@ -664,7 +664,6 @@ const es = {
       checkFailed: "No pudimos comprobar si se guardó. Revisa tu conexión y vuelve a comprobar.", checkAgain: "Comprobar de nuevo",
       conflict: "Este pedido cambió mientras lo editabas. Tus cambios siguen aquí; recarga para ver la versión actual.", reload: "Recargar pedido",
       shipped: "El pedido ya se envió; no se guardaron los cambios.", delivered: "El pedido ya se entregó; no se guardaron los cambios.", cancelled: "El pedido está cancelado; no se guardaron los cambios.",
-      saveOnlyCustomer: "Guardar solo el cliente",
     },
   },
   emails: {
@@ -1333,7 +1332,6 @@ const pt = {
       checkFailed: "Não conseguimos verificar se foi salvo. Verifique sua conexão e tente de novo.", checkAgain: "Verificar de novo",
       conflict: "Este pedido mudou enquanto você o editava. Suas alterações continuam aqui; recarregue para ver a versão atual.", reload: "Recarregar pedido",
       shipped: "O pedido já foi enviado; as alterações não foram salvas.", delivered: "O pedido já foi entregue; as alterações não foram salvas.", cancelled: "O pedido está cancelado; as alterações não foram salvas.",
-      saveOnlyCustomer: "Salvar só o cliente",
     },
   },
   emails: {

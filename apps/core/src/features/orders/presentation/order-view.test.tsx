@@ -182,7 +182,7 @@ describe("OrderView (new sale)", () => {
 const savedExtras = (over: Partial<SavedViewProps> = {}): SavedViewProps => ({
   link: { kind: "ready", url: "https://fantasio.yoyos.lat/checkout/1042" }, receiptUrls: {}, manualPaymentId: "00000000-0000-4000-8000-0000000000f2", voidResult: undefined,
   actionBusy: false, underHeader: null, onFulfill: () => {},
-  onPrint: vi.fn(), onDiscardChanges: vi.fn(), onReload: vi.fn(), onSaveCustomerOnly: vi.fn(), onCancel: vi.fn(), ...over });
+  onPrint: vi.fn(), onDiscardChanges: vi.fn(), onReload: vi.fn(), onCancel: vi.fn(), ...over });
 const mountSaved = (start: OrderViewState = savedState(), over: Partial<OrderViewProps> = {}, extras: Partial<SavedViewProps> = {}) => mount(start, { saved: savedExtras(extras), ...over });
 const typeQuantity = (state: OrderViewState, variantId: string, quantityText: string): OrderViewState =>
   ({ ...state, draft: { ...state.draft, items: state.draft.items.map((line) => line.variantId === variantId ? { ...line, quantityText } : line) } });
@@ -476,24 +476,15 @@ describe("OrderView (saved order)", () => {
     expect(onReload).toHaveBeenCalledOnce();
   });
 
-  test("tells a shipped order from a delivered or cancelled one and offers Guardar solo el cliente only with a customer edit", async () => {
-    const onSaveCustomerOnly = vi.fn();
-    const shipped = savedState({ order: order1042({ deliveryStatus: "shipped" }) });
-    await mountSaved(shipped, { notice: { kind: "locked", code: "DELIVERY_LOCKED" } }, { onSaveCustomerOnly });
+  test("tells a shipped order from a delivered or cancelled one", async () => {
+    await mountSaved(savedState({ order: order1042({ deliveryStatus: "shipped" }) }), { notice: { kind: "locked", code: "DELIVERY_LOCKED" } });
     expect(document.body.textContent).toContain("El pedido ya se envió; no se guardaron los cambios.");
-    expect(button("Guardar solo el cliente")).toBeUndefined();
-    act(() => root!.unmount());
-    const withName = { ...shipped, draft: { ...shipped.draft, customer: { name: "Ana", phone: "+51977909427" } } };
-    await mountSaved(withName, { notice: { kind: "locked", code: "DELIVERY_LOCKED" } }, { onSaveCustomerOnly });
-    await click(button("Guardar solo el cliente"));
-    expect(onSaveCustomerOnly).toHaveBeenCalledOnce();
     act(() => root!.unmount());
     await mountSaved(savedState({ order: order1042({ deliveryStatus: "delivered" }) }), { notice: { kind: "locked", code: "DELIVERY_LOCKED" } });
     expect(document.body.textContent).toContain("El pedido ya se entregó; no se guardaron los cambios.");
     act(() => root!.unmount());
     await mountSaved(savedState({ order: order1042({ status: "cancelled", cancelled: true }) }), { notice: { kind: "locked", code: "ORDER_CANCELLED" } });
     expect(document.body.textContent).toContain("El pedido está cancelado; no se guardaron los cambios.");
-    expect(button("Guardar solo el cliente")).toBeUndefined();
   });
 
   test("announces the result of a save politely and moves focus to the heading", async () => {
