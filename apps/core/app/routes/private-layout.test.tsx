@@ -56,6 +56,7 @@ test("does not mark Publicaciones en redes elsewhere and does not take over Vent
   expect(links()[3]!.getAttribute("aria-current")).toBeNull();
   expect(links()[2]!.getAttribute("aria-current")).toBe("page");
   expect(breadcrumb()).toBe("Tienda LucíaVentas");
+  expect(document.title).toBe("Ventas · Yoyos");
 });
 
 test("ends the breadcrumb with the page a route names, with Ventas as a link back to the list", async () => {
@@ -64,4 +65,5 @@ test("ends the breadcrumb with the page a route names, with Ventas as a link bac
   const nav = container.querySelector('nav[aria-label="Ruta de navegación"]')!;
   expect(nav.querySelector("a")?.getAttribute("href")).toBe("/es-PE/orders");
   expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe("Pedido #1126");
+  expect(document.title).toBe("Pedido #1126 · Yoyos");
 });

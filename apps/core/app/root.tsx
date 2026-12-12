@@ -20,6 +20,7 @@ import { storefrontErrorOf } from "@/storefront-error";
 import { CatalogLoadError, CatalogMessage, StoreNotFound } from "@/components/catalog-sections";
 import { ErrorState } from "@/components/ui/error-state";
 import { TopLoadingBar } from "@/components/top-loading-bar";
+import { PageTitle } from "@/components/page-title";
 import { useTranslation } from "react-i18next";
 
 /** The document for every page, the error pages included: a themed store page keeps its fixed scheme when it is the error. */
@@ -83,7 +84,8 @@ export function ErrorBoundary() {
   if (failure?.kind === "catalog_unavailable") return <CatalogMessage title="Catálogo no disponible" />;
   if (failure?.kind === "catalog_load_error") return <CatalogLoadError />;
   const missing = isRouteErrorResponse(error) && error.status === 404;
-  return <main className="p-6"><ErrorState title={missing ? t("notFoundPage.title") : "Algo salió mal"}
+  const title = missing ? t("notFoundPage.title") : "Algo salió mal";
+  return <main className="p-6"><PageTitle>{title}</PageTitle><ErrorState title={title}
     description={missing ? t("notFoundPage.hint") : "Vuelve a intentarlo en unos minutos."} /></main>;
 }
 
