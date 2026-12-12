@@ -385,6 +385,44 @@ test("Stock total sums the active variants; an invalid stock is not applied and 
   expect(rowButton("Negro").getAttribute("aria-label")).toContain("4 en stock");
 });
 
+test("saving with an invalid stock typed in the open variant does not save and focuses the stock", () => {
+  const onSave = vi.fn();
+  mount({ draft: draftFromProduct(product(true)), onSave });
+  openRow("Azul");
+  // A type=number input reports "" for a lone «-», then the whole text once it is a number.
+  type(panelField("stock"), "");
+  type(panelField("stock"), "-3");
+  submit();
+  expect(onSave).not.toHaveBeenCalled();
+  expect(panelField("stock").getAttribute("aria-invalid")).toBe("true");
+  expect(fieldOf(panelField("stock")).textContent).toContain("Escribe un stock entero de 0 o más.");
+  expect(document.activeElement).toBe(panelField("stock"));
+  type(panelField("stock"), "4");
+  submit();
+  expect(onSave).toHaveBeenCalledTimes(1);
+});
+
+test("clearing the sale price of the open variant and saving does not save", () => {
+  const onSave = vi.fn();
+  mount({ draft: draftFromProduct(product(false)), onSave });
+  openRow("Negro");
+  type(panelField("salePrice"), "");
+  submit();
+  expect(onSave).not.toHaveBeenCalled();
+  expect(fieldOf(panelField("salePrice")).textContent).toContain("Escribe un precio mayor que 0.");
+  expect(document.activeElement).toBe(panelField("salePrice"));
+});
+
+test("an invalid value typed for all the variants does not save", () => {
+  const onSave = vi.fn();
+  mount({ draft: draftFromProduct(product(false)), onSave });
+  type(panelField("stock"), "-3");
+  submit();
+  expect(onSave).not.toHaveBeenCalled();
+  expect(fieldOf(panelField("stock")).textContent).toContain("Escribe un stock entero de 0 o más.");
+  expect(document.activeElement).toBe(panelField("stock"));
+});
+
 test("the stock field lives with the prices in «Precio y stock», not in the product data or under the photos", () => {
   mount();
   const stock = byLabel("Stock");
@@ -586,7 +624,7 @@ test("an open new variant edits its volume prices in the side panel and they are
   expect(onSave.mock.calls[0][0].draft.rows[1].volumePrices).toEqual([]);
 });
 
-test.each(["", "0"])("a variant price cleared or typed as %j is not applied and says so, never as a volume price conflict", (typed) => {
+test.each(["", "0"])("a variant price cleared or typed as %j is not applied, says so and stops the save, never as a volume price conflict", (typed) => {
   const onSave = vi.fn();
   mount({ draft: draftFromProduct(withTier()), onSave });
   openRow("Azul");
@@ -594,6 +632,9 @@ test.each(["", "0"])("a variant price cleared or typed as %j is not applied and 
   blur(panelField("salePrice"));
   expect(fieldOf(panelField("salePrice")).textContent).toContain("Escribe un precio mayor que 0.");
   expect(plain(container.textContent)).not.toContain(rowText);
+  submit();
+  expect(onSave).not.toHaveBeenCalled();
+  type(panelField("salePrice"), "10");
   submit();
   expect(onSave).toHaveBeenCalledTimes(1);
   expect(onSave.mock.calls[0][0].draft.rows[1].salePrice).toBe(10);

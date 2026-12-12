@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Button } from "@core/app/components/ui/button";
@@ -47,7 +47,27 @@ export type PanelProps = Readonly<{
   titleRef: Ref<HTMLHeadingElement>;
   /** The open row was removed: the panel goes back to «All». */
   onRemoved: () => void;
+  /** Tells whether a field holds text that is not applied to the draft; cleared when the panel closes. */
+  onInvalid?: (invalid: boolean) => void;
+  /** Changes on each save the form stopped: the invalid fields show their text even if the seller never left them. */
+  focusMarks: number;
 }>;
+
+const keys: readonly Key[] = ["salePrice", "purchasePrice", "stock"];
+
+/** Reports the panel's invalid state to the form, and clears it when the panel goes away. */
+function useReportInvalid(invalid: boolean, onInvalid?: (invalid: boolean) => void) {
+  useEffect(() => {
+    onInvalid?.(invalid);
+    return () => onInvalid?.(false);
+  }, [invalid]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** True once a save was stopped after this panel opened. */
+function useStoppedSave(focusMarks: number): boolean {
+  const [opened] = useState(focusMarks);
+  return focusMarks !== opened;
+}
 
 /** The right side of «Precio y stock»: one variant, or several at once («All» or the ticked rows). */
 export function VariantPanel(props: PanelProps) {
@@ -70,7 +90,7 @@ function PanelField({ id, label, error, help, children }: Readonly<{ id: string;
   </Field>;
 }
 
-function OnePanel({ view, draft, edit, currency, photoField, cells, tableMarks, actions, disabled, titleRef, onRemoved }: PanelProps & Readonly<{ view: RowView }>) {
+function OnePanel({ view, draft, edit, currency, photoField, cells, tableMarks, actions, disabled, titleRef, onRemoved, onInvalid, focusMarks }: PanelProps & Readonly<{ view: RowView }>) {
   const { t, i18n } = useTranslation();
   const { row, label } = view;
   const [texts, setTexts] = useState<Readonly<Record<Key, string>>>({ salePrice: money(row.salePrice), purchasePrice: money(row.purchasePrice), stock: String(row.stock) });
@@ -80,12 +100,14 @@ function OnePanel({ view, draft, edit, currency, photoField, cells, tableMarks, 
   const inactive = row.status !== "active";
   const mark = tableMarks[row.ref];
   const salePrice = salePriceOf(texts.salePrice);
+  const stoppedSave = useStoppedSave(focusMarks);
+  useReportInvalid(keys.some((key) => !parse(key, texts[key]).ok), onInvalid);
   function change(key: Key, text: string) {
     setTexts({ ...texts, [key]: text });
     const parsed = parse(key, text);
     if (parsed.ok) set({ [key]: parsed.value } as RowPatch);
   }
-  const errorOf = (key: Key) => left.has(key) && !parse(key, texts[key]).ok ? invalidText(t, key)
+  const errorOf = (key: Key) => (left.has(key) || stoppedSave) && !parse(key, texts[key]).ok ? invalidText(t, key)
     : cells[row.ref]?.[key] ?? (key === "salePrice" && mark ? salePriceBelowTierText(t, i18n.language, currency, mark) : undefined);
   const skuError = cells[row.ref]?.sku;
   const field = (key: Key, text: string, extra?: ReactNode) => {
@@ -123,7 +145,7 @@ function OnePanel({ view, draft, edit, currency, photoField, cells, tableMarks, 
   </div>;
 }
 
-function SeveralPanel({ targets, edit, currency, photoField, tableMarks, disabled, titleRef, all }: PanelProps & Readonly<{ all: boolean }>) {
+function SeveralPanel({ targets, edit, currency, photoField, tableMarks, disabled, titleRef, all, onInvalid, focusMarks }: PanelProps & Readonly<{ all: boolean }>) {
   const { t, i18n } = useTranslation();
   const [typed, setTyped] = useState<Partial<Record<Key, string>>>({});
   const [before, setBefore] = useState<Partial<Record<Key, ReadonlyMap<string, PanelValue>>>>({});
@@ -133,6 +155,9 @@ function SeveralPanel({ targets, edit, currency, photoField, tableMarks, disable
   const format = (key: Key) => (value: PanelValue) => key === "stock" ? String(value) : value === null ? "—" : formatCurrency(Number(value), currency, i18n.language);
   const title = all ? t("productEditor.panel.all") : tickedTitle(t, i18n.language, targets.map((view) => view.label));
   const marked = targets.map((view) => tableMarks[view.row.ref]).find(Boolean);
+  const stoppedSave = useStoppedSave(focusMarks);
+  const typedInvalid = (key: Key) => typed[key] !== undefined && typed[key]!.trim() !== "" && !parse(key, typed[key]!).ok;
+  useReportInvalid(keys.some(typedInvalid), onInvalid);
 
   const restore = (key: Key, values: ReadonlyMap<string, PanelValue>) =>
     edit((current) => [...values].reduce((draft, [ref, value]) => setRow(draft, ref, { [key]: value } as RowPatch), current));
@@ -160,7 +185,7 @@ function SeveralPanel({ targets, edit, currency, photoField, tableMarks, disable
     const parsed = entry === undefined || entry.trim() === "" ? null : parse(key, entry);
     const previous = before[key];
     const previousGroups = previous ? groupValues(targets, (row) => previous.get(row.ref) ?? null) : [];
-    const error = left.has(key) && parsed && !parsed.ok ? invalidText(t, key)
+    const error = (left.has(key) || stoppedSave) && parsed && !parsed.ok ? invalidText(t, key)
       : key === "salePrice" && marked ? t("volumePrices.tableMark", { minQuantity: marked.minQuantity, amount: formatCurrency(marked.minimum, currency, i18n.language) }) : undefined;
     const help = parsed?.ok && previousGroups.length > 1
       ? <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground"><span>{replacesText(t, i18n.language, previousGroups, format(key))}</span>

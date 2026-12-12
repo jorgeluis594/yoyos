@@ -106,6 +106,8 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   const [stopped, setStopped] = useState(false);
   // Counts the saves stopped by a marked table cell, so each one moves focus to the first mark again.
   const [stops, setStops] = useState(0);
+  // The open panel holds text that was not applied to the draft: saving would send a different value than the field shows.
+  const [panelInvalid, setPanelInvalid] = useState(false);
   const salePriceField = useRef<HTMLInputElement>(null);
   const submitted = useRef<EditorDraft>(initialDraft);
   // The draft the form opened with follows the status changes the panel saves, so they stop counting as an edit of the form.
@@ -144,6 +146,10 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
     event.preventDefault();
     if (editingOption) return;
     const final = withOptions ? draft : syncValues(draft, values);
+    if (withOptions && panelInvalid) {
+      setStops((current) => current + 1);
+      return;
+    }
     if (withOptions && Object.keys(tableConflicts(draft)).length > 0) {
       setStopped(true);
       setStops((current) => current + 1);
@@ -208,7 +214,7 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
         {field("description")}
       </section>
       <PriceStockCard draft={draft} setDraft={setDraft} photoField={photos.field} onReload={onReload && reload} actions={variantActions && { ...variantActions, pendingEdits: dirty, onReload: reload, onAnswered: adoptAnswered }}
-        currency={currency} originalNames={originalNames} targets={targets} tableMarks={tableMarks} focusMarks={stops} commitOption={commitOption} onEditingChange={setEditingKind} disabled={pending}
+        currency={currency} originalNames={originalNames} targets={targets} tableMarks={tableMarks} focusMarks={stops} onPanelInvalid={setPanelInvalid} commitOption={commitOption} onEditingChange={setEditingKind} disabled={pending}
         onClearOptions={() => setDraft((current) => clearOptions(current))}
         simpleFields={<div className="grid gap-4 @[36rem]:grid-cols-2">{field("salePrice")}{field("purchasePrice")}{field("initialStock")}{field("sku")}</div>} />
       </div>

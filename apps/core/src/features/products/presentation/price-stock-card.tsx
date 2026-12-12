@@ -40,6 +40,8 @@ type Props = Readonly<{
   tableMarks: Readonly<Record<string, TierConflict>>;
   /** Changes on each stopped save: the first marked row opens and its price takes the focus. */
   focusMarks: number;
+  /** The open panel holds text that is not applied to the draft (reported by the panel). */
+  onPanelInvalid: (invalid: boolean) => void;
   /** Applies a buffer for an option that is not in the draft yet. The form syncs its own fields into the draft first. */
   commitOption: (buffer: OptionBuffer) => Edit;
   /** Back to a product without options, with the values the form had before the first one. */
@@ -58,7 +60,7 @@ const narrowWidth = 576;
 type FocusTarget = "title" | "invalid" | "mark";
 
 /** «Precio y stock»: the four fields of a product without options, or its options, the variant list and the panel that edits the selection. */
-export function PriceStockCard({ draft, setDraft, currency, originalNames, photoField, onReload, actions, targets, tableMarks, focusMarks, commitOption, onClearOptions, onEditingChange, simpleFields, disabled }: Props) {
+export function PriceStockCard({ draft, setDraft, currency, originalNames, photoField, onReload, actions, targets, tableMarks, focusMarks, onPanelInvalid, commitOption, onClearOptions, onEditingChange, simpleFields, disabled }: Props) {
   const { t, i18n } = useTranslation();
   const [editing, setEditing] = useState<OptionBuffer | null>(null);
   const editingKind = editing === null ? null : editing.isNew ? "new" : "saved";
@@ -117,7 +119,7 @@ export function PriceStockCard({ draft, setDraft, currency, originalNames, photo
     if (!focusRequest || handledFocus.current === focusRequest.count) return;
     handledFocus.current = focusRequest.count;
     const root = panel.current;
-    const field = focusRequest.target === "mark" ? root?.querySelector<HTMLElement>("[data-tier-mark]") : focusRequest.target === "invalid" ? root?.querySelector<HTMLElement>("[aria-invalid=true]") : null;
+    const field = focusRequest.target === "mark" ? root?.querySelector<HTMLElement>("[data-tier-mark], [aria-invalid=true]") : focusRequest.target === "invalid" ? root?.querySelector<HTMLElement>("[aria-invalid=true]") : null;
     (field ?? title.current)?.focus({ preventScroll: true });
     (field ?? title.current)?.scrollIntoView?.({ block: "center" });
   }, [focusRequest]);
@@ -193,7 +195,7 @@ export function PriceStockCard({ draft, setDraft, currency, originalNames, photo
   };
   const panelElement = <div ref={panel} key={key} className="@container">
     <VariantPanel draft={draft} edit={edit} selection={tickedCount > 0 && tickedCount === selectableCount ? allSelection : current} targets={panelViews} currency={currency} photoField={photoField} cells={targets.cells} tableMarks={tableMarks}
-      actions={actions} disabled={locked} titleRef={title} onRemoved={() => setSelection(allSelection)} />
+      actions={actions} disabled={locked} titleRef={title} onInvalid={onPanelInvalid} focusMarks={focusMarks} onRemoved={() => setSelection(allSelection)} />
   </div>;
 
   const rowItem = (view: RowView) => {
