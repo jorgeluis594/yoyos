@@ -166,7 +166,7 @@ export function PriceStockCard({ draft, setDraft, currency, originalNames, photo
         <ul className="flex flex-wrap gap-1.5" aria-label={option.name}>
           {option.values.map((value) => <li key={value.id}><Badge variant={value.marked ? "warning" : "outline"} className={value.marked ? "line-through" : undefined}>{value.name}</Badge></li>)}
         </ul>
-        {!option.marked && <Button type="button" variant="outline" size="sm" className="ml-auto min-h-11 @[36rem]:min-h-8" disabled={disabled} onClick={() => setEditing(bufferFromOption(option))}>{t("productEditor.edit")}<span className="sr-only"> {option.name}</span></Button>}
+        {!option.marked && <Button type="button" variant="outline" size="sm" className="min-h-11 @[36rem]:min-h-8" disabled={disabled} onClick={() => setEditing(bufferFromOption(option))}>{t("productEditor.edit")}<span className="sr-only"> {option.name}</span></Button>}
       </div>
       {option.marked && <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
         <span>{option.saved ? t("productEditor.optionRemovedSaved", { name: option.name, value: kept?.name ?? "" }) : t("productEditor.optionRemovedNew", { name: option.name, value: kept?.name ?? "" })}</span>
@@ -191,7 +191,7 @@ export function PriceStockCard({ draft, setDraft, currency, originalNames, photo
     if (!view.tag || (view.tag === "new" && !draft.saved)) return null;
     return { new: t("productEditor.tagNew"), inactive: t("productEditor.tagInactive"), removed: t("productEditor.tagRemoved"), deleted: t("productEditor.tagDeleted") }[view.tag];
   };
-  const panelElement = <div ref={panel} key={key}>
+  const panelElement = <div ref={panel} key={key} className="@container">
     <VariantPanel draft={draft} edit={edit} selection={tickedCount > 0 && tickedCount === selectableCount ? allSelection : current} targets={panelViews} currency={currency} photoField={photoField} cells={targets.cells} tableMarks={tableMarks}
       actions={actions} disabled={locked} titleRef={title} onRemoved={() => setSelection(allSelection)} />
   </div>;
@@ -246,7 +246,7 @@ export function PriceStockCard({ draft, setDraft, currency, originalNames, photo
   return <section aria-labelledby="price-stock-heading">
     <div ref={card} className="@container">
       <Card>
-        <CardHeader className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <CardTitle id="price-stock-heading" className="text-base">{t("productEditor.panel.title")}</CardTitle>
           {!editing && (!hasOptions
             ? <Button type="button" variant="link" className="h-auto p-0" disabled={disabled} onClick={() => setEditing(newOptionBuffer(crypto.randomUUID()))}>{t("productEditor.addOptions")}</Button>
@@ -265,14 +265,14 @@ export function PriceStockCard({ draft, setDraft, currency, originalNames, photo
           </ul>}
           <p aria-live="polite" className="sr-only">{reorder.announcement}</p>
           {!hasOptions && simpleFields}
-          {hasOptions && <div className={`grid border-t border-border pt-4 ${narrow ? "gap-4" : "grid-cols-[15rem_minmax(0,1fr)]"}`}>
+          {hasOptions && <div className={`grid border-t border-border pt-4 ${narrow ? "gap-4" : "grid-cols-[14rem_minmax(0,1fr)]"}`}>
             <div className={`grid content-start gap-2${narrow ? "" : " pr-4"}`}>
-              <div className="flex min-h-11 items-center gap-2 px-2">
+              <div className="flex min-h-11 items-center gap-2 border-b border-border px-2 pb-2">
                 <Checkbox aria-label={t("productEditor.panel.all")} disabled={locked || selectableCount === 0} checked={headChecked} onCheckedChange={headToggle} />
                 <span className="text-sm font-medium">{tickedCount > 0 && tickedCount < selectableCount ? t("productEditor.selected", { count: tickedCount }) : t("productEditor.panel.allCount", { count: selectableCount })}</span>
               </div>
               <ul className="grid gap-1">{views.map(rowItem)}</ul>
-              <div className="flex items-center justify-between border-t border-border px-2 pt-2 text-sm font-medium">
+              <div className="flex items-center justify-between rounded-md bg-muted px-2 py-2 text-sm font-medium">
                 <span>{t("productEditor.stockTotal")}</span><span>{stockTotal(draft) ?? "—"}</span>
               </div>
               {uncreated > 0 && <div className="grid gap-2 px-2 text-sm">

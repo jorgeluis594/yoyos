@@ -92,7 +92,7 @@ export function VariantActions({ config, row, disabled }: Readonly<{ config: Var
         : <Button type="button" variant="outline" size="sm" disabled={lock} onClick={() => setConfirming("deactivate")}>{pendingIntent === "status" ? t("variantDetail.deactivating") : t("variantDetail.deactivate")}</Button>}
       {block ? <p className="text-sm text-muted-foreground">{blockText}</p>
         : config.pendingEdits ? <p className="text-sm text-muted-foreground">{t("variantDetail.deleteBlockedByEdits")}</p>
-        : <Button type="button" variant="outline" size="sm" disabled={lock} onClick={() => setConfirming("delete")}>{pendingIntent === "delete" ? t("variantDetail.deleting") : t("variantDetail.delete")}</Button>}
+        : <Button type="button" variant="ghost" size="sm" className="text-destructive hover:text-destructive" disabled={lock} onClick={() => setConfirming("delete")}>{pendingIntent === "delete" ? t("variantDetail.deleting") : t("variantDetail.delete")}</Button>}
     </div>
     <VariantLabel ref={label} productName={product.name} combination={variantLabel(product, variant)} sku={original.sku} qrCode={variant.qrCode} />
     {confirming === "deactivate" && <DeactivateDialog product={product} variant={shownVariant} pending={busy} onClose={() => setConfirming(null)} onConfirm={() => { setConfirming(null); submit({ intent: "status", status: "inactive" }); }} />}

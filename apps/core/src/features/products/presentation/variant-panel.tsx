@@ -54,7 +54,7 @@ export function VariantPanel(props: PanelProps) {
   const { t } = useTranslation();
   const { selection, targets, titleRef } = props;
   if (targets.length === 0) return <div className="grid gap-2">
-    <h3 ref={titleRef} tabIndex={-1} className="text-base font-semibold outline-none">{t("productEditor.panel.all")}</h3>
+    <h3 ref={titleRef} tabIndex={-1} className="text-base font-semibold rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50">{t("productEditor.panel.all")}</h3>
     <p className="text-sm text-muted-foreground">{t("productEditor.noActive")}</p>
   </div>;
   if (targets.length === 1) return <OnePanel {...props} view={targets[0]} />;
@@ -101,12 +101,12 @@ function OnePanel({ view, draft, edit, currency, photoField, cells, tableMarks, 
   }
   return <div className="grid gap-4">
     <div className="grid gap-1">
-      <h3 ref={titleRef} tabIndex={-1} className="flex flex-wrap items-center gap-2 text-base font-semibold outline-none">{label}
+      <h3 ref={titleRef} tabIndex={-1} className="flex flex-wrap items-center gap-2 text-base font-semibold rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50">{label}
         {inactive && <span className="text-sm font-normal text-muted-foreground">{t("productEditor.tagInactive")}</span>}</h3>
       {inactive && <p className="text-sm text-muted-foreground">{t("productEditor.panel.inactive")}</p>}
     </div>
     <PanelPhoto targets={[view]} field={photoField} editable={!inactive && !disabled} onApply={(photoId) => set({ photoId })} />
-    <div className="grid gap-4 @[30rem]:grid-cols-2">
+    <div className="grid gap-4 gap-x-3 @[19rem]:grid-cols-2">
       {field("salePrice", `${t("productEditor.salePrice")} (${currency}) *`,
         <VolumePricesField tiers={row.volumePrices} salePrice={salePrice} currency={currency} subtitle={label} review={mark && salePrice !== null ? tiersAtOrAbove(salePrice, row.volumePrices) : undefined} onChange={(volumePrices) => set({ volumePrices })} />)}
       {field("purchasePrice", `${t("productEditor.purchasePrice")} (${currency})`)}
@@ -173,12 +173,12 @@ function SeveralPanel({ targets, edit, currency, photoField, tableMarks, disable
   };
   return <div className="grid gap-4">
     <div className="grid gap-1">
-      <h3 ref={titleRef} tabIndex={-1} className="text-base font-semibold outline-none">{title}</h3>
+      <h3 ref={titleRef} tabIndex={-1} className="text-base font-semibold rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50">{title}</h3>
       <p className="text-sm text-muted-foreground">{t("productEditor.panel.appliesTo", { count: targets.length })}</p>
       <p aria-live="polite" className="sr-only">{all ? t("productEditor.panel.editingAll") : t("productEditor.panel.editingMany", { count: targets.length })}</p>
     </div>
     <PanelPhoto targets={targets} field={photoField} editable={!disabled} onApply={(photoId) => edit((current) => applyBulk(current, refs, { photoId }).draft)} />
-    <div className="grid gap-4 @[30rem]:grid-cols-2">
+    <div className="grid gap-4 gap-x-3 @[19rem]:grid-cols-2">
       {field("salePrice", `${t("productEditor.salePrice")} (${currency})`)}
       {field("purchasePrice", `${t("productEditor.purchasePrice")} (${currency})`)}
       {field("stock", t("productEditor.stock"))}
