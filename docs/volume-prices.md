@@ -42,7 +42,7 @@ One check, `checkVolumePrices` in `shared/volume-prices.ts`, is used by the edit
 | Decreasing | Prices go strictly down as **Desde** goes up: «Debe ser menor que el precio desde 10 unidades (S/ 8.00).» on the higher tier. A tier that charges the same or more for buying more is a data-entry mistake. |
 | Amount | Excess decimals are refused, never rounded: «Usa como máximo 2 decimales.» A row with only one field filled: «Completa la cantidad y el precio.» A row with both fields empty is ignored. |
 | Count | At most 5 tiers. |
-| Sale price not above a tier | Lowering the sale price to or below the variant's first tier (the lowest minimum, which has the highest price) refuses the save, also from the bulk **Editar precio**: «Debe ser mayor que el precio desde 10 unidades (S/ 8.00).» Nothing is adjusted automatically. Core checks it against the tiers that will be stored after the request. |
+| Sale price not above a tier | Lowering the sale price to or below the variant's first tier (the lowest minimum, which has the highest price) refuses the save, also when the price was typed for several variants at once: «Debe ser mayor que el precio desde 10 unidades (S/ 8.00).» Nothing is adjusted automatically. Core checks it against the tiers that will be stored after the request. |
 
 Amounts follow the shop's currency and money format; texts have a pt-BR version with the same meaning. Core is the source of truth and reports every issue together with the variant and the tier; the clients check only to give feedback. With an empty or invalid sale price the editor skips the comparison with the sale price and the form checks it when saving.
 
