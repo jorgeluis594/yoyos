@@ -1,6 +1,6 @@
 # Saved order view on core web: product definition
 
-**Status:** draft with open questions. Redesign of the saved order view («Pedido #1126», `/orders/:id`) approved by the founder on 2026-12-12 after comparing Shopify, Tiendanube and WooCommerce. Today's behavior is in [Order view](../order-view.md), [Orders](../orders.md) and [Electronic invoicing](../electronic-invoicing.md); this draft replaces the parts of them that describe the saved order screen and changes one invoicing rule (billing data kept on the order). Approved mocks: `~/yoyos-landing-capturas/pedido-vista/mocks-aprobados/` (`1-por-cobrar.png` to `7-oscuro.png`); markup and layout styles in `~/yoyos-landing-capturas/pedido-vista/build.cjs`. The mocks govern layout; this document governs behavior.
+**Status:** definition ready to implement (questions decided by the coordinator on 2026-12-12). Redesign of the saved order view («Pedido #1126», `/orders/:id`) approved by the founder on 2026-12-12 after comparing Shopify, Tiendanube and WooCommerce. Today's behavior is in [Order view](../order-view.md), [Orders](../orders.md) and [Electronic invoicing](../electronic-invoicing.md); this draft replaces the parts of them that describe the saved order screen and changes one invoicing rule (billing data kept on the order). Approved mocks: `~/yoyos-landing-capturas/pedido-vista/mocks-aprobados/` (`1-por-cobrar.png` to `7-oscuro.png`); markup and layout styles in `~/yoyos-landing-capturas/pedido-vista/build.cjs`. The mocks govern layout; this document governs behavior.
 
 ## Problem and situation
 
@@ -186,19 +186,14 @@ Page saves, payment actions, fulfillment, cancelling and issuing keep today's ou
 17. In dark theme every label, card and the modal use the theme tokens (mock 7).
 18. «Nueva venta» creates an order exactly as today and its E2E specs pass unchanged.
 
-## Open items and questions
+## Questions decided by the review gate
 
-Questions (answer with the option number):
+The founder confirms these in the final pull request.
 
-1. The «Enlace del pedido» card carried the buyer-confirmation line («Pendiente de confirmación» / «Confirmado por el comprador»), which the approved header line does not include.
-   (1) Drop it from the saved order view. Recommended: the founder fixed the header line's contents and catalog orders only exist once confirmed; the line mattered only for manual orders sent by link.
-   (2) Add «· Confirmado por el comprador» / «· Pendiente de confirmación» to the header line. Keeps today's information; one more item on a line the founder kept short.
+1. **Buyer-confirmation line** («Pendiente de confirmación» / «Confirmado por el comprador»). Decided by the coordinator: drop it from the saved order view. Reason: the founder asked for the link to be only a small «Copiar enlace» and removed the card with its confirmation text. Discarded: adding it to the header line.
+2. **Payment-proof texts that say «comprobante»** («Comprobante de pago», «¿Rechazar este comprobante?»). Decided by the coordinator: keep them as they are. Reason: the payment forms are outside the approved scope. Discarded: renaming them to «captura» on web.
 
-2. With «comprobante» now naming the boleta or factura, the payment-proof texts still say «comprobante» («Comprobante de pago» dialog, «¿Rechazar este comprobante?», «Rechazar comprobante»).
-   (1) Keep them as they are. Recommended: decision 11 keeps the payment forms unchanged and the rows already say **Ver captura**.
-   (2) Rename them to «captura» on web («¿Rechazar esta captura?»). Removes the double meaning on one screen; touches payment texts outside the approved scope, and mobile and checkout would still say «comprobante».
-
-Decided unless objected:
+Routine decisions the coordinator accepted without objection:
 - **Anular pago** lives in a ⋯ menu on each confirmed payment row.
 - **Más acciones** holds **Cancelar pedido**, **Descargar XML**, **Comprobar en SUNAT** and **Comprobar comprobante**; it is hidden when empty.
 - A reported payment row shows no amount or method (the mock shows «Yape» and S/ 162.00), because the buyer does not declare them.
