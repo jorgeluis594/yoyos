@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useFetcher } from "react-router";
 import type { TFunction } from "i18next";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Badge } from "@core/app/components/ui/badge";
@@ -19,7 +20,7 @@ import { applyOptionBuffer, bufferFromOption, newOptionBuffer, optionIssues, typ
 import { OptionEditor } from "@core/src/features/products/presentation/option-editor";
 import { rowViews, stockTotal, type FeedbackTargets, type RowView, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
 import { ReorderHandle, useReorder } from "@core/src/features/products/presentation/reorder";
-import type { VariantActionsConfig } from "@core/src/features/products/presentation/variant-actions";
+import { variantFetcherKey, type VariantActionsConfig } from "@core/src/features/products/presentation/variant-actions";
 import { VariantPanel } from "@core/src/features/products/presentation/variant-panel";
 import { allSelection, currentSelection, isSelectable, panelTargets, selectionKey, toggleTick, type Selection } from "@core/src/features/products/presentation/variant-panel-model";
 import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
@@ -91,6 +92,9 @@ export function PriceStockCard({ draft, setDraft, currency, originalNames, photo
   const selectableCount = views.filter(isSelectable).length;
   const tickedCount = current.kind === "ticked" ? current.refs.length : 0;
   const locked = editing !== null || disabled;
+  // While a status change or deletion is on its way, the panel that sent it stays open to adopt the answer.
+  const answering = useFetcher({ key: variantFetcherKey }).state !== "idle";
+  const listLocked = locked || answering;
   const key = selectionKey(current);
 
   useEffect(() => {
@@ -219,9 +223,9 @@ export function PriceStockCard({ draft, setDraft, currency, originalNames, photo
     </>;
     return <li key={row.ref} data-row-error={error ? "" : undefined} data-removal={removal ?? undefined} className="grid gap-1">
       <div className={`flex min-h-11 items-center gap-2 rounded-md px-2 py-1.5${open || ticked ? " bg-accent" : ""}`}>
-        <Checkbox aria-label={t("productEditor.selectRow", { label })} disabled={!isSelectable(view) || locked} checked={ticked} onCheckedChange={(checked) => setSelection(toggleTick(current, row.ref, checked === true))} />
+        <Checkbox aria-label={t("productEditor.selectRow", { label })} disabled={!isSelectable(view) || listLocked} checked={ticked} onCheckedChange={(checked) => setSelection(toggleTick(current, row.ref, checked === true))} />
         {removal === null
-          ? <button type="button" aria-label={name} aria-current={open || undefined} disabled={locked} onClick={() => openRow(row.ref)} className="flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed">{content}</button>
+          ? <button type="button" aria-label={name} aria-current={open || undefined} disabled={listLocked} onClick={() => openRow(row.ref)} className="flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed">{content}</button>
           : <span className="flex min-w-0 flex-1 items-center gap-2">{content}</span>}
         {removal === "self" && <Button type="button" variant="link" size="sm" onClick={() => edit((draftNow) => undoRemoveRow(draftNow, row.ref))}>{t("productEditor.undo")}</Button>}
       </div>
@@ -270,7 +274,7 @@ export function PriceStockCard({ draft, setDraft, currency, originalNames, photo
           {hasOptions && <div className={`grid border-t border-border pt-4 ${narrow ? "gap-4" : "grid-cols-[14rem_minmax(0,1fr)]"}`}>
             <div className={`grid content-start gap-2${narrow ? "" : " pr-4"}`}>
               <div className="flex min-h-11 items-center gap-2 border-b border-border px-2 pb-2">
-                <Checkbox aria-label={t("productEditor.panel.all")} disabled={locked || selectableCount === 0} checked={headChecked} onCheckedChange={headToggle} />
+                <Checkbox aria-label={t("productEditor.panel.all")} disabled={listLocked || selectableCount === 0} checked={headChecked} onCheckedChange={headToggle} />
                 <span className="text-sm font-medium">{tickedCount > 0 && tickedCount < selectableCount ? t("productEditor.selected", { count: tickedCount }) : t("productEditor.panel.allCount", { count: selectableCount })}</span>
               </div>
               <ul className="grid gap-1">{views.map(rowItem)}</ul>
@@ -279,13 +283,13 @@ export function PriceStockCard({ draft, setDraft, currency, originalNames, photo
               </div>
               {uncreated > 0 && <div className="grid gap-2 px-2 text-sm">
                 {single ? <p className="flex flex-wrap items-center gap-2">{t("productEditor.uncreatedOne", { count: 1, label: single.label })}
-                    <Button type="button" size="sm" variant="outline" disabled={limitReached || locked} aria-label={t("productEditor.addNamed", { label: single.label })} onClick={() => addUncreated(single.combination)}>{t("productEditor.add")}</Button>
+                    <Button type="button" size="sm" variant="outline" disabled={limitReached || listLocked} aria-label={t("productEditor.addNamed", { label: single.label })} onClick={() => addUncreated(single.combination)}>{t("productEditor.add")}</Button>
                     {limitReached && <span>{t("productEditor.limitReached", { count: maxVariants })}</span>}</p>
                   : <p className="flex flex-wrap items-center gap-2">{t("productEditor.uncreatedMany", { count: uncreated })}
                     <Button type="button" size="sm" variant="outline" aria-expanded={uncreatedOpen} onClick={() => setUncreatedOpen((open) => !open)}>{uncreatedOpen ? t("productEditor.hide") : t("productEditor.show")}</Button></p>}
                 {page && !single && <ul className="grid gap-1">{page.items.map((item) => <li key={item.label} className="flex items-center gap-2">
                   <span>{item.label}</span>
-                  <Button type="button" size="sm" variant="outline" disabled={limitReached || locked} aria-label={t("productEditor.addNamed", { label: item.label })} onClick={() => addUncreated(item.combination)}>{t("productEditor.add")}</Button></li>)}
+                  <Button type="button" size="sm" variant="outline" disabled={limitReached || listLocked} aria-label={t("productEditor.addNamed", { label: item.label })} onClick={() => addUncreated(item.combination)}>{t("productEditor.add")}</Button></li>)}
                   {page.hasMore && <li><Button type="button" size="sm" variant="ghost" onClick={() => setUncreatedLimit((limit) => limit + 50)}>{t("productEditor.showMore")}</Button></li>}
                   {limitReached && <li>{t("productEditor.limitReached", { count: maxVariants })}</li>}</ul>}
               </div>}

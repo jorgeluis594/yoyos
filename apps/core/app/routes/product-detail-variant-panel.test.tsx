@@ -196,3 +196,22 @@ test("an inactive variant with orders says it cannot be deleted without offering
   expect(container.textContent).not.toContain("Puedes desactivarla");
   expect(button("Activar variante", container)).toBeDefined();
 });
+
+test("while a status answer is pending the rows and the head checkbox are locked, so the answer lands on the variant that sent it", async () => {
+  const product = sample();
+  let release: (value: unknown) => void = () => undefined;
+  await mount(product, () => new Promise((resolve) => { release = resolve; }));
+  click(rowButton("Rojo / S"));
+  deactivate();
+  await flush();
+  expect(rowButton("Rojo / M")?.disabled).toBe(true);
+expect(container.querySelector<HTMLButtonElement>('button[role="checkbox"][aria-label="Todas las variantes"]')?.disabled).toBe(true);
+  expect(panelTitle()?.textContent).toBe("Rojo / S");
+  release({ intent: "status", saved: "Variante desactivada.", product: answered(product, variantIds[0], { status: "inactive" }) });
+  await flush();
+  expect(rowButton("Rojo / M")?.disabled).toBe(false);
+  expect(panelTitle()?.textContent).toContain("Rojo / S");
+  expect(container.textContent).toContain("Variante desactivada.");
+  expect(rowButton("Rojo / S")?.getAttribute("aria-label")).toContain("desactivada");
+  expect(button("Activar variante", container)).toBeDefined();
+});
