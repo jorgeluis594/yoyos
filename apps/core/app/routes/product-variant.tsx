@@ -12,7 +12,7 @@ import type { ProductId, VariantId } from "@core/src/features/products/domain/pr
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** The variant has no page of its own any more: the web edits it in a modal of the product form, and this route is where the modal sends its actions. */
+/** The variant has no page of its own any more: the web edits it in the «Precio y stock» card of the product form, and this route is where the card sends its status and delete actions. */
 export function loader({ context, params, request }: LoaderFunctionArgs) {
   if (!params.productId || !uuid.test(params.productId)) throw new Response("Not found", { status: 404 });
   const company = context.get(privateUserContext).company;

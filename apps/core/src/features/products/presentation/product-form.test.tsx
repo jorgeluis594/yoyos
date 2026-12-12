@@ -397,6 +397,9 @@ test("saving with an invalid stock typed in the open variant does not save and f
   expect(panelField("stock").getAttribute("aria-invalid")).toBe("true");
   expect(fieldOf(panelField("stock")).textContent).toContain("Escribe un stock entero de 0 o más.");
   expect(document.activeElement).toBe(panelField("stock"));
+  expect(document.body.textContent).toContain("No se guardó: revisa 1 campo marcado.");
+  type(panelField("stock"), "3");
+  expect(document.body.textContent).not.toContain("No se guardó");
   type(panelField("stock"), "4");
   submit();
   expect(onSave).toHaveBeenCalledTimes(1);

@@ -64,6 +64,7 @@ type FocusTarget = "title" | "invalid" | "mark";
 export function PriceStockCard({ draft, setDraft, currency, originalNames, photoField, onReload, actions, targets, tableMarks, focusMarks, onPanelInvalid, commitOption, onClearOptions, onEditingChange, simpleFields, disabled }: Props) {
   const { t, i18n } = useTranslation();
   const [editing, setEditing] = useState<OptionBuffer | null>(null);
+  const [panelInvalid, setPanelInvalid] = useState(false);
   const editingKind = editing === null ? null : editing.isNew ? "new" : "saved";
   useEffect(() => { onEditingChange(editingKind); }, [editingKind]); // eslint-disable-line react-hooks/exhaustive-deps
   const [notices, setNotices] = useState<Readonly<Record<string, string>>>({});
@@ -111,10 +112,10 @@ export function PriceStockCard({ draft, setDraft, currency, originalNames, photo
     const first = views.find((view) => targets.rows[view.row.ref]);
     if (first) { setSelection({ kind: "one", ref: first.row.ref }); requestFocus("invalid"); }
   }
-  // A save stopped by a volume price: the first marked row opens with its price focused.
+  // A save stopped by a volume price: the first marked row opens with its price focused; a save stopped by invalid panel text stays on that panel.
   if (seenMarks !== focusMarks) {
     setSeenMarks(focusMarks);
-    const first = views.find((view) => tableMarks[view.row.ref]);
+    const first = panelInvalid ? undefined : views.find((view) => tableMarks[view.row.ref]);
     if (first) setSelection({ kind: "one", ref: first.row.ref });
     requestFocus("mark");
   }
@@ -199,7 +200,7 @@ export function PriceStockCard({ draft, setDraft, currency, originalNames, photo
   };
   const panelElement = <div ref={panel} key={key} className="@container">
     <VariantPanel draft={draft} edit={edit} selection={tickedCount > 0 && tickedCount === selectableCount ? allSelection : current} targets={panelViews} currency={currency} photoField={photoField} cells={targets.cells} tableMarks={tableMarks}
-      actions={actions} disabled={locked} titleRef={title} onInvalid={onPanelInvalid} focusMarks={focusMarks} onRemoved={() => setSelection(allSelection)} />
+      actions={actions} disabled={locked} titleRef={title} onInvalid={(invalid) => { setPanelInvalid(invalid); onPanelInvalid(invalid); }} focusMarks={focusMarks} onRemoved={() => setSelection(allSelection)} />
   </div>;
 
   const rowItem = (view: RowView) => {

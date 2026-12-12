@@ -108,6 +108,9 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   const [stops, setStops] = useState(0);
   // The open panel holds text that was not applied to the draft: saving would send a different value than the field shows.
   const [panelInvalid, setPanelInvalid] = useState(false);
+  // A save stopped by invalid panel text keeps the general notice until the text is fixed.
+  const [invalidStop, setInvalidStop] = useState(false);
+  if (invalidStop && !panelInvalid) setInvalidStop(false);
   const salePriceField = useRef<HTMLInputElement>(null);
   const submitted = useRef<EditorDraft>(initialDraft);
   // The draft the form opened with follows the status changes the panel saves, so they stop counting as an edit of the form.
@@ -147,6 +150,7 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
     if (editingOption) return;
     const final = withOptions ? draft : syncValues(draft, values);
     if (withOptions && panelInvalid) {
+      setInvalidStop(true);
       setStops((current) => current + 1);
       return;
     }
@@ -223,7 +227,7 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
       {categoriesHref !== undefined && <ConnectedCategories href={categoriesHref} chips={chips} onChange={setChips} error={errors.categories} disabled={pending} />}
       </aside>
     </div>
-    {(localMark || markedCells > 0) && <Alert variant="destructive"><AlertDescription>{t("volumePrices.reviewFields", { count: localMark ? 1 : markedCells })}</AlertDescription></Alert>}
+    {(localMark || markedCells > 0 || invalidStop) && <Alert variant="destructive"><AlertDescription>{t("volumePrices.reviewFields", { count: localMark ? 1 : markedCells + (invalidStop ? 1 : 0) })}</AlertDescription></Alert>}
     {reviewed > 0 && <Alert variant="destructive"><AlertDescription>{t("productEditor.reviewVariants", { count: reviewed })}</AlertDescription></Alert>}
     {errors.form && <Alert variant="destructive"><AlertDescription>{errors.form}</AlertDescription></Alert>}
     <div className="flex flex-wrap gap-3 border-t border-border pt-5">
