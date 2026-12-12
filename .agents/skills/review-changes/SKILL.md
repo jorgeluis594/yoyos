@@ -23,7 +23,7 @@ The reviewer validates and plans; it does not edit, commit or push. The fix is a
    - Migrations, when present, per the [Database Migrations](../database-migrations/SKILL.md) skill.
    - Tests: they cover the task's test titles and the meaningful failures, per the [Testing](../testing/SKILL.md) skill.
 
-   Run lint, typecheck and the tests of every app the change touches yourself.
+   Run the checks yourself: `scripts/ci.sh --fast <base>` (lint, typecheck, deps:check, knip and unit tests of what changed) and the integration and E2E suites of every app the change touches.
 
 4. **Classify.** A finding is a **blocker** when it breaks an acceptance criterion or expected behavior, leaves a failure case unhandled, weakens security or company isolation, risks data loss or a locking migration, violates a rule of the docs above, introduces a measurable performance problem, or leaves a listed test missing or a check red. Everything else is a **suggestion**. Mark a blocker as a **design finding** when fixing it changes the technical design, not only the code.
 
@@ -34,3 +34,14 @@ The reviewer validates and plans; it does not edit, commit or push. The fix is a
    2. Numbered findings: `file:line`, blocker or suggestion, design finding or not, what is wrong and why it matters.
    3. Approach (when rejected): per blocker, the direction of the fix; then the plan in order with the checks that prove it.
    4. Checks run with their exact command and result.
+   5. The commit reviewed (`git rev-parse HEAD`), so a later round can review only what changed after it.
+
+## Re-review after a fix round
+
+When the caller names the previous report of the same change, the review covers the fix, not the whole change again:
+
+1. Read the previous report. For each of its blockers, confirm against the current code that it is fixed; one that is not stays a blocker.
+2. Run steps 2 to 4 only on `git diff <commit reviewed>..HEAD`, including what the fix can break around the lines it touched.
+3. Do not look for new findings in code the fix did not touch. If one shows up anyway, it is a blocker only when it weakens security or company isolation, risks data loss or leaves a check red; otherwise it is a suggestion.
+4. Run `scripts/ci.sh --fast <base>` and only the integration and E2E files that cover what the fix touched, not the whole suites.
+5. Plan the approach and report as in steps 5 and 6.

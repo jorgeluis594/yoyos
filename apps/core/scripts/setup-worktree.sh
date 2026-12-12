@@ -46,6 +46,11 @@ EOF
 }
 
 if [ "$repo_root" != "$main_root" ]; then
+  # First, before the slow steps: an agent that Orca starts beside this script reads its settings at startup.
+  # Agents in worktrees do not use artifacts, content plugins or MCP connectors, and each costs context on every turn.
+  if [ ! -f .claude/settings.json ]; then
+    mkdir -p .claude && cp apps/core/scripts/worktree-claude-settings.json .claude/settings.json
+  fi
   for env_file in .env apps/core/.env apps/mobile/.env; do
     if [ ! -f "$env_file" ] && [ -f "$main_root/$env_file" ]; then cp "$main_root/$env_file" "$env_file"; fi
   done
