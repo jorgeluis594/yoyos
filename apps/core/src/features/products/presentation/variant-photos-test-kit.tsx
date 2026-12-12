@@ -48,7 +48,7 @@ export function mountForm(props: Partial<ProductFormProps>, product: ProductDeta
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   const router = createMemoryRouter([
-    { path: "/products/new", element: <><ProductForm currency="PEN" cancelTo="/products" pending={false} onSave={() => undefined} draft={draftFromProduct(product)} photos={product.photos} variantModal={{ product, action: (variantId) => `/products/${product.id}/variants/${variantId}` }} {...props} /><Link to="/products">Salir</Link></> },
+    { path: "/products/new", element: <><ProductForm currency="PEN" cancelTo="/products" pending={false} onSave={() => undefined} draft={draftFromProduct(product)} photos={product.photos} variantActions={{ product, action: (variantId) => `/products/${product.id}/variants/${variantId}` }} {...props} /><Link to="/products">Salir</Link></> },
     { path: "/products", element: <p>Lista</p> },
   ], { initialEntries: ["/products/new"] });
   act(() => root.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));

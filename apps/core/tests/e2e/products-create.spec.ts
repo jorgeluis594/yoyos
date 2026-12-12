@@ -41,7 +41,7 @@ test("create products from the private form, validate input, and reload detail",
     await browserExpect(page.getByLabel("Precio de venta (PEN) *")).toHaveValue("12.50");
     await browserExpect(page.getByLabel("SKU")).toHaveValue("");
     await browserExpect(page.getByLabel("Precio de compra (PEN)")).toHaveValue("");
-    await browserExpect(page.getByLabel("Stock")).toHaveValue("0");
+    await browserExpect(page.getByLabel("Stock", { exact: true })).toHaveValue("0");
     await page.reload();
     await browserExpect(page.getByRole("heading", { name: "Cuaderno" })).toBeVisible();
     await page.getByRole("link", { name: "Volver a productos" }).click();
@@ -58,7 +58,7 @@ test("create products from the private form, validate input, and reload detail",
     await page.getByLabel("SKU").fill("LAP-1");
     await page.getByLabel("Precio de venta (PEN) *").fill("3.25");
     await page.getByLabel("Precio de compra (PEN)").fill("1.20");
-    await page.getByLabel("Stock inicial").fill("7");
+    await page.getByLabel("Stock", { exact: true }).fill("7");
     await page.getByLabel("Descripción").fill("Grafito");
     await page.getByRole("button", { name: "Guardar producto" }).click();
     await browserExpect(page).toHaveURL(/\/es-PE\/products\/[0-9a-f-]+\?saved=1&created=1$/);
@@ -66,7 +66,7 @@ test("create products from the private form, validate input, and reload detail",
     await browserExpect(page.getByLabel("SKU")).toHaveValue("LAP-1");
     await browserExpect(page.getByLabel("Precio de compra (PEN)")).toHaveValue("1.20");
     await browserExpect(page.getByLabel("Descripción")).toHaveValue("Grafito");
-    await browserExpect(page.getByLabel("Stock")).toHaveValue("7");
+    await browserExpect(page.getByLabel("Stock", { exact: true })).toHaveValue("7");
 
     await page.getByRole("complementary").getByRole("link", { name: "Productos" }).click();
     await page.getByRole("searchbox", { name: "Buscar por nombre o SKU" }).fill("lap-1");
@@ -79,14 +79,14 @@ test("create products from the private form, validate input, and reload detail",
     await page.getByLabel("Nombre *").fill("Otro lápiz");
     await page.getByLabel("SKU").fill("lap-1");
     await page.getByLabel("Precio de venta (PEN) *").fill("0");
-    await page.getByLabel("Stock inicial").fill("-1");
+    await page.getByLabel("Stock", { exact: true }).fill("-1");
     await page.getByRole("button", { name: "Guardar producto" }).click();
     await browserExpect(page.getByText("Este SKU ya está en uso.")).toHaveCount(0);
     await browserExpect(page.getByText(/precio de venta debe estar/)).toBeVisible();
     await browserExpect(page.getByText(/stock inicial debe ser/)).toBeVisible();
     await browserExpect(page.getByLabel("Nombre *")).toHaveValue("Otro lápiz");
     await page.getByLabel("Precio de venta (PEN) *").fill("5");
-    await page.getByLabel("Stock inicial").fill("1");
+    await page.getByLabel("Stock", { exact: true }).fill("1");
     await page.getByRole("button", { name: "Guardar producto" }).click();
     await browserExpect(page.getByText("Este SKU ya está en uso.")).toBeVisible();
     await page.getByLabel("SKU").fill("LAP-2");
@@ -123,11 +123,9 @@ test("create products from the private form, validate input, and reload detail",
     await page.route("**/test-images/*", (route) => route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==", "base64") }));
     await page.goto(`/es-PE/products/${prepared.productId}`);
     await browserExpect(page.getByRole("heading", { name: "Camisa con tallas" })).toBeVisible();
-    await browserExpect(page.getByLabel("Precio de venta de M")).toHaveValue("20.00");
-    await browserExpect(page.getByLabel("Precio de venta de L")).toHaveValue("25.00");
-    await browserExpect(page.getByLabel("Stock de M")).toHaveValue("2");
-    await browserExpect(page.getByLabel("Stock de L")).toHaveValue("3");
-    await browserExpect(page.getByLabel("Stock", { exact: true })).toHaveValue("5");
+    await browserExpect(page.getByRole("button", { name: /^Editar M, sin foto elegida, S\/\s20\.00, 2 en stock$/ })).toBeVisible();
+    await browserExpect(page.getByRole("button", { name: /^Editar L, sin foto elegida, S\/\s25\.00, 3 en stock$/ })).toBeVisible();
+    await browserExpect(page.getByText("Stock total").locator("..")).toContainText("5");
     await browserExpect(page.getByRole("group", { name: "Foto 1 de 1, principal" }).locator("img")).toHaveAttribute("src", /prepared-product\.jpg$/);
     await page.getByRole("link", { name: "Volver a productos" }).click();
     const catalogRow = page.getByRole("row", { name: /Camisa con tallas/ });

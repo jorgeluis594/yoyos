@@ -1,19 +1,7 @@
 import type { ProductDetailResponse } from "@shared/contracts/products";
-import { adoptVariant, setRow, type EditorDraft } from "@shared/product-variants";
+import type { EditorDraft } from "@shared/product-variants";
 
 type Product = ProductDetailResponse["product"];
-
-/**
- * Adopts the variant Yoyos answered into the form's draft like `adoptVariant`, but keeps a stock typed in the table pending:
- * the row keeps the typed stock and the form still counts it as a change.
- */
-export function adoptVariantKeepingStock(draft: EditorDraft, answered: Product, variantId: string): EditorDraft {
-  const typed = draft.rows.find((row) => row.id === variantId);
-  const adopted = adoptVariant(draft, answered, variantId);
-  if (!typed?.original || typed.stock === typed.original.stock) return adopted;
-  const ref = typed.ref;
-  return setRow(adopted, ref, { stock: typed.stock });
-}
 
 /** A status answer changes the variant's status only: prices, SKU, volume prices and stock typed in the form stay pending, and so does `original`. */
 export function adoptVariantStatus(draft: EditorDraft, answered: Product, variantId: string): EditorDraft {

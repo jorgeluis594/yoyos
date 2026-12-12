@@ -22,7 +22,7 @@ import { toProductDetailResponse } from "@core/src/features/products/presentatio
 import { parseRequestJson, toSaveInput } from "@core/src/features/products/presentation/request-input";
 import { saveFeedback, type SaveFeedback } from "@core/src/features/products/presentation/messages";
 import { ProductForm, type ProductFormSubmission, type ProductFormValues } from "@core/src/features/products/presentation/product-form";
-import { variantFetcherKey } from "@core/src/features/products/presentation/variant-modal";
+import { variantFetcherKey } from "@core/src/features/products/presentation/variant-actions";
 import type { VariantOutcome } from "@core/src/features/products/presentation/variant-detail-model";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
@@ -160,7 +160,7 @@ export default function ProductDetail() {
       {created && <Button asChild variant="outline" size="sm"><Link to={`${catalog}/new`}>{t("products.createAnother")}</Link></Button>}</AlertDescription></Alert>}
     {variantDeleted && <Alert variant="success" className="mt-5"><AlertDescription>{t("variantDetail.variantDeleted")}</AlertDescription></Alert>}
     <ProductForm key={`${product.updatedAt}:${product.structureVersion}:${categories.map((category) => category.id).join(",")}:${reloads}`} currency={product.currency} cancelTo={catalog} feedback={feedback} pending={pending} values={values}
-      draft={draftFromProduct(product)} hidden={product.hidden} categories={categories} categoriesHref={`${catalog}/categories?form=1`} originalNames={originalNames} variantModal={{ product, action: (variantId) => `${catalog}/${product.id}/variants/${variantId}` }} submitLabel={t("products.saveChanges")} photos={product.photos} onSave={save} onReload={reload} />
+      draft={draftFromProduct(product)} hidden={product.hidden} categories={categories} categoriesHref={`${catalog}/categories?form=1`} originalNames={originalNames} variantActions={{ product, action: (variantId) => `${catalog}/${product.id}/variants/${variantId}` }} submitLabel={t("products.saveChanges")} photos={product.photos} onSave={save} onReload={reload} />
   </PageContainer>;
 }
 

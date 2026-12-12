@@ -21,15 +21,18 @@ async function addOption(page: Page, name: string, values: readonly string[]) {
   await page.getByRole("button", { name: "Listo", exact: true }).click();
 }
 
-/** Opens a saved variant's modal from its combination in the table; clicks before hydration are lost, so it retries. */
-async function openModal(page: Page, label: string) {
+const escaped = (text: string) => text.replace(/[/.()]/g, "\\$&");
+/** The button of a variant row, named «Editar S / Azul, S/ 39.90, Agotado». */
+const row = (page: Page, label: string) => page.getByRole("button", { name: new RegExp(`^Editar ${escaped(label)},`) });
+/** Opens a variant in the panel from its row; clicks before hydration are lost, so it retries. */
+async function openRow(page: Page, label: string) {
   await browserExpect(async () => {
-    await page.locator("table").getByRole("button", { name: label, exact: true }).click();
-    await browserExpect(page.getByRole("dialog")).toBeVisible({ timeout: 1000 });
+    await row(page, label).click();
+    await browserExpect(page.getByRole("heading", { name: label, exact: true })).toBeVisible({ timeout: 1000 });
   }).toPass({ timeout: 10_000 });
-  return page.getByRole("dialog");
 }
-const rowLabels = (page: Page) => page.getByRole("row").filter({ has: page.getByRole("checkbox") });
+const rowLabels = (page: Page) => page.locator("section[aria-labelledby=price-stock-heading] li").filter({ has: page.getByRole("checkbox", { name: /^Seleccionar / }) });
+const stockTotal = (page: Page) => page.getByText("Stock total", { exact: true }).locator("..");
 
 test("creates Polo básico with Talla and Color, removes S / Azul and saves five variants", async ({ page }) => {
   const email = `variants-${crypto.randomUUID()}@example.test`;
@@ -39,7 +42,7 @@ test("creates Polo básico with Talla and Color, removes S / Azul and saves five
     await page.goto("/es-PE/products/new");
     await page.getByLabel("Nombre *").fill("Polo básico");
     await page.getByLabel("Precio de venta (PEN) *").fill("39.90");
-    await page.getByLabel("Stock inicial").fill("4");
+    await page.getByLabel("Stock", { exact: true }).fill("4");
 
     await page.getByRole("button", { name: "Agregar opciones como talla o color" }).click();
     await addOption(page, "Talla", ["S", "M", "L"]);
@@ -49,25 +52,25 @@ test("creates Polo básico with Talla and Color, removes S / Azul and saves five
     await browserExpect(rowLabels(page)).toHaveCount(6);
     await browserExpect(rowLabels(page).first()).toContainText("S / Negro");
     await browserExpect(rowLabels(page).last()).toContainText("L / Azul");
-    await browserExpect(page.getByLabel("Precio de venta de S / Azul")).toHaveValue("39.90");
-    await browserExpect(page.getByLabel("Stock de S / Negro")).toHaveValue("4");
-    await browserExpect(page.getByLabel("Stock de S / Azul")).toHaveValue("0");
-    await browserExpect(page.getByLabel("Stock", { exact: true })).toHaveValue("4");
-    await browserExpect(page.getByLabel("SKU")).toHaveCount(0);
+    await browserExpect(row(page, "S / Negro")).toHaveAccessibleName(/^Editar S \/ Negro, S\/\s39\.90, 4 en stock$/);
+    await browserExpect(row(page, "S / Azul")).toHaveAccessibleName(/^Editar S \/ Azul, S\/\s39\.90, Agotado$/);
+    await browserExpect(stockTotal(page)).toContainText("4");
+    await browserExpect(page.getByRole("heading", { name: "Todas las variantes" })).toBeVisible();
+    await browserExpect(page.getByLabel("SKU")).toBeDisabled();
 
-    await page.getByRole("button", { name: "L", exact: true }).click();
-    await page.getByRole("button", { name: "Editar precio", exact: true }).click();
-    await page.getByRole("spinbutton", { name: "Editar precio de venta" }).fill("42.90");
-    await page.getByRole("button", { name: "Aplicar a 2 variantes" }).click();
-    await browserExpect(page.getByLabel("Precio de venta de L / Azul")).toHaveValue("42.90");
-    await browserExpect(page.getByLabel("Precio de venta de M / Azul")).toHaveValue("39.90");
-    await page.getByRole("button", { name: "L", exact: true }).click();
+    for (const label of ["L / Negro", "L / Azul"]) await page.getByRole("checkbox", { name: `Seleccionar ${label}` }).click();
+    await browserExpect(page.getByRole("heading", { name: "L / Negro y L / Azul" })).toBeVisible();
+    await page.locator("#panel-salePrice").fill("42.90");
+    await browserExpect(row(page, "L / Azul")).toHaveAccessibleName(/S\/\s42\.90/);
+    await browserExpect(row(page, "M / Azul")).toHaveAccessibleName(/S\/\s39\.90/);
+    for (const label of ["L / Negro", "L / Azul"]) await page.getByRole("checkbox", { name: `Seleccionar ${label}` }).click();
     await browserExpect(page.getByText("2 seleccionadas")).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Quitar S / Azul" }).click();
+    await openRow(page, "S / Azul");
+    await page.getByRole("button", { name: "Quitar variante" }).click();
     await browserExpect(page.getByText("Se quitará", { exact: true })).toBeVisible();
-    await browserExpect(page.getByText("5 de 100 variantes")).toBeVisible();
-    await browserExpect(page.getByLabel("Stock", { exact: true })).toHaveValue("4");
+    await browserExpect(page.getByText("Todas las variantes · 5")).toBeVisible();
+    await browserExpect(stockTotal(page)).toContainText("4");
 
     await page.getByRole("button", { name: "Guardar producto" }).click();
     await browserExpect(page).toHaveURL(/\/es-PE\/products\/[0-9a-f-]+\?saved=1&created=1$/);
@@ -75,7 +78,7 @@ test("creates Polo básico with Talla and Color, removes S / Azul and saves five
     await browserExpect(page.getByRole("heading", { name: "Polo básico" })).toBeVisible();
     await browserExpect(rowLabels(page)).toHaveCount(5);
     await browserExpect(rowLabels(page).filter({ hasText: "S / Azul" })).toHaveCount(0);
-    await browserExpect(page.getByLabel("Precio de venta de L / Negro")).toHaveValue("42.90");
+    await browserExpect(row(page, "L / Negro")).toHaveAccessibleName(/S\/\s42\.90/);
     await browserExpect(page.getByText("1 combinación sin crear: S / Azul")).toBeVisible();
     expect(await withTenantIsolation(companyId, async () => await prisma.productVariant.count())).toBe(5);
 
@@ -86,7 +89,7 @@ test("creates Polo básico with Talla and Color, removes S / Azul and saves five
   }
 });
 
-test("adds XL to a saved product and shows the two new variants in the saved table", async ({ page }) => {
+test("adds XL to a saved product and shows the two new variants in the saved list", async ({ page }) => {
   const email = `variants-add-${crypto.randomUUID()}@example.test`;
   let companyId: string | undefined;
   try {
@@ -95,7 +98,7 @@ test("adds XL to a saved product and shows the two new variants in the saved tab
     const { productId } = await withTenantIsolation(tenantId, async () => await seedProduct({ name: "Polo básico", options: poloOptions, variants: poloVariants }));
     await page.goto(`/es-PE/products/${productId}`);
     await browserExpect(rowLabels(page)).toHaveCount(6);
-    await browserExpect(page.getByLabel("Stock", { exact: true })).toHaveValue("24");
+    await browserExpect(stockTotal(page)).toContainText("24");
 
     await page.getByRole("button", { name: "Editar Talla" }).click();
     await page.getByLabel("Agregar otro valor").fill("XL");
@@ -103,8 +106,8 @@ test("adds XL to a saved product and shows the two new variants in the saved tab
     await browserExpect(rowLabels(page)).toHaveCount(8);
     await browserExpect(rowLabels(page).nth(6)).toContainText("XL / Negro");
     await browserExpect(rowLabels(page).nth(6)).toContainText("Nueva");
-    await browserExpect(page.getByLabel("Stock de XL / Azul")).toHaveValue("0");
-    await browserExpect(page.getByLabel("Precio de venta de XL / Negro")).toHaveValue("39.90");
+    await browserExpect(row(page, "XL / Azul")).toHaveAccessibleName(/Agotado, nueva$/);
+    await browserExpect(row(page, "XL / Negro")).toHaveAccessibleName(/S\/\s39\.90/);
 
     await page.getByRole("button", { name: "Guardar cambios" }).click();
     await browserExpect(page).toHaveURL(`/es-PE/products/${productId}?saved=1`);
@@ -170,18 +173,19 @@ test("deactivates a variant and the public catalog no longer offers it", async (
     await offersXl(1);
 
     await page.goto(`/es-PE/products/${productId}`);
-    const modal = await openModal(page, "XL");
-    await modal.getByRole("button", { name: "Desactivar variante" }).click();
+    await openRow(page, "XL");
+    const panel = page.locator("section[aria-labelledby=price-stock-heading]");
+    await panel.getByRole("button", { name: "Desactivar variante" }).click();
     await browserExpect(page.getByText("¿Desactivar XL?")).toBeVisible();
     await browserExpect(page.getByText("Todavía tiene 6 unidades en stock.")).toBeVisible();
     await page.getByRole("button", { name: "Desactivar", exact: true }).click();
-    await browserExpect(modal.getByText("Variante desactivada.", { exact: true })).toBeVisible();
-    await browserExpect(modal.getByRole("button", { name: "Activar variante" })).toBeVisible();
+    await browserExpect(panel.getByText("Variante desactivada.", { exact: true })).toBeVisible();
+    await browserExpect(panel.getByRole("button", { name: "Activar variante" })).toBeVisible();
     expect((await withTenantIsolation(tenantId, async () => await prisma.productVariant.findUniqueOrThrow({ where: { id: variantIds[1] } }))).status).toBe("inactive");
     await offersXl(0);
 
-    await modal.getByRole("button", { name: "Activar variante" }).click();
-    await browserExpect(modal.getByText("Variante activada.", { exact: true })).toBeVisible();
+    await panel.getByRole("button", { name: "Activar variante" }).click();
+    await browserExpect(panel.getByText("Variante activada.", { exact: true })).toBeVisible();
     await offersXl(1);
   } finally {
     await buyer.close();
@@ -189,7 +193,7 @@ test("deactivates a variant and the public catalog no longer offers it", async (
   }
 });
 
-test("prints a variant label from its modal", async ({ page }) => {
+test("prints a variant label from the panel", async ({ page }) => {
   const email = `variants-print-${crypto.randomUUID()}@example.test`;
   let companyId: string | undefined;
   try {
@@ -198,10 +202,8 @@ test("prints a variant label from its modal", async ({ page }) => {
       variants: poloVariants.map((variant, index) => ({ ...variant, sku: index === 5 ? "POLO-L-AZ" : null })) }));
     await page.addInitScript(() => { Object.assign(window, { printCalls: 0 }); window.print = () => { (window as unknown as { printCalls: number }).printCalls += 1; }; });
     await page.goto(`/es-PE/products/${productId}`);
-    const modal = await openModal(page, "L / Azul");
-    await browserExpect(modal.getByRole("heading", { name: "L / Azul" })).toBeVisible();
-
-    await modal.getByRole("button", { name: "Imprimir" }).click();
+    await openRow(page, "L / Azul");
+    await page.getByRole("button", { name: "Imprimir etiqueta" }).click();
     await browserExpect(async () => expect(await page.evaluate(() => (window as unknown as { printCalls: number }).printCalls)).toBe(1)).toPass();
     const label = page.locator("#variant-label");
     await browserExpect(label).toContainText("Polo básico");
@@ -210,7 +212,7 @@ test("prints a variant label from its modal", async ({ page }) => {
     await browserExpect(label.locator("svg path")).toHaveCount(1);
     await page.emulateMedia({ media: "print" });
     await browserExpect(label).toBeVisible();
-    await browserExpect(modal.getByRole("heading", { name: "L / Azul" })).toBeHidden();
+    await browserExpect(page.getByRole("heading", { name: "L / Azul" })).toBeHidden();
   } finally {
     await cleanUp(email, companyId);
   }
@@ -224,10 +226,9 @@ test("deletes a variant without orders or stock and stays on the product without
     const tenantId = companyId;
     const { productId } = await withTenantIsolation(tenantId, async () => await seedProduct({ name: "Polo básico", options: poloOptions, variants: poloVariants.map((variant) => ({ ...variant, stock: 0 })) }));
     await page.goto(`/es-PE/products/${productId}`);
-    const modal = await openModal(page, "S / Negro");
-    await modal.getByLabel("SKU (opcional)").fill("EDITADO");
-    await modal.getByRole("button", { name: "Eliminar variante" }).click();
-    await page.getByRole("dialog").last().getByRole("button", { name: "Eliminar variante" }).click();
+    await openRow(page, "S / Negro");
+    await page.getByRole("button", { name: "Eliminar variante" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Eliminar variante" }).click();
     await browserExpect(page.getByText("Variante eliminada.", { exact: true })).toBeVisible();
     await browserExpect(page.getByRole("dialog")).toHaveCount(0);
     await browserExpect(page).toHaveURL(`/es-PE/products/${productId}`);

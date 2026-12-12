@@ -87,11 +87,12 @@ test("a photo chosen for the Rojo variants before the first save is created with
   const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
   const files = ["a", "b", "c"].map((name) => new File(["x"], `${name}.png`, { type: "image/png" }));
   await act(async () => { Object.defineProperty(input, "files", { value: files, configurable: true }); input.dispatchEvent(new Event("change", { bubbles: true })); });
-  click(named("Rojo", container.querySelector("[role=group][aria-label='Seleccionar:']")!));
+  click(named("Seleccionar Rojo"));
   click(named("Elegir foto"));
   click(named("Foto 3 de 3", document.querySelector("[role=dialog]")!));
   click(named("Aplicar", document.querySelector("[role=dialog]")!));
-  for (const label of ["Rojo", "Azul"]) type(container.querySelector<HTMLInputElement>(`input[aria-label="Precio de venta de ${label}"]`)!, "10");
+  click(named("Seleccionar Rojo"));
+  type(text("#panel-salePrice"), "10");
   await act(async () => { container.querySelector("form")!.requestSubmit(); });
   await vi.waitFor(() => expect(create).toHaveBeenCalled());
   const request = create.mock.calls[0][0] as { photoIds: string[]; variants: { values: string[]; photoId?: string }[] };

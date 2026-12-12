@@ -48,7 +48,7 @@ test("seller chooses a photo for the Rojo variants and sees it after reloading",
       await page.getByRole("button", { name: "Listo", exact: true }).click();
     }
 
-    await page.getByRole("group", { name: "Seleccionar:" }).getByRole("button", { name: "Rojo", exact: true }).click();
+    for (const label of ["S / Rojo", "M / Rojo"]) await page.getByRole("checkbox", { name: `Seleccionar ${label}` }).click();
     await page.getByRole("button", { name: "Elegir foto" }).click();
     const chooser = page.getByRole("dialog");
     await browserExpect(chooser).toContainText("Para 2 variantes");
@@ -56,7 +56,7 @@ test("seller chooses a photo for the Rojo variants and sees it after reloading",
     await chooser.getByRole("button", { name: "Aplicar" }).click();
     await browserExpect(chooser).toHaveCount(0);
 
-    // At phone width the table with its thumbnails keeps no horizontal scroll.
+    // At phone width the variant list with its thumbnails keeps no horizontal scroll.
     await page.setViewportSize({ width: 390, height: 900 });
     browserExpect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.setViewportSize({ width: 1280, height: 1000 });
@@ -65,11 +65,11 @@ test("seller chooses a photo for the Rojo variants and sees it after reloading",
     await browserExpect(page).toHaveURL(/\/products\/[0-9a-f-]+\?saved=1&created=1$/);
     await page.reload();
     const second = await page.locator("[data-photo]").nth(1).locator("img").getAttribute("src");
-    const rows = (color: string) => page.getByRole("row").filter({ hasText: new RegExp(`/ ${color}`) });
+    const rows = (color: string) => page.locator("section[aria-labelledby=price-stock-heading] li").filter({ has: page.getByRole("checkbox", { name: new RegExp(`/ ${color}$`) }) });
     await browserExpect(rows("Rojo")).toHaveCount(2);
     for (const row of await rows("Rojo").all()) await browserExpect(row.locator("img")).toHaveAttribute("src", second!);
     await browserExpect(rows("Azul").locator("img")).toHaveCount(0);
-    await browserExpect(page.getByRole("button", { name: "Editar S / Rojo, foto 2 de 3" })).toBeVisible();
-    await browserExpect(page.getByRole("button", { name: "Editar S / Azul, sin foto elegida" })).toBeVisible();
+    await browserExpect(page.getByRole("button", { name: /^Editar S \/ Rojo, foto 2 de 3,/ })).toBeVisible();
+    await browserExpect(page.getByRole("button", { name: /^Editar S \/ Azul, sin foto elegida,/ })).toBeVisible();
   } finally { await cleanup(email); }
 });

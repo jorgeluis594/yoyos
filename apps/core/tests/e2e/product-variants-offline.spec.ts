@@ -73,16 +73,15 @@ test("a gateway failure on the product save keeps the changes on screen with the
   }
 });
 
-/** Opens a saved variant's modal from its combination in the table; clicks before hydration are lost, so it retries. */
-async function openModal(page: Page, label: string) {
+/** Opens a saved variant in the panel from its row; clicks before hydration are lost, so it retries. */
+async function openRow(page: Page, label: string) {
   await browserExpect(async () => {
-    await page.locator("table").getByRole("button", { name: label, exact: true }).click();
-    await browserExpect(page.getByRole("dialog")).toBeVisible({ timeout: 1000 });
+    await page.getByRole("button", { name: new RegExp(`^Editar ${label},`) }).click();
+    await browserExpect(page.getByRole("heading", { name: label, exact: true })).toBeVisible({ timeout: 1000 });
   }).toPass({ timeout: 10_000 });
-  return page.getByRole("dialog");
 }
 
-test("deactivating a variant without connection keeps the modal with the connection notice and the variant active", async ({ page }) => {
+test("deactivating a variant without connection keeps the panel with the connection notice and the variant active", async ({ page }) => {
   const email = `offline-variant-${crypto.randomUUID()}@example.test`;
   let companyId: string | undefined;
   try {
@@ -91,8 +90,8 @@ test("deactivating a variant without connection keeps the modal with the connect
     const { productId, variantIds } = await withTenantIsolation(tenantId, async () => await seedProduct({ name: "Polo básico", options: [{ name: "Talla", values: ["S", "XL"] }],
       variants: [{ attributes: { Talla: "S" }, salePrice: 39.9, stock: 4 }, { attributes: { Talla: "XL" }, salePrice: 39.9, stock: 6 }] }));
     await page.goto(`/es-PE/products/${productId}`);
-    const modal = await openModal(page, "XL");
-    await modal.getByRole("button", { name: "Desactivar variante" }).click();
+    await openRow(page, "XL");
+    await page.getByRole("button", { name: "Desactivar variante" }).click();
     await page.context().setOffline(true);
     await page.getByRole("button", { name: "Desactivar", exact: true }).click();
     await browserExpect(page.getByText("No se pudo desactivar la variante. Revisa tu conexión e inténtalo otra vez.")).toBeVisible();
@@ -100,36 +99,6 @@ test("deactivating a variant without connection keeps the modal with the connect
     await page.context().setOffline(false);
     const status = async () => (await withTenantIsolation(tenantId, async () => await prisma.productVariant.findUniqueOrThrow({ where: { id: variantIds[1] } }))).status;
     browserExpect(await status()).toBe("active");
-  } finally {
-    await cleanUp(email, companyId);
-  }
-});
-
-test("saving the variant modal without connection keeps the typed values with the connection notice, and saves them once back online", async ({ page }) => {
-  const email = `offline-variant-save-${crypto.randomUUID()}@example.test`;
-  let companyId: string | undefined;
-  try {
-    companyId = await prepareVerifiedCompany(page, { email, name: "Ana Sin Red", companyName: "Empresa Detalle Sin Red", country: "PE" });
-    const tenantId = companyId;
-    const { productId, variantIds } = await withTenantIsolation(tenantId, async () => await seedProduct({ name: "Polo básico", options: [{ name: "Talla", values: ["S", "XL"] }],
-      variants: [{ attributes: { Talla: "S" }, salePrice: 39.9, stock: 4 }, { attributes: { Talla: "XL" }, salePrice: 39.9, stock: 6 }] }));
-    const stored = async () => await withTenantIsolation(tenantId, async () => await prisma.productVariant.findUniqueOrThrow({ where: { id: variantIds[1] } }));
-    await page.goto(`/es-PE/products/${productId}`);
-    await openModal(page, "XL");
-    await page.locator("#variant-salePrice").fill("45.50");
-    await page.locator("#variant-sku").fill("POLO-XL");
-    await page.context().setOffline(true);
-    await page.getByRole("button", { name: "Guardar variante" }).click();
-    await browserExpect(page.getByText(offlineNotice)).toBeVisible();
-    await browserExpect(page.locator("#variant-salePrice")).toHaveValue("45.50");
-    await browserExpect(page.locator("#variant-sku")).toHaveValue("POLO-XL");
-    await browserExpect(page.getByText("Algo salió mal")).toHaveCount(0);
-    browserExpect((await stored()).sku).not.toBe("POLO-XL");
-
-    await page.context().setOffline(false);
-    await page.getByRole("button", { name: "Guardar variante" }).click();
-    await browserExpect(page.getByText("Variante guardada.")).toBeVisible();
-    browserExpect((await stored()).sku).toBe("POLO-XL");
   } finally {
     await cleanUp(email, companyId);
   }

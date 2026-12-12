@@ -6,7 +6,8 @@ import { blusa, click, find, mountForm, photoId, unmount, type Mounted } from "@
 let mounted: Mounted | null = null;
 afterEach(() => { if (mounted) unmount(mounted); mounted = null; });
 const open = (product = blusa(5)) => { mounted = mountForm({}, product); return mounted; };
-const row = (label: string) => [...document.querySelectorAll<HTMLElement>("tbody tr")].find((candidate) => candidate.querySelector(`[aria-label="Seleccionar ${label}"]`))!;
+const row = (label: string) => [...document.querySelectorAll<HTMLElement>("li")].find((candidate) => candidate.querySelector(`[aria-label="Seleccionar ${label}"]`))!;
+const named = (start: string) => find(new RegExp(`^${start.replace(/[/()]/g, "\\$&")}, `));
 
 test("shows each row's chosen photo as a thumbnail only when the product has photos", () => {
   open(blusa(5, { "L / Rojo": photoId(1) }));
@@ -26,8 +27,8 @@ test("a product without photos shows no thumbnails and no empty squares", () => 
 
 test("names a row Editar L / Rojo, foto 2 de 5", () => {
   open(blusa(5, { "L / Rojo": photoId(1) }));
-  expect(find("Editar L / Rojo, foto 2 de 5")).toBeDefined();
-  expect(find("Editar S / Azul, sin foto elegida")).toBeDefined();
+  expect(named("Editar L / Rojo, foto 2 de 5")?.getAttribute("aria-label")?.replace(/\u00a0/g, " ")).toBe("Editar L / Rojo, foto 2 de 5, S/ 10.00, Agotado");
+  expect(named("Editar S / Azul, sin foto elegida")).toBeDefined();
 });
 
 test("dims a row thumbnail whose photo is marked Se eliminará", () => {
@@ -35,7 +36,7 @@ test("dims a row thumbnail whose photo is marked Se eliminará", () => {
   click(find("Quitar la foto 2 de 5"));
   const image = row("L / Rojo").querySelector("img")!;
   expect(image.className).toContain("opacity-40");
-  expect(find("Editar L / Rojo, foto 2 de 5, se eliminará al guardar")).toBeDefined();
+  expect(named("Editar L / Rojo, foto 2 de 5, se eliminará al guardar")).toBeDefined();
 });
 
 test("strikes the thumbnail of a row marked Se eliminará with the row", () => {
@@ -52,8 +53,8 @@ test("a row thumbnail that failed to load tries again when another photo is chos
   open(blusa(5, { "L / Rojo": photoId(1) }));
   act(() => { row("L / Rojo").querySelector("img")!.dispatchEvent(new Event("error")); });
   expect(row("L / Rojo").querySelector("img")).toBeNull();
-  click(document.querySelector('[aria-label="Seleccionar L / Rojo"]')!);
-  click(find("Elegir foto"));
+  click(named("Editar L / Rojo"));
+  click(find("Cambiar foto"));
   click(find("Foto 3 de 5"));
   click(find("Aplicar", document.querySelector("[role=dialog]")!));
   expect(row("L / Rojo").querySelector("img")?.getAttribute("src")).toBe("https://img.test/2.png");
