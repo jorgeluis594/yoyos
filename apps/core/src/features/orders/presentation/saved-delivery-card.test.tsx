@@ -176,6 +176,17 @@ describe("SavedDeliveryCard", () => {
     expect(document.querySelectorAll("button")).toHaveLength(0);
   });
 
+  test("a cancelled order without a delivery leaves nothing to define", async () => {
+    await mount(stateOf({ cancelled: true, status: "cancelled", cancelledAt: at, delivery: null }));
+    expect(text()).not.toContain("Entrega por definir");
+    expect(text()).toContain("Pedido cancelado el 30 oct, 10:00.");
+  });
+
+  test("an order delivered without a delivery method leaves nothing to define", async () => {
+    await mount(stateOf({ delivery: null, deliveryStatus: "delivered", status: "completed", deliveredAt: at }));
+    expect(text()).not.toContain("Entrega por definir");
+  });
+
   test("primaryOperation follows the state", () => {
     expect(primaryOperation(order1042())).toBe("ship");
     expect(primaryOperation(order1042({ delivery: storeDelivery }))).toBe("deliver");

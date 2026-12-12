@@ -127,7 +127,7 @@ export function OrderProductsCard({ state, onChange, search, pickerOpen, onPicke
         </div>
         {locked
           ? <span className="text-sm text-muted-foreground tabular-nums max-sm:ml-12">{t("orderSaved.products.quantity", { quantity: line.quantityText })}</span>
-          : <div role="group" aria-label={`${t("orderView.products.quantity")}: ${line.productName}, ${variant}`} className="inline-flex items-center rounded-[var(--radius-control)] border max-sm:ml-12">
+          : <div role="group" aria-label={`${line.productName}, ${variant}`} className="inline-flex items-center rounded-[var(--radius-control)] border max-sm:ml-12">
             <Button type="button" variant="ghost" size="icon-sm" aria-label={t("orderView.products.decrease")} className={cn(compactControl, "aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent")}
               disabled={quantity === null || (quantity <= 1 && !onlyLine)} aria-disabled={lowerBlocked || undefined} aria-describedby={lowerBlocked ? describedBy : undefined}
               onClick={() => { if (lowerBlocked) setTriedLastLine(true); else setQuantity(line.variantId, String((quantity ?? 1) - 1)); }}><Minus aria-hidden="true" /></Button>

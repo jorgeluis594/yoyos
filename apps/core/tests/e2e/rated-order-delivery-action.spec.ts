@@ -5,6 +5,7 @@ import { orders } from "@core/src/features/orders/composition";
 import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { chooseDistrict } from "@core/tests/e2e/district-combobox";
+import { editDelivery } from "@core/tests/e2e/order-view-helpers";
 
 test("save_changes rejects an obsolete price without writes, answers the saved order and replaces a pickup from the open card", async ({ page }) => {
   const email = `rated-web-${crypto.randomUUID()}@example.test`;
@@ -63,7 +64,8 @@ test("save_changes rejects an obsolete price without writes, answers the saved o
       options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount, currency: "PEN" } }] }));
     expect((await page.request.put("/api/delivery-settings/zones", { data: { expectedVersion: 2, zones } })).ok()).toBe(true);
     await page.goto(url);
-    // The pickup is replaced by a home delivery in the open card, with no «Editar entrega» step.
+    // «Editar» of «Entrega» opens today's fields, where the pickup is replaced by a home delivery.
+    await editDelivery(page);
     await page.getByRole("tab", { name: "Domicilio" }).click();
     await chooseDistrict(page, "040110");
     const rates = await openOptions(page, "Tarifa de entrega");

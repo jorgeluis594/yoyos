@@ -49,20 +49,21 @@ test("a seller configures invoicing, issues a boleta for a paid order, downloads
   expect((await page.request.post(`/api/orders/${orderId}/payments`, { data: {
     paymentId: crypto.randomUUID(), amount: { amount: 89, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false } })).ok()).toBe(true);
 
-  // «Boleta o factura» on the order: issue to Clientes Varios.
+  // «Emitir comprobante» › «Boleta» on the order: issue to Clientes Varios; the number shows in the header and the button prints it.
   await page.goto(`/es-PE/orders/${orderId}`);
-  const card = page.locator("#order-receipt");
-  await card.getByRole("button", { name: "Emitir boleta o factura" }).click();
+  const receiptNumber = page.getByTestId("header-receipt-number");
+  const issue = async (type: "Boleta" | "Factura") => {
+    await page.getByRole("button", { name: "Emitir comprobante" }).click();
+    await page.getByRole("menuitem", { name: type, exact: true }).click();
+  };
+  await issue("Boleta");
   const dialog = page.getByRole("dialog", { name: "Emitir boleta o factura" });
   await browserExpect(dialog.getByText("Se emitirá con la serie B001.")).toBeVisible();
   await dialog.getByRole("button", { name: "Emitir boleta", exact: true }).click();
-  await browserExpect(card.getByText("Boleta B001-124")).toBeVisible();
-  await browserExpect(card.getByText("Emitida", { exact: true })).toBeVisible();
-  await browserExpect(card.getByText("Clientes Varios")).toBeVisible();
-  await browserExpect(card.getByText(/Total.*89[.,]00/)).toBeVisible();
+  await browserExpect(receiptNumber).toHaveText("Boleta B001-124");
 
-  // Descargar PDF: streamed through Yoyos, so the link of Factpro never reaches the page.
-  const [download] = await Promise.all([page.waitForEvent("download"), card.getByRole("button", { name: "Descargar PDF" }).click()]);
+  // Imprimir comprobante: the PDF is streamed through Yoyos, so the link of Factpro never reaches the page.
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Imprimir comprobante" }).click()]);
   expect(download.suggestedFilename()).toBe("B001-124.pdf");
   expect((await readFile(await download.path())).toString()).toContain("%PDF-1.4 fake B001-124");
   expect(await page.content()).not.toContain("/files/");
@@ -79,8 +80,7 @@ test("a seller configures invoicing, issues a boleta for a paid order, downloads
   await page.getByRole("button", { name: "Guardar cambios" }).first().click();
   await page.getByRole("dialog", { name: "Este pedido ya tiene la boleta B001-124" }).getByRole("button", { name: "Guardar de todos modos" }).click();
   await browserExpect(page.getByText("Cambios guardados.")).toBeVisible();
-  await browserExpect(card.getByText("Boleta B001-124")).toBeVisible();
-  await browserExpect(card.getByText("Emitida", { exact: true })).toBeVisible();
+  await browserExpect(receiptNumber).toHaveText("Boleta B001-124");
 
   // Issuing is the business's decision: with S/ 40.00 of S/ 89.00 confirmed, the button asks first and «Volver» changes nothing.
   const unpaidId = crypto.randomUUID();
@@ -90,13 +90,12 @@ test("a seller configures invoicing, issues a boleta for a paid order, downloads
   expect((await page.request.post(`/api/orders/${unpaidId}/payments`, { data: {
     paymentId: crypto.randomUUID(), amount: { amount: 40, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false } })).ok()).toBe(true);
   await page.goto(`/es-PE/orders/${unpaidId}`);
-  const unpaidCard = page.locator("#order-receipt");
-  await unpaidCard.getByRole("button", { name: "Emitir boleta o factura" }).click();
+  await issue("Boleta");
   const confirmation = page.getByRole("dialog", { name: "¿Emitir de todos modos?" });
   await browserExpect(confirmation.getByText(/no cubren el total del pedido/)).toBeVisible();
   await confirmation.getByRole("button", { name: "Volver" }).click();
   await browserExpect(confirmation).toBeHidden();
-  await unpaidCard.getByRole("button", { name: "Emitir boleta o factura" }).click();
+  await issue("Boleta");
   await page.getByRole("dialog", { name: "¿Emitir de todos modos?" }).getByRole("button", { name: "Emitir de todos modos" }).click();
   await browserExpect(page.getByRole("dialog", { name: "Emitir boleta o factura" })).toBeVisible();
 

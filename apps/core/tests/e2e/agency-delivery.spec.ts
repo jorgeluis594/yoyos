@@ -9,6 +9,7 @@ import { orders } from "@core/src/features/orders/composition";
 import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { chooseDistrict } from "@core/tests/e2e/district-combobox";
+import { editDelivery, orderLabels } from "@core/tests/e2e/order-view-helpers";
 
 test("rated agency requires a document and a catalog agency, preserves its snapshot and recovers concurrent deactivation", async ({ page }) => {
   const email = `agency-order-${crypto.randomUUID()}@example.test`;
@@ -28,6 +29,7 @@ test("rated agency requires a document and a catalog agency, preserves its snaps
       return variant.id;
     });
     await page.goto(`/es-PE/orders/${orderId}`);
+    await editDelivery(page);
     await page.getByRole("link", { name: "Configurar modalidades de entrega" }).click();
     await page.getByLabel("Ofrecer envío a agencia").check();
     await browserExpect(page.getByText("Guardado", { exact: true })).toBeVisible();
@@ -42,6 +44,7 @@ test("rated agency requires a document and a catalog agency, preserves its snaps
     const config = deliverySettingsSchema.parse(await (await page.request.get("/api/delivery-settings")).json());
     expect(config.couriers).toMatchObject([{ name: "Shalom", enabled: true }]);
     await page.goto(`/es-PE/orders/${orderId}`);
+    await editDelivery(page);
     await browserExpect(page.getByText("Entrega por definir. Puedes guardar sin entrega y elegirla después.")).toBeVisible();
     await page.getByRole("tab", { name: "Agencia" }).click();
     await browserExpect(page.getByLabel("Courier", { exact: true })).toHaveCount(0);
@@ -77,6 +80,7 @@ test("rated agency requires a document and a catalog agency, preserves its snaps
       recipient: { name: "Destinataria", phone: "+5100123", identity: { documentType: "passport", document: "00-A-001" } }, recordedBy: { kind: "seller", userId: sellerId } },
       deliveryCost: { amount: 3 }, deliveryCharge: { amount: 3 }, total: { amount: 13 }, stockDeducted: false });
     // The saved agency is shown as stored; quoting again starts by choosing the district.
+    await editDelivery(page);
     await chooseDistrict(page, "040103");
     await chooseDistrict(page, "040110");
     await chooseRate();
@@ -111,18 +115,19 @@ test("rated agency requires a document and a catalog agency, preserves its snaps
     }
     expect((await page.request.post(`/api/orders/${orderId}/ship`)).ok()).toBe(true);
     await page.reload();
-    await browserExpect(page.getByText("La entrega ya salió; no se puede cambiar.")).toBeVisible();
+    // A shipped delivery is only summarized: no «Editar».
+    await browserExpect(page.locator("#order-delivery").getByRole("button", { name: "Editar", exact: true })).toHaveCount(0);
     await browserExpect(page.getByText("Sucursal Arequipa").first()).toBeVisible();
     expect((await page.request.post(`/api/orders/${orderId}/deliver`)).ok()).toBe(true);
     await page.reload();
-    await browserExpect(page.getByText("Venta completada", { exact: true })).toBeVisible();
-    await browserExpect(page.getByText("El pedido ya se entregó; la entrega no se puede cambiar.")).toBeVisible();
+    await browserExpect(orderLabels(page)).toHaveAccessibleName("Estado del pedido: Completado");
+    await browserExpect(page.locator("#order-delivery").getByRole("button", { name: "Editar", exact: true })).toHaveCount(0);
     await browserExpect(page.getByText("Sucursal Arequipa").first()).toBeVisible();
     const cancelledId = crypto.randomUUID();
     expect((await page.request.post("/api/orders/pending", { data: { id: cancelledId, items: [{ variantId, quantity: 1 }] } })).status()).toBe(201);
     expect((await page.request.post(`/api/orders/${cancelledId}/cancel`)).ok()).toBe(true);
     await page.goto(`/es-PE/orders/${cancelledId}`);
-    await browserExpect(page.getByText("Pedido cancelado", { exact: true }).first()).toBeVisible();
+    await browserExpect(orderLabels(page)).toHaveAccessibleName("Estado del pedido: Cancelado");
     await browserExpect(page.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
     await browserExpect(page.getByText("Entrega por definir", { exact: true })).toHaveCount(0);
   } finally {

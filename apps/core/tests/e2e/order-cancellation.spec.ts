@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { vi } from "vitest";
 import pg from "pg";
 import { browserExpect, expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
+import { goToSales, openCancelOrder, openMoreActions, orderLabels } from "@core/tests/e2e/order-view-helpers";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { createEventBusRuntime } from "@core/src/composition/event-bus";
@@ -38,7 +39,7 @@ async function fixture(page: Page) {
 }
 
 async function confirm(page: Page) {
-  await page.getByRole("button", { name: "Cancelar pedido", exact: true }).click();
+  await openCancelOrder(page);
   await page.getByRole("dialog").getByRole("button", { name: "Cancelar pedido", exact: true }).click();
 }
 
@@ -53,7 +54,7 @@ test("core confirms cancellation, retains payments and updates operational views
       const before = await f.detail(id);
       const stock = await f.stock();
       await page.goto(`/es-PE/orders/${id}`);
-      await page.getByRole("button", { name: "Cancelar pedido", exact: true }).click();
+      await openCancelOrder(page);
       const dialog = page.getByRole("dialog");
       if (paid) await browserExpect(dialog).toContainText("El stock descontado de los productos volverá al inventario");
       else await browserExpect(dialog).not.toContainText("volverá al inventario");
@@ -61,12 +62,12 @@ test("core confirms cancellation, retains payments and updates operational views
       await dialog.getByRole("button", { name: "Conservar pedido" }).click();
       await browserExpect(dialog).toBeHidden();
       expect((await f.detail(id)).cancelled).toBe(false);
-      await page.getByRole("button", { name: "Cancelar pedido", exact: true }).click();
+      await openCancelOrder(page);
       await page.keyboard.press("Escape");
       await browserExpect(dialog).toBeHidden();
       expect((await f.detail(id)).cancelled).toBe(false);
       await page.setViewportSize({ width: 390, height: 844 });
-      await page.getByRole("button", { name: "Cancelar pedido", exact: true }).click();
+      await openCancelOrder(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: `/tmp/order-cancellation-confirm-${paid}.png`, fullPage: true });
       if (!paid) { await page.keyboard.press("Tab"); await page.keyboard.press("Enter"); }
@@ -74,16 +75,16 @@ test("core confirms cancellation, retains payments and updates operational views
       await browserExpect(page.getByRole("status")).toContainText("Pedido cancelado");
       await browserExpect(page.getByRole("button", { name: "Cancelar pedido", exact: true })).toHaveCount(0);
       await browserExpect(page.getByRole("button", { name: "Marcar enviado", exact: true })).toHaveCount(0);
-      await browserExpect(page.getByRole("group", { name: "Estado del pedido: Pedido cancelado" })).toBeVisible();
-      await browserExpect(page.getByRole("group", { name: /^Estado de la entrega/ })).toHaveCount(0);
+      await browserExpect(orderLabels(page)).toHaveAccessibleName("Estado del pedido: Cancelado");
+      await browserExpect(page.locator("#order-delivery").getByText("Por entregar", { exact: true })).toHaveCount(0);
       expect((await f.detail(id)).payments).toEqual(before.payments);
       await vi.waitFor(async () => expect(await f.stock()).toBe(stock + (paid ? 1n : 0n)), { timeout: 15000 });
       await page.reload();
-      const card = page.getByRole("region", { name: "Estado del pedido" });
+      const card = page.locator("#order-delivery");
       if (paid) await browserExpect(card).toContainText("El stock de los productos se devolvió al inventario.");
       else await browserExpect(card).not.toContainText("devolvió al inventario");
       await browserExpect(page.getByRole("status")).toContainText("Pedido cancelado");
-      await page.getByRole("link", { name: "Ver ventas", exact: true }).click();
+      await goToSales(page);
       await browserExpect(page.getByRole("link", { name: `Pedido #${before.number}`, exact: true })).toBeVisible();
       for (const view of ["unpaid", "undelivered"]) {
         await page.goto(`/es-PE/orders?view=${view}`);
@@ -92,11 +93,13 @@ test("core confirms cancellation, retains payments and updates operational views
     }
     const portuguese = await f.create();
     await page.goto(`/pt-BR/orders/${portuguese}`);
-    await page.getByRole("button", { name: "Cancelar pedido", exact: true }).click();
+    await page.getByRole("button", { name: "Mais ações", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Cancelar pedido" }).click();
     await browserExpect(page.getByRole("dialog")).toContainText("Você não poderá reabrir");
     await page.getByRole("dialog").getByRole("button", { name: "Manter pedido" }).click();
     expect((await f.detail(portuguese)).cancelled).toBe(false);
-    await page.getByRole("button", { name: "Cancelar pedido", exact: true }).click();
+    await page.getByRole("button", { name: "Mais ações", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Cancelar pedido" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Cancelar pedido", exact: true }).click();
     await browserExpect(page.getByRole("status")).toContainText("Pedido cancelado");
   } finally { await provider.stop(); await f.cleanup(); }
@@ -125,10 +128,12 @@ test("core resolves a committed lost response, offers manual verification and re
       if (uncertain) await page.route(`**/api/orders/${id}/aggregate`, route => route.abort("failed"));
       await confirm(page);
       await committed;
-      await browserExpect(page.getByRole("button", { name: "Marcar enviado", exact: true })).toBeDisabled();
-      await browserExpect(page.getByRole("button", { name: "Agregar Yape", exact: true })).toBeDisabled();
-      await browserExpect(page.getByRole("button", { name: /^Anular pago del/ })).toBeDisabled();
-      await browserExpect(page.getByRole("button", { name: "Cancelar pedido", exact: true })).toBeDisabled();
+      await browserExpect(page.getByRole("button", { name: "Marcar enviado", exact: true })).toHaveAttribute("aria-disabled", "true");
+      await browserExpect(page.getByRole("button", { name: "Registrar pago" })).toBeDisabled();
+      await browserExpect(page.getByRole("button", { name: /^Más acciones del pago del/ })).toBeDisabled();
+      await openMoreActions(page);
+      await browserExpect(page.getByRole("menuitem", { name: "Cancelar pedido" })).toHaveAttribute("aria-disabled", "true");
+      await page.keyboard.press("Escape");
       release();
       if (uncertain) {
         await browserExpect(page.getByRole("alert")).toContainText("No pudimos confirmar si se canceló");
@@ -144,7 +149,7 @@ test("core resolves a committed lost response, offers manual verification and re
     expect((await page.request.post(`/api/orders/${id}/ship`)).ok()).toBe(true);
     await confirm(page);
     await browserExpect(page.getByRole("alert")).toContainText("ya fue enviado");
-    await browserExpect(page.getByRole("group", { name: "Estado de la entrega: Enviada" })).toBeVisible();
+    await browserExpect(orderLabels(page)).toHaveAccessibleName(/, Enviado$/);
     await browserExpect(page.getByRole("button", { name: "Cancelar pedido", exact: true })).toHaveCount(0);
   } finally { await f.cleanup(); }
 }, 120000);
@@ -159,11 +164,14 @@ test("new loader data replaces a recovered active cancellation snapshot after a 
     await page.route(dataRoute, route => route.request().method() === "POST"
       ? route.abort("failed") : route.continue());
     await confirm(page);
-    await browserExpect(page.getByRole("button", { name: "Cancelar pedido", exact: true })).toBeEnabled();
     await browserExpect(page.getByRole("alert")).toBeVisible();
-    await browserExpect(page.getByText("Para compartir este pedido, elige primero el link de tu tienda en Apariencia de la tienda.", { exact: true })).toBeVisible();
+    await openMoreActions(page);
+    await browserExpect(page.getByRole("menuitem", { name: "Cancelar pedido" })).not.toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("Escape");
+    await browserExpect(page.getByRole("link", { name: "Elegir link de la tienda", exact: true })).toBeVisible();
     await page.unroute(dataRoute);
-    await page.getByRole("button", { name: "Agregar Yape", exact: true }).click();
+    await page.getByRole("button", { name: "Registrar pago" }).click();
+    await page.getByRole("menuitem", { name: "Yape" }).click();
     await page.getByRole("dialog", { name: "Registrar pago" }).getByRole("button", { name: "Confirmar pago" }).click();
     await browserExpect(page.getByText(/^Pago registrado\./)).toBeVisible();
     expect((await f.detail(id)).checkoutEnabledAt).not.toBeNull();
@@ -181,6 +189,6 @@ test("confirmed cancellation snapshot survives a failed detail refresh", async (
     await browserExpect(page.getByRole("alert")).toContainText("El pedido está cancelado, pero no se pudo actualizar el detalle");
     await browserExpect(page.getByRole("status")).toContainText("Pedido cancelado");
     await browserExpect(page.getByRole("button", { name: "Cancelar pedido", exact: true })).toHaveCount(0);
-    await browserExpect(page.getByRole("textbox", { name: "Enlace del pedido" })).toHaveCount(0);
+    await browserExpect(page.getByRole("button", { name: "Copiar enlace" })).toHaveCount(0);
   } finally { await f.cleanup(); }
 });

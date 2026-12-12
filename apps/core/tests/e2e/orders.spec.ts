@@ -9,7 +9,7 @@ import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/feat
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { chooseDistrict, chooseDistrictInProvince } from "@core/tests/e2e/district-combobox";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
-import { addToOrder, orderTotal } from "@core/tests/e2e/order-view-helpers";
+import { addToOrder, goToSales, orderLabels, orderTotal } from "@core/tests/e2e/order-view-helpers";
 
 test("seller completes a wallet sale and sees backend totals and stock", async ({ page, request }) => {
   // The browser's own leave warning on reload and close is accepted: this test reloads and navigates with a sale started.
@@ -49,9 +49,9 @@ test("seller completes a wallet sale and sees backend totals and stock", async (
     await page.getByLabel("Marcar como entregado al guardar").check();
     await page.getByRole("button", { name: "Guardar venta" }).click();
     await browserExpect(page).toHaveURL(/\/es-PE\/orders\/[0-9a-f-]+$/);
-    await browserExpect(page.getByText("Venta completada", { exact: true })).toBeVisible();
+    await browserExpect(orderLabels(page)).toHaveAccessibleName("Estado del pedido: Completado");
     await browserExpect(page.getByText("Entrega por definir", { exact: true })).toHaveCount(0);
-    await browserExpect(page.getByLabel("Nombre", { exact: true }).first()).toHaveValue("");
+    await browserExpect(page.locator("#order-customer")).toContainText("Público general");
     await browserExpect(orderTotal(page)).toHaveText(formatCurrency(0.58, "PEN", "es"));
     const immediateId = page.url().split("/").at(-1)!;
     expect(await (await page.request.get(`/api/orders/${immediateId}/aggregate`)).json()).toMatchObject({
@@ -59,7 +59,7 @@ test("seller completes a wallet sale and sees backend totals and stock", async (
       completedAt: expect.any(String), deliveredAt: expect.any(String),
       payments: [expect.objectContaining({ status: "confirmed", method: "digital_wallet", amount: { amount: 0.58, currency: "PEN" } })],
     });
-    await page.getByRole("link", { name: "Ver ventas" }).click();
+    await goToSales(page);
     await browserExpect(page.getByRole("heading", { name: /Ventas/ }).locator('[data-slot="page-header-count"]')).toHaveText("1");
     const stock = await withTenantIsolation(tenantId, async () => await prisma.productStock.findFirstOrThrow());
     expect(stock.quantity).toBe(1n);
@@ -85,7 +85,7 @@ test("seller completes a wallet sale and sees backend totals and stock", async (
     await browserExpect(page).toHaveURL(/\/es-PE\/orders\/[0-9a-f-]+$/);
     await browserExpect(orderTotal(page)).toHaveText(formatCurrency(0.30, "PEN", "es"));
     const completedUrl = page.url();
-    await page.getByRole("link", { name: "Ver ventas" }).click();
+    await goToSales(page);
     await page.getByRole("button", { name: "Filtros" }).click();
     await browserExpect(page.getByRole("dialog", { name: "Filtros de ventas" })).toBeVisible();
     await chooseOption(page, "Cliente", "Público general");
@@ -208,17 +208,16 @@ test("pending order remains active when paid before delivery", async ({ page }) 
     await browserExpect(page.getByRole("table", { name: "Órdenes" }).getByText("Pago pendiente")).toBeVisible();
     await page.getByRole("table", { name: "Órdenes" }).getByRole("link", { name: "Público general" }).click();
     await browserExpect(page).toHaveURL(new RegExp(`/orders/${orderId}$`));
-    await browserExpect(page.getByRole("group", { name: "Estado del pago: Pago pendiente" })).toBeVisible();
-    await browserExpect(page.getByText("Sin pagos · necesario para enviar")).toBeVisible();
-    await browserExpect(page.getByText("Saldo pendiente").locator("xpath=following-sibling::dd")).toHaveText(formatCurrency(10, "PEN", "es"));
+    await browserExpect(orderLabels(page)).toHaveAccessibleName(`Estado del pedido: Por cobrar ${formatCurrency(10, "PEN", "es")}, Por entregar`);
+    await browserExpect(page.getByText("Se puede enviar cuando haya un pago confirmado.")).toBeVisible();
+    await browserExpect(page.locator("#order-payments").getByText(`Falta ${formatCurrency(10, "PEN", "es")}`)).toBeVisible();
     expect(await withTenantIsolation(tenantId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity)).toBe(2n);
     const paymentId = crypto.randomUUID();
     const paid = await page.request.post(`/api/orders/${orderId}/payments`, { data: { paymentId,
       amount: { amount: 10, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false } });
     expect(paid.status()).toBe(200);
     await page.reload();
-    await browserExpect(page.getByRole("group", { name: "Estado del pago: Pagado" })).toBeVisible();
-    await browserExpect(page.getByRole("group", { name: "Estado de la entrega: Entrega pendiente" })).toBeVisible();
+    await browserExpect(orderLabels(page)).toHaveAccessibleName("Estado del pedido: Pagado, Por entregar");
     expect(await withTenantIsolation(tenantId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity)).toBe(1n);
     expect(await withTenantIsolation(tenantId, async () => await prisma.payment.count({ where: { orderId } }))).toBe(1);
   } finally {

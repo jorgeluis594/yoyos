@@ -1,7 +1,7 @@
 import { browserExpect, expect, prepareVerifiedCompany, subdomainOf, test } from "@core/tests/e2e/fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
-import { addToOrder, orderTotal } from "@core/tests/e2e/order-view-helpers";
+import { addToOrder, copyOrderLink, goToSales, orderTotal } from "@core/tests/e2e/order-view-helpers";
 
 test("creates a sale with the picker, a Yape advance and a customer, then opens the saved order with its link", async ({ page }) => {
   const email = `order-view-${crypto.randomUUID()}@example.test`;
@@ -68,7 +68,7 @@ test("creates a sale with the picker, a Yape advance and a customer, then opens 
     // The saved view announces the sale and puts focus on its heading.
     await browserExpect(page.getByText("Venta guardada.")).toBeVisible();
     await browserExpect(page.getByRole("heading", { name: /^Pedido #\d+$/ })).toBeFocused();
-    await browserExpect(page.getByRole("textbox", { name: "Enlace del pedido", exact: true })).toHaveValue(new RegExp(`/checkout/${id}$`));
+    expect(await copyOrderLink(page)).toMatch(new RegExp(`/checkout/${id}$`));
     const saved = await (await page.request.get(`/api/orders/${id}/aggregate`)).json();
     expect(saved).toMatchObject({ total: { amount: 203 }, paidAmount: { amount: 150 }, balanceDue: { amount: 53 }, deliveryStatus: "pending", delivery: null,
       buyer: { name: "Jorge Gonzalez", phone: "+51977909427" } });
@@ -154,26 +154,26 @@ test("raises a quantity on a saved order, saves, and shows the new balance with 
     await page.goto(`/es-PE/orders/${orderId}`);
     await browserExpect(page.getByRole("heading", { name: /^Pedido #\d+$/ })).toBeVisible();
     await browserExpect(page.getByText("Detalles internos")).toHaveCount(0);
-    await browserExpect(page.locator("#order-payments").getByText("Pago parcial · falta S/ 148.00")).toBeVisible();
-    await browserExpect(page.getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
-    await browserExpect(page.getByRole("button", { name: "Descartar cambios" }).first()).toBeDisabled();
+    await browserExpect(page.locator("#order-payments").getByText("Falta S/ 148.00")).toBeVisible();
+    // Nothing to save yet: the header offers no Guardar cambios nor Descartar.
+    await browserExpect(page.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
 
     const quantity = page.getByLabel("Cantidad: Disfraz de Deadpool, M");
     await quantity.fill("2");
-    await browserExpect(page.getByText("Tienes cambios sin guardar.")).toBeVisible();
-    await browserExpect(page.getByRole("button", { name: "Agregar Yape" })).toHaveAttribute("aria-disabled", "true");
+    await browserExpect(page.getByText("Cambios sin guardar", { exact: true }).first()).toBeVisible();
+    await browserExpect(page.getByRole("button", { name: "Registrar pago" })).toHaveAttribute("aria-disabled", "true");
     await browserExpect(page.getByText("Guarda o descarta los cambios primero.").first()).toBeVisible();
     // Lowering the quantity back to the saved value leaves nothing to save.
     await quantity.fill("1");
-    await browserExpect(page.getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
+    await browserExpect(page.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
     await quantity.fill("2");
     await page.getByRole("button", { name: "Guardar cambios" }).click();
 
     await browserExpect(page.getByText("Cambios guardados.")).toBeVisible();
     await browserExpect(page.getByRole("heading", { name: /^Pedido #\d+$/ })).toBeFocused();
-    await browserExpect(page.locator("#order-payments").getByText("Pago parcial · falta S/ 268.00")).toBeVisible();
+    await browserExpect(page.locator("#order-payments").getByText("Falta S/ 268.00")).toBeVisible();
     await browserExpect(orderTotal(page)).toHaveText("S/ 418.00");
-    await browserExpect(page.getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
+    await browserExpect(page.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
     const saved = await (await page.request.get(`/api/orders/${orderId}/aggregate`)).json();
     expect(saved).toMatchObject({ total: { amount: 418 }, balanceDue: { amount: 268 }, paidAmount: { amount: 150 }, stockDeducted: false });
     expect(saved.payments).toHaveLength(1);
@@ -212,7 +212,7 @@ test("asks before leaving a saved order with unsaved changes", async ({ page }) 
     const { orderId } = await seedOrder1042(page, tenantId);
     await page.goto(`/es-PE/orders/${orderId}`);
     await page.getByLabel("Cantidad: Disfraz de Deadpool, M").fill("3");
-    await page.getByRole("link", { name: "Ver ventas" }).click();
+    await goToSales(page);
     await browserExpect(page.getByText("¿Descartar los cambios?")).toBeVisible();
     await page.getByRole("button", { name: "Seguir editando" }).click();
     await browserExpect(page).toHaveURL(new RegExp(`/es-PE/orders/${orderId}$`));
@@ -220,13 +220,13 @@ test("asks before leaving a saved order with unsaved changes", async ({ page }) 
     // The guard dialog also has a «Descartar cambios»: wait until it is gone before reaching for the one of the page.
     await browserExpect(page.getByRole("dialog")).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Descartar cambios" }).first().click();
+    await page.getByRole("button", { name: "Descartar", exact: true }).click();
     await browserExpect(page.getByText("¿Descartar los cambios?")).toBeVisible();
     await page.getByRole("dialog").getByRole("button", { name: "Descartar cambios" }).click();
     await browserExpect(page.getByLabel("Cantidad: Disfraz de Deadpool, M")).toHaveValue("1");
 
     await page.getByLabel("Cantidad: Disfraz de Deadpool, M").fill("3");
-    await page.getByRole("link", { name: "Ver ventas" }).click();
+    await goToSales(page);
     await page.getByRole("dialog").getByRole("button", { name: "Descartar cambios" }).click();
     await browserExpect(page).toHaveURL(/\/es-PE\/orders$/);
     expect((await (await page.request.get(`/api/orders/${orderId}/aggregate`)).json()).total).toMatchObject({ amount: 298 });

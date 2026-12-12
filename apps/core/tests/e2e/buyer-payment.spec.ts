@@ -7,6 +7,7 @@ import { productEditing } from "@core/src/features/products/product-editing";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { formatCurrency } from "@core/app/format-currency";
 import { startFakeS3 } from "@core/tests/e2e/fake-s3";
+import { copyOrderLink } from "@core/tests/e2e/order-view-helpers";
 
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==", "base64");
 
@@ -141,16 +142,15 @@ test("buyer pays with the verified wallet qr and the seller approves the report 
     expect(payment.status).toBe("reported");
     expect(payment.amount).toBeNull();
     await page.goto(`/es-PE/orders/${orderId}`);
-    await browserExpect(page.getByRole("link", { name: "Abrir enlace en una pestaña nueva" })).toHaveAttribute("href", new RegExp(`${checkoutPath}$`));
-    // One report: one row with thumbnail, «Ver captura», Rechazar and Aprobar, the manual payment as a separate action and no open form.
-    const report = page.getByRole("listitem").filter({ hasText: "Pago reportado, pendiente de revisión" });
+    expect(await copyOrderLink(page)).toMatch(new RegExp(`${checkoutPath}$`));
+    // One report: one row with «Ver captura», Rechazar and Aprobar, the manual payment under «Registrar pago» and no open form.
+    const report = page.getByRole("listitem").filter({ hasText: "Enviado por el comprador" });
     await browserExpect(report).toHaveCount(1);
-    await browserExpect(report.getByRole("button", { name: /^Ver comprobante del/ })).toBeVisible();
+    await browserExpect(report).toContainText("Pago reportado");
     await browserExpect(report.getByRole("button", { name: /^Rechazar pago reportado el/ })).toBeVisible();
-    await browserExpect(page.getByText("Pago por revisar")).toBeVisible();
-    await browserExpect(page.getByRole("button", { name: "Agregar Yape" })).toBeVisible();
+    await browserExpect(page.getByText("Pago por revisar").first()).toBeVisible();
+    await browserExpect(page.getByRole("button", { name: "Registrar pago" })).toBeVisible();
     await browserExpect(page.getByLabel("Importe recibido")).toHaveCount(0);
-    expect(await report.locator("img").first().evaluate((image: HTMLImageElement) => [image.loading, image.decoding, image.getAttribute("width"), image.getAttribute("height")])).toEqual(["lazy", "async", "56", "80"]);
     await report.getByRole("button", { name: /^Ver captura del/ }).click();
     const dialog = page.getByRole("dialog", { name: "Comprobante de pago" });
     await browserExpect(dialog).toBeVisible();
@@ -169,18 +169,20 @@ test("buyer pays with the verified wallet qr and the seller approves the report 
     await dialog.getByRole("button", { name: "Aprobar pago S/ 12.50" }).click();
     await browserExpect(dialog).toHaveCount(0);
     await browserExpect(page.getByText("Pago registrado.", { exact: true })).toBeVisible();
-    await browserExpect(page.getByRole("listitem").filter({ hasText: "Pago confirmado" })).toBeFocused();
+    await browserExpect(page.locator("#order-payments").getByRole("listitem").filter({ hasText: "Transferencia bancaria" })).toBeFocused();
     expect((await withTenantIsolation(tenantId, async () => await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } }))).status).toBe("confirmed");
     await page.goto(checkoutAddress);
     await browserExpect(page.getByRole("heading", { name: "Pedido pagado" })).toBeVisible();
     expect(await withTenantIsolation(tenantId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity)).toBe(1n);
     await page.goto(`/es-PE/orders/${orderId}`);
-    await browserExpect(page.getByRole("button", { name: "Agregar Yape" })).toHaveCount(0);
-    await page.getByRole("button", { name: /^Anular pago del/ }).click();
+    await browserExpect(page.getByRole("button", { name: "Registrar pago" })).toHaveCount(0);
+    await page.getByRole("button", { name: /^Más acciones del pago del/ }).click();
+    await page.getByRole("menuitem", { name: "Anular pago" }).click();
     await page.getByRole("dialog", { name: /^¿Anular el pago de/ }).getByRole("button", { name: "Anular pago" }).click();
     await browserExpect(page.getByText("Pago anulado", { exact: false }).first()).toBeVisible();
     expect((await withTenantIsolation(tenantId, async () => await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } }))).status).toBe("voided");
-    await page.getByRole("button", { name: "Agregar Yape" }).click();
+    await page.getByRole("button", { name: "Registrar pago" }).click();
+    await page.getByRole("menuitem", { name: "Yape" }).click();
     const manual = page.getByRole("dialog", { name: "Registrar pago" });
     const manualResponse = page.waitForResponse((response) => response.request().method() === "POST" && response.url().includes(`/orders/${orderId}`));
     await manual.getByRole("button", { name: "Confirmar pago" }).click();
