@@ -332,7 +332,7 @@ test("approve and reject map PAYMENT_CONFLICT to the already-reviewed message", 
   expect(paymentErrorKey("NO_RESPONSE")).toBe("orders.paymentUncertain");
 });
 
-test("receipt thumbnails load lazily with fixed dimensions", async () => {
+test("a reported payment offers Ver captura instead of a thumbnail", async () => {
   const i18n = createInstance();
   await i18n.init({ lng: "es", resources });
   const { order, id } = builtOrder();
@@ -344,7 +344,8 @@ test("receipt thumbnails load lazily with fixed dimensions", async () => {
       receiptUrls: { [id(6)]: "https://cdn.example/20.png" }, settings: null, settingsPath: "/es-PE/settings/delivery", paymentOptions: catalogPaymentOptions, paymentSettingsPath: "/es-PE/settings/payments", receiptCard: { kind: "unavailable" }, receiptPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "unavailable" } } } } });
   try {
     const html = renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router })));
-    expect(html).toMatch(/<img[^>]*src="https:\/\/cdn.example\/20.png"[^>]*loading="lazy"[^>]*decoding="async"[^>]*width="56"[^>]*height="80"/);
+    expect(html).not.toContain("<img");
+    expect(html).toContain("Ver captura");
     expect(html).toContain("Pago por revisar");
     expect(html).toContain("Rechazar pago reportado el");
     expect(html).not.toContain("Comprobante de pago");

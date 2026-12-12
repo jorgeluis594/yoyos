@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigation, useRevalidator, useSubmit } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { Search } from "lucide-react";
+import { ChevronDown, Ellipsis } from "lucide-react";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { subtract, type Money } from "@shared/money";
 import { offersPartialStockDeduction } from "@shared/orders-payment";
@@ -10,6 +10,9 @@ import { walletProviderLabel } from "@shared/wallet-providers";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@core/app/components/ui/dropdown-menu";
+import { cn } from "@core/app/lib/utils";
+import { StateLabel } from "@core/src/features/orders/presentation/order-view-saved";
 import { paymentErrorText, type PaymentDecisionResult } from "@core/src/features/orders/presentation/payment-decision-form";
 import { paymentAmountMessage } from "@core/src/features/orders/presentation/payment-amount-text";
 import { PaymentFields, type PaymentDraft } from "@core/src/features/orders/presentation/payment-fields";
@@ -25,7 +28,7 @@ import { paymentRecordedKey } from "@core/src/features/orders/presentation/stock
 
 type Order = OrderAggregateResponse;
 type Payment = Order["payments"][number];
-type RowAction = "thumbnail" | "viewReceipt" | "approve" | "reject" | "void";
+type RowAction = "viewReceipt" | "approve" | "reject" | "void";
 type Totals = Pick<Estimate, "total" | "paid" | "balance" | "excess">;
 
 export const draftPaymentRowId = (paymentId: string) => `payment-draft-${paymentId}`;
@@ -47,18 +50,6 @@ function rowActions(payment: Pick<Payment, "status">, order: Pick<Order, "cancel
   return { reject: reviewable, approve: reviewable, void: payment.status === "confirmed" };
 }
 
-function RowThumbnail({ url, label, onOpen }: { url: string; label: string; onOpen: (element: HTMLElement) => void }) {
-  const { t } = useTranslation();
-  const [attempt, setAttempt] = useState(0);
-  const [failed, setFailed] = useState(false);
-  if (failed) return <div role="alert" className="flex w-40 shrink-0 flex-col items-start gap-1 text-sm">{t("orders.receiptLoadFailed")}
-    <Button type="button" variant="outline" size="sm" className="min-h-touch md:min-h-control" onClick={() => { setFailed(false); setAttempt(attempt + 1); }}>{t("orders.receiptRetry")}</Button></div>;
-  return <button type="button" aria-label={label} onClick={event => onOpen(event.currentTarget)}
-    className="relative flex min-h-touch shrink-0 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:ring-ring">
-    <img key={attempt} src={url} alt="" loading="lazy" decoding="async" width={56} height={80} onError={() => setFailed(true)} className="h-20 w-14 rounded-md border object-cover" />
-    <span aria-hidden="true" className="absolute right-1 bottom-1 rounded bg-background/80 p-0.5"><Search className="size-icon-inline" /></span></button>;
-}
-
 type Common = Readonly<{
   format: PaymentFormat;
   /** Payments need at least one product: without it the card only says so. */
@@ -69,10 +60,14 @@ type Common = Readonly<{
   paymentOptions: PaymentOptions;
   paymentSettingsHref: string;
 }>;
+/** The money rows of «Pago»: the saved order's, or the estimate while products or delivery have unsaved changes. */
+export type PaymentTotals = Readonly<{ subtotal: Money; delivery: Money; total: Money; excess: Money; units: number }>;
 type SavedProps = Readonly<{
   mode: "saved"; order: Order; receiptUrls: Record<string, string>; manualPaymentId: string; voidResult: PaymentDecisionResult | undefined;
   /** Edits of products, customer or delivery not saved yet: they block the actions that need the saved balance. */
   unsavedChanges: boolean;
+  /** The totals to show; while `estimated`, the note says the final total is computed on save. */
+  totals: PaymentTotals; estimated: boolean;
 }>;
 type NewProps = Readonly<{
   mode: "new"; payments: readonly PaymentRow[]; onChange: (payments: readonly PaymentRow[]) => void; estimate: Totals;
@@ -195,7 +190,35 @@ function NewPanel({ payments, onChange, estimate, newPaymentId, invalidPaymentId
 type WalletNotice = Readonly<{ tone: "success" | "error" | "info"; text: string; order?: Order }>;
 type OpenDialog = Readonly<{ kind: PaymentDialogKind; paymentId: string; choice?: OfferedChoice }>;
 
-function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedChanges, hasProducts, busy = false, format, paymentOptions, paymentSettingsHref }: Common & SavedProps) {
+/** «Pago»'s label: what is missing, a report to review, or paid; none on a cancelled order. */
+function paymentLabel(order: Order, reviewPending: boolean, t: TFunction, format: PaymentFormat) {
+  if (order.cancelled) return null;
+  if (reviewPending) return { text: t("orderView.payments.review"), tone: "info" as const };
+  if (order.balanceDue.amount > 0) return { text: t("orderSaved.payment.due", { amount: format.amount(order.balanceDue) }), tone: "warning" as const };
+  return { text: t("orderView.payments.paid"), tone: "done" as const };
+}
+
+/** **Registrar pago** ▾: the offered methods, and the settings link while none is configured. Blocked by unsaved changes, it only says why. */
+function RegisterPayment({ options, settingsHref, blockedNote, disabled, onPick }: { options: PaymentOptions; settingsHref: string; blockedNote: string | null; disabled: boolean; onPick: (choice: OfferedChoice, element: HTMLElement) => void }) {
+  const { t } = useTranslation();
+  const noteId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const label = <>{t("orderSaved.payment.register")}<ChevronDown aria-hidden="true" /></>;
+  if (blockedNote !== null) return <>
+    <Button type="button" variant="outline" aria-disabled aria-describedby={noteId} disabled={disabled} className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-sm:flex-1">{label}</Button>
+    <p id={noteId} className="sr-only">{blockedNote}</p>
+  </>;
+  return <DropdownMenu>
+    <DropdownMenuTrigger asChild><Button ref={trigger} id="payment-actions" type="button" variant="outline" disabled={disabled} className="max-sm:flex-1">{label}</Button></DropdownMenuTrigger>
+    <DropdownMenuContent>
+      {options.choices.map(choice => <DropdownMenuItem key={choice} onSelect={() => { if (trigger.current) onPick(choice, trigger.current); }}>
+        {offeredChoiceName(choice, options, { wallet: t("orders.wallet"), bankTransfer: t("orders.bankTransfer") })}</DropdownMenuItem>)}
+      {options.unconfigured && <DropdownMenuItem asChild><Link to={settingsHref}>{t("orderView.payments.configure")}</Link></DropdownMenuItem>}
+    </DropdownMenuContent>
+  </DropdownMenu>;
+}
+
+function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedChanges, hasProducts, busy = false, format, paymentOptions, paymentSettingsHref, totals: shown, estimated }: Common & SavedProps) {
   const { t, i18n } = useTranslation();
   const navigation = useNavigation();
   const submit = useSubmit();
@@ -221,7 +244,6 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
   const paidNoteId = useId();
   const blockedNote = unsavedChanges ? t("orderView.status.saveFirst") : null;
   const history = [...order.payments].sort((a, b) => paymentDate(b).localeCompare(paymentDate(a)));
-  const totals = { total: order.total, paid: order.paidAmount, balance: order.balanceDue, excess: order.overpaidAmount };
   const reviewPending = !order.cancelled && order.payments.some(payment => payment.status === "reported");
   const canAdd = !order.cancelled && hasProducts && order.balanceDue.amount > 0;
   // A report on an order with nothing left to collect cannot be approved, only rejected: the row says so.
@@ -265,56 +287,80 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
     onOutcome={outcome => onWalletOutcome(payment.id, outcome)} />;
   const dialogPayment = dialog ? order.payments.find(payment => payment.id === dialog.paymentId) ?? null : null;
   function rowBlocked(paymentId: string) { return !idle || (uncertain !== null && uncertain.paymentId === paymentId && uncertain.order === order); }
+  const label = paymentLabel(order, reviewPending, t, format);
+  const row = (text: string, amount: Money, strong = false) => <div className={cn("flex justify-between gap-4", strong && "text-base font-semibold")}>
+    <dt className={cn(!strong && "text-muted-foreground")}>{text}</dt><dd className="tabular-nums">{format.amount(amount)}</dd></div>;
+  // Row buttons are small with a fine pointer on a wide window and keep the touch size elsewhere.
+  const small = "md:pointer-fine:h-8 md:pointer-fine:min-h-0!";
   return <Card id="order-payments" role="region" aria-labelledby="order-payments-title" tabIndex={-1} className="min-w-0 outline-none">
-    <CardHeader><CardTitle id="order-payments-title">{t("orderView.payments.title")}</CardTitle></CardHeader>
+    <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
+      <CardTitle id="order-payments-title">{t("orderSaved.payment.title")}</CardTitle>
+      {label && <StateLabel label={label} />}
+    </CardHeader>
     <CardContent className="flex flex-col gap-4">
-      {!order.cancelled && <Summary totals={totals} reviewPending={reviewPending} format={format} />}
+      <div className="grid gap-1 border-t pt-3.5">
+        <dl className="grid gap-1.5 text-sm">
+          {row(t("orderSaved.payment.subtotal", { count: shown.units }), shown.subtotal)}
+          {shown.delivery.amount > 0 && row(t("orderView.products.delivery"), shown.delivery)}
+          {row(t("orderView.products.total"), shown.total, true)}
+        </dl>
+        {shown.excess.amount > 0 && <p className="text-sm">{t("orderView.products.excess", { amount: format.amount(shown.excess) })}</p>}
+        {estimated && <p className="text-sm text-muted-foreground">{t("orderView.products.estimate")}</p>}
+      </div>
       {visibleVoid?.error && <Alert variant="destructive"><AlertDescription>{paymentErrorText(t, i18n.language, visibleVoid.error, visibleVoid.balanceDue)}</AlertDescription></Alert>}
       {!dialog && noticeAlert}
       {((saved && !visibleVoid?.error) || visibleVoid?.success) && <Alert variant="success"><AlertDescription role="status">{t(visibleVoid?.success ? "orders.paymentSaved" : saved ?? "orders.paymentSaved")}</AlertDescription></Alert>}
-      {history.length === 0 ? <p className="text-sm text-muted-foreground">{t(hasProducts ? "orderView.payments.empty" : "orderView.payments.needProducts")}</p>
-        : <ul className="flex flex-col gap-3">{history.map(payment => {
-          const when = format.date(paymentDate(payment));
-          const actions = rowActions(payment, order);
-          const receipt = receiptUrls[payment.id];
-          const blocked = rowBlocked(payment.id);
-          const name = (action: RowAction) => t(`orders.paymentActions.${action}`, { date: when });
-          const method = payment.method ? methodLabel(t, { method: payment.method, walletProvider: payment.walletProvider ?? undefined }) : null;
-          const title = payment.status === "reported" ? t("orders.paymentReported")
-            : payment.status === "rejected" ? t("orders.paymentRowRejected", { date: when }) : `${format.amount(payment.amount)} · ${method}`;
-          const reading = walletReading(payment);
-          const mismatch = !order.cancelled ? visibleAmountMismatch(payment, order.total) : null;
-          const detail = payment.status === "reported" ? t("orders.reportedByBuyer", { date: when })
-            : payment.status === "confirmed" ? t("orders.paymentRowConfirmed", { date: when })
-            : payment.status === "voided" ? t("orders.paymentRowVoided", { date: when }) : null;
-          return <li key={payment.id} id={paymentRowId(payment.id)} tabIndex={-1} className="flex flex-wrap items-center gap-3 rounded-lg border p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            {receipt && <RowThumbnail url={receipt} label={name("thumbnail")} onOpen={element => open("receipt", payment.id, element)} />}
-            <div className="flex min-w-0 flex-1 basis-40 flex-col gap-1 text-sm">
-              <p className="flex flex-wrap items-center gap-2 font-medium">{title}
-                <span className="rounded-full border px-2 py-0.5 text-xs font-medium">{t(`orderView.payments.${payment.status}`)}</span></p>
+      {history.length > 0 && <ul className="flex flex-col gap-3 border-t pt-3.5">{history.map(payment => {
+        const when = format.date(paymentDate(payment));
+        const actions = rowActions(payment, order);
+        const receipt = receiptUrls[payment.id];
+        const blocked = rowBlocked(payment.id);
+        const name = (action: RowAction) => t(`orders.paymentActions.${action}`, { date: when });
+        const method = payment.method ? methodLabel(t, { method: payment.method, walletProvider: payment.walletProvider ?? undefined }) : null;
+        const title = payment.status === "reported" ? t("orderSaved.payment.reported")
+          : payment.status === "rejected" ? t("orders.paymentRowRejected", { date: when }) : method ?? t("orders.paymentRowConfirmed", { date: when });
+        const reading = walletReading(payment);
+        const mismatch = !order.cancelled ? visibleAmountMismatch(payment, order.total) : null;
+        const detail = payment.status === "reported" ? t("orderSaved.payment.reportedBy", { date: when })
+          : payment.status === "voided" ? t("orderSaved.payment.voided")
+          : payment.status === "confirmed" && !reading ? when : null;
+        const amount = payment.status === "confirmed" || payment.status === "voided" ? payment.amount : null;
+        return <li key={payment.id} id={paymentRowId(payment.id)} tabIndex={-1} className="grid gap-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto_auto] max-sm:items-start">
+            <div className="flex min-w-0 flex-1 flex-col text-sm">
+              <p className="font-medium">{title}</p>
               {detail && <p className="text-muted-foreground">{detail}</p>}
-              {mismatch && <AmountMismatchNotice notice={mismatch} total={order.total} format={format} />}
-              {reading && <ConfirmedByWallet reading={reading} when={walletWhen(reading.occurredAt, i18n.language, new Date(), format, time => t("orders.walletToday", { time }))} />}
+              {payment.status === "confirmed" && reading && <ConfirmedByWallet reading={reading} when={walletWhen(reading.occurredAt, i18n.language, new Date(), format, time => t("orders.walletToday", { time }))} />}
               {payment.status === "rejected" && payment.data.reason && <p className="break-words text-muted-foreground">{t("orderView.payments.rejectedReason", { reason: payment.data.reason })}</p>}
-              {receipt && <button type="button" aria-label={name("viewReceipt")} onClick={event => open("receipt", payment.id, event.currentTarget)}
-                className="inline-flex min-h-control w-fit items-center text-link underline underline-offset-4 max-md:min-h-touch">{t("orderView.payments.viewReceipt")}</button>}
             </div>
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              {actions.reject && <Button type="button" variant="outline" className="min-h-touch text-destructive md:min-h-control" aria-label={name("reject")} disabled={blocked}
+            <div className="ml-auto flex flex-wrap items-center gap-2 empty:hidden max-sm:col-span-3 max-sm:row-start-2 max-sm:ml-0">
+              {receipt && <Button type="button" variant="link" className={cn("h-auto px-0", small)} aria-label={name("viewReceipt")} onClick={event => open("receipt", payment.id, event.currentTarget)}>{t("orderView.payments.viewReceipt")}</Button>}
+              {actions.reject && <Button type="button" variant="outline" className={cn("text-destructive", small)} aria-label={name("reject")} disabled={blocked}
                 onClick={event => open("reject", payment.id, event.currentTarget)}>{t("orderView.payments.reject")}</Button>}
-              {actions.approve && <Button type="button" className="min-h-touch md:min-h-control aria-disabled:cursor-not-allowed aria-disabled:opacity-50" aria-label={name("approve")} disabled={blocked}
+              {actions.approve && <Button type="button" className={cn("aria-disabled:cursor-not-allowed aria-disabled:opacity-50", small)} aria-label={name("approve")} disabled={blocked}
                 aria-disabled={blockedNote || paidAlready ? true : undefined} aria-describedby={paidAlready ? paidNoteId : blockedNote ? approveNoteId : undefined}
                 onClick={event => { if (!blockedNote && !paidAlready) open("approve", payment.id, event.currentTarget); }}>{t("orderView.payments.approve")}</Button>}
-              {actions.void && <Button type="button" variant="outline" className="min-h-touch md:min-h-control" aria-label={name("void")} disabled={!idle}
-                onClick={event => { opener.current = event.currentTarget; decided.current = false; setDismissedVoid(voidResult); setVoiding(payment); }}>{t("orderView.payments.void")}</Button>}
             </div>
-            {actions.approve && <div className="basis-full">{candidatesFor(payment)}</div>}
-          </li>;
-        })}</ul>}
+            {amount && <span className={cn("min-w-22 text-right text-sm font-semibold tabular-nums max-sm:col-start-2 max-sm:row-start-1 max-sm:min-w-0", payment.status === "voided" && "text-muted-foreground line-through")}>{format.amount(amount)}</span>}
+            {actions.void && <DropdownMenu>
+              <DropdownMenuTrigger asChild><Button id={`payment-more-${payment.id}`} type="button" variant="ghost" size="icon-sm" aria-label={t("orderSaved.payment.rowMenu", { date: when })} disabled={!idle}
+                className={cn("text-muted-foreground max-sm:col-start-3 max-sm:row-start-1 max-sm:-my-2", "md:pointer-fine:min-h-0! md:pointer-fine:min-w-0!")}><Ellipsis aria-hidden="true" /></Button></DropdownMenuTrigger>
+              <DropdownMenuContent>
+                <DropdownMenuItem variant="destructive" onSelect={() => { opener.current = document.getElementById(`payment-more-${payment.id}`); decided.current = false; setDismissedVoid(voidResult); setVoiding(payment); }}>
+                  {t("orderView.payments.void")}</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>}
+          </div>
+          {mismatch && <AmountMismatchNotice notice={mismatch} total={order.total} format={format} />}
+          {actions.approve && candidatesFor(payment)}
+        </li>;
+      })}</ul>}
       {paidAlready && history.some(payment => rowActions(payment, order).approve) && <p id={paidNoteId} className="text-sm text-muted-foreground">{t("orders.paymentPaidAlready")}</p>}
       {blockedNote && history.some(payment => rowActions(payment, order).approve) && <p id={approveNoteId} className="sr-only">{blockedNote}</p>}
-      {canAdd && <ActionButtons options={paymentOptions} settingsHref={paymentSettingsHref} blockedNote={blockedNote} disabled={!idle}
-        onPick={(choice, element) => open("register", manualPaymentId, element, choice)} />}
+      {canAdd && <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-3.5">
+        <RegisterPayment options={paymentOptions} settingsHref={paymentSettingsHref} blockedNote={blockedNote} disabled={!idle}
+          onPick={(choice, element) => open("register", manualPaymentId, element, choice)} />
+      </div>}
     </CardContent>
     {voiding && voiding.amount && <VoidPaymentDialog amount={voiding.amount} orderNumber={order.number} buyerName={order.buyer?.name?.trim() || null}
       onKeep={() => setVoiding(null)} onCloseAutoFocus={returnFocus}

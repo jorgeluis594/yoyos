@@ -297,7 +297,7 @@ describe("OrderView (saved order)", () => {
     expect(onCancel).toHaveBeenCalledOnce();
     act(() => root!.unmount());
     await mountSaved(savedState({ order: order1042({ deliveryStatus: "shipped" }) }));
-    expect(button("Más acciones")).toBeUndefined();
+    expect(document.querySelector("button[aria-label='Más acciones']")).toBeNull();
   });
 
   test("replaces Imprimir rótulo and the receipt button with Cambios sin guardar, Descartar and Guardar cambios while there are edits", async () => {
@@ -308,12 +308,12 @@ describe("OrderView (saved order)", () => {
     expect(button("Descartar")).toBeUndefined();
     await click(button("Imprimir rótulo"));
     expect(onPrint).toHaveBeenCalledOnce();
-    expect(button("Agregar Yape")!.getAttribute("aria-disabled")).toBeNull();
+    expect(button("Registrar pago")!.getAttribute("aria-disabled")).toBeNull();
     act(() => root!.unmount());
     await mountSaved(edited(), { onSave });
     expect(container.querySelector('[data-slot="page-header"]')?.textContent).toContain("Cambios sin guardar");
     expect(button("Imprimir rótulo")).toBeUndefined();
-    expect(button("Agregar Yape")!.getAttribute("aria-disabled")).toBe("true");
+    expect(button("Registrar pago")!.getAttribute("aria-disabled")).toBe("true");
     expect(button("Descartar")!.disabled).toBe(false);
     await click(button("Guardar cambios"));
     expect(onSave).toHaveBeenCalledOnce();
@@ -420,7 +420,7 @@ describe("OrderView (saved order)", () => {
     const notice = [...container.querySelectorAll("p")].filter((element) => element.textContent === "Cambios sin guardar");
     expect(notice).toHaveLength(1);
     expect(notice[0]!.closest('[data-slot="page-header"]')).not.toBeNull();
-    expect(button("Agregar Yape")!.getAttribute("aria-describedby")).toBeTruthy();
+    expect(button("Registrar pago")!.getAttribute("aria-describedby")).toBeTruthy();
   });
 
   test("shows a cancelled order as read-only: only Pedido cancelado, no balance and no save actions", async () => {

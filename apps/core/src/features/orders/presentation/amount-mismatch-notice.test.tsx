@@ -36,7 +36,8 @@ const decided = (status: "confirmed" | "rejected") => status === "rejected"
     evidence: { kind: "buyer_report", report: { receiptImageId: "55555555-5555-4555-8555-555555555555", reportedAt: "2026-12-07T15:43:00.000Z" } } } };
 const order = (total: number, payment: unknown) => ({ id: orderId, number: 1003, cancelled: false, stockDeducted: false, total: money(total), paidAmount: money(0), balanceDue: money(total),
   overpaidAmount: money(0), deliveryCharge: money(0), payments: [payment] }) as unknown as OrderAggregateResponse;
-const props = (current: OrderAggregateResponse) => ({ mode: "saved", order: current, receiptUrls: {}, manualPaymentId: "new-payment", voidResult: undefined, unsavedChanges: false, hasProducts: true,
+const props = (current: OrderAggregateResponse) => ({ mode: "saved", order: current, receiptUrls: {}, manualPaymentId: "new-payment", voidResult: undefined, unsavedChanges: false, hasProducts: true, estimated: false,
+  totals: { subtotal: current.total, delivery: current.deliveryCharge, total: current.total, excess: current.overpaidAmount, units: 1 },
   format, paymentOptions: catalogPaymentOptions, paymentSettingsHref: "/es-PE/settings/payments" }) as unknown as PaymentsPanelProps;
 const candidate = { id: "33333333-3333-4333-8333-333333333333", provider: "yape", amount: money(25), senderName: "Lucía Quispe", code: null, occurredAt: "2026-12-07T15:40:00.000Z" };
 const stubCandidates = (candidates: unknown[] = []) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ candidates }), { status: 200, headers: { "Content-Type": "application/json" } })));

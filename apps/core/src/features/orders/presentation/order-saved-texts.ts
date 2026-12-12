@@ -11,6 +11,10 @@ export const orderSavedTextsEs = {
     completed: "Completado", cancelled: "Cancelado", name: "Estado del pedido: {{labels}}",
   },
   products: { unitPrice: "{{price}} c/u", unitPriceVariant: "{{variant}} · {{price}} c/u", quantity: "× {{quantity}}" },
+  payment: {
+    title: "Pago", due: "Falta {{amount}}", subtotal_one: "Subtotal · {{count}} unidad", subtotal_other: "Subtotal · {{count}} unidades",
+    register: "Registrar pago", reported: "Pago reportado", reportedBy: "Enviado por el comprador · {{date}}", voided: "Pago anulado", rowMenu: "Más acciones del pago del {{date}}",
+  },
 } as const;
 
 export const orderSavedTextsPt = {
@@ -25,4 +29,8 @@ export const orderSavedTextsPt = {
     completed: "Concluído", cancelled: "Cancelado", name: "Status do pedido: {{labels}}",
   },
   products: { unitPrice: "{{price}} cada", unitPriceVariant: "{{variant}} · {{price}} cada", quantity: "× {{quantity}}" },
+  payment: {
+    title: "Pagamento", due: "Falta {{amount}}", subtotal_one: "Subtotal · {{count}} unidade", subtotal_other: "Subtotal · {{count}} unidades",
+    register: "Registrar pagamento", reported: "Pagamento reportado", reportedBy: "Enviado pelo comprador · {{date}}", voided: "Pagamento anulado", rowMenu: "Mais ações do pagamento de {{date}}",
+  },
 } as const;
