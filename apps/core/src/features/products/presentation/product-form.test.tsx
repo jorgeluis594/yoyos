@@ -350,6 +350,22 @@ test("a rejected price opens that variant and marks its price field", () => {
   expect(fieldOf(panelField("salePrice")).textContent).toContain("Precio no válido");
 });
 
+test("a duplicate SKU opens the variant, marks its SKU field with the text and focuses it", () => {
+  mount({ draft: draftFromProduct(product(false)), feedback: { errors: {}, issues: [variantIssue(id(61), "sku", "DUPLICATE_SKU", "Este SKU ya está en uso.")] } });
+  expect(container.querySelector("h3[tabindex]")?.textContent).toBe("Azul");
+  expect(panelField("sku").getAttribute("aria-invalid")).toBe("true");
+  expect(fieldOf(panelField("sku")).textContent).toContain("Este SKU ya está en uso.");
+  expect(document.activeElement).toBe(panelField("sku"));
+});
+
+test("a rejected purchase price marks its field in the panel", () => {
+  mount({ draft: draftFromProduct(product(false)), feedback: { errors: {}, issues: [variantIssue(id(60), "purchasePrice", "INVALID_PRICE", "Precio de compra no válido")] } });
+  expect(container.querySelector("h3[tabindex]")?.textContent).toBe("Negro");
+  expect(panelField("purchasePrice").getAttribute("aria-invalid")).toBe("true");
+  expect(fieldOf(panelField("purchasePrice")).textContent).toContain("Precio de compra no válido");
+  expect(document.activeElement).toBe(panelField("purchasePrice"));
+});
+
 test("a row error moves focus to the failing field, so the general notice leads to the row", () => {
   mount({ draft: draftFromProduct(product(false)), feedback: { errors: {}, issues: [variantIssue(id(61), "stock", "INVALID_STOCK", "Stock no válido")] } });
   expect(container.textContent).toContain("Revisa 1 variante marcada.");

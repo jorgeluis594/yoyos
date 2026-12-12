@@ -66,6 +66,17 @@ test("a rejection on a product without options has no row to mark", () => {
   expect(targets.rows).toEqual({});
 });
 
+test("a rejected sku and purchase price of a saved variant land in the cells of that row", () => {
+  const saved: EditorDraft = { ...poloDraft(), saved: true };
+  const withIds: EditorDraft = { ...saved, rows: saved.rows.map((row, index) => ({ ...row, id: `00000000-0000-4000-8000-9999000000${index}` })) };
+  const ref = withIds.rows[1].ref;
+  const targets = feedbackTargets(withIds, [
+    { scope: "variant", variantId: withIds.rows[1].id as string, field: "sku", reason: "DUPLICATE_SKU", message: "SKU en uso" },
+    { scope: "variant", variantId: withIds.rows[1].id as string, field: "purchasePrice", reason: "INVALID_PRICE", message: "Compra no válida" },
+  ]);
+  expect(targets.cells[ref]).toEqual({ sku: "SKU en uso", purchasePrice: "Compra no válida" });
+});
+
 test("opens a panel with one empty row when there are no tiers and sorted text rows otherwise", () => {
   expect(tierRowsOf([])).toEqual([{ minQuantity: "", unitPrice: "" }]);
   expect(tierRowsOf([{ minQuantity: 50, unitPrice: 6 }, { minQuantity: 10, unitPrice: 8 }])).toEqual([{ minQuantity: "10", unitPrice: "8" }, { minQuantity: "50", unitPrice: "6" }]);

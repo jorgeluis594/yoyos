@@ -86,7 +86,8 @@ function OnePanel({ view, draft, edit, currency, photoField, cells, tableMarks, 
     if (parsed.ok) set({ [key]: parsed.value } as RowPatch);
   }
   const errorOf = (key: Key) => left.has(key) && !parse(key, texts[key]).ok ? invalidText(t, key)
-    : cells[row.ref]?.[key as "salePrice" | "stock"] ?? (key === "salePrice" && mark ? salePriceBelowTierText(t, i18n.language, currency, mark) : undefined);
+    : cells[row.ref]?.[key] ?? (key === "salePrice" && mark ? salePriceBelowTierText(t, i18n.language, currency, mark) : undefined);
+  const skuError = cells[row.ref]?.sku;
   const field = (key: Key, text: string, extra?: ReactNode) => {
     const id = `panel-${key}`;
     const error = errorOf(key);
@@ -111,8 +112,8 @@ function OnePanel({ view, draft, edit, currency, photoField, cells, tableMarks, 
         <VolumePricesField tiers={row.volumePrices} salePrice={salePrice} currency={currency} subtitle={label} review={mark && salePrice !== null ? tiersAtOrAbove(salePrice, row.volumePrices) : undefined} onChange={(volumePrices) => set({ volumePrices })} />)}
       {field("purchasePrice", `${t("productEditor.purchasePrice")} (${currency})`)}
       {field("stock", t("productEditor.stock"))}
-      <PanelField id="panel-sku" label={t("productEditor.sku")}>
-        <Input id="panel-sku" value={sku} maxLength={100} disabled={disabled} onChange={(event) => { setSku(event.target.value); set({ sku: event.target.value.trim() === "" ? null : event.target.value }); }} />
+      <PanelField id="panel-sku" label={t("productEditor.sku")} error={skuError}>
+        <Input id="panel-sku" value={sku} maxLength={100} disabled={disabled} aria-invalid={Boolean(skuError) || undefined} aria-describedby={skuError ? "panel-sku-error" : undefined} onChange={(event) => { setSku(event.target.value); set({ sku: event.target.value.trim() === "" ? null : event.target.value }); }} />
       </PanelField>
     </div>
     {row.id !== null && actions && <VariantActions config={actions} row={row} disabled={disabled} />}

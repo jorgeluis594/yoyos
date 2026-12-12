@@ -30,8 +30,8 @@ export const hasOptions = (draft: EditorDraft): boolean => draft.options.length 
 export const newRowsInRequestOrder = (draft: EditorDraft): readonly EditorRow[] =>
   orderedRows(draft).filter((row) => row.id === null && removalOf(draft, row) === null);
 
-/** The message of a rejected price or stock, to show in the cell of that field. */
-export type RowCells = Readonly<{ salePrice?: string; stock?: string }>;
+/** The message of a rejected price, stock or SKU, to show under that field of the panel. */
+export type RowCells = Readonly<{ salePrice?: string; purchasePrice?: string; stock?: string; sku?: string }>;
 
 export type FeedbackTargets = Readonly<{
   rows: Readonly<Record<string, string>>;
@@ -58,7 +58,7 @@ export function feedbackTargets(draft: EditorDraft, issues: readonly FeedbackIss
   // Without options there is no table: a rejected price or SKU belongs to the form's own fields.
   const withTable = draft.options.length > 0;
   const cell = (ref: string, issue: FeedbackIssue) => {
-    const key = issue.field === "salePrice" ? "salePrice" : issue.field === "stock" || issue.field === "initialStock" ? "stock" : null;
+    const key = issue.field === "salePrice" || issue.field === "purchasePrice" || issue.field === "sku" ? issue.field : issue.field === "stock" || issue.field === "initialStock" ? "stock" : null;
     if (key) cells[ref] = { ...cells[ref], [key]: cells[ref]?.[key] ?? issue.message };
   };
   for (const issue of issues) {
