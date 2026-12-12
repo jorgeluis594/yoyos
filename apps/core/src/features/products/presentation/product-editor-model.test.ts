@@ -18,11 +18,11 @@ const poloDraft = (): EditorDraft => {
 test("marks the new rows and totals the stock of the rows that remain", () => {
   const draft = poloDraft();
   expect(rowViews(draft).map((view) => [view.label, view.tag])).toEqual([["S / Negro", "new"], ["S / Azul", "new"], ["M / Negro", "new"], ["M / Azul", "new"]]);
-  expect(stockTotal(draft)).toBe(16);
-  const azul = rowViews(draft).find((view) => view.label === "S / Azul")!;
-  const removed = must(removeRow(draft, azul.row.ref));
-  expect(rowViews(removed).find((view) => view.label === "S / Azul")).toMatchObject({ removal: "self", tag: "removed" });
-  expect(stockTotal(removed)).toBe(12);
+  expect(stockTotal(draft)).toBe(4);
+  const negro = rowViews(draft).find((view) => view.label === "S / Negro")!;
+  const removed = must(removeRow(draft, negro.row.ref));
+  expect(rowViews(removed).find((view) => view.label === "S / Negro")).toMatchObject({ removal: "self", tag: "removed" });
+  expect(stockTotal(removed)).toBe(0);
 });
 
 test("lists the new rows in the order the request sends them, skipping removed ones", () => {
@@ -64,6 +64,17 @@ test("a rejection on a product without options has no row to mark", () => {
   const saved: EditorDraft = { ...draft, saved: true, rows: [{ ref: "v", id: id(), combination: {}, sku: "A", salePrice: 10, purchasePrice: null, stock: 0, volumePrices: [], status: "active", hasOrders: false, marked: false, copiedFromInactive: false, photoId: null, original: null }] };
   const targets = feedbackTargets(saved, [{ scope: "variant", variantId: saved.rows[0].id as string, field: "sku", reason: "DUPLICATE_SKU", message: "SKU en uso por otra variante" }]);
   expect(targets.rows).toEqual({});
+});
+
+test("a rejected sku and purchase price of a saved variant land in the cells of that row", () => {
+  const saved: EditorDraft = { ...poloDraft(), saved: true };
+  const withIds: EditorDraft = { ...saved, rows: saved.rows.map((row, index) => ({ ...row, id: `00000000-0000-4000-8000-9999000000${index}` })) };
+  const ref = withIds.rows[1].ref;
+  const targets = feedbackTargets(withIds, [
+    { scope: "variant", variantId: withIds.rows[1].id as string, field: "sku", reason: "DUPLICATE_SKU", message: "SKU en uso" },
+    { scope: "variant", variantId: withIds.rows[1].id as string, field: "purchasePrice", reason: "INVALID_PRICE", message: "Compra no válida" },
+  ]);
+  expect(targets.cells[ref]).toEqual({ sku: "SKU en uso", purchasePrice: "Compra no válida" });
 });
 
 test("opens a panel with one empty row when there are no tiers and sorted text rows otherwise", () => {

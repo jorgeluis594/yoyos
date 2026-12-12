@@ -32,7 +32,7 @@ test("a seller creates a product with three photos and the catalog grid and the 
     await page.goto("/es-PE/products/new");
     await page.getByLabel("Nombre *").fill("Polo perro rayas");
     await page.getByLabel("Precio de venta (PEN) *").fill("30");
-    await page.getByLabel("Stock inicial").fill("5");
+    await page.getByLabel("Stock", { exact: true }).fill("5");
     await browserExpect(page.getByText("Hasta 12 fotos. La primera es la principal.")).toBeVisible();
 
     await page.locator("input[type=file]").setInputFiles(names.map(file));

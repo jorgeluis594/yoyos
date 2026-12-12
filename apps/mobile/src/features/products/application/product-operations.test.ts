@@ -20,7 +20,7 @@ test("creating a product without options sends its single variant from the base 
   });
 });
 
-test("creating with options sends them in order with one variant per live combination", async () => {
+test("creating with options sends them in order with one variant per live combination, only the first keeping the base stock and SKU", async () => {
   const request = jest.fn().mockResolvedValue(ok({ id: productId }));
   const operations = createProductOperations(createProductApi(request, () => 0));
   const draft = must(addOption(createDraft(base), { id: id(1), name: "Talla", values: [{ id: id(10), name: "S" }, { id: id(11), name: "M" }] }));
@@ -28,8 +28,8 @@ test("creating with options sends them in order with one variant per live combin
   const body = JSON.parse(request.mock.calls[0][1].body);
   expect(body).toMatchObject({ description: "Algodón", photoIds: [id(77), id(78)], options: [{ id: id(1), name: "Talla", values: [{ id: id(10), name: "S" }, { id: id(11), name: "M" }] }] });
   expect(body.variants).toEqual([
-    { values: [id(10)], sku: null, salePrice: 39.9, purchasePrice: 20, initialStock: 4 },
-    { values: [id(11)], sku: null, salePrice: 39.9, purchasePrice: 20, initialStock: 4 },
+    { values: [id(10)], sku: "BASE-1", salePrice: 39.9, purchasePrice: 20, initialStock: 4 },
+    { values: [id(11)], sku: null, salePrice: 39.9, purchasePrice: 20, initialStock: 0 },
   ]);
 });
 

@@ -356,7 +356,7 @@ export function ProductPhotosField({ photos, error }: { photos: ProductPhotos; e
 
   return <Field data-invalid={Boolean(message)}>
     <div ref={root} data-photos-field role="group" aria-labelledby="photos-label" className="grid gap-3">
-      <FieldLabel id="photos-label">{t("productPhotos.label")}</FieldLabel>
+      <FieldLabel id="photos-label" className="max-lg:sr-only">{t("productPhotos.label")}</FieldLabel>
       <input ref={input} id="photos" name="photos" type="file" multiple accept={accepted} tabIndex={-1} aria-hidden="true" className="sr-only"
         onChange={(event) => { const files = [...(event.target.files ?? [])]; event.target.value = ""; if (files.length > 0) photos.select(files); }} />
       <ul aria-label={t("productPhotos.list")} className="grid grid-cols-4 gap-1">
@@ -369,7 +369,7 @@ export function ProductPhotosField({ photos, error }: { photos: ProductPhotos; e
         {!empty && !full && <li className="aspect-square">
           <button type="button" data-photos-add aria-describedby="photos-status" className={addTile} onClick={open}><Plus aria-hidden="true" className="size-5" />{t("productPhotos.add")}</button>
         </li>}
-        {Array.from({ length: rest }, (_, at) => <li key={`free-${at}`} aria-hidden="true" className="aspect-square" />)}
+        {Array.from({ length: rest }, (_, at) => <li key={`free-${at}`} aria-hidden="true" className="aspect-square max-lg:hidden" />)}
       </ul>
       {status.kind !== "none" && (status.kind === "message"
         ? <FieldError id="photos-status" data-photos-message {...(full ? { "data-photos-limit": "" } : {})} tabIndex={-1} className={`${statusClass} text-destructive`}>{status.text}</FieldError>

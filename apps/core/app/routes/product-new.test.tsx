@@ -61,7 +61,8 @@ test("creating a hidden product opens its page with the switch on and no last-vi
 
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ hidden: true }));
   expect(router.state.location.search).toBe("?saved=1&created=1");
-  expect(container.querySelector('[role="status"]')?.textContent).toBe("Producto guardado correctamente.Crear otro producto");
+  expect(document.querySelector('[data-slot="toast-message"]')?.textContent).toBe("Producto guardado correctamente.");
+  expect(document.querySelector('[data-slot="toast"] a')?.textContent).toBe("Crear otro producto");
   expect(container.textContent).not.toContain("sin productos visibles");
   expect(container.querySelector('button[role="switch"]')!.getAttribute("aria-checked")).toBe("true");
 });
@@ -87,11 +88,12 @@ test("a photo chosen for the Rojo variants before the first save is created with
   const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
   const files = ["a", "b", "c"].map((name) => new File(["x"], `${name}.png`, { type: "image/png" }));
   await act(async () => { Object.defineProperty(input, "files", { value: files, configurable: true }); input.dispatchEvent(new Event("change", { bubbles: true })); });
-  click(named("Rojo", container.querySelector("[role=group][aria-label='Seleccionar:']")!));
+  click(named("Seleccionar Rojo"));
   click(named("Elegir foto"));
   click(named("Foto 3 de 3", document.querySelector("[role=dialog]")!));
   click(named("Aplicar", document.querySelector("[role=dialog]")!));
-  for (const label of ["Rojo", "Azul"]) type(container.querySelector<HTMLInputElement>(`input[aria-label="Precio de venta de ${label}"]`)!, "10");
+  click(named("Seleccionar Rojo"));
+  type(text("#panel-salePrice"), "10");
   await act(async () => { container.querySelector("form")!.requestSubmit(); });
   await vi.waitFor(() => expect(create).toHaveBeenCalled());
   const request = create.mock.calls[0][0] as { photoIds: string[]; variants: { values: string[]; photoId?: string }[] };

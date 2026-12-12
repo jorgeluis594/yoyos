@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { ProductDetailResponse } from "@shared/contracts/products";
 import { draftFromProduct, setRow } from "@shared/product-variants";
-import { adoptVariantKeepingStock, adoptVariantStatus } from "@core/src/features/products/presentation/variant-modal-model";
+import { adoptVariantStatus } from "@core/src/features/products/presentation/variant-modal-model";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const [talla, s, xl] = [1, 2, 3].map(id);
@@ -15,33 +15,7 @@ const product: ProductDetailResponse["product"] = {
   options: [{ id: talla, name: "Talla", values: [{ id: s, name: "S" }, { id: xl, name: "XL" }] }],
   variants: [variant(1, s, 5), variant(2, xl, 7)],
 };
-const answered = (price: number): ProductDetailResponse["product"] => ({ ...product, variants: [{ ...product.variants[0], salePrice: money(price) }, product.variants[1]] });
 const refOf = (draft: ReturnType<typeof draftFromProduct>, variantId: string) => draft.rows.find((row) => row.id === variantId)!;
-
-test("adopting a saved price keeps the stock typed in the table pending", () => {
-  const draft = draftFromProduct(product);
-  const typed = setRow(draft, refOf(draft, id(21)).ref, { stock: 12 });
-  const adopted = adoptVariantKeepingStock(typed, answered(42), id(21));
-  const row = refOf(adopted, id(21));
-  expect(row.salePrice).toBe(42);
-  expect(row.original?.salePrice).toBe(42);
-  expect(row.stock).toBe(12);
-  expect(row.original?.stock).toBe(5);
-});
-
-test("adopting an answer without a typed stock adopts the answered stock", () => {
-  const draft = draftFromProduct(product);
-  const adopted = adoptVariantKeepingStock(draft, answered(42), id(21));
-  expect(refOf(adopted, id(21)).stock).toBe(5);
-  expect(refOf(adopted, id(22))).toEqual(refOf(draft, id(22)));
-});
-
-test("adopting an answer leaves the row's stock notice as it was", () => {
-  const draft = { ...draftFromProduct(product), stockNotice: true };
-  const typed = { ...setRow(draft, refOf(draft, id(21)).ref, { stock: 12 }), stockNotice: true };
-  expect(adoptVariantKeepingStock(typed, answered(42), id(21)).stockNotice).toBe(true);
-  expect(adoptVariantKeepingStock({ ...typed, stockNotice: false }, answered(42), id(21)).stockNotice).toBe(false);
-});
 
 test("adopting a status answer changes only the status and keeps typed prices, SKU, tiers and the original", () => {
   const draft = draftFromProduct(product);

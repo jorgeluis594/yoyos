@@ -7,6 +7,7 @@ import { data, isRouteErrorResponse, Link, PrefetchPageLinks, UNSAFE_FrameworkCo
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/error-state";
+import { SuccessToast } from "@core/app/components/ui/toast";
 import { PageContainer } from "@/components/ui/page-container";
 import { PageHeader } from "@/components/ui/page-header";
 import { privateUserContext } from "@/private-user-context";
@@ -22,7 +23,7 @@ import { toProductDetailResponse } from "@core/src/features/products/presentatio
 import { parseRequestJson, toSaveInput } from "@core/src/features/products/presentation/request-input";
 import { saveFeedback, type SaveFeedback } from "@core/src/features/products/presentation/messages";
 import { ProductForm, type ProductFormSubmission, type ProductFormValues } from "@core/src/features/products/presentation/product-form";
-import { variantFetcherKey } from "@core/src/features/products/presentation/variant-modal";
+import { variantFetcherKey } from "@core/src/features/products/presentation/variant-actions";
 import type { VariantOutcome } from "@core/src/features/products/presentation/variant-detail-model";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
@@ -145,6 +146,10 @@ export default function ProductDetail() {
 
   // Only the framework router can prefetch routes; component tests render the page under a plain data router.
   const framework = useContext(UNSAFE_FrameworkContext);
+  // Each save that lands here with «saved» opens the notice once; a later save opens it again.
+  const [savedOpen, setSavedOpen] = useState(saved);
+  const [savedFor, setSavedFor] = useState(product.updatedAt);
+  if (savedFor !== product.updatedAt) { setSavedFor(product.updatedAt); setSavedOpen(saved); }
   const firstVariant = product.options.length > 0 ? product.variants[0] : undefined;
 
   return <PageContainer>
@@ -156,11 +161,12 @@ export default function ProductDetail() {
       </PageHeader.Heading>
       <PageHeader.Actions><Button asChild variant="outline"><Link to={catalog}>{t("products.backProducts")}</Link></Button></PageHeader.Actions>
     </PageHeader>
-    {saved && <Alert variant="success" className="mt-5"><AlertDescription className="flex flex-wrap items-center gap-x-4 gap-y-2"><span>{t("products.saved")}{catalogEmptied && <> {t("products.catalogEmptied")}</>}</span>
-      {created && <Button asChild variant="outline" size="sm"><Link to={`${catalog}/new`}>{t("products.createAnother")}</Link></Button>}</AlertDescription></Alert>}
+    <SuccessToast open={savedOpen} onOpenChange={setSavedOpen} duration={catalogEmptied ? 12000 : 6000}
+      action={created ? { altText: t("products.createAnother"), element: <Button asChild variant="outline" size="sm" className="justify-self-start"><Link to={`${catalog}/new`}>{t("products.createAnother")}</Link></Button> } : undefined}>
+      {t("products.saved")}{catalogEmptied && <> {t("products.catalogEmptied")}</>}</SuccessToast>
     {variantDeleted && <Alert variant="success" className="mt-5"><AlertDescription>{t("variantDetail.variantDeleted")}</AlertDescription></Alert>}
     <ProductForm key={`${product.updatedAt}:${product.structureVersion}:${categories.map((category) => category.id).join(",")}:${reloads}`} currency={product.currency} cancelTo={catalog} feedback={feedback} pending={pending} values={values}
-      draft={draftFromProduct(product)} hidden={product.hidden} categories={categories} categoriesHref={`${catalog}/categories?form=1`} originalNames={originalNames} variantModal={{ product, action: (variantId) => `${catalog}/${product.id}/variants/${variantId}` }} submitLabel={t("products.saveChanges")} photos={product.photos} onSave={save} onReload={reload} />
+      draft={draftFromProduct(product)} hidden={product.hidden} categories={categories} categoriesHref={`${catalog}/categories?form=1`} originalNames={originalNames} variantActions={{ product, action: (variantId) => `${catalog}/${product.id}/variants/${variantId}` }} submitLabel={t("products.saveChanges")} photos={product.photos} onSave={save} onReload={reload} />
   </PageContainer>;
 }
 

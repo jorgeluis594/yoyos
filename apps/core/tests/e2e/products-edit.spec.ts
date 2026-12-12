@@ -22,7 +22,7 @@ test("edit products from the private form, preserve unchanged data, and enforce 
     await page.getByLabel("SKU").fill("CUAD-1");
     await page.getByLabel("Precio de venta (PEN) *").fill("12.50");
     await page.getByLabel("Precio de compra (PEN)").fill("4.00");
-    await page.getByLabel("Stock inicial").fill("4");
+    await page.getByLabel("Stock", { exact: true }).fill("4");
     await page.getByRole("button", { name: "Guardar producto" }).click();
     await browserExpect(page).toHaveURL(/\/es-PE\/products\/[0-9a-f-]+\?saved=1&created=1$/);
     await browserExpect(page.getByRole("link", { name: "Crear otro producto" })).toBeVisible();
@@ -32,8 +32,8 @@ test("edit products from the private form, preserve unchanged data, and enforce 
     await browserExpect(page).toHaveURL(firstProductUrl);
 
     await browserExpect(page.getByLabel("SKU")).toHaveValue("CUAD-1");
-    expect(await page.getByLabel("Stock").isEditable()).toBe(true);
-    await browserExpect(page.getByLabel("Stock")).toHaveValue("4");
+    expect(await page.getByLabel("Stock", { exact: true }).isEditable()).toBe(true);
+    await browserExpect(page.getByLabel("Stock", { exact: true })).toHaveValue("4");
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.getByRole("button", { name: "Alternar tema" }).click();
     await browserExpect(page.locator("html")).toHaveClass(/dark/);
@@ -56,13 +56,13 @@ test("edit products from the private form, preserve unchanged data, and enforce 
     await page.getByLabel("Precio de compra (PEN)").fill("");
     await page.getByRole("button", { name: "Guardar cambios" }).click();
     await browserExpect(page).toHaveURL(`${firstProductUrl}?saved=1`);
-    await browserExpect(page.getByRole("status")).toContainText("Producto guardado correctamente.");
+    await browserExpect(page.getByText("Producto guardado correctamente.", { exact: true })).toBeVisible();
     await browserExpect(page.getByRole("heading", { name: "Cuaderno editado" })).toBeVisible();
     await browserExpect(page.getByLabel("SKU")).toHaveValue("CUAD-2");
     await browserExpect(page.getByLabel("Precio de venta (PEN) *")).toHaveValue("15.50");
     await browserExpect(page.getByLabel("Precio de compra (PEN)")).toHaveValue("");
     await browserExpect(page.getByText("Algodón")).toHaveCount(0);
-    await browserExpect(page.getByLabel("Stock")).toHaveValue("4");
+    await browserExpect(page.getByLabel("Stock", { exact: true })).toHaveValue("4");
 
     const before = await withTenantIsolation(tenantId, async () => await prisma.product.findUniqueOrThrow({ where: { id: firstProductId }, select: { updatedAt: true } }));
     await page.getByRole("button", { name: "Guardar cambios" }).click();
@@ -99,15 +99,15 @@ test("edit products from the private form, preserve unchanged data, and enforce 
       ],
     }));
     await page.goto(`/es-PE/products/${prepared.productId}`);
-    await browserExpect(page.getByLabel("Precio de venta de M")).toHaveValue("20.00");
-    await browserExpect(page.getByLabel("SKU")).toHaveCount(0);
-    await browserExpect(page.getByLabel("Stock", { exact: true })).toHaveValue("5");
+    await browserExpect(page.getByRole("button", { name: /^Editar M, S\/\s20\.00, 2 en stock$/ })).toBeVisible();
+    await browserExpect(page.getByLabel("SKU")).toBeDisabled();
+    await browserExpect(page.getByText("Stock total").locator("..")).toContainText("5");
     await page.getByLabel("Nombre *").fill("Camisa con tallas editada");
     await page.getByRole("button", { name: "Guardar cambios" }).click();
     await browserExpect(page).toHaveURL(new RegExp(`/es-PE/products/${prepared.productId}\\?saved=1$`));
     await browserExpect(page.getByRole("heading", { name: "Camisa con tallas editada" })).toBeVisible();
-    await browserExpect(page.getByLabel("Precio de venta de M")).toHaveValue("20.00");
-    await browserExpect(page.getByLabel("Precio de venta de L")).toHaveValue("25.00");
+    await browserExpect(page.getByRole("button", { name: /^Editar M, S\/\s20\.00, 2 en stock$/ })).toBeVisible();
+    await browserExpect(page.getByRole("button", { name: /^Editar L, S\/\s25\.00, 3 en stock$/ })).toBeVisible();
 
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.getByRole("button", { name: "Cerrar sesión" }).click();

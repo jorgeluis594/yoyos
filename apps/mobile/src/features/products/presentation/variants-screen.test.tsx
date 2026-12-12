@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Alert, FlatList } from "react-native";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
 import { addOption, applyBulk, createDraft, draftFromProduct, removeRow, removeValue, rowLabel, setRow, type EditorDraft } from "@shared/product-variants";
 import CreateProductScreen from "@mobile/features/products/presentation/create-product-screen";
@@ -344,6 +344,8 @@ test("a Nueva row applies its values to the draft without sending", () => {
 
 test("an empty stock on a Nueva row counts as 0 and a fractional one is refused", () => {
   renderVariants(polo());
+  const firstRow = () => within(screen.getByRole("button", { name: "Editar S / Negro" }));
+  expect(firstRow().getByText("4 en stock")).toBeTruthy();
   open("S / Negro");
   typeStock("2.5");
   fireEvent.press(screen.getByRole("button", { name: "Aplicar" }));
@@ -352,7 +354,8 @@ test("an empty stock on a Nueva row counts as 0 and a fractional one is refused"
   typeStock("");
   fireEvent.press(screen.getByRole("button", { name: "Aplicar" }));
   expect(screen.queryByRole("button", { name: "Aplicar" })).toBeNull();
-  expect(screen.getByText("Agotado", { exact: false })).toBeTruthy();
+  expect(firstRow().getByText("Agotado")).toBeTruthy();
+  expect(firstRow().queryByText("4 en stock")).toBeNull();
 });
 
 test("Cancelar on a Nueva row drops what was typed and Quitar removes the row", () => {

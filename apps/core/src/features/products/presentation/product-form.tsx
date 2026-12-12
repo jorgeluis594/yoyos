@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
@@ -10,20 +10,20 @@ import { Textarea } from "@core/app/components/ui/textarea";
 import { ProductPhotosField, useProductPhotos, type SavedPhoto } from "@core/src/features/products/presentation/product-photos-field";
 import { useClientReady } from "@core/app/use-client-ready";
 import type { ProductDetailResponse } from "@shared/contracts/products";
-import { adoptVariant, clearOptions, createDraft, setRow, type EditorDraft, type EditorTier } from "@shared/product-variants";
+import { clearOptions, createDraft, setRow, type EditorDraft, type EditorTier } from "@shared/product-variants";
 import type { Currency } from "@shared/money";
 import type { PhotosToSave } from "@shared/product-photos";
 import type { Edit } from "@shared/product-variants";
 import type { FormErrors, SaveFeedback } from "@core/src/features/products/presentation/messages";
 import type { OptionBuffer } from "@core/src/features/products/presentation/option-buffer";
 import { applyOptionBuffer } from "@core/src/features/products/presentation/option-buffer";
-import { categoriesToSend, chipsOf, draftSnapshot, feedbackTargets, hasOptions, salePriceOf, stockTotal, tableConflicts, tierConflict, tiersAtOrAbove, type CategoryChip, type FeedbackTargets, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
+import { categoriesToSend, chipsOf, draftSnapshot, feedbackTargets, hasOptions, salePriceOf, tableConflicts, tierConflict, tiersAtOrAbove, type CategoryChip, type FeedbackTargets, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
 import { useDiscardGuard } from "@core/src/features/products/presentation/use-discard-guard";
 import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
 import { salePriceBelowTierText, VolumePricesField } from "@core/src/features/products/presentation/volume-prices-panel";
 import { ProductCategoriesCard, useCategoryFetcher } from "@core/src/features/products/presentation/product-categories-card";
-import { adoptVariantKeepingStock, adoptVariantStatus } from "@core/src/features/products/presentation/variant-modal-model";
-import { VariantsCard } from "@core/src/features/products/presentation/variants-card";
+import { adoptVariantStatus } from "@core/src/features/products/presentation/variant-modal-model";
+import { PriceStockCard } from "@core/src/features/products/presentation/price-stock-card";
 
 export type ProductFormValues = Readonly<{ name: string; description: string; sku: string; salePrice: string; purchasePrice: string; initialStock: string }>;
 export const emptyProductFormValues: ProductFormValues = { name: "", description: "", sku: "", salePrice: "", purchasePrice: "", initialStock: "" };
@@ -72,8 +72,8 @@ export type ProductFormProps = {
   onSave: (submission: ProductFormSubmission) => void;
   /** Reloads the saved product, after the discard confirmation when the form has changes. */
   onReload?: () => void;
-  /** Edits a saved variant in a modal over the form; without it saved rows are plain text. */
-  variantModal?: Readonly<{ product: ProductDetailResponse["product"]; action: (variantId: string) => string }>;
+  /** Status, deletion and label of a saved variant in the panel; without it saved variants have no actions. */
+  variantActions?: Readonly<{ product: ProductDetailResponse["product"]; action: (variantId: string) => string }>;
   values?: ProductFormValues;
   draft?: EditorDraft;
   /** The names the saved product had, to show «Antes …» for renamed values. */
@@ -89,7 +89,7 @@ export type ProductFormProps = {
   categoriesHref?: string;
 };
 
-export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending, onSave, onReload, variantModal, values: initialValues = emptyProductFormValues, draft: initialDraft = emptyDraft, originalNames = {}, submitLabel, photos: savedPhotos = noPhotos, hidden: storedHidden = false, categories: storedCategories = noCategories, categoriesHref }: ProductFormProps) {
+export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending, onSave, onReload, variantActions, values: initialValues = emptyProductFormValues, draft: initialDraft = emptyDraft, originalNames = {}, submitLabel, photos: savedPhotos = noPhotos, hidden: storedHidden = false, categories: storedCategories = noCategories, categoriesHref }: ProductFormProps) {
   const { t, i18n } = useTranslation();
   const errors: FormErrors = feedback.errors;
   const [values, setValues] = useState<ProductFormValues>(initialValues);
@@ -106,18 +106,20 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   const [stopped, setStopped] = useState(false);
   // Counts the saves stopped by a marked table cell, so each one moves focus to the first mark again.
   const [stops, setStops] = useState(0);
-  // The bulk «Editar precio» dialog closed: the table marks show at once, without the stopped-save notice or focus move.
-  const [bulkPriced, setBulkPriced] = useState(false);
+  // The open panel holds text that was not applied to the draft: saving would send a different value than the field shows.
+  const [panelInvalid, setPanelInvalid] = useState(false);
+  // A save stopped by invalid panel text keeps the general notice until the text is fixed.
+  const [invalidStop, setInvalidStop] = useState(false);
+  if (invalidStop && !panelInvalid) setInvalidStop(false);
   const salePriceField = useRef<HTMLInputElement>(null);
   const submitted = useRef<EditorDraft>(initialDraft);
-  // The draft the form opened with follows the variants the modal saves, so what the modal saved stops counting as an edit of the form.
+  // The draft the form opened with follows the status changes the panel saves, so they stop counting as an edit of the form.
   const [openedDraft, setOpenedDraft] = useState(initialDraft);
   const opened = useMemo(() => draftSnapshot([initialValues, openedDraft, "keep", storedHidden, chipsOf(storedCategories)]), [initialValues, openedDraft, storedHidden, storedCategories]);
   // The form submits only through React, so a click before hydration would navigate with a native GET.
   const ready = useClientReady();
   const withOptions = hasOptions(draft);
   const saved = draft.saved;
-  const fields: readonly (keyof ProductFormValues)[] = withOptions ? ["name", "description"] : ["name", "description", "sku", "salePrice", "purchasePrice", "initialStock"];
   const dirty = draftSnapshot([values, draft, "keep", hidden, chips]) !== opened || photos.dirty;
   const guard = useDiscardGuard(dirty);
   // Volume prices live on the only variant: the base of a new product, the single row of a saved one.
@@ -125,7 +127,7 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   const salePrice = salePriceOf(values.salePrice);
   const liveConflict = !withOptions && salePrice !== null ? tierConflict(salePrice, tiers) : null;
   const localMark: TierMark | null = stopped && liveConflict && salePrice !== null ? { conflict: liveConflict, count: tiersAtOrAbove(salePrice, tiers) } : null;
-  const tableMarks = useMemo(() => (stopped || bulkPriced) && withOptions ? tableConflicts(draft) : {}, [stopped, bulkPriced, withOptions, draft]);
+  const tableMarks = useMemo(() => stopped && withOptions ? tableConflicts(draft) : {}, [stopped, withOptions, draft]);
   const markedCells = stopped ? Object.keys(tableMarks).length : 0;
   const coreMark = useMemo(() => volumeMark(feedback), [feedback]);
   const mark = localMark ?? (withOptions ? null : coreMark);
@@ -147,6 +149,11 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
     event.preventDefault();
     if (editingOption) return;
     const final = withOptions ? draft : syncValues(draft, values);
+    if (withOptions && panelInvalid) {
+      setInvalidStop(true);
+      setStops((current) => current + 1);
+      return;
+    }
     if (withOptions && Object.keys(tableConflicts(draft)).length > 0) {
       setStopped(true);
       setStops((current) => current + 1);
@@ -171,58 +178,57 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
 
   const commitOption = (buffer: OptionBuffer): Edit => applyOptionBuffer(withOptions ? draft : syncValues(draft, values), buffer);
 
-  /** A variant answered to the modal: an update is adopted keeping a typed stock and the opened baseline adopts it whole; a status change adopts only the status in both. */
+  /** A status change answered by Yoyos: the draft and the opened baseline adopt only the status, so typed values stay pending. A deletion reloads the product. */
   const adoptAnswered = (answered: ProductDetailResponse["product"], variantId: string, intent: "update" | "status" | "delete") => {
-    const adopt = intent === "status" ? adoptVariantStatus : adoptVariantKeepingStock;
-    setDraft((current) => adopt(current, answered, variantId));
-    setOpenedDraft((current) => intent === "status" ? adoptVariantStatus(current, answered, variantId) : adoptVariant(current, answered, variantId));
+    if (intent !== "status") return;
+    setDraft((current) => adoptVariantStatus(current, answered, variantId));
+    setOpenedDraft((current) => adoptVariantStatus(current, answered, variantId));
   };
   const reload = () => dirty ? setConfirmReload(true) : onReload?.();
   const reviewed = Object.keys(targets.rows).length;
   const notice = errors.changed ?? errors.inDoubt;
-  const readOnlyStock = withOptions;
   const fieldError = (key: keyof ProductFormValues) => key === "salePrice" ? salePriceText : errors[key];
+  const labels: Readonly<Record<keyof ProductFormValues, string>> = { name: t("products.name"), description: t("products.description"), sku: "SKU", salePrice: `${t("products.salePrice")} (${currency})`, purchasePrice: `${t("products.purchasePrice")} (${currency})`, initialStock: t("products.stock") };
+  const field = (key: keyof ProductFormValues) => {
+    const error = fieldError(key);
+    const shared = { id: key, name: key, "aria-invalid": Boolean(error) || undefined, "aria-describedby": error ? `${key}-error` : undefined, value: values[key], onChange: (event: { target: { value: string } }) => setValues({ ...values, [key]: event.target.value }) };
+    const numeric = key === "salePrice" || key === "purchasePrice" || key === "initialStock";
+    return <Field data-invalid={Boolean(error)}>
+      <FieldLabel htmlFor={key}>{labels[key]}{key === "name" || key === "salePrice" ? " *" : ""}</FieldLabel>
+      {key === "description" ? <Textarea {...shared} maxLength={5000} rows={4} />
+        : <Input ref={key === "salePrice" ? salePriceField : undefined} {...shared} type={numeric ? "number" : "text"} inputMode={key === "initialStock" ? "numeric" : numeric ? "decimal" : undefined}
+          step={key === "initialStock" ? "1" : numeric ? "0.01" : undefined} min={key === "salePrice" ? "0.01" : numeric ? "0" : undefined} maxLength={key === "name" ? 200 : key === "sku" ? 100 : undefined} />}
+      {error && <FieldError id={`${key}-error`}>{error}</FieldError>}
+      {key === "salePrice" && <VolumePricesField tiers={tiers} salePrice={salePrice} currency={currency} review={mark?.count} onChange={setTiers} />}
+    </Field>;
+  };
 
   return <form onSubmit={save} noValidate className="mt-8 flex flex-col gap-6">
     {notice && <Alert variant="warning"><AlertDescription className="flex flex-wrap items-center gap-3">{notice}
       {onReload && <Button type="button" variant="outline" size="sm" onClick={reload}>{t("productEditor.reload")}</Button>}</AlertDescription></Alert>}
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_1fr]">
+    {/* On a phone the photos open the form without their label, the categories follow the product data and «Precio y stock», which grows with the variants, comes last; on a wide screen photos and categories sit in the right column. */}
+    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_auto_1fr]">
       <Field orientation="horizontal" data-disabled={pending || undefined} className="w-auto items-center justify-self-end gap-3 lg:col-start-2 lg:row-start-1">
         <FieldLabel htmlFor="hidden">{t("products.hideProduct")}</FieldLabel>
         <Switch id="hidden" name="hidden" checked={hidden} disabled={pending} onCheckedChange={setHidden} />
       </Field>
-      <div className="grid gap-5 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-      <section aria-labelledby="product-data-heading" className="grid gap-4 sm:grid-cols-2">
-        <h2 id="product-data-heading" className="text-base font-semibold sm:col-span-2">{t("products.data")}</h2>
-      {fields.map((key) => {
-        const label = { name: t("products.name"), description: t("products.description"), sku: "SKU", salePrice: `${t("products.salePrice")} (${currency})`, purchasePrice: `${t("products.purchasePrice")} (${currency})`, initialStock: saved ? t("products.stock") : t("products.initialStock") }[key];
-        const wide = key === "name" || key === "description";
-        return <Fragment key={key}>
-          {key === "sku" && saved && <h2 className="pt-2 text-base font-semibold sm:col-span-2">{t("products.priceVariant")}</h2>}
-          <Field data-invalid={Boolean(fieldError(key))} className={wide ? "sm:col-span-2" : ""}>
-          <FieldLabel htmlFor={key}>{label}{key === "name" || key === "salePrice" ? " *" : ""}</FieldLabel>
-          {key === "description" ? <Textarea id={key} name={key} aria-invalid={Boolean(fieldError(key)) || undefined} aria-describedby={fieldError(key) ? `${key}-error` : undefined} value={values[key]} onChange={(event) => setValues({ ...values, [key]: event.target.value })} maxLength={5000} rows={4} /> :
-            <Input ref={key === "salePrice" ? salePriceField : undefined} id={key} name={key} aria-invalid={Boolean(fieldError(key)) || undefined} aria-describedby={fieldError(key) ? `${key}-error` : undefined} value={values[key]} onChange={(event) => setValues({ ...values, [key]: event.target.value })} type={key === "salePrice" || key === "purchasePrice" || key === "initialStock" ? "number" : "text"} inputMode={key === "initialStock" ? "numeric" : key === "salePrice" || key === "purchasePrice" ? "decimal" : undefined} step={key === "initialStock" ? "1" : key === "salePrice" || key === "purchasePrice" ? "0.01" : undefined} min={key === "salePrice" ? "0.01" : key === "purchasePrice" || key === "initialStock" ? "0" : undefined} maxLength={key === "name" ? 200 : key === "sku" ? 100 : undefined} />}
-          {fieldError(key) && <FieldError id={`${key}-error`}>{fieldError(key)}</FieldError>}
-          {key === "salePrice" && <VolumePricesField tiers={tiers} salePrice={salePrice} currency={currency} review={mark?.count} onChange={setTiers} />}
-          </Field>
-        </Fragment>;
-      })}
-      {readOnlyStock && <Field>
-        <FieldLabel htmlFor="initialStock">{t("products.stock")}</FieldLabel>
-        <Input id="initialStock" name="initialStock" value={stockTotal(draft) ?? "—"} readOnly aria-readonly="true" aria-describedby="stock-help" className="bg-muted text-muted-foreground" />
-        <p id="stock-help" className="text-sm text-muted-foreground">{saved ? t("productEditor.stockSumActive") : t("productEditor.stockSum")}</p>
-      </Field>}
-      </section>
-      <VariantsCard draft={draft} setDraft={setDraft} photoField={photos.field} onReload={onReload && reload} variantModal={variantModal && { ...variantModal, pendingEdits: dirty, onReload: reload, onAnswered: adoptAnswered }} currency={currency} originalNames={originalNames} targets={targets} tableMarks={tableMarks} focusMarks={stops} onBulkPrice={() => setBulkPriced(true)} commitOption={commitOption} onEditingChange={setEditingKind}
-        onClearOptions={() => setDraft((current) => clearOptions(current))} />
-      </div>
-      <aside className="grid gap-5 lg:col-start-2 lg:row-start-2">
-      <ProductPhotosField photos={photos} error={errors.photos ?? (photosUnusable ? t("productPhotos.unusableField") : undefined)} />
-      {categoriesHref !== undefined && <ConnectedCategories href={categoriesHref} chips={chips} onChange={setChips} error={errors.categories} disabled={pending} />}
+      <aside className="contents lg:col-start-2 lg:row-span-2 lg:row-start-2 lg:grid lg:gap-5">
+      <div className="-order-1 lg:order-none"><ProductPhotosField photos={photos} error={errors.photos ?? (photosUnusable ? t("productPhotos.unusableField") : undefined)} /></div>
+      {categoriesHref !== undefined && <div className="order-1 lg:order-none"><ConnectedCategories href={categoriesHref} chips={chips} onChange={setChips} error={errors.categories} disabled={pending} /></div>}
       </aside>
+      <section aria-labelledby="product-data-heading" className="grid gap-4 lg:col-start-1 lg:row-span-2 lg:row-start-1">
+        <h2 id="product-data-heading" className="text-base font-semibold">{t("products.data")}</h2>
+        {field("name")}
+        {field("description")}
+      </section>
+      <div className="order-2 min-w-0 lg:order-none lg:col-start-1 lg:row-start-3">
+        <PriceStockCard draft={draft} setDraft={setDraft} photoField={photos.field} onReload={onReload && reload} actions={variantActions && { ...variantActions, pendingEdits: dirty, onReload: reload, onAnswered: adoptAnswered }}
+          currency={currency} originalNames={originalNames} targets={targets} tableMarks={tableMarks} focusMarks={stops} onPanelInvalid={setPanelInvalid} commitOption={commitOption} onEditingChange={setEditingKind} disabled={pending}
+          onClearOptions={() => setDraft((current) => clearOptions(current))}
+          simpleFields={<div className="grid gap-4 @[36rem]:grid-cols-2">{field("salePrice")}{field("purchasePrice")}{field("initialStock")}{field("sku")}</div>} />
+      </div>
     </div>
-    {(localMark || markedCells > 0) && <Alert variant="destructive"><AlertDescription>{t("volumePrices.reviewFields", { count: localMark ? 1 : markedCells })}</AlertDescription></Alert>}
+    {(localMark || markedCells > 0 || invalidStop) && <Alert variant="destructive"><AlertDescription>{t("volumePrices.reviewFields", { count: localMark ? 1 : markedCells + (invalidStop ? 1 : 0) })}</AlertDescription></Alert>}
     {reviewed > 0 && <Alert variant="destructive"><AlertDescription>{t("productEditor.reviewVariants", { count: reviewed })}</AlertDescription></Alert>}
     {errors.form && <Alert variant="destructive"><AlertDescription>{errors.form}</AlertDescription></Alert>}
     <div className="flex flex-wrap gap-3 border-t border-border pt-5">

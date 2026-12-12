@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createProductRequestSchema, saveProductRequestSchema } from "./contracts/products.ts";
 import { visibilityToSave } from "./product-visibility.ts";
 import {
-  adoptVariant, removeSavedVariant, addCombination, addOption, addValue, applyBulk, buildCreateProductBody, buildSaveProductBody, combinationLabel, copiedStockNotice, createDraft,
+  adoptVariant, removeSavedVariant, addCombination, addOption, addValue, applyBulk, buildCreateProductBody, buildSaveProductBody, combinationLabel, createDraft,
   draftFromProduct, hiddenSelectedCount, setValueForExistingVariants, inactiveSourceCount, isChipActive, moveOption, moveValue, orderedRows, removalOf, removeOption, removeRow,
   removeValue, renameOption, renameValue, rowLabel, setRow, toggleAll, toggleChip, uncreatedCombinations, uncreatedCount, undoRemoveRow,
   undoRemoveValue, variantCounter, salePriceConflicts, clearOptions,
@@ -81,11 +81,18 @@ test("generates combinations in option and value order", () => {
   const draft = newPolo();
   assert.deepEqual(labels(draft), ["S / Negro", "S / Azul", "M / Negro", "M / Azul", "L / Negro", "L / Azul"]);
   for (const row of orderedRows(draft)) {
-    assert.deepEqual([row.salePrice, row.purchasePrice, row.stock, row.sku, row.id, row.status], [39.9, 20, 4, null, null, "active"]);
+    assert.deepEqual([row.salePrice, row.purchasePrice, row.id, row.status], [39.9, 20, null, "active"]);
   }
-  assert.equal(copiedStockNotice(draft), 4);
-  assert.equal(copiedStockNotice(setRow(draft, rowOf(draft, "M / Azul").ref, { stock: 2 })), null);
-  assert.equal(copiedStockNotice(createDraft({ ...base, stock: 0 })), null);
+  // Only the first combination keeps the typed stock; the others start at 0, also those a second option generates.
+  assert.deepEqual(orderedRows(draft).map((row) => row.stock), [4, 0, 0, 0, 0, 0]);
+});
+
+test("the first option's first combination keeps the typed stock and SKU; the others copy only prices", () => {
+  const draft = must(addOption(createDraft({ ...base, sku: "URB-TOTE", stock: 13 }), optionSpec(1, "Color", ["Crudo", "Negro", "Verde"])));
+  assert.deepEqual(orderedRows(draft).map((row) => [row.salePrice, row.purchasePrice, row.stock, row.sku]),
+    [[39.9, 20, 13, "URB-TOTE"], [39.9, 20, 0, null], [39.9, 20, 0, null]]);
+  const added = must(addValue(draft, uuid(100), { id: uuid(900), name: "Azul" }));
+  assert.equal(rowOf(added, "Azul").stock, 0);
 });
 
 test("adding a value creates only the combinations that contain it and skips removed ones", () => {
@@ -110,7 +117,7 @@ test("adding an option gives its first value to existing combinations and copies
     [small.ref, "POLO-S", 50],
   );
   const copy = rowOf(draft, "S / Azul");
-  assert.deepEqual([copy.sku, copy.salePrice, copy.purchasePrice, copy.stock], [null, 50, 25, 4]);
+  assert.deepEqual([copy.sku, copy.salePrice, copy.purchasePrice, copy.stock], [null, 50, 25, 0]);
 });
 
 test("a new combination of a saved product copies prices from the first variant sharing the other values, preferring an active one", () => {
@@ -358,7 +365,7 @@ test("builds the create body from the draft without the removed rows", () => {
   draft = setRow(draft, rowOf(draft, "L / Azul").ref, { salePrice: 42.9, sku: " L-A " });
   const body = createProductRequestSchema.parse(buildCreateProductBody(draft, { id: "11111111-1111-4111-8111-111111111111", name: "Polo", description: null, photos: { kind: "untouched" }, currency: "PEN", hidden: false }));
   assert.equal(body.variants.length, 5);
-  assert.deepEqual(body.variants[4], { values: [uuid(103), uuid(202)], sku: "L-A", salePrice: 42.9, purchasePrice: 20, initialStock: 4 });
+  assert.deepEqual(body.variants[4], { values: [uuid(103), uuid(202)], sku: "L-A", salePrice: 42.9, purchasePrice: 20, initialStock: 0 });
   assert.deepEqual(body.options.map((option) => option.valueForExistingVariants), [undefined, undefined]);
 
   const plain = createProductRequestSchema.parse(buildCreateProductBody(createDraft({ ...base, sku: "POLO" }), { id: "11111111-1111-4111-8111-111111111111", name: "Polo", description: null, photos: { kind: "untouched" }, currency: "PEN", hidden: false }));

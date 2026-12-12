@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   addCombination, applyBulk, setRow, isChipActive, orderedRows, removalOf, removeRow, rowLabel, toggleAll, toggleChip, undoRemoveRow,
-  uncreatedCombinations, uncreatedCount, copiedStockNotice, inactiveSourceCount, variantCounter, type EditorDraft, type EditorRow, type RowPatch,
+  uncreatedCombinations, uncreatedCount, inactiveSourceCount, variantCounter, type EditorDraft, type EditorRow, type RowPatch,
 } from "@shared/product-variants";
 import { Button } from "@mobile/components/ui/button";
 import { ActionMenu } from "@mobile/components/ui/action-menu";
@@ -60,7 +60,6 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
   const live = new Set(rows.filter((row) => removalOf(draft, row) === null).map((row) => row.ref));
   const selection = editor.selection.filter((ref) => live.has(ref));
   const counter = variantCounter(draft);
-  const stockNotice = copiedStockNotice(draft);
   const fromInactive = inactiveSourceCount(draft);
   const missing = uncreatedCount(draft);
   const chips = draft.options.filter((option) => !option.marked).flatMap((option) => option.values.filter((value) => !value.marked));
@@ -175,7 +174,6 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
   };
 
   const header = <View style={styles.header}>
-    {stockNotice !== null ? <View style={[styles.notice, { backgroundColor: theme.warningSurface }]}><ThemedText type="small" style={{ color: theme.warning }}>{t("stockCopiedNotice", { count: stockNotice })}</ThemedText></View> : null}
     {fromInactive > 0 ? <View style={[styles.notice, { backgroundColor: theme.warningSurface }]}><ThemedText type="small" style={{ color: theme.warning }}>{t("copiedFromInactiveNotice", { count: fromInactive })}</ThemedText></View> : null}
     <ThemedText type="small" style={styles.heading}>{t("selectHeading")}</ThemedText>
     <View style={styles.chips}>
