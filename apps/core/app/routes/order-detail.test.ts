@@ -412,16 +412,13 @@ test("shows no notice for deducted or not due orders", async () => {
   }
 });
 
-test("shows the stock line in the products card and no Detalles internos", async () => {
-  const deducted = await renderStockDetail({ stockDue: null, stockDeducted: true });
-  expect(deducted).toContain("Stock descontado");
-  expect(deducted).not.toContain("Detalles internos");
-  expect(await renderStockDetail({ stockDue: null, paymentStatus: "pending" })).toContain("Stock pendiente");
-  // Waiting and deducting are told by the notice under the header and are not repeated in the card.
-  for (const stockDue of [waiting([camisa, 3]), { kind: "deducting" as const }]) {
-    const html = await renderStockDetail({ stockDue });
+test("shows no stock line in the products card and no Detalles internos", async () => {
+  // «Stock descontado» / «Stock pendiente» left the card; waiting and deducting are told by the notice under the header.
+  for (const patch of [{ stockDue: null, stockDeducted: true }, { stockDue: null, paymentStatus: "pending" as const }, { stockDue: waiting([camisa, 3]) }, { stockDue: { kind: "deducting" as const } }]) {
+    const html = await renderStockDetail(patch);
     expect(html).not.toContain("Stock descontado");
     expect(html).not.toContain("Stock pendiente");
+    expect(html).not.toContain("Detalles internos");
   }
 });
 

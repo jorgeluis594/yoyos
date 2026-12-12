@@ -52,17 +52,17 @@ describe("OrderProductsCard", () => {
   let latest: OrderViewState;
   afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; });
 
-  function Harness({ start, search, initiallyOpen }: Readonly<{ start: OrderViewState; search: CatalogSearch; initiallyOpen: boolean }>) {
+  function Harness({ start, search, initiallyOpen, compact }: Readonly<{ start: OrderViewState; search: CatalogSearch; initiallyOpen: boolean; compact: boolean }>) {
     const [state, setState] = useState(start);
     const [open, setOpen] = useState(initiallyOpen);
     latest = state;
     return <I18nextProvider i18n={i18n}>
-      <OrderProductsCard state={state} onChange={setState} search={search} pickerOpen={open} onPickerOpenChange={setOpen} createProductHref="/pe/products/new" />
+      <OrderProductsCard state={state} onChange={setState} search={search} pickerOpen={open} onPickerOpenChange={setOpen} createProductHref="/pe/products/new" compact={compact} />
     </I18nextProvider>;
   }
-  async function mount(start: OrderViewState, { search = catalogSearch(), open = false }: { search?: CatalogSearch; open?: boolean } = {}) {
+  async function mount(start: OrderViewState, { search = catalogSearch(), open = false, compact = false }: { search?: CatalogSearch; open?: boolean; compact?: boolean } = {}) {
     root = createRoot(document.body.appendChild(document.createElement("div")));
-    await act(async () => root!.render(<Harness start={start} search={search} initiallyOpen={open} />));
+    await act(async () => root!.render(<Harness start={start} search={search} initiallyOpen={open} compact={compact} />));
   }
   const text = () => (document.body.textContent ?? "").replaceAll("\u00a0", " ");
   const fields = () => [...document.querySelectorAll<HTMLInputElement>("input[data-quantity]")];
@@ -264,5 +264,71 @@ describe("OrderProductsCard", () => {
     const notice = [...document.body.querySelectorAll("[role=note]")].find((el) => el.textContent?.includes("no hay stock suficiente"));
     expect(notice?.className).toContain("bg-[var(--warning-surface)]");
     expect(notice?.className).not.toContain("bg-warning/");
+  });
+  describe("compact rows of a saved order", () => {
+    const twoLines = () => saved({ order: order({ items: [item("00000000-0000-4000-8000-000000000001", trajeM, "Traje de Príncipe Azul", "M", 89, 2), item("00000000-0000-4000-8000-000000000003", crownId, "Corona de Príncipe", null, 35)], itemsTotal: pen(213), total: pen(213) }), lineCatalog: { [trajeM]: { stock: 5 }, [crownId]: { stock: 9 } } });
+    const onlyLine = () => saved({ order: order({ items: [item("00000000-0000-4000-8000-000000000001", trajeM, "Traje de Príncipe Azul", "M", 89)] }) });
+    const lastLineNote = "Un pedido necesita al menos un producto. Para anularlo, cancela el pedido.";
+
+    test("shows the count, each line's unit price and total, and no totals, stock state or search box", async () => {
+      await mount(twoLines(), { compact: true });
+      expect(text()).toContain("2 productos · 3 unidades");
+      expect(text()).toContain("M · S/ 89.00 c/u");
+      expect(text()).toContain("S/ 35.00 c/u");
+      expect(text()).not.toContain("Variante única");
+      expect(text()).toContain("S/ 178.00");
+      expect(text()).not.toContain("Stock pendiente");
+      expect(text()).not.toContain("Subtotal");
+      expect(text()).not.toContain("Total");
+      expect(text()).not.toContain("Buscar producto por nombre");
+    });
+
+    test("offers Agregar producto only as the list's last row, with the «/» hint, and returns focus to it", async () => {
+      const open = vi.fn();
+      await mount(twoLines(), { compact: true, search: catalogSearch({ open }) });
+      const adds = [...document.querySelectorAll("button")].filter((candidate) => candidate.textContent?.includes("Agregar producto"));
+      expect(adds).toHaveLength(1);
+      expect(adds[0]!.closest("li")).toBe(document.querySelector("ul > li:last-child"));
+      expect(adds[0]!.querySelector("kbd")?.textContent).toBe("/");
+      await click(adds[0]!);
+      expect(open).toHaveBeenCalled();
+      await click(button("Listo"));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+      expect(document.activeElement).toBe(adds[0]);
+    });
+
+    test("shows the only-line note only when the seller tries to remove the last line or lower it below 1", async () => {
+      await mount(onlyLine(), { compact: true });
+      expect(text()).not.toContain(lastLineNote);
+      const remove = button("Quitar Traje de Príncipe Azul, M");
+      expect(remove.getAttribute("aria-disabled")).toBe("true");
+      await click(remove);
+      expect(latest.draft.items).toHaveLength(1);
+      expect(text()).toContain(lastLineNote);
+      expect(document.getElementById(remove.getAttribute("aria-describedby")!)?.textContent).toBe(lastLineNote);
+    });
+
+    test("lowering the only line below 1 shows the note and keeps the quantity", async () => {
+      await mount(onlyLine(), { compact: true });
+      const decrease = button("Disminuir cantidad");
+      expect(decrease.getAttribute("aria-disabled")).toBe("true");
+      await click(decrease);
+      expect(quantities()).toEqual(["1"]);
+      expect(text()).toContain(lastLineNote);
+    });
+
+    test("a shipped order shows plain quantities, one lock note and nothing to change", async () => {
+      await mount(saved({ order: order({ deliveryStatus: "shipped", stockDeducted: true, shippedAt: "2026-10-31T10:00:00.000Z" }) }), { compact: true });
+      expect(text()).toContain("× 1");
+      expect(text().split("El pedido ya se envió; los productos ya no se pueden cambiar.")).toHaveLength(2);
+      expect(fields()).toHaveLength(0);
+      expect(document.querySelectorAll("button")).toHaveLength(0);
+    });
+
+    test("a cancelled order shows plain quantities without controls", async () => {
+      await mount(saved({ order: order({ cancelled: true, status: "cancelled", cancelledAt: "2026-10-31T10:00:00.000Z" }) }), { compact: true });
+      expect(text()).toContain("× 1");
+      expect(document.querySelectorAll("button")).toHaveLength(0);
+    });
   });
 });

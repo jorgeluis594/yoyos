@@ -295,7 +295,7 @@ export function OrderView(props: OrderViewProps) {
       <div className="flex min-w-0 flex-col gap-6 max-xl:contents">
         <div className="min-w-0 max-xl:order-1">
           <OrderProductsCard state={state} onChange={change} search={search} pickerOpen={pickerOpen} onPickerOpenChange={setPickerOpen}
-            createProductHref={links.createProduct} unavailableVariantId={unavailableVariantId} doubts={reviewSession.marks} />
+            createProductHref={links.createProduct} unavailableVariantId={unavailableVariantId} doubts={reviewSession.marks} compact={Boolean(saved)} />
         </div>
         {reviewSession.panel && <div className="grid min-w-0 gap-6 max-xl:order-1">{reviewSession.panel}</div>}
         {reviewSession.changes && <div className="grid min-w-0 gap-3 max-xl:order-1">{reviewSession.changes}</div>}

@@ -72,7 +72,7 @@ describe("saved order route", () => {
     await settle();
     expect(bodies[0]).toEqual({ operation: "save_changes", items: { base: revisions.items, lines: [expect.objectContaining({ quantity: 1 }), expect.objectContaining({ quantity: 1 }), { variantId: deadpoolM, quantity: 2 }] } });
     await vi.waitFor(() => expect(container.textContent).toContain("Cambios guardados."));
-    expect(container.textContent).toMatch(/S\/\s418\.00/);
+    expect(container.textContent).toMatch(/S\/\s240\.00/);
     expect(button("Guardar cambios")).toBeUndefined();
     expect(loads).toBe(1);
     expect(document.activeElement?.id).toBe("order-view-title");

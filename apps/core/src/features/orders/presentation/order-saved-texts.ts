@@ -10,6 +10,7 @@ export const orderSavedTextsEs = {
     toCollect: "Por cobrar {{amount}}", review: "Pago por revisar", paid: "Pagado", pending: "Por entregar", shipped: "Enviado", delivered: "Entregado",
     completed: "Completado", cancelled: "Cancelado", name: "Estado del pedido: {{labels}}",
   },
+  products: { unitPrice: "{{price}} c/u", unitPriceVariant: "{{variant}} · {{price}} c/u", quantity: "× {{quantity}}" },
 } as const;
 
 export const orderSavedTextsPt = {
@@ -23,4 +24,5 @@ export const orderSavedTextsPt = {
     toCollect: "A receber {{amount}}", review: "Pagamento a revisar", paid: "Pago", pending: "A entregar", shipped: "Enviado", delivered: "Entregue",
     completed: "Concluído", cancelled: "Cancelado", name: "Status do pedido: {{labels}}",
   },
+  products: { unitPrice: "{{price}} cada", unitPriceVariant: "{{variant}} · {{price}} cada", quantity: "× {{quantity}}" },
 } as const;

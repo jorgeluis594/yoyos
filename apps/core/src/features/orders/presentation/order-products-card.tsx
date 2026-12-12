@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Minus, Plus, Search, Trash2 } from "lucide-react";
 import { multiply } from "@shared/money";
@@ -30,6 +30,9 @@ function quantitiesOf(lines: readonly DraftLine[]): ReadonlyMap<string, number> 
   return new Map(lines.map((line) => [line.variantId, quantityOf(line) ?? 0]));
 }
 
+/** The compact row's buttons keep the touch size on touch screens and narrow windows, and the small size with a fine pointer. */
+const compactControl = "text-muted-foreground md:pointer-fine:min-h-0! md:pointer-fine:min-w-0!";
+
 const withItems = (state: OrderViewState, items: readonly DraftLine[]): OrderViewState => ({ ...state, draft: { ...state.draft, items } });
 const mapLine = (state: OrderViewState, variantId: string, change: (line: DraftLine) => DraftLine) =>
   withItems(state, state.draft.items.map((line) => line.variantId === variantId ? change(line) : line));
@@ -59,10 +62,14 @@ type Props = Readonly<{
   unavailableVariantId?: string | null;
   /** The reasons of the «Con duda» marks, by saved item id. */
   doubts?: ReadonlyMap<string, readonly string[]>;
+  /** A saved order's rows: one line each, a small quantity control, «Agregar producto» as the last row and no totals (they live in «Pago»). */
+  compact?: boolean;
 }>;
 
-export function OrderProductsCard({ state, onChange, search, pickerOpen, onPickerOpenChange, createProductHref, unavailableVariantId = null, doubts }: Props) {
+export function OrderProductsCard({ state, onChange, search, pickerOpen, onPickerOpenChange, createProductHref, unavailableVariantId = null, doubts, compact = false }: Props) {
   const { t, i18n } = useTranslation();
+  /** Compact rows show the only-line note once the seller tries to remove the last line or lower it below 1. */
+  const [triedLastLine, setTriedLastLine] = useState(false);
   const lastValid = useRef(new Map<string, string>());
   const addRef = useRef<HTMLButtonElement>(null);
   const money = (amount: number, currency: string) => formatCurrency(amount, currency, i18n.language);
@@ -86,6 +93,59 @@ export function OrderProductsCard({ state, onChange, search, pickerOpen, onPicke
   const restoreQuantity = (line: DraftLine) => { if (line.quantityText.trim() === "") setQuantity(line.variantId, lastValid.current.get(line.variantId) ?? "1"); };
   const lastLineNoteId = "order-products-last-line";
   const remove = (variantId: string) => onChange(withItems(state, items.filter((line) => line.variantId !== variantId)));
+
+  const showLastLine = onlyLine && !locked && (!compact || triedLastLine);
+  const lineNotes = (line: DraftLine, reason: string | undefined, errorId: string, warnings: ReturnType<typeof lineWarnings>) => <>
+    {reason && <p id={errorId} role="alert" className="text-sm text-destructive">
+      {reason === "quantity_max" ? t("orderView.products.quantityMax", { max: maxOrderLineQuantity }) : t("orderView.products.quantityInvalid")}</p>}
+    {line.variantId === unavailableVariantId && <p role="alert" className="text-sm font-medium text-destructive">{t("orderView.products.unavailable", { name: Object.values(line.attributes).join(" / ") || line.productName })}</p>}
+    {warnings.availableStock !== null && <p className="text-sm text-muted-foreground">{t("orderView.products.stockWarning", { stock: warnings.availableStock })}</p>}
+    {warnings.noLongerSold && <p className="text-sm text-muted-foreground">{t("orderView.products.deactivated")}</p>}
+  </>;
+
+  const compactLineView = (line: DraftLine) => {
+    const quantity = quantityOf(line);
+    const attributes = Object.values(line.attributes).join(" · ");
+    const variant = attributes || t("orderView.products.uniqueVariant");
+    const reason = invalid.find((field) => field.id === line.variantId && field.field === "quantity")?.reason;
+    const errorId = `quantity-error-${line.variantId}`;
+    const savedItem = order?.items.find((candidate) => candidate.variantId === line.variantId);
+    const unitPrice = lineUnitPrice(state, line);
+    const note = savedItem ? mentionedPriceNote({ ...savedItem, unitPrice }) : null;
+    const subtotal = quantity === null ? null : multiply(unitPrice)(quantity);
+    const price = money(unitPrice.amount, unitPrice.currency);
+    const lowerBlocked = onlyLine && quantity !== null && quantity <= 1;
+    const describedBy = showLastLine ? lastLineNoteId : undefined;
+    return <li key={line.variantId} id={`order-line-${line.variantId}`} tabIndex={-1} className="grid gap-1 py-2 outline-none">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-2 sm:gap-x-3">
+        <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted text-sm font-semibold text-muted-foreground">{initialsOf(line.productName)}</span>
+        <div className="min-w-0 flex-1 basis-0 max-sm:basis-2/3">
+          <p className="truncate text-sm font-medium">{line.productName}</p>
+          <p className="text-sm text-muted-foreground">{attributes ? t("orderSaved.products.unitPriceVariant", { variant: attributes, price }) : t("orderSaved.products.unitPrice", { price })}</p>
+          {savedItem && doubts?.get(savedItem.id) && <DoubtMark reasons={doubts.get(savedItem.id)!} />}
+          {note && <p className="text-sm text-muted-foreground">{t("orderDetail.mentionedPrice", { count: note.units, amount: money(note.amount, unitPrice.currency) })}</p>}
+        </div>
+        {locked
+          ? <span className="text-sm text-muted-foreground tabular-nums max-sm:ml-12">{t("orderSaved.products.quantity", { quantity: line.quantityText })}</span>
+          : <div role="group" aria-label={`${t("orderView.products.quantity")}: ${line.productName}, ${variant}`} className="inline-flex items-center rounded-[var(--radius-control)] border max-sm:ml-12">
+            <Button type="button" variant="ghost" size="icon-sm" aria-label={t("orderView.products.decrease")} className={cn(compactControl, "aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent")}
+              disabled={quantity === null || (quantity <= 1 && !onlyLine)} aria-disabled={lowerBlocked || undefined} aria-describedby={lowerBlocked ? describedBy : undefined}
+              onClick={() => { if (lowerBlocked) setTriedLastLine(true); else setQuantity(line.variantId, String((quantity ?? 1) - 1)); }}><Minus aria-hidden="true" /></Button>
+            <input type="text" inputMode="numeric" autoComplete="off" data-quantity="" aria-label={`${t("orderView.products.quantity")}: ${line.productName}, ${variant}`}
+              aria-invalid={reason !== undefined} aria-describedby={reason ? errorId : undefined} value={line.quantityText}
+              onChange={(event) => typeQuantity(line, event.target.value)} onBlur={() => restoreQuantity(line)}
+              className="w-8 self-stretch border-x bg-transparent text-center text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:text-destructive" />
+            <Button type="button" variant="ghost" size="icon-sm" aria-label={t("orderView.products.increase")} className={compactControl} disabled={quantity !== null && quantity >= maxOrderLineQuantity}
+              onClick={() => setQuantity(line.variantId, String((quantity ?? 0) + 1))}><Plus aria-hidden="true" /></Button>
+          </div>}
+        <span className="text-right text-sm font-semibold sm:min-w-22 tabular-nums max-sm:ml-auto">{subtotal?.success ? money(subtotal.data.amount, subtotal.data.currency) : ""}</span>
+        {!locked && <Button type="button" variant="ghost" size="icon-sm" className={cn(compactControl, "aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent")} aria-label={t("orderView.products.removeLine", { name: line.productName, variant })}
+          aria-disabled={onlyLine || undefined} aria-describedby={onlyLine ? describedBy : undefined}
+          onClick={() => { if (onlyLine) setTriedLastLine(true); else remove(line.variantId); }}><Trash2 aria-hidden="true" /></Button>}
+      </div>
+      {lineNotes(line, reason, errorId, lineWarnings(state, line))}
+    </li>;
+  };
 
   const lineView = (line: DraftLine) => {
     const quantity = quantityOf(line);
@@ -124,11 +184,7 @@ export function OrderProductsCard({ state, onChange, search, pickerOpen, onPicke
         </div>
         <span className="font-medium tabular-nums">{subtotal?.success ? money(subtotal.data.amount, subtotal.data.currency) : ""}</span>
       </div>
-      {reason && <p id={errorId} role="alert" className="text-sm text-destructive">
-        {reason === "quantity_max" ? t("orderView.products.quantityMax", { max: maxOrderLineQuantity }) : t("orderView.products.quantityInvalid")}</p>}
-      {line.variantId === unavailableVariantId && <p role="alert" className="text-sm font-medium text-destructive">{t("orderView.products.unavailable", { name: Object.values(line.attributes).join(" / ") || line.productName })}</p>}
-      {warnings.availableStock !== null && <p className="text-sm text-muted-foreground">{t("orderView.products.stockWarning", { stock: warnings.availableStock })}</p>}
-      {warnings.noLongerSold && <p className="text-sm text-muted-foreground">{t("orderView.products.deactivated")}</p>}
+      {lineNotes(line, reason, errorId, warnings)}
     </li>;
   };
 
@@ -137,17 +193,17 @@ export function OrderProductsCard({ state, onChange, search, pickerOpen, onPicke
 
   return <Card>
     <CardHeader>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="min-w-0 flex-1">
+      <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2", compact && "justify-between")}>
+        <div className={cn("min-w-0 flex-1", compact && "contents")}>
           <CardTitle>{t("orderView.products.title")}</CardTitle>
           <p className="text-sm text-muted-foreground">
             {t("orderView.products.productCount", { count: items.length })} · {t("orderView.products.unitCount", { count: units })}
-            {stockState && <> · {t(`orderView.products.${stockState}`)}</>}
+            {stockState && !compact && <> · {t(`orderView.products.${stockState}`)}</>}
           </p>
         </div>
-        <Button ref={addRef} type="button" variant="outline" aria-label={t("orderView.products.add")} disabled={locked} onClick={() => onPickerOpenChange(true)}>
+        {!compact && <Button ref={addRef} type="button" variant="outline" aria-label={t("orderView.products.add")} disabled={locked} onClick={() => onPickerOpenChange(true)}>
           {t("orderView.products.add")}<kbd aria-hidden="true" className="ml-2 hidden rounded border px-1.5 text-xs text-muted-foreground [@media(any-pointer:fine)]:inline">/</kbd>
-        </Button>
+        </Button>}
       </div>
     </CardHeader>
     <CardContent className="grid gap-4">
@@ -157,13 +213,17 @@ export function OrderProductsCard({ state, onChange, search, pickerOpen, onPicke
       {items.length === 0
         ? <div className="grid justify-items-center gap-1 py-6 text-center"><p className="font-medium">{t("orderView.products.empty")}</p>
           <p className="text-sm text-muted-foreground">{t("orderView.products.emptyHint")}</p></div>
-        : <ul className="divide-y">{items.map(lineView)}</ul>}
-      {onlyLine && !locked && <p id={lastLineNoteId} className="text-sm text-muted-foreground">{t("orderView.products.lastLine")}</p>}
-      <button type="button" disabled={locked} onClick={() => onPickerOpenChange(true)}
+        : !compact && <ul className="divide-y">{items.map(lineView)}</ul>}
+      {compact && <ul className="divide-y">{items.map(compactLineView)}
+        {!locked && <li className="pt-2"><Button ref={addRef} type="button" variant="ghost" className="h-8 w-full justify-start px-0 text-primary hover:bg-transparent hover:underline md:pointer-fine:min-h-0!" onClick={() => onPickerOpenChange(true)}>
+          <Plus aria-hidden="true" />{t("orderView.products.add")}<kbd aria-hidden="true" className="ml-auto hidden rounded border px-1.5 text-xs font-normal text-muted-foreground [@media(any-pointer:fine)]:inline">/</kbd>
+        </Button></li>}</ul>}
+      {showLastLine && <p id={lastLineNoteId} role={compact ? "status" : undefined} className="text-sm text-muted-foreground">{t("orderView.products.lastLine")}</p>}
+      {!compact && <button type="button" disabled={locked} onClick={() => onPickerOpenChange(true)}
         className="flex min-h-touch items-center gap-2 rounded-[var(--radius-control)] border border-dashed px-3 text-left text-sm text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
         <Search aria-hidden="true" className="size-icon-inline" />{t("orderView.products.searchRow")}
-      </button>
-      {totals.success && <dl className="grid gap-1 border-t pt-3 text-sm">
+      </button>}
+      {!compact && totals.success && <dl className="grid gap-1 border-t pt-3 text-sm">
         {totalRow(t("orderView.products.subtotal"), totals.data.subtotal.amount, totals.data.subtotal.currency)}
         {totals.data.delivery.amount > 0 && totalRow(t("orderView.products.delivery"), totals.data.delivery.amount, totals.data.delivery.currency)}
         {totalRow(t("orderView.products.paid"), totals.data.paid.amount, totals.data.paid.currency)}
