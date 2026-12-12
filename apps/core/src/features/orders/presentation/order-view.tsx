@@ -21,8 +21,7 @@ import { OrderProductsCard } from "@core/src/features/orders/presentation/order-
 import type { PaymentDecisionResult } from "@core/src/features/orders/presentation/payment-decision-form";
 import type { PaymentOptions } from "@core/src/features/orders/presentation/payment-options";
 import { touchTargets } from "@core/src/features/orders/presentation/touch-targets";
-import { SavedHeader, SavedNotices } from "@core/src/features/orders/presentation/order-view-saved";
-import type { OrderReceiptActions } from "@core/src/features/invoicing/presentation/order-receipt-actions";
+import { SavedHeader, SavedNotices, type HeaderReceipt } from "@core/src/features/orders/presentation/order-view-saved";
 import type { PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
 import { useOrderReviewSession, type ReviewViewProps } from "@core/src/features/orders/presentation/order-review-session";
 import { useKeptPricing } from "@core/src/features/orders/presentation/use-kept-pricing";
@@ -72,7 +71,7 @@ export type SavedViewProps = Readonly<{
   /** The live boleta or factura the save confirmation names; absent when the card could not be read (the confirmation then uses the generic text). */
   receiptLock?: ReceiptLockLabel | null;
   /** The boleta or factura in the header: its button, its items in **Más acciones**, its number and notices. Absent before it is read. */
-  receipt?: OrderReceiptActions | null;
+  receipt?: HeaderReceipt | null;
   /** **Más acciones** › **Cancelar pedido**: opens the route's confirmation. */
   onCancel: () => void;
 }>;

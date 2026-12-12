@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { SavedCustomerCard } from "@core/src/features/orders/presentation/saved-customer-card";
-import type { SaveChangesResult } from "@core/src/features/orders/presentation/save-changes-outcome";
+import type { SaveChangesResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 import { order1042, revisions, savedState } from "@core/src/features/orders/presentation/order-1042.fixture";
 
 const read = vi.hoisted(() => vi.fn());

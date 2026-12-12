@@ -15,7 +15,7 @@ import { readCancellationOrder } from "@core/src/features/orders/presentation/ca
 import { checkCustomerForm, customerFormOf, holdsCustomer, type CheckedCustomer, type CustomerForm, type CustomerFormField, type CustomerFormIssue, type CustomerFormIssues } from "@core/src/features/orders/presentation/edit-customer-form";
 import type { EditOrderResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 import { customerRequired, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
-import type { SaveChangesResult } from "@core/src/features/orders/presentation/save-changes-outcome";
+import type { SaveChangesResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 import { spacedPhone } from "@core/src/features/orders/presentation/spaced-phone";
 
 type Order = OrderAggregateResponse;

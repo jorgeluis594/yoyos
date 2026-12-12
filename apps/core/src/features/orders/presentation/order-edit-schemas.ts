@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { Money } from "@shared/money";
+import type { OrderPart } from "@core/src/features/orders/domain/order-edit";
 import { moneySchema } from "@shared/contracts/money";
 import { agencyRecipientSchema, newOrderCustomerSchema, orderAggregateSchema, ratedDeliverySelectionSchema, recipientSchema } from "@shared/contracts/orders";
 import { orderBillingSchema } from "@shared/orders-billing";
@@ -29,3 +31,9 @@ export const orderLineCatalogSchema = z.record(z.uuid(), z.strictObject({ stock:
 export const editOrderResultSchema = z.strictObject({ order: orderAggregateSchema, revisions: orderRevisionsSchema, lineCatalog: orderLineCatalogSchema,
   applied: z.array(z.enum(["items", "customer", "delivery"])) });
 export type EditOrderResult = z.infer<typeof editOrderResultSchema>;
+
+/** What the `save_changes` action answers: the saved order, a known refusal of core, or the lost answer of the client action. */
+export type SaveChangesResult =
+  | Readonly<{ operation: "save_changes" }> & EditOrderResult
+  | Readonly<{ operation: "save_changes"; code: string; parts?: readonly OrderPart[]; variantId?: string; currentPrice?: Money }>
+  | Readonly<{ operation: "save_changes"; lost: "offline" | "in-doubt" }>;

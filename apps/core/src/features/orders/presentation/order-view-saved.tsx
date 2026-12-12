@@ -13,7 +13,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { PageHeader } from "@core/app/components/ui/page-header";
 import { textLinkClass } from "@core/app/components/ui/text-link";
 import { cn } from "@core/app/lib/utils";
-import type { OrderReceiptActions } from "@core/src/features/invoicing/presentation/order-receipt-actions";
 import type { PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
 
 type Order = OrderAggregateResponse;
@@ -67,6 +66,15 @@ function CopyLink({ link, review }: Readonly<{ link: OrderLink; review: OrderLin
   </>;
 }
 
+/** What the route's receipt actions give the header (the invoicing feature builds it): the button, the items of **Más acciones**, the number, notices and overlays. */
+export type HeaderReceipt = Readonly<{
+  button: ReactNode;
+  menuItems: readonly ReactNode[];
+  number: string | null;
+  notices: ReactNode;
+  overlays: ReactNode;
+}>;
+
 export type SavedHeaderProps = Readonly<{
   order: Order; format: PaymentFormat; headerRef: RefObject<HTMLDivElement | null>;
   /** Unsaved edits of products or delivery: the save buttons replace the label and receipt buttons. */
@@ -75,7 +83,7 @@ export type SavedHeaderProps = Readonly<{
   showSave?: boolean;
   link: OrderLink; linkReview: OrderLinkReview | null;
   /** The receipt's button, items and number; `null` before it is known. */
-  receipt: OrderReceiptActions | null;
+  receipt: HeaderReceipt | null;
   onPrint: () => void; onDiscard: () => void; onSave: () => void; onCancel: () => void;
 }>;
 
