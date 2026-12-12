@@ -16,8 +16,8 @@ type Attempt = Extract<ReceiptCardJson, { kind: "attempt" }>["receipt"];
 type ReceiptKind = "consumer" | "business";
 type Announcement = Readonly<{ id: number; kind: "polite" | "alert"; text: string }>;
 type Issuing = Readonly<{ type: ReceiptKind; buyer: ReceiptBuyerJson | null }>;
-type ButtonKey = "orderReceipt.header.issue" | "orderReceipt.header.receipt" | "orderReceipt.header.print" | "orderReceipt.header.short";
-type CheckKey = "orderReceipt.checkNow" | "orderReceipt.header.checkReceipt" | "orderReceipt.header.checkSunat";
+type ButtonKey = "orderReceipt.header.issue" | "orderReceipt.header.print" | "orderReceipt.header.short";
+type CheckKey = "orderReceipt.header.checkSunat";
 
 /** The receipt is read again every 10 s while it waits for an answer (initial value, adjustable). */
 export const defaultRefreshMs = 10000;
@@ -147,7 +147,11 @@ export function useOrderReceiptActions(props: OrderReceiptActionsProps): OrderRe
   const focusButton = () => setTimeout(() => document.getElementById(receiptButtonId)?.focus(), 0);
   const closeConfirm = () => { setConfirming(null); focusButton(); };
   const closeDialog = () => { setDialog(null); focusButton(); };
-  const issued = (next: ReceiptCardJson) => { setDialog(null); adopt(next, ++started.current); focusButton(); };
+  // Issuing prints what the receipt has at once; the button prints it again later.
+  const issued = (next: ReceiptCardJson) => {
+    setDialog(null); adopt(next, ++started.current); focusButton();
+    if (next.kind === "attempt" && (next.receipt.status === "issued" || next.receipt.status === "unconfirmed")) void download(next.receipt, "pdf");
+  };
   const alreadyLive = () => { setDialog(null); announce("alert", t("orderReceipt.announce.live")); void refresh(true); focusButton(); };
 
   const reasons = [
@@ -234,12 +238,11 @@ export function useOrderReceiptActions(props: OrderReceiptActionsProps): OrderRe
   if (receipt.status === "pending") return { menuItems: [], number: null, notices: failures, overlays,
     button: <Button id={receiptButtonId} type="button" variant="outline" disabled><FileText data-icon="inline-start" aria-hidden="true" />{t("orderReceipt.dialog.issuing")}</Button> };
 
-  if (receipt.status === "unconfirmed") return { number: t("orderReceipt.header.unconfirmedNumber", { number }), notices: failures, overlays,
-    menuItems: [checkItem("orderReceipt.header.checkReceipt")],
-    button: menuButton(label("orderReceipt.header.receipt", "orderReceipt.header.short"), <>
-      <DropdownMenuLabel>{t(receipt.checksStopped ? "orderReceipt.checksStopped" : "orderReceipt.unconfirmed")}</DropdownMenuLabel>
-      {checkItem("orderReceipt.checkNow")}
-    </>) };
+  const printButton = <Button id={receiptButtonId} type="button" variant="outline" onClick={() => void download(receipt, "pdf")}>
+    <Printer data-icon="inline-start" aria-hidden="true" />{label("orderReceipt.header.print", "orderReceipt.header.short")}</Button>;
+
+  // A receipt still being confirmed with Factpro looks and prints like an issued one: the seller never waits on it.
+  if (receipt.status === "unconfirmed") return { number, notices: failures, overlays, menuItems: [], button: printButton };
 
   const tax = receipt.taxAuthority?.kind;
   return {
@@ -249,7 +252,6 @@ export function useOrderReceiptActions(props: OrderReceiptActionsProps): OrderRe
       <DropdownMenuItem key="xml" onSelect={() => void download(receipt, "xml")}>{t("orderReceipt.downloadXml")}</DropdownMenuItem>,
       ...(tax === "pending" || tax === "stopped" ? [checkItem("orderReceipt.header.checkSunat")] : []),
     ],
-    button: <Button id={receiptButtonId} type="button" variant="outline" onClick={() => void download(receipt, "pdf")}>
-      <Printer data-icon="inline-start" aria-hidden="true" />{label("orderReceipt.header.print", "orderReceipt.header.short")}</Button>,
+    button: printButton,
   };
 }

@@ -206,6 +206,8 @@ Cancelling is allowed and does not void the receipt: its number stays in the hea
 
 ## Order view
 
+Issuing prints at once: when the issue answers «Emitida» or «Sin confirmar», the view downloads the PDF Yoyos has for it, and **Imprimir comprobante** prints it again later.
+
 The receipt lives in the header of «Pedido #1042» ([Order view](order-view.md#saved-order-header)): one button, its items in **Más acciones**, its number in the info line and its notices under the header. There is no receipt card. Issuing is blocked by unsaved changes the way every immediate action is: while the view has them the header shows the save buttons instead of the receipt button. Unpaid, «Entrega por definir» and cancelled orders keep the issue items enabled and ask for confirmation first (see «When it can be issued»).
 
 **Receipt button** (next to **Imprimir rótulo**; below 640 px it reads **Comprobante**):
@@ -216,12 +218,12 @@ The receipt lives in the header of «Pedido #1042» ([Order view](order-view.md#
 | No complete fiscal profile | **Emitir comprobante** ▾ | «Completa tus datos de facturación para emitir.» and **Configurar facturación** |
 | Nothing issued, or the last attempt «Rechazada» | **Emitir comprobante** ▾ | **Boleta** and **Factura**, each opening the issue dialog on that tab (with «¿Emitir de todos modos?» first when it applies). Total S/ 0.00: both disabled with «Este pedido no tiene importe para emitir.» |
 | «Pendiente» | **Emitiendo…**, disabled | — |
-| «Sin confirmar» | **Comprobante** ▾ | «No sabemos si se emitió. Lo estamos comprobando; no la emitas de nuevo mientras tanto.» (after the checks stop: «Ya no lo comprobamos solos. Pulsa Comprobar ahora o escríbenos para revisarla.») and **Comprobar ahora** |
+| «Sin confirmar» | **Imprimir comprobante**, as for «Emitida» | Nothing to wait on: the seller sees and prints it like an issued receipt while Yoyos keeps checking it in the background |
 | «Emitida» | **Imprimir comprobante** | Downloads the PDF |
 | The receipt could not be read | **Emitir comprobante** ▾ | «No pudimos cargar la boleta o factura.» and **Reintentar**, never «no tiene boleta ni factura» |
 
-- **Más acciones** adds **Descargar XML** to an «Emitida» receipt, **Comprobar en SUNAT** while SUNAT has not confirmed it (pending, or after its checks stopped) and **Comprobar comprobante** to a «Sin confirmar» one.
-- **Number in the info line**, only for «Emitida» and «Sin confirmar»: «Boleta B001-00012», «Boleta B001-00012 · sin confirmar»; a receipt SUNAT voided adds «· anulada en SUNAT». SUNAT pending or accepted adds nothing. The number is always complete.
+- **Más acciones** adds **Descargar XML** to an «Emitida» receipt, **Comprobar en SUNAT** while SUNAT has not confirmed it (pending, or after its checks stopped); a «Sin confirmar» receipt adds nothing.
+- **Number in the info line**, only for «Emitida» and «Sin confirmar»: «Boleta B001-00012» for both; a receipt SUNAT voided adds «· anulada en SUNAT». SUNAT pending or accepted adds nothing. The number is always complete.
 - **«Rechazada»:** under the header, a warning alert with the plain reason and its remedy and below «Detalle del rechazo: <verbatim>» (omitted when the message is `null`): data refused («No se pudo emitir la boleta. Corrige los datos y emítela de nuevo.»), number used («Ese número ya se usó. Sube el próximo número en Configurar facturación y emítela de nuevo.», with the link), SUNAT rejected an issued one («SUNAT rechazó la boleta B001-124 después de emitida. No es válida: avísale al comprador y emite una nueva.»), never registered. The text stays until a new attempt replaces it. **Emitir comprobante** reopens the dialog on the previous type with its buyer (the other type takes the order's billing data), with the same confirmation when it applies.
 - A receipt in doubt is never shown as issued and issuing again is not offered.
 - **Refresh:** every 10 s while «Pendiente», «Sin confirmar» or SUNAT pending, and on opening; paused while the tab is hidden and run once when shown. A live receipt's refresh reads one indexed row, without the document, provider data or the order. Changes are announced: politely for «Emitida» and SUNAT acceptance, as an alert for «Rechazada».

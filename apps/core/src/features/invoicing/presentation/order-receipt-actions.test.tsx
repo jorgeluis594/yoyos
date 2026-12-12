@@ -21,7 +21,6 @@ const attempt = (receipt: Partial<Attempt["receipt"]> = {}, over: Partial<Omit<A
   receipt: { id: "00000000-0000-4000-8000-000000000124", receiptKind: "consumer", series: "B001", number: 124, status: "issued", issuedAt: "2026-11-30T15:15:00.000Z", buyer: { kind: "anonymous" },
     totals: { taxable: 75.42, tax: 13.58, total: 89 }, taxAuthority: { kind: "accepted", description: null }, rejection: null, checksStopped: false, ...receipt }, ...over });
 const none = (blocking: Extract<ReceiptCardJson, { kind: "none" }>["blocking"] = null): ReceiptCardJson => ({ kind: "none", blocking });
-const unconfirmed = () => attempt({ status: "unconfirmed", issuedAt: null, taxAuthority: null });
 const rejectedWith = (reason: "tax_authority_rejected" | "provider_rejected" | "duplicate_number", providerMessage: string | null = null) =>
   attempt({ status: "rejected", issuedAt: null, taxAuthority: null, rejection: { reason, providerMessage } }, { canIssueAgain: true });
 
@@ -208,30 +207,14 @@ describe("useOrderReceiptActions", () => {
     expect(number()).toBe("");
   });
 
-  test("an unconfirmed receipt shows «sin confirmar», Comprobante with Comprobar ahora and never Boleta or Factura", async () => {
-    const { onChange } = await mount({ card: unconfirmed() });
-    expect(number()).toBe("Boleta B001-124 · sin confirmar");
-    await open("Comprobante");
-    expect(text()).toContain("No sabemos si se emitió. Lo estamos comprobando; no la emitas de nuevo mientras tanto.");
-    expect(item("Boleta")).toBeUndefined();
-    await click(item("Comprobar ahora"));
+  test("an unconfirmed receipt looks and prints like an issued one, with nothing to wait on and never Boleta or Factura", async () => {
+    const download = vi.fn(async () => ok(null));
+    await mount({ card: attempt({ status: "unconfirmed", issuedAt: null, taxAuthority: null, checksStopped: true }), api: fakeApi({ download }) });
     expect(number()).toBe("Boleta B001-124");
-    expect(button("Imprimir comprobante")).toBeDefined();
-    expect(onChange).toHaveBeenCalledOnce();
-  });
-
-  test("Más acciones › Comprobar comprobante checks an unconfirmed receipt and a failed check says so", async () => {
-    const check = vi.fn(async () => err({ code: "PROVIDER_UNREACHABLE", message: "x" }));
-    await mount({ card: unconfirmed(), api: fakeApi({ check: check as never }) });
-    await open("Más acciones");
-    await click(item("Comprobar comprobante"));
-    expect(alerts()).toContain("No pudimos comprobarlo. Inténtalo en unos minutos.");
-  });
-
-  test("an unconfirmed receipt whose checks ended says to review it", async () => {
-    await mount({ card: attempt({ status: "unconfirmed", issuedAt: null, taxAuthority: null, checksStopped: true }) });
-    await open("Comprobante");
-    expect(text()).toContain("Ya no lo comprobamos solos. Pulsa Comprobar ahora o escríbenos para revisarla.");
+    expect(item("Boleta")).toBeUndefined();
+    expect(text()).not.toContain("Comprobar");
+    await click(button("Imprimir comprobante"));
+    expect(download).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000124", "pdf", "B001-124.pdf");
   });
 
   test("a rejection shows its reason and detail as a warning under the header, without a number", async () => {
@@ -270,9 +253,10 @@ describe("useOrderReceiptActions", () => {
     expect(number()).toBe("Boleta B001-124");
   });
 
-  test("issuing closes the dialog, announces it, focuses the receipt button and tells the order view", async () => {
+  test("issuing closes the dialog, prints the receipt, announces it, focuses the receipt button and tells the order view", async () => {
     const issued = attempt({ taxAuthority: { kind: "pending", description: null } });
-    const api = fakeApi({ issue: vi.fn(async () => ok<ReceiptCardJson>(issued)) });
+    const download = vi.fn(async () => ok(null));
+    const api = fakeApi({ issue: vi.fn(async () => ok<ReceiptCardJson>(issued)), download });
     const { onChange } = await mount({ card: none(), api });
     await open("Emitir comprobante");
     await click(item("Boleta"));
@@ -284,6 +268,8 @@ describe("useOrderReceiptActions", () => {
     expect(polite()).toBe("Boleta emitida.");
     expect(document.activeElement?.id).toBe("order-receipt-button");
     expect(onChange).toHaveBeenCalledWith(issued);
+    // Issuing prints it at once.
+    expect(download).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000124", "pdf", "B001-124.pdf");
   });
 
   describe("the refresh while a receipt waits for an answer", () => {
@@ -311,21 +297,6 @@ describe("useOrderReceiptActions", () => {
       visibility.mockReturnValue("visible");
       await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
       expect(api.read).toHaveBeenCalledTimes(2);
-    });
-
-    test("a poll that started before a check and answers after it does not put the older state back", async () => {
-      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-      let finishPoll: (value: Awaited<ReturnType<ReceiptApi["read"]>>) => void = () => {};
-      const api = fakeApi({ read: vi.fn(() => new Promise<Awaited<ReturnType<ReceiptApi["read"]>>>((resolve) => { finishPoll = resolve; })),
-        check: vi.fn(async () => ok<ReceiptCardJson>(attempt())) });
-      const { onChange } = await mount({ card: unconfirmed(), api });
-      await act(async () => { vi.advanceTimersByTime(10000); });
-      await open("Comprobante");
-      await click(item("Comprobar ahora"));
-      expect(number()).toBe("Boleta B001-124");
-      await act(async () => finishPoll(ok<ReceiptCardJson>(unconfirmed())));
-      expect(number()).toBe("Boleta B001-124");
-      expect(onChange).toHaveBeenCalledOnce();
     });
 
     test("an unconfirmed receipt whose checks ended and a resolved receipt never refresh", async () => {
