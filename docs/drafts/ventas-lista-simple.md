@@ -1,6 +1,6 @@
 # Simpler sales list on core web: product definition
 
-**Status:** draft under review (round 2). Redesign of the existing web «Ventas» list (`/orders`, `apps/core/app/routes/order-list.tsx`), approved by the founder on 2026-12-12 after comparing Shopify (Polaris), Tiendanube and WooCommerce. There is no technical draft: the implementer builds from this document. Mocks: `/home/jorge/yoyos-landing-capturas/ventas-lista/mocks-v2/` (`1-lista.png`, `2-filtros-aplicados.png`, `3-panel-filtros.png`, `4-panel-oscuro.png`, `5-angosto-oscuro.png`, `6-movil.png`; today's screen in `0-hoy.png` and `0-hoy-panel.png`), markup in `build.cjs` next to them. The mocks are the reference for everything visual; this document gives the rules, and where they differ the document wins. Known differences in `2-filtros-aplicados.png`: the title and counters still read 121, 23 and 32, rows older than seven days appear, and it shows the old texts «A domicilio», «Registrada por mí», «Público general» and «Por confirmar»; the narrow mocks omit the row checkbox.
+**Status:** definition ready to implement (review gate approved, 2026-12-12). Redesign of the existing web «Ventas» list (`/orders`, `apps/core/app/routes/order-list.tsx`), approved by the founder on 2026-12-12 after comparing Shopify (Polaris), Tiendanube and WooCommerce. There is no technical draft: the implementer builds from this document. Mocks: `/home/jorge/yoyos-landing-capturas/ventas-lista/mocks-v2/` (`1-lista.png`, `2-filtros-aplicados.png`, `3-panel-filtros.png`, `4-panel-oscuro.png`, `5-angosto-oscuro.png`, `6-movil.png`; today's screen in `0-hoy.png` and `0-hoy-panel.png`), markup in `build.cjs` next to them. The mocks are the reference for everything visual; this document gives the rules, and where they differ the document wins. Known differences: in `2-filtros-aplicados.png` the title and counters still read 121, 23 and 32 and rows older than seven days appear; mocks 1, 2 and 3 still show the old texts «Por confirmar», «Público general», «Por cobrar» and «Por entregar» as drawer options, «A domicilio» and «Registrada por mí»; the narrow mocks omit the row checkbox.
 
 ## Problem and situation
 
@@ -53,7 +53,7 @@ The seller reads each sale in one glance (who, what is left to do, how much) and
 
 **Applied filters** — `2-filtros-aplicados.png`
 
-- Under the search row, «Filtrando por:» followed by one label per drawer filter in use, each with an X that removes it, and **Borrar filtros**, which removes every drawer filter. Search and quick filters are not labels: they are visible in their own controls and stay.
+- Under the search row, «Filtrando por:» followed by one label per drawer filter in use, each with an X that removes it and whose accessible name says which filter («Quitar Últimos 7 días»), and **Borrar filtros**, which removes every drawer filter. Search and quick filters are not labels: they are visible in their own controls and stay.
 - «Filtros» shows the number of labels: «Filtros 2».
 
 **Filtros de ventas (drawer)** — `3-panel-filtros.png`, `4-panel-oscuro.png`
@@ -62,13 +62,14 @@ The seller reads each sale in one glance (who, what is left to do, how much) and
 |---|---|---|
 | «Fecha» | «Hoy», «Ayer», «Últimos 7 días», «Últimos 30 días», «Este mes», «Entre dos fechas» («Desde», «Hasta») | One |
 | «Pago» | «Sin pago», «Pago parcial», «Pagado» | Several |
-| «Entrega» | «Por entregar», «Enviado», «Entregado» | Several |
+| «Entrega» | «Sin enviar», «Enviado», «Entregado» | Several |
 | «Modalidad de entrega» | «Domicilio», «Agencia», «Recojo en tienda» | Several |
 | «Origen» | «Registrado por el vendedor», «WhatsApp», «Catálogo» | Several |
 | «Categoría» | «Todas las categorías» and the store's categories | One |
 | «Cliente» | «Todos los clientes», «Sin cliente» | One |
 
 - Choices in the drawer apply only with the primary button, which says how many sales will match, keeping the current search and quick filters: «Ver 9 ventas», «Ver 1 venta», «Ver 0 ventas». While the count loads, or if it fails, it reads «Ver ventas» and still applies. Closing the drawer without it discards the choices.
+- At 390 px the drawer is full width and **Limpiar** and «Ver N ventas» stay visible while its content scrolls.
 - **Limpiar** unselects every option in the drawer; the count updates and nothing applies until the primary button.
 
 **States**
@@ -87,7 +88,7 @@ The seller reads each sale in one glance (who, what is left to do, how much) and
 | Quick «Por cobrar» | Today's view: not cancelled and confirmed payments below the total. Includes «Por cobrar» and «Falta S/ …» rows: a partial sale is also left to collect. |
 | Quick «Por entregar» | Today's view: not cancelled and delivery «Por entregar» or «Enviado». |
 | Drawer «Pago» | «Sin pago»: no confirmed payment (the row reads «Por cobrar»). «Pago parcial»: confirmed payments above zero and below the total. «Pagado»: confirmed payments cover the total (completed sales included). Reported, unconfirmed payments do not count, as everywhere. |
-| Drawer «Entrega» | «Por entregar», «Enviado», «Entregado» match the delivery state shown in the row (completed sales match «Entregado»). |
+| Drawer «Entrega» | «Sin enviar» (the row reads «Por entregar»), «Enviado», «Entregado» match the delivery state shown in the row (completed sales match «Entregado»). |
 | Cancelled sales | Never match a quick filter or a «Pago» or «Entrega» option, as their row shows neither state. They match the other filters. |
 | Counters | Each counter is the number of sales the list would show with that toggle on, keeping the search, the drawer filters and the other toggle as they are. With «Por cobrar» on, its counter equals the title counter. |
 | Dates | Whole days in Lima time on the creation date, as today. «Últimos 7 días» is today and the six days before; «Este mes» runs from the 1st of the current month to today. Presets are relative: a saved link to «Hoy» shows that day's sales when opened. «Entre dos fechas» includes both days; either may be empty. |
@@ -97,7 +98,7 @@ The seller reads each sale in one glance (who, what is left to do, how much) and
 | Origen | «Registrado por el vendedor»: sales registered in Yoyos by any user of the store (including point of sale); «WhatsApp»: created from a chat; «Catálogo»: placed from the catalog. |
 | Categoría | A sale matches when any of its products currently belongs to the category. |
 | Address | Search, toggles, filters and page live in the address: back, reload and a shared link keep them. Any change returns to page 1. |
-| Texts | Every new text exists in Spanish and Portuguese. |
+| Texts | Every new text exists in Spanish and Portuguese. Muted text, including cancelled rows, keeps a contrast of at least 4.5:1 in light and dark. |
 
 ## When something fails
 
@@ -107,6 +108,7 @@ Showing the list has no effect, so only load failures apply: the list load fails
 
 - «Sin cliente»: a sale without a customer, in the list and its filter. It replaces «Público general» on this screen only.
 - «Por cobrar»: something is left to collect. The quick filter and the row badge use it; the row shows «Falta S/ 65.00» instead when part is paid. The drawer option for a sale with nothing confirmed is «Sin pago».
+- «Por entregar»: not delivered yet. The quick filter (pending or shipped) and the row badge (pending) use it; the drawer option for a sale not yet shipped is «Sin enviar».
 - List state texts («Por cobrar», «Falta S/ …», «Por entregar», «Enviado», «Entregado», «Completado», «Cancelado») are the web list's only. The order view and the mobile app keep theirs.
 
 ## Documentation on merge
@@ -121,11 +123,11 @@ Showing the list has no effect, so only load failures apply: the list load fails
 
 | Decision | Why |
 |---|---|
-| Six columns, two lines per row, the number is the only link | One-glance reading; the founder found the old list unreadable. |
+| Six columns (checkbox included), two lines per row, the number is the only link | One-glance reading; the founder found the old list unreadable. |
 | Color only for what is left to do | Done states are muted so pending work stands out. |
 | Quick filters are toggles with counters, no «Todos» | Empty means everything; the counter shows the pending work. |
 | Filters stay in a drawer | More filters are coming. |
-| Phone, district column, units the catalog, confirmation and review texts leave the list | They live in the order view; search still matches the phone. |
+| Phone, district column, units, the catalog, confirmation and review texts leave the list | They live in the order view; search still matches the phone. |
 
 ## Acceptance criteria
 
@@ -149,11 +151,11 @@ Showing the list has no effect, so only load failures apply: the list load fails
 
 1. Which sales show «Por confirmar»? Answer: (3), it is not shown in the list; the state stays in the order view. Decided by the coordinator because the reviewers disagreed: UX chose (1), as today, to keep the signal; product chose (3). Reason: the founder's rule was a catalog order the buyer has not confirmed, and those never reach the list; (1) would mark most sales registered by hand, the repeated text this redesign removes. Discarded: (1) every active sale not confirmed by the buyer; (2) only WhatsApp and catalog sales, in practice WhatsApp only.
 
-## Decided unless objected
+## Routine decisions (accepted by the review gate)
 
 - Options inside one filter add up; filters, toggles and search narrow each other; both toggles on list sales pending on both.
 - Each counter, and «Ver N ventas», shows what the list would show, given the current search, toggles and filters.
-- «Por cobrar» means something left to collect; the drawer option for nothing confirmed is «Sin pago».
+- «Por cobrar» and «Por entregar» mean one thing each; the drawer options are «Sin pago» and «Sin enviar».
 - Cancelled sales never match a payment or delivery option nor a toggle.
 - Modalidad options reuse the order form's texts: «Domicilio», «Agencia», «Recojo en tienda» (not «A domicilio»).
 - Origen uses «Registrado por el vendedor» (the order view's text) instead of «Registrada por mí», because a store can have several users and «por mí» would read as «registered by me».
