@@ -86,10 +86,10 @@ test("seller completes a wallet sale and sees backend totals and stock", async (
     await browserExpect(orderTotal(page)).toHaveText(formatCurrency(0.30, "PEN", "es"));
     const completedUrl = page.url();
     await goToSales(page);
-    await page.getByRole("button", { name: "Filtros" }).click();
+    await page.getByRole("button", { name: "Filtros", exact: true }).click();
     await browserExpect(page.getByRole("dialog", { name: "Filtros de ventas" })).toBeVisible();
-    await chooseOption(page, "Cliente", "Público general");
-    await page.getByRole("button", { name: "Aplicar filtros" }).click();
+    await chooseOption(page, "Cliente", "Sin cliente");
+    await page.getByRole("button", { name: /^Ver \d+ ventas?$/ }).click();
     await browserExpect(page).toHaveURL(/customer=general_public/);
     await browserExpect(page.getByRole("heading", { name: /Ventas/ }).locator('[data-slot="page-header-count"]')).toHaveText("2");
     const tampered = await page.request.post("/es-PE/orders/new", { form: { order: JSON.stringify({ id: crypto.randomUUID(),
@@ -145,14 +145,14 @@ test("seller completes a wallet sale and sees backend totals and stock", async (
     await browserExpect(page.getByRole("table", { name: "Órdenes" }).getByRole("row")).toHaveCount(5);
     await page.setViewportSize({ width: 390, height: 780 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await browserExpect(page.getByRole("searchbox", { name: "Buscar por nombre, teléfono o número de pedido" })).toBeVisible();
-    await page.getByRole("button", { name: "Filtros" }).click();
-    await page.getByLabel("Desde").fill("2020-01-01");
-    await page.getByLabel("Antes de").fill("2020-01-02");
-    await page.getByRole("button", { name: "Aplicar filtros" }).click();
-    await browserExpect(page.getByText("No hay órdenes para estos filtros.")).toBeVisible();
-    await page.getByRole("button", { name: /filtros activos/ }).click();
-    await page.getByRole("link", { name: "Limpiar" }).click();
+    await browserExpect(page.getByRole("searchbox", { name: "Buscar por nombre, teléfono o n.º de pedido" })).toBeVisible();
+    await page.getByRole("button", { name: "Filtros", exact: true }).click();
+    await page.getByRole("button", { name: "Entre dos fechas" }).click();
+    await page.getByLabel("Desde", { exact: true }).fill("2020-01-01");
+    await page.getByLabel("Hasta", { exact: true }).fill("2020-01-02");
+    await page.getByRole("button", { name: /^Ver \d+ ventas?$/ }).click();
+    await browserExpect(page.getByText("No hay ventas con estos filtros.").locator("visible=true")).toBeVisible();
+    await page.getByRole("link", { name: "Ver todas las ventas" }).locator("visible=true").click();
     await browserExpect(page).toHaveURL("/es-PE/orders");
     await browserExpect(page.getByRole("button", { name: "Filtros", exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -205,8 +205,9 @@ test("pending order remains active when paid before delivery", async ({ page }) 
       payments: [], stockDeducted: false, deliveredAt: null, completedAt: null });
     expect(await withTenantIsolation(tenantId, async () => await prisma.payment.count({ where: { orderId } }))).toBe(0);
     await page.goto("/es-PE/orders");
-    await browserExpect(page.getByRole("table", { name: "Órdenes" }).getByText("Pago pendiente")).toBeVisible();
-    await page.getByRole("table", { name: "Órdenes" }).getByRole("link", { name: "Público general" }).click();
+    const pendingRow = page.getByRole("table", { name: "Órdenes" }).getByRole("row").filter({ hasText: "Sin cliente" });
+    await browserExpect(pendingRow.locator('[data-column="payment"]')).toHaveText("Por cobrar");
+    await pendingRow.getByRole("link").click();
     await browserExpect(page).toHaveURL(new RegExp(`/orders/${orderId}$`));
     await browserExpect(orderLabels(page)).toHaveAccessibleName(`Estado del pedido: Por cobrar ${formatCurrency(10, "PEN", "es")}, Por entregar`);
     await browserExpect(page.getByText("Se puede enviar cuando haya un pago confirmado.")).toBeVisible();

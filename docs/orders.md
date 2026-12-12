@@ -176,7 +176,7 @@ Transitions: `reported → confirmed`, `reported → rejected`, `confirmed → v
 - The amount of «Otro monto» in the register sheet and of «Confirmar pago» in the review sheet is checked with `checkPaymentAmount` before sending: under the field, «Escribe el importe del pago.», «Escribe solo números, con hasta dos decimales.», «El importe debe ser mayor que cero.» or «Supera el saldo pendiente de S/ 40.00», and the button stays disabled (its accessibility hint says the same). Core remains the authority: a `PAYMENT_EXCEEDS_BALANCE` answer shows «El pago supera el saldo pendiente de S/ 40.00. Se actualizó el pedido.» with the server balance, reloads the order and closes the register sheet (it would otherwise offer «Registrar S/ 0.00»). Reason: the rule is [Payments](#payments); the client only explains it sooner.
 - A report on an order with no balance cannot be approved: the review sheet says «Este pedido ya está pagado. Si el comprobante repite un pago que ya registraste, recházalo: el motivo que escribas lo verá el comprador.», «Confirmar pago» stays disabled and **Rechazar** works. Reason: the common case is a transfer the seller already recorded by hand that the buyer also uploaded.
 - The register sheet exposes one «Cerrar» to screen readers (the header button); the dimmed area still closes the sheet by touch but is hidden from the accessibility tree. Reason: two controls with the same name read as a mistake.
-- The payment badge uses `paymentProgress`: «Pagado», «Pago parcial · falta S/ 60.00» or «Pendiente» (the list says «Pago pendiente»).
+- The payment badge uses `paymentProgress`: «Pagado», «Pago parcial · falta S/ 60.00» or «Pendiente» (the web list says «Por cobrar» or «Falta S/ 60.00»).
 - The link card does not call `POST /checkout-link` when the screen opens: it reads `checkoutLink` from `GET /api/orders/:id/aggregate`, on every load (the screen reloads on focus), so choosing the store link in Apariencia and returning shows it with no extra request. `subdomain_required` shows «Para compartir este pedido, elige primero el link de tu tienda en Apariencia de la tienda.» with **Ir a Apariencia de la tienda**, and hides «Pendiente de confirmación». A write answer without the field keeps the last known link. Only an order whose loads never carried the field (it says nothing about the link) falls back to `POST /checkout-link`. Reason: that endpoint answered 409 on every open for a store without a link, and a missing field means «unknown», never «no link».
 
 ## Order detail: waiting for stock
@@ -370,6 +370,55 @@ Creating and reviewing an order share one screen, described in [Order view](orde
 - Each line shows the unit price and amount that [volume prices](volume-prices.md#rules) give for its quantity, with no mark or label that a tier applied; changing the quantity changes them at once. **Guardar venta** resolves again in core with the current values; if the stored amounts differ from what the screen showed, web shows the stored ones.
 - Saving with payments and short stock succeeds and opens the order, which shows «Esperando stock».
 - With «Marcar como entregado al guardar», short stock is still refused with «No hay stock suficiente para uno de los productos.»: nothing is recorded and the form stays intact; the seller can save it without delivering it. Reason: delivering deducts the stock itself and refuses when it is short.
+
+## Web sales list
+
+«Ventas» (`/orders`, `apps/core/app/routes/order-list.tsx`) lets the seller read each sale in one glance (who, what is left to do, how much) and narrow the list with a few taps. Pages of 20, newest first; the title counter is the number of sales that match. Row selection and its label and courier actions are described in [Dispatch preparation](dispatch-preparation.md). The mobile app keeps its own list.
+
+### Rows
+
+| Column | Content |
+| --- | --- |
+| Select | Checkbox. |
+| «Pedido» | «#1126», the row's only link, and under it the creation date in Lima time: «11 dic · 3:05 p. m.», with the year only when it is not the current one. |
+| «Cliente» | The customer's name, or the phone when there is no name; «Sin cliente» in muted text without a customer. |
+| «Pago» | «Por cobrar» (nothing confirmed) or «Falta S/ 65.00» (partial), as warning badges; «Pagado» muted with a check. |
+| «Entrega» | «Por entregar» (neutral badge), «Enviado» (info badge), «Entregado» muted with a check, then the district in muted text. |
+| «Total» | Right-aligned, bold. |
+
+- A completed sale shows «Completado» with a check in «Pago» and nothing in «Entrega»; a cancelled one «Cancelado», with the whole row muted. Muted text keeps at least 4.5:1 contrast in light and dark.
+- A row takes two lines at most (plus the skip warning of a selected row). The list shows no WhatsApp mark, catalog, buyer-confirmation or review text, phone under the name, units or district column: they live in the order view, and search still matches the phone. Reason: the founder found the old five-line rows unreadable (2026-12-12; rejected: keeping «Por confirmar», which would mark most sales registered by hand).
+- In a container narrower than 48rem each sale is a block with its checkbox: number first so every block starts at the same place, then customer and total; states and district; date. «Seleccionar página» stays above the blocks.
+
+### Search and quick filters
+
+- The search field matches name, phone and order number. Its text «Buscar por nombre, teléfono o n.º de pedido» is the placeholder and the accessible name, with no visible label; narrow screens show «Buscar por nombre, teléfono o n.º».
+- **Por cobrar** (not cancelled, confirmed payments below the total, so partial sales included) and **Por entregar** (not cancelled, delivery pending or shipped) are independent toggle buttons with a check when on; none on lists every sale, and there is no «Todos». Each shows a counter: the sales the list would show with that toggle on, keeping search, drawer filters and the other toggle.
+
+### Filters drawer
+
+| Filter | Options | Selection |
+| --- | --- | --- |
+| «Fecha» | «Hoy», «Ayer», «Últimos 7 días», «Últimos 30 días», «Este mes», «Entre dos fechas» («Desde», «Hasta») | One |
+| «Pago» | «Sin pago», «Pago parcial», «Pagado» | Several |
+| «Entrega» | «Sin enviar», «Enviado», «Entregado» | Several |
+| «Modalidad de entrega» | «Domicilio», «Agencia», «Recojo en tienda» | Several |
+| «Origen» | «Registrado por el vendedor», «WhatsApp», «Catálogo» | Several |
+| «Categoría» | «Todas las categorías» and the store's categories | One |
+| «Cliente» | «Todos los clientes», «Sin cliente» | One |
+
+- Options of one filter add up (OR); filters, toggles and search narrow each other (AND).
+- «Pago» counts confirmed payments only: «Sin pago» nothing confirmed, «Pago parcial» above zero and below the total, «Pagado» covering it (completed sales included). «Entrega» matches the delivery state (completed sales are «Entregado»). Cancelled sales never match a toggle or a «Pago» or «Entrega» option; they match the rest.
+- «Modalidad» is the delivery chosen for the sale; one with no delivery yet matches none. «Origen»: registered in Yoyos by any user of the store (point of sale included), created from a chat, or placed from the catalog. «Categoría» matches a sale with any product currently in that category.
+- Dates are whole Lima days on the creation date, relative to the day the list is opened; «Últimos 7 días» is today and the six days before, «Este mes» from the 1st to today, and a range includes both days, either may be empty.
+- Choices apply only with the primary button, which counts the matches with the current search and toggles: «Ver 9 ventas», «Ver 1 venta». While the count loads or if it fails it reads «Ver ventas» and still applies. Closing the drawer discards the choices; **Limpiar** unselects everything without applying. At 390 px the drawer is full width and its buttons stay visible while the content scrolls.
+
+### Applied filters and states
+
+- Under the search row, «Filtrando por:» shows one label per drawer filter in use («Últimos 7 días», «1 dic – 11 dic», «Desde 1 dic», «Sin pago, Pago parcial», the category name, «Sin cliente»), each with an X named «Quitar …», and **Borrar filtros**, which clears only the drawer filters. «Filtros» shows how many labels there are. Search and toggles are not labels.
+- Without sales: «Aún no hay pedidos. Crea tu primera venta para comenzar.». With no matches: «No hay ventas con estos filtros.» and **Ver todas las ventas**, which also clears search and toggles. Load errors and invalid filters in the address show «No se pudieron cargar las ventas» / «Filtros no válidos» with «Volver a ventas».
+- Search, toggles, filters and page live in the address (`search`, `unpaid=1`, `undelivered=1`, `date`, `from`, `to`, `payment`, `delivery`, `method`, `source`, `category`, `customer`, `page`): back, reload and a shared link keep them, and any change returns to page 1. The drawer count comes from `/orders/count` with the same query.
+- The texts belong to the web list only; the order view and the mobile app keep theirs. Every text exists in Spanish and Portuguese.
 
 ## Mobile sales flow
 

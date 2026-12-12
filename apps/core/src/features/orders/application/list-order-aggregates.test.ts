@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { ok } from "@shared/functional";
 import type { DispatchDate } from "@shared/dispatch-date";
-import { listOrderAggregates, parseScheduledDispatchFilter, type AggregateCriteria } from "@core/src/features/orders/application/list-order-aggregates";
+import { countOrderAggregates, listOrderAggregates, parseScheduledDispatchFilter, type AggregateCriteria } from "@core/src/features/orders/application/list-order-aggregates";
 import type { CompanyId } from "@core/src/features/orders/domain/order";
 
 const day = (value: string) => value as DispatchDate;
@@ -51,4 +51,17 @@ test("accepts the paid view, excluding cancelled orders and the phone from the s
   const result = await listOrderAggregates({ page: 1, customer: { kind: "all" }, search: " 987654789 ", searchPhone: "exclude", cancelled: "exclude" }, context, find);
   expect(result.success).toBe(true);
   expect(find).toHaveBeenCalledWith(expect.objectContaining({ search: "987654789", searchPhone: "exclude", cancelled: "exclude" }), "c");
+});
+
+test("rejects empty or unknown list filter values before counting, and counts valid ones with a trimmed search", async () => {
+  const count = vi.fn(async () => ok(3));
+  const context = { companyId: "c" as CompanyId } as Parameters<typeof countOrderAggregates>[1];
+  const base = { page: 1, customer: { kind: "all" } } as const;
+  for (const invalid of [{ payments: [] }, { payments: ["settled"] }, { deliveries: ["lost"] }, { methods: ["pickup"] }, { sources: ["phone"] },
+    { categoryId: "polos" }, { unpaid: false }] as const)
+    expect(await countOrderAggregates({ ...base, ...invalid } as never, context, count)).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
+  expect(count).not.toHaveBeenCalled();
+  expect(await countOrderAggregates({ ...base, search: " ana ", unpaid: true, payments: ["none", "partial"], methods: ["store"], sources: ["catalog"] }, context, count))
+    .toEqual({ success: true, data: 3 });
+  expect(count).toHaveBeenCalledWith(expect.objectContaining({ search: "ana", unpaid: true, payments: ["none", "partial"] }), "c");
 });

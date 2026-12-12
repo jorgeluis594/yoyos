@@ -1,17 +1,18 @@
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { companyPath } from "@core/app/locale";
 import { formatCurrency } from "@core/app/format-currency";
-import { useState } from "react";
-import { z } from "zod";
-import { Form, isRouteErrorResponse, Link, useLoaderData, useLocation, type LoaderFunctionArgs } from "react-router";
-import { orderBuyerText, WhatsAppMark } from "@core/app/components/order-buyer-label";
-import { Check, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { isRouteErrorResponse, Link, useFetcher, useLoaderData, useNavigate, type LoaderFunctionArgs } from "react-router";
+import { Check, SlidersHorizontal, TriangleAlert, X } from "lucide-react";
 import { Badge } from "@core/app/components/ui/badge";
-import { listOrderAggregatesSchema, orderListLoaderSchema } from "@shared/contracts/orders";
-import { limaMidnightUtc, salesTimeZone } from "@shared/orders-date";
+import { orderListCountSchema, orderListLoaderSchema, type OrderListFilters } from "@shared/contracts/orders";
+import { limaCalendarDay, salesTimeZone } from "@shared/orders-date";
 import { privateUserContext } from "@core/app/private-user-context";
 import { orders } from "@core/src/features/orders/composition";
+import { productCategories } from "@core/src/features/products/product-categories";
 import { toOrderAggregateListJson, toOrderListDispatchFields } from "@core/src/features/orders/presentation/order-json";
+import { appliedGroups, emptyDrawerFilters, orderListCriteria, orderListQuery, parseOrderListQuery, withoutGroup, type DrawerGroup } from "@core/src/features/orders/presentation/order-list-filters";
 import { Button } from "@core/app/components/ui/button";
 import { Field, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
@@ -29,94 +30,122 @@ import { titleCase } from "@core/app/components/zone-entries";
 import { courierUploadFiles } from "@core/src/features/courier-upload-files/composition";
 import { CourierUploadButton } from "@core/src/features/courier-upload-files/presentation/courier-upload-button";
 import { DispatchLabelPrintDialog } from "@core/src/features/dispatch-labels/presentation/dispatch-label-print-dialog";
-import { OrderStatusText } from "@core/src/features/orders/presentation/order-status-labels";
 import { OrderLabelSelectionBar } from "@core/src/features/orders/presentation/order-label-selection-bar";
 import { pageSelectionState, selectionScope, skipReason, summarizeSelection, type SelectedOrder } from "@core/src/features/orders/presentation/order-label-selection";
 import { useOrderLabelSelection } from "@core/src/features/orders/presentation/use-order-label-selection";
 
-type CheckoutLabelled = Readonly<{ status: string; checkoutEnabledAt: string | null; checkoutConfirmedAt: string | null }>;
-/** Every order is enabled now, so «pending» only describes one still open: a completed order is never waiting for its buyer. */
-function checkoutLabel(item: CheckoutLabelled) {
-  if (!item.checkoutEnabledAt) return null;
-  if (item.status === "cancelled") return "orders.checkoutCancelled";
-  if (item.checkoutConfirmedAt) return "orders.checkoutConfirmed";
-  return item.status === "active" ? "orders.checkoutPending" : null;
-}
-
-
 export async function loader({ request, context }: LoaderFunctionArgs) {
-  const params = new URL(request.url).searchParams;
-  const raw = Object.fromEntries(params);
-  if ([raw.createdFrom, raw.createdBefore].some((date) => date && !z.iso.date().safeParse(date).success))
-    throw new Response("Filtros no válidos", { status: 400 });
-  const parsed = listOrderAggregatesSchema.safeParse({ ...raw,
-    ...(raw.createdFrom ? { createdFrom: limaMidnightUtc(raw.createdFrom) } : { createdFrom: undefined }),
-    ...(raw.createdBefore ? { createdBefore: limaMidnightUtc(raw.createdBefore) } : { createdBefore: undefined }),
-  });
-  if (!parsed.success) throw new Response("Filtros no válidos", { status: 400 });
-  const { page, customer, createdFrom, createdBefore, search, view } = parsed.data;
-  const company = context.get(privateUserContext).company;
-  const user = context.get(privateUserContext).user;
-  const result = await orders.listAggregates({ page, customer: { kind: customer },
-    ...(search !== undefined ? { search } : {}), ...(view ? { view } : {}),
-    ...(createdFrom ? { createdFrom: new Date(createdFrom) } : {}), ...(createdBefore ? { createdBefore: new Date(createdBefore) } : {}) },
-  { companyId: company.id, userId: user.id });
+  const url = new URL(request.url);
+  const parsed = parseOrderListQuery(url.searchParams);
+  if (!parsed.success) throw new Response("INVALID_FILTERS", { status: 400 });
+  const filters = parsed.data;
+  const { company, user } = context.get(privateUserContext);
+  const access = { companyId: company.id, userId: user.id };
+  const today = limaCalendarDay(new Date());
+  const criteria = orderListCriteria(filters, today);
+  /** A toggle's counter is what the list would hold with it on; with it on, that is the list's own total. */
+  const countWith = (toggle: "unpaid" | "undelivered") => filters[toggle] ? null : orders.countAggregates({ ...criteria, page: 1, [toggle]: true }, access);
+  const [result, unpaid, undelivered, categories] = await Promise.all([orders.listAggregates(criteria, access), countWith("unpaid"), countWith("undelivered"), productCategories.list()]);
   if (!result.success) throw new Response(result.error.message, { status: result.error.code === "INVALID_ORDER" ? 400 : 503 });
+  for (const count of [unpaid, undelivered]) if (count && !count.success) throw new Response(count.error.message, { status: count.error.code === "INVALID_ORDER" ? 400 : 503 });
+  if (!categories.success) throw new Response("CATEGORIES_UNAVAILABLE", { status: 503 });
   const list = toOrderAggregateListJson(result.data);
   const items = list.items.map((item, index) => ({ ...item,
     itemCount: result.data.items[index].items.reduce((sum, product) => sum + product.quantity, 0),
     ...toOrderListDispatchFields(result.data.items[index]),
   }));
-  return orderListLoaderSchema.parse({ list: { ...list, items }, filters: parsed.data, base: companyPath(new URL(request.url).pathname, company.country, "/orders"),
+  const total = (count: typeof unpaid) => count === null ? result.data.total : count.success ? count.data : 0;
+  return orderListLoaderSchema.parse({ list: { ...list, items }, filters, base: companyPath(url.pathname, company.country, "/orders"),
+    counts: { unpaid: total(unpaid), undelivered: total(undelivered) },
+    categories: categories.data.map(({ id, name }) => ({ id, name })), today,
     courierUploadFormats: courierUploadFiles.formats(company.country) });
+}
+
+type LoaderData = Awaited<ReturnType<typeof loader>>;
+type Sale = LoaderData["list"]["items"][number];
+
+const locale = (language: string) => language === "pt" ? "pt-BR" : "es-PE";
+
+/** «11 dic», with the year only when it is not the current one in Lima. */
+export function listDay(day: Date, language: string, today: string) {
+  const year = new Intl.DateTimeFormat("en-CA", { timeZone: salesTimeZone, year: "numeric" }).format(day);
+  const text = day.toLocaleDateString(locale(language), { day: "numeric", month: "short", timeZone: salesTimeZone, ...(year === today.slice(0, 4) ? {} : { year: "numeric" }) });
+  return text.replace(/\./g, "").replace(/ de /g, " ");
+}
+
+/** «11 dic · 3:05 p. m.» in Lima time. */
+export function listDateTime(iso: string, language: string, today: string) {
+  const date = new Date(iso);
+  return `${listDay(date, language, today)} · ${date.toLocaleTimeString(locale(language), { hour: "numeric", minute: "2-digit", timeZone: salesTimeZone })}`;
+}
+
+function Done({ children }: { children: ReactNode }) {
+  return <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"><Check className="size-3.5 shrink-0 text-success" aria-hidden="true" />{children}</span>;
+}
+
+function PaymentState({ sale }: { sale: Sale }) {
+  const { t, i18n } = useTranslation();
+  if (sale.status === "cancelled") return <span className="text-sm text-muted-foreground">{t("orderList.state.cancelled")}</span>;
+  if (sale.status === "completed") return <Done>{t("orderList.state.completed")}</Done>;
+  if (sale.paymentStatus === "paid") return <Done>{t("orderList.state.paid")}</Done>;
+  if (sale.balanceDue.amount < sale.total.amount)
+    return <Badge variant="warning">{t("orderList.state.balance", { amount: formatCurrency(sale.balanceDue.amount, sale.balanceDue.currency, i18n.language) })}</Badge>;
+  return <Badge variant="warning">{t("orderList.state.unpaid")}</Badge>;
+}
+
+function DeliveryState({ sale }: { sale: Sale }) {
+  const { t } = useTranslation();
+  if (sale.status !== "active") return null;
+  const state = sale.deliveryStatus === "delivered" ? <Done>{t("orderList.state.delivered")}</Done>
+    : sale.deliveryStatus === "shipped" ? <Badge variant="info">{t("orderList.state.shipped")}</Badge>
+      : <Badge variant="secondary">{t("orderList.state.undelivered")}</Badge>;
+  return <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">{state}{sale.district && <span className="text-sm text-muted-foreground">{titleCase(sale.district)}</span>}</span>;
+}
+
+function customerName(sale: Sale) {
+  return sale.buyer?.name ?? sale.buyer?.phone ?? null;
+}
+
+function OrderLink({ sale, base }: { sale: Sale; base: string }) {
+  const { t } = useTranslation();
+  return <TextLink asChild><Link to={`${base}/${sale.id}`} aria-label={t("orders.orderNumber", { number: sale.number })} className="inline-flex items-center max-md:min-h-touch">#{sale.number}</Link></TextLink>;
 }
 
 export default function OrderList() {
   const { t, i18n } = useTranslation();
-  const { list, filters, base, courierUploadFormats } = useLoaderData<typeof loader>();
-  const { search } = useLocation();
-  type Sale = (typeof list.items)[number];
+  const { list, filters, base, counts, categories, today, courierUploadFormats } = useLoaderData<typeof loader>();
+  const navigate = useNavigate();
   const labels = useOrderLabelSelection(selectionScope(base, filters));
   const [printIds, setPrintIds] = useState<readonly string[]>([]);
   const [printOpen, setPrintOpen] = useState(false);
   const pageOrders: SelectedOrder[] = list.items;
   const summary = summarizeSelection(labels.selection);
   const pageState = pageSelectionState(labels.selection, pageOrders);
+  const listUrl = (next: OrderListFilters) => {
+    const query = orderListQuery(next).toString();
+    return query ? `${base}?${query}` : base;
+  };
+  const muted = (sale: Sale) => sale.status === "cancelled" ? "text-muted-foreground" : "";
+  const pageCheckbox = (label: string) => <Checkbox aria-label={label} disabled={pageOrders.length === 0} checked={pageState === "all" ? true : pageState === "some" ? "indeterminate" : false} onCheckedChange={() => labels.togglePage(pageOrders)} />;
   const columns: TableColumn<Sale>[] = [
-    { id: "select", mobile: "actions", className: "w-10",
-      header: <Checkbox aria-label={t("dispatchLabels.selectPage")} disabled={pageOrders.length === 0} checked={pageState === "all" ? true : pageState === "some" ? "indeterminate" : false} onCheckedChange={() => labels.togglePage(pageOrders)} />,
-      cell: (item) => <Checkbox aria-label={t("dispatchLabels.selectOrder", { number: item.number })} checked={!!labels.selection[item.id]} onCheckedChange={() => labels.toggle(item)} /> },
-    { id: "number", header: t("orders.listOrder"), mobile: "title", cell: (item) => <div className="flex flex-col items-start">
-      <TextLink asChild><Link to={`${base}/${item.id}`} aria-label={t("orders.orderNumber", { number: item.number })}>#{item.number}</Link></TextLink>
-      {item.source === "catalog" && <Badge variant="secondary">{t("orders.fromCatalog")}</Badge>}
-      <OrderStatusText order={item} />
-      {checkoutLabel(item) && <span className="text-xs font-normal text-muted-foreground">{t(checkoutLabel(item)!)}</span>}
-      {item.toReview && item.status === "active" && <span className="text-xs font-medium text-[var(--warning)]">{t("orders.toReview")}</span>}
-      <SkipWarning item={item} selected={!!labels.selection[item.id]} />
+    { id: "select", className: "w-10", header: pageCheckbox(t("dispatchLabels.selectPage")),
+      cell: (sale) => <Checkbox aria-label={t("dispatchLabels.selectOrder", { number: sale.number })} checked={!!labels.selection[sale.id]} onCheckedChange={() => labels.toggle(sale)} /> },
+    { id: "number", header: t("orderList.columns.order"), cell: (sale) => <div className="flex flex-col items-start gap-0.5">
+      <OrderLink sale={sale} base={base} />
+      <time dateTime={sale.createdAt} className="text-xs text-muted-foreground">{listDateTime(sale.createdAt, i18n.language, today)}</time>
+      <SkipWarning item={sale} selected={!!labels.selection[sale.id]} />
     </div> },
-    { id: "customer", header: t("orders.customer"), mobile: "description", cell: (item) => <div className="flex flex-col gap-1">
-      <TextLink asChild><Link to={`${base}/${item.id}`} className="inline-flex items-center gap-1.5">{item.source === "whatsapp" && <WhatsAppMark />}{orderBuyerText(item.buyer, t("orders.generalPublic"))}</Link></TextLink>
-      {item.buyer?.name && item.buyer.phone && <span className="text-xs font-normal text-muted-foreground">{item.buyer.phone}</span>}
-    </div> },
-    { id: "district", header: t("dispatchLabels.district"), mobile: "description", cell: (item) => item.district ? titleCase(item.district) : "—" },
-    { id: "createdAt", header: t("orders.listDate"), mobile: "description", cell: (item) => <time dateTime={item.createdAt} className="flex flex-col gap-1">
-      <span>{new Date(item.createdAt).toLocaleDateString(i18n.language === "pt" ? "pt-BR" : "es-PE", { dateStyle: "medium", timeZone: salesTimeZone })}</span>
-      <span className="text-xs text-muted-foreground">{new Date(item.createdAt).toLocaleTimeString(i18n.language === "pt" ? "pt-BR" : "es-PE", { timeStyle: "short", timeZone: salesTimeZone })}</span>
-    </time> },
-    { id: "itemCount", header: t("orders.listUnits"), mobile: "description", align: "right", cell: (item) => <span className="tabular-nums">{item.itemCount}</span> },
-    { id: "total", header: t("orders.total"), mobile: "value", align: "right", cell: (item) => <strong className="font-semibold tabular-nums">{formatCurrency(item.total.amount, item.total.currency, i18n.language)}</strong> },
+    { id: "customer", header: t("orderList.columns.customer"), cell: (sale) => customerName(sale)
+      ? <span className={`font-medium ${muted(sale)}`}>{customerName(sale)}</span> : <span className="text-muted-foreground">{t("orderList.noCustomer")}</span> },
+    { id: "payment", header: t("orderList.columns.payment"), cell: (sale) => <PaymentState sale={sale} /> },
+    { id: "delivery", header: t("orderList.columns.delivery"), cell: (sale) => <DeliveryState sale={sale} /> },
+    { id: "total", header: t("orderList.columns.total"), align: "right",
+      cell: (sale) => <span className={sale.status === "cancelled" ? "tabular-nums text-muted-foreground" : "font-semibold tabular-nums"}>{formatCurrency(sale.total.amount, sale.total.currency, i18n.language)}</span> },
   ];
-  const activeFilterInputs = [
-    { name: "customer", value: filters.customer },
-    ...(filters.view ? [{ name: "view", value: filters.view }] : []),
-    ...(filters.createdFrom ? [{ name: "createdFrom", value: filters.createdFrom.slice(0, 10) }] : []),
-    ...(filters.createdBefore ? [{ name: "createdBefore", value: filters.createdBefore.slice(0, 10) }] : []),
-  ];
-  const listUrl = (page: number, view = filters.view ?? "all") => `${base}?${new URLSearchParams({
-    ...Object.fromEntries(activeFilterInputs.map(({ name, value }) => [name, value])),
-    ...(filters.search ? { search: filters.search } : {}), view, page: String(page),
-  })}`;
-  const filtered = filters.customer !== "all" || !!filters.search || !!filters.createdFrom || !!filters.createdBefore || (filters.view ?? "all") !== "all";
+  const filtered = !!filters.search || filters.unpaid || filters.undelivered || appliedGroups(filters).length > 0;
+  const clearedAll: OrderListFilters = { ...filters, ...emptyDrawerFilters, search: undefined, unpaid: false, undelivered: false, page: 1 };
+  const empty = <Empty><EmptyDescription>{t(filtered ? "orderList.emptyFiltered" : "orders.listEmpty")}</EmptyDescription>
+    {filtered && <EmptyContent><Button asChild variant="link"><Link to={listUrl(clearedAll)}>{t("orderList.showAll")}</Link></Button></EmptyContent>}</Empty>;
   return <section>
     <PageHeader>
       <PageHeader.Heading>
@@ -124,23 +153,49 @@ export default function OrderList() {
       </PageHeader.Heading>
       <PageHeader.Actions><Button asChild><Link to={`${base}/new`}>{t("orders.new")}</Link></Button></PageHeader.Actions>
     </PageHeader>
-    <nav aria-label={t("orders.listViews")} className="mt-6 flex flex-wrap gap-2">
-      {(["all", "unpaid", "undelivered"] as const).map((view) => <Button key={view} asChild variant={(filters.view ?? "all") === view ? "secondary" : "ghost"}>
-        <Link to={listUrl(1, view)} aria-current={(filters.view ?? "all") === view ? "page" : undefined}>{(filters.view ?? "all") === view && <Check data-icon="inline-start" aria-hidden="true" />}{t(`orders.listViewsLabels.${view}`)}</Link>
-      </Button>)}
-    </nav>
-    <FilterBar key={search} searchName="search" searchValue={filters.search ?? ""} searchLabel={t("orders.listSearch")} submitLabel={t("orders.listSearchSubmit")} hiddenFields={activeFilterInputs} action={<OrderFilterSheet key={search} filters={filters} base={base} />} />
+    <FilterBar key={filters.search ?? ""} searchName="search" searchValue={filters.search ?? ""} searchLabel={t("orderList.search")} submitLabel={t("orderList.searchSubmit")}
+      placeholder={{ full: t("orderList.search"), short: t("orderList.searchShort") }} wrapAction
+      hiddenFields={[...orderListQuery({ ...filters, search: undefined, page: 1 })].map(([name, value]) => ({ name, value }))}
+      action={<div className="flex flex-wrap items-center gap-3">
+        <div role="group" aria-label={t("orderList.quickFilters")} className="inline-flex gap-1 rounded-[var(--radius-control)] bg-muted p-1">
+          {(["unpaid", "undelivered"] as const).map((toggle) => <QuickToggle key={toggle} pressed={filters[toggle]} count={counts[toggle]} label={t(`orderList.${toggle}`)}
+            onPressedChange={() => navigate(listUrl({ ...filters, [toggle]: !filters[toggle], page: 1 }))} />)}
+        </div>
+        <OrderFilterSheet key={JSON.stringify(filters)} filters={filters} base={base} categories={categories} onApply={(next) => navigate(listUrl(next))} />
+      </div>} />
+    <AppliedFilters filters={filters} categories={categories} today={today} listUrl={listUrl} />
     <div className="order-list-section mt-6">
       <label className="order-list-select-page flex min-h-touch items-center gap-3 px-1 text-sm font-medium">
-        <Checkbox aria-label={t("dispatchLabels.selectPageShort")} disabled={pageOrders.length === 0} checked={pageState === "all" ? true : pageState === "some" ? "indeterminate" : false} onCheckedChange={() => labels.togglePage(pageOrders)} />
+        {pageCheckbox(t("dispatchLabels.selectPageShort"))}
         <span aria-hidden="true">{t("dispatchLabels.selectPageShort")}</span>
       </label>
-      <DataTable className="order-list-table" columns={columns} caption={t("orders.allOrders")} data={list.items} getRowId={(item) => item.id} getRowClassName={(item) => labels.selection[item.id] ? "bg-muted/40" : ""} emptyMessage={<Empty><EmptyDescription>{t(filtered ? "orders.emptyFiltered" : "orders.listEmpty")}</EmptyDescription>{filtered && <EmptyContent><Button asChild variant="link"><Link to={base}>{t("orders.clear")}</Link></Button></EmptyContent>}</Empty>} />
+      <div className="order-list-table-wrap">
+        <DataTable className="order-list-table" columns={columns} caption={t("orders.allOrders")} data={list.items} getRowId={(sale) => sale.id}
+          getRowClassName={(sale) => labels.selection[sale.id] ? "bg-muted/40" : ""} emptyMessage={empty} />
+      </div>
+      <ul className="order-list-blocks rounded-[var(--radius-card)] border bg-card" aria-label={t("orders.allOrders")}>
+        {list.items.length === 0 && <li className="p-4 text-center text-muted-foreground">{empty}</li>}
+        {list.items.map((sale) => <li key={sale.id} className={`flex gap-3 border-b p-4 last:border-b-0 ${labels.selection[sale.id] ? "bg-muted/40" : ""}`}>
+          <Checkbox className="mt-1.5" aria-label={t("dispatchLabels.selectOrder", { number: sale.number })} checked={!!labels.selection[sale.id]} onCheckedChange={() => labels.toggle(sale)} />
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <div className="flex items-start justify-between gap-3">
+              <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+                <OrderLink sale={sale} base={base} />
+                {customerName(sale) && <span className={`font-medium break-words ${muted(sale)}`}>{customerName(sale)}</span>}
+              </span>
+              <span className={`pt-2.5 ${sale.status === "cancelled" ? "tabular-nums text-muted-foreground" : "font-semibold tabular-nums"}`}>{formatCurrency(sale.total.amount, sale.total.currency, i18n.language)}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2"><PaymentState sale={sale} /><DeliveryState sale={sale} /></div>
+            <time dateTime={sale.createdAt} className="text-sm text-muted-foreground">{listDateTime(sale.createdAt, i18n.language, today)}</time>
+            <SkipWarning item={sale} selected={!!labels.selection[sale.id]} />
+          </div>
+        </li>)}
+      </ul>
     </div>
     <Pagination aria-label={t("orders.pages")} className="mt-6 items-center justify-end gap-2"><span className="mr-auto text-sm text-muted-foreground">{t("orders.page", { page: list.page })}</span>
       <PaginationContent>
-        {list.page > 1 && <PaginationItem><PaginationPrevious asChild><Link to={listUrl(list.page - 1)}>{t("orders.previous")}</Link></PaginationPrevious></PaginationItem>}
-        {list.page * list.pageSize < list.total && <PaginationItem><PaginationNext asChild><Link to={listUrl(list.page + 1)}>{t("orders.next")}</Link></PaginationNext></PaginationItem>}
+        {list.page > 1 && <PaginationItem><PaginationPrevious asChild><Link to={listUrl({ ...filters, page: list.page - 1 })}>{t("orders.previous")}</Link></PaginationPrevious></PaginationItem>}
+        {list.page * list.pageSize < list.total && <PaginationItem><PaginationNext asChild><Link to={listUrl({ ...filters, page: list.page + 1 })}>{t("orders.next")}</Link></PaginationNext></PaginationItem>}
       </PaginationContent>
     </Pagination>
     {summary.total > 0 && <OrderLabelSelectionBar summary={summary} onClear={labels.clear} onPrint={() => { setPrintIds(summary.printableIds); setPrintOpen(true); }}
@@ -149,32 +204,136 @@ export default function OrderList() {
   </section>;
 }
 
+function QuickToggle({ pressed, count, label, onPressedChange }: { pressed: boolean; count: number; label: string; onPressedChange: () => void }) {
+  return <button type="button" aria-pressed={pressed} onClick={onPressedChange}
+    className={`inline-flex min-h-8 items-center gap-2 rounded-[calc(var(--radius-control)-2px)] border px-2.5 text-sm font-medium whitespace-nowrap max-md:min-h-touch ${pressed ? "border-border bg-card text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+    {pressed && <Check className="size-3.5" aria-hidden="true" />}{label}<span className="sr-only">, </span>
+    <span className={`inline-flex h-5 min-w-5 items-center justify-center rounded-[var(--radius-badge)] px-1.5 text-xs font-semibold tabular-nums ${pressed ? "bg-primary text-primary-foreground" : "bg-foreground/10 text-foreground"}`}>{count}</span>
+  </button>;
+}
+
+type Category = LoaderData["categories"][number];
+
+const optionKeys = {
+  payment: { none: "orderList.payment.none", partial: "orderList.payment.partial", paid: "orderList.payment.paid" },
+  delivery: { pending: "orderList.delivery.pending", shipped: "orderList.delivery.shipped", delivered: "orderList.delivery.delivered" },
+  method: { home: "orderList.method.home", agency: "orderList.method.agency", store: "orderList.method.store" },
+  source: { manual: "orderList.source.manual", whatsapp: "orderList.source.whatsapp", catalog: "orderList.source.catalog" },
+} as const;
+type OptionGroup = keyof typeof optionKeys;
+type OptionKey = { [G in OptionGroup]: (typeof optionKeys)[G][keyof (typeof optionKeys)[G]] }[OptionGroup];
+const optionLabel = (t: TFunction, group: OptionGroup, value: string) => t((optionKeys[group] as Readonly<Record<string, OptionKey>>)[value]);
+
+/** The applied label of one drawer filter. */
+export function groupLabel(t: TFunction, group: DrawerGroup, filters: OrderListFilters, categories: readonly Category[], language: string, today: string): string {
+  const day = (value: string) => listDay(new Date(`${value}T12:00:00.000Z`), language, today);
+  switch (group) {
+    case "date":
+      if (filters.date !== "range") return t(`orderList.date.${filters.date ?? "today"}`);
+      if (filters.from && filters.to) return t("orderList.date.between", { from: day(filters.from), to: day(filters.to) });
+      return filters.from ? t("orderList.date.since", { from: day(filters.from) }) : t("orderList.date.until", { to: day(filters.to!) });
+    case "category": return categories.find((category) => category.id === filters.category)?.name ?? t("orderList.group.category");
+    case "customer": return t("orderList.noCustomer");
+    default: return (filters[group] ?? []).map((value) => optionLabel(t, group, value)).join(", ");
+  }
+}
+
+function AppliedFilters({ filters, categories, today, listUrl }: { filters: OrderListFilters; categories: readonly Category[]; today: string; listUrl: (next: OrderListFilters) => string }) {
+  const { t, i18n } = useTranslation();
+  const groups = appliedGroups(filters);
+  if (groups.length === 0) return null;
+  return <div className="mt-3 flex flex-wrap items-center gap-2">
+    <span className="text-sm text-muted-foreground">{t("orderList.filteringBy")}</span>
+    {groups.map((group) => {
+      const label = groupLabel(t, group, filters, categories, i18n.language, today);
+      return <span key={group} className="inline-flex items-center gap-1 rounded-[var(--radius-control)] border bg-card py-0.5 pr-0.5 pl-2.5 text-sm">
+        {label}
+        <Link to={listUrl(withoutGroup(filters, group))} aria-label={t("orderList.remove", { label })}
+          className="inline-flex size-7 items-center justify-center rounded-[var(--radius-badge)] text-muted-foreground hover:bg-muted hover:text-foreground max-md:size-touch"><X className="size-3.5" aria-hidden="true" /></Link>
+      </span>;
+    })}
+    <Button asChild variant="link" className="px-1"><Link to={listUrl({ ...filters, ...emptyDrawerFilters, page: 1 })}>{t("orderList.clearFilters")}</Link></Button>
+  </div>;
+}
+
+type Draft = Pick<OrderListFilters, "date" | "from" | "to" | "payment" | "delivery" | "method" | "source" | "category" | "customer">;
+const draftOf = (filters: OrderListFilters): Draft => ({ date: filters.date, from: filters.from, to: filters.to, payment: filters.payment, delivery: filters.delivery,
+  method: filters.method, source: filters.source, category: filters.category, customer: filters.customer });
+
+function OptionButton({ pressed, onClick, children }: { pressed: boolean; onClick: () => void; children: ReactNode }) {
+  return <button type="button" aria-pressed={pressed} onClick={onClick}
+    className={`inline-flex min-h-9 items-center gap-1.5 rounded-[var(--radius-control)] border px-3 text-sm max-md:min-h-touch ${pressed ? "border-primary bg-accent font-medium" : "bg-card hover:bg-muted"}`}>
+    {pressed && <Check className="size-3.5" aria-hidden="true" />}{children}
+  </button>;
+}
+
+const toggled = <T extends string>(values: readonly T[] | undefined, value: T): T[] | undefined => {
+  const next = values?.includes(value) ? values.filter((item) => item !== value) : [...(values ?? []), value];
+  return next.length ? next : undefined;
+};
+
+function OrderFilterSheet({ filters, base, categories, onApply }: { filters: OrderListFilters; base: string; categories: readonly Category[]; onApply: (next: OrderListFilters) => void }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<Draft>(() => draftOf(filters));
+  const counter = useFetcher<unknown>();
+  const next: OrderListFilters = { ...filters, ...draft, page: 1 };
+  const query = orderListQuery(next).toString();
+  const { load } = counter;
+  useEffect(() => { if (open) void load(`${base}/count${query ? `?${query}` : ""}`); }, [open, base, query, load]);
+  const count = counter.state === "idle" ? orderListCountSchema.safeParse(counter.data) : null;
+  const applied = appliedGroups(filters).length;
+  const set = (change: Partial<Draft>) => setDraft((current) => ({ ...current, ...change }));
+  const group = (name: DrawerGroup, children: ReactNode) => <div role="group" aria-labelledby={`order-filter-${name}`} className="flex flex-col gap-2.5 border-b pb-5 last:border-b-0">
+    <p id={`order-filter-${name}`} className="text-sm font-medium">{t(`orderList.group.${name}`)}</p><div className="flex flex-wrap gap-2">{children}</div></div>;
+  const multi = <K extends "payment" | "delivery" | "method" | "source">(key: K, values: readonly NonNullable<Draft[K]>[number][]) => group(key, values.map((value) =>
+    <OptionButton key={value} pressed={!!(draft[key] as readonly string[] | undefined)?.includes(value)} onClick={() => set({ [key]: toggled(draft[key] as readonly string[] | undefined, value) } as Partial<Draft>)}>{optionLabel(t, key, value)}</OptionButton>));
+  const categoryItems = [{ value: "all", label: t("orderList.allCategories") }, ...categories.map((category) => ({ value: category.id, label: category.name }))];
+  const customerItems = [{ value: "all", label: t("orderList.allCustomers") }, { value: "general_public", label: t("orderList.noCustomer") }];
+  return <Sheet open={open} onOpenChange={(value) => { setOpen(value); if (!value) setDraft(draftOf(filters)); }}>
+    <SheetTrigger asChild><Button variant="outline" className="min-h-control max-md:min-h-touch" aria-label={applied ? t("orderList.filtersApplied", { count: applied }) : t("orderList.filters")}>
+      <SlidersHorizontal data-icon="inline-start" aria-hidden="true" />{t("orderList.filters")}
+      {applied > 0 && <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-[var(--radius-badge)] bg-primary px-1.5 text-xs font-semibold text-primary-foreground tabular-nums">{applied}</span>}
+    </Button></SheetTrigger>
+    <SheetContent title={t("orderList.drawerTitle")} description={t("orderList.drawerDescription")}>
+      <form className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); setOpen(false); onApply(next); }}>
+        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-5">
+          {group("date", <>
+            {(["today", "yesterday", "last7", "last30", "month", "range"] as const).map((preset) =>
+              <OptionButton key={preset} pressed={draft.date === preset} onClick={() => set(draft.date === preset ? { date: undefined, from: undefined, to: undefined } : { date: preset, from: undefined, to: undefined })}>{t(`orderList.date.${preset}`)}</OptionButton>)}
+            {draft.date === "range" && <div className="grid w-full grid-cols-2 gap-3">
+              <Field><FieldLabel htmlFor="order-filter-from">{t("orderList.date.from")}</FieldLabel><Input id="order-filter-from" type="date" value={draft.from ?? ""} max={draft.to} onChange={(event) => set({ from: event.target.value || undefined })} /></Field>
+              <Field><FieldLabel htmlFor="order-filter-to">{t("orderList.date.to")}</FieldLabel><Input id="order-filter-to" type="date" value={draft.to ?? ""} min={draft.from} onChange={(event) => set({ to: event.target.value || undefined })} /></Field>
+            </div>}
+          </>)}
+          {multi("payment", ["none", "partial", "paid"])}
+          {multi("delivery", ["pending", "shipped", "delivered"])}
+          {multi("method", ["home", "agency", "store"])}
+          {multi("source", ["manual", "whatsapp", "catalog"])}
+          <Field className="border-b pb-5"><FieldLabel htmlFor="order-filter-category">{t("orderList.group.category")}</FieldLabel>
+            <Select items={categoryItems} value={draft.category ?? "all"} onValueChange={(value) => set({ category: value === "all" ? undefined : String(value) })}>
+              <SelectTrigger id="order-filter-category"><SelectValue /></SelectTrigger>
+              <SelectContent>{categoryItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
+            </Select></Field>
+          <Field><FieldLabel htmlFor="order-filter-customer">{t("orderList.group.customer")}</FieldLabel>
+            <Select items={customerItems} value={draft.customer} onValueChange={(value) => set({ customer: value === "general_public" ? "general_public" : "all" })}>
+              <SelectTrigger id="order-filter-customer"><SelectValue /></SelectTrigger>
+              <SelectContent>{customerItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
+            </Select></Field>
+        </div>
+        <div className="flex gap-2 border-t p-5">
+          <Button type="button" variant="outline" className="flex-1" onClick={() => setDraft({ ...emptyDrawerFilters })}>{t("orderList.clear")}</Button>
+          <Button type="submit" className="flex-1">{count?.success ? t("orderList.show", { count: count.data.total }) : t("orderList.showUnknown")}</Button>
+        </div>
+      </form>
+    </SheetContent>
+  </Sheet>;
+}
+
 function SkipWarning({ item, selected }: { item: SelectedOrder; selected: boolean }) {
   const { t } = useTranslation();
   const reason = selected ? skipReason(item) : null;
   return reason && <span className="flex items-center gap-1 text-xs font-normal text-[var(--warning)]"><TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />{t(`dispatchLabels.rowSkip.${reason}`)}</span>;
-}
-
-function OrderFilterSheet({ filters, base }: Pick<Awaited<ReturnType<typeof loader>>, "filters" | "base">) {
-  const { t } = useTranslation();
-  const [customer, setCustomer] = useState(filters.customer);
-  const customerItems = [{ value: "all", label: t("orders.allCustomers") }, { value: "general_public", label: t("orders.generalPublic") }];
-  const activeFilters = Number(filters.customer !== "all") + Number(!!filters.createdFrom) + Number(!!filters.createdBefore);
-  return <Sheet><SheetTrigger asChild><Button variant="outline" className="min-h-control max-md:min-h-touch" aria-label={activeFilters ? t(activeFilters === 1 ? "orders.activeFilter_one" : "orders.activeFilter_other", { count: activeFilters }) : t("orders.filters")}><SlidersHorizontal data-icon="inline-start" aria-hidden="true" />{t("orders.filters")}{activeFilters ? ` (${activeFilters})` : ""}</Button></SheetTrigger>
-      <SheetContent title={t("orders.filterTitle")} description={t("orders.filterDescription")}>
-        <Form method="get" className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-5">
-          <input type="hidden" name="search" value={filters.search ?? ""} />
-          {filters.view && <input type="hidden" name="view" value={filters.view} />}
-          <Field><FieldLabel htmlFor="order-customer">{t("orders.customer")}</FieldLabel>
-            <Select name="customer" items={customerItems} value={customer} onValueChange={value => setCustomer(value as typeof customer)}>
-              <SelectTrigger id="order-customer"><SelectValue /></SelectTrigger>
-              <SelectContent>{customerItems.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
-            </Select></Field>
-          <div className="flex flex-col gap-4 border-t pt-5"><p className="text-sm font-medium">{t("orders.creationDate")}</p><Field><FieldLabel htmlFor="created-from">{t("orders.from")}</FieldLabel><Input id="created-from" name="createdFrom" type="date" defaultValue={filters.createdFrom?.slice(0, 10)} /></Field><Field><FieldLabel htmlFor="created-before">{t("orders.before")}</FieldLabel><Input id="created-before" name="createdBefore" type="date" defaultValue={filters.createdBefore?.slice(0, 10)} /></Field></div>
-          <div className="mt-auto flex gap-2 border-t pt-5"><Button asChild variant="outline" className="flex-1"><Link to={base}>{t("orders.clear")}</Link></Button><Button type="submit" className="flex-1">{t("orders.apply")}</Button></div>
-        </Form>
-      </SheetContent>
-    </Sheet>;
 }
 
 export function ErrorBoundary({ error }: { error: unknown }) {

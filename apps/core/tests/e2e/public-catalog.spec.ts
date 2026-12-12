@@ -102,11 +102,10 @@ test("buyer opens the brand host, adds two variants, continues to checkout on th
     await buyerPage.getByRole("button", { name: "Carrito, 0 unidades" }).click();
     await browserExpect(buyerPage.getByRole("dialog", { name: "Carrito" }).getByText("Tu carrito está vacío")).toBeVisible();
 
-    await page.goto("/es-PE/orders");
+    await page.goto("/es-PE/orders?source=catalog");
     const table = page.getByRole("table", { name: "Órdenes" });
     await browserExpect(table.getByRole("link", { name: "Pedido #1001" })).toBeVisible();
-    await browserExpect(table.getByText("Desde el catálogo", { exact: true })).toBeVisible();
-    await browserExpect(table.getByText("Confirmado por el comprador", { exact: true })).toBeVisible();
+    await browserExpect(page.getByText("Filtrando por:")).toBeVisible();
     await page.goto(`/es-PE/orders/${orderId}`);
     await browserExpect(page.getByRole("group", { name: "Datos del pedido" })).toContainText("Desde el catálogo");
     await browserExpect(page.getByText("S/ 135.00").first()).toBeVisible();

@@ -1,3 +1,4 @@
+import type { OrderListFilters } from "@shared/contracts/orders";
 import { expect, test } from "vitest";
 import { dispatchLabelMaxOrders } from "@shared/contracts/dispatch-labels";
 import { emptySelection, pageSelectionState, selectionScope, skipReason, summarizeSelection, toggleOrder, togglePage, type SelectedOrder } from "@core/src/features/orders/presentation/order-label-selection";
@@ -55,12 +56,14 @@ test("more than the endpoint limit is flagged and exactly the limit is not", () 
   expect(summarizeSelection(togglePage(emptySelection, orders.slice(1))).overLimit).toBe(false);
 });
 
-test("the scope ignores the page but changes with any filter, search, view or locale base", () => {
-  const filters = { customer: "all", view: "all" } as const;
+test("the scope ignores the page but changes with any filter, search, toggle or locale base", () => {
+  const filters: OrderListFilters = { customer: "all", unpaid: false, undelivered: false, page: 1 };
   const scope = selectionScope("/es-PE/orders", filters);
 
-  expect(selectionScope("/es-PE/orders", { ...filters, view: undefined })).toBe(scope);
-  for (const changed of [{ customer: "general_public" }, { search: "ana" }, { view: "unpaid" }, { createdFrom: "2026-10-01T05:00:00.000Z" }, { createdBefore: "2026-10-02T05:00:00.000Z" }])
+  expect(selectionScope("/es-PE/orders", { ...filters, page: 3, search: undefined })).toBe(scope);
+  const changes: Partial<OrderListFilters>[] = [{ customer: "general_public" }, { search: "ana" }, { unpaid: true }, { undelivered: true }, { date: "today" }, { payment: ["none"] },
+    { delivery: ["shipped"] }, { method: ["home"] }, { source: ["catalog"] }, { category: "00000000-0000-4000-8000-000000000001" }];
+  for (const changed of changes)
     expect(selectionScope("/es-PE/orders", { ...filters, ...changed })).not.toBe(scope);
   expect(selectionScope("/pt-BR/orders", filters)).not.toBe(scope);
 });

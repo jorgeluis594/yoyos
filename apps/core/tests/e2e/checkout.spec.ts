@@ -251,9 +251,9 @@ test("seller copies a stable link and sees buyer confirmation separately from pa
     await page.goto("/es-PE/orders");
     const table = page.getByRole("table", { name: "Órdenes" });
     await browserExpect(table.getByRole("link", { name: "Pedido #10000" })).toBeVisible();
-    await browserExpect(table.getByText("Confirmado por el comprador", { exact: true })).toBeVisible();
     await browserExpect(table.getByRole("link", { name: "Pedido #1001" })).toBeVisible();
-    await browserExpect(table.getByText("Pendiente de confirmación", { exact: true })).toHaveCount(1);
+    // The list no longer shows the buyer's confirmation; the order detail does.
+    await browserExpect(table.getByText(/Confirmado por el comprador|Pendiente de confirmación/)).toHaveCount(0);
   } finally {
     await buyer.close();
     await withTenantIsolation(companyId, async () => {

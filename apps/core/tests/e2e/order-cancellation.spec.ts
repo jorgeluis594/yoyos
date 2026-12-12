@@ -87,7 +87,7 @@ test("core confirms cancellation, retains payments and updates operational views
       await goToSales(page);
       await browserExpect(page.getByRole("link", { name: `Pedido #${before.number}`, exact: true })).toBeVisible();
       for (const view of ["unpaid", "undelivered"]) {
-        await page.goto(`/es-PE/orders?view=${view}`);
+        await page.goto(`/es-PE/orders?${view}=1`);
         await browserExpect(page.getByRole("link", { name: `Pedido #${before.number}`, exact: true })).toHaveCount(0);
       }
     }

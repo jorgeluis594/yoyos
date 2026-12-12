@@ -86,7 +86,7 @@ A late response from an earlier attempt does not change the screen.
 | Active | The payment label and the delivery label: «Pago por revisar» while a report is pending, else «Por cobrar S/ 60.00» (the balance) while there is one, else «Pagado» with a check; «Por entregar», «Enviado» or «Entregado» |
 
 - The accessible name of the list of labels is «Estado del pedido: …» with the labels. Color is never the only signal: pending reports are info, a balance is warning, «Pagado» and «Completado» are muted text with a check, the delivery label is neutral.
-- The sales list has its own words and icons; the saved view does not repeat them. The «Desde el catálogo» badge of the list is not in the detail.
+- The web sales list has its own shorter texts and icons ([Orders · Web sales list](orders.md#web-sales-list)); the saved view does not repeat them. The «Desde el catálogo» badge of the list is not in the detail.
 - Voiding a payment of a completed order returns it to «Por cobrar» with its delivery label.
 - The shipped delivery state reads «Enviado» on web and mobile, and the list filter «Enviado desde».
 
