@@ -54,10 +54,10 @@ jq -c '.[]' <<<"$tasks" | while read -r task; do
   title="$(jq -r .content <<<"$task")"
   url="$(jq -r '.url // .webUrl' <<<"$task")"
   remaining_labels="$(jq -r --arg ready "$ready_label" '[.labels[] | select(. != $ready)] | join(",")' <<<"$task")"
-  # The topic names the worktree and the implement-task integration branch jorgeluis594/<topic>.
+  # The topic names the worktree and its branch, which is the implement-task integration branch.
   topic="$(iconv -f utf-8 -t ascii//TRANSLIT <<<"$title" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | cut -c1-40 | sed 's/^-*//; s/-*$//')"
   topic="${topic:-task-$id}"
-  branch="jorgeluis594/$topic"
+  branch="$topic"
 
   prompt="Use the implement-task skill to implement Todoist task id:$id ($url).
 This Orca worktree, on branch $branch, is the task's integration worktree; do not create another one.
@@ -73,10 +73,8 @@ The task is already in \"$taken_section\". End the title of the pull request to 
     continue
   fi
 
-  # Orca turns '/' in names into '-', so the branch is renamed before the agent starts.
   path="$(orca worktree create --repo "id:$repo_id" --name "$topic" --no-parent \
     --comment "todoist:$id $url" --json | jq -r '.result.worktree.path')"
-  git -C "$path" branch -m "$branch"
   orca agent launch --worktree "path:$path" --agent "$agent" --model "$model" --prompt "$prompt" --json >/dev/null
 
   td task move "id:$id" --section "id:$taken_section_id" --quiet

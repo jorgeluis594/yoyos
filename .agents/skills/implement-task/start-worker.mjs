@@ -131,7 +131,7 @@ const role = ROLES[options.role] ?? fail(`unknown role: ${options.role}. Roles: 
 const root = run('git', ['rev-parse', '--show-toplevel']);
 const branch = run('git', ['rev-parse', '--abbrev-ref', 'HEAD']);
 if (['main', 'HEAD'].includes(branch) || /-(t|ci)\d+$/.test(branch)) fail(`run it from the integration worktree; this branch is ${branch}`);
-const topic = branch.replace(/^jorgeluis594\//, '');
+const topic = branch;
 const stateDir = join(root, '.implement-task');
 const fields = { ...role.defaults, ...options.fields, topic, integration: branch, round: options.round, prev_round: options.round - 1, state_dir: stateDir };
 
