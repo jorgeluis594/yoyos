@@ -30,7 +30,7 @@ const order = (overrides: Partial<OrderAggregate> = {}): OrderAggregate => ({
   createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
   items: [item(3, "Traje", { Talla: "S" }, 1, 89), item(4, "Traje", { Talla: "M" }, 1, 89), item(5, "Deadpool", { Talla: "M" }, 1, 120)] as never,
   payments: [payment], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
-  itemsTotal: money(298), deliveryCost: money(0), deliveryCharge: money(0), total: money(298), receiptLock: null, ...overrides,
+  itemsTotal: money(298), deliveryCost: money(0), deliveryCharge: money(0), total: money(298), receiptLock: null, billing: null, ...overrides,
 });
 const withHome = (overrides: Partial<OrderAggregate> = {}) => order({ delivery: home, deliveryCost: money(10), deliveryCharge: money(10), total: money(308), ...overrides });
 const line = (n: number, quantity: number): OrderLineRequest => ({ variantId: variantOf(n), quantity: quantity as OrderLineQuantity });
@@ -44,6 +44,7 @@ function dependencies(stored: Stored, overrides: Partial<EditOrderDependencies> 
   const saveItemChanges = vi.fn<EditOrderDependencies["saveItemChanges"]>(async () => { writes.push("items"); return ok(null); });
   const saveOrderCustomer = vi.fn<EditOrderDependencies["saveOrderCustomer"]>(async () => { writes.push("customer"); return ok(null); });
   const saveDelivery = vi.fn<EditOrderDependencies["saveDelivery"]>(async () => { writes.push("delivery"); return ok(null); });
+  const saveOrderBilling = vi.fn<EditOrderDependencies["saveOrderBilling"]>(async () => { writes.push("billing"); return ok(null); });
   const publishStockEvent = vi.fn<EditOrderDependencies["publishStockEvent"]>(async () => ok({ kind: "not_due" }));
   const publishStockIncreased = vi.fn<EditOrderDependencies["publishStockIncreased"]>(async () => ok(null));
   const findSellableVariants = vi.fn<EditOrderDependencies["findSellableVariants"]>(async () => ok([sellable(3, 89), sellable(4, 89), sellable(5, 120), sellable(9, 50)]));
@@ -53,9 +54,9 @@ function dependencies(stored: Stored, overrides: Partial<EditOrderDependencies> 
     return ok({ delivery: snapshot.data, cost: expectedPrice });
   });
   const deps: EditOrderDependencies = { transaction: async (_companyId, work) => work(), findOrderForUpdate: async () => ok(stored.current),
-    findSellableVariants, findVariantPricing: async () => ok(new Map()), resolveRatedDelivery, saveItemChanges, saveOrderCustomer, saveDelivery, publishStockEvent, publishStockIncreased,
+    findSellableVariants, findVariantPricing: async () => ok(new Map()), resolveRatedDelivery, saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, publishStockEvent, publishStockIncreased,
     findVariantStock: async () => ok(new Map([[variantOf(3), 5n], [variantOf(4), 5n], [variantOf(5), 5n]])), newItemId: () => id(900) as OrderItemId, ...overrides };
-  return { deps, writes, saveItemChanges, saveOrderCustomer, saveDelivery, publishStockEvent, publishStockIncreased, findSellableVariants, resolveRatedDelivery };
+  return { deps, writes, saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, publishStockEvent, publishStockIncreased, findSellableVariants, resolveRatedDelivery };
 }
 const revisionsOf = (stored: OrderAggregate) => orderRevisions(stored);
 const request = (stored: OrderAggregate, parts: Partial<Record<OrderPart, unknown>>): EditOrderInput => {
@@ -162,6 +163,31 @@ test("changes the customer of a buyer-confirmed order to another customer", asyn
   expect(await editOrder(request(confirmed, { customer: { value: { name: "Marta", phone: "+51999000111" } } }), access, deps))
     .toMatchObject({ success: true, data: { applied: ["customer"], order: { buyer: { name: "Marta", phone: "+51999000111" } } } });
   expect(writes).toEqual(["customer"]);
+});
+
+const ruc = { documentType: "tax_id", number: "20601234567", name: "Comercial Kira S.A.C.", address: "Av. Benavides 1555, Miraflores, Lima" } as const;
+
+test("saves the customer with its billing data, and an unchanged repeat writes nothing", async () => {
+  const stored = order();
+  const { deps, writes } = dependencies({ current: stored });
+  const input = request(stored, { customer: { value: { name: "Marta", phone: "+51999000111" }, billing: ruc } });
+  expect(await editOrder(input, access, deps)).toMatchObject({ success: true, data: { applied: ["customer"], order: { billing: ruc, buyer: { name: "Marta" } } } });
+  expect(writes).toEqual(["customer", "billing"]);
+  const { deps: again, writes: none } = dependencies({ current: { ...stored, buyer: { contactId: null, name: "Marta", phone: "+51999000111" }, billing: ruc } });
+  expect(await editOrder(input, access, again)).toMatchObject({ success: true, data: { applied: [] } });
+  expect(none).toEqual([]);
+});
+
+test("changes only the billing data when the name and phone stay, and leaves it alone when the request omits it", async () => {
+  const stored = order({ billing: ruc });
+  const { deps, writes, saveOrderBilling } = dependencies({ current: stored });
+  const same = { name: stored.buyer?.name ?? "", phone: stored.buyer?.phone ?? "" };
+  expect(await editOrder(request(stored, { customer: { value: same.name ? same : null, billing: null } }), access, deps)).toMatchObject({ success: true, data: { applied: ["customer"], order: { billing: null } } });
+  expect(saveOrderBilling).toHaveBeenCalledWith(stored.id, stored.companyId, null);
+  writes.length = 0;
+  const { deps: other, writes: otherWrites } = dependencies({ current: stored });
+  expect(await editOrder(request(stored, { customer: { value: { name: "Marta", phone: "+51999000111" } } }), access, other)).toMatchObject({ success: true, data: { order: { billing: ruc } } });
+  expect(otherWrites).toEqual(["customer"]);
 });
 
 test("saves only the customer of a shipped order", async () => {

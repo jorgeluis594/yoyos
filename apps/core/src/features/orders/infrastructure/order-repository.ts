@@ -10,6 +10,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { currencies, isCurrency, type Currency, type Money } from "@shared/money";
 import { walletProviderSchema } from "@shared/wallet-providers";
+import { orderBillingSchema, type OrderBilling } from "@shared/orders-billing";
 import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
 import { getCompanyId, inActiveTransaction, prisma, systemPrisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { buildOrder, type OrderItem, type OrderItemId, type OrderId, type ContactId, type CompanyId, type UserId, type PositiveInteger, type PaymentId } from "@core/src/features/orders/domain/order";
@@ -165,6 +166,12 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
       stage: "load_order", errorCode: "INVALID_ORDER", reason: "invalid_receipt_lock" }, "Stored order receipt lock is invalid");
     throw new InvalidStoredOrderError("Invalid stored order receipt lock");
   }
+  const billing = row.billing === null ? null : orderBillingSchema.safeParse(row.billing);
+  if (billing !== null && !billing.success) {
+    log.error({ event: "order_billing_stored_data_invalid", orderId: row.id, operation,
+      stage: "load_order", errorCode: "INVALID_ORDER", reason: "invalid_billing" }, "Stored order billing data is invalid");
+    throw new InvalidStoredOrderError("Invalid stored order billing data");
+  }
   const items = row.items.map((item) => {
     const attributes = item.variantAttributes;
     if (!attributes || typeof attributes !== "object" || Array.isArray(attributes) || Object.values(attributes).some((value) => typeof value !== "string"))
@@ -190,7 +197,8 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
     itemsTotal: { amount: row.itemsTotal.toNumber(), currency: row.currency },
     deliveryCost: { amount: row.deliveryCost.toNumber(), currency: row.currency },
     deliveryCharge: { amount: row.deliveryCharge.toNumber(), currency: row.currency },
-    total: { amount: row.total.toNumber(), currency: row.currency }, receiptLock: receiptLock === null ? null : receiptLock.data };
+    total: { amount: row.total.toNumber(), currency: row.currency }, receiptLock: receiptLock === null ? null : receiptLock.data,
+    billing: billing === null ? null : billing.data };
   const rebuilt = buildOrder({ id: order.id, companyId: order.companyId, sellerId: order.sellerId,
     customer: order.buyer?.contactId ? { kind: "contact", contactId: order.buyer.contactId, name: order.buyer.name, phone: order.buyer.phone } : { kind: "general_public" }, createdAt: order.createdAt, items: order.items });
   if (!rebuilt.success || rebuilt.data.total.amount !== order.itemsTotal.amount ||
@@ -906,6 +914,19 @@ export async function saveOrderCustomer(id: OrderId, companyId: CompanyId, buyer
     if (!knownFailure(cause)) throw cause;
     log.error({ event: "unable_to_save_order_customer", orderId: id, err: cause }, "unable_to_save_order_customer");
     return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to save order customer" });
+  }
+}
+
+/** Sets or clears the order's billing data. */
+export async function saveOrderBilling(id: OrderId, companyId: CompanyId, billing: OrderBilling | null): Promise<Result<null, Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>> {
+  requireActiveTransaction(companyId);
+  try {
+    await prisma.order.updateMany({ where: { id, companyId }, data: { billing: billing === null ? Prisma.DbNull : billing } });
+    return ok(null);
+  } catch (cause) {
+    if (!knownFailure(cause)) throw cause;
+    log.error({ event: "unable_to_save_order_billing", orderId: id, err: cause }, "unable_to_save_order_billing");
+    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to save order billing data" });
   }
 }
 

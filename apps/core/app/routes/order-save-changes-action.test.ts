@@ -79,3 +79,15 @@ test("unexpected action failures have one safe bounded server context and no suc
   expect(failure).toHaveBeenCalledOnce();
   expect(failure.mock.calls[0]![0]).toMatchObject({ event: "order_edit_request_failed", entryPoint: "web_action", operation: "edit_order", orderId, userId: access.user.id, errorCode: "INTERNAL_ERROR" });
 });
+
+test("passes the billing data with the customer and refuses a malformed RUC before the use case", async () => {
+  const edit = vi.spyOn(orders, "edit").mockResolvedValue(err({ code: "ORDER_CANCELLED", message: "Cancelled" }));
+  const customer = { base, value: { name: "Ana", phone: "+51987654321" } };
+  const billing = { documentType: "tax_id", number: " 20601234567 ", name: "Comercial Kira S.A.C.", address: null };
+  expect(await save({ operation: "save_changes", customer: { ...customer, billing } })).toEqual({ operation: "save_changes", code: "ORDER_CANCELLED" });
+  expect(edit).toHaveBeenCalledWith({ orderId, customer: { base, value: { name: "Ana", phone: "+51987654321" }, billing: { ...billing, number: "20601234567" } } },
+    { companyId: access.company.id, userId: access.user.id });
+  edit.mockClear();
+  expect(await save({ operation: "save_changes", customer: { ...customer, billing: { ...billing, number: "1234" } } })).toEqual(invalid);
+  expect(edit).not.toHaveBeenCalled();
+});

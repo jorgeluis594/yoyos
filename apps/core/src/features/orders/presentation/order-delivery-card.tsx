@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
@@ -23,6 +24,8 @@ const blankPlace = { districtCode: null, rateId: "", agencyId: "", ratePrice: nu
 type Props = Readonly<{
   state: OrderViewState; settings: DeliverySettingsResponse | null; invalid: readonly InvalidField[]; settingsHref: string;
   onChange: (delivery: DeliveryDraft) => void; onDeliverImmediatelyChange: (checked: boolean) => void;
+  /** A saved order's edit: **Listo** and **Cancelar** under the fields. */
+  actions?: ReactNode;
 }>;
 
 /**
@@ -36,7 +39,7 @@ const withTab = (delivery: DeliveryDraft, tab: DeliveryTab, customer: { name: st
 };
 
 /** The place is still the saved one: same method, district, rate and, for an agency, agency. Only then is nothing quoted and the saved snapshot shown. */
-const placeIsSaved = (delivery: DeliveryDraft, saved: DeliveryDraft | null): boolean => saved !== null && saved.tab !== "none" && saved.tab === delivery.tab
+export const placeIsSaved = (delivery: DeliveryDraft, saved: DeliveryDraft | null): boolean => saved !== null && saved.tab !== "none" && saved.tab === delivery.tab
   && (delivery.tab === "store" || (delivery.fields.districtCode === saved.fields.districtCode && delivery.fields.rateId === saved.fields.rateId && (delivery.tab !== "agency" || delivery.fields.agencyId === saved.fields.agencyId)));
 
 type Money = OrderAggregateResponse["deliveryCost"];
@@ -64,7 +67,7 @@ function InternalCost({ amount, currency }: Readonly<{ amount: number; currency:
   return <p className="text-sm">{t("orderView.delivery.internalCost")}: {amount === 0 ? t("deliveryZones.free") : formatCurrency(amount, currency, i18n.language)}</p>;
 }
 
-export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onChange, onDeliverImmediatelyChange }: Props) {
+export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onChange, onDeliverImmediatelyChange, actions }: Props) {
   const { t } = useTranslation();
   const { draft, base, loaded } = state;
   const { delivery, customer } = draft;
@@ -133,5 +136,6 @@ export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onCh
         <Checkbox id={`${idPrefix}-deliverImmediately`} checked={draft.deliverImmediately} aria-invalid={coverMark} onCheckedChange={checked => onDeliverImmediatelyChange(checked === true)} />
         <FieldLabel htmlFor={`${idPrefix}-deliverImmediately`}>{t("orderView.delivery.deliverOnSave")}</FieldLabel></Field>}
       {coverMark && <FieldError role="alert">{t("orderView.delivery.coverPayments")}</FieldError>}
+      {actions}
     </CardContent></Card>;
 }

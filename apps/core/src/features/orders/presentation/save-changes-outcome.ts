@@ -1,16 +1,11 @@
 import type { TFunction } from "i18next";
 import type { Money } from "@shared/money";
-import type { OrderPart } from "@core/src/features/orders/domain/order-edit";
-import type { EditOrderResult } from "@core/src/features/orders/presentation/order-edit-schemas";
+import type { SaveChangesResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 import type { ViewNotice } from "@core/src/features/orders/presentation/order-view";
 import { applySaveResult, estimate, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 import { applyRateRecovery, type SaleOutcome } from "@core/src/features/orders/presentation/new-sale-outcome";
 
-/** What the `save_changes` action answers: the saved order, a known refusal of core, or the lost answer of the client action. */
-export type SaveChangesResult =
-  | Readonly<{ operation: "save_changes" }> & EditOrderResult
-  | Readonly<{ operation: "save_changes"; code: string; parts?: readonly OrderPart[]; variantId?: string; currentPrice?: Money }>
-  | Readonly<{ operation: "save_changes"; lost: "offline" | "in-doubt" }>;
+export type { SaveChangesResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 
 /** What the screen shows and does after **Guardar cambios**: the next state and the effects the route applies. */
 export type SaveOutcome = Readonly<{

@@ -39,8 +39,8 @@ async function mount(over: Partial<Over> = {}) {
     settings: null, paymentOptions: catalogPaymentOptions, links: { sales: "/es-PE/orders", deliverySettings: "/es-PE/settings/delivery", paymentSettings: "/es-PE/settings/payments", createProduct: "/es-PE/products/new" }, catalogEpoch: 0,
     guard: { blocked: false, mode: "changes", stay: vi.fn(), leave: vi.fn() }, saving: false, notice: null, attempts: 0, unavailableVariantId: null, coverRequired: false,
     format: { amount: (money) => `S/ ${money.amount.toFixed(2)}`, date: (iso) => iso }, newPaymentId: () => "00000000-0000-4000-8000-0000000000f1", onSave: vi.fn(), onCheckAgain: vi.fn(),
-    saved: { link: { kind: "ready", url }, receiptUrls: {}, manualPaymentId: "00000000-0000-4000-8000-0000000000f2", voidResult: undefined, actionBusy: false, underHeader: null, statusCard: null,
-      onPrint: vi.fn(), onDiscardChanges: vi.fn(), onReload: vi.fn(), onSaveCustomerOnly: vi.fn(),
+    saved: { link: { kind: "ready", url }, receiptUrls: {}, manualPaymentId: "00000000-0000-4000-8000-0000000000f2", voidResult: undefined, actionBusy: false, underHeader: null, onFulfill: () => {},
+      onPrint: vi.fn(), onDiscardChanges: vi.fn(), onReload: vi.fn(), onCancel: vi.fn(),
       review: { review: current, api, onChanged: changed, retryDelaysMs: over.retryDelaysMs ?? [], now: () => new Date("2026-10-30T22:00:00.000Z") } } });
   function Harness() {
     const [state, setState] = useState(start);
@@ -65,24 +65,21 @@ const input = (label: string) => document.body.querySelector<HTMLInputElement>(`
 async function type(element: HTMLInputElement | null, value: string) {
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(element, value); element!.dispatchEvent(new Event("input", { bubbles: true })); });
 }
-const urlInput = () => container.querySelector<HTMLInputElement>('input[aria-label="Enlace del pedido"]');
+/** **Copiar enlace** asks for the review first (it opens a dialog) until the order is reviewed. */
+const linkGated = () => button("Copiar enlace")?.getAttribute("aria-haspopup") === "dialog";
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
 const quantityLabel = "Cantidad de Disfraz de Deadpool M";
 
 describe("web review on the order view", () => {
-  test("the link card hides the URL and opens the review first from the copy and open icons", async () => {
+  test("Copiar enlace opens the review first and copies nothing", async () => {
     const { api } = await mount();
-    expect(urlInput()).toBeNull();
+    expect(linkGated()).toBe(true);
     expect(container.textContent).not.toContain("fantasio.yoyos.lat");
-    expect(container.textContent).toContain("Revisa el pedido antes de enviar el enlace.");
-    expect(container.textContent).toContain("1 cambio con duda");
+    expect(container.querySelector('[data-slot="page-header"]')?.textContent).toContain("Revisa el pedido antes de enviar el enlace. 1 cambio con duda");
     await click(button("Copiar enlace"));
     expect(dialog()?.textContent).toContain("Revisa el pedido #1042");
-    expect(writeText).not.toHaveBeenCalled();
-    await click(button("Cerrar"));
-    await gone();
-    await click(button("Abrir enlace en una pestaña nueva"));
     expect(dialog()?.textContent).toContain("Antes de enviar el enlace");
+    expect(writeText).not.toHaveBeenCalled();
     expect(api.load).toHaveBeenCalledWith("00000000-0000-4000-8000-000000001042");
   });
 
@@ -92,7 +89,8 @@ describe("web review on the order view", () => {
     await click(button("Confirmar revisión"));
     await gone();
     expect(api.confirm).toHaveBeenCalledWith("00000000-0000-4000-8000-000000001042", expect.objectContaining({ origin: "link", linkAction: null, corrections: [] }));
-    expect(urlInput()?.value).toBe(url);
+    expect(linkGated()).toBe(false);
+    expect(container.textContent).not.toContain("Revisa el pedido antes de enviar el enlace.");
     await vi.waitFor(() => expect(document.activeElement?.id).toBe("order-link-copy"));
     expect(writeText).not.toHaveBeenCalled();
     expect(api.recordLinkAction).not.toHaveBeenCalled();
@@ -101,21 +99,6 @@ describe("web review on the order view", () => {
     expect(writeText).toHaveBeenCalledWith(url);
     expect(api.recordLinkAction).toHaveBeenCalledWith("00000000-0000-4000-8000-000000001042", { id: expect.any(String), action: "copy" });
     expect(container.textContent).toContain("Enlace copiado");
-  });
-
-  test("open after confirming a review focuses the open icon without opening a tab", async () => {
-    const open = vi.fn();
-    vi.stubGlobal("open", open);
-    const { api } = await mount();
-    await click(button("Abrir enlace en una pestaña nueva"));
-    await click(button("Confirmar revisión"));
-    await gone();
-    await vi.waitFor(() => expect(document.activeElement?.id).toBe("order-link-open"));
-    expect(document.activeElement?.getAttribute("href")).toBe(url);
-    expect(open).not.toHaveBeenCalled();
-    expect(api.recordLinkAction).not.toHaveBeenCalled();
-    await act(async () => { (document.activeElement as HTMLElement).addEventListener("click", (event) => event.preventDefault()); (document.activeElement as HTMLElement).click(); });
-    expect(api.recordLinkAction).toHaveBeenCalledWith("00000000-0000-4000-8000-000000001042", { id: expect.any(String), action: "open" });
   });
 
   test("Cambios por mensajes rows show Deshacer or the refusal reason", async () => {
@@ -163,10 +146,8 @@ describe("web review on the order view", () => {
       return { ...state, draft: { ...state.draft, items: state.draft.items.map((line) => line.variantId === deadpoolM ? { ...line, quantityText: "2" } : line) } };
     };
     const { api } = await mount({ state: edited() });
-    for (const name of ["Copiar enlace", "Abrir enlace en una pestaña nueva"]) {
-      expect(button(name)?.getAttribute("aria-disabled")).toBe("true");
-      await click(button(name));
-    }
+    expect(button("Copiar enlace")?.getAttribute("aria-disabled")).toBe("true");
+    await click(button("Copiar enlace"));
     expect(dialog()).toBeNull();
     expect(container.textContent).toContain("Guarda o descarta los cambios del pedido antes de revisarlo.");
     const undo = button("Deshacer mensaje de las");
@@ -188,9 +169,8 @@ describe("web review on the order view", () => {
     const paid = whatsappOrder({ paymentStatus: "paid" });
     const detail = reviewJson({ status: { ...reviewJson().status, openForMessages: false, entry: "detail" } });
     const { api } = await mount({ order: paid, review: detail });
-    expect(urlInput()?.value).toBe(url);
+    expect(linkGated()).toBe(false);
     expect(container.textContent).toContain("1 cambio con duda");
-    expect(container.textContent).not.toContain("Revisa el pedido antes de enviar el enlace.");
     await click(button("Revisar pedido"));
     expect(dialog()?.textContent).not.toContain("Antes de enviar el enlace");
     await click(button("Confirmar revisión"));
@@ -208,12 +188,12 @@ describe("web review on the order view", () => {
     expect(container.textContent).not.toContain("Revisar pedido");
     expect(container.textContent).not.toContain("Por revisar");
     expect(container.textContent).not.toContain("1 cambio con duda");
-    expect(container.textContent).toContain("Pedido cancelado");
+    expect(container.querySelector('[data-slot="page-header"]')?.textContent).toContain("Cancelado");
   });
 
   test("an order created on web never shows the review, marks or Cambios por mensajes", async () => {
     await mount({ order: order1042(), review: noReview() });
-    expect(urlInput()).not.toBeNull();
+    expect(linkGated()).toBe(false);
     expect(container.textContent).not.toContain("Cambios por mensajes");
     expect(container.textContent).not.toContain("Revisar pedido");
     expect(container.textContent).not.toContain("Con duda");
@@ -329,7 +309,7 @@ describe("the review dialog", () => {
     expect(ids[0]).toBe(ids[1]);
     expect(input(quantityLabel)?.value).toBe("2");
     expect(dialog()).not.toBeNull();
-    expect(urlInput()).toBeNull();
+    expect(linkGated()).toBe(true);
     expect(api.recordLinkAction).not.toHaveBeenCalled();
     expect(writeText).not.toHaveBeenCalled();
   });
@@ -436,12 +416,12 @@ describe("the review dialog", () => {
     await click(button("Copiar enlace"));
     await click(button("Confirmar revisión"));
     await gone();
-    expect(urlInput()?.value).toBe(url);
+    expect(linkGated()).toBe(false);
     await click(button("Copiar enlace"));
     expect(dialog()).toBeNull();
     expect(writeText).toHaveBeenCalledWith(url);
     expect(api.recordLinkAction).toHaveBeenCalledWith("00000000-0000-4000-8000-000000001042", { id: expect.any(String), action: "copy" });
-    expect(urlInput()).toBeNull();
+    expect(linkGated()).toBe(true);
     await click(button("Copiar enlace"));
     expect(dialog()?.textContent).toContain("Revisa el pedido #1042");
   });
@@ -490,6 +470,6 @@ describe("the review dialog", () => {
     await open({ api });
     expect(dialog()!.textContent).toContain("No pudimos cargar el pedido. Revisa tu conexión.");
     expect(button("Reintentar")).toBeDefined();
-    expect(urlInput()).toBeNull();
+    expect(linkGated()).toBe(true);
   });
 });

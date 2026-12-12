@@ -14,7 +14,7 @@ const buildReceiptLines = (order: OrderForReceipt) => build(order, rules);
 const item = (name: string, quantity: number, unit: number, attributes: Record<string, string> = {}, sku: string | null = null) =>
   ({ id: "i", variantId: "v", productName: name, variantAttributes: attributes, sku, quantity, unitPrice: money(unit), subtotal: money(Math.round(unit * quantity * 100) / 100), stockDeductedQuantity: 0 });
 const orderOf = (items: ReturnType<typeof item>[], deliveryCharge: number, total: number): OrderForReceipt =>
-  ({ id: "o", number: 1042, cancelled: false, items, delivery: null, deliveryCharge: money(deliveryCharge), total: money(total), receiptLock: null } as unknown as OrderForReceipt);
+  ({ id: "o", number: 1042, cancelled: false, items, delivery: null, deliveryCharge: money(deliveryCharge), total: money(total), receiptLock: null, billing: null } as unknown as OrderForReceipt);
 
 describe("buildReceiptLines", () => {
   test("builds one line per item and an Entrega line when the order charges delivery", () => {

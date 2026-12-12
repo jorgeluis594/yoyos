@@ -503,6 +503,15 @@ export function applySaveResult(state: OrderViewState, result: EditOrderResult):
   return pin(state, fresh, (part, edited, sameAsFresh) => applied.includes(part) || !edited || sameAsFresh);
 }
 
+/**
+ * After **Editar cliente** saved: the customer is pinned to the saved order and the other edits stay pending.
+ * A delivery being edited with «Igual que el cliente» follows the new customer.
+ */
+export function applyCustomerSave(state: OrderViewState, result: EditOrderResult): OrderViewState {
+  const next = applySaveResult(state, result);
+  return unsavedParts(next).includes("delivery") ? setCustomer(next, next.draft.customer) : next;
+}
+
 /** **Descartar y recargar**: every part takes the fresh state and revision. */
 export function reloadAll(state: OrderViewState, fresh: LoadedOrder): OrderViewState {
   return pin(state, fresh, () => true);

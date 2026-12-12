@@ -8,6 +8,7 @@ import { productEditing } from "@core/src/features/products/product-editing";
 import { orders } from "@core/src/features/orders/composition";
 import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { editDelivery } from "@core/tests/e2e/order-view-helpers";
 
 test("normal composition assigns configured pickup explicitly for free", async () => {
   const baseURL = "http://127.0.0.1:4174";
@@ -43,14 +44,17 @@ test("normal composition assigns configured pickup explicitly for free", async (
       return variant.id;
     });
     await page.goto(`/es-PE/orders/${orderId}`);
+    await editDelivery(page);
     await page.getByRole("tab", { name: "Recojo en tienda" }).click();
     await page.getByLabel("Nombre del destinatario").fill("Recipient");
     await page.getByLabel("Teléfono del destinatario").fill("00123");
     await page.getByRole("button", { name: "Guardar cambios" }).first().click();
     await browserExpect(page.getByText("Cambios guardados.")).toBeVisible();
+    await editDelivery(page);
     await browserExpect(page.getByLabel("Nombre del destinatario")).toHaveValue("Recipient");
     expect(await (await page.request.get(`/api/orders/${orderId}/aggregate`)).json()).toMatchObject({ delivery: { method: "store", pickupPoint: { address: "Lima" } }, deliveryCharge: { amount: 0 }, total: { amount: 10 }, stockDeducted: false });
     await page.reload();
+    await editDelivery(page);
     await browserExpect(page.getByRole("tab", { name: "Recojo en tienda" })).toHaveAttribute("aria-selected", "true");
     await browserExpect(page.getByText("Lima").first()).toBeVisible();
     await mkdir("../../.impeccable/review", { recursive: true });

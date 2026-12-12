@@ -860,7 +860,7 @@ test("the aggregate carries receiptLock while the receipt is live and null after
   const read = async () => await call(`/api/orders/${orderId}/aggregate`, seller.cookie);
   const setLock = (receiptLock: Prisma.InputJsonValue | typeof Prisma.DbNull) =>
     withTenantIsolation(seller.companyId, async () => await prisma.order.update({ where: { id: orderId }, data: { receiptLock } }));
-  expect(await (await read()).json()).toMatchObject({ receiptLock: null });
+  expect(await (await read()).json()).toMatchObject({ receiptLock: null, billing: null });
   await withTenantIsolation(seller.companyId, async () => await prisma.electronicReceipt.create({ data: { id: receiptId, orderId, receiptKind: "consumer",
     series: "B001", number: 1, status: "issued", requestedAt: new Date(), issuedAt: new Date(), taxableAmount: 8.47, taxAmount: 1.53, totalAmount: 10, currency: "PEN", document: {} } }));
   await setLock({ receiptId, status: "issued" });
@@ -875,7 +875,7 @@ test("the aggregate carries receiptLock while the receipt is live and null after
   await withTenantIsolation(seller.companyId, async () => await prisma.electronicReceipt.update({ where: { id: receiptId },
     data: { status: "rejected", rejectedAt: new Date(), rejectionReason: "provider_rejected", nextCheckAt: null } }));
   await setLock(Prisma.DbNull);
-  expect(await (await read()).json()).toMatchObject({ receiptLock: null });
+  expect(await (await read()).json()).toMatchObject({ receiptLock: null, billing: null });
 });
 
 test("rated delivery HTTP assigns the selected option, reports price conflicts and isolates rate ownership", async () => {

@@ -38,7 +38,8 @@ const answered = (patch: Partial<OrderAggregateResponse> = {}) => order1042({ to
 const paidOrder = (code: string | null) => order({ paidAmount: money(25), balanceDue: money(0), payments: [automatic(code)] });
 const candidate = (overrides: Record<string, unknown> = {}) => ({ id: walletId, provider: "yape", amount: money(25), senderName: "Lucía Quispe", code: "482", occurredAt: "2026-12-07T15:42:00.000Z", ...overrides });
 const savedProps = (current: OrderAggregateResponse, extra: Record<string, unknown> = {}) =>
-  ({ mode: "saved", order: current, receiptUrls: {}, manualPaymentId: "new-payment", voidResult: undefined, unsavedChanges: false, hasProducts: true, format, paymentOptions: catalogPaymentOptions, paymentSettingsHref: "/es-PE/settings/payments", ...extra }) as unknown as PaymentsPanelProps;
+  ({ mode: "saved", order: current, receiptUrls: {}, manualPaymentId: "new-payment", voidResult: undefined, unsavedChanges: false, hasProducts: true, format, estimated: false,
+    totals: { subtotal: current.total, delivery: current.deliveryCharge, total: current.total, excess: current.overpaidAmount, units: 1 }, paymentOptions: catalogPaymentOptions, paymentSettingsHref: "/es-PE/settings/payments", ...extra }) as unknown as PaymentsPanelProps;
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 type Handler = (url: string, init: RequestInit | undefined) => Response | Promise<Response>;
@@ -78,8 +79,9 @@ test("shows Confirmado automáticamente · Cód. 482 and the payment time on an 
   expect(line?.querySelector("[aria-hidden=true]")?.textContent).toBe("Confirmado automáticamente · Cód. 482");
   expect(line?.textContent).toContain("código 482");
   expect(container.textContent).toContain("hoy 10:42");
-  expect(container.textContent).toContain("S/ 25.00 · Yape");
-  expect(buttonNamed("Anular pago")).toBeDefined();
+  expect(container.textContent).toContain("Yape");
+  expect(container.textContent).toContain("S/ 25.00");
+  expect(buttonNamed("Más acciones del pago")).toBeDefined();
 });
 
 test("shows Confirmado automáticamente without code for a Plin payment", async () => {

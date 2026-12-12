@@ -38,5 +38,5 @@ export function orderRevisions(order: OrderAggregate): OrderRevisions {
   const items = [...order.items].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .map((item) => [item.id, item.variantId, item.quantity, ...cents(item.unitPrice), item.mentionedPrice ? { amount: cents(item.mentionedPrice.amount), units: item.mentionedPrice.units } : null]);
   const buyer = order.buyer ? { contactId: order.buyer.contactId, name: order.buyer.name, phone: order.buyer.phone } : null;
-  return { items: digest("items", items), customer: digest("customer", buyer), delivery: digest("delivery", order.delivery) };
+  return { items: digest("items", items), customer: digest("customer", order.billing === null ? buyer : { buyer, billing: order.billing }), delivery: digest("delivery", order.delivery) };
 }

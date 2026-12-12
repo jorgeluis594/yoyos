@@ -9,7 +9,7 @@ function order(): OrderAggregateResponse {
     createdAt: "2026-10-07T10:00:00Z", scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelledAt: null, stockDeductedAt: null, status: "active", cancelled: false,
     deliveryStatus: "pending", stockDeducted: false, stockDue: null, delivery: null, payments: [], items: [{ id, variantId: id, productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: money, subtotal: money, mentionedPrice: null }],
     total: money, itemsTotal: money, deliveryCost: { ...money, amount: 0 }, deliveryCharge: { ...money, amount: 0 },
-    paymentStatus: "pending", paidAmount: { ...money, amount: 0 }, balanceDue: money, overpaidAmount: { ...money, amount: 0 }, receiptLock: null };
+    paymentStatus: "pending", paidAmount: { ...money, amount: 0 }, balanceDue: money, overpaidAmount: { ...money, amount: 0 }, receiptLock: null, billing: null };
 }
 
 test.each(["cancelled", "active", "shipped"] as const)("verification resolves %s with one read", async state => {

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { Check, ChevronRight, House, LogOut, Menu, Moon, Megaphone, ShoppingBag, Sun, ReceiptText, Truck, CreditCard, Palette, Store, Bot } from "lucide-react";
-import { Link, Outlet, useLoaderData, useLocation, useNavigate, type LoaderFunctionArgs } from "react-router";
+import { Link, Outlet, useLoaderData, useLocation, useMatches, useNavigate, type LoaderFunctionArgs } from "react-router";
 import { cn } from "@core/app/lib/utils";
 import { BrandLogo } from "@core/app/components/brand-logo";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
@@ -139,6 +140,7 @@ export default function PrivateLayout() {
   const catalogPath = home.replace(/\/dashboard$/, "/settings/catalog");
   const assistantsPath = home.replace(/\/dashboard$/, "/settings/assistants");
   const active: "home" | "products" | "new" | "detail" | "orders" | "publications" | "settings" | "payments" | "invoicing" | "appearance" | "catalog" | "assistants" = location.pathname.includes("/social-publications") ? "publications" : location.pathname.includes("/settings/assistants") ? "assistants" : location.pathname.includes("/settings/catalog") ? "catalog" : location.pathname.includes("/settings/store-appearance") ? "appearance" : location.pathname.includes("/settings/payments") ? "payments" : location.pathname.includes("/settings/invoicing") ? "invoicing" : location.pathname.includes("/settings/delivery") ? "settings" : location.pathname.includes("/orders") ? "orders" : location.pathname.endsWith("/products") ? "products" : location.pathname.endsWith("/products/new") ? "new" : location.pathname.includes("/products/") ? "detail" : "home";
+  const crumb = pageCrumb(useMatches(), t);
   const navigation = { name, home, productPath, orderPath, publicationsPath, settingsPath, paymentPath, invoicingPath, invoicing, appearancePath, catalogPath, assistantsPath, active, dark, pending, error, onTheme: toggleTheme, onSignOut: signOut };
 
   return (
@@ -158,10 +160,14 @@ export default function PrivateLayout() {
           <nav aria-label={t("nav.breadcrumb")} className="min-w-0">
             <ol className="flex min-w-0 items-center gap-3">
               <li className="min-w-0 truncate text-muted-foreground" title={company}>{company}</li>
-              <li className="flex shrink-0 items-center gap-3" aria-current="page">
+              <li className="flex shrink-0 items-center gap-3" aria-current={crumb ? undefined : "page"}>
                 <ChevronRight className="size-icon-inline text-muted-foreground" aria-hidden="true" />
-                <span className="font-medium">{active === "settings" ? t("deliverySettings.title") : active === "payments" ? t("nav.paymentSettings") : active === "invoicing" ? t("invoicingSettings.nav") : active === "appearance" ? t("nav.storeAppearance") : active === "catalog" ? t("nav.catalogSettings") : active === "assistants" ? t("nav.assistants") : active === "home" ? t("nav.home") : active === "products" ? t("nav.products") : active === "new" ? t("nav.newProduct") : active === "orders" ? t("nav.orders") : active === "publications" ? t("nav.socialPublications") : t("nav.product")}</span>
+                {crumb && active === "orders" ? <Link to={orderPath} className="text-muted-foreground hover:text-foreground hover:underline">{t("nav.orders")}</Link> : <span className="font-medium">{active === "settings" ? t("deliverySettings.title") : active === "payments" ? t("nav.paymentSettings") : active === "invoicing" ? t("invoicingSettings.nav") : active === "appearance" ? t("nav.storeAppearance") : active === "catalog" ? t("nav.catalogSettings") : active === "assistants" ? t("nav.assistants") : active === "home" ? t("nav.home") : active === "products" ? t("nav.products") : active === "new" ? t("nav.newProduct") : active === "orders" ? t("nav.orders") : active === "publications" ? t("nav.socialPublications") : t("nav.product")}</span>}
               </li>
+              {crumb && active === "orders" && <li className="flex min-w-0 items-center gap-3" aria-current="page">
+                <ChevronRight className="size-icon-inline shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="truncate font-medium">{crumb}</span>
+              </li>}
             </ol>
           </nav>
         </header>
@@ -170,4 +176,14 @@ export default function PrivateLayout() {
       </div>
     </div>
   );
+}
+
+/** What a route's `handle.crumb` returns: the last page of the top bar's breadcrumb, such as «Pedido #1126». */
+export type PageCrumb = (data: unknown, t: TFunction) => string | null;
+function pageCrumb(matches: ReturnType<typeof useMatches>, t: TFunction): string | null {
+  for (const match of [...matches].reverse()) {
+    const handle = match.handle as { crumb?: PageCrumb } | undefined;
+    if (handle?.crumb) return handle.crumb(match.loaderData, t);
+  }
+  return null;
 }

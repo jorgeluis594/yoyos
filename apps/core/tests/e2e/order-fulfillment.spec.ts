@@ -1,4 +1,5 @@
 import { startMobileWeb } from "@core/tests/e2e/mobile-web";
+import { goToSales, openMoreActions, orderLabels } from "@core/tests/e2e/order-view-helpers";
 import { browserExpect, expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
@@ -25,16 +26,18 @@ test("seller ships or delivers directly, refreshes details and list, and preserv
         } })).ok()).toBe(true);
       }
       await page.goto(`/es-PE/orders/${orderId}`);
-      const statusCard = page.getByRole("region", { name: "Estado del pedido" });
+      const deliveryCard = page.locator("#order-delivery");
       if (mode === "pickup") {
-        await browserExpect(statusCard.getByRole("button", { name: "Marcar entregado", exact: true })).toBeDisabled();
-        await browserExpect(statusCard.getByText("Registra al menos un pago para entregar. Puede ser un pago parcial.")).toBeVisible();
+        await browserExpect(deliveryCard.getByRole("button", { name: "Marcar entregado", exact: true })).toHaveAttribute("aria-disabled", "true");
+        await browserExpect(deliveryCard.getByText("Se puede entregar cuando haya un pago confirmado.")).toBeVisible();
       } else {
-        await browserExpect(statusCard.getByRole("button", { name: "Marcar enviado", exact: true })).toBeDisabled();
-        await browserExpect(statusCard.getByRole("button", { name: "Entregar directamente", exact: true })).toBeDisabled();
-        await browserExpect(statusCard.getByText("Registra al menos un pago para enviar. Puede ser un pago parcial.")).toBeVisible();
+        await browserExpect(deliveryCard.getByRole("button", { name: "Marcar enviado", exact: true })).toHaveAttribute("aria-disabled", "true");
+        await browserExpect(deliveryCard.getByRole("button", { name: "Entregar directamente", exact: true })).toHaveCount(0);
+        await browserExpect(deliveryCard.getByText("Se puede enviar cuando haya un pago confirmado.")).toBeVisible();
       }
-      await browserExpect(statusCard.getByRole("button", { name: "Cancelar pedido", exact: true })).toBeEnabled();
+      await openMoreActions(page);
+      await browserExpect(page.getByRole("menuitem", { name: "Cancelar pedido" })).toBeVisible();
+      await page.keyboard.press("Escape");
       for (const operation of ["ship", "deliver"] as const) {
         const blocked = await page.request.post(`/api/orders/${orderId}/${operation}`);
         expect(blocked.status()).toBe(409);
@@ -63,7 +66,7 @@ test("seller ships or delivers directly, refreshes details and list, and preserv
       if (mode === "shipment") {
         await page.getByRole("button", { name: "Marcar enviado", exact: true }).click();
         await browserExpect(page.getByRole("status").filter({ hasText: "Pedido marcado como enviado." })).toBeVisible();
-        await browserExpect(page.getByRole("group", { name: "Estado de la entrega: Enviada" })).toBeVisible();
+        await browserExpect(orderLabels(page)).toHaveAccessibleName("Estado del pedido: Pagado, Enviado");
         await browserExpect(page.getByRole("button", { name: "Marcar enviado", exact: true })).toHaveCount(0);
         expect((await (await page.request.get(`/api/orders/${orderId}/aggregate`)).json()).payments).toEqual(before.payments);
         for (const operation of ["ship", "cancel"] as const) {
@@ -71,7 +74,7 @@ test("seller ships or delivers directly, refreshes details and list, and preserv
           expect(blocked.status()).toBe(409);
           expect(await blocked.json()).toMatchObject({ code: "INVALID_TRANSITION" });
         }
-        await page.getByRole("link", { name: "Ver ventas", exact: true }).click();
+        await goToSales(page);
         const shippedRow = page.getByRole("row").filter({ has: page.getByRole("link", { name: `Pedido #${before.number}`, exact: true }) });
         await browserExpect(shippedRow).toContainText("Enviado");
         await page.getByRole("link", { name: `Pedido #${before.number}`, exact: true }).click();
@@ -83,7 +86,7 @@ test("seller ships or delivers directly, refreshes details and list, and preserv
       }
       await page.getByRole("button", { name: mode === "handover" ? "Entregar directamente" : "Marcar entregado", exact: true }).click();
       await browserExpect(page.getByRole("status").filter({ hasText: "Pedido marcado como entregado." })).toBeVisible();
-      await browserExpect(page.getByText("Venta completada", { exact: true })).toBeVisible();
+      await browserExpect(orderLabels(page)).toHaveAccessibleName("Estado del pedido: Completado");
       await browserExpect(page.getByRole("button", { name: "Marcar entregado", exact: true })).toHaveCount(0);
       const after = await (await page.request.get(`/api/orders/${orderId}/aggregate`)).json();
       expect(after.payments).toEqual(before.payments);
@@ -97,7 +100,7 @@ test("seller ships or delivers directly, refreshes details and list, and preserv
       const stockAfter = await withTenantIsolation(tenantId, async () => await prisma.productStock.findUniqueOrThrow({ where: { variantId } }));
       expect(stockAfter.quantity).toBe(stockBefore.quantity);
       await page.setViewportSize({ width: 1280, height: 900 });
-      await page.getByRole("link", { name: "Ver ventas", exact: true }).click();
+      await goToSales(page);
       await browserExpect(page.getByRole("row").filter({ has: page.getByRole("link", { name: `Pedido #${after.number}`, exact: true }) })).toContainText("Completado");
     }
   } finally {
@@ -127,12 +130,12 @@ test("seller ships and delivers an order with a partial payment and it keeps a b
     expect((await page.request.post(`/api/orders/${orderId}/payments`, { data: { paymentId: crypto.randomUUID(),
       amount: { amount: 5, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false } })).ok()).toBe(true);
     await page.goto(`/es-PE/orders/${orderId}`);
-    const statusCard = page.getByRole("region", { name: "Estado del pedido" });
-    await statusCard.getByRole("button", { name: "Marcar enviado", exact: true }).click();
+    const deliveryCard = page.locator("#order-delivery");
+    await deliveryCard.getByRole("button", { name: "Marcar enviado", exact: true }).click();
     await browserExpect(page.getByRole("status").filter({ hasText: "Pedido marcado como enviado." })).toBeVisible();
-    await statusCard.getByRole("button", { name: "Marcar entregado", exact: true }).click();
+    await deliveryCard.getByRole("button", { name: "Marcar entregado", exact: true }).click();
     await browserExpect(page.getByRole("status").filter({ hasText: "Pedido marcado como entregado." })).toBeVisible();
-    await browserExpect(statusCard.getByRole("button")).toHaveCount(0);
+    await browserExpect(deliveryCard.getByRole("button")).toHaveCount(0);
     const after = await (await page.request.get(`/api/orders/${orderId}/aggregate`)).json();
     expect(after).toMatchObject({ status: "active", paymentStatus: "pending", deliveryStatus: "delivered", stockDeducted: true, deliveredAt: expect.any(String), completedAt: null });
     expect(await withTenantIsolation(tenantId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity)).toBe(3n);

@@ -29,7 +29,7 @@ const orderOf = (items: readonly OrderItem[], overrides: Partial<OrderAggregate>
   const total = items.reduce((sum, item) => sum + item.subtotal.amount, 0);
   return { number: 1042 as OrderNumber, id: orderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, fromCatalog: false, chatId, buyer: null,
     checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
-    items: items as never, payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, receiptLock: null, stockDeductedAt: null,
+    items: items as never, payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, receiptLock: null, billing: null, stockDeductedAt: null,
     itemsTotal: money(total), deliveryCost: money(0), deliveryCharge: money(0), total: money(total), ...overrides } as OrderAggregate;
 };
 

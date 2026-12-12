@@ -1,6 +1,9 @@
 import { z } from "zod";
+import type { Money } from "@shared/money";
+import type { OrderPart } from "@core/src/features/orders/domain/order-edit";
 import { moneySchema } from "@shared/contracts/money";
 import { agencyRecipientSchema, newOrderCustomerSchema, orderAggregateSchema, ratedDeliverySelectionSchema, recipientSchema } from "@shared/contracts/orders";
+import { orderBillingSchema } from "@shared/orders-billing";
 import { orderLinesSchema } from "@shared/contracts/order-items-edit";
 import { orderRevisionSchema, orderRevisionsSchema } from "@shared/contracts/order-revisions";
 
@@ -14,7 +17,8 @@ const amendmentSchema = z.discriminatedUnion("method", [
 export const editOrderRequestSchema = z.strictObject({
   operation: z.literal("save_changes"),
   items: z.strictObject({ base: orderRevisionSchema, lines: orderLinesSchema }).optional(),
-  customer: z.strictObject({ base: orderRevisionSchema, value: newOrderCustomerSchema.nullable() }).optional(),
+  /** `billing` absent leaves the order's billing data as it is; `null` clears it. */
+  customer: z.strictObject({ base: orderRevisionSchema, value: newOrderCustomerSchema.nullable(), billing: orderBillingSchema.nullable().optional() }).optional(),
   delivery: z.strictObject({ base: orderRevisionSchema, change: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("replace"), selection: ratedDeliverySelectionSchema, expectedPrice: moneySchema }),
     z.strictObject({ kind: z.literal("amend"), amendment: amendmentSchema }),
@@ -27,3 +31,9 @@ export const orderLineCatalogSchema = z.record(z.uuid(), z.strictObject({ stock:
 export const editOrderResultSchema = z.strictObject({ order: orderAggregateSchema, revisions: orderRevisionsSchema, lineCatalog: orderLineCatalogSchema,
   applied: z.array(z.enum(["items", "customer", "delivery"])) });
 export type EditOrderResult = z.infer<typeof editOrderResultSchema>;
+
+/** What the `save_changes` action answers: the saved order, a known refusal of core, or the lost answer of the client action. */
+export type SaveChangesResult =
+  | Readonly<{ operation: "save_changes" }> & EditOrderResult
+  | Readonly<{ operation: "save_changes"; code: string; parts?: readonly OrderPart[]; variantId?: string; currentPrice?: Money }>
+  | Readonly<{ operation: "save_changes"; lost: "offline" | "in-doubt" }>;

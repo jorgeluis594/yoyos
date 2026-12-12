@@ -1127,7 +1127,7 @@ test("the aggregate maps a stored receiptLock and refuses an invalid one without
       const receiptId = randomUUID();
       const context = { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId };
       expect(await orders.create({ id: orderId, items: [{ variantId: f.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }] }, context)).toMatchObject({ success: true });
-      expect(await orderDetail(orderId, f)).toMatchObject({ success: true, data: { receiptLock: null } });
+      expect(await orderDetail(orderId, f)).toMatchObject({ success: true, data: { receiptLock: null, billing: null } });
       await prisma.order.update({ where: { id: orderId }, data: { receiptLock: { receiptId, status: "in_doubt" } } });
       expect(await orderDetail(orderId, f)).toMatchObject({ success: true, data: { receiptLock: { receiptId, status: "in_doubt" } } });
       expect(failure).not.toHaveBeenCalled();

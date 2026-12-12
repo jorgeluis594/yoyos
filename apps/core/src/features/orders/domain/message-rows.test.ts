@@ -21,7 +21,7 @@ const change = (messageId: ChatMessageId, seq: number, n: number, from: number, 
   seq: seq as ChangeSeq, kind: "quantity_changed", before: snapshot(n, from), after: snapshot(n, to), decision: { kind: "applied" }, quoteId: null, supersededBy: null, reviewId: null, verdict: null, createdAt: at });
 const order = { number: 1 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "s" as UserId, fromCatalog: false, chatId: id(9) as ChatId, buyer: null,
   checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt: at, completedAt: null, cancelled: false, items: [line(3, 5), line(4, 2)], payments: [], deliveryStatus: "pending",
-  stockDeducted: false, receiptLock: null, delivery: null } as unknown as OrderAggregate;
+  stockDeducted: false, receiptLock: null, billing: null, delivery: null } as unknown as OrderAggregate;
 
 const clock = { now: at, pendingTtlMs: 3_600_000, describePoint: (pending: ChatPending) => ({ product: pending.subject.kind === "variant" ? `Producto ${pending.id.slice(-3)}` : null }) };
 

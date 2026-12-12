@@ -13,7 +13,7 @@ import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infr
 import type { CompanyId, ContactId, OrderId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { chooseDistrict, chooseDistrictInProvince, expectDistrict } from "@core/tests/e2e/district-combobox";
-import { orderTotal } from "@core/tests/e2e/order-view-helpers";
+import { copyOrderLink, orderTotal } from "@core/tests/e2e/order-view-helpers";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 
 function requestLogs(requestId: string) {
@@ -221,32 +221,21 @@ test("seller copies a stable link and sees buyer confirmation separately from pa
     });
     // Without a subdomain the card guides to the store link instead of showing one.
     await page.goto(`/es-PE/orders/${orderId}`);
-    await browserExpect(page.getByText("Para compartir este pedido, elige primero el link de tu tienda en Apariencia de la tienda.", { exact: true })).toBeVisible();
-    await browserExpect(page.getByRole("textbox", { name: "Enlace del pedido", exact: true })).toHaveCount(0);
-    await page.getByRole("link", { name: "Ir a Apariencia de la tienda", exact: true }).click();
+    await browserExpect(page.getByRole("button", { name: "Copiar enlace", exact: true })).toHaveCount(0);
+    await page.getByRole("link", { name: "Elegir link de la tienda", exact: true }).click();
     await browserExpect(page).toHaveURL(/\/es-PE\/settings\/store-appearance#catalog-publication$/);
     await withTenantIsolation(companyId, async () => { await prisma.company.update({ where: { id: companyId }, data: { catalogSubdomain: subdomainOf(companyId) } }); });
     await page.goto(`/es-PE/orders/${orderId}`);
     await browserExpect(page.getByRole("heading", { name: "Pedido #10000" })).toBeVisible();
-    await browserExpect(page.getByText("Pendiente de confirmación", { exact: true })).toBeVisible();
     await browserExpect(page.getByRole("button", { name: "Obtener enlace", exact: true })).toHaveCount(0);
-    const link = page.getByRole("textbox", { name: "Enlace del pedido", exact: true });
-    await browserExpect(link).toHaveValue(storeUrl(subdomainOf(companyId), `/checkout/${orderId}`));
-    await browserExpect(page.getByRole("link", { name: "Abrir enlace en una pestaña nueva", exact: true })).toHaveAttribute("target", "_blank");
-    await browserExpect(page.getByText("Pendiente de confirmación", { exact: true })).toBeVisible();
-    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-    await page.getByRole("button", { name: "Copiar enlace", exact: true }).click();
-    await browserExpect(page.getByRole("status")).toHaveText("Enlace copiado");
+    const copied = await copyOrderLink(page);
+    expect(copied).toBe(storeUrl(subdomainOf(companyId), `/checkout/${orderId}`));
     const mobileApi = createOrderApi(async (path, init) => {
       const response = await page.request.fetch(path, { method: init?.method ?? "GET" });
       const body: unknown = await response.json();
       return response.ok() ? ok(body) : err({ code: "API_ERROR", message: "Order request failed", http: { status: response.status(), body } });
     });
-    const copied = await page.evaluate(() => navigator.clipboard.readText());
     expect(await mobileApi.enableCheckout(orderId)).toEqual(ok({ url: copied }));
-    expect(copied).toBe(await link.inputValue());
-    await page.reload();
-    await browserExpect(link).toHaveValue(copied);
     const buyerPage = await buyer.newPage();
     await buyerPage.goto(copied);
     await buyerPage.getByLabel("Nombre", { exact: true }).fill("Ana");
@@ -256,9 +245,8 @@ test("seller copies a stable link and sees buyer confirmation separately from pa
     expect(await mobileApi.getAggregate(orderId)).toMatchObject({ data: { number: 10000, buyer: { name: "Ana" }, checkoutConfirmedAt: expect.any(String), paymentStatus: "pending" } });
     expect(await mobileApi.listAggregates({ page: 1, customer: "all" })).toMatchObject({ data: { total: 2, items: expect.arrayContaining([expect.objectContaining({ number: 10000, checkoutConfirmedAt: expect.any(String) })]) } });
     await page.reload();
-    await browserExpect(page.getByText("Confirmado por el comprador", { exact: true })).toBeVisible();
-    await browserExpect(page.getByRole("region", { name: "Cliente" }).getByLabel("Nombre", { exact: true })).toHaveValue("Ana");
-    await browserExpect(page.getByText("Sin pagos · necesario para enviar")).toBeVisible();
+    await browserExpect(page.locator("#order-customer")).toContainText("Ana");
+    await browserExpect(page.getByText("Se puede enviar cuando haya un pago confirmado.")).toBeVisible();
     await browserExpect(orderTotal(page)).toHaveText("S/ 10.00");
     await page.goto("/es-PE/orders");
     const table = page.getByRole("table", { name: "Órdenes" });

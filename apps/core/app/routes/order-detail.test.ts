@@ -208,7 +208,7 @@ test("lost cancellation response reads once, preserves uncertainty and manual ch
   } finally { vi.unstubAllGlobals(); }
 });
 
-test("order detail names the origin in the subtitle, drops the «Desde el catálogo» badge and never prints the seller id", async () => {
+test("order detail names the origin in the line under the title and never prints the seller id", async () => {
   const i18n = createInstance();
   await i18n.init({ lng: "es", resources });
   const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -228,11 +228,11 @@ test("order detail names the origin in the subtitle, drops the «Desde el catál
     finally { router.dispose(); }
   };
   const fromCatalog = render({ ...catalog.data, checkoutConfirmedAt: new Date("2026-10-17T12:05:00Z") });
-  expect(fromCatalog).toContain("Pedido desde el catálogo");
+  expect(fromCatalog).toContain("Desde el catálogo");
   expect(fromCatalog).not.toContain(seller);
   const fromSeller = render(manual.data);
   expect(fromSeller).toContain("Registrado por el vendedor");
-  expect(fromSeller).not.toContain("Pedido desde el catálogo");
+  expect(fromSeller).not.toContain("Desde el catálogo");
   expect(fromSeller).not.toContain(seller);
 });
 
@@ -251,7 +251,7 @@ test("order detail offers «Imprimir rótulo» for any order, cancelled included
     try { return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router }))); }
     finally { router.dispose(); }
   };
-  expect(render(built.data)).toContain("Imprimir rótulo</button>");
+  expect(render(built.data)).toMatch(/Imprimir rótulo<\/span>.*<\/button>/);
   expect(render({ ...built.data, cancelled: true, cancelledAt: new Date("2026-10-01T00:00:00Z") })).toContain("Imprimir rótulo");
 });
 
@@ -332,7 +332,7 @@ test("approve and reject map PAYMENT_CONFLICT to the already-reviewed message", 
   expect(paymentErrorKey("NO_RESPONSE")).toBe("orders.paymentUncertain");
 });
 
-test("receipt thumbnails load lazily with fixed dimensions", async () => {
+test("a reported payment offers Ver captura instead of a thumbnail", async () => {
   const i18n = createInstance();
   await i18n.init({ lng: "es", resources });
   const { order, id } = builtOrder();
@@ -344,7 +344,8 @@ test("receipt thumbnails load lazily with fixed dimensions", async () => {
       receiptUrls: { [id(6)]: "https://cdn.example/20.png" }, settings: null, settingsPath: "/es-PE/settings/delivery", paymentOptions: catalogPaymentOptions, paymentSettingsPath: "/es-PE/settings/payments", receiptCard: { kind: "unavailable" }, receiptPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "unavailable" } } } } });
   try {
     const html = renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router })));
-    expect(html).toMatch(/<img[^>]*src="https:\/\/cdn.example\/20.png"[^>]*loading="lazy"[^>]*decoding="async"[^>]*width="56"[^>]*height="80"/);
+    expect(html).not.toContain("<img");
+    expect(html).toContain("Ver captura");
     expect(html).toContain("Pago por revisar");
     expect(html).toContain("Rechazar pago reportado el");
     expect(html).not.toContain("Comprobante de pago");
@@ -412,23 +413,20 @@ test("shows no notice for deducted or not due orders", async () => {
   }
 });
 
-test("shows the stock line in the products card and no Detalles internos", async () => {
-  const deducted = await renderStockDetail({ stockDue: null, stockDeducted: true });
-  expect(deducted).toContain("Stock descontado");
-  expect(deducted).not.toContain("Detalles internos");
-  expect(await renderStockDetail({ stockDue: null, paymentStatus: "pending" })).toContain("Stock pendiente");
-  // Waiting and deducting are told by the notice under the header and are not repeated in the card.
-  for (const stockDue of [waiting([camisa, 3]), { kind: "deducting" as const }]) {
-    const html = await renderStockDetail({ stockDue });
+test("shows no stock line in the products card and no Detalles internos", async () => {
+  // «Stock descontado» / «Stock pendiente» left the card; waiting and deducting are told by the notice under the header.
+  for (const patch of [{ stockDue: null, stockDeducted: true }, { stockDue: null, paymentStatus: "pending" as const }, { stockDue: waiting([camisa, 3]) }, { stockDue: { kind: "deducting" as const } }]) {
+    const html = await renderStockDetail(patch);
     expect(html).not.toContain("Stock descontado");
     expect(html).not.toContain("Stock pendiente");
+    expect(html).not.toContain("Detalles internos");
   }
 });
 
 test("disables ship and deliver with the short items as a list", async () => {
   const html = await renderStockDetail({ stockDue: waiting([camisa, 3], [polo, 0]) });
   expect(html).toContain("Para enviar falta stock de Camisa (M · Azul) y Polo (L).");
-  expect(html).toMatch(/<button[^>]*aria-disabled="true"[^>]*aria-describedby="order-status-note"[^>]*>.*?Marcar enviado/);
+  expect(html).toMatch(/<button[^>]*aria-disabled="true"[^>]*aria-describedby="[^"]+"[^>]*>.*?Marcar enviado/);
   const deducting = await renderStockDetail({ stockDue: { kind: "deducting" } });
   expect(deducting).not.toContain("podrás entregarlo en menos de un minuto");
   expect(deducting).not.toMatch(/<button[^>]*aria-disabled="true"[^>]*>[^<]*(<[^b][^>]*>)*[^<]*Marcar enviado/);

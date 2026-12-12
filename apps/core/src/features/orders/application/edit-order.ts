@@ -1,3 +1,4 @@
+import type { OrderBilling } from "@shared/orders-billing";
 import { err, ok } from "@shared/functional";
 import type { Currency, Money } from "@shared/money";
 import type { Result } from "@shared/result";
@@ -21,7 +22,8 @@ import { planItemsEdit, settleEditStock, writeItemsEdit, type EditVerdicts, type
 export type EditOrderInput = Readonly<{
   orderId: OrderId;
   items?: Readonly<{ base: OrderRevision; lines: readonly [OrderLineRequest, ...OrderLineRequest[]] }>;
-  customer?: Readonly<{ base: OrderRevision; value: BuyerData | null }>;
+  /** `billing` absent leaves the stored billing data as it is. */
+  customer?: Readonly<{ base: OrderRevision; value: BuyerData | null; billing?: OrderBilling | null }>;
   delivery?: Readonly<{ base: OrderRevision; change: DeliveryEdit }>;
 }>;
 export type EditOrderAccess = OrderAccess;
@@ -44,6 +46,7 @@ export type EditOrderDependencies = Readonly<{
   resolveRatedDelivery: (selection: RatedDeliverySelection, access: OrderAccess, currency: Currency, expectedPrice: Money) => Promise<Result<ResolvedDelivery, EditOrderError>>;
   saveItemChanges: (order: OrderAggregate, changes: OrderItemChanges) => Promise<Result<null, EditOrderError>>;
   saveOrderCustomer: (id: OrderId, companyId: CompanyId, buyer: OrderBuyer | null) => Promise<Result<null, EditOrderError>>;
+  saveOrderBilling: (id: OrderId, companyId: CompanyId, billing: OrderBilling | null) => Promise<Result<null, EditOrderError>>;
   saveDelivery: (id: OrderId, companyId: CompanyId, change: Pick<OrderAggregate, "delivery" | "deliveryCost" | "deliveryCharge" | "total">) => Promise<Result<null, EditOrderError>>;
   /** In-transaction event: the orders listener deducts the stock when the edit made the order due and it fits, or settles the difference of an order that is already deducted. */
   publishStockEvent: (payload: OrderEdited) => Promise<Result<DeductionOutcome, TransactionEndingError>>;
@@ -111,7 +114,7 @@ export async function editOrder(input: EditOrderInput, access: EditOrderAccess, 
       next = plan.data.order;
       planned = plan.data;
     }
-    if (parts.includes("customer") && input.customer) next = orderEdit.applyCustomer(next, input.customer.value);
+    if (parts.includes("customer") && input.customer) next = orderEdit.applyCustomer(next, input.customer.value, input.customer.billing);
     if (parts.includes("delivery") && input.delivery) {
       const change = input.delivery.change;
       const author = { kind: "seller" as const, userId: access.userId };
@@ -139,6 +142,10 @@ export async function editOrder(input: EditOrderInput, access: EditOrderAccess, 
     if (parts.includes("customer")) {
       const saved = await deps.saveOrderCustomer(order.id, order.companyId, next.buyer);
       if (!saved.success) return saved;
+      if (input.customer?.billing !== undefined) {
+        const billing = await deps.saveOrderBilling(order.id, order.companyId, next.billing);
+        if (!billing.success) return billing;
+      }
     }
     if (parts.includes("delivery")) {
       const saved = await deps.saveDelivery(order.id, order.companyId, next);

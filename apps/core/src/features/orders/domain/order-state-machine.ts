@@ -1,3 +1,4 @@
+import type { OrderBilling } from "@shared/orders-billing";
 import { parseOrderNumber, type OrderNumber, type OrderBuyer } from "@core/src/features/orders/domain/checkout";
 import { add, compare, isCurrency, subtract, type Currency, type Money } from "@shared/money";
 import { err, ok } from "@shared/functional";
@@ -77,6 +78,8 @@ export type OrderAggregate = Readonly<{
   total: Money;
   /** null for every order built here; only invoicing sets it, through the orders capability. */
   receiptLock: ReceiptLock | null;
+  /** The buyer's billing data, the prefill of a boleta or factura; changed only with the customer. */
+  billing: OrderBilling | null;
 }>;
 /** What invoicing reads of an order. Payments are not part of it: they never block issuing. */
 export type OrderForReceipt = Pick<OrderAggregate, "id" | "number" | "cancelled" | "items" | "delivery" | "deliveryCharge" | "total" | "receiptLock">;
@@ -129,7 +132,7 @@ function newPendingOrder(input: BuildOrderInput & Pick<BuildPendingOrderInput, "
     fromCatalog, checkoutEnabledAt: new Date(input.createdAt), checkoutConfirmedAt: null, items: snapshot.items, total: snapshot.total,
     createdAt: new Date(input.createdAt), scheduledDispatchDate: input.scheduledDispatchDate ?? null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
     payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
-    itemsTotal: snapshot.total, deliveryCost: zero, deliveryCharge: zero, receiptLock: null });
+    itemsTotal: snapshot.total, deliveryCost: zero, deliveryCharge: zero, receiptLock: null, billing: null });
 }
 
 const maxCents = 999999999999999n;

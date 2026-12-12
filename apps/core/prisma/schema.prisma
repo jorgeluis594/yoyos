@@ -724,6 +724,8 @@ model Order {
   linkActions           OrderLinkAction[]
   /// Owned by orders. { receiptId, status: "issued" | "in_doubt" } while a receipt is live, null otherwise.
   receiptLock           Json?
+  /// The buyer's billing data, the prefill of the order's boleta or factura: { documentType, number, name, address }.
+  billing               Json?
   electronicReceipts    ElectronicReceipt[]
 
   @@unique([companyId, id])

@@ -31,7 +31,8 @@ function savedOrder(overrides: Record<string, unknown> = {}) {
     deliveryCharge: money(0), payments: [confirmed], ...overrides } as unknown as OrderAggregateResponse;
 }
 const savedProps = (order: OrderAggregateResponse, extra: Record<string, unknown> = {}) =>
-  ({ mode: "saved", order, receiptUrls: {}, manualPaymentId: "new-payment", voidResult: undefined, unsavedChanges: false, hasProducts: true, format, paymentOptions: catalogPaymentOptions, paymentSettingsHref: "/es-PE/settings/payments", ...extra }) as unknown as PaymentsPanelProps;
+  ({ mode: "saved", order, receiptUrls: {}, manualPaymentId: "new-payment", voidResult: undefined, unsavedChanges: false, hasProducts: true, format, estimated: false,
+    totals: { subtotal: order.total, delivery: order.deliveryCharge, total: order.total, excess: order.overpaidAmount, units: 3 }, paymentOptions: catalogPaymentOptions, paymentSettingsHref: "/es-PE/settings/payments", ...extra }) as unknown as PaymentsPanelProps;
 const estimate = (total: number, paid: number) => ({ total: money(total), paid: money(paid), balance: money(Math.max(total - paid, 0)), excess: money(Math.max(paid - total, 0)) });
 
 async function mount(element: React.ReactElement) {
@@ -42,6 +43,21 @@ async function mount(element: React.ReactElement) {
 }
 const buttons = () => [...container.querySelectorAll<HTMLButtonElement>("button:not([data-testid])")];
 const buttonNamed = (text: string) => buttons().find(button => button.textContent === text || button.getAttribute("aria-label")?.startsWith(text));
+const menuItems = () => [...document.body.querySelectorAll<HTMLElement>("[role=menuitem]")];
+const openMenu = (trigger: HTMLElement | undefined) => act(async () => { trigger!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+/** Opens **Registrar pago** ▾ and returns its items' names. */
+async function registerMenu() { await openMenu(buttonNamed("Registrar pago")); return menuItems().map(item => item.textContent); }
+/** Picks a method from **Registrar pago** ▾. */
+async function registerWith(method: string) {
+  await openMenu(buttonNamed("Registrar pago"));
+  await act(async () => menuItems().find(item => item.textContent === method)!.click());
+}
+const paymentMenu = () => buttonNamed("Más acciones del pago");
+/** **Anular pago** from the row's ⋯ menu. */
+async function voidFromMenu() {
+  await openMenu(paymentMenu());
+  await act(async () => menuItems().find(item => item.textContent === "Anular pago")!.click());
+}
 const amountInputs = () => [...container.querySelectorAll<HTMLInputElement>("input[name=amount]")];
 const type = (input: HTMLInputElement, value: string) => act(() => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
@@ -67,7 +83,7 @@ test("shows one button per wallet of the country plus bank transfer", async () =
   act(() => root!.unmount());
   container.remove();
   await mount(<OrderPaymentsPanel {...savedProps(savedOrder())} />);
-  expect(buttons().map(button => button.textContent)).toEqual(expect.arrayContaining(["Agregar Yape", "Agregar Plin", "Transferencia bancaria"]));
+  expect(await registerMenu()).toEqual(["Yape", "Plin", "Transferencia bancaria"]);
 });
 
 test("offers only the methods the payment settings enable, on a new sale and a saved order", async () => {
@@ -77,8 +93,7 @@ test("offers only the methods the payment settings enable, on a new sale and a s
   act(() => root!.unmount());
   container.remove();
   await mount(<OrderPaymentsPanel {...savedProps(savedOrder(), { paymentOptions: options })} />);
-  expect(buttons().map(button => button.textContent)).not.toContain("Agregar Yape");
-  expect(buttons().map(button => button.textContent)).toEqual(expect.arrayContaining(["Agregar Plin", "Transferencia bancaria"]));
+  expect(await registerMenu()).toEqual(["Plin", "Transferencia bancaria"]);
 });
 
 test("records the company's own wallet under its configured name and without a provider", async () => {
@@ -153,19 +168,26 @@ test("says to add products first and offers no payment button without products",
   expect(buttons()).toHaveLength(0);
 });
 
-test("hides the payment buttons once the balance is zero and on a cancelled order", async () => {
+test("offers the catalog and the settings link in Registrar pago while no method is configured", async () => {
+  await mount(<OrderPaymentsPanel {...savedProps(savedOrder(), { paymentOptions: { ...catalogPaymentOptions, unconfigured: true } })} />);
+  expect(await registerMenu()).toEqual(["Yape", "Plin", "Transferencia bancaria", "Configurar medios de cobro"]);
+  expect(menuItems().at(-1)!.getAttribute("href")).toBe("/es-PE/settings/payments");
+});
+
+test("hides Registrar pago once the balance is zero and on a cancelled order", async () => {
   await mount(<OrderPaymentsPanel {...savedProps(savedOrder({ balanceDue: money(0), paidAmount: money(418) }))} />);
-  expect(buttonNamed("Agregar Yape")).toBeUndefined();
+  expect(buttonNamed("Registrar pago")).toBeUndefined();
   act(() => root!.unmount());
   container.remove();
   await mount(<OrderPaymentsPanel {...savedProps(savedOrder({ cancelled: true }))} />);
-  expect(buttonNamed("Agregar Yape")).toBeUndefined();
-  expect(buttonNamed("Anular pago")).toBeDefined();
+  expect(buttonNamed("Registrar pago")).toBeUndefined();
+  await openMenu(paymentMenu());
+  expect(menuItems().map(item => item.textContent)).toEqual(["Anular pago"]);
 });
 
 test("keeps Anular pago and Rechazar enabled while there are unsaved changes", async () => {
   await mount(<OrderPaymentsPanel {...savedProps(savedOrder({ payments: [confirmed, reported] }), { unsavedChanges: true })} />);
-  for (const name of ["Anular pago", "Rechazar"]) {
+  for (const name of ["Más acciones del pago", "Rechazar"]) {
     const button = buttonNamed(name)!;
     expect(button.disabled).toBe(false);
     expect(button.getAttribute("aria-disabled")).toBeNull();
@@ -180,37 +202,45 @@ test("keeps Ver captura enabled while there are unsaved changes", async () => {
   expect(button!.getAttribute("aria-disabled")).toBeNull();
 });
 
-test("disables Agregar Yape with its note while there are unsaved changes", async () => {
+test("disables Registrar pago and Aprobar with their note while there are unsaved changes", async () => {
   await mount(<OrderPaymentsPanel {...savedProps(savedOrder({ payments: [confirmed, reported] }), { unsavedChanges: true })} />);
-  for (const name of ["Agregar Yape", "Agregar Plin", "Transferencia bancaria", "Aprobar"]) {
+  for (const name of ["Registrar pago", "Aprobar"]) {
     const button = buttonNamed(name)!;
     expect(button.getAttribute("aria-disabled")).toBe("true");
     expect(button.disabled).toBe(false);
     const note = document.getElementById(button.getAttribute("aria-describedby")!);
     expect(note?.textContent).toBe("Guarda o descarta los cambios primero.");
   }
-  act(() => buttonNamed("Agregar Yape")!.click());
+  await openMenu(buttonNamed("Registrar pago"));
+  act(() => buttonNamed("Registrar pago")!.click());
+  expect(menuItems()).toHaveLength(0);
   expect(document.body.querySelector("[role=dialog]")).toBeNull();
 });
 
 test("opens the payment form with the wallet preset and the balance prefilled", async () => {
   await mount(<OrderPaymentsPanel {...savedProps(savedOrder())} />);
-  act(() => buttonNamed("Agregar Plin")!.click());
+  await registerWith("Plin");
   const dialog = document.body.querySelector("[role=dialog]")!;
   expect(dialog).not.toBeNull();
   expect(dialog.querySelector<HTMLInputElement>("input[name=amount]")!.value).toBe("268.00");
   expect(dialog.textContent).toContain("Plin");
 });
 
-test("shows the state badges and gives a confirmed row Anular pago without a remove control", async () => {
-  await mount(<OrderPaymentsPanel {...savedProps(savedOrder({ payments: [confirmed, reported, rejected, voided] }))} />);
-  const text = container.textContent!;
-  for (const badge of ["Confirmado", "Por revisar", "Rechazado", "Anulado"]) expect(text).toContain(badge);
-  expect(buttons().filter(button => button.textContent === "Anular pago")).toHaveLength(1);
+/** The row's own line, without the notices under it. */
+const rowText = (id: string) => plain(document.getElementById(`payment-row-${id}`)?.firstElementChild?.textContent);
+
+test("shows each payment row by its state and gives only the confirmed one the Anular pago menu", async () => {
+  await mount(<OrderPaymentsPanel {...savedProps(savedOrder({ payments: [confirmed, reported, rejected, voided] }), { receiptUrls: { "p-2": "https://example.test/r.png" } })} />);
+  expect(rowText("p-2")).toBe("Pago reportadoEnviado por el comprador · 2026-10-30Ver capturaRechazarAprobar");
+  expect(rowText("p-1")).toBe("Yape2026-10-29S/ 150.00");
+  expect(rowText("p-3")).toBe("Pago rechazado · 2026-10-28Motivo: Borroso");
+  expect(rowText("p-4")).toBe("Transferencia bancariaPago anuladoS/ 20.00");
+  expect(document.getElementById("payment-row-p-4")!.querySelector(".line-through")?.textContent).toBe("S/ 20.00");
+  expect(buttons().filter(button => button.getAttribute("aria-label")?.startsWith("Más acciones del pago"))).toHaveLength(1);
+  expect(document.getElementById("payment-row-p-1")!.contains(paymentMenu()!)).toBe(true);
   expect(buttonNamed("Quitar")).toBeUndefined();
-  expect(buttonNamed("Aprobar")).toBeDefined();
-  expect(text).toContain("Motivo: Borroso");
   // Newest first: the report of the 30th comes before the confirmed payment of the 29th.
+  const text = container.textContent!;
   expect(text.indexOf("2026-10-30")).toBeLessThan(text.indexOf("2026-10-29"));
 });
 
@@ -222,10 +252,34 @@ test("summarizes none, partial, paid, excess and pending review", () => {
   expect(paymentsSummary({ ...base, ...estimate(418, 430) })).toEqual({ key: "paidExcess", amount: money(12) });
 });
 
-test("shows the summary line and Pago por revisar on a saved order with a pending report", async () => {
-  await mount(<OrderPaymentsPanel {...savedProps(savedOrder({ payments: [confirmed, reported] }))} />);
-  expect(container.textContent).toContain("Pago parcial · falta S/ 268.00");
-  expect(container.textContent).toContain("Pago por revisar");
+const cardHeader = () => plain(container.querySelector("[data-slot=card-header]")?.textContent);
+
+test("labels «Pago» with what is missing, a report to review or paid, and nothing on a cancelled order", async () => {
+  const cases: Array<[Record<string, unknown>, string]> = [
+    [{}, "PagoFalta S/ 268.00"], [{ payments: [confirmed, reported] }, "PagoPago por revisar"],
+    [{ balanceDue: money(0), paidAmount: money(418) }, "PagoPagado"], [{ cancelled: true }, "Pago"],
+  ];
+  for (const [patch, header] of cases) {
+    await mount(<OrderPaymentsPanel {...savedProps(savedOrder(patch))} />);
+    expect(cardHeader(), header).toBe(header);
+    act(() => root!.unmount());
+    container.remove();
+  }
+  await mount(<OrderPaymentsPanel {...savedProps(savedOrder())} />);
+});
+
+test("shows the subtotal with its units, the delivery charge only when there is one, the total and the excess", async () => {
+  const totals = { subtotal: money(152), delivery: money(10), total: money(162), excess: money(12), units: 4 };
+  await mount(<OrderPaymentsPanel {...savedProps(savedOrder(), { totals })} />);
+  const dl = plain(container.querySelector("dl")?.textContent);
+  expect(dl).toBe("Subtotal · 4 unidadesS/ 152.00EntregaS/ 10.00TotalS/ 162.00");
+  expect(plain(container.textContent)).toContain("Exceso recibido: S/ 12.00");
+  expect(container.textContent).not.toContain("El total final se calcula al guardar");
+  act(() => root!.unmount());
+  container.remove();
+  await mount(<OrderPaymentsPanel {...savedProps(savedOrder(), { totals: { ...totals, delivery: money(0), excess: money(0), units: 1 }, estimated: true })} />);
+  expect(plain(container.querySelector("dl")?.textContent)).toBe("Subtotal · 1 unidadS/ 152.00TotalS/ 162.00");
+  expect(container.textContent).toContain("El total final se calcula al guardar con los precios vigentes.");
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -248,7 +302,7 @@ const order60 = (overrides: Record<string, unknown> = {}) => savedOrder({ number
 
 test("the amount above the balance shows the balance and disables saving", async () => {
   await mount(<OrderPaymentsPanel {...savedProps(order60())} />);
-  act(() => buttonNamed("Agregar Yape")!.click());
+  await registerWith("Yape");
   type(dialogAmount(), "999");
   expect(dialogText()).toContain("Supera el saldo pendiente de S/ 60.00");
   expect(dialogButton("Confirmar pago")!.disabled).toBe(true);
@@ -259,7 +313,7 @@ test("the amount above the balance shows the balance and disables saving", async
 
 test("an empty, non-numeric or zero amount shows its own reason and disables saving", async () => {
   await mount(<OrderPaymentsPanel {...savedProps(order60())} />);
-  act(() => buttonNamed("Agregar Yape")!.click());
+  await registerWith("Yape");
   const reasons: Array<[string, string]> = [["", "Escribe el monto del pago."], ["abc", "Escribe un importe mayor a 0 con hasta 2 decimales."], ["12e", "Escribe un importe mayor a 0 con hasta 2 decimales."], ["-5", "Escribe un importe mayor a 0 con hasta 2 decimales."], ["0", "El monto debe ser mayor que cero."], ["12.345", "Escribe un importe mayor a 0 con hasta 2 decimales."]];
   for (const [typed, reason] of reasons) {
     type(dialogAmount(), typed);
@@ -284,7 +338,7 @@ test("voiding a payment asks for confirmation naming the amount, order and buyer
   const action = vi.fn(() => ({ url: null, success: true, error: false }));
   const twenty = { ...confirmed, id: "p-20", amount: money(20) };
   await mountWithAction(<OrderPaymentsPanel {...savedProps(order60({ buyer, paidAmount: money(20), balanceDue: money(40), payments: [twenty] }))} />, action);
-  act(() => buttonNamed("Anular pago")!.click());
+  await voidFromMenu();
   expect(action).not.toHaveBeenCalled();
   expect(dialogText()).toContain("¿Anular el pago de S/ 20.00?");
   expect(dialogText()).toContain("Pedido #1001 · Ana Pérez. El monto vuelve al saldo pendiente.");
@@ -294,33 +348,32 @@ test("voiding a payment asks for confirmation naming the amount, order and buyer
 
 test("the void confirmation of an order without buyer names only the order", async () => {
   await mount(<OrderPaymentsPanel {...savedProps(order60({ buyer: null, paidAmount: money(20), balanceDue: money(40), payments: [{ ...confirmed, amount: money(20) }] }))} />);
-  act(() => buttonNamed("Anular pago")!.click());
+  await voidFromMenu();
   expect(dialogText()).toContain("Pedido #1001. El monto vuelve al saldo pendiente.");
   expect(dialogText()).not.toContain("·  ·");
   expect(dialogText()).not.toMatch(/Pedido #1001 ·/);
 });
 
-test("cancelling the void confirmation leaves the payment confirmed and returns focus to Anular pago", async () => {
+test("cancelling the void confirmation leaves the payment confirmed and returns focus to the row's menu", async () => {
   const action = vi.fn(() => ({ url: null, success: true, error: false }));
   await mountWithAction(<OrderPaymentsPanel {...savedProps(order60({ buyer, paidAmount: money(20), balanceDue: money(40), payments: [{ ...confirmed, amount: money(20) }] }))} />, action);
   for (const close of ["Mantener pago", "Escape"]) {
-    const opener = buttonNamed("Anular pago")!;
-    opener.focus();
-    act(() => opener.click());
+    paymentMenu()!.focus();
+    await voidFromMenu();
     if (close === "Escape") await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     else await act(async () => dialogButton(close)!.click());
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
     expect(document.body.querySelector("[role=dialog]"), close).toBeNull();
-    expect(document.activeElement, close).toBe(buttonNamed("Anular pago"));
+    expect(document.activeElement, close).toBe(paymentMenu());
   }
   expect(action).not.toHaveBeenCalled();
-  expect(container.textContent).toContain("Confirmado");
+  expect(rowText("p-1")).toContain("S/ 20.00");
 });
 
 test("confirming the void moves focus to the payment row", async () => {
   const action = vi.fn(() => ({ url: null, success: true, error: false }));
   await mountWithAction(<OrderPaymentsPanel {...savedProps(order60({ buyer, paidAmount: money(20), balanceDue: money(40), payments: [{ ...confirmed, id: "p-20", amount: money(20) }] }))} />, action);
-  act(() => buttonNamed("Anular pago")!.click());
+  await voidFromMenu();
   await act(async () => dialogButton("Anular pago")!.click());
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
   expect(document.activeElement?.id).toBe("payment-row-p-20");
@@ -342,7 +395,7 @@ test("a report on a paid order cannot be approved, says to reject a repeated rec
 test("when core still refuses the amount the dialog shows the balance core sent", async () => {
   const action = vi.fn(() => ({ url: null, success: false, error: "PAYMENT_EXCEEDS_BALANCE", balanceDue: money(25) }));
   await mountWithAction(<OrderPaymentsPanel {...savedProps(order60())} />, action);
-  act(() => buttonNamed("Agregar Yape")!.click());
+  await registerWith("Yape");
   await act(async () => dialogButton("Confirmar pago")!.click());
   await vi.waitFor(() => expect(dialogText()).toContain("Supera el saldo pendiente de S/ 25.00"));
   expect(document.body.querySelector("[role=dialog] [role=alert]")).not.toBeNull();
@@ -361,7 +414,7 @@ test("opening the void confirmation clears the previous «Pago actualizado.»", 
   const twenty = { ...confirmed, id: "p-20", amount: money(20) };
   await mount(<OrderPaymentsPanel {...savedProps(order60({ paidAmount: money(20), balanceDue: money(40), payments: [twenty] }), { voidResult: { success: true, error: false } })} />);
   expect(container.textContent).toContain("Pago actualizado.");
-  act(() => buttonNamed("Anular pago")!.click());
+  await voidFromMenu();
   expect(container.textContent).not.toContain("Pago actualizado.");
 });
 
@@ -371,7 +424,7 @@ test("the refusal of an amount above the balance is said once when the field alr
     <button type="button" data-testid="reload" onClick={() => setOrder(order60({ paidAmount: money(35), balanceDue: money(25) }))} />
     <OrderPaymentsPanel {...savedProps(order)} /></>; };
   await mountWithAction(<Harness />, action);
-  act(() => buttonNamed("Agregar Yape")!.click());
+  await registerWith("Yape");
   type(dialogAmount(), "60");
   await act(async () => dialogButton("Confirmar pago")!.click());
   await vi.waitFor(() => expect(action).toHaveBeenCalled());
@@ -382,7 +435,7 @@ test("the refusal of an amount above the balance is said once when the field alr
 
 test("a comma decimal is typed as a dot and accepted", async () => {
   await mount(<OrderPaymentsPanel {...savedProps(order60())} />);
-  act(() => buttonNamed("Agregar Yape")!.click());
+  await registerWith("Yape");
   type(dialogAmount(), "60,00");
   expect(dialogAmount().value).toBe("60.00");
   expect(dialogText()).not.toContain("Escribe un importe");

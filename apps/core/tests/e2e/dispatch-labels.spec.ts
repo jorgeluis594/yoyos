@@ -68,7 +68,7 @@ test("seller prints one label from the order detail, switches to A4 and sees why
 
     await page.goto(`/es-PE/orders/${homeOrder.id}`);
     await page.setViewportSize({ width: 390, height: 844 });
-    await browserExpect(page.getByRole("button", { name: "Imprimir rótulo", exact: true })).toBeVisible();
+    await browserExpect(page.getByRole("button", { name: "Rótulo", exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: "test-results/dispatch-label-detail-mobile.png", animations: "disabled" });
     await page.setViewportSize({ width: 1280, height: 900 });

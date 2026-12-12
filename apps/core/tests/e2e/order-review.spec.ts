@@ -56,13 +56,10 @@ test("a seller copies the link of a WhatsApp order through the review, corrects 
 
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`/es-PE/orders/${orderId}`);
-    const linkCard = page.getByRole("region", { name: "Enlace del pedido" });
-    await browserExpect(linkCard).toContainText("Revisa el pedido antes de enviar el enlace.");
-    await browserExpect(linkCard).toContainText("1 cambio con duda");
-    await browserExpect(page.getByRole("textbox", { name: "Enlace del pedido" })).toHaveCount(0);
     await browserExpect(page.getByRole("region", { name: "Cambios por mensajes" })).toContainText("Agregó Gorra trucker");
 
-    await linkCard.getByRole("button", { name: "Copiar enlace" }).click();
+    // «Copiar enlace» in the line under the title asks for the review first.
+    await page.getByRole("button", { name: "Copiar enlace" }).click();
     const dialog = page.getByRole("dialog", { name: `Revisa el pedido #${number}` });
     await browserExpect(dialog).toBeVisible();
     await browserExpect(dialog.getByRole("heading", { name: `Revisa el pedido #${number}` })).toBeFocused();
@@ -80,7 +77,6 @@ test("a seller copies the link of a WhatsApp order through the review, corrects 
     await page.setViewportSize({ width: 1280, height: 900 });
     await dialog.getByRole("button", { name: "Confirmar revisión" }).click();
     await browserExpect(dialog).toHaveCount(0);
-    await browserExpect(page.getByRole("textbox", { name: "Enlace del pedido" })).toHaveValue(new RegExp(`/checkout/${orderId}$`));
     await browserExpect(page.getByRole("button", { name: "Copiar enlace" })).toBeFocused();
     await browserExpect(page.getByRole("textbox", { name: /^Cantidad: Polera gris/ })).toHaveValue("1");
 

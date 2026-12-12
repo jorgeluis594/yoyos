@@ -1,5 +1,6 @@
 import type { Resource } from "i18next";
 import { storefrontTextsEs, storefrontTextsPt } from "@core/app/storefront/storefront-texts";
+import { orderSavedTextsEs, orderSavedTextsPt } from "@core/src/features/orders/presentation/order-saved-texts";
 import { invoicingTextsEs, invoicingTextsPt, receiptLockTextsEs, receiptLockTextsPt, orderReceiptTextsEs, orderReceiptTextsPt } from "@core/src/features/invoicing/presentation/invoicing-texts";
 
 const es = {
@@ -118,6 +119,7 @@ const es = {
   invoicingSettings: invoicingTextsEs,
   receiptLock: receiptLockTextsEs,
   orderReceipt: orderReceiptTextsEs,
+  orderSaved: orderSavedTextsEs,
   paymentSettings: { title: "Medios de cobro", description: "Muestra al comprador los datos actuales para pagar su pedido.", wallet: "Billetera digital",
     walletHint: "Configura un proveedor, titular y el QR con el que te pagan.", enableWallet: "Ofrecer billetera digital", provider: "Proveedor", holder: "Titular",
     bankTransfer: "Transferencia bancaria", bankHint: "Añade una cuenta para recibir transferencias.", enableBank: "Ofrecer transferencia bancaria",
@@ -677,7 +679,6 @@ const es = {
       checkFailed: "No pudimos comprobar si se guardó. Revisa tu conexión y vuelve a comprobar.", checkAgain: "Comprobar de nuevo",
       conflict: "Este pedido cambió mientras lo editabas. Tus cambios siguen aquí; recarga para ver la versión actual.", reload: "Recargar pedido",
       shipped: "El pedido ya se envió; no se guardaron los cambios.", delivered: "El pedido ya se entregó; no se guardaron los cambios.", cancelled: "El pedido está cancelado; no se guardaron los cambios.",
-      saveOnlyCustomer: "Guardar solo el cliente",
     },
   },
   emails: {
@@ -801,6 +802,7 @@ const pt = {
   invoicingSettings: invoicingTextsPt,
   receiptLock: receiptLockTextsPt,
   orderReceipt: orderReceiptTextsPt,
+  orderSaved: orderSavedTextsPt,
   paymentSettings: { title: "Meios de pagamento", description: "Mostra ao comprador os dados atuais para pagar o pedido.", wallet: "Carteira digital",
     walletHint: "Configure um provedor, titular e o QR com o qual você recebe.", enableWallet: "Oferecer carteira digital", provider: "Provedor", holder: "Titular",
     bankTransfer: "Transferência bancária", bankHint: "Adicione uma conta para receber transferências.", enableBank: "Oferecer transferência bancária",
@@ -1360,7 +1362,6 @@ const pt = {
       checkFailed: "Não conseguimos verificar se foi salvo. Verifique sua conexão e tente de novo.", checkAgain: "Verificar de novo",
       conflict: "Este pedido mudou enquanto você o editava. Suas alterações continuam aqui; recarregue para ver a versão atual.", reload: "Recarregar pedido",
       shipped: "O pedido já foi enviado; as alterações não foram salvas.", delivered: "O pedido já foi entregue; as alterações não foram salvas.", cancelled: "O pedido está cancelado; as alterações não foram salvas.",
-      saveOnlyCustomer: "Salvar só o cliente",
     },
   },
   emails: {

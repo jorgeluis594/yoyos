@@ -13,3 +13,39 @@ export async function addToOrder(page: Page, productName: string, variant?: stri
 
 /** The «Total» amount of the totals under the products, not the one the sticky bar repeats. */
 export const orderTotal = (page: Page) => page.locator("dl dt", { hasText: /^Total$/ }).locator("xpath=following-sibling::dd");
+
+/** Presses **Copiar enlace** in the line under the order's title and returns what reached the clipboard. */
+export async function copyOrderLink(page: Page): Promise<string> {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: "Copiar enlace" }).click();
+  await page.getByText("Enlace copiado.").waitFor({ state: "attached" });
+  return await page.evaluate(() => navigator.clipboard.readText());
+}
+
+/** The labels on the saved order's title line, named «Estado del pedido: …». */
+export const orderLabels = (page: Page) => page.getByRole("list", { name: /^Estado del pedido:/ });
+
+/** Opens **Más acciones** (⋯) of the saved order's header. */
+export async function openMoreActions(page: Page) {
+  await page.getByRole("button", { name: "Más acciones", exact: true }).click();
+}
+
+/** **Más acciones** › **Cancelar pedido**: opens the cancel confirmation. */
+export async function openCancelOrder(page: Page) {
+  await openMoreActions(page);
+  await page.getByRole("menuitem", { name: "Cancelar pedido" }).click();
+}
+
+/** **Editar** of «Entrega»: opens today's delivery fields in the card, unless they are already open. */
+export async function editDelivery(page: Page) {
+  const card = page.locator("#order-delivery");
+  await card.waitFor();
+  const edit = card.getByRole("button", { name: "Editar", exact: true });
+  if (await edit.isVisible()) await edit.click();
+  await edit.waitFor({ state: "hidden" });
+}
+
+/** «Ventas» in the breadcrumb above a saved order: the way back to the sales list. */
+export async function goToSales(page: Page) {
+  await page.getByRole("navigation", { name: "Ruta de navegación" }).getByRole("link", { name: "Ventas", exact: true }).click();
+}
