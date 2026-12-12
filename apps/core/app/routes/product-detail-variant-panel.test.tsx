@@ -186,3 +186,13 @@ test("opening another variant does not show the previous variant's answer", asyn
   expect(panelTitle()?.textContent).toBe("Rojo / M");
   expect(container.textContent).not.toContain("Variante desactivada.");
 });
+
+test("an inactive variant with orders says it cannot be deleted without offering to deactivate it", async () => {
+  const product = sample();
+  const inactive = answered(product, variantIds[0], { status: "inactive", hasOrders: true });
+  await mount(inactive, () => null);
+  click(rowButton("Rojo / S"));
+  expect(container.textContent).toContain("Tiene pedidos, por eso no se puede eliminar.");
+  expect(container.textContent).not.toContain("Puedes desactivarla");
+  expect(button("Activar variante", container)).toBeDefined();
+});

@@ -75,7 +75,9 @@ export function VariantActions({ config, row, disabled }: Readonly<{ config: Var
     setNoFit(false);
     window.print();
   }
-  const blockText = block && (block.reason === "orders" ? t("variantDetail.blockedOrdersDeactivate") : block.reason === "stock" ? t("variantDetail.blockedStockDeactivate", { count: block.stock }) : t("variantDetail.blockedLast"));
+  const blockText = block && (block.reason === "orders" ? t(inactive ? "variantDetail.blockedOrders" : "variantDetail.blockedOrdersDeactivate")
+    : block.reason === "stock" ? t(inactive ? "variantDetail.blockedStock" : "variantDetail.blockedStockDeactivate", { count: block.stock })
+    : t("variantDetail.blockedLast"));
 
   return <div className="grid gap-3 border-t border-border pt-4">
     {saved && <Alert variant="success"><AlertDescription>{saved}</AlertDescription></Alert>}
