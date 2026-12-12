@@ -24,7 +24,7 @@ import { parseRatedDeliverySelection, type OrderAggregate } from "@core/src/feat
 import { orders } from "@core/src/features/orders/composition";
 import { receipts } from "@core/src/features/invoicing/receipt-composition";
 import { toReceiptCardJson, type ReceiptCardJson } from "@core/src/features/invoicing/presentation/receipt-card-json";
-import { OrderReceiptCard } from "@core/src/features/invoicing/presentation/order-receipt-card";
+import { useOrderReceiptActions } from "@core/src/features/invoicing/presentation/order-receipt-actions";
 import { webReceiptApi } from "@core/src/features/invoicing/presentation/receipt-client";
 import { receiptLockLabelOf } from "@core/src/features/invoicing/presentation/receipt-lock-label";
 import { receiptCancelParts } from "@core/src/features/orders/presentation/receipt-lock-text";
@@ -53,6 +53,7 @@ import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsave
 import { resolvePublicImages } from "@core/src/shared/images";
 import { Button } from "@core/app/components/ui/button";
 import { ErrorState } from "@core/app/components/ui/error-state";
+import type { PageCrumb } from "@core/app/routes/private-layout";
 import { DispatchLabelPrintDialog } from "@core/src/features/dispatch-labels/presentation/dispatch-label-print-dialog";
 
 /** The stock of the lines, for the warnings: unknown (`null`) when the read fails or throws, because it never fails the page or the save. */
@@ -211,6 +212,10 @@ async function saveChangesAction({ params, request, context }: ActionFunctionArg
 function paymentErrorCode(code: string) {
   return code === "PAYMENT_CONFLICT" || code === "INVALID_TRANSITION" ? "ALREADY_REVIEWED" : code;
 }
+
+/** The top bar's breadcrumb ends with «Pedido #N»: the page itself has no breadcrumb. */
+export const handle: { crumb: PageCrumb } = { crumb: (data, t) => typeof data === "object" && data !== null && "order" in data && typeof data.order === "object" && data.order !== null && "number" in data.order
+  && typeof data.order.number === "number" ? t("orders.orderNumber", { number: data.order.number }) : null };
 
 export const headers = () => ({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
 
@@ -496,12 +501,11 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
 
   // The cancel note and the save confirmation name the live document; an order whose card could not be read has the generic text.
   const receiptLock = receiptLockLabelOf(order.receiptLock, receiptCard);
-  const receiptCardView = <OrderReceiptCard card={receiptCard} api={receiptApi} orderCancelled={order.cancelled} unsavedChanges={unsaved} settingsHref={invoicingSettingsPath}
-    money={(amount) => formatCurrency(amount, "PEN", i18n.language)} date={date} onChange={() => void revalidator.revalidate()}
-    payments={{ confirmed: order.paidAmount.amount, total: order.total.amount }}
-    deliveryUndefined={order.delivery === null} />;
+  const receipt = useOrderReceiptActions({ card: receiptCard, api: receiptApi, orderCancelled: order.cancelled, settingsHref: invoicingSettingsPath,
+    money: (amount) => formatCurrency(amount, "PEN", i18n.language), onChange: () => void revalidator.revalidate(),
+    payments: { confirmed: order.paidAmount.amount, total: order.total.amount }, deliveryUndefined: order.delivery === null, billing: order.billing ?? null });
 
-  const underHeader = <div className="flex flex-col gap-4">
+  const underHeader = <div className="flex flex-col gap-4 empty:hidden">
     {!order.cancelled && <StockDueNotice order={order} />}
     <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
       <DialogContent>
@@ -538,7 +542,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")}
     saved={{ link, receiptUrls, manualPaymentId, voidResult, actionBusy: blocked && !saving && doubt === null, underHeader, statusCard,
       onPrint: () => setPrintOpen(true), onDiscardChanges: discard, onReload: reload, onSaveCustomerOnly: saveOnlyCustomer,
-      review: { review: loaded.review, onChanged: () => void revalidator.revalidate() }, receiptLock, receiptCard: receiptCard?.kind === "unavailable" ? undefined : receiptCardView }} />;
+      review: { review: loaded.review, onChanged: () => void revalidator.revalidate() }, receiptLock, receipt, onCancel: () => setCancelOpen(true) }} />;
 }
 
 export function ErrorBoundary({ error }: { error: unknown }) {

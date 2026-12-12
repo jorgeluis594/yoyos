@@ -56,6 +56,8 @@ const click = async (element: Element | undefined) => act(async () => { (element
 async function type(element: HTMLInputElement, value: string) {
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(element, value); element.dispatchEvent(new Event("input", { bubbles: true })); });
 }
+/** Opens a menu as the keyboard does: Radix menus open on Enter. */
+const openMenu = (trigger: Element | undefined) => act(async () => { trigger!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
 const quantityInputs = () => [...container.querySelectorAll<HTMLInputElement>("input[data-quantity]")];
 const raiseDeadpool = () => type(quantityInputs()[2]!, "2");
 const refuse = (code: string, extra: object = {}) => { answer = () => ({ operation: "save_changes", code, ...extra }); };
@@ -71,7 +73,7 @@ describe("saved order route", () => {
     expect(bodies[0]).toEqual({ operation: "save_changes", items: { base: revisions.items, lines: [expect.objectContaining({ quantity: 1 }), expect.objectContaining({ quantity: 1 }), { variantId: deadpoolM, quantity: 2 }] } });
     await vi.waitFor(() => expect(container.textContent).toContain("Cambios guardados."));
     expect(container.textContent).toMatch(/S\/\s418\.00/);
-    expect(button("Guardar cambios")!.disabled).toBe(true);
+    expect(button("Guardar cambios")).toBeUndefined();
     expect(loads).toBe(1);
     expect(document.activeElement?.id).toBe("order-view-title");
   });
@@ -90,7 +92,7 @@ describe("saved order route", () => {
     await vi.waitFor(() => expect(loads).toBe(2));
     await vi.waitFor(() => expect(container.textContent).not.toContain("Este pedido cambió mientras lo editabas."));
     expect(quantityInputs()[2]!.value).toBe("2");
-    expect(button("Guardar cambios")!.disabled).toBe(true);
+    expect(button("Guardar cambios")).toBeUndefined();
   });
 
   test("answers the conflict on save after a void refreshed an order whose items a chat message changed", async () => {
@@ -126,7 +128,7 @@ describe("saved order route", () => {
     await act(async () => resolveCheck(new Response(JSON.stringify(raisedDeadpool(order1042())), { status: 200 })));
     await vi.waitFor(() => expect(loads).toBe(2));
     await vi.waitFor(() => expect(container.textContent).toContain("Cambios guardados."));
-    expect(button("Guardar cambios")!.disabled).toBe(true);
+    expect(button("Guardar cambios")).toBeUndefined();
     await type(quantityInputs()[2]!, "3");
     answer = () => ({ operation: "save_changes", code: "INVALID_INPUT" });
     await click(button("Guardar cambios"));
@@ -259,11 +261,11 @@ describe("saved order route", () => {
   test("an order with an issued boleta shows its card and keeps products and delivery editable without lock notes", async () => {
     current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: issuedCard(), lineCatalog: null });
     await mount();
-    expect(container.textContent).toContain("Boleta B001-124");
+    expect(container.querySelector('[data-testid="header-receipt-number"]')?.textContent).toBe("Boleta B001-124");
     expect(container.textContent).not.toContain("los productos ya no se pueden cambiar");
     expect(container.textContent).not.toContain("la entrega solo admite cambios");
     expect(button("Agregar producto")!.disabled).toBe(false);
-    expect(button("Descargar PDF")).toBeDefined();
+    expect(button("Imprimir comprobante")).toBeDefined();
   });
 
   test("the cancel confirmation of an order with a receipt says it is not voided, in its issued and in-doubt variants", async () => {
@@ -295,7 +297,9 @@ describe("saved order route", () => {
     await mount();
     await click(button("Cancelar pedido"));
     await vi.waitFor(() => expect(document.body.textContent).toContain("Este pedido tiene boleta o factura. Cancelarlo no la anula"));
-    expect(container.textContent).toContain("No pudimos cargar la boleta o factura.");
+    await click(button("Conservar pedido"));
+    await openMenu(button("Emitir comprobante"));
+    expect(document.body.textContent).toContain("No pudimos cargar la boleta o factura.");
   });
 
   test("tells a shipped or delivered order that the step already happened instead of the transition rule", async () => {
@@ -341,17 +345,15 @@ describe("saved order route", () => {
     expect(sessionStorage.getItem("order-view-saved")).toBeNull();
   });
 
-  test("the detail badge reads «Pago parcial · falta S/ 35.00»", async () => {
+  test("the header reads «Por cobrar S/ 35.00» with a balance and «Pagado» without one", async () => {
+    const payment = () => container.querySelector('[data-slot="page-header"] ul li')?.textContent?.replace(/\u00a0/g, " ");
     current = loaderData({ order: { ...order1042(), total: pen(55), paidAmount: pen(20), balanceDue: pen(35), paymentStatus: "pending" } });
     await mount();
-    const badge = container.querySelector('[role=group][aria-label^="Estado del pago"]');
-    expect(badge?.textContent?.replace(/\u00a0/g, " ")).toBe("Pago parcial · falta S/ 35.00");
-  });
-
-  test("a paid order reads «Pagado» in the badge", async () => {
+    expect(payment()).toBe("Por cobrar S/ 35.00");
+    act(() => root!.unmount());
     current = loaderData({ order: { ...order1042(), paidAmount: pen(298), balanceDue: pen(0), paymentStatus: "paid" } });
     await mount();
-    expect(container.querySelector('[role=group][aria-label^="Estado del pago"]')?.textContent).toBe("Pagado");
+    expect(payment()).toBe("Pagado");
   });
 
   test("lets the seller leave without asking when there are no unsaved changes", async () => {

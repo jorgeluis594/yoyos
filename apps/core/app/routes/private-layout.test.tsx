@@ -26,7 +26,12 @@ async function mount(path: string, lng = "es") {
     path: "/",
     Component: PrivateLayout,
     loader: () => ({ company: "Tienda Lucía", home: "/es-PE/dashboard", name: "Lucía Ramos" }),
-    children: [{ path: "es-PE/*", Component: () => <p>Contenido</p> }],
+    children: [
+      // A page that names itself in the breadcrumb, as the order detail does.
+      { path: "es-PE/orders/:orderId", Component: () => <p>Pedido</p>, loader: () => ({ order: { number: 1126 } }),
+        handle: { crumb: (data: { order: { number: number } }) => `Pedido #${data.order.number}` } },
+      { path: "es-PE/*", Component: () => <p>Contenido</p> },
+    ],
   }]);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
@@ -51,4 +56,12 @@ test("does not mark Publicaciones en redes elsewhere and does not take over Vent
   expect(links()[3]!.getAttribute("aria-current")).toBeNull();
   expect(links()[2]!.getAttribute("aria-current")).toBe("page");
   expect(breadcrumb()).toBe("Tienda LucíaVentas");
+});
+
+test("ends the breadcrumb with the page a route names, with Ventas as a link back to the list", async () => {
+  await mount("/es-PE/orders/00000000-0000-4000-8000-000000001126");
+  await vi.waitFor(() => expect(breadcrumb()).toBe("Tienda LucíaVentasPedido #1126"));
+  const nav = container.querySelector('nav[aria-label="Ruta de navegación"]')!;
+  expect(nav.querySelector("a")?.getAttribute("href")).toBe("/es-PE/orders");
+  expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe("Pedido #1126");
 });

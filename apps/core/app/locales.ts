@@ -1,5 +1,6 @@
 import type { Resource } from "i18next";
 import { storefrontTextsEs, storefrontTextsPt } from "@core/app/storefront/storefront-texts";
+import { orderSavedTextsEs, orderSavedTextsPt } from "@core/src/features/orders/presentation/order-saved-texts";
 import { invoicingTextsEs, invoicingTextsPt, receiptLockTextsEs, receiptLockTextsPt, orderReceiptTextsEs, orderReceiptTextsPt } from "@core/src/features/invoicing/presentation/invoicing-texts";
 
 const es = {
@@ -118,6 +119,7 @@ const es = {
   invoicingSettings: invoicingTextsEs,
   receiptLock: receiptLockTextsEs,
   orderReceipt: orderReceiptTextsEs,
+  orderSaved: orderSavedTextsEs,
   paymentSettings: { title: "Medios de cobro", description: "Muestra al comprador los datos actuales para pagar su pedido.", wallet: "Billetera digital",
     walletHint: "Configura un proveedor, titular y el QR con el que te pagan.", enableWallet: "Ofrecer billetera digital", provider: "Proveedor", holder: "Titular",
     bankTransfer: "Transferencia bancaria", bankHint: "Añade una cuenta para recibir transferencias.", enableBank: "Ofrecer transferencia bancaria",
@@ -786,6 +788,7 @@ const pt = {
   invoicingSettings: invoicingTextsPt,
   receiptLock: receiptLockTextsPt,
   orderReceipt: orderReceiptTextsPt,
+  orderSaved: orderSavedTextsPt,
   paymentSettings: { title: "Meios de pagamento", description: "Mostra ao comprador os dados atuais para pagar o pedido.", wallet: "Carteira digital",
     walletHint: "Configure um provedor, titular e o QR com o qual você recebe.", enableWallet: "Oferecer carteira digital", provider: "Provedor", holder: "Titular",
     bankTransfer: "Transferência bancária", bankHint: "Adicione uma conta para receber transferências.", enableBank: "Oferecer transferência bancária",

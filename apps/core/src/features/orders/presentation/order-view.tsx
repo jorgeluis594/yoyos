@@ -9,7 +9,7 @@ import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { PageHeader } from "@core/app/components/ui/page-header";
 import { receiptSaveConfirmText, type ReceiptLockLabel } from "@core/src/features/orders/presentation/receipt-lock-text";
-import { OrderLinkCard, orderLinkState, type OrderLink } from "@core/app/components/order-link-card";
+import { OrderLinkCard, type OrderLink } from "@core/app/components/order-link-card";
 import { formatCurrency } from "@core/app/format-currency";
 import { cn } from "@core/app/lib/utils";
 import { OrderCustomerCard, customerFieldId } from "@core/src/features/orders/presentation/order-customer-card";
@@ -20,6 +20,7 @@ import type { PaymentDecisionResult } from "@core/src/features/orders/presentati
 import type { PaymentOptions } from "@core/src/features/orders/presentation/payment-options";
 import { touchTargets } from "@core/src/features/orders/presentation/touch-targets";
 import { SavedHeader, SavedNotices } from "@core/src/features/orders/presentation/order-view-saved";
+import type { OrderReceiptActions } from "@core/src/features/invoicing/presentation/order-receipt-actions";
 import type { PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
 import { useOrderReviewSession, type ReviewViewProps } from "@core/src/features/orders/presentation/order-review-session";
 import { useKeptPricing } from "@core/src/features/orders/presentation/use-kept-pricing";
@@ -66,8 +67,10 @@ export type SavedViewProps = Readonly<{
   review?: ReviewViewProps;
   /** The live boleta or factura the save confirmation names; absent when the card could not be read (the confirmation then uses the generic text). */
   receiptLock?: ReceiptLockLabel | null;
-  /** The «Boleta o factura» card, right after «Pagos». Absent outside Peru. */
-  receiptCard?: ReactNode;
+  /** The boleta or factura in the header: its button, its items in **Más acciones**, its number and notices. Absent before it is read. */
+  receipt?: OrderReceiptActions | null;
+  /** **Más acciones** › **Cancelar pedido**: opens the route's confirmation. */
+  onCancel: () => void;
 }>;
 
 export type OrderViewProps = Readonly<{
@@ -245,8 +248,9 @@ export function OrderView(props: OrderViewProps) {
     : hasProducts && <Button type="button" disabled={!canSave} onClick={requestSave}>{saveLabel}</Button>;
 
   return <section className={cn("flex flex-col gap-6 pb-24 xl:pb-0", touchTargets)} aria-labelledby="order-view-title">
-    {saved && order ? <SavedHeader order={order} salesHref={links.sales} format={format} headerRef={headerRef} unsaved={unsaved} busy={busy} saving={saving} showSave={headerSave}
-      onPrint={saved.onPrint} onDiscard={() => setDiscarding(true)} onSave={requestSave} />
+    {saved && order ? <SavedHeader order={order} format={format} headerRef={headerRef} unsaved={unsaved} busy={busy} saving={saving} showSave={headerSave}
+      link={saved.link} linkReview={reviewSession.linkReview} receipt={saved.receipt ?? null}
+      onPrint={saved.onPrint} onDiscard={() => setDiscarding(true)} onSave={requestSave} onCancel={saved.onCancel} />
       : <div ref={headerRef} className="flex flex-col gap-3">
         <nav aria-label={t("orderView.header.breadcrumb")}>
           <ol className="flex items-center gap-1 text-sm text-muted-foreground">
@@ -270,7 +274,7 @@ export function OrderView(props: OrderViewProps) {
       </div>}
 
     {saved?.underHeader}
-    <div className="grid gap-2" data-testid="order-view-status">
+    <div className="grid gap-2 empty:hidden" data-testid="order-view-status">
       {notice?.kind === "doubt" && <div role="status" className="flex flex-wrap items-center gap-3 text-sm">
         <p>{t(notice.checking ? (saved ? "orderView.failure.changesInDoubt" : "orderView.failure.saleInDoubt") : "orderView.failure.checkFailed")}</p>
         {!notice.checking && <Button type="button" variant="outline" onClick={props.onCheckAgain}>{t("orderView.failure.checkAgain")}</Button>}
@@ -303,13 +307,12 @@ export function OrderView(props: OrderViewProps) {
               estimate={paymentTotals} newPaymentId={props.newPaymentId} invalidPaymentIds={marksOf("payments").flatMap((mark) => mark.id ? [mark.id] : [])}
               hasProducts={hasProducts} busy={busy} format={format} paymentOptions={props.paymentOptions} paymentSettingsHref={links.paymentSettings} />}
         </div>
-        {saved?.receiptCard && <div className="min-w-0 max-xl:order-2">{saved.receiptCard}</div>}
         <OrderCustomerCard customer={draft.customer} source={order?.source ?? "manual"} locked={screenLocks(state).customer !== null} required={customerRequired(state)} marks={marksOf("customer")}
           onChange={(customer) => change(setCustomer(state, customer))} onRemove={() => change(clearCustomer(state))} />
       </div>
       <div className="flex min-w-0 flex-col gap-6 max-xl:contents">
         {saved?.statusCard && <div className="min-w-0 max-xl:-order-1">{saved.statusCard}</div>}
-        {saved && order ? <OrderLinkCard state={orderLinkState(order)} link={saved.link} review={reviewSession.linkReview} /> : <OrderLinkCard pendingSave state={null} link={{ kind: "unavailable" }} />}
+        {!saved && <OrderLinkCard pendingSave state={null} link={{ kind: "unavailable" }} />}
         <div className="min-w-0 max-xl:order-5">
           <OrderDeliveryCard state={state} settings={settings} invalid={deliveryMarks} settingsHref={links.deliverySettings} onChange={setDelivery}
             onDeliverImmediatelyChange={(deliverImmediately) => change({ ...state, draft: { ...draft, deliverImmediately } })} />
@@ -318,6 +321,7 @@ export function OrderView(props: OrderViewProps) {
     </div>
 
     {reviewSession.dialogs}
+    {saved?.receipt?.overlays}
     {headerOutOfView && <div className="fixed inset-x-0 bottom-0 z-40 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t bg-background px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] xl:hidden">
       <div className="min-w-0"><p className="text-xs text-muted-foreground">{t(stickyLabel)}</p>
         <p className="font-semibold tabular-nums">{total}</p></div>

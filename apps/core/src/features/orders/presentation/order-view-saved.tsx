@@ -1,74 +1,134 @@
-import type { ReactNode, RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, Printer } from "lucide-react";
+import type { TFunction } from "i18next";
+import { Check, Copy, Ellipsis, Printer } from "lucide-react";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
+import { formatCurrency } from "@core/app/format-currency";
+import type { OrderLink, OrderLinkReview } from "@core/app/components/order-link-card";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
+import { Badge } from "@core/app/components/ui/badge";
 import { Button } from "@core/app/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@core/app/components/ui/dropdown-menu";
 import { PageHeader } from "@core/app/components/ui/page-header";
-import { orderOriginKey, orderStatusLabels, OrderStatusIcon } from "@core/src/features/orders/presentation/order-status-labels";
+import { textLinkClass } from "@core/app/components/ui/text-link";
+import { cn } from "@core/app/lib/utils";
+import type { OrderReceiptActions } from "@core/src/features/invoicing/presentation/order-receipt-actions";
 import type { PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
 
 type Order = OrderAggregateResponse;
 
-/** The status labels of the header: «Venta completada» or «Pedido cancelado» alone, or the payment (with the balance when partial) and the delivery, worded as in the list and the card. */
-function HeaderLabels({ order }: Readonly<{ order: Order }>) {
-  const { t, i18n } = useTranslation();
-  const labels = orderStatusLabels(order, t, i18n.language);
-  return <ul className="flex flex-wrap items-center gap-2">{labels.map((label) => <li key={label.kind}>
-    <span role="group" aria-label={label.name} className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium"><OrderStatusIcon label={label} />{label.text}</span>
-  </li>)}</ul>;
+export type SavedOrderLabel = Readonly<{ key: string; text: string; tone: "warning" | "info" | "neutral" | "done" }>;
+
+/** The labels on the title line: «Completado» or «Cancelado» alone, or the payment («Pago por revisar», «Por cobrar S/ 60.00», «Pagado») and the delivery. */
+export function savedOrderLabels(order: Order, t: TFunction, language: string): readonly SavedOrderLabel[] {
+  if (order.cancelled) return [{ key: "order", text: t("orderSaved.labels.cancelled"), tone: "neutral" }];
+  if (order.status === "completed") return [{ key: "order", text: t("orderSaved.labels.completed"), tone: "done" }];
+  const reported = order.payments.some((payment) => payment.status === "reported");
+  const payment: SavedOrderLabel = reported ? { key: "payment", text: t("orderSaved.labels.review"), tone: "info" }
+    : order.balanceDue.amount > 0 ? { key: "payment", text: t("orderSaved.labels.toCollect", { amount: formatCurrency(order.balanceDue.amount, order.balanceDue.currency, language) }), tone: "warning" }
+    : { key: "payment", text: t("orderSaved.labels.paid"), tone: "done" };
+  return [payment, { key: "delivery", text: t(`orderSaved.labels.${order.deliveryStatus}`), tone: "neutral" }];
+}
+
+/** A label: a badge, or a muted text with a check once there is nothing left to do («Pagado», «Completado»). */
+export function StateLabel({ label }: Readonly<{ label: Pick<SavedOrderLabel, "text" | "tone"> }>) {
+  if (label.tone === "done") return <span className="inline-flex items-center gap-1 text-sm text-muted-foreground"><Check className="size-3.5 text-[var(--success)]" aria-hidden="true" />{label.text}</span>;
+  return <Badge variant={label.tone === "neutral" ? "secondary" : label.tone}>{label.text}</Badge>;
+}
+
+const copiedForMs = 3000;
+
+/** **Copiar enlace** in the line under the title; a WhatsApp order with something to review asks for the review first, as the link card did. */
+function CopyLink({ link, review }: Readonly<{ link: OrderLink; review: OrderLinkReview | null }>) {
+  const { t } = useTranslation();
+  const [said, setSaid] = useState<"copied" | "copyFailed" | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const className = cn(textLinkClass, "inline-flex items-center gap-1 font-normal no-underline hover:underline aria-disabled:cursor-not-allowed aria-disabled:opacity-50");
+  if (link.kind === "subdomain_required") return <Link to={link.appearancePath} className={className}>{t("orderSaved.header.chooseStoreLink")}</Link>;
+  if (link.kind !== "ready") return null;
+  const blocked = review?.gated && review.blocked;
+  async function copy(url: string) {
+    if (blocked) return;
+    if (review?.gated) { review.onRequest("copy"); return; }
+    clearTimeout(timer.current);
+    try { await navigator.clipboard.writeText(url); } catch { setSaid("copyFailed"); return; }
+    review?.onTaken("copy");
+    setSaid("copied");
+    timer.current = setTimeout(() => setSaid(null), copiedForMs);
+  }
+  return <>
+    <button id="order-link-copy" type="button" data-slot="inline-action" className={className} aria-disabled={blocked || undefined} aria-haspopup={review?.gated ? "dialog" : undefined}
+      aria-describedby={blocked ? "order-link-blocked" : undefined} onClick={() => void copy(link.url)}><Copy className="size-3.5" aria-hidden="true" />{t("orderSaved.header.copyLink")}</button>
+    {blocked && <span id="order-link-blocked" className="sr-only">{t("orderReview.card.blocked")}</span>}
+    <span role={said === "copyFailed" ? "alert" : "status"} className={cn("empty:hidden", said === "copyFailed" ? "text-destructive" : "sr-only")}>{said ? t(`orderSaved.header.${said}`) : ""}</span>
+    {review?.statusLine && <span role="status" className="basis-full">{review.statusLine}</span>}
+  </>;
 }
 
 export type SavedHeaderProps = Readonly<{
-  order: Order; salesHref: string; format: PaymentFormat; headerRef: RefObject<HTMLDivElement | null>;
-  /** Unsaved edits of products, customer or delivery. */
+  order: Order; format: PaymentFormat; headerRef: RefObject<HTMLDivElement | null>;
+  /** Unsaved edits of products or delivery: the save buttons replace the label and receipt buttons. */
   unsaved: boolean; busy: boolean; saving: boolean;
-  /** False while the sticky bar below `xl` offers **Guardar cambios**: it is shown once. */
+  /** False while the sticky bar below `lg` offers **Guardar cambios**: it is shown once. */
   showSave?: boolean;
-  onPrint: () => void; onDiscard: () => void; onSave: () => void;
+  link: OrderLink; linkReview: OrderLinkReview | null;
+  /** The receipt's button, items and number; `null` before it is known. */
+  receipt: OrderReceiptActions | null;
+  onPrint: () => void; onDiscard: () => void; onSave: () => void; onCancel: () => void;
 }>;
 
-/** «Pedido #N»: breadcrumb, status labels, origin subtitle and the actions. **Imprimir rótulo** waits for the saved order, like the other actions that read it. */
-export function SavedHeader({ order, salesHref, format, headerRef, unsaved, busy, saving, showSave = true, onPrint, onDiscard, onSave }: SavedHeaderProps) {
-  const { t } = useTranslation();
-  const title = t("orders.orderNumber", { number: order.number });
-  const subtitle = [t("orderView.header.createdOn", { date: format.date(order.createdAt) }), t(orderOriginKey(order.source)),
-    ...(order.completedAt ? [t("orderView.header.completedOn", { date: format.date(order.completedAt) })] : [])].join(" · ");
+/** «Pedido #N»: its labels, one line with the customer, date, origin, receipt and **Copiar enlace**, and the actions. */
+export function SavedHeader({ order, format, headerRef, unsaved, busy, saving, showSave = true, link, linkReview, receipt, onPrint, onDiscard, onSave, onCancel }: SavedHeaderProps) {
+  const { t, i18n } = useTranslation();
+  const labels = savedOrderLabels(order, t, i18n.language);
+  const name = order.buyer?.name?.trim();
+  const customer = name || t(order.source === "whatsapp" && order.buyer === null ? "orderSaved.header.whatsappCustomer" : "orderSaved.header.generalPublic");
+  const facts = [customer, format.date(order.createdAt), t(`orderSaved.header.from.${order.source}`)];
+  const parts: ReactNode[] = [...facts,
+    ...(receipt?.number ? [<span key="receipt" className="text-foreground" data-testid="header-receipt-number">{receipt.number}</span>] : []),
+    ...(!order.cancelled && (link.kind === "ready" || link.kind === "subdomain_required") ? [<CopyLink key="link" link={link} review={linkReview} />] : [])];
+  const pending = unsaved && !order.cancelled;
+  const canCancel = !order.cancelled && order.status === "active" && order.deliveryStatus === "pending";
+  const menuItems = [
+    ...(canCancel ? [<DropdownMenuItem key="cancel" variant="destructive" aria-disabled={pending || busy || undefined} aria-describedby={pending ? "order-cancel-blocked" : undefined}
+      className="aria-disabled:opacity-50" onSelect={(event) => { if (pending || busy) event.preventDefault(); else onCancel(); }}>{t("orderCancellation.cancel")}</DropdownMenuItem>] : []),
+    ...(receipt?.menuItems ?? []),
+  ];
   return <div ref={headerRef} className="flex flex-col gap-3">
-    <nav aria-label={t("orderView.header.breadcrumb")}>
-      <ol className="flex items-center gap-1 text-sm text-muted-foreground">
-        <li><Link to={salesHref} className="inline-flex min-h-touch items-center hover:underline">{t("orderView.header.sales")}</Link></li>
-        <li aria-hidden="true"><ChevronRight className="size-icon-inline" /></li>
-        <li aria-current="page" className="text-foreground">{title}</li>
-      </ol>
-    </nav>
     <PageHeader>
       <PageHeader.Heading>
-        <PageHeader.Title id="order-view-title" tabIndex={-1} className="outline-none">{title}</PageHeader.Title>
-        <HeaderLabels order={order} />
-        <PageHeader.Description>{subtitle}</PageHeader.Description>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <PageHeader.Title id="order-view-title" tabIndex={-1} className="outline-none">{t("orders.orderNumber", { number: order.number })}</PageHeader.Title>
+          <ul aria-label={t("orderSaved.labels.name", { labels: labels.map((label) => label.text).join(", ") })} className="flex flex-wrap items-center gap-2">
+            {labels.map((label) => <li key={label.key}><StateLabel label={label} /></li>)}
+          </ul>
+        </div>
+        <div aria-label={t("orderSaved.header.info")} role="group" className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">
+          {/* Each separator stays with the item before it, so a wrapped line never starts with «·». */}
+          {parts.map((part, index) => <span key={index} className="inline-flex items-center gap-1.5">{part}{index < parts.length - 1 && <span aria-hidden="true">·</span>}</span>)}
+        </div>
       </PageHeader.Heading>
-      <PageHeader.Actions>
-        {unsaved && !order.cancelled && <p className="basis-full text-sm text-muted-foreground xl:basis-auto xl:self-center">{t("orderView.status.unsavedChanges")} {t("orderView.status.saveFirst")}</p>}
-        <PrintButton blocked={unsaved} onPrint={onPrint} />
-        <Button asChild variant="ghost" className="text-muted-foreground"><Link to={salesHref}>{t("orderView.header.viewSales")}</Link></Button>
-        {!order.cancelled && <>
-          <Button type="button" variant="outline" disabled={!unsaved || busy} onClick={onDiscard}>{t("orderView.header.discardChanges")}</Button>
-          {showSave && <Button type="button" disabled={!unsaved || busy} aria-busy={saving || undefined} onClick={onSave}>{t(saving ? "orderView.header.saving" : "orderView.header.saveChanges")}</Button>}
+      <PageHeader.Actions className="max-sm:grid max-sm:w-full max-sm:grid-cols-[1fr_1fr_auto] max-sm:gap-2">
+        {pending ? <>
+          <p className="text-sm text-muted-foreground max-sm:col-span-full">{t("orderSaved.header.unsaved")}</p>
+          <Button type="button" variant="outline" disabled={busy} onClick={onDiscard}>{t("orderSaved.header.discard")}</Button>
+          {showSave && <Button type="button" disabled={busy} aria-busy={saving || undefined} onClick={onSave}>{t(saving ? "orderView.header.saving" : "orderView.header.saveChanges")}</Button>}
+        </> : <>
+          <Button type="button" variant="outline" onClick={onPrint}>
+            <Printer data-icon="inline-start" aria-hidden="true" /><span className="max-sm:hidden">{t("dispatchLabels.print")}</span><span className="sm:hidden">{t("orderSaved.header.printShort")}</span></Button>
+          {receipt?.button}
         </>}
+        {menuItems.length > 0 && <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button type="button" variant="outline" size="icon" aria-label={t("orderSaved.header.more")} className="max-sm:col-start-3"><Ellipsis aria-hidden="true" /></Button></DropdownMenuTrigger>
+          <DropdownMenuContent>{menuItems}</DropdownMenuContent>
+        </DropdownMenu>}
+        {pending && canCancel && <span id="order-cancel-blocked" className="sr-only">{t("orderView.status.saveFirst")}</span>}
       </PageHeader.Actions>
     </PageHeader>
+    {receipt?.notices}
   </div>;
-}
-
-function PrintButton({ blocked, onPrint }: Readonly<{ blocked: boolean; onPrint: () => void }>) {
-  const { t } = useTranslation();
-  return <>
-    <Button type="button" variant="outline" aria-disabled={blocked || undefined} aria-describedby={blocked ? "print-blocked-note" : undefined} onClick={() => { if (!blocked) onPrint(); }}>
-      <Printer data-icon="inline-start" aria-hidden="true" />{t("dispatchLabels.print")}</Button>
-    {blocked && <span id="print-blocked-note" className="sr-only">{t("orderView.status.saveFirst")}</span>}
-  </>;
 }
 
 /** The alerts under the header that only a saved order has: the conflict, the order that moved on, and the result of the last save. */

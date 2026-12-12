@@ -208,7 +208,7 @@ test("lost cancellation response reads once, preserves uncertainty and manual ch
   } finally { vi.unstubAllGlobals(); }
 });
 
-test("order detail names the origin in the subtitle, drops the «Desde el catálogo» badge and never prints the seller id", async () => {
+test("order detail names the origin in the line under the title and never prints the seller id", async () => {
   const i18n = createInstance();
   await i18n.init({ lng: "es", resources });
   const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -228,11 +228,11 @@ test("order detail names the origin in the subtitle, drops the «Desde el catál
     finally { router.dispose(); }
   };
   const fromCatalog = render({ ...catalog.data, checkoutConfirmedAt: new Date("2026-10-17T12:05:00Z") });
-  expect(fromCatalog).toContain("Pedido desde el catálogo");
+  expect(fromCatalog).toContain("Desde el catálogo");
   expect(fromCatalog).not.toContain(seller);
   const fromSeller = render(manual.data);
   expect(fromSeller).toContain("Registrado por el vendedor");
-  expect(fromSeller).not.toContain("Pedido desde el catálogo");
+  expect(fromSeller).not.toContain("Desde el catálogo");
   expect(fromSeller).not.toContain(seller);
 });
 
@@ -251,7 +251,7 @@ test("order detail offers «Imprimir rótulo» for any order, cancelled included
     try { return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router }))); }
     finally { router.dispose(); }
   };
-  expect(render(built.data)).toContain("Imprimir rótulo</button>");
+  expect(render(built.data)).toMatch(/Imprimir rótulo<\/span>.*<\/button>/);
   expect(render({ ...built.data, cancelled: true, cancelledAt: new Date("2026-10-01T00:00:00Z") })).toContain("Imprimir rótulo");
 });
 

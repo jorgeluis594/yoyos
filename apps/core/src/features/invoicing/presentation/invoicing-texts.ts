@@ -101,6 +101,8 @@ export const orderReceiptTextsEs = {
     not_registered: "No se registró esta {{type}}. Puedes emitirla de nuevo." },
   detail: "Detalle del rechazo: {{message}}",
   loadError: "No pudimos cargar la boleta o factura.", retry: "Reintentar",
+  header: { issue: "Emitir comprobante", receipt: "Comprobante", print: "Imprimir comprobante", short: "Comprobante", noProfile: "Completa tus datos de facturación para emitir.",
+    checkSunat: "Comprobar en SUNAT", checkReceipt: "Comprobar comprobante", unconfirmedNumber: "{{number}} · sin confirmar", voidedNumber: "{{number}} · anulada en SUNAT" },
   announce: { issued: "{{type}} emitida.", accepted: "SUNAT aceptó la {{type}} {{number}}.", rejected: "La {{type}} {{number}} fue rechazada.", live: "Este pedido ya tiene una boleta o factura." },
   dialog: {
     title: "Emitir boleta o factura", description: "Revisa el detalle y los datos del comprador antes de emitir.", close: "Cerrar", cancel: "Cancelar",
@@ -147,6 +149,8 @@ export const orderReceiptTextsPt = {
     not_registered: "Não foi registrada esta {{type}}. Você pode emiti-la novamente." },
   detail: "Detalhe da rejeição: {{message}}",
   loadError: "Não foi possível carregar a boleta ou fatura.", retry: "Tentar novamente",
+  header: { issue: "Emitir comprovante", receipt: "Comprovante", print: "Imprimir comprovante", short: "Comprovante", noProfile: "Complete seus dados de faturamento para emitir.",
+    checkSunat: "Verificar na SUNAT", checkReceipt: "Verificar comprovante", unconfirmedNumber: "{{number}} · sem confirmação", voidedNumber: "{{number}} · anulada na SUNAT" },
   announce: { issued: "{{type}} emitida.", accepted: "A SUNAT aceitou a {{type}} {{number}}.", rejected: "A {{type}} {{number}} foi rejeitada.", live: "Este pedido já tem uma boleta ou fatura." },
   dialog: {
     title: "Emitir boleta ou fatura", description: "Revise o detalhe e os dados do comprador antes de emitir.", close: "Fechar", cancel: "Cancelar",

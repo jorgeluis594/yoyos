@@ -182,12 +182,16 @@ describe("OrderView (new sale)", () => {
 const savedExtras = (over: Partial<SavedViewProps> = {}): SavedViewProps => ({
   link: { kind: "ready", url: "https://fantasio.yoyos.lat/checkout/1042" }, receiptUrls: {}, manualPaymentId: "00000000-0000-4000-8000-0000000000f2", voidResult: undefined,
   actionBusy: false, underHeader: null, statusCard: <section aria-label="Estado del pedido"><button type="button">Marcar enviado</button></section>,
-  onPrint: vi.fn(), onDiscardChanges: vi.fn(), onReload: vi.fn(), onSaveCustomerOnly: vi.fn(), ...over });
+  onPrint: vi.fn(), onDiscardChanges: vi.fn(), onReload: vi.fn(), onSaveCustomerOnly: vi.fn(), onCancel: vi.fn(), ...over });
 const mountSaved = (start: OrderViewState = savedState(), over: Partial<OrderViewProps> = {}, extras: Partial<SavedViewProps> = {}) => mount(start, { saved: savedExtras(extras), ...over });
 const typeQuantity = (state: OrderViewState, variantId: string, quantityText: string): OrderViewState =>
   ({ ...state, draft: { ...state.draft, items: state.draft.items.map((line) => line.variantId === variantId ? { ...line, quantityText } : line) } });
 const edited = () => typeQuantity(savedState(), deadpoolM, "2");
-const labelOf = (name: string) => container.querySelector(`[role="group"][aria-label="${name}"]`);
+const headerLabels = () => [...container.querySelectorAll('[data-slot="page-header"] ul li')].map((label) => label.textContent?.replace(/\u00a0/g, " "));
+const infoLine = () => container.querySelector('[role="group"][aria-label="Datos del pedido"]')?.textContent?.replace(/\u00a0/g, " ");
+/** Opens a menu as the keyboard does: Radix menus open on Enter. */
+const openMenu = (trigger: Element | undefined) => act(async () => { trigger!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+const menuItem = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((element) => element.textContent?.trim() === name);
 
 describe("OrderView (saved order)", () => {
   test("reads the prices of the saved variants when the seller starts editing the products and estimates the tier price", async () => {
@@ -214,76 +218,115 @@ describe("OrderView (saved order)", () => {
   test("shows the saved order sections in mockup order without Detalles internos", async () => {
     await mountSaved();
     const titles = [...container.querySelectorAll('[data-slot="card-title"]')].map((title) => title.textContent?.replace(/\s+/g, " ").trim());
-    expect(titles).toEqual(["Productos", "Pagos", "Cliente (opcional)", "Enlace del pedido", "Entrega"]);
+    expect(titles).not.toContain("Enlace del pedido");
     expect(container.textContent).not.toContain("Detalles internos");
     expect(container.querySelector("h1")?.textContent).toBe("Pedido #1042");
-    expect(container.querySelector('nav [aria-current="page"]')?.textContent).toBe("Pedido #1042");
-    expect(container.textContent).toContain("Creado el 2026-10-30T09:10:00.000Z · Registrado por el vendedor");
-    expect(container.querySelector<HTMLInputElement>('input[aria-label="Enlace del pedido"]')?.value ?? container.querySelector<HTMLInputElement>("input[readonly]")?.value).toBe("https://fantasio.yoyos.lat/checkout/1042");
+    // The breadcrumb lives in the top bar: the page has none and no **Ver ventas**.
+    expect(container.querySelector("nav")).toBeNull();
+    expect(button("Ver ventas")).toBeUndefined();
     expect(button("Marcar enviado")).toBeDefined();
   });
 
-  test("shows only Venta completada, only Pedido cancelado, or the payment and Enviada in the saved order header with their accessible names", async () => {
-    await mountSaved(savedState({ order: order1042({ deliveryStatus: "shipped" }) }));
-    // 1042 has S/ 150 paid of S/ 298: the badge reads like the card, «Pago parcial · falta X».
-    expect([...container.querySelectorAll('[role="group"][aria-label^="Estado"]')].map((label) => label.getAttribute("aria-label")?.replace(/\u00a0/g, " ")))
-      .toEqual(["Estado del pago: Pago parcial · falta S/ 148.00", "Estado de la entrega: Enviada"]);
+  test("says under the title who bought, when, from where, and offers Copiar enlace", async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    await mountSaved(savedState({ order: order1042({ source: "catalog" }) }));
+    expect(infoLine()).toBe("Jorge Gonzalez·2026-10-30T09:10:00.000Z·Desde el catálogo·Copiar enlace");
+    await click(button("Copiar enlace"));
+    expect(writeText).toHaveBeenCalledWith("https://fantasio.yoyos.lat/checkout/1042");
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Enlace copiado.");
+  });
+
+  test("says when the link could not be copied, points to the store link when there is none, and hides it on a cancelled order", async () => {
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: vi.fn(async () => { throw new Error("denied"); }) } });
+    await mountSaved();
+    await click(button("Copiar enlace"));
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("No se pudo copiar el enlace.");
     act(() => root!.unmount());
-    await mountSaved(savedState({ order: order1042({ deliveryStatus: "shipped", paidAmount: { amount: 0, currency: "PEN" }, balanceDue: { amount: 298, currency: "PEN" } }) }));
-    expect(labelOf("Estado del pago: Pago pendiente")?.textContent).toBe("Pago pendiente");
-    act(() => root!.unmount());
-    await mountSaved(savedState({ order: order1042({ status: "completed", paymentStatus: "paid", deliveryStatus: "delivered", completedAt: "2026-10-31T16:40:00.000Z" }) }));
-    expect([...container.querySelectorAll('[role="group"][aria-label^="Estado"]')].map((label) => label.getAttribute("aria-label"))).toEqual(["Estado de la venta: Venta completada"]);
-    expect(container.textContent).toContain("Venta completada el 2026-10-31T16:40:00.000Z");
+    await mountSaved(savedState(), {}, { link: { kind: "subdomain_required", appearancePath: "/es-PE/settings/store-appearance#catalog" } });
+    expect(container.querySelector<HTMLAnchorElement>('a[href="/es-PE/settings/store-appearance#catalog"]')?.textContent).toBe("Elegir link de la tienda");
     act(() => root!.unmount());
     await mountSaved(savedState({ order: order1042({ status: "cancelled", cancelled: true }) }));
-    expect([...container.querySelectorAll('[role="group"][aria-label^="Estado"]')].map((label) => label.getAttribute("aria-label"))).toEqual(["Estado del pedido: Pedido cancelado"]);
+    expect(button("Copiar enlace")).toBeUndefined();
   });
 
-  test("names the origin of a catalog order in the subtitle and drops its badge", async () => {
-    await mountSaved(savedState({ order: order1042({ source: "catalog" }) }));
-    expect(container.textContent).toContain("Pedido desde el catálogo");
-    expect(container.textContent).not.toContain("Desde el catálogo");
+  test("names the customer, or Público general, and the origin of each order", async () => {
+    await mountSaved(savedState({ order: order1042({ buyer: null }) }));
+    expect(infoLine()).toContain("Público general·");
+    expect(infoLine()).toContain("Registrado por el vendedor");
+    act(() => root!.unmount());
+    await mountSaved(savedState({ order: order1042({ buyer: null, source: "whatsapp" }) }));
+    expect(infoLine()).toContain("Cliente del chat de WhatsApp·");
+    expect(infoLine()).toContain("Desde WhatsApp");
   });
 
-  test("keeps Guardar cambios and Descartar cambios disabled until something differs and blocks the payment actions while editing", async () => {
+  test("shows the payment and the delivery on the title line, or Completado or Cancelado alone", async () => {
+    // 1042 has S/ 150 paid of S/ 298.
+    await mountSaved(savedState({ order: order1042({ deliveryStatus: "shipped" }) }));
+    expect(headerLabels()).toEqual(["Por cobrar S/ 148.00", "Enviado"]);
+    act(() => root!.unmount());
+    await mountSaved(savedState({ order: order1042({ paymentStatus: "paid", paidAmount: { amount: 298, currency: "PEN" }, balanceDue: { amount: 0, currency: "PEN" } }) }));
+    expect(headerLabels()).toEqual(["Pagado", "Por entregar"]);
+    act(() => root!.unmount());
+    await mountSaved(savedState({ order: order1042({ status: "completed", paymentStatus: "paid", deliveryStatus: "delivered", completedAt: "2026-10-31T16:40:00.000Z" }) }));
+    expect(headerLabels()).toEqual(["Completado"]);
+    act(() => root!.unmount());
+    await mountSaved(savedState({ order: order1042({ status: "cancelled", cancelled: true }) }));
+    expect(headerLabels()).toEqual(["Cancelado"]);
+  });
+
+  test("says Pago por revisar while a buyer's report waits for review", async () => {
+    const order = order1042();
+    const reported = { ...order, payments: [...order.payments, { id: "00000000-0000-4000-8000-0000000000e1", status: "reported", amount: null, method: null, walletProvider: null,
+      reportedAt: "2026-10-30T10:00:00.000Z", reviewedAt: null, data: { receiptImageId: null, reason: null } } as unknown as typeof order.payments[number]] };
+    await mountSaved(savedState({ order: reported }));
+    expect(headerLabels()[0]).toBe("Pago por revisar");
+  });
+
+  test("Más acciones offers Cancelar pedido while the delivery is pending, blocked by unsaved changes, and not on a shipped order", async () => {
+    const onCancel = vi.fn();
+    await mountSaved(savedState(), {}, { onCancel });
+    await openMenu(button("Más acciones"));
+    await click(menuItem("Cancelar pedido"));
+    expect(onCancel).toHaveBeenCalledOnce();
+    act(() => root!.unmount());
+    await mountSaved(edited(), {}, { onCancel });
+    await openMenu(button("Más acciones"));
+    expect(menuItem("Cancelar pedido")?.getAttribute("aria-disabled")).toBe("true");
+    await click(menuItem("Cancelar pedido"));
+    expect(onCancel).toHaveBeenCalledOnce();
+    act(() => root!.unmount());
+    await mountSaved(savedState({ order: order1042({ deliveryStatus: "shipped" }) }));
+    expect(button("Más acciones")).toBeUndefined();
+  });
+
+  test("replaces Imprimir rótulo and the receipt button with Cambios sin guardar, Descartar and Guardar cambios while there are edits", async () => {
     const onSave = vi.fn();
-    await mountSaved(savedState(), { onSave });
-    expect(button("Guardar cambios")!.disabled).toBe(true);
-    expect(button("Descartar cambios")!.disabled).toBe(true);
-    expect(container.textContent).not.toContain("Tienes cambios sin guardar.");
+    const onPrint = vi.fn();
+    await mountSaved(savedState(), { onSave }, { onPrint });
+    expect(button("Guardar cambios")).toBeUndefined();
+    expect(button("Descartar")).toBeUndefined();
+    await click(button("Imprimir rótulo"));
+    expect(onPrint).toHaveBeenCalledOnce();
     expect(button("Agregar Yape")!.getAttribute("aria-disabled")).toBeNull();
     act(() => root!.unmount());
     await mountSaved(edited(), { onSave });
-    expect(container.textContent).toContain("Tienes cambios sin guardar.");
-    expect(button("Descartar cambios")!.disabled).toBe(false);
+    expect(container.querySelector('[data-slot="page-header"]')?.textContent).toContain("Cambios sin guardar");
+    expect(button("Imprimir rótulo")).toBeUndefined();
     expect(button("Agregar Yape")!.getAttribute("aria-disabled")).toBe("true");
-    expect(container.textContent).toContain("Guarda o descarta los cambios primero.");
+    expect(button("Descartar")!.disabled).toBe(false);
     await click(button("Guardar cambios"));
     expect(onSave).toHaveBeenCalledOnce();
-  });
-
-  test("blocks Imprimir rótulo with its note while there are unsaved changes", async () => {
-    const onPrint = vi.fn();
-    await mountSaved(savedState(), {}, { onPrint });
-    await click(button("Imprimir rótulo"));
-    expect(onPrint).toHaveBeenCalledOnce();
-    act(() => root!.unmount());
-    const blocked = vi.fn();
-    await mountSaved(edited(), {}, { onPrint: blocked });
-    expect(button("Imprimir rótulo")!.getAttribute("aria-disabled")).toBe("true");
-    await click(button("Imprimir rótulo"));
-    expect(blocked).not.toHaveBeenCalled();
   });
 
   test("asks before discarding the changes of a saved order and then hands the discard to the route", async () => {
     const onDiscardChanges = vi.fn();
     await mountSaved(edited(), {}, { onDiscardChanges });
-    await click(button("Descartar cambios"));
+    await click(button("Descartar"));
     expect(document.body.textContent).toContain("¿Descartar los cambios?");
     await click(button("Seguir editando"));
     expect(onDiscardChanges).not.toHaveBeenCalled();
-    await click(button("Descartar cambios"));
+    await click(button("Descartar"));
     await click([...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((element) => element.textContent === "Descartar cambios"));
     expect(onDiscardChanges).toHaveBeenCalledOnce();
   });
@@ -342,12 +385,11 @@ describe("OrderView (saved order)", () => {
       expect(saveButtons().filter((element) => !element.closest(".fixed"))).toHaveLength(1);
     });
 
-    test("keeps the disabled header button while the sticky bar has no save to offer", async () => {
+    test("offers no save while there is nothing to save", async () => {
       viewport(true);
       await mountSaved();
       await act(async () => notify([{ isIntersecting: false }]));
-      expect(saveButtons()).toHaveLength(1);
-      expect(saveButtons()[0]!.disabled).toBe(true);
+      expect(saveButtons()).toHaveLength(0);
     });
 
     test("does the same for Guardar venta of a new sale", async () => {
@@ -375,7 +417,7 @@ describe("OrderView (saved order)", () => {
     await mountSaved(edited());
     const visible = [...container.querySelectorAll("p, span")].filter((element) => element.textContent === "Guarda o descarta los cambios primero." && !element.classList.contains("sr-only"));
     expect(visible).toEqual([]);
-    const notice = [...container.querySelectorAll("p")].filter((element) => element.textContent?.startsWith("Tienes cambios sin guardar."));
+    const notice = [...container.querySelectorAll("p")].filter((element) => element.textContent === "Cambios sin guardar");
     expect(notice).toHaveLength(1);
     expect(notice[0]!.closest('[data-slot="page-header"]')).not.toBeNull();
     expect(button("Agregar Yape")!.getAttribute("aria-describedby")).toBeTruthy();
@@ -384,7 +426,7 @@ describe("OrderView (saved order)", () => {
   test("shows a cancelled order as read-only: only Pedido cancelado, no balance and no save actions", async () => {
     await mountSaved(savedState({ order: order1042({ status: "cancelled", cancelled: true }) }), { notice: { kind: "success", text: "Venta guardada." } });
     expect(button("Guardar cambios")).toBeUndefined();
-    expect(button("Descartar cambios")).toBeUndefined();
+    expect(button("Descartar")).toBeUndefined();
     expect(container.textContent).not.toContain("Saldo pendiente");
     expect(container.textContent).not.toContain("Pago parcial");
     expect(container.textContent).not.toContain("Pago pendiente");
@@ -395,8 +437,7 @@ describe("OrderView (saved order)", () => {
   test("keeps a cancelled order read-only in the header and the sticky bar when it was cancelled while the edits were kept", async () => {
     await mountSaved(typeQuantity(savedState({ order: order1042({ status: "cancelled", cancelled: true }) }), deadpoolM, "2"), { notice: { kind: "locked", code: "ORDER_CANCELLED" } });
     expect(button("Guardar cambios")).toBeUndefined();
-    expect(button("Descartar cambios")).toBeUndefined();
-    expect(container.textContent).not.toContain("Tienes cambios sin guardar.");
+    expect(button("Descartar")).toBeUndefined();
     expect(container.textContent).not.toContain("Cambios sin guardar");
     expect(document.body.textContent).toContain("El pedido está cancelado; no se guardaron los cambios.");
   });
@@ -405,7 +446,6 @@ describe("OrderView (saved order)", () => {
     await mountSaved();
     expect(container.querySelector("section")!.className).toContain("[&_[data-slot=button]]:min-h-touch");
     expect(container.querySelector("section")!.className).toContain("[&_[data-slot=tabs-trigger]]:min-h-touch");
-    expect(container.querySelector<HTMLElement>('nav a[href="/es-PE/orders"]')!.className).toContain("min-h-touch");
   });
 
   test("shows the conflict alert with Recargar pedido, which asks before discarding the edits", async () => {
@@ -444,7 +484,7 @@ describe("OrderView (saved order)", () => {
 
   test("announces the result of a save politely and moves focus to the heading", async () => {
     await mountSaved(savedState(), { notice: { kind: "success", text: "Cambios guardados." }, headingFocus: 0 });
-    expect(container.querySelector('[role="status"]')?.textContent).toContain("Cambios guardados.");
+    expect([...container.querySelectorAll('[role="status"]')].map((status) => status.textContent)).toContain("Cambios guardados.");
     act(() => root!.unmount());
     await mountSaved(savedState(), { notice: { kind: "success", text: "Venta guardada." }, headingFocus: 1 });
     expect(document.activeElement?.id).toBe("order-view-title");
