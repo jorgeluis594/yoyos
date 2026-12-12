@@ -49,9 +49,10 @@ test("creates Polo básico with Talla and Color, removes S / Azul and saves five
     await browserExpect(rowLabels(page)).toHaveCount(6);
     await browserExpect(rowLabels(page).first()).toContainText("S / Negro");
     await browserExpect(rowLabels(page).last()).toContainText("L / Azul");
-    await browserExpect(page.getByText("Se copió el stock 4 a cada combinación. Corrige las que tengan otra cantidad.")).toBeVisible();
     await browserExpect(page.getByLabel("Precio de venta de S / Azul")).toHaveValue("39.90");
-    await browserExpect(page.getByLabel("Stock", { exact: true })).toHaveValue("24");
+    await browserExpect(page.getByLabel("Stock de S / Negro")).toHaveValue("4");
+    await browserExpect(page.getByLabel("Stock de S / Azul")).toHaveValue("0");
+    await browserExpect(page.getByLabel("Stock", { exact: true })).toHaveValue("4");
     await browserExpect(page.getByLabel("SKU")).toHaveCount(0);
 
     await page.getByRole("button", { name: "L", exact: true }).click();
@@ -66,7 +67,7 @@ test("creates Polo básico with Talla and Color, removes S / Azul and saves five
     await page.getByRole("button", { name: "Quitar S / Azul" }).click();
     await browserExpect(page.getByText("Se quitará", { exact: true })).toBeVisible();
     await browserExpect(page.getByText("5 de 100 variantes")).toBeVisible();
-    await browserExpect(page.getByLabel("Stock", { exact: true })).toHaveValue("20");
+    await browserExpect(page.getByLabel("Stock", { exact: true })).toHaveValue("4");
 
     await page.getByRole("button", { name: "Guardar producto" }).click();
     await browserExpect(page).toHaveURL(/\/es-PE\/products\/[0-9a-f-]+\?saved=1&created=1$/);
@@ -79,7 +80,7 @@ test("creates Polo básico with Talla and Color, removes S / Azul and saves five
     expect(await withTenantIsolation(companyId, async () => await prisma.productVariant.count())).toBe(5);
 
     await page.goto("/es-PE/products");
-    await browserExpect(page.getByRole("row", { name: /Polo básico/ })).toContainText("20");
+    await browserExpect(page.getByRole("row", { name: /Polo básico/ })).toContainText("4");
   } finally {
     await cleanUp(email, companyId);
   }

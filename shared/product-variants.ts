@@ -48,7 +48,7 @@ export type EditorRow = Readonly<{
   original: Readonly<{ sku: string | null; salePrice: number; purchasePrice: number | null; stock: number; volumePrices: readonly EditorTier[]; photoId: string | null }> | null;
 }>;
 export type EditorDraft = Readonly<{
-  saved: boolean; base: EditorBase; options: readonly EditorOption[]; rows: readonly EditorRow[]; nextRef: number; stockNotice: boolean;
+  saved: boolean; base: EditorBase; options: readonly EditorOption[]; rows: readonly EditorRow[]; nextRef: number;
 }>;
 
 export type EditFailureReason =
@@ -71,7 +71,7 @@ const fail = (reason: EditFailureReason, extra: Partial<EditFailure> = {}): Edit
 const done = (draft: EditorDraft): Edit => ok(draft);
 
 export function createDraft(base: EditorBase): EditorDraft {
-  return { saved: false, base, options: [], rows: [], nextRef: 1, stockNotice: false };
+  return { saved: false, base, options: [], rows: [], nextRef: 1 };
 }
 
 const tiersOf = (variant: ProductDetailResponse["product"]["variants"][number]): readonly EditorTier[] =>
@@ -95,7 +95,6 @@ export function draftFromProduct(product: ProductDetailResponse["product"]): Edi
       original: { sku: variant.sku, salePrice: variant.salePrice.amount, purchasePrice: variant.purchasePrice?.amount ?? null, stock: variant.stock, volumePrices: tiersOf(variant), photoId: variant.photoId },
     })),
     nextRef: 1,
-    stockNotice: false,
   };
 }
 
@@ -140,11 +139,6 @@ export function variantCounter(draft: EditorDraft): Readonly<{ count: number; in
   return { count: live.length, inactive: live.filter((row) => row.status === "inactive").length, maximum: maxVariants };
 }
 
-/** Stock copied from the base to generated combinations; null once the seller edits stock or saves. */
-export function copiedStockNotice(draft: EditorDraft): number | null {
-  return draft.stockNotice && !draft.saved && draft.base.stock > 0 && liveRows(draft).length > 0 ? draft.base.stock : null;
-}
-
 export const inactiveSourceCount = (draft: EditorDraft): number => liveRows(draft).filter((row) => row.id === null && row.copiedFromInactive).length;
 
 // Adding
@@ -165,7 +159,7 @@ function sourceFor(draft: EditorDraft, combination: Readonly<Record<string, stri
 function newRow(draft: EditorDraft, ref: number, combination: Readonly<Record<string, string>>, source: Source): EditorRow {
   return {
     ref: `new-${ref}`, id: null, combination, sku: null, salePrice: source.salePrice, purchasePrice: source.purchasePrice, volumePrices: source.volumePrices, photoId: null,
-    stock: draft.saved ? 0 : draft.base.stock, status: "active", hasOrders: false, marked: false, copiedFromInactive: source.inactive, original: null,
+    stock: 0, status: "active", hasOrders: false, marked: false, copiedFromInactive: source.inactive, original: null,
   };
 }
 
@@ -210,8 +204,12 @@ export function addOption(
   const next = { ...draft, options };
   if (generating) {
     const source: Source = { salePrice: draft.base.salePrice, purchasePrice: draft.base.purchasePrice, volumePrices: draft.base.volumePrices, inactive: false };
-    const rows = input.values.map((value, index) => newRow(draft, draft.nextRef + index, { [option.id]: value.id }, source));
-    return done(withRows(next, rows, rows.length, { stockNotice: true }));
+    // The first combination keeps everything typed before; the others copy only the prices and start with stock 0 and no SKU.
+    const rows = input.values.map((value, index) => {
+      const row = newRow(draft, draft.nextRef + index, { [option.id]: value.id }, source);
+      return index === 0 ? { ...row, sku: draft.base.sku, stock: draft.base.stock } : row;
+    });
+    return done(withRows(next, rows, rows.length));
   }
   const gained = draft.rows.map((row) => ({ ...row, combination: { ...row.combination, [option.id]: chosen.id } }));
   let ref = draft.nextRef;
@@ -323,8 +321,7 @@ const mapRows = (draft: EditorDraft, change: (row: EditorRow) => EditorRow, only
   ({ ...draft, rows: draft.rows.map((row) => !only || only.has(row.ref) ? change(row) : row) });
 
 export function setRow(draft: EditorDraft, ref: string, patch: RowPatch): EditorDraft {
-  const next = mapRows(draft, (row) => ({ ...row, ...patch }), new Set([ref]));
-  return patch.stock !== undefined ? { ...next, stockNotice: false } : next;
+  return mapRows(draft, (row) => ({ ...row, ...patch }), new Set([ref]));
 }
 
 /** A saved variant's own save or status change answered: only that row's values and `original` become the answered ones; every other pending edit stays. */
@@ -348,7 +345,7 @@ export function removeSavedVariant(draft: EditorDraft, variantId: string): Edito
 export function applyBulk(draft: EditorDraft, selected: readonly string[], patch: RowPatch): Readonly<{ draft: EditorDraft; applied: number }> {
   const live = new Set(liveRows(draft).filter((row) => selected.includes(row.ref)).map((row) => row.ref));
   const next = mapRows(draft, (row) => ({ ...row, ...patch }), live);
-  return { draft: patch.stock !== undefined && live.size > 0 ? { ...next, stockNotice: false } : next, applied: live.size };
+  return { draft: next, applied: live.size };
 }
 
 // Removing: nothing disappears before saving, it is marked and can be undone

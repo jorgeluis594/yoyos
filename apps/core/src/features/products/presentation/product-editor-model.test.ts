@@ -18,11 +18,11 @@ const poloDraft = (): EditorDraft => {
 test("marks the new rows and totals the stock of the rows that remain", () => {
   const draft = poloDraft();
   expect(rowViews(draft).map((view) => [view.label, view.tag])).toEqual([["S / Negro", "new"], ["S / Azul", "new"], ["M / Negro", "new"], ["M / Azul", "new"]]);
-  expect(stockTotal(draft)).toBe(16);
-  const azul = rowViews(draft).find((view) => view.label === "S / Azul")!;
-  const removed = must(removeRow(draft, azul.row.ref));
-  expect(rowViews(removed).find((view) => view.label === "S / Azul")).toMatchObject({ removal: "self", tag: "removed" });
-  expect(stockTotal(removed)).toBe(12);
+  expect(stockTotal(draft)).toBe(4);
+  const negro = rowViews(draft).find((view) => view.label === "S / Negro")!;
+  const removed = must(removeRow(draft, negro.row.ref));
+  expect(rowViews(removed).find((view) => view.label === "S / Negro")).toMatchObject({ removal: "self", tag: "removed" });
+  expect(stockTotal(removed)).toBe(0);
 });
 
 test("lists the new rows in the order the request sends them, skipping removed ones", () => {

@@ -36,13 +36,6 @@ test("adopting an answer without a typed stock adopts the answered stock", () =>
   expect(refOf(adopted, id(22))).toEqual(refOf(draft, id(22)));
 });
 
-test("adopting an answer leaves the row's stock notice as it was", () => {
-  const draft = { ...draftFromProduct(product), stockNotice: true };
-  const typed = { ...setRow(draft, refOf(draft, id(21)).ref, { stock: 12 }), stockNotice: true };
-  expect(adoptVariantKeepingStock(typed, answered(42), id(21)).stockNotice).toBe(true);
-  expect(adoptVariantKeepingStock({ ...typed, stockNotice: false }, answered(42), id(21)).stockNotice).toBe(false);
-});
-
 test("adopting a status answer changes only the status and keeps typed prices, SKU, tiers and the original", () => {
   const draft = draftFromProduct(product);
   const ref = refOf(draft, id(21)).ref;

@@ -352,7 +352,7 @@ test("an empty stock on a Nueva row counts as 0 and a fractional one is refused"
   typeStock("");
   fireEvent.press(screen.getByRole("button", { name: "Aplicar" }));
   expect(screen.queryByRole("button", { name: "Aplicar" })).toBeNull();
-  expect(screen.getByText("Agotado", { exact: false })).toBeTruthy();
+  expect(screen.getAllByText("Agotado", { exact: false }).length).toBeGreaterThan(0);
 });
 
 test("Cancelar on a Nueva row drops what was typed and Quitar removes the row", () => {

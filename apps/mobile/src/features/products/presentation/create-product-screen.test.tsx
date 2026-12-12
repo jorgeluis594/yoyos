@@ -177,17 +177,16 @@ const buildPolo = () => {
   fireEvent.press(screen.getAllByRole("button", { name: "Listo" })[0]);
 };
 
-test("adding Talla and Color shows six combinations with copied price and stock notice", async () => {
+test("adding Talla and Color shows six combinations with the copied price and the stock on the first one", async () => {
   buildPolo();
   expect(mockPush).toHaveBeenCalledWith("/products/new/options");
   expect(screen.getByText("6 variantes")).toBeTruthy();
-  expect(screen.getByText(/24 en stock · desde S\/\s?39\.90/)).toBeTruthy();
+  expect(screen.getByText(/4 en stock · desde S\/\s?39\.90/)).toBeTruthy();
   expect(screen.queryByLabelText(/Precio de venta/)).toBeNull();
   expect(screen.getByText("Suma del stock de las variantes.")).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "Ver variantes" }));
   const labels = screen.getAllByRole("checkbox").map((box) => box.props.accessibilityLabel);
   expect(labels).toEqual(["S / Negro", "S / Azul", "M / Negro", "M / Azul", "L / Negro", "L / Azul"].map((name) => `Seleccionar ${name}`));
-  expect(screen.getByText("Se copió el stock 4 a cada combinación. Corrige las que tengan otra cantidad.")).toBeTruthy();
   expect(screen.getAllByText(/^S\/\s?39\.90$/)).toHaveLength(6);
   mockCreate.mockResolvedValue(ok(productId));
   fireEvent.press(screen.getByRole("button", { name: "Volver" }));

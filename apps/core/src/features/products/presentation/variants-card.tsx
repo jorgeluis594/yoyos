@@ -16,7 +16,7 @@ import { rowPhoto, showsRowPhotos, type RowPhoto } from "@shared/variant-photos"
 
 type Product = ProductDetailResponse["product"];
 import {
-  addCombination, applyBulk, copiedStockNotice, hiddenSelectedCount, inactiveSourceCount, isChipActive, moveOption, removeOption, removeRow, removeValue,
+  addCombination, applyBulk, hiddenSelectedCount, inactiveSourceCount, isChipActive, moveOption, removeOption, removeRow, removeValue,
   setRow, toggleAll, toggleChip, uncreatedCombinations, uncreatedCount, undoRemoveOption, undoRemoveRow, undoRemoveValue,
   variantCounter, type Edit, type EditorDraft, type EditorOption, type RowPatch,
 } from "@shared/product-variants";
@@ -111,7 +111,6 @@ export function VariantsCard({ draft, setDraft, variantModal, currency, original
   const hidden = hiddenSelectedCount(draft, selected, filter);
   const selectableInView = liveViews.filter((view) => view.row.status === "active" && (filter === null || Object.values(view.row.combination).includes(filter)));
   const allActive = selectableInView.length > 0 && selectableInView.every((view) => selected.includes(view.row.ref));
-  const stockNotice = copiedStockNotice(draft);
   const inactiveSources = inactiveSourceCount(draft);
   const noneActive = draft.saved && draft.options.length > 0 && !liveViews.some((view) => view.row.status === "active");
   const hasOptions = draft.options.length > 0;
@@ -267,7 +266,6 @@ export function VariantsCard({ draft, setDraft, variantModal, currency, original
             <h4 id="variants-table-heading" className="text-sm font-semibold">{t("productEditor.variantsTable")}</h4>
             <p className="text-sm text-muted-foreground" aria-live="polite">{t("productEditor.counter", { count: counter.count, max: counter.maximum })}{counter.inactive > 0 && ` · ${t("productEditor.counterInactive", { count: counter.inactive })}`}</p>
           </div>
-          {stockNotice !== null && <Alert variant="info"><AlertDescription>{t("productEditor.stockCopied", { count: stockNotice })}</AlertDescription></Alert>}
           {inactiveSources > 0 && <Alert variant="warning"><AlertDescription>{t("productEditor.inactiveSource", { count: inactiveSources })}</AlertDescription></Alert>}
           <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("productEditor.select")}>
             <span className="text-sm font-medium">{t("productEditor.select")}</span>
