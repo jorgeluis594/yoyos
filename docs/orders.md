@@ -388,7 +388,7 @@ Creating and reviewing an order share one screen, described in [Order view](orde
 
 - A completed sale shows «Completado» with a check in «Pago» and nothing in «Entrega»; a cancelled one «Cancelado», with the whole row muted. Muted text keeps at least 4.5:1 contrast in light and dark.
 - A row takes two lines at most (plus the skip warning of a selected row). The list shows no WhatsApp mark, catalog, buyer-confirmation or review text, phone under the name, units or district column: they live in the order view, and search still matches the phone. Reason: the founder found the old five-line rows unreadable (2026-12-12; rejected: keeping «Por confirmar», which would mark most sales registered by hand).
-- In a container narrower than 48rem each sale is a block with its checkbox: customer, number and total; states and district; date. «Seleccionar página» stays above the blocks.
+- In a container narrower than 48rem each sale is a block with its checkbox: number first so every block starts at the same place, then customer and total; states and district; date. «Seleccionar página» stays above the blocks.
 
 ### Search and quick filters
 
