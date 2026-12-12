@@ -206,26 +206,27 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   return <form onSubmit={save} noValidate className="mt-8 flex flex-col gap-6">
     {notice && <Alert variant="warning"><AlertDescription className="flex flex-wrap items-center gap-3">{notice}
       {onReload && <Button type="button" variant="outline" size="sm" onClick={reload}>{t("productEditor.reload")}</Button>}</AlertDescription></Alert>}
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_1fr]">
+    {/* On a phone the photos and categories come before «Precio y stock», which grows with the variants; on a wide screen they sit in the right column. */}
+    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_auto_1fr]">
       <Field orientation="horizontal" data-disabled={pending || undefined} className="w-auto items-center justify-self-end gap-3 lg:col-start-2 lg:row-start-1">
         <FieldLabel htmlFor="hidden">{t("products.hideProduct")}</FieldLabel>
         <Switch id="hidden" name="hidden" checked={hidden} disabled={pending} onCheckedChange={setHidden} />
       </Field>
-      <div className="grid gap-5 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-      <section aria-labelledby="product-data-heading" className="grid gap-4">
+      <section aria-labelledby="product-data-heading" className="grid gap-4 lg:col-start-1 lg:row-span-2 lg:row-start-1">
         <h2 id="product-data-heading" className="text-base font-semibold">{t("products.data")}</h2>
         {field("name")}
         {field("description")}
       </section>
-      <PriceStockCard draft={draft} setDraft={setDraft} photoField={photos.field} onReload={onReload && reload} actions={variantActions && { ...variantActions, pendingEdits: dirty, onReload: reload, onAnswered: adoptAnswered }}
-        currency={currency} originalNames={originalNames} targets={targets} tableMarks={tableMarks} focusMarks={stops} onPanelInvalid={setPanelInvalid} commitOption={commitOption} onEditingChange={setEditingKind} disabled={pending}
-        onClearOptions={() => setDraft((current) => clearOptions(current))}
-        simpleFields={<div className="grid gap-4 @[36rem]:grid-cols-2">{field("salePrice")}{field("purchasePrice")}{field("initialStock")}{field("sku")}</div>} />
-      </div>
-      <aside className="grid gap-5 lg:col-start-2 lg:row-start-2">
+      <aside className="grid gap-5 lg:col-start-2 lg:row-span-2 lg:row-start-2">
       <ProductPhotosField photos={photos} error={errors.photos ?? (photosUnusable ? t("productPhotos.unusableField") : undefined)} />
       {categoriesHref !== undefined && <ConnectedCategories href={categoriesHref} chips={chips} onChange={setChips} error={errors.categories} disabled={pending} />}
       </aside>
+      <div className="min-w-0 lg:col-start-1 lg:row-start-3">
+        <PriceStockCard draft={draft} setDraft={setDraft} photoField={photos.field} onReload={onReload && reload} actions={variantActions && { ...variantActions, pendingEdits: dirty, onReload: reload, onAnswered: adoptAnswered }}
+          currency={currency} originalNames={originalNames} targets={targets} tableMarks={tableMarks} focusMarks={stops} onPanelInvalid={setPanelInvalid} commitOption={commitOption} onEditingChange={setEditingKind} disabled={pending}
+          onClearOptions={() => setDraft((current) => clearOptions(current))}
+          simpleFields={<div className="grid gap-4 @[36rem]:grid-cols-2">{field("salePrice")}{field("purchasePrice")}{field("initialStock")}{field("sku")}</div>} />
+      </div>
     </div>
     {(localMark || markedCells > 0 || invalidStop) && <Alert variant="destructive"><AlertDescription>{t("volumePrices.reviewFields", { count: localMark ? 1 : markedCells + (invalidStop ? 1 : 0) })}</AlertDescription></Alert>}
     {reviewed > 0 && <Alert variant="destructive"><AlertDescription>{t("productEditor.reviewVariants", { count: reviewed })}</AlertDescription></Alert>}

@@ -83,7 +83,7 @@ test("the arrows on a value handle move it one place and announce the new positi
   type(byLabel("Agregar otro valor"), "M");
   press(button("Mover «S», posición 1 de 2"), "ArrowDown");
   expect([...container.querySelectorAll<HTMLInputElement>("fieldset input")].map((input) => input.value)).toEqual(["M", "S", ""]);
-  expect(container.querySelector("[aria-live=polite]")?.textContent).toBe("«S» está en la posición 2 de 2.");
+  expect(container.querySelector("section[aria-labelledby=price-stock-heading] [aria-live=polite]")?.textContent).toBe("«S» está en la posición 2 de 2.");
   press(button("Mover «S», posición 2 de 2"), "ArrowDown");
   expect([...container.querySelectorAll<HTMLInputElement>("fieldset input")].map((input) => input.value)).toEqual(["M", "S", ""]);
 });
