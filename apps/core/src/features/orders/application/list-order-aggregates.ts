@@ -23,15 +23,37 @@ export function parseScheduledDispatchFilter(query: Readonly<{ scheduledFrom?: D
   return { success: true, data: { kind: "all" } };
 }
 
+export const paymentStates = ["none", "partial", "paid"] as const;
+export const deliveryStates = ["pending", "shipped", "delivered"] as const;
+export const deliveryMethods = ["home", "agency", "store"] as const;
+export const orderSources = ["manual", "whatsapp", "catalog"] as const;
+export type PaymentStateFilter = (typeof paymentStates)[number];
+export type DeliveryStateFilter = (typeof deliveryStates)[number];
+export type DeliveryMethodFilter = (typeof deliveryMethods)[number];
+export type OrderSourceFilter = (typeof orderSources)[number];
+
+/**
+ * `unpaid` and `undelivered` are the web list's work toggles (the `view` meanings, combinable).
+ * `payments`, `deliveries`, `methods` and `sources` match any of their values; every filter narrows the others.
+ * Payment and delivery filters never match a cancelled order.
+ */
 export type AggregateCriteria = Readonly<{ page: number; customer: { kind: "all" } | { kind: "general_public" };
   search?: string; view?: "all" | "unpaid" | "paid" | "undelivered"; cancelled?: "exclude"; searchPhone?: "exclude"; createdFrom?: Date; createdBefore?: Date;
-  deliveryStatus?: "pending" | "shipped" | "delivered"; courierId?: string; scheduled?: ScheduledDispatchFilter; shippedFrom?: Date; shippedBefore?: Date }>;
+  deliveryStatus?: "pending" | "shipped" | "delivered"; courierId?: string; scheduled?: ScheduledDispatchFilter; shippedFrom?: Date; shippedBefore?: Date;
+  unpaid?: true; undelivered?: true; payments?: readonly PaymentStateFilter[]; deliveries?: readonly DeliveryStateFilter[];
+  methods?: readonly DeliveryMethodFilter[]; sources?: readonly OrderSourceFilter[]; categoryId?: string }>;
 export type AggregatePage = Readonly<{ items: readonly OrderAggregate[]; page: number; pageSize: 20; total: number }>;
 type ListError = Readonly<{ code: "INVALID_ORDER" | "PERSISTENCE_UNAVAILABLE"; message: string }>;
 
-export async function listOrderAggregates(criteria: AggregateCriteria, context: OrderAccess,
-  find: (criteria: AggregateCriteria, companyId: CompanyId) => Promise<Result<AggregatePage, ListError>>): Promise<Result<AggregatePage, ListError>> {
-  if ((criteria.search !== undefined && (typeof criteria.search !== "string" || criteria.search.length > 120)) ||
+const subsetOf = (values: readonly string[] | undefined, allowed: readonly string[]) =>
+  values === undefined || (Array.isArray(values) && values.length > 0 && values.every((value) => allowed.includes(value)));
+
+function invalidCriteria(criteria: AggregateCriteria) {
+  return !subsetOf(criteria.payments, paymentStates) || !subsetOf(criteria.deliveries, deliveryStates) ||
+    !subsetOf(criteria.methods, deliveryMethods) || !subsetOf(criteria.sources, orderSources) ||
+    (criteria.unpaid !== undefined && criteria.unpaid !== true) || (criteria.undelivered !== undefined && criteria.undelivered !== true) ||
+    (criteria.categoryId !== undefined && !z.uuid().safeParse(criteria.categoryId).success) ||
+    (criteria.search !== undefined && (typeof criteria.search !== "string" || criteria.search.length > 120)) ||
     (criteria.view !== undefined && !["all", "unpaid", "paid", "undelivered"].includes(criteria.view)) ||
     (criteria.cancelled !== undefined && criteria.cancelled !== "exclude") || (criteria.searchPhone !== undefined && criteria.searchPhone !== "exclude") ||
     !Number.isSafeInteger(criteria.page) || criteria.page <= 0 || !Number.isSafeInteger((criteria.page - 1) * 20) ||
@@ -41,9 +63,24 @@ export async function listOrderAggregates(criteria: AggregateCriteria, context: 
     (criteria.courierId !== undefined && !z.uuid().safeParse(criteria.courierId).success) ||
     (criteria.shippedFrom && !Number.isFinite(criteria.shippedFrom.getTime())) ||
     (criteria.shippedBefore && !Number.isFinite(criteria.shippedBefore.getTime())) ||
-    (criteria.shippedFrom && criteria.shippedBefore && criteria.shippedFrom >= criteria.shippedBefore))
-    return err({ code: "INVALID_ORDER", message: "Invalid listing criteria" });
-  /** Unpaid and paid are defined over not-cancelled orders, whatever `cancelled` says. */
+    (criteria.shippedFrom && criteria.shippedBefore && criteria.shippedFrom >= criteria.shippedBefore);
+}
+
+/** Unpaid and paid are defined over not-cancelled orders, whatever `cancelled` says. */
+function normalized(criteria: AggregateCriteria): AggregateCriteria {
   const excludesCancelled = criteria.view === "unpaid" || criteria.view === "paid";
-  return find({ ...criteria, ...(excludesCancelled ? { cancelled: "exclude" as const } : {}), ...(criteria.search !== undefined ? { search: criteria.search.trim() } : {}) }, context.companyId);
+  return { ...criteria, ...(excludesCancelled ? { cancelled: "exclude" as const } : {}), ...(criteria.search !== undefined ? { search: criteria.search.trim() } : {}) };
+}
+
+export async function listOrderAggregates(criteria: AggregateCriteria, context: OrderAccess,
+  find: (criteria: AggregateCriteria, companyId: CompanyId) => Promise<Result<AggregatePage, ListError>>): Promise<Result<AggregatePage, ListError>> {
+  if (invalidCriteria(criteria)) return err({ code: "INVALID_ORDER", message: "Invalid listing criteria" });
+  return find(normalized(criteria), context.companyId);
+}
+
+/** How many orders match the criteria, ignoring the page: the list toggles' counters and the filters drawer's button. */
+export async function countOrderAggregates(criteria: AggregateCriteria, context: OrderAccess,
+  count: (criteria: AggregateCriteria, companyId: CompanyId) => Promise<Result<number, ListError>>): Promise<Result<number, ListError>> {
+  if (invalidCriteria(criteria)) return err({ code: "INVALID_ORDER", message: "Invalid listing criteria" });
+  return count(normalized(criteria), context.companyId);
 }

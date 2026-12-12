@@ -578,8 +578,19 @@ export async function findOrders(criteria: OrderCriteria) {
 const confirmedPaid = Prisma.sql`coalesce((SELECT sum(p.amount) FROM "Payment" p WHERE p."orderId" = o.id
   AND p."companyId" = o."companyId" AND p.status = 'confirmed'), 0)`;
 
-export async function findOrderAggregates(criteria: AggregateCriteria, companyId: CompanyId) {
-  if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
+const paymentPredicates = {
+  none: Prisma.sql`(${confirmedPaid} = 0 AND o.total > 0)`,
+  partial: Prisma.sql`(${confirmedPaid} > 0 AND ${confirmedPaid} < o.total)`,
+  paid: Prisma.sql`${confirmedPaid} >= o.total`,
+} as const;
+const sourcePredicates = {
+  catalog: Prisma.sql`o."fromCatalog"`,
+  whatsapp: Prisma.sql`(NOT o."fromCatalog" AND o."chatId" IS NOT NULL)`,
+  manual: Prisma.sql`(NOT o."fromCatalog" AND o."chatId" IS NULL)`,
+} as const;
+
+/** The WHERE predicates of the mixed listing over `"Order" o LEFT JOIN "OrderBuyer" b`. */
+function aggregatePredicates(criteria: AggregateCriteria, companyId: CompanyId) {
   const predicates = [Prisma.sql`o."companyId" = ${companyId}::uuid`, visibleOrder];
   if (criteria.cancelled === "exclude") predicates.push(Prisma.sql`o.cancelled = false`);
   if (criteria.customer.kind === "general_public") predicates.push(Prisma.sql`b."orderId" IS NULL`);
@@ -608,6 +619,22 @@ export async function findOrderAggregates(criteria: AggregateCriteria, companyId
   if (criteria.view === "unpaid") predicates.push(Prisma.sql`o.cancelled = false AND ${confirmedPaid} < o.total`);
   if (criteria.view === "paid") predicates.push(Prisma.sql`o.cancelled = false AND ${confirmedPaid} >= o.total`);
   if (criteria.view === "undelivered") predicates.push(Prisma.sql`o.cancelled = false AND o."deliveryStatus" IN ('pending', 'shipped')`);
+  if (criteria.unpaid) predicates.push(Prisma.sql`o.cancelled = false AND ${confirmedPaid} < o.total`);
+  if (criteria.undelivered) predicates.push(Prisma.sql`o.cancelled = false AND o."deliveryStatus" IN ('pending', 'shipped')`);
+  if (criteria.payments) predicates.push(Prisma.sql`o.cancelled = false AND (${Prisma.join(criteria.payments.map((state) => paymentPredicates[state]), " OR ")})`);
+  if (criteria.deliveries) predicates.push(Prisma.sql`o.cancelled = false AND o."deliveryStatus" IN (${Prisma.join(criteria.deliveries)})`);
+  if (criteria.methods) predicates.push(Prisma.sql`o.delivery ->> 'method' IN (${Prisma.join(criteria.methods)})`);
+  if (criteria.sources) predicates.push(Prisma.sql`(${Prisma.join(criteria.sources.map((source) => sourcePredicates[source]), " OR ")})`);
+  if (criteria.categoryId) predicates.push(Prisma.sql`EXISTS (SELECT 1 FROM "OrderItem" i
+    JOIN "ProductVariant" v ON v."companyId" = i."companyId" AND v.id = i."variantId"
+    JOIN "ProductCategoryAssignment" a ON a."companyId" = v."companyId" AND a."productId" = v."productId"
+    WHERE i."companyId" = o."companyId" AND i."orderId" = o.id AND a."categoryId" = ${criteria.categoryId}::uuid)`);
+  return predicates;
+}
+
+export async function findOrderAggregates(criteria: AggregateCriteria, companyId: CompanyId) {
+  if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
+  const predicates = aggregatePredicates(criteria, companyId);
   try {
     const [page] = await prisma.$queryRaw<{ ids: string[]; total: number }[]>(Prisma.sql`
       WITH matching AS (SELECT o.id, o."createdAt" FROM "Order" o
@@ -628,6 +655,22 @@ export async function findOrderAggregates(criteria: AggregateCriteria, companyId
     if (!knownFailure(cause)) throw cause;
     log.error({ event: "unable_to_list_order_aggregates", err: cause }, "unable_to_list_order_aggregates");
     return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to list orders" });
+  }
+}
+
+/** How many orders the mixed listing would hold for these criteria, ignoring the page. */
+export async function countOrderAggregates(criteria: AggregateCriteria, companyId: CompanyId) {
+  if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
+  try {
+    const [row] = await prisma.$queryRaw<{ total: number }[]>(Prisma.sql`
+      SELECT count(*)::int AS total FROM "Order" o
+        LEFT JOIN "OrderBuyer" b ON b."orderId" = o.id AND b."companyId" = o."companyId"
+        WHERE ${Prisma.join(aggregatePredicates(criteria, companyId), " AND ")}`);
+    return ok(row.total);
+  } catch (cause) {
+    if (!knownFailure(cause)) throw cause;
+    log.error({ event: "unable_to_count_order_aggregates", err: cause }, "unable_to_count_order_aggregates");
+    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to count orders" });
   }
 }
 

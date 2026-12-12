@@ -181,8 +181,8 @@ test("seller selects orders across pages, sees what will be skipped and prints o
     await page.screenshot({ path: "test-results/dispatch-label-bulk-bar-mobile.png", animations: "disabled" });
     await page.setViewportSize({ width: 1280, height: 900 });
 
-    await page.getByRole("link", { name: "Por cobrar", exact: true }).click();
-    await browserExpect(page).toHaveURL(/view=unpaid/);
+    await page.getByRole("group", { name: "Filtros rápidos" }).getByRole("button", { name: /^Por cobrar/ }).click();
+    await browserExpect(page).toHaveURL(/unpaid=1/);
     await browserExpect(bar).toHaveCount(0);
     await browserExpect(pick(filler0.number)).not.toBeChecked();
 

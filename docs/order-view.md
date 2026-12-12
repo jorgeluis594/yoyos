@@ -67,9 +67,10 @@ A late response from an earlier attempt does not change the screen.
 | Cancelled | «Pedido cancelado» | Cross | «Estado del pedido: Pedido cancelado» |
 | Active | «Pagado», «Pago parcial · falta S/ 35.00» or «Pago pendiente»; «Entregada», «Enviada» or «Entrega pendiente» | Card; truck | «Estado del pago: Pago parcial · falta S/ 35.00», «Estado de la entrega: Enviada» |
 
-- The text is direct, with no «Pago:» or «Entrega:» prefix. Header and list share one icon per dimension (card, truck, check or cross); the state shows in the text and in the color (warning for pending, info for shipped, success for paid, delivered and completed, muted for cancelled). Color is never the only signal.
-- The payment reads the same in the sales list, the detail badge and the «Pagos» card, from the shared `paymentProgress`: «Pago pendiente» with nothing confirmed, «Pago parcial · falta S/ 35.00» with a confirmed payment that leaves a balance, «Pagado» when paid (the paid word is «Pagado» everywhere). The sales list shows each state as visible text with its small icon, one line for the payment and one for the delivery, so the seller reads paid, partial, shipped or pending without opening the order (the earlier icons-only disclosure is gone). A completed order shows only «Venta completada»; a cancelled one only «Pedido cancelado», with no payment, balance or delivery label. The buyer-confirmation line under the order number ([Checkout](checkout.md#link-and-access)) and the list's «Desde el catálogo» badge are unchanged.
-- The shipped delivery state reads «Enviada», and the list filter «Enviado desde». Mobile says «Enviado» and «Enviado desde» in the same way.
+- The text is direct, with no «Pago:» or «Entrega:» prefix. The header uses one icon per dimension (card, truck, check or cross); the state shows in the text and in the color (warning for pending, info for shipped, success for paid, delivered and completed, muted for cancelled). Color is never the only signal.
+- The payment reads the same in the detail badge and the «Pagos» card, from the shared `paymentProgress`: «Pago pendiente» with nothing confirmed, «Pago parcial · falta S/ 35.00» with a confirmed payment that leaves a balance, «Pagado» when paid. A completed order shows only «Venta completada»; a cancelled one only «Pedido cancelado», with no payment, balance or delivery label.
+- The shipped delivery state reads «Enviada». Mobile says «Enviado» and «Enviado desde».
+- The web sales list has its own shorter texts («Por cobrar», «Falta S/ 35.00», «Por entregar», «Completado», …; [Orders · Web sales list](orders.md#web-sales-list)); the detail keeps the labels above.
 
 ## What can change when
 
