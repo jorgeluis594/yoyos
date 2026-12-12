@@ -206,22 +206,22 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   return <form onSubmit={save} noValidate className="mt-8 flex flex-col gap-6">
     {notice && <Alert variant="warning"><AlertDescription className="flex flex-wrap items-center gap-3">{notice}
       {onReload && <Button type="button" variant="outline" size="sm" onClick={reload}>{t("productEditor.reload")}</Button>}</AlertDescription></Alert>}
-    {/* On a phone the photos and categories come before «Precio y stock», which grows with the variants; on a wide screen they sit in the right column. */}
+    {/* On a phone the photos open the form without their label, the categories follow the product data and «Precio y stock», which grows with the variants, comes last; on a wide screen photos and categories sit in the right column. */}
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_auto_1fr]">
       <Field orientation="horizontal" data-disabled={pending || undefined} className="w-auto items-center justify-self-end gap-3 lg:col-start-2 lg:row-start-1">
         <FieldLabel htmlFor="hidden">{t("products.hideProduct")}</FieldLabel>
         <Switch id="hidden" name="hidden" checked={hidden} disabled={pending} onCheckedChange={setHidden} />
       </Field>
+      <aside className="contents lg:col-start-2 lg:row-span-2 lg:row-start-2 lg:grid lg:gap-5">
+      <div className="-order-1 lg:order-none"><ProductPhotosField photos={photos} error={errors.photos ?? (photosUnusable ? t("productPhotos.unusableField") : undefined)} /></div>
+      {categoriesHref !== undefined && <div className="order-1 lg:order-none"><ConnectedCategories href={categoriesHref} chips={chips} onChange={setChips} error={errors.categories} disabled={pending} /></div>}
+      </aside>
       <section aria-labelledby="product-data-heading" className="grid gap-4 lg:col-start-1 lg:row-span-2 lg:row-start-1">
         <h2 id="product-data-heading" className="text-base font-semibold">{t("products.data")}</h2>
         {field("name")}
         {field("description")}
       </section>
-      <aside className="grid gap-5 lg:col-start-2 lg:row-span-2 lg:row-start-2">
-      <ProductPhotosField photos={photos} error={errors.photos ?? (photosUnusable ? t("productPhotos.unusableField") : undefined)} />
-      {categoriesHref !== undefined && <ConnectedCategories href={categoriesHref} chips={chips} onChange={setChips} error={errors.categories} disabled={pending} />}
-      </aside>
-      <div className="min-w-0 lg:col-start-1 lg:row-start-3">
+      <div className="order-2 min-w-0 lg:order-none lg:col-start-1 lg:row-start-3">
         <PriceStockCard draft={draft} setDraft={setDraft} photoField={photos.field} onReload={onReload && reload} actions={variantActions && { ...variantActions, pendingEdits: dirty, onReload: reload, onAnswered: adoptAnswered }}
           currency={currency} originalNames={originalNames} targets={targets} tableMarks={tableMarks} focusMarks={stops} onPanelInvalid={setPanelInvalid} commitOption={commitOption} onEditingChange={setEditingKind} disabled={pending}
           onClearOptions={() => setDraft((current) => clearOptions(current))}
