@@ -103,14 +103,24 @@ In Coolify, run the same `REINDEX DATABASE core` in the `db` container's termina
 
 ## Deployment with Coolify
 
-The Git-based Coolify application uses [`compose.prod.yaml`](compose.prod.yaml) from the repository root. It runs PostgreSQL with a persistent volume, applies migrations with the database administrator role, then starts the web server and event worker with the restricted `core_app` role. The database has no public port.
+Production runs as three Coolify resources in the `Yoyos` project, so a deploy replaces the application without stopping the database and without downtime:
 
-1. In Coolify, create an Application from the public GitHub repository `jorgeluis594/yoyos`. Select Docker Compose, set the base directory to `/`, and set the Compose location to `compose.prod.yaml`.
-2. Set `RESEND_API_KEY` and `CATALOG_BASE_URL` in Coolify's environment variables. `CATALOG_BASE_URL` is the base domain of the [public catalog](docs/public-catalog.md#environments)'s brand addresses: `https://yoyos.lat`. There is no staging catalog domain. It has no default: Coolify stores the Compose file's `${CATALOG_BASE_URL:?…}` error text as the variable's value until a real one is set, so check in Environment Variables that the stored value is the URL. Without a valid `https` URL the `migrate` service exits before changing the schema and `web` does not start. The configured sender is `Yoyos <cuentas@yoyos.lat>`, whose domain must be verified in Resend. Coolify generates the `SERVICE_PASSWORD_64_POSTGRES`, `SERVICE_PASSWORD_64_APPDB`, and `SERVICE_PASSWORD_64_AUTH` values referenced by the Compose file.
-3. Assign `https://app.yoyos.lat` to the `web` service on internal port `3000`. The DNS A record must point to the Coolify server, and ports 80 and 443 must reach its proxy.
-4. Deploy. Wait for `migrate` to exit successfully and for `web` and `worker` to start. Verify account registration and the verification email before testing business flows.
+- **yoyos-db**: a Coolify PostgreSQL database with the `pgvector/pgvector:0.8.1-pg18` image, user and database `core`, no public port. Its persistent storage is mounted at `/var/lib/postgresql` (PostgreSQL 18 refuses Coolify's default `/var/lib/postgresql/data`).
+- **yoyos-web** and **yoyos-worker**: Dockerfile applications built from this repository (base directory `/`, Dockerfile `apps/core/Dockerfile`, port `3000`). The image runs [`apps/core/scripts/start.sh`](apps/core/scripts/start.sh): with the administrator role in `MIGRATION_DATABASE_URL` it creates the restricted `core_app` role, applies migrations through `scripts/migrate.ts` and provisions permissions ([`scripts/deploy-migrations.ts`](apps/core/scripts/deploy-migrations.ts), serialized with an advisory lock because both applications start at once), then starts `pnpm start` (`YOYOS_PROCESS=web`) or `pnpm worker` (`YOYOS_PROCESS=worker`) without the administrator credentials in its environment.
 
-Images require the `R2_*` environment variables from [`apps/core/.env.example`](apps/core/.env.example). WhatsApp connections are optional for initial tests. Keep backups of the PostgreSQL volume before upgrades; the migration service runs again on each deployment.
+Coolify deploys Dockerfile applications as rolling updates: it starts the new container, waits for its healthcheck, lets Traefik route to it, and only then stops the old one. yoyos-web's healthcheck is the command `node scripts/healthcheck.mjs` (Coolify's command field allows no quotes or parentheses, and the image has no curl or wget). Do not enable consistent container names or map host ports: either disables rolling updates. Do not use Coolify's pre-deployment command for migrations: it runs inside the old container.
+
+During a rolling update the previous version keeps serving for a few seconds against the migrated schema. A migration that drops or renames something the previous version still reads can fail those requests.
+
+Environment variables (both applications, except where noted):
+
+- `DATABASE_URL`: `postgresql://core_app:<APP_DB_PASSWORD>@<yoyos-db uuid>:5432/core`; `MIGRATION_DATABASE_URL`: the same with user `core` and the database password; `APP_DB_PASSWORD`; `YOYOS_PROCESS`.
+- `CATALOG_BASE_URL`, the base domain of the [public catalog](docs/public-catalog.md#environments)'s brand addresses: `https://yoyos.lat`. There is no staging catalog domain. Without an `https` URL the start script exits before changing the schema.
+- web: `NODE_ENV=production`, `PORT=3000`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `EMAIL_TRANSPORT=resend`, `EMAIL_FROM`, `RESEND_API_KEY` (the sender domain `yoyos.lat` must be verified in Resend), plus the feature variables listed in [`apps/core/.env.example`](apps/core/.env.example) (`R2_*`, invoicing, TikTok, assistant, wallet payments). The worker needs the same feature variables.
+
+yoyos-web serves `https://app.yoyos.lat`; the DNS A record must point to the Coolify server, and ports 80 and 443 must reach its proxy. Verify account registration and the verification email before testing business flows. Keep backups of the database before upgrades.
+
+[`compose.prod.yaml`](compose.prod.yaml) describes the previous single Compose application (database, migration, web and worker together). A Compose deploy in Coolify stops every service before starting the new ones, so it takes the application down for about two minutes.
 
 ## Catalog brand hosts
 
@@ -120,9 +130,9 @@ Cloudflare's SSL mode stays **Full**: the buyer's browser sees Cloudflare's Univ
 
 Set up, in order:
 
-1. **Traefik routing.** The `yoyos-stores` and `yoyos-stores-http` routers are labels on the `web` service in [`compose.prod.yaml`](compose.prod.yaml), so they are versioned and survive redeploys. Do not add `*.yoyos.lat` as a Coolify domain: Coolify would attach its Let's Encrypt resolver, which cannot issue a wildcard over HTTP-01. The routers have low priority, so the exact `app.yoyos.lat` rule wins; they have no certificate resolver, so Traefik serves its default certificate, which Full accepts; the HTTP router redirects plain HTTP to HTTPS. In the Compose file the regex anchor is written `$$`, which interpolation turns into `$`; a bare `$` breaks the deploy. Check:
+1. **Traefik routing.** The `yoyos-stores` and `yoyos-stores-http` routers are custom labels of yoyos-web in Coolify (Configuration → General → Container Labels), next to the labels Coolify generates for `app.yoyos.lat`; they survive redeploys. Do not add `*.yoyos.lat` as a Coolify domain: Coolify would attach its Let's Encrypt resolver, which cannot issue a wildcard over HTTP-01. The routers have low priority, so the exact `app.yoyos.lat` rule wins; they have no certificate resolver, so Traefik serves its default certificate, which Full accepts; the HTTP router redirects plain HTTP to HTTPS. In Coolify's labels the regex anchor is a single `$`. Check:
    - Servers → Proxy shows Traefik v3 (for v2 the rule is ``HostRegexp(`{subdomain:[a-z0-9-]+}.yoyos.lat`)``);
-   - **Show deployable compose** shows the labels on `web` with a single `$`, and every router Coolify generates for `web` names its own `.service=`, because Traefik refuses an unnamed service when a container defines two;
+   - every router Coolify generates for yoyos-web names its own `.service=`, because Traefik refuses an unnamed service when a container defines two;
    - Cloudflare → Workers Routes has no route matching `*yoyos.lat/*` or `*.yoyos.lat/*`, so the landing Worker never captures brand hosts.
 2. **Environment.** `CATALOG_BASE_URL=https://yoyos.lat` in production (see the deployment steps above), then redeploy.
 3. **DNS.** Cloudflare → DNS → Records: type `A`, name `*`, the production server's IPv4, **Proxied**, TTL Auto. The explicit apex, `www` and `app` records keep precedence over the wildcard.

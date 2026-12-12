@@ -39,3 +39,5 @@ COPY --chown=node:node docs/design-tokens.json /workspace/docs/design-tokens.jso
 RUN DATABASE_URL=postgresql://build@localhost/build pnpm exec prisma generate && pnpm build
 
 EXPOSE 3000
+# Coolify's Dockerfile applications run this; the Compose files set their own commands.
+CMD ["sh", "scripts/start.sh"]
