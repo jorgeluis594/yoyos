@@ -90,7 +90,7 @@ Sharing stays in Settings → Catálogo, on web and mobile. Reason: sharing the 
 
 - Any user who can manage the company's settings can choose the link and publish; the company always comes from the session.
 - Existing companies start with the catalog off and without a subdomain. No company ever gets a subdomain automatically.
-- Catalog orders show «Desde el catálogo» in the seller's order list and detail, on web and mobile, and have no seller user. They do not store the address the buyer came from.
+- Catalog orders show «Desde el catálogo» in the order detail on web and mobile and in the mobile order list; the web list finds them with the «Origen» filter. They have no seller user. They do not store the address the buyer came from.
 - Mobile builds older than the catalog link cannot read the settings response and cannot publish. Accepted: the seller updates the app.
 
 ## Link rules

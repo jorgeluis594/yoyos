@@ -79,4 +79,9 @@ with a visible label, optional hidden fields that keep the active filters, and a
 optional extra action (such as the Sales filters drawer) rendered outside the
 form so it does not submit the search. The bar knows nothing about the domain;
 filter state, queries and URL construction stay in each route. Labels describe
-exactly what the search matches.
+exactly what the search matches. A list may opt in to `placeholder` (its text
+inside the field, with a shorter one on narrow screens, and the same text as
+accessible name instead of a visible label) and to `wrapAction`, which moves the
+action under the field when both do not fit; Products keeps its visible label.
+Drawer filters in use show under the bar as removable labels whose X links name
+the filter they remove («Quitar Últimos 7 días»).

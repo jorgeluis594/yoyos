@@ -96,7 +96,7 @@ Required data per method (missing optional data is omitted):
 The web panel prints labels as a PDF generated on the server; it does not talk to the printer.
 
 - **One order:** **Imprimir rótulo** in the order detail opens the print dialog for that order.
-- **In bulk:** the order list has a checkbox per row and one to select the visible page. The selection survives paging and clears when filters, search, view or company change.
+- **In bulk:** the order list has a checkbox per row and one to select the visible page. The selection survives paging and clears when filters, search, quick filters or company change.
   - Each selected order the list already knows will be skipped shows its reason in its row: «Falta dirección · se omitirá» (no delivery assigned), «Recojo en tienda · se omitirá» or «Cancelado · se omitirá». A cancelled order shows only the cancellation.
   - A bar shows the selected count and the skipped ones by reason (for example «3 pedidos seleccionados · 1 sin dirección no se imprimirá»), **Cancelar** and **Imprimir rótulos (N)**, where N excludes the skipped orders. The button is disabled when nothing is printable.
   - At most **100 orders** per print. With more selected, the bar says «Puedes imprimir hasta 100 rótulos a la vez» and printing is disabled; the server rejects larger requests. Reason: it bounds server time and PDF size while covering a seller's daily volume many times over.
