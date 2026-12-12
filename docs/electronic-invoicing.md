@@ -206,7 +206,7 @@ Cancelling is allowed and does not void the receipt: its number stays in the hea
 
 ## Order view
 
-Issuing prints at once: when the issue answers «Emitida» or «Sin confirmar», the view downloads the PDF Yoyos has for it, and **Imprimir comprobante** prints it again later.
+Issuing prints at once: when the issue answers «Emitida» or «Sin confirmar», the view downloads the PDF Yoyos has for it, and **Imprimir comprobante** prints it again later. A «Sin confirmar» receipt has no PDF yet, because the PDF comes from Factpro once it confirms the receipt: printing it does nothing and shows no error until then. The only server point that decides which PDF is served is `download-receipt-file.ts` (`not_issued` when there is no provider link).
 
 The receipt lives in the header of «Pedido #1042» ([Order view](order-view.md#saved-order-header)): one button, its items in **Más acciones**, its number in the info line and its notices under the header. There is no receipt card. Issuing is blocked by unsaved changes the way every immediate action is: while the view has them the header shows the save buttons instead of the receipt button. Unpaid, «Entrega por definir» and cancelled orders keep the issue items enabled and ask for confirmation first (see «When it can be issued»).
 

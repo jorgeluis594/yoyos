@@ -141,7 +141,8 @@ export function useOrderReceiptActions(props: OrderReceiptActionsProps): OrderRe
   async function download(receipt: Attempt, file: ReceiptFile) {
     setDownloadFailed(null);
     const answer = await api.download(receipt.id, file, `${receiptNumberOf(receipt)}.${file}`);
-    if (!answer.success) setDownloadFailed(file);
+    // An unconfirmed receipt has no PDF until the provider confirms it (download-receipt-file answers not_issued): the seller is not told about a failure.
+    if (!answer.success && receipt.status !== "unconfirmed") setDownloadFailed(file);
   }
 
   const focusButton = () => setTimeout(() => document.getElementById(receiptButtonId)?.focus(), 0);

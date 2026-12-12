@@ -208,13 +208,15 @@ describe("useOrderReceiptActions", () => {
   });
 
   test("an unconfirmed receipt looks and prints like an issued one, with nothing to wait on and never Boleta or Factura", async () => {
-    const download = vi.fn(async () => ok(null));
+    const download = vi.fn(async () => err({ code: "FILE_UNAVAILABLE", message: "x" }));
     await mount({ card: attempt({ status: "unconfirmed", issuedAt: null, taxAuthority: null, checksStopped: true }), api: fakeApi({ download }) });
     expect(number()).toBe("Boleta B001-124");
     expect(item("Boleta")).toBeUndefined();
     expect(text()).not.toContain("Comprobar");
     await click(button("Imprimir comprobante"));
     expect(download).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000124", "pdf", "B001-124.pdf");
+    // It has no PDF until the provider confirms it, and that is not shown as a failure.
+    expect(alerts()).not.toContain("No se pudo descargar");
   });
 
   test("a rejection shows its reason and detail as a warning under the header, without a number", async () => {
