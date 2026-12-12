@@ -1,109 +1,186 @@
 # Worker briefs
 
-Each spec is self-contained: the worker has no conversation history. Replace `<...>`. Write in English or Spanish, as the documents are written. Keep the common block identical across workers of a run.
+Each spec is self-contained: the worker has no conversation history. The coordinator does not write specs by hand: [start-worker.mjs](start-worker.mjs) builds them from the blocks below and starts the worker. Each block is a fenced `text` block after a `<!-- brief: <name> -->` marker; `{{field}}` is filled by the script or by the coordinator with `--set field=<text>` or `--set field=@<file>`, and a line that starts with `{{?field}}` is kept only when that field is given.
 
-## Common block (prepend to every spec)
+Fields the script fills by itself: `topic`, `integration` (the integration branch), `task` (number), `round`, `prev_round`, `slot`, `state_dir`. The rest are listed per brief.
 
+## Common block
+
+Code workers (implementer, reviewer, verifier, CI fixer) get the four blocks. Document workers (writers, gate reviewers, documentation) get only context and the document constraints.
+
+<!-- brief: common-context -->
 ```text
-CONTEXT: Yoyos monorepo. Read AGENTS.md and follow it (happy-memory-recall before designing; happy-memory-maintainer before reporting when business rules or contracts change; database-migrations skill for schema changes; Implementation and Testing skills). Documents: docs/drafts/<topic>.md (product), docs/drafts/<topic>-technical.md (design and implementation plan, normative). Integration branch: jorgeluis594/<topic>.
+CONTEXT: Yoyos monorepo. Read AGENTS.md and follow it (happy-memory-recall before designing; happy-memory-maintainer before reporting when business rules or contracts change; database-migrations skill for schema changes; Implementation and Testing skills). Documents: docs/drafts/{{topic}}.md (product), docs/drafts/{{topic}}-technical.md (design and implementation plan, normative). Integration branch: {{integration}}.
+```
+
+<!-- brief: common-constraints -->
+```text
 CONSTRAINTS: Work only in your worktree and branch. Do only your task; sibling tasks run in parallel on other branches, so keep edits to shared files minimal and say which ones you touched. Do not merge, rebase, push, use git stash or open PRs. Do not edit AGENTS.md, skills or unrelated files. Do not commit generated artifacts (.impeccable/review/*.png, logs, Playwright output). Never delete Docker networks, volumes or containers; if Docker fails, report it with `ask`.
+```
+
+<!-- brief: common-constraints-documents -->
+```text
+CONSTRAINTS: Work only in your worktree and branch. Do only your task; sibling tasks run in parallel on other branches, so keep edits to shared files minimal and say which ones you touched.
+```
+
+<!-- brief: common-questions -->
+```text
 QUESTIONS: If the design is ambiguous or wrong, or you are blocked after two attempts, ask the coordinator with the `ask` command of your preamble instead of guessing.
-TEST ISOLATION: Always export CORE_TEST_PORT=556N0 MAILPIT_SMTP_PORT=116N0 MAILPIT_UI_PORT=186N0 CORE_E2E_PORT=46N0 before tests. When finished run `docker compose -f compose.yaml --profile test down` from apps/core.
+```
+
+<!-- brief: common-test-isolation -->
+```text
+TEST ISOLATION: Always export CORE_TEST_PORT=556{{slot}}0 MAILPIT_SMTP_PORT=116{{slot}}0 MAILPIT_UI_PORT=186{{slot}}0 CORE_E2E_PORT=46{{slot}}0 before tests. When finished run `docker compose -f compose.yaml --profile test down` from apps/core.
 ```
 
 ## Product writer
 
-Use only CONTEXT and the first two sentences of CONSTRAINTS from the common block; this worker writes documents, not code.
+Fields: `request` (the task, or its Todoist task id), `known_context` (three-line summary of what the task asks, what exists and what is out of scope).
 
+<!-- brief: product-writer -->
 ```text
-TASK: define <task, or Todoist task id> at the product level following the Product skill (.agents/skills/product/SKILL.md), and write docs/drafts/<topic>.md. Do not implement.
-KNOWN CONTEXT: <three-line summary of what the task asks, what exists and what is out of scope>.
-REPORT (worker_done): document path, the "Questions" block and the "Decided unless objected" list exactly as the skill delivers them. Do not ask the founder anything yourself; the coordinator takes the questions to the review gate.
+TASK: define {{request}} at the product level following the Product skill (.agents/skills/product/SKILL.md), and write docs/drafts/{{topic}}.md. Do not implement.
+KNOWN CONTEXT: {{known_context}}
+REPORT (worker_done): document path, the "Questions" block and the "Decided unless objected" list exactly as the skill delivers them, and a change map in ten lines or fewer: how the affected part of the system works today, what changes (screens and flows, permissions, business rules) and what stays the same. Do not ask the founder anything yourself; the coordinator takes the questions to the review gate.
 ```
-
-Later rounds: `ROUND <K>: address these observations from the coordinator: <numbered list>. Report as before.` Closing: `REVIEW ANSWERS (approved by the review gate, act on them as the founder's answers): <answers and accepted suggestions>. Close the document as in step 6 of the Product skill (skip Todoist; the coordinator updates it), keeping every question in "Questions decided by the review gate" with its answer, who decided it, the reason and the discarded alternatives, and commit it. Report the commit.`
 
 ## Architecture writer
 
-Same restrictions as the product writer.
+Same restrictions as the product writer. No fields.
 
+<!-- brief: architecture-writer -->
 ```text
-TASK: design docs/drafts/<topic>.md (closed product definition) following the Architecture skill (.agents/skills/architecture/SKILL.md), and write docs/drafts/<topic>-technical.md including its implementation plan. Do not write a tasks document. Do not implement, create migrations or code files.
+TASK: design docs/drafts/{{topic}}.md (closed product definition) following the Architecture skill (.agents/skills/architecture/SKILL.md), and write docs/drafts/{{topic}}-technical.md including its implementation plan. Do not write a tasks document. Do not implement, create migrations or code files.
 The implementation plan must show the waves (which tasks run in parallel after which) and give each task scope, out of scope, acceptance criteria, test titles and dependencies.
-REPORT (worker_done): the path, the "Questions" block and the "Decided unless objected" list. Do not ask the founder anything yourself.
+REPORT (worker_done): the path, the "Questions" block and the "Decided unless objected" list, the implementation plan as one line per task (number, title, wave, dependencies), and a change map in ten lines or fewer: how the affected part of the system works today, what changes (use cases, data and migrations, contracts between web and mobile, events and jobs, permissions) and what stays the same. Do not ask the founder anything yourself.
 ```
 
-Rounds and closing as for the product writer, following step 6 of the Architecture skill.
+## Writer rounds and closing
+
+Sent to the writer's own terminal (`--terminal`), for either writer. `skill` is filled by the script (Product or Architecture). Fields: `observations` (numbered list) for a round; `answers` (answers and accepted suggestions) for the closing.
+
+<!-- brief: writer-round -->
+```text
+ROUND {{round}}: address these observations from the coordinator: {{observations}}
+Report as before.
+```
+
+<!-- brief: writer-close -->
+```text
+REVIEW ANSWERS (approved by the review gate, act on them as the founder's answers): {{answers}}
+Close the document as in step 6 of the {{skill}} skill (skip Todoist; the coordinator updates it), keeping every question in "Questions decided by the review gate" with its answer, who decided it, the reason and the discarded alternatives, and commit it. Report the commit.
+```
 
 ## Gate reviewers
 
-All four use the same frame with their own FOCUS. Use only CONTEXT and the first two sentences of CONSTRAINTS from the common block.
+All four use the same frame with their own focus. `role`, `draft`, `guide`, `builds_on`, `gate` and `focus` are filled by the script. Fields: `change_map`, `questions` (the writer's block), `decided` (the writer's list).
 
+<!-- brief: gate-reviewer -->
 ```text
-REVIEW-ONLY TASK: you are the <role> reviewer of <docs/drafts/<topic>.md | docs/drafts/<topic>-technical.md>. You replace the founder's approval, so review as the person accountable for the result. Do not edit or commit.
-Read the draft in full, the guide of its skill (<.agents/skills/product/product-guide.md | the Architecture skill and its guide>), the documents it builds on<, docs/drafts/<topic>.md for architecture> and the code it touches. Use happy-memory-recall for prior decisions.
-CHANGE MAP: <coordinator's change map>.
-QUESTIONS FROM THE WRITER: <block>. DECIDED UNLESS OBJECTED: <list>.
-FOCUS: <role focus below>.
-REPORT: write gate-<product|architecture>-<role>-rK.md with (1) numbered findings: section, blocker or suggestion, what is wrong or missing and why it matters, never the rewording; (2) per question: your answer and reason; (3) objections to the decided list. worker_done --outcome succeeded with "APPROVED" when there are no blockers, otherwise --outcome failed with "REJECTED"; --report-path <file>.
+REVIEW-ONLY TASK: you are the {{role}} reviewer of {{draft}}. You replace the founder's approval, so review as the person accountable for the result. Do not edit or commit.
+Read the draft in full, the guide of its skill ({{guide}}), the documents it builds on{{builds_on}} and the code it touches. Use happy-memory-recall for prior decisions.
+CHANGE MAP: {{change_map}}
+QUESTIONS FROM THE WRITER: {{questions}}
+DECIDED UNLESS OBJECTED: {{decided}}
+FOCUS: {{focus}}
+REPORT: write gate-{{gate}}-{{role_slug}}-r{{round}}.md with (1) numbered findings: section, blocker or suggestion, what is wrong or missing and why it matters, never the rewording; (2) per question: your answer and reason; (3) objections to the decided list. worker_done --outcome succeeded with "APPROVED" when there are no blockers, otherwise --outcome failed with "REJECTED", and in the message the numbered blockers in one line each and your answer to each question; --report-path gate-{{gate}}-{{role_slug}}-r{{round}}.md.
 ```
 
-FOCUS per role:
+<!-- brief: focus-ux -->
+```text
+every flow is complete for web and mobile, with entry points, empty, loading, error and success states; the user always knows what happened and what to do next; copy is clear and consistent with existing screens; reuses existing components and patterns; accessibility (labels, contrast, touch targets); nothing asks for more steps or data than the goal needs.
+```
 
-- **UX/UI:** every flow is complete for web and mobile, with entry points, empty, loading, error and success states; the user always knows what happened and what to do next; copy is clear and consistent with existing screens; reuses existing components and patterns; accessibility (labels, contrast, touch targets); nothing asks for more steps or data than the goal needs.
-- **Product:** the definition solves the task's problem for the business selling through social media; every actor, permission, state and failure has its behavior; acceptance criteria are verifiable; scope is the smallest that delivers value, with what is left out and its meeting point; no contradiction with memory, current docs or business rules; edge cases with money, stock and company isolation.
-- **Design:** every product behavior and acceptance criterion maps to a use case, test title and plan task; layering per docs/architecture.md and docs/programming-style.md (pure domain, explicit dependencies, infrastructure adapters, Zod at JSON boundaries, Result); contracts between web and mobile in shared/; transactions and idempotency; company isolation and RLS; migrations safe per the database-migrations skill; observability; the plan's waves and dependencies let tasks run in parallel without touching the same files.
-- **Performance:** for every read and write path, the queries it issues: N+1 patterns (queries inside loops, per-row lookups, lazy relations in lists), missing or wrong indexes for each filter, join, sort and uniqueness rule, including company_id leading composite indexes; unbounded lists without pagination; over-fetching; work inside transactions that holds locks; locking migrations on large tables; mobile payload size and request count per screen.
+<!-- brief: focus-product -->
+```text
+the definition solves the task's problem for the business selling through social media; every actor, permission, state and failure has its behavior; acceptance criteria are verifiable; scope is the smallest that delivers value, with what is left out and its meeting point; no contradiction with memory, current docs or business rules; edge cases with money, stock and company isolation.
+```
+
+<!-- brief: focus-design -->
+```text
+every product behavior and acceptance criterion maps to a use case, test title and plan task; layering per docs/architecture.md and docs/programming-style.md (pure domain, explicit dependencies, infrastructure adapters, Zod at JSON boundaries, Result); contracts between web and mobile in shared/; transactions and idempotency; company isolation and RLS; migrations safe per the database-migrations skill; observability; the plan's waves and dependencies let tasks run in parallel without touching the same files.
+```
+
+<!-- brief: focus-performance -->
+```text
+for every read and write path, the queries it issues: N+1 patterns (queries inside loops, per-row lookups, lazy relations in lists), missing or wrong indexes for each filter, join, sort and uniqueness rule, including company_id leading composite indexes; unbounded lists without pagination; over-fetching; work inside transactions that holds locks; locking migrations on large tables; mobile payload size and request count per screen.
+```
 
 ## Implementer
 
+Fields: `title`, `merged` (tasks and commits already in the base; default "nothing"), `parallel` (sibling tasks and the files they own; default "none").
+
+<!-- brief: implementer -->
 ```text
-TASK: T<N> "<title>" of the implementation plan in docs/drafts/<topic>-technical.md. Read its Scope, Out of scope, Acceptance criteria, Tests and the design sections it references, and implement exactly that.
-ALREADY MERGED IN YOUR BASE: <tasks and commits, or "nothing">.
-RUNNING IN PARALLEL: <sibling tasks and the files they own>.
+TASK: T{{task}} "{{title}}" of the implementation plan in docs/drafts/{{topic}}-technical.md. Read its Scope, Out of scope, Acceptance criteria, Tests and the design sections it references, and implement exactly that.
+ALREADY MERGED IN YOUR BASE: {{merged}}
+RUNNING IN PARALLEL: {{parallel}}
 METHOD: write the listed tests first, then the code. Commit per logical unit (Implementation skill).
-ACCEPTANCE: lint, typecheck and unit tests of every app you touched pass; integration tests pass when persistence or contracts changed; E2E when the task lists it.
+ACCEPTANCE: lint, typecheck and unit tests of every app you touched pass; integration tests pass when persistence or contracts changed; E2E when the task lists it, plus the existing E2E and integration files of every screen and endpoint you changed, updated when your change makes them fail.
+BEFORE REPORTING, check each of these, the usual reasons a review rejects: every test title the plan lists for T{{task}} exists and can fail; every log event and field the design's observability section assigns to your task is emitted; user-facing texts and the order of elements are the ones the product draft gives, through i18n; a request that fails or is lost keeps the open form with what the user typed instead of the error screen; focus returns to the element that opened a dialog or panel when it closes.
 REPORT (worker_done): branch, commits, each check command with its result, deviations from the design with the reason, known debt. Use --files-modified.
 ```
 
 ## Reviewer
 
+Round 1 uses the first block; later rounds use the re-review block. Fields: `notes` (deviations the implementer declared; default "none declared") for round 1; `sha` (the commit the previous report reviewed) for later rounds, which the script reads from the previous report when it is not given.
+
+<!-- brief: reviewer -->
 ```text
-REVIEW-ONLY TASK for T<N> in this worktree (branch <topic>-tN). Validate, do not edit or commit.
-Review `git diff jorgeluis594/<topic>...HEAD` with the review-changes skill against T<N> in the implementation plan of docs/drafts/<topic>-technical.md and the design. Run the checks with your ports.
-COORDINATOR NOTES — deviations declared by the implementer: <list>.
-REPORT: write review-tN-rK.md in the skill's report format (verdict, numbered findings, approach and plan when rejected, checks run). worker_done --outcome succeeded with "APPROVED" when there are no blockers, otherwise --outcome failed with "REJECTED"; --report-path review-tN-rK.md.
+REVIEW-ONLY TASK for T{{task}} in this worktree (branch {{topic}}-t{{task}}). Validate, do not edit or commit.
+Review `git diff {{integration}}...HEAD` with the review-changes skill against T{{task}} in the implementation plan of docs/drafts/{{topic}}-technical.md and the design. Run the checks with your ports.
+COORDINATOR NOTES — deviations declared by the implementer: {{notes}}
+REPORT: write review-t{{task}}-r{{round}}.md in the skill's report format (verdict, numbered findings, approach and plan when rejected, checks run, commit reviewed). worker_done --outcome succeeded with "APPROVED" when there are no blockers, otherwise --outcome failed with "REJECTED" and the numbered blockers in one line each; --report-path review-t{{task}}-r{{round}}.md.
+```
+
+<!-- brief: re-reviewer -->
+```text
+REVIEW-ONLY TASK for T{{task}} in this worktree (branch {{topic}}-t{{task}}). Validate, do not edit or commit.
+RE-REVIEW of T{{task}} after fix round {{round}}. Follow "Re-review after a fix round" of the review-changes skill: previous report review-t{{task}}-r{{prev_round}}.md, commit it reviewed {{sha}}. Confirm each of its blockers is fixed and review only `git diff {{sha}}..HEAD` against T{{task}} in the implementation plan of docs/drafts/{{topic}}-technical.md and the design. Run the checks with your ports.
+REPORT: write review-t{{task}}-r{{round}}.md in the skill's report format (verdict, numbered findings, approach and plan when rejected, checks run, commit reviewed). worker_done --outcome succeeded with "APPROVED" when there are no blockers, otherwise --outcome failed with "REJECTED" and the numbered blockers in one line each; --report-path review-t{{task}}-r{{round}}.md.
 ```
 
 ## Fix round
 
+Sent to the implementer's terminal (`--terminal`). `round` is the round of the fix (2 after the first rejection). Fields: `findings` (default: every blocker of the previous report), `rerun` (exact commands; default: the checks the report lists as red plus the tests that cover what the fix touches); `--base-moved` adds the merge line.
+
+<!-- brief: fix-round -->
 ```text
-ROUND <K> for T<N>. Apply only these findings from review-tN-r<K-1>.md, verifying each against the current code first and following the reviewer's approach and plan in that file: <numbered list>. Do exactly this and nothing more; if the approach does not hold against the code, say why and what you did instead.
-<If the base moved:> First run `git merge jorgeluis594/<topic>`.
-Then rerun: <exact commands>. REPORT as in the implementer task, per finding: fixed or why not.
+ROUND {{round}} for T{{task}}. Apply only these findings from review-t{{task}}-r{{prev_round}}.md, verifying each against the current code first and following the reviewer's approach and plan in that file: {{findings}}
+Do exactly this and nothing more; if the approach does not hold against the code, say why and what you did instead.
+{{?base_moved}}First run `git merge {{integration}}`.
+Then rerun: {{rerun}}
+REPORT as in the implementer task, per finding: fixed or why not.
 ```
 
 ## Final verifier
 
+`--ui` adds the screenshots line.
+
+<!-- brief: verifier -->
 ```text
-VERIFY the integration branch jorgeluis594/<topic> in this worktree. Do not edit application code.
-Run lint, typecheck and unit tests in core and mobile, `sh scripts/run-tests.sh integration` and `sh scripts/run-tests.sh e2e` in apps/core. Then walk every acceptance criterion of docs/drafts/<topic>.md (web and mobile) and say for each where it is satisfied or that it is missing.
-<If the branch touches UI:> SCREENSHOTS: run the app with test data (docker compose for web, with the playwright-cli skill; Expo for mobile) and capture every new or changed screen and state (empty, error and success included), web and mobile, as PNG into <scratchpad>/screenshots/ named <platform>-<screen>-<state>.png. Do not commit them. Never show real customer data.
-REPORT: each command with its result, each criterion with its evidence, the screenshot files with a one-line caption each, and the failures with file:line, written so the coordinator can paste it into the PR description. --outcome failed if anything fails or is missing.
+VERIFY the integration branch {{integration}} in this worktree. Do not edit application code.
+Run `scripts/ci.sh --fast main` (lint, typecheck, deps:check, knip, unit and mobile tests), `sh scripts/run-tests.sh integration` and `sh scripts/run-tests.sh e2e` in apps/core. Then walk every acceptance criterion of docs/drafts/{{topic}}.md (web and mobile) and say for each where it is satisfied or that it is missing.
+{{?ui}}SCREENSHOTS: run the app with test data (docker compose for web, with the playwright-cli skill; Expo for mobile) and capture every new or changed screen and state (empty, error and success included), web and mobile, as PNG into {{state_dir}}/screenshots/ named <platform>-<screen>-<state>.png. Do not commit them. Never show real customer data.
+REPORT: write {{state_dir}}/verify-r{{round}}.md with each command and its result, each criterion with its evidence, the screenshot files with a one-line caption each, and the failures with file:line, written so the coordinator can paste it into the PR description. worker_done with the failures in one line each, or "ALL GREEN"; --outcome failed if anything fails or is missing; --report-path {{state_dir}}/verify-r{{round}}.md.
 ```
 
 ## Documentation
 
-Use only CONTEXT and the first two sentences of CONSTRAINTS from the common block.
+No fields.
 
+<!-- brief: documentation -->
 ```text
-TASK: promote docs/drafts/<topic>.md and docs/drafts/<topic>-technical.md following the Documentation skill (.agents/skills/documentation/SKILL.md): rewrite their still-valid rules and decisions, as implemented on this branch, into the permanent doc of the concept in docs/ (update the existing one without losing detail), then delete both drafts. Commit. Do not edit application code.
+TASK: promote docs/drafts/{{topic}}.md and docs/drafts/{{topic}}-technical.md following the Documentation skill (.agents/skills/documentation/SKILL.md): rewrite their still-valid rules and decisions, as implemented on this branch, into the permanent doc of the concept in docs/ (update the existing one without losing detail), then delete both drafts. Commit. Do not edit application code.
 REPORT (worker_done): permanent doc path, what was rewritten and what was left out and why, the commit.
 ```
 
 ## CI fixer
 
+Fields: `pr`, `run_id`.
+
+<!-- brief: ci-fixer -->
 ```text
-CI FAILED on PR #<n> (branch jorgeluis594/<topic>). Read `gh run view <run-id> --log-failed`, reproduce locally with your ports, fix the cause (not the test, unless the test is wrong, which you must justify), and commit. Do not push.
+CI FAILED on PR #{{pr}} (branch {{integration}}). Read `gh run view {{run_id}} --log-failed`, reproduce locally with your ports, fix the cause (not the test, unless the test is wrong, which you must justify), and commit. Do not push.
 REPORT: cause, fix, commits and the commands that now pass.
 ```
