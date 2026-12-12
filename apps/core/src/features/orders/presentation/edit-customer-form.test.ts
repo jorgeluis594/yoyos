@@ -33,7 +33,7 @@ describe("checkCustomerForm", () => {
       .toEqual({ success: true, data: { customer: { name: "Ana Torres", phone: "+51977909427" }, billing: { documentType: "tax_id", number: "20601234567", name: "Ana SAC", address: null } } });
     expect(issuesOf({ ...filled, number: "1234" })).toEqual({ number: "format", billingName: "required" });
     expect(issuesOf({ ...filled, address: "Av. Lima 123" })).toEqual({ number: "required", billingName: "required" });
-    expect(issuesOf({ ...filled, number: "12345678", billingName: "Ana", address: "x".repeat(301) })).toEqual({ address: "tooLong" });
+    expect(issuesOf({ ...filled, number: "12345678", billingName: "Ana", address: "x".repeat(201) })).toEqual({ address: "tooLong" });
   });
 
   test("billing data can be kept without a customer", () => {
