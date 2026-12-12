@@ -34,6 +34,9 @@ Run from the repository root. Scripts print `Todo OK` on success and failure dia
 | Core integration | `pnpm --silent --dir apps/core test:integration` | Docker and `psql` |
 | Core end-to-end | `pnpm --silent --dir apps/core test:e2e` | Docker, `psql`, and Chromium |
 | Mobile | `pnpm --silent --dir apps/mobile test` | None |
+| Screenshots | `CAPTURE_DIR=<directory> pnpm --silent --dir apps/core test:capture <file>` | Docker, `psql`, and Chromium |
+
+Screenshots of screens and states, for reviews and pull requests, are taken by a capture file `apps/core/tests/capture/<topic>.capture.ts` on the E2E server: follow `example.capture.ts` and the helpers of `tests/capture/capture.ts`, and prepare the data as an E2E spec does. Only the example is kept in Git. The mobile app is checked and captured on the Android emulator, not on Expo web: `apps/mobile/scripts/emulator.sh start` opens the checkout's app against the checkout's core, and `screen`, `tap`, `shot` and `stop` (plus `orca emulator`) drive it; its header lists the requirements.
 
 All scripts delegate to `apps/core/scripts/run-tests.sh`; pass extra arguments to focus on specific files, for example `pnpm --silent --dir apps/core test:unit src/features/orders`.
 

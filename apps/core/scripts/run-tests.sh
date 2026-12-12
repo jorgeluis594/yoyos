@@ -2,8 +2,8 @@
 set -eu
 
 case "${1:-}" in
-  unit|integration|e2e|mobile) ;;
-  *) echo "Usage: $0 unit|integration|e2e|mobile" >&2; exit 2 ;;
+  unit|integration|e2e|capture|mobile) ;;
+  *) echo "Usage: $0 unit|integration|e2e|capture|mobile" >&2; exit 2 ;;
 esac
 
 # The suites exercise electronic invoicing, which is off unless this is exactly "true"; the tests of the off case set their own value.
@@ -63,7 +63,7 @@ export FACTPRO_API_URL=${FACTPRO_API_URL:-http://127.0.0.1:${FACTPRO_FAKE_PORT:-
 export FACTPRO_ACCOUNT_TOKEN=${FACTPRO_ACCOUNT_TOKEN:-test-account-token} # the fake server's account token (the founder's real one is never used in tests)
 export FACTPRO_API_VERSION=v2 # pinned: the fake server and the default URL speak v2, whatever the shell exports
 export MAILPIT_URL=http://127.0.0.1:${MAILPIT_UI_PORT:-8025}
-if [ "$1" = e2e ]; then
+if [ "$1" = e2e ] || [ "$1" = capture ]; then
   export BETTER_AUTH_URL=http://127.0.0.1:${CORE_E2E_PORT:-4173}
   export CATALOG_BASE_URL=http://localhost:${CORE_E2E_PORT:-4173}
 else
@@ -83,7 +83,7 @@ export DATABASE_URL=$app_database_url
 
 test_project=$1
 shift
-if [ "$test_project" = e2e ]; then
+if [ "$test_project" = e2e ] || [ "$test_project" = capture ]; then
   quiet pnpm --silent build
 fi
 quiet pnpm exec vitest run --project "$test_project" "$@"

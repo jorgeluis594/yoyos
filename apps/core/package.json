@@ -19,6 +19,7 @@
     "test:unit": "sh scripts/run-tests.sh unit",
     "test:integration": "sh scripts/run-tests.sh integration",
     "test:e2e": "sh scripts/run-tests.sh e2e",
+    "test:capture": "sh scripts/run-tests.sh capture",
     "mcp:validate": "sh scripts/run-tests.sh unit src/composition/assistant-tools.test.ts",
     "eval": "sh scripts/run-evals.sh",
     "eval:report": "tsx evals/scripts/rebuild-report.ts",
