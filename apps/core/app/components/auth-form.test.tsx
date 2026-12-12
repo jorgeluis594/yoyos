@@ -48,6 +48,7 @@ test("shows the agent sign-in line only when the URL carries the signed authoriz
   act(() => root!.unmount()); container.remove();
   await mount("/login");
   expect(container.textContent).not.toContain("Inicia sesión para conectar tu asistente.");
+  expect(document.title).toBe("Iniciar sesión · Yoyos");
 });
 
 test("follows the redirect Better Auth returns after signing in from an agent request instead of going to the dashboard", async () => {

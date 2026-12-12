@@ -1,5 +1,6 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
+import { PageTitle } from "@/components/page-title";
 
 /** Centered single-card screen for login, registration and account recovery. */
 function AuthLayout({ className, children, ...props }: React.ComponentProps<"div">) {
@@ -20,8 +21,12 @@ function AuthLayoutHeader({ className, ...props }: React.ComponentProps<"header"
   return <header data-slot="auth-layout-header" className={cn("flex flex-col gap-2", className)} {...props} />;
 }
 
-function AuthLayoutTitle({ className, ...props }: React.ComponentProps<"h1">) {
-  return <h1 data-slot="auth-layout-title" className={cn("text-2xl font-semibold", className)} {...props} />;
+/** A text heading also names the browser tab. */
+function AuthLayoutTitle({ className, children, ...props }: React.ComponentProps<"h1">) {
+  return <>
+    {typeof children === "string" && <PageTitle>{children}</PageTitle>}
+    <h1 data-slot="auth-layout-title" className={cn("text-2xl font-semibold", className)} {...props}>{children}</h1>
+  </>;
 }
 
 function AuthLayoutDescription({ className, ...props }: React.ComponentProps<"p">) {
