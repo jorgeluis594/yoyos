@@ -7,7 +7,7 @@ export const billingDocumentTypes = ["national_id", "tax_id", "foreign_id", "pas
 export type BillingDocumentType = (typeof billingDocumentTypes)[number];
 
 const maxName = 200;
-const maxAddress = 300;
+const maxAddress = 200;
 
 /** The buyer's billing data kept on an order: the prefill of its boleta or factura. */
 export const orderBillingSchema = z.strictObject({

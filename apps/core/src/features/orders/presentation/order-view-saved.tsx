@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Check, Copy, Ellipsis, Printer } from "lucide-react";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
+import { savedCustomerName } from "@core/src/features/orders/presentation/saved-customer-name";
 import { formatCurrency } from "@core/app/format-currency";
 import type { OrderLink, OrderLinkReview } from "@core/app/components/order-link-card";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
@@ -92,8 +93,7 @@ export type SavedHeaderProps = Readonly<{
 export function SavedHeader({ order, format, headerRef, unsaved, busy, saving, showSave = true, link, linkReview, receipt, onPrint, onDiscard, onSave, onCancel }: SavedHeaderProps) {
   const { t, i18n } = useTranslation();
   const labels = savedOrderLabels(order, t, i18n.language);
-  const name = order.buyer?.name?.trim();
-  const customer = name || t(order.source === "whatsapp" && order.buyer === null ? "orderSaved.header.whatsappCustomer" : "orderSaved.header.generalPublic");
+  const customer = savedCustomerName(order, t);
   const facts = [customer, format.date(order.createdAt), t(`orderSaved.header.from.${order.source}`)];
   const parts: ReactNode[] = [...facts,
     ...(receipt?.number ? [<span key="receipt" className="text-foreground" data-testid="header-receipt-number">{receipt.number}</span>] : []),

@@ -68,6 +68,12 @@ describe("SavedCustomerCard", () => {
     expect(button("Agregar datos de facturación", card())).toBeUndefined();
   });
 
+  test("names a chat order's contact without a name as the WhatsApp chat's customer", async () => {
+    await mount({ source: "whatsapp", buyer: { contactId: "00000000-0000-4000-8000-000000000077", name: null, phone: null } });
+    expect(card().textContent).toContain("Cliente del chat de WhatsApp");
+    expect(card().textContent).not.toContain("Público general");
+  });
+
   test("checks the form before sending anything", async () => {
     await mount();
     await click(button("Editar cliente", card()));

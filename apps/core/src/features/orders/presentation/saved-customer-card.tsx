@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useFetcher, useRevalidator } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
+import { savedCustomerName } from "@core/src/features/orders/presentation/saved-customer-name";
 import { billingDocumentTypes, type BillingDocumentType } from "@shared/orders-billing";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
@@ -173,7 +174,6 @@ export function SavedCustomerCard({ state, onSaved }: Props) {
   const opener = useRef<HTMLButtonElement | null>(null);
   const order = state.loaded?.order;
   if (!order || !state.base) return null;
-  const name = order.buyer?.name?.trim() || null;
   const phone = order.buyer?.phone?.trim() || null;
   const billing = order.billing ?? null;
   const open = (element: HTMLButtonElement) => { opener.current = element; setSaid(null); setEditing(true); };
@@ -189,7 +189,7 @@ export function SavedCustomerCard({ state, onSaved }: Props) {
       {said === "saved" && <p role="status" className="text-sm text-[var(--success)]">{t("orderSaved.customer.saved")}</p>}
       {said === "cancelled" && <Alert variant="destructive"><AlertDescription role="alert">{t("orderSaved.customer.cancelledMeanwhile")}</AlertDescription></Alert>}
       <div className="grid gap-0.5 text-sm">
-        <p>{name ?? t(order.source === "whatsapp" && phone ? "orderSaved.header.whatsappCustomer" : "orderSaved.header.generalPublic")}</p>
+        <p>{savedCustomerName(order, t)}</p>
         {phone && <a href={`tel:${phone}`} className="w-fit text-primary underline underline-offset-4">{spacedPhone(phone)}</a>}
       </div>
       <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-t pt-3.5 text-sm">

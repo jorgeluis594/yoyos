@@ -255,7 +255,8 @@ describe("OrderView (saved order)", () => {
     expect(infoLine()).toContain("Público general·");
     expect(infoLine()).toContain("Registrado por el vendedor");
     act(() => root!.unmount());
-    await mountSaved(savedState({ order: order1042({ buyer: null, source: "whatsapp" }) }));
+    // A chat order always carries its contact, without a name or phone until the seller adds them.
+    await mountSaved(savedState({ order: order1042({ buyer: { contactId: "00000000-0000-4000-8000-000000000077", name: null, phone: null }, source: "whatsapp" }) }));
     expect(infoLine()).toContain("Cliente del chat de WhatsApp·");
     expect(infoLine()).toContain("Desde WhatsApp");
   });
