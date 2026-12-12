@@ -56,7 +56,7 @@ test("edit products from the private form, preserve unchanged data, and enforce 
     await page.getByLabel("Precio de compra (PEN)").fill("");
     await page.getByRole("button", { name: "Guardar cambios" }).click();
     await browserExpect(page).toHaveURL(`${firstProductUrl}?saved=1`);
-    await browserExpect(page.getByRole("status")).toContainText("Producto guardado correctamente.");
+    await browserExpect(page.getByText("Producto guardado correctamente.", { exact: true })).toBeVisible();
     await browserExpect(page.getByRole("heading", { name: "Cuaderno editado" })).toBeVisible();
     await browserExpect(page.getByLabel("SKU")).toHaveValue("CUAD-2");
     await browserExpect(page.getByLabel("Precio de venta (PEN) *")).toHaveValue("15.50");

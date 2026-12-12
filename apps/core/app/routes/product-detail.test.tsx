@@ -33,7 +33,7 @@ async function open(loaded: { hidden: boolean; saved: boolean; catalogEmptied: b
   await act(async () => { root.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>); });
   return router;
 }
-const status = () => container.querySelector('[role="status"]')?.textContent ?? "";
+const status = () => document.querySelector('[data-slot="toast-message"]')?.textContent ?? "";
 const hideSwitch = () => container.querySelector<HTMLButtonElement>('button[role="switch"]')!;
 
 test("the saved message adds the last-visible notice after Producto guardado correctamente when the catalog was emptied", async () => {
@@ -42,14 +42,14 @@ test("the saved message adds the last-visible notice after Producto guardado cor
   expect(hideSwitch().getAttribute("aria-checked")).toBe("true");
 });
 
-const createAnother = () => [...container.querySelectorAll("a")].find((link) => link.textContent === "Crear otro producto");
+const createAnother = () => [...document.querySelectorAll('[data-slot="toast"] a')].find((link) => link.textContent === "Crear otro producto");
 
 test("after creating a product the saved message offers Crear otro producto, and a plain save does not", async () => {
   await open({ hidden: false, saved: true, catalogEmptied: false, created: true });
   expect(createAnother()?.getAttribute("href")).toBe("/es-PE/products/new");
   act(() => root.unmount()); root = createRoot(container);
   await open({ hidden: false, saved: true, catalogEmptied: false });
-  expect(container.querySelector('[role="status"]')).not.toBeNull();
+  expect(status()).toBe("Producto guardado correctamente.");
   expect(createAnother()).toBeUndefined();
 });
 
