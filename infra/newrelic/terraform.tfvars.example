@@ -1,0 +1,16 @@
+# Copy to terraform.tfvars (git-ignored) and fill in the values.
+account_id  = 1234567
+alert_email = "you@example.com"
+# region    = "US"
+
+# Set to true once the worker preloads the agent.
+enable_worker_conditions = false
+
+# Alert on accepted SSH logins (also fires for your own logins).
+enable_ssh_login_alert = false
+
+# Candidate for the GET /login from ::1 every ~5 s. Before enabling it, confirm it only matches that noise:
+#   SELECT count(*) FROM Log WHERE message LIKE '%GET /login%' AND message LIKE '%::1%' FACET logtype, hostname SINCE 1 day ago
+# extra_drop_rules = {
+#   "drop-local-login-healthcheck" = "DELETE FROM Log WHERE message LIKE '%GET /login%' AND message LIKE '%::1%'"
+# }
