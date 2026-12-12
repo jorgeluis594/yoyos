@@ -5,7 +5,6 @@ import { readCancellationOrder, verifyCancellation, cancellationMessage, type Ca
 import { cancelOrderResponseSchema, type CancelOrderResponse } from "@shared/contracts/orders";
 import type { PaymentDecisionResult } from "@core/src/features/orders/presentation/payment-decision-form";
 import { StockDueNotice } from "@core/src/features/orders/presentation/stock-due-notice";
-import { OrderStatusCard } from "@core/src/features/orders/presentation/order-status-card";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
@@ -531,16 +530,13 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     {fulfillment?.error && <Alert variant="destructive"><AlertDescription>{t(`orderFulfillment.${fulfillment.operation === "ship" && fulfillment.error === "PAYMENT_REQUIRED" ? "SHIP_PAYMENT_REQUIRED" : fulfillment.operation === "deliver" && fulfillment.error === "INSUFFICIENT_STOCK" ? "DELIVER_INSUFFICIENT_STOCK" : fulfillment.error}`, { defaultValue: t("orderFulfillment.saveError") })}</AlertDescription></Alert>}
     {fulfillment?.success && <Alert variant="success"><AlertDescription>{t(`orderFulfillment.${fulfillment.operation}Saved`)}</AlertDescription></Alert>}
   </>;
-  const statusCard = <OrderStatusCard order={order} unsaved={unsaved} busy={blocked} feedback={fulfillmentFeedback}
-    onFulfill={operation => submit({ operation }, { method: "post" })} onCancel={() => setCancelOpen(true)}
-    onAddPayment={() => { const panel = document.getElementById("order-payments"); panel?.scrollIntoView({ block: "center" }); panel?.focus(); }} />;
 
   return <OrderView state={state} onStateChange={edit} settings={settings} paymentOptions={paymentOptions}
     links={{ sales: base, deliverySettings: settingsPath, paymentSettings: paymentSettingsPath, createProduct: base.replace(/\/orders$/, "/products") + "/new" }}
     catalogEpoch={catalogEpoch} guard={guard} saving={saving} notice={doubt ? { kind: "doubt", checking: doubt === "checking" } : notice} attempts={attempts} headingFocus={headingFocus}
     unavailableVariantId={unavailableVariantId} coverRequired={false} format={{ amount: money, date }}
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")}
-    saved={{ link, receiptUrls, manualPaymentId, voidResult, actionBusy: blocked && !saving && doubt === null, underHeader, statusCard,
+    saved={{ link, receiptUrls, manualPaymentId, voidResult, actionBusy: blocked && !saving && doubt === null, underHeader, onFulfill: operation => submit({ operation }, { method: "post" }), fulfillmentFeedback,
       onPrint: () => setPrintOpen(true), onDiscardChanges: discard, onReload: reload, onSaveCustomerOnly: saveOnlyCustomer,
       review: { review: loaded.review, onChanged: () => void revalidator.revalidate() }, receiptLock, receipt, onCancel: () => setCancelOpen(true) }} />;
 }

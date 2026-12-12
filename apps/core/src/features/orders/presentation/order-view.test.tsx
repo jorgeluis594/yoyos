@@ -181,7 +181,7 @@ describe("OrderView (new sale)", () => {
 
 const savedExtras = (over: Partial<SavedViewProps> = {}): SavedViewProps => ({
   link: { kind: "ready", url: "https://fantasio.yoyos.lat/checkout/1042" }, receiptUrls: {}, manualPaymentId: "00000000-0000-4000-8000-0000000000f2", voidResult: undefined,
-  actionBusy: false, underHeader: null, statusCard: <section aria-label="Estado del pedido"><button type="button">Marcar enviado</button></section>,
+  actionBusy: false, underHeader: null, onFulfill: () => {},
   onPrint: vi.fn(), onDiscardChanges: vi.fn(), onReload: vi.fn(), onSaveCustomerOnly: vi.fn(), onCancel: vi.fn(), ...over });
 const mountSaved = (start: OrderViewState = savedState(), over: Partial<OrderViewProps> = {}, extras: Partial<SavedViewProps> = {}) => mount(start, { saved: savedExtras(extras), ...over });
 const typeQuantity = (state: OrderViewState, variantId: string, quantityText: string): OrderViewState =>
@@ -413,10 +413,11 @@ describe("OrderView (saved order)", () => {
     expect(bar.lastElementChild!.className).toContain("basis-full");
   });
 
-  test("says once, next to the actions, that there are unsaved changes and keeps the per-control reasons for assistive technology only", async () => {
+  test("says once, next to the actions, that there are unsaved changes; only «Entrega» shows why its next step waits", async () => {
     await mountSaved(edited());
     const visible = [...container.querySelectorAll("p, span")].filter((element) => element.textContent === "Guarda o descarta los cambios primero." && !element.classList.contains("sr-only"));
-    expect(visible).toEqual([]);
+    expect(visible).toHaveLength(1);
+    expect(visible[0]!.closest("#order-delivery")).not.toBeNull();
     const notice = [...container.querySelectorAll("p")].filter((element) => element.textContent === "Cambios sin guardar");
     expect(notice).toHaveLength(1);
     expect(notice[0]!.closest('[data-slot="page-header"]')).not.toBeNull();

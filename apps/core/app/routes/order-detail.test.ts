@@ -426,7 +426,7 @@ test("shows no stock line in the products card and no Detalles internos", async 
 test("disables ship and deliver with the short items as a list", async () => {
   const html = await renderStockDetail({ stockDue: waiting([camisa, 3], [polo, 0]) });
   expect(html).toContain("Para enviar falta stock de Camisa (M · Azul) y Polo (L).");
-  expect(html).toMatch(/<button[^>]*aria-disabled="true"[^>]*aria-describedby="order-status-note"[^>]*>.*?Marcar enviado/);
+  expect(html).toMatch(/<button[^>]*aria-disabled="true"[^>]*aria-describedby="[^"]+"[^>]*>.*?Marcar enviado/);
   const deducting = await renderStockDetail({ stockDue: { kind: "deducting" } });
   expect(deducting).not.toContain("podrás entregarlo en menos de un minuto");
   expect(deducting).not.toMatch(/<button[^>]*aria-disabled="true"[^>]*>[^<]*(<[^b][^>]*>)*[^<]*Marcar enviado/);

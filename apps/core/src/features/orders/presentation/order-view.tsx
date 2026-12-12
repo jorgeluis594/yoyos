@@ -14,6 +14,7 @@ import { formatCurrency } from "@core/app/format-currency";
 import { cn } from "@core/app/lib/utils";
 import { OrderCustomerCard, customerFieldId } from "@core/src/features/orders/presentation/order-customer-card";
 import { OrderDeliveryCard } from "@core/src/features/orders/presentation/order-delivery-card";
+import { SavedDeliveryCard, type FulfillmentOperation } from "@core/src/features/orders/presentation/saved-delivery-card";
 import { OrderPaymentsPanel } from "@core/src/features/orders/presentation/order-payments-panel";
 import { OrderProductsCard } from "@core/src/features/orders/presentation/order-products-card";
 import type { PaymentDecisionResult } from "@core/src/features/orders/presentation/payment-decision-form";
@@ -54,8 +55,10 @@ export type SavedViewProps = Readonly<{
   actionBusy: boolean;
   /** Under the header: the stock notice, **Cancelar pedido** and its messages. */
   underHeader: ReactNode;
-  /** The «Estado del pedido» card, at the top of the right column. */
-  statusCard: ReactNode;
+  /** **Marcar enviado**, **Marcar entregado** and **Entregar directamente** in «Entrega». */
+  onFulfill: (operation: FulfillmentOperation) => void;
+  /** Success or error of the last ship or deliver, under the foot of «Entrega». */
+  fulfillmentFeedback?: ReactNode;
   onPrint: () => void;
   /** **Descartar cambios**, once confirmed: the route returns every part to its pinned saved state. */
   onDiscardChanges: () => void;
@@ -314,11 +317,13 @@ export function OrderView(props: OrderViewProps) {
           onChange={(customer) => change(setCustomer(state, customer))} onRemove={() => change(clearCustomer(state))} />
       </div>
       <div className="flex min-w-0 flex-col gap-6 max-xl:contents">
-        {saved?.statusCard && <div className="min-w-0 max-xl:-order-1">{saved.statusCard}</div>}
         {!saved && <OrderLinkCard pendingSave state={null} link={{ kind: "unavailable" }} />}
         <div className="min-w-0 max-xl:order-5">
-          <OrderDeliveryCard state={state} settings={settings} invalid={deliveryMarks} settingsHref={links.deliverySettings} onChange={setDelivery}
-            onDeliverImmediatelyChange={(deliverImmediately) => change({ ...state, draft: { ...draft, deliverImmediately } })} />
+          {saved && order
+            ? <SavedDeliveryCard state={state} settings={settings} invalid={deliveryMarks} settingsHref={links.deliverySettings} onChange={setDelivery}
+              unsaved={unsaved} busy={busy} onFulfill={saved.onFulfill} feedback={saved.fulfillmentFeedback} />
+            : <OrderDeliveryCard state={state} settings={settings} invalid={deliveryMarks} settingsHref={links.deliverySettings} onChange={setDelivery}
+              onDeliverImmediatelyChange={(deliverImmediately) => change({ ...state, draft: { ...draft, deliverImmediately } })} />}
         </div>
       </div>
     </div>

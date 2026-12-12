@@ -58,6 +58,11 @@ async function type(element: HTMLInputElement, value: string) {
 }
 /** Opens a menu as the keyboard does: Radix menus open on Enter. */
 const openMenu = (trigger: Element | undefined) => act(async () => { trigger!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+/** **Más acciones** › **Cancelar pedido**. */
+const openCancel = async () => {
+  await openMenu([...document.body.querySelectorAll("button")].find((element) => element.getAttribute("aria-label") === "Más acciones"));
+  await click([...document.body.querySelectorAll<HTMLElement>("[role=menuitem]")].find((item) => item.textContent === "Cancelar pedido")!);
+};
 const quantityInputs = () => [...container.querySelectorAll<HTMLInputElement>("input[data-quantity]")];
 const raiseDeadpool = () => type(quantityInputs()[2]!, "2");
 const refuse = (code: string, extra: object = {}) => { answer = () => ({ operation: "save_changes", code, ...extra }); };
@@ -271,7 +276,7 @@ describe("saved order route", () => {
   test("the cancel confirmation of an order with a receipt says it is not voided, in its issued and in-doubt variants", async () => {
     current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: issuedCard("business"), lineCatalog: null });
     await mount();
-    await click(button("Cancelar pedido"));
+    await openCancel();
     await vi.waitFor(() => expect(document.body.textContent).toContain("Este pedido tiene la factura\u00a0F001-124. Cancelarlo no la anula. Escríbenos si necesitas anularla."));
     // The number cannot break across lines: a no-break space before it and a nowrap span around it, as in the save dialog.
     const number = document.body.querySelector("[role=dialog] [data-testid=receipt-number]");
@@ -282,20 +287,20 @@ describe("saved order route", () => {
     document.body.innerHTML = "";
     current = loaderData({ order: order1042({ receiptLock: { status: "in_doubt" } }), receiptCard: issuedCard("consumer", "unconfirmed"), lineCatalog: null });
     await mount();
-    await click(button("Cancelar pedido"));
+    await openCancel();
     await vi.waitFor(() => expect(document.body.textContent).toContain("Este pedido tiene la boleta\u00a0B001-124 sin confirmar. Cancelarlo no la anula. Si se emitió, escríbenos para anularla."));
   });
 
   test("an order without a receipt shows no receipt line in its cancel confirmation, and an order whose card could not be read keeps the generic line", async () => {
     await mount();
-    await click(button("Cancelar pedido"));
+    await openCancel();
     await vi.waitFor(() => expect(document.body.textContent).toContain("¿Cancelar este pedido?"));
     expect(document.body.textContent).not.toContain("Cancelarlo no la anula");
     act(() => root!.unmount());
     document.body.innerHTML = "";
     current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: null, lineCatalog: null });
     await mount();
-    await click(button("Cancelar pedido"));
+    await openCancel();
     await vi.waitFor(() => expect(document.body.textContent).toContain("Este pedido tiene boleta o factura. Cancelarlo no la anula"));
     await click(button("Conservar pedido"));
     await openMenu(button("Emitir comprobante"));

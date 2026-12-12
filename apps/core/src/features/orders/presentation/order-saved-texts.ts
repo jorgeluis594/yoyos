@@ -15,6 +15,12 @@ export const orderSavedTextsEs = {
     title: "Pago", due: "Falta {{amount}}", subtotal_one: "Subtotal · {{count}} unidad", subtotal_other: "Subtotal · {{count}} unidades",
     register: "Registrar pago", reported: "Pago reportado", reportedBy: "Enviado por el comprador · {{date}}", voided: "Pago anulado", rowMenu: "Más acciones del pago del {{date}}",
   },
+  delivery: {
+    edit: "Editar", done: "Listo", cancel: "Cancelar", modality: "Modalidad", address: "Dirección", instructions: "Indicaciones", receives: "Recibe",
+    internalCost: "Costo interno", agency: "Agencia", pickupPoint: "Punto de recojo", undefined: "Entrega por definir",
+    method: { home: "Domicilio", agency: "Agencia", store: "Recojo en tienda" }, shippedOn: "Enviado el {{date}}.",
+    needsPayment: { ship: "Se puede enviar cuando haya un pago confirmado.", deliver: "Se puede entregar cuando haya un pago confirmado." },
+  },
 } as const;
 
 export const orderSavedTextsPt = {
@@ -32,5 +38,11 @@ export const orderSavedTextsPt = {
   payment: {
     title: "Pagamento", due: "Falta {{amount}}", subtotal_one: "Subtotal · {{count}} unidade", subtotal_other: "Subtotal · {{count}} unidades",
     register: "Registrar pagamento", reported: "Pagamento reportado", reportedBy: "Enviado pelo comprador · {{date}}", voided: "Pagamento anulado", rowMenu: "Mais ações do pagamento de {{date}}",
+  },
+  delivery: {
+    edit: "Editar", done: "Pronto", cancel: "Cancelar", modality: "Modalidade", address: "Endereço", instructions: "Instruções", receives: "Recebe",
+    internalCost: "Custo interno", agency: "Agência", pickupPoint: "Ponto de retirada", undefined: "Entrega a definir",
+    method: { home: "Domicílio", agency: "Agência", store: "Retirada na loja" }, shippedOn: "Enviado em {{date}}.",
+    needsPayment: { ship: "Pode ser enviado quando houver um pagamento confirmado.", deliver: "Pode ser entregue quando houver um pagamento confirmado." },
   },
 } as const;

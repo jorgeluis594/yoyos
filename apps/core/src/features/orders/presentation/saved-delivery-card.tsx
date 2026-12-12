@@ -1,0 +1,169 @@
+import { useId, useState, type ReactNode } from "react";
+import { Trans, useTranslation } from "react-i18next";
+import { Check, Truck } from "lucide-react";
+import type { OrderAggregateResponse } from "@shared/contracts/orders";
+import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
+import { orderFulfillmentBlock } from "@shared/orders-fulfillment";
+import { salesTimeZone as timeZone } from "@shared/orders-date";
+import { getPeruDistrict, getPeruProvinces, type PeruDistrict } from "@shared/peru-geography";
+import { provinceLabel, titleCase } from "@core/app/components/zone-entries";
+import { Button } from "@core/app/components/ui/button";
+import { cn } from "@core/app/lib/utils";
+import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
+import { formatCurrency } from "@core/app/format-currency";
+import { OrderDeliveryCard, placeIsSaved } from "@core/src/features/orders/presentation/order-delivery-card";
+import { StateLabel } from "@core/src/features/orders/presentation/order-view-saved";
+import { spacedPhone } from "@core/src/features/orders/presentation/spaced-phone";
+import { fulfillmentReason } from "@core/src/features/orders/presentation/stock-due";
+import { invalidFields, screenLocks, type DeliveryDraft, type InvalidField, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
+
+type Order = OrderAggregateResponse;
+export type FulfillmentOperation = "ship" | "deliver";
+
+/** The operation of the foot's main button, or null when the order cannot move on any more. */
+export function primaryOperation(order: Order): FulfillmentOperation | null {
+  if (order.cancelled || order.deliveryStatus === "delivered") return null;
+  return order.deliveryStatus === "shipped" || order.delivery?.method === "store" ? "deliver" : "ship";
+}
+
+/** «30 oct, 16:40» in the sales time zone. */
+function useFullDate() {
+  const { i18n } = useTranslation();
+  const locale = i18n.language === "pt" ? "pt-BR" : "es-PE";
+  return (iso: string) => {
+    const date = new Date(iso);
+    const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone }).format(date).replace(".", "");
+    const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).format(date);
+    return `${day}, ${time}`;
+  };
+}
+
+/** «Miraflores, Lima»: the catalog's names as the product shows them. */
+function areaOf(district: PeruDistrict): string {
+  const province = getPeruProvinces(district.departmentCode).find(item => item.code === district.provinceCode);
+  return `${titleCase(district.name)}, ${province ? provinceLabel(province.code, province.name) : ""}`;
+}
+
+type Row = Readonly<{ label: string; value: ReactNode; detail?: ReactNode }>;
+
+/** The summary rows of the delivery as the page holds it: the saved one, or the seller's edit once closed with **Listo**. */
+function useSummaryRows(state: OrderViewState, settings: DeliverySettingsResponse | null): readonly Row[] {
+  const { t, i18n } = useTranslation();
+  const order = state.loaded?.order ?? null;
+  const { delivery } = state.draft;
+  const { fields, tab } = delivery;
+  if (tab === "none") return [];
+  const saved = order?.delivery ?? null;
+  const untouched = placeIsSaved(delivery, state.base?.delivery.saved ?? null) && saved !== null && saved.method === tab;
+  const district = fields.districtCode === null ? null : getPeruDistrict(fields.districtCode);
+  const area = district ? areaOf(district) : null;
+  const money = (amount: number) => amount === 0 ? t("deliveryZones.free") : formatCurrency(amount, state.draft.currency, i18n.language);
+  const cost = fields.ratePrice?.amount ?? (untouched && order ? order.deliveryCost.amount : null);
+  const document = tab === "agency" && fields.documentType !== "absent" && fields.document ? `${t(`orders.documentType.${fields.documentType}`)} ${fields.document}` : null;
+  const recipient = [fields.name, fields.phone && spacedPhone(fields.phone), document].filter(Boolean).join(" · ");
+  const chosenByBuyer = untouched && saved?.recordedBy.kind === "buyer";
+  const modality: Row = { label: t("orderSaved.delivery.modality"), value: t(`orderSaved.delivery.method.${tab}`),
+    detail: chosenByBuyer ? t("orderView.delivery.chosenByBuyer") : undefined };
+  const receives: Row = { label: t("orderSaved.delivery.receives"), value: recipient };
+  const internalCost: Row[] = cost === null ? [] : [{ label: t("orderSaved.delivery.internalCost"), value: money(cost) }];
+  if (tab === "store") {
+    const point = untouched && saved?.method === "store" ? saved.pickupPoint : settings?.store.pickupPoint ?? null;
+    return [modality, ...(point ? [{ label: t("orderSaved.delivery.pickupPoint"), value: point.name, detail: point.address }] : []), receives];
+  }
+  if (tab === "agency") {
+    const agency = untouched && saved?.method === "agency" ? saved : null;
+    const agencyRow: Row[] = agency ? [{ label: t("orderSaved.delivery.agency"), value: `${agency.courier.name} · ${agency.agency.name}`, detail: `${agency.agency.address}, ${agency.agency.location.district}` }]
+      : area ? [{ label: t("orderSaved.delivery.agency"), value: area }] : [];
+    return [modality, ...agencyRow, receives, ...internalCost];
+  }
+  return [modality, { label: t("orderSaved.delivery.address"), value: fields.address, detail: area ?? undefined },
+    ...(fields.instructions.trim() ? [{ label: t("orderSaved.delivery.instructions"), value: fields.instructions }] : []), receives, ...internalCost];
+}
+
+/** The fulfillment foot: the next step and its one reason when blocked, or what already happened. */
+function FulfillmentFoot({ order, unsaved, busy, onFulfill }: Readonly<{ order: Order; unsaved: boolean; busy: boolean; onFulfill: (operation: FulfillmentOperation) => void }>) {
+  const { t, i18n } = useTranslation();
+  const full = useFullDate();
+  const noteId = useId();
+  const foot = "flex flex-wrap items-center justify-end gap-3 border-t pt-3.5";
+  if (order.cancelled) return <p className="border-t pt-3.5 text-sm">{order.cancelledAt ? t("orderStatus.cancelledOn", { date: full(order.cancelledAt) }) : t("orderStatus.cancelled")}
+    {order.stockDeductedAt !== null && ` ${t("orderStatus.stockReturned")}`}</p>;
+  if (order.deliveryStatus === "delivered") {
+    const name = order.delivery?.recipient.name;
+    if (!order.deliveredAt) return null;
+    return <p className="border-t pt-3.5 text-sm">{name ? <Trans i18nKey="orderStatus.deliveredTo" values={{ name, date: full(order.deliveredAt) }} components={{ b: <span /> }} />
+      : t("orderStatus.delivered", { date: full(order.deliveredAt) })}</p>;
+  }
+  const primary = primaryOperation(order);
+  if (!primary) return null;
+  const block = orderFulfillmentBlock(order, primary);
+  const reason = block ? fulfillmentReason(block, primary, order, i18n.language) : null;
+  const reasonText = unsaved ? t("orderView.status.saveFirst")
+    : block?.code === "PAYMENT_REQUIRED" ? t(`orderSaved.delivery.needsPayment.${primary}`) : reason ? t(reason.key, { items: reason.items }) : null;
+  const blocked = reasonText !== null || busy;
+  const shipped = order.deliveryStatus === "shipped" && order.shippedAt ? t("orderSaved.delivery.shippedOn", { date: full(order.shippedAt) }) : null;
+  const note = reasonText ?? shipped;
+  const run = (operation: FulfillmentOperation) => { if (!blocked) onFulfill(operation); };
+  const disabledLook = "aria-disabled:cursor-not-allowed aria-disabled:text-muted-foreground max-sm:flex-1";
+  return <div className={foot}>
+    {note && <p id={noteId} className="mr-auto text-sm text-muted-foreground max-sm:basis-full">{note}</p>}
+    {primary === "ship" && reasonText === null && <Button type="button" variant="ghost" className={cn(disabledLook, "font-normal text-muted-foreground")} aria-disabled={busy || undefined} onClick={() => run("deliver")}>{t("orderStatus.deliverDirectly")}</Button>}
+    <Button type="button" variant={blocked ? "outline" : "default"} className={disabledLook} aria-disabled={blocked || undefined} aria-describedby={reasonText ? noteId : undefined} onClick={() => run(primary)}>
+      {primary === "ship" ? <Truck data-icon="inline-start" /> : <Check data-icon="inline-start" />}{t(`orderFulfillment.${primary}`)}</Button>
+  </div>;
+}
+
+type Props = Readonly<{
+  state: OrderViewState; settings: DeliverySettingsResponse | null;
+  /** Marks of a refused page save: they open the fields. */
+  invalid: readonly InvalidField[]; settingsHref: string;
+  onChange: (delivery: DeliveryDraft) => void;
+  /** Unsaved edits: the fulfillment waits for the saved order. */
+  unsaved: boolean;
+  /** A save, payment or fulfillment action is in flight or in doubt. */
+  busy: boolean;
+  onFulfill: (operation: FulfillmentOperation) => void;
+  /** Success or error of the last ship or deliver. */
+  feedback?: ReactNode;
+}>;
+
+/** «Entrega» of a saved order: a summary with **Editar**, today's fields with **Listo** and **Cancelar**, and the fulfillment foot. */
+export function SavedDeliveryCard({ state, settings, invalid, settingsHref, onChange, unsaved, busy, onFulfill, feedback }: Props) {
+  const { t } = useTranslation();
+  const [editing, setEditing] = useState(false);
+  const [checked, setChecked] = useState(false);
+  const rows = useSummaryRows(state, settings);
+  const order = state.loaded?.order;
+  if (!order) return null;
+  const editable = screenLocks(state).delivery === null;
+  const ownMarks = checked ? invalidFields(state).filter(mark => mark.section === "delivery") : [];
+  const marks = [...invalid, ...ownMarks];
+  const open = editable && (editing || invalid.length > 0);
+  const label = order.cancelled ? null : { text: t(`orderSaved.labels.${order.deliveryStatus}`), tone: "neutral" as const };
+  const done = () => {
+    if (invalidFields(state).some(mark => mark.section === "delivery")) { setChecked(true); return; }
+    setChecked(false); setEditing(false);
+  };
+  const cancel = () => { if (state.base) onChange(state.base.delivery.saved); setChecked(false); setEditing(false); };
+  if (open) return <OrderDeliveryCard state={state} settings={settings} invalid={marks} settingsHref={settingsHref} onChange={onChange} onDeliverImmediatelyChange={() => {}}
+    actions={<div className="flex flex-wrap items-center gap-3">
+      <Button type="button" variant="outline" onClick={done}>{t("orderSaved.delivery.done")}</Button>
+      <Button type="button" variant="ghost" onClick={cancel}>{t("orderSaved.delivery.cancel")}</Button>
+    </div>} />;
+  return <Card id="order-delivery" role="region" aria-labelledby="order-delivery-title" className="min-w-0">
+    <CardHeader className="flex-row flex-wrap items-center gap-2">
+      <CardTitle id="order-delivery-title" className="mr-auto">{t("orderView.delivery.title")}</CardTitle>
+      {label && <StateLabel label={label} />}
+      {editable && <Button type="button" variant="link" className="ml-1 h-auto px-0 font-normal underline underline-offset-4 md:pointer-fine:min-h-0!" onClick={() => setEditing(true)}>{t("orderSaved.delivery.edit")}</Button>}
+    </CardHeader>
+    <CardContent className="flex flex-col gap-4">
+      {rows.length === 0 ? <p className="border-t pt-3.5 text-sm text-muted-foreground">{t("orderSaved.delivery.undefined")}</p>
+        : <dl className="grid gap-3 border-t pt-3.5 text-sm">{rows.map(row => <div key={row.label} className="flex justify-between gap-4">
+          <dt className="shrink-0 text-muted-foreground">{row.label}</dt>
+          <dd className="min-w-0 text-right break-words">{row.value}{row.detail && <span className="block text-muted-foreground">{row.detail}</span>}</dd>
+        </div>)}</dl>}
+      <FulfillmentFoot order={order} unsaved={unsaved} busy={busy} onFulfill={onFulfill} />
+      {feedback}
+    </CardContent>
+  </Card>;
+}
