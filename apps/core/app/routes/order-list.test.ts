@@ -96,8 +96,8 @@ test("dates show the year only outside the current one and Portuguese reads its 
 
 test("toggles expose their pressed state and counter, and applied drawer filters read as removable labels", async () => {
   const html = listHtml(await i18nFor(), [sale()], `unpaid=1&date=range&from=2026-12-01&to=2026-12-11&method=home,store&category=${category}`);
-  expect(html).toMatch(/<button type="button" aria-pressed="true"[^>]*>.*?Por cobrar<span[^>]*>23<\/span><\/button>/);
-  expect(html).toMatch(/<button type="button" aria-pressed="false"[^>]*>Por entregar<span[^>]*>32<\/span><\/button>/);
+  expect(html).toMatch(/<button type="button" aria-pressed="true"[^>]*>.*?Por cobrar<span class="sr-only">, <\/span><span[^>]*>23<\/span><\/button>/);
+  expect(html).toMatch(/<button type="button" aria-pressed="false"[^>]*>Por entregar<span class="sr-only">, <\/span><span[^>]*>32<\/span><\/button>/);
   expect(html).toContain("Filtrando por:");
   expect(html).toContain('aria-label="Quitar 1 dic – 11 dic"');
   expect(html).toContain('aria-label="Quitar Domicilio, Recojo en tienda"');

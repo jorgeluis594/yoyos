@@ -37,7 +37,7 @@ import { useOrderLabelSelection } from "@core/src/features/orders/presentation/u
 export async function loader({ request, context }: LoaderFunctionArgs) {
   const url = new URL(request.url);
   const parsed = parseOrderListQuery(url.searchParams);
-  if (!parsed.success) throw new Response("Filtros no válidos", { status: 400 });
+  if (!parsed.success) throw new Response("INVALID_FILTERS", { status: 400 });
   const filters = parsed.data;
   const { company, user } = context.get(privateUserContext);
   const access = { companyId: company.id, userId: user.id };
@@ -48,7 +48,7 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   const [result, unpaid, undelivered, categories] = await Promise.all([orders.listAggregates(criteria, access), countWith("unpaid"), countWith("undelivered"), productCategories.list()]);
   if (!result.success) throw new Response(result.error.message, { status: result.error.code === "INVALID_ORDER" ? 400 : 503 });
   for (const count of [unpaid, undelivered]) if (count && !count.success) throw new Response(count.error.message, { status: count.error.code === "INVALID_ORDER" ? 400 : 503 });
-  if (!categories.success) throw new Response("Categorías no disponibles", { status: 503 });
+  if (!categories.success) throw new Response("CATEGORIES_UNAVAILABLE", { status: 503 });
   const list = toOrderAggregateListJson(result.data);
   const items = list.items.map((item, index) => ({ ...item,
     itemCount: result.data.items[index].items.reduce((sum, product) => sum + product.quantity, 0),
@@ -207,7 +207,7 @@ export default function OrderList() {
 function QuickToggle({ pressed, count, label, onPressedChange }: { pressed: boolean; count: number; label: string; onPressedChange: () => void }) {
   return <button type="button" aria-pressed={pressed} onClick={onPressedChange}
     className={`inline-flex min-h-8 items-center gap-2 rounded-[calc(var(--radius-control)-2px)] border px-2.5 text-sm font-medium whitespace-nowrap max-md:min-h-touch ${pressed ? "border-border bg-card text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
-    {pressed && <Check className="size-3.5" aria-hidden="true" />}{label}
+    {pressed && <Check className="size-3.5" aria-hidden="true" />}{label}<span className="sr-only">, </span>
     <span className={`inline-flex h-5 min-w-5 items-center justify-center rounded-[var(--radius-badge)] px-1.5 text-xs font-semibold tabular-nums ${pressed ? "bg-primary text-primary-foreground" : "bg-foreground/10 text-foreground"}`}>{count}</span>
   </button>;
 }

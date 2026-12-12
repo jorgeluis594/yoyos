@@ -11,7 +11,9 @@ import type { AggregateCriteria } from "@core/src/features/orders/application/li
 export const drawerGroups = ["date", "payment", "delivery", "method", "source", "category", "customer"] as const;
 export type DrawerGroup = (typeof drawerGroups)[number];
 
-const options = <T extends string>(values: readonly [T, ...T[]]) => z.string().transform((value) => [...new Set(value.split(","))]).pipe(z.array(z.enum(values)).min(1));
+/** Values come back in the drawer's order, so the same selection always gives the same address and label. */
+const options = <T extends string>(values: readonly [T, ...T[]]) => z.string().transform((value) => value.split(","))
+  .pipe(z.array(z.enum(values)).min(1)).transform((picked) => values.filter((value) => picked.includes(value)));
 const querySchema = z.strictObject({
   search: z.string().max(120).optional(),
   page: z.coerce.number().int().positive().safe().default(1),
@@ -36,6 +38,9 @@ export function parseOrderListQuery(params: URLSearchParams): Result<OrderListFi
 export const emptyDrawerFilters = { date: undefined, from: undefined, to: undefined, payment: undefined, delivery: undefined, method: undefined,
   source: undefined, category: undefined, customer: "all" } as const satisfies Partial<OrderListFilters>;
 
+const drawerOptions = { payment: orderListPaymentOptions, delivery: orderListDeliveryOptions, method: orderListMethodOptions, source: orderListSourceOptions } as const;
+const inDrawerOrder = (key: keyof typeof drawerOptions, picked: readonly string[]) => (drawerOptions[key] as readonly string[]).filter((value) => picked.includes(value));
+
 /** The address of the list for these filters, without the defaults. */
 export function orderListQuery(filters: OrderListFilters): URLSearchParams {
   const query = new URLSearchParams();
@@ -47,7 +52,7 @@ export function orderListQuery(filters: OrderListFilters): URLSearchParams {
   if (filters.date === "range" && filters.to) query.set("to", filters.to);
   for (const key of ["payment", "delivery", "method", "source"] as const) {
     const values = filters[key];
-    if (values?.length) query.set(key, values.join(","));
+    if (values?.length) query.set(key, inDrawerOrder(key, values).join(","));
   }
   if (filters.category) query.set("category", filters.category);
   if (filters.customer !== "all") query.set("customer", filters.customer);

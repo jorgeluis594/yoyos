@@ -10,9 +10,9 @@ const parse = (query: string) => {
 const today = "2026-12-11" as DispatchDate;
 const lima = (day: string) => new Date(`${day}T05:00:00.000Z`);
 
-test("reads the address with defaults, trimmed search, toggles and deduplicated options", () => {
+test("reads the address with defaults, trimmed search, toggles and options deduplicated in the drawer's order", () => {
   expect(parse("")).toEqual({ page: 1, unpaid: false, undelivered: false, customer: "all" });
-  expect(parse("search=%20ana%20&unpaid=1&payment=none,partial,none&method=store&page=2")).toEqual({
+  expect(parse("search=%20ana%20&unpaid=1&payment=partial,none,partial&method=store&page=2")).toEqual({
     search: "ana", page: 2, unpaid: true, undelivered: false, customer: "all", payment: ["none", "partial"], method: ["store"] });
   expect(parse("date=range&from=&to=2026-12-01")).toMatchObject({ date: "range", to: "2026-12-01" });
   for (const invalid of ["payment=settled", "payment=", "view=unpaid", "unpaid=true", "date=last7&from=2026-12-01", "date=range&from=2026-12-02&to=2026-12-01", "category=polos", "date=week"])
@@ -44,6 +44,7 @@ test("writes the address back without defaults and removes one applied filter re
   const filters = parse("search=ana&undelivered=1&date=range&from=2026-12-01&method=home,agency&customer=general_public&page=2");
   expect(parse(orderListQuery(filters).toString())).toEqual(filters);
   expect(orderListQuery(parse("")).toString()).toBe("");
+  expect(orderListQuery({ ...parse(""), payment: ["paid", "none"] }).toString()).toBe("payment=none%2Cpaid");
   expect(appliedGroups(filters)).toEqual(["date", "method", "customer"]);
   expect(appliedGroups(parse("date=range"))).toEqual([]);
   const withoutDate = withoutGroup(filters, "date");

@@ -59,8 +59,8 @@ test("seller reads short states, combines quick filters, search and drawer filte
     await browserExpect(row("cancelled").locator('[data-column="payment"]')).toHaveText("Cancelado");
     await browserExpect(row("historical").locator('[data-column="number"]')).toContainText("1 ene 2020");
     await browserExpect(table).not.toContainText("912345678");
-    await browserExpect(toggle("Por cobrar")).toHaveText("Por cobrar1");
-    await browserExpect(toggle("Por entregar")).toHaveText("Por entregar3");
+    await browserExpect(toggle("Por cobrar")).toHaveText("Por cobrar, 1");
+    await browserExpect(toggle("Por entregar")).toHaveText("Por entregar, 3");
     await toggle("Por cobrar").click();
     await browserExpect(toggle("Por cobrar")).toHaveAttribute("aria-pressed", "true");
     await browserExpect(rows).toHaveCount(1);
