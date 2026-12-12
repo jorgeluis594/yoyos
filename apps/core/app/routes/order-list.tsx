@@ -180,8 +180,8 @@ export default function OrderList() {
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <div className="flex items-start justify-between gap-3">
               <span className="flex min-w-0 flex-wrap items-center gap-x-2">
-                {customerName(sale) && <span className={`font-medium break-words ${muted(sale)}`}>{customerName(sale)}</span>}
                 <OrderLink sale={sale} base={base} />
+                {customerName(sale) && <span className={`font-medium break-words ${muted(sale)}`}>{customerName(sale)}</span>}
               </span>
               <span className={`pt-2.5 ${sale.status === "cancelled" ? "tabular-nums text-muted-foreground" : "font-semibold tabular-nums"}`}>{formatCurrency(sale.total.amount, sale.total.currency, i18n.language)}</span>
             </div>
