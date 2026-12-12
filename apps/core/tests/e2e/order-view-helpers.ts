@@ -38,9 +38,11 @@ export async function openCancelOrder(page: Page) {
 
 /** **Editar** of «Entrega»: opens today's delivery fields in the card, unless they are already open. */
 export async function editDelivery(page: Page) {
-  const edit = page.locator("#order-delivery").getByRole("button", { name: "Editar", exact: true });
+  const card = page.locator("#order-delivery");
+  await card.waitFor();
+  const edit = card.getByRole("button", { name: "Editar", exact: true });
   if (await edit.isVisible()) await edit.click();
-  await page.locator("#order-delivery").getByRole("button", { name: "Listo", exact: true }).waitFor();
+  await edit.waitFor({ state: "hidden" });
 }
 
 /** «Ventas» in the breadcrumb above a saved order: the way back to the sales list. */

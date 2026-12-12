@@ -7,7 +7,7 @@ import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/feat
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { formatCurrency } from "@core/app/format-currency";
 import { chooseDistrict } from "@core/tests/e2e/district-combobox";
-import { orderTotal } from "@core/tests/e2e/order-view-helpers";
+import { editDelivery, orderTotal } from "@core/tests/e2e/order-view-helpers";
 
 test("rated pickup freezes its point, a recipient correction records the editor and a method change replaces it keeping stock deduction", async ({ page }) => {
   const email = `store-order-${crypto.randomUUID()}@example.test`;
@@ -34,6 +34,7 @@ test("rated pickup freezes its point, a recipient correction records the editor 
       return variant.id;
     });
     await page.goto(`/es-PE/orders/${orderId}`);
+    await editDelivery(page);
     await browserExpect(page.getByRole("link", { name: "Configurar modalidades de entrega" })).toBeVisible();
     await page.getByRole("link", { name: "Configurar modalidades de entrega" }).click();
     await page.getByLabel("Ofrecer recojo en tienda").click();
@@ -43,6 +44,7 @@ test("rated pickup freezes its point, a recipient correction records the editor 
     await browserExpect(page.getByText("Guardado", { exact: true })).toBeVisible();
     await browserExpect(page.getByLabel("Ofrecer recojo en tienda")).toBeChecked();
     await page.goto(`/es-PE/orders/${orderId}`);
+    await editDelivery(page);
     await page.getByRole("tab", { name: "Recojo en tienda" }).click();
     await page.getByLabel("Teléfono del destinatario").fill("999123456");
     await page.getByLabel("Nombre del destinatario").fill("Ana");
@@ -61,6 +63,7 @@ test("rated pickup freezes its point, a recipient correction records the editor 
       agency: { enabled: false }, home: { enabled: false }, store: { enabled: true, pickupPoint: { name: "Tienda nueva", address: "Av. Nueva 456", instructions: null } } } });
     expect(changed.ok()).toBe(true);
     await page.reload();
+    await editDelivery(page);
     await browserExpect(page.getByText("Tienda original · Av. Original 123", { exact: true })).toBeVisible();
     const paid = await page.request.post(`/api/orders/${orderId}/payments`, { data: { paymentId: crypto.randomUUID(), amount: { amount: 20, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false } });
     expect(paid.ok()).toBe(true);
@@ -69,6 +72,7 @@ test("rated pickup freezes its point, a recipient correction records the editor 
     const editor = await systemPrisma.user.update({ where: { email: otherEmail }, data: { emailVerified: true, companyId: tenantId } });
     expect((await page.request.post("/api/auth/sign-in/email", { data: { email: otherEmail, password: "test-password-123" } })).ok()).toBe(true);
     await page.goto(`/es-PE/orders/${orderId}`);
+    await editDelivery(page);
     // The open card shows the frozen point; the second seller corrects the recipient, which keeps the point and its price and records them as the author.
     await browserExpect(page.getByText("Tienda original · Av. Original 123", { exact: true })).toBeVisible();
     await page.getByLabel("Nombre del destinatario").fill("Ana María");
@@ -78,7 +82,7 @@ test("rated pickup freezes its point, a recipient correction records the editor 
     expect(replaced).toMatchObject({ delivery: { pickupPoint: { address: "Av. Original 123" }, recipient: { name: "Ana María" }, recordedBy: { kind: "seller", userId: editor.id } }, deliveryCost: { amount: 0 }, deliveryCharge: { amount: 0 }, stockDeducted: true, paidAmount: { amount: 20 } });
     expect(await withTenantIsolation(tenantId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity)).toBe(1n);
     // Nothing differs from the saved order any more: there is nothing to save or discard.
-    await browserExpect(page.getByRole("button", { name: "Guardar cambios" }).first()).toBeDisabled();
+    await browserExpect(page.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
     await mkdir("../../.impeccable/review", { recursive: true });
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
@@ -90,6 +94,7 @@ test("rated pickup freezes its point, a recipient correction records the editor 
     expect((await page.request.put("/api/delivery-settings", { data: { expectedVersion: 2, agency: { enabled: false }, home: { enabled: true },
       store: { enabled: true, pickupPoint: { name: "Tienda nueva", address: "Av. Nueva 456", instructions: null } } } })).ok()).toBe(true);
     await page.reload();
+    await editDelivery(page);
     await page.getByRole("tab", { name: "Domicilio" }).click();
     await page.getByLabel("Dirección de entrega", { exact: true }).fill("Calle Destino 789");
     // Saving is not disabled by the missing district and rate: it refuses, marks the fields and sends nothing.
@@ -112,9 +117,11 @@ test("rated pickup freezes its point, a recipient correction records the editor 
       recordedBy: { kind: "seller", userId: editor.id } }, total: { amount: 20 }, deliveryCost: { amount: 0 }, deliveryCharge: { amount: 0 }, stockDeducted: true });
     expect(home.delivery).not.toHaveProperty("pickupPoint");
     await page.reload();
+    await editDelivery(page);
     await browserExpect(page.getByLabel("Dirección de entrega", { exact: true })).toHaveValue("Calle Destino 789");
     await browserExpect(page.getByRole("combobox", { name: "Distrito", exact: true })).toHaveValue(/Miraflores/i);
     await page.goto(`/pt-BR/orders/${orderId}`);
+    await editDelivery(page);
     await browserExpect(page.getByLabel("Endereço de entrega", { exact: true })).toHaveValue("Calle Destino 789");
     await browserExpect(page.getByRole("tab", { name: "Domicílio" })).toBeVisible();
     await page.goto(`/es-PE/orders/${orderId}`);
@@ -125,9 +132,9 @@ test("rated pickup freezes its point, a recipient correction records the editor 
     await page.screenshot({ path: "../../.impeccable/review/order-redesign-home-mobile.png", fullPage: true });
     expect((await page.request.post(`/api/orders/${orderId}/ship`)).ok()).toBe(true);
     await page.reload();
-    await browserExpect(page.getByRole("tab", { name: "Domicilio" })).toBeDisabled();
-    await browserExpect(page.getByLabel("Dirección de entrega", { exact: true })).toHaveValue("Calle Destino 789");
-    await browserExpect(page.getByText("La entrega ya salió; no se puede cambiar.")).toBeVisible();
+    // A shipped delivery is only summarized: no «Editar», and the summary keeps the address.
+    await browserExpect(page.locator("#order-delivery").getByRole("button", { name: "Editar", exact: true })).toHaveCount(0);
+    await browserExpect(page.locator("#order-delivery")).toContainText("Calle Destino 789");
   } finally {
     await page.goto("about:blank");
     if (companyId) await withTenantIsolation(companyId, async () => {

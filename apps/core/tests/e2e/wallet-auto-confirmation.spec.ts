@@ -34,5 +34,5 @@ test("a report whose checkout name matches the sender of a read Yape of the orde
   }, { timeout: 30000, interval: 1000 }).toBeGreaterThan(0);
   await browserExpect(page.getByText("Pagado", { exact: true }).first()).toBeVisible();
   await browserExpect(page.getByText("Confirmado automáticamente · Cód. 482")).toBeVisible();
-  await browserExpect(page.getByText("Pago confirmado", { exact: false }).first()).toBeVisible();
+  await browserExpect(page.locator("#order-payments").getByText("Yape", { exact: true }).first()).toBeVisible();
 });
