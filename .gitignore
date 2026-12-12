@@ -16,3 +16,7 @@ debug-storybook.log
 
 # New Relic agent log written by local runs
 newrelic_agent.log
+
+# Written per worktree by apps/core/scripts/setup-worktree.sh
+.claude/settings.json
+.implement-task/
