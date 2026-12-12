@@ -359,14 +359,15 @@ describe("OrderView (saved order)", () => {
 
   describe("Guardar cambios shown once per breakpoint", () => {
     let notify: (entries: { isIntersecting: boolean }[]) => void = () => {};
-    const viewport = (narrow: boolean) => {
+    /** A window this many px wide: `(max-width: Nrem)` matches when the window is at most N × 16 px. */
+    const viewport = (width: number) => {
       vi.stubGlobal("IntersectionObserver", class { constructor(callback: typeof notify) { notify = callback; } observe() {} disconnect() {} });
-      vi.stubGlobal("matchMedia", (query: string) => ({ matches: narrow && query.startsWith("(max-width"), addEventListener() {}, removeEventListener() {} }));
+      vi.stubGlobal("matchMedia", (query: string) => ({ matches: width <= Number(/max-width:\s*([\d.]+)rem/.exec(query)?.[1] ?? 0) * 16, addEventListener() {}, removeEventListener() {} }));
     };
     const saveButtons = () => [...container.querySelectorAll("button")].filter((element) => element.textContent === "Guardar cambios");
 
-    test("below 1280 px the header gives it up to the sticky bar once the header leaves the view, and takes it back when it returns", async () => {
-      viewport(true);
+    test("below 1280 px the header of a saved order gives it up to the sticky bar once the header leaves the view, and takes it back when it returns", async () => {
+      viewport(1279);
       await mountSaved(edited());
       expect(saveButtons()).toHaveLength(1);
       expect(container.querySelector(".fixed")).toBeNull();
@@ -378,28 +379,40 @@ describe("OrderView (saved order)", () => {
       expect(container.querySelector(".fixed")).toBeNull();
     });
 
-    test("from 1280 px the header keeps it, whether or not the header is in view", async () => {
-      viewport(false);
+    test("from 1280 px, where the page has two columns, the header keeps it whether or not the header is in view", async () => {
+      viewport(1280);
       await mountSaved(edited());
       await act(async () => notify([{ isIntersecting: false }]));
       expect(saveButtons().filter((element) => !element.closest(".fixed"))).toHaveLength(1);
     });
 
     test("offers no save while there is nothing to save", async () => {
-      viewport(true);
+      viewport(1279);
       await mountSaved();
       await act(async () => notify([{ isIntersecting: false }]));
       expect(saveButtons()).toHaveLength(0);
     });
 
     test("does the same for Guardar venta of a new sale", async () => {
-      viewport(true);
+      viewport(1279);
       await mount(withLine(empty()));
       await act(async () => notify([{ isIntersecting: false }]));
       const buttons = [...container.querySelectorAll("button")].filter((element) => element.textContent === "Guardar venta");
       expect(buttons).toHaveLength(1);
       expect(container.querySelector(".fixed")!.contains(buttons[0]!)).toBe(true);
     });
+  });
+
+  test("puts Productos and Pago on the left and Entrega and Cliente on the right, stacked in that order on a narrow screen", async () => {
+    await mountSaved();
+    const ids = [...container.querySelectorAll("[role=region][id^=order-]")].map((element) => element.id);
+    expect(ids.filter((id) => ["order-payments", "order-delivery", "order-customer"].includes(id))).toEqual(["order-payments", "order-delivery", "order-customer"]);
+    const column = (id: string) => container.querySelector(`#${id}`)!.parentElement!.parentElement!;
+    expect(column("order-payments")).not.toBe(column("order-delivery"));
+    expect(column("order-delivery")).toBe(column("order-customer"));
+    const order = (id: string) => /max-xl:order-(\d)/.exec(container.querySelector(`#${id}`)!.parentElement!.className)?.[1];
+    expect(["order-payments", "order-delivery", "order-customer"].map(order)).toEqual(["2", "3", "4"]);
+    expect(column("order-delivery").parentElement!.className).toContain("xl:grid-cols-[minmax(0,1.7fr)_minmax(18rem,1fr)]");
   });
 
   test("lets the sticky bar wrap so Guardar cambios never leaves the screen", async () => {

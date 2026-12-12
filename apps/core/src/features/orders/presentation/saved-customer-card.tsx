@@ -192,7 +192,7 @@ export function SavedCustomerCard({ state, onSaved }: Props) {
         <p>{name ?? t(order.source === "whatsapp" && phone ? "orderSaved.header.whatsappCustomer" : "orderSaved.header.generalPublic")}</p>
         {phone && <a href={`tel:${phone}`} className="w-fit text-primary underline underline-offset-4">{spacedPhone(phone)}</a>}
       </div>
-      <div className="flex justify-between gap-4 border-t pt-3.5 text-sm">
+      <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-t pt-3.5 text-sm">
         <span className="shrink-0 text-muted-foreground">{t("orderSaved.customer.billing")}</span>
         {billing ? <span className="min-w-0 text-right break-words">{t(`orderSaved.customer.documents.${billing.documentType}`)} {billing.number}
           <span className="block text-muted-foreground">{billing.name}</span></span>

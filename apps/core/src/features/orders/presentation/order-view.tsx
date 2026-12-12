@@ -157,6 +157,15 @@ function useNarrowLayout(): boolean {
   );
 }
 
+/**
+ * The columns of each screen from `xl`, where the sidebar still leaves room for two. A saved order: Productos and Pago on the left, Entrega and Cliente on the right,
+ * stacked in that order below `xl`. «Nueva venta» keeps today's columns.
+ */
+const columns = {
+  sale: { grid: "xl:grid-cols-[minmax(0,1.5fr)_minmax(22rem,1fr)]", first: "max-xl:order-1", second: "max-xl:order-2", third: "max-xl:order-3", fourth: "max-xl:order-5" },
+  saved: { grid: "xl:grid-cols-[minmax(0,1.7fr)_minmax(18rem,1fr)]", first: "max-xl:order-1", second: "max-xl:order-2", third: "max-xl:order-3", fourth: "max-xl:order-4" },
+} as const;
+
 const isTypingTarget = (target: EventTarget | null) =>
   target instanceof Element && target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='combobox'], [role='textbox']") !== null;
 
@@ -186,6 +195,7 @@ export function OrderView(props: OrderViewProps) {
   const saveOpener = useRef<HTMLElement | null>(null);
   const search = useCatalogSearch({ catalogEpoch: props.catalogEpoch });
   const [headerRef, headerOutOfView] = useHeaderOutOfView();
+  const layout = columns[props.saved ? "saved" : "sale"];
   const narrow = useNarrowLayout();
   const noticeRef = useRef<HTMLDivElement>(null);
   const firstMarkTarget = useRef<string | null>(null);
@@ -298,15 +308,15 @@ export function OrderView(props: OrderViewProps) {
       </AlertDescription></Alert>}
     </div>
 
-    <div className="flex flex-col gap-6 xl:grid xl:grid-cols-[minmax(0,1.5fr)_minmax(22rem,1fr)] xl:items-start">
+    <div className={cn("flex flex-col gap-6 xl:grid xl:items-start", layout.grid)}>
       <div className="flex min-w-0 flex-col gap-6 max-xl:contents">
-        <div className="min-w-0 max-xl:order-1">
+        <div className={cn("min-w-0", layout.first)}>
           <OrderProductsCard state={state} onChange={change} search={search} pickerOpen={pickerOpen} onPickerOpenChange={setPickerOpen}
             createProductHref={links.createProduct} unavailableVariantId={unavailableVariantId} doubts={reviewSession.marks} compact={Boolean(saved)} />
         </div>
-        {reviewSession.panel && <div className="grid min-w-0 gap-6 max-xl:order-1">{reviewSession.panel}</div>}
-        {reviewSession.changes && <div className="grid min-w-0 gap-3 max-xl:order-1">{reviewSession.changes}</div>}
-        <div className="min-w-0 max-xl:order-2">
+        {reviewSession.panel && <div className={cn("grid min-w-0 gap-6", layout.first)}>{reviewSession.panel}</div>}
+        {reviewSession.changes && <div className={cn("grid min-w-0 gap-3", layout.first)}>{reviewSession.changes}</div>}
+        <div className={cn("min-w-0", layout.second)}>
           {saved && order
             ? <OrderPaymentsPanel mode="saved" order={order} receiptUrls={saved.receiptUrls} manualPaymentId={saved.manualPaymentId} voidResult={saved.voidResult}
               unsavedChanges={unsaved} totals={savedTotals!} estimated={unsaved} hasProducts={hasProducts} busy={busy} format={format} paymentOptions={props.paymentOptions} paymentSettingsHref={links.paymentSettings} />
@@ -314,19 +324,20 @@ export function OrderView(props: OrderViewProps) {
               estimate={paymentTotals} newPaymentId={props.newPaymentId} invalidPaymentIds={marksOf("payments").flatMap((mark) => mark.id ? [mark.id] : [])}
               hasProducts={hasProducts} busy={busy} format={format} paymentOptions={props.paymentOptions} paymentSettingsHref={links.paymentSettings} />}
         </div>
-        {saved && order ? <div className="min-w-0 max-xl:order-3"><SavedCustomerCard state={state} onSaved={(result) => change(applyCustomerSave(state, result))} /></div>
-          : <OrderCustomerCard customer={draft.customer} source={order?.source ?? "manual"} locked={screenLocks(state).customer !== null} required={customerRequired(state)} marks={marksOf("customer")}
-          onChange={(customer) => change(setCustomer(state, customer))} onRemove={() => change(clearCustomer(state))} />}
+        {!(saved && order) && <div className={cn("min-w-0", layout.third)}>
+          <OrderCustomerCard customer={draft.customer} source={order?.source ?? "manual"} locked={screenLocks(state).customer !== null} required={customerRequired(state)} marks={marksOf("customer")}
+            onChange={(customer) => change(setCustomer(state, customer))} onRemove={() => change(clearCustomer(state))} /></div>}
       </div>
       <div className="flex min-w-0 flex-col gap-6 max-xl:contents">
         {!saved && <OrderLinkCard pendingSave state={null} link={{ kind: "unavailable" }} />}
-        <div className="min-w-0 max-xl:order-5">
+        <div className={cn("min-w-0", saved ? layout.third : layout.fourth)}>
           {saved && order
             ? <SavedDeliveryCard state={state} settings={settings} invalid={deliveryMarks} settingsHref={links.deliverySettings} onChange={setDelivery}
               unsaved={unsaved} busy={busy} onFulfill={saved.onFulfill} feedback={saved.fulfillmentFeedback} />
             : <OrderDeliveryCard state={state} settings={settings} invalid={deliveryMarks} settingsHref={links.deliverySettings} onChange={setDelivery}
               onDeliverImmediatelyChange={(deliverImmediately) => change({ ...state, draft: { ...draft, deliverImmediately } })} />}
         </div>
+        {saved && order && <div className={cn("min-w-0", layout.fourth)}><SavedCustomerCard state={state} onSaved={(result) => change(applyCustomerSave(state, result))} /></div>}
       </div>
     </div>
 
