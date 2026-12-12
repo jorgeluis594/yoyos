@@ -21,6 +21,16 @@ export const orderSavedTextsEs = {
     method: { home: "Domicilio", agency: "Agencia", store: "Recojo en tienda" }, shippedOn: "Enviado el {{date}}.",
     needsPayment: { ship: "Se puede enviar cuando haya un pago confirmado.", deliver: "Se puede entregar cuando haya un pago confirmado." },
   },
+  customer: {
+    title: "Cliente", edit: "Editar", billing: "Facturación", addBilling: "Agregar datos de facturación", saved: "Cliente guardado.",
+    editTitle: "Editar cliente", billingTitle: "Datos de facturación", billingHint: "Opcional. Se usan al emitir la boleta o factura de este pedido.",
+    documentType: "Documento", number: "Número", billingName: "Nombre o razón social", address: "Dirección fiscal (opcional)",
+    documents: { national_id: "DNI", tax_id: "RUC", foreign_id: "Carné de extranjería", passport: "Pasaporte" },
+    cancel: "Cancelar", save: "Guardar", saving: "Guardando…", addressTooLong: "Usa hasta 300 caracteres.",
+    notSent: "No se pudo guardar el cliente. Revisa tu conexión e inténtalo de nuevo.", doubt: "No sabemos si se guardó. Verificando…",
+    changed: "Este cliente cambió mientras lo editabas. Revisa los datos actuales y guarda de nuevo.", failed: "No se pudo guardar el cliente.",
+    cancelledMeanwhile: "El pedido está cancelado; no se guardaron los cambios.",
+  },
 } as const;
 
 export const orderSavedTextsPt = {
@@ -44,5 +54,15 @@ export const orderSavedTextsPt = {
     internalCost: "Custo interno", agency: "Agência", pickupPoint: "Ponto de retirada", undefined: "Entrega a definir",
     method: { home: "Domicílio", agency: "Agência", store: "Retirada na loja" }, shippedOn: "Enviado em {{date}}.",
     needsPayment: { ship: "Pode ser enviado quando houver um pagamento confirmado.", deliver: "Pode ser entregue quando houver um pagamento confirmado." },
+  },
+  customer: {
+    title: "Cliente", edit: "Editar", billing: "Faturamento", addBilling: "Adicionar dados de faturamento", saved: "Cliente salvo.",
+    editTitle: "Editar cliente", billingTitle: "Dados de faturamento", billingHint: "Opcional. São usados ao emitir a boleta ou fatura deste pedido.",
+    documentType: "Documento", number: "Número", billingName: "Nome ou razão social", address: "Endereço fiscal (opcional)",
+    documents: { national_id: "DNI", tax_id: "RUC", foreign_id: "Carteira de estrangeiro", passport: "Passaporte" },
+    cancel: "Cancelar", save: "Salvar", saving: "Salvando…", addressTooLong: "Use até 300 caracteres.",
+    notSent: "Não foi possível salvar o cliente. Verifique sua conexão e tente novamente.", doubt: "Não sabemos se foi salvo. Verificando…",
+    changed: "Este cliente mudou enquanto você editava. Revise os dados atuais e salve novamente.", failed: "Não foi possível salvar o cliente.",
+    cancelledMeanwhile: "O pedido está cancelado; as alterações não foram salvas.",
   },
 } as const;

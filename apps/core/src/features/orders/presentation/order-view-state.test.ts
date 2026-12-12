@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { EditOrderResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 import {
-  applySaveResult, buildCreateRequest, changesReceipt, buildEditRequest, clearCustomer, customerRequired, draftPaymentChecks, estimate, inDoubtOutcome, initialDraft, invalidFields, isEmptyDraft, lineWarnings,
+  applyCustomerSave, applySaveResult, buildCreateRequest, changesReceipt, buildEditRequest, clearCustomer, customerRequired, draftPaymentChecks, estimate, inDoubtOutcome, initialDraft, invalidFields, isEmptyDraft, lineWarnings,
   lineUnitPrice, refreshFromLoader, screenLocks, setCustomer, unsavedParts, withPricing, type DeliveryDraft, type DraftLine, type LoadedOrder, type OrderViewState,
 } from "@core/src/features/orders/presentation/order-view-state";
 
@@ -436,6 +436,16 @@ describe("pinned base", () => {
     expect(unsavedParts(after)).toEqual(["delivery"]);
     expect(after.base?.delivery.revision).toBe(revisions.delivery);
     expect(after.base?.items.revision).toBe(revision("D"));
+  });
+
+  test("a customer saved from its dialog is followed by a delivery being edited that mirrors the customer", () => {
+    const edited = withDelivery(savedState(), { fields: { address: "Jr. Cusco 10" } });
+    expect(edited.draft.delivery.sameAsCustomer).toBe(true);
+    const savedOrder = order1042({ buyer: { contactId: null, name: "Ana Pérez", phone: "+51988777666" } });
+    const after = applyCustomerSave(edited, { order: savedOrder, revisions: { ...revisions, customer: revision("E") }, lineCatalog: catalog, applied: ["customer"] });
+    expect(after.draft.delivery.fields).toMatchObject({ name: "Ana Pérez", phone: "+51988777666", address: "Jr. Cusco 10" });
+    expect(after.base?.customer.revision).toBe(revision("E"));
+    expect(unsavedParts(after)).toEqual(["delivery"]);
   });
 });
 

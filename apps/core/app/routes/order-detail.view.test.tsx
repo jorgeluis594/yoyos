@@ -67,6 +67,18 @@ const quantityInputs = () => [...container.querySelectorAll<HTMLInputElement>("i
 const raiseDeadpool = () => type(quantityInputs()[2]!, "2");
 const refuse = (code: string, extra: object = {}) => { answer = () => ({ operation: "save_changes", code, ...extra }); };
 const settle = () => vi.waitFor(() => expect(bodies.length).toBeGreaterThan(0));
+/** Fills **Editar cliente** and presses **Guardar**; the document type is set on the form state through its select. */
+async function saveCustomerDialog(values: { name?: string; documentType?: "tax_id"; number?: string; billingName?: string }) {
+  const field = (id: string) => document.getElementById(id) as HTMLInputElement;
+  if (values.name !== undefined) await type(field("edit-customer-name"), values.name);
+  if (values.documentType) {
+    await click(document.getElementById("edit-customer-document")!);
+    await click([...document.body.querySelectorAll<HTMLElement>("[role=option]")].find((option) => option.textContent === "RUC")!);
+  }
+  if (values.number !== undefined) await type(field("edit-customer-number"), values.number);
+  if (values.billingName !== undefined) await type(field("edit-customer-billing-name"), values.billingName);
+  await act(async () => { document.querySelector<HTMLFormElement>("#edit-customer-form")!.requestSubmit(); });
+}
 
 describe("saved order route", () => {
   test("sends only the changed part with its pinned revision and shows the saved result without reloading", async () => {
@@ -177,20 +189,14 @@ describe("saved order route", () => {
     await vi.waitFor(() => expect(container.textContent).not.toContain("No pudimos comprobar"));
   });
 
-  test("maps DELIVERY_LOCKED with a customer edit to the Guardar solo el cliente offer, which sends only the customer", async () => {
+  test("maps DELIVERY_LOCKED of a products edit to its message, without a customer-only offer since the customer saves from its dialog", async () => {
     await mount();
     refuse("DELIVERY_LOCKED");
     await raiseDeadpool();
-    await type(container.querySelector<HTMLInputElement>("#customer-name")!, "Ana Pérez");
     current = loaderData({ order: order1042({ deliveryStatus: "shipped", shippedAt: "2026-10-30T12:00:00.000Z" }), lineCatalog: null });
     await click(button("Guardar cambios"));
     await vi.waitFor(() => expect(container.textContent).toContain("El pedido ya se envió; no se guardaron los cambios."));
-    await vi.waitFor(() => expect(loads).toBe(2));
-    refuse("INVALID_INPUT");
-    await click(button("Guardar solo el cliente"));
-    await vi.waitFor(() => expect(bodies.length).toBe(2));
-    expect(Object.keys(bodies[1]!).sort()).toEqual(["customer", "operation"]);
-    expect(bodies[1]).toMatchObject({ customer: { value: { name: "Ana Pérez" } } });
+    expect(button("Guardar solo el cliente")).toBeUndefined();
   });
 
   const issuedCard = (receiptKind: "consumer" | "business" = "consumer", status: "issued" | "unconfirmed" = "issued"): ReceiptCardJson => ({ kind: "attempt", blocking: null, canIssueAgain: false,
@@ -237,14 +243,22 @@ describe("saved order route", () => {
     expect(bodies).toHaveLength(1);
   });
 
-  test("a customer-only save of an order with a receipt does not ask, also when «Igual que el cliente» copies it into the recipient", async () => {
+  test("Editar cliente saves at once on an order with a receipt without asking, and keeps the pending products edit", async () => {
     current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: issuedCard() });
+    answer = () => ({ operation: "save_changes", order: order1042({ receiptLock: { status: "issued" }, billing: { documentType: "tax_id", number: "20601234567", name: "Comercial Kira S.A.C.", address: null } }),
+      revisions: { ...revisions, customer: "E".repeat(43) }, lineCatalog, applied: ["customer"] });
     await mount();
-    await type(container.querySelector<HTMLInputElement>("#customer-name")!, "Ana Pérez");
-    await click(button("Guardar cambios"));
+    await raiseDeadpool();
+    await click(button("Editar cliente"));
+    await saveCustomerDialog({ documentType: "tax_id", number: "20601234567", billingName: "Comercial Kira S.A.C." });
     await settle();
-    expect(dialogText()).toBe("");
-    expect(bodies[0]).toMatchObject({ customer: { value: { name: "Ana Pérez" } }, delivery: { change: { kind: "amend" } } });
+    expect(bodies[0]).toEqual({ operation: "save_changes", customer: { base: revisions.customer, value: { name: "Jorge Gonzalez", phone: "+51977909427" },
+      billing: { documentType: "tax_id", number: "20601234567", name: "Comercial Kira S.A.C.", address: null } } });
+    await vi.waitFor(() => expect(container.textContent).toContain("Cliente guardado."));
+    expect(container.querySelector("#order-customer")?.textContent).toContain("RUC 20601234567");
+    expect(document.body.textContent).not.toContain("Este pedido ya tiene la boleta");
+    expect(quantityInputs()[2]!.value).toBe("2");
+    expect(button("Guardar cambios")).toBeDefined();
   });
 
   test("the confirmation names the document in doubt generically when its card could not be read", async () => {
@@ -321,13 +335,10 @@ describe("saved order route", () => {
   });
 
   test("saves a customer name change without touching the recipient of another person", async () => {
-    current = loaderData({ order: order1042({ buyer: { contactId: null, name: "Jorge Gonzalez", phone: "+51977909427" } }) });
-    const other = homeDelivery;
-    current = loaderData({ order: { ...current.order, delivery: { ...other, recipient: { ...other.recipient, name: "María Quispe", phone: "+51988111222" } } } });
+    current = loaderData({ order: { ...order1042(), delivery: { ...homeDelivery, recipient: { ...homeDelivery.recipient, name: "María Quispe", phone: "+51988111222" } } } });
     await mount();
-    refuse("INVALID_INPUT");
-    await type(container.querySelector<HTMLInputElement>("#customer-name")!, "Jorge G. Gonzalez");
-    await click(button("Guardar cambios"));
+    await click(button("Editar cliente"));
+    await saveCustomerDialog({ name: "Jorge G. Gonzalez" });
     await settle();
     expect(Object.keys(bodies[0]!).sort()).toEqual(["customer", "operation"]);
   });

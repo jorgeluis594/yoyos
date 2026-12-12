@@ -14,6 +14,7 @@ import { formatCurrency } from "@core/app/format-currency";
 import { cn } from "@core/app/lib/utils";
 import { OrderCustomerCard, customerFieldId } from "@core/src/features/orders/presentation/order-customer-card";
 import { OrderDeliveryCard } from "@core/src/features/orders/presentation/order-delivery-card";
+import { SavedCustomerCard } from "@core/src/features/orders/presentation/saved-customer-card";
 import { SavedDeliveryCard, type FulfillmentOperation } from "@core/src/features/orders/presentation/saved-delivery-card";
 import { OrderPaymentsPanel } from "@core/src/features/orders/presentation/order-payments-panel";
 import { OrderProductsCard } from "@core/src/features/orders/presentation/order-products-card";
@@ -28,7 +29,7 @@ import { useKeptPricing } from "@core/src/features/orders/presentation/use-kept-
 import { useCatalogSearch } from "@core/src/features/orders/presentation/use-catalog-search";
 import type { LeaveGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import {
-  changesReceipt, clearCustomer, customerRequired, estimate, invalidFields, isEmptyDraft, screenLocks, setCustomer, unsavedParts,
+  applyCustomerSave, changesReceipt, clearCustomer, customerRequired, estimate, invalidFields, isEmptyDraft, screenLocks, setCustomer, unsavedParts,
   type DeliveryDraft, type InvalidField, type OrderViewState,
 } from "@core/src/features/orders/presentation/order-view-state";
 
@@ -313,8 +314,9 @@ export function OrderView(props: OrderViewProps) {
               estimate={paymentTotals} newPaymentId={props.newPaymentId} invalidPaymentIds={marksOf("payments").flatMap((mark) => mark.id ? [mark.id] : [])}
               hasProducts={hasProducts} busy={busy} format={format} paymentOptions={props.paymentOptions} paymentSettingsHref={links.paymentSettings} />}
         </div>
-        <OrderCustomerCard customer={draft.customer} source={order?.source ?? "manual"} locked={screenLocks(state).customer !== null} required={customerRequired(state)} marks={marksOf("customer")}
-          onChange={(customer) => change(setCustomer(state, customer))} onRemove={() => change(clearCustomer(state))} />
+        {saved && order ? <div className="min-w-0 max-xl:order-3"><SavedCustomerCard state={state} onSaved={(result) => change(applyCustomerSave(state, result))} /></div>
+          : <OrderCustomerCard customer={draft.customer} source={order?.source ?? "manual"} locked={screenLocks(state).customer !== null} required={customerRequired(state)} marks={marksOf("customer")}
+          onChange={(customer) => change(setCustomer(state, customer))} onRemove={() => change(clearCustomer(state))} />}
       </div>
       <div className="flex min-w-0 flex-col gap-6 max-xl:contents">
         {!saved && <OrderLinkCard pendingSave state={null} link={{ kind: "unavailable" }} />}
