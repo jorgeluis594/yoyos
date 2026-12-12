@@ -1,3 +1,4 @@
+import type { OrderListFilters } from "@shared/contracts/orders";
 import { dispatchLabelMaxOrders } from "@shared/contracts/dispatch-labels";
 
 /** What the bulk bar needs about a selected order, kept even when its page is no longer shown. */
@@ -66,8 +67,8 @@ export function summarizeSelection(selection: OrderLabelSelection): SelectionSum
   return { total: orders.length, skipped, skippedTotal: orders.length - printableIds.length, printableIds, ids: orders.map((order) => order.id), overLimit: orders.length > dispatchLabelMaxOrders };
 }
 
-type ListFilters = Readonly<{ customer: string; search?: string | undefined; view?: string | undefined; createdFrom?: string | undefined; createdBefore?: string | undefined }>;
-
 /** Everything that defines which orders the list shows except the page; changing it clears the selection. */
-export const selectionScope = (base: string, filters: ListFilters): string =>
-  JSON.stringify([base, filters.customer, filters.search ?? null, filters.view ?? "all", filters.createdFrom ?? null, filters.createdBefore ?? null]);
+export const selectionScope = (base: string, filters: Readonly<Omit<OrderListFilters, "page">> & { page?: number }): string => {
+  const shown = Object.entries(filters).filter(([key, value]) => key !== "page" && value !== undefined).sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify([base, Object.fromEntries(shown)]);
+};

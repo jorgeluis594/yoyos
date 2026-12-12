@@ -243,9 +243,28 @@ export type OrderApiError = z.infer<typeof orderApiErrorSchema>;
 export const orderActionErrorSchema = z.strictObject({ code: z.string(), error: z.string(), currentPrice: orderApiErrorSchema.shape.currentPrice, variantId: z.uuid().optional() });
 /** «Nueva venta» loads no catalog: the picker asks for products on demand. `orderId` is the id of the sale being typed, kept across save attempts. */
 export const newOrderLoaderSchema = z.strictObject({ base: z.string(), orderId: z.uuid(), currency: moneySchema.shape.currency });
+export const orderListDatePresets = ["today", "yesterday", "last7", "last30", "month", "range"] as const;
+export const orderListPaymentOptions = ["none", "partial", "paid"] as const;
+export const orderListDeliveryOptions = ["pending", "shipped", "delivered"] as const;
+export const orderListMethodOptions = ["home", "agency", "store"] as const;
+export const orderListSourceOptions = ["manual", "whatsapp", "catalog"] as const;
+const listOptions = <T extends string>(values: readonly [T, ...T[]]) => z.array(z.enum(values)).min(1).optional();
+/** The web sales list's search, toggles and drawer filters, as the page's address holds them. */
+export const orderListFiltersSchema = z.strictObject({
+  search: z.string().max(120).optional(), page: z.number().int().positive().safe(),
+  unpaid: z.boolean(), undelivered: z.boolean(),
+  date: z.enum(orderListDatePresets).optional(), from: z.iso.date().optional(), to: z.iso.date().optional(),
+  payment: listOptions(orderListPaymentOptions), delivery: listOptions(orderListDeliveryOptions),
+  method: listOptions(orderListMethodOptions), source: listOptions(orderListSourceOptions),
+  category: z.uuid().optional(), customer: z.enum(["all", "general_public"]),
+});
+export type OrderListFilters = z.infer<typeof orderListFiltersSchema>;
 export const orderListLoaderSchema = z.strictObject({ list: listOrderAggregatesResponseSchema.extend({ items: z.array(orderAggregateSummarySchema.extend({ itemCount: z.number().int().positive().safe(), balanceDue: moneySchema,
-  deliveryMethod: z.enum(["home", "agency", "pickup", "none"]), district: z.string().nullable() })) }), filters: listOrderAggregatesSchema, base: z.string(),
+  deliveryMethod: z.enum(["home", "agency", "pickup", "none"]), district: z.string().nullable() })) }), filters: orderListFiltersSchema, base: z.string(),
+  counts: z.strictObject({ unpaid: z.number().int().nonnegative(), undelivered: z.number().int().nonnegative() }),
+  categories: z.array(z.strictObject({ id: z.uuid(), name: z.string() })), today: z.iso.date(),
   courierUploadFormats: z.array(z.strictObject({ id: z.string(), name: z.string() })) });
+export const orderListCountSchema = z.strictObject({ total: z.number().int().nonnegative() });
 export const orderDetailLoaderSchema = z.strictObject({ order: orderAggregateSchema, base: z.string(), manualPaymentId: z.uuid(),
   receiptUrls: z.record(z.string(), z.url()) });
 

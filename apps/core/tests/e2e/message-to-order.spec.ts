@@ -109,10 +109,10 @@ test("an incoming label photo from mobile creates a WhatsApp order with the vari
   await receivePhoto(page, "label.jpg");
   await expect.poll(async () => (await mobileHistory(page)).length, { timeout: 30000 }).toBe(1);
 
-  await page.goto("/es-PE/orders");
+  await page.goto("/es-PE/orders?source=whatsapp");
   const row = page.getByRole("table", { name: "Órdenes" }).locator("tbody tr");
   await browserExpect(row).toHaveCount(1);
-  await browserExpect(row.getByRole("img", { name: "WhatsApp" })).toBeVisible();
+  await browserExpect(row.getByRole("img", { name: "WhatsApp" })).toHaveCount(0);
   await row.getByRole("link").first().click();
   await browserExpect(page.getByRole("img", { name: "WhatsApp" })).toBeVisible();
   await browserExpect(page.getByText("Camisa lino", { exact: true })).toBeVisible();
