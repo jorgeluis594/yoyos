@@ -24,7 +24,7 @@ const itemOf = (n: number, name: string, quantity: number): OrderItem => ({ id: 
   quantity: quantity as PositiveInteger, unitPrice: money(20), subtotal: money(20 * quantity), mentionedPrice: null, stockDeductedQuantity: 0 });
 const orderOf = (items: readonly OrderItem[], overrides: Partial<OrderAggregate> = {}): OrderAggregate => ({ number: 1023 as OrderNumber, id: orderId, companyId: access.companyId, sellerId: "seller" as UserId,
   fromCatalog: false, chatId, buyer: null, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null,
-  cancelled: false, cancelledAt: null, items: items as never, payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, receiptLock: null, stockDeductedAt: null,
+  cancelled: false, cancelledAt: null, items: items as never, payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, receiptLock: null, billing: null, stockDeductedAt: null,
   itemsTotal: money(0), deliveryCost: money(0), deliveryCharge: money(0), total: money(items.reduce((sum, item) => sum + item.subtotal.amount, 0)), ...overrides } as OrderAggregate);
 let counter = 1000;
 const changeOf = (kind: OrderItemChange["kind"], before: OrderItem | null, after: OrderItem | null, seq: number, overrides: Partial<OrderItemChange> = {}): OrderItemChange => ({ id: id(counter++) as OrderItemChangeId,

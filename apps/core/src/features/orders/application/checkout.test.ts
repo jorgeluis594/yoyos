@@ -162,7 +162,7 @@ test("technical failures propagate without a false success or subsequent writes"
 function deliveryFixture() {
   const order = { ...base, items: [base.items[0]] as const, sellerId: seller.userId, fromCatalog: false, createdAt: now, scheduledDispatchDate: null, shippedAt: null,
     completedAt: null, deliveredAt: null, deliveryStatus: "pending" as const, stockDeducted: false, stockDeductedAt: null, cancelledAt: null, payments: [],
-    delivery: null, deliveryCost: { amount: 0, currency: "PEN" as const }, deliveryCharge: { amount: 0, currency: "PEN" as const }, total: base.itemsTotal };
+    delivery: null, deliveryCost: { amount: 0, currency: "PEN" as const }, deliveryCharge: { amount: 0, currency: "PEN" as const }, total: base.itemsTotal, billing: null };
   const deps: ConfirmCheckoutDeliveryDependencies = {
     transaction: async (_company, work) => work(), findOrderForUpdate: async () => ok(order),
     getStoreSettings: vi.fn(async () => ok({ version: 2, home: { enabled: false }, agency: { enabled: false }, couriers: [],

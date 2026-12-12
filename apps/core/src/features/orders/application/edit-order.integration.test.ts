@@ -6,7 +6,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { restoreCancelledStock } from "@core/src/composition/event-handlers";
 import { orders, publishStockEvent } from "@core/src/features/orders/composition";
 import { editOrder, type EditOrderDependencies, type EditOrderInput } from "@core/src/features/orders/application/edit-order";
-import { findOrderAggregate, findOrderForUpdate, saveDelivery, saveItemChanges, saveOrderCustomer } from "@core/src/features/orders/infrastructure/order-repository";
+import { findOrderAggregate, findOrderForUpdate, saveDelivery, saveItemChanges, saveOrderBilling, saveOrderCustomer } from "@core/src/features/orders/infrastructure/order-repository";
 import { orderRevisions } from "@core/src/features/orders/domain/order-revisions";
 import { orderStateMachine, parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import type { DeliveryEdit, OrderLineQuantity, OrderLineRequest, OrderPart } from "@core/src/features/orders/domain/order-edit";
@@ -406,6 +406,17 @@ test("clears the customer of a manual order so the list shows general public", a
   });
 });
 
+test("keeps the billing data saved with the customer and clears it on request", async () => {
+  await inShop(async (s) => {
+    const id = await s.create();
+    const billing = { documentType: "tax_id", number: "20601234567", name: "Comercial Kira S.A.C.", address: null } as const;
+    unwrap(await s.edit(id, { customer: { value: { name: "Ana", phone: "+51987654321" }, billing } }));
+    expect((await s.load(id)).order).toMatchObject({ billing, buyer: { name: "Ana" } });
+    unwrap(await s.edit(id, { customer: { value: { name: "Ana", phone: "+51987654321" }, billing: null } }));
+    expect((await s.load(id)).order.billing).toBeNull();
+  });
+});
+
 test("keeps the contact of a WhatsApp order when name and phone are emptied", async () => {
   await inShop(async (s) => {
     const id = await s.create();
@@ -447,7 +458,7 @@ test("answers VARIANT_NOT_FOUND when a new variant is deleted between the lookup
       },
       findVariantPricing: async (ids) => { const found = await findVariantPricing(ids); return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message }); },
       resolveRatedDelivery: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "unused" }),
-      saveItemChanges, saveOrderCustomer, saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
+      saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
       publishStockIncreased: (variantIds) => publishStockEvent("product_stock_increased", { companyId: s.companyId, variantIds }),
       findVariantStock, newItemId: () => randomUUID() as OrderItemId };
     const result = await s.run(() => editOrder({ orderId: id, items: { base: revisions.items, lines: s.lines([s.deadpool, 1], [variantId, 1]).lines as never } }, s.context, deps));
@@ -546,7 +557,7 @@ test("rolls back items and customer when the transaction ends during stock deduc
       findSellableVariants: async (ids) => { const found = await findSellableVariants(ids); return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message }); },
       findVariantPricing: async (ids) => { const found = await findVariantPricing(ids); return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message }); },
       resolveRatedDelivery: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "unused" }),
-      saveItemChanges, saveOrderCustomer, saveDelivery,
+      saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery,
       publishStockEvent: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "closed", transactionEnding: true as const }),
       publishStockIncreased: async () => ok(null),
       findVariantStock, newItemId: () => randomUUID() as OrderItemId };

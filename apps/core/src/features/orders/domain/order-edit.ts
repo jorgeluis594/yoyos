@@ -1,3 +1,4 @@
+import type { OrderBilling } from "@shared/orders-billing";
 import { err, ok } from "@shared/functional";
 import type { Money } from "@shared/money";
 import { maxOrderLineQuantity, maxOrderLines } from "@shared/orders-edit";
@@ -37,7 +38,8 @@ export type DeliveryEdit =
 /** The final state per part that a seller asks for. A part that is absent is not touched. */
 export type OrderEditParts = Readonly<{
   items?: Readonly<{ lines: readonly OrderLineRequest[] }>;
-  customer?: Readonly<{ value: BuyerData | null }>;
+  /** `billing` absent leaves the stored billing data as it is. */
+  customer?: Readonly<{ value: BuyerData | null; billing?: OrderBilling | null }>;
   delivery?: Readonly<{ change: DeliveryEdit }>;
 }>;
 /** `lookup`: new and raised lines, which must be sellable. `repriced`: kept lines whose quantity is lowered, which only need their current pricing. */
@@ -59,8 +61,12 @@ function sameRecipient(a: Recipient, b: Recipient): boolean {
     (a.identity.kind === "absent" || (b.identity.kind === "document" && a.identity.documentType === b.identity.documentType && a.identity.document === b.identity.document));
 }
 
-const isCustomerApplied = (order: OrderAggregate, value: BuyerData | null) =>
-  (order.buyer?.name ?? null) === (value?.name ?? null) && (order.buyer?.phone ?? null) === (value?.phone ?? null);
+const sameBilling = (a: OrderBilling | null, b: OrderBilling | null) =>
+  a === null || b === null ? a === b : a.documentType === b.documentType && a.number === b.number && a.name === b.name && a.address === b.address;
+
+const isCustomerApplied = (order: OrderAggregate, value: BuyerData | null, billing: OrderBilling | null | undefined) =>
+  (order.buyer?.name ?? null) === (value?.name ?? null) && (order.buyer?.phone ?? null) === (value?.phone ?? null)
+  && (billing === undefined || sameBilling(order.billing, billing));
 
 function isDeliveryApplied(order: OrderAggregate, change: DeliveryEdit): boolean {
   const stored = order.delivery;
@@ -84,7 +90,7 @@ function isDeliveryApplied(order: OrderAggregate, change: DeliveryEdit): boolean
 /** True when the stored state of `part` already equals the requested one, so the part is dropped before any lock or revision check. */
 function isApplied(order: OrderAggregate, input: OrderEditParts, part: OrderPart): boolean {
   if (part === "items") return input.items !== undefined && isItemsApplied(order, input.items.lines);
-  if (part === "customer") return input.customer !== undefined && isCustomerApplied(order, input.customer.value);
+  if (part === "customer") return input.customer !== undefined && isCustomerApplied(order, input.customer.value, input.customer.billing);
   return input.delivery !== undefined && isDeliveryApplied(order, input.delivery.change);
 }
 
@@ -177,10 +183,11 @@ function applyItems(order: OrderAggregate, lines: readonly OrderLineRequest[], v
 }
 
 /** Empty customer: a contact keeps its link with empty details, anything else loses its buyer row. */
-function applyCustomer(order: OrderAggregate, value: BuyerData | null): OrderAggregate {
+function applyCustomer(order: OrderAggregate, value: BuyerData | null, billing?: OrderBilling | null): OrderAggregate {
   const contactId = order.buyer?.contactId ?? null;
-  if (value) return { ...order, buyer: { contactId, name: value.name, phone: value.phone } };
-  return { ...order, buyer: contactId ? { contactId, name: null, phone: null } : null };
+  const withBilling = billing === undefined ? order : { ...order, billing };
+  if (value) return { ...withBilling, buyer: { contactId, name: value.name, phone: value.phone } };
+  return { ...withBilling, buyer: contactId ? { contactId, name: null, phone: null } : null };
 }
 
 /** Changes the recipient (and the address and reference of a home delivery) without a new quote: pricing, cost, charge and total stay. */

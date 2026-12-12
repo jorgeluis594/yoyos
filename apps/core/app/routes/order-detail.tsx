@@ -36,6 +36,7 @@ import { toOrderReviewJson } from "@core/src/features/orders/presentation/order-
 import { orderDetailLoaderSchema, orderAggregateSchema, registerPaymentSchema } from "@shared/contracts/orders";
 import { parseOrderRevision } from "@core/src/features/orders/domain/order-revisions";
 import { parseOrderLineQuantity, type DeliveryEdit, type OrderLineRequest } from "@core/src/features/orders/domain/order-edit";
+import { checkOrderBilling } from "@shared/orders-billing";
 import { parseBuyer } from "@core/src/features/orders/domain/checkout";
 import type { EditOrderInput } from "@core/src/features/orders/application/edit-order";
 import { orderRevisionsSchema } from "@shared/contracts/order-revisions";
@@ -159,7 +160,11 @@ function editInputOf(orderId: OrderId, body: EditOrderRequest): EditOrderInput |
     const base = parseOrderRevision(body.customer.base);
     const value = body.customer.value === null ? null : parseBuyer(body.customer.value);
     if (!base.success || (value !== null && !value.success)) return null;
-    input.customer = { base: base.data, value: value === null ? null : value.success ? value.data : null };
+    // The billing data must pass the same rule the form explains; a typed address is optional.
+    const billing = body.customer.billing ? checkOrderBilling({ ...body.customer.billing, address: body.customer.billing.address ?? "" }) : null;
+    if (billing !== null && (!billing.success || billing.data === null)) return null;
+    input.customer = { base: base.data, value: value === null ? null : value.success ? value.data : null,
+      ...(body.customer.billing === undefined ? {} : { billing: billing === null ? null : billing.data }) };
   }
   if (body.delivery) {
     const base = parseOrderRevision(body.delivery.base);

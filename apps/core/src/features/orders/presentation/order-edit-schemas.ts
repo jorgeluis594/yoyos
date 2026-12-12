@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { moneySchema } from "@shared/contracts/money";
 import { agencyRecipientSchema, newOrderCustomerSchema, orderAggregateSchema, ratedDeliverySelectionSchema, recipientSchema } from "@shared/contracts/orders";
+import { orderBillingSchema } from "@shared/orders-billing";
 import { orderLinesSchema } from "@shared/contracts/order-items-edit";
 import { orderRevisionSchema, orderRevisionsSchema } from "@shared/contracts/order-revisions";
 
@@ -14,7 +15,8 @@ const amendmentSchema = z.discriminatedUnion("method", [
 export const editOrderRequestSchema = z.strictObject({
   operation: z.literal("save_changes"),
   items: z.strictObject({ base: orderRevisionSchema, lines: orderLinesSchema }).optional(),
-  customer: z.strictObject({ base: orderRevisionSchema, value: newOrderCustomerSchema.nullable() }).optional(),
+  /** `billing` absent leaves the order's billing data as it is; `null` clears it. */
+  customer: z.strictObject({ base: orderRevisionSchema, value: newOrderCustomerSchema.nullable(), billing: orderBillingSchema.nullable().optional() }).optional(),
   delivery: z.strictObject({ base: orderRevisionSchema, change: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("replace"), selection: ratedDeliverySelectionSchema, expectedPrice: moneySchema }),
     z.strictObject({ kind: z.literal("amend"), amendment: amendmentSchema }),

@@ -1,3 +1,4 @@
+import { orderBillingSchema } from "@shared/orders-billing";
 import { z } from "zod";
 import { currencies } from "@shared/money";
 import { moneySchema } from "@shared/contracts/money";
@@ -137,6 +138,8 @@ export const orderAggregateSchema = z.strictObject({ checkoutEnabledAt: z.iso.da
   itemsTotal: moneySchema, deliveryCost: moneySchema, deliveryCharge: moneySchema, total: moneySchema,
   /** Set while the order has a live boleta or factura; items and priced delivery changes are refused meanwhile. `in_doubt` covers a receipt that is pending or unconfirmed. */
   receiptLock: z.strictObject({ status: z.enum(["issued", "in_doubt"]) }).nullable(),
+  /** The buyer's billing data, the prefill of the order's boleta or factura. Core always sends it; missing means none. */
+  billing: orderBillingSchema.nullable().optional(),
   /** The items revision, the base a mobile edit sends back. */
   revisions: z.strictObject({ items: orderRevisionSchema }),
   /** Only sent by GET /api/orders/:id/aggregate. Missing means unknown, never "no link": the client falls back to POST /checkout-link. */

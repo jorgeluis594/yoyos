@@ -52,7 +52,7 @@ test("the checkout view shows nothing of a receipt lock", () => {
   const total = { amount: 10, currency: "PEN" as const };
   const order = { id: "00000000-0000-4000-8000-000000000001", companyId: "00000000-0000-4000-8000-000000000002", companyName: "Store", number: 1001, buyer: null, items: [],
     itemsTotal: total, total, delivery: null, deliveryCharge: { amount: 0, currency: "PEN" as const }, cancelled: false,
-    checkoutEnabledAt: new Date("2026-01-01T00:00:00Z"), checkoutConfirmedAt: null, fromCatalog: false, receiptLock: null } as unknown as Parameters<typeof checkoutView>[0];
+    checkoutEnabledAt: new Date("2026-01-01T00:00:00Z"), checkoutConfirmedAt: null, fromCatalog: false, receiptLock: null, billing: null } as unknown as Parameters<typeof checkoutView>[0];
   for (const status of ["issued", "in_doubt"] as const) {
     const view = checkoutView({ ...order, receiptLock: { receiptId: "00000000-0000-4000-8000-000000000003", status } });
     expect(view).toMatchObject({ success: true });
