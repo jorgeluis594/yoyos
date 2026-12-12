@@ -24,10 +24,10 @@ const pages: Record<string, ReturnType<typeof sale>[]> = {
   "1": [sale(1), sale(2, "none"), sale(3, "pickup")],
   "2": [sale(4, "agency"), sale(5, "home", "cancelled")],
 };
-const filters = (view: string) => ({ customer: "all", page: 1, view });
+const filters = (url: URL) => ({ customer: "all", page: Number(url.searchParams.get("page") ?? 1), unpaid: url.searchParams.get("unpaid") === "1", undelivered: false });
 let courierUploadFormats: { id: string; name: string }[] = [];
 const loaded = (url: URL) => ({ list: { items: pages[url.searchParams.get("page") ?? "1"] ?? [], page: Number(url.searchParams.get("page") ?? 1), pageSize: 3, total: 5 },
-  filters: filters(url.searchParams.get("view") ?? "all"), base: "/es-PE/orders", courierUploadFormats });
+  filters: filters(url), base: "/es-PE/orders", counts: { unpaid: 5, undelivered: 5 }, categories: [], today: "2026-10-20", courierUploadFormats });
 
 let root: Root | undefined;
 let container: HTMLDivElement;
@@ -47,12 +47,12 @@ const bar = () => container.querySelector('[aria-label="Pedidos seleccionados"]'
 const barButton = (prefix: string) => [...bar()!.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.startsWith(prefix))!;
 const goto = async (router: Awaited<ReturnType<typeof mount>>, url: string) => act(async () => { await router.navigate(url); });
 
-test("without a selection there is no bar, and the table shows the district formatted for reading", async () => {
+test("without a selection there is no bar, and the delivery column shows the district formatted for reading", async () => {
   await mount();
 
   expect(bar()).toBeNull();
   expect(container.textContent).toContain("Villa El Salvador");
-  expect([...container.querySelectorAll("thead th")].map((item) => item.textContent)).toContain("Distrito");
+  expect([...container.querySelectorAll("thead th")].map((item) => item.textContent)).toEqual(["", "Pedido", "Cliente", "Pago", "Entrega", "Total"]);
 });
 
 test("rows that will be skipped say why and the bar counts every reason and the printable orders", async () => {
@@ -98,12 +98,12 @@ test("the selection survives a page change with its warnings, and Cancelar clear
   expect(bar()).toBeNull();
 });
 
-test("changing the work view clears the selection", async () => {
+test("changing a quick filter clears the selection", async () => {
   const router = await mount();
   await click(checkbox("Seleccionar el pedido #1"));
   expect(bar()).not.toBeNull();
 
-  await goto(router, "/es-PE/orders?page=1&view=unpaid");
+  await goto(router, "/es-PE/orders?page=1&unpaid=1");
 
   expect(bar()).toBeNull();
   expect(checkbox("Seleccionar el pedido #1").getAttribute("aria-checked")).toBe("false");

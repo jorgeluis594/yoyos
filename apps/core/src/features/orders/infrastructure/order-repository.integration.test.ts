@@ -1372,6 +1372,73 @@ test("filters mixed orders before pagination with literal buyer search and indep
 });
 
 
+test("counts and lists mixed orders by payment, delivery, method, origin and category, combining the work toggles", async () => {
+  const f = await fixture();
+  const categoryId = randomUUID();
+  try {
+    const chat = await chatFixture(f);
+    await withTenantIsolation(f.companyId, async () => {
+      const context = { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId };
+      const other = await seedProduct({ name: "Other product", variants: [{ attributes: { Size: "S" }, salePrice: 0.1, stock: 3n }] });
+      await prisma.productCategory.create({ data: { id: categoryId, name: "Polos", normalizedName: "polos" } });
+      await prisma.productCategoryAssignment.create({ data: { productId: f.productId, categoryId, position: 0 } });
+      const fromChat = { ...chatOrder(f), number: 900_000 as OrderNumber };
+      expect(await withinTransaction(() => savePendingOrder(fromChat, chat.source))).toMatchObject({ success: true });
+      const create = async (variantId: string) => {
+        const id = randomUUID() as OrderId;
+        expect(await orders.create({ id, items: [{ variantId: variantId as VariantId, quantity: 1 as PositiveInteger }] }, context)).toMatchObject({ success: true });
+        return id;
+      };
+      const unpaid = await create(f.variantIds[0]);
+      const partial = await create(f.variantIds[0]);
+      const shipped = await create(other.variantIds[0]);
+      const cancelled = await create(f.variantIds[0]);
+      const catalog = await create(other.variantIds[0]);
+      const pay = (orderId: OrderId, amount: number) => orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId,
+        amount: { amount, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }, context);
+      expect(await pay(partial, 0.05)).toMatchObject({ success: true });
+      expect(await pay(shipped, 0.1)).toMatchObject({ success: true });
+      await prisma.order.update({ where: { id: shipped }, data: { deliveryStatus: "shipped", delivery: { method: "agency" } } });
+      await prisma.order.update({ where: { id: unpaid }, data: { delivery: { method: "home" } } });
+      await prisma.order.update({ where: { id: partial }, data: { delivery: { method: "store" } } });
+      await prisma.order.update({ where: { id: cancelled }, data: { cancelled: true, cancelledAt: new Date() } });
+      await prisma.order.update({ where: { id: catalog }, data: { fromCatalog: true, checkoutConfirmedAt: new Date() } });
+      const count = async (over: object) => {
+        const result = await orders.countAggregates({ page: 1, customer: { kind: "all" }, ...over }, context);
+        if (!result.success) throw new Error(result.error.message);
+        return result.data;
+      };
+      expect(await count({})).toBe(6);
+      expect(await count({ payments: ["none"] })).toBe(3);
+      expect(await count({ payments: ["none", "partial"] })).toBe(4);
+      expect(await count({ payments: ["paid"] })).toBe(1);
+      expect(await count({ deliveries: ["pending"] })).toBe(4);
+      expect(await count({ deliveries: ["shipped", "delivered"] })).toBe(1);
+      expect(await count({ unpaid: true })).toBe(4);
+      expect(await count({ undelivered: true })).toBe(5);
+      expect(await count({ unpaid: true, undelivered: true })).toBe(4);
+      expect(await count({ methods: ["home", "store"] })).toBe(2);
+      expect(await count({ methods: ["agency"], unpaid: true })).toBe(0);
+      expect(await count({ sources: ["manual"] })).toBe(4);
+      expect(await count({ sources: ["whatsapp"] })).toBe(1);
+      expect(await count({ sources: ["catalog", "whatsapp"] })).toBe(2);
+      expect(await count({ categoryId })).toBe(4);
+      expect(await count({ categoryId, payments: ["none"] })).toBe(2);
+      const listed = await orders.listAggregates({ page: 1, customer: { kind: "all" }, categoryId, sources: ["whatsapp", "catalog"] }, context);
+      expect(listed).toMatchObject({ success: true, data: { total: 1, items: [{ id: fromChat.id }] } });
+      expect(await orders.countAggregates({ page: 1, customer: { kind: "all" }, payments: [] }, context)).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
+      expect(await orders.countAggregates({ page: 1, customer: { kind: "all" }, categoryId: "polos" }, context)).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
+    });
+  } finally {
+    await withTenantIsolation(f.companyId, async () => {
+      await prisma.productCategoryAssignment.deleteMany();
+      await prisma.productCategory.deleteMany();
+    });
+    await chatCleanup(f); await f.cleanup();
+  }
+});
+
+
 test.each([
   { amount: null, partial: false, immediate: false, deducted: false },
   { amount: 0.1, partial: false, immediate: false, deducted: false },
