@@ -40,7 +40,7 @@ Customization applied to everything taken from shadcn:
 
 | Component | Origin |
 | --- | --- |
-| Alert, Badge, Checkbox, Dialog, Empty, Pagination, RadioGroup, Switch, Tabs, Toggle, ToggleGroup, Button, Card, Input, Label, Sheet, Skeleton, Table, Textarea | shadcn, customized with tokens |
+| Alert, Badge, Checkbox, Dialog, DropdownMenu, Empty, Pagination, RadioGroup, Switch, Tabs, Toggle, ToggleGroup, Button, Card, Input, Label, Sheet, Skeleton, Table, Textarea | shadcn, customized with tokens |
 | Field, Select, Combobox | shadcn parts on base-ui, adapted to the house controls |
 | TextLink, DescriptionList, FileUpload, AuthLayout, DataTable, FilterBar, PageContainer, PageHeader, ErrorState | hand-written (not in shadcn) |
 
@@ -61,6 +61,7 @@ Customization applied to everything taken from shadcn:
 - **Tabs**: `TabsList variant="default"` is the pill style, `variant="line"` the
   underline. To keep form state across tabs use `forceMount` with
   `className="data-[state=inactive]:hidden"` on `TabsContent`.
+- **DropdownMenu**: a short list of actions under a button (**Más acciones**, a receipt type). Items act at once or open their own dialog; `DropdownMenuLabel` holds a plain sentence such as why nothing is offered. Only the parts in use are exported.
 - **Dialog**: `DialogContent closeLabel` shows the close button; other close
   actions are composed with `DialogClose`. Navigation drawers use `Sheet`.
 - **Pagination**: `aria-label` and all texts come from the route; links use `asChild`
