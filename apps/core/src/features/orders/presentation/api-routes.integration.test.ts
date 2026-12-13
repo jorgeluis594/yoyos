@@ -150,7 +150,7 @@ afterAll(async () => {
   await deleteAgencies(catalogAgencies);
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   await systemPrisma.$disconnect();
-});
+}, 60_000);
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -1305,6 +1305,25 @@ test("GET /api/orders/:id/aggregate returns the item's mentioned price", async (
   });
   const priced = orderAggregateSchema.parse(await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json());
   expect(priced.items[0]?.mentionedPrice).toEqual({ amount: { amount: 7.5, currency: "PEN" }, units: 2 });
+});
+
+test("GET /api/orders/:id/customer returns current customer data and 404 for another company's order", async () => {
+  const seller = await fixture("PE");
+  const other = await fixture("PE");
+  const customerId = randomUUID();
+  const [tied, free] = [randomUUID(), randomUUID()];
+  await withTenantIsolation(seller.companyId, async () => {
+    await prisma.customer.create({ data: { id: customerId, createdAt: new Date(), name: "Carla Ríos", phone: "+51977909427", documentType: "national_id", documentNumber: "45678912" } });
+    for (const [id, number, customer] of [[tied, 7001, customerId], [free, 7002, null]] as const)
+      await prisma.order.create({ data: { id, number: BigInt(number), sellerId: seller.userId, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date(), customerId: customer } });
+  });
+  expect(await (await call(`/api/orders/${tied}/customer`, seller.cookie)).json()).toEqual({
+    customer: { id: customerId, name: "Carla Ríos", phone: "+51977909427", document: { type: "national_id", number: "45678912" } } });
+  expect(await (await call(`/api/orders/${free}/customer`, seller.cookie)).json()).toEqual({ customer: null });
+  expect((await call(`/api/orders/${tied}/customer`, other.cookie)).status).toBe(404);
+  expect((await call(`/api/orders/${randomUUID()}/customer`, seller.cookie)).status).toBe(404);
+  expect((await call("/api/orders/not-a-uuid/customer", seller.cookie)).status).toBe(400);
+  expect((await call(`/api/orders/${tied}/customer`)).status).toBe(401);
 });
 
 async function reportedOrder(seller: Awaited<ReturnType<typeof fixture>>, quantity = 1) {
