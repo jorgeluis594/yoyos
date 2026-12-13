@@ -1,16 +1,19 @@
-import { useState } from "react";
-import { useController, useForm } from "react-hook-form";
+import { useEffect, useRef, useState } from "react";
+import { useController, useForm, type UseFormReturn } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CheckoutDeliveryFields, type CheckoutDeliveryDraft } from "@core/app/components/checkout-delivery-fields";
 import { redirect, data, isRouteErrorResponse, useFetcher, useLoaderData, useParams, type ActionFunctionArgs, type LoaderFunctionArgs, type ShouldRevalidateFunctionArgs } from "react-router";
 import { z } from "zod";
 import { useTranslation } from "react-i18next";
 import { Button } from "@core/app/components/ui/button";
+import { CheckoutAutocompleteNote, CheckoutDocumentField, CheckoutInvoiceFields } from "@core/app/components/checkout-customer-fields";
+import { afterBuyerEdit, fillFromLookup, lookupKey, lookupRequestFor, noFilled, noteVisible, type FilledFields, type LookupMatch } from "@core/app/checkout-lookup";
+import { normalizeDocumentNumber } from "@shared/customer-identity";
 import { CheckoutConfirmAction, CheckoutOrderSummary, CheckoutReviewFields, CheckoutShell, checkoutTotal } from "@core/app/components/checkout-sections";
 import { CheckoutStateView } from "@core/app/components/checkout-state-view";
 import { brandHostCompanyContext } from "@core/app/brand-host-context";
 import { orders } from "@core/src/features/orders/composition";
-import { parseBuyer, type CheckoutAccess } from "@core/src/features/orders/domain/checkout";
+import { parseBuyer, parseCheckoutDocument, parseCheckoutInvoice, type CheckoutAccess, type CheckoutBuyer } from "@core/src/features/orders/domain/checkout";
 import { checkoutFormSchema, otherPersonReceives, type CheckoutForm } from "@core/app/checkout-recipient";
 import { internationalPhonePattern, savedPhoneForForm } from "@shared/phone";
 import { recipientForCheckout, recipientForKeptDelivery, withBuyerAsRecipient } from "@core/src/features/orders/domain/checkout-recipient";
@@ -27,7 +30,7 @@ import { parseCompanyId } from "@core/src/features/store-appearance/domain/store
 import { defaultStoreTheme } from "@shared/store-themes";
 import type { ColorSchemeHandle } from "@core/app/color-scheme";
 import { publicStoreAppearanceSchema, type PublicStoreAppearance } from "@core/src/features/store-appearance/presentation/store-appearance-schemas";
-import { checkoutPathSchema, checkoutDeliveryOptionsSchema, confirmCheckoutDeliverySchema, publicCheckoutSchema, type CheckoutDeliveryOptions, type PublicCheckoutResponse } from "@shared/contracts/order-checkout";
+import { checkoutPathSchema, checkoutDeliveryOptionsSchema, checkoutLookupSchema, confirmCheckoutDeliverySchema, publicCheckoutSchema, type CheckoutDeliveryOptions, type PublicCheckoutResponse } from "@shared/contracts/order-checkout";
 
 const privacyHeaders = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
 export const headers = () => privacyHeaders;
@@ -39,7 +42,7 @@ export const handle = { colorScheme: (data: unknown) => (data as Partial<PageDat
 export const meta = () => [{ title: "Revisa tu pedido" }, { name: "robots", content: "noindex, nofollow" }];
 const unavailable = "Enlace no disponible";
 const retry = "No se pudo completar la solicitud. Inténtalo de nuevo.";
-type PageData = { checkout: PublicCheckoutResponse | null; payment?: BuyerPaymentView; appearance?: PublicStoreAppearance | null; deliveryOptions?: CheckoutDeliveryOptions; message: string | null; fieldErrors?: { name?: string; phone?: string; recipientName?: string; recipientPhone?: string }; unavailable?: boolean; code?: string; currentPrice?: Money };
+type PageData = { checkout: PublicCheckoutResponse | null; payment?: BuyerPaymentView; appearance?: PublicStoreAppearance | null; deliveryOptions?: CheckoutDeliveryOptions; message: string | null; fieldErrors?: { name?: string; phone?: string; recipientName?: string; recipientPhone?: string; documentNumber?: true; taxId?: true; invoiceName?: true }; unavailable?: boolean; code?: string; currentPrice?: Money };
 const response = (value: PageData, status = 200) => data(value, { status, headers: privacyHeaders });
 
 function serialize({ checkout, photos }: CheckoutPage): PublicCheckoutResponse {
@@ -139,40 +142,85 @@ const recipientFieldErrors = (recipient?: { name: string; phone: string }): NonN
   ...(!recipient || !internationalPhonePattern.test(recipient.phone.trim()) ? { recipientPhone: "Ingresa el teléfono de quien recibe, por ejemplo 977 909 427." } : {}),
 });
 const sentRecipient = (body: unknown) => (body as { delivery?: { selection?: { recipient?: { name: string; phone: string } } } } | null)?.delivery?.selection?.recipient;
-const formSchema = z.strictObject({ name: z.string(), phone: z.string(), expectedTotal: z.string(), delivery: z.string() });
+/** The no-JS form: the four fields of the confirmation, and optionally the personal document and the factura (the checkbox only travels when checked). */
+const formSchema = z.strictObject({ name: z.string(), phone: z.string(), expectedTotal: z.string(), delivery: z.string(),
+  documentType: z.string().optional(), documentNumber: z.string().optional(), needInvoice: z.string().optional(), taxId: z.string().optional(), invoiceName: z.string().optional(), invoiceAddress: z.string().optional() });
+const lookupIntent = "lookup_customer";
+/** The lookup's answer is exactly `checkoutLookupResponseSchema`: the page's `PageData` type describes the confirmation, so it is read as that for the action's union. */
+const lookupResponse = (match: { name: string; phone?: string | null } | null, status = 200) => data({ match } as unknown as PageData, { status, headers: privacyHeaders });
+
+function formBody(fields: FormData): unknown {
+  const parsed = formSchema.safeParse(Object.fromEntries(fields));
+  if (!parsed.success || [...fields.keys()].length !== new Set(fields.keys()).size) return null;
+  const form = parsed.data;
+  return { buyer: { name: form.name, phone: form.phone, ...form.documentNumber?.trim() ? { document: { type: form.documentType, number: form.documentNumber } } : {} },
+    ...form.needInvoice ? { invoice: { taxId: form.taxId ?? "", name: form.invoiceName ?? "", address: form.invoiceAddress ?? null } } : {},
+    expectedTotal: JSON.parse(form.expectedTotal), delivery: JSON.parse(form.delivery) };
+}
+
+async function readBody(request: Request): Promise<unknown> {
+  try {
+    if (request.headers.get("content-type")?.includes("application/json")) return await request.json();
+    return formBody(await request.formData());
+  } catch {
+    return null;
+  }
+}
+
+/** The buyer's lookup of their customer: it answers the same «no match» for everything that is not an exact match on this pending checkout. */
+async function lookupCustomer(body: { lookup?: unknown }, access: CheckoutAccess | null) {
+  if (!access) {
+    bindRequestOperation({ outcome: "unavailable" });
+    return lookupResponse(null);
+  }
+  const lookup = checkoutLookupSchema.safeParse(body.lookup);
+  const document = lookup.success && lookup.data.kind === "document" ? parseCheckoutDocument(lookup.data.document) : null;
+  if (!lookup.success || (document && !document.success)) {
+    bindRequestOperation({ outcome: "invalid_input" });
+    return lookupResponse(null, 422);
+  }
+  bindCompanyToRequest(access.companyId);
+  try {
+    const found = await orders.lookupCheckoutCustomer(lookup.data.kind === "document" && document?.success && document.data ? { kind: "document", document: document.data } : { kind: "phone", phone: lookup.data.kind === "phone" ? lookup.data.phone : "" }, access);
+    return lookupResponse(found.match);
+  } catch (cause) {
+    log.error({ event: "order_checkout_request_failed", err: cause }, "Checkout lookup failed");
+    bindRequestOperation({ operation: "lookup_checkout_customer", outcome: "technical_failure" });
+    return lookupResponse(null, 503);
+  }
+}
+
+const checkoutFieldErrors = (field: string | undefined): NonNullable<PageData["fieldErrors"]> =>
+  field === "buyer.document.number" ? { documentNumber: true } : field === "invoice.taxId" ? { taxId: true } : field === "invoice.name" ? { invoiceName: true } : {};
 export async function action({ request, params, context }: ActionFunctionArgs) {
-  bindRequestOperation({ operation: "confirm_checkout" });
+  const body = await readBody(request);
+  const intent = (body as { intent?: unknown } | null)?.intent;
+  bindRequestOperation({ operation: intent === lookupIntent ? "lookup_checkout_customer" : "confirm_checkout" });
   const access = accessFor(context, params);
+  if (intent === lookupIntent) return lookupCustomer(body as { lookup?: unknown }, access);
   if (!access) {
     bindRequestOperation({ outcome: "unavailable" });
     return response({ checkout: null, message: unavailable, unavailable: true }, 404);
-  }
-  let body: unknown;
-  try {
-    if (request.headers.get("content-type")?.includes("application/json")) body = await request.json();
-    else {
-      const fields = await request.formData();
-      const parsed = formSchema.safeParse(Object.fromEntries(fields));
-      if (!parsed.success || [...fields.keys()].length !== 4) body = null;
-      else body = { buyer: { name: parsed.data.name, phone: parsed.data.phone }, expectedTotal: JSON.parse(parsed.data.expectedTotal),
-        delivery: JSON.parse(parsed.data.delivery) };
-    }
-  } catch {
-    body = null;
   }
   const parsed = confirmCheckoutDeliverySchema.safeParse(withBuyerAsRecipient(body));
   if (!parsed.success) {
     bindRequestOperation({ outcome: "invalid_input" });
     const fieldErrors: NonNullable<PageData["fieldErrors"]> = {};
     for (const issue of parsed.error.issues) {
+      if (issue.path.join(".") === "buyer.document.number") fieldErrors.documentNumber = true;
+      if (issue.path.join(".") === "invoice.taxId") fieldErrors.taxId = true;
+      if (issue.path.join(".") === "invoice.name") fieldErrors.invoiceName = true;
       if (issue.path[0] === "buyer" && issue.path[1] === "name") fieldErrors.name = "Ingresa tu nombre.";
       if (issue.path[0] === "buyer" && issue.path[1] === "phone") fieldErrors.phone = "Ingresa un teléfono válido, por ejemplo 977 909 427.";
       if (issue.path.join(".") === "delivery.selection.recipient.name") Object.assign(fieldErrors, recipientFieldErrors(sentRecipient(body)));
     }
     return response({ checkout: null, message: "Revisa los datos del formulario.", fieldErrors }, 422);
   }
-  const buyer = parseBuyer(parsed.data.buyer);
-  if (!buyer.success) return response({ checkout: null, message: "Revisa los datos del comprador." }, 422);
+  const buyer = parseBuyer({ name: parsed.data.buyer.name, phone: parsed.data.buyer.phone });
+  const document = parseCheckoutDocument(parsed.data.buyer.document);
+  const invoice = parseCheckoutInvoice(parsed.data.invoice);
+  if (!buyer.success || !document.success || !invoice.success) return response({ checkout: null, message: "Revisa los datos del comprador." }, 422);
+  const confirmedBuyer: CheckoutBuyer = { ...buyer.data, ...document.success && document.data ? { document: document.data } : {} };
   bindCompanyToRequest(access.companyId);
   try {
     let delivery: CheckoutDeliveryChange;
@@ -187,7 +235,7 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
       if (!selection.success) return response({ checkout: null, message: "Revisa el destino y los datos de entrega.", code: selection.error.code }, 422);
       delivery = { kind: "replace", selection: selection.data, expectedPrice: parsed.data.delivery.expectedPrice };
     }
-    const result = await orders.confirmCheckoutDelivery({ buyer: buyer.data, expectedTotal: parsed.data.expectedTotal, delivery }, access);
+    const result = await orders.confirmCheckoutDelivery({ buyer: confirmedBuyer, ...invoice.data ? { invoice: invoice.data } : {}, expectedTotal: parsed.data.expectedTotal, delivery }, access);
     if (result.success) return redirect(`/checkout/${access.orderId}`, { headers: privacyHeaders });
     if (result.error.code === "CHECKOUT_UNAVAILABLE") return response({ checkout: null, message: unavailable, unavailable: true }, 404);
     if (result.error.code === "TOTAL_CHANGED" || result.error.code === "ORDER_CANCELLED") {
@@ -202,6 +250,7 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
         ...("currentPrice" in result.error ? { currentPrice: result.error.currentPrice } : {}), message: result.error.code === "TOTAL_CHANGED"
         ? "El total cambió. Revisa el nuevo importe y vuelve a confirmar." : null }, 409);
     }
+    if (result.error.code === "INVALID_BUYER" && "field" in result.error) return response({ checkout: null, message: "Revisa los datos del formulario.", fieldErrors: checkoutFieldErrors(result.error.field) }, 422);
     if (["RATE_UNAVAILABLE", "INVALID_DELIVERY_RATE", "INVALID_DISTRICT", "DELIVERY_METHOD_DISABLED", "INVALID_CHECKOUT", "INVALID_ORDER", "DELIVERY_LOCKED"].includes(result.error.code))
       return response({ checkout: null, code: result.error.code, message: "Revisa la entrega y vuelve a confirmar." }, 422);
     return response({ checkout: null, message: retry }, 503);
@@ -213,6 +262,52 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
   }
 }
 
+/**
+ * The autocomplete of «Nombre» and «Teléfono» from the buyer's document or phone, in its own fetcher so the page is never revalidated.
+ * An answer that arrives late (the buyer changed the document or phone, typed in a field it would fill, or confirmed) fills nothing.
+ */
+function useCustomerLookup(form: UseFormReturn<CheckoutForm>, confirming: boolean) {
+  const fetcher = useFetcher<typeof action>({ key: "lookup-customer" });
+  const [filled, setFilled] = useState<FilledFields>(noFilled);
+  const [searching, setSearching] = useState<"document" | "phone" | null>(null);
+  const edits = useRef({ name: 0, phone: 0 });
+  const started = useRef<{ trigger: "document" | "phone"; key: string; name: number; phone: number } | null>(null);
+  const confirmingNow = useRef(confirming);
+  useEffect(() => { confirmingNow.current = confirming; }, [confirming]);
+  const formValues = () => { const { documentType, documentNumber, phone } = form.getValues(); return { documentType, documentNumber, phone }; };
+
+  useEffect(() => {
+    const answer = fetcher.data as { match?: LookupMatch | null } | undefined;
+    const request = started.current;
+    if (fetcher.state !== "idle" || !answer || !("match" in answer) || !request) return;
+    started.current = null;
+    setSearching(null);
+    const now = lookupRequestFor(request.trigger, formValues());
+    const values = form.getValues();
+    const fill = fillFromLookup(answer.match ?? null, { current: { name: values.name, phone: values.phone },
+      editedSince: { name: edits.current.name !== request.name, phone: edits.current.phone !== request.phone },
+      stale: !now || lookupKey(now) !== request.key, confirming: confirmingNow.current });
+    if (fill.name) form.setValue("name", fill.name);
+    if (fill.phone) form.setValue("phone", fill.phone);
+    setFilled(fill.name || fill.phone ? { name: Boolean(fill.name), phone: Boolean(fill.phone) } : noFilled);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the form is stable; the answer is what triggers this
+  }, [fetcher.data, fetcher.state]);
+
+  return {
+    filled, searching: fetcher.state !== "idle" ? searching : null,
+    /** Looks up on leaving the document (valid format) or the phone (valid number, document empty). It keeps the form as it is while it runs. */
+    run: (trigger: "document" | "phone") => {
+      const request = lookupRequestFor(trigger, formValues());
+      if (!request || confirmingNow.current) return;
+      started.current = { trigger, key: lookupKey(request), name: edits.current.name, phone: edits.current.phone };
+      setSearching(trigger);
+      void fetcher.submit({ intent: lookupIntent, lookup: request }, { method: "post", encType: "application/json" });
+    },
+    /** The buyer typed in «Nombre» or «Teléfono». */
+    edited: (field: "name" | "phone") => { edits.current[field] += 1; setFilled((current) => afterBuyerEdit(current, field)); },
+  };
+}
+
 export default function Checkout() {
   const { t } = useTranslation();
   const initialData = useLoaderData<typeof loader>();
@@ -221,23 +316,41 @@ export default function Checkout() {
   const fetcher = useFetcher<typeof action>();
   const checkout = initial.state.kind === "confirmed" ? initial : fetcher.data?.checkout ?? initial;
   const savedRecipient = initial.delivery?.recipient ?? null;
+  const initialDocument = initial.buyer?.document ?? null;
+  const initialInvoice = initial.invoice ?? null;
   const buyerForm = useForm<CheckoutForm>({ resolver: zodResolver(checkoutFormSchema), defaultValues: {
     name: initial.buyer?.name ?? "", phone: savedPhoneForForm(initial.buyer?.phone ?? ""), otherRecipient: otherPersonReceives(savedRecipient, initial.buyer),
-    recipientName: savedRecipient?.name ?? "", recipientPhone: savedPhoneForForm(savedRecipient?.phone ?? "") } });
+    recipientName: savedRecipient?.name ?? "", recipientPhone: savedPhoneForForm(savedRecipient?.phone ?? ""),
+    documentType: initialDocument?.type ?? "national_id", documentNumber: initialDocument?.number ?? "",
+    needInvoice: initialInvoice !== null, taxId: initialInvoice?.taxId ?? "", invoiceName: initialInvoice?.name ?? "", invoiceAddress: initialInvoice?.address ?? "" } });
   const name = useController({ name: "name", control: buyerForm.control });
   const phone = useController({ name: "phone", control: buyerForm.control });
   const other = useController({ name: "otherRecipient", control: buyerForm.control });
   const recipientName = useController({ name: "recipientName", control: buyerForm.control });
   const recipientPhone = useController({ name: "recipientPhone", control: buyerForm.control });
+  const documentType = useController({ name: "documentType", control: buyerForm.control });
+  const documentNumber = useController({ name: "documentNumber", control: buyerForm.control });
+  const needInvoice = useController({ name: "needInvoice", control: buyerForm.control });
+  const taxId = useController({ name: "taxId", control: buyerForm.control });
+  const invoiceName = useController({ name: "invoiceName", control: buyerForm.control });
+  const invoiceAddress = useController({ name: "invoiceAddress", control: buyerForm.control });
   const [deliveryDraft, setDeliveryDraft] = useState<CheckoutDeliveryDraft | null>(null);
   const recipient = other.field.value ? { name: recipientName.field.value, phone: recipientPhone.field.value } : { name: name.field.value, phone: phone.field.value };
   const total = checkoutTotal(checkout, deliveryDraft);
   const recoveryVersion = fetcher.data?.code && ["TOTAL_CHANGED", "RATE_UNAVAILABLE", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE", "DELIVERY_METHOD_DISABLED"].includes(fetcher.data.code) ? fetcher.data : undefined;
   const pending = fetcher.state !== "idle";
+  const lookup = useCustomerLookup(buyerForm, pending);
+  const serverErrors = fetcher.data?.fieldErrors;
+  const documentError = documentNumber.fieldState.error || serverErrors?.documentNumber ? t(`checkoutCustomer.errors.${documentType.field.value}`) : undefined;
   const errors = { name: name.fieldState.error ? t("checkoutPage.nameRequired") : fetcher.data?.fieldErrors?.name,
     phone: phone.fieldState.error ? t("checkoutPage.phoneInvalid") : fetcher.data?.fieldErrors?.phone,
     recipientName: recipientName.fieldState.error ? t("checkoutRecipient.nameRequired") : fetcher.data?.fieldErrors?.recipientName,
-    recipientPhone: recipientPhone.fieldState.error ? t("checkoutRecipient.phoneInvalid") : fetcher.data?.fieldErrors?.recipientPhone };
+    recipientPhone: recipientPhone.fieldState.error ? t("checkoutRecipient.phoneInvalid") : fetcher.data?.fieldErrors?.recipientPhone,
+    taxId: taxId.fieldState.error || serverErrors?.taxId ? t("checkoutCustomer.errors.taxId") : undefined,
+    invoiceName: invoiceName.fieldState.error || serverErrors?.invoiceName ? t("checkoutCustomer.errors.businessName") : undefined };
+  /** Once a field shows an error, correcting it clears the error as the buyer types. */
+  const revalidating = (field: "documentNumber" | "taxId" | "invoiceName", onChange: (event: React.ChangeEvent<HTMLInputElement>) => void, hasError: boolean) =>
+    (event: React.ChangeEvent<HTMLInputElement>) => { onChange(event); if (hasError) void buyerForm.trigger(field); };
   if (fetcher.data?.unavailable) return <main className="mx-auto max-w-lg p-6"><h1 className="text-2xl font-semibold">{t("checkoutPage.unavailable")}</h1><p>{t("checkoutPage.askSeller")}</p></main>;
   if (checkout.state.kind !== "pending") return <CheckoutStateView appearance={initialData.appearance ?? null} checkout={checkout} payment={initialData.payment ?? null} />;
   return <CheckoutShell appearance={initialData.appearance ?? null} checkout={checkout}
@@ -247,9 +360,23 @@ export default function Checkout() {
       if (pending || !deliveryDraft || !total) return;
       const { delivery } = deliveryDraft;
       const kept = delivery.kind === "keep" && form.otherRecipient ? { kind: "keep" as const, recipient: { name: form.recipientName, phone: form.recipientPhone } } : delivery;
-      fetcher.submit({ buyer: { name: form.name, phone: form.phone }, delivery: kept, expectedTotal: total, otherRecipient: form.otherRecipient }, { method: "post", encType: "application/json" });
+      const number = normalizeDocumentNumber(form.documentNumber);
+      const document = number ? { type: form.documentType, number } : null;
+      const invoice = form.needInvoice ? { taxId: normalizeDocumentNumber(form.taxId), name: form.invoiceName.trim(), address: form.invoiceAddress.trim() || null } : null;
+      fetcher.submit({ buyer: { name: form.name, phone: form.phone, document }, invoice, delivery: kept, expectedTotal: total, otherRecipient: form.otherRecipient }, { method: "post", encType: "application/json" });
     })}>
-      <CheckoutReviewFields message={fetcher.data?.message ?? null} name={name.field} nameError={errors.name} phone={phone.field} phoneError={errors.phone}
+      <CheckoutReviewFields message={fetcher.data?.message ?? null}
+        document={<CheckoutDocumentField searching={lookup.searching === "document"}
+          type={{ name: "documentType", value: documentType.field.value, onChange: documentType.field.onChange, onBlur: documentType.field.onBlur }}
+          number={{ ...documentNumber.field, onChange: revalidating("documentNumber", documentNumber.field.onChange, Boolean(documentError)),
+            onBlur: () => { documentNumber.field.onBlur(); void buyerForm.trigger("documentNumber").then(() => lookup.run("document")); } }} numberError={documentError} />}
+        name={{ ...name.field, onChange: (event) => { name.field.onChange(event); lookup.edited("name"); } }} nameError={errors.name}
+        phone={{ ...phone.field, onChange: (value) => { phone.field.onChange(value); lookup.edited("phone"); }, onBlur: () => { phone.field.onBlur(); lookup.run("phone"); } }} phoneError={errors.phone}
+        phoneNote={<CheckoutAutocompleteNote visible={noteVisible(lookup.filled)} searching={lookup.searching === "phone"} />}
+        invoice={<CheckoutInvoiceFields needed={needInvoice.field.value} onNeededChange={needInvoice.field.onChange}
+          taxId={{ ...taxId.field, onChange: revalidating("taxId", taxId.field.onChange, Boolean(errors.taxId)), onBlur: () => { taxId.field.onBlur(); void buyerForm.trigger("taxId"); } }} taxIdError={errors.taxId}
+          businessName={{ ...invoiceName.field, onChange: revalidating("invoiceName", invoiceName.field.onChange, Boolean(errors.invoiceName)), onBlur: () => { invoiceName.field.onBlur(); void buyerForm.trigger("invoiceName"); } }} businessNameError={errors.invoiceName}
+          address={invoiceAddress.field} />}
         recipient={{ other: other.field.value, onOtherChange: other.field.onChange, name: { ...recipientName.field }, nameError: errors.recipientName,
           phone: recipientPhone.field, phoneError: errors.recipientPhone }}
         delivery={<CheckoutDeliveryFields orderId={orderId} checkout={checkout} options={initialData.deliveryOptions!} recipient={recipient} onChange={setDeliveryDraft} recoveryVersion={recoveryVersion} disabled={pending} />} />

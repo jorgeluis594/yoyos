@@ -14,7 +14,7 @@ vi.mock("@core/src/shared/infrastructure/persistance", () => ({ withinTransactio
 vi.mock("@core/src/features/delivery-settings", () => ({ deliverySettings: { get: async () => ok({ version: 0, home: { enabled: false }, agency: { enabled: false }, couriers: [], store: { enabled: false, pickupPoint: null } }) } }));
 const { findCheckoutOrderForUpdate } = vi.hoisted(() => ({ findCheckoutOrderForUpdate: vi.fn() }));
 vi.mock("@core/src/features/orders/infrastructure/checkout-repository", () => ({
-  findCheckoutOrderForUpdate, findCheckoutOrder: vi.fn(),
+  findCheckoutOrderForUpdate, findCheckoutOrder: vi.fn(), findCheckoutContact: async () => ok(null), saveCheckoutCustomer: async () => ok(null), saveCheckoutBilling: async () => ok(null), findCheckoutState: vi.fn(),
   saveCheckoutBuyer: async () => ok(null), saveCheckoutConfirmed: async () => ok(null),
 }));
 vi.mock("@core/src/features/orders/infrastructure/order-repository", () => ({
@@ -30,6 +30,9 @@ vi.mock("@core/src/features/products/composition", () => ({ products: { identify
 vi.mock("@core/src/features/orders/infrastructure/chat-pending-repository", () => ({ findChatPendings: vi.fn(), findChatPendingsForUpdate: vi.fn(), findChatMemory: vi.fn(), saveChatPendings: vi.fn(), saveLastIncomingPhotoOfMessageChat: vi.fn() }));
 vi.mock("@core/src/features/orders/infrastructure/chat-message-outcome-repository", () => ({ findOutcome: vi.fn(), recordOutcome: vi.fn(), insertFailedOutcome: vi.fn() }));
 vi.mock("@core/src/features/contacts", () => ({ findContactById: vi.fn(), searchSaleContacts: vi.fn(), ensureCustomerForContact: vi.fn(), lockContact: vi.fn() }));
+vi.mock("@core/src/features/contacts/composition", () => ({ moveContactToCustomer: vi.fn() }));
+vi.mock("@core/src/features/customers/composition", () => ({ lookupCustomer: vi.fn(), rememberOrderDetails: async () => ok(null),
+  settleCheckoutCustomer: async () => ok({ customer: { id: "00000000-0000-4000-8000-0000000000c1", lastBilling: null }, outcome: "created", written: ["name", "phone"], phoneTaken: false }) }));
 vi.mock("@core/src/features/chats", () => ({ findOrderSourceMessage: vi.fn() }));
 const { publishEvent, cancelOrder } = vi.hoisted(() => ({ publishEvent: vi.fn(), cancelOrder: vi.fn() }));
 vi.mock("@core/src/composition/event-bus", () => ({ applicationEventBus: () => ({ publishEvent }) }));
