@@ -2,6 +2,7 @@ import { checkoutLinkSchema } from "@shared/contracts/order-checkout";
 import { log, bindRequestOperation } from "@core/src/shared/infrastructure/logger";
 import express, { type Request, type Response } from "express";
 import { z } from "zod";
+import { orderCustomerResponseSchema } from "@shared/contracts/customers";
 import { cancelOrderResponseSchema, createOrderSchema, setRatedOrderDeliverySchema, orderApiErrorSchema, orderSelectionSchema, type NewOrderCustomer, listOrderAggregatesSchema, listOrdersSchema, orderCatalogSchema, variantPricesQuerySchema, variantPricesResponseSchema, registerPaymentResponseSchema, registerPaymentSchema, rejectPaymentSchema, updateOrderShippingSchema, type OrderSelectionRequest } from "@shared/contracts/orders";
 import { confirmWithWalletPaymentSchema, walletCandidatesResponseSchema } from "@shared/contracts/wallet-payments";
 import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
@@ -187,6 +188,18 @@ orderRoutes.get("/:id/aggregate", async (request, response: Response<unknown, Pr
       })]);
     if (url && !url.success && url.error.code !== "SUBDOMAIN_REQUIRED") log.warn({ event: "order_checkout_link_read_failed", errorCode: url.error.code }, "order_checkout_link_read_failed");
     return result.success ? sendOrder(response, result.data, { checkoutLink: checkoutLinkOf(result.data, url) }) : operationError(response, result.error);
+  } catch (error) { return unexpected(response, error); }
+});
+
+orderRoutes.get("/:id/customer", async (request, response: Response<unknown, PrivateLocals>) => {
+  const parsed = orderId(request.params.id);
+  if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order ID");
+  try {
+    const result = await orders.readCustomer(parsed.data as OrderId, orderContext(response));
+    if (!result.success) return operationError(response, result.error);
+    const { customer } = result.data;
+    return response.json(orderCustomerResponseSchema.parse({ customer: customer ? { id: customer.id, name: customer.name, phone: customer.phone,
+      document: customer.document ? { type: customer.document.type, number: customer.document.number } : null } : null }));
   } catch (error) { return unexpected(response, error); }
 });
 
