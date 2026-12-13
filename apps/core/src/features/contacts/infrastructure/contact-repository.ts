@@ -86,3 +86,15 @@ export async function lockContact(contactId: string): Promise<Result<null, Persi
     return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to lock contact" });
   }
 }
+
+/** Requires the contact lock the caller took first. Moves the contact only while it is still tied to `from`, so a concurrent move is never overwritten. */
+export async function moveContactToCustomer(input: Readonly<{ contactId: string; from: CustomerId; to: CustomerId }>): Promise<Result<Readonly<{ moved: boolean }>, PersistenceError>> {
+  try {
+    const moved = await prisma.contact.updateMany({ where: { id: input.contactId, customerId: input.from }, data: { customerId: input.to } });
+    return ok({ moved: moved.count === 1 });
+  } catch (cause) {
+    if (!isPersistenceFailure(cause)) throw cause;
+    log.error({ event: "unable_to_move_contact_to_customer", err: cause }, "unable_to_move_contact_to_customer");
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to move contact" });
+  }
+}

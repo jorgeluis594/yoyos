@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { checkoutState, parseOrderNumber, type OrderBuyer, type OrderNumber } from "@core/src/features/orders/domain/checkout";
+import { checkoutState, parseOrderNumber, type OrderBuyer, type OrderNumber, type PhoneNumber } from "@core/src/features/orders/domain/checkout";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { isPersistenceFailure, persistenceFailureResult } from "@core/src/shared/infrastructure/persistence-error";
 import type { ContainedFailure, TransactionEndingError } from "@core/src/shared/application/contained-failure";
@@ -11,6 +11,7 @@ import type { Result } from "@shared/result";
 import { currencies, isCurrency, type Currency, type Money } from "@shared/money";
 import { walletProviderSchema } from "@shared/wallet-providers";
 import { orderBillingSchema, type OrderBilling } from "@shared/orders-billing";
+import { customerDocumentTypes } from "@shared/customer-identity";
 import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
 import { getCompanyId, inActiveTransaction, prisma, systemPrisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { buildOrder, type OrderItem, type OrderItemId, type OrderId, type ContactId, type CompanyId, type UserId, type PositiveInteger, type PaymentId } from "@core/src/features/orders/domain/order";
@@ -24,6 +25,8 @@ import type { NonNegativeInteger } from "@core/src/features/orders/domain/stock-
 import type { DispatchCandidate } from "@core/src/features/orders/domain/dispatch-readiness";
 import type { UnpaidSummary } from "@core/src/features/orders/application/summarize-unpaid-orders";
 import type { StockOrderRow } from "@core/src/features/orders/application/deduct-due-stock";
+import type { CustomerDocument, CustomerId, CustomerName, DocumentNumber } from "@core/src/features/customers/domain/customer";
+import type { CurrentOrderCustomer } from "@core/src/features/orders/domain/order-customer";
 import { isOpenForMessageItems, type ChatId, type OrderChatSource } from "@core/src/features/orders/domain/message-order";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order";
 import type { OrderItemChanges } from "@core/src/features/orders/domain/order-edit";
@@ -191,6 +194,7 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
   const order: OrderAggregate = { number: number.data, id: row.id as OrderId, companyId: row.companyId as CompanyId, sellerId: row.sellerId as UserId | null, fromCatalog: row.fromCatalog,
     buyer: row.buyer ? { contactId: row.buyer.contactId as ContactId | null, name: row.buyer.name, phone: row.buyer.phone } : null,
     ...(row.chatId ? { chatId: row.chatId as ChatId } : {}),
+    ...(row.customerId ? { customerId: row.customerId as CustomerId } : {}),
     checkoutEnabledAt: row.checkoutEnabledAt, checkoutConfirmedAt: row.checkoutConfirmedAt,
     createdAt: row.createdAt, scheduledDispatchDate, shippedAt: row.shippedAt, deliveredAt: row.deliveredAt, completedAt: row.completedAt, cancelled: row.cancelled, cancelledAt: row.cancelledAt, items, payments,
     delivery: delivery === null ? null : delivery.data, deliveryStatus: row.deliveryStatus, stockDeducted: row.stockDeducted, stockDeductedAt: row.stockDeductedAt,
@@ -233,7 +237,8 @@ export async function savePendingOrder(order: OrderAggregate, source?: OrderChat
   let inserting: string | null = null;
   try {
     await prisma.order.create({ data: { number: BigInt(order.number), id: order.id, companyId: order.companyId, sellerId: order.sellerId, fromCatalog: order.fromCatalog,
-      ...(source ? { chatId: source.chatId, customerId: source.customerId } : {}),
+      ...(source ? { chatId: source.chatId, customerId: source.customerId } : order.customerId ? { customerId: order.customerId } : {}),
+      ...(order.billing ? { billing: order.billing } : {}),
       buyer: order.buyer ? { create: { contactId: order.buyer.contactId, name: order.buyer.name, phone: order.buyer.phone } } : undefined,
       checkoutEnabledAt: order.checkoutEnabledAt, checkoutConfirmedAt: order.checkoutConfirmedAt,
       currency: order.total.currency, total: new Prisma.Decimal(order.total.amount.toString()),
@@ -927,6 +932,62 @@ export async function saveOrderBilling(id: OrderId, companyId: CompanyId, billin
     if (!knownFailure(cause)) throw cause;
     log.error({ event: "unable_to_save_order_billing", orderId: id, err: cause }, "unable_to_save_order_billing");
     return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to save order billing data" });
+  }
+}
+
+/** Ties the order to a customer of its company, or clears the link (`null`). Requires the transaction that holds the order lock. */
+export async function setOrderCustomer(id: OrderId, companyId: CompanyId, customerId: CustomerId | null): Promise<Result<null, Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>> {
+  requireActiveTransaction(companyId);
+  try {
+    const updated = await prisma.order.updateMany({ where: { id, companyId }, data: { customerId } });
+    if (updated.count !== 1) {
+      log.error({ event: "order_customer_target_missing", orderId: id }, "order_customer_target_missing");
+      return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Order was not available for its customer" });
+    }
+    return ok(null);
+  } catch (cause) {
+    if (!knownFailure(cause)) throw cause;
+    log.error({ event: "unable_to_set_order_customer", orderId: id, err: cause }, "unable_to_set_order_customer");
+    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to set order customer" });
+  }
+}
+
+/** The contact of the order's buyer, read without a lock (the caller locks the contact before the order). Null when the order has no buyer contact or does not exist. */
+export async function findOrderContact(id: OrderId, companyId: CompanyId): Promise<Result<ContactId | null, Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>> {
+  if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
+  try {
+    const row = await prisma.orderBuyer.findFirst({ where: { companyId, orderId: id }, select: { contactId: true } });
+    return ok(row?.contactId ? row.contactId as ContactId : null);
+  } catch (cause) {
+    if (!knownFailure(cause)) throw cause;
+    log.error({ event: "unable_to_find_order_contact", orderId: id, err: cause }, "unable_to_find_order_contact");
+    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to find order contact" });
+  }
+}
+
+const currentCustomerRowSchema = z.object({ orderId: z.uuid(), customerId: z.uuid().nullable(), name: z.string().nullable(), phone: z.string().nullable(), documentType: z.enum(customerDocumentTypes).nullable(), documentNumber: z.string().regex(/^[A-Z0-9]{1,12}$/).nullable() })
+  .refine((row) => (row.documentType === null) === (row.documentNumber === null));
+
+/**
+ * The order's current customer in one query: the order by primary key and its customer by the company-scoped key.
+ * `null` when the order does not exist; `{ customer: null }` when it has none.
+ */
+export async function findOrderCustomer(id: OrderId, companyId: CompanyId): Promise<Result<Readonly<{ customer: CurrentOrderCustomer | null }> | null, Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>>> {
+  if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
+  try {
+    const rows = await prisma.$queryRaw<unknown[]>`SELECT o.id AS "orderId", c.id AS "customerId", c.name, c.phone, c."documentType", c."documentNumber"
+      FROM "Order" o LEFT JOIN "Customer" c ON c."companyId" = o."companyId" AND c.id = o."customerId"
+      WHERE o."companyId" = ${companyId}::uuid AND o.id = ${id}::uuid`;
+    if (rows.length === 0) return ok(null);
+    const row = currentCustomerRowSchema.safeParse(rows[0]);
+    if (!row.success) return err({ code: "INVALID_STORED_DATA" as const, message: "Invalid stored customer" });
+    if (row.data.customerId === null) return ok({ customer: null });
+    const document: CustomerDocument | null = row.data.documentType && row.data.documentNumber ? { type: row.data.documentType, number: row.data.documentNumber as DocumentNumber } : null;
+    return ok({ customer: { id: row.data.customerId as CustomerId, name: row.data.name as CustomerName | null, phone: row.data.phone as PhoneNumber | null, document } });
+  } catch (cause) {
+    if (!knownFailure(cause)) throw cause;
+    log.error({ event: "unable_to_find_order_customer", orderId: id, err: cause }, "unable_to_find_order_customer");
+    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to find order customer" });
   }
 }
 

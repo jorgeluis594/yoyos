@@ -1,4 +1,4 @@
-export type CustomerId = string & { readonly __brand: "CustomerId" };
+export type { CustomerId } from "@core/src/features/customers/domain/customer";
 
 export type WhatsAppContact = Readonly<{ id: string; whatsappAccountId: string; whatsappLid: string; createdAt: Date; updatedAt: Date }>;
 

@@ -117,7 +117,7 @@ ALREADY MERGED IN YOUR BASE: {{merged}}
 RUNNING IN PARALLEL: {{parallel}}
 METHOD: write the listed tests first, then the code. Commit per logical unit (Implementation skill).
 ACCEPTANCE: lint, typecheck and unit tests of every app you touched pass; integration tests pass when persistence or contracts changed; E2E when the task lists it, plus the existing E2E and integration files of every screen and endpoint you changed, updated when your change makes them fail.
-BEFORE REPORTING, check each of these, the usual reasons a review rejects: every test title the plan lists for T{{task}} exists and can fail; every log event and field the design's observability section assigns to your task is emitted; user-facing texts and the order of elements are the ones the product draft gives, through i18n; a request that fails or is lost keeps the open form with what the user typed instead of the error screen; focus returns to the element that opened a dialog or panel when it closes.
+BEFORE REPORTING, check each of these, the usual reasons a review rejects: every test title the plan lists for T{{task}} exists and can fail; every log event and field the design's observability section assigns to your task is emitted; user-facing texts and the order of elements are the ones the product draft gives, through i18n; a request that fails or is lost keeps the open form with what the user typed instead of the error screen; focus returns to the element that opened a dialog or panel when it closes. Every control comes from the design system (web apps/core/app/components/ui/, mobile apps/mobile/src/components/ui/): a search with results is the ui Combobox with a floating popup, never an inline list that pushes the layout; selects are the ui Select, never a native `<select>`; actions use the ui Button and the app's text-action pattern. Grep your diff for `<select`, `role="listbox"` and raw `<button` or `<input` outside components/ui/ and replace each.
 REPORT (worker_done): branch, commits, each check command with its result, deviations from the design with the reason, known debt. Use --files-modified.
 ```
 
@@ -128,7 +128,7 @@ Round 1 uses the first block; later rounds use the re-review block. Fields: `not
 <!-- brief: reviewer -->
 ```text
 REVIEW-ONLY TASK for T{{task}} in this worktree (branch {{topic}}-t{{task}}). Validate, do not edit or commit.
-Review `git diff {{integration}}...HEAD` with the review-changes skill against T{{task}} in the implementation plan of docs/drafts/{{topic}}-technical.md and the design. Run the checks with your ports.
+Review `git diff {{integration}}...HEAD` with the review-changes skill against T{{task}} in the implementation plan of docs/drafts/{{topic}}-technical.md and the design. Run the checks with your ports. A control built by hand where the design system has one (inline result lists instead of the ui Combobox, native `<select>` instead of the ui Select, ad-hoc buttons) is a blocker.
 COORDINATOR NOTES — deviations declared by the implementer: {{notes}}
 REPORT: write review-t{{task}}-r{{round}}.md in the skill's report format (verdict, numbered findings, approach and plan when rejected, checks run, commit reviewed). worker_done --outcome succeeded with "APPROVED" when there are no blockers, otherwise --outcome failed with "REJECTED" and the numbered blockers in one line each; --report-path review-t{{task}}-r{{round}}.md.
 ```

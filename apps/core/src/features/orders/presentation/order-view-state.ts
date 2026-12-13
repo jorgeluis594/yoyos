@@ -1,3 +1,5 @@
+import type { CustomerDocumentJson } from "@shared/contracts/customers";
+import type { OrderBilling } from "@shared/orders-billing";
 import { completeOrderSchema, newOrderCustomerSchema, ratedDeliverySelectionSchema, type CompleteOrderRequest, type OrderAggregateResponse } from "@shared/contracts/orders";
 import { err, ok } from "@shared/functional";
 import { resolveLineUnitPrice, type VariantPricing } from "@shared/volume-prices";
@@ -32,7 +34,15 @@ export type DraftLine = Readonly<{
   /** False when the line catalog says the variant is no longer sold. */
   sellable: boolean;
 }>;
-export type CustomerDraft = Readonly<{ name: string; phone: string }>;
+/** The customer of the sale: none, one picked from the search, a Nuevo cliente typed in the form, or a saved order's buyer copy before any change. */
+export type CustomerDraft =
+  | Readonly<{ kind: "none" }>
+  | Readonly<{ kind: "picked"; customerId: string; name: string; phone: string; document: CustomerDocumentJson | null; lastBilling: OrderBilling | null }>
+  | Readonly<{ kind: "new"; name: string; phone: string; document: CustomerDocumentJson | null }>
+  | Readonly<{ kind: "copy"; name: string; phone: string }>;
+export const noCustomer: CustomerDraft = { kind: "none" };
+/** The name and phone the draft carries: the order's copy and the recipient's mirror. A draft without customer has none. */
+export const customerFields = (customer: CustomerDraft): Readonly<{ name: string; phone: string }> => customer.kind === "none" ? { name: "", phone: "" } : { name: customer.name, phone: customer.phone };
 export type DeliveryFields = Readonly<{
   districtCode: string | null; rateId: string; agencyId: string;
   /** Price of the chosen rate, set by the delivery card once the quotation arrives. A store pickup costs nothing and needs none. */
@@ -75,10 +85,10 @@ const invalid = (message: string) => err({ code: "INVALID_DRAFT", message } as c
 // Saved state to draft
 
 const blankFields = (customer: CustomerDraft): DeliveryFields => ({ districtCode: null, rateId: "", agencyId: "", ratePrice: null,
-  name: customer.name, phone: customer.phone, documentType: "absent", document: "", address: "", instructions: "" });
+  ...customerFields(customer), documentType: "absent", document: "", address: "", instructions: "" });
 
 const digits = (phone: string) => phone.replace(/\D/g, "");
-const customerOf = (order: Order): CustomerDraft => ({ name: order.buyer?.name ?? "", phone: order.buyer?.phone ?? "" });
+const customerOf = (order: Order): CustomerDraft => order.buyer ? { kind: "copy", name: order.buyer.name ?? "", phone: order.buyer.phone ?? "" } : noCustomer;
 const deliveryLocked = (order: Order) => order.cancelled || order.deliveryStatus !== "pending";
 
 function linesOf(order: Order, lineCatalog: LineCatalog): readonly DraftLine[] {
@@ -103,7 +113,8 @@ function deliveryOf(order: Order, customer: CustomerDraft): DeliveryDraft {
   const mirrors = !deliveryLocked(order);
   if (!order.delivery) return { tab: "none", fields: blankFields(customer), sameAsCustomer: mirrors };
   const fields = deliveryFieldsOf(order.delivery);
-  const sameAsCustomer = mirrors && fields.name === customer.name && digits(fields.phone) === digits(customer.phone);
+  const copy = customerFields(customer);
+  const sameAsCustomer = mirrors && fields.name === copy.name && digits(fields.phone) === digits(copy.phone);
   return { tab: order.delivery.method, fields, sameAsCustomer };
 }
 
@@ -117,7 +128,7 @@ const baseOf = (saved: Parts, revisions: Revisions): ViewBase => ({ items: { sav
 
 export function initialDraft(source: DraftSource): OrderViewState {
   if (source.kind === "new") {
-    const customer = { name: "", phone: "" };
+    const customer = noCustomer;
     return { loaded: null, base: null, draft: { orderId: source.orderId, currency: source.currency, items: [], customer,
       delivery: { tab: "none", fields: blankFields(customer), sameAsCustomer: true }, payments: [], deliverImmediately: false } };
   }
@@ -133,7 +144,7 @@ export function initialDraft(source: DraftSource): OrderViewState {
 export function isEmptyDraft(state: OrderViewState): boolean {
   const { draft } = state;
   return state.base === null && draft.items.length === 0 && draft.payments.length === 0 && !draft.deliverImmediately
-    && draft.customer.name.trim() === "" && draft.customer.phone.trim() === "" && draft.delivery.tab === "none";
+    && draft.customer.kind === "none" && draft.delivery.tab === "none";
 }
 
 const quantityOf = (line: DraftLine): number | null => {
@@ -144,10 +155,18 @@ const quantityOf = (line: DraftLine): number | null => {
 };
 const identityKey = (fields: DeliveryFields) => fields.documentType === "absent" ? "absent" : `${fields.documentType}:${fields.document.trim()}`;
 
+/** What makes two customer drafts the same: the kind, the picked id and the copy. A copy with both fields empty is no customer. */
+function customerKey(customer: CustomerDraft): string {
+  const { name, phone } = customerFields(customer);
+  const copy = [name.trim(), phone.trim()];
+  if (customer.kind === "none" || (customer.kind === "copy" && copy[0] === "" && copy[1] === "")) return JSON.stringify(["none"]);
+  return JSON.stringify([customer.kind, ...customer.kind === "picked" ? [customer.customerId] : [], ...customer.kind === "new" ? [customer.document] : [], ...copy]);
+}
+
 /** Canonical content of a part, so that equal content means no unsaved change whatever the order of the lines or the typed leading zeros. */
 function keyOf(part: OrderPart, value: Parts): string {
   if (part === "items") return JSON.stringify(value.items.map((line) => [line.variantId, /^\d+$/.test(line.quantityText.trim()) ? Number(line.quantityText) : line.quantityText]).sort());
-  if (part === "customer") return JSON.stringify([value.customer.name.trim(), value.customer.phone.trim()]);
+  if (part === "customer") return customerKey(value.customer);
   const { tab, fields } = value.delivery;
   if (tab === "none") return "none";
   const recipient = [fields.name.trim(), fields.phone.trim(), identityKey(fields)];
@@ -172,7 +191,7 @@ export function unsavedParts(state: OrderViewState): readonly OrderPart[] {
 /** While «Igual que el cliente» is checked, the recipient mirrors the customer. A locked delivery never mirrors, whatever the box says. */
 export function setCustomer(state: OrderViewState, customer: CustomerDraft): OrderViewState {
   const { delivery } = state.draft;
-  const next = delivery.sameAsCustomer && screenLocks(state).delivery === null ? { ...delivery, fields: { ...delivery.fields, name: customer.name, phone: customer.phone } } : delivery;
+  const next = delivery.sameAsCustomer && screenLocks(state).delivery === null ? { ...delivery, fields: { ...delivery.fields, ...customerFields(customer) } } : delivery;
   return { ...state, draft: { ...state.draft, customer, delivery: next } };
 }
 
@@ -181,11 +200,11 @@ export function customerRequired(state: OrderViewState): boolean {
   return state.loaded?.order.checkoutConfirmedAt != null;
 }
 
-/** «Quitar cliente»: both fields are emptied, and the recipient keeps the last values it mirrored. It does nothing when the customer is required. */
+/** «Quitar cliente»: the draft returns to no customer, and the recipient keeps the last values it mirrored. It does nothing when the customer is required. */
 export function clearCustomer(state: OrderViewState): OrderViewState {
   if (customerRequired(state)) return state;
   const { delivery } = state.draft;
-  return { ...state, draft: { ...state.draft, customer: { name: "", phone: "" }, delivery: { ...delivery, sameAsCustomer: false } } };
+  return { ...state, draft: { ...state.draft, customer: noCustomer, delivery: { ...delivery, sameAsCustomer: false } } };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -342,7 +361,8 @@ function invalidItems(state: OrderViewState): readonly InvalidField[] {
 }
 
 function invalidCustomer(customer: CustomerDraft, required: boolean): readonly InvalidField[] {
-  const [name, phone] = [customer.name.trim(), customer.phone.trim()];
+  const fields = customerFields(customer);
+  const [name, phone] = [fields.name.trim(), fields.phone.trim()];
   if (name === "" && phone === "") return required ? [{ section: "customer", field: "customerName", reason: "customer_incomplete" }] : [];
   if (name === "" || phone === "") return [{ section: "customer", field: name === "" ? "customerName" : "customerPhone", reason: "customer_incomplete" }];
   const parsed = newOrderCustomerSchema.safeParse({ name, phone });
@@ -412,7 +432,26 @@ function amendmentOf(delivery: DeliveryDraft) {
     : { method: tab, recipient };
 }
 
-const customerValueOf = (customer: CustomerDraft) => customer.name.trim() === "" && customer.phone.trim() === "" ? null : { name: customer.name.trim(), phone: customer.phone.trim() };
+const customerValueOf = (customer: CustomerDraft) => {
+  const [name, phone] = [customerFields(customer).name.trim(), customerFields(customer).phone.trim()];
+  return name === "" && phone === "" ? null : { name, phone };
+};
+
+/** The customer of a new sale in the shape of `orderCustomerInputSchema`: picked by id, or typed with its optional document. */
+function createCustomerOf(customer: CustomerDraft) {
+  const value = customerValueOf(customer);
+  if (value === null) return null;
+  if (customer.kind === "picked") return { customerId: customer.customerId, ...value };
+  if (customer.kind === "new" && customer.document) return { ...value, document: customer.document };
+  return value;
+}
+
+/** What Editar cliente sends besides the typed copy: a pick assigns that customer, a Nuevo cliente creates one, an edited copy has no target. */
+function editTargetOf(customer: CustomerDraft) {
+  if (customer.kind === "picked") return { kind: "existing", customerId: customer.customerId };
+  if (customer.kind === "new") return { kind: "new", document: customer.document };
+  return undefined;
+}
 
 function deliveryRequest(delivery: DeliveryDraft, base: ViewBase, currency: Currency): Result<unknown, RequestError> {
   const pinned = { base: base.delivery.revision };
@@ -431,7 +470,10 @@ export function buildEditRequest(state: OrderViewState): Result<EditOrderRequest
   if (invalidFields(state).length > 0) return invalid("A field is invalid");
   const body: Record<string, unknown> = { operation: "save_changes" };
   if (edited.includes("items")) body.items = { base: base.items.revision, lines: draft.items.map((line) => ({ variantId: line.variantId, quantity: quantityOf(line) })) };
-  if (edited.includes("customer")) body.customer = { base: base.customer.revision, value: customerValueOf(draft.customer) };
+  if (edited.includes("customer")) {
+    const target = editTargetOf(draft.customer);
+    body.customer = { base: base.customer.revision, value: customerValueOf(draft.customer), ...target ? { target } : {} };
+  }
   if (edited.includes("delivery")) {
     const delivery = deliveryRequest(draft.delivery, base, draft.currency);
     if (!delivery.success) return delivery;
@@ -445,7 +487,7 @@ export function buildEditRequest(state: OrderViewState): Result<EditOrderRequest
 export function buildCreateRequest(state: OrderViewState): Result<CompleteOrderRequest, RequestError> {
   const { draft } = state;
   if (draft.items.length === 0 || invalidFields(state).length > 0) return invalid("The sale is incomplete");
-  const customer = customerValueOf(draft.customer);
+  const customer = createCustomerOf(draft.customer);
   let delivery: Record<string, unknown> | undefined;
   if (draft.delivery.tab !== "none") {
     const selection = selectionOf(draft.delivery);

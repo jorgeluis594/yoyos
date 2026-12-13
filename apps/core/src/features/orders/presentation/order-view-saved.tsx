@@ -6,7 +6,7 @@ import { Check, Copy, Ellipsis, Printer } from "lucide-react";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { savedCustomerName } from "@core/src/features/orders/presentation/saved-customer-name";
 import { formatCurrency } from "@core/app/format-currency";
-import type { OrderLink, OrderLinkReview } from "@core/app/components/order-link-card";
+import type { OrderLink, OrderLinkReview } from "@core/src/features/orders/presentation/order-link";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Badge } from "@core/app/components/ui/badge";
 import { Button } from "@core/app/components/ui/button";

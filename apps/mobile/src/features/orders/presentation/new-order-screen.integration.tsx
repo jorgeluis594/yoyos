@@ -53,6 +53,8 @@ jest.mock("@mobile/features/delivery-settings/composition", () => {
   return { deliverySettings: { get: () => createDeliverySettingsApi(mockRequest).get(),
     createQuotation: (districtCode: string) => createQuotationApi(mockRequest)(districtCode) } };
 });
+// The customer search is not part of this journey; the real composition would load the auth client.
+jest.mock("@mobile/features/customers/composition", () => ({ customers: { search: jest.fn(), conflicts: jest.fn() } }));
 jest.mock("@expo/ui/community/menu", () => {
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
   return { MenuView: ({ children, onPressAction }: { children: React.ReactNode; onPressAction: (event: { nativeEvent: { event: string } }) => void }) =>

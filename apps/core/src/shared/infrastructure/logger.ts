@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import pino from "pino";
 
-type OperationContext = { operation?: "create_order" | "create_quotation" | "enable_checkout" | "get_checkout" | "confirm_checkout" | "get_store_appearance" | "save_store_appearance" | "get_store_preview" | "get_catalog_preview_cards" | "set_catalog_publication" | "browse_catalog" | "show_store_home" | "get_catalog_product" | "get_catalog_settings" | "check_catalog_subdomain" | "save_catalog_subdomain" | "resolve_storefront" | "legacy_catalog_link" | "check_cart_order"; outcome?: "cancelled" | "unavailable" | "invalid_input" | "unauthenticated" | "technical_failure" | "pending" | "confirmed" | "already_confirmed" | "total_changed" | "rendered" | "loaded" | "saved" | "rate_limited" | "unknown_category"; categoryFilter?: boolean; storeHost?: "app" | "store" | "invalid"; orderNumber?: number; storeAppearance?: "default" | "custom" | "fallback"; storeTheme?: "classic" | "boutique" | "antojo" | "suave" | "noche" | "rosa"; storefrontContent?: "loaded" | "none" | "failed" | "unused"; homeView?: "sections" | "legacy_address" | "no_home" | "empty" };
+type OperationContext = { operation?: "create_order" | "create_quotation" | "enable_checkout" | "get_checkout" | "confirm_checkout" | "lookup_checkout_customer" | "get_store_appearance" | "save_store_appearance" | "get_store_preview" | "get_catalog_preview_cards" | "set_catalog_publication" | "browse_catalog" | "show_store_home" | "get_catalog_product" | "get_catalog_settings" | "check_catalog_subdomain" | "save_catalog_subdomain" | "resolve_storefront" | "legacy_catalog_link" | "check_cart_order"; outcome?: "cancelled" | "unavailable" | "invalid_input" | "unauthenticated" | "technical_failure" | "pending" | "confirmed" | "already_confirmed" | "total_changed" | "rendered" | "loaded" | "saved" | "rate_limited" | "unknown_category"; categoryFilter?: boolean; storeHost?: "app" | "store" | "invalid"; orderNumber?: number; storeAppearance?: "default" | "custom" | "fallback"; storeTheme?: "classic" | "boutique" | "antojo" | "suave" | "noche" | "rosa"; storefrontContent?: "loaded" | "none" | "failed" | "unused"; homeView?: "sections" | "legacy_address" | "no_home" | "empty" };
 type LogContext = { requestId: string; companyId?: string } & OperationContext;
 type LoggingState = { context: AsyncLocalStorage<LogContext>; log?: pino.Logger };
 // Express loads source modules; the React Router server build bundles them.
@@ -12,14 +12,18 @@ const globalLogging = globalThis as typeof globalThis & { __yoyosLogging?: Loggi
 const state: LoggingState = globalLogging.__yoyosLogging ??= { context: new AsyncLocalStorage<LogContext>() };
 const requestLog = state.context;
 
+/** Keys whose value is never logged, at the top level and up to three levels down. Personal documents, tax identifiers, billing, addresses and search text are among them. */
+export const redactedLogKeys = ["password", "token", "authorization", "cookie", "email", "phone", "headers", "body", "secret", "accessToken", "refreshToken", "apiKey", "url", "originalUrl", "referer", "buyer", "name", "address", "expectedTotal",
+  "document", "documentNumber", "taxId", "billing", "lastBilling", "lastDelivery", "invoice", "q"] as const;
+export const redactedLogPaths = redactedLogKeys.flatMap((key) => [key, `*.${key}`, `*.*.${key}`, `*.*.*.${key}`]);
+
 export const log = state.log ??= pino({
   level: process.env.LOG_LEVEL ?? "info",
   base: { service: "yoyos-core" },
   mixin: () => ({ ...requestLog.getStore() }),
   serializers: { err: safeError },
   redact: {
-    paths: ["password", "token", "authorization", "cookie", "email", "phone", "headers", "body", "secret", "accessToken", "refreshToken", "apiKey", "url", "originalUrl", "referer", "buyer", "name", "address", "expectedTotal"]
-      .flatMap((key) => [key, `*.${key}`, `*.*.${key}`, `*.*.*.${key}`]),
+    paths: redactedLogPaths,
     censor: "[Redacted]",
   },
 });

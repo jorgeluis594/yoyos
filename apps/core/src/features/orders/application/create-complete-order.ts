@@ -40,7 +40,9 @@ export async function createCompleteOrder(input: CreateCompleteOrderInput, conte
   if (input.shipImmediately && (!input.delivery || input.delivery.delivery.method === "store"))
     return err({ code: "INVALID_ORDER", message: "Shipping immediately requires home delivery or agency" });
   return deps.transaction(context.companyId, async () => {
-    const result = await deps.create({ id: input.id, scheduledDispatchDate: input.scheduledDispatchDate, customer: input.customer, items: input.items }, context);
+    const home = input.delivery?.delivery.method === "home" ? input.delivery.delivery.destination : null;
+    const result = await deps.create({ id: input.id, scheduledDispatchDate: input.scheduledDispatchDate, customer: input.customer, source: input.source,
+      ...home ? { homeDelivery: { districtCode: home.districtCode, address: home.address } } : {}, items: input.items }, context);
     if (!result.success) return result;
     let current: OrderWithStockDue = { order: result.data, stockDue: null };
     let lastOutcome: DeductionOutcome | null = null;

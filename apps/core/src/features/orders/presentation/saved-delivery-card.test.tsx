@@ -45,7 +45,7 @@ describe("SavedDeliveryCard", () => {
     const [state, setState] = useState(initial);
     latest = state;
     return <I18nextProvider i18n={i18n}><MemoryRouter>
-      <SavedDeliveryCard state={state} settings={settings} invalid={[]} settingsHref="/pe/settings/delivery" unsaved={unsaved} busy={busy} onFulfill={onFulfill}
+      <SavedDeliveryCard state={state} settings={settings} invalid={[]} settingsHref="/pe/settings/delivery" unsaved={unsaved} busy={busy} onFulfill={onFulfill} onDeliverImmediatelyChange={() => {}}
         onChange={(delivery) => setState(current => ({ ...current, draft: { ...current.draft, delivery } }))} />
     </MemoryRouter></I18nextProvider>;
   }

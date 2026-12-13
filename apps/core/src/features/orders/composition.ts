@@ -1,8 +1,8 @@
 import { applicationEventBus } from "@core/src/composition/event-bus";
 import type { EventBusError, ScheduledJobHandler } from "@core/src/shared/events/application/contracts";
 import { createCompleteOrder, type CreateCompleteOrderInput } from "@core/src/features/orders/application/create-complete-order";
-import { enableOrderCheckout, getOrderCheckout, confirmOrderCheckout, confirmCheckoutDelivery, type CheckoutDependencies, type CheckoutPhotoError, type GetOrderCheckoutDependencies, type ConfirmOrderCheckoutInput, type ConfirmCheckoutDeliveryInput } from "@core/src/features/orders/application/checkout";
-import { findCheckoutOrder, findCheckoutOrderForUpdate as findAnyCheckoutOrderForUpdate, saveCheckoutBuyer, saveCheckoutConfirmed } from "@core/src/features/orders/infrastructure/checkout-repository";
+import { enableOrderCheckout, getOrderCheckout, confirmOrderCheckout, confirmCheckoutDelivery, lookupCheckoutCustomer, type CheckoutCustomerDependencies, type CheckoutCustomerOutcome, type CheckoutLookupInput, type CheckoutDependencies, type CheckoutPhotoError, type GetOrderCheckoutDependencies, type ConfirmOrderCheckoutInput, type ConfirmCheckoutDeliveryInput } from "@core/src/features/orders/application/checkout";
+import { findCheckoutOrder, findCheckoutOrderForUpdate as findAnyCheckoutOrderForUpdate, findCheckoutState, findCheckoutContact, saveCheckoutBilling, saveCheckoutBuyer, saveCheckoutConfirmed, saveCheckoutCustomer } from "@core/src/features/orders/infrastructure/checkout-repository";
 import { canAccessBuyerPayment, type CheckoutAccess, type CheckoutError } from "@core/src/features/orders/domain/checkout";
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
 import { log, bindRequestOperation } from "@core/src/shared/infrastructure/logger";
@@ -28,13 +28,13 @@ import type { NameMatchRules } from "@core/src/features/orders/domain/name-match
 import { describeDispatchReadiness, toReadinessSubject, type DispatchStock } from "@core/src/features/orders/domain/dispatch-readiness";
 import { describeOrderStockDue } from "@core/src/features/orders/application/describe-order-stock-due";
 import { parseStockQuantity, type NonNegativeInteger, type StockDue, type VariantStock } from "@core/src/features/orders/domain/stock-deduction";
-import { countUndatedPendingOrders, existsOrder, findDispatchCandidates, findOrderAggregateByNumber as findAnyOrderAggregateByNumber, summarizeUnpaidOrders as summarizeUnpaidInDatabase, listCompaniesWithOverdueStockDeductions, listOverdueOrderIds, listWaitingOrderIds, loadStockOrders, lockOrdersSkipLocked, saveLineDeductions, saveStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
+import { countUndatedPendingOrders, existsOrder, findOrderCustomer, findDispatchCandidates, findOrderAggregateByNumber as findAnyOrderAggregateByNumber, summarizeUnpaidOrders as summarizeUnpaidInDatabase, listCompaniesWithOverdueStockDeductions, listOverdueOrderIds, listWaitingOrderIds, loadStockOrders, lockOrdersSkipLocked, saveLineDeductions, saveStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
 import { err, map, ok } from "@shared/functional";
 import type { AppError, Result } from "@shared/result";
 import { afterTransactionCommit, getCompanyId, requireActiveTransaction, requireNoActiveTransaction, setLocalTimeouts, withinReadSnapshot, withinSavepoint, withinTransaction, withTenantIsolation, type TransactionOptions } from "@core/src/shared/infrastructure/persistance";
 import { deliverySettings } from "@core/src/features/delivery-settings";
 import { setOrderDelivery, type SetDeliveryInput } from "@core/src/features/orders/application/set-delivery";
-import { editOrder, type EditOrderInput } from "@core/src/features/orders/application/edit-order";
+import { editOrder, type CustomerEditEvent, type EditOrderDependencies, type EditOrderInput } from "@core/src/features/orders/application/edit-order";
 import { orderRevisions } from "@core/src/features/orders/domain/order-revisions";
 import type { OrderItemChanges } from "@core/src/features/orders/domain/order-edit";
 import { resolveShippingCost as resolveRatedShippingCost } from "@core/src/features/orders/application/resolve-delivery-selection";
@@ -62,6 +62,7 @@ import { cancelOrder, type CancelOrderDependencies } from "@core/src/features/or
 import { updateOrderShipping, type UpdateOrderShippingDependencies } from "@core/src/features/orders/application/update-order-shipping";
 import { registerShipment, registerDelivery, type FulfillOrderDependencies } from "@core/src/features/orders/application/fulfill-order";
 import { getOrderAggregate } from "@core/src/features/orders/application/read-order-aggregate";
+import { readOrderCustomer } from "@core/src/features/orders/application/read-order-customer";
 import { countOrderAggregates, listOrderAggregates } from "@core/src/features/orders/application/list-order-aggregates";
 import { listOrders } from "@core/src/features/orders/application/read-orders";
 import { deleteExpiredMessageTraces, type DeleteExpiredMessageTracesDependencies, type DeleteExpiredMessageTracesInput } from "@core/src/features/orders/application/delete-expired-message-traces";
@@ -74,6 +75,14 @@ import type { AggregatePage } from "@core/src/features/orders/application/list-o
 import { allocateOrderNumber, findOrderNumbers, findChatOrderTargetForUpdate, findChatOrderTarget, findChatOrdersOpenedSince, saveItemChanges as saveOrderItemChanges, saveOrderCustomer, saveOrderBilling, recordProcessedMessage, savePendingOrder, saveDelivery, savePayment, updatePayment, saveCompletion, saveStockDeduction, saveFulfillment, saveDispatchSchedule, saveCancellation, findOrderAggregate as findAnyOrderAggregate, findOrderAggregates, countOrderAggregates as countOrderAggregateRows, findOrderAggregatesByIds, findOrderForUpdate as findAnyOrderForUpdate, findEligibleReportsBefore, findReportForMatch, findOrderForReceipt as findReceiptOrder, lockOrderReceiptLock as lockReceiptLock, setReceiptLock as saveReceiptLock, findOrders, orderExists, readCatalogOrderConfirmation as readConfirmation, listCompaniesWithExpiredCatalogOrders, deleteExpiredCatalogOrders as deleteCompanyExpiredCatalogOrders } from "@core/src/features/orders/infrastructure/order-repository";
 import { findSellableVariants, findSellableVariantStock, findProductIdsOfVariants, findProductNoticeNames, lockVariantStock, deductStockBulk, restoreStockBulk, findVariantStock, searchSaleCatalog, findVariantPricing } from "@core/src/features/products";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts";
+import { moveContactToCustomer } from "@core/src/features/contacts/composition";
+import { settleCheckoutCustomer, rememberOrderDetails, lookupCustomer } from "@core/src/features/customers/composition";
+import type { PhoneNumber } from "@core/src/features/customers/domain/customer";
+import { findOrderContact as findOrderContactOf, setOrderCustomer as setOrderCustomerLink } from "@core/src/features/orders/infrastructure/order-repository";
+import * as customerCapabilities from "@core/src/features/customers/composition";
+import * as contactCapabilities from "@core/src/features/contacts/composition";
+import * as customers from "@core/src/features/customers/composition";
+import type { CreateCustomerEvent } from "@core/src/features/orders/application/create-order";
 import { findOrderSourceMessage } from "@core/src/features/chats";
 import { findRecentChatMessages } from "@core/src/features/chats/composition";
 import { loadReadingContext as loadReadingContextWith, type ReadingMessage } from "@core/src/features/orders/application/reader/load-reading-context";
@@ -377,6 +386,7 @@ export async function setConfiguredOrderDelivery(input: SetDeliveryInput, contex
       return resolved;
     },
     saveDelivery: (id, companyId, change) => { observed.stage = "save_delivery"; return saveDelivery(id, companyId, change); },
+    rememberOrderDetails: (details) => { observed.stage = "remember_customer_details"; return customerCapabilities.rememberOrderDetails(details); },
     publishStockEvent: (payload) => { observed.stage = "deduct_stock"; return publishStockEvent("order_delivery_changed", payload); },
     findVariantStock,
   });
@@ -406,6 +416,19 @@ function logExceededBalance<T, E extends AppError>(result: Result<T, E>, operati
   return result;
 }
 
+/** Customer events of a new order: the resolution is logged once the order committed, a failed write when it happens. Never the name, phone or document. */
+function reportNewOrderCustomer(event: CreateCustomerEvent) {
+  const companyId = getCompanyId();
+  if (event.kind === "write_failed") {
+    log.error({ event: "customer_write_failed", companyId, orderNumber: event.orderNumber, operation: event.operation, errorCode: event.errorCode }, "customer_write_failed");
+    return;
+  }
+  afterTransactionCommit(() => log.info({ event: "customer_resolved", companyId, orderNumber: event.orderNumber, customerId: event.customerId,
+    outcome: event.outcome, source: event.source }, "customer_resolved"));
+}
+const newOrderCustomerDependencies = { findCustomerForOrder: customers.findCustomerForOrder, settleTypedCustomer: customers.settleTypedCustomer,
+  rememberOrderDetails: customers.rememberOrderDetails, reportCustomer: reportNewOrderCustomer };
+
 export function createConfiguredOrder(input: CreateCompleteOrderInput, context: OrderAccess) {
   return createCompleteOrder(input, context, {
     transaction: producerTransaction,
@@ -419,10 +442,37 @@ export function createConfiguredOrder(input: CreateCompleteOrderInput, context: 
   });
 }
 
-const checkoutDependencies: CheckoutDependencies = { transaction: scopedOrderTransaction,
-  findOrder: findCheckoutOrder, findOrderForUpdate: findAnyCheckoutOrderForUpdate,
-  saveBuyer: saveCheckoutBuyer, saveConfirmed: saveCheckoutConfirmed,
+/** The customer capabilities of a confirmation join its transaction; a customer or contact failure reads as the checkout's own persistence failure. */
+const checkoutFailure = (message: string): CheckoutError => ({ code: "PERSISTENCE_UNAVAILABLE", message });
+function asCheckoutResult<T>(result: Result<T, AppError>): Result<T, CheckoutError> {
+  return result.success ? result : err(checkoutFailure(result.error.message));
+}
+export const checkoutCustomerDependencies: CheckoutCustomerDependencies = {
+  findOrderContact: findCheckoutContact,
+  lockContact: async (contactId) => asCheckoutResult(await lockContact(contactId)),
+  settleCheckoutCustomer: async (input) => asCheckoutResult(await settleCheckoutCustomer(input)),
+  setOrderCustomer: saveCheckoutCustomer,
+  moveContactToCustomer: async (input) => asCheckoutResult(await moveContactToCustomer(input)),
+  saveOrderBilling: saveCheckoutBilling,
+  rememberOrderDetails: async (details) => asCheckoutResult(await rememberOrderDetails(details)),
 };
+const checkoutDependencies: CheckoutDependencies = { transaction: producerTransaction,
+  findOrder: findCheckoutOrder, findOrderForUpdate: findAnyCheckoutOrderForUpdate,
+  saveBuyer: saveCheckoutBuyer, saveConfirmed: saveCheckoutConfirmed, ...checkoutCustomerDependencies,
+};
+
+/** The customer events of a confirmation, logged once it committed. They carry `orderNumber`, never `orderId`: the id is the checkout's access credential. */
+function logCheckoutCustomer(companyId: string, orderNumber: number, outcome: CheckoutCustomerOutcome | null) {
+  if (!outcome) return;
+  log.info({ event: "customer_resolved", companyId, orderNumber, customerId: outcome.customerId, outcome: outcome.outcome, source: "checkout" }, "customer_resolved");
+  if (outcome.written.length > 0) log.info({ event: "customer_identity_updated", companyId, orderNumber, customerId: outcome.customerId, written: outcome.written, source: "checkout" }, "customer_identity_updated");
+  if (outcome.phoneTaken) log.info({ event: "customer_checkout_phone_taken", companyId, orderNumber, customerId: outcome.customerId }, "customer_checkout_phone_taken");
+  if (outcome.contactMove) log.info({ event: "customer_contact_moved", companyId, orderNumber, contactId: outcome.contactMove.contactId,
+    fromCustomerId: outcome.contactMove.from, toCustomerId: outcome.contactMove.to, moved: outcome.contactMove.moved }, "customer_contact_moved");
+}
+function logCheckoutCustomerFailure(companyId: string, error: Readonly<{ code: string; customerWrite?: CheckoutError["customerWrite"] }>) {
+  if (error.customerWrite) log.error({ event: "customer_write_failed", companyId, orderNumber: error.customerWrite.orderNumber, operation: error.customerWrite.step, errorCode: error.code }, "customer_write_failed");
+}
 /** Photos are decorative: the failure is logged here, where it is known, and the use case falls back to markers. */
 async function findItemPhotos(variantIds: readonly VariantId[]): Promise<Result<ReadonlyMap<VariantId, string>, CheckoutPhotoError>> {
   const photos = await products.findVariantPhotos(variantIds);
@@ -609,6 +659,38 @@ function editStage(code: string, observed: string): string {
   return observed;
 }
 
+/** The customer capabilities of an edit, joined to its transaction. A contact that vanished is a persistence failure: the contact lock is only a guard. */
+export const editCustomerDependencies = {
+  findOrderContact: (id: OrderId, companyId: CompanyId) => findOrderContactOf(id, companyId),
+  lockContact: async (contactId: string) => {
+    const locked = await lockContact(contactId);
+    return locked.success ? locked : err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: locked.error.message });
+  },
+  ensureCustomerForContact: async (contactId: string) => {
+    const ensured = await ensureCustomerForContact(contactId);
+    return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId }) : err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: ensured.error.message });
+  },
+  findCustomerForOrder: customerCapabilities.findCustomerForOrder,
+  settleTypedCustomer: customerCapabilities.settleTypedCustomer,
+  correctCustomer: customerCapabilities.correctCustomer,
+  setOrderCustomer: (id: OrderId, companyId: CompanyId, customerId: CustomerId | null) => setOrderCustomerLink(id, companyId, customerId),
+  moveContactToCustomer: contactCapabilities.moveContactToCustomer,
+  rememberOrderDetails: customerCapabilities.rememberOrderDetails,
+} satisfies Partial<EditOrderDependencies>;
+
+/** The customer events of a saved edit, logged after the commit. Names, phones and documents are never logged. */
+function logCustomerEvents(companyId: CompanyId, order: OrderAggregate, events: readonly CustomerEditEvent[]) {
+  const source = "edit_order";
+  for (const event of events) {
+    afterTransactionCommit(() => {
+      if (event.kind === "assigned") log.info({ event: "order_customer_assigned", companyId, orderId: order.id, fromCustomerId: event.fromCustomerId, toCustomerId: event.toCustomerId, target: event.target }, "order_customer_assigned");
+      else if (event.kind === "resolved") log.info({ event: "customer_resolved", companyId, orderNumber: order.number, customerId: event.customerId, outcome: event.outcome, source }, "customer_resolved");
+      else if (event.kind === "identity_updated") log.info({ event: "customer_identity_updated", companyId, orderNumber: order.number, customerId: event.customerId, written: event.written, source }, "customer_identity_updated");
+      else log.info({ event: "customer_contact_moved", companyId, orderNumber: order.number, contactId: event.contactId, fromCustomerId: event.fromCustomerId, toCustomerId: event.toCustomerId, moved: event.moved }, "customer_contact_moved");
+    });
+  }
+}
+
 export async function editConfiguredOrder(input: EditOrderInput, access: OrderAccess) {
   const started = performance.now();
   const observed: { previous: OrderAggregate | null; changes: OrderItemChanges | null; stage: string; lockWaitMs: number; saveItemsMs: number; deductStockMs: number } =
@@ -623,6 +705,7 @@ export async function editConfiguredOrder(input: EditOrderInput, access: OrderAc
       return orderTransaction(work, { orderId: input.orderId, userId: access.userId }, producerOptions);
     },
     findOrderForUpdate: async (id, companyId) => {
+      observed.stage = "lock_order";
       const found = await timed(() => findOrderForUpdate(id, companyId, "edit_order"), (ms) => { observed.lockWaitMs = ms; });
       if (found.success) observed.previous = found.data;
       return found;
@@ -642,6 +725,14 @@ export async function editConfiguredOrder(input: EditOrderInput, access: OrderAc
       return timed(() => saveOrderItemChanges(order, changes), (ms) => { observed.saveItemsMs = ms; });
     },
     saveOrderCustomer: (id, companyId, buyer) => { observed.stage = "save_customer"; return saveOrderCustomer(id, companyId, buyer); },
+    ...editCustomerDependencies,
+    findOrderContact: (id, companyId) => { observed.stage = "lock_contact"; return editCustomerDependencies.findOrderContact(id, companyId); },
+    findCustomerForOrder: (query) => { observed.stage = "read_customer"; return editCustomerDependencies.findCustomerForOrder(query); },
+    settleTypedCustomer: (customer) => { observed.stage = "settle_customer"; return editCustomerDependencies.settleTypedCustomer(customer); },
+    correctCustomer: (customer) => { observed.stage = "correct_customer"; return editCustomerDependencies.correctCustomer(customer); },
+    setOrderCustomer: (id, companyId, customerId) => { observed.stage = "set_order_customer"; return editCustomerDependencies.setOrderCustomer(id, companyId, customerId); },
+    moveContactToCustomer: (move) => { observed.stage = "move_contact"; return editCustomerDependencies.moveContactToCustomer(move); },
+    rememberOrderDetails: (details) => { observed.stage = "remember_customer_details"; return editCustomerDependencies.rememberOrderDetails(details); },
     saveOrderBilling: (id, companyId, billing) => { observed.stage = "save_billing"; return saveOrderBilling(id, companyId, billing); },
     saveDelivery: (id, companyId, change) => { observed.stage = "save_delivery"; return saveDelivery(id, companyId, change); },
     publishStockEvent: (payload) => { observed.stage = "deduct_stock"; return timed(() => publishStockEvent("order_edited", payload), (ms) => { observed.deductStockMs = ms; }); },
@@ -665,6 +756,7 @@ export async function editConfiguredOrder(input: EditOrderInput, access: OrderAc
       stockOutcome: outcome?.kind ?? null, stockDeducted: result.data.order.stockDeducted, totalChanged: before?.total.amount !== result.data.order.total.amount,
       lockWaitMs: observed.lockWaitMs, stageMs: { lock_order: observed.lockWaitMs, save_items: observed.saveItemsMs, deduct_stock: observed.deductStockMs },
       durationMs, transactionOutcome: "committed" }, "Order edit saved"));
+    logCustomerEvents(access.companyId, result.data.order, result.data.customerEvents);
     return result;
   }
   const error = result.error;
@@ -673,8 +765,12 @@ export async function editConfiguredOrder(input: EditOrderInput, access: OrderAc
     log.info({ event: "order_edit_conflicted", ...base, errorCode: error.code, conflictParts: error.code === "ORDER_CHANGED" ? error.parts : undefined,
       deliveryStatus: previous?.deliveryStatus, stockDeducted: previous?.stockDeducted, cancelled: previous?.cancelled, lockWaitMs: observed.lockWaitMs, durationMs }, "Order edit conflicted");
   } else if (failureCodes.includes(error.code)) {
+    if (observed.stage.startsWith("settle_") || observed.stage.startsWith("correct_") || observed.stage.startsWith("set_order_customer") || observed.stage.startsWith("move_contact") || observed.stage.startsWith("remember_customer"))
+      log.error({ event: "customer_write_failed", companyId: access.companyId, orderNumber: previous?.number, operation: observed.stage, errorCode: error.code }, "customer_write_failed");
     log.error({ event: "order_edit_failed", ...base, errorCode: error.code, stage: editStage(error.code, observed.stage), durationMs, err: error }, "Order edit failed");
   } else {
+    if (error.code === "PHONE_BELONGS_TO_OTHER_CUSTOMER" && previous?.customerId)
+      log.info({ event: "order_customer_phone_conflict", companyId: access.companyId, orderId: input.orderId, customerId: previous.customerId, otherCustomerId: error.customer.id }, "order_customer_phone_conflict");
     log.debug({ event: "order_edit_rejected", ...base, errorCode: error.code, stage: editStage(error.code, observed.stage), durationMs }, "Order edit rejected");
   }
   return result;
@@ -778,11 +874,12 @@ export const orders = {
     bindRequestOperation({ operation: "confirm_checkout" });
     const result = await withTenantIsolation(access.companyId, () => confirmCheckoutDelivery(input, access, new Date(), {
       transaction: producerTransaction, findOrderForUpdate: findAnyCheckoutOrderForUpdate,
-      saveBuyer: saveCheckoutBuyer, saveConfirmed: saveCheckoutConfirmed,
+      saveBuyer: saveCheckoutBuyer, saveConfirmed: saveCheckoutConfirmed, ...checkoutCustomerDependencies,
       saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_delivery_changed", payload), findVariantStock,
       getStoreSettings: deliverySettings.getForCompany, resolveSelectedDeliveryRate: deliverySettings.resolveSelectedDeliveryRate,
     }));
     if (!result.success) {
+      logCheckoutCustomerFailure(access.companyId, result.error);
       bindRequestOperation({ outcome: result.error.code === "TOTAL_CHANGED" ? "total_changed" :
         ["PERSISTENCE_UNAVAILABLE", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR", "INVALID_STORED_DATA"].includes(result.error.code) ? "technical_failure" : "invalid_input" });
       return result;
@@ -790,7 +887,26 @@ export const orders = {
     bindRequestOperation({ outcome: result.data.changed ? "confirmed" : "already_confirmed", orderNumber: result.data.checkout.number });
     if (result.data.changed) log.info({ event: "order_checkout_confirmed", companyId: access.companyId,
       orderNumber: result.data.checkout.number, fromCatalog: result.data.fromCatalog }, "Order checkout confirmed");
+    logCheckoutCustomer(access.companyId, result.data.checkout.number, result.data.customer);
     return ok(result.data.checkout);
+  },
+  /** The buyer's lookup of their customer on a pending checkout: it never fails, and every unavailable case answers the same no match. */
+  lookupCheckoutCustomer: async (input: CheckoutLookupInput, access: CheckoutAccess): Promise<Readonly<{ match: Readonly<{ name: string; phone?: string | null }> | null }>> => {
+    requireNoActiveTransaction();
+    bindRequestOperation({ operation: "lookup_checkout_customer" });
+    const result = await withTenantIsolation(access.companyId, () => lookupCheckoutCustomer(input, access, { findCheckoutState,
+      lookupCustomer: async (by) => {
+        const found = await lookupCustomer("document" in by ? { document: by.document } : { phone: by.phone as PhoneNumber });
+        return found.success ? ok(found.data ? { name: found.data.name as string, phone: found.data.phone } : null) : err(checkoutFailure(found.error.message));
+      } }));
+    if (!result.success) {
+      log.warn({ event: "checkout_customer_lookup_failed", companyId: access.companyId, kind: input.kind, errorCode: result.error.code }, "checkout_customer_lookup_failed");
+      bindRequestOperation({ outcome: "technical_failure" });
+      return { match: null };
+    }
+    log.info({ event: "checkout_customer_lookup", companyId: access.companyId, orderNumber: result.data.orderNumber, kind: input.kind, matched: result.data.matched, state: result.data.state }, "checkout_customer_lookup");
+    bindRequestOperation({ outcome: "loaded" });
+    return { match: result.data.match };
   },
   setDelivery: (input: SetDeliveryInput, context: OrderAccess) => setConfiguredOrderDelivery(input, context),
   edit: (input: EditOrderInput, access: OrderAccess) => editConfiguredOrder(input, access),
@@ -826,9 +942,10 @@ export const orders = {
     requireNoActiveTransaction();
     bindRequestOperation({ operation: "confirm_checkout" });
     const result = await withTenantIsolation(access.companyId, () => confirmOrderCheckout(input, access, new Date(), checkoutDependencies));
-    if (!result.success) { rejectedCheckout(result.error); return result; }
+    if (!result.success) { logCheckoutCustomerFailure(access.companyId, result.error); rejectedCheckout(result.error); return result; }
     bindRequestOperation({ outcome: result.data.changed ? "confirmed" : "already_confirmed", orderNumber: result.data.checkout.number });
     if (result.data.changed) log.info({ event: "order_checkout_confirmed", companyId: access.companyId, orderNumber: result.data.checkout.number, fromCatalog: result.data.fromCatalog }, "Order checkout confirmed");
+    logCheckoutCustomer(access.companyId, result.data.checkout.number, result.data.customer);
     return ok(result.data.checkout);
   },
   /** The page with the set of its orders that need the seller's review (`toReview`). */
@@ -841,6 +958,8 @@ export const orders = {
     countOrderAggregates(criteria, context, countOrderAggregateRows),
   /** Read-only: the company's orders among these ids with their derived state, one query. */
   getAggregatesByIds: (ids: readonly OrderId[], companyId: CompanyId) => findOrderAggregatesByIds(ids, companyId),
+  /** Read-only: the customer the order is tied to now, in one query. */
+  readCustomer: (orderId: OrderId, context: OrderAccess) => readOrderCustomer({ orderId }, context, findOrderCustomer),
   getAggregate: (id: Parameters<typeof getOrderAggregate>[0], context: Parameters<typeof getOrderAggregate>[1]) =>
     getOrderAggregate(id, context, findOrderAggregate),
   /** Read-only. An unconfirmed catalog order and another company's number both answer `ORDER_NOT_FOUND`. */
@@ -877,7 +996,7 @@ export const orders = {
   },
   registerImmediateSale: (input: Parameters<typeof registerImmediateSale>[0], context: Parameters<typeof registerImmediateSale>[1]) =>
     registerImmediateSale(input, context, { transaction: immediateTransaction, orderExists,
-      findVariants: findSellableOrderVariants, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber,
+      findVariants: findSellableOrderVariants, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber, ...newOrderCustomerDependencies,
       savePayment, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), saveFulfillment,
       newItemId: () => randomUUID() as OrderItemId, newPaymentId: () => randomUUID() as PaymentId, clock: () => new Date() }),
   registerPayment: async (input: Parameters<typeof registerPayment>[0], context: Parameters<typeof registerPayment>[1]) => {
@@ -942,7 +1061,7 @@ export const orders = {
   describeStockDue,
   create: (input: Parameters<typeof createOrder>[0], context: Parameters<typeof createOrder>[1]) =>
     createOrder(input, context, { transaction: pendingTransaction, orderExists,
-      findVariants: findSellableOrderVariants, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber,
+      findVariants: findSellableOrderVariants, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber, ...newOrderCustomerDependencies,
       newItemId: () => randomUUID() as OrderItemId, clock: () => new Date() }),
   list: (criteria: Parameters<typeof listOrders>[0]) => listOrders(criteria, findOrders),
   searchProducts: searchSaleCatalog,

@@ -14,7 +14,7 @@ import { Tabs, TabsList, TabsTrigger } from "@core/app/components/ui/tabs";
 import { TextLink } from "@core/app/components/ui/text-link";
 import { QuotedPlaceFields } from "@core/src/features/orders/presentation/rated-delivery-form";
 import {
-  screenLocks, type DeliveryDraft, type DeliveryFields, type DeliveryTab, type DocumentType, type InvalidField, type OrderViewState,
+  customerFields, screenLocks, type DeliveryDraft, type DeliveryFields, type DeliveryTab, type DocumentType, type InvalidField, type OrderViewState,
 } from "@core/src/features/orders/presentation/order-view-state";
 
 const idPrefix = "order-delivery";
@@ -70,7 +70,8 @@ function InternalCost({ amount, currency }: Readonly<{ amount: number; currency:
 export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onChange, onDeliverImmediatelyChange, actions }: Props) {
   const { t } = useTranslation();
   const { draft, base, loaded } = state;
-  const { delivery, customer } = draft;
+  const { delivery } = draft;
+  const customer = customerFields(draft.customer);
   const { fields, tab } = delivery;
   const lock = screenLocks(state).delivery;
   const frozen = lock !== null;

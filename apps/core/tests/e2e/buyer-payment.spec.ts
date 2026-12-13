@@ -63,7 +63,7 @@ test("buyer pays with the verified wallet qr and the seller approves the report 
     const checkoutAddress = storeUrl(subdomain, checkoutPath);
     await page.goto(checkoutAddress);
     await page.getByLabel("Nombre", { exact: true }).fill("Ana Torres");
-    await page.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+    await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
     expect((await request.post(`/api/buyer/orders/${orderId}/reports`, { headers: brand, data: { paymentId: crypto.randomUUID(), receiptImageId: crypto.randomUUID() } })).status()).toBe(409);
     await page.getByRole("radio", { name: "Recojo en tienda · Gratis" }).check();
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
@@ -206,7 +206,7 @@ test("buyer pays with the verified wallet qr and the seller approves the report 
       await prisma.companyPaymentSettings.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.company.delete({ where: { id: user.companyId! } });
+      await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
     });
   }
 });
@@ -238,7 +238,7 @@ test("seller rejects a report with a reason and the buyer sees it and sends anot
     const checkoutPath = storeUrl(subdomain, `/checkout/${orderId}`);
     await page.goto(checkoutPath);
     await page.getByLabel("Nombre", { exact: true }).fill("Ana Torres");
-    await page.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+    await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
     await page.getByRole("radio", { name: "Recojo en tienda · Gratis" }).check();
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("heading", { name: "Cómo pagar" })).toBeVisible();
@@ -350,7 +350,7 @@ test("seller rejects a report with a reason and the buyer sees it and sends anot
       await prisma.companyPaymentSettings.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.company.delete({ where: { id: user.companyId! } });
+      await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
     });
   }
 });
@@ -380,7 +380,7 @@ test("buyer confirms, sends a receipt, sees the closing screen, gets rejected, r
     const checkoutPath = storeUrl(subdomain, `/checkout/${orderId}`);
     await page.goto(checkoutPath);
     await page.getByLabel("Nombre", { exact: true }).fill("Ana Torres");
-    await page.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+    await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
     await page.getByRole("radio", { name: "Recojo en tienda · Gratis" }).check();
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("heading", { name: "Cómo pagar" })).toBeVisible();
@@ -440,7 +440,7 @@ test("buyer confirms, sends a receipt, sees the closing screen, gets rejected, r
       await prisma.companyPaymentSettings.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.company.delete({ where: { id: user.companyId! } });
+      await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
     });
   }
 });

@@ -8,13 +8,14 @@ import { SelectPortalContainer } from "@/components/ui/select";
 // Adapted from shadcn's combobox to the house controls; checkbox items for multiple selection.
 const Combobox = ComboboxPrimitive.Root;
 
-function ComboboxInput({ className, ...props }: React.ComponentProps<typeof ComboboxPrimitive.Input>) {
+/** `showTrigger={false}` drops the chevron, for a search whose popup only lists what was typed. */
+function ComboboxInput({ className, showTrigger = true, ...props }: React.ComponentProps<typeof ComboboxPrimitive.Input> & { showTrigger?: boolean }) {
   return (
     <div data-slot="combobox-input" className="relative">
-      <ComboboxPrimitive.Input className={cn(controlClass, "pr-10", className)} {...props} />
-      <ComboboxPrimitive.Trigger aria-hidden="true" tabIndex={-1} className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted-foreground disabled:opacity-50">
+      <ComboboxPrimitive.Input className={cn(controlClass, showTrigger && "pr-10", className)} {...props} />
+      {showTrigger && <ComboboxPrimitive.Trigger aria-hidden="true" tabIndex={-1} className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted-foreground disabled:opacity-50">
         <ChevronDown className="size-4" />
-      </ComboboxPrimitive.Trigger>
+      </ComboboxPrimitive.Trigger>}
     </div>
   );
 }
@@ -23,7 +24,8 @@ function ComboboxContent({ className, children, ...props }: React.ComponentProps
   const container = React.useContext(SelectPortalContainer);
   return (
     <ComboboxPrimitive.Portal container={container ?? undefined}>
-      <ComboboxPrimitive.Positioner sideOffset={4} className="z-50">
+      {/* A modal dialog sets `pointer-events: none` on the body: a popup portaled to the body takes the pointer back. */}
+      <ComboboxPrimitive.Positioner sideOffset={4} className="pointer-events-auto z-50">
         <ComboboxPrimitive.Popup
           data-slot="combobox-content"
           className={cn("w-(--anchor-width) max-w-(--available-width) rounded-md border border-border bg-popover text-popover-foreground shadow-md outline-none", className)}

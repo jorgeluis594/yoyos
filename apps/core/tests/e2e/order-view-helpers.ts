@@ -11,6 +11,12 @@ export async function addToOrder(page: Page, productName: string, variant?: stri
   await picker.waitFor({ state: "hidden" });
 }
 
+/** Adds a payment of a new sale from **Registrar pago** ▾, as on a saved order. */
+export async function addPayment(page: Page, method: string) {
+  await page.locator("#order-payments").getByRole("button", { name: "Registrar pago" }).click();
+  await page.getByRole("menuitem", { name: method, exact: true }).click();
+}
+
 /** The «Total» amount of the totals under the products, not the one the sticky bar repeats. */
 export const orderTotal = (page: Page) => page.locator("dl dt", { hasText: /^Total$/ }).locator("xpath=following-sibling::dd");
 

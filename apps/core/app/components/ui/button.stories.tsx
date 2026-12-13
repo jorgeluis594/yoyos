@@ -31,4 +31,13 @@ export const Sizes: Story = {
   ),
 };
 
+export const InlineLink: Story = {
+  render: () => (
+    <div className="flex items-center gap-2 text-sm">
+      <span className="mr-auto font-semibold">Cliente</span>
+      <Button variant="link" size="inline">Editar</Button>
+    </div>
+  ),
+};
+
 export const Disabled: Story = { args: { children: "Disabled", disabled: true } };

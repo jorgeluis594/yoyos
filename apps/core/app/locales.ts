@@ -1,4 +1,5 @@
 import type { Resource } from "i18next";
+import { checkoutCustomerTextsEs, checkoutCustomerTextsPt } from "@core/app/checkout-customer-texts";
 import { storefrontTextsEs, storefrontTextsPt } from "@core/app/storefront/storefront-texts";
 import { orderSavedTextsEs, orderSavedTextsPt } from "@core/src/features/orders/presentation/order-saved-texts";
 import { invoicingTextsEs, invoicingTextsPt, receiptLockTextsEs, receiptLockTextsPt, orderReceiptTextsEs, orderReceiptTextsPt } from "@core/src/features/invoicing/presentation/invoicing-texts";
@@ -6,7 +7,7 @@ import { invoicingTextsEs, invoicingTextsPt, receiptLockTextsEs, receiptLockText
 const es = {
   whatsappLinkQr: { title: "Vincula tu WhatsApp", description: "Escanea este código con el celular donde tienes tu WhatsApp.", qrLabel: "Código QR para vincular WhatsApp", expiresIn: "El código vence en {{seconds}} s.", expired: "El código venció. Pide uno nuevo en la app Yoyos de tu celular.", stepOpen: "Abre WhatsApp en tu celular.", stepDevices: "Toca Dispositivos vinculados y luego Vincular un dispositivo.", stepScan: "Apunta la cámara a este código.", close: "Cerrar" },
   notFoundPage: { title: "Página no encontrada", hint: "Revisa el enlace o pide uno nuevo a quien te lo compartió." },
-  checkoutPage: { unavailable: "Enlace no disponible", askSeller: "Solicita el enlace al vendedor.", nameRequired: "Ingresa tu nombre.", phoneInvalid: "Ingresa tu teléfono, por ejemplo 977 909 427.", loadError: "No se pudo cargar el pedido", loadErrorHint: "Reintenta para consultar el estado actual de tu pedido.", retry: "Reintentar" },
+  checkoutPage: { unavailable: "Enlace no disponible", askSeller: "Solicita el enlace al vendedor.", nameRequired: "Ingresa tu nombre.", phoneInvalid: "Ingresa tu celular, por ejemplo 977 909 427.", loadError: "No se pudo cargar el pedido", loadErrorHint: "Reintenta para consultar el estado actual de tu pedido.", retry: "Reintentar" },
   checkoutQuote: { title: "Entrega por cotizar", hint: "El comprador confirmó sus datos. Confirma el costo para habilitar el pago en su checkout.", cost: "Costo de entrega", invalid: "Ingresa un importe válido, incluso 0 si no hay costo.", charge: "Cobrar la entrega al comprador", error: "No se pudo confirmar el costo. Actualiza el pedido y vuelve a intentarlo.", save: "Confirmar costo y habilitar pago", saving: "Confirmando…" },
   common: { notification: "Aviso", notifications: "Notificaciones ({{hotkey}})", closeNotification: "Cerrar aviso", email: "Correo electrónico", password: "Contraseña", showPassword: "Mostrar contraseña", hidePassword: "Ocultar contraseña", name: "Nombre", login: "Iniciar sesión", forgotPassword: "Recuperar contraseña", sending: "Enviando…", retry: "Inténtalo de nuevo.", loading: "Cargando {{caption}}…", noResults: "Sin resultados.", close: "Cerrar", pageLoading: "Cargando página" },
   auth: {
@@ -26,8 +27,9 @@ const es = {
     greeting: "Hola, {{name}}", ready: "Tu espacio de trabajo está listo.",
   },
   checkoutDelivery: {"title": "Entrega", "mode": "Forma de entrega", "noModes": "No hay modalidades de entrega disponibles. Consulta con la tienda cómo recibir tu pedido.", "locationHint": "Escribe para buscar. Solo aparecen los lugares donde la tienda entrega; si el tuyo no está, consulta con la tienda.", "noResults": {"department": "Ningún departamento de la lista coincide. Revisa cómo lo escribiste.", "province": "Ninguna provincia de la lista coincide. Revisa cómo lo escribiste.", "district": "Ningún distrito de la lista coincide. Revisa cómo lo escribiste."}, "notice": {"clearedNone": "{{method}} no llega a {{district}}. Elige otro distrito.", "clearedPartial": "{{method}} no llega a {{district}}. Completamos los campos que tienen una sola opción; elige tu distrito.", "clearedComplete": "{{method}} no llega a {{district}}. Completamos los campos que tienen una sola opción.", "preselected": "Completamos automáticamente los campos que tienen una sola opción."}, "keep": "Conservar entrega actual", "storeFree": "Recojo en tienda · Gratis", "free": "Gratis", "method": {"home": "Entrega a domicilio", "agency": "Envío a agencia", "store": "Recojo en tienda"}, "agenciesInProvince": "No hay agencias en {{district}}; te mostramos las de la provincia de {{province}}", "agenciesInDepartment": "No hay agencias en {{district}} ni en la provincia de {{province}}; te mostramos las del departamento de {{department}}", "noAgencies": "No hay agencias disponibles para envío a {{district}}.", "changeDistrict": "Cambiar distrito", "switchToHome": "Pasar a Entrega a domicilio", "receives": "Recibe: {{name}} · {{phone}}", "kept": "Se conserva la entrega y el importe ya asignados.", "loading": "Consultando opciones de envío…", "ratesError": "No se pudieron cargar las tarifas. Tus datos siguen aquí.", "retry": "Reintentar tarifas", "noRates": "No hay opciones de envío para este distrito. Elige otro distrito.", "noRatesOrStore": "No hay opciones de envío para este distrito. Elige otro distrito o recojo en tienda.", "rate": "Tarifa de envío", "selectRate": "Selecciona una tarifa", "agency": "Agencia de destino", "selectAgency": "Selecciona una agencia", "address": "Dirección de entrega", "instructions": "Indicaciones de entrega", "documentTypes": {"national_id": "DNI", "passport": "Pasaporte", "foreign_id": "Carné de extranjería"}, "document": "Documento del destinatario"},
-  checkoutSections: {"order": "Pedido #{{number}}", "reviewHint": "Revisa los productos y el total de tu pedido.", "cancelledTitle": "Pedido cancelado", "cancelledBody": "Este pedido ya no puede confirmarse. Contacta al vendedor.", "products": "Productos", "subtotal": "Subtotal de productos", "delivery": "Entrega", "free": "Gratis", "selectOption": "Selecciona una opción", "total": "Total a pagar", "orderTotal": "Total del pedido", "selectDelivery": "Selecciona entrega", "yourData": "Tus datos", "name": "Nombre", "phone": "Teléfono", "confirming": "Confirmando…", "confirm": "Confirmar pedido", "confirmNote": "Confirmas tu intención de compra. El pago se coordina por separado.", "buyerDetails": "Datos del comprador", "payment": "Pago del pedido"},
-  checkoutRecipient: {"other": "Otra persona recibe el pedido", "otherHint": "Si no lo marcas, entregamos a tu nombre y teléfono.", "name": "Nombre de quien recibe", "phone": "Teléfono de quien recibe", "nameRequired": "Ingresa el nombre de quien recibe.", "phoneInvalid": "Ingresa el teléfono de quien recibe, por ejemplo 977 909 427.", "documentType": "Tipo de documento de quien recibe", "document": "Documento de quien recibe", "documentHint": "Quien recibe en la agencia lo presenta al recoger el pedido."},
+  checkoutSections: {"order": "Pedido #{{number}}", "reviewHint": "Revisa los productos y el total de tu pedido.", "cancelledTitle": "Pedido cancelado", "cancelledBody": "Este pedido ya no puede confirmarse. Contacta al vendedor.", "products": "Productos", "subtotal": "Subtotal de productos", "delivery": "Entrega", "free": "Gratis", "selectOption": "Selecciona una opción", "total": "Total a pagar", "orderTotal": "Total del pedido", "selectDelivery": "Selecciona entrega", "yourData": "Tus datos", "name": "Nombre", "phone": "Celular", "confirming": "Confirmando…", "confirm": "Confirmar pedido", "confirmNote": "Confirmas tu intención de compra. El pago se coordina por separado.", "buyerDetails": "Datos del comprador", "payment": "Pago del pedido"},
+  checkoutRecipient: {"other": "Otra persona recibe el pedido", "otherHint": "Si no lo marcas, entregamos a tu nombre y celular.", "name": "Nombre de quien recibe", "phone": "Celular de quien recibe", "nameRequired": "Ingresa el nombre de quien recibe.", "phoneInvalid": "Ingresa el celular de quien recibe, por ejemplo 977 909 427.", "documentType": "Tipo de documento de quien recibe", "document": "Documento de quien recibe", "documentHint": "Quien recibe en la agencia lo presenta al recoger el pedido."},
+  checkoutCustomer: checkoutCustomerTextsEs,
   phoneField: {"country": "País del teléfono", "placeholder": "977 909 427"},
   peruDistrict: {"department": "Departamento", "selectDepartment": "Selecciona", "province": "Provincia", "selectProvince": "Selecciona", "help": "Escribe para buscar y elige tu distrito en la misma lista.", "noResults": "No hay resultados. Prueba con otro nombre.", "searchPlaceholder": "Nombre o código de distrito", "pickParents": "Elige provincia", "noMatches": "No hay distritos con esa búsqueda. Prueba otro nombre o código.", "deliveryTitle": "Distrito de entrega", "district": "Distrito", "selectDistrict": "Selecciona", "zoneTitle": "Distritos de la zona", "allDepartment": "Todos los distritos de {{name}}", "allProvince": "Todos los distritos de la provincia {{name}}", "departmentComplete": "{{name}} ya está completo en la zona.", "provinceComplete": "{{name}} (provincia) ya está completa en la zona.", "districts": "Distritos", "selected_one": "{{count}} distrito seleccionado", "selected_other": "{{count}} distritos seleccionados"},
   deliveryZones: {"options": "Opciones de envío", "noOptions": "Esta zona no tiene opciones de envío.", "method": {"home": "Domicilio", "agency": "Agencia"}, "optionName": "Nombre que ve el cliente", "invalidOptionName": "Ingresa un nombre de hasta 120 caracteres.", "duplicateOption": "Los nombres de las opciones no pueden repetirse dentro de la zona.", "optionActive": "Opción activada", "addHomeOption": "Agregar opción a domicilio", "addAgencyOption": "Agregar opción de agencia", "optionTitle": {"home": "Opción a domicilio", "agency": "Opción de agencia"}, "removeOption": "Quitar opción", "remove": "Quitar", "title": "Zonas y tarifas de envío", "hint": "Agrupa distritos en zonas. En cada zona, define las opciones de domicilio o agencia que ofreces y su precio.", "missing": {"home": "Falta una opción de domicilio activa con cobertura", "agency": "Falta una opción de agencia activa con cobertura"}, "empty": "Todavía no hay zonas configuradas.", "free": "Entrega gratis", "edit": "Editar {{name}}", "disable": "Desactivar {{name}}", "enable": "Reactivar {{name}}", "add": "Agregar zona", "editor": "Editar zona", "name": "Nombre de la zona", "invalidName": "Ingresa un nombre de hasta 120 caracteres.", "invalidDistricts": "Selecciona al menos un distrito, provincia o departamento.", "overlapFirst_one": "{{count}} distrito con {{name}}", "overlapFirst_other": "{{count}} distritos con {{name}}", "overlapRest": "{{count}} con {{name}}", "entryDepartment": "{{name}}, todos los distritos", "entryProvince": "{{name}} (provincia), todos los distritos", "overlapBoth": "ambas zonas", "overlapAll": "todas", "overlap": "Comparte {{list}}. Esos distritos recibirán las tarifas de {{all}}.", "price": "Tarifa de la opción (S/)", "priceHint": "Ingresa 0 para entrega gratis. La tarifa se cobra íntegramente al cliente.", "invalidPrice": "Ingresa un importe no negativo con hasta dos decimales.", "active": "Zona activada", "save": "Guardar zona", "cancel": "Cancelar edición", "reloadRequired": "La configuración cambió o no pudimos confirmar el guardado. Conservamos el borrador; recarga antes de guardar otra vez.", "invalid": "Revisa el nombre, los distritos y las opciones de la zona.", "agencies_one": "{{count}} agencia de destino elegida", "agencies_other": "{{count}} agencias de destino elegidas", "noAgencies": "Elige en qué agencias puede recoger tu cliente.", "agenciesRequired": "Elige al menos una agencia de destino.", "removeAgency": "Quitar {{name}}", "noCatalog": "Todavía no hay couriers disponibles para envío a agencia. Mientras tanto, ofrece entrega a domicilio o recojo en tienda.", "agencyCourier": "Courier", "retiredCourier": "Courier no disponible", "retiredCourierHint": "Este courier ya no está disponible. Elige otro courier para cambiar las agencias de esta opción.", "mixedCouriersHint": "Esta opción tiene agencias de varios couriers. Si eliges un courier, solo se conservarán sus agencias.", "searchAgencies": "Buscar agencia por nombre, distrito o dirección", "loadingAgencies": "Cargando agencias…", "agenciesError": "No se pudo cargar el catálogo de agencias.", "retryAgencies": "Reintentar agencias", "noAgencyMatches": "No hay agencias que coincidan.", "agencyResults": "Agencias del catálogo", "moreAgencies_one": "Hay {{count}} agencia más: afina la búsqueda.", "moreAgencies_other": "Hay {{count}} agencias más: afina la búsqueda.", "noEligibleAgencies": "Sin agencias elegibles: no se ofrece al cotizar.", "saved": "Zona guardada.", "zoneChanged": "Otra persona cambió esta zona. Revisa tu borrador antes de guardar."},
@@ -340,13 +342,6 @@ const es = {
     position: "{{index}} de {{count}}",
   },
   orderDetail: { mentionedPrice_one: "El cliente mencionó {{amount}} por unidad", mentionedPrice_other: "El cliente mencionó {{amount}} por {{count}}" },
-  orderLink: {
-    title: "Enlace del pedido", confirmed: "Confirmado por el comprador", pending: "Pendiente de confirmación", cancelled: "Pedido cancelado",
-    label: "Enlace del pedido", copy: "Copiar enlace", open: "Abrir enlace en una pestaña nueva", copied: "Enlace copiado",
-    help: "Comparte este enlace con el comprador para que confirme y pague.",
-    subdomainRequired: "Para compartir este pedido, elige primero el link de tu tienda en Apariencia de la tienda.", goToAppearance: "Ir a Apariencia de la tienda",
-    unavailable: "No se pudo obtener el enlace. Inténtalo de nuevo.", retry: "Reintentar",
-  },
   orderReview: {
     title: "Revisa el pedido #{{number}}", subtitle: "Antes de enviar el enlace", close: "Cerrar", confirm: "Confirmar revisión", confirming: "Guardando…",
     loading: "Actualizando pedido…", loadError: "No pudimos cargar el pedido. Revisa tu conexión.", retry: "Reintentar",
@@ -603,8 +598,8 @@ const es = {
   },
   orderView: {
     header: {
-      sales: "Ventas", breadcrumb: "Ruta de navegación", newSale: "Nueva venta", unsaved: "Sin guardar", newHint: "Completa los productos, pagos, cliente y entrega. Todo se puede editar después.",
-      viewSales: "Ver ventas", discard: "Descartar", save: "Guardar venta", saving: "Guardando…", printLabel: "Imprimir rótulo", discardChanges: "Descartar cambios", saveChanges: "Guardar cambios",
+      newSale: "Nueva venta", unsaved: "Sin guardar", newHint: "Completa los productos, pagos, cliente y entrega. Todo se puede editar después.",
+      discard: "Descartar", save: "Guardar venta", saving: "Guardando…", printLabel: "Imprimir rótulo", discardChanges: "Descartar cambios", saveChanges: "Guardar cambios",
       viewSale: "Ver la venta", createdOn: "Creado el {{date}}", completedOn: "Venta completada el {{date}}",
       origin: { manual: "Registrado por el vendedor", catalog: "Pedido desde el catálogo", whatsapp: "Pedido desde WhatsApp" },
     },
@@ -645,19 +640,16 @@ const es = {
       emptyCatalog: "Todavía no hay productos", loadError: "No se pudo cargar el catálogo.", retry: "Reintentar", tooMany: "Mostrando los primeros {{count}}. Escribe más para afinar la búsqueda.",
     },
     payments: {
-      title: "Pagos", none: "Sin pagos · necesario para enviar", partial: "Pago parcial · falta {{amount}}", paid: "Pagado", paidExcess: "Pagado · Exceso recibido: {{amount}}", review: "Pago por revisar",
-      addWallet: "Agregar {{wallet}}", bankTransfer: "Transferencia bancaria", unconfigured: "Aún no configuras tus medios de cobro, así que se muestran todos.", configure: "Configurar medios de cobro", needProducts: "Agrega productos para registrar pagos.", empty: "Aún no hay pagos registrados.",
+      paid: "Pagado", review: "Pago por revisar",
+      configure: "Configurar medios de cobro", needProducts: "Agrega productos para registrar pagos.",
       received: "Importe recibido", partialStock: "Descontar stock aunque sea un abono parcial", remove: "Quitar",
       confirmed: "Confirmado", reported: "Por revisar", rejected: "Rechazado", voided: "Anulado",
       viewReceipt: "Ver captura", reject: "Rechazar", approve: "Aprobar", void: "Anular pago", receiptTitle: "Comprobante de pago", rejectedReason: "Motivo: {{reason}}",
     },
     customer: {
-      title: "Cliente (opcional)", name: "Nombre", phone: "Celular", hint: "Escribe su nombre y celular.", incomplete: "Completa nombre y celular, o deja ambos vacíos.", incompleteRequired: "Completa nombre y celular.", invalidPhone: "Escribe un celular válido con su código de país.", invalidName: "El nombre admite hasta 120 caracteres.",
-      titleRequired: "Cliente", requiredNote: "El comprador confirmó este pedido con sus datos. Puedes cambiar el cliente, pero no dejarlo vacío.",
-      remove: "Quitar cliente", whatsapp: "Cliente del chat de WhatsApp. Agrega su nombre y celular si los conoces.", generalPublic: "Público general",
-    },
-    link: {
-      title: "Enlace del pedido", availableOnSave: "Disponible al guardar", noSubdomain: "Elige el link de tu tienda para compartir este pedido.", goAppearance: "Ir a Apariencia de la tienda", cancelled: "Pedido cancelado",
+      name: "Nombre", phone: "Celular", hint: "Sin cliente: la venta queda como Público general.", incomplete: "Completa nombre y celular, o deja ambos vacíos.", incompleteRequired: "Completa nombre y celular.", invalidPhone: "Escribe un celular válido con su código de país.", invalidName: "El nombre admite hasta 120 caracteres.",
+      requiredNote: "El comprador confirmó este pedido con sus datos. Puedes cambiar el cliente, pero no dejarlo vacío.",
+      remove: "Quitar cliente", whatsapp: "Cliente del chat de WhatsApp. Busca o agrega su cliente si lo conoces.", generalPublic: "Público general",
     },
     delivery: {
       title: "Entrega", markShipped: "Marcar enviado", markDelivered: "Marcar entregado", deliverOnSave: "Marcar como entregado al guardar",
@@ -683,6 +675,26 @@ const es = {
       shipped: "El pedido ya se envió; no se guardaron los cambios.", delivered: "El pedido ya se entregó; no se guardaron los cambios.", cancelled: "El pedido está cancelado; no se guardaron los cambios.",
     },
   },
+  customers: {
+    documentTypes: { national_id: "DNI", foreign_id: "Carné de extranjería", passport: "Pasaporte", tax_id: "RUC" },
+    identity: "{{document}} · {{phone}}", rowName: "{{name}}, {{identity}}", rowDocument: "{{type}} {{number}}", rowPhone: "celular {{phone}}", noPhone: "sin celular",
+    search: {
+      label: "Buscar por documento o celular", idle: "Busca por documento o celular.", tooShort: "Escribe al menos 3 caracteres.", searching: "Buscando…",
+      empty: "No hay clientes con «{{query}}». Busca por documento o celular.", error: "No se pudo buscar. Revisa tu conexión.", retry: "Reintentar",
+      truncated: "Mostrando los primeros 20. Escribe más para afinar.", noCustomers: "Todavía no tienes clientes. Se crean solos con cada venta.", create: "Nuevo cliente",
+      results: "Clientes encontrados", resultCount_one: "{{count}} cliente encontrado.", resultCount_other: "{{count}} clientes encontrados.",
+    },
+    form: {
+      title: "Nuevo cliente", titleComplete: "Completar cliente", completeNote: "Estos datos van solo a este pedido; el cliente no cambia.", name: "Nombre", phone: "Celular",
+      document: "Documento (opcional)", documentType: "Tipo de documento", number: "Número", submit: "Usar cliente", back: "Volver a buscar",
+      nameRequired: "Escribe el nombre.", nameTooLong: "El nombre admite hasta 120 caracteres.", phoneInvalid: "Escribe un celular válido con su código de país.",
+      numberNationalId: "El DNI tiene 8 dígitos.", numberLetters: "Usa solo letras y números, hasta 12.",
+      existsPhone: "Ya existe {{name}} con ese celular.", existsDocument: "Ya existe {{name}} con ese documento.", useExisting: "Usar {{name}}", useExistingFailed: "No se pudo traer a {{name}}. Búscalo por su celular.",
+    },
+    card: {
+      newCustomer: "Nuevo cliente", billing: "Facturación: {{document}} · {{name}}", change: "Cambiar cliente", changeShort: "Cambiar", remove: "Quitar cliente", locked: "El pedido está cancelado; el cliente no se puede cambiar.",
+    },
+  },
   emails: {
     ignore: "Si no solicitaste este correo, puedes ignorarlo.", fallback: "¿El botón no funciona? Copia este enlace en tu navegador:", accountCategory: "Tu cuenta", securityCategory: "Seguridad", verificationSubject: "Verifica tu correo de Yoyos", verificationPreview: "Verifica tu correo para continuar", verificationTitle: "Verifica tu correo", verificationBody: "Confirma tu dirección para empezar a usar Yoyos.", verificationAction: "Verificar correo", verificationEmailLabel: "Correo", verificationExpiryLabel: "Vence", verificationExpiryValue: "En 24 horas", resetSubject: "Recupera tu contraseña de Yoyos", resetPreview: "Recupera el acceso a tu cuenta Yoyos", resetTitle: "Restablece tu contraseña", resetBody: "Usa este enlace para elegir una contraseña nueva.", resetAction: "Cambiar contraseña", resetExpiry: "El enlace vence en 30 minutos.",
   },
@@ -690,7 +702,7 @@ const es = {
 
 const pt = {
   notFoundPage: { title: "Página não encontrada", hint: "Confira o link ou peça um novo a quem o compartilhou." },
-  checkoutPage: { unavailable: "Link indisponível", askSeller: "Peça o link ao vendedor.", nameRequired: "Informe seu nome.", phoneInvalid: "Informe seu telefone, por exemplo 977 909 427.", loadError: "Não foi possível carregar o pedido", loadErrorHint: "Tente novamente para consultar o status atual do seu pedido.", retry: "Tentar novamente" },
+  checkoutPage: { unavailable: "Link indisponível", askSeller: "Peça o link ao vendedor.", nameRequired: "Informe seu nome.", phoneInvalid: "Informe seu celular, por exemplo 977 909 427.", loadError: "Não foi possível carregar o pedido", loadErrorHint: "Tente novamente para consultar o status atual do seu pedido.", retry: "Tentar novamente" },
   checkoutQuote: { title: "Entrega para cotação", hint: "O comprador confirmou os dados. Confirme o custo para liberar o pagamento no checkout.", cost: "Custo de entrega", invalid: "Informe um valor válido, inclusive 0 se não houver custo.", charge: "Cobrar a entrega do comprador", error: "Não foi possível confirmar o custo. Atualize o pedido e tente novamente.", save: "Confirmar custo e liberar pagamento", saving: "Confirmando…" },
   common: { notification: "Aviso", notifications: "Notificações ({{hotkey}})", closeNotification: "Fechar aviso", email: "E-mail", password: "Senha", showPassword: "Mostrar senha", hidePassword: "Ocultar senha", name: "Nome", login: "Entrar", forgotPassword: "Recuperar senha", sending: "Enviando…", retry: "Tente novamente.", loading: "Carregando {{caption}}…", noResults: "Nenhum resultado.", close: "Fechar", pageLoading: "Carregando página" },
   auth: {
@@ -711,8 +723,9 @@ const pt = {
     greeting: "Olá, {{name}}", ready: "Seu espaço de trabalho está pronto.",
   },
   checkoutDelivery: {"title": "Entrega", "mode": "Forma de entrega", "noModes": "Não há modalidades de entrega disponíveis. Consulte a loja sobre como receber seu pedido.", "locationHint": "Digite para buscar. Só aparecem os lugares onde a loja entrega; se o seu não estiver, consulte a loja.", "noResults": {"department": "Nenhum departamento da lista corresponde. Confira como você escreveu.", "province": "Nenhuma província da lista corresponde. Confira como você escreveu.", "district": "Nenhum distrito da lista corresponde. Confira como você escreveu."}, "notice": {"clearedNone": "{{method}} não chega a {{district}}. Escolha outro distrito.", "clearedPartial": "{{method}} não chega a {{district}}. Preenchemos os campos que têm uma só opção; escolha seu distrito.", "clearedComplete": "{{method}} não chega a {{district}}. Preenchemos os campos que têm uma só opção.", "preselected": "Preenchemos automaticamente os campos que têm uma só opção."}, "keep": "Manter entrega atual", "storeFree": "Retirada na loja · Grátis", "free": "Grátis", "method": {"home": "Entrega em domicílio", "agency": "Envio para agência", "store": "Retirada na loja"}, "agenciesInProvince": "Não há agências em {{district}}; mostramos as da província de {{province}}", "agenciesInDepartment": "Não há agências em {{district}} nem na província de {{province}}; mostramos as do departamento de {{department}}", "noAgencies": "Não há agências disponíveis para envio a {{district}}.", "changeDistrict": "Alterar distrito", "switchToHome": "Passar para Entrega em domicílio", "receives": "Recebe: {{name}} · {{phone}}", "kept": "A entrega e o valor já atribuídos são mantidos.", "loading": "Consultando opções de envio…", "ratesError": "Não foi possível carregar as tarifas. Seus dados continuam aqui.", "retry": "Tentar tarifas novamente", "noRates": "Não há opções de envio para este distrito. Escolha outro distrito.", "noRatesOrStore": "Não há opções de envio para este distrito. Escolha outro distrito ou retirada na loja.", "rate": "Tarifa de envio", "selectRate": "Selecione uma tarifa", "agency": "Agência de destino", "selectAgency": "Selecione uma agência", "address": "Endereço de entrega", "instructions": "Instruções de entrega", "documentTypes": {"national_id": "DNI", "passport": "Passaporte", "foreign_id": "Carteira de estrangeiro"}, "document": "Documento do destinatário"},
-  checkoutSections: {"order": "Pedido #{{number}}", "reviewHint": "Revise os produtos e o total do seu pedido.", "cancelledTitle": "Pedido cancelado", "cancelledBody": "Este pedido não pode mais ser confirmado. Entre em contato com o vendedor.", "products": "Produtos", "subtotal": "Subtotal dos produtos", "delivery": "Entrega", "free": "Grátis", "selectOption": "Selecione uma opção", "total": "Total a pagar", "orderTotal": "Total do pedido", "selectDelivery": "Selecione a entrega", "yourData": "Seus dados", "name": "Nome", "phone": "Telefone", "confirming": "Confirmando…", "confirm": "Confirmar pedido", "confirmNote": "Você confirma sua intenção de compra. O pagamento é combinado separadamente.", "buyerDetails": "Dados do comprador", "payment": "Pagamento do pedido"},
-  checkoutRecipient: {"other": "Outra pessoa recebe o pedido", "otherHint": "Se você não marcar, entregamos no seu nome e telefone.", "name": "Nome de quem recebe", "phone": "Telefone de quem recebe", "nameRequired": "Informe o nome de quem recebe.", "phoneInvalid": "Informe o telefone de quem recebe, por exemplo 977 909 427.", "documentType": "Tipo de documento de quem recebe", "document": "Documento de quem recebe", "documentHint": "Quem recebe na agência o apresenta ao retirar o pedido."},
+  checkoutSections: {"order": "Pedido #{{number}}", "reviewHint": "Revise os produtos e o total do seu pedido.", "cancelledTitle": "Pedido cancelado", "cancelledBody": "Este pedido não pode mais ser confirmado. Entre em contato com o vendedor.", "products": "Produtos", "subtotal": "Subtotal dos produtos", "delivery": "Entrega", "free": "Grátis", "selectOption": "Selecione uma opção", "total": "Total a pagar", "orderTotal": "Total do pedido", "selectDelivery": "Selecione a entrega", "yourData": "Seus dados", "name": "Nome", "phone": "Celular", "confirming": "Confirmando…", "confirm": "Confirmar pedido", "confirmNote": "Você confirma sua intenção de compra. O pagamento é combinado separadamente.", "buyerDetails": "Dados do comprador", "payment": "Pagamento do pedido"},
+  checkoutRecipient: {"other": "Outra pessoa recebe o pedido", "otherHint": "Se você não marcar, entregamos no seu nome e celular.", "name": "Nome de quem recebe", "phone": "Celular de quem recebe", "nameRequired": "Informe o nome de quem recebe.", "phoneInvalid": "Informe o celular de quem recebe, por exemplo 977 909 427.", "documentType": "Tipo de documento de quem recebe", "document": "Documento de quem recebe", "documentHint": "Quem recebe na agência o apresenta ao retirar o pedido."},
+  checkoutCustomer: checkoutCustomerTextsPt,
   phoneField: {"country": "País do telefone", "placeholder": "977 909 427"},
   peruDistrict: {"department": "Departamento", "selectDepartment": "Selecione", "province": "Província", "selectProvince": "Selecione", "help": "Digite para buscar e escolha seu distrito na mesma lista.", "noResults": "Nenhum resultado. Tente outro nome.", "searchPlaceholder": "Nome ou código do distrito", "pickParents": "Escolha província", "noMatches": "Nenhum distrito com essa busca. Tente outro nome ou código.", "deliveryTitle": "Distrito de entrega", "district": "Distrito", "selectDistrict": "Selecione", "zoneTitle": "Distritos da zona", "allDepartment": "Todos os distritos de {{name}}", "allProvince": "Todos os distritos da província {{name}}", "departmentComplete": "{{name}} já está completo na zona.", "provinceComplete": "{{name}} (província) já está completa na zona.", "districts": "Distritos", "selected_one": "{{count}} distrito selecionado", "selected_other": "{{count}} distritos selecionados"},
   deliveryZones: {"options": "Opções de envio", "noOptions": "Esta zona não tem opções de envio.", "method": {"home": "Domicílio", "agency": "Agência"}, "optionName": "Nome que o cliente vê", "invalidOptionName": "Digite um nome com até 120 caracteres.", "duplicateOption": "Os nomes das opções não podem se repetir dentro da zona.", "optionActive": "Opção ativada", "addHomeOption": "Adicionar opção de domicílio", "addAgencyOption": "Adicionar opção de agência", "optionTitle": {"home": "Opção de domicílio", "agency": "Opção de agência"}, "removeOption": "Remover opção", "remove": "Remover", "title": "Zonas e tarifas de envio", "hint": "Agrupe distritos em zonas. Em cada zona, defina as opções de domicílio ou agência que você oferece e seu preço.", "missing": {"home": "Falta uma opção de entrega em domicílio ativa com cobertura", "agency": "Falta uma opção de agência ativa com cobertura"}, "empty": "Ainda não há zonas configuradas.", "free": "Entrega grátis", "edit": "Editar {{name}}", "disable": "Desativar {{name}}", "enable": "Reativar {{name}}", "add": "Adicionar zona", "editor": "Editar zona", "name": "Nome da zona", "invalidName": "Digite um nome com até 120 caracteres.", "invalidDistricts": "Selecione pelo menos um distrito, província ou departamento.", "overlapFirst_one": "{{count}} distrito com {{name}}", "overlapFirst_other": "{{count}} distritos com {{name}}", "overlapRest": "{{count}} com {{name}}", "entryDepartment": "{{name}}, todos os distritos", "entryProvince": "{{name}} (província), todos os distritos", "overlapBoth": "ambas as zonas", "overlapAll": "todas", "overlap": "Compartilha {{list}}. Esses distritos receberão as tarifas de {{all}}.", "price": "Tarifa de la opción (S/)", "priceHint": "Digite 0 para entrega grátis. O cliente paga a tarifa integral.", "invalidPrice": "Digite um valor não negativo com até duas casas decimais.", "active": "Zona ativada", "save": "Salvar zona", "cancel": "Cancelar edição", "reloadRequired": "A configuração mudou ou não confirmamos o salvamento. Mantemos o rascunho; recarregue antes de salvar novamente.", "invalid": "Revise o nome, os distritos e as opções da zona.", "agencies_one": "{{count}} agência de destino escolhida", "agencies_other": "{{count}} agências de destino escolhidas", "noAgencies": "Escolha em quais agências seu cliente pode retirar.", "agenciesRequired": "Escolha pelo menos uma agência de destino.", "removeAgency": "Remover {{name}}", "noCatalog": "Ainda não há transportadoras disponíveis para envio para agência. Enquanto isso, ofereça entrega em domicílio ou retirada na loja.", "agencyCourier": "Transportadora", "retiredCourier": "Transportadora indisponível", "retiredCourierHint": "Esta transportadora não está mais disponível. Escolha outra transportadora para mudar as agências desta opção.", "mixedCouriersHint": "Esta opção tem agências de várias transportadoras. Se você escolher uma transportadora, só as agências dela serão mantidas.", "searchAgencies": "Buscar agência por nome, distrito ou endereço", "loadingAgencies": "Carregando agências…", "agenciesError": "Não foi possível carregar o catálogo de agências.", "retryAgencies": "Tentar agências novamente", "noAgencyMatches": "Nenhuma agência corresponde.", "agencyResults": "Agências do catálogo", "moreAgencies_one": "Há mais {{count}} agência: refine a busca.", "moreAgencies_other": "Há mais {{count}} agências: refine a busca.", "noEligibleAgencies": "Sem agências elegíveis: não é oferecida na cotação.", "saved": "Zona salva.", "zoneChanged": "Outra pessoa alterou esta zona. Revise seu rascunho antes de salvar."},
@@ -1025,13 +1038,6 @@ const pt = {
     position: "{{index}} de {{count}}",
   },
   orderDetail: { mentionedPrice_one: "O cliente mencionou {{amount}} por unidade", mentionedPrice_other: "O cliente mencionou {{amount}} por {{count}}" },
-  orderLink: {
-    title: "Link do pedido", confirmed: "Confirmado pelo comprador", pending: "Aguardando confirmação", cancelled: "Pedido cancelado",
-    label: "Link do pedido", copy: "Copiar link", open: "Abrir link em uma nova aba", copied: "Link copiado",
-    help: "Compartilhe este link com o comprador para que ele confirme e pague.",
-    subdomainRequired: "Para compartilhar este pedido, escolha primeiro o link da sua loja em Aparência da loja.", goToAppearance: "Ir para Aparência da loja",
-    unavailable: "Não foi possível obter o link. Tente novamente.", retry: "Tentar novamente",
-  },
   orderReview: {
     title: "Revise o pedido #{{number}}", subtitle: "Antes de enviar o link", close: "Fechar", confirm: "Confirmar revisão", confirming: "Salvando…",
     loading: "Atualizando pedido…", loadError: "Não foi possível carregar o pedido. Verifique sua conexão.", retry: "Tentar de novo",
@@ -1288,8 +1294,8 @@ const pt = {
   },
   orderView: {
     header: {
-      sales: "Vendas", breadcrumb: "Caminho de navegação", newSale: "Nova venda", unsaved: "Não salva", newHint: "Preencha os produtos, pagamentos, cliente e entrega. Tudo pode ser editado depois.",
-      viewSales: "Ver vendas", discard: "Descartar", save: "Salvar venda", saving: "Salvando…", printLabel: "Imprimir etiqueta", discardChanges: "Descartar alterações", saveChanges: "Salvar alterações",
+      newSale: "Nova venda", unsaved: "Não salva", newHint: "Preencha os produtos, pagamentos, cliente e entrega. Tudo pode ser editado depois.",
+      discard: "Descartar", save: "Salvar venda", saving: "Salvando…", printLabel: "Imprimir etiqueta", discardChanges: "Descartar alterações", saveChanges: "Salvar alterações",
       viewSale: "Ver a venda", createdOn: "Criado em {{date}}", completedOn: "Venda concluída em {{date}}",
       origin: { manual: "Registrado pelo vendedor", catalog: "Pedido do catálogo", whatsapp: "Pedido do WhatsApp" },
     },
@@ -1330,19 +1336,16 @@ const pt = {
       emptyCatalog: "Ainda não há produtos", loadError: "Não foi possível carregar o catálogo.", retry: "Tentar novamente", tooMany: "Mostrando os primeiros {{count}}. Digite mais para refinar a busca.",
     },
     payments: {
-      title: "Pagamentos", none: "Sem pagamentos · necessário para enviar", partial: "Pagamento parcial · faltam {{amount}}", paid: "Pago", paidExcess: "Pago · Excesso recebido: {{amount}}", review: "Pagamento para revisar",
-      addWallet: "Adicionar {{wallet}}", bankTransfer: "Transferência bancária", unconfigured: "Você ainda não configurou seus meios de pagamento, então todos são mostrados.", configure: "Configurar meios de pagamento", needProducts: "Adicione produtos para registrar pagamentos.", empty: "Ainda não há pagamentos registrados.",
+      paid: "Pago", review: "Pagamento para revisar",
+      configure: "Configurar meios de pagamento", needProducts: "Adicione produtos para registrar pagamentos.",
       received: "Valor recebido", partialStock: "Baixar estoque mesmo sendo um pagamento parcial", remove: "Remover",
       confirmed: "Confirmado", reported: "Para revisar", rejected: "Rejeitado", voided: "Anulado",
       viewReceipt: "Ver captura", reject: "Rejeitar", approve: "Aprovar", void: "Anular pagamento", receiptTitle: "Comprovante de pagamento", rejectedReason: "Motivo: {{reason}}",
     },
     customer: {
-      title: "Cliente (opcional)", name: "Nome", phone: "Celular", hint: "Digite o nome e o celular.", incomplete: "Preencha nome e celular, ou deixe ambos vazios.", incompleteRequired: "Preencha nome e celular.", invalidPhone: "Digite um celular válido com o código do país.", invalidName: "O nome admite até 120 caracteres.",
-      titleRequired: "Cliente", requiredNote: "O comprador confirmou este pedido com os dados dele. Você pode trocar o cliente, mas não deixá-lo vazio.",
-      remove: "Remover cliente", whatsapp: "Cliente do chat do WhatsApp. Adicione o nome e o celular se você os conhecer.", generalPublic: "Público geral",
-    },
-    link: {
-      title: "Link do pedido", availableOnSave: "Disponível ao salvar", noSubdomain: "Escolha o link da sua loja para compartilhar este pedido.", goAppearance: "Ir para Aparência da loja", cancelled: "Pedido cancelado",
+      name: "Nome", phone: "Celular", hint: "Sem cliente: a venda fica como Público geral.", incomplete: "Preencha nome e celular, ou deixe ambos vazios.", incompleteRequired: "Preencha nome e celular.", invalidPhone: "Digite um celular válido com o código do país.", invalidName: "O nome admite até 120 caracteres.",
+      requiredNote: "O comprador confirmou este pedido com os dados dele. Você pode trocar o cliente, mas não deixá-lo vazio.",
+      remove: "Remover cliente", whatsapp: "Cliente do chat do WhatsApp. Busque ou adicione o cliente se você o conhecer.", generalPublic: "Público geral",
     },
     delivery: {
       title: "Entrega", markShipped: "Marcar como enviado", markDelivered: "Marcar como entregue", deliverOnSave: "Marcar como entregue ao salvar",
@@ -1366,6 +1369,26 @@ const pt = {
       checkFailed: "Não conseguimos verificar se foi salvo. Verifique sua conexão e tente de novo.", checkAgain: "Verificar de novo",
       conflict: "Este pedido mudou enquanto você o editava. Suas alterações continuam aqui; recarregue para ver a versão atual.", reload: "Recarregar pedido",
       shipped: "O pedido já foi enviado; as alterações não foram salvas.", delivered: "O pedido já foi entregue; as alterações não foram salvas.", cancelled: "O pedido está cancelado; as alterações não foram salvas.",
+    },
+  },
+  customers: {
+    documentTypes: { national_id: "DNI", foreign_id: "Carteira de estrangeiro", passport: "Passaporte", tax_id: "RUC" },
+    identity: "{{document}} · {{phone}}", rowName: "{{name}}, {{identity}}", rowDocument: "{{type}} {{number}}", rowPhone: "celular {{phone}}", noPhone: "sem celular",
+    search: {
+      label: "Buscar por documento ou celular", idle: "Busque por documento ou celular.", tooShort: "Digite pelo menos 3 caracteres.", searching: "Buscando…",
+      empty: "Não há clientes com «{{query}}». Busque por documento ou celular.", error: "Não foi possível buscar. Verifique sua conexão.", retry: "Tentar novamente",
+      truncated: "Mostrando os primeiros 20. Digite mais para refinar.", noCustomers: "Você ainda não tem clientes. Eles são criados sozinhos a cada venda.", create: "Novo cliente",
+      results: "Clientes encontrados", resultCount_one: "{{count}} cliente encontrado.", resultCount_other: "{{count}} clientes encontrados.",
+    },
+    form: {
+      title: "Novo cliente", titleComplete: "Completar cliente", completeNote: "Estes dados vão só para este pedido; o cliente não muda.", name: "Nome", phone: "Celular",
+      document: "Documento (opcional)", documentType: "Tipo de documento", number: "Número", submit: "Usar cliente", back: "Voltar a buscar",
+      nameRequired: "Digite o nome.", nameTooLong: "O nome admite até 120 caracteres.", phoneInvalid: "Digite um celular válido com o código do país.",
+      numberNationalId: "O DNI tem 8 dígitos.", numberLetters: "Use só letras e números, até 12.",
+      existsPhone: "Já existe {{name}} com esse celular.", existsDocument: "Já existe {{name}} com esse documento.", useExisting: "Usar {{name}}", useExistingFailed: "Não foi possível trazer {{name}}. Busque pelo celular.",
+    },
+    card: {
+      newCustomer: "Novo cliente", billing: "Faturamento: {{document}} · {{name}}", change: "Trocar cliente", changeShort: "Trocar", remove: "Remover cliente", locked: "O pedido está cancelado; o cliente não pode ser trocado.",
     },
   },
   emails: {

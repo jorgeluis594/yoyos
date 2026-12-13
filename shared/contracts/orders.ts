@@ -1,4 +1,5 @@
 import { orderBillingSchema } from "@shared/orders-billing";
+import { customerDocumentSchema } from "@shared/contracts/customers";
 import { z } from "zod";
 import { currencies } from "@shared/money";
 import { moneySchema } from "@shared/contracts/money";
@@ -59,8 +60,18 @@ export type SetRatedOrderDeliveryRequest = z.infer<typeof setRatedOrderDeliveryS
 export const newOrderCustomerSchema = z.strictObject({ name: z.string().trim().min(1).max(120), phone: z.string().regex(internationalPhonePattern) });
 export type NewOrderCustomer = z.infer<typeof newOrderCustomerSchema>;
 
+/** The customer of a new order: one a seller picked, or one typed (Nuevo cliente, and the installed app's `{ name, phone }`, which stays valid). */
+export const orderCustomerInputSchema = z.union([
+  z.strictObject({ customerId: z.uuid(), name: newOrderCustomerSchema.shape.name, phone: newOrderCustomerSchema.shape.phone }),
+  z.strictObject({ ...newOrderCustomerSchema.shape, document: customerDocumentSchema.optional() }),
+]);
+export type OrderCustomerInputJson = z.infer<typeof orderCustomerInputSchema>;
+
+/** `POST /api/orders/pending` and `/immediate-sale`: the selection and, optionally, the customer. */
+export const pendingOrderSchema = orderSelectionSchema.extend({ customer: orderCustomerInputSchema.optional() });
+
 export const completeOrderSchema = orderSelectionSchema.extend({
-  customer: newOrderCustomerSchema.optional(),
+  customer: orderCustomerInputSchema.optional(),
   payments: z.array(z.strictObject({ paymentId: z.uuid(), amount: moneySchema,
     method: z.enum(["digital_wallet", "bank_transfer"]), walletProvider: walletProviderSchema.optional(), deductStockIfPartial: z.boolean() })
     .refine(walletProviderFitsMethod, { message: "Only a digital wallet has a provider" })).optional(),
@@ -78,6 +89,7 @@ export const createOrderSchema = z.union([
   orderSelectionSchema.extend({
     payment: z.strictObject({ method: z.literal("digital_wallet") }),
     delivery: z.strictObject({ method: z.literal("handover") }),
+    customer: orderCustomerInputSchema.optional(),
     scheduledDispatchDate: dispatchDateSchema.optional(),
   }),
 ]);
@@ -234,7 +246,7 @@ export const orderApiErrorSchema = z.strictObject({
     "INVALID_PAYMENT", "PAYMENT_CONFLICT", "PAYMENT_NOT_FOUND", "RECEIPT_NOT_FOUND", "INVALID_TRANSITION", "DELIVERY_LOCKED", "PAYMENT_REQUIRED",
     "STOCK_NOT_DEDUCTED", "ORDER_CANCELLED", "DELIVERY_UNAVAILABLE",
     "DELIVERY_METHOD_DISABLED", "INTERNAL_ERROR", "RATE_UNAVAILABLE", "TOTAL_CHANGED", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE", "SUBDOMAIN_REQUIRED",
-    "PAYMENT_EXCEEDS_BALANCE",
+    "PAYMENT_EXCEEDS_BALANCE", "CUSTOMER_NOT_FOUND",
   ]),
   error: z.string(),
   issues: z.array(orderApiIssueSchema).optional(),

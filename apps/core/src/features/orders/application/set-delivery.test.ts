@@ -40,10 +40,12 @@ function dependencies(current: OrderAggregate | null, amount = 3) {
     if (!snapshot.success) throw new Error(snapshot.error.message);
     return ok({ delivery: snapshot.data, cost: money(amount) });
   });
+  const rememberOrderDetails = vi.fn<SetDeliveryDependencies["rememberOrderDetails"]>(async () => ok(null));
   const deps: SetDeliveryDependencies = { resolveRatedDelivery, transaction: async (_companyId, work) => work(),
-    findOrderForUpdate: async () => ok(current), saveDelivery, publishStockEvent, findVariantStock };
-  return { deps, saveDelivery, publishStockEvent, findVariantStock, resolveRatedDelivery };
+    findOrderForUpdate: async () => ok(current), saveDelivery, publishStockEvent, findVariantStock, rememberOrderDetails };
+  return { deps, saveDelivery, publishStockEvent, findVariantStock, resolveRatedDelivery, rememberOrderDetails };
 }
+import type { CustomerId } from "@core/src/features/customers/domain/customer";
 const input = { orderId: id(2) as OrderId, delivery: home, expectedPrice: money(3) };
 
 test("assigns and replaces the current snapshot with seller authorship and a complete aggregate", async () => {
@@ -191,4 +193,22 @@ test("a cancelled order with a receipt answers ORDER_CANCELLED", async () => {
   const moved = parseRatedDeliverySelection({ ...home, destination: { districtCode: "150101", address: "Street", instructions: null } });
   if (!moved.success) throw new Error("Invalid fixture");
   expect(await setOrderDelivery({ ...input, delivery: moved.data }, context, f.deps)).toMatchObject({ success: false, error: { code: "ORDER_CANCELLED" } });
+});
+
+test("a home delivery records the customer's last delivery and agency does not", async () => {
+  const customerId = id(30) as CustomerId;
+  const tied = { ...order(), customerId };
+  const withHome = dependencies(tied);
+  expect(await setOrderDelivery(input, context, withHome.deps)).toMatchObject({ success: true });
+  expect(withHome.rememberOrderDetails).toHaveBeenCalledWith({ customerId, homeDelivery: { districtCode: "150122", address: "Street" } });
+
+  const store = dependencies(tied);
+  const resolveStore = vi.fn<SetDeliveryDependencies["resolveRatedDelivery"]>(async () => ok({
+    delivery: { ...delivery, pickupPoint: point, settingsVersion: 2 as DeliverySettingsVersion, recordedBy: { kind: "seller", userId: context.userId } }, cost: money(0) }));
+  expect(await setOrderDelivery({ orderId: input.orderId, delivery, expectedPrice: money(0) }, context, { ...store.deps, resolveRatedDelivery: resolveStore })).toMatchObject({ success: true });
+  expect(store.rememberOrderDetails).not.toHaveBeenCalled();
+
+  const untied = dependencies(order());
+  expect(await setOrderDelivery(input, context, untied.deps)).toMatchObject({ success: true });
+  expect(untied.rememberOrderDetails).not.toHaveBeenCalled();
 });

@@ -1,7 +1,7 @@
 import { browserExpect, expect, prepareVerifiedCompany, subdomainOf, test } from "@core/tests/e2e/fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
-import { addToOrder, copyOrderLink, goToSales, orderTotal } from "@core/tests/e2e/order-view-helpers";
+import { addPayment, addToOrder, copyOrderLink, editDelivery, goToSales, orderTotal } from "@core/tests/e2e/order-view-helpers";
 
 test("creates a sale with the picker, a Yape advance and a customer, then opens the saved order with its link", async ({ page }) => {
   const email = `order-view-${crypto.randomUUID()}@example.test`;
@@ -22,10 +22,10 @@ test("creates a sale with the picker, a Yape advance and a customer, then opens 
     await page.getByRole("link", { name: "Nueva venta" }).click();
     await browserExpect(page.getByRole("heading", { name: "Nueva venta" })).toBeVisible();
     await browserExpect(page.getByText("Sin guardar", { exact: true })).toBeVisible();
-    await browserExpect(page.getByText("Disponible al guardar")).toBeVisible();
     await browserExpect(page.getByRole("button", { name: "Descartar", exact: true })).toBeDisabled();
     await browserExpect(page.getByRole("button", { name: "Guardar venta" })).toBeDisabled();
-    // No delivery method is enabled for this company: the card says so and guides to its settings.
+    // No delivery method is enabled for this company: Editar in Entrega says so and guides to its settings.
+    await editDelivery(page);
     await browserExpect(page.getByRole("link", { name: "Configurar modalidades de entrega" })).toBeVisible();
 
     // «/» opens the picker with the search focused; ← and → edit the text, ↓ and → choose the chip, Enter adds it twice.
@@ -50,7 +50,7 @@ test("creates a sale with the picker, a Yape advance and a customer, then opens 
     await browserExpect(page.getByLabel("Cantidad: Traje de Príncipe Azul, M")).toHaveValue("2");
 
     // «/» does nothing while a payment field has focus.
-    await page.getByRole("button", { name: "Agregar Yape" }).click();
+    await addPayment(page, "Yape");
     const amount = page.getByLabel("Importe recibido");
     await browserExpect(amount).toHaveValue("203.00");
     await amount.fill("150");
@@ -59,8 +59,15 @@ test("creates a sale with the picker, a Yape advance and a customer, then opens 
     // The amount is a text field now: the «/» typed into it stays there (and is refused as not numeric), so the seller retypes it.
     await amount.fill("150");
 
-    await page.getByLabel("Nombre", { exact: true }).first().fill("Jorge Gonzalez");
-    await page.getByRole("textbox", { name: "Celular" }).first().fill("977909427");
+    // «Cliente»: the search finds nobody, Nuevo cliente carries what was typed into «Celular».
+    await page.getByRole("button", { name: "Editar cliente" }).click();
+    await page.getByRole("combobox", { name: "Buscar por documento o celular" }).fill("977909427");
+    await page.getByRole("button", { name: "Nuevo cliente" }).click();
+    const newCustomer = page.getByRole("form", { name: "Nuevo cliente" });
+    await browserExpect(newCustomer.getByRole("textbox", { name: "Celular" })).toHaveValue("977909427");
+    await newCustomer.getByLabel("Nombre").fill("Jorge Gonzalez");
+    await newCustomer.getByRole("button", { name: "Usar cliente" }).click();
+    await browserExpect(page.locator("#order-customer")).toContainText("Jorge Gonzalez+51 977 909 427");
     await page.getByRole("button", { name: "Guardar venta" }).click();
 
     await browserExpect(page).toHaveURL(/\/es-PE\/orders\/[0-9a-f-]+$/);
@@ -79,7 +86,7 @@ test("creates a sale with the picker, a Yape advance and a customer, then opens 
   } finally {
     const user = await systemPrisma.user.findUnique({ where: { email }, select: { companyId: true } });
     if (user?.companyId) await withTenantIsolation(user.companyId, async () => {
-      await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.orderBuyer.deleteMany(); await prisma.order.deleteMany();
+      await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.orderBuyer.deleteMany(); await prisma.order.deleteMany(); await prisma.customer.deleteMany();
       await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
     });
     await systemPrisma.user.deleteMany({ where: { email } });
@@ -87,21 +94,22 @@ test("creates a sale with the picker, a Yape advance and a customer, then opens 
   }
 });
 
-test("refuses a half-typed sale with its fields marked, asks before leaving and empties the view on Descartar venta", async ({ page }) => {
+test("refuses an incomplete sale with its field marked, asks before leaving and empties the view on Descartar venta", async ({ page }) => {
   const email = `order-view-guard-${crypto.randomUUID()}@example.test`;
   try {
     const tenantId = await prepareVerifiedCompany(page, { email, name: "Vendedor Guarda", companyName: "Vista guarda", country: "PE" });
     await withTenantIsolation(tenantId, () => seedProduct({ name: "Agenda", variants: [{ attributes: {}, salePrice: 10, stock: 5 }] }));
     await page.goto("/es-PE/orders/new");
     await addToOrder(page, "Agenda");
-    await page.getByLabel("Nombre", { exact: true }).first().fill("Ana");
+    await addPayment(page, "Yape");
+    const amount = page.getByLabel("Importe recibido");
+    await amount.fill("");
     await page.getByRole("button", { name: "Guardar venta" }).click();
     await browserExpect(page.getByText("No se guardó: revisa 1 campo marcado.")).toBeVisible();
-    await browserExpect(page.getByText("Completa nombre y celular, o deja ambos vacíos.")).toBeVisible();
-    await browserExpect(page.getByRole("textbox", { name: "Celular" }).first()).toBeFocused();
+    await browserExpect(amount).toBeFocused();
     expect(await withTenantIsolation(tenantId, async () => await prisma.order.count())).toBe(0);
 
-    await page.getByRole("link", { name: "Ver ventas" }).click();
+    await goToSales(page);
     await browserExpect(page.getByText("¿Descartar los cambios?")).toBeVisible();
     await page.getByRole("button", { name: "Seguir editando" }).click();
     await browserExpect(page).toHaveURL(/\/es-PE\/orders\/new$/);
@@ -115,6 +123,7 @@ test("refuses a half-typed sale with its fields marked, asks before leaving and 
   } finally {
     const user = await systemPrisma.user.findUnique({ where: { email }, select: { companyId: true } });
     if (user?.companyId) await withTenantIsolation(user.companyId, async () => {
+      await prisma.orderItem.deleteMany(); await prisma.orderBuyer.deleteMany(); await prisma.order.deleteMany(); await prisma.customer.deleteMany();
       await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
     });
     await systemPrisma.user.deleteMany({ where: { email } });
@@ -125,7 +134,7 @@ test("refuses a half-typed sale with its fields marked, asks before leaving and 
 async function cleanup(email: string) {
   const user = await systemPrisma.user.findUnique({ where: { email }, select: { companyId: true } });
   if (user?.companyId) await withTenantIsolation(user.companyId, async () => {
-    await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.orderBuyer.deleteMany(); await prisma.order.deleteMany();
+    await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.orderBuyer.deleteMany(); await prisma.order.deleteMany(); await prisma.customer.deleteMany();
     await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
   });
   await systemPrisma.user.deleteMany({ where: { email } });

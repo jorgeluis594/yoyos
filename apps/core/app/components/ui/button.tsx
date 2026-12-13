@@ -31,8 +31,13 @@ const buttonVariants = cva(
         "icon-sm":
           "size-7 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg",
         "icon-lg": "size-9",
+        /** An action inside a line of text or a card header («Editar», «Cambiar»): no box, the text's own height; touch screens keep the touch target. */
+        inline: "h-auto gap-1 px-0 md:pointer-fine:min-h-0!",
       },
     },
+    compoundVariants: [
+      { variant: "link", size: "inline", className: "font-normal underline" },
+    ],
     defaultVariants: {
       variant: "default",
       size: "default",

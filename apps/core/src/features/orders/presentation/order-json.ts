@@ -1,4 +1,6 @@
 import { listOrderAggregatesResponseSchema, listOrdersResponseSchema, orderAggregateSchema, orderAggregateSummarySchema, orderSchema } from "@shared/contracts/orders";
+import type { CurrentOrderCustomer } from "@core/src/features/orders/domain/order-customer";
+import type { CurrentCustomerJson } from "@core/src/features/orders/presentation/current-customer";
 import { orderSource, orderStateMachine, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import { orderRevisions } from "@core/src/features/orders/domain/order-revisions";
 import type { Payment, ReportData } from "@core/src/features/orders/domain/payment";
@@ -51,8 +53,8 @@ export function toOrderAggregateJson(order: OrderAggregate, stockDue: StockDue |
   const lifecycle = orderStateMachine.getLifecycle(order);
   const payment = orderStateMachine.getPaymentSummary(order);
   if (!lifecycle.success || !payment.success) throw new Error("Invalid order aggregate response");
-  // The contract exposes `source`, not the chat id, or the catalog flag.
-  const fields = Object.fromEntries(Object.entries(order).filter(([key]) => !["chatId", "fromCatalog"].includes(key)));
+  // The contract exposes `source`, not the chat id, the catalog flag or the customer link: the installed apps parse it strictly.
+  const fields = Object.fromEntries(Object.entries(order).filter(([key]) => !["chatId", "fromCatalog", "customerId"].includes(key)));
   return orderAggregateSchema.parse({ ...fields, items: order.items.map((item) => ({ ...omitDeducted(item), mentionedPrice: item.mentionedPrice ?? null })), source: orderSource(order), stockDue, receiptLock: order.receiptLock ? { status: order.receiptLock.status } : null, revisions: itemsRevisionJson(order), checkoutEnabledAt: order.checkoutEnabledAt?.toISOString() ?? null, checkoutConfirmedAt: order.checkoutConfirmedAt?.toISOString() ?? null, createdAt: order.createdAt.toISOString(), shippedAt: order.shippedAt?.toISOString() ?? null, deliveredAt: order.deliveredAt?.toISOString() ?? null,
     completedAt: order.completedAt?.toISOString() ?? null, cancelledAt: order.cancelledAt?.toISOString() ?? null, stockDeductedAt: order.stockDeductedAt?.toISOString() ?? null, status: lifecycle.data.status,
     paymentStatus: payment.data.status, paidAmount: payment.data.paidAmount,
@@ -81,4 +83,9 @@ export function toOrderListDispatchFields({ delivery }: OrderAggregate) {
 export function toOrderListJson(list: ListOrdersOutput) {
   return listOrdersResponseSchema.parse({ ...list, items: list.items.map((item) => ({ ...item,
     completedAt: item.completedAt.toISOString(), currency: item.total.currency, total: item.total.amount })) });
+}
+
+/** The customer an order is tied to now, as the loader and `GET /api/orders/:id/customer` send it. */
+export function toCurrentCustomerJson(customer: CurrentOrderCustomer | null): CurrentCustomerJson | null {
+  return customer ? { id: customer.id, name: customer.name, phone: customer.phone, document: customer.document ? { type: customer.document.type, number: customer.document.number } : null } : null;
 }

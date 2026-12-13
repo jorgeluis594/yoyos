@@ -22,6 +22,7 @@ let mockLoads = 0;
 let mockNoticeAt: string | null = null;
 let mockArrival: (destination: unknown) => void = () => undefined;
 const mockStopArrivals = jest.fn();
+const mockLoadCustomer = jest.fn();
 const mockRegisterPayment = jest.fn();
 const mockVoidPayment = jest.fn();
 const mockRejectPayment = jest.fn();
@@ -47,13 +48,14 @@ const initialOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43
     productName: "Camisa", variantAttributes: { Talla: "M" }, sku: null, quantity: 1,
     unitPrice: { amount: 12, currency: "PEN" }, subtotal: { amount: 12, currency: "PEN" }, mentionedPrice: null }] };
 let mockOrder = initialOrder;
-beforeEach(() => { mockEditItems.mockReset(); mockFindPrices.mockReset(); mockFindPrices.mockResolvedValue({ success: true, data: new Map() }); mockUserId = "seller"; mockCancel.mockReset(); mockCheckCancellation.mockReset(); mockOrder = initialOrder; mockNotice = null; mockCountry = "PE"; mockPush.mockReset(); mockLoadFailed = false; mockLoads = 0; mockNoticeAt = null; mockStopArrivals.mockReset(); mockEnableCheckout.mockReset(); mockEnableCheckout.mockResolvedValue({ success: true, data: { url: linkUrl } }); mockShip.mockReset(); mockDeliver.mockReset(); mockRegisterPayment.mockReset(); mockRejectPayment.mockReset(); mockVoidPayment.mockReset(); jest.mocked(Clipboard.setStringAsync).mockResolvedValue(true); });
+beforeEach(() => { mockLoadCustomer.mockReset(); mockLoadCustomer.mockResolvedValue({ success: true, data: { customer: null } }); mockEditItems.mockReset(); mockFindPrices.mockReset(); mockFindPrices.mockResolvedValue({ success: true, data: new Map() }); mockUserId = "seller"; mockCancel.mockReset(); mockCheckCancellation.mockReset(); mockOrder = initialOrder; mockNotice = null; mockCountry = "PE"; mockPush.mockReset(); mockLoadFailed = false; mockLoads = 0; mockNoticeAt = null; mockStopArrivals.mockReset(); mockEnableCheckout.mockReset(); mockEnableCheckout.mockResolvedValue({ success: true, data: { url: linkUrl } }); mockShip.mockReset(); mockDeliver.mockReset(); mockRegisterPayment.mockReset(); mockRejectPayment.mockReset(); mockVoidPayment.mockReset(); jest.mocked(Clipboard.setStringAsync).mockResolvedValue(true); });
 
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: (...args: unknown[]) => mockUsePreventRemove(...args) }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), push: mockPush }), useNavigation: () => ({ dispatch: mockDispatch }),
   useLocalSearchParams: () => ({ id: mockId, ...(mockNoticeAt === null ? {} : { noticeAt: mockNoticeAt }) }),
   useFocusEffect: (callback: () => void) => { mockFocus = callback; jest.requireActual("react").useEffect(callback, [callback]); } }));
 jest.mock("@mobile/features/orders/composition", () => ({ orders: {
+  loadOrderCustomer: (...args: unknown[]) => mockLoadCustomer(...args),
   updateOrderShipping: (...args: unknown[]) => mockUpdateShipping(...args),
   editOrderItems: (...args: unknown[]) => mockEditItems(...args),
   findVariantPrices: (...args: unknown[]) => mockFindPrices(...args),
@@ -1660,4 +1662,39 @@ test("after saving, the notice names the stored total when it differs", async ()
   stepUp(screen, 9);
   fireEvent.press(screen.getByRole("button", { name: "Guardar cambios" }));
   expect(await screen.findByText("Cambios guardados. El total quedó en S/ 272.00 con los precios vigentes.")).toBeTruthy();
+});
+
+test("shows Datos actuales del cliente when the current phone differs and sin celular when it is missing", async () => {
+  mockOrder = { ...initialOrder, buyer: { name: "Rosa Díaz", phone: "+51977909427", contactId: null } };
+  const customer = { id: mockId, name: "Carla Ríos", phone: "+51977909427", document: null };
+  mockLoadCustomer.mockResolvedValue({ success: true, data: { customer } });
+  const differs = render(<OrderDetailScreen />);
+  expect(await differs.findByText("Datos actuales del cliente: Carla Ríos · +51 977 909 427")).toBeTruthy();
+  expect(mockLoadCustomer).toHaveBeenCalledWith(mockId);
+  differs.unmount();
+  mockLoadCustomer.mockResolvedValue({ success: true, data: { customer: { ...customer, phone: null } } });
+  const missing = render(<OrderDetailScreen />);
+  expect(await missing.findByText("Datos actuales del cliente: Carla Ríos · sin celular")).toBeTruthy();
+  missing.unmount();
+  mockLoadCustomer.mockResolvedValue({ success: true, data: { customer: { ...customer, name: "Rosa Díaz" } } });
+  const same = render(<OrderDetailScreen />);
+  await same.findByText("Rosa Díaz");
+  await waitFor(() => expect(mockLoadCustomer).toHaveBeenCalledTimes(3));
+  expect(same.queryByText(/Datos actuales del cliente/)).toBeNull();
+});
+
+test("does not request the current customer for a Público general order", async () => {
+  mockOrder = { ...initialOrder, buyer: null };
+  const screen = render(<OrderDetailScreen />);
+  await screen.findByText("Público general");
+  expect(mockLoadCustomer).not.toHaveBeenCalled();
+});
+
+test("a failed current customer request leaves the detail without the line", async () => {
+  mockOrder = { ...initialOrder, buyer: { name: "Rosa Díaz", phone: "+51977909427", contactId: null } };
+  mockLoadCustomer.mockResolvedValue({ success: false, error: { code: "NETWORK_ERROR" } });
+  const screen = render(<OrderDetailScreen />);
+  await screen.findByText("Rosa Díaz");
+  await waitFor(() => expect(mockLoadCustomer).toHaveBeenCalled());
+  expect(screen.queryByText(/Datos actuales del cliente/)).toBeNull();
 });

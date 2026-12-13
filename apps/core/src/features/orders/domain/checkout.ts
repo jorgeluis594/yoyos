@@ -3,6 +3,9 @@ import { ok, err } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { compare, currencies, type Money } from "@shared/money";
 import { internationalPhonePattern } from "@shared/phone";
+import { billingDocumentNumberValid, maxBillingAddress, maxBillingName, type OrderBilling } from "@shared/orders-billing";
+import { customerDocumentTypes, normalizeDocumentNumber } from "@shared/customer-identity";
+import type { CustomerDocument, CustomerId, DocumentNumber } from "@core/src/features/customers/domain/customer";
 import type { DeliverySnapshot, ReceiptLock } from "@core/src/features/orders/domain/order-state-machine";
 import type { CompanyId, ContactId, OrderId, OrderItem } from "@core/src/features/orders/domain/order";
 
@@ -13,9 +16,19 @@ export type BuyerData = Readonly<{ name: BuyerName; phone: PhoneNumber }>;
 export type OrderBuyer = Readonly<{ contactId: ContactId | null; name: string | null; phone: string | null }>;
 export type ConfirmedBuyer = OrderBuyer & Readonly<{ phone: string }>;
 export type CheckoutAccess = Readonly<{ companyId: CompanyId; orderId: OrderId }>;
+/** The factura the buyer asks for. Same shape as `CheckoutInvoice` of `order-customer.ts`, which cannot be imported here without a cycle. */
+export type CheckoutInvoiceData = Readonly<{ taxId: DocumentNumber; name: string; address: string | null }>;
+/** The buyer's own data: name, phone and the optional personal document. */
+export type CheckoutBuyer = BuyerData & Readonly<{ document?: CustomerDocument | null }>;
+export type CheckoutField = "buyer.name" | "buyer.document.number" | "invoice.taxId" | "invoice.name";
+/** The customer write that failed, so the caller logs `customer_write_failed` with the order number (never the order id). */
+export type CustomerWriteStep = "settle_customer" | "set_order_customer" | "move_contact" | "save_billing" | "remember_details";
 export type CheckoutError = Readonly<{
   code: "CHECKOUT_UNAVAILABLE" | "ORDER_CANCELLED" | "INVALID_BUYER" | "TOTAL_CHANGED" | "INVALID_CHECKOUT" | "PERSISTENCE_UNAVAILABLE";
   message: string;
+  /** With `INVALID_BUYER`: the field the buyer must correct. */
+  field?: CheckoutField;
+  customerWrite?: Readonly<{ step: CustomerWriteStep; orderNumber: OrderNumber }>;
 }>;
 export type CheckoutDelivery = DeliverySnapshot extends infer Snapshot ? Snapshot extends DeliverySnapshot ? Omit<Snapshot, "recordedBy"> : never : never;
 export type CheckoutOrder = Readonly<{
@@ -24,6 +37,9 @@ export type CheckoutOrder = Readonly<{
   companyName: string;
   number: OrderNumber;
   buyer: OrderBuyer | null;
+  /** The order's customer and billing data, as the seller left them. */
+  customerId?: CustomerId | null;
+  billing: OrderBilling | null;
   items: readonly OrderItem[];
   itemsTotal: Money;
   total: Money;
@@ -43,7 +59,9 @@ export type CheckoutState =
 export type CheckoutView = Readonly<{
   companyName: string;
   number: OrderNumber;
-  buyer: Readonly<{ name: string | null; phone: string | null }> | null;
+  /** `document` and `invoice` are the seller's prefill, only while pending: a personal billing document and a tax billing. */
+  buyer: Readonly<{ name: string | null; phone: string | null; document?: CustomerDocument }> | null;
+  invoice?: CheckoutInvoiceData;
   items: readonly Pick<OrderItem, "variantId" | "productName" | "variantAttributes" | "sku" | "quantity" | "unitPrice" | "subtotal">[];
   itemsTotal: Money;
   total: Money;
@@ -69,6 +87,37 @@ export function parseBuyer(value: unknown): Result<BuyerData, CheckoutError> {
     : err({ code: "INVALID_BUYER", message: "Buyer name and international phone are required" });
 }
 
+/** The factura the buyer asks for: a valid RUC and a razón social; the fiscal address is optional and blank means none. */
+export function parseCheckoutInvoice(value: Readonly<{ taxId: string; name: string; address: string | null }> | null | undefined): Result<CheckoutInvoiceData | null, CheckoutError> {
+  if (!value) return ok(null);
+  const taxId = value.taxId.replace(/\s+/g, "");
+  const name = value.name.trim();
+  const address = value.address?.trim() || null;
+  if (!billingDocumentNumberValid("tax_id", taxId)) return err({ code: "INVALID_BUYER", message: "Invalid tax identifier", field: "invoice.taxId" });
+  if (name.length < 1 || name.length > maxBillingName || (address !== null && address.length > maxBillingAddress))
+    return err({ code: "INVALID_BUYER", message: "The invoice needs a business name", field: "invoice.name" });
+  return ok({ taxId: taxId as DocumentNumber, name, address });
+}
+
+/** The buyer's personal document: one of the three personal types, normalized (no spaces, uppercase) and in the format of its type. A RUC is never a personal document. */
+export function parseCheckoutDocument(value: Readonly<{ type: string; number: string }> | null | undefined): Result<CustomerDocument | null, CheckoutError> {
+  if (!value) return ok(null);
+  const type = customerDocumentTypes.find((candidate) => candidate === value.type);
+  const number = normalizeDocumentNumber(value.number);
+  return type && billingDocumentNumberValid(type, number) ? ok({ type, number: number as DocumentNumber })
+    : err({ code: "INVALID_BUYER", message: "Invalid personal document", field: "buyer.document.number" });
+}
+
+/** The longest name a customer takes (the buyer name has no limit of its own). */
+export const maxCustomerNameLength = 120;
+
+/** What the seller entered as billing, as the checkout's prefill: a personal document for «Documento», a RUC for «Necesito factura». */
+function billingPrefill(billing: OrderBilling | null): Readonly<{ document?: CustomerDocument; invoice?: CheckoutInvoiceData }> {
+  if (!billing) return {};
+  if (billing.documentType === "tax_id") return { invoice: { taxId: billing.number as DocumentNumber, name: billing.name, address: billing.address } };
+  return { document: { type: billing.documentType, number: billing.number as DocumentNumber } };
+}
+
 export function checkoutState(order: Pick<CheckoutOrder, "checkoutEnabledAt" | "checkoutConfirmedAt" | "cancelled" | "buyer">): Result<CheckoutState, CheckoutError> {
   if (!dates.safeParse(order).success || (order.checkoutConfirmedAt && (!order.buyer || !parseBuyer({ name: order.buyer.name, phone: order.buyer.phone }).success)))
     return err({ code: "INVALID_CHECKOUT", message: "Invalid stored checkout state" });
@@ -88,8 +137,11 @@ export function checkoutView(order: CheckoutOrder): Result<CheckoutView, Checkou
   if (!state.success) return state;
   if (!order.checkoutEnabledAt || state.data.kind === "not_enabled") return err({ code: "CHECKOUT_UNAVAILABLE", message: "Checkout is unavailable" });
   const delivery = order.delivery ? publicDelivery(order.delivery) : null;
+  const prefill = state.data.kind === "pending" ? billingPrefill(order.billing) : {};
   return ok({ companyName: order.companyName, number: order.number,
-    buyer: order.buyer ? { name: order.buyer.name, phone: order.buyer.phone } : null,
+    buyer: order.buyer ? { name: order.buyer.name, phone: order.buyer.phone, ...prefill.document ? { document: prefill.document } : {} }
+      : prefill.document ? { name: null, phone: null, document: prefill.document } : null,
+    ...prefill.invoice ? { invoice: prefill.invoice } : {},
     items: order.items.map(({ variantId, productName, variantAttributes, sku, quantity, unitPrice, subtotal }) => ({ variantId, productName, variantAttributes, sku, quantity, unitPrice, subtotal })),
     itemsTotal: order.itemsTotal, delivery, deliveryCharge: order.deliveryCharge, total: order.total, state: state.data });
 }

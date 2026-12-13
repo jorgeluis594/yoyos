@@ -10,10 +10,12 @@ import { provinceLabel, titleCase } from "@core/app/components/zone-entries";
 import { Button } from "@core/app/components/ui/button";
 import { cn } from "@core/app/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
+import { Checkbox } from "@core/app/components/ui/checkbox";
+import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { formatCurrency } from "@core/app/format-currency";
 import { OrderDeliveryCard, placeIsSaved } from "@core/src/features/orders/presentation/order-delivery-card";
 import { StateLabel } from "@core/src/features/orders/presentation/order-view-saved";
-import { spacedPhone } from "@core/src/features/orders/presentation/spaced-phone";
+import { spacedPhone } from "@core/src/shared/presentation/spaced-phone";
 import { fulfillmentReason } from "@core/src/features/orders/presentation/stock-due";
 import { invalidFields, screenLocks, type DeliveryDraft, type InvalidField, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 
@@ -118,6 +120,8 @@ type Props = Readonly<{
   /** Marks of a refused page save: they open the fields. */
   invalid: readonly InvalidField[]; settingsHref: string;
   onChange: (delivery: DeliveryDraft) => void;
+  /** «Nueva venta»: **Marcar como entregado al guardar** takes the place of the fulfillment foot. */
+  onDeliverImmediatelyChange: (checked: boolean) => void;
   /** Unsaved edits: the fulfillment waits for the saved order. */
   unsaved: boolean;
   /** A save, payment or fulfillment action is in flight or in doubt. */
@@ -127,42 +131,61 @@ type Props = Readonly<{
   feedback?: ReactNode;
 }>;
 
-/** «Entrega» of a saved order: a summary with **Editar**, today's fields with **Listo** and **Cancelar**, and the fulfillment foot. */
-export function SavedDeliveryCard({ state, settings, invalid, settingsHref, onChange, unsaved, busy, onFulfill, feedback }: Props) {
+/** **Marcar como entregado al guardar** of «Nueva venta», with its mark when the payments do not cover it. */
+function DeliverOnSave({ checked, invalid, onChange }: Readonly<{ checked: boolean; invalid: boolean; onChange: (checked: boolean) => void }>) {
+  const { t } = useTranslation();
+  return <div className="flex flex-col gap-2 border-t pt-3.5">
+    <Field orientation="horizontal" className="min-h-touch items-center" data-invalid={invalid}>
+      <Checkbox id="order-delivery-deliverImmediately" checked={checked} aria-invalid={invalid} onCheckedChange={value => onChange(value === true)} />
+      <FieldLabel htmlFor="order-delivery-deliverImmediately">{t("orderView.delivery.deliverOnSave")}</FieldLabel></Field>
+    {invalid && <FieldError role="alert">{t("orderView.delivery.coverPayments")}</FieldError>}
+  </div>;
+}
+
+/**
+ * «Entrega» of a saved order and of «Nueva venta»: a summary with **Editar**, today's fields with **Listo** and **Cancelar**, and the fulfillment foot
+ * (a new sale has **Marcar como entregado al guardar** instead).
+ */
+export function SavedDeliveryCard({ state, settings, invalid, settingsHref, onChange, onDeliverImmediatelyChange, unsaved, busy, onFulfill, feedback }: Props) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const [checked, setChecked] = useState(false);
+  /** A new sale has no saved delivery: **Cancelar** returns to the one the seller had when they pressed **Editar**. */
+  const [before, setBefore] = useState<DeliveryDraft | null>(null);
   const rows = useSummaryRows(state, settings);
-  const order = state.loaded?.order;
-  if (!order) return null;
+  const order = state.loaded?.order ?? null;
   const editable = screenLocks(state).delivery === null;
   const ownMarks = checked ? invalidFields(state).filter(mark => mark.section === "delivery") : [];
   const marks = [...invalid, ...ownMarks];
-  const open = editable && (editing || invalid.length > 0);
-  const label = order.cancelled ? null : { text: t(`orderSaved.labels.${order.deliveryStatus}`), tone: "neutral" as const };
+  const open = editable && (editing || invalid.some(mark => mark.reason !== "deliver_needs_payment"));
+  const label = !order || order.cancelled ? null : { text: t(`orderSaved.labels.${order.deliveryStatus}`), tone: "neutral" as const };
+  const coverMark = invalid.some(mark => mark.reason === "deliver_needs_payment");
   const done = () => {
-    if (invalidFields(state).some(mark => mark.section === "delivery")) { setChecked(true); return; }
+    if (invalidFields(state).some(mark => mark.section === "delivery" && mark.reason !== "deliver_needs_payment")) { setChecked(true); return; }
     setChecked(false); setEditing(false);
   };
-  const cancel = () => { if (state.base) onChange(state.base.delivery.saved); setChecked(false); setEditing(false); };
-  if (open) return <OrderDeliveryCard state={state} settings={settings} invalid={marks} settingsHref={settingsHref} onChange={onChange} onDeliverImmediatelyChange={() => {}}
+  const cancel = () => { const back = state.base?.delivery.saved ?? before; if (back) onChange(back); setChecked(false); setEditing(false); };
+  const edit = () => { setBefore(state.draft.delivery); setEditing(true); };
+  if (open) return <OrderDeliveryCard state={state} settings={settings} invalid={marks} settingsHref={settingsHref} onChange={onChange} onDeliverImmediatelyChange={onDeliverImmediatelyChange}
     actions={<div className="flex flex-wrap items-center gap-3">
       <Button type="button" variant="outline" onClick={done}>{t("orderSaved.delivery.done")}</Button>
       <Button type="button" variant="ghost" onClick={cancel}>{t("orderSaved.delivery.cancel")}</Button>
     </div>} />;
+  const pending = !order || (!order.cancelled && order.deliveryStatus !== "delivered");
   return <Card id="order-delivery" role="region" aria-labelledby="order-delivery-title" className="min-w-0">
     <CardHeader className="flex-row flex-wrap items-center gap-2">
       <CardTitle id="order-delivery-title" className="mr-auto">{t("orderView.delivery.title")}</CardTitle>
       {label && <StateLabel label={label} />}
-      {editable && <Button type="button" variant="link" className="ml-1 h-auto px-0 font-normal underline underline-offset-4 md:pointer-fine:min-h-0!" onClick={() => setEditing(true)}>{t("orderSaved.delivery.edit")}</Button>}
+      {editable && <Button type="button" variant="link" size="inline" className="ml-1" onClick={edit}>{t("orderSaved.delivery.edit")}</Button>}
     </CardHeader>
     <CardContent className="flex flex-col gap-4">
-      {rows.length === 0 ? !order.cancelled && order.deliveryStatus !== "delivered" && <p className="border-t pt-3.5 text-sm text-muted-foreground">{t("orderSaved.delivery.undefined")}</p>
+      {rows.length === 0 ? pending && <p className="border-t pt-3.5 text-sm text-muted-foreground">{t("orderSaved.delivery.undefined")}</p>
         : <dl className="grid gap-3 border-t pt-3.5 text-sm">{rows.map(row => <div key={row.label} className="flex justify-between gap-4">
           <dt className="shrink-0 text-muted-foreground">{row.label}</dt>
           <dd className="min-w-0 text-right break-words">{row.value}{row.detail && <span className="block text-muted-foreground">{row.detail}</span>}</dd>
         </div>)}</dl>}
-      <FulfillmentFoot order={order} unsaved={unsaved} busy={busy} onFulfill={onFulfill} />
+      {order ? <FulfillmentFoot order={order} unsaved={unsaved} busy={busy} onFulfill={onFulfill} />
+        : <DeliverOnSave checked={state.draft.deliverImmediately} invalid={coverMark} onChange={onDeliverImmediatelyChange} />}
       {feedback}
     </CardContent>
   </Card>;
