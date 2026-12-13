@@ -654,9 +654,9 @@ const es = {
       viewReceipt: "Ver captura", reject: "Rechazar", approve: "Aprobar", void: "Anular pago", receiptTitle: "Comprobante de pago", rejectedReason: "Motivo: {{reason}}",
     },
     customer: {
-      title: "Cliente (opcional)", name: "Nombre", phone: "Celular", hint: "Escribe su nombre y celular.", incomplete: "Completa nombre y celular, o deja ambos vacíos.", incompleteRequired: "Completa nombre y celular.", invalidPhone: "Escribe un celular válido con su código de país.", invalidName: "El nombre admite hasta 120 caracteres.",
+      title: "Cliente · opcional", name: "Nombre", phone: "Celular", hint: "Sin cliente: la venta queda como Público general.", incomplete: "Completa nombre y celular, o deja ambos vacíos.", incompleteRequired: "Completa nombre y celular.", invalidPhone: "Escribe un celular válido con su código de país.", invalidName: "El nombre admite hasta 120 caracteres.",
       titleRequired: "Cliente", requiredNote: "El comprador confirmó este pedido con sus datos. Puedes cambiar el cliente, pero no dejarlo vacío.",
-      remove: "Quitar cliente", whatsapp: "Cliente del chat de WhatsApp. Agrega su nombre y celular si los conoces.", generalPublic: "Público general",
+      remove: "Quitar cliente", whatsapp: "Cliente del chat de WhatsApp. Busca o agrega su cliente si lo conoces.", generalPublic: "Público general",
     },
     link: {
       title: "Enlace del pedido", availableOnSave: "Disponible al guardar", noSubdomain: "Elige el link de tu tienda para compartir este pedido.", goAppearance: "Ir a Apariencia de la tienda", cancelled: "Pedido cancelado",
@@ -683,6 +683,26 @@ const es = {
       checkFailed: "No pudimos comprobar si se guardó. Revisa tu conexión y vuelve a comprobar.", checkAgain: "Comprobar de nuevo",
       conflict: "Este pedido cambió mientras lo editabas. Tus cambios siguen aquí; recarga para ver la versión actual.", reload: "Recargar pedido",
       shipped: "El pedido ya se envió; no se guardaron los cambios.", delivered: "El pedido ya se entregó; no se guardaron los cambios.", cancelled: "El pedido está cancelado; no se guardaron los cambios.",
+    },
+  },
+  customers: {
+    documentTypes: { national_id: "DNI", foreign_id: "Carné de extranjería", passport: "Pasaporte", tax_id: "RUC" },
+    identity: "{{document}} · {{phone}}", rowName: "{{name}}, {{identity}}", rowDocument: "{{type}} {{number}}", rowPhone: "celular {{phone}}", noPhone: "sin celular",
+    search: {
+      label: "Buscar por documento o celular", idle: "Busca por documento o celular.", tooShort: "Escribe al menos 3 caracteres.", searching: "Buscando…",
+      empty: "No hay clientes con «{{query}}». Busca por documento o celular.", error: "No se pudo buscar. Revisa tu conexión.", retry: "Reintentar",
+      truncated: "Mostrando los primeros 20. Escribe más para afinar.", noCustomers: "Todavía no tienes clientes. Se crean solos con cada venta.", create: "Nuevo cliente",
+      results: "Clientes encontrados", resultCount_one: "{{count}} cliente encontrado.", resultCount_other: "{{count}} clientes encontrados.",
+    },
+    form: {
+      title: "Nuevo cliente", titleComplete: "Completar cliente", completeNote: "Estos datos van solo a este pedido; el cliente no cambia.", name: "Nombre", phone: "Celular",
+      document: "Documento (opcional)", documentType: "Tipo de documento", number: "Número", submit: "Usar cliente", back: "Volver a buscar",
+      nameRequired: "Escribe el nombre.", nameTooLong: "El nombre admite hasta 120 caracteres.", phoneInvalid: "Escribe un celular válido con su código de país.",
+      numberNationalId: "El DNI tiene 8 dígitos.", numberLetters: "Usa solo letras y números, hasta 12.",
+      existsPhone: "Ya existe {{name}} con ese celular.", existsDocument: "Ya existe {{name}} con ese documento.", useExisting: "Usar {{name}}", useExistingFailed: "No se pudo traer a {{name}}. Búscalo por su celular.",
+    },
+    card: {
+      newCustomer: "Nuevo cliente", billing: "Facturación: {{document}} · {{name}}", change: "Cambiar cliente", remove: "Quitar cliente", locked: "El pedido está cancelado; el cliente no se puede cambiar.",
     },
   },
   emails: {
@@ -1340,9 +1360,9 @@ const pt = {
       viewReceipt: "Ver captura", reject: "Rejeitar", approve: "Aprovar", void: "Anular pagamento", receiptTitle: "Comprovante de pagamento", rejectedReason: "Motivo: {{reason}}",
     },
     customer: {
-      title: "Cliente (opcional)", name: "Nome", phone: "Celular", hint: "Digite o nome e o celular.", incomplete: "Preencha nome e celular, ou deixe ambos vazios.", incompleteRequired: "Preencha nome e celular.", invalidPhone: "Digite um celular válido com o código do país.", invalidName: "O nome admite até 120 caracteres.",
+      title: "Cliente · opcional", name: "Nome", phone: "Celular", hint: "Sem cliente: a venda fica como Público geral.", incomplete: "Preencha nome e celular, ou deixe ambos vazios.", incompleteRequired: "Preencha nome e celular.", invalidPhone: "Digite um celular válido com o código do país.", invalidName: "O nome admite até 120 caracteres.",
       titleRequired: "Cliente", requiredNote: "O comprador confirmou este pedido com os dados dele. Você pode trocar o cliente, mas não deixá-lo vazio.",
-      remove: "Remover cliente", whatsapp: "Cliente do chat do WhatsApp. Adicione o nome e o celular se você os conhecer.", generalPublic: "Público geral",
+      remove: "Remover cliente", whatsapp: "Cliente do chat do WhatsApp. Busque ou adicione o cliente se você o conhecer.", generalPublic: "Público geral",
     },
     link: {
       title: "Link do pedido", availableOnSave: "Disponível ao salvar", noSubdomain: "Escolha o link da sua loja para compartilhar este pedido.", goAppearance: "Ir para Aparência da loja", cancelled: "Pedido cancelado",
@@ -1369,6 +1389,26 @@ const pt = {
       checkFailed: "Não conseguimos verificar se foi salvo. Verifique sua conexão e tente de novo.", checkAgain: "Verificar de novo",
       conflict: "Este pedido mudou enquanto você o editava. Suas alterações continuam aqui; recarregue para ver a versão atual.", reload: "Recarregar pedido",
       shipped: "O pedido já foi enviado; as alterações não foram salvas.", delivered: "O pedido já foi entregue; as alterações não foram salvas.", cancelled: "O pedido está cancelado; as alterações não foram salvas.",
+    },
+  },
+  customers: {
+    documentTypes: { national_id: "DNI", foreign_id: "Carteira de estrangeiro", passport: "Passaporte", tax_id: "RUC" },
+    identity: "{{document}} · {{phone}}", rowName: "{{name}}, {{identity}}", rowDocument: "{{type}} {{number}}", rowPhone: "celular {{phone}}", noPhone: "sem celular",
+    search: {
+      label: "Buscar por documento ou celular", idle: "Busque por documento ou celular.", tooShort: "Digite pelo menos 3 caracteres.", searching: "Buscando…",
+      empty: "Não há clientes com «{{query}}». Busque por documento ou celular.", error: "Não foi possível buscar. Verifique sua conexão.", retry: "Tentar novamente",
+      truncated: "Mostrando os primeiros 20. Digite mais para refinar.", noCustomers: "Você ainda não tem clientes. Eles são criados sozinhos a cada venda.", create: "Novo cliente",
+      results: "Clientes encontrados", resultCount_one: "{{count}} cliente encontrado.", resultCount_other: "{{count}} clientes encontrados.",
+    },
+    form: {
+      title: "Novo cliente", titleComplete: "Completar cliente", completeNote: "Estes dados vão só para este pedido; o cliente não muda.", name: "Nome", phone: "Celular",
+      document: "Documento (opcional)", documentType: "Tipo de documento", number: "Número", submit: "Usar cliente", back: "Voltar a buscar",
+      nameRequired: "Digite o nome.", nameTooLong: "O nome admite até 120 caracteres.", phoneInvalid: "Digite um celular válido com o código do país.",
+      numberNationalId: "O DNI tem 8 dígitos.", numberLetters: "Use só letras e números, até 12.",
+      existsPhone: "Já existe {{name}} com esse celular.", existsDocument: "Já existe {{name}} com esse documento.", useExisting: "Usar {{name}}", useExistingFailed: "Não foi possível trazer {{name}}. Busque pelo celular.",
+    },
+    card: {
+      newCustomer: "Novo cliente", billing: "Faturamento: {{document}} · {{name}}", change: "Trocar cliente", remove: "Remover cliente", locked: "O pedido está cancelado; o cliente não pode ser trocado.",
     },
   },
   emails: {

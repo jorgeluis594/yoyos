@@ -13,7 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/u
 import { formatCurrency } from "@core/app/format-currency";
 import { OrderDeliveryCard, placeIsSaved } from "@core/src/features/orders/presentation/order-delivery-card";
 import { StateLabel } from "@core/src/features/orders/presentation/order-view-saved";
-import { spacedPhone } from "@core/src/features/orders/presentation/spaced-phone";
+import { spacedPhone } from "@core/src/shared/presentation/spaced-phone";
 import { fulfillmentReason } from "@core/src/features/orders/presentation/stock-due";
 import { invalidFields, screenLocks, type DeliveryDraft, type InvalidField, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 

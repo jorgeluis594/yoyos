@@ -17,7 +17,7 @@ import { checkCustomerForm, customerFormOf, holdsCustomer, type CheckedCustomer,
 import type { EditOrderResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 import { customerRequired, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 import type { SaveChangesResult } from "@core/src/features/orders/presentation/order-edit-schemas";
-import { spacedPhone } from "@core/src/features/orders/presentation/spaced-phone";
+import { spacedPhone } from "@core/src/shared/presentation/spaced-phone";
 
 type Order = OrderAggregateResponse;
 /** What the dialog says about its last **Guardar**. */

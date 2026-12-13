@@ -128,11 +128,11 @@ describe("OrderDeliveryCard", () => {
 
   test("mirrors the customer while checked and unchecks when the recipient is edited", async () => {
     await mount(savedState());
-    await act(async () => setState(state => setCustomer(state, { name: "Ana", phone: "+51922222222" })));
+    await act(async () => setState(state => setCustomer(state, { kind: "copy", name: "Ana", phone: "+51922222222" })));
     expect(field("name").value).toBe("Ana");
     await type("name", "Otra persona");
     expect(same().getAttribute("aria-checked")).toBe("false");
-    await act(async () => setState(state => setCustomer(state, { name: "Beto", phone: "+51933333333" })));
+    await act(async () => setState(state => setCustomer(state, { kind: "copy", name: "Beto", phone: "+51933333333" })));
     expect(field("name").value).toBe("Otra persona");
   });
 
@@ -295,7 +295,7 @@ describe("OrderDeliveryCard", () => {
 
   test("keeps the locked recipient when the customer changes", async () => {
     await mount(savedState({ deliveryStatus: "shipped" }));
-    await act(async () => setState(state => setCustomer(state, { name: "Ana", phone: "+51922222222" })));
+    await act(async () => setState(state => setCustomer(state, { kind: "copy", name: "Ana", phone: "+51922222222" })));
     expect(field("name").value).toBe("Jorge Gonzalez");
   });
 
@@ -369,7 +369,7 @@ describe("OrderDeliveryCard", () => {
   });
 
   test("the home or agency recipient phone shows «PE +51» and «987654321» like the customer", async () => {
-    await mount(setCustomer(savedState(), { name: "Ana", phone: "+51987654321" }));
+    await mount(setCustomer(savedState(), { kind: "copy", name: "Ana", phone: "+51987654321" }));
     await choose("Domicilio");
     await act(async () => setState(state => ({ ...state, draft: { ...state.draft, delivery: { ...state.draft.delivery, sameAsCustomer: false, fields: { ...state.draft.delivery.fields, phone: "+51987654321" } } } })));
     const input = field("phone");

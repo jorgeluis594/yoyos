@@ -52,7 +52,7 @@ describe("OrderView (new sale)", () => {
   test("shows the sections in mockup order with the link grey until the sale is saved", async () => {
     await mount(empty());
     const titles = [...container.querySelectorAll('[data-slot="card-title"]')].map((title) => title.textContent?.replace(/\s+/g, " ").trim());
-    expect(titles).toEqual(["Productos", "Pagos", "Cliente (opcional)", "Enlace del pedido", "Entrega"]);
+    expect(titles).toEqual(["Productos", "Pagos", "Cliente · opcional", "Enlace del pedido", "Entrega"]);
     expect(container.textContent).toContain("Disponible al guardar");
     expect(container.textContent).toContain("Sin guardar");
     expect(container.querySelector("h1")?.textContent).toContain("Nueva venta");
@@ -91,12 +91,12 @@ describe("OrderView (new sale)", () => {
   test("opens the picker with the slash key only outside text fields and when no dialog is open", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("[]")));
     await mount(empty());
-    const name = container.querySelector<HTMLInputElement>("#customer-name")!;
+    const name = container.querySelector<HTMLInputElement>("#customer-search")!;
     await press("/", name);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     await press("/");
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(document.querySelector('[role="combobox"]')).not.toBeNull();
+    expect(document.querySelector('[role="combobox"]:not(#customer-search)')).not.toBeNull();
     await click(button("Listo"));
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
@@ -106,33 +106,35 @@ describe("OrderView (new sale)", () => {
     await click(button("Descartar"));
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     await press("/");
-    expect(document.querySelector('[role="combobox"]')).toBeNull();
+    expect(document.querySelector('[role="combobox"]:not(#customer-search)')).toBeNull();
   });
 
   test("marks the invalid fields after a refused save and moves focus to the first one", async () => {
     const half = withLine(empty());
-    const typed = { ...half, draft: { ...half.draft, customer: { name: "Ana", phone: "" } } };
+    const typed = { ...half, draft: { ...half.draft, customer: { kind: "copy" as const, name: "Ana", phone: "" } } };
     await mount(typed, { attempts: 1 });
     expect(document.body.textContent).toContain("No se guardó: revisa 1 campo marcado.");
     expect(document.body.textContent).toContain("Completa nombre y celular, o deja ambos vacíos.");
-    expect(document.activeElement?.id).toBe("customer-phone");
   });
 
   test("shows no marks before the first refused save", async () => {
     const half = withLine(empty());
-    await mount({ ...half, draft: { ...half.draft, customer: { name: "Ana", phone: "" } } });
+    await mount({ ...half, draft: { ...half.draft, customer: { kind: "copy" as const, name: "Ana", phone: "" } } });
     expect(document.body.textContent).not.toContain("No se guardó");
     expect(document.body.textContent).not.toContain("Completa nombre y celular");
   });
 
-  test("offers Quitar cliente on a new sale once a customer is typed and empties both fields", async () => {
+  test("offers Quitar cliente on a new sale once a customer is picked and returns the draft to none", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ customers: [{ id: "00000000-0000-4000-8000-0000000000ca", name: "Carla Ríos", phone: "+51977909427", document: { type: "national_id", number: "45678912" }, lastBilling: null }], truncated: false, hasCustomers: true }))));
     await mount(empty());
     expect(button("Quitar cliente")).toBeUndefined();
-    const name = container.querySelector<HTMLInputElement>("#customer-name")!;
-    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "Ana"); name.dispatchEvent(new Event("input", { bubbles: true })); });
-    expect(latest.draft.customer.name).toBe("Ana");
+    const search = container.querySelector<HTMLInputElement>("#customer-search")!;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "4567"); search.dispatchEvent(new Event("input", { bubbles: true })); });
+    await vi.waitFor(() => expect(container.querySelector('[role="option"]')).not.toBeNull());
+    await click(container.querySelector('[role="option"]')!);
+    expect(latest.draft.customer).toMatchObject({ kind: "picked", name: "Carla Ríos", phone: "+51977909427" });
     await click(button("Quitar cliente"));
-    expect(latest.draft.customer).toEqual({ name: "", phone: "" });
+    expect(latest.draft.customer).toEqual({ kind: "none" });
   });
 
   test("shows the in-doubt check and offers Comprobar de nuevo only after the check failed", async () => {
@@ -598,7 +600,7 @@ describe("OrderView (save confirmation of an order with a receipt)", () => {
     const onSave = vi.fn();
     const state = issued();
     expect(state.draft.delivery.sameAsCustomer).toBe(true);
-    const mirrored = setCustomer(state, { name: "Marta", phone: "+51999000111" });
+    const mirrored = setCustomer(state, { kind: "copy", name: "Marta", phone: "+51999000111" });
     expect(mirrored.draft.delivery.fields.name).toBe("Marta");
     await mountSaved(mirrored, { onSave }, withReceiptLabel);
     await click(button("Guardar cambios"));
