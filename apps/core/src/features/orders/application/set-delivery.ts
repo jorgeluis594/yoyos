@@ -2,6 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Currency, Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import { orderStateMachine, parseRatedDeliverySelection, type RatedDeliverySelection, type OrderAggregate, type OrderDomainError, type ResolvedDelivery } from "@core/src/features/orders/domain/order-state-machine";
+import type { CustomerDelivery, CustomerId } from "@core/src/features/customers/domain/customer";
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
 import type { ResolveRateError } from "@core/src/features/delivery-settings";
@@ -20,6 +21,8 @@ export type SetDeliveryDependencies = Readonly<{
   findOrderForUpdate: (id: OrderId, companyId: CompanyId) => Promise<Result<OrderAggregate | null, SetDeliveryError>>;
   resolveRatedDelivery: (selection: RatedDeliverySelection, context: OrderAccess, currency: Currency, expectedPrice: Money) => Promise<Result<ResolvedDelivery, SetDeliveryError>>;
   saveDelivery: (id: OrderId, companyId: CompanyId, change: Pick<OrderAggregate, "delivery" | "deliveryCost" | "deliveryCharge" | "total">) => Promise<Result<null, SetDeliveryError>>;
+  /** Customers capability: records the order's home delivery as its customer's last delivery, in this transaction. */
+  rememberOrderDetails: (details: Readonly<{ customerId: CustomerId; homeDelivery: CustomerDelivery }>) => Promise<Result<null, SetDeliveryError>>;
   /** In-transaction event: the orders listener deducts the stock when the new delivery makes the order due and it fits. */
   publishStockEvent: (payload: OrderDeliveryChanged) => Promise<Result<DeductionOutcome, TransactionEndingError>>;
   findVariantStock: StockReader;
@@ -40,6 +43,12 @@ export async function setOrderDelivery(input: SetDeliveryInput, context: OrderAc
     if (!resolved.success) return resolved;
     const changed = orderStateMachine.setDelivery(found.data, { resolved: resolved.data });
     if (!changed.success) return changed;
+    const { customerId } = changed.data;
+    const home = changed.data.delivery;
+    if (customerId && home?.method === "home") {
+      const remembered = await deps.rememberOrderDetails({ customerId, homeDelivery: { districtCode: home.destination.districtCode, address: home.destination.address } });
+      if (!remembered.success) return remembered;
+    }
     return persistDeliveryChange(found.data, changed.data, deps);
   });
 }

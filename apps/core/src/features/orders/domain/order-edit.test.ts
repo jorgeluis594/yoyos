@@ -66,6 +66,21 @@ describe("isApplied", () => {
     expect(orderEdit.isApplied(order(), { customer: { value: null } }, "customer")).toBe(false);
   });
 
+  test("an assign whose name and phone equal the copy is not considered applied", () => {
+    const carla = id(70) as never;
+    const luis = id(71) as never;
+    const buyer = { name: "Luis", phone: "+51999111222" } as never;
+    const tied = order({ customerId: luis });
+    expect(orderEdit.isApplied(tied, { customer: { value: buyer, target: { kind: "existing", customerId: carla } } }, "customer")).toBe(false);
+    expect(orderEdit.isApplied(tied, { customer: { value: buyer, target: { kind: "existing", customerId: luis } } }, "customer")).toBe(true);
+    expect(orderEdit.isApplied(order(), { customer: { value: buyer, target: { kind: "existing", customerId: carla } } }, "customer")).toBe(false);
+  });
+
+  test("a Nuevo cliente target is never considered applied", () => {
+    const buyer = { name: "Luis", phone: "+51999111222" } as never;
+    expect(orderEdit.isApplied(order({ customerId: id(71) as never }), { customer: { value: buyer, target: { kind: "new", document: null } } }, "customer")).toBe(false);
+  });
+
   test("compares an amendment with the stored recipient, address and reference", () => {
     const same: DeliveryEdit = { kind: "amend", amendment: { method: "home", recipient: ana, address: "Av. Lima 123", instructions: "Timbre roto" } };
     expect(orderEdit.isApplied(withHome(), { delivery: { change: same } }, "delivery")).toBe(true);

@@ -34,7 +34,8 @@ import { toOrderAggregateJson } from "@core/src/features/orders/presentation/ord
 import { toOrderReviewJson } from "@core/src/features/orders/presentation/order-review-json";
 import { orderDetailLoaderSchema, orderAggregateSchema, registerPaymentSchema } from "@shared/contracts/orders";
 import { parseOrderRevision } from "@core/src/features/orders/domain/order-revisions";
-import { parseOrderLineQuantity, type DeliveryEdit, type OrderLineRequest } from "@core/src/features/orders/domain/order-edit";
+import { parseOrderLineQuantity, type DeliveryEdit, type EditCustomerTarget, type OrderLineRequest } from "@core/src/features/orders/domain/order-edit";
+import { parseCustomerDocument, type CustomerId } from "@core/src/features/customers/domain/customer";
 import { checkOrderBilling } from "@shared/orders-billing";
 import { parseBuyer } from "@core/src/features/orders/domain/checkout";
 import type { EditOrderInput } from "@core/src/features/orders/application/edit-order";
@@ -138,8 +139,16 @@ async function orderLink(order: OrderAggregate, companyId: CompanyId, appearance
   return { kind: "unavailable" };
 }
 
-type SaveChangesFailure = Readonly<{ operation: "save_changes"; code: string; parts?: readonly string[]; variantId?: string; currentPrice?: unknown }>;
+type SaveChangesFailure = Readonly<{ operation: "save_changes"; code: string; parts?: readonly string[]; variantId?: string; currentPrice?: unknown; customer?: Readonly<{ id: string; name: string | null }> }>;
 const refused = (code: string, extra: object = {}) => ({ operation: "save_changes" as const, code, ...extra });
+
+/** The customer target of Editar cliente with its brands: the picked id, and the typed personal document through the same parser as the customers feature. */
+function editTargetOf(target: NonNullable<NonNullable<EditOrderRequest["customer"]>["target"]>): EditCustomerTarget | null {
+  if (target.kind === "existing") return { kind: "existing", customerId: target.customerId as CustomerId };
+  if (target.document === null) return { kind: "new", document: null };
+  const document = parseCustomerDocument(target.document);
+  return document.success ? { kind: "new", document: document.data } : null;
+}
 
 /** The request's brands: quantities, revisions, the buyer and the delivery selection. A malformed value is an invalid request, never a thrown error. */
 function editInputOf(orderId: OrderId, body: EditOrderRequest): EditOrderInput | null {
@@ -163,8 +172,10 @@ function editInputOf(orderId: OrderId, body: EditOrderRequest): EditOrderInput |
     // The billing data must pass the same rule the form explains; a typed address is optional.
     const billing = body.customer.billing ? checkOrderBilling({ ...body.customer.billing, address: body.customer.billing.address ?? "" }) : null;
     if (billing !== null && (!billing.success || billing.data === null)) return null;
+    const target = body.customer.target ? editTargetOf(body.customer.target) : undefined;
+    if (target === null) return null;
     input.customer = { base: base.data, value: value === null ? null : value.success ? value.data : null,
-      ...(body.customer.billing === undefined ? {} : { billing: billing === null ? null : billing.data }) };
+      ...(body.customer.billing === undefined ? {} : { billing: billing === null ? null : billing.data }), ...(target ? { target } : {}) };
   }
   if (body.delivery) {
     const base = parseOrderRevision(body.delivery.base);
@@ -195,6 +206,7 @@ async function saveChangesAction({ params, request, context }: ActionFunctionArg
     if (!result.success) {
       const error = result.error;
       return refused(error.code, { ...(error.code === "ORDER_CHANGED" ? { parts: error.parts } : {}), ...(error.code === "VARIANT_NOT_FOUND" ? { variantId: error.variantId } : {}),
+        ...(error.code === "PHONE_BELONGS_TO_OTHER_CUSTOMER" ? { customer: error.customer } : {}),
         ...(error.code === "TOTAL_CHANGED" && "currentPrice" in error ? { currentPrice: error.currentPrice } : {}) } satisfies Omit<SaveChangesFailure, "operation" | "code">);
     }
     // After the commit and outside the lock, so the stock warnings reflect the new stock; an unreadable stock never turns a saved order into an error.
