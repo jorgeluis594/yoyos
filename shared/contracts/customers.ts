@@ -1,14 +1,9 @@
 import { z } from "zod";
 import { billingDocumentNumberValid, checkBillingDocumentNumber, orderBillingSchema } from "@shared/orders-billing";
 import { internationalPhonePattern, joinPhone } from "@shared/phone";
+import { customerDocumentTypes, customerSearchPattern, normalizeDocumentNumber, stripSpaces, type CustomerDocumentTypeJson } from "@shared/customer-identity";
 
-/** The personal documents that identify a customer. A tax identifier (RUC) is never one. */
-export const customerDocumentTypes = ["national_id", "foreign_id", "passport"] as const;
-export type CustomerDocumentTypeJson = (typeof customerDocumentTypes)[number];
-
-/** Spaces removed and letters in uppercase, so equal documents compare equal. */
-export const normalizeDocumentNumber = (value: string) => value.replace(/\s+/g, "").toUpperCase();
-const stripSpaces = (value: string) => value.replace(/\s+/g, "");
+export { customerDocumentTypes, normalizeDocumentNumber, type CustomerDocumentTypeJson };
 
 export const customerDocumentSchema = z.strictObject({
   type: z.enum(customerDocumentTypes),
@@ -16,7 +11,7 @@ export const customerDocumentSchema = z.strictObject({
 }).superRefine(checkBillingDocumentNumber);
 export type CustomerDocumentJson = z.output<typeof customerDocumentSchema>;
 
-export const customerSearchQuerySchema = z.string().transform(stripSpaces).pipe(z.string().regex(/^\+?[A-Za-z0-9]{3,20}$/));
+export const customerSearchQuerySchema = z.string().transform(stripSpaces).pipe(z.string().regex(customerSearchPattern));
 export const customerSearchRequestSchema = z.strictObject({ q: customerSearchQuerySchema });
 
 export const customerSummarySchema = z.strictObject({

@@ -1,8 +1,8 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { customerDocumentSchema, customerSearchQuerySchema } from "@shared/contracts/customers";
+import { customerDocumentTypes, customerSearchPattern, normalizeDocumentNumber, stripSpaces } from "@shared/customer-identity";
 import { internationalPhonePattern } from "@shared/phone";
-import type { OrderBilling } from "@shared/orders-billing";
+import { billingDocumentNumberValid, type OrderBilling } from "@shared/orders-billing";
 
 export type CustomerId = string & { readonly __brand: "CustomerId" };
 export type CustomerDocumentType = "national_id" | "foreign_id" | "passport";
@@ -34,8 +34,13 @@ export type CustomerFieldError = Readonly<{ code: "INVALID_NAME" | "INVALID_PHON
 export type InvalidQuery = Readonly<{ code: "INVALID_QUERY"; message: string }>;
 
 export function parseCustomerDocument(raw: unknown): Result<CustomerDocument, CustomerDocumentError> {
-  const parsed = customerDocumentSchema.safeParse(raw);
-  return parsed.success ? ok({ type: parsed.data.type, number: parsed.data.number as DocumentNumber }) : err({ code: "INVALID_DOCUMENT", message: "Invalid customer document" });
+  const invalid = err({ code: "INVALID_DOCUMENT" as const, message: "Invalid customer document" });
+  if (typeof raw !== "object" || raw === null) return invalid;
+  const { type, number } = raw as { type?: unknown; number?: unknown };
+  const known = customerDocumentTypes.find((candidate) => candidate === type);
+  if (!known || typeof number !== "string") return invalid;
+  const normalized = normalizeDocumentNumber(number);
+  return billingDocumentNumberValid(known, normalized) ? ok({ type: known, number: normalized as DocumentNumber }) : invalid;
 }
 
 export function parseCustomerName(raw: string): Result<CustomerName, CustomerFieldError> {
@@ -49,6 +54,6 @@ export function parseCustomerPhone(raw: string): Result<PhoneNumber, CustomerFie
 
 /** Spaces removed, `^\+?[A-Za-z0-9]{3,20}$`. */
 export function parseCustomerSearchQuery(raw: string): Result<CustomerSearchQuery, InvalidQuery> {
-  const parsed = customerSearchQuerySchema.safeParse(raw);
-  return parsed.success ? ok(parsed.data as CustomerSearchQuery) : err({ code: "INVALID_QUERY", message: "Invalid customer search" });
+  const text = stripSpaces(raw);
+  return customerSearchPattern.test(text) ? ok(text as CustomerSearchQuery) : err({ code: "INVALID_QUERY", message: "Invalid customer search" });
 }
