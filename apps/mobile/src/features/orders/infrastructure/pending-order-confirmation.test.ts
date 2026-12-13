@@ -116,3 +116,14 @@ test("versioned requests survive restart unchanged and reject mismatched identit
   values.set(`yoyos_pending_order_${id(1)}_${id(2)}`, JSON.stringify({ ...pending, request: { ...pending.request, id: id(9) } }));
   expect(await restarted.list(id(1))).toMatchObject({ success: false, error: { code: "INVALID_PENDING_DATA" } });
 });
+
+test("a sale queued with a method of the list and one queued before the update with the catalog choice both stay readable", async () => {
+  const { storage } = memory();
+  const store = createPendingOrderConfirmationStore(storage);
+  const money = { amount: 10, currency: "PEN" as const };
+  const withMethod = { ...simple(10, id(2)), request: { ...simple().request, payments: [{ paymentId: id(5), amount: money, paymentMethodId: id(6), deductStockIfPartial: false }] } };
+  const catalog = { ...simple(10, id(4)), request: { ...simple(10, id(4)).request, payments: [{ paymentId: id(7), amount: money, method: "bank_transfer" as const, deductStockIfPartial: false }] } };
+  expect(await store.save(withMethod)).toEqual({ success: true, data: withMethod });
+  expect(await store.save(catalog)).toEqual({ success: true, data: catalog });
+  expect(await store.list(id(1))).toEqual({ success: true, data: [withMethod, catalog] });
+});

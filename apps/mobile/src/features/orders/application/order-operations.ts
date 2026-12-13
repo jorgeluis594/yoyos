@@ -6,7 +6,7 @@ import type { Money } from "@shared/money";
 import type { WalletProvider } from "@shared/wallet-providers";
 import { limaMidnightUtc, nextCalendarDay } from "@shared/orders-date";
 import type { Result } from "@shared/result";
-import { addDraftItem, catalogVariantPricing, draftCustomerOf, newDraftItem, emptyOrderDraft, prepareOrder, ratedDeliveryAssignmentSchema, type CartError, type OrderDraft, type OrderSubmission, type RatedDeliveryAssignment } from "@mobile/features/orders/domain/order-draft";
+import { addDraftItem, catalogVariantPricing, draftCustomerOf, newDraftItem, emptyOrderDraft, prepareOrder, ratedDeliveryAssignmentSchema, type CartError, type DraftPayment, type OrderDraft, type OrderSubmission, type RatedDeliveryAssignment } from "@mobile/features/orders/domain/order-draft";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 import type { PendingOrderSyncSummary } from "@mobile/features/orders/application/pending-order-sync";
 
@@ -156,7 +156,7 @@ function mixedListRequest(criteria: OrderListCriteria): Result<ListOrderAggregat
 
 const definitive = new Set<string>(["INVALID_INPUT", "UNSUPPORTED_MEDIA_TYPE", "PAYLOAD_TOO_LARGE",
   "INVALID_ORDER", "CURRENCY_MISMATCH", "VARIANT_NOT_FOUND", "INSUFFICIENT_STOCK",
-  "INVALID_PAYMENT", "PAYMENT_CONFLICT", "PAYMENT_REQUIRED", "INVALID_TRANSITION", "STOCK_NOT_DEDUCTED",
+  "INVALID_PAYMENT", "PAYMENT_METHOD_NOT_FOUND", "PAYMENT_CONFLICT", "PAYMENT_REQUIRED", "INVALID_TRANSITION", "STOCK_NOT_DEDUCTED",
   "DELIVERY_UNAVAILABLE", "DELIVERY_METHOD_DISABLED", "RATE_UNAVAILABLE", "TOTAL_CHANGED", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE", "PAYMENT_EXCEEDS_BALANCE"] satisfies OrderRequestError["code"][]);
 type Outcome = Promise<Result<ConfirmOrderOutcome, ConfirmOrderError>>;
 
@@ -279,7 +279,7 @@ export function createOrderOperations(api: Api, pendingStore: PendingStore) {
       if (request.payments?.some(payment => payment.amount.currency !== saved.shownTotal.currency))
         return err({ code: "CURRENCY_MISMATCH", message: "Saved payment currency differs" });
       let draft: OrderDraft = { ...emptyOrderDraft(), id: saved.id, customer: request.customer ? draftCustomerOf(request.customer) : undefined,
-        payments: request.payments?.map(payment => ({ ...payment, amount: String(payment.amount.amount) })),
+        payments: request.payments?.map((payment): DraftPayment => ({ ...payment, amount: String(payment.amount.amount) })),
         deliverImmediately: request.deliverImmediately, scheduledDispatchDate: request.scheduledDispatchDate };
       const unavailableVariantIds: string[] = [];
       for (const item of request.items) {

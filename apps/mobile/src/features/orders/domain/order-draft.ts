@@ -36,7 +36,11 @@ export function newDraftItem(base: Omit<OrderDraftItem, "shownUnitPrice" | "pric
   return { ...base, pricing, shownUnitPrice: resolveLineUnitPrice({ kind: "new", pricing }, base.quantity) };
 }
 
-export type DraftPayment = Readonly<{ paymentId: string; amount: string; method: "digital_wallet" | "bank_transfer"; walletProvider?: WalletProvider; deductStockIfPartial: boolean }>;
+/** What a payment is recorded with: a method of the company's list (its name is kept to label the row, never sent), or the country catalog when the list is known empty. */
+export type PaymentSelection =
+  | Readonly<{ paymentMethodId: string; methodName?: string; method?: undefined; walletProvider?: undefined }>
+  | Readonly<{ method: "digital_wallet" | "bank_transfer"; walletProvider?: WalletProvider; paymentMethodId?: undefined; methodName?: undefined }>;
+export type DraftPayment = Readonly<{ paymentId: string; amount: string; deductStockIfPartial: boolean }> & PaymentSelection;
 /** The customer of a sale being built: one the seller picked (the order copies its name and phone and takes its last billing) or a typed one that core resolves when the sale is saved. */
 export type DraftCustomer =
   | Readonly<{ kind: "picked"; customerId: string; name: string; phone: string; document: CustomerDocument | null; lastBilling: OrderBilling | null }>
@@ -67,11 +71,15 @@ export const ratedDeliveryAssignmentSchema = z.strictObject({
   ]),
 }).refine(value => value.delivery.method === "store" ? value.expectedPrice.amount === 0 : value.expectedPrice.currency === "PEN");
 export type RatedDeliveryAssignment = z.infer<typeof ratedDeliveryAssignmentSchema>;
+const draftAmount = z.strictObject({ amount: z.number().finite().positive().refine(value => /^\d+(?:\.\d{1,2})?$/.test(String(value))), currency: z.enum(currencies) });
+const submissionPayment = z.union([
+  z.strictObject({ paymentId: z.uuid(), amount: draftAmount, paymentMethodId: z.uuid(), deductStockIfPartial: z.boolean() }),
+  z.strictObject({ paymentId: z.uuid(), amount: draftAmount, method: z.enum(["digital_wallet", "bank_transfer"]), walletProvider: walletProviderSchema.optional(), deductStockIfPartial: z.boolean() })
+    .refine(walletProviderFitsMethod),
+]);
 const submissionSchema = z.strictObject({ id: z.uuid(), customer: orderCustomerInputSchema.optional(),
   items: z.array(z.strictObject({ variantId: z.uuid(), quantity: z.number().int().positive().safe() })).min(1),
-  payments: z.array(z.strictObject({ paymentId: z.uuid(), amount: z.strictObject({ amount: z.number().finite().positive().refine(value => /^\d+(?:\.\d{1,2})?$/.test(String(value))), currency: z.enum(currencies) }),
-    method: z.enum(["digital_wallet", "bank_transfer"]), walletProvider: walletProviderSchema.optional(), deductStockIfPartial: z.boolean() })
-    .refine(walletProviderFitsMethod)).optional(),
+  payments: z.array(submissionPayment).optional(),
   delivery: ratedDeliveryAssignmentSchema.optional(),
   deliverImmediately: z.boolean().optional(),
   shipImmediately: z.boolean().optional(),
@@ -149,7 +157,7 @@ function prepareUnchecked(draft: OrderDraft): Result<{ request: OrderSubmission;
   if (new Set(draft.payments?.map(payment => payment.paymentId)).size !== (draft.payments?.length ?? 0)) return invalid();
   const parsed = submissionSchema.safeParse({ id: draft.id,
     ...(draft.customer ? { customer: customerInputOf(draft.customer) } : {}),
-    ...(draft.payments ? { payments: draft.payments.map(payment => ({ ...payment, amount: { amount: Number(normalizeDecimalInput(payment.amount)), currency: total?.currency } })) } : {}),
+    ...(draft.payments ? { payments: draft.payments.map(({ methodName: _name, ...payment }) => ({ ...payment, amount: { amount: Number(normalizeDecimalInput(payment.amount)), currency: total?.currency } })) } : {}),
     ...(ratedDelivery?.success ? { delivery: ratedDelivery.data } : {}),
     ...(draft.deliverImmediately !== undefined ? { deliverImmediately: draft.deliverImmediately } : {}),
     ...(draft.shipImmediately !== undefined ? { shipImmediately: draft.shipImmediately } : {}),
