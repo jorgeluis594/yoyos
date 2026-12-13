@@ -89,11 +89,14 @@ export function PaymentMethodsScreen({ client = paymentMethodsClient }: { client
     void reorderTo(move(methods, method.id, direction === "up" ? index - 1 : index + 1));
   }
 
-  function dropDrag() {
+  /** Drop: the order is saved only now, and only when it changed. */
+  function commitDrag() {
     const order = dragOrder;
     setDragId(null); setDragOrder(null);
     if (order && order.map((method) => method.id).join() !== methods.map((method) => method.id).join()) void reorderTo(order);
   }
+  /** Dragend also fires after Escape or a drop outside the list: it only puts the rows back. */
+  function endDrag() { setDragId(null); setDragOrder(null); }
   function dragOver(overId: string) {
     if (!dragId || dragId === overId) return;
     const base = dragOrder ?? methods;
@@ -140,11 +143,11 @@ export function PaymentMethodsScreen({ client = paymentMethodsClient }: { client
       <Button type="button" variant="outline" size="sm" onClick={() => void retry()}>{t("paymentMethods.retry")}</Button></Alert>}
     {list.status === "loaded" && buyersSeeNothing(methods) && <Alert variant="warning">{t("paymentMethods.noBuyersNotice")}</Alert>}
     {list.status === "loaded" && methods.length === 0 && <Empty><EmptyHeader><EmptyDescription>{t("paymentMethods.empty")}</EmptyDescription></EmptyHeader></Empty>}
-    {list.status === "loaded" && methods.length > 0 && <ul aria-label={t("paymentMethods.list")} className="flex flex-col gap-3">
+    {list.status === "loaded" && methods.length > 0 && <ul aria-label={t("paymentMethods.list")} className="flex flex-col gap-3" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); commitDrag(); }}>
       {(dragOrder ?? methods).map((method, index, shown) => <PaymentMethodRow key={method.id} method={method} first={index === 0} last={index === shown.length - 1}
         onVisibility={(visible) => setVisibility(method, visible)} onEdit={() => openDialog({ kind: "edit", method }, method.id)} onMove={(direction) => moveBy(method, direction)}
         onDelete={() => { deleteOpener.current = { id: method.id }; setDeleting({ method, opener: { id: method.id } }); }} dragging={dragId === method.id}
-        onDragStart={() => setDragId(method.id)} onDragOver={() => dragOver(method.id)} onDragEnd={dropDrag} />)}</ul>}
+        onDragStart={() => setDragId(method.id)} onDragOver={() => dragOver(method.id)} onDragEnd={endDrag} />)}</ul>}
     {dialog && <PaymentMethodDialog mode={dialog.mode} client={client} limit={limit} onClose={() => setDialog(null)} onSaved={dialogSaved}
       onReload={() => void reload()} onCloseAutoFocus={(event) => { event.preventDefault(); focusOpener(dialog.opener); }} />}
     <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open && !deleteBusy) setDeleting(null); }}>

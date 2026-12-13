@@ -336,3 +336,45 @@ test("has every screen text in Spanish and in Portuguese", () => {
   expect(keys(resources.pt.translation.paymentMethods).sort()).toEqual(keys(resources.es.translation.paymentMethods).sort());
   expect(resources.pt.translation.paymentMethods.title).toBe("Meios de pagamento");
 });
+
+function dragEvent(type: string) {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  const data = new Map<string, string>();
+  Object.assign(event, { dataTransfer: { effectAllowed: "", setData: (key: string, value: string) => data.set(key, value) } });
+  return { event, data };
+}
+const fire = (target: Element, type: string) => { const dragged = dragEvent(type); act(() => { target.dispatchEvent(dragged.event); }); return dragged; };
+
+test("starts a drag with the method id so Firefox drags the row", async () => {
+  await mount(fakeClient([[wallet(1, "Yape Rosa"), transfer(2, "BCP")]]));
+  const { data, event } = fire(rows()[0]!, "dragstart");
+  expect(data.get("text/plain")).toBe(uuid(1));
+  expect((event as unknown as { dataTransfer: { effectAllowed: string } }).dataTransfer.effectAllowed).toBe("move");
+});
+
+test("saves the dragged order on drop with the toast Cambios guardados.", async () => {
+  const methods = [wallet(1, "Yape Rosa"), transfer(2, "BCP")];
+  const client = fakeClient([methods], { reorder: vi.fn(async () => ok({ methods: [methods[1], methods[0]], limit: 20 })) });
+  await mount(client);
+  fire(rows()[0]!, "dragstart");
+  fire(rows()[1]!, "dragover");
+  expect(rowNames()).toEqual(["BCP", "Yape Rosa"]);
+  expect(client.reorder).not.toHaveBeenCalled();
+  fire(document.body.querySelector("ul")!, "drop");
+  await act(async () => {});
+  fire(rows()[0]!, "dragend");
+  expect(client.reorder).toHaveBeenCalledWith([uuid(2), uuid(1)]);
+  expect(text()).toContain("Cambios guardados.");
+});
+
+test("sends nothing and puts the rows back when a drag ends without a drop", async () => {
+  const client = fakeClient([[wallet(1, "Yape Rosa"), transfer(2, "BCP")]]);
+  await mount(client);
+  fire(rows()[0]!, "dragstart");
+  fire(rows()[1]!, "dragover");
+  expect(rowNames()).toEqual(["BCP", "Yape Rosa"]);
+  fire(rows()[0]!, "dragend");
+  expect(rowNames()).toEqual(["Yape Rosa", "BCP"]);
+  expect(client.reorder).not.toHaveBeenCalled();
+  expect(text()).not.toContain("Cambios guardados.");
+});

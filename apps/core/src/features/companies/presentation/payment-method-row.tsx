@@ -27,7 +27,10 @@ export function PaymentMethodRow({ method, first, last, onVisibility, onEdit, on
   const { t } = useTranslation();
   const detail = methodDetail(method);
   const hidden = method.kind !== "cash" && !method.visibleToBuyers;
-  return <li data-testid="payment-method-row" draggable onDragStart={onDragStart} onDragOver={(event) => { event.preventDefault(); onDragOver(); }} onDragEnd={onDragEnd}
+  return <li data-testid="payment-method-row" draggable onDragStart={(event) => {
+    // Firefox starts no drag without data.
+    event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", method.id); onDragStart();
+  }} onDragOver={(event) => { event.preventDefault(); onDragOver(); }} onDragEnd={onDragEnd}
     className={`flex items-center gap-2 rounded-[var(--radius-card)] border border-border bg-card p-3 ${dragging ? "opacity-50" : ""}`}>
     <Button type="button" variant="ghost" size="icon" aria-label={t("paymentMethods.moveNamed", { name: method.name })} className="size-11 cursor-grab touch-none">
       <GripVertical aria-hidden="true" /></Button>
