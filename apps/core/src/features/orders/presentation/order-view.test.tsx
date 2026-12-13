@@ -10,7 +10,7 @@ import { OrderView, type OrderViewProps, type SavedViewProps } from "@core/src/f
 import { initialDraft, setCustomer, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 import { deadpoolM, order1042, savedState, trajeL, trajeM } from "@core/src/features/orders/presentation/order-1042.fixture";
 import type { LeaveGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
-import { catalogPaymentOptions } from "@core/src/features/orders/presentation/payment-options";
+import { emptyPaymentMethods } from "@core/src/features/orders/presentation/payment-methods-state";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -28,7 +28,7 @@ let container: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); vi.unstubAllGlobals(); });
 
 const baseProps = (over: Partial<OrderViewProps> = {}): Omit<OrderViewProps, "state" | "onStateChange"> => ({
-  settings: null, paymentOptions: catalogPaymentOptions, links: { sales: "/es-PE/orders", deliverySettings: "/es-PE/settings/delivery", paymentSettings: "/es-PE/settings/payments", createProduct: "/es-PE/products/new" }, catalogEpoch: 0, guard: guard(),
+  settings: null, paymentMethods: emptyPaymentMethods, links: { sales: "/es-PE/orders", deliverySettings: "/es-PE/settings/delivery", paymentSettings: "/es-PE/settings/payments", createProduct: "/es-PE/products/new" }, catalogEpoch: 0, guard: guard(),
   saving: false, notice: null, attempts: 0, unavailableVariantId: null, coverRequired: false, format: { amount: (money) => `S/ ${money.amount.toFixed(2)}`, date: (iso) => iso },
   newPaymentId: () => "00000000-0000-4000-8000-0000000000f1", onSave: vi.fn(), onCheckAgain: vi.fn(), onDiscard: vi.fn(), ...over });
 
@@ -86,6 +86,29 @@ describe("OrderView (new sale)", () => {
     act(() => root!.unmount());
     await mount(withLine(empty()), { saving: true });
     expect(button("Guardando…")!.disabled).toBe(true);
+  });
+
+  test("saves a new sale without payments while the list cannot be read", async () => {
+    const onSave = vi.fn();
+    await mount(withLine(empty()), { onSave, paymentMethods: { kind: "unavailable", retry: vi.fn() } });
+    expect(button("Guardar venta")!.disabled).toBe(false);
+    await click(button("Guardar venta"));
+    expect(onSave).toHaveBeenCalledOnce();
+  });
+
+  test("keeps Guardar venta disabled while the list loads or cannot be read once a payment row exists", async () => {
+    const row = { paymentId: "00000000-0000-4000-8000-0000000000f1", amount: "90.00", deductStockIfPartial: false, method: "digital_wallet" as const, walletProvider: "yape" as const };
+    const start = withLine(empty());
+    const withRow = { ...start, draft: { ...start.draft, payments: [row] } };
+    await mount(withRow, { paymentMethods: { kind: "loading" } });
+    expect(button("Guardar venta")!.disabled).toBe(true);
+    act(() => root!.unmount());
+    await mount(withRow, { paymentMethods: { kind: "unavailable", retry: vi.fn() } });
+    expect(button("Guardar venta")!.disabled).toBe(true);
+    expect(container.textContent).toContain("No se pudieron cargar tus medios de cobro.");
+    act(() => root!.unmount());
+    await mount(withRow);
+    expect(button("Guardar venta")!.disabled).toBe(false);
   });
 
   test("opens the picker with the slash key only outside text fields and when no dialog is open", async () => {

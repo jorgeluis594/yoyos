@@ -18,7 +18,8 @@ import { paymentErrorText, type PaymentDecisionResult } from "@core/src/features
 import { paymentAmountMessage } from "@core/src/features/orders/presentation/payment-amount-text";
 import { PaymentFields, type PaymentDraft } from "@core/src/features/orders/presentation/payment-fields";
 import { VoidPaymentDialog } from "@core/src/features/orders/presentation/void-payment-dialog";
-import { offeredChoiceName, offeredChoiceOf, offeredPayment, type OfferedChoice, type PaymentOptions } from "@core/src/features/orders/presentation/payment-options";
+import { PaymentMethodsUnavailable } from "@core/src/features/orders/presentation/payment-method-select";
+import { choiceKey, choiceOptions, type PaymentChoiceFields, type PaymentMethodsState } from "@core/src/features/orders/presentation/payment-methods-state";
 import { paymentDate, paymentRowId, visibleAmountMismatch, walletReading, walletWhen, type PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
 import { AmountMismatchNotice } from "@core/src/features/orders/presentation/amount-mismatch-notice";
 import { ConfirmedByWallet, WalletCandidates } from "@core/src/features/orders/presentation/wallet-candidates";
@@ -46,8 +47,8 @@ type Common = Readonly<{
   hasProducts: boolean;
   /** A save, a payment action or a fulfillment action is in flight or in doubt. */
   busy?: boolean;
-  /** The methods the company's payment settings offer, and where they are configured. */
-  paymentOptions: PaymentOptions;
+  /** The company's «Medio de pago» list, and where its methods are configured. */
+  paymentMethods: PaymentMethodsState;
   paymentSettingsHref: string;
 }>;
 /** The money rows of «Pago»: the saved order's, or the estimate while products or delivery have unsaved changes. */
@@ -58,6 +59,8 @@ type SavedProps = Readonly<{
   unsavedChanges: boolean;
   /** The totals to show; while `estimated`, the note says the final total is computed on save. */
   totals: PaymentTotals; estimated: boolean;
+  /** The name each confirmed or voided payment copied from its method, by payment id; a payment without one shows today's label. */
+  paymentNames?: Readonly<Record<string, string>>;
 }>;
 type NewProps = Readonly<{
   mode: "new"; payments: readonly PaymentRow[]; onChange: (payments: readonly PaymentRow[]) => void; estimate: Estimate;
@@ -66,6 +69,11 @@ type NewProps = Readonly<{
   newPaymentId: () => string; invalidPaymentIds?: readonly string[];
 }>;
 export type PaymentsPanelProps = Common & (SavedProps | NewProps);
+
+/** The choice a draft row holds. */
+function rowChoice(row: PaymentRow): PaymentChoiceFields {
+  return row.paymentMethodId !== undefined ? { paymentMethodId: row.paymentMethodId } : { method: row.method, ...row.walletProvider ? { walletProvider: row.walletProvider } : {} };
+}
 
 function methodLabel(t: TFunction, row: Pick<PaymentRow, "method" | "walletProvider">) {
   return row.walletProvider ? walletProviderLabel(row.walletProvider) : t(row.method === "digital_wallet" ? "orders.wallet" : "orders.bankTransfer");
@@ -106,24 +114,25 @@ function offersStockBox(totals: Totals, typedRow: Money | null) {
   return offersPartialStockDeduction({ stockDeducted: false, balanceDue: balanceWithout(totals, typedRow) }, typedRow);
 }
 
-function DraftRow({ row, index, totals, check, options, invalid, autoFocus, busy, onChange, onRemove }: { row: PaymentRow; index: number; totals: Totals; check: DraftPaymentCheck | undefined; options: PaymentOptions; invalid: boolean; autoFocus: boolean; busy: boolean;
+function DraftRow({ row, index, totals, check, methods, invalid, autoFocus, busy, onChange, onRemove }: { row: PaymentRow; index: number; totals: Totals; check: DraftPaymentCheck | undefined; methods: PaymentMethodsState; invalid: boolean; autoFocus: boolean; busy: boolean;
   onChange: (row: PaymentRow) => void; onRemove: () => void }) {
   const { t, i18n } = useTranslation();
   // The limit is what the rows above leave to collect, not the whole balance: the same wording whichever row went over.
   // A cleared prefilled amount is not announced as an error until a save attempt marks it: the other fields of the screen behave the same.
   const error = check?.problem && !(check.problem === "empty" && !invalid) ? paymentAmountMessage(t, i18n.language, check.problem, check.left, "sale") : null;
   const stockBox = offersStockBox(totals, check?.amount ?? null);
-  const value: PaymentDraft = { amount: row.amount, method: row.method, walletProvider: row.walletProvider, deductStockIfPartial: row.deductStockIfPartial && stockBox };
-  const label = offeredChoiceName(offeredChoiceOf(row), options, { wallet: t("orders.wallet"), bankTransfer: t("orders.bankTransfer") });
+  const choice = rowChoice(row);
+  const value: PaymentDraft = { amount: row.amount, choice, deductStockIfPartial: row.deductStockIfPartial && stockBox };
+  const label = choiceOptions(methods, t("orders.bankTransfer"))?.find(option => option.key === choiceKey(choice))?.label ?? "";
   return <li id={draftPaymentRowId(row.paymentId)} className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-start">
-    <PaymentFields value={value} options={options} showStockBox={stockBox} autoFocusAmount={autoFocus} invalid={invalid} error={error}
-      onChange={next => onChange({ paymentId: row.paymentId, amount: next.amount, method: next.method, walletProvider: next.walletProvider, deductStockIfPartial: next.deductStockIfPartial })} />
+    <PaymentFields value={value} methods={methods} showStockBox={stockBox} autoFocusAmount={autoFocus} invalid={invalid} error={error}
+      onChange={next => onChange({ paymentId: row.paymentId, amount: next.amount, deductStockIfPartial: next.deductStockIfPartial, ...next.choice ?? choice })} />
     <Button type="button" variant="outline" className="min-h-touch self-end sm:col-start-3 sm:row-start-1 md:min-h-control" disabled={busy} aria-label={`${t("orderView.payments.remove")} ${index + 1}: ${label}`}
       onClick={onRemove}>{t("orderView.payments.remove")}</Button>
   </li>;
 }
 
-function NewPanel({ payments, onChange, estimate, units, newPaymentId, invalidPaymentIds = [], hasProducts, busy = false, format, paymentOptions, paymentSettingsHref }: Common & NewProps) {
+function NewPanel({ payments, onChange, estimate, units, newPaymentId, invalidPaymentIds = [], hasProducts, busy = false, format, paymentMethods, paymentSettingsHref }: Common & NewProps) {
   const { t } = useTranslation();
   const [lastAdded, setLastAdded] = useState<string | null>(null);
   const removed = useRef(false);
@@ -146,8 +155,8 @@ function NewPanel({ payments, onChange, estimate, units, newPaymentId, invalidPa
     if (!payments.some(row => row.deductStockIfPartial && !stockBoxOf(row))) return;
     onChange(payments.map(row => row.deductStockIfPartial && !stockBoxOf(row) ? { ...row, deductStockIfPartial: false } : row));
   }, [payments, estimate, checks, onChange]);
-  const add = (choice: OfferedChoice) => {
-    const row: PaymentRow = { paymentId: newPaymentId(), amount: estimate.balance.amount.toFixed(2), deductStockIfPartial: false, ...offeredPayment(choice) };
+  const add = (choice: PaymentChoiceFields) => {
+    const row: PaymentRow = { paymentId: newPaymentId(), amount: estimate.balance.amount.toFixed(2), deductStockIfPartial: false, ...choice };
     setLastAdded(row.paymentId);
     onChange([...payments, row]);
   };
@@ -162,12 +171,13 @@ function NewPanel({ payments, onChange, estimate, units, newPaymentId, invalidPa
     <CardContent ref={content} className="flex flex-col gap-4">
       {hasProducts ? <TotalsRows totals={{ ...estimate, units }} estimated format={format} />
         : payments.length === 0 && <p className="border-t pt-3.5 text-sm text-muted-foreground">{t("orderView.payments.needProducts")}</p>}
-      {payments.length > 0 && <ul className="flex flex-col gap-3 border-t pt-3.5">{payments.map((row, index) => <DraftRow key={row.paymentId} row={row} index={index} totals={estimate} check={checks.get(row.paymentId)} options={paymentOptions} busy={busy}
+      {payments.length > 0 && <ul className="flex flex-col gap-3 border-t pt-3.5">{payments.map((row, index) => <DraftRow key={row.paymentId} row={row} index={index} totals={estimate} check={checks.get(row.paymentId)} methods={paymentMethods} busy={busy}
         invalid={invalidPaymentIds.includes(row.paymentId)} autoFocus={row.paymentId === lastAdded}
         onChange={next => onChange(payments.map(item => item.paymentId === row.paymentId ? next : item))}
         onRemove={() => { removed.current = true; onChange(payments.filter(item => item.paymentId !== row.paymentId)); }} />)}</ul>}
       {canAdd && <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-3.5">
-        <RegisterPayment options={paymentOptions} settingsHref={paymentSettingsHref} blockedNote={null} disabled={busy} onPick={add} />
+        {paymentMethods.kind === "unavailable" && <PaymentMethodsUnavailable retry={paymentMethods.retry} />}
+        <RegisterPayment methods={paymentMethods} settingsHref={paymentSettingsHref} blockedNote={null} disabled={busy} onPick={add} />
       </div>}
     </CardContent>
   </Card>;
@@ -178,7 +188,7 @@ function NewPanel({ payments, onChange, estimate, units, newPaymentId, invalidPa
 
 /** A notice about an unknown answer belongs to the order it was raised on: the reloaded order says the real state, so the notice goes. */
 type WalletNotice = Readonly<{ tone: "success" | "error" | "info"; text: string; order?: Order }>;
-type OpenDialog = Readonly<{ kind: PaymentDialogKind; paymentId: string; choice?: OfferedChoice }>;
+type OpenDialog = Readonly<{ kind: PaymentDialogKind; paymentId: string; choice?: PaymentChoiceFields }>;
 
 /** «Pago»'s label: what is missing, a report to review, or paid; none on a cancelled order. */
 function paymentLabel(order: Order, reviewPending: boolean, t: TFunction, format: PaymentFormat) {
@@ -188,27 +198,28 @@ function paymentLabel(order: Order, reviewPending: boolean, t: TFunction, format
   return { text: t("orderView.payments.paid"), tone: "done" as const };
 }
 
-/** **Registrar pago** ▾: the offered methods, and the settings link while none is configured. Blocked by unsaved changes, it only says why. */
-function RegisterPayment({ options, settingsHref, blockedNote, disabled, onPick }: { options: PaymentOptions; settingsHref: string; blockedNote: string | null; disabled: boolean; onPick: (choice: OfferedChoice, element: HTMLElement) => void }) {
+/** **Registrar pago** ▾: one item per method, or the catalog with the settings link while the loaded list is empty. Disabled while the list loads or cannot be read; blocked by unsaved changes, it only says why. */
+function RegisterPayment({ methods, settingsHref, blockedNote, disabled, onPick }: { methods: PaymentMethodsState; settingsHref: string; blockedNote: string | null; disabled: boolean; onPick: (choice: PaymentChoiceFields, element: HTMLElement) => void }) {
   const { t } = useTranslation();
   const noteId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
-  const label = <>{t("orderSaved.payment.register")}<ChevronDown aria-hidden="true" /></>;
+  const options = choiceOptions(methods, t("orders.bankTransfer"));
+  const label = <>{methods.kind === "loading" ? t("paymentChoice.loading") : t("orderSaved.payment.register")}{methods.kind !== "loading" && <ChevronDown aria-hidden="true" />}</>;
   if (blockedNote !== null) return <>
     <Button type="button" variant="outline" aria-disabled aria-describedby={noteId} disabled={disabled} className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-sm:flex-1">{label}</Button>
     <p id={noteId} className="sr-only">{blockedNote}</p>
   </>;
+  if (options === null) return <Button type="button" variant="outline" disabled className="max-sm:flex-1">{label}</Button>;
   return <DropdownMenu>
     <DropdownMenuTrigger asChild><Button ref={trigger} id="payment-actions" type="button" variant="outline" disabled={disabled} className="max-sm:flex-1">{label}</Button></DropdownMenuTrigger>
     <DropdownMenuContent>
-      {options.choices.map(choice => <DropdownMenuItem key={choice} onSelect={() => { if (trigger.current) onPick(choice, trigger.current); }}>
-        {offeredChoiceName(choice, options, { wallet: t("orders.wallet"), bankTransfer: t("orders.bankTransfer") })}</DropdownMenuItem>)}
-      {options.unconfigured && <DropdownMenuItem asChild><Link to={settingsHref}>{t("orderView.payments.configure")}</Link></DropdownMenuItem>}
+      {options.map(option => <DropdownMenuItem key={option.key} onSelect={() => { if (trigger.current) onPick(option.fields, trigger.current); }}>{option.label}</DropdownMenuItem>)}
+      {methods.kind === "ready" && methods.methods.length === 0 && <DropdownMenuItem asChild><Link to={settingsHref}>{t("orderView.payments.configure")}</Link></DropdownMenuItem>}
     </DropdownMenuContent>
   </DropdownMenu>;
 }
 
-function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedChanges, hasProducts, busy = false, format, paymentOptions, paymentSettingsHref, totals: shown, estimated }: Common & SavedProps) {
+function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedChanges, hasProducts, busy = false, format, paymentMethods, paymentSettingsHref, totals: shown, estimated, paymentNames = {} }: Common & SavedProps) {
   const { t, i18n } = useTranslation();
   const navigation = useNavigation();
   const submit = useSubmit();
@@ -240,7 +251,7 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
   const paidAlready = order.balanceDue.amount === 0;
   // A dialog closed without deciding returns focus to the button that opened it; a decided one leaves it to the row focus above.
   const returnFocus = (event: Event) => { event.preventDefault(); if (!decided.current) opener.current?.focus(); };
-  const open = (kind: PaymentDialogKind, paymentId: string, element: HTMLElement, choice?: OfferedChoice) => {
+  const open = (kind: PaymentDialogKind, paymentId: string, element: HTMLElement, choice?: PaymentChoiceFields) => {
     opener.current = element; decided.current = false; setSaved(null); setWalletNotice(null); setDismissedVoid(voidResult); setDialog({ kind, paymentId, choice });
   };
   useEffect(() => {
@@ -296,7 +307,7 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
         const receipt = receiptUrls[payment.id];
         const blocked = rowBlocked(payment.id);
         const name = (action: RowAction) => t(`orders.paymentActions.${action}`, { date: when });
-        const method = payment.method ? methodLabel(t, { method: payment.method, walletProvider: payment.walletProvider ?? undefined }) : null;
+        const method = paymentNames[payment.id] ?? (payment.method ? methodLabel(t, { method: payment.method, walletProvider: payment.walletProvider ?? undefined }) : null);
         const title = payment.status === "reported" ? t("orderSaved.payment.reported")
           : payment.status === "rejected" ? t("orders.paymentRowRejected", { date: when }) : method ?? t("orders.paymentRowConfirmed", { date: when });
         const reading = walletReading(payment);
@@ -338,7 +349,8 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
       {paidAlready && history.some(payment => rowActions(payment, order).approve) && <p id={paidNoteId} className="text-sm text-muted-foreground">{t("orders.paymentPaidAlready")}</p>}
       {blockedNote && history.some(payment => rowActions(payment, order).approve) && <p id={approveNoteId} className="sr-only">{blockedNote}</p>}
       {canAdd && <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-3.5">
-        <RegisterPayment options={paymentOptions} settingsHref={paymentSettingsHref} blockedNote={blockedNote} disabled={!idle}
+        {paymentMethods.kind === "unavailable" && <PaymentMethodsUnavailable retry={paymentMethods.retry} />}
+        <RegisterPayment methods={paymentMethods} settingsHref={paymentSettingsHref} blockedNote={blockedNote} disabled={!idle}
           onPick={(choice, element) => open("register", manualPaymentId, element, choice)} />
       </div>}
     </CardContent>
@@ -346,7 +358,7 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
       onKeep={() => setVoiding(null)} onCloseAutoFocus={returnFocus}
       onVoid={() => { if (!idle) return; decided.current = true; pendingFocus.current = voiding.id; setVoiding(null); submit({ operation: "void", paymentId: voiding.id }, { method: "post" }); }} />}
     {dialog && <PaymentDialog key={`${dialog.kind}-${dialog.paymentId}`} kind={dialog.kind} paymentId={dialog.paymentId} payment={dialogPayment} order={order}
-      receiptUrl={receiptUrls[dialog.paymentId] ?? null} format={format} options={paymentOptions} initialChoice={dialog.choice} approveBlockedNote={blockedNote ?? undefined}
+      receiptUrl={receiptUrls[dialog.paymentId] ?? null} format={format} methods={paymentMethods} initialChoice={dialog.choice} approveBlockedNote={blockedNote ?? undefined}
       onClose={() => setDialog(null)} onSubmitted={paymentId => { submitted.current = { paymentId, order }; }}
       onUncertain={paymentId => setUncertain(submitted.current?.paymentId === paymentId ? submitted.current : null)}
       onDone={(paymentId, result) => { decided.current = true; pendingFocus.current = paymentId; setDialog(null); setSaved(result.recorded && result.order ? paymentRecordedKey(result.order) : "orders.paymentSaved"); }}
