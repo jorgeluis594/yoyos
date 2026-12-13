@@ -7,6 +7,7 @@ import { savedCustomerName } from "@core/src/features/orders/presentation/saved-
 import { billingDocumentTypes, type BillingDocumentType } from "@shared/orders-billing";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
+import { WhatsAppMark } from "@core/app/components/order-buyer-label";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
 import { SuccessToast } from "@core/app/components/ui/toast";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
@@ -302,7 +303,7 @@ export function SavedCustomerCard({ state, current: loaded = null, onSaved }: Pr
 
   return <Card id="order-customer" role="region" aria-labelledby="order-customer-title" className="min-w-0">
     <CardHeader className="flex-row flex-wrap items-center gap-2">
-      <CardTitle id="order-customer-title" className="mr-auto">{t("orderSaved.customer.title")}</CardTitle>
+      <CardTitle id="order-customer-title" className="mr-auto flex items-center gap-2">{order.source === "whatsapp" && <WhatsAppMark />}{t("orderSaved.customer.title")}</CardTitle>
       {!order.cancelled && <Button type="button" variant="link" className={link} aria-label={t("orderSaved.customer.editTitle")} onClick={event => open(event.currentTarget)}>{t("orderSaved.customer.edit")}</Button>}
     </CardHeader>
     <CardContent className="flex flex-col gap-4">

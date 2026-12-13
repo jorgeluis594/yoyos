@@ -90,6 +90,16 @@ describe("SavedCustomerCard", () => {
     expect(card().textContent).not.toContain("Público general");
   });
 
+  test("marks a chat order's card with the WhatsApp icon", async () => {
+    await mount({ source: "whatsapp" });
+    expect(card().querySelector('[role="img"][aria-label="WhatsApp"]')).not.toBeNull();
+  });
+
+  test("leaves a manual order's card without the WhatsApp icon", async () => {
+    await mount({ source: "manual" });
+    expect(card().querySelector('[role="img"][aria-label="WhatsApp"]')).toBeNull();
+  });
+
   test("checks the form before sending anything", async () => {
     await mount();
     await click(button("Editar cliente", card()));
