@@ -55,6 +55,12 @@ test("refuses an update that changes the kind", () => {
   expect(next).toMatchObject({ success: true, data: { id: current.id, name: "Yape Carla", walletProvider: "plin", position: 2, version: 2 } });
 });
 
+test("refuses a change written against another version than the stored one", () => {
+  const current = withPlace(parsed(wallet()), 2, 3);
+  expect(parsePaymentMethodChange(current, { ...update(wallet()), version: 2 })).toMatchObject({ success: false, error: { code: "PAYMENT_METHOD_CHANGED" } });
+  expect(parsePaymentMethodChange(current, { ...update(wallet()), version: 3 })).toMatchObject({ success: true, data: { version: 4 } });
+});
+
 test("reads a stored row back and refuses invalid stored data", () => {
   const method = withPlace(parsed(transfer()), 0);
   const row = { id: method.id, kind: "bank_transfer", name: method.name, visibleToBuyers: true, position: 0, walletProvider: null, imageId: null, version: 1,

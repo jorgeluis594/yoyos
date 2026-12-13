@@ -23,7 +23,7 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
 export type NewPaymentMethod = DistributiveOmit<PaymentMethod, "position" | "version">;
 
 export type PaymentMethodsReadError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
-export type PaymentMethodError = Readonly<{ code: "INVALID_PAYMENT_METHOD" | "PAYMENT_METHOD_KIND_CHANGED" | "INVALID_STORED_DATA"; message: string }>;
+export type PaymentMethodError = Readonly<{ code: "INVALID_PAYMENT_METHOD" | "PAYMENT_METHOD_KIND_CHANGED" | "PAYMENT_METHOD_CHANGED" | "INVALID_STORED_DATA"; message: string }>;
 const invalid = (): Result<never, PaymentMethodError> => err({ code: "INVALID_PAYMENT_METHOD", message: "Invalid payment method" });
 
 export function parsePaymentMethodName(value: unknown): Result<PaymentMethodName, PaymentMethodError> {
@@ -71,11 +71,12 @@ export function withPlace(method: NewPaymentMethod, position: number, version = 
   return { ...method, position, version };
 }
 
-/** The edited method: same id, place and kind, next version. */
+/** The edited method: same id, place and kind, next version. A body written against another version than the stored one is refused. */
 export function parsePaymentMethodChange(current: PaymentMethod, value: unknown): Result<PaymentMethod, PaymentMethodError> {
   const parsed = changeBody.safeParse(withoutCashVisibility(value));
   if (!parsed.success) return invalid();
   if (parsed.data.kind !== current.kind) return err({ code: "PAYMENT_METHOD_KIND_CHANGED", message: "The kind of a payment method cannot change" });
+  if (parsed.data.version !== current.version) return err({ code: "PAYMENT_METHOD_CHANGED", message: "The payment method changed since it was read" });
   return ok(withPlace(methodOfBody(current.id, parsed.data), current.position, current.version + 1));
 }
 
