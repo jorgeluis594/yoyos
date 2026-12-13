@@ -21,6 +21,7 @@ import type { RegisterPaymentInput } from "@core/src/features/orders/application
 import { toOrderCustomerInput } from "@core/src/features/orders/presentation/order-customer-input";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { WalletPaymentId } from "@core/src/features/orders/domain/payment";
+import { isCatalogPayment } from "@core/src/features/orders/presentation/catalog-payment";
 
 const maxCatalogVariantIds = 100;
 const searchSchema = z.strictObject({ search: z.string().trim().max(100).default(""), inStock: z.literal("true").optional() });
@@ -49,6 +50,7 @@ function operationError(response: Response, error: { code: string; variantId?: s
     case "CURRENCY_MISMATCH": return apiError(response, 422, "CURRENCY_MISMATCH", "Currency mismatch", issues);
     case "VARIANT_NOT_FOUND": return apiError(response, 404, "VARIANT_NOT_FOUND", "Variant not found", issues);
     case "CUSTOMER_NOT_FOUND": return apiError(response, 422, "CUSTOMER_NOT_FOUND", "Customer not found");
+    case "PAYMENT_METHOD_NOT_FOUND": return apiError(response, 422, "PAYMENT_METHOD_NOT_FOUND", "Payment method not found");
     case "INSUFFICIENT_STOCK": return apiError(response, 409, "INSUFFICIENT_STOCK", "Insufficient stock", issues);
     case "ORDER_ALREADY_EXISTS": return apiError(response, 409, "ORDER_ALREADY_EXISTS", "Order already exists");
     case "ORDER_NOT_FOUND": return apiError(response, 404, "ORDER_NOT_FOUND", "Order not found");
@@ -232,6 +234,7 @@ orderRoutes.post("/:id/payments", async (request, response: Response<unknown, Pr
   const parsedId = orderId(request.params.id);
   const parsed = registerPaymentSchema.safeParse(request.body);
   if (!parsedId.success || !parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid payment input");
+  if (!isCatalogPayment(parsed.data)) return operationError(response, { code: "PAYMENT_METHOD_NOT_FOUND" });
   try {
     const input: RegisterPaymentInput = { ...parsed.data, orderId: parsedId.data as OrderId, paymentId: parsed.data.paymentId as PaymentId };
     const result = await orders.registerPayment(input, orderContext(response));
@@ -348,8 +351,10 @@ orderRoutes.post("/", async (request, response: Response<unknown, PrivateLocals>
       if (!selection.success) return operationError(response, selection.error);
       delivery = { delivery: selection.data, expectedPrice: change.expectedPrice };
     }
+    const payments = parsed.data.payments ?? [];
+    if (!payments.every(isCatalogPayment)) return operationError(response, { code: "PAYMENT_METHOD_NOT_FOUND" });
     const result = await createConfiguredOrder({ ...input,
-      payments: parsed.data.payments?.map(payment => ({ ...payment, paymentId: payment.paymentId as PaymentId })), delivery,
+      payments: parsed.data.payments && payments.map(payment => ({ ...payment, paymentId: payment.paymentId as PaymentId })), delivery,
       deliverImmediately: parsed.data.deliverImmediately, shipImmediately: parsed.data.shipImmediately }, context);
     return result.success ? response.status(201).json(toOrderAggregateJson(result.data.order, result.data.stockDue)) : operationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
