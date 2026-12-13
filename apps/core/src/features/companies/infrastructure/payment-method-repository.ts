@@ -99,7 +99,7 @@ function violationText(cause: unknown): string {
   try { return `${cause instanceof Error ? cause.message : ""} ${JSON.stringify((cause as { meta?: unknown } | null)?.meta ?? {})}`; } catch { return cause instanceof Error ? cause.message : ""; }
 }
 /** The partial unique index on the name key; any other unique violation of an insert is the primary key. */
-const isNameViolation = (cause: unknown) => isUniqueViolation(cause) && /nameKey/.test(violationText(cause));
+const isNameViolation = (cause: unknown) => isUniqueViolation(cause) && violationText(cause).includes("CompanyPaymentMethod_companyId_nameKey_current_key");
 const nameTaken = (): Result<never, NameTaken> => err({ code: "PAYMENT_METHOD_NAME_TAKEN", message: "A current payment method already has this name" });
 
 function stored(method: PaymentMethod, now: Date) {

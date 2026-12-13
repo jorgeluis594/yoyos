@@ -129,13 +129,13 @@ All use cases follow `(input, access, deps)` and return `Result`. `SellerAccess 
 
 - **input:** `{ id, version, name, visibleToBuyers?, …kind data }`. The kind in the body must equal the stored kind.
 - **deps:** `findById`, `imageAvailable`, `detectQrCode`, `updateIfVersion(method, expectedVersion, companyId): Result<boolean, PaymentMethodsFailure | NameTaken>`.
-- **errors:** `PAYMENT_METHOD_NOT_FOUND` (unknown, another company's, or deleted before the read), `PAYMENT_METHOD_CHANGED` (version differs or deleted meanwhile), `PAYMENT_METHOD_KIND_CHANGED`, plus the create validation errors except limit and already-exists.
-- **flow:** read; deleted or missing → `PAYMENT_METHOD_NOT_FOUND`; stored `version` differs → `PAYMENT_METHOD_CHANGED`; build the next value; the wallet QR is checked only when `imageId` differs from the stored one (an unchanged image already passed); single `UPDATE … WHERE id AND version = $expected AND "deletedAt" IS NULL` with `version + 1`; zero rows → `PAYMENT_METHOD_CHANGED`.
+- **errors:** `PAYMENT_METHOD_NOT_FOUND` (an id the company never had: unknown or another company's), `PAYMENT_METHOD_CHANGED` (version differs, or the method was deleted before or during the edit), `PAYMENT_METHOD_KIND_CHANGED`, plus the create validation errors except limit and already-exists.
+- **flow:** read; missing → `PAYMENT_METHOD_NOT_FOUND`; deleted → `PAYMENT_METHOD_CHANGED`, whenever the delete landed; stored `version` differs → `PAYMENT_METHOD_CHANGED`; build the next value; the wallet QR is checked only when `imageId` differs from the stored one (an unchanged image already passed); single `UPDATE … WHERE id AND version = $expected AND "deletedAt" IS NULL` with `version + 1`; zero rows → `PAYMENT_METHOD_CHANGED`.
 
 ### 5.4 `setPaymentMethodVisibility` (companies, new)
 
-- **input:** `{ id, visibleToBuyers }`. **errors:** `PAYMENT_METHOD_NOT_FOUND`, `INVALID_PAYMENT_METHOD` (cash), `PERSISTENCE_UNAVAILABLE`.
-- One `UPDATE … SET "visibleToBuyers" = $v, version = version + 1 WHERE id = $id AND "deletedAt" IS NULL AND kind <> 'cash' RETURNING *`; returns the method so the client keeps the current version. Zero rows → `findById`: missing or deleted → `PAYMENT_METHOD_NOT_FOUND`; cash → `INVALID_PAYMENT_METHOD`.
+- **input:** `{ id, visibleToBuyers }`. **errors:** `PAYMENT_METHOD_NOT_FOUND` (never had), `PAYMENT_METHOD_CHANGED` (deleted), `INVALID_PAYMENT_METHOD` (cash), `PERSISTENCE_UNAVAILABLE`.
+- One `UPDATE … SET "visibleToBuyers" = $v, version = version + 1 WHERE id = $id AND "deletedAt" IS NULL AND kind <> 'cash' RETURNING *`; returns the method so the client keeps the current version. Zero rows → `findById`: missing → `PAYMENT_METHOD_NOT_FOUND`; deleted → `PAYMENT_METHOD_CHANGED`; cash → `INVALID_PAYMENT_METHOD`.
 
 ### 5.5 `reorderPaymentMethods` (companies, new)
 
@@ -331,7 +331,7 @@ Clients validate the form with the same schemas to place errors under each field
 | `GET /api/company/payment-methods` | 200 `paymentMethodsResponseSchema` | 503 `SERVICE_UNAVAILABLE` |
 | `POST /api/company/payment-methods` | 201 `{ method }` | 400 `INVALID_INPUT`, 400 `INVALID_PAYMENT_QR`, 422 `PAYMENT_METHOD_NAME_TAKEN`, 422 `PAYMENT_METHODS_LIMIT_REACHED`, 409 `PAYMENT_METHOD_ALREADY_EXISTS` `{ method }`, 503 `QR_CHECK_UNAVAILABLE`, 503 `SERVICE_UNAVAILABLE` |
 | `PUT /api/company/payment-methods/:id` | 200 `{ method }` | 400 `INVALID_INPUT` (also a different kind), 400 `INVALID_PAYMENT_QR`, 404 `PAYMENT_METHOD_NOT_FOUND`, 409 `PAYMENT_METHOD_CHANGED`, 422 `PAYMENT_METHOD_NAME_TAKEN`, 503 |
-| `PUT /api/company/payment-methods/:id/visibility` | 200 `{ method }` | 400 `INVALID_INPUT` (cash), 404, 503 |
+| `PUT /api/company/payment-methods/:id/visibility` | 200 `{ method }` | 400 `INVALID_INPUT` (cash), 404, 409 `PAYMENT_METHOD_CHANGED` (deleted), 503 |
 | `PUT /api/company/payment-methods/order` (mounted before the `/:id` routes, with a route test) | 200 `paymentMethodsResponseSchema` | 400, 409 `PAYMENT_METHODS_CHANGED`, 503 |
 | `DELETE /api/company/payment-methods/:id` | 204 (also when already deleted) | 404 `PAYMENT_METHOD_NOT_FOUND`, 503 |
 | `POST /api/company/payment-methods/qr-checks` | 200 `{ status }` | as today |
@@ -452,7 +452,7 @@ Companies domain and use cases:
 - `test("replays a listed payment after its method's provider changed")`
 - `test("answers done when deleting an already deleted method")`
 - `test("answers invalid input when the created id is taken by a row the company cannot see")`
-- `test("refuses showing a cash method to buyers and answers not found for a deleted method")`
+- `test("refuses showing a cash method to buyers and answers changed for a deleted method")`
 - `test("offers buyers only visible wallets and transfers in list order, without cash")`
 - `test("leaves out a wallet whose QR image URL does not resolve")`
 

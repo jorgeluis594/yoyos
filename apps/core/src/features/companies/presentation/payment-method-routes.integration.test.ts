@@ -206,8 +206,8 @@ test("answers 409 changed on an edit with an old version and on an edit after a 
   expect(await stale.json()).toMatchObject({ code: "PAYMENT_METHOD_CHANGED" });
   expect((await call("DELETE", `/${body.id}`, cookie)).status).toBe(204);
   const afterDelete = await call("PUT", `/${body.id}`, cookie, { ...withoutId(body), name: "BCP tab", version: 2 });
-  // The deleted row is not editable: the read answers not found before the version is compared.
-  expect([404, 409]).toContain(afterDelete.status);
+  expect(afterDelete.status).toBe(409);
+  expect(await afterDelete.json()).toMatchObject({ code: "PAYMENT_METHOD_CHANGED" });
   expect(await names(cookie)).toEqual([]);
 });
 
@@ -283,7 +283,10 @@ test("keeps a deleted method readable for payments and out of every list, deleti
   expect((await call("DELETE", `/${body.id}`, cookie)).status).toBe(204);
   expect((await call("DELETE", `/${body.id}`, cookie)).status).toBe(204);
   expect(await names(cookie)).toEqual([]);
-  expect((await call("PUT", `/${body.id}/visibility`, cookie, { visibleToBuyers: false })).status).toBe(404);
+  const hiddenAfterDelete = await call("PUT", `/${body.id}/visibility`, cookie, { visibleToBuyers: false });
+  expect(hiddenAfterDelete.status).toBe(409);
+  expect(await hiddenAfterDelete.json()).toMatchObject({ code: "PAYMENT_METHOD_CHANGED" });
+  expect((await call("PUT", `/${randomUUID()}/visibility`, cookie, { visibleToBuyers: false })).status).toBe(404);
   const { companyPaymentMethods } = await import("@core/src/features/companies/composition");
   const found = await withTenantIsolation(companyId, () => companyPaymentMethods.findForPayments(companyId, [body.id]));
   expect(found).toMatchObject({ success: true });

@@ -147,10 +147,9 @@ test("refuses an update that changes the kind", async () => {
   expect(await updatePaymentMethod({ ...transferChange, version: 2 }, { ...access, id: idA }, updateDeps(stored()).deps)).toMatchObject({ success: false, error: { code: "PAYMENT_METHOD_KIND_CHANGED" } });
 });
 
-test("answers not found when updating an unknown or deleted method and name taken on a duplicated name", async () => {
-  for (const current of [null, { id: idA, deletedAt: new Date() }]) {
-    expect(await updatePaymentMethod({ ...walletChange, version: 2 }, { ...access, id: idA }, updateDeps(current).deps)).toMatchObject({ success: false, error: { code: "PAYMENT_METHOD_NOT_FOUND" } });
-  }
+test("answers not found for an unknown method, changed for a deleted one and name taken on a duplicated name", async () => {
+  expect(await updatePaymentMethod({ ...walletChange, version: 2 }, { ...access, id: idA }, updateDeps(null).deps)).toMatchObject({ success: false, error: { code: "PAYMENT_METHOD_NOT_FOUND" } });
+  expect(await updatePaymentMethod({ ...walletChange, version: 2 }, { ...access, id: idA }, updateDeps({ id: idA, deletedAt: new Date() }).deps)).toMatchObject({ success: false, error: { code: "PAYMENT_METHOD_CHANGED" } });
   const taken = updateDeps(stored(), { updateIfVersion: async () => err({ code: "PAYMENT_METHOD_NAME_TAKEN", message: "taken" }) });
   expect(await updatePaymentMethod({ ...walletChange, version: 2 }, { ...access, id: idA }, taken.deps)).toMatchObject({ success: false, error: { code: "PAYMENT_METHOD_NAME_TAKEN" } });
 });
@@ -159,10 +158,10 @@ function visibilityDeps(updated: PaymentMethod | null, found: PaymentMethod | { 
   return { setVisibility: async () => ok(updated), findById: async () => ok(found) };
 }
 
-test("refuses showing a cash method to buyers and answers not found for a deleted method", async () => {
+test("refuses showing a cash method to buyers and answers changed for a deleted method", async () => {
   const cash = { id: idC, kind: "cash", name: "Efectivo", position: 0, version: 1 } as PaymentMethod;
   expect(await setPaymentMethodVisibility({ visibleToBuyers: true }, { ...access, id: idC }, visibilityDeps(null, cash))).toMatchObject({ success: false, error: { code: "INVALID_PAYMENT_METHOD" } });
-  expect(await setPaymentMethodVisibility({ visibleToBuyers: true }, { ...access, id: idA }, visibilityDeps(null, { id: idA, deletedAt: new Date() }))).toMatchObject({ success: false, error: { code: "PAYMENT_METHOD_NOT_FOUND" } });
+  expect(await setPaymentMethodVisibility({ visibleToBuyers: true }, { ...access, id: idA }, visibilityDeps(null, { id: idA, deletedAt: new Date() }))).toMatchObject({ success: false, error: { code: "PAYMENT_METHOD_CHANGED" } });
   expect(await setPaymentMethodVisibility({ visibleToBuyers: true }, { ...access, id: idA }, visibilityDeps(null, null))).toMatchObject({ success: false, error: { code: "PAYMENT_METHOD_NOT_FOUND" } });
   expect(await setPaymentMethodVisibility({ visibleToBuyers: false }, { ...access, id: idA }, visibilityDeps(stored({ version: 3 })))).toMatchObject({ success: true, data: { version: 3 } });
 });

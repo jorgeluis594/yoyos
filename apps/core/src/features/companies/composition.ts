@@ -23,7 +23,7 @@ const qrCheckEnvSchema = z.object({
   PAYMENT_QR_CHECK_SLOTS: z.coerce.number().int().positive().default(2),
   PAYMENT_QR_CHECK_READ_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
   /** Current payment methods a company may have (initial value, adjustable). */
-  PAYMENT_METHODS_LIMIT: z.coerce.number().int().positive().default(20),
+  PAYMENT_METHODS_LIMIT: z.coerce.number().int().positive().max(100).default(20),
 });
 const qrCheckConfig = qrCheckEnvSchema.parse(Object.fromEntries(Object.entries(process.env).filter(([, value]) => value !== "")));
 // One limiter for the whole process: choose-time and save checks share the same slots.

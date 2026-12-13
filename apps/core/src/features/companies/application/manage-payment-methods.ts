@@ -104,7 +104,9 @@ export type UpdatedPaymentMethod = Readonly<{ method: PaymentMethod; qrRead: boo
 export async function updatePaymentMethod(input: unknown, access: SellerAccess & Readonly<{ id: PaymentMethodId }>, deps: UpdatePaymentMethodDependencies): Promise<Result<UpdatedPaymentMethod, UpdatePaymentMethodError>> {
   const found = await deps.findById(access.id, access.companyId);
   if (!found.success) return found;
-  if (found.data === null || isDeleted(found.data)) return failure("PAYMENT_METHOD_NOT_FOUND", "Payment method not found");
+  if (found.data === null) return failure("PAYMENT_METHOD_NOT_FOUND", "Payment method not found");
+  // A deleted method answers as changed whenever the delete landed, so the client always shows «changed in another tab».
+  if (isDeleted(found.data)) return failure("PAYMENT_METHOD_CHANGED", "The payment method changed since it was read");
   const current = found.data;
   const next = parsePaymentMethodChange(current, input);
   if (!next.success) return next;
@@ -119,7 +121,7 @@ export async function updatePaymentMethod(input: unknown, access: SellerAccess &
 }
 
 // 5.4 setPaymentMethodVisibility
-export type SetVisibilityError = PaymentMethodError | NotFound | StorageFailure;
+export type SetVisibilityError = PaymentMethodError | NotFound | Changed | StorageFailure;
 export type SetVisibilityDependencies = Readonly<{
   /** One conditional UPDATE (current, not cash) returning the row; null when no row matched. */
   setVisibility: (id: PaymentMethodId, visibleToBuyers: boolean, companyId: CompanyId) => Promise<Result<PaymentMethod | null, StorageFailure>>;
@@ -132,7 +134,9 @@ export async function setPaymentMethodVisibility(input: Readonly<{ visibleToBuye
   if (updated.data) return ok(updated.data);
   const found = await deps.findById(access.id, access.companyId);
   if (!found.success) return found;
-  if (found.data === null || isDeleted(found.data)) return failure("PAYMENT_METHOD_NOT_FOUND", "Payment method not found");
+  if (found.data === null) return failure("PAYMENT_METHOD_NOT_FOUND", "Payment method not found");
+  // A deleted method answers as changed whenever the delete landed, so the client always shows «changed in another tab».
+  if (isDeleted(found.data)) return failure("PAYMENT_METHOD_CHANGED", "The payment method changed since it was read");
   return found.data.kind === "cash" ? failure("INVALID_PAYMENT_METHOD", "Cash is never shown to buyers") : failure("PAYMENT_METHOD_NOT_FOUND", "Payment method not found");
 }
 
