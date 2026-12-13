@@ -1,7 +1,12 @@
 import { useState } from "react";
 import type { Money } from "@shared/money";
 import { checkPaymentAmount, type PaymentAmountProblem, type PaymentProgress } from "@shared/orders-payment";
-import { choiceOfPayment, defaultPaymentChoice, paymentChoices, paymentFromChoice, walletProviderLabel, type PaymentChoice, type PaymentMethodAndProvider } from "@shared/wallet-providers";
+import { choiceOfPayment, walletProviderLabel } from "@shared/wallet-providers";
+import type { PaymentSelection } from "@mobile/features/orders/domain/order-draft";
+import { paymentChoiceReady } from "@mobile/features/orders/domain/payment-method-choice";
+import { presetSelection, selectionInList } from "@mobile/features/orders/domain/payment-selection";
+import { PaymentMethodPicker } from "@mobile/features/orders/presentation/payment-method-picker";
+import type { PaymentMethodChoices } from "@mobile/features/orders/presentation/use-payment-methods";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
@@ -105,7 +110,9 @@ type SheetProps = {
   /** Whether "deduct stock now" applies to the typed amount, and why not when it does not. */
   stockOffer: (amount: number | null) => StockOffer;
   onClose: () => void;
-  onSubmit: (value: PaymentMethodAndProvider & { amount: string; deductStockIfPartial: boolean }) => void;
+  /** The company's method list, loaded by the screen so opening the sheet never refreshes it. */
+  choices: PaymentMethodChoices;
+  onSubmit: (value: PaymentSelection & { amount: string; deductStockIfPartial: boolean }) => void;
 };
 
 /** Floating sheet to register one payment: the full balance or another amount, plus the method. */
@@ -129,17 +136,17 @@ export function PaymentRegisterSheet({ visible, onClose, ...body }: SheetProps) 
   </Modal>;
 }
 
-function SheetBody({ balance, capAtBalance = true, currency, format, busy, error, stockOffer, onSubmit }: Omit<SheetProps, "visible" | "onClose">) {
+function SheetBody({ balance, capAtBalance = true, currency, format, busy, error, stockOffer, choices, onSubmit }: Omit<SheetProps, "visible" | "onClose">) {
   const { t } = useTranslation();
   const theme = useTheme();
   const [mode, setMode] = useState<"full" | "other">("full");
   const [other, setOther] = useState("");
-  const [choice, setChoice] = useState<PaymentChoice>(defaultPaymentChoice);
+  const [picked, setPicked] = useState<PaymentSelection | null>(null);
+  const selection = selectionInList(choices.state, picked) ?? presetSelection(choices.state, { kind: "record" });
   const [deduct, setDeduct] = useState(false);
   const typed = Number(normalizeDecimalInput(other));
   const amount = mode === "full" ? balance : other.trim() && Number.isFinite(typed) ? typed : null;
   const offer = mode === "other" ? stockOffer(amount) : { offered: false, reason: null };
-  const choiceLabel = (value: PaymentChoice) => paymentMethodLabel(t, paymentFromChoice(value));
   const label = mode === "full" ? format(balance) : amount !== null && amount > 0 ? format(amount) : "";
   const problem = mode === "other" ? paymentAmountProblem(other, balance, currency, capAtBalance) : null;
   const amountError = paymentAmountMessage(t, problem, format(balance));
@@ -165,27 +172,14 @@ function SheetBody({ balance, capAtBalance = true, currency, format, busy, error
         </> : null}
       </View>
     </View>
-    <View style={styles.gap8}>
-      <ThemedText type="small">{t('paymentMethod')}</ThemedText>
-      <View accessibilityRole="radiogroup" accessibilityLabel={t('paymentMethod')} style={styles.chips}>
-        {paymentChoices.map(value => {
-          const selected = choice === value;
-          return <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: selected, disabled: busy }} accessibilityLabel={choiceLabel(value)} disabled={busy}
-            onPress={() => setChoice(value)}
-            style={({ pressed }) => [styles.chip, { borderColor: selected ? theme.accent : theme.border, backgroundColor: selected || pressed ? theme.accent : "transparent" }]}>
-            {selected ? <SymbolView name={{ ios: "checkmark", android: "check" }} size={16} tintColor={theme.primary} /> : null}
-            <ThemedText type="small" style={{ color: selected ? theme.primary : theme.text }}>{choiceLabel(value)}</ThemedText>
-          </Pressable>;
-        })}
-      </View>
-    </View>
+    <PaymentMethodPicker state={choices.state} value={selection} onChange={setPicked} onRetry={choices.retry} busy={busy} />
     {offer.offered ? <View style={styles.toggle}>
       <ThemedText style={styles.flex}>{t('deductStockIfPartial')}</ThemedText>
       <Switch disabled={busy} value={deduct} onValueChange={setDeduct} accessibilityLabel={t('deductStockIfPartial')} />
     </View> : mode === "other" && offer.reason ? <ThemedText type="small" themeColor="textSecondary">{offer.reason}</ThemedText> : null}
     {error ? <ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{error}</ThemedText> : null}
-    <Button disabled={busy || problem !== null} loading={busy} accessibilityHint={amountError || undefined}
-      onPress={() => onSubmit({ amount: mode === "full" ? balance.toFixed(2) : other, ...paymentFromChoice(choice), deductStockIfPartial: offer.offered && deduct })}>
+    <Button disabled={busy || problem !== null || !paymentChoiceReady(choices.state) || selection === null} loading={busy} accessibilityHint={amountError || undefined}
+      onPress={() => { if (selection) onSubmit({ amount: mode === "full" ? balance.toFixed(2) : other, ...selection, deductStockIfPartial: offer.offered && deduct }); }}>
       {t('registerAmount', { amount: label })}
     </Button>
   </>;
@@ -215,7 +209,5 @@ const styles = StyleSheet.create({
   optionHead: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 32 },
   radio: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, alignItems: "center", justifyContent: "center" },
   radioDot: { width: 12, height: 12, borderRadius: 6 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: { minHeight: 48, paddingHorizontal: 14, borderRadius: 24, borderWidth: tokens.sizing.borderWidth, flexDirection: "row", alignItems: "center", gap: 6 },
   toggle: { flexDirection: "row", alignItems: "center", gap: 16, minHeight: 48 },
 });

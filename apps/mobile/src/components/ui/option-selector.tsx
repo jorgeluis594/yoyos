@@ -20,10 +20,12 @@ export type OptionSelectorProps = {
   value: string | null;
   onValueChange: (value: string | null) => void;
   placeholder?: string;
+  /** Offers the choice that clears the value (default). A required field turns it off. */
+  allowEmpty?: boolean;
   testID?: string;
 };
 
-export function OptionSelector({ options, value, onValueChange, placeholder, testID }: OptionSelectorProps) {
+export function OptionSelector({ options, value, onValueChange, placeholder, allowEmpty = true, testID }: OptionSelectorProps) {
   const { t } = useTranslation();
   const theme = useTheme();
   const field = useFieldContext();
@@ -32,7 +34,7 @@ export function OptionSelector({ options, value, onValueChange, placeholder, tes
   const hint = [field?.description, invalid && field?.error].filter(Boolean).join('. ');
   const selected = options.find(option => option.value === value && !option.disabled);
   const label = selected ? selected.description ? `${selected.label} — ${selected.description}` : selected.label : placeholder ?? t('selectOption');
-  const actions: MenuAction[] = [{ id: '-1', title: placeholder ?? t('selectOption') }, ...options.flatMap((option, index) => option.disabled ? [] : [{ id: String(index), title: option.description ? `${option.label} — ${option.description}` : option.label }])];
+  const actions: MenuAction[] = [...(allowEmpty ? [{ id: '-1', title: placeholder ?? t('selectOption') }] : []), ...options.flatMap((option, index) => option.disabled ? [] : [{ id: String(index), title: option.description ? `${option.label} — ${option.description}` : option.label }])];
 
   const control = (
     <View testID={testID} accessible accessibilityRole="button" accessibilityLabel={field?.label ? `${field.label}: ${label}` : label}

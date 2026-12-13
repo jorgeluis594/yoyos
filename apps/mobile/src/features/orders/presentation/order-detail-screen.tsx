@@ -7,7 +7,12 @@
 // FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance.
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
 import { formatPhone } from "@mobile/features/customers/ui-composition";
-import { choiceOfPayment, defaultPaymentChoice, paymentFromChoice, type PaymentMethodAndProvider } from "@shared/wallet-providers";
+import type { PaymentSelection } from "@mobile/features/orders/domain/order-draft";
+import type { PaymentNames } from "@mobile/features/orders/application/load-order-detail";
+import { paymentChoiceReady } from "@mobile/features/orders/domain/payment-method-choice";
+import { presetSelection, selectionInList } from "@mobile/features/orders/domain/payment-selection";
+import type { WalletProvider } from "@shared/wallet-providers";
+import { usePaymentMethods, type PaymentMethodChoices } from "@mobile/features/orders/presentation/use-payment-methods";
 import type { CancellationRequestError, CancellationRecoveryError } from "@mobile/features/orders/application/cancel-order";
 import { orderFulfillmentBlock } from "@shared/orders-fulfillment";
 import { mentionedPriceNote } from "@shared/mentioned-price";
@@ -105,6 +110,8 @@ export default function OrderDetailScreen() {
     const value = typeof next === "function" ? next(previous) : next;
     return value && !value.checkoutLink && previous?.id === value.id && previous.checkoutLink ? { ...value, checkoutLink: previous.checkoutLink } : value;
   }), []);
+  /** What method each payment was recorded with, from the order's payment-methods read; null until a read succeeds. */
+  const [names, setNames] = useState<PaymentNames | null>(null);
   const [orderReview, setOrderReview] = useState<OrderReviewResponse | null>(null);
   // The review modal, with the link action that opened it (null from the detail).
   const [reviewFlow, setReviewFlow] = useState<Readonly<{ origin: "link" | "detail"; action: LinkActionKind | null }> | null>(null);
@@ -143,6 +150,7 @@ export default function OrderDetailScreen() {
   const [editor, setEditor] = useState<"manual" | { paymentId: string; receiptImageId: string; notice: AmountMismatchView | null } | null>(null);
   const [rejection, setRejection] = useState<{ reason: string } | null>(null);
   const companyId = state.status === "ready" ? state.company.id : "";
+  const choices = usePaymentMethods(companyId);
   const [cancellation, setCancellation] = useState<CancellationUiState>({ kind: "idle" });
   const [detailRefreshFailed, setDetailRefreshFailed] = useState(false);
   const cancellationLock = useRef(false);
@@ -165,12 +173,19 @@ export default function OrderDetailScreen() {
   const checkoutLink: CheckoutLinkState = carried ?? (linkResult && linkResult.orderId === order?.id ? linkResult.link : { kind: "loading" });
   const { copied, copy: copyLink, open: openLink } = useCopyLink(checkoutLink.kind === "ready" ? checkoutLink.url : null);
   const writeBusy = cancellationBlocked || !!savingPayment || doubtPaymentId !== null || !!fulfilling || rescheduling || savingItems;
+  /** The order and the names of its payments in one parallel read; a names failure keeps the names on screen and never fails the read. */
+  const readOrder = useCallback(async (orderId: string) => {
+    const detail = await orders.loadOrderDetail(orderId);
+    if (!detail.success) return detail;
+    if (detail.data.names) setNames(detail.data.names);
+    return ok(detail.data.order);
+  }, []);
   /** The order and its review are one read: either failing fails it. */
   const loadBoth = useCallback(async (orderId: string) => {
-    const [aggregate, review] = await Promise.all([orders.loadOrderAggregate(orderId), orders.loadOrderReview(orderId, allRows.current ? { allRows: true } : undefined)]);
+    const [aggregate, review] = await Promise.all([readOrder(orderId), orders.loadOrderReview(orderId, allRows.current ? { allRows: true } : undefined)]);
     if (!aggregate.success) return aggregate;
     return review.success ? ok({ order: aggregate.data, review: review.data }) : review;
-  }, []);
+  }, [readOrder]);
   const loadCandidates = useCallback(async (paymentId: string) => {
     const token = ++candidateLoad.current;
     setCandidates({ kind: "loading" });
@@ -231,17 +246,23 @@ export default function OrderDetailScreen() {
     return () => { stop(); if (timer !== null) clearTimeout(timer); };
   }, [noticeWatch, companyId, reload]));
   async function confirmPayment(paymentId: string, source: "manual" | "buyer_report", amountText: string,
-    method: PaymentMethodAndProvider, deductStockIfPartial: boolean) {
+    method: PaymentSelection, deductStockIfPartial: boolean) {
     if (!order || cancellationLock.current || writeBusy || order.cancelled) return;
     const amount = Number(normalizeDecimalInput(amountText));
     if (!Number.isFinite(amount) || amount <= 0 || !/^\d+(?:[.,]\d{1,2})?$/.test(amountText.trim())) {
       setPaymentError(t("invalidPaymentAmount")); return;
     }
     setSavingPayment(paymentId); setPaymentError(""); setPaymentLine(null);
-    const result = await orders.registerPayment(order.id, { paymentId, source, amount: { amount, currency: order.total.currency },
-      ...method, deductStockIfPartial });
+    const money = { amount, currency: order.total.currency };
+    const result = await orders.registerPayment(order.id, method.paymentMethodId !== undefined
+      ? { paymentId, source, amount: money, paymentMethodId: method.paymentMethodId, deductStockIfPartial }
+      : { paymentId, source, amount: money, method: method.method, ...(method.walletProvider ? { walletProvider: method.walletProvider } : {}), deductStockIfPartial });
     if (result.success) {
       setOrder(result.data.order); setEditor(null);
+      if (method.paymentMethodId !== undefined) {
+        const listed = choices.state.kind === "loaded" ? choices.state.methods.find(candidate => candidate.id === method.paymentMethodId) : undefined;
+        if (listed) setNames(previous => new Map(previous ?? []).set(paymentId, { kind: listed.kind, name: listed.name }));
+      }
       setPaymentLine(isWaitingDue(result.data.order.stockDue) ? "waiting" : "recorded");
       if (source === "manual") manualPaymentId.current = null;
     }
@@ -252,7 +273,7 @@ export default function OrderDetailScreen() {
         : t("paymentExceedsBalanceServer", { amount: format(failure.balanceDue ?? order.balanceDue) }));
       // The order is reloaded below: closing the register sheet keeps it from offering «Registrar S/ 0.00».
       if (typeof failure === "object" && source === "manual") setEditor(null);
-      if (failure !== "failed") { const refreshed = await orders.loadOrderAggregate(order.id); if (refreshed.success) setOrder(refreshed.data); }
+      if (failure !== "failed") { const refreshed = await readOrder(order.id); if (refreshed.success) setOrder(refreshed.data); }
     }
     setSavingPayment(null);
   }
@@ -263,6 +284,7 @@ export default function OrderDetailScreen() {
     const outcome = await orders.confirmWithWalletPayment(order.id, paymentId, walletPaymentId);
     if (outcome.kind === "confirmed") {
       setOrder(outcome.order); setEditor(null); setRejection(null);
+      void readOrder(order.id);
       setPaymentLine(isWaitingDue(outcome.order.stockDue) ? "waiting" : "walletConfirmed");
     } else if (outcome.kind === "unknown") {
       doubtRef.current = paymentId; setDoubtPaymentId(paymentId); setPaymentError(t("walletUnknown"));
@@ -274,7 +296,7 @@ export default function OrderDetailScreen() {
         : outcome.kind === "unavailable" ? t("walletUnavailable") : outcome.kind === "not_sent" ? t("walletNotSent")
         : outcome.kind === "already_reviewed" ? t("paymentAlreadyReviewed") : t("paymentSaveError"));
       if (outcome.kind === "unavailable") void loadCandidates(paymentId);
-      if (outcome.kind === "already_reviewed" || outcome.kind === "exceeds_balance") { const refreshed = await orders.loadOrderAggregate(order.id); if (refreshed.success) setOrder(refreshed.data); }
+      if (outcome.kind === "already_reviewed" || outcome.kind === "exceeds_balance") { const refreshed = await readOrder(order.id); if (refreshed.success) setOrder(refreshed.data); }
     }
     setSavingPayment(null);
   }
@@ -288,7 +310,7 @@ export default function OrderDetailScreen() {
     else {
       setPaymentError(t(outcome.kind === "already_reviewed" ? "paymentAlreadyReviewed" : outcome.kind === "order_cancelled" ? "rejectCancelled"
         : outcome.kind === "unknown" ? "paymentUnknownResult" : "paymentSaveError"));
-      if (outcome.kind !== "failed") { const refreshed = await orders.loadOrderAggregate(order.id); if (refreshed.success) setOrder(refreshed.data); }
+      if (outcome.kind !== "failed") { const refreshed = await readOrder(order.id); if (refreshed.success) setOrder(refreshed.data); }
     }
     setSavingPayment(null);
   }
@@ -323,7 +345,7 @@ export default function OrderDetailScreen() {
   /** A lost answer: reading the order tells whether the edit went through, nothing changed or somebody else changed the items. */
   async function verifyLostSave(orderId: string, base: string, lines: readonly ItemsLine[]) {
     setItemsNotice("doubt");
-    const fresh = await orders.loadOrderAggregate(orderId);
+    const fresh = await readOrder(orderId);
     if (!fresh.success) { setItemsNotice("checkFailed"); return; }
     setOrder(fresh.data);
     const outcome = reconcileLostSave(lines, base, fresh.data);
@@ -334,7 +356,7 @@ export default function OrderDetailScreen() {
     if (code === "ORDER_CHANGED") { setItemsNotice("conflict"); return; }
     if (code === "VARIANT_NOT_FOUND") { setItemsNotice("deactivated"); return; }
     if (code === "DELIVERY_LOCKED" || code === "ORDER_CANCELLED") {
-      const fresh = await orders.loadOrderAggregate(orderId);
+      const fresh = await readOrder(orderId);
       if (!fresh.success) { setItemsNotice("checkFailed"); return; }
       setOrder(fresh.data);
       endItemsEdit(fresh.data.cancelled ? "saveCancelled" : fresh.data.deliveryStatus === "shipped" ? "saveShipped" : "saveDelivered");
@@ -357,7 +379,7 @@ export default function OrderDetailScreen() {
   }
   async function reloadAfterConflict() {
     if (!order) return;
-    const fresh = await orders.loadOrderAggregate(order.id);
+    const fresh = await readOrder(order.id);
     if (fresh.success) { setOrder(fresh.data); endItemsEdit(null); } else setItemsNotice("checkFailed");
   }
   async function fulfill(operation: "ship" | "deliver") {
@@ -443,7 +465,7 @@ export default function OrderDetailScreen() {
       if (outcome.kind === "uncertain") { setCancellation(outcome); return; }
       setOrder(previous => previous?.id === outcome.order.id ? { ...previous, ...outcome.order } : previous);
       confirmed = outcome.kind === "cancelled";
-      const refreshed = await orders.loadOrderAggregate(order.id);
+      const refreshed = await readOrder(order.id);
       if (!isCurrent()) return;
       if (refreshed.success && refreshed.data.id === order.id && (outcome.kind !== "cancelled" ||
         (refreshed.data.cancelled && refreshed.data.status === "cancelled" && refreshed.data.deliveryStatus === "pending" && refreshed.data.deliveredAt === null && refreshed.data.completedAt === null))) {
@@ -686,7 +708,7 @@ export default function OrderDetailScreen() {
               : payment.data.evidence.kind === "buyer_report" ? payment.data.evidence.report.receiptImageId : null;
             const tag = payment.status === "reported" ? t('paymentTagReported') : payment.status === "voided" ? t('paymentTagVoided')
               : payment.status === "rejected" ? t('paymentTagRejected') : advanceIds.has(payment.id) ? t('advancePayment') : t('detailPaymentConfirmed');
-            const method = payment.method === null ? undefined : paymentMethodLabel(t, payment);
+            const method = payment.method === null ? undefined : names?.get(payment.id)?.name ?? paymentMethodLabel(t, payment);
             const when = date(payment.status === "reported" ? payment.data.reportedAt : payment.status === "rejected" ? payment.data.rejectedAt : payment.data.confirmedAt, locale);
             const amount = payment.amount ? format(payment.amount) : "—";
             // A payment read from a wallet notification shows its code; one confirmed by Yoyos says so, with the time of the payment.
@@ -825,14 +847,14 @@ export default function OrderDetailScreen() {
       notice={review.notice ? <AmountMismatchNotice notice={review.notice} total={order.total} format={format} locale={locale} /> : null}
       candidates={candidates ? <WalletCandidates state={candidates} amount={format(order.total)} locale={locale} disabled={writeBusy}
         onPick={walletPaymentId => void pickCandidate(review.paymentId, walletPaymentId)} onRetry={() => void loadCandidates(review.paymentId)} /> : null}
-      editor={<PaymentEditor order={order} busy={writeBusy} format={format} received={review.notice?.amount ?? null}
+      editor={<PaymentEditor order={order} busy={writeBusy} format={format} received={review.notice?.amount ?? null} noticeProvider={review.notice?.provider ?? null} choices={choices}
         onConfirm={(amount, method, deduct) => void confirmPayment(review.paymentId, "buyer_report", amount, method, deduct)} />}
       onClose={closeEditor}
       onReject={() => { setPaymentError(""); setRejection({ reason: "" }); }} /> : null}
     {receiptViewer}
     {reviewFlow && orderReview ? <OrderReviewModal origin={reviewFlow.origin} order={order} review={orderReview} format={format}
       onClose={() => setReviewFlow(null)} onConfirmed={reviewConfirmed} onReload={reloadForReview} onUndo={applyUndo} /> : null}
-    <PaymentRegisterSheet visible={editor === "manual"} balance={order.balanceDue.amount} currency={order.total.currency}
+    <PaymentRegisterSheet visible={editor === "manual"} choices={choices} balance={order.balanceDue.amount} currency={order.total.currency}
       format={amount => format({ amount, currency: order.total.currency })} busy={writeBusy} error={editor === "manual" ? paymentError : ""}
       stockOffer={amount => {
         const offered = offersPartialStockDeduction(order, amount !== null ? { amount, currency: order.total.currency } : null);
@@ -935,22 +957,28 @@ const styles = StyleSheet.create({
   item: { gap: 4, paddingVertical: 12 },
 });
 
-function PaymentEditor({ order, busy, format, received, onConfirm }: { order: OrderAggregateResponse; busy: boolean; received: Money | null; format: (value: { amount: number; currency: string }) => string;
-  onConfirm: (amount: string, method: PaymentMethodAndProvider, deductStockIfPartial: boolean) => void }) {
+function PaymentEditor({ order, busy, format, received, noticeProvider, choices, onConfirm }: { order: OrderAggregateResponse; busy: boolean; received: Money | null; noticeProvider: WalletProvider | null;
+  choices: PaymentMethodChoices; format: (value: { amount: number; currency: string }) => string;
+  onConfirm: (amount: string, method: PaymentSelection, deductStockIfPartial: boolean) => void }) {
   const { t } = useTranslation();
   const balance = order.balanceDue.amount;
   const prefill = received ? approvalPrefill(order.balanceDue, received).amount : balance;
-  const [value, setValue] = useState<PaymentFieldsValue>({ amount: balance > 0 ? prefill.toFixed(2) : "", ...paymentFromChoice(defaultPaymentChoice), deductStockIfPartial: false });
-  const typed = Number(normalizeDecimalInput(value.amount));
-  const showStock = offersPartialStockDeduction(order, value.amount.trim() && Number.isFinite(typed) ? { amount: typed, currency: order.total.currency } : null);
+  const [typed, setTyped] = useState<Pick<PaymentFieldsValue, "amount" | "deductStockIfPartial" | "selection">>({ amount: balance > 0 ? prefill.toFixed(2) : "", deductStockIfPartial: false, selection: null });
+  // The preset follows the list: it may arrive after the form opens; once the seller chooses, her choice stays.
+  const selection = selectionInList(choices.state, typed.selection) ?? presetSelection(choices.state, { kind: "approve", noticeProvider });
+  const value: PaymentFieldsValue = { ...typed, selection };
+  const amountNumber = Number(normalizeDecimalInput(value.amount));
+  const showStock = offersPartialStockDeduction(order, value.amount.trim() && Number.isFinite(amountNumber) ? { amount: amountNumber, currency: order.total.currency } : null);
   const paid = balance <= 0;
   const problem = paid ? null : paymentAmountProblem(value.amount, balance, order.total.currency);
   const amountError = paymentAmountMessage(t, problem, format(order.balanceDue));
+  const needsChoice = paymentChoiceReady(choices.state) && selection === null;
   return <View style={styles.section}>
     {paid ? <ThemedText accessibilityRole="alert">{t('paymentZeroBalance')}</ThemedText>
-      : <PaymentFields value={value} onChange={setValue} currency={order.total.currency} busy={busy} showStockOption={showStock} amountError={amountError} />}
-    <Button disabled={busy || paid || problem !== null} loading={busy} accessibilityHint={amountError || undefined}
-      onPress={() => onConfirm(value.amount, paymentFromChoice(choiceOfPayment(value) ?? defaultPaymentChoice), showStock && value.deductStockIfPartial)}>{t('confirmPayment')}</Button>
+      : <PaymentFields value={value} onChange={setTyped} currency={order.total.currency} busy={busy} choices={choices} showStockOption={showStock} amountError={amountError}
+        selectionError={needsChoice ? t('choosePaymentMethod') : ""} />}
+    <Button disabled={busy || paid || problem !== null || selection === null} loading={busy} accessibilityHint={amountError || undefined}
+      onPress={() => { if (selection) onConfirm(value.amount, selection, showStock && value.deductStockIfPartial); }}>{t('confirmPayment')}</Button>
   </View>;
 }
 
