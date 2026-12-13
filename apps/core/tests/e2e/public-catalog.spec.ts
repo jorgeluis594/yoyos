@@ -80,7 +80,7 @@ test("buyer opens the brand host, adds two variants, continues to checkout on th
     expect((await page.request.get(`/api/orders/${orderId}`)).status()).toBe(404);
 
     await buyerPage.getByLabel("Nombre", { exact: true }).fill("Ana");
-    await buyerPage.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+    await buyerPage.getByLabel("Celular", { exact: true }).fill("+51987654321");
     await buyerPage.getByLabel("Recojo en tienda · Gratis").check();
     await buyerPage.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(buyerPage.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
@@ -115,7 +115,7 @@ test("buyer opens the brand host, adds two variants, continues to checkout on th
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
       await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
-      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.company.delete({ where: { id: companyId } });
+      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });
@@ -187,7 +187,7 @@ test("a brand host serves only the storefront: other paths, hidden and unknown s
   } finally {
     await withTenantIsolation(companyId, async () => {
       await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
-      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.company.delete({ where: { id: companyId } });
+      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });
@@ -246,7 +246,7 @@ test("a buyer opens a product with three photos, opens the lightbox from a thumb
     await withTenantIsolation(companyId, async () => {
       await prisma.productPhoto.deleteMany(); await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany();
       await prisma.product.deleteMany(); await prisma.image.deleteMany({ where: { companyId } });
-      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.company.delete({ where: { id: companyId } });
+      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });

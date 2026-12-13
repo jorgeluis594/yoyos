@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { createOrderSchema, listOrdersSchema } from "@shared/contracts/orders";
+import { createOrderSchema, listOrdersSchema, orderAggregateSchema } from "@shared/contracts/orders";
+import type { CustomerId } from "@core/src/features/customers/domain/customer";
 import { toLegacyOrderJson, toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
 import { buildPendingOrder, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { CompanyId, OrderId, OrderItemId, UserId } from "@core/src/features/orders/domain/order";
@@ -97,4 +98,13 @@ test("builds confirmed, voided and rejected payment data from named fields only"
   expect(Object.keys(jsonRejected.data).sort()).toEqual(["reason", "rejectedAt", "rejectedBy", "report"]);
   expect(JSON.stringify(json.payments)).not.toContain("amountMismatch");
   expect(JSON.stringify(json.payments)).not.toContain("deductStockIfPartial");
+});
+
+test("an aggregate with customerId serializes through orderAggregateSchema without it", () => {
+  const customerId = id(30) as CustomerId;
+  const json = toOrderAggregateJson({ ...orderWith([]), customerId }, null);
+  expect(json).not.toHaveProperty("customerId");
+  expect(JSON.stringify(json)).not.toContain(customerId);
+  expect(toOrderAggregateJson(orderWith([]), null)).toEqual(json);
+  expect(orderAggregateSchema.safeParse(json).success).toBe(true);
 });

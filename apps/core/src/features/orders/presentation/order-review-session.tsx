@@ -4,7 +4,7 @@ import type { OrderReviewResponse } from "@shared/contracts/order-review";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { Button } from "@core/app/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
-import type { OrderLinkReview } from "@core/app/components/order-link-card";
+import type { OrderLinkReview } from "@core/src/features/orders/presentation/order-link";
 import { MessageChangesBlock, UndoConfirmDialog, type MessageRow, type UndoProgress } from "@core/src/features/orders/presentation/message-changes-block";
 import { OrderReviewDialog, type ReviewDialogResult, type ReviewOrigin } from "@core/src/features/orders/presentation/order-review-dialog";
 import { defaultRetryDelaysMs, untilAnswered, webOrderReviewApi, type OrderReviewApi } from "@core/src/features/orders/presentation/order-review-client";

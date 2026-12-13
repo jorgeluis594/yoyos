@@ -27,7 +27,7 @@ import { checkVariantForm, sameTiers, type FieldErrors, type VariantForm } from 
 import { VolumePricesLink } from "./volume-prices-link";
 import { moneyText, saleConflictText } from "./volume-price-texts";
 import { isOnline } from "./is-online";
-import { announceFocus } from "./announce-focus";
+import { announceFocus } from "@mobile/components/announce-focus";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 type Busy = "save" | "deactivate" | "activate" | "delete" | null;

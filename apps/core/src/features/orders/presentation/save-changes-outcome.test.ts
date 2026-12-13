@@ -50,7 +50,7 @@ describe("a saved save_changes whose stored total differs from the estimate", ()
   });
 
   test("keeps today's text when the order has only a customer or delivery edit", () => {
-    const customer = { ...savedState(), draft: { ...savedState().draft, customer: { name: "Otra", phone: "+51977909427" } } };
+    const customer = { ...savedState(), draft: { ...savedState().draft, customer: { kind: "copy" as const, name: "Otra", phone: "+51977909427" } } };
     expect(saveChangesOutcome(customer, stored(298, { items: order1042().items }), context).notice).toEqual({ kind: "success", text: "Cambios guardados." });
   });
 });

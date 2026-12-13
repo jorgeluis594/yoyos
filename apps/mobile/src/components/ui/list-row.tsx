@@ -12,15 +12,18 @@ export type ListRowProps = {
   description?: string;
   leading?: ReactNode;
   trailing?: ReactNode;
+  /** Leave it out: the name comes from the row's text. Only for a row whose text alone misses a word the listener needs («celular»). */
+  accessibilityLabel?: string;
   onPress: () => void;
 };
 
-export function ListRow({ title, description, leading, trailing, onPress }: ListRowProps) {
+export function ListRow({ title, description, leading, trailing, accessibilityLabel, onPress }: ListRowProps) {
   const theme = useTheme();
 
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       onPress={onPress}
       style={({ pressed }) => [styles.row, { backgroundColor: pressed ? theme.backgroundSelected : 'transparent' }]}
     >

@@ -50,14 +50,12 @@ test("order view texts have the same nested keys in both languages and interpola
   const i18n = createInstance();
   await i18n.init({ lng: "es", resources, interpolation: { escapeValue: false } });
   expect(i18n.t("orderView.products.partialStock", { items: "Camisa (M)" })).toBe("Se guardó el cambio, pero no hay stock suficiente de Camisa (M). Se descontará cuando haya.");
-  expect(i18n.t("orderView.payments.addWallet", { wallet: "Yape" })).toBe("Agregar Yape");
-  expect(i18n.t("orderView.payments.partial", { amount: "S/ 148.00" })).toBe("Pago parcial · falta S/ 148.00");
   expect(i18n.t("orderView.picker.results", { count: 3 })).toBe("3 resultados");
   expect(i18n.t("orderView.picker.results", { count: 1 })).toBe("1 resultado");
   expect(i18n.t("orderView.picker.done", { count: 2 })).toBe("Listo · 2 agregados");
   expect(i18n.t("orderView.status.fieldsInvalid", { count: 1 })).toBe("No se guardó: revisa 1 campo marcado.");
   await i18n.changeLanguage("pt");
-  expect(i18n.t("orderView.payments.addWallet", { wallet: "Pix" })).toBe("Adicionar Pix");
+  expect(i18n.t("orderSaved.payment.due", { amount: "R$ 148,00" })).toBe("Falta R$ 148,00");
   expect(i18n.t("orderView.picker.results", { count: 3 })).toBe("3 resultados");
   expect(i18n.t("orderView.labels.shipped")).toBe("Enviada");
 });

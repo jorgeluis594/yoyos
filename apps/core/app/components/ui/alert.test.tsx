@@ -20,3 +20,9 @@ test("composes title, description and a recovery action", () => {
   for (const slot of ["alert", "alert-title", "alert-description", "alert-action"]) expect(html).toContain(`data-slot="${slot}"`);
   expect(html).toContain("Reintentar");
 });
+
+test("places a long action under the message instead of the corner", () => {
+  const html = renderToStaticMarkup(<Alert><AlertTitle>Ya existe un cliente con este celular: Carla Ríos.</AlertTitle><AlertAction placement="below"><button type="button">Usar Carla Ríos</button></AlertAction></Alert>);
+  expect(html).toContain('data-placement="below"');
+  expect(html).not.toContain("absolute");
+});

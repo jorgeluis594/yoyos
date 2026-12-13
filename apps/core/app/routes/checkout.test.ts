@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { RouterContextProvider, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { RouterContextProvider, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import resources from "@core/app/locales";
 import { brandHostCompanyContext } from "@core/app/brand-host-context";
-import { action, handle, headers, loader } from "@core/app/routes/checkout";
+import { action, clientAction, handle, headers, loader, shouldRevalidate } from "@core/app/routes/checkout";
+import { fillFromLookup, lookupRequestFor, noFilled, type LookupForm } from "@core/app/checkout-lookup";
 import { orders } from "@core/src/features/orders/composition";
 import { deliverySettings } from "@core/src/features/delivery-settings";
 import { storefrontContent } from "@core/src/features/catalog/content-composition";
@@ -259,7 +260,7 @@ test("delivery business failures do not redirect or falsely confirm", async () =
   }
 });
 
-test("delivery form accepts exactly four fields and rejects repeated delivery values", async () => {
+test("delivery form accepts only its fields and rejects repeated delivery values", async () => {
   vi.spyOn(orders, "confirmCheckoutDelivery").mockResolvedValue(ok(view));
   const fields = new URLSearchParams({ ...body.buyer, expectedTotal: JSON.stringify(total), delivery: JSON.stringify({ kind: "keep" }) });
   const request = () => new Request("http://localhost/checkout/order", { method: "POST", body: fields });
@@ -447,5 +448,101 @@ describe("checkout theme tag and color scheme", () => {
     expect(handle.colorScheme({ checkout: publicView, message: null })).toBe("fixed");
     expect(handle.colorScheme(undefined)).toBe("system");
     expect(handle.colorScheme({ checkout: null, message: "x" })).toBe("system");
+  });
+});
+
+describe("customer document, factura and lookup", () => {
+  const dni = { type: "national_id", number: "45678912" };
+  const ruc = { taxId: "20601234567", name: "Comercial Kira S.A.C.", address: "Av. Arequipa 123" };
+
+  test("the confirmation carries the personal document and the factura to the use case", async () => {
+    const confirm = vi.spyOn(orders, "confirmCheckoutDelivery").mockResolvedValue(ok(view));
+    expect(await action(args({ ...body, buyer: { ...body.buyer, document: dni }, invoice: ruc }))).toBeInstanceOf(Response);
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ buyer: { ...body.buyer, document: dni }, invoice: ruc }), access);
+  });
+
+  test("a document or RUC with a wrong format attaches the field error and confirms nothing", async () => {
+    const confirm = vi.spyOn(orders, "confirmCheckoutDelivery");
+    expect(await action(args({ ...body, buyer: { ...body.buyer, document: { type: "national_id", number: "1234" } } }))).toMatchObject({ data: { fieldErrors: { documentNumber: true } }, init: { status: 422 } });
+    expect(await action(args({ ...body, invoice: { ...ruc, taxId: "" } }))).toMatchObject({ data: { fieldErrors: { taxId: true } }, init: { status: 422 } });
+    expect(await action(args({ ...body, invoice: { ...ruc, name: " " } }))).toMatchObject({ data: { fieldErrors: { invoiceName: true } }, init: { status: 422 } });
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  test("a field error of the use case keeps the form with that field", async () => {
+    vi.spyOn(orders, "confirmCheckoutDelivery").mockResolvedValue(err({ code: "INVALID_BUYER", message: "name", field: "invoice.name" }));
+    expect(await action(args({ ...body, invoice: ruc }))).toMatchObject({ data: { checkout: null, fieldErrors: { invoiceName: true } }, init: { status: 422 } });
+  });
+
+  test("a form without JS may add the document and the factura, and rejects any other field", async () => {
+    const confirm = vi.spyOn(orders, "confirmCheckoutDelivery").mockResolvedValue(ok(view));
+    const fields = { ...body.buyer, expectedTotal: JSON.stringify(total), delivery: JSON.stringify(body.delivery), documentType: "national_id", documentNumber: "45678912",
+      needInvoice: "on", taxId: "20601234567", invoiceName: "Comercial Kira S.A.C.", invoiceAddress: "" };
+    const post = (values: Record<string, string>) => action({ params, context, request: new Request("http://localhost/checkout/order", { method: "POST", body: new URLSearchParams(values) }) } as unknown as ActionFunctionArgs);
+    expect(await post(fields)).toBeInstanceOf(Response);
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ buyer: { ...body.buyer, document: dni }, invoice: { taxId: "20601234567", name: "Comercial Kira S.A.C.", address: null } }), access);
+    expect(await post({ ...fields, extra: "x" })).toMatchObject({ init: { status: 422 } });
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  test("the lookup intent binds lookup_checkout_customer and does not revalidate the loader", async () => {
+    const lookup = vi.spyOn(orders, "lookupCheckoutCustomer").mockResolvedValue({ match: { name: "Carla Ríos", phone: "+51977909427" } });
+    const confirm = vi.spyOn(orders, "confirmCheckoutDelivery");
+    const result = await action(args({ intent: "lookup_customer", lookup: { kind: "document", document: dni } }));
+    expect(result).toMatchObject({ data: { match: { name: "Carla Ríos", phone: "+51977909427" } }, init: { status: 200 } });
+    expect(bindRequestOperation).toHaveBeenCalledWith({ operation: "lookup_checkout_customer" });
+    expect(bindRequestOperation).not.toHaveBeenCalledWith({ operation: "confirm_checkout" });
+    expect(lookup).toHaveBeenCalledWith({ kind: "document", document: dni }, access);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(shouldRevalidate({ formMethod: "POST", actionResult: { match: null }, defaultShouldRevalidate: true } as never)).toBe(false);
+  });
+
+  test("a lookup answers the same no match without a brand host and for an invalid request, and never reads the customers", async () => {
+    const lookup = vi.spyOn(orders, "lookupCheckoutCustomer");
+    expect(await action({ ...args({ intent: "lookup_customer", lookup: { kind: "phone", phone: "+51977909427" } }), context: hostContext(null) } as unknown as ActionFunctionArgs)).toMatchObject({ data: { match: null } });
+    expect(await action(args({ intent: "lookup_customer", lookup: { kind: "document", document: { type: "tax_id", number: "20601234567" } } }))).toMatchObject({ data: { match: null }, init: { status: 422 } });
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  const form: LookupForm = { documentType: "national_id", documentNumber: "", phone: "+51977909427" };
+
+  test("a document that matched nobody triggers no phone lookup", () => {
+    expect(lookupRequestFor("document", { ...form, documentNumber: "45678912" })).toEqual({ kind: "document", document: dni });
+    expect(lookupRequestFor("phone", { ...form, documentNumber: "45678912" })).toBeNull();
+    expect(lookupRequestFor("phone", { ...form, documentNumber: "4567" })).toBeNull();
+    expect(lookupRequestFor("phone", form)).toEqual({ kind: "phone", phone: "+51977909427" });
+    expect(lookupRequestFor("phone", { ...form, phone: "+51977" })).toBeNull();
+    expect(lookupRequestFor("document", { ...form, documentNumber: "4567" })).toBeNull();
+    expect(lookupRequestFor("document", { ...form, documentType: "passport", documentNumber: "ab 123" })).toEqual({ kind: "document", document: { type: "passport", number: "AB123" } });
+  });
+
+  test("a late lookup response does not overwrite a field the buyer typed after leaving the document", () => {
+    const match = { name: "Carla Ríos", phone: "+51977909427" };
+    const idle = { editedSince: noFilled, stale: false, confirming: false };
+    expect(fillFromLookup(match, { ...idle, current: { name: "", phone: "" }, editedSince: { name: true, phone: false } })).toEqual({ phone: "+51977909427" });
+    expect(fillFromLookup(match, { ...idle, current: { name: "Ana", phone: "" } })).toEqual({ phone: "+51977909427" });
+    expect(fillFromLookup(match, { ...idle, current: { name: "", phone: "" }, stale: true })).toEqual({});
+    expect(fillFromLookup(match, { ...idle, current: { name: "", phone: "" }, confirming: true })).toEqual({});
+    expect(fillFromLookup(null, { ...idle, current: { name: "", phone: "" } })).toEqual({});
+  });
+
+  test("in the browser a failed lookup is no match, while the confirmation's failures still reach the page", async () => {
+    const post = (body: unknown) => new Request("https://kira.yoyos.lat/checkout/order", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const run = (body: unknown, serverAction: () => Promise<unknown>) => clientAction({ request: post(body), params: {}, serverAction } as unknown as ClientActionFunctionArgs);
+    const lookup = { intent: "lookup_customer", lookup: { kind: "phone", phone: "+51977909427" } };
+    const offline = () => Promise.reject(new TypeError("Failed to fetch"));
+    expect(await run(lookup, offline)).toEqual({ match: null });
+    expect(await run(lookup, () => Promise.resolve({ checkout: null, message: "error" }))).toEqual({ match: null });
+    expect(await run(lookup, () => Promise.resolve({ match: { name: "Carla Ríos", phone: "+51977909427" } }))).toEqual({ match: { name: "Carla Ríos", phone: "+51977909427" } });
+    await expect(run({ buyer: { name: "Ana", phone: "+51977909427" } }, offline)).rejects.toThrow("Failed to fetch");
+  });
+
+  test("a match fills only empty Nombre and Celular and never fills razón social or Necesito factura", () => {
+    const idle = { editedSince: noFilled, stale: false, confirming: false };
+    const filled = fillFromLookup({ name: "Carla Ríos", phone: "+51977909427" }, { ...idle, current: { name: "", phone: "" } });
+    expect(Object.keys(filled).sort()).toEqual(["name", "phone"]);
+    expect(fillFromLookup({ name: "Carla Ríos" }, { ...idle, current: { name: "", phone: "+51911222333" } })).toEqual({ name: "Carla Ríos" });
+    const nothing = fillFromLookup({ name: "Carla Ríos", phone: "+51977909427" }, { ...idle, current: { name: "Ana", phone: "+51911222333" } });
+    expect(nothing).toEqual({});
   });
 });

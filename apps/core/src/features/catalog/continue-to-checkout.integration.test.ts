@@ -92,6 +92,7 @@ async function store(published = true, volumePrices?: readonly Readonly<{ minQua
     await prisma.orderItem.deleteMany();
     await prisma.order.deleteMany();
     await deleteSeededProducts();
+    await prisma.customer.deleteMany();
     await prisma.company.delete({ where: { id: companyId } });
   }));
   return { companyId, productId, black, beige };

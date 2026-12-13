@@ -30,7 +30,8 @@ test("a saved delivery with no buyer data yet differs from the buyer", () => {
 });
 
 describe("checkout form", () => {
-  const form = { name: "Ana", phone: "+51977909427", otherRecipient: false, recipientName: "", recipientPhone: "" };
+  const form = { name: "Ana", phone: "+51977909427", otherRecipient: false, recipientName: "", recipientPhone: "",
+    documentType: "national_id", documentNumber: "", needInvoice: false, taxId: "", invoiceName: "", invoiceAddress: "" };
   const paths = (value: unknown) => { const result = checkoutFormSchema.safeParse(value); return result.success ? [] : result.error.issues.map(issue => issue.path.join(".")); };
 
   test("ignores the recipient fields when nobody else receives", () => {
@@ -44,5 +45,18 @@ describe("checkout form", () => {
 
   test("reports the buyer's and the recipient's errors at once", () => {
     expect(paths({ ...form, name: " ", otherRecipient: true, recipientName: "" })).toEqual(expect.arrayContaining(["name", "recipientName", "recipientPhone"]));
+  });
+
+  test("checks the document by its type only when one is typed, and the factura only when asked", () => {
+    expect(paths({ ...form, documentNumber: "" })).toEqual([]);
+    expect(paths({ ...form, documentNumber: "4567" })).toEqual(["documentNumber"]);
+    expect(paths({ ...form, documentNumber: "45678912" })).toEqual([]);
+    expect(paths({ ...form, documentType: "passport", documentNumber: "ab 12-" })).toEqual(["documentNumber"]);
+    expect(paths({ ...form, documentType: "foreign_id", documentNumber: "x 123" })).toEqual([]);
+    expect(paths({ ...form, taxId: "123", invoiceName: "" })).toEqual([]);
+    expect(paths({ ...form, needInvoice: true })).toEqual(["taxId", "invoiceName"]);
+    expect(paths({ ...form, needInvoice: true, taxId: "20601234567", invoiceName: "  " })).toEqual(["invoiceName"]);
+    expect(paths({ ...form, needInvoice: true, taxId: "30601234567", invoiceName: "Kira" })).toEqual(["taxId"]);
+    expect(paths({ ...form, needInvoice: true, taxId: "206 0123 4567", invoiceName: "Kira" })).toEqual([]);
   });
 });

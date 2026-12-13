@@ -12,7 +12,7 @@ import { getPeruDistrict } from "@shared/peru-geography";
 import type { DeliveryQuotation } from "@mobile/features/delivery-settings";
 import type { OrderDeliveryFormValues } from "@mobile/features/orders/presentation/order-delivery-form";
 import { Button } from "@mobile/components/ui/button";
-import { PhoneField } from "@mobile/features/orders/presentation/phone-field";
+import { PhoneField } from "@mobile/components/phone-field";
 import { internationalPhonePattern, savedPhoneForForm } from "@shared/phone";
 import { agencyOption, documentTypeLabel, orderLanguage, rateLabel } from "@mobile/features/orders/presentation/order-labels";
 

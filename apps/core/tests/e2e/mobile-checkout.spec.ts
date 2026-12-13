@@ -41,7 +41,7 @@ test("mobile seller copies checkout and sees the anonymous buyer confirmation in
     const buyer = await buyerContext.newPage();
     await buyer.goto(url);
     await buyer.getByLabel("Nombre", { exact: true }).fill("Ana");
-    await buyer.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+    await buyer.getByLabel("Celular", { exact: true }).fill("+51987654321");
     await buyer.getByRole("radio", { name: "Recojo en tienda · Gratis" }).check();
     await buyer.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(buyer.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
@@ -74,7 +74,7 @@ test("mobile seller copies checkout and sees the anonymous buyer confirmation in
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
       await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
-      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.company.delete({ where: { id: companyId } });
+      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 }, 180000);

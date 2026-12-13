@@ -23,6 +23,7 @@ import type { ChangeSeq } from "@core/src/features/orders/domain/message-changes
 import type { OrderRevision } from "@core/src/features/orders/domain/order-revisions";
 import { catalogPaymentOptions } from "@core/src/features/orders/presentation/payment-options";
 import { companyPaymentSettings } from "@core/src/features/companies";
+import type { CustomerDocument, CustomerId, CustomerName, PhoneNumber } from "@core/src/features/customers/domain/customer";
 import { receipts } from "@core/src/features/invoicing/receipt-composition";
 
 vi.mock("@core/src/shared/images", async (importOriginal) => ({ ...await importOriginal<typeof import("@core/src/shared/images")>(), resolvePublicImages: vi.fn() }));
@@ -50,6 +51,7 @@ const emptyReview = (): OrderReviewProjection => ({ status: { openForMessages: t
 beforeEach(() => {
   vi.spyOn(receipts, "readOrderReceipt").mockResolvedValue(ok({ kind: "unavailable" }));
   vi.spyOn(orders, "loadOrderReview").mockResolvedValue(ok(emptyReview()));
+  vi.spyOn(orders, "readCustomer").mockResolvedValue(ok({ customer: null }));
   vi.spyOn(orders, "lineCatalog").mockResolvedValue(null);
   vi.spyOn(deliverySettings, "get").mockResolvedValue(err({ code: "PERSISTENCE_UNAVAILABLE", message: "unused" }));
   vi.spyOn(companyPaymentSettings, "getConfiguration").mockResolvedValue(err({ code: "PERSISTENCE_UNAVAILABLE", message: "unused" }) as never);
@@ -527,7 +529,7 @@ test("dispatches a JSON body by its operation", async () => {
 
 test("save_changes turns an empty reference into null, passes the pinned revision and answers the saved order with its revisions and line catalog", async () => {
   const order = aggregate();
-  const edit = vi.spyOn(orders, "edit").mockResolvedValue(ok({ order, stockDue: null, outcome: null, applied: ["items"], repricedLines: 0 }));
+  const edit = vi.spyOn(orders, "edit").mockResolvedValue(ok({ order, stockDue: null, outcome: null, applied: ["items"], repricedLines: 0, customerEvents: [] }));
   const lineCatalog = vi.spyOn(orders, "lineCatalog").mockResolvedValue({ [orderId]: { stock: 9 } });
   const lines = [{ variantId: orderId, quantity: 2 }];
   const result = await action(jsonArgs({ operation: "save_changes", items: { base: revisionOf("A"), lines } }));
@@ -537,7 +539,7 @@ test("save_changes turns an empty reference into null, passes the pinned revisio
 });
 
 test("save_changes answers saved with an unknown line catalog when the read after commit fails or throws", async () => {
-  vi.spyOn(orders, "edit").mockResolvedValue(ok({ order: aggregate(), stockDue: null, outcome: null, applied: ["customer"], repricedLines: 0 }));
+  vi.spyOn(orders, "edit").mockResolvedValue(ok({ order: aggregate(), stockDue: null, outcome: null, applied: ["customer"], repricedLines: 0, customerEvents: [] }));
   const lineCatalog = vi.spyOn(orders, "lineCatalog").mockResolvedValue(null);
   expect(await action(jsonArgs(customerBody))).toMatchObject({ operation: "save_changes", applied: ["customer"], lineCatalog: null });
   lineCatalog.mockRejectedValue(new Error("boom"));
@@ -562,6 +564,30 @@ test("maps the conflict, the variant and the lock errors with their extra fields
     edit.mockResolvedValue(err({ code, message: "x" } as never));
     expect(await action(jsonArgs(customerBody))).toEqual({ operation: "save_changes", code });
   }
+});
+
+test("passes the customer target with its brands and answers the owner of a phone that belongs to another customer", async () => {
+  const edit = vi.spyOn(orders, "edit");
+  const carlaId = "00000000-0000-4000-8000-000000000070";
+  edit.mockResolvedValue(err({ code: "PHONE_BELONGS_TO_OTHER_CUSTOMER", message: "taken", customer: { id: carlaId as never, name: "Rosa Díaz" as never } }));
+  const body = (target: object) => ({ operation: "save_changes", customer: { ...customerBody.customer, target } });
+  expect(await action(jsonArgs(body({ kind: "existing", customerId: carlaId })))).toEqual({ operation: "save_changes", code: "PHONE_BELONGS_TO_OTHER_CUSTOMER", customer: { id: carlaId, name: "Rosa Díaz" } });
+  expect(edit).toHaveBeenLastCalledWith(expect.objectContaining({ customer: expect.objectContaining({ target: { kind: "existing", customerId: carlaId } }) }), expect.anything());
+  await action(jsonArgs(body({ kind: "new", document: { type: "national_id", number: "4567 8912" } })));
+  expect(edit).toHaveBeenLastCalledWith(expect.objectContaining({ customer: expect.objectContaining({ target: { kind: "new", document: { type: "national_id", number: "45678912" } } }) }), expect.anything());
+  await action(jsonArgs(body({ kind: "new", document: null })));
+  expect(edit).toHaveBeenLastCalledWith(expect.objectContaining({ customer: expect.objectContaining({ target: { kind: "new", document: null } }) }), expect.anything());
+});
+
+test("refuses a customer target that is not valid, or that comes with no customer", async () => {
+  const edit = vi.spyOn(orders, "edit");
+  edit.mockClear();
+  const invalid = { operation: "save_changes", code: "INVALID_INPUT" };
+  const customer = customerBody.customer;
+  expect(await action(jsonArgs({ operation: "save_changes", customer: { ...customer, target: { kind: "new", document: { type: "national_id", number: "123" } } } }))).toEqual(invalid);
+  expect(await action(jsonArgs({ operation: "save_changes", customer: { ...customer, target: { kind: "new", document: { type: "tax_id", number: "20601234567" } } } }))).toEqual(invalid);
+  expect(await action(jsonArgs({ operation: "save_changes", customer: { ...customer, value: null, target: { kind: "existing", customerId: "00000000-0000-4000-8000-000000000070" } } }))).toEqual(invalid);
+  expect(edit).not.toHaveBeenCalled();
 });
 
 test("a thrown error answers a persistence failure and is logged without personal data", async () => {
@@ -590,4 +616,17 @@ test("the client action turns a lost save_changes response into a lost answer th
   expect(await clientAction({ ...args(), request, params: { orderId }, serverAction: offline })).toMatchObject({ data: { operation: "save_changes", lost: "offline" } });
   const refused = vi.fn(async () => ({ operation: "save_changes", code: "ORDER_CHANGED" }) as never);
   expect(await clientAction({ ...args(), request, params: { orderId }, serverAction: refused })).toEqual({ operation: "save_changes", code: "ORDER_CHANGED" });
+});
+
+test("the loader reads the order's current customer in parallel and fails with the detail when it cannot read it", async () => {
+  vi.spyOn(orders, "getAggregate").mockResolvedValue(ok(aggregate()));
+  vi.spyOn(orders, "checkoutUrl").mockResolvedValue(ok(`https://fantasio.yoyos.lat/checkout/${orderId}`));
+  const read = vi.mocked(orders.readCustomer);
+  expect(await loader(loaderArgs())).toMatchObject({ customer: null });
+  read.mockResolvedValue(ok({ customer: { id: "00000000-0000-4000-8000-0000000000c1" as CustomerId, name: "Carla Ríos" as CustomerName, phone: "+51977909427" as PhoneNumber,
+    document: { type: "national_id", number: "45678912" } as CustomerDocument } }));
+  expect(await loader(loaderArgs())).toMatchObject({ customer: { id: "00000000-0000-4000-8000-0000000000c1", name: "Carla Ríos", phone: "+51977909427", document: { type: "national_id", number: "45678912" } } });
+  expect(read).toHaveBeenCalledWith(orderId, { companyId, userId: "authenticated-seller" });
+  read.mockResolvedValue(err({ code: "PERSISTENCE_UNAVAILABLE", message: "down" }));
+  await expect(loader(loaderArgs())).rejects.toMatchObject({ status: 503 });
 });

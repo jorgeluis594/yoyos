@@ -8,6 +8,9 @@ import { orderRevisions } from "@core/src/features/orders/domain/order-revisions
 import { parseDeliverySnapshot, type DeliveryPricing, type DeliverySnapshot, type OrderAggregate, type Payment, type PeruDeliveryDistrict, type RatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { editOrder, type EditOrderDependencies, type EditOrderInput } from "@core/src/features/orders/application/edit-order";
+import { settleTypedCustomer as settleTypedWith, type SettleDeps } from "@core/src/features/customers/application/settle-customer";
+import { correctCustomer as correctWith } from "@core/src/features/customers/application/correct-customer";
+import type { Customer, CustomerDocument, CustomerId, CustomerName, PhoneNumber as CustomerPhone } from "@core/src/features/customers/domain/customer";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
@@ -39,8 +42,42 @@ const sellable = (n: number, unit: number): SellableVariant => ({ variantId: var
 const ratedHome = { method: "home", rateId: id(21), recipient: ana, destination: { districtCode: "150101", address: "Av. Lima 123", instructions: "Timbre roto" } } as unknown as RatedDeliverySelection;
 
 type Stored = { current: OrderAggregate | null };
-function dependencies(stored: Stored, overrides: Partial<EditOrderDependencies> = {}) {
+
+const customerOf = (n: number, name: string | null, phone: string | null, document: CustomerDocument | null = null): Customer =>
+  ({ id: id(n) as CustomerId, name: name as CustomerName | null, phone: phone as CustomerPhone | null, document, lastDelivery: null, lastBilling: null });
+const carla = customerOf(70, "Carla Ríos", "+51977909427");
+const rosa = customerOf(71, "Rosa Díaz", "+51988111222");
+/** The empty customer of the order's WhatsApp contact. */
+const emptyContactCustomer = customerOf(80, null, null);
+
+/** The customers of a company in memory, with the real identity rules of the customers feature on top. */
+function customerStore(initial: readonly Customer[]) {
+  const rows = new Map<string, Customer>(initial.map((customer) => [customer.id, customer]));
+  const identityLocks: string[] = [];
+  let sequence = 900;
+  const repository: SettleDeps = {
+    lockIdentity: async (operation) => { identityLocks.push(operation); return ok(null); },
+    loadCandidates: async ({ current, phone, document }) => ok({
+      current: (current && rows.get(current)) || null,
+      byPhone: phone ? [...rows.values()].find((customer) => customer.phone === phone) ?? null : null,
+      byDocument: document ? [...rows.values()].find((customer) => customer.document?.type === document.type && customer.document.number === document.number) ?? null : null,
+    }),
+    insert: async (created) => { const customer = { ...customerOf(sequence++, created.name, created.phone, created.document) }; rows.set(customer.id, customer); return ok(customer); },
+    updateIdentity: async (customerId, change) => { const customer = { ...rows.get(customerId)!, ...change }; rows.set(customerId, customer); return ok(customer); },
+  };
+  return { rows, identityLocks, repository };
+}
+
+function dependencies(stored: Stored, overrides: Partial<EditOrderDependencies> = {}, customers: readonly Customer[] = [carla, rosa, emptyContactCustomer]) {
   const writes: string[] = [];
+  const calls: string[] = [];
+  const store = customerStore(customers);
+  const setOrderCustomer = vi.fn<EditOrderDependencies["setOrderCustomer"]>(async () => ok(null));
+  const moveContactToCustomer = vi.fn<EditOrderDependencies["moveContactToCustomer"]>(async () => ok({ moved: true }));
+  const rememberOrderDetails = vi.fn<EditOrderDependencies["rememberOrderDetails"]>(async () => ok(null));
+  const ensureCustomerForContact = vi.fn<EditOrderDependencies["ensureCustomerForContact"]>(async () => ok({ customerId: emptyContactCustomer.id }));
+  const lockContact = vi.fn<EditOrderDependencies["lockContact"]>(async () => { calls.push("lockContact"); return ok(null); });
+  const findOrderContact = vi.fn<EditOrderDependencies["findOrderContact"]>(async () => ok(stored.current?.buyer?.contactId ?? null));
   const saveItemChanges = vi.fn<EditOrderDependencies["saveItemChanges"]>(async () => { writes.push("items"); return ok(null); });
   const saveOrderCustomer = vi.fn<EditOrderDependencies["saveOrderCustomer"]>(async () => { writes.push("customer"); return ok(null); });
   const saveDelivery = vi.fn<EditOrderDependencies["saveDelivery"]>(async () => { writes.push("delivery"); return ok(null); });
@@ -53,10 +90,15 @@ function dependencies(stored: Stored, overrides: Partial<EditOrderDependencies> 
     if (!snapshot.success) throw new Error(snapshot.error.message);
     return ok({ delivery: snapshot.data, cost: expectedPrice });
   });
-  const deps: EditOrderDependencies = { transaction: async (_companyId, work) => work(), findOrderForUpdate: async () => ok(stored.current),
+  const customerDependencies: Pick<EditOrderDependencies, "findOrderContact" | "lockContact" | "ensureCustomerForContact" | "setOrderCustomer" | "moveContactToCustomer" | "rememberOrderDetails" | "findCustomerForOrder" | "settleTypedCustomer" | "correctCustomer"> = { findOrderContact, lockContact, ensureCustomerForContact, setOrderCustomer, moveContactToCustomer, rememberOrderDetails,
+    findCustomerForOrder: async ({ customerId }) => ok(store.rows.get(customerId) ?? null),
+    settleTypedCustomer: (input) => settleTypedWith(input, store.repository),
+    correctCustomer: (input) => correctWith(input, store.repository) };
+  const deps: EditOrderDependencies = { transaction: async (_companyId, work) => work(), findOrderForUpdate: async () => { calls.push("findOrderForUpdate"); return ok(stored.current); },
+    ...customerDependencies,
     findSellableVariants, findVariantPricing: async () => ok(new Map()), resolveRatedDelivery, saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, publishStockEvent, publishStockIncreased,
     findVariantStock: async () => ok(new Map([[variantOf(3), 5n], [variantOf(4), 5n], [variantOf(5), 5n]])), newItemId: () => id(900) as OrderItemId, ...overrides };
-  return { deps, writes, saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, publishStockEvent, publishStockIncreased, findSellableVariants, resolveRatedDelivery };
+  return { deps, writes, calls, store, setOrderCustomer, moveContactToCustomer, rememberOrderDetails, ensureCustomerForContact, findOrderContact, saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, publishStockEvent, publishStockIncreased, findSellableVariants, resolveRatedDelivery };
 }
 const revisionsOf = (stored: OrderAggregate) => orderRevisions(stored);
 const request = (stored: OrderAggregate, parts: Partial<Record<OrderPart, unknown>>): EditOrderInput => {
@@ -336,4 +378,178 @@ test("an order with a live receipt answers ORDER_CANCELLED to an items edit once
   const stored = withHome({ receiptLock: lock, cancelled: true, cancelledAt: new Date("2026-10-01") });
   const { deps } = dependencies({ current: stored });
   expect(await editOrder(request(stored, { items: { lines: deadpoolTwo } }), access, deps)).toMatchObject({ success: false, error: { code: "ORDER_CANCELLED" } });
+});
+
+// Customer link. Carla Ríos (+51977909427) and Rosa Díaz (+51988111222) are real customers; the empty one belongs to the WhatsApp contact of a chat order.
+const tiedTo = (customer: Customer, overrides: Partial<OrderAggregate> = {}) =>
+  order({ customerId: customer.id, buyer: { contactId: null, name: customer.name, phone: customer.phone }, ...overrides });
+const chatOrder = (overrides: Partial<OrderAggregate> = {}) =>
+  order({ customerId: emptyContactCustomer.id, buyer: { contactId: id(50) as ContactId, name: null, phone: null }, ...overrides });
+const value = (name: string, phone: string) => ({ name, phone }) as never;
+const existing = (customer: Customer) => ({ kind: "existing", customerId: customer.id }) as const;
+const dni = { type: "national_id", number: "45678912" } as unknown as CustomerDocument;
+
+test("a changed phone corrects the same customer", async () => {
+  const stored = tiedTo(carla);
+  const { deps, store, setOrderCustomer } = dependencies({ current: stored });
+  const result = await editOrder(request(stored, { customer: { value: value("Carla Ríos", "+51977000111") } }), access, deps);
+  expect(result).toMatchObject({ success: true, data: { applied: ["customer"], customerEvents: [{ kind: "identity_updated", customerId: carla.id, written: ["phone"] }], order: { buyer: { phone: "+51977000111" } } } });
+  expect(store.rows.get(carla.id)).toMatchObject({ name: "Carla Ríos", phone: "+51977000111" });
+  expect(setOrderCustomer).not.toHaveBeenCalled();
+});
+
+test("a changed phone owned by another customer fails with PHONE_BELONGS_TO_OTHER_CUSTOMER and writes nothing", async () => {
+  const stored = tiedTo(carla);
+  const { deps, store, writes, setOrderCustomer, rememberOrderDetails } = dependencies({ current: stored });
+  const result = await editOrder(request(stored, { items: { lines: deadpoolTwo }, customer: { value: value("Carla Ríos", rosa.phone!) } }), access, deps);
+  expect(result).toEqual(err({ code: "PHONE_BELONGS_TO_OTHER_CUSTOMER", message: expect.any(String), customer: { id: rosa.id, name: "Rosa Díaz" } }));
+  expect(writes).toEqual([]);
+  expect(setOrderCustomer).not.toHaveBeenCalled();
+  expect(rememberOrderDetails).not.toHaveBeenCalled();
+  expect(store.rows.get(carla.id)).toEqual(carla);
+});
+
+test("assigning a customer whose name and phone equal the copy still moves the order", async () => {
+  const stored = tiedTo(carla, { buyer: { contactId: null, name: rosa.name, phone: rosa.phone } });
+  const { deps, store, setOrderCustomer } = dependencies({ current: stored });
+  const result = await editOrder(request(stored, { customer: { value: value(rosa.name!, rosa.phone!), target: existing(rosa) } }), access, deps);
+  expect(result).toMatchObject({ success: true, data: { applied: ["customer"], customerEvents: [{ kind: "assigned", fromCustomerId: carla.id, toCustomerId: rosa.id, target: "existing" }] } });
+  expect(setOrderCustomer).toHaveBeenCalledWith(stored.id, stored.companyId, rosa.id);
+  expect([store.rows.get(carla.id), store.rows.get(rosa.id)]).toEqual([carla, rosa]);
+});
+
+test("a correction sent with the revision from before another seller moved the order fails with ORDER_CHANGED", async () => {
+  const loaded = tiedTo(carla);
+  const input = request(loaded, { customer: { value: value("Carla Ríos", "+51977000111") } });
+  const movedByAnother = tiedTo(rosa, { buyer: loaded.buyer });
+  const { deps, store, writes, setOrderCustomer } = dependencies({ current: movedByAnother });
+  expect(await editOrder(input, access, deps)).toEqual(err({ code: "ORDER_CHANGED", message: expect.any(String), parts: ["customer"] }));
+  expect(writes).toEqual([]);
+  expect(setOrderCustomer).not.toHaveBeenCalled();
+  expect(store.identityLocks).toEqual([]);
+  expect([store.rows.get(carla.id), store.rows.get(rosa.id)]).toEqual([carla, rosa]);
+});
+
+test("assigning a customer moves the order, records its current delivery and billing on the new customer and writes neither identity", async () => {
+  const stored = withHome({ customerId: carla.id, buyer: { contactId: null, name: carla.name, phone: carla.phone }, billing: ruc });
+  const { deps, store, setOrderCustomer, rememberOrderDetails } = dependencies({ current: stored });
+  const result = await editOrder(request(stored, { customer: { value: value(rosa.name!, rosa.phone!), target: existing(rosa) } }), access, deps);
+  expect(result).toMatchObject({ success: true, data: { applied: ["customer"] } });
+  expect(setOrderCustomer).toHaveBeenCalledWith(stored.id, stored.companyId, rosa.id);
+  expect(rememberOrderDetails).toHaveBeenCalledWith({ customerId: rosa.id, homeDelivery: { districtCode: "150101", address: "Av. Lima 123" }, billing: ruc });
+  expect(store.identityLocks).toEqual([]);
+  expect([store.rows.get(carla.id), store.rows.get(rosa.id)]).toEqual([carla, rosa]);
+});
+
+test("saving only billing writes no customer name or phone and records the last billing", async () => {
+  const stored = tiedTo(carla);
+  const { deps, store, rememberOrderDetails } = dependencies({ current: stored });
+  const result = await editOrder(request(stored, { customer: { value: value(carla.name!, carla.phone!), billing: ruc } }), access, deps);
+  expect(result).toMatchObject({ success: true, data: { applied: ["customer"], customerEvents: [] } });
+  expect(store.identityLocks).toEqual([]);
+  expect(store.rows.get(carla.id)).toEqual(carla);
+  expect(rememberOrderDetails).toHaveBeenCalledWith({ customerId: carla.id, billing: ruc });
+});
+
+test("typing name and phone on an order without customer resolves it by phone", async () => {
+  const stored = order({ buyer: null });
+  const { deps, store, setOrderCustomer } = dependencies({ current: stored });
+  const result = await editOrder(request(stored, { customer: { value: value("Marta", rosa.phone!) } }), access, deps);
+  expect(result).toMatchObject({ success: true, data: { customerEvents: [{ kind: "resolved", customerId: rosa.id, outcome: "matched_phone" }] } });
+  expect(setOrderCustomer).toHaveBeenCalledWith(stored.id, stored.companyId, rosa.id);
+  expect(store.rows.get(rosa.id)).toEqual(rosa);
+});
+
+test("emptying a chat order returns it to the contact's customer", async () => {
+  const stored = chatOrder({ customerId: carla.id, buyer: { contactId: id(50) as ContactId, name: carla.name, phone: carla.phone } });
+  const { deps, setOrderCustomer, ensureCustomerForContact, rememberOrderDetails } = dependencies({ current: stored });
+  const result = await editOrder(request(stored, { customer: { value: null } }), access, deps);
+  expect(result).toMatchObject({ success: true, data: { order: { buyer: { contactId: id(50), name: null, phone: null } } } });
+  expect(ensureCustomerForContact).toHaveBeenCalledWith(id(50));
+  expect(setOrderCustomer).toHaveBeenCalledWith(stored.id, stored.companyId, emptyContactCustomer.id);
+  expect(rememberOrderDetails).not.toHaveBeenCalled();
+
+  const plain = tiedTo(carla);
+  const second = dependencies({ current: plain });
+  expect(await editOrder(request(plain, { customer: { value: null } }), access, second.deps)).toMatchObject({ success: true });
+  expect(second.setOrderCustomer).toHaveBeenCalledWith(plain.id, plain.companyId, null);
+});
+
+test("Nuevo cliente in Cambiar cliente moves the order to a new customer and leaves the previous one unchanged", async () => {
+  const stored = tiedTo(carla);
+  const { deps, store, setOrderCustomer, rememberOrderDetails } = dependencies({ current: stored });
+  const result = await editOrder(request(stored, { customer: { value: value("Luis Paredes", "+51911222333"), target: { kind: "new", document: null } } }), access, deps);
+  expect(result).toMatchObject({ success: true, data: { customerEvents: [{ kind: "resolved", outcome: "created" }, { kind: "assigned", fromCustomerId: carla.id, target: "new" }] } });
+  const created = [...store.rows.values()].find((customer) => customer.name === "Luis Paredes");
+  expect(created).toMatchObject({ phone: "+51911222333" });
+  expect(setOrderCustomer).toHaveBeenCalledWith(stored.id, stored.companyId, created!.id);
+  expect(rememberOrderDetails).not.toHaveBeenCalledWith(expect.objectContaining({ customerId: carla.id }));
+  expect(store.rows.get(carla.id)).toEqual(carla);
+});
+
+test("Nuevo cliente with a document on a phone-only match adds the document", async () => {
+  const stored = tiedTo(carla);
+  const { deps, store } = dependencies({ current: stored });
+  const result = await editOrder(request(stored, { customer: { value: value("Rosa", rosa.phone!), target: { kind: "new", document: dni } } }), access, deps);
+  expect(result).toMatchObject({ success: true, data: { customerEvents: [{ kind: "resolved", customerId: rosa.id, outcome: "document_added" }, { kind: "assigned", toCustomerId: rosa.id }] } });
+  expect(store.rows.get(rosa.id)).toEqual({ ...rosa, document: dni });
+});
+
+test("picking a customer for a chat order on an empty contact customer moves the contact", async () => {
+  const stored = chatOrder();
+  const { deps, moveContactToCustomer, setOrderCustomer } = dependencies({ current: stored });
+  const result = await editOrder(request(stored, { customer: { value: value(carla.name!, carla.phone!), target: existing(carla) } }), access, deps);
+  expect(result).toMatchObject({ success: true, data: { customerEvents: [{ kind: "assigned" }, { kind: "contact_moved", contactId: id(50), fromCustomerId: emptyContactCustomer.id, toCustomerId: carla.id, moved: true }] } });
+  expect(setOrderCustomer).toHaveBeenCalledWith(stored.id, stored.companyId, carla.id);
+  expect(moveContactToCustomer).toHaveBeenCalledWith({ contactId: id(50), from: emptyContactCustomer.id, to: carla.id });
+});
+
+test("Nuevo cliente on a chat order on an empty contact customer fills it when nothing matches", async () => {
+  const stored = chatOrder();
+  const { deps, store, setOrderCustomer, moveContactToCustomer } = dependencies({ current: stored });
+  const result = await editOrder(request(stored, { customer: { value: value("Luis Paredes", "+51911222333"), target: { kind: "new", document: null } } }), access, deps);
+  expect(result).toMatchObject({ success: true, data: { customerEvents: [{ kind: "resolved", customerId: emptyContactCustomer.id, outcome: "filled_empty" }, { kind: "assigned" }] } });
+  expect(store.rows.get(emptyContactCustomer.id)).toMatchObject({ name: "Luis Paredes", phone: "+51911222333" });
+  expect(setOrderCustomer).not.toHaveBeenCalled();
+  expect(moveContactToCustomer).not.toHaveBeenCalled();
+});
+
+test("an edit with only item parts takes no contact lock", async () => {
+  const stored = chatOrder();
+  const { deps, calls, findOrderContact } = dependencies({ current: stored });
+  expect(await editOrder(request(stored, { items: { lines: deadpoolTwo } }), access, deps)).toMatchObject({ success: true, data: { applied: ["items"] } });
+  expect(findOrderContact).not.toHaveBeenCalled();
+  expect(calls).toEqual(["findOrderForUpdate"]);
+
+  const customer = dependencies({ current: stored });
+  await editOrder(request(stored, { customer: { value: value(carla.name!, carla.phone!), target: existing(carla) } }), access, customer.deps);
+  expect(customer.calls).toEqual(["lockContact", "findOrderForUpdate"]);
+});
+
+test("saving an old order without changing name or phone keeps the customer's newer phone", async () => {
+  const newer = { ...carla, phone: "+51977000999" as CustomerPhone };
+  const stored = tiedTo(carla); // the order copy still holds the older phone
+  const { deps, store } = dependencies({ current: stored }, {}, [newer, rosa]);
+  const result = await editOrder(request(stored, { customer: { value: value(carla.name!, carla.phone!), billing: ruc } }), access, deps);
+  expect(result).toMatchObject({ success: true, data: { applied: ["customer"] } });
+  expect(store.rows.get(carla.id)).toEqual(newer);
+});
+
+test("the returned order carries the new customer link, so its customer revision equals a fresh read of the stored order", async () => {
+  const cases: [string, OrderAggregate, Record<string, unknown>, CustomerId | null][] = [
+    ["assign", tiedTo(carla), { value: value(rosa.name!, rosa.phone!), target: existing(rosa) }, rosa.id],
+    ["Nuevo cliente", tiedTo(carla), { value: value("Luis Paredes", "+51911222333"), target: { kind: "new", document: null } }, null],
+    ["resolution", order({ buyer: null }), { value: value("Marta", rosa.phone!) }, rosa.id],
+    ["emptying a chat order", chatOrder({ customerId: carla.id, buyer: { contactId: id(50) as ContactId, name: carla.name, phone: carla.phone } }), { value: null }, emptyContactCustomer.id],
+  ];
+  for (const [, stored, part, expected] of cases) {
+    const { deps, setOrderCustomer } = dependencies({ current: stored });
+    const result = await editOrder(request(stored, { customer: part }), access, deps);
+    if (!result.success) throw new Error(result.error.message);
+    const linked = setOrderCustomer.mock.calls[0]?.[2];
+    expect(linked).toBeDefined();
+    if (expected) expect(linked).toBe(expected);
+    expect(result.data.order.customerId).toBe(linked);
+    expect(orderRevisions(result.data.order).customer).toBe(orderRevisions({ ...stored, buyer: result.data.order.buyer, customerId: linked }).customer);
+  }
 });

@@ -37,6 +37,14 @@ describe("order revisions", () => {
     expect(parseOrderRevision("short")).toMatchObject({ success: false });
   });
 
+  test("the customer revision changes when the order moves to another customer", () => {
+    const before = orderRevisions({ ...order(), customerId: id(70) as never });
+    const after = orderRevisions({ ...order(), customerId: id(71) as never });
+    expect(after.customer).not.toBe(before.customer);
+    expect(after.items).toBe(before.items);
+    expect(after.delivery).toBe(before.delivery);
+  });
+
   test("changes only the items revision when a quantity changes", () => {
     const before = orderRevisions(order());
     const base = order();

@@ -9,7 +9,7 @@ import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/feat
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { chooseDistrict, chooseDistrictInProvince } from "@core/tests/e2e/district-combobox";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
-import { addToOrder, goToSales, orderLabels, orderTotal } from "@core/tests/e2e/order-view-helpers";
+import { addPayment, addToOrder, editDelivery, goToSales, orderLabels, orderTotal } from "@core/tests/e2e/order-view-helpers";
 
 test("seller completes a wallet sale and sees backend totals and stock", async ({ page, request }) => {
   // The browser's own leave warning on reload and close is accepted: this test reloads and navigates with a sale started.
@@ -44,7 +44,7 @@ test("seller completes a wallet sale and sees backend totals and stock", async (
     await addToOrder(page, "Cuaderno POS", "M");
     await addToOrder(page, "Cuaderno POS", "M");
     await browserExpect(orderTotal(page)).toHaveText(formatCurrency(0.58, "PEN", "es"));
-    await page.getByRole("button", { name: "Agregar Yape" }).click();
+    await addPayment(page, "Yape");
     await page.getByLabel("Importe recibido").fill("0.58");
     await page.getByLabel("Marcar como entregado al guardar").check();
     await page.getByRole("button", { name: "Guardar venta" }).click();
@@ -70,7 +70,7 @@ test("seller completes a wallet sale and sees backend totals and stock", async (
     await page.getByRole("button", { name: /^Listo/ }).click();
     await addToOrder(page, "Cuaderno POS", "M");
     await addToOrder(page, "Cuaderno POS", "M");
-    await page.getByRole("button", { name: "Agregar Yape" }).click();
+    await addPayment(page, "Yape");
     await page.getByLabel("Importe recibido").fill("0.58");
     await page.getByLabel("Marcar como entregado al guardar").check();
     await page.getByRole("button", { name: "Guardar venta" }).click();
@@ -101,7 +101,7 @@ test("seller completes a wallet sale and sees backend totals and stock", async (
     await withTenantIsolation(tenantId, async () => await prisma.productStock.update({ where: { variantId: stock.variantId }, data: { quantity: 1n } }));
     await page.goto("/es-PE/orders/new");
     await addToOrder(page, "Cuaderno POS", "M");
-    await page.getByRole("button", { name: "Agregar Yape" }).click();
+    await addPayment(page, "Yape");
     await page.getByLabel("Importe recibido").fill("0.30");
     await page.getByLabel("Marcar como entregado al guardar").check();
     const adminUrl = new URL(process.env.DATABASE_URL!);
@@ -254,15 +254,16 @@ test("new order saves partial payments, paid pending delivery and configured del
       await addToOrder(page, "Agenda");
       const total = (amount: number) => browserExpect(orderTotal(page)).toHaveText(formatCurrency(amount, "PEN", "es"));
       if (scenario !== "no-stock") {
-        await page.getByRole("button", { name: "Agregar Yape" }).click();
+        await addPayment(page, "Yape");
         await page.getByLabel("Importe recibido").fill(scenario === "partial" ? "0.1" : "10");
       } else await browserExpect(page.getByText(/Disponible: 0/)).toBeVisible();
       if (scenario === "partial") {
-        await page.getByRole("button", { name: "Agregar Yape" }).click();
+        await addPayment(page, "Yape");
         await page.getByLabel("Importe recibido").nth(1).fill("0.7");
-        await browserExpect(page.getByText(`Pago parcial · falta ${formatCurrency(9.2, "PEN", "es")}`, { exact: true })).toBeVisible();
+        await browserExpect(page.locator("#order-payments").getByText(`Falta ${formatCurrency(9.2, "PEN", "es")}`, { exact: true })).toBeVisible();
       }
       if (scenario === "delivery") {
+        await editDelivery(page);
         await page.getByRole("tab", { name: "Domicilio" }).click();
         await page.getByLabel("Dirección de entrega", { exact: true }).fill("Av. Lima 123");
         await chooseDistrict(page, "040110");
@@ -287,7 +288,7 @@ test("new order saves partial payments, paid pending delivery and configured del
         await page.getByLabel("Teléfono del destinatario").fill("999001");
         await total(13);
         // The first payment covered the products, so the balance is the delivery: only now is another payment offered.
-        await page.getByRole("button", { name: "Agregar Yape" }).click();
+        await addPayment(page, "Yape");
         await page.getByLabel("Importe recibido").nth(1).fill("3");
         const countBefore = await withTenantIsolation(companyId, async () => await prisma.order.count());
         const stateBefore = await (await page.request.get("/api/delivery-settings/zones")).json();
