@@ -55,6 +55,7 @@ import { Button } from "@core/app/components/ui/button";
 import { ErrorState } from "@core/app/components/ui/error-state";
 import type { PageCrumb } from "@core/app/routes/private-layout";
 import { DispatchLabelPrintDialog } from "@core/src/features/dispatch-labels/presentation/dispatch-label-print-dialog";
+import { isCatalogPayment } from "@core/src/features/orders/presentation/catalog-payment";
 
 /** The stock of the lines, for the warnings: unknown (`null`) when the read fails or throws, because it never fails the page or the save. */
 async function lineCatalogOf(order: OrderAggregate, entryPoint: "detail_loader" | "save_result") {
@@ -339,6 +340,7 @@ export async function action({ params, context, request }: ActionFunctionArgs) {
         amount: { amount: Number(fields.get("amount")), currency: fields.get("currency") }, method: fields.get("method"), walletProvider: fields.get("walletProvider") ?? undefined,
         deductStockIfPartial: fields.get("deductStockIfPartial") === "on" });
       if (!parsed.success) return { url: null, success: false, error: "INVALID_INPUT" };
+      if (!isCatalogPayment(parsed.data)) return { url: null, success: false, error: "PAYMENT_METHOD_NOT_FOUND" };
       const result = await orders.registerPayment({ ...parsed.data, orderId: id.data as OrderId,
         paymentId: parsed.data.paymentId as PaymentId }, seller);
       if (!result.success) return { url: null, success: false, error: paymentErrorCode(result.error.code), ...(result.error.code === "PAYMENT_EXCEEDS_BALANCE" ? { balanceDue: result.error.balanceDue } : {}) };

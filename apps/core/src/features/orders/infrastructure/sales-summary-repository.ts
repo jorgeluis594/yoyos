@@ -25,7 +25,7 @@ const figuresRow = z.object({
   cancelledOrders: count, cancelledTotal: centsText, cancelledConfirmed: centsText,
 });
 // A stored provider outside the country catalog reads as a wallet without provider rather than failing the whole summary.
-const methodRow = z.object({ kind: z.literal("method"), current: z.boolean(), currency, method: z.enum(["digital_wallet", "bank_transfer"]), provider: walletProviderSchema.nullable().catch(null), received: centsText });
+const methodRow = z.object({ kind: z.literal("method"), current: z.boolean(), currency, method: z.enum(["digital_wallet", "bank_transfer", "cash"]), provider: walletProviderSchema.nullable().catch(null), received: centsText });
 const reportsRow = z.object({ kind: z.literal("reports"), reports: count, reportOrders: count });
 const existsRow = z.object({ kind: z.literal("exists"), found: z.boolean() });
 const salesRow = z.discriminatedUnion("kind", [figuresRow, methodRow, reportsRow, existsRow]);

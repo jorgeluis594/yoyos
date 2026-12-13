@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { peruWalletProviders } from "@shared/wallet-providers/peru";
+import { comparableText } from "@shared/comparable-text";
 
 /** The digital wallets a country offers, with the name each one is shown under. */
 export type WalletProviderCatalog<Id extends string> = Readonly<{ ids: readonly [Id, ...Id[]]; labels: Readonly<Record<Id, string>> }>;
@@ -40,4 +41,10 @@ export function isPaymentChoice(value: unknown): value is PaymentChoice {
 /** Whether the provider fits the method: only a digital wallet has one. */
 export function walletProviderFitsMethod(payment: Readonly<{ method: string; walletProvider?: WalletProvider | null }>): boolean {
   return payment.walletProvider === undefined || payment.walletProvider === null || payment.method === "digital_wallet";
+}
+
+/** The catalog wallet a free-text name stands for (case, accents and spaces ignored), or null for a wallet of the company's own. */
+export function walletProviderOfName(text: string): WalletProvider | null {
+  const wanted = comparableText(text);
+  return walletProviders.find((provider) => comparableText(walletProviderLabel(provider)) === wanted) ?? null;
 }

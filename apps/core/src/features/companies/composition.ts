@@ -10,11 +10,18 @@ import { buyerPaymentMethods } from "@core/src/features/companies/domain/payment
 import { checkPaymentQr, getOfferedPaymentSettings, getPaymentConfiguration, savePaymentSettings, type QrCheckContext } from "@core/src/features/companies/application/payment-settings";
 import type { CompanyId, ImageId, QrCheckFailure } from "@core/src/features/companies/domain/payment-settings";
 import { loadPaymentSettings, persistPaymentSettings } from "@core/src/features/companies/infrastructure/payment-settings-repository";
+import { buyerPaymentMethods as buyerMethods, type CompanyId as MethodsCompanyId, type ImageId as MethodsImageId, type PaymentMethodId, type PaymentMethodsReadError } from "@core/src/features/companies/domain/payment-method";
+import { listPaymentMethods } from "@core/src/features/companies/application/list-payment-methods";
+import { createPaymentMethod, deletePaymentMethod, reorderPaymentMethods, setPaymentMethodVisibility, updatePaymentMethod } from "@core/src/features/companies/application/manage-payment-methods";
+import { findById, findForPayments, findSingleWalletOfProvider, listCurrent } from "@core/src/features/companies/infrastructure/payment-method-repository";
+import type { WalletProvider } from "@shared/wallet-providers";
 import { createQrCheckLimiter } from "@core/src/features/companies/infrastructure/qr-check-limiter";
 
 const qrCheckEnvSchema = z.object({
   PAYMENT_QR_CHECK_SLOTS: z.coerce.number().int().positive().default(2),
   PAYMENT_QR_CHECK_READ_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
+  /** Current payment methods a company may have (initial value, adjustable). */
+  PAYMENT_METHODS_LIMIT: z.coerce.number().int().positive().default(20),
 });
 const qrCheckConfig = qrCheckEnvSchema.parse(Object.fromEntries(Object.entries(process.env).filter(([, value]) => value !== "")));
 // One limiter for the whole process: choose-time and save checks share the same slots.
@@ -94,4 +101,46 @@ export const companyPaymentSettings = {
     }
     return result;
   },
+};
+
+/** Image URLs by id; a failed lookup is a read failure, logged here, so a missing URL never hides which images could not be resolved. */
+async function resolveImageUrls(companyId: string, ids: readonly MethodsImageId[], operation: string): Promise<Result<ReadonlyMap<MethodsImageId, string>, PaymentMethodsReadError>> {
+  if (ids.length === 0) return ok(new Map());
+  const resolved = await resolvePublicImages(ids);
+  if (!resolved.success) {
+    log.error({ event: "unable_to_read_catalog", companyId, operation, errorCode: resolved.error.code }, "unable_to_read_catalog");
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Payment images unavailable" });
+  }
+  return ok(new Map(resolved.data.images.map((image) => [image.id as MethodsImageId, image.url])));
+}
+
+const company = (companyId: string) => companyId as MethodsCompanyId;
+
+/**
+ * The company's payment methods as a list. Reads are real; the write functions are bound to use cases that answer PERSISTENCE_UNAVAILABLE
+ * until the management API fills them, and nothing mounts them yet.
+ */
+export const companyPaymentMethods = {
+  /** The seller's current methods in list order, hidden ones included. */
+  list: (companyId: string, userId: string) => listPaymentMethods({ companyId: company(companyId), userId },
+    { listCurrent, resolveImages: (ids) => resolveImageUrls(companyId, ids, "read_payment_methods"), limit: qrCheckConfig.PAYMENT_METHODS_LIMIT }),
+  create: createPaymentMethod,
+  update: updatePaymentMethod,
+  setVisibility: setPaymentMethodVisibility,
+  reorder: reorderPaymentMethods,
+  delete: deletePaymentMethod,
+  checkQr: (companyId: string, imageId: string) => checkPaymentQr(companyId as CompanyId, { imageId: imageId as ImageId }, dependencies),
+  /** What the checkout, the store line and the appearance preview offer: visible wallets and transfers in list order, QR URLs resolved. */
+  offeredToBuyers: async (companyId: string) => {
+    const methods = await listCurrent(company(companyId));
+    if (!methods.success) return methods;
+    const urls = await resolveImageUrls(companyId, methods.data.flatMap((method) =>
+      method.kind === "digital_wallet" ? [method.qrImageId] : method.kind === "bank_transfer" && method.imageId ? [method.imageId] : []), "read_payment_methods");
+    return urls.success ? ok(buyerMethods(methods.data, urls.data)) : urls;
+  },
+  /** The methods payments are recorded with, deleted ones included (one statement). */
+  findForPayments: (companyId: string, ids: readonly string[]) => findForPayments(ids as readonly PaymentMethodId[], company(companyId)),
+  findById: (companyId: string, id: string) => findById(id as PaymentMethodId, company(companyId)),
+  /** The single current wallet of a provider, hidden ones counted; null when there is none or more than one. */
+  findSingleWalletOfProvider: (companyId: string, provider: WalletProvider) => findSingleWalletOfProvider(provider, company(companyId)),
 };
