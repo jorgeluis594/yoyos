@@ -108,3 +108,25 @@ test("an aggregate with customerId serializes through orderAggregateSchema witho
   expect(toOrderAggregateJson(orderWith([]), null)).toEqual(json);
   expect(orderAggregateSchema.safeParse(json).success).toBe(true);
 });
+
+const listedConfirmation = { confirmedAt: reportedAt, confirmedBy: { kind: "seller", userId: "seller" }, evidence: { kind: "manual" } };
+const cashSnapshot = { id: id(40), name: "Efectivo", kind: "cash" };
+const walletSnapshot = { id: id(41), name: "Yape Rosa", kind: "digital_wallet", provider: "Yape", holder: "Rosa Quispe" };
+
+test("projects a cash payment to installed apps as a wallet payment without provider", () => {
+  const cash = { id: id(42), orderId: id(2), status: "confirmed", amount: pen(10), method: "cash", paymentMethod: cashSnapshot, deductStockIfPartial: false, data: listedConfirmation };
+  const json = toOrderAggregateJson(orderWith([cash] as unknown as Payment[]), null);
+  expect(json.payments[0]).toMatchObject({ method: "digital_wallet" });
+  expect(json.payments[0]).not.toHaveProperty("walletProvider");
+  expect(orderAggregateSchema.safeParse(json).success).toBe(true);
+});
+
+test("never puts the method copy in the order aggregate JSON", () => {
+  const wallet = { id: id(43), orderId: id(2), status: "confirmed", amount: pen(10), method: "digital_wallet", walletProvider: "yape", paymentMethod: walletSnapshot,
+    deductStockIfPartial: false, data: listedConfirmation };
+  const voided = { ...wallet, id: id(44), status: "voided", data: { ...listedConfirmation, voidedAt: reportedAt, voidedBy: "seller" } };
+  const json = toOrderAggregateJson(orderWith([wallet, voided] as unknown as Payment[]), null);
+  const text = JSON.stringify(json);
+  for (const copied of ["Yape Rosa", "Rosa Quispe", "paymentMethod", id(41)]) expect(text).not.toContain(copied);
+  expect(orderAggregateSchema.safeParse(json).success).toBe(true);
+});

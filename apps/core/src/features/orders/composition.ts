@@ -131,6 +131,7 @@ import type { ImageId, VariantId } from "@core/src/features/products/domain/prod
 import { orderStateMachine } from "@core/src/features/orders/domain/order-state-machine";
 import type { BuyerPaymentView } from "@shared/contracts/orders";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
+import { legacyPaymentKind } from "@core/src/features/orders/presentation/order-json";
 
 async function orderTransaction<T, E extends AppError>(callback: () => Promise<Result<T, E>>, deliveryContext?: Readonly<{ orderId: string; userId: string }>, options?: TransactionOptions): Promise<Result<T, E | Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>> {
   try {
@@ -554,7 +555,7 @@ export async function getBuyerPaymentView(id: string, hostCompanyId: CompanyId) 
       paidAmount: summary.data.paidAmount, balanceDue: summary.data.balanceDue, paymentStatus: summary.data.status,
       settings: offered,
       payments: found.data.payments.map((payment) => { const imageId = receiptImageId(payment);
-        return { id: payment.id, status: payment.status, amount: payment.amount, method: payment.method,
+        return { id: payment.id, status: payment.status, amount: payment.amount, method: payment.method === null ? null : legacyPaymentKind(payment.method),
           receiptImageUrl: imageId ? images.get(imageId) ?? null : null, rejectionReason: payment.status === "rejected" ? payment.data.reason : null,
           reportedAt: reportedAt(payment)?.toISOString() ?? null }; }),
       rejectedReport: rejectedReport(found.data) };

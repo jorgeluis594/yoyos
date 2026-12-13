@@ -3,7 +3,7 @@ import type { CurrentOrderCustomer } from "@core/src/features/orders/domain/orde
 import type { CurrentCustomerJson } from "@core/src/features/orders/presentation/current-customer";
 import { orderSource, orderStateMachine, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import { orderRevisions } from "@core/src/features/orders/domain/order-revisions";
-import type { Payment, ReportData } from "@core/src/features/orders/domain/payment";
+import type { Payment, PaymentKind, ReportData } from "@core/src/features/orders/domain/payment";
 import type { StockDue } from "@core/src/features/orders/domain/stock-deduction";
 import type { ListOrdersOutput } from "@core/src/features/orders/application/read-orders";
 import type { AggregatePage } from "@core/src/features/orders/application/list-order-aggregates";
@@ -29,6 +29,14 @@ function itemsRevisionJson(order: OrderAggregate) {
 
 const reportJson = (report: ReportData) => ({ receiptImageId: report.receiptImageId, reportedAt: report.reportedAt.toISOString() });
 
+/**
+ * What installed apps parse: they know no cash, so a cash payment is sent as a wallet payment without provider, which they label «Billetera digital»
+ * (never «Yape», «Plin» or «Transferencia bancaria»). The copied method name and data are never part of this JSON.
+ */
+export function legacyPaymentKind(kind: PaymentKind): "digital_wallet" | "bank_transfer" {
+  return kind === "cash" ? "digital_wallet" : kind;
+}
+
 /** Every status is built from named fields: nothing internal reaches a client through a spread. */
 function paymentJson(payment: Payment) {
   const identity = { id: payment.id, orderId: payment.orderId, status: payment.status };
@@ -41,7 +49,7 @@ function paymentJson(payment: Payment) {
   if (payment.status === "rejected") return { ...identity, currency: payment.currency, amount: payment.amount, method: payment.method,
     data: { report: reportJson(payment.data.report), rejectedAt: payment.data.rejectedAt.toISOString(), rejectedBy: payment.data.rejectedBy, reason: payment.data.reason } };
   const { confirmedAt, confirmedBy, evidence, walletPayment } = payment.data;
-  return { ...identity, amount: payment.amount, method: payment.method, ...(payment.walletProvider ? { walletProvider: payment.walletProvider } : {}),
+  return { ...identity, amount: payment.amount, method: legacyPaymentKind(payment.method), ...(payment.walletProvider && payment.method !== "cash" ? { walletProvider: payment.walletProvider } : {}),
     data: { confirmedAt: confirmedAt.toISOString(), confirmedBy,
       ...(walletPayment ? { walletPayment: { id: walletPayment.id, code: walletPayment.code, occurredAt: walletPayment.occurredAt.toISOString() } } : {}),
       evidence: evidence.kind === "manual" ? { kind: "manual" } : { kind: "buyer_report", report: reportJson(evidence.report) },

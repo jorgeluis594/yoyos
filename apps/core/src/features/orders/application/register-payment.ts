@@ -2,7 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import type { TransactionEndingError } from "@core/src/shared/application/contained-failure";
-import { orderStateMachine, type OrderAggregate, type OrderDomainError, type Payment, type PaymentMethod, type WalletProvider } from "@core/src/features/orders/domain/order-state-machine";
+import { orderStateMachine, type OrderAggregate, type OrderDomainError, type Payment, type PaymentKind, type WalletProvider } from "@core/src/features/orders/domain/order-state-machine";
 import { confirmPayment } from "@core/src/features/orders/domain/payment";
 import type { PaymentError } from "@core/src/features/orders/domain/payment";
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
@@ -12,7 +12,7 @@ import type { DeductionOutcome } from "@core/src/features/orders/application/ded
 import { describeOrderStockDue, orderWithStockDue, type StockEventResult, type StockReader } from "@core/src/features/orders/application/describe-order-stock-due";
 
 export type RegisterPaymentInput = Readonly<{ orderId: OrderId; paymentId: PaymentId; source?: "manual" | "buyer_report";
-  amount: Money; method: PaymentMethod; walletProvider?: WalletProvider; deductStockIfPartial: boolean }>;
+  amount: Money; method: PaymentKind; walletProvider?: WalletProvider; deductStockIfPartial: boolean }>;
 export type RegisterPaymentOutput = StockEventResult;
 /** A payment is never rejected because of stock: only a transaction-ending failure comes from the deduction. */
 export type RegisterPaymentError = OrderDomainError | PaymentError | Readonly<{ code: "ORDER_NOT_FOUND" | "PERSISTENCE_UNAVAILABLE" | "PAYMENT_CONFLICT"; message: string }>;
