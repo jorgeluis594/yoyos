@@ -52,7 +52,7 @@ async function fixture(prefill: "none" | "phone" | "full" = "none", enabled = tr
         await prisma.contact.deleteMany(); await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
         await prisma.deliveryRate.deleteMany(); await prisma.quotation.deleteMany(); await prisma.deliveryZoneDistrict.deleteMany(); await prisma.deliveryZoneProvince.deleteMany(); await prisma.deliveryZoneDepartment.deleteMany();
         await prisma.deliveryOptionAgency.deleteMany(); await prisma.deliveryOption.deleteMany(); await prisma.deliveryZone.deleteMany(); await prisma.companyCourier.deleteMany(); await prisma.companyDeliverySettings.deleteMany();
-        await systemPrisma.user.delete({ where: { id: userId } }); await prisma.company.delete({ where: { id: companyId } });
+        await systemPrisma.user.delete({ where: { id: userId } }); await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
       });
     },
   };
@@ -124,7 +124,7 @@ test("changed total preserves buyer input and needs an explicit new confirmation
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
     expect((await f.read()).total.toNumber()).toBe(12);
-    await expect.poll(() => requestLogs(requestId).filter((event) => event.event === "http_request_completed" && event.method === "POST").map((event) => event.outcome))
+    await expect.poll(() => requestLogs(requestId).filter((event) => event.event === "http_request_completed" && event.method === "POST" && event.operation !== "lookup_checkout_customer").map((event) => event.outcome))
       .toEqual(["total_changed", "confirmed"]);
     expect(requestLogs(requestId).filter((event) => event.event === "order_checkout_confirmed")).toHaveLength(1);
     expect(JSON.stringify(requestLogs(requestId))).not.toContain(f.orderId);
@@ -259,7 +259,7 @@ test("seller copies a stable link and sees buyer confirmation separately from pa
     await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
       await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
-      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.company.delete({ where: { id: companyId } });
+      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });
@@ -302,7 +302,7 @@ test("pending submit is disabled and browser history cannot reopen confirmed buy
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
     await page.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
     await page.route("**/checkout/**", async (route) => {
-      if (route.request().method() === "POST") { submissions++; intercepted.resolve(); await release.promise; }
+      if (route.request().method() === "POST" && !route.request().postData()?.includes("lookup_customer")) { submissions++; intercepted.resolve(); await release.promise; }
       await route.continue();
     });
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();

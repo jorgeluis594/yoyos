@@ -2,7 +2,7 @@ import { applicationEventBus } from "@core/src/composition/event-bus";
 import type { EventBusError, ScheduledJobHandler } from "@core/src/shared/events/application/contracts";
 import { createCompleteOrder, type CreateCompleteOrderInput } from "@core/src/features/orders/application/create-complete-order";
 import { enableOrderCheckout, getOrderCheckout, confirmOrderCheckout, confirmCheckoutDelivery, lookupCheckoutCustomer, type CheckoutCustomerDependencies, type CheckoutCustomerOutcome, type CheckoutLookupInput, type CheckoutDependencies, type CheckoutPhotoError, type GetOrderCheckoutDependencies, type ConfirmOrderCheckoutInput, type ConfirmCheckoutDeliveryInput } from "@core/src/features/orders/application/checkout";
-import { findCheckoutOrder, findCheckoutOrderForUpdate as findAnyCheckoutOrderForUpdate, findCheckoutState, saveCheckoutBuyer, saveCheckoutConfirmed } from "@core/src/features/orders/infrastructure/checkout-repository";
+import { findCheckoutOrder, findCheckoutOrderForUpdate as findAnyCheckoutOrderForUpdate, findCheckoutState, findCheckoutContact, saveCheckoutBilling, saveCheckoutBuyer, saveCheckoutConfirmed, saveCheckoutCustomer } from "@core/src/features/orders/infrastructure/checkout-repository";
 import { canAccessBuyerPayment, type CheckoutAccess, type CheckoutError } from "@core/src/features/orders/domain/checkout";
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
 import { log, bindRequestOperation } from "@core/src/shared/infrastructure/logger";
@@ -71,7 +71,7 @@ import { readVerdictReportTimeoutMs } from "@core/src/features/orders/infrastruc
 import { deleteExpiredMessageTraces as deleteCompanyExpiredMessageTraces, findTraceQuotes, saveMessageTrace, listCompaniesWithExpiredMessageTraces, readAuditedMessageTraces, type TraceReadAudit } from "@core/src/features/orders/infrastructure/message-trace-repository";
 import { deleteExpiredCatalogOrders, type DeleteExpiredCatalogOrdersDependencies, type DeleteExpiredCatalogOrdersInput } from "@core/src/features/orders/application/delete-expired-catalog-orders";
 import type { AggregatePage } from "@core/src/features/orders/application/list-order-aggregates";
-import { allocateOrderNumber, findOrderNumbers, findChatOrderTargetForUpdate, findChatOrderTarget, findChatOrdersOpenedSince, saveItemChanges as saveOrderItemChanges, saveOrderCustomer, saveOrderBilling, setOrderCustomer, findOrderContact, recordProcessedMessage, savePendingOrder, saveDelivery, savePayment, updatePayment, saveCompletion, saveStockDeduction, saveFulfillment, saveDispatchSchedule, saveCancellation, findOrderAggregate as findAnyOrderAggregate, findOrderAggregates, countOrderAggregates as countOrderAggregateRows, findOrderAggregatesByIds, findOrderForUpdate as findAnyOrderForUpdate, findEligibleReportsBefore, findReportForMatch, findOrderForReceipt as findReceiptOrder, lockOrderReceiptLock as lockReceiptLock, setReceiptLock as saveReceiptLock, findOrders, orderExists, readCatalogOrderConfirmation as readConfirmation, listCompaniesWithExpiredCatalogOrders, deleteExpiredCatalogOrders as deleteCompanyExpiredCatalogOrders } from "@core/src/features/orders/infrastructure/order-repository";
+import { allocateOrderNumber, findOrderNumbers, findChatOrderTargetForUpdate, findChatOrderTarget, findChatOrdersOpenedSince, saveItemChanges as saveOrderItemChanges, saveOrderCustomer, saveOrderBilling, recordProcessedMessage, savePendingOrder, saveDelivery, savePayment, updatePayment, saveCompletion, saveStockDeduction, saveFulfillment, saveDispatchSchedule, saveCancellation, findOrderAggregate as findAnyOrderAggregate, findOrderAggregates, countOrderAggregates as countOrderAggregateRows, findOrderAggregatesByIds, findOrderForUpdate as findAnyOrderForUpdate, findEligibleReportsBefore, findReportForMatch, findOrderForReceipt as findReceiptOrder, lockOrderReceiptLock as lockReceiptLock, setReceiptLock as saveReceiptLock, findOrders, orderExists, readCatalogOrderConfirmation as readConfirmation, listCompaniesWithExpiredCatalogOrders, deleteExpiredCatalogOrders as deleteCompanyExpiredCatalogOrders } from "@core/src/features/orders/infrastructure/order-repository";
 import { findSellableVariants, findSellableVariantStock, findProductIdsOfVariants, findProductNoticeNames, lockVariantStock, deductStockBulk, restoreStockBulk, findVariantStock, searchSaleCatalog, findVariantPricing } from "@core/src/features/products";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts";
 import { moveContactToCustomer } from "@core/src/features/contacts/composition";
@@ -428,12 +428,12 @@ function asCheckoutResult<T>(result: Result<T, AppError>): Result<T, CheckoutErr
   return result.success ? result : err(checkoutFailure(result.error.message));
 }
 export const checkoutCustomerDependencies: CheckoutCustomerDependencies = {
-  findOrderContact: async (orderId) => asCheckoutResult(await findOrderContact(orderId, getCompanyId() as CompanyId)),
+  findOrderContact: findCheckoutContact,
   lockContact: async (contactId) => asCheckoutResult(await lockContact(contactId)),
   settleCheckoutCustomer: async (input) => asCheckoutResult(await settleCheckoutCustomer(input)),
-  setOrderCustomer: async (orderId, customerId) => asCheckoutResult(await setOrderCustomer(orderId, getCompanyId() as CompanyId, customerId)),
+  setOrderCustomer: saveCheckoutCustomer,
   moveContactToCustomer: async (input) => asCheckoutResult(await moveContactToCustomer(input)),
-  saveOrderBilling: async (orderId, billing) => asCheckoutResult(await saveOrderBilling(orderId, getCompanyId() as CompanyId, billing)),
+  saveOrderBilling: saveCheckoutBilling,
   rememberOrderDetails: async (details) => asCheckoutResult(await rememberOrderDetails(details)),
 };
 const checkoutDependencies: CheckoutDependencies = { transaction: producerTransaction,

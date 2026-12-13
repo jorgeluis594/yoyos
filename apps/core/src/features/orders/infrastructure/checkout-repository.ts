@@ -6,6 +6,9 @@ import { bindCompanyToRequest, bindRequestOperation, log } from "@core/src/share
 import { findOrderAggregate, findOrderForUpdate } from "@core/src/features/orders/infrastructure/order-repository";
 import type { CheckoutAccess, CheckoutError, CheckoutOrder, ConfirmedBuyer, OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
+import type { ContactId } from "@core/src/features/orders/domain/order";
+import type { CustomerId } from "@core/src/features/customers/domain/customer";
+import type { OrderBilling } from "@shared/orders-billing";
 
 const failure = (cause: unknown, event: string): Result<never, CheckoutError> => {
   if (!(cause instanceof Prisma.PrismaClientKnownRequestError || cause instanceof Prisma.PrismaClientUnknownRequestError || cause instanceof Prisma.PrismaClientInitializationError)) throw cause;
@@ -60,4 +63,37 @@ export async function findCheckoutState(access: CheckoutAccess): Promise<Result<
     const state = row.cancelledAt ? "cancelled" : !row.checkoutEnabledAt ? "not_enabled" : row.checkoutConfirmedAt ? "confirmed" : "pending";
     return ok({ state, number: Number(row.number) as OrderNumber });
   } catch (cause) { return failure(cause, "unable_to_find_checkout_state"); }
+}
+
+/**
+ * The customer writes of a confirmation. The order id is the checkout's access credential, so their failures are logged by the caller with the order
+ * number and never here.
+ */
+
+/** The contact of the order's buyer, read without a lock (the contact is locked before the order). */
+export async function findCheckoutContact(access: CheckoutAccess): Promise<Result<ContactId | null, CheckoutError>> {
+  try {
+    const row = await prisma.orderBuyer.findFirst({ where: { companyId: access.companyId, orderId: access.orderId }, select: { contactId: true } });
+    return ok(row?.contactId ? row.contactId as ContactId : null);
+  } catch (cause) { return failure(cause, "unable_to_find_checkout_contact"); }
+}
+
+/** Ties the order to its customer; the transaction holds the order lock. */
+export async function saveCheckoutCustomer(access: CheckoutAccess, customerId: CustomerId): Promise<Result<null, CheckoutError>> {
+  requireActiveTransaction(access.companyId);
+  try {
+    const updated = await prisma.order.updateMany({ where: { id: access.orderId, companyId: access.companyId }, data: { customerId } });
+    if (updated.count === 1) return ok(null);
+    log.error({ event: "checkout_customer_target_missing", companyId: access.companyId }, "checkout_customer_target_missing");
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Order was not available for its customer" });
+  } catch (cause) { return failure(cause, "unable_to_save_checkout_customer"); }
+}
+
+/** Sets or clears the order's billing data. */
+export async function saveCheckoutBilling(access: CheckoutAccess, billing: OrderBilling | null): Promise<Result<null, CheckoutError>> {
+  requireActiveTransaction(access.companyId);
+  try {
+    await prisma.order.updateMany({ where: { id: access.orderId, companyId: access.companyId }, data: { billing: billing === null ? Prisma.DbNull : billing } });
+    return ok(null);
+  } catch (cause) { return failure(cause, "unable_to_save_checkout_billing"); }
 }

@@ -39,12 +39,12 @@ export type CheckoutCustomerOutcome = Readonly<{
 export type CheckoutMutation = Readonly<{ checkout: CheckoutView; changed: boolean; fromCatalog: boolean; customer: CheckoutCustomerOutcome | null }>;
 /** The customer capabilities of a confirmation. They run inside its transaction; the contact lock comes first, then the order lock, then the identity lock. */
 export type CheckoutCustomerDependencies = Readonly<{
-  findOrderContact: (orderId: OrderId) => Promise<Result<ContactId | null, CheckoutError>>;
+  findOrderContact: (access: CheckoutAccess) => Promise<Result<ContactId | null, CheckoutError>>;
   lockContact: (contactId: ContactId) => Promise<Result<null, CheckoutError>>;
   settleCheckoutCustomer: (input: SettleInput) => Promise<Result<SettleCheckoutResult, CheckoutError>>;
-  setOrderCustomer: (orderId: OrderId, customerId: CustomerId) => Promise<Result<null, CheckoutError>>;
+  setOrderCustomer: (access: CheckoutAccess, customerId: CustomerId) => Promise<Result<null, CheckoutError>>;
   moveContactToCustomer: (input: Readonly<{ contactId: ContactId; from: CustomerId; to: CustomerId }>) => Promise<Result<Readonly<{ moved: boolean }>, CheckoutError>>;
-  saveOrderBilling: (orderId: OrderId, billing: OrderBilling | null) => Promise<Result<null, CheckoutError>>;
+  saveOrderBilling: (access: CheckoutAccess, billing: OrderBilling | null) => Promise<Result<null, CheckoutError>>;
   rememberOrderDetails: (details: Readonly<{ customerId: CustomerId; homeDelivery?: Readonly<{ districtCode: string; address: string }>; billing?: OrderBilling }>) => Promise<Result<null, CheckoutError>>;
 }>;
 export type CheckoutDependencies = CheckoutCustomerDependencies & Readonly<{
@@ -110,8 +110,8 @@ function prepareCustomer(input: ConfirmOrderCheckoutInput): Result<PreparedCusto
 }
 
 /** Locks the buyer's WhatsApp contact before the order, as chat messages do. An order without a contact takes no contact lock. */
-async function lockOrderContact(orderId: OrderId, deps: CheckoutCustomerDependencies): Promise<Result<ContactId | null, CheckoutError>> {
-  const contactId = await deps.findOrderContact(orderId);
+async function lockOrderContact(access: CheckoutAccess, deps: CheckoutCustomerDependencies): Promise<Result<ContactId | null, CheckoutError>> {
+  const contactId = await deps.findOrderContact(access);
   if (!contactId.success || contactId.data === null) return contactId;
   const locked = await deps.lockContact(contactId.data);
   return locked.success ? contactId : locked;
@@ -136,7 +136,7 @@ async function settleBuyer(order: CheckoutOrder, access: CheckoutAccess, buyer: 
   const customerId = settled.data.customer.id;
   let contactMove: CheckoutCustomerOutcome["contactMove"] = null;
   if (customerId !== current) {
-    const tied = await deps.setOrderCustomer(access.orderId, customerId);
+    const tied = await deps.setOrderCustomer(access, customerId);
     if (!tied.success) return err(failedStep("set_order_customer", order.number)(tied.error));
     if (current && contactId) {
       const moved = await deps.moveContactToCustomer({ contactId, from: current, to: customerId });
@@ -147,7 +147,7 @@ async function settleBuyer(order: CheckoutOrder, access: CheckoutAccess, buyer: 
   const billing = decideCheckoutBilling({ invoice: prepared.invoice, document: prepared.document, buyerName: buyer.name,
     sellerBilling: order.billing, customerLastBilling: settled.data.customer.lastBilling });
   if (!sameBilling(billing, order.billing)) {
-    const saved = await deps.saveOrderBilling(access.orderId, billing);
+    const saved = await deps.saveOrderBilling(access, billing);
     if (!saved.success) return err(failedStep("save_billing", order.number)(saved.error));
   }
   const { outcome, written, phoneTaken } = settled.data;
@@ -164,7 +164,7 @@ async function rememberConfirmed(order: CheckoutOrder, settled: SettledCheckout,
 export async function confirmOrderCheckout(input: ConfirmOrderCheckoutInput, access: CheckoutAccess, now: Date, deps: Omit<CheckoutDependencies, "findOrder">): Promise<Result<CheckoutMutation, CheckoutError>> {
   if (!accessSchema.safeParse(access).success || !z.date().safeParse(now).success) return unavailable();
   return deps.transaction<CheckoutMutation>(access.companyId, async () => {
-    const contactId = await lockOrderContact(access.orderId, deps);
+    const contactId = await lockOrderContact(access, deps);
     if (!contactId.success) return contactId;
     const found = await deps.findOrderForUpdate(access);
     if (!found.success) return found;
@@ -198,7 +198,7 @@ export async function confirmCheckoutDelivery(input: ConfirmCheckoutDeliveryInpu
   deps: ConfirmCheckoutDeliveryDependencies): Promise<Result<CheckoutMutation, ConfirmCheckoutDeliveryError>> {
   if (!accessSchema.safeParse(access).success || !z.date().safeParse(now).success) return unavailable();
   return deps.transaction<CheckoutMutation>(access.companyId, async () => {
-    const contactId = await lockOrderContact(access.orderId, deps);
+    const contactId = await lockOrderContact(access, deps);
     if (!contactId.success) return contactId;
     const found = await deps.findOrderForUpdate(access);
     if (!found.success) return found;

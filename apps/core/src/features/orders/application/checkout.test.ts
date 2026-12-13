@@ -60,9 +60,9 @@ function customersFixture(initial: readonly Customer[] = [], contactId: ContactI
     findOrderContact: async () => ok(contactId),
     lockContact: async () => { calls.push("contact_lock"); return ok(null); },
     settleCheckoutCustomer: async (input) => settleCheckoutCustomer(input, repository as never) as never,
-    setOrderCustomer: async (_order, customerId) => { calls.push("order_customer"); orderCustomers.push(customerId); return ok(null); },
+    setOrderCustomer: async (_access, customerId) => { calls.push("order_customer"); orderCustomers.push(customerId); return ok(null); },
     moveContactToCustomer: async (input) => { moves.push(input); return ok({ moved: true }); },
-    saveOrderBilling: async (_order, billing) => { billings.push(billing); return ok(null); },
+    saveOrderBilling: async (_access, billing) => { billings.push(billing); return ok(null); },
     rememberOrderDetails: async (details) => { remembered.push(details); return ok(null); },
   };
   return { deps, customers, calls, moves, orderCustomers, billings, remembered };

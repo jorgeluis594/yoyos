@@ -28,7 +28,7 @@ function render(options: Options = {}, language = i18n) {
         businessName={{ defaultValue: "" }} businessNameError={options.businessNameError} address={{ defaultValue: "" }} />} /></I18nextProvider>));
   return { container, unmount: () => act(() => root.unmount()) };
 }
-const labels = (container: HTMLElement) => [...container.querySelectorAll("label, legend")].map((label) => label.textContent);
+const labels = (container: HTMLElement) => [...container.querySelectorAll("label, #document-title")].map((label) => label.textContent);
 
 describe("the checkout customer fields", () => {
   test("ask the document first, then Nombre and Teléfono, then Necesito factura, with the reason for the document", () => {
@@ -44,7 +44,6 @@ describe("the checkout customer fields", () => {
 
   test("show RUC, Razón social and Dirección fiscal (opcional) only once Necesito factura is checked", () => {
     const closed = render({ needed: false });
-    // Without hydration the fields are always there (a page without JavaScript cannot reveal them); the test renders on the client.
     expect(closed.container.querySelector("#invoice-tax-id")).toBeNull();
     closed.unmount();
     const open = render({ needed: true });

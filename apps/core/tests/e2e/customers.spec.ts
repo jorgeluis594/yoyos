@@ -67,7 +67,7 @@ test("the document completes the buyer's data and a wrong document or razón soc
   try {
     await page.goto(f.path);
     await waitForReactHydration(page, "#buyer-name");
-    const labels = await page.locator("#buyer-title ~ div label, #buyer-title ~ div legend").allTextContents();
+    const labels = await page.locator("#buyer-title ~ div :is(label, #document-title)").allTextContents();
     expect(labels.slice(0, 5)).toEqual(["Documento (opcional)", "Tipo de documento", "Número", "Nombre", "Teléfono"]);
     await page.getByLabel("Número", { exact: true }).fill("4567");
     await page.getByLabel("Nombre", { exact: true }).click();
