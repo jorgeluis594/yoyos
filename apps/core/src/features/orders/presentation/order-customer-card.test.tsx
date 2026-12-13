@@ -64,13 +64,14 @@ const press = async (key: string, target: Element = searchInput()) => act(async 
 const formInput = (suffix: string) => [...container.querySelectorAll<HTMLInputElement>("form input")].find(input => input.id.endsWith(suffix))!;
 const picked: CustomerDraft = { kind: "picked", customerId: carlaId, name: "Carla Ríos", phone: "+51977909427", document: carla.document, lastBilling: kira };
 
-test("shows the optional title, the general public hint and the focused search on a new sale", async () => {
+test("shows the optional title, the general public hint and the search without taking focus on a new sale", async () => {
   await mount();
   expect(container.textContent).toContain("Cliente · opcional");
   expect(container.textContent).toContain("Sin cliente: la venta queda como Público general.");
   expect(container.textContent).toContain("Busca por documento o celular.");
   expect(searchInput().getAttribute("role")).toBe("combobox");
-  expect(document.activeElement).toBe(searchInput());
+  // The page keeps its focus and its «/» shortcut: the search takes focus only when the seller asks to change or remove the customer.
+  expect(document.activeElement).not.toBe(searchInput());
   expect(buttonNamed("Nuevo cliente")).toBeDefined();
   expect(buttonNamed("Quitar cliente")).toBeUndefined();
 });

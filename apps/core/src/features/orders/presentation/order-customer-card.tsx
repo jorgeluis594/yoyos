@@ -41,8 +41,7 @@ export function OrderCustomerCard({ customer, source, locked, required, marks, o
   const { t } = useTranslation();
   const whatsapp = source === "whatsapp";
   const [step, setStep] = useState<Step>({ kind: "show" });
-  const [searchFocus, setSearchFocus] = useState(0);
-  const [initialFocus, setInitialFocus] = useState<"field" | "create">("field");
+  const [initialFocus, setInitialFocus] = useState<"field" | "create" | "none">("none");
   const changeButton = useRef<HTMLButtonElement>(null);
   // After a pick or a new customer the card shows its lines: focus goes to **Cambiar cliente**, where the seller's next step is.
   const [changeFocus, setChangeFocus] = useState(0);
@@ -54,7 +53,6 @@ export function OrderCustomerCard({ customer, source, locked, required, marks, o
   const held = customer.kind !== "none";
 
   function pick(summary: CustomerSummaryJson) {
-    setInitialFocus("field");
     // A customer without phone cannot be the order's buyer: the seller adds name and phone for this order first.
     if (summary.phone === null) { setStep({ kind: "complete", picked: summary }); return; }
     onChange(pickedOf(summary, summary.name, summary.phone));
@@ -89,7 +87,6 @@ export function OrderCustomerCard({ customer, source, locked, required, marks, o
     onRemove();
     setStep({ kind: "show" });
     setInitialFocus("field");
-    setSearchFocus((value) => value + 1);
   }
 
   const searching = step.kind === "change" || (!held && step.kind === "show");
@@ -108,15 +105,15 @@ export function OrderCustomerCard({ customer, source, locked, required, marks, o
             {t("customers.card.billing", { document: billingText(t, customer.lastBilling), name: customer.lastBilling.name })}</p>}
         </div>
         {locked ? <p className="text-sm text-muted-foreground">{t("customers.card.locked")}</p> : <div className="flex flex-wrap gap-2">
-          <Button ref={changeButton} type="button" variant="outline" className="min-h-control w-fit max-md:min-h-touch" onClick={() => { setStep({ kind: "change" }); setSearchFocus((value) => value + 1); }}>{t("customers.card.change")}</Button>
+          <Button ref={changeButton} type="button" variant="outline" className="min-h-control w-fit max-md:min-h-touch" onClick={() => { setInitialFocus("field"); setStep({ kind: "change" }); }}>{t("customers.card.change")}</Button>
           {!required && !whatsapp && <Button type="button" variant="outline" className="min-h-control w-fit max-md:min-h-touch" onClick={remove}>{t("customers.card.remove")}</Button>}
         </div>}
       </div>}
-      {searching && !locked && <CustomerSearch id={searchId} describedBy={markText ? "customer-search-error" : undefined} invalid={Boolean(markText)} initialFocus={initialFocus} focusSignal={searchFocus}
+      {searching && !locked && <CustomerSearch id={searchId} describedBy={markText ? "customer-search-error" : undefined} invalid={Boolean(markText)} initialFocus={initialFocus}
         onPick={pick} onCreate={(seed) => setStep({ kind: "form", seed })} />}
       {step.kind === "form" && <CustomerForm mode="new" seedText={step.seed} onSubmit={submitNew} onBack={backToSearch} onUseExisting={useExisting} />}
       {step.kind === "complete" && <CustomerForm mode="complete" initial={{ name: step.picked.name, document: step.picked.document }}
-        onSubmit={(value) => submitComplete(step.picked, value)} onBack={() => { setInitialFocus("field"); setStep(held ? { kind: "change" } : { kind: "show" }); setSearchFocus((value) => value + 1); }} />}
+        onSubmit={(value) => submitComplete(step.picked, value)} onBack={() => { setInitialFocus("field"); setStep(held ? { kind: "change" } : { kind: "show" }); }} />}
       {markText && <p id="customer-search-error" role="alert" className="text-sm text-destructive">{markText}</p>}
     </CardContent>
   </Card>;

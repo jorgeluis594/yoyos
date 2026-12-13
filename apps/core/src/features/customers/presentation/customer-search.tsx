@@ -12,10 +12,8 @@ export type CustomerSearchProps = Readonly<{
   onPick: (customer: CustomerSummaryJson) => void;
   /** **Nuevo cliente**, with what was typed so the form can place it. */
   onCreate: (text: string) => void;
-  /** Where focus goes on mount: the field (default) or **Nuevo cliente**, when that is what the seller came back from. */
-  initialFocus?: "field" | "create";
-  /** Bump it to move focus back to the field, as **Cambiar cliente** does. */
-  focusSignal?: number;
+  /** Where focus goes when the search appears: the field, **Nuevo cliente** (what the seller came back from), or nowhere, so a page that shows it open keeps its own focus. */
+  initialFocus?: "field" | "create" | "none";
   disabled?: boolean;
   /** The id of the field, for the labels and marks that point at it. */
   id?: string;
@@ -42,7 +40,7 @@ function useStateText(view: SearchModel["view"], text: string) {
 }
 
 /** «Buscar por documento o celular»: a combobox over the company's customers. Keyboard: ↓ ↑ move, Enter picks, Esc closes the results keeping the text. */
-export function CustomerSearch({ onPick, onCreate, initialFocus = "field", focusSignal = 0, disabled, id: fieldId, describedBy, invalid, model }: CustomerSearchProps) {
+export function CustomerSearch({ onPick, onCreate, initialFocus = "field", disabled, id: fieldId, describedBy, invalid, model }: CustomerSearchProps) {
   const { t } = useTranslation();
   const own = useCustomerSearch();
   const { text, view, setText, retry } = model ?? own;
@@ -60,9 +58,7 @@ export function CustomerSearch({ onPick, onCreate, initialFocus = "field", focus
   const [answered, setAnswered] = useState(customers);
   if (answered !== customers) { setAnswered(customers); setActive(-1); }
 
-  useEffect(() => { (initialFocus === "create" ? create.current : input.current)?.focus(); }, [initialFocus]);
-  const first = useRef(true);
-  useEffect(() => { if (first.current) { first.current = false; return; } input.current?.focus(); }, [focusSignal]);
+  useEffect(() => { if (initialFocus !== "none") (initialFocus === "create" ? create.current : input.current)?.focus(); }, [initialFocus]);
 
   const withCreate = view.kind === "idle" || view.kind === "empty" || view.kind === "none" || view.kind === "error";
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
