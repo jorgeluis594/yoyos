@@ -37,6 +37,7 @@ jest.mock("@mobile/components/ui/show-confirmation", () => ({ showConfirmation: 
 jest.mock("expo-crypto", () => ({ randomUUID: () => mockId(mockNextId++) }));
 jest.mock("expo-network", () => ({ useNetworkState: () => ({ isConnected: !mockOffline, isInternetReachable: !mockOffline }),
   getNetworkStateAsync: async () => ({ isConnected: !mockOffline, isInternetReachable: !mockOffline }) }));
+jest.mock("@mobile/features/customers/composition", () => ({ customers: { search: jest.fn(), conflicts: jest.fn() } }));
 jest.mock("@mobile/features/orders/composition", () => ({ orders: {
   discardPendingOrderConfirmation: (...args: unknown[]) => mockDiscardPending(...args),
   loadPendingOrderReview: (...args: unknown[]) => mockLoadReview(...args),

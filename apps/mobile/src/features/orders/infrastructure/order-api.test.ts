@@ -515,3 +515,13 @@ test("maps the notice of a reported payment from the order response", async () =
   const without = { ...order, payments: [{ ...order.payments[0], data: { ...order.payments[0].data, amountMismatch: null } }] };
   expect(await createOrderApi(async () => ok(without)).getAggregate(id(1))).toMatchObject({ success: true, data: { payments: [{ data: { amountMismatch: null } }] } });
 });
+
+test("reads the current customer of an order and refuses a response it does not know", async () => {
+  const paths: string[] = [];
+  const orderId = "00000000-0000-4000-8000-000000000003";
+  const api = createOrderApi(async path => { paths.push(path); return ok({ customer: { id: orderId, name: "Carla Ríos", phone: null, document: null } }); });
+  expect(await api.getOrderCustomer(orderId)).toMatchObject({ success: true, data: { customer: { name: "Carla Ríos", phone: null } } });
+  expect(paths).toEqual([`/api/orders/${orderId}/customer`]);
+  expect(await api.getOrderCustomer("nope")).toMatchObject({ success: false, error: { code: "INVALID_INPUT" } });
+  expect(await createOrderApi(async () => ok({ customer: "x" })).getOrderCustomer(orderId)).toMatchObject({ success: false });
+});

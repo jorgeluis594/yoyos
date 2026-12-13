@@ -1,6 +1,7 @@
 import type { OrderSubmission } from "@mobile/features/orders/domain/order-draft";
 import type { CancelledOrderState, CancellationOrderState, CancellationRequestError } from "@mobile/features/orders/application/cancel-order";
 import { cancelOrderParamsSchema, cancelOrderResponseSchema, cancelOrderErrorSchema } from "@shared/contracts/orders";
+import { orderCustomerResponseSchema } from "@shared/contracts/customers";
 import { checkoutLinkSchema } from "@shared/contracts/order-checkout";
 import { editOrderItemsErrorSchema, editOrderItemsRequestSchema, editOrderItemsResponseSchema, type EditOrderItemsRequest, type EditOrderItemsResponse } from "@shared/contracts/order-items-edit";
 import { confirmOrderReviewRequestSchema, confirmOrderReviewResponseSchema, orderReviewErrorSchema, orderReviewResponseSchema, type ConfirmOrderReviewRequest, type ConfirmOrderReviewResponse, type OrderReviewResponse } from "@shared/contracts/order-review";
@@ -275,6 +276,11 @@ export function createOrderApi(request: Request) {
     getAggregate: async (id: OrderAggregateResponse["id"]): Promise<Result<OrderAggregateResponse, OrderRequestError>> => {
       if (!z.uuid().safeParse(id).success) return err({ code: "INVALID_INPUT", message: "Invalid order ID" });
       return response(await request(`/api/orders/${id}/aggregate`), orderAggregateSchema, "aggregate");
+    },
+    /** The customer the order is tied to now, with its current data; null when it has none. Asked only for orders that have a buyer. */
+    getOrderCustomer: async (id: OrderAggregateResponse["id"]) => {
+      if (!z.uuid().safeParse(id).success) return err({ code: "INVALID_INPUT" as const, message: "Invalid order ID" });
+      return response(await request(`/api/orders/${id}/customer`), orderCustomerResponseSchema, "aggregate");
     },
     editOrderItems: async (orderId: string, input: EditOrderItemsInput): Promise<Result<EditOrderItemsResponse, OrderRequestError>> => {
       const parsed = editOrderItemsRequestSchema.safeParse({ version: 1, ...input });
