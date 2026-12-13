@@ -172,7 +172,7 @@ test("failed network requests recover pending orders and lost responses recover 
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
     await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
     await page.route("**/checkout/**", async (route) => {
-      if (route.request().method() === "POST") await route.abort("failed");
+      if (route.request().method() === "POST" && !route.request().postData()?.includes("lookup_customer")) await route.abort("failed");
       else await route.continue();
     });
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
@@ -184,7 +184,7 @@ test("failed network requests recover pending orders and lost responses recover 
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
     await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
     await page.route("**/checkout/**", async (route) => {
-      if (route.request().method() === "POST") { await route.fetch(); await route.abort("failed"); }
+      if (route.request().method() === "POST" && !route.request().postData()?.includes("lookup_customer")) { await route.fetch(); await route.abort("failed"); }
       else await route.continue();
     });
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
@@ -198,6 +198,36 @@ test("failed network requests recover pending orders and lost responses recover 
     await expect.poll(() => requestLogs(requestId).filter((event) => event.event === "order_checkout_confirmed").length).toBe(1);
     expect(requestLogs(requestId)).toContainEqual(expect.objectContaining({ event: "http_request_completed", method: "POST", outcome: "confirmed" }));
     expect(JSON.stringify(requestLogs(requestId))).not.toContain(f.orderId);
+  } finally { await page.unrouteAll(); await f.cleanup(); }
+});
+
+test("a lookup lost on the network fills nothing, keeps the form and the buyer still confirms", async ({ page }) => {
+  const f = await fixture();
+  await withTenantIsolation(f.companyId, async () => {
+    await prisma.customer.create({ data: { id: randomUUID(), createdAt: new Date(), name: "Carla Ríos", phone: "+51977909427", documentType: "national_id", documentNumber: "45678912" } });
+  });
+  let lookups = 0;
+  try {
+    await page.goto(f.path);
+    await waitForHydration(page);
+    await page.route("**/checkout/**", async (route) => {
+      if (route.request().method() === "POST" && route.request().postData()?.includes("lookup_customer")) { lookups++; await route.abort("failed"); }
+      else await route.continue();
+    });
+    await page.getByLabel("Número", { exact: true }).fill("45678912");
+    await page.getByLabel("Nombre", { exact: true }).click();
+    await expect.poll(() => lookups).toBe(1);
+    // «Buscando tus datos…» empties once the failed lookup has settled.
+    await browserExpect(page.locator("#buyer-lookup-status")).toHaveText("");
+    await browserExpect(page.getByRole("heading", { name: "No se pudo cargar el pedido" })).toHaveCount(0);
+    await browserExpect(page.getByRole("alert")).toHaveCount(0);
+    await browserExpect(page.getByLabel("Nombre", { exact: true })).toHaveValue("");
+    await browserExpect(page.getByLabel("Celular", { exact: true })).toHaveValue("");
+    await page.getByLabel("Nombre", { exact: true }).fill("Carla R.");
+    await page.getByLabel("Celular", { exact: true }).fill("+51977909427");
+    await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
+    await browserExpect(page.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
+    expect((await f.read()).checkoutConfirmedAt).not.toBeNull();
   } finally { await page.unrouteAll(); await f.cleanup(); }
 });
 

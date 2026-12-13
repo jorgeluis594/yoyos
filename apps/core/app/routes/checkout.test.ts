@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { RouterContextProvider, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { RouterContextProvider, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import resources from "@core/app/locales";
 import { brandHostCompanyContext } from "@core/app/brand-host-context";
-import { action, handle, headers, loader, shouldRevalidate } from "@core/app/routes/checkout";
+import { action, clientAction, handle, headers, loader, shouldRevalidate } from "@core/app/routes/checkout";
 import { fillFromLookup, lookupRequestFor, noFilled, type LookupForm } from "@core/app/checkout-lookup";
 import { orders } from "@core/src/features/orders/composition";
 import { deliverySettings } from "@core/src/features/delivery-settings";
@@ -524,6 +524,17 @@ describe("customer document, factura and lookup", () => {
     expect(fillFromLookup(match, { ...idle, current: { name: "", phone: "" }, stale: true })).toEqual({});
     expect(fillFromLookup(match, { ...idle, current: { name: "", phone: "" }, confirming: true })).toEqual({});
     expect(fillFromLookup(null, { ...idle, current: { name: "", phone: "" } })).toEqual({});
+  });
+
+  test("in the browser a failed lookup is no match, while the confirmation's failures still reach the page", async () => {
+    const post = (body: unknown) => new Request("https://kira.yoyos.lat/checkout/order", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const run = (body: unknown, serverAction: () => Promise<unknown>) => clientAction({ request: post(body), params: {}, serverAction } as unknown as ClientActionFunctionArgs);
+    const lookup = { intent: "lookup_customer", lookup: { kind: "phone", phone: "+51977909427" } };
+    const offline = () => Promise.reject(new TypeError("Failed to fetch"));
+    expect(await run(lookup, offline)).toEqual({ match: null });
+    expect(await run(lookup, () => Promise.resolve({ checkout: null, message: "error" }))).toEqual({ match: null });
+    expect(await run(lookup, () => Promise.resolve({ match: { name: "Carla Ríos", phone: "+51977909427" } }))).toEqual({ match: { name: "Carla Ríos", phone: "+51977909427" } });
+    await expect(run({ buyer: { name: "Ana", phone: "+51977909427" } }, offline)).rejects.toThrow("Failed to fetch");
   });
 
   test("a match fills only empty Nombre and Celular and never fills razón social or Necesito factura", () => {

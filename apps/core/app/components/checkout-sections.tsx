@@ -114,7 +114,7 @@ export function CheckoutReviewFields({ message, document, name, nameError, phone
     <section ref={setCard} aria-labelledby="buyer-title" data-store-part="card" className={checkoutCard}><SelectPortalContainer.Provider value={card}><h2 id="buyer-title" data-store-part="section-title" className={sectionTitle}>{t("checkoutSections.yourData")}</h2><div data-store-part="field-group" className="flex flex-col gap-4">
       {document}
       <Field data-store-part="field" data-invalid={Boolean(nameError)}><FieldLabel htmlFor="buyer-name">{t("checkoutSections.name")}</FieldLabel><Input {...name} id="buyer-name" autoComplete="name" required aria-invalid={Boolean(nameError)} aria-describedby={nameError ? "name-error" : undefined} />{nameError && <FieldError id="name-error">{nameError}</FieldError>}</Field>
-      <Field data-store-part="field" data-invalid={Boolean(phoneError)}><FieldLabel htmlFor="buyer-phone">{t("checkoutSections.phone")}</FieldLabel><PhoneField {...phone} styled id="buyer-phone" required invalid={Boolean(phoneError)} describedBy={phoneError ? "phone-error" : undefined} />{phoneError && <FieldError id="phone-error">{phoneError}</FieldError>}</Field>
+      <Field data-store-part="field" data-invalid={Boolean(phoneError)}><FieldLabel htmlFor="buyer-phone">{t("checkoutSections.phone")}</FieldLabel><PhoneField {...phone} id="buyer-phone" required invalid={Boolean(phoneError)} describedBy={phoneError ? "phone-error" : undefined} />{phoneError && <FieldError id="phone-error">{phoneError}</FieldError>}</Field>
       {lookupStatus}
       {invoice}
       {recipient && <>
@@ -122,7 +122,7 @@ export function CheckoutReviewFields({ message, document, name, nameError, phone
           <FieldContent><FieldLabel htmlFor="other-recipient">{t("checkoutRecipient.other")}</FieldLabel><FieldDescription id="other-recipient-hint">{t("checkoutRecipient.otherHint")}</FieldDescription></FieldContent></Field>
         {recipient.other && <>
           <Field data-store-part="field" data-invalid={Boolean(recipient.nameError)}><FieldLabel htmlFor="recipient-name">{t("checkoutRecipient.name")}</FieldLabel><Input {...recipient.name} id="recipient-name" autoComplete="off" required aria-invalid={Boolean(recipient.nameError)} aria-describedby={recipient.nameError ? "recipient-name-error" : undefined} />{recipient.nameError && <FieldError id="recipient-name-error">{recipient.nameError}</FieldError>}</Field>
-          <Field data-store-part="field" data-invalid={Boolean(recipient.phoneError)}><FieldLabel htmlFor="recipient-phone">{t("checkoutRecipient.phone")}</FieldLabel><PhoneField {...recipient.phone} styled id="recipient-phone" required invalid={Boolean(recipient.phoneError)} describedBy={recipient.phoneError ? "recipient-phone-error" : undefined} />{recipient.phoneError && <FieldError id="recipient-phone-error">{recipient.phoneError}</FieldError>}</Field>
+          <Field data-store-part="field" data-invalid={Boolean(recipient.phoneError)}><FieldLabel htmlFor="recipient-phone">{t("checkoutRecipient.phone")}</FieldLabel><PhoneField {...recipient.phone} id="recipient-phone" required invalid={Boolean(recipient.phoneError)} describedBy={recipient.phoneError ? "recipient-phone-error" : undefined} />{recipient.phoneError && <FieldError id="recipient-phone-error">{recipient.phoneError}</FieldError>}</Field>
         </>}
       </>}</div>
     </SelectPortalContainer.Provider></section>

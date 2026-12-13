@@ -51,13 +51,18 @@
 }
 
 /* A choice card is a label that wraps a field; only plain field labels take the label style. */
-[data-store-theme] :is([data-slot="field-label"], [data-slot="label"]):not(:has(> [data-slot="field"])) {
+[data-store-theme] :is([data-slot="field-label"], [data-slot="label"], [data-slot="field-legend"][data-variant="label"]):not(:has(> [data-slot="field"])) {
   color: var(--label);
   font-family: var(--store-font-body);
   font-size: var(--store-text-label);
   font-weight: var(--store-weight-label);
   letter-spacing: var(--store-tracking-label);
   text-transform: var(--store-case-label);
+}
+
+/* A legend is outside its fieldset's flex gap: its margin keeps the theme's label gap. */
+[data-store-theme] [data-slot="field-legend"][data-variant="label"] {
+  margin-bottom: var(--store-label-gap);
 }
 
 [data-store-theme] [data-slot="radio-group-item"] {

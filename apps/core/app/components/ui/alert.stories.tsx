@@ -31,3 +31,13 @@ export const WithAction: Story = {
     </Alert>
   ),
 };
+
+export const WithActionBelow: Story = {
+  name: "Con acción debajo",
+  render: () => (
+    <Alert className="max-w-form">
+      <AlertTitle>Ya existe un cliente con este celular: Carla Ríos.</AlertTitle>
+      <AlertAction placement="below"><Button variant="outline">Usar Carla Ríos</Button></AlertAction>
+    </Alert>
+  ),
+};

@@ -8,6 +8,8 @@ import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
 import { Field, FieldLabel } from "@mobile/components/ui/field";
 import { Input } from "@mobile/components/ui/input";
+import { ListRow } from "@mobile/components/ui/list-row";
+import { ScreenState } from "@mobile/components/ui/screen-state";
 import { useTheme } from "@mobile/hooks/use-theme";
 import type { DraftCustomer } from "@mobile/features/orders/domain/order-draft";
 import { createCustomerSearch } from "@mobile/features/customers/application/search-customers";
@@ -53,10 +55,14 @@ export function CustomerSheet({ customer, api, onSelect, onRemove, onClose }: Pr
     if (summary) return pick(summary);
     onSelect({ kind: "picked", customerId: existing.id, name: existing.name, phone: existing.phone, document: existing.document, lastBilling: null });
   };
-  const status = state.kind === "idle" ? t("customerSheet.idle") : state.kind === "too_short" ? t("customerSheet.tooShort")
-    : state.kind === "searching" ? t("customerSheet.searching") : state.kind === "empty" ? t("customerSheet.empty", { text: state.text })
-    : state.kind === "no_customers" ? t("customerSheet.noCustomers") : state.kind === "error" ? t("customerSheet.error") : null;
+  // The hints before a search stay one muted line; what a search answers is a screen state.
+  const hint = state.kind === "idle" ? t("customerSheet.idle") : state.kind === "too_short" ? t("customerSheet.tooShort") : null;
   const rows = state.kind === "results" ? state.customers : state.kind === "searching" ? state.previous : [];
+  const answer = state.kind === "searching" ? rows.length === 0 ? <ScreenState status="loading" title={t("customerSheet.searching")} />
+    : <ThemedText themeColor="textSecondary" accessibilityLiveRegion="polite">{t("customerSheet.searching")}</ThemedText>
+    : state.kind === "empty" ? <ScreenState status="no-results" title={t("customerSheet.empty", { text: state.text })} />
+    : state.kind === "no_customers" ? <ScreenState status="empty" title={t("customerSheet.noCustomers")} />
+    : state.kind === "error" ? <ScreenState status="error" title={t("customerSheet.error")} onRetry={search.retry} /> : null;
   const offersNew = state.kind === "idle" || state.kind === "empty" || state.kind === "no_customers" || state.kind === "error";
   return <Modal visible transparent animationType="slide" onRequestClose={onClose}>
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : "height"}>
@@ -76,15 +82,13 @@ export function CustomerSheet({ customer, api, onSelect, onRemove, onClose }: Pr
             </View> : null}
             <Field><FieldLabel>{t("customerSheet.searchLabel")}</FieldLabel>
               <Input ref={input} value={text} onChangeText={type} autoFocus autoCapitalize="characters" autoCorrect={false} maxLength={40} returnKeyType="search" /></Field>
-            {status ? <ThemedText themeColor="textSecondary" accessibilityLiveRegion="polite">{status}</ThemedText> : null}
-            {state.kind === "error" ? <Button variant="secondary" onPress={search.retry}>{t("customerSheet.retry")}</Button> : null}
-            {rows.map(row => <Pressable key={row.id} accessibilityRole="button" accessibilityLabel={labels.row(row)} onPress={() => pick(row)}
-              style={({ pressed }) => [styles.row, { backgroundColor: pressed ? theme.backgroundSelected : "transparent", borderColor: theme.border }]}>
-              <ThemedText>{row.name}</ThemedText>
-              {labels.identifiers(row) ? <ThemedText type="small" themeColor="textSecondary">{labels.identifiers(row)}</ThemedText> : null}
-            </Pressable>)}
+            {hint ? <ThemedText themeColor="textSecondary" accessibilityLiveRegion="polite">{hint}</ThemedText> : null}
+            {answer ? <View accessibilityLiveRegion="polite">{answer}</View> : null}
+            {rows.length > 0 ? <View style={styles.rows}>{rows.map(row => <ListRow key={row.id} title={row.name} description={labels.identifiers(row) || undefined}
+              accessibilityLabel={labels.row(row)} onPress={() => pick(row)} />)}</View> : null}
             {state.kind === "results" && state.truncated ? <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">{t("customerSheet.truncated")}</ThemedText> : null}
-            {offersNew ? <Button onPress={newCustomer}>{t("customerSheet.newCustomer")}</Button> : null}
+            {/* After a failed search Reintentar is the one primary action. */}
+            {offersNew ? <Button variant={state.kind === "error" ? "secondary" : "default"} onPress={newCustomer}>{t("customerSheet.newCustomer")}</Button> : null}
           </>}
         </ScrollView>
       </SafeAreaView>
@@ -96,9 +100,10 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   scrim: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)" },
   sheet: { height: "85%", borderTopLeftRadius: tokens.radius.overlay, borderTopRightRadius: tokens.radius.overlay, borderTopWidth: tokens.sizing.borderWidth },
-  grab: { width: 36, height: 4, borderRadius: 2, alignSelf: "center", marginTop: 8 },
-  header: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingTop: 8 },
-  body: { padding: 16, gap: 12 },
-  current: { gap: 8 },
-  row: { minHeight: 48, justifyContent: "center", paddingVertical: 8, borderBottomWidth: tokens.sizing.borderWidth },
+  grab: { width: 36, height: 4, borderRadius: 2, alignSelf: "center", marginTop: tokens.spacing["2"] },
+  header: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["2"], paddingHorizontal: tokens.spacing["4"], paddingTop: tokens.spacing["2"] },
+  body: { padding: tokens.spacing["4"], gap: tokens.spacing["3"] },
+  current: { gap: tokens.spacing["2"] },
+  // The rows reach the sheet's edges, so their text lines up with the search field above.
+  rows: { marginHorizontal: -tokens.spacing["4"] },
 });

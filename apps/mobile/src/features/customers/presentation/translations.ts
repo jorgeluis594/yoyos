@@ -3,7 +3,7 @@ export const translations = {
     customerSheet: {
       searchLabel: "Buscar por documento o celular", idle: "Busca por documento o celular.", tooShort: "Escribe al menos 3 caracteres.",
       searching: "Buscando…", empty: "No hay clientes con «{{text}}». Busca por documento o celular.", error: "No se pudo buscar. Revisa tu conexión.",
-      retry: "Reintentar", truncated: "Mostrando los primeros 20. Escribe más para afinar.", noCustomers: "Todavía no tienes clientes. Se crean solos con cada venta.",
+      truncated: "Mostrando los primeros 20. Escribe más para afinar.", noCustomers: "Todavía no tienes clientes. Se crean solos con cada venta.",
       newCustomer: "Nuevo cliente", changeCustomer: "Cambiar cliente", completeCustomer: "Completar cliente", back: "Volver a buscar",
       useCustomer: "Usar cliente", useExisting: "Usar {{name}}", existsByPhone: "Ya existe {{name}} con ese celular.", existsByDocument: "Ya existe {{name}} con ese documento.",
       rowLabel: "{{name}}, {{identifiers}}", documentIdentifier: "{{type}} {{number}}", phoneIdentifier: "celular {{phone}}",
@@ -18,7 +18,7 @@ export const translations = {
     customerSheet: {
       searchLabel: "Buscar por documento ou celular", idle: "Busque por documento ou celular.", tooShort: "Digite pelo menos 3 caracteres.",
       searching: "Buscando…", empty: "Não há clientes com «{{text}}». Busque por documento ou celular.", error: "Não foi possível buscar. Verifique sua conexão.",
-      retry: "Tentar de novo", truncated: "Mostrando os primeiros 20. Digite mais para refinar.", noCustomers: "Você ainda não tem clientes. Eles são criados a cada venda.",
+      truncated: "Mostrando os primeiros 20. Digite mais para refinar.", noCustomers: "Você ainda não tem clientes. Eles são criados a cada venda.",
       newCustomer: "Novo cliente", changeCustomer: "Trocar cliente", completeCustomer: "Completar cliente", back: "Voltar a buscar",
       useCustomer: "Usar cliente", useExisting: "Usar {{name}}", existsByPhone: "Já existe {{name}} com esse celular.", existsByDocument: "Já existe {{name}} com esse documento.",
       rowLabel: "{{name}}, {{identifiers}}", documentIdentifier: "{{type}} {{number}}", phoneIdentifier: "celular {{phone}}",

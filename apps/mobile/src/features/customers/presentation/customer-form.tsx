@@ -13,6 +13,7 @@ import { PhoneField } from "@mobile/components/phone-field";
 import type { DraftCustomer } from "@mobile/features/orders/domain/order-draft";
 import type { CustomerApi } from "@mobile/features/customers/infrastructure/customer-api";
 import { useCustomerLabels } from "@mobile/features/customers/presentation/customer-labels";
+import tokens from "../../../../../../docs/design-tokens.json";
 
 /** A customer the seller is naming: «Nuevo cliente», or «Completar cliente» for a picked customer that has no phone yet. */
 export type CustomerFormSeed =
@@ -79,4 +80,4 @@ export function CustomerForm({ seed, api, onUse, onBack, onUseExisting }: Props)
   </View>;
 }
 
-const styles = StyleSheet.create({ form: { gap: 12 }, exists: { gap: 8 } });
+const styles = StyleSheet.create({ form: { gap: tokens.spacing["3"] }, exists: { gap: tokens.spacing["2"] } });

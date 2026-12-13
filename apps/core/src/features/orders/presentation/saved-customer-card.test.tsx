@@ -264,7 +264,7 @@ describe("SavedCustomerCard", () => {
     await click(button("Cambiar cliente", dialog()!));
     await type("edit-customer-search", "9881");
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
-    await click(dialog()!.querySelector<HTMLElement>("[role=option]")!);
+    await click(document.querySelector<HTMLElement>("[role=option]")!);
     expect(customerLine()).toBe("Rosa Díaz · +51 988 111 222");
     expect(document.activeElement).toBe(button("Cambiar cliente", dialog()!));
     expect(input("edit-customer-name").value).toBe("Rosa Díaz");
@@ -310,7 +310,7 @@ describe("SavedCustomerCard", () => {
     fetchSearch.mockResolvedValue({ customers: [{ ...rosa, phone: "+51977909427", lastBilling: null }], truncated: false, hasCustomers: true });
     await type("edit-customer-search", "9779");
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
-    await click(dialog()!.querySelector<HTMLElement>("[role=option]")!);
+    await click(document.querySelector<HTMLElement>("[role=option]")!);
     await type("edit-customer-name", "Carla Ríos");
     await save();
     await settle();
@@ -357,7 +357,7 @@ describe("SavedCustomerCard", () => {
     await click(button("Cambiar cliente", dialog()!));
     await type("edit-customer-search", "9881");
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
-    await click(dialog()!.querySelector<HTMLElement>("[role=option]")!);
+    await click(document.querySelector<HTMLElement>("[role=option]")!);
     await save();
     await settle();
     expect(dialog()!.querySelector("[role=alert]")?.textContent).toContain("cambió mientras lo editabas");
@@ -378,7 +378,7 @@ describe("SavedCustomerCard", () => {
     await click(button("Cambiar cliente", dialog()!));
     await type("edit-customer-search", "9881");
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
-    await click(dialog()!.querySelector<HTMLElement>("[role=option]")!);
+    await click(document.querySelector<HTMLElement>("[role=option]")!);
     await type("edit-customer-name", "");
     await type("edit-customer-phone", "");
     await save();

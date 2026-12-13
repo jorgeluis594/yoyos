@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { CustomerSummaryJson } from "@shared/contracts/customers";
 import { Button } from "@core/app/components/ui/button";
+import { FieldDescription, FieldError } from "@core/app/components/ui/field";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { SelectPortalContainer } from "@core/app/components/ui/select";
 import { CustomerSummaryCard } from "@core/src/features/orders/presentation/customer-summary-card";
@@ -86,7 +87,7 @@ function EditCustomerDialog({ removable, markText, onChange, onRemove, onClose }
         {step.kind === "search" && <>
           <CustomerSearch model={searchModel} id={searchId} describedBy={markText ? "customer-search-error" : undefined} invalid={Boolean(markText)} initialFocus={initialFocus}
             onPick={pick} onCreate={(seed) => setStep({ kind: "form", seed })} />
-          {markText && <p id="customer-search-error" role="alert" className="text-sm text-destructive">{markText}</p>}
+          {markText && <FieldError id="customer-search-error">{markText}</FieldError>}
           <DialogFooter>
             {removable && <Button type="button" variant="ghost" className="sm:mr-auto" onClick={() => { onRemove(); onClose(); }}>{t("customers.card.remove")}</Button>}
             <Button type="button" variant="outline" onClick={onClose}>{t("orderSaved.customer.cancel")}</Button>
@@ -111,17 +112,16 @@ export function OrderCustomerCard({ customer, source, locked, required, marks, o
   const markText = mark ? t(mark.reason === "customer_incomplete" ? (required ? "orderView.customer.incompleteRequired" : "orderView.customer.incomplete") : "orderView.customer.invalidPhone") : null;
   const { name, phone } = customerFields(customer);
   const held = customer.kind !== "none";
-  const muted = "text-sm text-muted-foreground";
 
   return <CustomerSummaryCard whatsapp={whatsapp} onEdit={locked ? null : element => { opener.current = element; setEditing(true); }} editId={editId}
     editDescribedBy={markText ? "order-customer-error" : undefined}
     name={held ? name : t(whatsapp ? "orderSaved.header.whatsappCustomer" : "orderView.customer.generalPublic")} phone={held && phone ? phone : null}
     billing={customer.kind === "picked" ? customer.lastBilling : null}
-    notices={<>{required && <p className={muted}>{t("orderView.customer.requiredNote")}</p>}
-      {whatsapp && !held && <p className={muted}>{t("orderView.customer.whatsapp")}</p>}</>}
+    notices={<>{required && <FieldDescription>{t("orderView.customer.requiredNote")}</FieldDescription>}
+      {whatsapp && !held && <FieldDescription>{t("orderView.customer.whatsapp")}</FieldDescription>}</>}
     details={<>{customer.kind === "new" && <p className="text-muted-foreground">{t("customers.card.newCustomer")}</p>}
       {customer.kind === "picked" && customer.document && <p className="text-muted-foreground">{documentText(t, customer.document)}</p>}
-      {markText && <p id="order-customer-error" role="alert" className="mt-2 text-destructive">{markText}</p>}</>}>
+      {markText && <FieldError id="order-customer-error" className="mt-2">{markText}</FieldError>}</>}>
     {editing && <EditCustomerDialog removable={held && !required && !whatsapp} markText={markText} onChange={onChange} onRemove={onRemove}
       onClose={() => { setEditing(false); requestAnimationFrame(() => opener.current?.focus()); }} />}
   </CustomerSummaryCard>;

@@ -36,7 +36,7 @@ describe("the checkout customer fields", () => {
     const { container, unmount } = render();
     expect(labels(container)).toEqual(["Documento (opcional)", "Nombre", "Celular", "Necesito factura"]);
     expect(container.querySelector("#document-hint")?.textContent).toBe("Para tu boleta y para completar tus datos.");
-    const group = container.querySelector("[role=group][aria-labelledby=document-title]")!;
+    const group = container.querySelector("fieldset:has(> legend#document-title)")!;
     const trigger = group.querySelector<HTMLElement>("#buyer-document-type")!;
     const number = group.querySelector<HTMLInputElement>("#buyer-document-number")!;
     expect(trigger.getAttribute("aria-label")).toBe("Tipo de documento");

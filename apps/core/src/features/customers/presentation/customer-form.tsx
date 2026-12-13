@@ -4,7 +4,8 @@ import { customerDocumentSchema, customerDocumentTypes, normalizeDocumentNumber,
 import { newOrderCustomerSchema } from "@shared/contracts/orders";
 import { defaultPhoneCountry, joinPhone } from "@shared/phone";
 import { Button } from "@core/app/components/ui/button";
-import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
+import { Alert, AlertAction, AlertTitle } from "@core/app/components/ui/alert";
+import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { PhoneField } from "@core/app/components/phone-field";
@@ -110,7 +111,7 @@ export function CustomerForm({ mode, seedText = "", initial, draft, onSubmit, on
   const heading = t(mode === "new" ? "customers.form.title" : "customers.form.titleComplete");
   return <form noValidate onSubmit={submit} aria-labelledby={`${base}-title`} className="flex min-w-0 flex-col gap-4">
     <h3 id={`${base}-title`} ref={title} tabIndex={-1} className="text-base font-medium outline-none">{heading}</h3>
-    {mode === "complete" && <p className="text-sm text-muted-foreground">{t("customers.form.completeNote")}</p>}
+    {mode === "complete" && <FieldDescription>{t("customers.form.completeNote")}</FieldDescription>}
     <Field data-invalid={Boolean(issues.name)}>
       <FieldLabel htmlFor={fieldIds.name}>{t("customers.form.name")}</FieldLabel>
       <Input id={fieldIds.name} autoComplete="off" value={name} aria-invalid={Boolean(issues.name)} aria-describedby={issues.name ? `${fieldIds.name}-error` : undefined} onChange={(event) => edit(setName)(event.target.value)} />
@@ -118,12 +119,12 @@ export function CustomerForm({ mode, seedText = "", initial, draft, onSubmit, on
     </Field>
     <Field data-invalid={Boolean(issues.phone) || existing?.field === "phone"}>
       <FieldLabel htmlFor={fieldIds.phone}>{t("customers.form.phone")}</FieldLabel>
-      <PhoneField styled id={fieldIds.phone} value={phone} invalid={Boolean(issues.phone) || existing?.field === "phone"} onChange={edit(setPhone)}
+      <PhoneField id={fieldIds.phone} value={phone} invalid={Boolean(issues.phone) || existing?.field === "phone"} onChange={edit(setPhone)}
         describedBy={[issues.phone ? `${fieldIds.phone}-error` : null, existing?.field === "phone" ? `${base}-existing` : null].filter(Boolean).join(" ") || undefined} />
       {issues.phone && <FieldError id={`${fieldIds.phone}-error`}>{message(issues.phone)}</FieldError>}
     </Field>
-    {mode === "new" && <fieldset className="flex min-w-0 flex-col gap-2">
-      <legend className="mb-2 text-sm font-medium">{t("customers.form.document")}</legend>
+    {mode === "new" && <FieldSet className="gap-2">
+      <FieldLegend variant="label" className="mb-2">{t("customers.form.document")}</FieldLegend>
       <div className="flex min-w-0 gap-2">
         <Select items={documentItems} value={type} onValueChange={(value) => { if (value) edit(setType)(value as CustomerDocumentTypeJson); }}>
           <SelectTrigger id={fieldIds.type} aria-label={t("customers.form.documentType")} className="w-[11rem] shrink-0"><SelectValue /></SelectTrigger>
@@ -134,12 +135,12 @@ export function CustomerForm({ mode, seedText = "", initial, draft, onSubmit, on
           onChange={(event) => edit(setNumber)(event.target.value)} />
       </div>
       {issues.number && <FieldError id={`${fieldIds.number}-error`}>{message(issues.number)}</FieldError>}
-    </fieldset>}
-    {existing && <div id={`${base}-existing`} className="flex flex-col items-start gap-2 text-sm">
-      <p role="status" aria-live="polite">{t(existing.field === "phone" ? "customers.form.existsPhone" : "customers.form.existsDocument", { name: existing.customer.name })}</p>
-      <Button ref={useButton} type="button" variant="outline" className="min-h-control max-md:min-h-touch" disabled={busy} onClick={() => void chooseExisting()}>{t("customers.form.useExisting", { name: existing.customer.name })}</Button>
-      {failed && <p role="alert" className="text-destructive">{t("customers.form.useExistingFailed", { name: existing.customer.name })}</p>}
-    </div>}
+    </FieldSet>}
+    {existing && <Alert id={`${base}-existing`}>
+      <AlertTitle>{t(existing.field === "phone" ? "customers.form.existsPhone" : "customers.form.existsDocument", { name: existing.customer.name })}</AlertTitle>
+      <AlertAction placement="below"><Button ref={useButton} type="button" variant="outline" className="min-h-control max-md:min-h-touch" disabled={busy} onClick={() => void chooseExisting()}>{t("customers.form.useExisting", { name: existing.customer.name })}</Button></AlertAction>
+      {failed && <FieldError className="mt-2">{t("customers.form.useExistingFailed", { name: existing.customer.name })}</FieldError>}
+    </Alert>}
     <div className="flex flex-wrap gap-2">
       <Button type="submit" className="min-h-control max-md:min-h-touch" disabled={busy}>{t("customers.form.submit")}</Button>
       <Button type="button" variant="outline" className="min-h-control max-md:min-h-touch" onClick={() => onBack({ name, phone, type, number })}>{t("customers.form.back")}</Button>

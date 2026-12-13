@@ -1,6 +1,7 @@
 import { billingDocumentNumberValid } from "@shared/orders-billing";
 import { normalizeDocumentNumber, type CustomerDocumentTypeJson } from "@shared/customer-identity";
 import { internationalPhonePattern } from "@shared/phone";
+import { checkoutLookupResponseSchema } from "@shared/contracts/order-checkout";
 
 export type LookupRequest = Readonly<{ kind: "document"; document: Readonly<{ type: CustomerDocumentTypeJson; number: string }> }> | Readonly<{ kind: "phone"; phone: string }>;
 export type LookupMatch = Readonly<{ name: string; phone?: string | null }>;
@@ -34,4 +35,17 @@ export function fillFromLookup(match: LookupMatch | null, context: Readonly<{
     ...match.name && context.current.name.trim() === "" && !context.editedSince.name ? { name: match.name } : {},
     ...match.phone && context.current.phone.trim() === "" && !context.editedSince.phone ? { phone: match.phone } : {},
   };
+}
+
+/**
+ * The lookup's answer as the page reads it: a request that fails (network, an answer that cannot be read) or an answer outside the contract is «no match»,
+ * so a failed lookup fills nothing, shows nothing and never reaches the page's error screen.
+ */
+export async function lookupAnswer(request: () => Promise<unknown>): Promise<Readonly<{ match: LookupMatch | null }>> {
+  try {
+    const answer = checkoutLookupResponseSchema.safeParse(await request());
+    return answer.success ? answer.data : { match: null };
+  } catch {
+    return { match: null };
+  }
 }

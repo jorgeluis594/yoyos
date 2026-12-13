@@ -176,7 +176,7 @@ export function SavedDeliveryCard({ state, settings, invalid, settingsHref, onCh
     <CardHeader className="flex-row flex-wrap items-center gap-2">
       <CardTitle id="order-delivery-title" className="mr-auto">{t("orderView.delivery.title")}</CardTitle>
       {label && <StateLabel label={label} />}
-      {editable && <Button type="button" variant="link" className="ml-1 h-auto px-0 font-normal underline underline-offset-4 md:pointer-fine:min-h-0!" onClick={edit}>{t("orderSaved.delivery.edit")}</Button>}
+      {editable && <Button type="button" variant="link" size="inline" className="ml-1" onClick={edit}>{t("orderSaved.delivery.edit")}</Button>}
     </CardHeader>
     <CardContent className="flex flex-col gap-4">
       {rows.length === 0 ? pending && <p className="border-t pt-3.5 text-sm text-muted-foreground">{t("orderSaved.delivery.undefined")}</p>

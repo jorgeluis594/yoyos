@@ -2,7 +2,7 @@ import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { customerDocumentTypes, type CustomerDocumentTypeJson } from "@shared/customer-identity";
 import { Checkbox } from "@core/app/components/ui/checkbox";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@core/app/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 
@@ -18,8 +18,9 @@ export function CheckoutDocumentField({ type, number, numberError }: Readonly<{
   // The closed trigger shows the short name, so the type takes the width of «Celular»'s country; the list shows the full names.
   const items = customerDocumentTypes.map((kind) => ({ value: kind, label: t(`checkoutCustomer.documentTypesShort.${kind}`) }));
   const describedBy = [numberError ? "document-error" : null, "document-hint"].filter(Boolean).join(" ");
-  return <div role="group" aria-labelledby="document-title" data-slot="field" data-store-part="field" className="flex min-w-0 flex-col gap-2">
-    <p id="document-title" data-slot="field-label" className="text-sm font-medium">{t("checkoutCustomer.documentTitle")}</p>
+  // The store theme pads its fields: the padding goes on a wrapper, since a fieldset would draw its legend above its own padding.
+  return <div data-store-part="field" className="min-w-0"><FieldSet className="gap-2">
+    <FieldLegend id="document-title" variant="label" className="mb-2">{t("checkoutCustomer.documentTitle")}</FieldLegend>
     <div className="flex min-w-0 gap-2">
       <Select name={type.name} items={items} value={type.value} onValueChange={(value) => { if (value) type.onChange(value as CustomerDocumentTypeJson); }}>
         <SelectTrigger id="buyer-document-type" aria-label={t("checkoutCustomer.documentType")} className="w-[8.5rem] shrink-0" onBlur={type.onBlur}><SelectValue /></SelectTrigger>
@@ -30,7 +31,7 @@ export function CheckoutDocumentField({ type, number, numberError }: Readonly<{
     </div>
     {numberError && <FieldError id="document-error">{numberError}</FieldError>}
     <FieldDescription id="document-hint">{t("checkoutCustomer.documentHint")}</FieldDescription>
-  </div>;
+  </FieldSet></div>;
 }
 
 /**

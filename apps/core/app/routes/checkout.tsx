@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { useController, useForm, type UseFormReturn } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CheckoutDeliveryFields, type CheckoutDeliveryDraft } from "@core/app/components/checkout-delivery-fields";
-import { redirect, data, isRouteErrorResponse, useFetcher, useLoaderData, useParams, type ActionFunctionArgs, type LoaderFunctionArgs, type ShouldRevalidateFunctionArgs } from "react-router";
+import { redirect, data, isRouteErrorResponse, useFetcher, useLoaderData, useParams, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs, type ShouldRevalidateFunctionArgs } from "react-router";
 import { z } from "zod";
 import { useTranslation } from "react-i18next";
 import { Button } from "@core/app/components/ui/button";
 import { CheckoutDocumentField, CheckoutInvoiceFields, CheckoutLookupStatus } from "@core/app/components/checkout-customer-fields";
-import { fillFromLookup, lookupKey, lookupRequestFor, type LookupMatch } from "@core/app/checkout-lookup";
+import { fillFromLookup, lookupAnswer, lookupKey, lookupRequestFor, type LookupMatch } from "@core/app/checkout-lookup";
 import { normalizeDocumentNumber } from "@shared/customer-identity";
 import { CheckoutConfirmAction, CheckoutOrderSummary, CheckoutReviewFields, CheckoutShell, checkoutTotal } from "@core/app/components/checkout-sections";
 import { CheckoutStateView } from "@core/app/components/checkout-state-view";
@@ -262,8 +262,15 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
   }
 }
 
+/** In the browser, the lookup's failures are answered as «no match» here; the confirmation goes to the server as it is and keeps its own error handling. */
+export async function clientAction({ request, serverAction }: ClientActionFunctionArgs) {
+  const body: unknown = await request.clone().json().catch(() => null);
+  if ((body as { intent?: unknown } | null)?.intent !== lookupIntent) return serverAction();
+  return lookupAnswer(serverAction);
+}
+
 /**
- * The autocomplete of «Nombre» and «Celular» from the buyer's document or phone, in its own fetcher so the page is never revalidated.
+ * The autocomplete of «Nombre» and «Celular» from the buyer's document or phone, in its own fetcher so the page is never revalidated; `clientAction` turns its failures into «no match».
  * An answer that arrives late (the buyer changed the document or phone, typed in a field it would fill, or confirmed) fills nothing.
  */
 function useCustomerLookup(form: UseFormReturn<CheckoutForm>, confirming: boolean) {

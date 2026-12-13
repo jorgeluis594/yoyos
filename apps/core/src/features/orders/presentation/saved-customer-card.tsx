@@ -5,12 +5,13 @@ import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { CustomerDocumentJson, CustomerSummaryJson } from "@shared/contracts/customers";
 import { savedCustomerName } from "@core/src/features/orders/presentation/saved-customer-name";
 import { billingDocumentTypes, type BillingDocumentType } from "@shared/orders-billing";
-import { Alert, AlertDescription } from "@core/app/components/ui/alert";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
+import { Card } from "@core/app/components/ui/card";
 import { CustomerSummaryCard } from "@core/src/features/orders/presentation/customer-summary-card";
 import { SuccessToast } from "@core/app/components/ui/toast";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
-import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectPortalContainer, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { PhoneField } from "@core/app/components/phone-field";
@@ -200,7 +201,7 @@ function EditCustomerDialog({ order, revision, required, current, onClose, onSav
     <Input id={id} value={value} inputMode={inputMode} autoComplete="off" aria-invalid={invalid || undefined} aria-describedby={describedBy} disabled={sending}
       onChange={event => set({ [name]: event.target.value })} />);
   const documents = billingDocumentTypes.map(value => ({ value, label: t(`orderSaved.customer.documents.${value}`) }));
-  const notice = said === "doubt" ? <p role="status" className="text-sm">{t("orderSaved.customer.doubt")}</p>
+  const notice = said === "doubt" ? <Alert><AlertTitle>{t("orderSaved.customer.doubt")}</AlertTitle></Alert>
     : said && <Alert variant="destructive"><AlertDescription role="alert">{t(`orderSaved.customer.${said}`)}</AlertDescription></Alert>;
   const phoneIssue = issues.phone;
   const phoneDescribedBy = [phoneIssue ? `${ids.phone}-error` : null, taken ? `${ids.phone}-taken` : null].filter(Boolean).join(" ") || undefined;
@@ -223,41 +224,42 @@ function EditCustomerDialog({ order, revision, required, current, onClose, onSav
         onSubmit={value => submitComplete(view.picked, value)} onBack={() => { setSearchFocus("field"); setView({ kind: "search" }); }} />}
       {!away && <form id="edit-customer-form" noValidate className="grid gap-4" onSubmit={event => { event.preventDefault(); if (!sending) save(); }}>
         {notice}
-        <section aria-labelledby="edit-customer-heading" className="grid gap-3">
-          <h3 id="edit-customer-heading" className="text-sm font-semibold">{t("orderSaved.customer.title")}</h3>
+        <FieldSet className="gap-3">
+          <FieldLegend variant="label" className="mb-3">{t("orderSaved.customer.title")}</FieldLegend>
           {shown
-            ? <div className="flex items-center gap-3 rounded-[var(--radius-control)] border bg-muted/40 px-3 py-2">
+            ? <Card className="flex items-center gap-3 p-3">
               <p className="min-w-0 flex-1 text-sm" data-testid="edit-customer-line">
                 <span className="block font-medium break-words">{shown.name}</span>
                 {identity.length > 0 && <span className="block text-muted-foreground tabular-nums">
                   {identity.map((part, index) => <Fragment key={index}>{index > 0 && " · "}<span className="whitespace-nowrap">{part}</span></Fragment>)}</span>}
               </p>
-              <Button ref={changeButton} type="button" variant="link" className="h-auto px-0 font-normal underline underline-offset-4 md:pointer-fine:min-h-0!" disabled={sending}
+              <Button ref={changeButton} type="button" variant="link" size="inline" disabled={sending}
                 aria-label={t("customers.card.change")} onClick={() => { setSearchFocus("field"); setView({ kind: "search" }); }}>{t("customers.card.changeShort")}</Button>
-            </div>
+            </Card>
             : <CustomerSearch model={searchModel} id={searchId} initialFocus="none" disabled={sending} onPick={pick} onCreate={seed => { setSearchFocus("create"); setView({ kind: "form", seed }); }} />}
-        </section>
+        </FieldSet>
         {text("name", t("orderView.customer.name"), form.name)}
         {field("phone", t("orderView.customer.phone"), ({ id, invalid, describedBy }) =>
-          <PhoneField styled id={id} value={form.phone} invalid={invalid || taken !== null} describedBy={[describedBy, phoneDescribedBy].filter(Boolean).join(" ") || undefined} disabled={sending}
+          <PhoneField id={id} value={form.phone} invalid={invalid || taken !== null} describedBy={[describedBy, phoneDescribedBy].filter(Boolean).join(" ") || undefined} disabled={sending}
             onChange={phone => { setTaken(null); set({ phone }); }} />)}
-        {taken && <div id={`${ids.phone}-taken`} role="alert" className="flex flex-col items-start gap-2 text-sm text-destructive">
-          <p>{t("orderSaved.customer.phoneTaken", { name: taken.name })}</p>
-          <Button type="button" variant="outline" disabled={sending} onClick={() => save({ kind: "existing", customerId: taken.id, name: taken.name })}>{t("orderSaved.customer.switchTo", { name: taken.name })}</Button>
-        </div>}
-        <div className="mt-1 grid gap-1 border-t pt-5">
-          <h3 className="text-sm font-semibold">{t("orderSaved.customer.billingTitle")}</h3>
-          <p className="text-sm text-muted-foreground">{t("orderSaved.customer.billingHint")}</p>
-        </div>
-        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-start gap-3">
-          <Field><FieldLabel htmlFor={ids.documentType}>{t("orderSaved.customer.documentType")}</FieldLabel>
-            <Select items={documents} value={form.documentType} disabled={sending} onValueChange={value => set({ documentType: value as BillingDocumentType })}>
-              <SelectTrigger id={ids.documentType}><SelectValue /></SelectTrigger>
-              <SelectContent>{documents.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select></Field>
-          {text("number", t("orderSaved.customer.number"), form.number, form.documentType === "national_id" || form.documentType === "tax_id" ? "numeric" : undefined)}
-        </div>
-        {text("billingName", t("orderSaved.customer.billingName"), form.billingName)}
-        {text("address", t("orderSaved.customer.address"), form.address)}
+        {taken && <Alert id={`${ids.phone}-taken`} variant="destructive">
+          <AlertTitle>{t("orderSaved.customer.phoneTaken", { name: taken.name })}</AlertTitle>
+          <AlertAction placement="below"><Button type="button" variant="outline" disabled={sending} onClick={() => save({ kind: "existing", customerId: taken.id, name: taken.name })}>{t("orderSaved.customer.switchTo", { name: taken.name })}</Button></AlertAction>
+        </Alert>}
+        {/* The rule goes on a wrapper: a fieldset would draw its legend over its own top border. */}
+        <div className="mt-1 border-t pt-5"><FieldSet aria-describedby="edit-customer-billing-hint">
+            <FieldLegend variant="label" className="mb-1">{t("orderSaved.customer.billingTitle")}</FieldLegend>
+            <FieldDescription id="edit-customer-billing-hint">{t("orderSaved.customer.billingHint")}</FieldDescription>
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-start gap-3">
+            <Field><FieldLabel htmlFor={ids.documentType}>{t("orderSaved.customer.documentType")}</FieldLabel>
+              <Select items={documents} value={form.documentType} disabled={sending} onValueChange={value => set({ documentType: value as BillingDocumentType })}>
+                <SelectTrigger id={ids.documentType}><SelectValue /></SelectTrigger>
+                <SelectContent>{documents.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select></Field>
+            {text("number", t("orderSaved.customer.number"), form.number, form.documentType === "national_id" || form.documentType === "tax_id" ? "numeric" : undefined)}
+          </div>
+          {text("billingName", t("orderSaved.customer.billingName"), form.billingName)}
+          {text("address", t("orderSaved.customer.address"), form.address)}
+        </FieldSet></div>
       </form>}
       {!away && <DialogFooter>
         <Button type="button" variant="outline" disabled={sending} onClick={onClose}>{t("orderSaved.customer.cancel")}</Button>

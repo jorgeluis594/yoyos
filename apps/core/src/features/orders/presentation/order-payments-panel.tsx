@@ -11,6 +11,7 @@ import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@core/app/components/ui/dropdown-menu";
+import { DescriptionDetails, DescriptionItem, DescriptionList, DescriptionTerm } from "@core/app/components/ui/description-list";
 import { cn } from "@core/app/lib/utils";
 import { StateLabel } from "@core/src/features/orders/presentation/order-view-saved";
 import { paymentErrorText, type PaymentDecisionResult } from "@core/src/features/orders/presentation/payment-decision-form";
@@ -73,14 +74,14 @@ function methodLabel(t: TFunction, row: Pick<PaymentRow, "method" | "walletProvi
 /** The money rows of «Pago»: subtotal, delivery and total, the excess, and the note while the total is an estimate. */
 function TotalsRows({ totals, estimated, format }: { totals: PaymentTotals; estimated: boolean; format: PaymentFormat }) {
   const { t } = useTranslation();
-  const row = (text: string, amount: Money, strong = false) => <div className={cn("flex justify-between gap-4", strong && "text-base font-semibold")}>
-    <dt className={cn(!strong && "text-muted-foreground")}>{text}</dt><dd className="tabular-nums">{format.amount(amount)}</dd></div>;
+  const row = (text: string, amount: Money, strong = false) => <DescriptionItem className={cn(strong && "text-base font-semibold")}>
+    <DescriptionTerm className={cn(strong && "text-foreground")}>{text}</DescriptionTerm><DescriptionDetails>{format.amount(amount)}</DescriptionDetails></DescriptionItem>;
   return <div className="grid gap-1 border-t pt-3.5">
-    <dl className="grid gap-1.5 text-sm">
+    <DescriptionList className="gap-1.5">
       {row(t("orderSaved.payment.subtotal", { count: totals.units }), totals.subtotal)}
       {totals.delivery.amount > 0 && row(t("orderView.products.delivery"), totals.delivery)}
       {row(t("orderView.products.total"), totals.total, true)}
-    </dl>
+    </DescriptionList>
     {totals.excess.amount > 0 && <p className="text-sm">{t("orderView.products.excess", { amount: format.amount(totals.excess) })}</p>}
     {estimated && <p className="text-sm text-muted-foreground">{t("orderView.products.estimate")}</p>}
   </div>;

@@ -154,11 +154,15 @@ test("moves with the arrows, picks with Enter and closes the results with Escape
   expect(searchInput().getAttribute("aria-activedescendant")).toBe(options()[0]!.id);
   await press("ArrowDown");
   await press("ArrowUp");
-  expect(options()[0]!.getAttribute("aria-selected")).toBe("true");
+  expect(searchInput().getAttribute("aria-activedescendant")).toBe(options()[0]!.id);
+  expect(options()[0]!.hasAttribute("data-highlighted")).toBe(true);
+  // The results float outside the dialog, so they never push it; Esc closes only them.
+  expect(dialog()!.contains(options()[0]!)).toBe(false);
   await press("ArrowDown");
   await press("Escape");
-  expect(options()).toHaveLength(0);
+  await vi.waitFor(() => expect(options()).toHaveLength(0));
   expect(searchInput().value).toBe("4567");
+  expect(dialog()).not.toBeNull();
   await press("ArrowDown");
   await press("ArrowDown");
   await press("Enter");
