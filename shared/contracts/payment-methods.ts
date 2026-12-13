@@ -1,11 +1,11 @@
 import { z } from "zod";
+import { paymentMethodNameMaxLength, paymentMethodNumberMaxLength, paymentMethodTextMaxLength } from "@shared/payment-methods";
 import { walletProviderSchema } from "@shared/wallet-providers";
 
-/** Initial value, adjustable: the column is VARCHAR(80), so changing it needs no migration. */
-export const paymentMethodNameMaxLength = 40;
+export { paymentMethodNameMaxLength };
 const name = z.string().trim().min(1).max(paymentMethodNameMaxLength);
-const text = z.string().trim().min(1).max(80);
-const shortText = z.string().trim().min(1).max(40);
+const text = z.string().trim().min(1).max(paymentMethodTextMaxLength);
+const shortText = z.string().trim().min(1).max(paymentMethodNumberMaxLength);
 const id = z.uuid();
 const version = z.number().int().positive();
 

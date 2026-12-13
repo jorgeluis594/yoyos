@@ -6,10 +6,9 @@ import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistenc
 import { prisma } from "@core/src/shared/infrastructure/persistance";
 import {
   paymentMethodSource, parseStoredPaymentMethod,
-  type CompanyId, type DeletedPaymentMethod, type PaymentMethod, type PaymentMethodId, type PaymentMethodSource,
+  type CompanyId, type DeletedPaymentMethod, type PaymentMethod, type PaymentMethodId, type PaymentMethodsReadError, type PaymentMethodSource,
 } from "@core/src/features/companies/domain/payment-method";
 
-export type PaymentMethodsReadError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 type ReadOperation = "list" | "find" | "find_for_payments" | "find_single_wallet";
 type Row = Readonly<{ id: string; kind: string; name: string; visibleToBuyers: boolean; position: number; walletProvider: string | null; imageId: string | null;
   version: number; details: unknown; deletedAt: Date | null }>;

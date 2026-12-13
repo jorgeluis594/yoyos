@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { createPaymentMethodSchema, paymentMethodNameMaxLength, updatePaymentMethodSchema } from "@shared/contracts/payment-methods";
+import { paymentMethodNameMaxLength, paymentMethodNumberMaxLength, paymentMethodTextMaxLength } from "@shared/payment-methods";
 import { walletProviderOfName, walletProviderSchema, type WalletProvider } from "@shared/wallet-providers";
 
 export type CompanyId = string & { readonly __brand: "CompanyId" };
@@ -22,6 +22,7 @@ type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K>
 /** A method not placed in the list yet. */
 export type NewPaymentMethod = DistributiveOmit<PaymentMethod, "position" | "version">;
 
+export type PaymentMethodsReadError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 export type PaymentMethodError = Readonly<{ code: "INVALID_PAYMENT_METHOD" | "PAYMENT_METHOD_KIND_CHANGED" | "INVALID_STORED_DATA"; message: string }>;
 const invalid = (): Result<never, PaymentMethodError> => err({ code: "INVALID_PAYMENT_METHOD", message: "Invalid payment method" });
 
@@ -30,7 +31,17 @@ export function parsePaymentMethodName(value: unknown): Result<PaymentMethodName
   return parsed.success ? ok(parsed.data as PaymentMethodName) : invalid();
 }
 
-type Body = z.infer<typeof createPaymentMethodSchema> | z.infer<typeof updatePaymentMethodSchema>;
+const name = z.string().trim().min(1).max(paymentMethodNameMaxLength);
+const text80 = z.string().trim().min(1).max(paymentMethodTextMaxLength);
+const text40 = z.string().trim().min(1).max(paymentMethodNumberMaxLength);
+const wallet = { kind: z.literal("digital_wallet"), name, visibleToBuyers: z.boolean(), provider: text80, holder: text80, imageId: z.uuid() };
+const transfer = { kind: z.literal("bank_transfer"), name, visibleToBuyers: z.boolean(), bank: text80, holder: text80, accountNumber: text40, cci: text40.nullable(), imageId: z.uuid().nullable() };
+const cash = { kind: z.literal("cash"), name };
+/** The bodies the domain accepts: the same shapes as the contract between applications, which the domain does not import. */
+const newBody = z.discriminatedUnion("kind", [z.strictObject({ id: z.uuid(), ...wallet }), z.strictObject({ id: z.uuid(), ...transfer }), z.strictObject({ id: z.uuid(), ...cash })]);
+const version = z.number().int().positive();
+const changeBody = z.discriminatedUnion("kind", [z.strictObject({ version, ...wallet }), z.strictObject({ version, ...transfer }), z.strictObject({ version, ...cash })]);
+type Body = z.infer<typeof changeBody> | z.infer<typeof newBody>;
 
 /** The method a body describes, without place; cash is hidden whatever the body says and a wallet's catalog provider comes from its «Proveedor». */
 function methodOfBody(id: PaymentMethodId, body: Body): NewPaymentMethod {
@@ -52,7 +63,7 @@ const withoutCashVisibility = (value: unknown): unknown =>
     ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== "visibleToBuyers")) : value;
 
 export function parseNewPaymentMethod(value: unknown): Result<NewPaymentMethod, PaymentMethodError> {
-  const parsed = createPaymentMethodSchema.safeParse(withoutCashVisibility(value));
+  const parsed = newBody.safeParse(withoutCashVisibility(value));
   return parsed.success ? ok(methodOfBody(parsed.data.id as PaymentMethodId, parsed.data)) : invalid();
 }
 
@@ -62,7 +73,7 @@ export function withPlace(method: NewPaymentMethod, position: number, version = 
 
 /** The edited method: same id, place and kind, next version. */
 export function parsePaymentMethodChange(current: PaymentMethod, value: unknown): Result<PaymentMethod, PaymentMethodError> {
-  const parsed = updatePaymentMethodSchema.safeParse(withoutCashVisibility(value));
+  const parsed = changeBody.safeParse(withoutCashVisibility(value));
   if (!parsed.success) return invalid();
   if (parsed.data.kind !== current.kind) return err({ code: "PAYMENT_METHOD_KIND_CHANGED", message: "The kind of a payment method cannot change" });
   return ok(withPlace(methodOfBody(current.id, parsed.data), current.position, current.version + 1));

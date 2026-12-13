@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { peruWalletProviders } from "@shared/wallet-providers/peru";
-import { comparableText } from "@shared/payment-methods";
+import { comparableText } from "@shared/comparable-text";
 
 /** The digital wallets a country offers, with the name each one is shown under. */
 export type WalletProviderCatalog<Id extends string> = Readonly<{ ids: readonly [Id, ...Id[]]; labels: Readonly<Record<Id, string>> }>;

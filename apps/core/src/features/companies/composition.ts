@@ -10,10 +10,10 @@ import { buyerPaymentMethods } from "@core/src/features/companies/domain/payment
 import { checkPaymentQr, getOfferedPaymentSettings, getPaymentConfiguration, savePaymentSettings, type QrCheckContext } from "@core/src/features/companies/application/payment-settings";
 import type { CompanyId, ImageId, QrCheckFailure } from "@core/src/features/companies/domain/payment-settings";
 import { loadPaymentSettings, persistPaymentSettings } from "@core/src/features/companies/infrastructure/payment-settings-repository";
-import { buyerPaymentMethods as buyerMethods, type CompanyId as MethodsCompanyId, type ImageId as MethodsImageId, type PaymentMethodId } from "@core/src/features/companies/domain/payment-method";
+import { buyerPaymentMethods as buyerMethods, type CompanyId as MethodsCompanyId, type ImageId as MethodsImageId, type PaymentMethodId, type PaymentMethodsReadError } from "@core/src/features/companies/domain/payment-method";
 import { listPaymentMethods } from "@core/src/features/companies/application/list-payment-methods";
 import { createPaymentMethod, deletePaymentMethod, reorderPaymentMethods, setPaymentMethodVisibility, updatePaymentMethod } from "@core/src/features/companies/application/manage-payment-methods";
-import { findById, findForPayments, findSingleWalletOfProvider, listCurrent, type PaymentMethodsReadError } from "@core/src/features/companies/infrastructure/payment-method-repository";
+import { findById, findForPayments, findSingleWalletOfProvider, listCurrent } from "@core/src/features/companies/infrastructure/payment-method-repository";
 import type { WalletProvider } from "@shared/wallet-providers";
 import { createQrCheckLimiter } from "@core/src/features/companies/infrastructure/qr-check-limiter";
 

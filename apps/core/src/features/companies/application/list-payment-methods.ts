@@ -1,7 +1,6 @@
 import { ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { CompanyId, ImageId, PaymentMethod } from "@core/src/features/companies/domain/payment-method";
-import type { PaymentMethodsReadError } from "@core/src/features/companies/infrastructure/payment-method-repository";
+import type { CompanyId, ImageId, PaymentMethod, PaymentMethodsReadError } from "@core/src/features/companies/domain/payment-method";
 
 /** The seller of the session: methods belong to the company, any authenticated seller of it may read and manage them. */
 export type SellerAccess = Readonly<{ companyId: CompanyId; userId: string }>;

@@ -1,9 +1,10 @@
+import { comparableText } from "@shared/comparable-text";
 import type { WalletProvider } from "@shared/wallet-providers";
 
-/** Text compared without case, accents or spaces: the one comparison of method names and wallet providers. */
-export function comparableText(text: string): string {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").replace(/\s+/gu, "").toLowerCase();
-}
+/** Initial values, adjustable: the name column is VARCHAR(80), so changing the name limit needs no migration. */
+export const paymentMethodNameMaxLength = 40;
+export const paymentMethodTextMaxLength = 80;
+export const paymentMethodNumberMaxLength = 40;
 
 /** Stored, never shown: two current methods of a company cannot share it. */
 export function paymentMethodNameKey(name: string): string {
