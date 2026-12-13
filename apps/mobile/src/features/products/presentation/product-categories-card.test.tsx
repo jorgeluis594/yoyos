@@ -5,10 +5,10 @@ import type { ProductCategory } from "../domain/product";
 import i18n from "@mobile/i18n";
 import { ProductCategoriesCard } from "./product-categories-card";
 import type { CategorySource } from "./use-category-source";
-import { announceFocus } from "./announce-focus";
+import { announceFocus } from "@mobile/components/announce-focus";
 
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
-jest.mock("./announce-focus", () => ({ announceFocus: jest.fn() }));
+jest.mock("@mobile/components/announce-focus", () => ({ announceFocus: jest.fn() }));
 
 const category = (n: number, name: string) => ({ id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, name }) as ProductCategory;
 const polos = category(1, "Polos");
