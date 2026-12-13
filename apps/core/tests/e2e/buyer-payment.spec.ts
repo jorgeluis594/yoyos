@@ -157,11 +157,11 @@ test("buyer pays with the verified wallet qr and the seller approves the report 
     await dialog.getByLabel("Importe recibido").fill("12.50");
     await browserExpect(dialog.getByLabel("Descontar stock aunque sea un abono parcial")).toHaveCount(0);
     await dialog.getByRole("combobox", { name: "Medio de pago" }).click();
-    await page.getByRole("listbox").getByRole("option", { name: "Transferencia bancaria" }).click();
+    await page.getByRole("listbox").getByRole("option", { name: "BCP", exact: true }).click();
     await dialog.getByRole("button", { name: "Aprobar pago S/ 12.50" }).click();
     await browserExpect(dialog).toHaveCount(0);
     await browserExpect(page.getByText("Pago registrado.", { exact: true })).toBeVisible();
-    await browserExpect(page.locator("#order-payments").getByRole("listitem").filter({ hasText: "Transferencia bancaria" })).toBeFocused();
+    await browserExpect(page.locator("#order-payments").getByRole("listitem").filter({ hasText: "BCP" })).toBeFocused();
     expect((await withTenantIsolation(tenantId, async () => await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } }))).status).toBe("confirmed");
     await page.goto(checkoutAddress);
     await browserExpect(page.getByRole("heading", { name: "Pedido pagado" })).toBeVisible();
