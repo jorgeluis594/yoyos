@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { err, ok } from "@shared/functional";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { restoreCancelledStock } from "@core/src/composition/event-handlers";
-import { orders, publishStockEvent } from "@core/src/features/orders/composition";
+import { editCustomerDependencies, orders, publishStockEvent } from "@core/src/features/orders/composition";
 import { editOrder, type EditOrderDependencies, type EditOrderInput } from "@core/src/features/orders/application/edit-order";
 import { findOrderAggregate, findOrderForUpdate, saveDelivery, saveItemChanges, saveOrderBilling, saveOrderCustomer } from "@core/src/features/orders/infrastructure/order-repository";
 import { orderRevisions } from "@core/src/features/orders/domain/order-revisions";
@@ -458,7 +458,7 @@ test("answers VARIANT_NOT_FOUND when a new variant is deleted between the lookup
       },
       findVariantPricing: async (ids) => { const found = await findVariantPricing(ids); return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message }); },
       resolveRatedDelivery: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "unused" }),
-      saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
+      saveItemChanges, saveOrderCustomer, ...editCustomerDependencies, saveOrderBilling, saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
       publishStockIncreased: (variantIds) => publishStockEvent("product_stock_increased", { companyId: s.companyId, variantIds }),
       findVariantStock, newItemId: () => randomUUID() as OrderItemId };
     const result = await s.run(() => editOrder({ orderId: id, items: { base: revisions.items, lines: s.lines([s.deadpool, 1], [variantId, 1]).lines as never } }, s.context, deps));
@@ -557,7 +557,7 @@ test("rolls back items and customer when the transaction ends during stock deduc
       findSellableVariants: async (ids) => { const found = await findSellableVariants(ids); return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message }); },
       findVariantPricing: async (ids) => { const found = await findVariantPricing(ids); return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message }); },
       resolveRatedDelivery: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "unused" }),
-      saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery,
+      saveItemChanges, saveOrderCustomer, ...editCustomerDependencies, saveOrderBilling, saveDelivery,
       publishStockEvent: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "closed", transactionEnding: true as const }),
       publishStockIncreased: async () => ok(null),
       findVariantStock, newItemId: () => randomUUID() as OrderItemId };

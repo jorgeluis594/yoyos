@@ -527,7 +527,7 @@ test("dispatches a JSON body by its operation", async () => {
 
 test("save_changes turns an empty reference into null, passes the pinned revision and answers the saved order with its revisions and line catalog", async () => {
   const order = aggregate();
-  const edit = vi.spyOn(orders, "edit").mockResolvedValue(ok({ order, stockDue: null, outcome: null, applied: ["items"], repricedLines: 0 }));
+  const edit = vi.spyOn(orders, "edit").mockResolvedValue(ok({ order, stockDue: null, outcome: null, applied: ["items"], repricedLines: 0, customerEvents: [] }));
   const lineCatalog = vi.spyOn(orders, "lineCatalog").mockResolvedValue({ [orderId]: { stock: 9 } });
   const lines = [{ variantId: orderId, quantity: 2 }];
   const result = await action(jsonArgs({ operation: "save_changes", items: { base: revisionOf("A"), lines } }));
@@ -537,7 +537,7 @@ test("save_changes turns an empty reference into null, passes the pinned revisio
 });
 
 test("save_changes answers saved with an unknown line catalog when the read after commit fails or throws", async () => {
-  vi.spyOn(orders, "edit").mockResolvedValue(ok({ order: aggregate(), stockDue: null, outcome: null, applied: ["customer"], repricedLines: 0 }));
+  vi.spyOn(orders, "edit").mockResolvedValue(ok({ order: aggregate(), stockDue: null, outcome: null, applied: ["customer"], repricedLines: 0, customerEvents: [] }));
   const lineCatalog = vi.spyOn(orders, "lineCatalog").mockResolvedValue(null);
   expect(await action(jsonArgs(customerBody))).toMatchObject({ operation: "save_changes", applied: ["customer"], lineCatalog: null });
   lineCatalog.mockRejectedValue(new Error("boom"));
