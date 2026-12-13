@@ -15,10 +15,10 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const orderId = "00000000-0000-4000-8000-000000000001";
 const imageId = "00000000-0000-4000-8000-000000000002";
 const pen = (amount: number) => ({ amount, currency: "PEN" as const });
-const wallet = { method: "digital_wallet", provider: "Plin", holder: "Jorge", imageUrl: "https://cdn.example/qr.png" } as const;
-const bank = { method: "bank_transfer", bank: "BCP", holder: "Tienda", accountNumber: "194-123", cci: "00200000000000000001", imageUrl: null } as const;
+const wallet = { id: "00000000-0000-4000-8000-0000000000a1", name: "Plin Jorge", method: "digital_wallet", provider: "Plin", holder: "Jorge", imageUrl: "https://cdn.example/qr.png" } as const;
+const bank = { id: "00000000-0000-4000-8000-0000000000a2", name: "BCP Tienda", method: "bank_transfer", bank: "BCP", holder: "Tienda", accountNumber: "194-123", cci: "00200000000000000001", imageUrl: null } as const;
 const base: BuyerPaymentView = { orderId, total: pen(70), deliveryCharge: pen(10), availability: "available", paidAmount: pen(0),
-  balanceDue: pen(70), paymentStatus: "pending", settings: [wallet, bank], payments: [] };
+  balanceDue: pen(70), paymentStatus: "pending", methods: [wallet, bank], payments: [] };
 const i18n = createInstance();
 void i18n.use(initReactI18next).init({ lng: "es", resources });
 
@@ -53,6 +53,28 @@ describe("BuyerPaymentContent", () => {
     expect([...group.querySelectorAll("input[type=radio]")]).toHaveLength(2);
   });
 
+  test("offers one option per method by its name, in order, with the first selected and long names wrapping", async () => {
+    const longName = "Cuenta de ahorros en soles del Banco Interbancario de Lima para pagos";
+    const methods = [{ ...bank, id: "00000000-0000-4000-8000-0000000000b1", name: "Interbank" }, { ...wallet, id: "00000000-0000-4000-8000-0000000000b2", name: "Yape Rosa" },
+      { ...bank, id: "00000000-0000-4000-8000-0000000000b3", name: longName }, { ...wallet, id: "00000000-0000-4000-8000-0000000000b4", name: "Yape Carla" }];
+    const container = await mount({ ...base, methods });
+    const options = [...container.querySelectorAll("[data-store-part=payment-method]")];
+    expect(options.map((option) => option.textContent)).toEqual(["Interbank", "Yape Rosa", longName, "Yape Carla"]);
+    expect(options.every((option) => option.className.includes("break-words"))).toBe(true);
+    expect(options.map((option) => option.querySelector<HTMLInputElement>("input")!.checked)).toEqual([true, false, false, false]);
+    expect(container.querySelector("[data-store-part=payment-details] h3")?.textContent).toBe("Interbank");
+  });
+
+  test("offers no options row in the checkout when a single method is visible", async () => {
+    const container = await mount({ ...base, methods: [{ ...wallet, name: "Yape Rosa" }] });
+    expect(container.querySelector("fieldset")).toBeNull();
+    expect(container.querySelector("input[type=radio]")).toBeNull();
+    const details = container.querySelector("[data-store-part=payment-details]")!;
+    expect(details.querySelector("h3")?.textContent).toBe("Yape Rosa");
+    expect(details.textContent).toContain("Plin");
+    expect(details.querySelector("img")?.getAttribute("alt")).toBe("Instrucciones de Yape Rosa");
+  });
+
   test("shows the contained QR beside the wallet data and the amounts, without a separate summary card", async () => {
     const container = await mount(base);
     expect(container.querySelector("section[aria-label='Resumen del pedido']")).toBeNull();
@@ -73,7 +95,7 @@ describe("BuyerPaymentContent", () => {
 
   test("switches the method and copies the account and CCI", async () => {
     const container = await mount(base);
-    await act(async () => container.querySelector<HTMLInputElement>("input[value=bank_transfer]")!.click());
+    await act(async () => container.querySelector<HTMLInputElement>("input[value='00000000-0000-4000-8000-0000000000a2']")!.click());
     expect(container.textContent).toContain("BCP");
     await act(async () => button(container, "Copiar cuenta")!.click());
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith("194-123");
@@ -84,7 +106,7 @@ describe("BuyerPaymentContent", () => {
 
   test("keeps the focus on the copy button after copying", async () => {
     const container = await mount(base);
-    await act(async () => container.querySelector<HTMLInputElement>("input[value=bank_transfer]")!.click());
+    await act(async () => container.querySelector<HTMLInputElement>("input[value='00000000-0000-4000-8000-0000000000a2']")!.click());
     const copy = button(container, "Copiar CCI") as HTMLButtonElement;
     act(() => copy.focus());
     await act(async () => copy.click());
@@ -161,8 +183,8 @@ describe("BuyerPaymentContent", () => {
   });
 
   test("keeps the amounts and the sent receipts when there is nothing to pay or no way to pay", async () => {
-    const withReceipt = { ...base, settings: [], paidAmount: pen(20), balanceDue: pen(50),
-      payments: [{ id: imageId, status: "confirmed" as const, amount: pen(20), method: null, receiptImageUrl: "https://cdn.example/r.png", reportedAt: null }] };
+    const withReceipt = { ...base, methods: [], paidAmount: pen(20), balanceDue: pen(50),
+      payments: [{ id: imageId, status: "confirmed" as const, amount: pen(20), receiptImageUrl: "https://cdn.example/r.png", reportedAt: null }] };
     const container = await mount(withReceipt);
     expect(container.textContent).toContain("El negocio aún no ha configurado sus datos de cobro");
     expect(container.textContent).toContain("Saldo pendiente");

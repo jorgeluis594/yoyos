@@ -6,10 +6,12 @@ import { orders } from "@core/src/features/orders";
 import type { CompanyId } from "@core/src/features/orders/domain/order";
 import { storeAppearance } from "@core/src/features/store-appearance/composition";
 import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { seedCashMethod, seedTransferMethod, seedWalletMethod } from "@core/tests/support/payment-method-seed";
 
 // The integration project has no image storage: URLs are faked so that a verified wallet's QR resolves, as it does in production.
+const unresolvable = new Set<string>();
 vi.mock("@core/src/shared/images", async (importOriginal) => ({ ...await importOriginal<typeof import("@core/src/shared/images")>(),
-  resolvePublicImages: vi.fn(async (ids: readonly string[]) => ok({ images: ids.map((id) => ({ id, url: `https://cdn.example/${id}` })), failures: [] })) }));
+  resolvePublicImages: vi.fn(async (ids: readonly string[]) => ok({ images: ids.filter((id) => !unresolvable.has(id)).map((id) => ({ id, url: `https://cdn.example/${id}` })), failures: [] })) }));
 
 const companies: string[] = [];
 
@@ -19,24 +21,20 @@ afterAll(async () => {
     await prisma.orderBuyer.deleteMany();
     await prisma.order.deleteMany();
     await deleteSeededProducts();
-    await prisma.companyPaymentSettings.deleteMany();
+    await prisma.companyPaymentMethod.deleteMany();
     await prisma.image.deleteMany();
     await prisma.company.delete({ where: { id: companyId } });
   });
 });
 
-const imageId = randomUUID();
-const bank = { method: "bank_transfer", bank: "BCP", holder: "Ana", accountNumber: "00123", cci: null, imageId: null };
-const walletRow = (qr: unknown) => ({ method: "digital_wallet", provider: "Plin", holder: "Ana", ...(qr as object) });
-
-/** A company with a buyer-confirmed order and the given stored payment settings, written the way each version stores them. */
-async function company(settings: readonly unknown[]) {
+/** A company with a buyer-confirmed order; its payment methods are seeded by each test inside its tenant context. */
+async function company(seed: () => Promise<void>) {
   const companyId = randomUUID();
   const orderId = randomUUID();
   companies.push(companyId);
   await withTenantIsolation(companyId, async () => {
     await prisma.company.create({ data: { id: companyId, name: "Offered", country: "PE" } });
-    await prisma.companyPaymentSettings.create({ data: { companyId, settings: settings as never } });
+    await seed();
     const productId = randomUUID();
     const variantId = randomUUID();
     await seedProduct({ id: productId, name: "Camisa", qrCode: productId, variants: [{ id: variantId, attributes: { Talla: "M" }, sku: `SKU-${variantId}`, salePrice: 10, qrCode: variantId }] });
@@ -47,29 +45,65 @@ async function company(settings: readonly unknown[]) {
   return { companyId, orderId };
 }
 
-const buyerMethods = async ({ companyId, orderId }: { companyId: string; orderId: string }) => {
+const image = async () => (await prisma.image.create({ data: { storageKey: `test/${randomUUID()}` } })).id;
+
+const buyerNames = async ({ companyId, orderId }: { companyId: string; orderId: string }) => {
   const view = await orders.getBuyerPaymentView(orderId, companyId as CompanyId);
   if (!view.success) throw new Error(`buyer view failed: ${view.error.code}`);
-  return view.data.settings.map((setting) => setting.method);
+  return view.data.methods.map((method) => method.name);
 };
 
-test("buyer view hides a wallet without a verified qr", async () => {
-  const withImage = randomUUID();
-  const verified = await company([walletRow({ qr: { status: "verified", imageId: withImage } }), bank]);
-  await withTenantIsolation(verified.companyId, async () => await prisma.image.create({ data: { id: withImage, storageKey: `test/${withImage}` } }));
-  const unchecked = await company([walletRow({ imageId: withImage }), bank]);
-  expect(await buyerMethods(verified)).toEqual(["digital_wallet", "bank_transfer"]);
-  expect(await buyerMethods(unchecked)).toEqual(["bank_transfer"]);
+test("serves the checkout view with the visible methods in list order", async () => {
+  const seller = await company(async () => {
+    await seedTransferMethod("Interbank", { position: 0 });
+    await seedWalletMethod("Yape Rosa", { position: 1, imageId: await image() });
+    await seedTransferMethod("BCP", { position: 2 });
+    await seedWalletMethod("Yape Carla", { position: 3, imageId: await image() });
+  });
+  expect(await buyerNames(seller)).toEqual(["Interbank", "Yape Rosa", "BCP", "Yape Carla"]);
+  const view = await orders.getBuyerPaymentView(seller.orderId, seller.companyId as CompanyId);
+  expect(view.success && view.data.methods[0]).toMatchObject({ id: expect.any(String), name: "Interbank", method: "bank_transfer", accountNumber: "00123" });
 });
 
-test("buyer view of a company with a pre-version wallet offers only bank transfer", async () => {
-  for (const preVersion of [walletRow({ imageId: null }), walletRow({ imageId })]) {
-    expect(await buyerMethods(await company([preVersion, bank]))).toEqual(["bank_transfer"]);
-  }
+test("leaves a hidden method, a cash method and a deleted method out of the checkout view", async () => {
+  const seller = await company(async () => {
+    await seedCashMethod("Efectivo", { position: 0 });
+    await seedTransferMethod("BCP", { position: 1, visibleToBuyers: false });
+    await seedTransferMethod("Antiguo", { position: 2, deletedAt: new Date() });
+    await seedTransferMethod("Interbank", { position: 3 });
+  });
+  expect(await buyerNames(seller)).toEqual(["Interbank"]);
 });
 
-test("store-appearance checkout preview lists only offered payment methods", async () => {
-  const { companyId } = await company([walletRow({ imageId }), bank]);
-  const preview = await withTenantIsolation(companyId, () => storeAppearance.getPreview(companyId as never));
-  expect(preview.success && preview.data.paymentMethods?.map((method) => method.method)).toEqual(["bank_transfer"]);
+test("offers nothing when the company has only cash or hidden methods", async () => {
+  const seller = await company(async () => {
+    await seedCashMethod("Efectivo", { position: 0 });
+    await seedTransferMethod("BCP", { position: 1, visibleToBuyers: false });
+  });
+  expect(await buyerNames(seller)).toEqual([]);
+});
+
+test("buyer view leaves out a wallet whose QR image url does not resolve", async () => {
+  const broken = randomUUID();
+  const seller = await company(async () => {
+    await prisma.image.create({ data: { id: broken, storageKey: `test/${broken}` } });
+    await seedWalletMethod("Yape Rosa", { position: 0, imageId: broken });
+    await seedTransferMethod("BCP", { position: 1 });
+  });
+  unresolvable.add(broken);
+  try {
+    expect(await buyerNames(seller)).toEqual(["BCP"]);
+  } finally { unresolvable.delete(broken); }
+});
+
+test("store-appearance checkout preview lists exactly what the checkout offers", async () => {
+  const seller = await company(async () => {
+    await seedWalletMethod("Yape Rosa", { position: 0, imageId: await image() });
+    await seedTransferMethod("BCP", { position: 1, visibleToBuyers: false });
+    await seedTransferMethod("Interbank", { position: 2 });
+    await seedCashMethod("Efectivo", { position: 3 });
+  });
+  const preview = await withTenantIsolation(seller.companyId, () => storeAppearance.getPreview(seller.companyId as never));
+  expect(preview.success && preview.data.paymentMethods?.map((method) => method.name)).toEqual(["Yape Rosa", "Interbank"]);
+  expect(await buyerNames(seller)).toEqual(["Yape Rosa", "Interbank"]);
 });

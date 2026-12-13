@@ -18,15 +18,15 @@ const pen = (amount: number) => ({ amount, currency: "PEN" as const });
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 type ViewPayment = BuyerPaymentView["payments"][number];
 const reportedPayment = (n: number, reportedAt: string, receiptImageUrl: string | null = `https://cdn.example/r${n}.png`): ViewPayment =>
-  ({ id: id(n), status: "reported", amount: null, method: null, receiptImageUrl, rejectionReason: null, reportedAt });
+  ({ id: id(n), status: "reported", amount: null, receiptImageUrl, rejectionReason: null, reportedAt });
 const rejectedPayment = (n: number, reason: string): ViewPayment =>
-  ({ id: id(n), status: "rejected", amount: null, method: null, receiptImageUrl: `https://cdn.example/r${n}.png`, rejectionReason: reason, reportedAt: "2026-10-30T23:42:00.000Z" });
+  ({ id: id(n), status: "rejected", amount: null, receiptImageUrl: `https://cdn.example/r${n}.png`, rejectionReason: reason, reportedAt: "2026-10-30T23:42:00.000Z" });
 const confirmedPayment = (n: number, amount: number): ViewPayment =>
-  ({ id: id(n), status: "confirmed", amount: pen(amount), method: "bank_transfer", receiptImageUrl: null, rejectionReason: null, reportedAt: null });
+  ({ id: id(n), status: "confirmed", amount: pen(amount), receiptImageUrl: null, rejectionReason: null, reportedAt: null });
 const voidedPayment = (n: number, amount: number): ViewPayment => ({ ...confirmedPayment(n, amount), status: "voided" });
-const wallet = { method: "digital_wallet", provider: "Plin", holder: "Jorge", imageUrl: "https://cdn.example/qr.png" } as const;
+const wallet = { id: id(90), name: "Plin Jorge", method: "digital_wallet", provider: "Plin", holder: "Jorge", imageUrl: "https://cdn.example/qr.png" } as const;
 const baseView: BuyerPaymentView = { orderId, total: pen(30), deliveryCharge: pen(10), availability: "available", paidAmount: pen(0), balanceDue: pen(30),
-  paymentStatus: "pending", settings: [wallet], payments: [], rejectedReport: null };
+  paymentStatus: "pending", methods: [wallet], payments: [], rejectedReport: null };
 const view = (overrides: Partial<BuyerPaymentView> = {}): BuyerPaymentView => ({ ...baseView, ...overrides });
 const checkoutOf = (state: PublicCheckoutResponse["state"]): PublicCheckoutResponse => ({ companyName: "Lima Studio", number: 1001, buyer: { name: "Ana Pérez", phone: "+51987654321" },
   items: [{ productName: "Polo básico", variantAttributes: {}, sku: null, imageUrl: null, quantity: 1, unitPrice: pen(20), subtotal: pen(20) }],
