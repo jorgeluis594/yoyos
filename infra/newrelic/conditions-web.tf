@@ -7,7 +7,8 @@ resource "newrelic_nrql_alert_condition" "web_errors" {
   enabled     = true
 
   nrql {
-    query = "SELECT count(*) FROM TransactionError WHERE appName = '${var.web_app_name}'"
+    # An assistant client that calls /mcp without a token (401) or with GET (405) is answered on purpose: not an error to alert on.
+    query = "SELECT count(*) FROM TransactionError WHERE appName = '${var.web_app_name}' AND NOT (transactionName LIKE 'WebTransaction/Expressjs/%//mcp' AND http.statusCode IN ('401', '405'))"
   }
 
   aggregation_window           = 300
