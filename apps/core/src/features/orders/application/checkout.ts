@@ -8,22 +8,46 @@ import { resolveShippingCost, type ResolveShippingDependencies } from "@core/src
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
-import { checkoutState, checkoutView, checkExpectedTotal, parseBuyer,
-  type BuyerData, type CheckoutAccess, type CheckoutError, type CheckoutOrder, type CheckoutView, type ConfirmedBuyer, type OrderNumber,
+import { checkoutState, checkoutView, checkExpectedTotal, parseBuyer, parseCheckoutInvoice,
+  type BuyerData, type CheckoutAccess, type CheckoutBuyer, type CheckoutError, type CheckoutOrder, type CheckoutView, type ConfirmedBuyer, type CustomerWriteStep, type OrderNumber,
 } from "@core/src/features/orders/domain/checkout";
+import { decideCheckoutBilling } from "@core/src/features/orders/domain/checkout-billing";
+import type { CheckoutInvoice } from "@core/src/features/orders/domain/order-customer";
+import { parseCustomerDocument, parseCustomerName, parseCustomerPhone, type CustomerDocument, type CustomerId, type CustomerName } from "@core/src/features/customers/domain/customer";
+import type { SettleCheckoutResult, SettleInput } from "@core/src/features/customers/application/settle-customer";
+import type { ResolutionOutcome } from "@core/src/features/customers/domain/resolution";
+import type { IdentityField } from "@core/src/features/customers/domain/customer-updates";
+import type { OrderBilling } from "@shared/orders-billing";
+import type { ContactId } from "@core/src/features/orders/domain/order";
 
-export type ConfirmOrderCheckoutInput = Readonly<{ buyer: BuyerData; expectedTotal: Money }>;
+/** `buyer.document` and `invoice` are missing (read as null) in a page opened before the deploy. */
+export type ConfirmOrderCheckoutInput = Readonly<{ buyer: CheckoutBuyer; invoice?: CheckoutInvoice | null; expectedTotal: Money }>;
 /** `recipient` names who receives the delivery that is kept; without it the kept delivery is untouched. */
 export type CheckoutDeliveryChange = Readonly<{ kind: "keep"; recipient?: Readonly<{ name: string; phone: string }> }> | Readonly<{ kind: "replace"; selection: RatedDeliverySelection; expectedPrice: Money }>;
 export type ConfirmCheckoutDeliveryInput = ConfirmOrderCheckoutInput & Readonly<{ delivery: CheckoutDeliveryChange }>;
 export type ConfirmCheckoutDeliveryError = CheckoutError | SetDeliveryError;
-export type ConfirmCheckoutDeliveryDependencies = Pick<CheckoutDependencies, "saveBuyer" | "saveConfirmed"> &
+export type ConfirmCheckoutDeliveryDependencies = Pick<CheckoutDependencies, "saveBuyer" | "saveConfirmed"> & CheckoutCustomerDependencies &
   Pick<SetDeliveryDependencies, "saveDelivery" | "publishStockEvent" | "findVariantStock"> & ResolveShippingDependencies & Readonly<{
     transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, ConfirmCheckoutDeliveryError>>) => Promise<Result<T, ConfirmCheckoutDeliveryError>>;
     findOrderForUpdate: (access: CheckoutAccess) => Promise<Result<(CheckoutOrder & OrderAggregate) | null, ConfirmCheckoutDeliveryError>>;
   }>;
-export type CheckoutMutation = Readonly<{ checkout: CheckoutView; changed: boolean; fromCatalog: boolean }>;
-export type CheckoutDependencies = Readonly<{
+/** What the confirmation did to the customer, for the caller to log once the transaction has committed. */
+export type CheckoutCustomerOutcome = Readonly<{
+  customerId: CustomerId; outcome: ResolutionOutcome | "kept"; written: readonly IdentityField[]; phoneTaken: boolean;
+  contactMove: Readonly<{ contactId: ContactId; from: CustomerId; to: CustomerId; moved: boolean }> | null;
+}>;
+export type CheckoutMutation = Readonly<{ checkout: CheckoutView; changed: boolean; fromCatalog: boolean; customer: CheckoutCustomerOutcome | null }>;
+/** The customer capabilities of a confirmation. They run inside its transaction; the contact lock comes first, then the order lock, then the identity lock. */
+export type CheckoutCustomerDependencies = Readonly<{
+  findOrderContact: (orderId: OrderId) => Promise<Result<ContactId | null, CheckoutError>>;
+  lockContact: (contactId: ContactId) => Promise<Result<null, CheckoutError>>;
+  settleCheckoutCustomer: (input: SettleInput) => Promise<Result<SettleCheckoutResult, CheckoutError>>;
+  setOrderCustomer: (orderId: OrderId, customerId: CustomerId) => Promise<Result<null, CheckoutError>>;
+  moveContactToCustomer: (input: Readonly<{ contactId: ContactId; from: CustomerId; to: CustomerId }>) => Promise<Result<Readonly<{ moved: boolean }>, CheckoutError>>;
+  saveOrderBilling: (orderId: OrderId, billing: OrderBilling | null) => Promise<Result<null, CheckoutError>>;
+  rememberOrderDetails: (details: Readonly<{ customerId: CustomerId; homeDelivery?: Readonly<{ districtCode: string; address: string }>; billing?: OrderBilling }>) => Promise<Result<null, CheckoutError>>;
+}>;
+export type CheckoutDependencies = CheckoutCustomerDependencies & Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, CheckoutError>>) => Promise<Result<T, CheckoutError>>;
   findOrder: (access: CheckoutAccess) => Promise<Result<CheckoutOrder | null, CheckoutError>>;
   findOrderForUpdate: (access: CheckoutAccess) => Promise<Result<CheckoutOrder | null, CheckoutError>>;
@@ -73,9 +97,76 @@ export async function getOrderCheckout(access: CheckoutAccess, deps: GetOrderChe
   return ok({ checkout: checkout.data, photos: photos.success ? photos.data : new Map() });
 }
 
+type PreparedCustomer = Readonly<{ name: CustomerName; document: CustomerDocument | null; invoice: CheckoutInvoice | null }>;
+
+/** The buyer's customer data checked before any lock: a bad document, razón social or name fails here, so nothing is written. */
+function prepareCustomer(input: ConfirmOrderCheckoutInput): Result<PreparedCustomer, CheckoutError> {
+  const name = parseCustomerName(input.buyer.name);
+  if (!name.success) return err({ code: "INVALID_BUYER", message: "Buyer name is required", field: "buyer.name" });
+  if (!parseCustomerPhone(input.buyer.phone).success) return err({ code: "INVALID_BUYER", message: "Buyer phone is invalid" });
+  const document = input.buyer.document ? parseCustomerDocument(input.buyer.document) : ok(null);
+  if (!document.success) return err({ code: "INVALID_BUYER", message: "Invalid personal document", field: "buyer.document.number" });
+  const invoice = parseCheckoutInvoice(input.invoice);
+  return invoice.success ? ok({ name: name.data, document: document.data, invoice: invoice.data }) : invoice;
+}
+
+/** Locks the buyer's WhatsApp contact before the order, as chat messages do. An order without a contact takes no contact lock. */
+async function lockOrderContact(orderId: OrderId, deps: CheckoutCustomerDependencies): Promise<Result<ContactId | null, CheckoutError>> {
+  const contactId = await deps.findOrderContact(orderId);
+  if (!contactId.success || contactId.data === null) return contactId;
+  const locked = await deps.lockContact(contactId.data);
+  return locked.success ? contactId : locked;
+}
+
+const failedStep = (step: CustomerWriteStep, number: OrderNumber) => (error: CheckoutError): CheckoutError => ({ ...error, customerWrite: { step, orderNumber: number } });
+const sameBilling = (a: OrderBilling | null, b: OrderBilling | null) => JSON.stringify(a) === JSON.stringify(b);
+const homeDeliveryOf = (delivery: OrderAggregate["delivery"] | CheckoutOrder["delivery"]) =>
+  delivery?.method === "home" ? { districtCode: delivery.destination.districtCode as string, address: delivery.destination.address } : undefined;
+
+type SettledCheckout = Readonly<{ customerId: CustomerId; billing: OrderBilling | null; outcome: CheckoutCustomerOutcome }>;
+
+/**
+ * The customer block of a confirmation, after every validation: resolve the customer by document or phone, tie the order to it,
+ * move the WhatsApp contact off its empty customer, and decide the order's billing.
+ */
+async function settleBuyer(order: CheckoutOrder, access: CheckoutAccess, buyer: BuyerData, prepared: PreparedCustomer, contactId: ContactId | null,
+  deps: CheckoutCustomerDependencies): Promise<Result<SettledCheckout, CheckoutError>> {
+  const current = order.customerId ?? null;
+  const settled = await deps.settleCheckoutCustomer({ current, document: prepared.document, phone: buyer.phone as unknown as SettleInput["phone"], name: prepared.name });
+  if (!settled.success) return err(failedStep("settle_customer", order.number)(settled.error));
+  const customerId = settled.data.customer.id;
+  let contactMove: CheckoutCustomerOutcome["contactMove"] = null;
+  if (customerId !== current) {
+    const tied = await deps.setOrderCustomer(access.orderId, customerId);
+    if (!tied.success) return err(failedStep("set_order_customer", order.number)(tied.error));
+    if (current && contactId) {
+      const moved = await deps.moveContactToCustomer({ contactId, from: current, to: customerId });
+      if (!moved.success) return err(failedStep("move_contact", order.number)(moved.error));
+      contactMove = { contactId, from: current, to: customerId, moved: moved.data.moved };
+    }
+  }
+  const billing = decideCheckoutBilling({ invoice: prepared.invoice, document: prepared.document, buyerName: buyer.name,
+    sellerBilling: order.billing, customerLastBilling: settled.data.customer.lastBilling });
+  if (!sameBilling(billing, order.billing)) {
+    const saved = await deps.saveOrderBilling(access.orderId, billing);
+    if (!saved.success) return err(failedStep("save_billing", order.number)(saved.error));
+  }
+  const { outcome, written, phoneTaken } = settled.data;
+  return ok({ customerId, billing, outcome: { customerId, outcome, written, phoneTaken, contactMove } });
+}
+
+/** The order was confirmed: its current home delivery and billing become the customer's last ones. */
+async function rememberConfirmed(order: CheckoutOrder, settled: SettledCheckout, deps: CheckoutCustomerDependencies): Promise<Result<null, CheckoutError>> {
+  const homeDelivery = homeDeliveryOf(order.delivery);
+  const remembered = await deps.rememberOrderDetails({ customerId: settled.customerId, ...homeDelivery ? { homeDelivery } : {}, ...settled.billing ? { billing: settled.billing } : {} });
+  return remembered.success ? remembered : err(failedStep("remember_details", order.number)(remembered.error));
+}
+
 export async function confirmOrderCheckout(input: ConfirmOrderCheckoutInput, access: CheckoutAccess, now: Date, deps: Omit<CheckoutDependencies, "findOrder">): Promise<Result<CheckoutMutation, CheckoutError>> {
   if (!accessSchema.safeParse(access).success || !z.date().safeParse(now).success) return unavailable();
   return deps.transaction<CheckoutMutation>(access.companyId, async () => {
+    const contactId = await lockOrderContact(access.orderId, deps);
+    if (!contactId.success) return contactId;
     const found = await deps.findOrderForUpdate(access);
     if (!found.success) return found;
     if (!matches(found.data, access) || !found.data.checkoutEnabledAt) return unavailable();
@@ -83,18 +174,24 @@ export async function confirmOrderCheckout(input: ConfirmOrderCheckoutInput, acc
     const view = checkoutView(order);
     if (!view.success) return view;
     if (order.cancelled) return err({ code: "ORDER_CANCELLED", message: "Order is cancelled" });
-    if (order.checkoutConfirmedAt) return ok({ checkout: view.data, changed: false, fromCatalog: order.fromCatalog });
-    const buyer = parseBuyer(input.buyer);
+    if (order.checkoutConfirmedAt) return ok({ checkout: view.data, changed: false, fromCatalog: order.fromCatalog, customer: null });
+    const buyer = parseBuyer({ name: input.buyer.name, phone: input.buyer.phone });
     if (!buyer.success) return buyer;
+    const prepared = prepareCustomer(input);
+    if (!prepared.success) return prepared;
     const total = checkExpectedTotal(input.expectedTotal, order.total);
     if (!total.success) return total;
+    const settled = await settleBuyer(order, access, buyer.data, prepared.data, contactId.data, deps);
+    if (!settled.success) return settled;
     const snapshot = { ...buyer.data, contactId: order.buyer?.contactId ?? null };
     const savedBuyer = await deps.saveBuyer(access, snapshot);
     if (!savedBuyer.success) return savedBuyer;
     const savedConfirmation = await deps.saveConfirmed(access, now);
     if (!savedConfirmation.success) return savedConfirmation;
+    const remembered = await rememberConfirmed(order, settled.data, deps);
+    if (!remembered.success) return remembered;
     const confirmed = checkoutView({ ...order, buyer: snapshot, checkoutConfirmedAt: now });
-    return confirmed.success ? ok({ checkout: confirmed.data, changed: true, fromCatalog: order.fromCatalog }) : confirmed;
+    return confirmed.success ? ok({ checkout: confirmed.data, changed: true, fromCatalog: order.fromCatalog, customer: settled.data.outcome }) : confirmed;
   });
 }
 
@@ -102,6 +199,8 @@ export async function confirmCheckoutDelivery(input: ConfirmCheckoutDeliveryInpu
   deps: ConfirmCheckoutDeliveryDependencies): Promise<Result<CheckoutMutation, ConfirmCheckoutDeliveryError>> {
   if (!accessSchema.safeParse(access).success || !z.date().safeParse(now).success) return unavailable();
   return deps.transaction<CheckoutMutation>(access.companyId, async () => {
+    const contactId = await lockOrderContact(access.orderId, deps);
+    if (!contactId.success) return contactId;
     const found = await deps.findOrderForUpdate(access);
     if (!found.success) return found;
     if (!matches(found.data, access) || !found.data.checkoutEnabledAt) return unavailable();
@@ -109,9 +208,11 @@ export async function confirmCheckoutDelivery(input: ConfirmCheckoutDeliveryInpu
     const view = checkoutView(order);
     if (!view.success) return view;
     if (order.cancelled) return err({ code: "ORDER_CANCELLED", message: "Order is cancelled" });
-    if (order.checkoutConfirmedAt) return ok({ checkout: view.data, changed: false, fromCatalog: order.fromCatalog });
-    const buyer = parseBuyer(input.buyer);
+    if (order.checkoutConfirmedAt) return ok({ checkout: view.data, changed: false, fromCatalog: order.fromCatalog, customer: null });
+    const buyer = parseBuyer({ name: input.buyer.name, phone: input.buyer.phone });
     if (!buyer.success) return buyer;
+    const prepared = prepareCustomer(input);
+    if (!prepared.success) return prepared;
     if (!deliveryChangeSchema.safeParse(input.delivery).success)
       return err({ code: "INVALID_CHECKOUT", message: "Choose whether to keep or replace delivery" });
     let next = order;
@@ -135,12 +236,44 @@ export async function confirmCheckoutDelivery(input: ConfirmCheckoutDeliveryInpu
     if (!total.success) return total;
     const savedDelivery = await persistDeliveryChange(order, next, deps);
     if (!savedDelivery.success) return savedDelivery;
+    const settled = await settleBuyer(order, access, buyer.data, prepared.data, contactId.data, deps);
+    if (!settled.success) return settled;
     const snapshot = { ...buyer.data, contactId: order.buyer?.contactId ?? null };
     const savedBuyer = await deps.saveBuyer(access, snapshot);
     if (!savedBuyer.success) return savedBuyer;
     const savedConfirmation = await deps.saveConfirmed(access, now);
     if (!savedConfirmation.success) return savedConfirmation;
-    const confirmed = checkoutView({ ...savedDelivery.data.order, companyName: order.companyName, buyer: snapshot, checkoutConfirmedAt: now });
-    return confirmed.success ? ok({ checkout: confirmed.data, changed: true, fromCatalog: order.fromCatalog }) : confirmed;
+    const confirmedOrder = { ...savedDelivery.data.order, companyName: order.companyName, buyer: snapshot, checkoutConfirmedAt: now };
+    const remembered = await rememberConfirmed(confirmedOrder, settled.data, deps);
+    if (!remembered.success) return remembered;
+    const confirmed = checkoutView(confirmedOrder);
+    return confirmed.success ? ok({ checkout: confirmed.data, changed: true, fromCatalog: order.fromCatalog, customer: settled.data.outcome }) : confirmed;
   });
+}
+
+export type CheckoutLookupInput = Readonly<{ kind: "document"; document: CustomerDocument }> | Readonly<{ kind: "phone"; phone: string }>;
+/** A lookup answers the name (and, for a document, the phone) of one exact match; nothing else about the customer or the order leaves. */
+export type CheckoutLookupMatch = Readonly<{ name: string; phone?: string | null }>;
+export type CheckoutLookupStatus = "pending" | "confirmed" | "cancelled" | "not_enabled";
+export type CheckoutLookupResult = Readonly<{ match: CheckoutLookupMatch | null; orderNumber: OrderNumber | null; state: CheckoutLookupStatus | "missing"; matched: boolean }>;
+export type LookupCheckoutCustomerDependencies = Readonly<{
+  /** One primary-key read of the confirmation, enable and cancel fields: it never loads the order. */
+  findCheckoutState: (access: CheckoutAccess) => Promise<Result<Readonly<{ state: CheckoutLookupStatus; number: OrderNumber }> | null, CheckoutError>>;
+  lookupCustomer: (input: Readonly<{ document: CustomerDocument } | { phone: string }>) => Promise<Result<Readonly<{ name: string; phone: string | null }> | null, CheckoutError>>;
+}>;
+
+/** The buyer's lookup on a pending checkout. A missing, other company's, confirmed or cancelled order and an unknown customer all answer the same no match. */
+export async function lookupCheckoutCustomer(input: CheckoutLookupInput, access: CheckoutAccess, deps: LookupCheckoutCustomerDependencies): Promise<Result<CheckoutLookupResult, CheckoutError>> {
+  const none = (state: CheckoutLookupResult["state"], orderNumber: OrderNumber | null): CheckoutLookupResult => ({ match: null, orderNumber, state, matched: false });
+  if (!accessSchema.safeParse(access).success) return ok(none("missing", null));
+  const found = await deps.findCheckoutState(access);
+  if (!found.success) return found;
+  if (!found.data) return ok(none("missing", null));
+  if (found.data.state !== "pending") return ok(none(found.data.state, found.data.number));
+  const customer = await deps.lookupCustomer(input.kind === "document" ? { document: input.document } : { phone: input.phone });
+  if (!customer.success) return customer;
+  const state = found.data.state;
+  if (!customer.data) return ok(none(state, found.data.number));
+  const match = input.kind === "document" ? { name: customer.data.name, phone: customer.data.phone } : { name: customer.data.name };
+  return ok({ match, orderNumber: found.data.number, state, matched: true });
 }

@@ -10,7 +10,7 @@ import { Prisma, PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { expect, test, vi } from "vitest";
 import { ok, err } from "@shared/functional";
-import { orders, createConfiguredOrder, publishStockEvent } from "@core/src/features/orders/composition";
+import { orders, createConfiguredOrder, publishStockEvent, checkoutCustomerDependencies } from "@core/src/features/orders/composition";
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { buildPendingOrder, orderStateMachine, parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import { findOrderQuestionFacts } from "@core/src/features/orders/infrastructure/open-question-repository";
@@ -965,7 +965,7 @@ test("checkout rejects changed totals and rolls back buyer writes when confirmat
       expect(await orders.confirmCheckout({ ...checkoutInput(), expectedTotal: { amount: 0.1, currency: "USD" } }, access)).toMatchObject({ error: { code: "TOTAL_CHANGED" } });
       const failed = await withTenantIsolation(f.companyId, () => confirmOrderCheckout(checkoutInput(), access, new Date(), {
         transaction: (_company, work) => withinTransaction(work), findOrderForUpdate: findCheckoutOrderForUpdate, saveBuyer: saveCheckoutBuyer,
-        saveConfirmed: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "Injected failure after buyer write" }),
+        saveConfirmed: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "Injected failure after buyer write" }), ...checkoutCustomerDependencies,
       }));
       expect(failed).toMatchObject({ error: { code: "PERSISTENCE_UNAVAILABLE" } });
       const stored = await withTenantIsolation(f.companyId, () => orderDetail(access.orderId, f));
@@ -1231,7 +1231,7 @@ test("confirmation committed first survives a concurrent total update or cancell
       const locked = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
       const confirmation = withTenantIsolation(f.companyId, () => confirmOrderCheckout(checkoutInput(), access, new Date(), {
-        transaction: (_company, work) => withinTransaction(work),
+        transaction: (_company, work) => withinTransaction(work), ...checkoutCustomerDependencies,
         findOrderForUpdate: async (scope) => {
           const found = await findCheckoutOrderForUpdate(scope);
           locked.resolve();
@@ -1671,7 +1671,7 @@ test("checkout delivery, buyer, confirmation and covered stock commit together a
     const failed = await create(1);
     await withTenantIsolation(f.companyId, async () => {
       expect(await confirmCheckoutDelivery({ ...input, expectedTotal: { amount: 0.1, currency: "PEN" } }, failed, new Date(), {
-        transaction: (_company, work) => withinTransaction(work), findOrderForUpdate: findCheckoutOrderForUpdate,
+        transaction: (_company, work) => withinTransaction(work), findOrderForUpdate: findCheckoutOrderForUpdate, ...checkoutCustomerDependencies,
         saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_delivery_changed", payload), findVariantStock, saveBuyer: saveCheckoutBuyer,
         saveConfirmed: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "Confirmation failed" }),
         getStoreSettings: deliverySettings.getForCompany, resolveSelectedDeliveryRate: deliverySettings.resolveSelectedDeliveryRate,
