@@ -55,7 +55,7 @@ const chooseKind = async (kind: string) => act(async () => { document.getElement
 const openMenu = async (name: string) => { await act(async () => { named(`Acciones de ${name}`)!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); };
 const text = () => document.body.textContent ?? "";
 const rows = () => [...document.body.querySelectorAll("[data-testid=payment-method-row]")];
-const rowNames = () => rows().map((row) => row.querySelector("span.font-medium")?.textContent);
+const rowNames = () => rows().map((row) => row.querySelector("[data-testid=payment-method-name]")?.textContent);
 const field = (id: string) => document.getElementById(id) as HTMLInputElement;
 const typeInto = async (id: string, value: string) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field(id), value);
@@ -328,4 +328,11 @@ test("disables Agregar medio de cobro at the limit and says why", async () => {
   await mount(fakeClient([many]));
   expect(named("Agregar medio de cobro")?.hasAttribute("disabled")).toBe(true);
   expect(text()).toContain("Puedes tener hasta 20 medios de cobro. Elimina uno para agregar otro.");
+});
+
+test("has every screen text in Spanish and in Portuguese", () => {
+  const keys = (value: unknown, prefix = ""): string[] => typeof value === "object" && value !== null
+    ? Object.entries(value).flatMap(([key, inner]) => keys(inner, `${prefix}${key}.`)) : [prefix];
+  expect(keys(resources.pt.translation.paymentMethods).sort()).toEqual(keys(resources.es.translation.paymentMethods).sort());
+  expect(resources.pt.translation.paymentMethods.title).toBe("Meios de pagamento");
 });

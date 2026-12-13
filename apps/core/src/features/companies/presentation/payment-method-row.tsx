@@ -32,7 +32,7 @@ export function PaymentMethodRow({ method, first, last, onVisibility, onEdit, on
     <Button type="button" variant="ghost" size="icon" aria-label={t("paymentMethods.moveNamed", { name: method.name })} className="cursor-grab touch-none">
       <GripVertical aria-hidden="true" /></Button>
     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-      <div className="flex flex-wrap items-center gap-2"><span className="min-w-0 break-words font-medium">{method.name}</span>
+      <div className="flex flex-wrap items-center gap-2"><span data-testid="payment-method-name" className="min-w-0 break-words font-medium">{method.name}</span>
         {hidden && <Badge variant="outline">{t("paymentMethods.hidden")}</Badge>}</div>
       <span className="text-sm text-muted-foreground">{t(`paymentMethods.kind.${method.kind}`)}</span>
       {detail && <span className="break-words text-sm text-muted-foreground">

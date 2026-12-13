@@ -28,6 +28,8 @@ export function PaymentMethodsScreen({ client = paymentMethodsClient }: { client
   const [dragId, setDragId] = useState<string | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const busy = useRef(false);
+  // The delete dialog empties itself when it closes, so the button that opened it is remembered apart.
+  const deleteOpener = useRef<Opener>({ id: null });
   const [dragOrder, setDragOrder] = useState<readonly PaymentMethodResponse[] | null>(null);
 
   const notify = useCallback((text: string, tone: Toast["tone"] = "success") => setToast({ id: Date.now(), text, tone }), []);
@@ -141,12 +143,12 @@ export function PaymentMethodsScreen({ client = paymentMethodsClient }: { client
     {list.status === "loaded" && methods.length > 0 && <ul aria-label={t("paymentMethods.list")} className="flex flex-col gap-3">
       {(dragOrder ?? methods).map((method, index, shown) => <PaymentMethodRow key={method.id} method={method} first={index === 0} last={index === shown.length - 1}
         onVisibility={(visible) => setVisibility(method, visible)} onEdit={() => openDialog({ kind: "edit", method }, method.id)} onMove={(direction) => moveBy(method, direction)}
-        onDelete={() => setDeleting({ method, opener: { id: method.id } })} dragging={dragId === method.id}
+        onDelete={() => { deleteOpener.current = { id: method.id }; setDeleting({ method, opener: { id: method.id } }); }} dragging={dragId === method.id}
         onDragStart={() => setDragId(method.id)} onDragOver={() => dragOver(method.id)} onDragEnd={dropDrag} />)}</ul>}
     {dialog && <PaymentMethodDialog mode={dialog.mode} client={client} limit={limit} onClose={() => setDialog(null)} onSaved={dialogSaved}
       onReload={() => void reload()} onCloseAutoFocus={(event) => { event.preventDefault(); focusOpener(dialog.opener); }} />}
     <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open && !deleteBusy) setDeleting(null); }}>
-      <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); focusOpener(deleting?.opener); }}>
+      <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); focusOpener(deleteOpener.current); }}>
         {deleting && <><DialogHeader><DialogTitle>{t("paymentMethods.delete.title", { name: deleting.method.name })}</DialogTitle>
           <DialogDescription>{t(deleting.method.kind === "cash" ? "paymentMethods.delete.bodyCash" : "paymentMethods.delete.body")}</DialogDescription></DialogHeader>
           <DialogFooter><Button type="button" variant="outline" disabled={deleteBusy} onClick={() => setDeleting(null)}>{t("paymentMethods.delete.keep")}</Button>
