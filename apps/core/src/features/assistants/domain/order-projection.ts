@@ -9,8 +9,8 @@ type Contact = Readonly<{ name: string | null; phone: string | null }>;
 
 export type ProjectablePayment =
   | Readonly<{ status: "reported"; data: Readonly<{ reportedAt: Date }> }>
-  | Readonly<{ status: "confirmed"; amount: Money; method: "digital_wallet" | "bank_transfer"; data: Readonly<{ confirmedAt: Date; evidence: Readonly<{ kind: "manual" | "buyer_report" }> }> }>
-  | Readonly<{ status: "voided"; amount: Money; method: "digital_wallet" | "bank_transfer"; data: Readonly<{ voidedAt: Date }> }>
+  | Readonly<{ status: "confirmed"; amount: Money; method: "digital_wallet" | "bank_transfer" | "cash"; data: Readonly<{ confirmedAt: Date; evidence: Readonly<{ kind: "manual" | "buyer_report" }> }> }>
+  | Readonly<{ status: "voided"; amount: Money; method: "digital_wallet" | "bank_transfer" | "cash"; data: Readonly<{ voidedAt: Date }> }>
   | Readonly<{ status: "rejected"; data: Readonly<{ rejectedAt: Date; reason: string | null }> }>;
 
 export type ProjectableDelivery =
@@ -57,7 +57,7 @@ export type AssistantOrderSummary = Readonly<{
 }>;
 
 export type AssistantPayment = Readonly<{
-  estado: "Confirmado" | "Por revisar" | "Rechazado" | "Anulado"; fecha: string; monto?: string; metodo?: "Billetera digital" | "Transferencia bancaria";
+  estado: "Confirmado" | "Por revisar" | "Rechazado" | "Anulado"; fecha: string; monto?: string; metodo?: "Billetera digital" | "Transferencia bancaria" | "Efectivo";
   con_comprobante?: true; motivo?: string;
 }>;
 export type AssistantItem = Readonly<{
@@ -197,7 +197,7 @@ export function toAssistantOrderSummary(order: ProjectableOrder, context: Projec
   };
 }
 
-const methodWord = { digital_wallet: "Billetera digital", bank_transfer: "Transferencia bancaria" } as const;
+const methodWord = { digital_wallet: "Billetera digital", bank_transfer: "Transferencia bancaria", cash: "Efectivo" } as const;
 
 function toAssistantPayment(payment: ProjectablePayment, display: Display): AssistantPayment {
   switch (payment.status) {

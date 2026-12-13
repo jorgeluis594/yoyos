@@ -70,7 +70,7 @@ const orderSchema = summarySchema.extend({
   productos: z.array(z.strictObject({ producto: text, combinacion: text.optional(), cantidad: z.number(), precio_unitario: text, subtotal: text, precio_mencionado: text.optional() })).readonly(),
   total_productos: text, entrega_cobrada: text.optional(), sobrepago: text.optional(),
   pagos: z.array(z.strictObject({
-    estado: z.enum(["Confirmado", "Por revisar", "Rechazado", "Anulado"]), fecha: text, monto: text.optional(), metodo: z.enum(["Billetera digital", "Transferencia bancaria"]).optional(),
+    estado: z.enum(["Confirmado", "Por revisar", "Rechazado", "Anulado"]), fecha: text, monto: text.optional(), metodo: z.enum(["Billetera digital", "Transferencia bancaria", "Efectivo"]).optional(),
     con_comprobante: z.literal(true).optional(), motivo: text.optional(),
   })).readonly(),
   entrega: z.strictObject({

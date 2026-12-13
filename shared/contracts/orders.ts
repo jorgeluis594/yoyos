@@ -70,11 +70,22 @@ export type OrderCustomerInputJson = z.infer<typeof orderCustomerInputSchema>;
 /** `POST /api/orders/pending` and `/immediate-sale`: the selection and, optionally, the customer. */
 export const pendingOrderSchema = orderSelectionSchema.extend({ customer: orderCustomerInputSchema.optional() });
 
+/**
+ * A payment the seller records: the catalog shape (installed apps and a company whose list is known empty) or a method of the company's list.
+ * Core accepts both; the clients decide which one applies.
+ */
+const catalogPaymentInput = { paymentId: z.uuid(), amount: moneySchema,
+  method: z.enum(["digital_wallet", "bank_transfer"]), walletProvider: walletProviderSchema.optional(), deductStockIfPartial: z.boolean() };
+const listedPaymentInput = { paymentId: z.uuid(), amount: moneySchema, paymentMethodId: z.uuid(), deductStockIfPartial: z.boolean() };
+const walletProviderRule = { message: "Only a digital wallet has a provider" };
+export const paymentInputSchema = z.union([
+  z.strictObject(catalogPaymentInput).refine(walletProviderFitsMethod, walletProviderRule),
+  z.strictObject(listedPaymentInput),
+]);
+
 export const completeOrderSchema = orderSelectionSchema.extend({
   customer: orderCustomerInputSchema.optional(),
-  payments: z.array(z.strictObject({ paymentId: z.uuid(), amount: moneySchema,
-    method: z.enum(["digital_wallet", "bank_transfer"]), walletProvider: walletProviderSchema.optional(), deductStockIfPartial: z.boolean() })
-    .refine(walletProviderFitsMethod, { message: "Only a digital wallet has a provider" })).optional(),
+  payments: z.array(paymentInputSchema).optional(),
   delivery: setRatedOrderDeliverySchema.optional(),
   deliverImmediately: z.boolean().optional(),
   shipImmediately: z.boolean().optional(),
@@ -187,10 +198,17 @@ export const updateOrderShippingSchema = z.strictObject({
 }).refine((value) => value.scheduledDispatchDate !== undefined || value.status !== undefined,
   { message: "At least one field is required" });
 export type UpdateOrderShippingRequest = z.infer<typeof updateOrderShippingSchema>;
-export const registerPaymentSchema = z.strictObject({ paymentId: z.uuid(), source: z.enum(["manual", "buyer_report"]).optional(),
-  amount: moneySchema, method: z.enum(["digital_wallet", "bank_transfer"]), walletProvider: walletProviderSchema.optional(), deductStockIfPartial: z.boolean() })
-  .refine(walletProviderFitsMethod, { message: "Only a digital wallet has a provider" });
+const paymentSource = { source: z.enum(["manual", "buyer_report"]).optional() };
+export const registerPaymentSchema = z.union([
+  z.strictObject({ ...catalogPaymentInput, ...paymentSource }).refine(walletProviderFitsMethod, walletProviderRule),
+  z.strictObject({ ...listedPaymentInput, ...paymentSource }),
+]);
 export type RegisterPaymentRequest = z.infer<typeof registerPaymentSchema>;
+/** `GET /api/orders/:id/payment-methods`: the real kind and method of each confirmed or voided payment, outside the strict aggregate that installed apps parse. */
+export const orderPaymentMethodsResponseSchema = z.strictObject({ payments: z.array(z.strictObject({ paymentId: z.uuid(),
+  kind: z.enum(["digital_wallet", "bank_transfer", "cash"]),
+  paymentMethod: z.strictObject({ id: z.uuid(), name: z.string().min(1) }).nullable() })) });
+export type OrderPaymentMethodsResponse = z.infer<typeof orderPaymentMethodsResponseSchema>;
 export const registerPaymentResponseSchema = z.strictObject({ order: orderAggregateSchema });
 export type RegisterPaymentResponse = z.infer<typeof registerPaymentResponseSchema>;
 export const rejectPaymentSchema = z.strictObject({ reason: z.string().max(1000).nullable() });
@@ -246,7 +264,7 @@ export const orderApiErrorSchema = z.strictObject({
     "INVALID_PAYMENT", "PAYMENT_CONFLICT", "PAYMENT_NOT_FOUND", "RECEIPT_NOT_FOUND", "INVALID_TRANSITION", "DELIVERY_LOCKED", "PAYMENT_REQUIRED",
     "STOCK_NOT_DEDUCTED", "ORDER_CANCELLED", "DELIVERY_UNAVAILABLE",
     "DELIVERY_METHOD_DISABLED", "INTERNAL_ERROR", "RATE_UNAVAILABLE", "TOTAL_CHANGED", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE", "SUBDOMAIN_REQUIRED",
-    "PAYMENT_EXCEEDS_BALANCE", "CUSTOMER_NOT_FOUND",
+    "PAYMENT_EXCEEDS_BALANCE", "CUSTOMER_NOT_FOUND", "PAYMENT_METHOD_NOT_FOUND",
   ]),
   error: z.string(),
   issues: z.array(orderApiIssueSchema).optional(),

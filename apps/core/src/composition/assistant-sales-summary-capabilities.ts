@@ -12,6 +12,7 @@ import { salesRead } from "@core/src/composition/assistant-sales-capabilities";
 /** «Yape», «Plin» or the wallets of the country's catalog; «Transferencia bancaria» for a transfer; a wallet payment without a known provider has its own label. */
 function methodLabel({ method, walletProvider }: SalesFigures["receivedBy"][number]): string {
   if (method === "bank_transfer") return "Transferencia bancaria";
+  if (method === "cash") return "Efectivo";
   return walletProvider === null ? "Billetera digital sin especificar" : walletProviderLabel(walletProvider);
 }
 
