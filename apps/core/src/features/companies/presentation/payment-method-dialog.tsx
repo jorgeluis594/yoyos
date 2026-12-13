@@ -44,7 +44,7 @@ export function PaymentMethodDialog({ mode, client, limit, onClose, onSaved, onR
   const [initialQrState] = useState(() => initialQr(mode));
   const [form, setForm] = useState<PaymentMethodForm>(initial);
   const [qr, setQr] = useState<WalletQrState>(initialQrState);
-  const [walletImageUrl, setWalletImageUrl] = useState(mode.kind === "edit" && mode.method.kind === "digital_wallet" ? mode.method.image.url : "");
+  const [walletImageUrl, setWalletImageUrl] = useState(mode.kind === "edit" && mode.method.kind === "digital_wallet" ? mode.method.image.url ?? "" : "");
   const [bankImageUrl, setBankImageUrl] = useState(mode.kind === "edit" && mode.method.kind === "bank_transfer" ? mode.method.image?.url ?? "" : "");
   const [uploadingBank, setUploadingBank] = useState(false);
   const [bankUploadError, setBankUploadError] = useState(false);

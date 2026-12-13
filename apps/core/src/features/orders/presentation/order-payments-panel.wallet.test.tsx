@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { OrderPaymentsPanel, type PaymentsPanelProps } from "@core/src/features/orders/presentation/order-payments-panel";
-import { catalogPaymentOptions } from "@core/src/features/orders/presentation/payment-options";
+import { emptyPaymentMethods } from "@core/src/features/orders/presentation/payment-methods-state";
 import { order1042, pen, trajeM } from "@core/src/features/orders/presentation/order-1042.fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -39,7 +39,7 @@ const paidOrder = (code: string | null) => order({ paidAmount: money(25), balanc
 const candidate = (overrides: Record<string, unknown> = {}) => ({ id: walletId, provider: "yape", amount: money(25), senderName: "Lucía Quispe", code: "482", occurredAt: "2026-12-07T15:42:00.000Z", ...overrides });
 const savedProps = (current: OrderAggregateResponse, extra: Record<string, unknown> = {}) =>
   ({ mode: "saved", order: current, receiptUrls: {}, manualPaymentId: "new-payment", voidResult: undefined, unsavedChanges: false, hasProducts: true, format, estimated: false,
-    totals: { subtotal: current.total, delivery: current.deliveryCharge, total: current.total, excess: current.overpaidAmount, units: 1 }, paymentOptions: catalogPaymentOptions, paymentSettingsHref: "/es-PE/settings/payments", ...extra }) as unknown as PaymentsPanelProps;
+    totals: { subtotal: current.total, delivery: current.deliveryCharge, total: current.total, excess: current.overpaidAmount, units: 1 }, paymentMethods: emptyPaymentMethods, paymentSettingsHref: "/es-PE/settings/payments", ...extra }) as unknown as PaymentsPanelProps;
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 type Handler = (url: string, init: RequestInit | undefined) => Response | Promise<Response>;

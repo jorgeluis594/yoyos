@@ -9,7 +9,7 @@ import resources from "@core/app/locales";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { OrderPaymentsPanel, type PaymentsPanelProps } from "@core/src/features/orders/presentation/order-payments-panel";
 import { PaymentDialog } from "@core/src/features/orders/presentation/receipt-dialog";
-import { catalogPaymentOptions } from "@core/src/features/orders/presentation/payment-options";
+import { emptyPaymentMethods } from "@core/src/features/orders/presentation/payment-methods-state";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -38,7 +38,7 @@ const order = (total: number, payment: unknown) => ({ id: orderId, number: 1003,
   overpaidAmount: money(0), deliveryCharge: money(0), payments: [payment] }) as unknown as OrderAggregateResponse;
 const props = (current: OrderAggregateResponse) => ({ mode: "saved", order: current, receiptUrls: {}, manualPaymentId: "new-payment", voidResult: undefined, unsavedChanges: false, hasProducts: true, estimated: false,
   totals: { subtotal: current.total, delivery: current.deliveryCharge, total: current.total, excess: current.overpaidAmount, units: 1 },
-  format, paymentOptions: catalogPaymentOptions, paymentSettingsHref: "/es-PE/settings/payments" }) as unknown as PaymentsPanelProps;
+  format, paymentMethods: emptyPaymentMethods, paymentSettingsHref: "/es-PE/settings/payments" }) as unknown as PaymentsPanelProps;
 const candidate = { id: "33333333-3333-4333-8333-333333333333", provider: "yape", amount: money(25), senderName: "Lucía Quispe", code: null, occurredAt: "2026-12-07T15:40:00.000Z" };
 const stubCandidates = (candidates: unknown[] = []) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ candidates }), { status: 200, headers: { "Content-Type": "application/json" } })));
 
@@ -53,7 +53,7 @@ async function render(lng: "es" | "pt", node: React.ReactNode) {
 const panel = (current: OrderAggregateResponse, lng: "es" | "pt" = "es") => render(lng, <OrderPaymentsPanel {...props(current)} />);
 const dialog = (current: OrderAggregateResponse, kind: "receipt" | "approve" | "reject" = "receipt", lng: "es" | "pt" = "es") => render(lng, <PaymentDialog kind={kind} paymentId={reportId}
   payment={current.payments[0]!} order={current} receiptUrl={null} format={format} onClose={() => undefined} onDone={() => undefined} onSubmitted={() => undefined} onUncertain={() => undefined}
-  onCloseAutoFocus={() => undefined} options={catalogPaymentOptions} />);
+  onCloseAutoFocus={() => undefined} methods={emptyPaymentMethods} />);
 const notices = () => [...document.body.querySelectorAll("[data-testid=amount-mismatch-notice]")];
 const dialogButton = (text: string) => [...document.body.querySelectorAll<HTMLButtonElement>("[role=dialog] button")].find(button => button.textContent === text)!;
 const amountInput = () => document.body.querySelector<HTMLInputElement>("[role=dialog] input[name=amount]")!;

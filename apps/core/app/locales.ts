@@ -707,6 +707,9 @@ const es = {
       shipped: "El pedido ya se envió; no se guardaron los cambios.", delivered: "El pedido ya se entregó; no se guardaron los cambios.", cancelled: "El pedido está cancelado; no se guardaron los cambios.",
     },
   },
+  paymentChoice: {
+    loading: "Cargando medios de cobro…", loadError: "No se pudieron cargar tus medios de cobro.", retry: "Reintentar", choose: "Elige el medio de pago.", notFound: "Ese medio de cobro no existe. Elige otro medio de pago.",
+  },
   customers: {
     documentTypes: { national_id: "DNI", foreign_id: "Carné de extranjería", passport: "Pasaporte", tax_id: "RUC" },
     identity: "{{document}} · {{phone}}", rowName: "{{name}}, {{identity}}", rowDocument: "{{type}} {{number}}", rowPhone: "celular {{phone}}", noPhone: "sin celular",
@@ -1434,6 +1437,9 @@ const pt = {
       conflict: "Este pedido mudou enquanto você o editava. Suas alterações continuam aqui; recarregue para ver a versão atual.", reload: "Recarregar pedido",
       shipped: "O pedido já foi enviado; as alterações não foram salvas.", delivered: "O pedido já foi entregue; as alterações não foram salvas.", cancelled: "O pedido está cancelado; as alterações não foram salvas.",
     },
+  },
+  paymentChoice: {
+    loading: "Carregando meios de pagamento…", loadError: "Não foi possível carregar seus meios de pagamento.", retry: "Tentar novamente", choose: "Escolha o meio de pagamento.", notFound: "Esse meio de pagamento não existe. Escolha outro.",
   },
   customers: {
     documentTypes: { national_id: "DNI", foreign_id: "Carteira de estrangeiro", passport: "Passaporte", tax_id: "RUC" },

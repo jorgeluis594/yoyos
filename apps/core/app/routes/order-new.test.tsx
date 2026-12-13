@@ -7,7 +7,6 @@ import { createMemoryRouter, data, redirect, RouterProvider } from "react-router
 import { afterEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import OrderNew from "@core/app/routes/order-new";
-import { catalogPaymentOptions } from "@core/src/features/orders/presentation/payment-options";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -27,12 +26,13 @@ type Answer = (body: { id: string }) => unknown;
 async function mount(action: Answer, fetchOrder: () => Promise<Response> = async () => new Response("{}", { status: 404 })) {
   const submitted: { id: string }[] = [];
   const fetchStub = vi.fn(async (input: RequestInfo | URL) => String(input).startsWith("/api/orders/catalog") ? new Response(JSON.stringify([crown]))
+    : String(input) === "/api/company/payment-methods" ? new Response(JSON.stringify({ methods: [], limit: 20 }))
     : String(input) === "/api/customers/search" ? new Response(JSON.stringify({ customers: [], truncated: false, hasCustomers: true }))
       : String(input) === "/api/customers/conflicts" ? new Response(JSON.stringify({ byPhone: null, byDocument: null })) : fetchOrder());
   vi.stubGlobal("fetch", fetchStub);
   const router = createMemoryRouter([
     { path: "/orders", element: <p>Lista de ventas</p> },
-    { path: "/orders/new", Component: OrderNew, loader: () => ({ base: "/orders", orderId, currency: "PEN", settings: null, paymentOptions: catalogPaymentOptions }),
+    { path: "/orders/new", Component: OrderNew, loader: () => ({ base: "/orders", orderId, currency: "PEN", settings: null }),
       action: async ({ request }) => { const body = JSON.parse(String((await request.formData()).get("order"))); submitted.push(body); return action(body); } },
     { path: "/orders/:id", element: <p>Pedido guardado</p> },
   ], { initialEntries: ["/orders", "/orders/new"], initialIndex: 1 });

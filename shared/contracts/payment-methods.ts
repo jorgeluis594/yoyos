@@ -22,7 +22,8 @@ export const setPaymentMethodVisibilitySchema = z.strictObject({ visibleToBuyers
 export const reorderPaymentMethodsSchema = z.strictObject({
   ids: z.array(id).min(1).max(100).refine((ids) => new Set(ids).size === ids.length) });
 
-const image = z.strictObject({ id, url: z.string().min(1) });
+/** The URL is absent when the image could not be resolved: the method is still listed. */
+const image = z.strictObject({ id, url: z.string().min(1).optional() });
 const common = { id, version, name };
 export const paymentMethodSchema = z.discriminatedUnion("kind", [
   z.strictObject({ ...common, kind: z.literal("digital_wallet"), visibleToBuyers: z.boolean(), provider: text,

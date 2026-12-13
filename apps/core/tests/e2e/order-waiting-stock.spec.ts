@@ -29,6 +29,8 @@ test("the seller approves a report with short stock and sees the order waiting f
     await page.getByRole("button", { name: /^Aprobar pago reportado el/ }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Importe recibido").fill("80");
+    await dialog.getByRole("combobox", { name: "Medio de pago" }).click();
+    await page.getByRole("listbox").getByRole("option", { name: "Yape", exact: true }).click();
     await dialog.getByRole("button", { name: "Aprobar pago S/ 80.00" }).click();
 
     await browserExpect(dialog).toHaveCount(0);

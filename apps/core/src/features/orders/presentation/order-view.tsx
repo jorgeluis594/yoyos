@@ -17,7 +17,7 @@ import { SavedDeliveryCard, type FulfillmentOperation } from "@core/src/features
 import { OrderPaymentsPanel } from "@core/src/features/orders/presentation/order-payments-panel";
 import { OrderProductsCard } from "@core/src/features/orders/presentation/order-products-card";
 import type { PaymentDecisionResult } from "@core/src/features/orders/presentation/payment-decision-form";
-import type { PaymentOptions } from "@core/src/features/orders/presentation/payment-options";
+import type { PaymentMethodsState } from "@core/src/features/orders/presentation/payment-methods-state";
 import { touchTargets } from "@core/src/features/orders/presentation/touch-targets";
 import { SavedHeader, SavedNotices, StateLabel, type HeaderReceipt } from "@core/src/features/orders/presentation/order-view-saved";
 import type { PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
@@ -50,6 +50,8 @@ export type SavedViewProps = Readonly<{
   customer?: CurrentCustomerJson | null;
   receiptUrls: Record<string, string>;
   manualPaymentId: string;
+  /** The method name each confirmed or voided payment copied, by payment id. */
+  paymentNames?: Readonly<Record<string, string>>;
   voidResult: PaymentDecisionResult | undefined;
   /** A payment, fulfillment or cancellation action is in flight or in doubt. */
   actionBusy: boolean;
@@ -82,8 +84,8 @@ export type OrderViewProps = Readonly<{
   state: OrderViewState;
   onStateChange: (state: OrderViewState) => void;
   settings: DeliverySettingsResponse | null;
-  /** The payment methods the company's settings offer to record payments. */
-  paymentOptions: PaymentOptions;
+  /** The company's «Medio de pago» list, as the browser reads it. */
+  paymentMethods: PaymentMethodsState;
   links: OrderViewLinks;
   /** Drops the picker's cached empty search; the route bumps it after a save and after every loader revalidation. */
   catalogEpoch: number;
@@ -238,7 +240,9 @@ export function OrderView(props: OrderViewProps) {
     setConfirmingSave(true);
   };
   const confirmCopy = receiptSaveConfirmText(t, saved?.receiptLock ?? null);
-  const canSave = !busy && (saved ? unsaved : hasProducts);
+  // A sale with payment rows waits for the method list; without rows it saves whatever the list does.
+  const methodsReady = Boolean(saved) || draft.payments.length === 0 || props.paymentMethods.kind === "ready";
+  const canSave = !busy && (saved ? unsaved : hasProducts && methodsReady);
   const saveLabel = t(saving ? "orderView.header.saving" : saved ? "orderView.header.saveChanges" : "orderView.header.save");
   const zero = { amount: 0, currency: draft.currency };
   const paymentTotals = totals.success ? totals.data : { subtotal: zero, delivery: zero, total: zero, paid: zero, balance: zero, excess: zero };
@@ -306,10 +310,10 @@ export function OrderView(props: OrderViewProps) {
         <div className={cn("min-w-0", layout.second)}>
           {saved && order
             ? <OrderPaymentsPanel mode="saved" order={order} receiptUrls={saved.receiptUrls} manualPaymentId={saved.manualPaymentId} voidResult={saved.voidResult}
-              unsavedChanges={unsaved} totals={savedTotals!} estimated={unsaved} hasProducts={hasProducts} busy={busy} format={format} paymentOptions={props.paymentOptions} paymentSettingsHref={links.paymentSettings} />
+              unsavedChanges={unsaved} totals={savedTotals!} estimated={unsaved} hasProducts={hasProducts} busy={busy} format={format} paymentMethods={props.paymentMethods} paymentNames={saved.paymentNames} paymentSettingsHref={links.paymentSettings} />
             : <OrderPaymentsPanel mode="new" payments={draft.payments} onChange={(payments) => change({ ...state, draft: { ...draft, payments } })}
               estimate={paymentTotals} units={units} newPaymentId={props.newPaymentId} invalidPaymentIds={marksOf("payments").flatMap((mark) => mark.id ? [mark.id] : [])}
-              hasProducts={hasProducts} busy={busy} format={format} paymentOptions={props.paymentOptions} paymentSettingsHref={links.paymentSettings} />}
+              hasProducts={hasProducts} busy={busy} format={format} paymentMethods={props.paymentMethods} paymentSettingsHref={links.paymentSettings} />}
         </div>
       </div>
       <div className="flex min-w-0 flex-col gap-6 max-xl:contents">

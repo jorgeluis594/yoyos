@@ -8,6 +8,7 @@ import { maxOrderLineQuantity, maxOrderLines } from "@shared/orders-edit";
 import { checkPaymentAmount, type PaymentAmountProblem } from "@shared/orders-payment";
 import type { Result } from "@shared/result";
 import type { WalletProvider } from "@shared/wallet-providers";
+import { choiceRequestFields } from "@core/src/features/orders/presentation/payment-methods-state";
 import type { OrderPart } from "@core/src/features/orders/domain/order-edit";
 import { editOrderRequestSchema, type EditOrderRequest, type EditOrderResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 
@@ -50,9 +51,9 @@ export type DeliveryFields = Readonly<{
   name: string; phone: string; documentType: DocumentType; document: string; address: string; instructions: string;
 }>;
 export type DeliveryDraft = Readonly<{ tab: DeliveryTab; fields: DeliveryFields; sameAsCustomer: boolean }>;
-export type PaymentRow = Readonly<{
-  paymentId: string; amount: string; method: "digital_wallet" | "bank_transfer"; walletProvider?: WalletProvider; deductStockIfPartial: boolean;
-}>;
+export type PaymentRow = Readonly<{ paymentId: string; amount: string; deductStockIfPartial: boolean }>
+  & ({ paymentMethodId: string; method?: undefined; walletProvider?: undefined }
+    | { paymentMethodId?: undefined; method: "digital_wallet" | "bank_transfer"; walletProvider?: WalletProvider });
 
 /** What the seller is editing, for a new sale or a saved order. Payments and `deliverImmediately` only matter on a new sale. */
 export type OrderViewDraft = Readonly<{
@@ -499,7 +500,7 @@ export function buildCreateRequest(state: OrderViewState): Result<CompleteOrderR
     id: draft.orderId, items: draft.items.map((line) => ({ variantId: line.variantId, quantity: quantityOf(line) })),
     ...(customer ? { customer } : {}),
     ...(draft.payments.length > 0 ? { payments: draft.payments.map((payment) => ({ paymentId: payment.paymentId, amount: { amount: Number(payment.amount), currency: draft.currency },
-      method: payment.method, ...(payment.walletProvider ? { walletProvider: payment.walletProvider } : {}), deductStockIfPartial: payment.deductStockIfPartial })) } : {}),
+      ...choiceRequestFields(payment), deductStockIfPartial: payment.deductStockIfPartial })) } : {}),
     ...(delivery ? { delivery } : {}), ...(draft.deliverImmediately ? { deliverImmediately: true } : {}),
   });
   return parsed.success ? ok(parsed.data) : invalid("The request does not pass its schema");
