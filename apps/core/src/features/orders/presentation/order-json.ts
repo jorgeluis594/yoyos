@@ -1,4 +1,6 @@
 import { listOrderAggregatesResponseSchema, listOrdersResponseSchema, orderAggregateSchema, orderAggregateSummarySchema, orderSchema } from "@shared/contracts/orders";
+import type { CurrentOrderCustomer } from "@core/src/features/orders/domain/order-customer";
+import type { CurrentCustomerJson } from "@core/src/features/orders/presentation/current-customer";
 import { orderSource, orderStateMachine, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import { orderRevisions } from "@core/src/features/orders/domain/order-revisions";
 import type { Payment, ReportData } from "@core/src/features/orders/domain/payment";
@@ -81,4 +83,9 @@ export function toOrderListDispatchFields({ delivery }: OrderAggregate) {
 export function toOrderListJson(list: ListOrdersOutput) {
   return listOrdersResponseSchema.parse({ ...list, items: list.items.map((item) => ({ ...item,
     completedAt: item.completedAt.toISOString(), currency: item.total.currency, total: item.total.amount })) });
+}
+
+/** The customer an order is tied to now, as the loader and `GET /api/orders/:id/customer` send it. */
+export function toCurrentCustomerJson(customer: CurrentOrderCustomer | null): CurrentCustomerJson | null {
+  return customer ? { id: customer.id, name: customer.name, phone: customer.phone, document: customer.document ? { type: customer.document.type, number: customer.document.number } : null } : null;
 }

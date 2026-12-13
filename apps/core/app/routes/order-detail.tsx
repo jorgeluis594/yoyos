@@ -30,7 +30,7 @@ import { receiptCancelParts } from "@core/src/features/orders/presentation/recei
 import { sellerOf } from "@core/app/routes/invoicing-seller";
 import { orderForReceiptOf } from "@core/src/features/orders/domain/order-state-machine";
 import { checkoutLinkOf } from "@core/src/features/orders/application/checkout-url";
-import { toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
+import { toCurrentCustomerJson, toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
 import { toOrderReviewJson } from "@core/src/features/orders/presentation/order-review-json";
 import { orderDetailLoaderSchema, orderAggregateSchema, registerPaymentSchema } from "@shared/contracts/orders";
 import { parseOrderRevision } from "@core/src/features/orders/domain/order-revisions";
@@ -106,21 +106,23 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
   const appearancePath = `${companyPath(pathname, access.company.country, "/settings/store-appearance")}#${catalogPublicationAnchor}`;
   // The aggregate comes first: the line catalog needs its variants. The rest reads in parallel.
   const seller = { companyId: access.company.id, userId: access.user.id };
-  const [described, receiptUrls, settings, link, lineCatalog, review, paymentOptions, receiptCard] = await Promise.all([
+  const [described, receiptUrls, settings, link, lineCatalog, review, paymentOptions, receiptCard, currentCustomer] = await Promise.all([
     orders.describeStockDue([order]), receiptUrlsOf(order), deliverySettings.get({ companyId: access.company.id, userId: access.user.id }),
     orderLink(order, access.company.id, appearancePath), lineCatalogOf(order, "detail_loader"), orders.loadOrderReview({ orderId: order.id }, seller), salePaymentOptions(access.company.id),
-    receiptCardOf(order, context),
+    receiptCardOf(order, context), orders.readCustomer(order.id, seller),
   ]);
   if (!described.success) throw new Response(described.error.message, { status: 503 });
   // The review loads with the detail and fails with it, like the message rows it shows.
   if (!review.success) throw new Response(review.error.message, { status: 503 });
+  // «Datos actuales del cliente» and Editar cliente need the customer the order is tied to now.
+  if (!currentCustomer.success) throw new Response(currentCustomer.error.message, { status: currentCustomer.error.code === "ORDER_NOT_FOUND" ? 404 : 503 });
   return { ...orderDetailLoaderSchema.parse({ order: toOrderAggregateJson(order, described.data.get(order.id) ?? null), base: companyPath(pathname, access.company.country, "/orders"),
     manualPaymentId: randomUUID(), receiptUrls }),
     revisions: orderRevisionsSchema.parse(orders.revisions(order)), lineCatalog,
     settings: settings.success ? toDeliverySettingsResponse(settings.data) : null,
     settingsPath: companyPath(pathname, access.company.country, "/settings/delivery"),
     paymentOptions, paymentSettingsPath: companyPath(pathname, access.company.country, "/settings/payments"),
-    link, review: toOrderReviewJson(review.data),
+    link, review: toOrderReviewJson(review.data), customer: toCurrentCustomerJson(currentCustomer.data.customer),
     receiptCard, receiptPath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/receipt`, invoicingSettingsPath: companyPath(pathname, access.company.country, "/settings/invoicing") };
 }
 
@@ -541,7 +543,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     catalogEpoch={catalogEpoch} guard={guard} saving={saving} notice={doubt ? { kind: "doubt", checking: doubt === "checking" } : notice} attempts={attempts} headingFocus={headingFocus}
     unavailableVariantId={unavailableVariantId} coverRequired={false} format={{ amount: money, date }}
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")}
-    saved={{ link, receiptUrls, manualPaymentId, voidResult, actionBusy: blocked && !saving && doubt === null, underHeader, onFulfill: operation => submit({ operation }, { method: "post" }), fulfillmentFeedback,
+    saved={{ link, customer: loaded.customer, receiptUrls, manualPaymentId, voidResult, actionBusy: blocked && !saving && doubt === null, underHeader, onFulfill: operation => submit({ operation }, { method: "post" }), fulfillmentFeedback,
       onPrint: () => setPrintOpen(true), onDiscardChanges: discard, onReload: reload,
       review: { review: loaded.review, onChanged: () => void revalidator.revalidate() }, receiptLock, receipt, onCancel: () => setCancelOpen(true) }} />;
 }

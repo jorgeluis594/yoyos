@@ -1,5 +1,6 @@
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { newOrderCustomerSchema } from "@shared/contracts/orders";
+import type { CustomerDocumentJson } from "@shared/contracts/customers";
 import { checkOrderBilling, type BillingDocumentType, type OrderBilling } from "@shared/orders-billing";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
@@ -46,4 +47,33 @@ export function holdsCustomer(order: Pick<OrderAggregateResponse, "buyer" | "bil
   const buyer = order.buyer && (order.buyer.name || order.buyer.phone) ? { name: order.buyer.name ?? "", phone: order.buyer.phone ?? "" } : null;
   const sameCustomer = sent.customer === null ? buyer === null : buyer !== null && buyer.name === sent.customer.name && buyer.phone === sent.customer.phone;
   return sameCustomer && JSON.stringify(order.billing ?? null) === JSON.stringify(sent.billing);
+}
+
+/** Who the order will belong to after **Guardar**: the same customer corrected, a picked one (or **Cambiar a …**), or the one **Nuevo cliente** creates. */
+export type CustomerLink =
+  | Readonly<{ kind: "current" }>
+  | Readonly<{ kind: "existing"; customerId: string; name: string }>
+  | Readonly<{ kind: "new"; name: string; document: CustomerDocumentJson | null }>;
+export type EditTarget = Readonly<{ kind: "existing"; customerId: string }> | Readonly<{ kind: "new"; document: CustomerDocumentJson | null }>;
+
+/** Picking replaces «Nombre» and «Celular» with the customer's; the customer's last billing data fill «Datos de facturación» only while the form has none. */
+export function customerFormAfterPick(form: CustomerForm, picked: Readonly<{ name: string; phone: string; lastBilling: OrderBilling | null }>): CustomerForm {
+  const next = { ...form, name: picked.name, phone: picked.phone };
+  const hasBilling = form.number.trim() !== "" || form.billingName.trim() !== "";
+  if (hasBilling || !picked.lastBilling) return next;
+  const { documentType, number, name, address } = picked.lastBilling;
+  return { ...next, documentType, number, billingName: name, address: address ?? "" };
+}
+
+/** What the edit sends as `target`; a form without customer removes it, so it sends none. */
+export function editTargetOf(link: CustomerLink, hasCustomer: boolean): EditTarget | undefined {
+  if (!hasCustomer || link.kind === "current") return undefined;
+  return link.kind === "existing" ? { kind: "existing", customerId: link.customerId } : { kind: "new", document: link.document };
+}
+
+/** The in-doubt check: the order's customer now (`after`) is the target, or for Nuevo cliente a customer other than the one before the save. */
+export function holdsTarget(link: CustomerLink, before: string | null, after: string | null): boolean {
+  if (link.kind === "current") return true;
+  if (link.kind === "existing") return after === link.customerId;
+  return after !== null && after !== before;
 }
