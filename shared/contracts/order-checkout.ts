@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { internationalPhonePattern } from "@shared/phone";
-import { billingDocumentNumberValid } from "@shared/orders-billing";
+import { billingDocumentNumberValid, maxBillingAddress, maxBillingName } from "@shared/orders-billing";
 import { customerDocumentSchema } from "@shared/contracts/customers";
 import { agencyDeliverySnapshotSchema, homeDeliverySnapshotSchema, ratedDeliverySelectionSchema, storeDeliverySnapshotSchema } from "@shared/contracts/orders";
 import { moneySchema } from "@shared/contracts/money";
@@ -14,8 +14,9 @@ export const checkoutBuyerSchema = z.strictObject({ name: z.string().trim().min(
 /** The buyer asked for a factura: RUC (a tax identifier, never a customer document), razón social and an optional fiscal address. Missing means no invoice. */
 export const checkoutInvoiceSchema = z.strictObject({
   taxId: z.string().transform((value) => value.replace(/\s+/g, "")).refine((value) => billingDocumentNumberValid("tax_id", value), { message: "Invalid tax identifier" }),
-  name: z.string().trim().min(1).max(200),
-  address: z.string().trim().max(300).nullable(),
+  name: z.string().trim().min(1).max(maxBillingName),
+  /** A blank fiscal address arrives as null, so billing can fall back to the customer's last one. */
+  address: z.string().trim().max(maxBillingAddress).nullable().transform((value) => value === "" ? null : value),
 });
 export type CheckoutInvoiceRequest = z.output<typeof checkoutInvoiceSchema>;
 /** The public lookup of a customer by an exact document or phone, on a pending checkout. */
