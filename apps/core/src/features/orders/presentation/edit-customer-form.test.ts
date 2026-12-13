@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { checkCustomerForm, customerFormOf, holdsCustomer, type CustomerForm } from "@core/src/features/orders/presentation/edit-customer-form";
+import { checkCustomerForm, customerFormAfterPick, customerFormOf, editTargetOf, holdsCustomer, holdsTarget, type CustomerForm } from "@core/src/features/orders/presentation/edit-customer-form";
 
 const empty: CustomerForm = { name: "", phone: "", documentType: "national_id", number: "", billingName: "", address: "" };
 const filled: CustomerForm = { ...empty, name: "Ana Torres", phone: "+51977909427" };
@@ -50,5 +50,50 @@ describe("holdsCustomer", () => {
     expect(holdsCustomer(order, { customer: { name: "Ana", phone: "+51977909427" }, billing: null })).toBe(false);
     expect(holdsCustomer(order, { customer: { name: "Eva", phone: "+51977909427" }, billing })).toBe(false);
     expect(holdsCustomer({ buyer: null, billing: null }, { customer: null, billing: null })).toBe(true);
+  });
+});
+
+const carlaId = "00000000-0000-4000-8000-0000000000c1";
+const rosaId = "00000000-0000-4000-8000-0000000000c2";
+const kira = { documentType: "tax_id" as const, number: "20601234567", name: "Comercial Kira S.A.C.", address: "Av. Arequipa 123" };
+
+describe("customerFormAfterPick", () => {
+  test("replaces Nombre and Celular and fills the billing data only while the form has none", () => {
+    const picked = { name: "Carla Ríos", phone: "+51977909427", lastBilling: kira };
+    expect(customerFormAfterPick({ ...empty, name: "Ana", phone: "+51911111111" }, picked)).toEqual({ ...empty, name: "Carla Ríos", phone: "+51977909427",
+      documentType: "tax_id", number: "20601234567", billingName: "Comercial Kira S.A.C.", address: "Av. Arequipa 123" });
+    const typed = { ...empty, number: "12345678", billingName: "Ana Torres" };
+    expect(customerFormAfterPick(typed, picked)).toEqual({ ...typed, name: "Carla Ríos", phone: "+51977909427" });
+    expect(customerFormAfterPick(empty, { ...picked, lastBilling: null })).toEqual({ ...empty, name: "Carla Ríos", phone: "+51977909427" });
+  });
+});
+
+describe("editTargetOf", () => {
+  test("sends the picked customer as existing and Nuevo cliente as new with its document, and nothing for a correction", () => {
+    expect(editTargetOf({ kind: "current" }, true)).toBeUndefined();
+    expect(editTargetOf({ kind: "existing", customerId: rosaId, name: "Rosa Díaz" }, true)).toEqual({ kind: "existing", customerId: rosaId });
+    expect(editTargetOf({ kind: "new", name: "Luis", document: { type: "national_id", number: "45678912" } }, true)).toEqual({ kind: "new", document: { type: "national_id", number: "45678912" } });
+    expect(editTargetOf({ kind: "new", name: "Luis", document: null }, true)).toEqual({ kind: "new", document: null });
+  });
+
+  test("a form emptied of name and phone sends no target", () => {
+    expect(editTargetOf({ kind: "existing", customerId: rosaId, name: "Rosa Díaz" }, false)).toBeUndefined();
+  });
+});
+
+describe("holdsTarget", () => {
+  test("an existing target holds only when the order's customer is the target, even with fields equal to the copy", () => {
+    const link = { kind: "existing" as const, customerId: rosaId, name: "Rosa Díaz" };
+    expect(holdsTarget(link, carlaId, rosaId)).toBe(true);
+    expect(holdsTarget(link, carlaId, carlaId)).toBe(false);
+    expect(holdsTarget(link, carlaId, null)).toBe(false);
+  });
+
+  test("a new target holds when the order has a customer other than the one before; a correction always holds", () => {
+    const link = { kind: "new" as const, name: "Luis", document: null };
+    expect(holdsTarget(link, carlaId, rosaId)).toBe(true);
+    expect(holdsTarget(link, carlaId, carlaId)).toBe(false);
+    expect(holdsTarget(link, null, rosaId)).toBe(true);
+    expect(holdsTarget({ kind: "current" }, carlaId, carlaId)).toBe(true);
   });
 });
