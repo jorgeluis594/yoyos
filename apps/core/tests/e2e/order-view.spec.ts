@@ -79,7 +79,7 @@ test("creates a sale with the picker, a Yape advance and a customer, then opens 
   } finally {
     const user = await systemPrisma.user.findUnique({ where: { email }, select: { companyId: true } });
     if (user?.companyId) await withTenantIsolation(user.companyId, async () => {
-      await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.orderBuyer.deleteMany(); await prisma.order.deleteMany();
+      await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.orderBuyer.deleteMany(); await prisma.order.deleteMany(); await prisma.customer.deleteMany();
       await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
     });
     await systemPrisma.user.deleteMany({ where: { email } });
@@ -125,7 +125,7 @@ test("refuses a half-typed sale with its fields marked, asks before leaving and 
 async function cleanup(email: string) {
   const user = await systemPrisma.user.findUnique({ where: { email }, select: { companyId: true } });
   if (user?.companyId) await withTenantIsolation(user.companyId, async () => {
-    await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.orderBuyer.deleteMany(); await prisma.order.deleteMany();
+    await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.orderBuyer.deleteMany(); await prisma.order.deleteMany(); await prisma.customer.deleteMany();
     await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
   });
   await systemPrisma.user.deleteMany({ where: { email } });
