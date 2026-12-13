@@ -304,9 +304,9 @@ describe("product page blocks", () => {
     expect(caption.nextElementSibling?.textContent).toMatch(/S\/\s?89[.,]90/);
   });
 
-  test("shows Métodos de pago: Yape · Transferencia BCP and no card without methods", async () => {
+  test("shows Métodos de pago: Yape · BCP and no card without methods", async () => {
     await renderProduct();
-    expect(part("rosa-payments")!.textContent).toBe("Métodos de pagoYape · Transferencia BCP");
+    expect(part("rosa-payments")!.textContent).toBe("Métodos de pagoYape · BCP");
     act(() => root!.unmount());
     await renderProduct(fixtureProductData({ paymentMethods: null }));
     expect(part("rosa-payments")).toBeNull();
@@ -334,8 +334,8 @@ describe("product page blocks", () => {
   });
 
   test("renders the payment line and the caption blocks on their own", async () => {
-    await render(<><CatalogUnitPriceCaption /><CatalogPaymentMethods methods={[{ kind: "transfer", bank: "BCP" }]} /></>);
-    expect(container.textContent).toBe("Precio unitarioMedios de pago: Transferencia BCP");
+    await render(<><CatalogUnitPriceCaption /><CatalogPaymentMethods methods={["BCP", "Yape Rosa"]} /></>);
+    expect(container.textContent).toBe("Precio unitarioMedios de pago: BCP · Yape Rosa");
   });
 
   test("opens WhatsApp with the product and its combination from an outlined button in a new tab, with no floating button", async () => {

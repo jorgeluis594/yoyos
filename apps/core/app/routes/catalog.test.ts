@@ -258,7 +258,7 @@ test("the listing meta never preloads a hero", () => {
 });
 
 test("a product page shows payment names only for a found product of a layout that shows them", async () => {
-  const names = [{ kind: "wallet" as const, provider: "Yape" }];
+  const names = ["Yape Rosa", "BCP"];
   useRosa();
   const read = vi.spyOn(storefrontContent, "paymentMethodNames").mockResolvedValue(names);
   const getProduct = vi.spyOn(catalogBrowse, "getProduct").mockResolvedValue(ok({ kind: "found", storeName: "Moda Lucía", product: { id: productId, name: "Polo" } as never }));

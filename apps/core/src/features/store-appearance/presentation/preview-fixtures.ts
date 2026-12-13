@@ -10,8 +10,8 @@ export const previewOrderId = "00000000-0000-4000-8000-000000000000";
 
 /** Sample methods shown, and labelled as such, when the company has not configured its own. */
 export const samplePaymentMethods: readonly PreviewPaymentMethod[] = [
-  { method: "digital_wallet", provider: "Billetera de ejemplo", holder: "Titular de ejemplo", imageUrl: "/checkout-preview/sample-qr.svg" },
-  { method: "bank_transfer", bank: "Banco de ejemplo", holder: "Titular de ejemplo", accountNumber: "000-0000000-0-00", cci: "00000000000000000000", imageUrl: null },
+  { id: "00000000-0000-4000-8000-000000000001", name: "Billetera de ejemplo", method: "digital_wallet", provider: "Billetera de ejemplo", holder: "Titular de ejemplo", imageUrl: "/checkout-preview/sample-qr.svg" },
+  { id: "00000000-0000-4000-8000-000000000002", name: "Banco de ejemplo", method: "bank_transfer", bank: "Banco de ejemplo", holder: "Titular de ejemplo", accountNumber: "000-0000000-0-00", cci: "00000000000000000000", imageUrl: null },
 ];
 
 /** A catalog card as the preview draws it; the same fields the buyer catalog list carries. */
@@ -47,6 +47,6 @@ export function previewCheckout(companyName: string, state: PreviewState): Publi
 export function previewPaymentView(methods: readonly PreviewPaymentMethod[]): BuyerPaymentView {
   return {
     orderId: previewOrderId, total: pen(128), deliveryCharge: pen(10), availability: "available",
-    paidAmount: pen(0), balanceDue: pen(128), paymentStatus: "pending", settings: [...methods], payments: [], rejectedReport: null,
+    paidAmount: pen(0), balanceDue: pen(128), paymentStatus: "pending", methods: [...methods], payments: [], rejectedReport: null,
   };
 }

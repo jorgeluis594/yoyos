@@ -1,13 +1,13 @@
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { findAvailablePublicImage, resolvePublicImage } from "@core/src/shared/images";
-import { companyPaymentSettings } from "@core/src/features/companies";
+import { companyPaymentMethods } from "@core/src/features/companies";
 import {
   getStoreAppearance, getStorePreview, getPublicStoreAppearance, saveStoreAppearance,
   type AppearanceDependencies, type PreviewPaymentMethod,
 } from "@core/src/features/store-appearance/application/store-appearance";
 import {
-  isDefaultStoreAppearance, parseImageId, type CompanyId, type ImageId, type UserId,
+  isDefaultStoreAppearance, type CompanyId, type ImageId, type UserId,
 } from "@core/src/features/store-appearance/domain/store-appearance";
 import { assignPrivateStoreTheme, type AssignPrivateStoreThemeInput, type OperationsAccess } from "@core/src/features/store-appearance/application/assign-private-store-theme";
 import {
@@ -43,26 +43,11 @@ function logoUrlFor(companyId: CompanyId, operation: "get_store_appearance" | "s
   };
 }
 
-/** Payment image URLs are decorative in the preview; a missing or unresolvable one must not hide the method. */
-async function paymentImageUrl(imageId: string | null): Promise<string | null> {
-  const id = imageId ? parseImageId(imageId) : null;
-  if (!id?.success) return null;
-  const resolved = await imageUrl(id.data);
-  return resolved.success ? resolved.data : null;
-}
-
+/** The preview lists exactly what buyers see: the same read the checkout and the store line use. Its failures are logged there. */
 async function paymentMethods(companyId: CompanyId) {
-  const settings = await companyPaymentSettings.get(companyId);
-  // The payment settings repository already logs its own failures, so none is logged here.
-  if (!settings.success) return { success: false as const, error: { code: "PERSISTENCE_UNAVAILABLE" as const, message: "Payment settings unavailable" } };
-  const resolved = await Promise.all(settings.data.map(async (item): Promise<PreviewPaymentMethod | null> => {
-    const url = await paymentImageUrl(item.imageId);
-    if (item.method === "bank_transfer") return { method: item.method, bank: item.bank, holder: item.holder, accountNumber: item.accountNumber, cci: item.cci, imageUrl: url };
-    // Like the buyer checkout, the preview does not list a wallet whose QR url does not resolve.
-    return url ? { method: item.method, provider: item.provider, holder: item.holder, imageUrl: url } : null;
-  }));
-  const methods = resolved.filter((method): method is PreviewPaymentMethod => method !== null);
-  return { success: true as const, data: methods };
+  const offered = await companyPaymentMethods.offeredToBuyers(companyId);
+  if (!offered.success) return { success: false as const, error: { code: "PERSISTENCE_UNAVAILABLE" as const, message: "Payment methods unavailable" } };
+  return { success: true as const, data: offered.data satisfies readonly PreviewPaymentMethod[] };
 }
 
 export const storeAppearance = {

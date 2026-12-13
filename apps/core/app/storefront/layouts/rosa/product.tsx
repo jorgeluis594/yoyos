@@ -7,7 +7,7 @@ import { CatalogGallery } from "@core/app/components/catalog-gallery";
 import { galleryJumpTarget } from "@core/src/features/catalog/presentation/gallery-jump";
 import { CatalogAddToCart, CatalogPurchaseNotice, CatalogQuantityPicker, CatalogVariantPicker } from "@core/app/components/catalog-product-blocks";
 import { CatalogShell, formatCatalogAmount, formatCatalogPrice, headingFont } from "@core/app/components/catalog-sections";
-import { CatalogChatOrder, CatalogUnitPriceCaption, usePaymentMethodNames } from "@core/app/components/catalog-storefront-blocks";
+import { CatalogChatOrder, CatalogUnitPriceCaption } from "@core/app/components/catalog-storefront-blocks";
 import { useCatalogText } from "@core/app/components/catalog-text";
 import { Button } from "@core/app/components/ui/button";
 import { cn } from "@core/app/lib/utils";
@@ -26,7 +26,7 @@ const priceFont = { fontFamily: "var(--store-font-body, inherit)", fontWeight: "
 export function RosaProduct({ data, companyId, purchase }: ProductLayoutProps) {
   const text = useCatalogText();
   const { store, product, content, paymentMethods } = data;
-  const methods = usePaymentMethodNames(paymentMethods);
+  const methods = paymentMethods ?? [];
   // The tiers of the chosen variant, or of the only one; with several variants they show once one is chosen.
   const tiered = purchase.variant ?? (product.variants.length === 1 ? product.variants[0]! : null);
   const tiers = tiered?.volumePrices ?? [];

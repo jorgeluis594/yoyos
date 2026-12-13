@@ -218,12 +218,12 @@ export const reportPaymentResponseSchema = z.strictObject({ paymentId: z.uuid(),
 export const buyerPaymentViewSchema = z.strictObject({ orderId: z.uuid(), total: moneySchema, deliveryCharge: moneySchema,
   availability: z.enum(["available", "delivery_quote_pending", "checkout_pending", "cancelled"]).default("available"),
   paidAmount: moneySchema, balanceDue: moneySchema, paymentStatus: z.enum(["pending", "paid"]),
-  settings: z.array(z.discriminatedUnion("method", [
-    z.strictObject({ method: z.literal("digital_wallet"), provider: z.string(), holder: z.string(), imageUrl: z.url() }),
-    z.strictObject({ method: z.literal("bank_transfer"), bank: z.string(), holder: z.string(), accountNumber: z.string().nullable(), cci: z.string().nullable(), imageUrl: z.url().nullable() }),
+  methods: z.array(z.discriminatedUnion("method", [
+    z.strictObject({ id: z.uuid(), name: z.string().min(1), method: z.literal("digital_wallet"), provider: z.string(), holder: z.string(), imageUrl: z.url() }),
+    z.strictObject({ id: z.uuid(), name: z.string().min(1), method: z.literal("bank_transfer"), bank: z.string(), holder: z.string(), accountNumber: z.string(), cci: z.string().nullable(), imageUrl: z.url().nullable() }),
   ])),
   payments: z.array(z.strictObject({ id: z.uuid(), status: z.enum(["reported", "confirmed", "voided", "rejected"]),
-    amount: moneySchema.nullable(), method: z.enum(["digital_wallet", "bank_transfer"]).nullable(), receiptImageUrl: z.url().nullable(),
+    amount: moneySchema.nullable(), receiptImageUrl: z.url().nullable(),
     rejectionReason: z.string().nullable(), reportedAt: z.iso.datetime().nullable() })
     .refine((payment) => payment.status !== "reported" || payment.reportedAt !== null, { message: "A reported payment has a report date" })),
   rejectedReport: z.strictObject({ reason: z.string().nullable() }).nullable() });

@@ -126,12 +126,11 @@ import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import { findAvailablePublicImage, readImageBytes, resolvePublicImages } from "@core/src/shared/images";
-import { companyPaymentSettings } from "@core/src/features/companies";
+import { companyPaymentMethods } from "@core/src/features/companies";
 import type { ImageId, VariantId } from "@core/src/features/products/domain/product";
 import { orderStateMachine } from "@core/src/features/orders/domain/order-state-machine";
 import type { BuyerPaymentView } from "@shared/contracts/orders";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
-import { legacyPaymentKind } from "@core/src/features/orders/presentation/order-json";
 
 async function orderTransaction<T, E extends AppError>(callback: () => Promise<Result<T, E>>, deliveryContext?: Readonly<{ orderId: string; userId: string }>, options?: TransactionOptions): Promise<Result<T, E | Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>> {
   try {
@@ -527,35 +526,31 @@ export async function getBuyerPaymentView(id: string, hostCompanyId: CompanyId) 
   if (!z.uuid().safeParse(id).success) return err({ code: "INVALID_ORDER" as const, message: "Invalid order ID" });
   const access = { data: { companyId: hostCompanyId, orderId: id as OrderId } };
   return withTenantIsolation(access.data.companyId, async () => {
-    const [found, settings] = await Promise.all([
+    const [found, offered] = await Promise.all([
       // A pending catalog order is not found here either: payment starts only after the buyer confirms.
-      findOrderAggregate(access.data.orderId, access.data.companyId), companyPaymentSettings.get(access.data.companyId),
+      findOrderAggregate(access.data.orderId, access.data.companyId), companyPaymentMethods.offeredToBuyers(access.data.companyId),
     ]);
     if (!found.success) return found;
     if (!found.data) return err({ code: "ORDER_NOT_FOUND" as const, message: "Order not found" });
     const allowed = canAccessBuyerPayment(found.data);
     if (!allowed.success) return allowed;
-    if (!settings.success) return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Payment settings unavailable" });
+    if (!offered.success) return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Payment methods unavailable" });
     const summary = orderStateMachine.getPaymentSummary(found.data);
     if (!summary.success) return summary;
-    const settingImageIds = settings.data.map((item) => item.imageId);
-    const imageIds = [...settingImageIds, ...found.data.payments.map(receiptImageId)].filter((value): value is NonNullable<typeof value> => value !== null);
+    const imageIds = found.data.payments.map(receiptImageId).filter((value): value is NonNullable<typeof value> => value !== null);
     const resolved = await resolvePublicImages(imageIds);
     if (!resolved.success) return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Image unavailable" });
     const images = new Map(resolved.data.images.map((image) => [image.id, image.url]));
     const availability = "available" as const;
-    // A wallet whose QR url does not resolve is not listed: a missing image never fails the whole view.
-    const offered: BuyerPaymentView["settings"] = settings.data.flatMap((item): BuyerPaymentView["settings"] => {
-      if (item.method === "bank_transfer") return [{ method: item.method, bank: item.bank, holder: item.holder, accountNumber: item.accountNumber, cci: item.cci,
-        imageUrl: item.imageId ? images.get(item.imageId) ?? null : null }];
-      const imageUrl = images.get(item.imageId);
-      return imageUrl ? [{ method: item.method, provider: item.provider, holder: item.holder, imageUrl }] : [];
-    });
+    // `offeredToBuyers` already left out a wallet whose QR url does not resolve: a missing image never fails the whole view.
+    const methods: BuyerPaymentView["methods"] = offered.data.map((item) => item.method === "bank_transfer"
+      ? { id: item.id, name: item.name, method: item.method, bank: item.bank, holder: item.holder, accountNumber: item.accountNumber, cci: item.cci, imageUrl: item.imageUrl }
+      : { id: item.id, name: item.name, method: item.method, provider: item.provider, holder: item.holder, imageUrl: item.imageUrl });
     const view: BuyerPaymentView = { orderId: found.data.id, total: found.data.total, deliveryCharge: found.data.deliveryCharge, availability,
       paidAmount: summary.data.paidAmount, balanceDue: summary.data.balanceDue, paymentStatus: summary.data.status,
-      settings: offered,
+      methods,
       payments: found.data.payments.map((payment) => { const imageId = receiptImageId(payment);
-        return { id: payment.id, status: payment.status, amount: payment.amount, method: payment.method === null ? null : legacyPaymentKind(payment.method),
+        return { id: payment.id, status: payment.status, amount: payment.amount,
           receiptImageUrl: imageId ? images.get(imageId) ?? null : null, rejectionReason: payment.status === "rejected" ? payment.data.reason : null,
           reportedAt: reportedAt(payment)?.toISOString() ?? null }; }),
       rejectedReport: rejectedReport(found.data) };

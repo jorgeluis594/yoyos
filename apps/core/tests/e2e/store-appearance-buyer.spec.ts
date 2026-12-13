@@ -4,7 +4,7 @@ import { brandHostHeaders, browserExpect, expect, publishCatalog, storeUrl, subd
 import { orders } from "@core/src/features/orders/composition";
 import { deliverySettings } from "@core/src/features/delivery-settings";
 import { deleteAgencies, insertAgency, seededCatalogId } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
-import { companyPaymentSettings } from "@core/src/features/companies";
+import { seedTransferMethod } from "@core/tests/support/payment-method-seed";
 import { storeFontStacks } from "@core/src/features/store-appearance/presentation/store-theme-style";
 import { storeThemeIds, storeThemes, type StoreThemeId } from "@shared/store-themes";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
@@ -71,7 +71,7 @@ async function fixture({ delivery = true, photos = false }: { delivery?: boolean
         await prisma.contact.deleteMany(); await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
         await prisma.deliveryRate.deleteMany(); await prisma.quotation.deleteMany(); await prisma.deliveryZoneDistrict.deleteMany();
         await prisma.deliveryOptionAgency.deleteMany(); await prisma.deliveryOption.deleteMany(); await prisma.deliveryZone.deleteMany(); await prisma.companyCourier.deleteMany(); await prisma.companyDeliverySettings.deleteMany();
-        await prisma.companyPaymentSettings.deleteMany();
+        await prisma.companyPaymentMethod.deleteMany();
       });
       await removeCompanyAppearance(companyId);
       await withTenantIsolation(companyId, async () => {
@@ -91,8 +91,7 @@ async function configureAgencyDelivery(f: Fixture, agencies: string[]) {
       store: { enabled: false, pickupPoint: null } }, access)).success).toBe(true);
     expect((await deliverySettings.saveZones({ expectedVersion: 1, zones: [{ kind: "new", name: "Agency zone", enabled: true, districtCodes: ["150122"],
       options: [{ kind: "new", method: "agency", name: "Retiro en agencia", enabled: true, price: { amount: 8, currency: "PEN" }, agencyIds: agencies }] }] }, access)).success).toBe(true);
-    expect((await companyPaymentSettings.save(f.companyId, f.userId, [{ method: "bank_transfer", bank: "BCP", holder: "Tienda",
-      accountNumber: null, cci: "00200000000000000001", imageId: null }])).success).toBe(true);
+    await seedTransferMethod("BCP", { position: 0, holder: "Tienda", cci: "00200000000000000001" });
   });
 }
 

@@ -2,10 +2,10 @@ import type { CompanyId } from "@shared/identity";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { publicImageUrl } from "@core/src/shared/images";
-import { companyPaymentSettings } from "@core/src/features/companies/composition";
+import { companyPaymentMethods } from "@core/src/features/companies/composition";
 import { readStorefrontContent, setStorefrontContent } from "@core/src/features/catalog/application/storefront-content";
 import type { StorefrontContentChange, ImageId } from "@core/src/features/catalog/domain/storefront-content";
-import { paymentMethodNames, type PaymentMethodName } from "@core/src/features/catalog/domain/payment-method-names";
+import { paymentMethodNames } from "@core/src/features/catalog/domain/payment-method-names";
 import {
   companyExists, findStorefrontContentForUpdate, imageOwnedByCompany, loadStorefrontContent, saveStorefrontContent,
 } from "@core/src/features/catalog/infrastructure/storefront-content-repository";
@@ -32,8 +32,8 @@ async function readContent(companyId: CompanyId): Promise<StorefrontContentRead>
   return parsed.success ? { kind: "loaded", content: { ...parsed.data, homeSections } } : failedRead(companyId, "INVALID_STORED_DATA");
 }
 
-async function readPaymentMethodNames(companyId: CompanyId): Promise<readonly PaymentMethodName[] | null> {
-  const methods = await companyPaymentSettings.offeredToBuyers(companyId);
+async function readPaymentMethodNames(companyId: CompanyId): Promise<readonly string[] | null> {
+  const methods = await companyPaymentMethods.offeredToBuyers(companyId);
   if (!methods.success) return null;
   const names = paymentMethodNames(methods.data);
   return names.length > 0 ? names : null;
@@ -53,8 +53,8 @@ export const storefrontContent = {
     transaction: (_company, work) => withinTransaction(work), companyExists, findForUpdate: findStorefrontContentForUpdate,
     imageOwned: (company, imageId: ImageId) => imageOwnedByCompany(company, imageId), save: saveStorefrontContent,
   })),
-  /** Provider and bank names of the methods the checkout offers; `null` when there is none or the read fails. */
-  paymentMethodNames: async (companyId: CompanyId): Promise<readonly PaymentMethodName[] | null> => {
+  /** Names of the methods the checkout offers; `null` when there is none or the read fails. */
+  paymentMethodNames: async (companyId: CompanyId): Promise<readonly string[] | null> => {
     try {
       return await withTenantIsolation(companyId, () => readPaymentMethodNames(companyId));
     } catch (cause) {

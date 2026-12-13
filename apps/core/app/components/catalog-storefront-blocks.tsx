@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MessageCircle } from "lucide-react";
 import type { CatalogProduct } from "@core/src/features/products/domain/catalog-product";
-import type { PaymentMethodName } from "@core/src/features/catalog/domain/payment-method-names";
 import { useCatalogText } from "@core/app/components/catalog-text";
 import { Button } from "@core/app/components/ui/button";
 import { cn } from "@core/app/lib/utils";
@@ -81,16 +80,10 @@ export function CatalogUnitPriceCaption() {
   return <p data-store-part="unit-price-caption" className="text-sm text-muted-foreground">{text("catalogStorefront.unitPrice")}</p>;
 }
 
-/** The names a buyer reads for the store's payment methods: «Yape», «Transferencia BCP». */
-export function usePaymentMethodNames(methods: readonly PaymentMethodName[] | null): readonly string[] {
+/** «Medios de pago: Yape Rosa · BCP»: the seller's own names, in her order; nothing when the store offers no method. */
+export function CatalogPaymentMethods({ methods }: Readonly<{ methods: readonly string[] | null }>): ReactNode {
   const text = useCatalogText();
-  return (methods ?? []).map((method) => method.kind === "wallet" ? method.provider : text("catalogStorefront.transfer", { bank: method.bank }));
-}
-
-/** «Medios de pago: Yape · Transferencia BCP»; nothing when the store offers no method. */
-export function CatalogPaymentMethods({ methods }: Readonly<{ methods: readonly PaymentMethodName[] | null }>): ReactNode {
-  const text = useCatalogText();
-  const names = usePaymentMethodNames(methods);
+  const names = methods ?? [];
   if (names.length === 0) return null;
   return <p data-store-part="payment-methods" className="text-sm text-muted-foreground">{text("catalogStorefront.paymentMethods", { methods: names.join(" · ") })}</p>;
 }
