@@ -167,3 +167,18 @@ test("empties the view when the seller discards the sale", async () => {
   expect(container.textContent).toContain("Aún no hay productos");
   expect(button("Descartar")!.disabled).toBe(true);
 });
+
+test("a discarded sale leaves no search text nor half-typed Nuevo cliente in the next one", async () => {
+  await mount((body) => redirect(`/orders/${body.id}`));
+  await addCrown();
+  await type("#customer-search", "999888777");
+  await vi.waitFor(() => expect(container.textContent).toContain("No hay clientes con «999888777»."));
+  await click(button("Nuevo cliente"));
+  expect(container.querySelector("form")).not.toBeNull();
+  await click(button("Descartar"));
+  await click(button("Descartar venta"));
+  expect(container.textContent).toContain("Aún no hay productos");
+  expect(container.querySelector("form")).toBeNull();
+  expect(container.querySelector<HTMLInputElement>("#customer-search")!.value).toBe("");
+  expect(container.textContent).toContain("Busca por documento o celular.");
+});

@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import type { OrderBilling } from "@shared/orders-billing";
 import type { CustomerDocumentJson, CustomerSummaryJson } from "@shared/contracts/customers";
-import { spacedPhone } from "@core/src/features/orders/presentation/spaced-phone";
+import { spacedPhone } from "@core/src/shared/presentation/spaced-phone";
 
 type Identity = Readonly<{ document: CustomerDocumentJson | null; phone: string | null }>;
 

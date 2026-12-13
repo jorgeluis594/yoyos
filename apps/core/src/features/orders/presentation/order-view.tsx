@@ -322,7 +322,7 @@ export function OrderView(props: OrderViewProps) {
               hasProducts={hasProducts} busy={busy} format={format} paymentOptions={props.paymentOptions} paymentSettingsHref={links.paymentSettings} />}
         </div>
         {!(saved && order) && <div className={cn("min-w-0", layout.third)}>
-          <OrderCustomerCard customer={draft.customer} source={order?.source ?? "manual"} locked={screenLocks(state).customer !== null} required={customerRequired(state)} marks={marksOf("customer")}
+          <OrderCustomerCard key={draft.orderId} customer={draft.customer} source={order?.source ?? "manual"} locked={screenLocks(state).customer !== null} required={customerRequired(state)} marks={marksOf("customer")}
             onChange={(customer) => change(setCustomer(state, customer))} onRemove={() => change(clearCustomer(state))} /></div>}
       </div>
       <div className="flex min-w-0 flex-col gap-6 max-xl:contents">

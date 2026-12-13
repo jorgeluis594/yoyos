@@ -15,6 +15,9 @@ type Existing = Readonly<{ id: string; name: string }>;
 type FormField = "name" | "phone" | "number";
 type Issue = "nameRequired" | "nameTooLong" | "phoneInvalid" | "numberNationalId" | "numberLetters";
 
+/** What the seller typed in the form, so a form that was left can reopen as it was. */
+export type CustomerFormDraft = Readonly<{ name: string; phone: string; type: CustomerDocumentTypeJson; number: string }>;
+
 export type CustomerFormProps = Readonly<{
   /** «Nuevo cliente», or «Completar cliente» for a picked customer without phone: it keeps the document and checks no duplicate. */
   mode: "new" | "complete";
@@ -23,8 +26,10 @@ export type CustomerFormProps = Readonly<{
   /** «Completar cliente»: the customer's name and document as they are. */
   initial?: Readonly<{ name: string; document: CustomerDocumentJson | null }>;
   onSubmit: (value: CustomerFormValue) => void;
-  /** **Volver a buscar**: the form stays as typed in the parent's hands. */
-  onBack: () => void;
+  /** What to start from instead of the seed: the form as the seller left it. */
+  draft?: CustomerFormDraft;
+  /** **Volver a buscar**: hands back what was typed so the parent can reopen the form with it. */
+  onBack: (draft: CustomerFormDraft) => void;
   /** **Usar Carla Ríos**: resolves true when the customer was picked; false keeps the form open. */
   onUseExisting?: (customer: Existing, field: "phone" | "document", form: CustomerFormValue) => Promise<boolean>;
   /** For tests: the conflict lookup. */
@@ -42,15 +47,15 @@ function documentOf(type: CustomerDocumentTypeJson, text: string): Readonly<{ do
 }
 
 /** «Nuevo cliente» and «Completar cliente»: name, phone and an optional personal document, with the online duplicate check on **Usar cliente**. */
-export function CustomerForm({ mode, seedText = "", initial, onSubmit, onBack, onUseExisting, checkConflicts = fetchCustomerConflicts }: CustomerFormProps) {
+export function CustomerForm({ mode, seedText = "", initial, draft, onSubmit, onBack, onUseExisting, checkConflicts = fetchCustomerConflicts }: CustomerFormProps) {
   const { t } = useTranslation();
   const base = useId();
   const fieldIds = ids(base);
   const placed = mode === "new" ? placeSearchText(seedText, defaultPhoneCountry) : null;
-  const [name, setName] = useState(initial?.name ?? "");
-  const [phone, setPhone] = useState(placed?.field === "phone" ? joinPhone(defaultPhoneCountry, placed.value) : "");
-  const [type, setType] = useState<CustomerDocumentTypeJson>(initial?.document?.type ?? "national_id");
-  const [number, setNumber] = useState(placed?.field === "document" ? placed.value : "");
+  const [name, setName] = useState(draft?.name ?? initial?.name ?? "");
+  const [phone, setPhone] = useState(draft?.phone ?? (placed?.field === "phone" ? joinPhone(defaultPhoneCountry, placed.value) : ""));
+  const [type, setType] = useState<CustomerDocumentTypeJson>(draft?.type ?? initial?.document?.type ?? "national_id");
+  const [number, setNumber] = useState(draft?.number ?? (placed?.field === "document" ? placed.value : ""));
   const [issues, setIssues] = useState<Partial<Record<FormField, Issue>>>({});
   const [existing, setExisting] = useState<Readonly<{ customer: Existing; field: "phone" | "document" }> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -135,7 +140,7 @@ export function CustomerForm({ mode, seedText = "", initial, onSubmit, onBack, o
     </div>}
     <div className="flex flex-wrap gap-2">
       <Button type="submit" className="min-h-control max-md:min-h-touch" disabled={busy}>{t("customers.form.submit")}</Button>
-      <Button type="button" variant="outline" className="min-h-control max-md:min-h-touch" onClick={onBack}>{t("customers.form.back")}</Button>
+      <Button type="button" variant="outline" className="min-h-control max-md:min-h-touch" onClick={() => onBack({ name, phone, type, number })}>{t("customers.form.back")}</Button>
     </div>
   </form>;
 }

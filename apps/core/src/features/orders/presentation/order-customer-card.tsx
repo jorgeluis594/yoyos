@@ -5,11 +5,8 @@ import type { CustomerSummaryJson } from "@shared/contracts/customers";
 import { Button } from "@core/app/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
 import { WhatsAppMark } from "@core/app/components/order-buyer-label";
-import { CustomerForm, type CustomerFormValue } from "@core/src/features/customers/presentation/customer-form";
-import { CustomerSearch } from "@core/src/features/customers/presentation/customer-search";
-import { fetchCustomerSearch } from "@core/src/features/customers/presentation/customer-client";
-import { billingText, documentText } from "@core/src/features/customers/presentation/customer-text";
-import { spacedPhone } from "@core/src/features/orders/presentation/spaced-phone";
+import { CustomerForm, CustomerSearch, billingText, documentText, fetchCustomerSearch, useCustomerSearch, type CustomerFormDraft, type CustomerFormValue } from "@core/src/features/customers/picker-composition";
+import { spacedPhone } from "@core/src/shared/presentation/spaced-phone";
 import { customerFields, type CustomerDraft, type InvalidField } from "@core/src/features/orders/presentation/order-view-state";
 
 type OrderSource = OrderAggregateResponse["source"];
@@ -40,6 +37,9 @@ const pickedOf = (customer: CustomerSummaryJson, name: string, phone: string): C
 export function OrderCustomerCard({ customer, source, locked, required, marks, onChange, onRemove }: OrderCustomerCardProps) {
   const { t } = useTranslation();
   const whatsapp = source === "whatsapp";
+  // The search text and the half-typed Nuevo cliente live here, so they survive Volver a buscar; the card is keyed on the sale and starts over with it.
+  const searchModel = useCustomerSearch();
+  const [formDraft, setFormDraft] = useState<CustomerFormDraft | null>(null);
   const [step, setStep] = useState<Step>({ kind: "show" });
   const [initialFocus, setInitialFocus] = useState<"field" | "create" | "none">("none");
   const changeButton = useRef<HTMLButtonElement>(null);
@@ -53,6 +53,7 @@ export function OrderCustomerCard({ customer, source, locked, required, marks, o
   const held = customer.kind !== "none";
 
   function pick(summary: CustomerSummaryJson) {
+    setFormDraft(null);
     // A customer without phone cannot be the order's buyer: the seller adds name and phone for this order first.
     if (summary.phone === null) { setStep({ kind: "complete", picked: summary }); return; }
     onChange(pickedOf(summary, summary.name, summary.phone));
@@ -60,6 +61,7 @@ export function OrderCustomerCard({ customer, source, locked, required, marks, o
     setChangeFocus((value) => value + 1);
   }
   function submitNew(value: CustomerFormValue) {
+    setFormDraft(null);
     onChange({ kind: "new", name: value.name, phone: value.phone, document: value.document });
     setStep({ kind: "show" });
     setChangeFocus((value) => value + 1);
@@ -79,12 +81,14 @@ export function OrderCustomerCard({ customer, source, locked, required, marks, o
     pick(summary);
     return true;
   }
-  function backToSearch() {
+  function backToSearch(typed: CustomerFormDraft) {
+    setFormDraft(typed);
     setInitialFocus("create");
     setStep(held ? { kind: "change" } : { kind: "show" });
   }
   function remove() {
     onRemove();
+    setFormDraft(null);
     setStep({ kind: "show" });
     setInitialFocus("field");
   }
@@ -109,9 +113,9 @@ export function OrderCustomerCard({ customer, source, locked, required, marks, o
           {!required && !whatsapp && <Button type="button" variant="outline" className="min-h-control w-fit max-md:min-h-touch" onClick={remove}>{t("customers.card.remove")}</Button>}
         </div>}
       </div>}
-      {searching && !locked && <CustomerSearch id={searchId} describedBy={markText ? "customer-search-error" : undefined} invalid={Boolean(markText)} initialFocus={initialFocus}
+      {searching && !locked && <CustomerSearch model={searchModel} id={searchId} describedBy={markText ? "customer-search-error" : undefined} invalid={Boolean(markText)} initialFocus={initialFocus}
         onPick={pick} onCreate={(seed) => setStep({ kind: "form", seed })} />}
-      {step.kind === "form" && <CustomerForm mode="new" seedText={step.seed} onSubmit={submitNew} onBack={backToSearch} onUseExisting={useExisting} />}
+      {step.kind === "form" && <CustomerForm mode="new" seedText={step.seed} draft={formDraft ?? undefined} onSubmit={submitNew} onBack={backToSearch} onUseExisting={useExisting} />}
       {step.kind === "complete" && <CustomerForm mode="complete" initial={{ name: step.picked.name, document: step.picked.document }}
         onSubmit={(value) => submitComplete(step.picked, value)} onBack={() => { setInitialFocus("field"); setStep(held ? { kind: "change" } : { kind: "show" }); }} />}
       {markText && <p id="customer-search-error" role="alert" className="text-sm text-destructive">{markText}</p>}

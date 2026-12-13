@@ -248,15 +248,23 @@ test("refuses an empty name and a DNI that is not 8 digits and keeps what was ty
   expect(changes).toHaveLength(0);
 });
 
-test("Volver a buscar returns to the search and puts focus back on Nuevo cliente", async () => {
+test("Volver a buscar keeps the search text and puts focus back on Nuevo cliente, and reopening shows what was typed", async () => {
   stubApi({ search: () => search([], { hasCustomers: true }) });
   await mount();
-  await type(searchInput(), "999888777");
-  await vi.waitFor(() => expect(container.textContent).toContain("No hay clientes con"));
+  await type(searchInput(), "4567");
+  await vi.waitFor(() => expect(container.textContent).toContain("No hay clientes con «4567»"));
   await click(buttonNamed("Nuevo cliente"));
+  await type(formInput("-name"), "Rosa Díaz");
+  await type(container.querySelector<HTMLInputElement>('input[type="tel"]')!, "999888777");
+  await type(formInput("-number"), "45678912");
   await click(buttonNamed("Volver a buscar"));
   expect(container.querySelector("form")).toBeNull();
+  expect(searchInput().value).toBe("4567");
   expect(document.activeElement).toBe(buttonNamed("Nuevo cliente"));
+  await click(buttonNamed("Nuevo cliente"));
+  expect(formInput("-name").value).toBe("Rosa Díaz");
+  expect(container.querySelector<HTMLInputElement>('input[type="tel"]')!.value).toBe("999888777");
+  expect(formInput("-number").value).toBe("45678912");
 });
 
 test("a picked customer without phone opens Completar cliente and keeps the data on the order only", async () => {
