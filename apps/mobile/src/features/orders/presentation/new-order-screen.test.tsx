@@ -38,7 +38,9 @@ jest.mock("expo-crypto", () => ({ randomUUID: () => mockId(mockNextId++) }));
 jest.mock("expo-network", () => ({ useNetworkState: () => ({ isConnected: !mockOffline, isInternetReachable: !mockOffline }),
   getNetworkStateAsync: async () => ({ isConnected: !mockOffline, isInternetReachable: !mockOffline }) }));
 jest.mock("@mobile/features/customers/composition", () => ({ customers: { search: jest.fn(), conflicts: jest.fn() } }));
+jest.mock("@mobile/features/orders/presentation/use-payment-methods", () => jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures").usePaymentMethodsMock());
 jest.mock("@mobile/features/orders/composition", () => ({ orders: {
+  get loadOrderDetail() { return jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures").detailOf((this as { loadOrderAggregate: never }).loadOrderAggregate); },
   discardPendingOrderConfirmation: (...args: unknown[]) => mockDiscardPending(...args),
   loadPendingOrderReview: (...args: unknown[]) => mockLoadReview(...args),
   reviewPendingOrder: (...args: unknown[]) => mockReviewOrder(...args),
@@ -771,7 +773,7 @@ test("a new-sale payment above what is left to collect shows the amount left and
   const { OrderPaymentCard } = jest.requireActual<typeof import("@mobile/features/orders/presentation/order-payment-card")>("@mobile/features/orders/presentation/order-payment-card");
   const row = (n: number, amount: string) => ({ paymentId: mockId(n), amount, method: "bank_transfer" as const, deductStockIfPartial: false });
   const screen = render(<OrderPaymentCard payments={[row(4, "40"), row(5, "20")]} total={55} totalConfirmed currency="PEN" busy={false}
-    format={amount => `S/ ${amount.toFixed(2)}`} onPaymentsChange={() => undefined} newId={() => mockId(6)} />);
+    format={amount => `S/ ${amount.toFixed(2)}`} onPaymentsChange={() => undefined} newId={() => mockId(6)} choices={{ state: { kind: "loaded", methods: [], source: "cache" }, retry: () => undefined }} />);
   expect(screen.getAllByText("Este pago supera lo que falta cobrar de la venta: S/ 15.00.")).toHaveLength(1);
   expect(screen.queryByText(/Cobrado de más/)).toBeNull();
 });

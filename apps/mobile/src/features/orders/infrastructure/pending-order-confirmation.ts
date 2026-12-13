@@ -6,14 +6,14 @@ import type { Result } from "@shared/result";
 import type { PendingOrderConfirmation, PendingOrderStoreError } from "@mobile/features/orders/application/order-operations";
 import type { OrderSubmission } from "@mobile/features/orders/domain/order-draft";
 
-// Until the phone chooses methods of the company's list, a queued sale carries catalog payments only.
-const catalogOnly = (request: z.infer<typeof completeOrderSchema>): request is typeof request & OrderSubmission =>
-  (request.payments ?? []).every(payment => "method" in payment);
+// A queued sale carries payments with a method of the list or, from before the list or when it was empty, catalog payments; both are valid.
+const isSubmission = (request: z.infer<typeof completeOrderSchema>): request is typeof request & OrderSubmission =>
+  (request.payments ?? []).every(payment => "method" in payment || "paymentMethodId" in payment);
 
 const pendingSchema = z.strictObject({
   companyId: z.uuid(), id: z.uuid(),
   shownTotal: z.strictObject({ amount: z.number().positive().finite(), currency: z.enum(currencies) }),
-  version: z.literal(2), request: completeOrderSchema.refine(catalogOnly),
+  version: z.literal(2), request: completeOrderSchema.refine(isSubmission),
   rejection: z.strictObject({ code: z.string().min(1).max(64), message: z.string().max(500), variantId: z.uuid().optional() }).optional(),
   itemLabels: z.record(z.uuid(), z.string().max(200)).optional(),
 }).refine(value => value.request.id === value.id, { message: "Pending order identity mismatch" });

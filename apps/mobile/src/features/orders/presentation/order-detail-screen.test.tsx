@@ -54,7 +54,9 @@ jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: (...args: u
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), push: mockPush }), useNavigation: () => ({ dispatch: mockDispatch }),
   useLocalSearchParams: () => ({ id: mockId, ...(mockNoticeAt === null ? {} : { noticeAt: mockNoticeAt }) }),
   useFocusEffect: (callback: () => void) => { mockFocus = callback; jest.requireActual("react").useEffect(callback, [callback]); } }));
+jest.mock("@mobile/features/orders/presentation/use-payment-methods", () => jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures").usePaymentMethodsMock());
 jest.mock("@mobile/features/orders/composition", () => ({ orders: {
+  get loadOrderDetail() { return jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures").detailOf((this as { loadOrderAggregate: never }).loadOrderAggregate); },
   loadOrderCustomer: (...args: unknown[]) => mockLoadCustomer(...args),
   updateOrderShipping: (...args: unknown[]) => mockUpdateShipping(...args),
   editOrderItems: (...args: unknown[]) => mockEditItems(...args),

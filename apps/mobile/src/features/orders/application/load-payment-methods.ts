@@ -1,11 +1,11 @@
-import type { Result } from "@shared/result";
+import type { AppError, Result } from "@shared/result";
 import type { ChoosablePaymentMethod, PaymentChoiceState } from "@mobile/features/orders/domain/payment-method-choice";
 
 /** A refresh younger than this is not repeated when another screen opens. Initial value, adjustable. */
 export const paymentMethodsRefreshWindowMs = 60_000;
 
 type Dependencies = Readonly<{
-  api: Readonly<{ list: () => Promise<Result<readonly ChoosablePaymentMethod[], unknown>> }>;
+  api: Readonly<{ list: () => Promise<Result<readonly ChoosablePaymentMethod[], AppError>> }>;
   cache: Readonly<{ read: (companyId: string) => Promise<readonly ChoosablePaymentMethod[] | null>;
     save: (companyId: string, methods: readonly ChoosablePaymentMethod[]) => Promise<void>; clear: (companyId: string) => Promise<void> }>;
   now?: () => number;

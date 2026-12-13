@@ -41,7 +41,7 @@ test("shows the cached list at once and refreshes it in the background", async (
 
 test("shows the load error with Reintentar when no list was ever loaded and core is unreachable", async () => {
   let reachable = false;
-  const { open, states } = setup(async () => reachable ? ok([method(1)]) : err({ code: "UNAVAILABLE" }));
+  const { open, states } = setup(async () => reachable ? ok([method(1)]) : err({ code: "UNAVAILABLE", message: "down" }));
   const handle = open();
   await flush(); await flush();
   expect(states.at(-1)).toEqual({ kind: "unavailable" });
@@ -53,7 +53,7 @@ test("shows the load error with Reintentar when no list was ever loaded and core
 });
 
 test("offers the catalog offline when the cached list is empty", async () => {
-  const { cache, open, states } = setup(async () => err({ code: "UNAVAILABLE" }));
+  const { cache, open, states } = setup(async () => err({ code: "UNAVAILABLE", message: "down" }));
   await cache.save(company, []);
   expect(await cache.read(company)).toEqual([]);
   open();
@@ -62,7 +62,7 @@ test("offers the catalog offline when the cached list is empty", async () => {
 });
 
 test("keeps the shown list when a refresh fails", async () => {
-  const { cache, open, states } = setup(async () => err({ code: "UNAVAILABLE" }));
+  const { cache, open, states } = setup(async () => err({ code: "UNAVAILABLE", message: "down" }));
   await cache.save(company, [method(1)]);
   open();
   await flush(); await flush();
@@ -137,7 +137,7 @@ test("refreshes the list once per screen mount and not again within a minute of 
 });
 
 test("never offers another company's cached methods after switching account", async () => {
-  const { cache, loader, open, states } = setup(async () => err({ code: "UNAVAILABLE" }));
+  const { cache, loader, open, states } = setup(async () => err({ code: "UNAVAILABLE", message: "down" }));
   await cache.save(company, [method(1)]);
   await loader.clear([company]);
   open(other); await flush(); await flush();

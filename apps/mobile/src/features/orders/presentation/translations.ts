@@ -132,6 +132,9 @@ export const translations = {
  
  
     viewReceipt: "Ver captura", closeReceipt: "Cerrar captura", receiptUnavailable: "No se pudo abrir la captura.", voidPayment: "Anular pago",
+    paymentMethodsLoading: "Cargando medios de cobro…", paymentMethodsError: "No se pudieron cargar tus medios de cobro.",
+    paymentMethodsCatalogHint: "Configura tus medios de cobro en la web, en Configuración → Medios de cobro.", choosePaymentMethod: "Elige el medio de pago.",
+    paymentMethodNotFound: "Un medio de cobro de la venta ya no existe. Elige otro y guarda de nuevo.",
     manualPayment: "Registrar pago manual", paymentAmount: "Importe recibido", paymentMethod: "Medio de pago",
     wallet: "Billetera digital", bankTransfer: "Transferencia bancaria", deductStockIfPartial: "Descontar stock con abono parcial",
     confirmPayment: "Confirmar pago", invalidPaymentAmount: "Ingresa un importe positivo con hasta dos decimales.",
@@ -363,6 +366,9 @@ export const translations = {
  
  
     viewReceipt: "Ver comprovante", closeReceipt: "Fechar comprovante", receiptUnavailable: "Não foi possível abrir o comprovante.", voidPayment: "Anular pagamento",
+    paymentMethodsLoading: "Carregando meios de pagamento…", paymentMethodsError: "Não foi possível carregar seus meios de pagamento.",
+    paymentMethodsCatalogHint: "Configure seus meios de pagamento na web, em Configurações → Meios de pagamento.", choosePaymentMethod: "Escolha o meio de pagamento.",
+    paymentMethodNotFound: "Um meio de pagamento da venda não existe mais. Escolha outro e salve novamente.",
     manualPayment: "Registrar pagamento manual", paymentAmount: "Valor recebido", paymentMethod: "Meio de pagamento",
     wallet: "Carteira digital", bankTransfer: "Transferência bancária", deductStockIfPartial: "Descontar estoque com pagamento parcial",
     confirmPayment: "Confirmar pagamento", invalidPaymentAmount: "Informe um valor positivo com até duas casas decimais.",

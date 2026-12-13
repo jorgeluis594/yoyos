@@ -1,6 +1,8 @@
 import { OrderItemsCard } from "@mobile/features/orders/presentation/order-items-card";
 import { ProductPickerSheet } from "@mobile/features/orders/presentation/product-picker-sheet";
 import { OrderCustomerCard } from "@mobile/features/orders/presentation/order-customer-card";
+import { usePaymentMethods } from "@mobile/features/orders/presentation/use-payment-methods";
+import { paymentChoiceReady } from "@mobile/features/orders/domain/payment-method-choice";
 import { OrderPaymentCard } from "@mobile/features/orders/presentation/order-payment-card";
 import { usePendingOrders } from "@mobile/features/orders/presentation/pending-order-sync-provider";
 import { DeliveryFields, deliveryDraftFromOrder, recipientPhoneInvalid } from "@mobile/features/orders/presentation/delivery-fields";
@@ -47,7 +49,7 @@ const errorKeys: Record<string, string> = {
   TOTAL_CHANGED: 'orderDeliveryPriceChanged', RATE_UNAVAILABLE: 'orderDeliveryRateUnavailable', INVALID_DELIVERY_RATE: 'orderDeliveryRateUnavailable', INVALID_DISTRICT: 'invalidHomeDestination',
   INSUFFICIENT_STOCK: 'insufficientStock', VARIANT_NOT_FOUND: 'variantNotFound',
   CURRENCY_MISMATCH: 'currencyMismatch',
-  INVALID_ORDER: 'invalidOrder', PAYMENT_EXCEEDS_BALANCE: 'newSalePaymentsOverTotal', INVALID_PAYMENT: 'invalidOrder', PAYMENT_REQUIRED: 'immediateRequirements',
+  INVALID_ORDER: 'invalidOrder', PAYMENT_EXCEEDS_BALANCE: 'newSalePaymentsOverTotal', INVALID_PAYMENT: 'invalidOrder', PAYMENT_METHOD_NOT_FOUND: 'paymentMethodNotFound', PAYMENT_REQUIRED: 'immediateRequirements',
   DELIVERY_UNAVAILABLE: 'orderDeliveryUnavailable', DELIVERY_METHOD_DISABLED: 'orderDeliveryDisabled', PENDING_STORAGE_UNAVAILABLE: 'pendingStorageUnavailable',
   INVALID_PENDING_DATA: 'invalidPendingData', PENDING_CONFIRMATION: 'pendingConfirmation',
 };
@@ -97,6 +99,7 @@ function CompanyOrderScreen() {
   const version = useRef(discardVersion);
   const companyId = state.status === "ready" ? state.company.id : "";
   const activeCompany = useRef(companyId);
+  const choices = usePaymentMethods(companyId);
   const offline = network.isConnected === false || network.isInternetReachable === false;
   const productTotal = prepareOrder({ ...draft, payments: undefined, ratedDelivery: undefined });
   const method = initialDelivery?.method;
@@ -143,7 +146,9 @@ function CompanyOrderScreen() {
   const balance = paidAmount && reviewedTotal?.success ? subtract(paidAmount)(reviewedTotal.data) : null;
   // Delivering on save needs at least one payment, partial or full.
   const unpaidDelivery = !!draft.deliverImmediately && paidAmount?.amount === 0;
-  const saveBlocked = !prepared.success || !deliveryReady || offline || !!unavailableVariants.length || unpaidDelivery || stockBlocked;
+  const saveBlocked = !prepared.success || !deliveryReady || offline || !!unavailableVariants.length || unpaidDelivery || stockBlocked
+    // A sale with payment rows waits for the method list; without rows it never does.
+    || ((draft.payments?.length ?? 0) > 0 && !paymentChoiceReady(choices.state));
   // Labels and shipping do not apply to store pickup; with home delivery or agency they wait for complete, rated shipping data.
   const dispatchApplies = initialDelivery?.method !== "store";
   const dispatchable = !!ratedDelivery && ratedDelivery.delivery.method !== "store";
@@ -375,7 +380,7 @@ function CompanyOrderScreen() {
             <OrderItemsCard items={draft.items} total={productTotal.success ? money(productTotal.data.shownTotal.amount, productTotal.data.shownTotal.currency, locale) : null}
               format={(amount, currency) => money(amount, currency, locale)} onEdit={backToProducts} collapsible />
             {unavailableVariants.length ? <ThemedText accessibilityRole="alert">{t('savedProductsNeedReview')}</ThemedText> : null}
-            <OrderPaymentCard payments={draft.payments ?? []} currency={currency} busy={!!sending} newId={() => Crypto.randomUUID()} format={amount => money(amount, currency, locale)}
+            <OrderPaymentCard choices={choices} payments={draft.payments ?? []} currency={currency} busy={!!sending} newId={() => Crypto.randomUUID()} format={amount => money(amount, currency, locale)}
               total={orderTotal ? orderTotal.amount : null} totalConfirmed={!!reviewedTotal?.success}
               onPaymentsChange={update => setDraft(current => ({ ...current, payments: update(current.payments ?? []) }))} />
             {paymentNeedsStock ? <ThemedText accessibilityRole="alert" style={{ color: theme.warning }}>{t('paymentNeedsStock')}</ThemedText> : null}
