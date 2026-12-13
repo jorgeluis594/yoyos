@@ -73,7 +73,7 @@ Close the document as in step 6 of the {{skill}} skill (skip Todoist; the coordi
 
 ## Gate reviewers
 
-All four use the same frame with their own focus. `role`, `draft`, `guide`, `builds_on`, `gate` and `focus` are filled by the script. Fields: `change_map`, `questions` (the writer's block), `decided` (the writer's list).
+All three use the same frame with their own focus; the design reviewer also covers performance and writes its performance notes into the draft itself. `role`, `draft`, `guide`, `builds_on`, `gate` and `focus` are filled by the script. Fields: `change_map`, `questions` (the writer's block), `decided` (the writer's list). A later round goes to the same reviewer's terminal (`--round K --terminal <handle>`) with the round block; field: `changes` (what the writer changed and the consolidated answers).
 
 <!-- brief: gate-reviewer -->
 ```text
@@ -84,6 +84,14 @@ QUESTIONS FROM THE WRITER: {{questions}}
 DECIDED UNLESS OBJECTED: {{decided}}
 FOCUS: {{focus}}
 REPORT: write gate-{{gate}}-{{role_slug}}-r{{round}}.md with (1) numbered findings: section, blocker or suggestion, what is wrong or missing and why it matters, never the rewording; (2) per question: your answer and reason; (3) objections to the decided list. worker_done --outcome succeeded with "APPROVED" when there are no blockers, otherwise --outcome failed with "REJECTED", and in the message the numbered blockers in one line each and your answer to each question; --report-path gate-{{gate}}-{{role_slug}}-r{{round}}.md.
+```
+
+<!-- brief: gate-round -->
+```text
+ROUND {{round}} of your review of {{draft}}, in this same session: you keep what you read. Still review-only, with the same exception your focus gave you, if any.
+The writer changed the draft after round {{prev_round}}: {{changes}}
+Read what changed (`git log -p` of the draft since your last read, then the sections it touches). Confirm each blocker of your previous report is resolved and review the changes with the same focus. A new finding on a part that did not change is a blocker only when it breaks the feature, loses data or crosses company isolation; otherwise it is a suggestion.
+REPORT as before, in gate-{{gate}}-{{role_slug}}-r{{round}}.md, with the same worker_done rules and --report-path.
 ```
 
 <!-- brief: focus-ux -->
@@ -98,12 +106,7 @@ the definition solves the task's problem for the business selling through social
 
 <!-- brief: focus-design -->
 ```text
-every product behavior and acceptance criterion maps to a use case, test title and plan task; layering per docs/architecture.md and docs/programming-style.md (pure domain, explicit dependencies, infrastructure adapters, Zod at JSON boundaries, Result); contracts between web and mobile in shared/; transactions and idempotency; company isolation and RLS; migrations safe per the database-migrations skill; observability; the plan's waves and dependencies let tasks run in parallel without touching the same files.
-```
-
-<!-- brief: focus-performance -->
-```text
-for every read and write path, the queries it issues: N+1 patterns (queries inside loops, per-row lookups, lazy relations in lists), missing or wrong indexes for each filter, join, sort and uniqueness rule, including company_id leading composite indexes; unbounded lists without pagination; over-fetching; work inside transactions that holds locks; locking migrations on large tables; mobile payload size and request count per screen.
+every product behavior and acceptance criterion maps to a use case, test title and plan task; layering per docs/architecture.md and docs/programming-style.md (pure domain, explicit dependencies, infrastructure adapters, Zod at JSON boundaries, Result); contracts between web and mobile in shared/; transactions and idempotency; company isolation and RLS; migrations safe per the database-migrations skill; observability; the plan's waves and dependencies let tasks run in parallel without touching the same files. Performance: for every read and write path, the queries it issues: N+1 patterns (queries inside loops, per-row lookups, lazy relations in lists), missing or wrong indexes for each filter, join, sort and uniqueness rule, including company_id leading composite indexes; unbounded lists without pagination; over-fetching; work inside transactions that holds locks; locking migrations on large tables; mobile payload size and request count per screen. A performance point that leaves the design as it is (an index to add, a query to batch, a list to paginate, a lock to shorten) is not a blocker and does not go back to the writer: write it yourself in the draft, as an "Implementation notes" line under the plan task it belongs to, so its implementer applies it. This is the one exception to review-only: touch nothing else in the draft, commit only that file, and list the notes you added in the report. It is a blocker only when fixing it changes the data model, a contract or the split into tasks.
 ```
 
 ## Implementer
@@ -123,7 +126,7 @@ REPORT (worker_done): branch, commits, each check command with its result, devia
 
 ## Reviewer
 
-Round 1 uses the first block; later rounds use the re-review block. Fields: `notes` (deviations the implementer declared; default "none declared") for round 1; `sha` (the commit the previous report reviewed) for later rounds, which the script reads from the previous report when it is not given.
+Round 1 uses the first block and starts a new reviewer; later rounds go to that reviewer's terminal (`--round K --terminal <handle>`) with the re-review block. Fields: `notes` (deviations the implementer declared; default "none declared") for round 1; `sha` (the commit the previous report reviewed) for later rounds, which the script reads from the previous report when it is not given.
 
 <!-- brief: reviewer -->
 ```text
@@ -135,8 +138,7 @@ REPORT: write review-t{{task}}-r{{round}}.md in the skill's report format (verdi
 
 <!-- brief: re-reviewer -->
 ```text
-REVIEW-ONLY TASK for T{{task}} in this worktree (branch {{topic}}-t{{task}}). Validate, do not edit or commit.
-RE-REVIEW of T{{task}} after fix round {{round}}. Follow "Re-review after a fix round" of the review-changes skill: previous report review-t{{task}}-r{{prev_round}}.md, commit it reviewed {{sha}}. Confirm each of its blockers is fixed and review only `git diff {{sha}}..HEAD` against T{{task}} in the implementation plan of docs/drafts/{{topic}}-technical.md and the design. Run the checks with your ports.
+RE-REVIEW of T{{task}} after fix round {{round}}, in this same session: you keep what you read. Still review-only: do not edit or commit. Follow "Re-review after a fix round" of the review-changes skill: your previous report review-t{{task}}-r{{prev_round}}.md, commit it reviewed {{sha}}. Confirm each of its blockers is fixed and review only `git diff {{sha}}..HEAD` against T{{task}} in the implementation plan of docs/drafts/{{topic}}-technical.md and the design. Run the checks with your ports.
 REPORT: write review-t{{task}}-r{{round}}.md in the skill's report format (verdict, numbered findings, approach and plan when rejected, checks run, commit reviewed). worker_done --outcome succeeded with "APPROVED" when there are no blockers, otherwise --outcome failed with "REJECTED" and the numbered blockers in one line each; --report-path review-t{{task}}-r{{round}}.md.
 ```
 
