@@ -3,6 +3,8 @@ import { expect, test } from "vitest";
 import { prisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { ensureWhatsAppContact } from "@core/src/features/contacts";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts/infrastructure/contact-repository";
+import { moveContactToCustomer } from "@core/src/features/contacts/composition";
+import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 
 const companyA = randomUUID();
 const companyB = randomUUID();
@@ -132,6 +134,27 @@ test("lockContact returns CONTACT_NOT_FOUND for a contact of another company", a
     const foreign = await withTenantIsolation(f.otherCompanyId, async () => await prisma.contact.create({ data: { whatsappAccountId: "1@lid", whatsappLid: "2@lid" } }));
     await withTenantIsolation(f.companyId, async () => {
       expect(await withinTransaction(() => lockContact(foreign.id))).toMatchObject({ success: false, error: { code: "CONTACT_NOT_FOUND" } });
+    });
+  } finally { await f.cleanup(); }
+});
+
+test("moveContactToCustomer moves a contact only while it is still tied to the expected customer", async () => {
+  const f = await customerFixture();
+  try {
+    await withTenantIsolation(f.companyId, async () => {
+      const [from, to, other] = await Promise.all([1, 2, 3].map(() => prisma.customer.create({ data: { id: randomUUID(), createdAt: new Date() } })));
+      const contact = await prisma.contact.create({ data: { whatsappAccountId: "1@lid", whatsappLid: "2@lid", customerId: from.id } });
+      const brand = (id: string) => id as CustomerId;
+      const locked = await withinTransaction(async () => {
+        const lock = await lockContact(contact.id);
+        if (!lock.success) return lock;
+        return moveContactToCustomer({ contactId: contact.id, from: brand(from.id), to: brand(to.id) });
+      });
+      expect(locked).toEqual({ success: true, data: { moved: true } });
+      expect((await prisma.contact.findUniqueOrThrow({ where: { id: contact.id } })).customerId).toBe(to.id);
+      const stale = await withinTransaction(() => moveContactToCustomer({ contactId: contact.id, from: brand(from.id), to: brand(other.id) }));
+      expect(stale).toEqual({ success: true, data: { moved: false } });
+      expect((await prisma.contact.findUniqueOrThrow({ where: { id: contact.id } })).customerId).toBe(to.id);
     });
   } finally { await f.cleanup(); }
 });

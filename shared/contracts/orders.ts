@@ -1,4 +1,5 @@
 import { orderBillingSchema } from "@shared/orders-billing";
+import { customerDocumentSchema } from "@shared/contracts/customers";
 import { z } from "zod";
 import { currencies } from "@shared/money";
 import { moneySchema } from "@shared/contracts/money";
@@ -59,8 +60,15 @@ export type SetRatedOrderDeliveryRequest = z.infer<typeof setRatedOrderDeliveryS
 export const newOrderCustomerSchema = z.strictObject({ name: z.string().trim().min(1).max(120), phone: z.string().regex(internationalPhonePattern) });
 export type NewOrderCustomer = z.infer<typeof newOrderCustomerSchema>;
 
+/** The customer of a new order: one a seller picked, or one typed (Nuevo cliente, and the installed app's `{ name, phone }`, which stays valid). */
+export const orderCustomerInputSchema = z.union([
+  z.strictObject({ customerId: z.uuid(), name: newOrderCustomerSchema.shape.name, phone: newOrderCustomerSchema.shape.phone }),
+  z.strictObject({ ...newOrderCustomerSchema.shape, document: customerDocumentSchema.optional() }),
+]);
+export type OrderCustomerInputJson = z.infer<typeof orderCustomerInputSchema>;
+
 export const completeOrderSchema = orderSelectionSchema.extend({
-  customer: newOrderCustomerSchema.optional(),
+  customer: orderCustomerInputSchema.optional(),
   payments: z.array(z.strictObject({ paymentId: z.uuid(), amount: moneySchema,
     method: z.enum(["digital_wallet", "bank_transfer"]), walletProvider: walletProviderSchema.optional(), deductStockIfPartial: z.boolean() })
     .refine(walletProviderFitsMethod, { message: "Only a digital wallet has a provider" })).optional(),

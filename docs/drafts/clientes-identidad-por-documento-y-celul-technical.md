@@ -109,7 +109,7 @@ No question was asked to the founder in any round. The architecture review gate 
 | Aggregate JSON mapper | `orders/presentation/order-json.ts:55` (`toOrderAggregateJson`) | Spreads every aggregate field except `chatId` and `fromCatalog` into the strict `orderAggregateSchema.parse`; an unknown key throws. |
 | Mobile «Cliente» card | `apps/mobile/src/features/orders/presentation/order-customer-card.tsx`, `domain/order-draft.ts`, `application/pending-order-sync.ts`, `infrastructure/order-api.ts` | Typed `{ name, phone }`, sent through the offline queue. Responses are parsed with `orderAggregateSchema`. |
 | Mobile order detail | `apps/mobile/src/features/orders/presentation/order-detail-screen.tsx`, `order-buyer.tsx` | Shows the buyer copy, with no customer data. |
-| Logger redaction | `apps/core/src/shared/infrastructure/logger.ts:21` | Redacts `phone`, `name`, `address`, `buyer`, `url` and similar keys. Does not redact `document`, `documentNumber`, `number`, `taxId`, `billing`, `lastBilling` or `q`. |
+| Logger redaction | `apps/core/src/shared/infrastructure/logger.ts:21` | Redacts `phone`, `name`, `address`, `buyer`, `url` and similar keys. Does not redact `document`, `documentNumber`, `taxId`, `billing`, `lastBilling` or `q`. |
 | i18n | `apps/core/app/locales.ts`, `apps/mobile/src/i18n.ts` | Where new visible texts go. |
 
 ## 4. Gaps this design closes
@@ -488,7 +488,7 @@ export const orderCustomerInputSchema = z.union([
 
 ```ts
 checkoutBuyerSchema = z.strictObject({ name, phone, document: customerDocumentSchema.nullable().optional() }); // missing = null (pages opened before the deploy)
-checkoutInvoiceSchema = z.strictObject({ taxId: z.string().transform(stripSpaces) /* tax_id check */, name: z.string().trim().min(1).max(200), address: z.string().trim().max(300).nullable() });
+checkoutInvoiceSchema = z.strictObject({ taxId: z.string().transform(stripSpaces) /* tax_id check */, name: z.string().trim().min(1).max(200), address: z.string().trim().max(200).nullable() /* blank becomes null */ });
 // confirmCheckoutSchema and confirmCheckoutDeliverySchema add invoice: checkoutInvoiceSchema.nullable().optional(); missing = null
 checkoutLookupSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("document"), document: customerDocumentSchema }),
@@ -620,7 +620,7 @@ Business events are logged once, by the orders composition, where the result is 
 
 - `source` is one of `checkout`, `seller_sale`, `installed_app`, `edit_order`. `outcome` is a `ResolutionOutcome` or `kept`.
 - Checkout and lookup events never carry `orderId`: it is the checkout's access credential (`docs/checkout.md`, guide 8.3). Seller-only events (`edit_order`) keep `orderId`, as the existing `edit_order` log does.
-- `logger.ts` redaction adds `document`, `documentNumber`, `number`, `taxId`, `billing`, `lastBilling`, `lastDelivery`, `invoice` and `q`.
+- `logger.ts` redaction adds `document`, `documentNumber`, `taxId`, `billing`, `lastBilling`, `lastDelivery`, `invoice` and `q`. The generic key `number` is not redacted: invoicing logs receipt numbers under it. Later tasks log document numbers only under `documentNumber`, never under a bare `number`.
 - Never logged: names, phones, document numbers or types, the search text, RUC, razón social, addresses or lookup inputs.
 - The volume of `checkout_customer_lookup` per `orderNumber` is the signal to watch until 6j954XqVGgmV6mW3 ships.
 
