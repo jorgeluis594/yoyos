@@ -1,14 +1,32 @@
 import { z } from "zod";
 import { internationalPhonePattern } from "@shared/phone";
+import { billingDocumentNumberValid } from "@shared/orders-billing";
+import { customerDocumentSchema } from "@shared/contracts/customers";
 import { agencyDeliverySnapshotSchema, homeDeliverySnapshotSchema, ratedDeliverySelectionSchema, storeDeliverySnapshotSchema } from "@shared/contracts/orders";
 import { moneySchema } from "@shared/contracts/money";
 import { peruAreaSelectionSchema } from "@shared/contracts/peru-location";
 import { storeDeliverySettingsSchema } from "@shared/contracts/delivery-settings";
 
 export const checkoutPathSchema = z.strictObject({ orderId: z.uuid() });
-export const checkoutBuyerSchema = z.strictObject({ name: z.string().trim().min(1), phone: z.string().regex(internationalPhonePattern) });
+const e164 = z.string().regex(internationalPhonePattern);
+/** `document` is missing (read as null) in a page opened before the deploy. */
+export const checkoutBuyerSchema = z.strictObject({ name: z.string().trim().min(1), phone: e164, document: customerDocumentSchema.nullable().optional() });
+/** The buyer asked for a factura: RUC (a tax identifier, never a customer document), razón social and an optional fiscal address. Missing means no invoice. */
+export const checkoutInvoiceSchema = z.strictObject({
+  taxId: z.string().transform((value) => value.replace(/\s+/g, "")).refine((value) => billingDocumentNumberValid("tax_id", value), { message: "Invalid tax identifier" }),
+  name: z.string().trim().min(1).max(200),
+  address: z.string().trim().max(300).nullable(),
+});
+export type CheckoutInvoiceRequest = z.output<typeof checkoutInvoiceSchema>;
+/** The public lookup of a customer by an exact document or phone, on a pending checkout. */
+export const checkoutLookupSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("document"), document: customerDocumentSchema }),
+  z.strictObject({ kind: z.literal("phone"), phone: e164 }),
+]);
+export type CheckoutLookupRequest = z.output<typeof checkoutLookupSchema>;
+export const checkoutLookupResponseSchema = z.strictObject({ match: z.strictObject({ name: z.string(), phone: e164.nullable().optional() }).nullable() });
 const checkoutMoneySchema = moneySchema.extend({ amount: z.number().finite().nonnegative().refine((value) => /^\d+(?:\.\d{1,2})?$/.test(String(value))) });
-export const confirmCheckoutSchema = z.strictObject({ buyer: checkoutBuyerSchema, expectedTotal: checkoutMoneySchema });
+export const confirmCheckoutSchema = z.strictObject({ buyer: checkoutBuyerSchema, invoice: checkoutInvoiceSchema.nullable().optional(), expectedTotal: checkoutMoneySchema });
 export type ConfirmCheckoutRequest = z.infer<typeof confirmCheckoutSchema>;
 export const checkoutDeliveryChangeSchema = z.discriminatedUnion("kind", [
   /** `recipient` only travels with the form, to say who receives the delivery that is kept; it is never stored as such. */
@@ -34,7 +52,9 @@ export const publicCheckoutDeliverySchema = z.discriminatedUnion("method", [
 ]);
 export const publicCheckoutSchema = z.strictObject({
   companyName: z.string(), number: z.number().int().safe().min(1001),
-  buyer: z.strictObject({ name: z.string().nullable(), phone: z.string().nullable() }).nullable(),
+  buyer: z.strictObject({ name: z.string().nullable(), phone: z.string().nullable(), document: customerDocumentSchema.nullable().optional() }).nullable(),
+  /** The seller-entered prefill: a tax billing on the order, as the factura the buyer would ask for. */
+  invoice: checkoutInvoiceSchema.nullable().optional(),
   items: z.array(z.strictObject({ productName: z.string(), variantAttributes: z.record(z.string(), z.string()), sku: z.string().nullable(),
     // `z.httpUrl()` rejects IP and localhost hosts, which local storage endpoints use.
     imageUrl: z.url({ protocol: /^https?$/ }).nullable(),
