@@ -9,7 +9,8 @@ import type { BuyerData, OrderBuyer } from "@core/src/features/orders/domain/che
 import type { SellableVariant } from "@core/src/features/orders/domain/catalog-order";
 import type { CompanyId, ContactId, OrderId, OrderItemId } from "@core/src/features/orders/domain/order";
 import { orderEdit, type CustomerRequired, type DeliveryEdit, type EditCustomerTarget, type OrderItemChanges, type OrderLineRequest, type OrderPart, type VariantNotFound } from "@core/src/features/orders/domain/order-edit";
-import { isEmptyCustomer, parseCustomerName, parseCustomerPhone, type Customer, type CustomerDelivery, type CustomerId } from "@core/src/features/customers/domain/customer";
+import type { Customer, CustomerDelivery, CustomerId } from "@core/src/features/customers/domain/customer";
+import { isEmptyContactCustomer, typedIdentityOf } from "@core/src/features/orders/domain/order-customer";
 import type { ResolutionOutcome } from "@core/src/features/customers/domain/resolution";
 import type { IdentityField, PhoneConflict } from "@core/src/features/customers/domain/customer-updates";
 import type { CorrectCustomerInput, CustomerNotFound } from "@core/src/features/customers/application/correct-customer";
@@ -117,9 +118,7 @@ async function applyCustomerLink(order: OrderAggregate, part: NonNullable<EditOr
     return ensured.success ? link(ensured.data.customerId) : ensured;
   }
   const { value, target } = part;
-  const name = parseCustomerName(value.name);
-  const phone = parseCustomerPhone(value.phone);
-  if (!name.success || !phone.success) return err({ code: "INVALID_INPUT", message: "Invalid customer name or phone" });
+  const identity = typedIdentityOf(value);
 
   // The empty contact customer counts as no customer: it can be filled, and the contact leaves it when the order gets another one.
   let emptyContactCustomer: CustomerId | null = null;
@@ -127,7 +126,7 @@ async function applyCustomerLink(order: OrderAggregate, part: NonNullable<EditOr
     const loaded = await deps.findCustomerForOrder({ customerId: current });
     if (!loaded.success) return loaded;
     if (!loaded.data) return err({ code: "CUSTOMER_NOT_FOUND", message: "Customer not found" });
-    if (contactId && isEmptyCustomer(loaded.data)) emptyContactCustomer = current;
+    if (contactId && isEmptyContactCustomer(loaded.data)) emptyContactCustomer = current;
   }
 
   let destination: CustomerId;
@@ -137,7 +136,7 @@ async function applyCustomerLink(order: OrderAggregate, part: NonNullable<EditOr
     if (!picked.data) return err({ code: "CUSTOMER_NOT_FOUND", message: "Customer not found" });
     destination = picked.data.id;
   } else if (target?.kind === "new" || !current || emptyContactCustomer) {
-    const settled = await deps.settleTypedCustomer({ current: emptyContactCustomer, document: target?.kind === "new" ? target.document : null, phone: phone.data, name: name.data });
+    const settled = await deps.settleTypedCustomer({ current: emptyContactCustomer, document: target?.kind === "new" ? target.document : null, phone: identity.phone, name: identity.name });
     if (!settled.success) return settled;
     destination = settled.data.customer.id;
     events.push({ kind: "resolved", customerId: destination, outcome: settled.data.outcome });
@@ -147,7 +146,7 @@ async function applyCustomerLink(order: OrderAggregate, part: NonNullable<EditOr
     const nameChanged = value.name !== (order.buyer?.name ?? null);
     const phoneChanged = value.phone !== (order.buyer?.phone ?? null);
     if (nameChanged || phoneChanged) {
-      const corrected = await deps.correctCustomer({ customerId: current, ...nameChanged ? { name: name.data } : {}, ...phoneChanged ? { phone: phone.data } : {} });
+      const corrected = await deps.correctCustomer({ customerId: current, ...nameChanged ? { name: identity.name } : {}, ...phoneChanged ? { phone: identity.phone } : {} });
       if (!corrected.success) return corrected;
       if (corrected.data.written.length > 0) events.push({ kind: "identity_updated", customerId: current, written: corrected.data.written });
     }
@@ -259,6 +258,8 @@ export async function editOrder(input: EditOrderInput, access: EditOrderAccess, 
       const linked = await applyCustomerLink(order, input.customer, deps);
       if (!linked.success) return linked;
       link = linked.data;
+      // The saved link goes into the aggregate the edit returns, so its revisions equal a fresh read of the stored order.
+      next = { ...next, customerId: link.customerId };
     }
     if (planned) {
       const saved = await writeItemsEdit(order, planned, itemsRecords(deps));

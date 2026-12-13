@@ -534,3 +534,22 @@ test("saving an old order without changing name or phone keeps the customer's ne
   expect(result).toMatchObject({ success: true, data: { applied: ["customer"] } });
   expect(store.rows.get(carla.id)).toEqual(newer);
 });
+
+test("the returned order carries the new customer link, so its customer revision equals a fresh read of the stored order", async () => {
+  const cases: [string, OrderAggregate, Record<string, unknown>, CustomerId | null][] = [
+    ["assign", tiedTo(carla), { value: value(rosa.name!, rosa.phone!), target: existing(rosa) }, rosa.id],
+    ["Nuevo cliente", tiedTo(carla), { value: value("Luis Paredes", "+51911222333"), target: { kind: "new", document: null } }, null],
+    ["resolution", order({ buyer: null }), { value: value("Marta", rosa.phone!) }, rosa.id],
+    ["emptying a chat order", chatOrder({ customerId: carla.id, buyer: { contactId: id(50) as ContactId, name: carla.name, phone: carla.phone } }), { value: null }, emptyContactCustomer.id],
+  ];
+  for (const [, stored, part, expected] of cases) {
+    const { deps, setOrderCustomer } = dependencies({ current: stored });
+    const result = await editOrder(request(stored, { customer: part }), access, deps);
+    if (!result.success) throw new Error(result.error.message);
+    const linked = setOrderCustomer.mock.calls[0]?.[2];
+    expect(linked).toBeDefined();
+    if (expected) expect(linked).toBe(expected);
+    expect(result.data.order.customerId).toBe(linked);
+    expect(orderRevisions(result.data.order).customer).toBe(orderRevisions({ ...stored, buyer: result.data.order.buyer, customerId: linked }).customer);
+  }
+});

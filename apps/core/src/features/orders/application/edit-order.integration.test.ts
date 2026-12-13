@@ -688,6 +688,19 @@ test("Editar cliente switch keeps both customers unchanged", async () => {
   });
 });
 
+test("the revisions returned by an assign equal a fresh read, so the next customer save is not refused", async () => {
+  await inShop(async (s) => {
+    const carla = await seedCustomer(s, "Carla Ríos", "+51977909427");
+    const rosa = await seedCustomer(s, "Rosa Díaz", "+51988111222");
+    const id = await s.create();
+    const assigned = unwrap(await s.edit(id, { customer: { value: { name: "Carla Ríos", phone: "+51977909427" }, target: target(carla) } }));
+    expect(orders.revisions(assigned.order)).toEqual((await s.load(id)).revisions);
+    const next = await s.edit(id, { customer: { value: { name: "Rosa Díaz", phone: "+51988111222" }, target: target(rosa) } }, orders.revisions(assigned.order));
+    expect(next).toMatchObject({ success: true });
+    expect(await orderCustomerId(s, id)).toBe(rosa);
+  });
+});
+
 test("a phone that belongs to another customer refuses the correction and leaves the order and both customers as they were", async () => {
   await inShop(async (s) => {
     const carla = await seedCustomer(s, "Carla Ríos", "+51977909427");
