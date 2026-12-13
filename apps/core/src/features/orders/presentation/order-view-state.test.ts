@@ -81,7 +81,7 @@ describe("unsaved changes", () => {
   });
 
   test("reports each edited part in screen order", () => {
-    const edited = withDelivery(setCustomer(typeQuantity(savedState(), deadpoolM, "2"), { name: "Ana", phone: "+51988111222" }), { fields: { address: "Jr. Cusco 10" } });
+    const edited = withDelivery(setCustomer(typeQuantity(savedState(), deadpoolM, "2"), { kind: "copy", name: "Ana", phone: "+51988111222" }), { fields: { address: "Jr. Cusco 10" } });
     expect(unsavedParts(edited)).toEqual(["items", "customer", "delivery"]);
   });
 });
@@ -90,7 +90,7 @@ describe("empty draft", () => {
   test("treats a new sale with nothing typed as empty and any typed field as not empty", () => {
     const empty = initialDraft({ kind: "new", orderId, currency: "PEN" });
     expect(isEmptyDraft(empty)).toBe(true);
-    expect(isEmptyDraft(setCustomer(empty, { name: "Ana", phone: "" }))).toBe(false);
+    expect(isEmptyDraft(setCustomer(empty, { kind: "copy", name: "Ana", phone: "" }))).toBe(false);
     expect(isEmptyDraft(withDelivery(empty, { tab: "store" }))).toBe(false);
     expect(isEmptyDraft({ ...empty, draft: { ...empty.draft, deliverImmediately: true } })).toBe(false);
     expect(isEmptyDraft({ ...empty, draft: { ...empty.draft, payments: [{ paymentId: "p", amount: "", method: "bank_transfer", deductStockIfPartial: false }] } })).toBe(false);
@@ -108,7 +108,7 @@ describe("edit request", () => {
       operation: "save_changes",
       items: { base: revisions.items, lines: [{ variantId: trajeM, quantity: 1 }, { variantId: trajeL, quantity: 1 }, { variantId: deadpoolM, quantity: 2 }] },
     });
-    const renamed = setCustomer(unmirrored(savedState()), { name: "Ana Pérez", phone: "+51977909427" });
+    const renamed = setCustomer(unmirrored(savedState()), { kind: "copy", name: "Ana Pérez", phone: "+51977909427" });
     expect(expectRequest(buildEditRequest(renamed))).toEqual({ operation: "save_changes", customer: { base: revisions.customer, value: { name: "Ana Pérez", phone: "+51977909427" } } });
   });
 
@@ -136,9 +136,9 @@ describe("edit request", () => {
   test("keeps clearing the customer a no-op and marks emptied fields on a buyer-confirmed order", () => {
     const confirmed = savedState({ order: order1042({ checkoutEnabledAt: "2026-10-30T09:10:00.000Z", checkoutConfirmedAt: "2026-10-30T09:15:00.000Z" }) });
     expect(clearCustomer(confirmed)).toBe(confirmed);
-    const emptied = { ...confirmed, draft: { ...confirmed.draft, customer: { name: "", phone: "" } } };
+    const emptied = { ...confirmed, draft: { ...confirmed.draft, customer: { kind: "none" as const } } };
     expect(invalidFields(emptied)).toContainEqual({ section: "customer", field: "customerName", reason: "customer_incomplete" });
-    const changed = { ...confirmed, draft: { ...confirmed.draft, customer: { name: "Marta", phone: "+51999000111" } } };
+    const changed = { ...confirmed, draft: { ...confirmed.draft, customer: { kind: "copy" as const, name: "Marta", phone: "+51999000111" } } };
     expect(invalidFields(changed).filter(mark => mark.section === "customer")).toEqual([]);
   });
 
@@ -171,7 +171,7 @@ describe("edit request", () => {
   test("sends no delivery part when the customer changes on a shipped order with Igual que el cliente checked", () => {
     const shipped = savedState({ order: order1042({ deliveryStatus: "shipped", shippedAt: "2026-10-31T10:00:00.000Z", stockDeducted: true }) });
     expect(shipped.draft.delivery.sameAsCustomer).toBe(false);
-    const renamed = setCustomer(shipped, { name: "Ana Pérez", phone: "+51988111222" });
+    const renamed = setCustomer(shipped, { kind: "copy", name: "Ana Pérez", phone: "+51988111222" });
     const request = expectRequest(buildEditRequest(renamed));
     expect(request.delivery).toBeUndefined();
     expect(request.customer?.value).toEqual({ name: "Ana Pérez", phone: "+51988111222" });
@@ -181,25 +181,71 @@ describe("edit request", () => {
     const other = { ...recipient, name: "Marta Ríos", phone: "+51911222333" };
     const state = savedState({ order: order1042({ delivery: { ...homeDelivery, recipient: other } }) });
     expect(state.draft.delivery.sameAsCustomer).toBe(false);
-    const request = expectRequest(buildEditRequest(setCustomer(state, { name: "Jorge G.", phone: "+51977909427" })));
+    const request = expectRequest(buildEditRequest(setCustomer(state, { kind: "copy", name: "Jorge G.", phone: "+51977909427" })));
     expect(request.delivery).toBeUndefined();
-    expect(unsavedParts(setCustomer(state, { name: "Jorge G.", phone: "+51977909427" }))).toEqual(["customer"]);
+    expect(unsavedParts(setCustomer(state, { kind: "copy", name: "Jorge G.", phone: "+51977909427" }))).toEqual(["customer"]);
   });
 
   test("mirrors the customer into the recipient while Igual que el cliente is checked", () => {
     const state = savedState();
     expect(state.draft.delivery.sameAsCustomer).toBe(true);
-    const renamed = setCustomer(state, { name: "Ana Pérez", phone: "+51977909427" });
+    const renamed = setCustomer(state, { kind: "copy", name: "Ana Pérez", phone: "+51977909427" });
     expect(unsavedParts(renamed)).toEqual(["customer", "delivery"]);
     expect(expectRequest(buildEditRequest(renamed)).delivery?.change).toMatchObject({ kind: "amend", amendment: { recipient: { name: "Ana Pérez" } } });
   });
 
   test("unchecks Igual que el cliente and keeps the mirrored values when the customer is cleared", () => {
     const cleared = clearCustomer(savedState());
-    expect(cleared.draft.customer).toEqual({ name: "", phone: "" });
+    expect(cleared.draft.customer).toEqual({ kind: "none" });
     expect(cleared.draft.delivery.sameAsCustomer).toBe(false);
     expect(cleared.draft.delivery.fields).toMatchObject({ name: "Jorge Gonzalez", phone: "+51977909427" });
     expect(unsavedParts(cleared)).toEqual(["customer"]);
+  });
+});
+
+const carla = { kind: "picked" as const, customerId: "00000000-0000-4000-8000-0000000000ca", name: "Carla Ríos", phone: "+51977909427",
+  document: { type: "national_id" as const, number: "45678912" }, lastBilling: null };
+
+describe("customer draft", () => {
+  test("Quitar cliente returns the draft to none and the dirty check sees a kind change", () => {
+    const picked = setCustomer(unmirrored(savedState()), carla);
+    expect(unsavedParts(picked)).toEqual(["customer"]);
+    const cleared = clearCustomer(picked);
+    expect(cleared.draft.customer).toEqual({ kind: "none" });
+    // Same name and phone, other kind: still a change; an equal copy is not.
+    expect(unsavedParts(setCustomer(unmirrored(savedState()), { ...carla, customerId: "00000000-0000-4000-8000-0000000000cb" }))).toEqual(["customer"]);
+    expect(unsavedParts(setCustomer(unmirrored(savedState()), { kind: "copy", name: "Jorge Gonzalez", phone: "+51977909427" }))).toEqual([]);
+    let sale = initialDraft({ kind: "new", orderId, currency: "PEN" });
+    expect(isEmptyDraft(sale)).toBe(true);
+    sale = setCustomer(sale, carla);
+    expect(isEmptyDraft(sale)).toBe(false);
+    expect(isEmptyDraft(clearCustomer(sale))).toBe(true);
+  });
+
+  test("mirrors a picked or new customer into the recipient and keeps it after Quitar cliente", () => {
+    const sale = setCustomer(initialDraft({ kind: "new", orderId, currency: "PEN" }), carla);
+    expect(sale.draft.delivery.fields).toMatchObject({ name: "Carla Ríos", phone: "+51977909427" });
+    const cleared = clearCustomer(sale);
+    expect(cleared.draft.delivery.sameAsCustomer).toBe(false);
+    expect(cleared.draft.delivery.fields).toMatchObject({ name: "Carla Ríos", phone: "+51977909427" });
+  });
+
+  test("a picked customer is created by id and a new one with its document; a copy sends name and phone", () => {
+    const base = initialDraft({ kind: "new", orderId, currency: "PEN" });
+    const withItem = (customer: OrderViewState["draft"]["customer"]) => buildCreateRequest({ ...setCustomer(base, customer), draft: { ...setCustomer(base, customer).draft, items: [newLine(crown)] } });
+    expect(withItem(carla)).toMatchObject({ success: true, data: { customer: { customerId: carla.customerId, name: "Carla Ríos", phone: "+51977909427" } } });
+    const typed = withItem({ kind: "new", name: "Rosa Díaz", phone: "+51999888777", document: { type: "national_id", number: "45678912" } });
+    expect(typed).toMatchObject({ success: true, data: { customer: { name: "Rosa Díaz", phone: "+51999888777", document: { type: "national_id", number: "45678912" } } } });
+    const noDocument = withItem({ kind: "new", name: "Rosa Díaz", phone: "+51999888777", document: null });
+    expect(noDocument.success && noDocument.data.customer).toEqual({ name: "Rosa Díaz", phone: "+51999888777" });
+    expect(withItem({ kind: "none" })).toMatchObject({ success: true });
+  });
+
+  test("Editar cliente sends target existing for a pick, target new for Nuevo cliente and no target for an edited copy", () => {
+    const request = (customer: OrderViewState["draft"]["customer"]) => expectRequest(buildEditRequest(setCustomer(unmirrored(savedState()), customer))).customer;
+    expect(request(carla)).toEqual({ base: revisions.customer, value: { name: "Carla Ríos", phone: "+51977909427" }, target: { kind: "existing", customerId: carla.customerId } });
+    expect(request({ kind: "new", name: "Rosa Díaz", phone: "+51999888777", document: null })).toEqual({ base: revisions.customer, value: { name: "Rosa Díaz", phone: "+51999888777" }, target: { kind: "new", document: null } });
+    expect(request({ kind: "copy", name: "Ana", phone: "+51988111222" })).toEqual({ base: revisions.customer, value: { name: "Ana", phone: "+51988111222" } });
   });
 });
 
@@ -207,7 +253,7 @@ describe("invalid fields", () => {
   test("marks an empty quantity, an incomplete delivery and a half-typed customer as invalid in screen order", () => {
     let state = savedState();
     state = withDelivery(state, { fields: { address: "" } });
-    state = { ...state, draft: { ...state.draft, customer: { name: "Ana", phone: "" } } };
+    state = { ...state, draft: { ...state.draft, customer: { kind: "copy" as const, name: "Ana", phone: "" } } };
     state = typeQuantity(state, trajeL, "");
     state = { ...state, draft: { ...state.draft, delivery: { ...state.draft.delivery, sameAsCustomer: false } } };
     expect(invalidFields(state).map(({ section, field, id }) => [section, field, id])).toEqual([
@@ -223,7 +269,7 @@ describe("invalid fields", () => {
   });
 
   test("marks the missing field of a customer with only a phone", () => {
-    const state = { ...savedState(), draft: { ...savedState().draft, customer: { name: "", phone: "+51977909427" } } };
+    const state = { ...savedState(), draft: { ...savedState().draft, customer: { kind: "copy" as const, name: "", phone: "+51977909427" } } };
     expect(invalidFields(state)).toMatchObject([{ section: "customer", field: "customerName", reason: "customer_incomplete" }]);
   });
 
@@ -369,7 +415,7 @@ describe("pinned base", () => {
     const edited = typeQuantity(savedState(), deadpoolM, "2");
     const fresh = { order: order1042({ buyer: { contactId: null, name: "Ana Pérez", phone: "+51988111222" } }), revisions: { ...revisions, customer: revision("Y") }, lineCatalog: catalog };
     const refreshed = refreshFromLoader(edited, fresh);
-    expect(refreshed.draft.customer).toEqual({ name: "Ana Pérez", phone: "+51988111222" });
+    expect(refreshed.draft.customer).toEqual({ kind: "copy", name: "Ana Pérez", phone: "+51988111222" });
     expect(refreshed.base?.customer.revision).toBe(revision("Y"));
     expect(refreshed.base?.items.revision).toBe(revisions.items);
     expect(unsavedParts(refreshed)).toEqual(["items"]);
@@ -394,32 +440,32 @@ describe("pinned base", () => {
   });
 
   test("stops mirroring the customer into the recipient when a refresh brings a shipped delivery", () => {
-    const edited = setCustomer(savedState(), { name: "Ana Pérez", phone: "+51977909427" });
+    const edited = setCustomer(savedState(), { kind: "copy", name: "Ana Pérez", phone: "+51977909427" });
     expect(unsavedParts(edited)).toEqual(["customer", "delivery"]);
     const shipped = order1042({ deliveryStatus: "shipped", shippedAt: "2026-10-31T10:00:00.000Z", stockDeducted: true });
     const refreshed = refreshFromLoader(edited, { order: shipped, revisions, lineCatalog: catalog });
     expect(refreshed.draft.delivery.sameAsCustomer).toBe(false);
-    const renamed = setCustomer(refreshed, { name: "Ana P", phone: "+51977909427" });
+    const renamed = setCustomer(refreshed, { kind: "copy", name: "Ana P", phone: "+51977909427" });
     expect(renamed.draft.delivery.fields.name).toBe("Ana Pérez");
   });
 
   test("does not mirror into a locked delivery even if the box is still checked", () => {
     const shipped = savedState({ order: order1042({ deliveryStatus: "shipped", shippedAt: "2026-10-31T10:00:00.000Z", stockDeducted: true }) });
     const checked = { ...shipped, draft: { ...shipped.draft, delivery: { ...shipped.draft.delivery, sameAsCustomer: true } } };
-    expect(setCustomer(checked, { name: "Ana", phone: "+51988111222" }).draft.delivery.fields.name).toBe("Jorge Gonzalez");
+    expect(setCustomer(checked, { kind: "copy", name: "Ana", phone: "+51988111222" }).draft.delivery.fields.name).toBe("Jorge Gonzalez");
   });
 
   test("keeps Igual que el cliente unchecked when a refresh takes the fresh delivery and the customer is kept", () => {
-    const edited = setCustomer(unmirrored(savedState()), { name: "Ana", phone: "+51977909427" });
+    const edited = setCustomer(unmirrored(savedState()), { kind: "copy", name: "Ana", phone: "+51977909427" });
     const voided = order1042({ payments: [{ ...yape, status: "voided", data: { ...yape.data, voidedAt: "2026-10-30T11:00:00.000Z", voidedBy: "user-1" } }], paidAmount: pen(0), balanceDue: pen(298) });
     const refreshed = refreshFromLoader(edited, { order: voided, revisions, lineCatalog: catalog });
     expect(refreshed.draft.delivery.sameAsCustomer).toBe(false);
-    const typing = setCustomer(refreshed, { name: "Ana P", phone: "+51977909427" });
+    const typing = setCustomer(refreshed, { kind: "copy", name: "Ana P", phone: "+51977909427" });
     expect(unsavedParts(typing)).toEqual(["customer"]);
   });
 
   test("re-pins every part from a save result and clears the draft of the applied parts", () => {
-    const edited = setCustomer(typeQuantity(savedState(), deadpoolM, "2"), { name: "Ana Pérez", phone: "+51977909427" });
+    const edited = setCustomer(typeQuantity(savedState(), deadpoolM, "2"), { kind: "copy", name: "Ana Pérez", phone: "+51977909427" });
     const savedOrder = order1042({ items: [order1042().items[0]!, order1042().items[1]!, item("00000000-0000-4000-8000-000000000003", deadpoolM, "Disfraz de Deadpool", "M", 120, 2)],
       buyer: { contactId: null, name: "Ana Pérez", phone: "+51977909427" }, delivery: { ...homeDelivery, recipient: { ...recipient, name: "Ana Pérez" } }, itemsTotal: pen(418), total: pen(418), balanceDue: pen(268) });
     const result: EditOrderResult = { order: savedOrder, revisions: { items: revision("D"), customer: revision("E"), delivery: revision("F") }, lineCatalog: catalog, applied: ["items", "customer", "delivery"] };
@@ -470,7 +516,7 @@ describe("in-doubt check", () => {
   });
 
   test("answers changed when one sent part was applied and another was not", () => {
-    const edited = setCustomer(typeQuantity(savedState(), deadpoolM, "2"), { name: "Ana", phone: "+51988111222" });
+    const edited = setCustomer(typeQuantity(savedState(), deadpoolM, "2"), { kind: "copy", name: "Ana", phone: "+51988111222" });
     const reread = order1042({ items: [order1042().items[0]!, order1042().items[1]!, item("00000000-0000-4000-8000-000000000003", deadpoolM, "Disfraz de Deadpool", "M", 120, 2)] });
     expect(inDoubtOutcome(reread, edited.draft, edited.base!)).toBe("changed");
   });
@@ -479,7 +525,7 @@ describe("in-doubt check", () => {
 describe("create request", () => {
   test("builds the creation request of a new sale with its draft payments and customer", () => {
     let state = initialDraft({ kind: "new", orderId, currency: "PEN" });
-    state = { ...state, draft: { ...state.draft, items: [newLine(crown, "2")], customer: { name: "Ana", phone: "+51988111222" },
+    state = { ...state, draft: { ...state.draft, items: [newLine(crown, "2")], customer: { kind: "copy", name: "Ana", phone: "+51988111222" },
       payments: [{ paymentId: "00000000-0000-4000-8000-0000000000aa", amount: "30", method: "digital_wallet", walletProvider: "yape", deductStockIfPartial: false }] } };
     const result = buildCreateRequest(state);
     expect(result).toMatchObject({ success: true, data: {
@@ -498,7 +544,7 @@ describe("create request", () => {
 
   test("sends a chosen delivery with its expected price and mirrors the customer into the recipient", () => {
     let state = initialDraft({ kind: "new", orderId, currency: "PEN" });
-    state = setCustomer({ ...state, draft: { ...state.draft, items: [newLine(crown)] } }, { name: "Ana", phone: "+51988111222" });
+    state = setCustomer({ ...state, draft: { ...state.draft, items: [newLine(crown)] } }, { kind: "copy", name: "Ana", phone: "+51988111222" });
     state = withDelivery(state, { tab: "store" });
     expect(buildCreateRequest(state)).toMatchObject({ success: true, data: { delivery: { expectedPrice: pen(0), delivery: { method: "store", recipient: { name: "Ana", phone: "+51988111222" } } } } });
   });
@@ -506,7 +552,7 @@ describe("create request", () => {
   test("refuses to build a request without products or with an invalid field", () => {
     const state = initialDraft({ kind: "new", orderId, currency: "PEN" });
     expect(buildCreateRequest(state)).toMatchObject({ success: false, error: { code: "INVALID_DRAFT" } });
-    const half = { ...state, draft: { ...state.draft, items: [newLine(crown)], customer: { name: "Ana", phone: "" } } };
+    const half = { ...state, draft: { ...state.draft, items: [newLine(crown)], customer: { kind: "copy" as const, name: "Ana", phone: "" } } };
     expect(buildCreateRequest(half)).toMatchObject({ success: false, error: { code: "INVALID_DRAFT" } });
   });
 });
@@ -618,7 +664,7 @@ describe("changesReceipt", () => {
   test("is false for a customer edit, also when «Igual que el cliente» copies it into the recipient", () => {
     const state = savedState();
     expect(state.draft.delivery.sameAsCustomer).toBe(true);
-    const mirrored = setCustomer(state, { name: "Marta", phone: "+51999000111" });
+    const mirrored = setCustomer(state, { kind: "copy", name: "Marta", phone: "+51999000111" });
     expect(mirrored.draft.delivery.fields.name).toBe("Marta");
     expect(unsavedParts(mirrored)).toContain("delivery");
     expect(changesReceipt(mirrored)).toBe(false);

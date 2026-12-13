@@ -26,7 +26,9 @@ type Answer = (body: { id: string }) => unknown;
 /** «Nueva venta» in a data router with a sales list behind it, so the history entry that Guardar venta leaves can be checked. */
 async function mount(action: Answer, fetchOrder: () => Promise<Response> = async () => new Response("{}", { status: 404 })) {
   const submitted: { id: string }[] = [];
-  const fetchStub = vi.fn(async (input: RequestInfo | URL) => String(input).startsWith("/api/orders/catalog") ? new Response(JSON.stringify([crown])) : fetchOrder());
+  const fetchStub = vi.fn(async (input: RequestInfo | URL) => String(input).startsWith("/api/orders/catalog") ? new Response(JSON.stringify([crown]))
+    : String(input) === "/api/customers/search" ? new Response(JSON.stringify({ customers: [], truncated: false, hasCustomers: true }))
+      : String(input) === "/api/customers/conflicts" ? new Response(JSON.stringify({ byPhone: null, byDocument: null })) : fetchOrder());
   vi.stubGlobal("fetch", fetchStub);
   const router = createMemoryRouter([
     { path: "/orders", element: <p>Lista de ventas</p> },
@@ -107,21 +109,28 @@ test("blocks saving and leaving while the in-doubt check is running and offers C
   await vi.waitFor(() => expect(container.textContent).toContain("No pudimos comprobar si se guardó."));
 });
 
-test("marks the missing phone, sends nothing and focuses it when only the customer's name is typed", async () => {
-  const { submitted } = await mount((body) => redirect(`/orders/${body.id}`));
+test("saves a sale with the customer typed in Nuevo cliente and keeps it when the save is refused", async () => {
+  const { submitted } = await mount(() => ({ code: "PERSISTENCE_UNAVAILABLE", error: "private" }));
   await addCrown();
-  await type("#customer-name", "Ana");
+  await type("#customer-search", "999888777");
+  await vi.waitFor(() => expect(container.textContent).toContain("No hay clientes con «999888777»."));
+  await click(button("Nuevo cliente"));
+  expect(container.querySelector<HTMLInputElement>('input[type="tel"]')!.value).toBe("999888777");
+  const name = [...container.querySelectorAll<HTMLInputElement>("form input")].find((input) => input.id.endsWith("-name"))!;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "Rosa Díaz"); name.dispatchEvent(new Event("input", { bubbles: true })); });
+  await click(button("Usar cliente"));
+  await vi.waitFor(() => expect(container.querySelector('[data-testid="order-customer"]')?.textContent).toContain("Rosa Díaz · +51 999 888 777"));
   await click(button("Guardar venta"));
-  expect(submitted).toHaveLength(0);
-  expect(container.textContent).toContain("No se guardó: revisa 1 campo marcado.");
-  expect(container.textContent).toContain("Completa nombre y celular, o deja ambos vacíos.");
-  expect(document.activeElement?.id).toBe("customer-phone");
+  await vi.waitFor(() => expect(submitted).toHaveLength(1));
+  expect(submitted[0]).toMatchObject({ customer: { name: "Rosa Díaz", phone: "+51999888777" } });
+  // The refused save leaves the sale with its customer, not an error screen.
+  await vi.waitFor(() => expect(button("Guardar venta")!.disabled).toBe(false));
+  expect(container.querySelector('[data-testid="order-customer"]')?.textContent).toContain("Rosa Díaz");
 });
 
 test("marks the line of a variant that is no longer available and keeps everything else", async () => {
   await mount(() => ({ code: "VARIANT_NOT_FOUND", error: "private", variantId }));
   await addCrown();
-  await type("#customer-name", "");
   await click(button("Guardar venta"));
   await vi.waitFor(() => expect(container.textContent).toContain("Corona de Príncipe ya no está disponible."));
   expect(container.querySelector(`#order-line-${variantId}`)).not.toBeNull();
