@@ -3,7 +3,11 @@ import type { Result } from "@shared/result";
 import type { Candidates, Customer, CustomerDocument, CustomerId, CustomerName, PhoneNumber } from "@core/src/features/customers/domain/customer";
 import { decideResolution, outcomeOf, type ResolutionOutcome } from "@core/src/features/customers/domain/resolution";
 import { decideCheckoutCustomer, type IdentityChange, type IdentityField, type NewCustomer } from "@core/src/features/customers/domain/customer-updates";
-import type { CandidateQuery, CustomerReadError, PersistenceError } from "@core/src/features/customers/infrastructure/customer-repository";
+
+export type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
+export type InvalidStoredData = Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
+export type CustomerReadError = PersistenceError | InvalidStoredData;
+export type CandidateQuery = Readonly<{ current: CustomerId | null; phone: PhoneNumber | null; document: CustomerDocument | null }>;
 
 /** What the identity capabilities need of the repository. They run inside the caller's transaction. */
 export type SettleDeps = Readonly<{

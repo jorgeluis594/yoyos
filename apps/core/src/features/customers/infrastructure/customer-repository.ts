@@ -13,9 +13,8 @@ import type {
 } from "@core/src/features/customers/domain/customer";
 import type { IdentityChange, NewCustomer } from "@core/src/features/customers/domain/customer-updates";
 
-export type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
-export type InvalidStoredData = Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
-export type CustomerReadError = PersistenceError | InvalidStoredData;
+import type { CandidateQuery, CustomerReadError, InvalidStoredData, PersistenceError } from "@core/src/features/customers/application/settle-customer";
+export type { CandidateQuery, CustomerReadError, InvalidStoredData, PersistenceError };
 
 /** The identity lock never waits longer than this, whatever the transaction's own limits. */
 export const identityLockTimeoutMs = 2000;
@@ -77,7 +76,6 @@ function writeFailure(cause: unknown, operation: string): PersistenceError {
   return persistenceUnavailable(cause, `unable_to_${operation}`, "Unable to write customer", { companyId: getCompanyId() });
 }
 
-export type CandidateQuery = Readonly<{ current: CustomerId | null; phone: PhoneNumber | null; document: CustomerDocument | null }>;
 
 /**
  * One statement for the three candidates. The explicit company equality lets every arm use its company-leading index (a BitmapOr of equalities)
