@@ -113,7 +113,11 @@ async function resolveImageUrls(companyId: string, ids: readonly MethodsImageId[
     log.error({ event: "unable_to_read_payment_methods", companyId, operation, errorCode: resolved.error.code }, "unable_to_read_payment_methods");
     return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Payment images unavailable" });
   }
-  return ok(new Map(resolved.data.images.map((image) => [image.id as MethodsImageId, image.url])));
+  const urls = new Map(resolved.data.images.map((image) => [image.id as MethodsImageId, image.url] as const));
+  // One image that cannot be resolved leaves its method without a URL: it never takes the whole list down.
+  const missing = ids.filter((id) => !urls.has(id)).length;
+  if (missing > 0) log.error({ event: "unable_to_read_payment_methods", companyId, operation, errorCode: "IMAGE_URL_UNAVAILABLE", missingImages: missing }, "unable_to_read_payment_methods");
+  return ok(urls);
 }
 
 

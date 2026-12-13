@@ -111,6 +111,23 @@ test("creates a wallet and a transfer that GET lists in that order, and another 
   expect(await listed(second.cookie)).toMatchObject({ methods: [] });
 });
 
+test("lists a wallet whose image URL cannot be resolved without that URL and logs it, instead of answering 500", async () => {
+  const first = await seller();
+  const qr = await image(first.companyId, "non-uuid-qr.jpg");
+  const rosa = wallet(qr);
+  expect((await call("POST", "", first.cookie, rosa)).status).toBe(201);
+  const images = await import("@core/src/shared/images");
+  vi.mocked(images.resolvePublicImages).mockResolvedValueOnce(ok({ images: [], failures: [{ id: qr, code: "IMAGE_NOT_FOUND" }] } as never));
+  const error = vi.spyOn(log, "error");
+  const response = await call("GET", "", first.cookie);
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(body).toMatchObject({ methods: [{ id: rosa.id, name: "Yape Rosa", image: { id: qr } }] });
+  expect(body.methods[0].image).not.toHaveProperty("url");
+  expect(error).toHaveBeenCalledWith(expect.objectContaining({ event: "unable_to_read_payment_methods", operation: "list_payment_method_image_urls", errorCode: "IMAGE_URL_UNAVAILABLE", missingImages: 1 }), expect.any(String));
+  error.mockRestore();
+});
+
 test("lists no methods of another company through GET /api/company/payment-methods", async () => {
   const mine = await seller();
   const other = await seller();
