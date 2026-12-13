@@ -19,7 +19,7 @@ vi.mock("@core/src/features/orders/infrastructure/checkout-repository", () => ({
 }));
 vi.mock("@core/src/features/orders/infrastructure/order-repository", () => ({
   allocateOrderNumber: async () => ok(1001 as OrderNumber), orderExists: async () => ok(false), savePendingOrder: async () => ok(null), savePayment: async () => ok(null),
-  saveStockDeduction: async () => ok(null), loadStockOrders: vi.fn(), listCompaniesWithOverdueStockDeductions: vi.fn(), listOverdueOrderIds: vi.fn(), lockOrdersSkipLocked: vi.fn(), saveStockDeductions: vi.fn(), saveLineDeductions: vi.fn(), listWaitingOrderIds: vi.fn(), findOrders: vi.fn(), findOrderForUpdate: vi.fn(), findOrderAggregate: vi.fn(), saveFulfillment: async () => ok(null),
+  saveStockDeduction: async () => ok(null), loadStockOrders: vi.fn(), listCompaniesWithOverdueStockDeductions: vi.fn(), listOverdueOrderIds: vi.fn(), lockOrdersSkipLocked: vi.fn(), saveStockDeductions: vi.fn(), saveLineDeductions: vi.fn(), listWaitingOrderIds: vi.fn(), findOrders: vi.fn(), findOrderForUpdate: vi.fn(), findOrderAggregate: vi.fn(), saveFulfillment: async () => ok(null), findOrderContact: async () => ok(null), setOrderCustomer: async () => ok(null), saveOrderBilling: async () => ok(null),
   findChatOrderTarget: vi.fn(), findOrderAggregateByNumber: vi.fn(), existsOrder: vi.fn(), summarizeUnpaidOrders: vi.fn(), findDispatchCandidates: vi.fn(), countUndatedPendingOrders: vi.fn(), findChatOrdersOpenedSince: vi.fn(), findChatOrderTargetForUpdate: vi.fn(), saveItemChanges: vi.fn(), recordProcessedMessage: vi.fn(), saveCancellation: vi.fn(),
 }));
 vi.mock("@core/src/features/products", () => ({
@@ -30,6 +30,9 @@ vi.mock("@core/src/features/products/composition", () => ({ products: { identify
 vi.mock("@core/src/features/orders/infrastructure/chat-pending-repository", () => ({ findChatPendings: vi.fn(), findChatPendingsForUpdate: vi.fn(), findChatMemory: vi.fn(), saveChatPendings: vi.fn(), saveLastIncomingPhotoOfMessageChat: vi.fn() }));
 vi.mock("@core/src/features/orders/infrastructure/chat-message-outcome-repository", () => ({ findOutcome: vi.fn(), recordOutcome: vi.fn(), insertFailedOutcome: vi.fn() }));
 vi.mock("@core/src/features/contacts", () => ({ findContactById: vi.fn(), searchSaleContacts: vi.fn(), ensureCustomerForContact: vi.fn(), lockContact: vi.fn() }));
+vi.mock("@core/src/features/contacts/composition", () => ({ moveContactToCustomer: vi.fn() }));
+vi.mock("@core/src/features/customers/composition", () => ({ lookupCustomer: vi.fn(), rememberOrderDetails: async () => ok(null),
+  settleCheckoutCustomer: async () => ok({ customer: { id: "00000000-0000-4000-8000-0000000000c1", lastBilling: null }, outcome: "created", written: ["name", "phone"], phoneTaken: false }) }));
 vi.mock("@core/src/features/chats", () => ({ findOrderSourceMessage: vi.fn() }));
 const { publishEvent, cancelOrder } = vi.hoisted(() => ({ publishEvent: vi.fn(), cancelOrder: vi.fn() }));
 vi.mock("@core/src/composition/event-bus", () => ({ applicationEventBus: () => ({ publishEvent }) }));

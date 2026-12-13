@@ -119,7 +119,7 @@ async function lockOrderContact(orderId: OrderId, deps: CheckoutCustomerDependen
 }
 
 const failedStep = (step: CustomerWriteStep, number: OrderNumber) => (error: CheckoutError): CheckoutError => ({ ...error, customerWrite: { step, orderNumber: number } });
-const sameBilling = (a: OrderBilling | null, b: OrderBilling | null) => JSON.stringify(a) === JSON.stringify(b);
+const sameBilling = (a: OrderBilling | null, b: OrderBilling | null | undefined) => JSON.stringify(a) === JSON.stringify(b ?? null);
 const homeDeliveryOf = (delivery: OrderAggregate["delivery"] | CheckoutOrder["delivery"]) =>
   delivery?.method === "home" ? { districtCode: delivery.destination.districtCode as string, address: delivery.destination.address } : undefined;
 
