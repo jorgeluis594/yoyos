@@ -11,7 +11,7 @@ import { Input } from "@mobile/components/ui/input";
 import { useTheme } from "@mobile/hooks/use-theme";
 import type { DraftCustomer } from "@mobile/features/orders/domain/order-draft";
 import { createCustomerSearch } from "@mobile/features/customers/application/search-customers";
-import { idleSearch, type CustomerSummary, type SearchState } from "@mobile/features/customers/domain/customer";
+import { formatPhone, idleSearch, type CustomerSummary, type SearchState } from "@mobile/features/customers/domain/customer";
 import type { CustomerApi } from "@mobile/features/customers/infrastructure/customer-api";
 import { CustomerForm, type CustomerFormSeed } from "@mobile/features/customers/presentation/customer-form";
 import { useCustomerLabels } from "@mobile/features/customers/presentation/customer-labels";
@@ -70,7 +70,7 @@ export function CustomerSheet({ customer, api, onSelect, onRemove, onClose }: Pr
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
           {form ? <CustomerForm key={form.kind === "complete" ? `complete-${form.customerId}` : "new"} seed={form} api={api} onUse={onSelect} onBack={typed => { setKept(typed); setForm(null); }} onUseExisting={useExisting} /> : <>
             {customer ? <View style={styles.current}>
-              <ThemedText>{customer.name}{customer.phone ? ` · ${customer.phone}` : ""}</ThemedText>
+              <ThemedText>{customer.name}{customer.phone ? ` · ${formatPhone(customer.phone)}` : ""}</ThemedText>
               <Button variant="secondary" onPress={() => input.current?.focus()}>{t("customerSheet.changeCustomer")}</Button>
               <Button variant="ghost" onPress={onRemove}>{t("removeCustomer")}</Button>
             </View> : null}
@@ -95,7 +95,7 @@ export function CustomerSheet({ customer, api, onSelect, onRemove, onClose }: Pr
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   scrim: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)" },
-  sheet: { maxHeight: "90%", borderTopLeftRadius: tokens.radius.overlay, borderTopRightRadius: tokens.radius.overlay, borderTopWidth: tokens.sizing.borderWidth },
+  sheet: { height: "85%", borderTopLeftRadius: tokens.radius.overlay, borderTopRightRadius: tokens.radius.overlay, borderTopWidth: tokens.sizing.borderWidth },
   grab: { width: 36, height: 4, borderRadius: 2, alignSelf: "center", marginTop: 8 },
   header: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingTop: 8 },
   body: { padding: 16, gap: 12 },

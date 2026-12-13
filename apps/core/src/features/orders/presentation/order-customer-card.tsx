@@ -95,7 +95,7 @@ export function OrderCustomerCard({ customer, source, locked, required, marks, o
 
   const searching = step.kind === "change" || (!held && step.kind === "show");
   const lines = held && step.kind !== "form" && step.kind !== "complete";
-  const note = required ? t("orderView.customer.requiredNote") : whatsapp && !held ? t("orderView.customer.whatsapp") : !held ? t("orderView.customer.hint") : null;
+  const note = required ? t("orderView.customer.requiredNote") : whatsapp && !held ? t("orderView.customer.whatsapp") : !held && step.kind !== "form" ? t("orderView.customer.hint") : null;
   return <Card role="region" aria-labelledby="order-customer-title" className="min-w-0 max-xl:order-3">
     <CardHeader><CardTitle id="order-customer-title" className="flex items-center gap-2">{whatsapp && <WhatsAppMark />}{t(required ? "orderView.customer.titleRequired" : "orderView.customer.title")}</CardTitle></CardHeader>
     <CardContent className="flex flex-col gap-4">
