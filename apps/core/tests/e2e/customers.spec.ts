@@ -6,6 +6,8 @@ import { addToOrder } from "@core/tests/e2e/order-view-helpers";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import type { BuyerName } from "@core/src/features/orders/domain/checkout";
+import type { CustomerId, PhoneNumber } from "@core/src/features/customers/domain/customer";
 
 const kira = { documentType: "tax_id", number: "20601234567", name: "Comercial Kira S.A.C.", address: "Av. Arequipa 123, Lince" };
 
@@ -143,4 +145,54 @@ test("the document completes the buyer's data and a wrong document or razón soc
     expect(stored.customers[0]).toMatchObject({ id: f.carlaId, name: "Carla R. Ríos", documentType: "national_id", documentNumber: "45678912" });
     expect(stored.order).toMatchObject({ customerId: f.carlaId, billing: { documentType: "tax_id", number: "20601234567", name: "Comercial Kira S.A.C.", address: "Av. Arequipa 123, Lince" } });
   } finally { await f.cleanup(); }
+});
+
+test("seller corrects a customer's phone in Editar cliente and sees Cliente guardado", async ({ page }) => {
+  const email = `customers-edit-${randomUUID()}@example.test`;
+  const carlaId = randomUUID();
+  const rosaId = randomUUID();
+  const orderId = randomUUID() as OrderId;
+  try {
+    const tenantId = await prepareVerifiedCompany(page, { email, name: "Vendedora Editar", companyName: "Editar clientes", country: "PE" });
+    const user = await systemPrisma.user.findUniqueOrThrow({ where: { email }, select: { id: true } });
+    await withTenantIsolation(tenantId, async () => {
+      const product = await seedProduct({ name: "Vestido floral", variants: [{ attributes: { Talla: "M" }, salePrice: 80, stock: 5 }] });
+      // Carla's phone was mistyped (…472); Rosa Díaz has +51 988 111 222.
+      await prisma.customer.create({ data: { id: carlaId, createdAt: new Date(), name: "Carla Ríos", phone: "+51977909472" } });
+      await prisma.customer.create({ data: { id: rosaId, createdAt: new Date(), name: "Rosa Díaz", phone: "+51988111222" } });
+      const created = await orders.create({ id: orderId, items: [{ variantId: product.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }],
+        customer: { kind: "picked", customerId: carlaId as CustomerId, name: "Carla Ríos" as BuyerName, phone: "+51977909472" as PhoneNumber } }, { companyId: tenantId as CompanyId, userId: user.id as UserId });
+      if (!created.success) throw new Error("Order fixture failed");
+    });
+    const read = () => withTenantIsolation(tenantId, async () => ({
+      order: await prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { customerId: true, buyer: true } }),
+      customers: await prisma.customer.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, name: true, phone: true } }) }));
+
+    // AC14: a phone nobody else has corrects Carla; the order stays with her and no customer is created.
+    await page.goto(`/es-PE/orders/${orderId}`);
+    await page.getByRole("button", { name: "Editar cliente" }).click();
+    const dialog = page.getByRole("dialog", { name: "Editar cliente" });
+    await browserExpect(dialog.getByText("Carla Ríos · +51 977 909 472")).toBeVisible();
+    await browserExpect(dialog.getByRole("button", { name: "Cambiar cliente" })).toBeVisible();
+    await dialog.getByLabel("Celular").fill("977909427");
+    await dialog.getByRole("button", { name: "Guardar", exact: true }).click();
+    await browserExpect(page.getByText("Cliente guardado.")).toBeVisible();
+    await browserExpect(dialog).toBeHidden();
+    await browserExpect(page.getByRole("button", { name: "Editar cliente" })).toBeFocused();
+    const fixed = await read();
+    expect(fixed.order.customerId).toBe(carlaId);
+    expect(fixed.customers).toEqual([{ id: carlaId, name: "Carla Ríos", phone: "+51977909427" }, { id: rosaId, name: "Rosa Díaz", phone: "+51988111222" }]);
+
+    // AC15: the same correction to Rosa's phone is refused under the field; Cambiar a Rosa Díaz moves the order and changes neither customer.
+    await page.getByRole("button", { name: "Editar cliente" }).click();
+    await dialog.getByLabel("Celular").fill("988111222");
+    await dialog.getByRole("button", { name: "Guardar", exact: true }).click();
+    await browserExpect(dialog.getByText("Este celular ya es de Rosa Díaz.")).toBeVisible();
+    expect((await read()).order.customerId).toBe(carlaId);
+    await dialog.getByRole("button", { name: "Cambiar a Rosa Díaz" }).click();
+    await browserExpect(page.getByText("Pedido asignado a Rosa Díaz.")).toBeVisible();
+    const switched = await read();
+    expect(switched.order.customerId).toBe(rosaId);
+    expect(switched.customers).toEqual([{ id: carlaId, name: "Carla Ríos", phone: "+51977909427" }, { id: rosaId, name: "Rosa Díaz", phone: "+51988111222" }]);
+  } finally { await cleanupCompany(email); }
 });
