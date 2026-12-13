@@ -128,6 +128,18 @@ describe("projection", () => {
     expect(full.estado_pago).toBe("Pagado");
   });
 
+  test("shows the method copy name in Ver pedido and today's word for a payment without method", () => {
+    const confirmedAt = new Date("2026-10-30T15:42:00Z");
+    const full = toAssistantOrder(order({ payments: [
+      { status: "confirmed", amount: pen(80), method: "bank_transfer", paymentMethod: { name: "Interbank" }, data: { confirmedAt, evidence: { kind: "manual" } } },
+      { status: "confirmed", amount: pen(40), method: "bank_transfer", paymentMethod: { name: "BCP" }, data: { confirmedAt, evidence: { kind: "manual" } } },
+      { status: "confirmed", amount: pen(10), method: "cash", paymentMethod: { name: "Efectivo" }, data: { confirmedAt, evidence: { kind: "manual" } } },
+      { status: "voided", amount: pen(5), method: "digital_wallet", paymentMethod: { name: "Yape Rosa" }, data: { voidedAt: confirmedAt } },
+      { status: "confirmed", amount: pen(20), method: "bank_transfer", data: { confirmedAt, evidence: { kind: "manual" } } },
+    ] }), { stockDue: null }, null, context);
+    expect(full.pagos.map((payment) => payment.metodo)).toEqual(["Interbank", "BCP", "Efectivo", "Yape Rosa", "Transferencia bancaria"]);
+  });
+
   test("shows an overpayment and a delivery charge and the price the customer mentioned only when it differs", () => {
     const full = toAssistantOrder(order({
       payments: [{ status: "confirmed", amount: pen(100), method: "digital_wallet", data: { confirmedAt: new Date(), evidence: { kind: "manual" } } }],
