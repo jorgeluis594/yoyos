@@ -10,7 +10,8 @@ import { CheckoutConfirmAction, CheckoutOrderSummary, CheckoutReviewFields, Chec
 import { CheckoutStateView } from "@core/app/components/checkout-state-view";
 import { brandHostCompanyContext } from "@core/app/brand-host-context";
 import { orders } from "@core/src/features/orders/composition";
-import { parseBuyer, type CheckoutAccess } from "@core/src/features/orders/domain/checkout";
+import { parseBuyer, parseCheckoutInvoice, type CheckoutAccess, type CheckoutBuyer } from "@core/src/features/orders/domain/checkout";
+import { parseCustomerDocument } from "@core/src/features/customers/domain/customer";
 import { checkoutFormSchema, otherPersonReceives, type CheckoutForm } from "@core/app/checkout-recipient";
 import { internationalPhonePattern, savedPhoneForForm } from "@shared/phone";
 import { recipientForCheckout, recipientForKeptDelivery, withBuyerAsRecipient } from "@core/src/features/orders/domain/checkout-recipient";
@@ -27,7 +28,7 @@ import { parseCompanyId } from "@core/src/features/store-appearance/domain/store
 import { defaultStoreTheme } from "@shared/store-themes";
 import type { ColorSchemeHandle } from "@core/app/color-scheme";
 import { publicStoreAppearanceSchema, type PublicStoreAppearance } from "@core/src/features/store-appearance/presentation/store-appearance-schemas";
-import { checkoutPathSchema, checkoutDeliveryOptionsSchema, confirmCheckoutDeliverySchema, publicCheckoutSchema, type CheckoutDeliveryOptions, type PublicCheckoutResponse } from "@shared/contracts/order-checkout";
+import { checkoutPathSchema, checkoutDeliveryOptionsSchema, checkoutLookupSchema, confirmCheckoutDeliverySchema, publicCheckoutSchema, type CheckoutDeliveryOptions, type PublicCheckoutResponse } from "@shared/contracts/order-checkout";
 
 const privacyHeaders = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
 export const headers = () => privacyHeaders;
@@ -39,7 +40,7 @@ export const handle = { colorScheme: (data: unknown) => (data as Partial<PageDat
 export const meta = () => [{ title: "Revisa tu pedido" }, { name: "robots", content: "noindex, nofollow" }];
 const unavailable = "Enlace no disponible";
 const retry = "No se pudo completar la solicitud. Inténtalo de nuevo.";
-type PageData = { checkout: PublicCheckoutResponse | null; payment?: BuyerPaymentView; appearance?: PublicStoreAppearance | null; deliveryOptions?: CheckoutDeliveryOptions; message: string | null; fieldErrors?: { name?: string; phone?: string; recipientName?: string; recipientPhone?: string }; unavailable?: boolean; code?: string; currentPrice?: Money };
+type PageData = { checkout: PublicCheckoutResponse | null; payment?: BuyerPaymentView; appearance?: PublicStoreAppearance | null; deliveryOptions?: CheckoutDeliveryOptions; message: string | null; fieldErrors?: { name?: string; phone?: string; recipientName?: string; recipientPhone?: string; documentNumber?: true; taxId?: true; invoiceName?: true }; unavailable?: boolean; code?: string; currentPrice?: Money };
 const response = (value: PageData, status = 200) => data(value, { status, headers: privacyHeaders });
 
 function serialize({ checkout, photos }: CheckoutPage): PublicCheckoutResponse {
@@ -139,40 +140,84 @@ const recipientFieldErrors = (recipient?: { name: string; phone: string }): NonN
   ...(!recipient || !internationalPhonePattern.test(recipient.phone.trim()) ? { recipientPhone: "Ingresa el teléfono de quien recibe, por ejemplo 977 909 427." } : {}),
 });
 const sentRecipient = (body: unknown) => (body as { delivery?: { selection?: { recipient?: { name: string; phone: string } } } } | null)?.delivery?.selection?.recipient;
-const formSchema = z.strictObject({ name: z.string(), phone: z.string(), expectedTotal: z.string(), delivery: z.string() });
+/** The no-JS form: the four fields of the confirmation, and optionally the personal document and the factura (the checkbox only travels when checked). */
+const formSchema = z.strictObject({ name: z.string(), phone: z.string(), expectedTotal: z.string(), delivery: z.string(),
+  documentType: z.string().optional(), documentNumber: z.string().optional(), needInvoice: z.string().optional(), taxId: z.string().optional(), invoiceName: z.string().optional(), invoiceAddress: z.string().optional() });
+const lookupIntent = "lookup_customer";
+const lookupResponse = (match: { name: string; phone?: string | null } | null, status = 200) => data({ match }, { status, headers: privacyHeaders });
+
+function formBody(fields: FormData): unknown {
+  const parsed = formSchema.safeParse(Object.fromEntries(fields));
+  if (!parsed.success || [...fields.keys()].length !== new Set(fields.keys()).size) return null;
+  const form = parsed.data;
+  return { buyer: { name: form.name, phone: form.phone, ...form.documentNumber?.trim() ? { document: { type: form.documentType, number: form.documentNumber } } : {} },
+    ...form.needInvoice ? { invoice: { taxId: form.taxId ?? "", name: form.invoiceName ?? "", address: form.invoiceAddress ?? null } } : {},
+    expectedTotal: JSON.parse(form.expectedTotal), delivery: JSON.parse(form.delivery) };
+}
+
+async function readBody(request: Request): Promise<unknown> {
+  try {
+    if (request.headers.get("content-type")?.includes("application/json")) return await request.json();
+    return formBody(await request.formData());
+  } catch {
+    return null;
+  }
+}
+
+/** The buyer's lookup of their customer: it answers the same «no match» for everything that is not an exact match on this pending checkout. */
+async function lookupCustomer(body: { lookup?: unknown }, access: CheckoutAccess | null) {
+  if (!access) {
+    bindRequestOperation({ outcome: "unavailable" });
+    return lookupResponse(null);
+  }
+  const lookup = checkoutLookupSchema.safeParse(body.lookup);
+  const document = lookup.success && lookup.data.kind === "document" ? parseCustomerDocument(lookup.data.document) : null;
+  if (!lookup.success || (document && !document.success)) {
+    bindRequestOperation({ outcome: "invalid_input" });
+    return lookupResponse(null, 422);
+  }
+  bindCompanyToRequest(access.companyId);
+  try {
+    const found = await orders.lookupCheckoutCustomer(lookup.data.kind === "document" && document?.success ? { kind: "document", document: document.data } : { kind: "phone", phone: lookup.data.kind === "phone" ? lookup.data.phone : "" }, access);
+    return lookupResponse(found.match);
+  } catch (cause) {
+    log.error({ event: "order_checkout_request_failed", err: cause }, "Checkout lookup failed");
+    bindRequestOperation({ operation: "lookup_checkout_customer", outcome: "technical_failure" });
+    return lookupResponse(null, 503);
+  }
+}
+
+const checkoutFieldErrors = (field: string | undefined): NonNullable<PageData["fieldErrors"]> =>
+  field === "buyer.document.number" ? { documentNumber: true } : field === "invoice.taxId" ? { taxId: true } : field === "invoice.name" ? { invoiceName: true } : {};
 export async function action({ request, params, context }: ActionFunctionArgs) {
-  bindRequestOperation({ operation: "confirm_checkout" });
+  const body = await readBody(request);
+  const intent = (body as { intent?: unknown } | null)?.intent;
+  bindRequestOperation({ operation: intent === lookupIntent ? "lookup_checkout_customer" : "confirm_checkout" });
   const access = accessFor(context, params);
+  if (intent === lookupIntent) return lookupCustomer(body as { lookup?: unknown }, access);
   if (!access) {
     bindRequestOperation({ outcome: "unavailable" });
     return response({ checkout: null, message: unavailable, unavailable: true }, 404);
-  }
-  let body: unknown;
-  try {
-    if (request.headers.get("content-type")?.includes("application/json")) body = await request.json();
-    else {
-      const fields = await request.formData();
-      const parsed = formSchema.safeParse(Object.fromEntries(fields));
-      if (!parsed.success || [...fields.keys()].length !== 4) body = null;
-      else body = { buyer: { name: parsed.data.name, phone: parsed.data.phone }, expectedTotal: JSON.parse(parsed.data.expectedTotal),
-        delivery: JSON.parse(parsed.data.delivery) };
-    }
-  } catch {
-    body = null;
   }
   const parsed = confirmCheckoutDeliverySchema.safeParse(withBuyerAsRecipient(body));
   if (!parsed.success) {
     bindRequestOperation({ outcome: "invalid_input" });
     const fieldErrors: NonNullable<PageData["fieldErrors"]> = {};
     for (const issue of parsed.error.issues) {
+      if (issue.path.join(".") === "buyer.document.number") fieldErrors.documentNumber = true;
+      if (issue.path.join(".") === "invoice.taxId") fieldErrors.taxId = true;
+      if (issue.path.join(".") === "invoice.name") fieldErrors.invoiceName = true;
       if (issue.path[0] === "buyer" && issue.path[1] === "name") fieldErrors.name = "Ingresa tu nombre.";
       if (issue.path[0] === "buyer" && issue.path[1] === "phone") fieldErrors.phone = "Ingresa un teléfono válido, por ejemplo 977 909 427.";
       if (issue.path.join(".") === "delivery.selection.recipient.name") Object.assign(fieldErrors, recipientFieldErrors(sentRecipient(body)));
     }
     return response({ checkout: null, message: "Revisa los datos del formulario.", fieldErrors }, 422);
   }
-  const buyer = parseBuyer(parsed.data.buyer);
-  if (!buyer.success) return response({ checkout: null, message: "Revisa los datos del comprador." }, 422);
+  const buyer = parseBuyer({ name: parsed.data.buyer.name, phone: parsed.data.buyer.phone });
+  const document = parsed.data.buyer.document ? parseCustomerDocument(parsed.data.buyer.document) : null;
+  const invoice = parseCheckoutInvoice(parsed.data.invoice);
+  if (!buyer.success || (document && !document.success) || !invoice.success) return response({ checkout: null, message: "Revisa los datos del comprador." }, 422);
+  const confirmedBuyer: CheckoutBuyer = { ...buyer.data, ...document?.success ? { document: document.data } : {} };
   bindCompanyToRequest(access.companyId);
   try {
     let delivery: CheckoutDeliveryChange;
@@ -187,7 +232,7 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
       if (!selection.success) return response({ checkout: null, message: "Revisa el destino y los datos de entrega.", code: selection.error.code }, 422);
       delivery = { kind: "replace", selection: selection.data, expectedPrice: parsed.data.delivery.expectedPrice };
     }
-    const result = await orders.confirmCheckoutDelivery({ buyer: buyer.data, expectedTotal: parsed.data.expectedTotal, delivery }, access);
+    const result = await orders.confirmCheckoutDelivery({ buyer: confirmedBuyer, ...invoice.data ? { invoice: invoice.data } : {}, expectedTotal: parsed.data.expectedTotal, delivery }, access);
     if (result.success) return redirect(`/checkout/${access.orderId}`, { headers: privacyHeaders });
     if (result.error.code === "CHECKOUT_UNAVAILABLE") return response({ checkout: null, message: unavailable, unavailable: true }, 404);
     if (result.error.code === "TOTAL_CHANGED" || result.error.code === "ORDER_CANCELLED") {
@@ -202,6 +247,7 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
         ...("currentPrice" in result.error ? { currentPrice: result.error.currentPrice } : {}), message: result.error.code === "TOTAL_CHANGED"
         ? "El total cambió. Revisa el nuevo importe y vuelve a confirmar." : null }, 409);
     }
+    if (result.error.code === "INVALID_BUYER" && "field" in result.error) return response({ checkout: null, message: "Revisa los datos del formulario.", fieldErrors: checkoutFieldErrors(result.error.field) }, 422);
     if (["RATE_UNAVAILABLE", "INVALID_DELIVERY_RATE", "INVALID_DISTRICT", "DELIVERY_METHOD_DISABLED", "INVALID_CHECKOUT", "INVALID_ORDER", "DELIVERY_LOCKED"].includes(result.error.code))
       return response({ checkout: null, code: result.error.code, message: "Revisa la entrega y vuelve a confirmar." }, 422);
     return response({ checkout: null, message: retry }, 503);
