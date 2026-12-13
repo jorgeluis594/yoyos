@@ -6,6 +6,7 @@ import { companyRepository } from "@core/src/features/companies/infrastructure/c
 import { dispatchSenderRoutes } from "@core/src/features/dispatch-sender/presentation/api-routes";
 import { courierUploadFileRoutes } from "@core/src/features/courier-upload-files/presentation/api-routes";
 import { dispatchLabelRoutes } from "@core/src/features/dispatch-labels/presentation/api-routes";
+import { paymentMethodRoutes } from "@core/src/features/companies/presentation/payment-method-routes";
 import { paymentSettingsRoutes } from "@core/src/features/companies/presentation/payment-settings-routes";
 import { auth } from "@core/src/shared/infrastructure/auth";
 import { oauthMetadataRoutes } from "@core/src/features/assistants/presentation/oauth-metadata-routes";
@@ -126,6 +127,7 @@ app.use("/api/push-devices", pushDeviceRoutes);
 app.use("/api/wallet-payments", walletPaymentRoutes);
 app.use("/api/seller-notices", sellerNoticeRoutes);
 app.use("/api/whatsapp-link/qr", linkQrRoutes(linkQrHub));
+app.use("/api/company/payment-methods", paymentMethodRoutes);
 app.use("/api/company/payment-settings", paymentSettingsRoutes);
 app.use("/api/company/dispatch-sender", dispatchSenderRoutes);
 app.use("/api/dispatch-labels", dispatchLabelRoutes);
