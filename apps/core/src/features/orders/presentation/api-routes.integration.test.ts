@@ -138,6 +138,7 @@ async function fixture(country: "PE" | "CL") {
       await prisma.companyDeliverySettings.deleteMany();
       await prisma.image.deleteMany();
       await systemPrisma.user.delete({ where: { id: userId } });
+      await prisma.customer.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };

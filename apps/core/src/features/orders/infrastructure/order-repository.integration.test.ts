@@ -10,7 +10,7 @@ import { Prisma, PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { expect, test, vi } from "vitest";
 import { ok, err } from "@shared/functional";
-import { orders, createConfiguredOrder, publishStockEvent } from "@core/src/features/orders/composition";
+import { orders, createConfiguredOrder, publishStockEvent, checkoutCustomerDependencies } from "@core/src/features/orders/composition";
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { buildPendingOrder, orderStateMachine, parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import { findOrderQuestionFacts } from "@core/src/features/orders/infrastructure/open-question-repository";
@@ -55,6 +55,7 @@ async function fixture() {
       await prisma.order.deleteMany();
       await prisma.chat.deleteMany();
       await prisma.contact.deleteMany();
+      await prisma.customer.deleteMany();
       await deleteSeededProducts();
       await prisma.image.deleteMany();
       await systemPrisma.user.delete({ where: { id: sellerId } });
@@ -945,8 +946,11 @@ test("checkout enable and confirmation are idempotent under real concurrent tran
     expect(info.mock.calls.filter(([fields]) => typeof fields === "object" && fields && "event" in fields && fields.event === "order_checkout_confirmed")).toHaveLength(1);
     const stored = await withTenantIsolation(f.companyId, () => orderDetail(access.orderId, f));
     if (!stored.success) throw new Error("Unable to read confirmed order");
-    expect({ ...stored.data, buyer: order.buyer, checkoutConfirmedAt: null }).toEqual(order);
+    // The first confirmation ties the order to one customer (the same under both concurrent confirmations).
+    expect(stored.data.customerId).toEqual(expect.any(String));
+    expect({ ...stored.data, buyer: order.buyer, checkoutConfirmedAt: null, customerId: order.customerId }).toEqual(order);
     expect(stored.data.buyer?.contactId).toBe(f.contactId);
+    expect(await withTenantIsolation(f.companyId, async () => await prisma.customer.count({ where: { phone: "+14155552671" } }))).toBe(1);
     await withTenantIsolation(f.companyId, async () => {
       expect(await prisma.orderBuyer.count({ where: { orderId: access.orderId } })).toBe(1);
       expect(await prisma.payment.count()).toBe(0);
@@ -965,7 +969,7 @@ test("checkout rejects changed totals and rolls back buyer writes when confirmat
       expect(await orders.confirmCheckout({ ...checkoutInput(), expectedTotal: { amount: 0.1, currency: "USD" } }, access)).toMatchObject({ error: { code: "TOTAL_CHANGED" } });
       const failed = await withTenantIsolation(f.companyId, () => confirmOrderCheckout(checkoutInput(), access, new Date(), {
         transaction: (_company, work) => withinTransaction(work), findOrderForUpdate: findCheckoutOrderForUpdate, saveBuyer: saveCheckoutBuyer,
-        saveConfirmed: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "Injected failure after buyer write" }),
+        saveConfirmed: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "Injected failure after buyer write" }), ...checkoutCustomerDependencies,
       }));
       expect(failed).toMatchObject({ error: { code: "PERSISTENCE_UNAVAILABLE" } });
       const stored = await withTenantIsolation(f.companyId, () => orderDetail(access.orderId, f));
@@ -1231,7 +1235,7 @@ test("confirmation committed first survives a concurrent total update or cancell
       const locked = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
       const confirmation = withTenantIsolation(f.companyId, () => confirmOrderCheckout(checkoutInput(), access, new Date(), {
-        transaction: (_company, work) => withinTransaction(work),
+        transaction: (_company, work) => withinTransaction(work), ...checkoutCustomerDependencies,
         findOrderForUpdate: async (scope) => {
           const found = await findCheckoutOrderForUpdate(scope);
           locked.resolve();
@@ -1671,7 +1675,7 @@ test("checkout delivery, buyer, confirmation and covered stock commit together a
     const failed = await create(1);
     await withTenantIsolation(f.companyId, async () => {
       expect(await confirmCheckoutDelivery({ ...input, expectedTotal: { amount: 0.1, currency: "PEN" } }, failed, new Date(), {
-        transaction: (_company, work) => withinTransaction(work), findOrderForUpdate: findCheckoutOrderForUpdate,
+        transaction: (_company, work) => withinTransaction(work), findOrderForUpdate: findCheckoutOrderForUpdate, ...checkoutCustomerDependencies,
         saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_delivery_changed", payload), findVariantStock, saveBuyer: saveCheckoutBuyer,
         saveConfirmed: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "Confirmation failed" }),
         getStoreSettings: deliverySettings.getForCompany, resolveSelectedDeliveryRate: deliverySettings.resolveSelectedDeliveryRate,
