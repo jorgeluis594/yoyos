@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { SavedCustomerCard } from "@core/src/features/orders/presentation/saved-customer-card";
@@ -32,6 +32,7 @@ describe("SavedCustomerCard", () => {
   const onSaved = vi.fn();
   const sent: unknown[] = [];
   let answer: () => SaveChangesResult = () => ({ operation: "save_changes", code: "INTERNAL_ERROR" });
+  beforeEach(() => { readCustomer.mockResolvedValue({ success: true, data: null }); });
   afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; sent.length = 0; vi.clearAllMocks(); });
 
   async function mount(patch: Partial<OrderAggregateResponse> = {}, current: CurrentCustomerJson | null = null) {
@@ -304,7 +305,8 @@ describe("SavedCustomerCard", () => {
     await save();
     await settle();
     await settle();
-    expect(readCustomer).toHaveBeenCalledTimes(2);
+    // Two checks of the lost answer, and one more once the order closed as saved.
+    expect(readCustomer).toHaveBeenCalledTimes(3);
     expect(dialog()).toBeNull();
     expect(toast()).toBe("Pedido asignado a Rosa Díaz.");
   });

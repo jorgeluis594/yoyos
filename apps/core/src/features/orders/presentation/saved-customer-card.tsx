@@ -269,13 +269,18 @@ type Props = Readonly<{
 }>;
 
 /** «Cliente» of a saved order: who bought, their phone and billing data, and **Editar cliente**. */
-export function SavedCustomerCard({ state, current = null, onSaved }: Props) {
+export function SavedCustomerCard({ state, current: loaded = null, onSaved }: Props) {
   const { t } = useTranslation();
   const revalidator = useRevalidator();
   const [editing, setEditing] = useState(false);
   const [said, setSaid] = useState<"cancelled" | null>(null);
   const [toast, setToast] = useState<Readonly<{ text: string; key: number }> | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
+  // A save may change which customer the order has: it is read again, and what the loader gave stays until the loader gives something new.
+  const [reread, setReread] = useState<Readonly<{ over: CurrentCustomerJson | null; value: CurrentCustomerJson | null }> | null>(null);
+  const current = reread && reread.over === loaded ? reread.value : loaded;
+  const orderId = state.loaded?.order.id;
+  const readAgain = () => { if (orderId) void fetchOrderCustomer(orderId).then(found => { if (found.success) setReread({ over: loaded, value: found.data }); }); };
   // The dialog keeps focus trapped until it is gone, and gives none back (it has no trigger): focus returns to what opened it once it has unmounted.
   const [returned, setReturned] = useState(0);
   useEffect(() => { if (returned > 0) opener.current?.focus(); }, [returned]);
@@ -314,9 +319,9 @@ export function SavedCustomerCard({ state, current = null, onSaved }: Props) {
       </div>
     </CardContent>
     {editing && <EditCustomerDialog order={order} revision={state.base.customer.revision} required={customerRequired(state)} current={current} onClose={() => close()}
-      onSaved={(result, outcome) => { onSaved(result); close(outcome); void revalidator.revalidate(); }}
+      onSaved={(result, outcome) => { onSaved(result); close(outcome); readAgain(); }}
       onCancelledMeanwhile={() => { close("cancelled"); void revalidator.revalidate(); }}
-      onSavedElsewhere={outcome => { close(outcome); void revalidator.revalidate(); }} />}
+      onSavedElsewhere={outcome => { close(outcome); readAgain(); void revalidator.revalidate(); }} />}
     {toast && <SuccessToast key={toast.key} open onOpenChange={open => { if (!open) setToast(null); }}>{toast.text}</SuccessToast>}
   </Card>;
 }

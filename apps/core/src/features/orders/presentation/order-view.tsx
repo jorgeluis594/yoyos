@@ -14,6 +14,7 @@ import { formatCurrency } from "@core/app/format-currency";
 import { cn } from "@core/app/lib/utils";
 import { OrderCustomerCard, customerFieldId } from "@core/src/features/orders/presentation/order-customer-card";
 import { OrderDeliveryCard } from "@core/src/features/orders/presentation/order-delivery-card";
+import type { CurrentCustomerJson } from "@core/src/features/orders/presentation/current-customer";
 import { SavedCustomerCard } from "@core/src/features/orders/presentation/saved-customer-card";
 import { SavedDeliveryCard, type FulfillmentOperation } from "@core/src/features/orders/presentation/saved-delivery-card";
 import { OrderPaymentsPanel } from "@core/src/features/orders/presentation/order-payments-panel";
@@ -48,6 +49,8 @@ export type OrderViewLinks = Readonly<{ sales: string; deliverySettings: string;
 /** What a saved order adds to the view: the data its cards need and the actions the route owns. Absent on a new sale. */
 export type SavedViewProps = Readonly<{
   link: OrderLink;
+  /** The customer the order is tied to now; `null` or absent when it has none. */
+  customer?: CurrentCustomerJson | null;
   receiptUrls: Record<string, string>;
   manualPaymentId: string;
   voidResult: PaymentDecisionResult | undefined;
@@ -334,7 +337,7 @@ export function OrderView(props: OrderViewProps) {
             : <OrderDeliveryCard state={state} settings={settings} invalid={deliveryMarks} settingsHref={links.deliverySettings} onChange={setDelivery}
               onDeliverImmediatelyChange={(deliverImmediately) => change({ ...state, draft: { ...draft, deliverImmediately } })} />}
         </div>
-        {saved && order && <div className={cn("min-w-0", layout.fourth)}><SavedCustomerCard state={state} onSaved={(result) => change(applyCustomerSave(state, result))} /></div>}
+        {saved && order && <div className={cn("min-w-0", layout.fourth)}><SavedCustomerCard state={state} current={saved.customer ?? null} onSaved={(result) => change(applyCustomerSave(state, result))} /></div>}
       </div>
     </div>
 

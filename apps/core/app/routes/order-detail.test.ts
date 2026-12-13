@@ -23,6 +23,7 @@ import type { ChangeSeq } from "@core/src/features/orders/domain/message-changes
 import type { OrderRevision } from "@core/src/features/orders/domain/order-revisions";
 import { catalogPaymentOptions } from "@core/src/features/orders/presentation/payment-options";
 import { companyPaymentSettings } from "@core/src/features/companies";
+import type { CustomerDocument, CustomerId, CustomerName, PhoneNumber } from "@core/src/features/customers/domain/customer";
 import { receipts } from "@core/src/features/invoicing/receipt-composition";
 
 vi.mock("@core/src/shared/images", async (importOriginal) => ({ ...await importOriginal<typeof import("@core/src/shared/images")>(), resolvePublicImages: vi.fn() }));
@@ -50,6 +51,7 @@ const emptyReview = (): OrderReviewProjection => ({ status: { openForMessages: t
 beforeEach(() => {
   vi.spyOn(receipts, "readOrderReceipt").mockResolvedValue(ok({ kind: "unavailable" }));
   vi.spyOn(orders, "loadOrderReview").mockResolvedValue(ok(emptyReview()));
+  vi.spyOn(orders, "readCustomer").mockResolvedValue(ok({ customer: null }));
   vi.spyOn(orders, "lineCatalog").mockResolvedValue(null);
   vi.spyOn(deliverySettings, "get").mockResolvedValue(err({ code: "PERSISTENCE_UNAVAILABLE", message: "unused" }));
   vi.spyOn(companyPaymentSettings, "getConfiguration").mockResolvedValue(err({ code: "PERSISTENCE_UNAVAILABLE", message: "unused" }) as never);
@@ -614,4 +616,17 @@ test("the client action turns a lost save_changes response into a lost answer th
   expect(await clientAction({ ...args(), request, params: { orderId }, serverAction: offline })).toMatchObject({ data: { operation: "save_changes", lost: "offline" } });
   const refused = vi.fn(async () => ({ operation: "save_changes", code: "ORDER_CHANGED" }) as never);
   expect(await clientAction({ ...args(), request, params: { orderId }, serverAction: refused })).toEqual({ operation: "save_changes", code: "ORDER_CHANGED" });
+});
+
+test("the loader reads the order's current customer in parallel and fails with the detail when it cannot read it", async () => {
+  vi.spyOn(orders, "getAggregate").mockResolvedValue(ok(aggregate()));
+  vi.spyOn(orders, "checkoutUrl").mockResolvedValue(ok(`https://fantasio.yoyos.lat/checkout/${orderId}`));
+  const read = vi.mocked(orders.readCustomer);
+  expect(await loader(loaderArgs())).toMatchObject({ customer: null });
+  read.mockResolvedValue(ok({ customer: { id: "00000000-0000-4000-8000-0000000000c1" as CustomerId, name: "Carla Ríos" as CustomerName, phone: "+51977909427" as PhoneNumber,
+    document: { type: "national_id", number: "45678912" } as CustomerDocument } }));
+  expect(await loader(loaderArgs())).toMatchObject({ customer: { id: "00000000-0000-4000-8000-0000000000c1", name: "Carla Ríos", phone: "+51977909427", document: { type: "national_id", number: "45678912" } } });
+  expect(read).toHaveBeenCalledWith(orderId, { companyId, userId: "authenticated-seller" });
+  read.mockResolvedValue(err({ code: "PERSISTENCE_UNAVAILABLE", message: "down" }));
+  await expect(loader(loaderArgs())).rejects.toMatchObject({ status: 503 });
 });
