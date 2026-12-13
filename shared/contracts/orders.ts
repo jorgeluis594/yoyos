@@ -67,6 +67,9 @@ export const orderCustomerInputSchema = z.union([
 ]);
 export type OrderCustomerInputJson = z.infer<typeof orderCustomerInputSchema>;
 
+/** `POST /api/orders/pending` and `/immediate-sale`: the selection and, optionally, the customer. */
+export const pendingOrderSchema = orderSelectionSchema.extend({ customer: orderCustomerInputSchema.optional() });
+
 export const completeOrderSchema = orderSelectionSchema.extend({
   customer: orderCustomerInputSchema.optional(),
   payments: z.array(z.strictObject({ paymentId: z.uuid(), amount: moneySchema,
@@ -86,6 +89,7 @@ export const createOrderSchema = z.union([
   orderSelectionSchema.extend({
     payment: z.strictObject({ method: z.literal("digital_wallet") }),
     delivery: z.strictObject({ method: z.literal("handover") }),
+    customer: orderCustomerInputSchema.optional(),
     scheduledDispatchDate: dispatchDateSchema.optional(),
   }),
 ]);
@@ -242,7 +246,7 @@ export const orderApiErrorSchema = z.strictObject({
     "INVALID_PAYMENT", "PAYMENT_CONFLICT", "PAYMENT_NOT_FOUND", "RECEIPT_NOT_FOUND", "INVALID_TRANSITION", "DELIVERY_LOCKED", "PAYMENT_REQUIRED",
     "STOCK_NOT_DEDUCTED", "ORDER_CANCELLED", "DELIVERY_UNAVAILABLE",
     "DELIVERY_METHOD_DISABLED", "INTERNAL_ERROR", "RATE_UNAVAILABLE", "TOTAL_CHANGED", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE", "SUBDOMAIN_REQUIRED",
-    "PAYMENT_EXCEEDS_BALANCE",
+    "PAYMENT_EXCEEDS_BALANCE", "CUSTOMER_NOT_FOUND",
   ]),
   error: z.string(),
   issues: z.array(orderApiIssueSchema).optional(),

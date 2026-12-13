@@ -23,6 +23,8 @@ function fixture() {
   const create = vi.fn(async (selection: Parameters<typeof createOrder>[0]) => createOrder(selection, context, {
     transaction: async (_companyId, work) => work(), orderExists: async () => ok(false), 
     findVariants: async () => ok([{ ...order.items[0], volumePrices: [] }]), allocateNumber: async () => ok(order.number),
+    findCustomerForOrder: async () => ok(null), settleTypedCustomer: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unused" }),
+    rememberOrderDetails: async () => ok(null), reportCustomer: () => undefined,
     saveOrder: async () => ok(null), newItemId: () => order.items[0].id, clock: () => order.createdAt }));
   const registerPayment = vi.fn(async (): Promise<Awaited<ReturnType<CreateCompleteOrderDependencies["registerPayment"]>>> =>
     ok({ order, stockDue: null, outcome: { kind: "not_due" } }));
@@ -129,4 +131,12 @@ test("refuses a new sale whose initial payments exceed the total and creates not
   const result = await createCompleteOrder({ ...input, payments: [{ ...payment, amount: { amount: 999, currency: "PEN" } }] }, context, failing);
   expect(result).toMatchObject({ success: false, error: { code: "PAYMENT_EXCEEDS_BALANCE" } });
   expect(f.deliver).not.toHaveBeenCalled();
+});
+
+test("the home delivery of a complete order reaches creation, so it is recorded on the customer", async () => {
+  const f = fixture();
+  const delivery = { delivery: { method: "home", recipient: { name: "Carla", phone: "+51977909427" }, rateId: id(7), destination: { districtCode: "150101", address: "Jr. Lima 456", instructions: null } },
+    expectedPrice: { amount: 5, currency: "PEN" } } as unknown as CreateCompleteOrderInput["delivery"];
+  await createCompleteOrder({ ...input, delivery }, context, f.deps);
+  expect(f.create).toHaveBeenCalledWith(expect.objectContaining({ homeDelivery: { districtCode: "150101", address: "Jr. Lima 456" } }), context);
 });

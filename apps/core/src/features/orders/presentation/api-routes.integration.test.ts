@@ -1680,3 +1680,64 @@ test("GET /api/orders/catalog carries the tiers of each variant", async () => {
   const rows = orderCatalogSchema.parse(await (await call(`/api/orders/catalog?${new URLSearchParams({ variantIds: variantId })}`, seller.cookie)).json());
   expect(rows[0]!.variants).toMatchObject([{ id: variantId, price: 10, volumePrices: [{ minQuantity: 10, unitPrice: 8 }] }]);
 });
+
+const customerOfOrder = (companyId: string, orderId: string) => withTenantIsolation(companyId, async () => {
+  const order = await prisma.order.findUnique({ where: { companyId_id: { companyId, id: orderId } }, select: { customerId: true, billing: true } });
+  const customer = order?.customerId ? await prisma.customer.findUnique({ where: { companyId_id: { companyId, id: order.customerId } } }) : null;
+  return { order, customer };
+});
+
+test("POST /api/orders accepts the legacy {name, phone} customer and the response still parses with the current aggregate schema", async () => {
+  const seller = await fixture("PE");
+  const first = randomUUID();
+  const created = await call("/api/orders", seller.cookie, { id: first, customer: { name: "Carla Ríos", phone: "+51977909427" }, items: [{ variantId: seller.variantId, quantity: 1 }] });
+  expect(created.status).toBe(201);
+  const body = await created.json();
+  expect(orderAggregateSchema.parse(body)).toMatchObject({ id: first, buyer: { name: "Carla Ríos", phone: "+51977909427" } });
+  expect(body).not.toHaveProperty("customerId");
+  const carla = await customerOfOrder(seller.companyId, first);
+  expect(carla.customer).toMatchObject({ name: "Carla Ríos", phone: "+51977909427" });
+  // AC13, core part: another name with Carla's phone is tied to Carla, whose name stays.
+  const second = randomUUID();
+  const typedAgain = await call("/api/orders", seller.cookie, { id: second, customer: { name: "Rosa Díaz", phone: "+51977909427" }, items: [{ variantId: seller.variantId, quantity: 1 }] });
+  expect(typedAgain.status).toBe(201);
+  expect(orderAggregateSchema.parse(await typedAgain.json())).toMatchObject({ buyer: { name: "Rosa Díaz" } });
+  const again = await customerOfOrder(seller.companyId, second);
+  expect(again.customer?.id).toBe(carla.customer?.id);
+  expect(again.customer?.name).toBe("Carla Ríos");
+});
+
+test("POST /api/orders ties a picked customer, copies its last billing and refuses another company's customer", async () => {
+  const seller = await fixture("PE");
+  const other = await fixture("PE");
+  const billing = { documentType: "tax_id", number: "20601234567", name: "Carla Ríos SAC", address: "Av. Arequipa 123" };
+  const [carlaId, strangerId] = [randomUUID(), randomUUID()];
+  await withTenantIsolation(seller.companyId, async () => { await prisma.customer.create({ data: { id: carlaId, createdAt: new Date(), name: "Carla Ríos", phone: "+51977909427", lastBilling: billing } }); });
+  await withTenantIsolation(other.companyId, async () => { await prisma.customer.create({ data: { id: strangerId, createdAt: new Date(), name: "Ajena", phone: "+51911222333" } }); });
+  const orderId = randomUUID();
+  const picked = await call("/api/orders", seller.cookie, { id: orderId, customer: { customerId: carlaId, name: "Carla R.", phone: "+51977909427" }, items: [{ variantId: seller.variantId, quantity: 1 }] });
+  expect(picked.status).toBe(201);
+  const saved = await customerOfOrder(seller.companyId, orderId);
+  expect(saved.customer).toMatchObject({ id: carlaId, name: "Carla Ríos", phone: "+51977909427", lastBilling: billing });
+  expect(saved.order?.billing).toEqual(billing);
+  const refused = await call("/api/orders", seller.cookie, { id: randomUUID(), customer: { customerId: strangerId, name: "Ajena", phone: "+51911222333" }, items: [{ variantId: seller.variantId, quantity: 1 }] });
+  expect(refused.status).toBe(422);
+  expect(await refused.json()).toMatchObject({ code: "CUSTOMER_NOT_FOUND" });
+});
+
+test("a complete order with home delivery records the customer's last delivery", async () => {
+  const seller = await fixture("PE");
+  const store = { enabled: false as const, pickupPoint: null };
+  expect((await call("/api/delivery-settings", seller.cookie, { expectedVersion: 0, agency: { enabled: false }, home: { enabled: true }, store }, "PUT")).status).toBe(200);
+  const price = { amount: 6, currency: "PEN" as const };
+  expect((await call("/api/delivery-settings/zones", seller.cookie, { expectedVersion: 1,
+    zones: [{ kind: "new", name: "Home", enabled: true, districtCodes: ["040110"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price }] }] }, "PUT")).status).toBe(200);
+  const quotation = await (await call("/api/quotations", seller.cookie, { destination: { country: "PE", districtCode: "040110" } })).json();
+  const orderId = randomUUID();
+  const recipient = { name: "Carla Ríos", phone: "+51977909427", identity: { kind: "absent" } };
+  const created = await call("/api/orders", seller.cookie, { id: orderId, customer: { name: "Carla Ríos", phone: "+51977909427" }, items: [{ variantId: seller.variantId, quantity: 1 }],
+    delivery: { delivery: { method: "home", recipient, rateId: quotation.rates[0].id, destination: { address: "Jr. Lima 456", districtCode: "040110", instructions: null } }, expectedPrice: price } });
+  expect(created.status).toBe(201);
+  const { customer } = await customerOfOrder(seller.companyId, orderId);
+  expect(customer?.lastDelivery).toEqual({ districtCode: "040110", address: "Jr. Lima 456" });
+});
