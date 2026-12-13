@@ -47,6 +47,14 @@ describe("the sales summary projection", () => {
     expect(output.bloques[0]).not.toHaveProperty("periodo_abierto");
   });
 
+  test("groups the sales summary by method name and merges a method named Yape with old Yape payments", () => {
+    const named = figures({ total: 180, received: money(180), receivedBy: [
+      { label: "Yape Rosa", amount: money(100) }, { label: "Efectivo", amount: money(50) }, { label: "Yape", amount: money(20) }, { label: "Yape", amount: money(10) },
+    ] });
+    const { output } = project({ current: [named] });
+    expect(output.bloques[0]!.por_medio_de_pago).toEqual(["Yape Rosa: S/ 100.00 (56%)", "Efectivo: S/ 50.00 (28%)", "Yape: S/ 30.00 (17%)"]);
+  });
+
   test("projects the summary after voiding a confirmed payment of #1001", () => {
     const voided = figures({ total: 680, orders: 4, items: money(640), deliveryCharges: money(40), received: money(260), owed: money(430), overpaid: money(10),
       receivedBy: [{ label: "Yape", amount: money(210) }, { label: "Plin", amount: money(50) }], cancelled: october.cancelled });

@@ -1,20 +1,13 @@
 import { ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { walletProviderLabel } from "@shared/wallet-providers";
 import { orders } from "@core/src/features/orders";
 import { catalogStorefront } from "@core/src/features/catalog";
 import type { SalesFigures, SalesSummary } from "@core/src/features/orders/application/summarize-sales";
 import type { ProjectableFigures, ProjectableSalesSummary } from "@core/src/features/assistants/domain/sales-projection";
 import type { ToolModule } from "@core/src/features/assistants/presentation/tool-module";
 import { createSalesSummaryTool, type SalesSummaryRead, type SalesSummaryToolDependencies } from "@core/src/features/assistants/presentation/tools/sales-summary-tool";
+import { methodLabel } from "@core/src/composition/sales-summary-labels";
 import { salesRead } from "@core/src/composition/assistant-sales-capabilities";
-
-/** «Yape», «Plin» or the wallets of the country's catalog; «Transferencia bancaria» for a transfer; a wallet payment without a known provider has its own label. */
-function methodLabel({ method, walletProvider }: SalesFigures["receivedBy"][number]): string {
-  if (method === "bank_transfer") return "Transferencia bancaria";
-  if (method === "cash") return "Efectivo";
-  return walletProvider === null ? "Billetera digital sin especificar" : walletProviderLabel(walletProvider);
-}
 
 const figuresOf = (figures: SalesFigures): ProjectableFigures => ({
   ...figures, receivedBy: figures.receivedBy.map((received) => ({ label: methodLabel(received), amount: received.amount })),

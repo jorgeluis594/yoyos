@@ -6,7 +6,7 @@ import type { PaymentKind, WalletProvider } from "@core/src/features/orders/doma
 import type { CompanyId } from "@core/src/features/orders/domain/order";
 
 export type SummarizeSalesInput = Readonly<{ current: SalesWindow; previous: SalesWindow }>;
-export type ReceivedBy = Readonly<{ method: PaymentKind; walletProvider: WalletProvider | null; amount: Money }>;
+export type ReceivedBy = Readonly<{ method: PaymentKind; walletProvider: WalletProvider | null; paymentMethodName: string | null; amount: Money }>;
 export type SalesFigures = Readonly<{
   currency: Currency;
   orders: number; items: Money; deliveryCharges: Money; total: Money;

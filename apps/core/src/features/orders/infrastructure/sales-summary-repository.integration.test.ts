@@ -36,6 +36,17 @@ describe("the sales summary read", () => {
     expect(680).toBe(380 + 310 - 10);
   });
 
+  test("sums the sales summary by method name with cash on its own line", async () => {
+    const store = await newStore("Medios");
+    await store.sell({ number: 1001, createdAt: lima("2026-10-03T11:00"), items: 100, payments: [{ status: "confirmed", amount: 100, method: "digital_wallet", walletProvider: "yape", methodName: "Yape Rosa" }] });
+    await store.sell({ number: 1002, createdAt: lima("2026-10-04T11:00"), items: 50, payments: [{ status: "confirmed", amount: 50, method: "cash", methodName: "Efectivo" }] });
+    await store.sell({ number: 1003, createdAt: lima("2026-10-05T11:00"), items: 30, payments: [{ status: "confirmed", amount: 30, method: "digital_wallet", walletProvider: "plin" }, { status: "voided", amount: 9, method: "cash", methodName: "Efectivo" }] });
+    const received = pen((await summarize(store)).current)!.receivedBy;
+    expect(received.map((by) => [by.method, by.walletProvider, by.paymentMethodName, by.amount.amount]).sort()).toEqual([
+      ["cash", null, "Efectivo", 50], ["digital_wallet", "plin", null, 30], ["digital_wallet", "yape", "Yape Rosa", 100],
+    ]);
+  });
+
   test("keeps cancelled orders out of sales and counts their confirmed payments in the cancelled line only", async () => {
     const store = await newStore("Cancelados");
     await seedOctoberExample(store);

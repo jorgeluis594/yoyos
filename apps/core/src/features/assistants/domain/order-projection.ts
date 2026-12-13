@@ -9,8 +9,8 @@ type Contact = Readonly<{ name: string | null; phone: string | null }>;
 
 export type ProjectablePayment =
   | Readonly<{ status: "reported"; data: Readonly<{ reportedAt: Date }> }>
-  | Readonly<{ status: "confirmed"; amount: Money; method: "digital_wallet" | "bank_transfer" | "cash"; data: Readonly<{ confirmedAt: Date; evidence: Readonly<{ kind: "manual" | "buyer_report" }> }> }>
-  | Readonly<{ status: "voided"; amount: Money; method: "digital_wallet" | "bank_transfer" | "cash"; data: Readonly<{ voidedAt: Date }> }>
+  | Readonly<{ status: "confirmed"; amount: Money; method: "digital_wallet" | "bank_transfer" | "cash"; paymentMethod?: Readonly<{ name: string }>; data: Readonly<{ confirmedAt: Date; evidence: Readonly<{ kind: "manual" | "buyer_report" }> }> }>
+  | Readonly<{ status: "voided"; amount: Money; method: "digital_wallet" | "bank_transfer" | "cash"; paymentMethod?: Readonly<{ name: string }>; data: Readonly<{ voidedAt: Date }> }>
   | Readonly<{ status: "rejected"; data: Readonly<{ rejectedAt: Date; reason: string | null }> }>;
 
 export type ProjectableDelivery =
@@ -57,7 +57,7 @@ export type AssistantOrderSummary = Readonly<{
 }>;
 
 export type AssistantPayment = Readonly<{
-  estado: "Confirmado" | "Por revisar" | "Rechazado" | "Anulado"; fecha: string; monto?: string; metodo?: "Billetera digital" | "Transferencia bancaria" | "Efectivo";
+  estado: "Confirmado" | "Por revisar" | "Rechazado" | "Anulado"; fecha: string; monto?: string; metodo?: string;
   con_comprobante?: true; motivo?: string;
 }>;
 export type AssistantItem = Readonly<{
@@ -201,11 +201,11 @@ const methodWord = { digital_wallet: "Billetera digital", bank_transfer: "Transf
 
 function toAssistantPayment(payment: ProjectablePayment, display: Display): AssistantPayment {
   switch (payment.status) {
-    case "confirmed": return { estado: "Confirmado", fecha: display.dateTime(payment.data.confirmedAt), monto: display.money(payment.amount), metodo: methodWord[payment.method],
+    case "confirmed": return { estado: "Confirmado", fecha: display.dateTime(payment.data.confirmedAt), monto: display.money(payment.amount), metodo: payment.paymentMethod?.name ?? methodWord[payment.method],
       ...(payment.data.evidence.kind === "buyer_report" ? { con_comprobante: true as const } : {}) };
     case "reported": return { estado: "Por revisar", fecha: display.dateTime(payment.data.reportedAt), con_comprobante: true };
     case "rejected": return { estado: "Rechazado", fecha: display.dateTime(payment.data.rejectedAt), con_comprobante: true, ...(payment.data.reason ? { motivo: clip(maskDigitRuns(payment.data.reason), maxRejectionReason) } : {}) };
-    case "voided": return { estado: "Anulado", fecha: display.dateTime(payment.data.voidedAt), monto: display.money(payment.amount), metodo: methodWord[payment.method] };
+    case "voided": return { estado: "Anulado", fecha: display.dateTime(payment.data.voidedAt), monto: display.money(payment.amount), metodo: payment.paymentMethod?.name ?? methodWord[payment.method] };
   }
 }
 
