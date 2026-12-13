@@ -150,7 +150,7 @@ afterAll(async () => {
   await deleteAgencies(catalogAgencies);
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   await systemPrisma.$disconnect();
-});
+}, 60_000);
 
 afterEach(() => vi.restoreAllMocks());
 
