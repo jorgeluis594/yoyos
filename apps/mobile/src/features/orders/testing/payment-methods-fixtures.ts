@@ -18,8 +18,11 @@ export const loadedChoices = (methods: readonly ChoosablePaymentMethod[]): Payme
 export const usePaymentMethodsMock = () => ({ usePaymentMethods: () => paymentChoices });
 
 /** `orders.loadOrderDetail` built from a test's `loadOrderAggregate`; names stay unread unless the test gives them. */
-export const detailOf = (loadAggregate: (...args: unknown[]) => Promise<{ success: boolean; data?: unknown; error?: unknown }>, names: unknown = null) =>
+/** The names `loadOrderDetail` answers with in a test; null is a names read that failed. */
+export const paymentNames: { current: unknown } = { current: null };
+export const detailOf = (orders: object) =>
   async (...args: unknown[]) => {
+    const loadAggregate = (orders as { loadOrderAggregate: (...args: unknown[]) => Promise<{ success: boolean; data?: unknown; error?: unknown }> }).loadOrderAggregate;
     const result = await loadAggregate(...args);
-    return result.success ? ok({ order: result.data, names }) : result;
+    return result.success ? ok({ order: result.data, names: paymentNames.current }) : result;
   };

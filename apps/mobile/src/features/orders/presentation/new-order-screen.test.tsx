@@ -5,6 +5,7 @@ import NewOrderScreen from "@mobile/features/orders/presentation/new-order-scree
 import { getPeruDistrict, getPeruProvinces, peruDepartments } from "@shared/peru-geography";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import i18n from "@mobile/i18n";
+import { loadedChoices, resetPaymentChoices, transferMethod, walletMethod } from "@mobile/features/orders/testing/payment-methods-fixtures";
 
 const mockId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const mockReplace = jest.fn();
@@ -40,7 +41,7 @@ jest.mock("expo-network", () => ({ useNetworkState: () => ({ isConnected: !mockO
 jest.mock("@mobile/features/customers/composition", () => ({ customers: { search: jest.fn(), conflicts: jest.fn() } }));
 jest.mock("@mobile/features/orders/presentation/use-payment-methods", () => jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures").usePaymentMethodsMock());
 jest.mock("@mobile/features/orders/composition", () => ({ orders: {
-  get loadOrderDetail() { return jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures").detailOf((this as { loadOrderAggregate: never }).loadOrderAggregate); },
+  get loadOrderDetail() { return jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures").detailOf(this); },
   discardPendingOrderConfirmation: (...args: unknown[]) => mockDiscardPending(...args),
   loadPendingOrderReview: (...args: unknown[]) => mockLoadReview(...args),
   reviewPendingOrder: (...args: unknown[]) => mockReviewOrder(...args),
@@ -185,7 +186,7 @@ test("delivered status explains missing payment and allows saving with a payment
   expect(screen.queryByText(/Registra al menos un pago/)).toBeNull();
   expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeEnabled();
 });
-beforeEach(() => { jest.clearAllMocks(); mockQuotation.mockReset(); mockSettingsGet.mockReset();
+beforeEach(() => { jest.clearAllMocks(); resetPaymentChoices(); mockQuotation.mockReset(); mockSettingsGet.mockReset();
   mockQuotation.mockResolvedValue(ok(quotation));
   mockSettingsGet.mockResolvedValue(ok({ version: 1, home: { enabled: true }, store: { enabled: false, pickupPoint: null }, agency: { enabled: false }, couriers: [] })); mockNextId = 3; mockCountry = "PE"; mockDirty = false; mockDiscardVersion = 0; mockOffline = false; mockPending = ok([]); mockStock = 3; mockTiers = []; });
 
@@ -809,4 +810,43 @@ test("a line of 12 shows 8.00 and 96.00; 9 shows 10.00 and 90.00", async () => {
   expect(screen.getByText(/S\/\s?8\.00 × 12/)).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "Continuar" }));
   expect(screen.getAllByText(/96\.00/).length).toBeGreaterThan(0);
+});
+
+test("queues a sale with the chosen method id and labels the payment row with its name", async () => {
+  const rosa = walletMethod(1, "Yape Rosa");
+  const bcp = transferMethod(2, "BCP");
+  resetPaymentChoices(loadedChoices([rosa, bcp]));
+  mockCompleteOrder.mockResolvedValue(ok({ kind: "completed", shownTotal: { amount: 40, currency: "PEN" }, order: { id: mockId(3) } }));
+  const screen = await reviewWithQuantity(3, 4);
+  fireEvent.press(screen.getByRole("button", { name: "Continuar" }));
+  openPayment(screen);
+  // The first method of the list is preset; the seller picks another.
+  expect(screen.getByRole("radio", { name: "Yape Rosa" })).toHaveProp("accessibilityState", expect.objectContaining({ checked: true }));
+  expect(screen.queryByRole("radio", { name: "Plin" })).toBeNull();
+  fireEvent.press(screen.getByRole("radio", { name: "BCP" }));
+  fireEvent.press(screen.getByRole("button", { name: /^Registrar .*\d/ }));
+  expect(screen.getByText("BCP")).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" }));
+  await waitFor(() => expect(mockCompleteOrder).toHaveBeenCalledTimes(1));
+  const [payment] = mockCompleteOrder.mock.calls[0][0].payments;
+  expect(payment).toMatchObject({ amount: "40.00", paymentMethodId: bcp.id, deductStockIfPartial: false });
+  expect(payment).not.toHaveProperty("method");
+});
+
+test("blocks Guardar pedido with a payment row while the method list loads and still saves without payments when it cannot be read", async () => {
+  resetPaymentChoices(loadedChoices([walletMethod(1, "Yape Rosa")]));
+  mockCompleteOrder.mockResolvedValue(ok({ kind: "completed", shownTotal: { amount: 40, currency: "PEN" }, order: { id: mockId(3) } }));
+  const screen = await reviewWithQuantity(3, 4);
+  fireEvent.press(screen.getByRole("button", { name: "Continuar" }));
+  payFull(screen);
+  expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeEnabled();
+  screen.unmount();
+  resetPaymentChoices({ kind: "unavailable" });
+  const failed = await reviewWithQuantity(3, 4);
+  fireEvent.press(failed.getByRole("button", { name: "Continuar" }));
+  expect(failed.getByRole("button", { name: "Guardar pedido" })).toBeEnabled();
+  openPayment(failed);
+  expect(failed.getByText("No se pudieron cargar tus medios de cobro.")).toBeTruthy();
+  expect(failed.getByRole("button", { name: /^Registrar .*\d/ })).toBeDisabled();
+  expect(failed.queryByRole("radio", { name: "Yape" })).toBeNull();
 });

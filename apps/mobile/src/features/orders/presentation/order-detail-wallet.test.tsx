@@ -2,6 +2,7 @@ import { configure, fireEvent, render, waitFor, within } from "@testing-library/
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import OrderDetailScreen from "@mobile/features/orders/presentation/order-detail-screen";
 import { fixtureId } from "@mobile/features/orders/testing/order-review-fixtures";
+import { cashMethod, loadedChoices, paymentNames, resetPaymentChoices, transferMethod, walletMethod } from "@mobile/features/orders/testing/payment-methods-fixtures";
 
 configure({ asyncUtilTimeout: 8000 });
 jest.setTimeout(30000);
@@ -21,7 +22,7 @@ jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), push: jes
   useFocusEffect: (callback: () => void) => { jest.requireActual("react").useEffect(callback, [callback]); } }));
 jest.mock("@mobile/features/orders/presentation/use-payment-methods", () => jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures").usePaymentMethodsMock());
 jest.mock("@mobile/features/orders/composition", () => ({ orders: {
-  get loadOrderDetail() { return jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures").detailOf((this as { loadOrderAggregate: never }).loadOrderAggregate); },
+  get loadOrderDetail() { return jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures").detailOf(this); },
   loadOrderAggregate: (...args: unknown[]) => mockLoadOrder(...args),
   loadOrderReview: async () => ({ success: true, data: jest.requireActual("@mobile/features/orders/testing/order-review-fixtures").emptyReview() }),
   listWalletCandidates: (...args: unknown[]) => mockListCandidates(...args),
@@ -57,6 +58,7 @@ const carlos = { id: fixtureId(8), provider: "plin" as const, amount: pen(25), s
 let mockOrder: OrderAggregateResponse;
 
 beforeEach(() => {
+  resetPaymentChoices(); paymentNames.current = null;
   mockOrder = baseOrder;
   for (const mock of [mockListCandidates, mockPick, mockRegister, mockReject, mockLoadOrder]) mock.mockReset();
   mockLoadOrder.mockImplementation(async () => ({ success: true, data: mockOrder }));
@@ -289,4 +291,54 @@ test("shows the date instead of hoy on a later day", async () => {
   await openReview(screen);
   expect(await screen.findByText(/Recibiste S\/ 20\.00 por Yape · 1 dic.*10:42\. El pedido es de S\/ 25\.00\./)).toBeTruthy();
   expect(screen.queryByText(/hoy/)).toBeNull();
+});
+
+const selectedMethod = (screen: ReturnType<typeof render>, name: string) => screen.getByRole("radio", { name });
+
+test("presets the notice provider's single wallet in the review sheet", async () => {
+  const bcp = transferMethod(1, "BCP");
+  const rosa = walletMethod(2, "Yape Rosa");
+  resetPaymentChoices(loadedChoices([bcp, rosa, cashMethod(3)]));
+  mockOrder = withNotice(noticeOf(20, new Date().toISOString()));
+  mockRegister.mockResolvedValue({ success: true, data: { order: mockOrder } });
+  const screen = render(<OrderDetailScreen />);
+  await openReview(screen);
+  await screen.findByText("El nombre coincide, pero el monto no");
+  expect(selectedMethod(screen, "Yape Rosa")).toHaveProp("accessibilityState", expect.objectContaining({ checked: true }));
+  fireEvent.press(screen.getByRole("button", { name: "Confirmar pago" }));
+  await waitFor(() => expect(mockRegister).toHaveBeenCalledWith(mockOrderId, expect.objectContaining({ source: "buyer_report", paymentMethodId: rosa.id, deductStockIfPartial: false })));
+  expect(mockRegister.mock.calls[0][1]).not.toHaveProperty("method");
+});
+
+test("keeps Confirmar pago disabled with Elige el medio de pago when nothing is preset", async () => {
+  resetPaymentChoices(loadedChoices([cashMethod(1), transferMethod(2, "BCP", false)]));
+  mockOrder = withNotice(noticeOf(20, new Date().toISOString()));
+  const screen = render(<OrderDetailScreen />);
+  await openReview(screen);
+  await screen.findByText("El nombre coincide, pero el monto no");
+  expect(screen.getByRole("button", { name: "Confirmar pago" })).toBeDisabled();
+  expect(screen.getByText("Elige el medio de pago.")).toBeTruthy();
+  fireEvent.press(selectedMethod(screen, "Efectivo"));
+  expect(screen.getByRole("button", { name: "Confirmar pago" })).toBeEnabled();
+  expect(screen.queryByText("Elige el medio de pago.")).toBeNull();
+});
+
+test("disables Confirmar pago while the list loads and shows the load error with Reintentar", async () => {
+  resetPaymentChoices({ kind: "loading" });
+  mockOrder = withNotice(noticeOf(20, new Date().toISOString()));
+  const screen = render(<OrderDetailScreen />);
+  await openReview(screen);
+  await screen.findByText("El nombre coincide, pero el monto no");
+  expect(screen.getByRole("button", { name: "Confirmar pago" })).toBeDisabled();
+  expect(screen.getAllByLabelText(/Medio de pago/).length).toBeGreaterThan(0);
+  screen.unmount();
+  resetPaymentChoices({ kind: "unavailable" });
+  const failed = render(<OrderDetailScreen />);
+  await openReview(failed);
+  expect(await failed.findByText("No se pudieron cargar tus medios de cobro.")).toBeTruthy();
+  expect(failed.getByRole("button", { name: "Confirmar pago" })).toBeDisabled();
+  expect(failed.queryByRole("radio", { name: "Yape" })).toBeNull();
+  fireEvent.press(failed.getAllByRole("button", { name: "Reintentar" }).at(-1)!);
+  const { paymentChoices } = jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures");
+  expect(paymentChoices.retry).toHaveBeenCalledTimes(1);
 });
