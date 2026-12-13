@@ -3,6 +3,8 @@ import { expect, test } from "vitest";
 import { ok } from "@shared/functional";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
 import type { Payment } from "@core/src/features/orders/domain/order-state-machine";
+import type { PaymentMethodId } from "@core/src/features/orders/domain/payment";
+import type { PaymentMethodSnapshotSource } from "@core/src/features/orders/domain/payment-method-snapshot";
 import { registerPayment, type RegisterPaymentDependencies } from "@core/src/features/orders/application/register-payment";
 import { buildPendingOrder } from "@core/src/features/orders/domain/order-state-machine";
 import type { CompanyId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
@@ -13,7 +15,7 @@ const companyId = id(1) as CompanyId;
 const orderId = id(2) as OrderId;
 const context = { companyId, userId: "seller" as UserId };
 const input = { orderId, paymentId: id(3) as PaymentId, amount: { amount: 10, currency: "PEN" as const },
-  method: "digital_wallet" as const, deductStockIfPartial: false };
+  choice: { kind: "catalog" as const, method: "digital_wallet" as const }, deductStockIfPartial: false };
 
 function pendingOrder(price = 10) {
   const built = buildPendingOrder({ number: 1001 as OrderNumber, id: orderId, companyId, sellerId: context.userId, customer: { kind: "general_public" },
@@ -32,6 +34,7 @@ function fixture(outcome: DeductionOutcome, initial = pendingOrder(), stock: unk
   const deps: RegisterPaymentDependencies = {
     transaction: async (_company, work) => work(),
     findOrderForUpdate: async () => ok(initial),
+    findPaymentMethodsForPayments: async () => ok(new Map()),
     savePayment: async (payment) => { saved.push(payment); order.push("save"); return ok(null); },
     updatePayment: async () => { throw new Error("Manual payment must be created"); },
     saveCompletion: async () => { throw new Error("Undelivered order cannot be completed"); },
@@ -109,4 +112,70 @@ test("rejects approving a buyer report for more than the balance and keeps the r
   expect(result).toMatchObject({ success: false, error: { code: "PAYMENT_EXCEEDS_BALANCE", balanceDue: { amount: 10, currency: "PEN" } } });
   expect(updated).toEqual([]);
   expect(f.saved).toEqual([]);
+});
+
+
+const methodId = (n: number) => id(900 + n) as PaymentMethodId;
+const interbank: PaymentMethodSnapshotSource = { id: methodId(1), name: "Interbank", kind: "bank_transfer", bank: "Interbank", holder: "Ana", accountNumber: "0012", cci: null };
+const listed = (n: number) => ({ ...input, choice: { kind: "listed" as const, paymentMethodId: methodId(n) } });
+const withMethods = (f: ReturnType<typeof fixture>, sources: readonly PaymentMethodSnapshotSource[], reads: unknown[] = []) =>
+  ({ ...f.deps, findPaymentMethodsForPayments: async (ids: readonly PaymentMethodId[]) => { reads.push(ids); return ok(new Map(sources.map((source) => [source.id, source]))); } });
+
+test("confirms a payment with a listed method keeping its id and a copy of its name and data", async () => {
+  const f = fixture({ kind: "not_due" });
+  const reads: unknown[] = [];
+  expect(await registerPayment(listed(1), context, withMethods(f, [interbank], reads))).toMatchObject({ success: true });
+  expect(reads).toEqual([[methodId(1)]]);
+  expect(f.saved).toMatchObject([{ status: "confirmed", method: "bank_transfer",
+    paymentMethod: { id: methodId(1), name: "Interbank", kind: "bank_transfer", bank: "Interbank", holder: "Ana", accountNumber: "0012", cci: null } }]);
+  expect(f.saved[0]).not.toHaveProperty("walletProvider");
+});
+
+test("accepts a payment whose method was deleted", async () => {
+  // The companies read answers deleted rows too, so a queued payment with a deleted method resolves like any other.
+  const f = fixture({ kind: "not_due" });
+  expect(await registerPayment(listed(1), context, withMethods(f, [interbank]))).toMatchObject({ success: true });
+  expect(f.saved).toHaveLength(1);
+});
+
+test("refuses a payment whose method is not found and records nothing", async () => {
+  const f = fixture({ kind: "not_due" });
+  expect(await registerPayment(listed(2), context, withMethods(f, [interbank]))).toMatchObject({ success: false, error: { code: "PAYMENT_METHOD_NOT_FOUND", paymentMethodId: methodId(2) } });
+  expect(f.saved).toEqual([]);
+  expect(f.events).toEqual([]);
+});
+
+test("a catalog payment reads no method", async () => {
+  const f = fixture({ kind: "not_due" });
+  const reads: unknown[] = [];
+  expect(await registerPayment(input, context, withMethods(f, [], reads))).toMatchObject({ success: true });
+  expect(reads).toEqual([]);
+  expect(f.saved[0]).not.toHaveProperty("paymentMethod");
+});
+
+test("replays a confirmed payment with the same method id even after the method was renamed", async () => {
+  const first = fixture({ kind: "not_due" });
+  expect(await registerPayment(listed(1), context, withMethods(first, [interbank]))).toMatchObject({ success: true });
+  const stored = first.saved[0];
+  const replay = fixture({ kind: "not_due" }, { ...pendingOrder(), payments: [stored] });
+  expect(await registerPayment(listed(1), context, withMethods(replay, [{ ...interbank, name: "Interbank soles" } as PaymentMethodSnapshotSource]))).toMatchObject({ success: true });
+  expect(replay.saved).toEqual([]);
+  expect(replay.events).toEqual([]);
+});
+
+test("treats the same payment id with another method id as a conflict", async () => {
+  const first = fixture({ kind: "not_due" });
+  await registerPayment(listed(1), context, withMethods(first, [interbank]));
+  const replay = fixture({ kind: "not_due" }, { ...pendingOrder(), payments: [first.saved[0]] });
+  const other = { ...interbank, id: methodId(2) } as PaymentMethodSnapshotSource;
+  expect(await registerPayment(listed(2), context, withMethods(replay, [other]))).toMatchObject({ success: false, error: { code: "PAYMENT_CONFLICT" } });
+});
+
+test("replays a listed payment after its method's provider changed", async () => {
+  const wallet: PaymentMethodSnapshotSource = { id: methodId(3), name: "Yape Rosa", kind: "digital_wallet", provider: "Yape", holder: "Rosa", walletProvider: "yape" };
+  const first = fixture({ kind: "not_due" });
+  await registerPayment(listed(3), context, withMethods(first, [wallet]));
+  const replay = fixture({ kind: "not_due" }, { ...pendingOrder(), payments: [first.saved[0]] });
+  const renamed = { ...wallet, provider: "Yape QR", walletProvider: null };
+  expect(await registerPayment(listed(3), context, withMethods(replay, [renamed]))).toMatchObject({ success: true });
 });

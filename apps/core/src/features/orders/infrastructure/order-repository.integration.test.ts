@@ -159,9 +159,9 @@ test("confirms a report and voids a delivered payment without changing stock or 
       const access = { kind: "buyer" as const, companyId: context.companyId, orderId };
       expect(await orders.reportPayment({ paymentId, receiptImageId }, access)).toMatchObject({ success: true });
       const confirmation = { orderId, paymentId, source: "buyer_report" as const, amount: { amount: 0.2, currency: "PEN" as const },
-        method: "bank_transfer" as const, deductStockIfPartial: false };
+        choice: { kind: "catalog" as const, method: "bank_transfer" as const }, deductStockIfPartial: false };
       expect(await orders.registerPayment(confirmation, context)).toMatchObject({ success: true,
-        data: { order: { payments: [{ status: "confirmed", method: "bank_transfer", data: { evidence: { kind: "buyer_report", report: { receiptImageId } } } }] } } });
+        data: { order: { payments: [{ status: "confirmed", choice: { kind: "catalog" as const, method: "bank_transfer" }, data: { evidence: { kind: "buyer_report", report: { receiptImageId } } } }] } } });
       expect(await orders.registerPayment(confirmation, context)).toMatchObject({ success: true });
       expect(await orders.deliver(orderId, context)).toMatchObject({ success: true, data: { completedAt: expect.any(Date) } });
       const deliveredAt = (await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).deliveredAt;
@@ -171,7 +171,7 @@ test("confirms a report and voids a delivered payment without changing stock or 
       expect(await orders.voidPayment({ orderId, paymentId }, context)).toEqual(voided);
       expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
       const correction = await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId, amount: confirmation.amount,
-        method: "digital_wallet", deductStockIfPartial: false }, context);
+        choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context);
       expect(correction).toMatchObject({ success: true, data: { order: { deliveredAt, completedAt: expect.any(Date), payments: expect.arrayContaining([
         expect.objectContaining({ status: "voided" }), expect.objectContaining({ status: "confirmed" })]) } } });
       expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
@@ -234,7 +234,7 @@ test("records the payment and keeps all stock when an order cannot deduct every 
         { variantId: f.variantIds[0] as VariantId, quantity: 2 as PositiveInteger },
         { variantId: f.variantIds[1] as VariantId, quantity: 4 as PositiveInteger },
       ] }, context)).toMatchObject({ success: true });
-      const paid = await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId, amount: { amount: 1, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }, context);
+      const paid = await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId, amount: { amount: 1, currency: "PEN" }, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context);
       expect(paid).toMatchObject({ success: true, data: { order: { stockDeducted: false }, stockDue: { kind: "waiting", shortItems: [{ variantId: f.variantIds[1], available: 3 }] } } });
       expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).stockDeducted).toBe(false);
       expect((await prisma.productStock.findMany({ orderBy: { variantId: "asc" } })).map((stock) => stock.quantity)).toEqual([3n, 3n]);
@@ -251,7 +251,7 @@ test("records a payment with short stock as waiting and a retry of its ID record
       expect(await orders.create({ id: orderId, 
         items: [{ variantId: f.variantIds[0] as VariantId, quantity: 4 as PositiveInteger }] }, context)).toMatchObject({ success: true });
       const input = { orderId, paymentId: randomUUID() as PaymentId, amount: { amount: 0.4, currency: "PEN" as const },
-        method: "digital_wallet" as const, deductStockIfPartial: false };
+        choice: { kind: "catalog" as const, method: "digital_wallet" as const }, deductStockIfPartial: false };
       expect(await orders.registerPayment(input, context)).toMatchObject({ success: true,
         data: { order: { stockDeducted: false }, stockDue: { kind: "waiting", shortItems: [{ variantId: f.variantIds[0], available: 3 }] } } });
       expect(await prisma.payment.count({ where: { orderId } })).toBe(1);
@@ -274,7 +274,7 @@ test("concurrent retries of one payment record once and deduct stock once", asyn
       expect(await orders.create({ id: orderId, 
         items: [{ variantId: f.variantIds[0] as VariantId, quantity: 2 as PositiveInteger }] }, context)).toMatchObject({ success: true });
       const payment = { orderId, paymentId: randomUUID() as PaymentId, amount: { amount: 0.2, currency: "PEN" as const },
-        method: "digital_wallet" as const, deductStockIfPartial: false };
+        choice: { kind: "catalog" as const, method: "digital_wallet" as const }, deductStockIfPartial: false };
       const results = await Promise.all([orders.registerPayment(payment, context), orders.registerPayment(payment, context)]);
       expect(results).toMatchObject([{ success: true }, { success: true }]);
       expect(await prisma.payment.count({ where: { orderId } })).toBe(1);
@@ -293,7 +293,7 @@ test("concurrent distinct payments preserve both amounts and deduct once when co
       expect(await orders.create({ id: orderId, 
         items: [{ variantId: f.variantIds[0] as VariantId, quantity: 2 as PositiveInteger }] }, context)).toMatchObject({ success: true });
       const payment = { orderId, amount: { amount: 0.1, currency: "PEN" as const },
-        method: "digital_wallet" as const, deductStockIfPartial: false };
+        choice: { kind: "catalog" as const, method: "digital_wallet" as const }, deductStockIfPartial: false };
       const results = await Promise.all([1, 2].map(() => orders.registerPayment({ ...payment, paymentId: randomUUID() as PaymentId }, context)));
       expect(results).toMatchObject([{ success: true }, { success: true }]);
       expect(await prisma.payment.count({ where: { orderId } })).toBe(2);
@@ -313,7 +313,7 @@ test("keeps stock after an unrequested partial payment and deducts it when payme
       expect(await orders.create({ id: orderId, 
         items: [{ variantId: f.variantIds[0] as VariantId, quantity: 2 as PositiveInteger }] }, context)).toMatchObject({ success: true });
       const payment = { orderId, paymentId: randomUUID() as PaymentId, amount: { amount: 0.1, currency: "PEN" as const },
-        method: "digital_wallet" as const, deductStockIfPartial: false };
+        choice: { kind: "catalog" as const, method: "digital_wallet" as const }, deductStockIfPartial: false };
       expect(await orders.registerPayment(payment, context)).toMatchObject({ success: true, data: { order: { stockDeducted: false } } });
       expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
       expect(await orders.registerPayment({ ...payment, paymentId: randomUUID() as PaymentId }, context))
@@ -368,7 +368,7 @@ test("cancelling before dispatch retains deducted stock for deferred restoration
       expect(await orders.create({ id: orderId, 
         items: [{ variantId: f.variantIds[0] as VariantId, quantity: 2 as PositiveInteger }] }, context)).toMatchObject({ success: true });
       expect(await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId,
-        amount: { amount: 0.2, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }, context))
+        amount: { amount: 0.2, currency: "PEN" }, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context))
         .toMatchObject({ success: true, data: { order: { stockDeducted: true } } });
       expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
       const before = await findOrderAggregate(orderId, context.companyId);
@@ -399,7 +399,7 @@ test("ships and completes only a paid order with deducted stock", async () => {
       expect(await orders.ship(orderId, context)).toMatchObject({ success: false, error: { code: "PAYMENT_REQUIRED" } });
       expect(await orders.deliver(orderId, context)).toMatchObject({ success: false, error: { code: "PAYMENT_REQUIRED" } });
       expect(await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId,
-        amount: { amount: 0.2, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }, context))
+        amount: { amount: 0.2, currency: "PEN" }, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context))
         .toMatchObject({ success: true, data: { order: { stockDeducted: true } } });
       expect(await orders.ship(orderId, context)).toMatchObject({ success: true,
         data: { deliveryStatus: "shipped", completedAt: null } });
@@ -444,7 +444,7 @@ test.each([2, 4])("replaces a paid delivery with a free rate atomically for quan
       expect(await orders.setDelivery({ orderId, delivery: selection(0.1, "Original"), expectedPrice: { amount: 0.1, currency: "PEN" } }, context))
         .toMatchObject({ success: true, data: { order: { stockDeducted: false, deliveryCost: { amount: 0.1 }, deliveryCharge: { amount: 0.1 } } } });
       expect(await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId,
-        amount: { amount: quantity === 2 ? 0.2 : 0.4, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }, context))
+        amount: { amount: quantity === 2 ? 0.2 : 0.4, currency: "PEN" }, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context))
         .toMatchObject({ success: true, data: { order: { stockDeducted: false } } });
       const before = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { payments: true } });
       const replacement = await orders.setDelivery({ orderId, delivery: selection(0, "Changed"), expectedPrice: { amount: 0, currency: "PEN" } }, context);
@@ -693,7 +693,7 @@ test("rolls back earlier stock deductions and the configured snapshot when a lat
       const before = await orderDetail(orderId, f);
       if (!before.success) throw new Error("Expected order");
       expect(await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId,
-        amount: before.data.itemsTotal, method: "digital_wallet", deductStockIfPartial: false }, context)).toMatchObject({ success: true });
+        amount: before.data.itemsTotal, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context)).toMatchObject({ success: true });
       expect(await orders.setDelivery(input, context))
         .toMatchObject({ success: true, data: { order: { stockDeducted: false }, stockDue: { kind: "waiting", shortItems: [{ variantId: second, available: 3 }] } } });
       expect((await prisma.productStock.findMany({ orderBy: { variantId: "asc" } })).map(row => row.quantity)).toEqual([3n, 3n]);
@@ -802,7 +802,7 @@ test.each(["ship", "cancel"] as const)("delivery editing and %s serialize withou
     for (const assignmentFirst of [true, false]) {
       const orderId = randomUUID() as OrderId;
       expect(await run(() => orders.create({ id: orderId, items: [{ variantId: f.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }] }, context))).toMatchObject({ success: true });
-      expect(await run(() => orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId, amount: { amount: 0.1, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }, context))).toMatchObject({ success: true });
+      expect(await run(() => orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId, amount: { amount: 0.1, currency: "PEN" }, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context))).toMatchObject({ success: true });
       const input = { orderId, delivery: parsed.data, expectedPrice: { amount: 0, currency: "PEN" as const } };
       const assign = () => orders.setDelivery(input, context);
       const finish = () => orders[close](orderId, context);
@@ -1002,7 +1002,7 @@ test("concurrent delivery assignment and stock deduction consume stock once", as
     }));
     await protectedOrder;
     // The two halves add up to the total: the delayed payment, not the assignment, now deducts the stock.
-    const extraPayment = run(() => orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId, amount: { amount: 0.05, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }, context));
+    const extraPayment = run(() => orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId, amount: { amount: 0.05, currency: "PEN" }, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context));
     try { await waitForDeliveryLock(); } finally { release(); }
     expect(await assign).toMatchObject({ success: true, data: { order: { delivery: { method: "store", pickupPoint: { address: "Address" } }, deliveryCost: { amount: 0 }, deliveryCharge: { amount: 0 }, stockDeducted: false } } });
     expect(await extraPayment).toMatchObject({ success: true, data: { order: { stockDeducted: true } } });
@@ -1357,10 +1357,10 @@ test("filters mixed orders before pagination with literal buyer search and indep
         .toMatchObject({ success: true, data: { total: 22 } });
       const paymentId = randomUUID() as PaymentId;
       expect(await orders.registerPayment({ orderId: ids[1], paymentId, amount: { amount: 0.05, currency: "PEN" },
-        method: "digital_wallet", deductStockIfPartial: false }, context)).toMatchObject({ success: true });
+        choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context)).toMatchObject({ success: true });
       expect(await orders.listAggregates({ ...criteria, view: "unpaid" }, context)).toMatchObject({ success: true, data: { total: 21 } });
       expect(await orders.registerPayment({ orderId: ids[1], paymentId: randomUUID() as PaymentId,
-        amount: { amount: 0.05, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }, context)).toMatchObject({ success: true });
+        amount: { amount: 0.05, currency: "PEN" }, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context)).toMatchObject({ success: true });
       expect(await orders.listAggregates({ ...criteria, view: "unpaid" }, context)).toMatchObject({ success: true, data: { total: 20 } });
       expect(await orders.listAggregates({ ...criteria, view: "undelivered" }, context)).toMatchObject({ success: true, data: { total: 21 } });
       expect(await orders.voidPayment({ orderId: ids[1], paymentId }, context)).toMatchObject({ success: true });
@@ -1399,7 +1399,7 @@ test("counts and lists mixed orders by payment, delivery, method, origin and cat
       const cancelled = await create(f.variantIds[0]);
       const catalog = await create(other.variantIds[0]);
       const pay = (orderId: OrderId, amount: number) => orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId,
-        amount: { amount, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }, context);
+        amount: { amount, currency: "PEN" }, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context);
       expect(await pay(partial, 0.05)).toMatchObject({ success: true });
       expect(await pay(shipped, 0.1)).toMatchObject({ success: true });
       await prisma.order.update({ where: { id: shipped }, data: { deliveryStatus: "shipped", delivery: { method: "agency" } } });
@@ -1458,7 +1458,7 @@ test.each([
       const context = { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId };
       const result = await createConfiguredOrder({ id,
         items: [{ variantId: f.variantIds[0] as VariantId, quantity: 2 as PositiveInteger }],
-        payments: amount === null ? [] : [{ paymentId, amount: { amount, currency: "PEN" }, method: "bank_transfer", deductStockIfPartial: partial }],
+        payments: amount === null ? [] : [{ paymentId, amount: { amount, currency: "PEN" }, choice: { kind: "catalog" as const, method: "bank_transfer" }, deductStockIfPartial: partial }],
         deliverImmediately: immediate }, context);
       expect(result).toMatchObject({ success: true, data: { order: { stockDeducted: deducted,
         deliveryStatus: immediate ? "delivered" : "pending", completedAt: immediate ? expect.any(Date) : null } } });
@@ -1507,7 +1507,7 @@ test("complete creation resolves delivery charge before coverage and retains its
       const result = await createConfiguredOrder({ id, 
         items: [{ variantId: f.variantIds[0] as VariantId, quantity: 2 as PositiveInteger }],
         delivery: { delivery, expectedPrice: { amount: 0.1, currency: "PEN" } },
-        payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 0.2, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }] },
+        payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 0.2, currency: "PEN" }, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }] },
       context);
       expect(result).toMatchObject({ success: true, data: { order: { delivery: { method: "home", destination: { districtCode: "150122", address: "Av. Lima 123" },
         pricing: { rateId: quote.data.rates[0].rate.id, quotationId: quote.data.quotation.id } }, deliveryCost: { amount: 0.1 }, deliveryCharge: { amount: 0.1 },
@@ -1528,9 +1528,9 @@ test.each(["payment", "stock", "delivery", "fulfillment"] as const)("complete cr
       const input: CreateCompleteOrderInput = { id: randomUUID() as OrderId, 
         items: [{ variantId: f.variantIds[0] as VariantId, quantity: (failure === "stock" ? 4 : 2) as PositiveInteger }],
         payments: [...(failure === "fulfillment" ? [] : [{ paymentId: randomUUID() as PaymentId, amount: { amount: 0.1, currency: "PEN" as const },
-          method: "digital_wallet" as const, deductStockIfPartial: true }]),
+          choice: { kind: "catalog" as const, method: "digital_wallet" as const }, deductStockIfPartial: true }]),
         ...(failure === "payment" ? [{ paymentId: randomUUID() as PaymentId, amount: { amount: -1, currency: "PEN" as const },
-          method: "bank_transfer" as const, deductStockIfPartial: false }] : [])],
+          choice: { kind: "catalog" as const, method: "bank_transfer" as const }, deductStockIfPartial: false }] : [])],
         deliverImmediately: failure === "fulfillment" || failure === "stock",
         ...(failure === "delivery" ? { delivery: { delivery: { method: "store" as const,
           recipient: { name: "Ana", phone: "999", identity: { kind: "absent" as const } } }, expectedPrice: { amount: 0, currency: "PEN" as const } } } : {}) };
@@ -1551,7 +1551,7 @@ test("concurrent complete creations with the same IDs save and deduct only once"
       const input: CreateCompleteOrderInput = { id: randomUUID() as OrderId, 
         items: [{ variantId: f.variantIds[0] as VariantId, quantity: 2 as PositiveInteger }],
         payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 0.2, currency: "PEN" as const },
-          method: "digital_wallet" as const, deductStockIfPartial: false }], deliverImmediately: true };
+          choice: { kind: "catalog" as const, method: "digital_wallet" as const }, deductStockIfPartial: false }], deliverImmediately: true };
       const results = await Promise.all([createConfiguredOrder(input, context), createConfiguredOrder(input, context)]);
       expect(results.filter(result => result.success)).toHaveLength(1);
       expect(results.find(result => !result.success)).toMatchObject({ error: { code: "ORDER_ALREADY_EXISTS" } });
@@ -1611,14 +1611,14 @@ test("rated assignment and initial creation persist prices atomically and deduct
       const failedId = randomUUID() as OrderId;
       expect(await createConfiguredOrder({ id: failedId, items: [{ variantId: f.variantIds[0] as VariantId, quantity: 2 as PositiveInteger }],
         delivery: { delivery: selection(0), expectedPrice: { amount: 0, currency: "PEN" } },
-        payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 0.2, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }] }, context))
+        payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 0.2, currency: "PEN" }, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }] }, context))
         .toMatchObject({ success: true, data: { order: { stockDeducted: false }, stockDue: { kind: "waiting" } } });
       expect(await prisma.order.findUnique({ where: { id: failedId } })).toMatchObject({ stockDeducted: false });
       expect(await prisma.payment.count()).toBe(2);
       const newId = randomUUID() as OrderId;
       expect(await createConfiguredOrder({ id: newId, items: [{ variantId: f.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }],
         delivery: { delivery: selection(0), expectedPrice: { amount: 0, currency: "PEN" } },
-        payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 0.1, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }] }, context))
+        payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 0.1, currency: "PEN" }, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }] }, context))
         .toMatchObject({ success: true, data: { order: { total: { amount: 0.1 }, stockDeducted: true, delivery: { pricing: { quotationId: quote.data.quotation.id } } } } });
       expect((await prisma.productStock.findUnique({ where: { variantId: f.variantIds[0] } }))?.quantity).toBe(0n);
       expect(await prisma.deliveryRate.count()).toBe(2);
@@ -2229,7 +2229,7 @@ test("an existing order with an inactive variant is paid with stock deduction an
       expect(await orders.create({ id: orderId, items: [{ variantId, quantity: 2 as PositiveInteger }] }, context)).toMatchObject({ success: true });
       await prisma.productVariant.update({ where: { id: variantId }, data: { status: "inactive" } });
       const stock = async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity;
-      expect(await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId, amount: { amount: 0.4, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }, context))
+      expect(await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId, amount: { amount: 0.4, currency: "PEN" }, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context))
         .toMatchObject({ success: true, data: { order: { stockDeducted: true } } });
       expect(await stock()).toBe(1n);
       expect(await orders.cancel(orderId, context)).toMatchObject({ success: true, data: { cancelled: true, stockDeducted: true } });
@@ -2243,7 +2243,7 @@ async function paidOrderWithDeductedStock(f: Awaited<ReturnType<typeof fixture>>
   const orderId = randomUUID() as OrderId;
   const context = { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId };
   expect(await orders.create({ id: orderId, items: [{ variantId: f.variantIds[0] as VariantId, quantity: 2 as PositiveInteger }] }, context)).toMatchObject({ success: true });
-  expect(await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId, amount: { amount: 0.2, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }, context))
+  expect(await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId, amount: { amount: 0.2, currency: "PEN" }, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context))
     .toMatchObject({ success: true, data: { order: { stockDeducted: true } } });
   return { orderId, context };
 }
@@ -2661,7 +2661,7 @@ test("Aprobar, Rechazar and Es este pago succeed on a noticed report and the dec
     await withTenantIsolation(f.companyId, async () => {
       const approve = await noticedOrder(f);
       const approved = await orders.registerPayment({ orderId: approve.orderId, paymentId: approve.paymentId, source: "buyer_report",
-        amount: { amount: 0.1, currency: "PEN" }, method: "bank_transfer", deductStockIfPartial: false }, approve.context);
+        amount: { amount: 0.1, currency: "PEN" }, choice: { kind: "catalog" as const, method: "bank_transfer" }, deductStockIfPartial: false }, approve.context);
       expect(approved).toMatchObject({ success: true, data: { order: { payments: [{ status: "confirmed", amount: { amount: 0.1 } }] } } });
       expect(JSON.stringify(approved)).not.toContain("amountMismatch");
 

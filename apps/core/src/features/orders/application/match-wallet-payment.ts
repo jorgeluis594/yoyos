@@ -17,7 +17,7 @@ export type StockStatus = "deducted" | "waiting" | "partial_waiting" | "deductin
 /** Counts only, never values: read payments, those with the report's total, competing reports and pending reports read. */
 type Counts = Readonly<{ paymentCount: number; exactCount: number; competitorCount: number; reportCount: number }>;
 export type MatchOutcome = Counts & Readonly<{ orderId: OrderId | null; paymentId: PaymentId | null }> & (
-  | Readonly<{ kind: "confirmed"; walletPaymentId: WalletPaymentId; stockStatus: StockStatus }>
+  | Readonly<{ kind: "confirmed"; walletPaymentId: WalletPaymentId; stockStatus: StockStatus; paymentMethodAttached: boolean }>
   | Readonly<{ kind: "amount_mismatch"; walletPaymentId: WalletPaymentId }>
   | Readonly<{ kind: "not_eligible" | "noticed" | "no_buyer_name" | "single_word_name" | "no_name_rules" | "no_name_match" | "ambiguous" | "competing" | "notice_competing" | "raced" }>);
 export type MatchTruncation = Readonly<{ reason: "max_reports" | "budget"; evaluatedCount: number; remainingCount: number }>;
@@ -88,7 +88,8 @@ async function evaluateReport(orderId: OrderId, paymentId: PaymentId, { companyI
       if (!confirmed.success) return confirmed;
       const { order, stockDue } = confirmed.data;
       const stockStatus: StockStatus = order.stockDeducted ? "deducted" : stockDue?.kind ?? "not_due";
-      return ok({ kind: "confirmed", ...ids, walletPaymentId: read.id, stockStatus, ...full });
+      const paymentMethodAttached = order.payments.some((item) => item.id === paymentId && item.status === "confirmed" && item.paymentMethod !== undefined);
+      return ok({ kind: "confirmed", ...ids, walletPaymentId: read.id, stockStatus, paymentMethodAttached, ...full });
     }
     const payment = locked.data.payments.find((item) => item.id === paymentId) as Payment;
     const noticed = noticeAmountMismatch(payment, { provider: read.provider, amount: read.amount, code: read.code, occurredAt: read.occurredAt });

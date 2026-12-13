@@ -59,9 +59,9 @@ const paymentMethodSnapshot = z.discriminatedUnion("kind", [
   z.strictObject({ ...snapshotCommon, kind: z.literal("cash") }),
 ]);
 const paymentKind = z.enum(["digital_wallet", "bank_transfer", "cash"]);
-/** The payment's kind and the kind of its copied method agree, and only a digital wallet has a provider. */
+/** The payment's kind and the kind of its copied method agree, only a digital wallet has a provider, and cash exists only through a method of the list. */
 const kindAgreesWithMethod = (payment: Readonly<{ method: PaymentKind; walletProvider?: WalletProvider; paymentMethod?: Readonly<{ kind: PaymentKind }> }>) =>
-  walletProviderFitsMethod(payment) && (payment.paymentMethod === undefined || payment.paymentMethod.kind === payment.method);
+  walletProviderFitsMethod(payment) && (payment.paymentMethod === undefined ? payment.method !== "cash" : payment.paymentMethod.kind === payment.method);
 const walletPaymentReference = z.strictObject({ id: uuid, code: z.string().nullable(), occurredAt: date });
 const confirmation = z.strictObject({ confirmedAt: date, confirmedBy: actor, evidence, walletPayment: walletPaymentReference.optional() });
 const identity = { id: uuid, orderId: uuid };

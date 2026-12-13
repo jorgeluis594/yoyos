@@ -39,7 +39,7 @@ async function fixture() {
 const now = new Date("2026-12-13T10:00:00.000Z");
 const confirmedBy = (userId: UserId) => ({ kind: "seller" as const, userId });
 
-test("stores a payment's method id, name and text data in their own places and reads them back through confirm and void", async () => {
+test("stores and reads back a payment's method id and copy through confirm and void", async () => {
   const f = await fixture();
   try {
     await withTenantIsolation(f.companyId, async () => {

@@ -15,6 +15,7 @@ import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
 import { getCompanyId, inActiveTransaction, prisma, systemPrisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { buildOrder, type OrderItem, type OrderItemId, type OrderId, type ContactId, type CompanyId, type UserId, type PositiveInteger, type PaymentId } from "@core/src/features/orders/domain/order";
 import { orderForReceiptOf, orderSource, orderStateMachine, parseDeliverySnapshot, parseReceiptLock, type OrderForReceipt, type ReceiptLock, type DispatchScheduleChange, type FulfillmentChange, type OrderAggregate, type Payment } from "@core/src/features/orders/domain/order-state-machine";
+import type { PaymentKind, PaymentMethodId } from "@core/src/features/orders/domain/payment";
 import { InvalidStoredPaymentError, paymentDataJson, paymentFromRow, paymentMethodColumns } from "@core/src/features/orders/infrastructure/payment-row";
 import type { NamedReport, NamedReportForMatch } from "@core/src/features/orders/domain/wallet-match";
 import type { OrderCriteria } from "@core/src/features/orders/application/read-orders";
@@ -897,6 +898,40 @@ export async function findOrderContact(id: OrderId, companyId: CompanyId): Promi
 
 const currentCustomerRowSchema = z.object({ orderId: z.uuid(), customerId: z.uuid().nullable(), name: z.string().nullable(), phone: z.string().nullable(), documentType: z.enum(customerDocumentTypes).nullable(), documentNumber: z.string().regex(/^[A-Z0-9]{1,12}$/).nullable() })
   .refine((row) => (row.documentType === null) === (row.documentNumber === null));
+
+const paymentMethodNameRowSchema = z.object({ orderId: z.string(), paymentId: z.string().nullable(), method: z.enum(["digital_wallet", "bank_transfer", "cash"]).nullable(),
+  paymentMethodId: z.string().nullable(), paymentMethodName: z.string().nullable() });
+export type OrderPaymentMethodName = Readonly<{ paymentId: PaymentId; kind: PaymentKind; paymentMethod: Readonly<{ id: PaymentMethodId; name: string }> | null }>;
+
+/**
+ * The real kind and the method copied at confirmation of each confirmed or voided payment of one order, in one statement that also checks the order exists.
+ * It reads no `data` and never loads the aggregate; its cost is bounded by the order's payments. `null` when the order does not exist.
+ */
+export async function findPaymentMethodNames(id: OrderId, companyId: CompanyId): Promise<Result<readonly OrderPaymentMethodName[] | null, Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>>> {
+  if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
+  try {
+    const rows = await prisma.$queryRaw<unknown[]>`SELECT o.id AS "orderId", p.id AS "paymentId", p.method, p."paymentMethodId", p."paymentMethodName"
+      FROM "Order" o LEFT JOIN "Payment" p ON p."companyId" = o."companyId" AND p."orderId" = o.id AND p.status IN ('confirmed', 'voided')
+      WHERE o."companyId" = ${companyId}::uuid AND o.id = ${id}::uuid ORDER BY p.id`;
+    if (rows.length === 0) return ok(null);
+    const names: OrderPaymentMethodName[] = [];
+    for (const raw of rows) {
+      const row = paymentMethodNameRowSchema.safeParse(raw);
+      if (!row.success || (row.data.paymentId !== null && row.data.method === null) || (row.data.paymentMethodId === null) !== (row.data.paymentMethodName === null)) {
+        log.error({ event: "invalid_stored_payment", companyId, orderId: id, operation: "find_payment_method_names", errorCode: "INVALID_STORED_DATA" }, "invalid_stored_payment");
+        return err({ code: "INVALID_STORED_DATA" as const, message: "Invalid stored payment" });
+      }
+      if (row.data.paymentId === null || row.data.method === null) continue;
+      names.push({ paymentId: row.data.paymentId as PaymentId, kind: row.data.method,
+        paymentMethod: row.data.paymentMethodId && row.data.paymentMethodName ? { id: row.data.paymentMethodId as PaymentMethodId, name: row.data.paymentMethodName } : null });
+    }
+    return ok(names);
+  } catch (cause) {
+    if (!knownFailure(cause)) throw cause;
+    log.error({ event: "unable_to_find_payment_method_names", companyId, orderId: id, err: cause }, "unable_to_find_payment_method_names");
+    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to find payment method names" });
+  }
+}
 
 /**
  * The order's current customer in one query: the order by primary key and its customer by the company-scoped key.

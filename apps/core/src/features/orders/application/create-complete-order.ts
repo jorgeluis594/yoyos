@@ -6,7 +6,10 @@ import type { OrderAggregate } from "@core/src/features/orders/domain/order-stat
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
 import { stockRefusalOf, type StockRefusal } from "@core/src/features/orders/application/describe-order-stock-due";
 import type { CreateOrderInput, CreateOrderError, OrderAccess } from "@core/src/features/orders/application/create-order";
-import type { RegisterPaymentInput, RegisterPaymentOutput, RegisterPaymentError } from "@core/src/features/orders/application/register-payment";
+import type { RegisterPaymentInput, RecordPaymentInput, RegisterPaymentDependencies, RegisterPaymentOutput, RegisterPaymentError } from "@core/src/features/orders/application/register-payment";
+import { listedMethodIds, resolvePaymentChoices } from "@core/src/features/orders/application/resolve-payment-choices";
+import type { PaymentMethodId } from "@core/src/features/orders/domain/payment";
+import type { PaymentMethodSnapshotSource } from "@core/src/features/orders/domain/payment-method-snapshot";
 import type { InitialOrderDeliveryInput, SetDeliveryInput, SetDeliveryError } from "@core/src/features/orders/application/set-delivery";
 import type { FulfillOrderError } from "@core/src/features/orders/application/fulfill-order";
 
@@ -22,7 +25,9 @@ export type CreateCompleteOrderDependencies = Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, CreateCompleteOrderError>>) => Promise<Result<T, CreateCompleteOrderError>>;
   create: (input: CreateOrderInput, context: OrderAccess) => Promise<Result<OrderAggregate, CreateOrderError>>;
   setDelivery: (input: SetDeliveryInput, context: OrderAccess) => Promise<Result<Readonly<{ order: OrderAggregate }>, SetDeliveryError>>;
-  registerPayment: (input: RegisterPaymentInput, context: OrderAccess) => Promise<Result<RegisterPaymentOutput, RegisterPaymentError>>;
+  /** One read for the distinct listed methods of all the payments, whatever their number. */
+  findPaymentMethodsForPayments: RegisterPaymentDependencies["findPaymentMethodsForPayments"];
+  recordPayment: (input: RecordPaymentInput, context: OrderAccess) => Promise<Result<RegisterPaymentOutput, RegisterPaymentError>>;
   ship: (id: CreateOrderInput["id"], context: OrderAccess) => Promise<Result<OrderAggregate, FulfillOrderError>>;
   deliver: (id: CreateOrderInput["id"], context: OrderAccess) => Promise<Result<OrderAggregate, FulfillOrderError>>;
 }>;
@@ -40,6 +45,13 @@ export async function createCompleteOrder(input: CreateCompleteOrderInput, conte
   if (input.shipImmediately && (!input.delivery || input.delivery.delivery.method === "store"))
     return err({ code: "INVALID_ORDER", message: "Shipping immediately requires home delivery or agency" });
   return deps.transaction(context.companyId, async () => {
+    const payments = input.payments ?? [];
+    const choices = payments.map((payment) => payment.choice);
+    const ids = listedMethodIds(choices);
+    const methods = ids.length === 0 ? ok(new Map<PaymentMethodId, PaymentMethodSnapshotSource>()) : await deps.findPaymentMethodsForPayments(ids, context.companyId);
+    if (!methods.success) return methods;
+    const resolved = resolvePaymentChoices(choices, methods.data);
+    if (!resolved.success) return resolved;
     const home = input.delivery?.delivery.method === "home" ? input.delivery.delivery.destination : null;
     const result = await deps.create({ id: input.id, scheduledDispatchDate: input.scheduledDispatchDate, customer: input.customer, source: input.source,
       ...home ? { homeDelivery: { districtCode: home.districtCode, address: home.address } } : {}, items: input.items }, context);
@@ -51,8 +63,9 @@ export async function createCompleteOrder(input: CreateCompleteOrderInput, conte
       if (!delivered.success) return delivered;
       current = { order: delivered.data.order, stockDue: null };
     }
-    for (const payment of input.payments ?? []) {
-      const paid = await deps.registerPayment({ ...payment, source: "manual", orderId: input.id }, context);
+    for (const [index, payment] of payments.entries()) {
+      const paid = await deps.recordPayment({ orderId: input.id, paymentId: payment.paymentId, source: "manual", amount: payment.amount,
+        deductStockIfPartial: payment.deductStockIfPartial, resolved: resolved.data[index] }, context);
       if (!paid.success) return paid;
       current = { order: paid.data.order, stockDue: paid.data.stockDue };
       lastOutcome = paid.data.outcome ?? lastOutcome;
