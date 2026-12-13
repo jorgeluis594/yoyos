@@ -72,6 +72,13 @@ test("a seller adds two wallets and two transfers, orders them, and the checkout
     await page.getByRole("button", { name: "Guardar" }).click();
     await browserExpect(page.getByRole("dialog")).toBeHidden();
 
+    // The drag handle and the actions menu are touch targets of at least 44 px.
+    for (const name of ["Mover Yape Rosa", "Acciones de Yape Rosa"]) {
+      const box = await page.getByRole("button", { name }).boundingBox();
+      expect(box?.width).toBeGreaterThanOrEqual(44);
+      expect(box?.height).toBeGreaterThanOrEqual(44);
+    }
+
     const names = () => page.getByTestId("payment-method-row").getByTestId("payment-method-name").allTextContents();
     expect(await names()).toEqual(["Yape Rosa", "Yape Carla", "BCP", "Interbank", "Efectivo"]);
 

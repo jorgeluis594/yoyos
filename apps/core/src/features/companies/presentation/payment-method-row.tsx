@@ -29,7 +29,7 @@ export function PaymentMethodRow({ method, first, last, onVisibility, onEdit, on
   const hidden = method.kind !== "cash" && !method.visibleToBuyers;
   return <li data-testid="payment-method-row" draggable onDragStart={onDragStart} onDragOver={(event) => { event.preventDefault(); onDragOver(); }} onDragEnd={onDragEnd}
     className={`flex items-center gap-2 rounded-[var(--radius-card)] border border-border bg-card p-3 ${dragging ? "opacity-50" : ""}`}>
-    <Button type="button" variant="ghost" size="icon" aria-label={t("paymentMethods.moveNamed", { name: method.name })} className="cursor-grab touch-none">
+    <Button type="button" variant="ghost" size="icon" aria-label={t("paymentMethods.moveNamed", { name: method.name })} className="size-11 cursor-grab touch-none">
       <GripVertical aria-hidden="true" /></Button>
     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
       <div className="flex flex-wrap items-center gap-2"><span data-testid="payment-method-name" className="min-w-0 break-words font-medium">{method.name}</span>
@@ -43,7 +43,7 @@ export function PaymentMethodRow({ method, first, last, onVisibility, onEdit, on
       : <Switch checked={method.visibleToBuyers} onCheckedChange={onVisibility} aria-label={t("paymentMethods.showNamedToBuyers", { name: method.name })} />}
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button id={actionsTriggerId(method.id)} type="button" variant="ghost" size="icon" aria-label={t("paymentMethods.actionsNamed", { name: method.name })}>
+        <Button id={actionsTriggerId(method.id)} type="button" variant="ghost" size="icon" className="size-11" aria-label={t("paymentMethods.actionsNamed", { name: method.name })}>
           <EllipsisVertical aria-hidden="true" /></Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent>
