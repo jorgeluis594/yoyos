@@ -3,8 +3,11 @@ import type { Page } from "@playwright/test";
 import QRCode from "qrcode";
 import { afterAll, beforeAll } from "vitest";
 import { paymentMethodsResponseSchema } from "@shared/contracts/payment-methods";
-import { browserExpect, expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
+import { brandHostHeaders, browserExpect, expect, prepareVerifiedCompany, publishCatalog, storeUrl, subdomainOf, test } from "@core/tests/e2e/fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { productEditing } from "@core/src/features/products/product-editing";
+import { storeAppearance } from "@core/src/features/store-appearance/composition";
+import { parseCompanyId } from "@core/src/features/store-appearance/domain/store-appearance";
 import { startFakeS3 } from "@core/tests/e2e/fake-s3";
 
 // The QR is uploaded to the object storage the e2e server uses (server-setup.ts points R2_ENDPOINT at port + 1000).
@@ -39,10 +42,7 @@ async function addTransfer(page: Page, input: { bank: string; holder: string; ac
 }
 
 test("a seller adds two wallets and two transfers, orders them, and the checkout and store line follow that order", async ({ page }) => {
-  // The checkout and store line half of this journey is completed by the task that removes the previous settings (T8).
   const email = `payment-methods-${crypto.randomUUID()}@example.test`;
-  const legacyCalls: string[] = [];
-  page.on("request", (request) => { if (request.url().includes("/api/company/payment-settings")) legacyCalls.push(request.url()); });
   try {
     const companyId = await prepareVerifiedCompany(page, { email, name: "Rosa", companyName: "Tienda de Rosa", country: "PE" });
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -116,12 +116,58 @@ test("a seller adds two wallets and two transfers, orders them, and the checkout
     await page.getByRole("button", { name: "Eliminar medio" }).click();
     await browserExpect(page.getByText("Medio de cobro eliminado.", { exact: true })).toBeVisible();
     expect(await names()).toEqual(["Interbank", "Yape Rosa", "BCP", "Yape Carla"]);
-    expect(legacyCalls).toEqual([]);
+
+    // The previous settings API is gone.
+    expect((await page.request.get("/api/company/payment-settings")).status()).toBe(404);
+
+    // The checkout and the store line follow the same order and leave out the hidden and the deleted methods.
+    const subdomain = subdomainOf(companyId);
+    const brand = brandHostHeaders(subdomain);
+    const product = await withTenantIsolation(companyId, () => productEditing.create({ name: "Cuaderno", currency: "PEN",
+      options: [], variants: [{ values: [], sku: `PM-${crypto.randomUUID()}`, salePrice: 12.5, initialStock: 2 }] }));
+    expect(product.success).toBe(true);
+    if (!product.success) return;
+    const variantId = await withTenantIsolation(companyId, async () => (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id);
+    const orderId = crypto.randomUUID();
+    expect((await page.request.post("/api/orders/pending", { data: { id: orderId, items: [{ variantId, quantity: 1 }] } })).status()).toBe(201);
+    expect((await page.request.put("/api/delivery-settings", { data: { expectedVersion: 0, home: { enabled: true }, agency: { enabled: false },
+      store: { enabled: true, pickupPoint: { name: "Tienda", address: "Av. Arequipa 123, Lima", instructions: null } } } })).ok()).toBe(true);
+    await withTenantIsolation(companyId, async () => { await prisma.company.update({ where: { id: companyId }, data: { catalogSubdomain: subdomain } }); });
+    const checkoutAddress = storeUrl(subdomain, `/checkout/${orderId}`);
+    await page.goto(checkoutAddress);
+    await page.getByLabel("Nombre", { exact: true }).fill("Ana Torres");
+    await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
+    await page.getByRole("radio", { name: "Recojo en tienda · Gratis" }).check();
+    await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
+    await browserExpect(page.getByRole("heading", { name: "Cómo pagar" })).toBeVisible();
+    const offered = ["Interbank", "Yape Rosa", "Yape Carla"];
+    const radios = page.getByRole("radio", { name: /^(Interbank|Yape Rosa|Yape Carla|BCP|Efectivo)$/ });
+    await browserExpect(radios).toHaveCount(3);
+    expect(await radios.evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).labels?.[0]?.textContent?.trim() ?? ""))).toEqual(offered);
+    expect((await page.request.get(`/api/buyer/orders/${orderId}/payment`, { headers: brand })).status()).toBe(200);
+
+    await publishCatalog(companyId, subdomain);
+    const company = parseCompanyId(companyId);
+    if (!company.success) throw new Error("Invalid company id");
+    expect(await storeAppearance.assignPrivateTheme({ privateTheme: "rosa" }, { companyId: company.data })).toEqual({ success: true, data: { change: "assigned" } });
+    await page.goto(storeUrl(subdomain, `/productos/${product.data}`));
+    await browserExpect(page.locator('[data-store-part="rosa-payments"]')).toContainText("Interbank · Yape Rosa · Yape Carla");
+    await browserExpect(page.locator('[data-store-part="rosa-payments"]')).not.toContainText("BCP");
   } finally {
     const user = await systemPrisma.user.findUnique({ where: { email }, select: { companyId: true } });
     if (user?.companyId) await withTenantIsolation(user.companyId, async () => {
+      await prisma.payment.deleteMany();
+      await prisma.orderItem.deleteMany();
+      await prisma.order.deleteMany();
+      await prisma.productStock.deleteMany();
+      await prisma.productVariant.deleteMany();
+      await prisma.productOption.deleteMany();
+      await prisma.product.deleteMany();
       await prisma.companyPaymentMethod.deleteMany();
+      await prisma.companyCheckoutAppearance.deleteMany();
+      await prisma.companyDeliverySettings.deleteMany();
       await prisma.image.deleteMany();
+      await prisma.customer.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
       await prisma.company.delete({ where: { id: user.companyId! } });
     });
