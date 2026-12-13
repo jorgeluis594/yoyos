@@ -1,0 +1,1026 @@
+import { findUnverdictedChanges, saveMessageChanges } from "@core/src/features/orders/infrastructure/message-change-repository";
+import type { OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
+import { randomUUID } from "node:crypto";
+import { afterEach, expect, test, vi } from "vitest";
+import { Prisma } from "@prisma/client";
+import { err, ok } from "@shared/functional";
+import { prisma, systemPrisma, withLockedForUpdate, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
+import type { ChatSourceMessage } from "@core/src/features/orders/application/chat-source-message";
+import { applyChatMessage, type ApplyChatMessageDependencies } from "@core/src/features/orders/application/apply-chat-message";
+import { allocateOrderNumber, findChatOrderTarget, findChatOrderTargetForUpdate, findChatOrdersOpenedSince, findOrderAggregate, recordProcessedMessage, savePendingOrder } from "@core/src/features/orders/infrastructure/order-repository";
+import { findOutcome, recordOutcome } from "@core/src/features/orders/infrastructure/chat-message-outcome-repository";
+import { findChatMemory, findChatPendings, findChatPendingsForUpdate, saveChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
+import type { ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
+import type { ReaderStages } from "@core/src/features/orders/application/reader/stages";
+import type { ExtractedRequest, IntentReading, ProductResolution, ReadingInput, RequestRef } from "@core/src/features/orders/domain/reader/readings";
+import { buildMessageTrace } from "@core/src/features/orders/application/reader/build-message-trace";
+import { withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
+import { findLinkNoticeArming } from "@core/src/features/orders/infrastructure/order-review-repository";
+import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts/infrastructure/contact-repository";
+import { findVariantPricing, findProductIdsOfVariants, findSellableVariantsByQrCodes } from "@core/src/features/products";
+import { products } from "@core/src/features/products/composition";
+import { createReadingContextLoader, orders, saveChatItemChanges } from "@core/src/features/orders/composition";
+import type { OrderLineQuantity } from "@core/src/features/orders/domain/order-edit";
+import type { VariantId } from "@core/src/features/products/domain/product";
+import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { identifyProductsInImage } from "@core/src/features/products/application/identify-products-in-image";
+import type { ChatId } from "@core/src/features/orders/domain/message-order";
+import type { CompanyId, ContactId, OrderId, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
+import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
+import type { CustomerId } from "@core/src/features/contacts/domain/contact";
+import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
+import type { VariantQrCode } from "@core/src/features/products/domain/image-identification";
+
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+/** The simulated time of the use cases; a test moves it between messages. */
+let simulated: Date | null = null;
+const clockNow = () => simulated ?? new Date();
+const setNow = (iso: string) => { simulated = new Date(iso); };
+afterEach(() => { simulated = null; });
+
+async function fixture() {
+  const companyId = randomUUID();
+  const sellerId = randomUUID();
+  const contactId = randomUUID();
+  const chatId = randomUUID();
+  const productId = randomUUID();
+  const variantIds = [randomUUID(), randomUUID()];
+  await withTenantIsolation(companyId, async () => {
+    await prisma.company.create({ data: { id: companyId, name: "Message orders", country: "PE" } });
+    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
+    await seedProduct({ id: productId, name: "Shirt", qrCode: productId, variants: variantIds.map((variantId, index) => ({
+      id: variantId, attributes: { Size: index ? "L" : "M" }, sku: `SKU-${variantId}`, salePrice: index ? 20 : 10, qrCode: variantId })) });
+    await prisma.contact.create({ data: { id: contactId, whatsappAccountId: "111@lid", whatsappLid: "222@lid" } });
+    await prisma.chat.create({ data: { id: chatId, contactId } });
+  });
+  return { companyId, sellerId, contactId, chatId, productId, variantIds, async cleanup() {
+    await withTenantIsolation(companyId, async () => {
+      for (const table of ["chatPendings", "chatMessageOutcome", "orderItemChange", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer", "productStock", "productVariant", "productOption", "product", "image"] as const)
+        await (prisma[table] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
+      await systemPrisma.user.deleteMany({ where: { companyId } });
+      await prisma.company.delete({ where: { id: companyId } });
+    });
+  } };
+}
+
+/** An incoming photo whose fake QR content is given by `codes`, or a text. */
+const photos = new Map<string, readonly string[]>();
+async function message(f: Fixture, content: { codes: readonly string[] } | { text: string }, over: { uploader?: string } = {}) {
+  const messageId = randomUUID() as ChatMessageId;
+  const imageId = "codes" in content ? randomUUID() : null;
+  if (imageId && "codes" in content) photos.set(imageId, content.codes);
+  await withTenantIsolation(f.companyId, async () => {
+    if (imageId) await prisma.image.create({ data: { id: imageId, storageKey: `images/${imageId}` } });
+    await prisma.chatMessage.create({ data: { id: messageId, chatId: f.chatId, externalId: `ext-${messageId}`, whatsappMessageId: `wa-${messageId}`, direction: "incoming",
+      source: "contact", type: imageId ? "image" : "text", imageId, text: "text" in content ? content.text : null, uploadedByUserId: over.uploader ?? f.sellerId, sentAt: new Date(), receivedAt: new Date() } });
+  });
+  return messageId;
+}
+
+function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = {}): ApplyChatMessageDependencies {
+  const companyId = f.companyId as CompanyId;
+  return {
+    findOutcome,
+    findSourceMessage: async (id) => {
+      const row = await prisma.chatMessage.findFirst({ where: { id }, include: { chat: true } });
+      return ok(row && { id: row.id as ChatMessageId, companyId, chatId: row.chatId as ChatId, contactId: row.chat.contactId as ContactId, direction: row.direction,
+        uploadedByUserId: row.uploadedByUserId as UserId, imageId: row.imageId as ImageId | null, text: row.text, caption: row.caption, sentAt: row.sentAt, receivedAt: row.receivedAt } satisfies ChatSourceMessage);
+    },
+    findChatOrderTarget: (chatId) => findChatOrderTarget(chatId, findProductIdsOfVariants),
+    findVariantPricing,
+    findChatOrdersOpenedSince,
+    findChatPendings,
+    findChatPendingsForUpdate,
+    findChatMemory,
+    saveChatPendings,
+    readImage: async (imageId) => ok({ bytes: new TextEncoder().encode(imageId), contentType: "image/jpeg" }),
+    identifyProductsInImage: (image) => identifyProductsInImage(image, { visual: null,
+      readQrCodes: async ({ bytes }) => ok(photos.get(new TextDecoder().decode(bytes)) ?? []),
+      findVariantsByCodes: async (codes) => { const found = await findSellableVariantsByQrCodes(codes); return found.success ? ok(found.data.map((item) => ({ ...item, qrCode: item.qrCode as VariantQrCode, productId: item.productId as ProductId }))) : found; } }),
+    loadReadingContext: createReadingContextLoader(clockNow),
+    findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
+    findProductsForReading: (productIds) => products.findProductsForReading(productIds),
+    catalogSearchReadiness: async () => ok("no_searchable_photos"),
+    stages: stagesFromReader(noIntent),
+    readChatMessage: null,
+    createDeadline: (_budget, _meta, jobSignal) => jobSignal,
+    withAbort,
+    transaction: (_company, work) => withinTransaction(work),
+    lockContact,
+    ensureCustomerForContact: async (contactId) => { const ensured = await ensureCustomerForContact(contactId); return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId }) : ensured; },
+    findChatOrderTargetForUpdate: (chatId) => findChatOrderTargetForUpdate(chatId, findProductIdsOfVariants),
+    allocateNumber: () => allocateOrderNumber(companyId),
+    saveNewOrder: savePendingOrder,
+    saveItemChanges: saveChatItemChanges,
+    recordOrderMessage: recordProcessedMessage,
+    findUnverdictedChanges,
+    findLinkNoticeArming,
+    saveMessageChanges,
+    newChangeId: () => randomUUID() as OrderItemChangeId,
+    recordOutcome,
+    newOrderId: () => randomUUID() as OrderId,
+    newItemId: () => randomUUID() as OrderItemId,
+    newPendingId: () => randomUUID() as ChatPendingId,
+    clock: () => clockNow(),
+    buildMessageTrace,
+    saveMessageTrace: async () => ok(null),
+    shadowReader: null,
+    limits: { maxItemQuantity: 99 as PositiveInteger, pendingTtlMs: 7 * 86_400_000, maxReaderProducts: 24, maxReaderItems: 40, maxReaderTextChars: 2000,
+      readingBudgetMs: 60_000, candidatesPerMention: 5, traceRetentionDays: 90, shadowWaitMs: 0 },
+    ...over,
+  };
+}
+
+const apply = (f: Fixture, messageId: ChatMessageId, over?: Partial<ApplyChatMessageDependencies>) =>
+  withTenantIsolation(f.companyId, () => applyChatMessage({ companyId: f.companyId as CompanyId, messageId }, dependencies(f, over), new AbortController().signal));
+const inTenant = <T,>(f: Fixture, work: () => Promise<T>) => withTenantIsolation(f.companyId, async () => await work()); // Prisma queries are lazy: await inside the tenant scope
+const chatOrders = (f: Fixture) => inTenant(f, () => prisma.order.findMany({ where: { chatId: f.chatId }, include: { items: true, buyer: true }, orderBy: { number: "asc" } }));
+const quantities = (order: { items: { variantId: string; quantity: bigint }[] }) => Object.fromEntries(order.items.map((item) => [item.variantId, Number(item.quantity)]));
+const kind = (result: Awaited<ReturnType<typeof apply>>) => result.success ? result.data.kind : result.error.code;
+
+test("an incoming label photo creates an order for the contact's new customer linked to the chat and records its outcome", async () => {
+  const f = await fixture();
+  try {
+    const messageId = await message(f, { codes: [f.variantIds[0]!, "https://pay.example/yape"] });
+    expect(await apply(f, messageId)).toMatchObject({ success: true, data: { kind: "applied", createdOrder: true, noticeDue: false } });
+    const [order] = await chatOrders(f);
+    const contact = await inTenant(f, () => prisma.contact.findUniqueOrThrow({ where: { id: f.contactId } }));
+    expect(contact.customerId).not.toBeNull();
+    expect(order).toMatchObject({ customerId: contact.customerId, chatId: f.chatId, sellerId: f.sellerId, buyer: { contactId: f.contactId, name: null, phone: null } });
+    expect(quantities(order!)).toEqual({ [f.variantIds[0]!]: 1 });
+    expect(await inTenant(f, () => prisma.orderMessage.count())).toBe(1);
+    expect(await inTenant(f, () => prisma.chatMessageOutcome.findFirstOrThrow({ where: { messageId } }))).toMatchObject({ outcomes: [{ kind: "added", variantId: f.variantIds[0], quantity: 1 }], noticeSentAt: null });
+  } finally { await f.cleanup(); }
+});
+
+test("a second photo adds to the open order and the same variant increments its quantity", async () => {
+  const f = await fixture();
+  try {
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    expect(await apply(f, await message(f, { codes: [f.variantIds[1]!] }))).toMatchObject({ success: true, data: { kind: "applied", createdOrder: false } });
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    const all = await chatOrders(f);
+    expect(all).toHaveLength(1);
+    expect(quantities(all[0]!)).toEqual({ [f.variantIds[0]!]: 2, [f.variantIds[1]!]: 1 });
+    expect(Number(all[0]!.total)).toBe(40);
+    expect(await inTenant(f, () => prisma.customer.count())).toBe(1);
+  } finally { await f.cleanup(); }
+});
+
+test("a greeting creates no customer, no order and no order message but records its outcome", async () => {
+  const f = await fixture();
+  try {
+    const messageId = await message(f, { text: "hola" });
+    expect(await apply(f, messageId)).toMatchObject({ success: true, data: { kind: "applied", orderId: null, outcomes: [{ kind: "no_intent" }], noticeDue: false } });
+    expect(await inTenant(f, () => prisma.customer.count())).toBe(0);
+    expect(await chatOrders(f)).toHaveLength(0);
+    expect(await inTenant(f, () => prisma.orderMessage.count())).toBe(0);
+    expect((await inTenant(f, () => prisma.contact.findUniqueOrThrow({ where: { id: f.contactId } }))).customerId).toBeNull();
+    expect(await inTenant(f, () => prisma.chatMessageOutcome.count({ where: { messageId } }))).toBe(1);
+  } finally { await f.cleanup(); }
+});
+
+test("concurrent messages of one chat without an order create a single order and customer", async () => {
+  const f = await fixture();
+  try {
+    const [a, b] = [await message(f, { codes: [f.variantIds[0]!] }), await message(f, { codes: [f.variantIds[1]!] })];
+    const results = await Promise.all([apply(f, a), apply(f, b)]);
+    expect(results.every((result) => result.success)).toBe(true);
+    const all = await chatOrders(f);
+    expect(all).toHaveLength(1);
+    expect(quantities(all[0]!)).toEqual({ [f.variantIds[0]!]: 1, [f.variantIds[1]!]: 1 });
+    expect(await inTenant(f, () => prisma.customer.count())).toBe(1);
+  } finally { await f.cleanup(); }
+});
+
+test("applying the same message twice, in sequence or concurrently, changes the order once and records one outcome row", async () => {
+  const f = await fixture();
+  try {
+    const sequential = await message(f, { codes: [f.variantIds[0]!] });
+    expect(kind(await apply(f, sequential))).toBe("applied");
+    expect(kind(await apply(f, sequential))).toBe("already_processed");
+    const concurrent = await message(f, { codes: [f.variantIds[1]!] });
+    const results = await Promise.all([apply(f, concurrent), apply(f, concurrent)]);
+    expect(results.map(kind).sort()).toEqual(["already_processed", "applied"]);
+    const all = await chatOrders(f);
+    expect(all).toHaveLength(1);
+    expect(quantities(all[0]!)).toEqual({ [f.variantIds[0]!]: 1, [f.variantIds[1]!]: 1 });
+    expect(await inTenant(f, () => prisma.orderMessage.count())).toBe(2);
+    expect(await inTenant(f, () => prisma.chatMessageOutcome.count())).toBe(2);
+  } finally { await f.cleanup(); }
+});
+
+/** Holds the order lock inside a transaction while the message waits on it, then applies `change` and commits. */
+async function concurrentWithLockHolder(f: Fixture, orderId: string, messageId: ChatMessageId, change: () => Promise<unknown>) {
+  let locked!: () => void;
+  const hasLock = new Promise<void>((resolve) => { locked = resolve; });
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  const holder = withTenantIsolation(f.companyId, () => withinTransaction(async () => {
+    await withLockedForUpdate(f.companyId, Prisma.sql`SELECT id FROM "Order" WHERE id = ${orderId}::uuid`, () => ok(null));
+    locked();
+    await released;
+    await change();
+    return ok(null);
+  }));
+  await hasLock;
+  const run = apply(f, messageId);
+  let blocked = false;
+  for (let attempt = 0; attempt < 100 && !blocked; attempt++) { // wait until the message waits for this order's row lock
+    const [waiting] = await inTenant(f, () => prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
+      WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid() AND query LIKE '%FROM "Order"%' AND query LIKE '%FOR UPDATE%'`);
+    blocked = waiting!.n > 0;
+    if (!blocked) await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  expect(blocked).toBe(true);
+  release();
+  await holder;
+  return run;
+}
+
+test("a payment concurrent with a photo never adds items to a paid order", async () => {
+  const f = await fixture();
+  try {
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    const [first] = await chatOrders(f);
+    const result = await concurrentWithLockHolder(f, first!.id, await message(f, { codes: [f.variantIds[1]!] }), () => prisma.payment.create({ data: { id: randomUUID(), orderId: first!.id,
+      status: "confirmed", amount: new Prisma.Decimal("10"), currency: "PEN", method: "digital_wallet",
+      data: { confirmedAt: new Date().toISOString(), confirmedBy: { kind: "legacy" }, evidence: { kind: "manual" } } } }));
+    expect(result).toMatchObject({ success: true, data: { kind: "applied", createdOrder: true, outcomes: [{ kind: "new_order_after_closed" }, { kind: "added" }], noticeDue: true } });
+    const all = await chatOrders(f);
+    expect(quantities(all[0]!)).toEqual({ [f.variantIds[0]!]: 1 });
+    expect(quantities(all[1]!)).toEqual({ [f.variantIds[1]!]: 1 });
+  } finally { await f.cleanup(); }
+});
+
+test("a cancellation concurrent with a photo puts the items in a new order without a notice", async () => {
+  const f = await fixture();
+  try {
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    const [first] = await chatOrders(f);
+    const result = await concurrentWithLockHolder(f, first!.id, await message(f, { codes: [f.variantIds[1]!] }), () => prisma.order.update({ where: { id: first!.id }, data: { cancelled: true, cancelledAt: new Date() } }));
+    expect(result).toMatchObject({ success: true, data: { kind: "applied", createdOrder: true, noticeDue: false } });
+    const all = await chatOrders(f);
+    expect(all[0]).toMatchObject({ cancelled: true });
+    expect(quantities(all[0]!)).toEqual({ [f.variantIds[0]!]: 1 });
+    expect(quantities(all[1]!)).toEqual({ [f.variantIds[1]!]: 1 });
+  } finally { await f.cleanup(); }
+});
+
+test("a seller removed from the company fails with SELLER_UNAVAILABLE and writes nothing", async () => {
+  const f = await fixture();
+  try {
+    const removed = randomUUID();
+    await systemPrisma.user.create({ data: { id: removed, name: "Gone", email: `${removed}@example.test`, companyId: f.companyId } });
+    const messageId = await message(f, { codes: [f.variantIds[0]!] }, { uploader: removed });
+    await systemPrisma.user.delete({ where: { id: removed } });
+    expect(await apply(f, messageId)).toMatchObject({ success: false, error: { code: "SELLER_UNAVAILABLE" } });
+    expect(await chatOrders(f)).toHaveLength(0);
+    expect(await inTenant(f, () => prisma.customer.count())).toBe(0);
+    expect(await inTenant(f, () => prisma.orderMessage.count())).toBe(0);
+    expect(await inTenant(f, () => prisma.chatMessageOutcome.count())).toBe(0);
+    expect((await inTenant(f, () => prisma.contact.findUniqueOrThrow({ where: { id: f.contactId } }))).customerId).toBeNull();
+  } finally { await f.cleanup(); }
+});
+
+test("a failure inside the transaction rolls back customer, order, items and message", async () => {
+  const f = await fixture();
+  try {
+    const result = await apply(f, await message(f, { codes: [f.variantIds[0]!, f.variantIds[1]!] }), {
+      recordOutcome: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "boom" }) });
+    expect(result).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
+    expect(await inTenant(f, () => prisma.order.count())).toBe(0);
+    expect(await inTenant(f, () => prisma.orderItem.count())).toBe(0);
+    expect(await inTenant(f, () => prisma.customer.count())).toBe(0);
+    expect(await inTenant(f, () => prisma.orderMessage.count())).toBe(0);
+  } finally { await f.cleanup(); }
+});
+
+test("a photo of a QR keeps the combination of the order item in option order after reading it back", async () => {
+  const f = await fixture();
+  try {
+    // Talla is saved before Color: stored as jsonb the keys would come back alphabetically, as Color first.
+    const variantId = randomUUID();
+    await inTenant(f, () => seedProduct({ name: "Polo", variants: [{ id: variantId, qrCode: variantId, attributes: { Talla: "M", Color: "Negro" }, salePrice: 45 }] }));
+    expect(await apply(f, await message(f, { codes: [variantId] }))).toMatchObject({ success: true, data: { kind: "applied", createdOrder: true } });
+    const [order] = await chatOrders(f);
+    const [stored] = await inTenant(f, () => prisma.$queryRaw<{ attributes: string }[]>`SELECT "variantAttributes"::text AS attributes FROM "OrderItem" WHERE "orderId" = ${order!.id}::uuid`);
+    expect(Object.entries(JSON.parse(stored!.attributes))).toEqual([["Talla", "M"], ["Color", "Negro"]]);
+    const read = await inTenant(f, () => findOrderAggregate(order!.id as OrderId, f.companyId as CompanyId));
+    expect(read.success && read.data?.items.map((item) => Object.entries(item.variantAttributes))).toEqual([[["Talla", "M"], ["Color", "Negro"]]]);
+  } finally { await f.cleanup(); }
+});
+
+test("a photo of the QR of an inactive variant adds no item", async () => {
+  const f = await fixture();
+  try {
+    await inTenant(f, () => prisma.productVariant.update({ where: { id: f.variantIds[1]! }, data: { status: "inactive" } }));
+    expect(await apply(f, await message(f, { codes: [f.variantIds[1]!] }))).toMatchObject({ success: true });
+    expect(await inTenant(f, () => prisma.orderItem.count())).toBe(0);
+    // The active variant of the same product is still added by its own label.
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    const [order] = await chatOrders(f);
+    expect(quantities(order!)).toEqual({ [f.variantIds[0]!]: 1 });
+  } finally { await f.cleanup(); }
+});
+
+test("a variant deleted between the scan and the item insert fails as a retryable persistence error and writes nothing", async () => {
+  const f = await fixture();
+  try {
+    const result = await apply(f, await message(f, { codes: [f.variantIds[1]!] }), { saveNewOrder: async (order, source) => {
+      await prisma.productStock.deleteMany({ where: { variantId: f.variantIds[1]! } });
+      await prisma.productVariant.delete({ where: { id: f.variantIds[1]! } });
+      return savePendingOrder(order, source);
+    } });
+    expect(result).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
+    expect(await inTenant(f, () => prisma.order.count())).toBe(0);
+  } finally { await f.cleanup(); }
+});
+
+// ---- Pendings: the reader is faked with fixed answers; everything else is real. ----
+
+/** What the scripted stages answer for a message: the intent, the extraction and, for a named product, its resolution. */
+type Script = Readonly<{ intent: IntentReading; extraction?: readonly ExtractedRequest[]; resolutions?: readonly ProductResolution[] }>;
+/** A reader decides from the text of the message, which the stages receive in their input. */
+type Reader = (text: string, input: ReadingInput) => Script;
+const quote = (text: string) => ({ source: "current" as const, text });
+const requests = (kind: "add" | "complete_pending" | "ready" | "change_variant", text: string): IntentReading =>
+  ({ kind: "requests", requests: [{ id: "R1" as RequestRef, kind, quote: quote(text) }], language: "es", addresses: [] });
+/** A value with no product, order line or pending to go with: the buyer is asked which product. */
+const variantOnly = (values: Record<string, string>): Reader => (text) => ({ intent: requests("change_variant", text),
+  extraction: [{ request: "R1" as RequestRef, kind: "change_variant", target: { kind: "none" }, values: valuesOf(values), quantity: null, price: null, changeVerb: null }] });
+const valuesOf = (values: Record<string, string>) => Object.values(values).map((value) => ({ attributeWords: null, valueWords: quote(value) }));
+const quantityOf = (quantity: number | null, text: string) => (quantity === null ? null : { value: quantity, mode: "set" as const, quote: quote(text) });
+const stageCall = (stage: "intent" | "extraction" | "resolution", reading: "primary" | "confirming") =>
+  ({ stage, reading, provider: "fake" as const, model: "fake", promptVersion: "v1", usage: null, costUsd: null, durationMs: 1, attempts: 1 as const });
+/** Scripted stages that answer what `reader` says for the text they are given; confirming reuses the primary answer. */
+const stagesFromReader = (reader: Reader): ReaderStages => ({
+  readIntent: async (input, reading) => ok({ value: reader(input.current.text, input).intent, call: stageCall("intent", reading) }),
+  extractRequests: async (input, _intents, reading) => ok({ value: reader(input.current.text, input).extraction ?? [], call: stageCall("extraction", reading) }),
+  chooseProducts: async (mentions, _candidates, reading) => ok({ value: (mentions[0] ? reader(mentions[0].words.text, null as never).resolutions : undefined) ?? [], call: stageCall("resolution", reading) }),
+  confirms: { intent: false, extraction: false, resolution: false },
+});
+const asReader = (reader: Reader): Partial<ApplyChatMessageDependencies> => ({ stages: stagesFromReader(reader) });
+/** Adds the product the message names; the whole text is the quote, which is always in the message. */
+const addProduct = (productId: string, values: Record<string, string> = {}, quantity: number | null = null): Reader => (text) => ({ intent: requests("add", text),
+  extraction: [{ request: "R1" as RequestRef, kind: "add", target: { kind: "named", words: quote(text) }, values: valuesOf(values), quantity: quantityOf(quantity, text), price: null, changeVerb: null }],
+  resolutions: [{ request: "R1" as RequestRef, kind: "chosen", productId: productId as ProductId, values: [] }] });
+/** Completes the chat's first pending with the values given. */
+const completeFirst = (values: Record<string, string>, quantity: number | null = null): Reader => (text) => ({ intent: requests("complete_pending", text),
+  extraction: [{ request: "R1" as RequestRef, kind: "complete_pending", target: { kind: "pending", ref: "Q1" as never, named: null }, values: valuesOf(values), quantity: quantityOf(quantity, text), price: null, changeVerb: null }] });
+const readyReader: Reader = (text) => ({ intent: requests("ready", text),
+  extraction: [{ request: "R1" as RequestRef, kind: "ready", target: { kind: "none" }, values: [], quantity: null, price: null, changeVerb: null }] });
+const noIntent: Reader = () => ({ intent: { kind: "no_intent", reason: "other", language: "es", addresses: [] } });
+/** The search finds this product for every mention of the message. */
+const mentionsOf = (productId: string) => ({ findMentionCandidates: async (mentions: readonly string[]) => ok({ mentions: mentions.map(() => ({ productIds: [productId as ProductId], unavailableProductIds: [], matchCount: 1, wordsSearched: 1 })), durationMs: 0, timedOut: false }) });
+
+type Catalog = Awaited<ReturnType<typeof seedCatalog>>;
+
+/** A polo with Talla (M, L) and Color (Negro, Blanco), and a cap with a single variant. */
+async function seedCatalog(f: Fixture) {
+  const polo = await inTenant(f, () => seedProduct({ name: "Polo básico", variants: ["M", "L"].flatMap((Talla) => ["Negro", "Blanco"].map((Color) => ({ attributes: { Talla, Color }, salePrice: 40 }))) }));
+  const gorra = await inTenant(f, () => seedProduct({ name: "Gorra", variants: [{ salePrice: 25 }] }));
+  return { polo, gorra };
+}
+const variantOf = (catalog: Catalog["polo"], talla: string, color: string) => catalog.variantIds[["M/Negro", "M/Blanco", "L/Negro", "L/Blanco"].indexOf(`${talla}/${color}`)]!;
+
+/** Applies a text through the real use case at the simulated time with the reader given. */
+async function say(f: Fixture, text: string, reader: Reader, over: Partial<ApplyChatMessageDependencies> = {}) {
+  const messageId = await message(f, { text });
+  const result = await apply(f, messageId, { ...asReader(reader), ...over });
+  if (!result.success) throw new Error(`${result.error.code}: ${result.error.message}`);
+  return { messageId, applied: result.data };
+}
+/** A photo identified as the product (visual match) without a QR label. */
+async function showProduct(f: Fixture, productId: string, reader: Reader = noIntent, caption: string | null = null) {
+  const messageId = await message(f, { codes: [] });
+  if (caption) await inTenant(f, () => prisma.chatMessage.update({ where: { id: messageId }, data: { caption } }));
+  const result = await apply(f, messageId, { ...asReader(reader),
+    identifyProductsInImage: async () => ok({ kind: "found", method: "visual", productId: productId as ProductId, confidence: 0.95 as never, candidates: 1, topDistance: 0 }) });
+  if (!result.success) throw new Error(`${result.error.code}: ${result.error.message}`);
+  return { messageId, applied: result.data };
+}
+const outcomeKindsOf = (done: Awaited<ReturnType<typeof say>>) => done.applied.kind === "applied" ? done.applied.outcomes.map(({ kind }) => kind) : [done.applied.kind];
+const noticeDue = (done: Awaited<ReturnType<typeof say>>) => done.applied.kind === "applied" && done.applied.noticeDue;
+const storedPendings = (f: Fixture) => inTenant(f, () => prisma.chatPendings.findUnique({ where: { companyId_chatId: { companyId: f.companyId, chatId: f.chatId } } }));
+const pendingCount = async (f: Fixture) => { const row = await storedPendings(f); return row ? (row.pendings as unknown[]).length : 0; };
+const itemsOf = async (f: Fixture) => (await chatOrders(f)).map((order) => order.items.map((item) => item.variantId).sort());
+const addPayment = (f: Fixture, orderId: string, status: "confirmed" | "reported", paidAt: string) => inTenant(f, async () => {
+  const id = randomUUID();
+  await prisma.payment.create({ data: status === "confirmed"
+    ? { id, orderId, status, amount: new Prisma.Decimal("10"), currency: "PEN", method: "digital_wallet", data: { confirmedAt: paidAt, confirmedBy: { kind: "legacy" }, evidence: { kind: "manual" } } }
+    : { id, orderId, status, amount: null, currency: "PEN", method: null, data: { receiptImageId: randomUUID(), reportedAt: paidAt } } });
+  return id;
+});
+/** Voids a payment; one that was only reported becomes a confirmed-from-report payment voided at the same time, as the use cases store it. */
+const voidPayment = (f: Fixture, paymentId: string, voidedAt: string) => inTenant(f, async () => {
+  const payment = await prisma.payment.findFirstOrThrow({ where: { id: paymentId } });
+  const data = payment.data as { reportedAt?: string; receiptImageId?: string };
+  const confirmation = payment.status === "reported"
+    ? { confirmedAt: voidedAt, confirmedBy: { kind: "legacy" }, evidence: { kind: "buyer_report", report: { receiptImageId: data.receiptImageId, reportedAt: data.reportedAt } } }
+    : payment.data;
+  await prisma.payment.update({ where: { id: paymentId }, data: { status: "voided", amount: new Prisma.Decimal("10"), method: "digital_wallet", data: { ...(confirmation as object), voidedAt, voidedBy: "x" } } });
+});
+
+test("photo without size, then «en talla M», then «negro» creates the order with one item and one notice", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    setNow("2026-10-01T10:00:00Z");
+    const first = await showProduct(f, catalog.polo.productId);
+    expect(outcomeKindsOf(first)).toEqual(["pending_created", "variant_missing"]);
+    setNow("2026-10-01T10:05:00Z");
+    const second = await say(f, "en talla M", completeFirst({ Talla: "M" }));
+    setNow("2026-10-01T10:06:00Z");
+    const third = await say(f, "negro", completeFirst({ Color: "Negro" }));
+    expect([first, second, third].map(noticeDue)).toEqual([true, false, false]);
+    expect(await itemsOf(f)).toEqual([[variantOf(catalog.polo, "M", "Negro")]]);
+    expect(outcomeKindsOf(third)).toContain("pending_completed");
+    expect(await pendingCount(f)).toBe(0);
+    expect(await pendingCount(f)).toBe(0);
+  } finally { await f.cleanup(); }
+});
+
+test("a pending of an order closed by a reported payment ends and never reaches a new order, also after the payment is voided", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    setNow("2026-10-01T10:00:00Z");
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    const [order] = await chatOrders(f);
+    setNow("2026-10-01T10:05:00Z");
+    await showProduct(f, catalog.polo.productId);
+    expect(await pendingCount(f)).toBe(1);
+    const paymentId = await addPayment(f, order!.id, "reported", "2026-10-01T10:10:00.000Z");
+    setNow("2026-10-01T10:20:00Z");
+    const late = await say(f, "en talla M", variantOnly({ Talla: "M" }));
+    expect(outcomeKindsOf(late)).toEqual(["pending_ended", "order_closed"]);
+    expect(await pendingCount(f)).toBe(0);
+    await voidPayment(f, paymentId, "2026-10-01T10:30:00.000Z");
+    setNow("2026-10-01T10:40:00Z");
+    expect(outcomeKindsOf(await say(f, "en talla M", variantOnly({ Talla: "M" })))).toEqual(["reader_doubt"]);
+    expect(await chatOrders(f)).toHaveLength(1);
+  } finally { await f.cleanup(); }
+});
+
+test("a pending voided out of its order never reaches the order that reopens, even before any message", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    setNow("2026-10-01T10:00:00Z");
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    const [order] = await chatOrders(f);
+    setNow("2026-10-01T10:05:00Z");
+    await showProduct(f, catalog.polo.productId);
+    const paymentId = await addPayment(f, order!.id, "reported", "2026-10-01T10:10:00.000Z");
+    await voidPayment(f, paymentId, "2026-10-01T10:30:00.000Z");
+    setNow("2026-10-01T10:40:00Z");
+    const done = await say(f, "negro M", (text, input) => (input.pendings.length ? completeFirst({ Talla: "M", Color: "Negro" }) : variantOnly({ Talla: "M" }))(text, input));
+    expect(outcomeKindsOf(done)).toEqual(["pending_ended", "reader_doubt"]);
+    expect(await itemsOf(f)).toEqual([[f.variantIds[0]!]]);
+  } finally { await f.cleanup(); }
+});
+
+test("an orderless pending joins the order another message creates and ends when that order closes", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    setNow("2026-10-01T10:00:00Z");
+    await say(f, "un polo", addProduct(catalog.polo.productId), mentionsOf(catalog.polo.productId));
+    expect(await pendingCount(f)).toBe(1);
+    setNow("2026-10-01T10:05:00Z");
+    await say(f, "y una gorra", addProduct(catalog.gorra.productId), mentionsOf(catalog.gorra.productId));
+    const [order] = await chatOrders(f);
+    expect(order!.items.map((item) => item.variantId)).toEqual(catalog.gorra.variantIds);
+    expect((await storedPendings(f))!.pendings).toMatchObject([{ order: { orderId: order!.id, attachedAt: "2026-10-01T10:05:00.000Z" } }]);
+    await addPayment(f, order!.id, "reported", "2026-10-01T10:10:00.000Z");
+    setNow("2026-10-01T10:20:00Z");
+    const late = await say(f, "en M", variantOnly({ Talla: "M" }));
+    expect(outcomeKindsOf(late)).toEqual(["pending_ended", "order_closed"]);
+    expect(await chatOrders(f)).toHaveLength(1);
+  } finally { await f.cleanup(); }
+});
+
+test("a pending without order expires after eight days and a partial completion on day six restarts the count", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    const withPolo = mentionsOf(catalog.polo.productId);
+    setNow("2026-10-01T10:00:00Z");
+    await say(f, "dos polos", addProduct(catalog.polo.productId, {}, 2), withPolo);
+    setNow("2026-10-07T10:00:00Z");
+    const partial = await say(f, "uno en M", completeFirst({ Talla: "M" }, 1));
+    expect(outcomeKindsOf(partial)).toContain("pending_split");
+    setNow("2026-10-09T10:00:00Z");
+    expect(outcomeKindsOf(await say(f, "hola", noIntent))).toEqual(["no_intent"]);
+    expect(await pendingCount(f)).toBe(2);
+    setNow("2026-10-15T10:00:00Z");
+    expect(outcomeKindsOf(await say(f, "hola", noIntent))).toEqual(["pending_ended", "pending_ended", "no_intent"]);
+    expect(await pendingCount(f)).toBe(0);
+  } finally { await f.cleanup(); }
+});
+
+/** An order paid by `parts` confirmed payments on day 1, with a polo pending drafted on day 2. */
+async function paidOrderWithPolo(f: Fixture, catalog: Catalog, parts: number) {
+  setNow("2026-10-01T10:00:00Z");
+  await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+  const [order] = await chatOrders(f);
+  const payments: string[] = [];
+  for (let part = 0; part < parts; part += 1) payments.push(await addPayment(f, order!.id, "confirmed", `2026-10-01T11:0${part}:00.000Z`));
+  setNow("2026-10-02T10:00:00Z");
+  await showProduct(f, catalog.polo.productId);
+  expect(await pendingCount(f)).toBe(1);
+  return { order: order!, payments };
+}
+
+test("a pending without order joins an order reopened by a voided payment", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    const { order, payments } = await paidOrderWithPolo(f, catalog, 1);
+    await voidPayment(f, payments[0]!, "2026-10-03T10:00:00.000Z");
+    setNow("2026-10-04T10:00:00Z");
+    const done = await say(f, "negro M", completeFirst({ Talla: "M", Color: "Negro" }));
+    expect(outcomeKindsOf(done)).toContain("pending_completed");
+    expect(await chatOrders(f)).toHaveLength(1);
+    expect((await itemsOf(f))[0]).toContain(variantOf(catalog.polo, "M", "Negro"));
+    expect(done.applied.kind === "applied" && done.applied.orderId).toBe(order.id);
+  } finally { await f.cleanup(); }
+});
+
+test("a pending joins an order paid in two parts only when its second payment is voided, and completes into it nine days later", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    const { order, payments } = await paidOrderWithPolo(f, catalog, 2);
+    await voidPayment(f, payments[0]!, "2026-10-03T10:00:00.000Z");
+    await voidPayment(f, payments[1]!, "2026-10-04T10:00:00.000Z");
+    setNow("2026-10-11T10:00:00Z");
+    const done = await say(f, "negro M", completeFirst({ Talla: "M", Color: "Negro" }));
+    expect(outcomeKindsOf(done)).toContain("pending_completed");
+    expect(await chatOrders(f)).toHaveLength(1);
+    expect(done.applied.kind === "applied" && done.applied.orderId).toBe(order.id);
+  } finally { await f.cleanup(); }
+});
+
+test("a pending stays without order when a void leaves another payment confirmed, and goes into a new order", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    const { order, payments } = await paidOrderWithPolo(f, catalog, 2);
+    await voidPayment(f, payments[0]!, "2026-10-03T10:00:00.000Z");
+    setNow("2026-10-05T10:00:00Z");
+    const done = await say(f, "negro M", completeFirst({ Talla: "M", Color: "Negro" }));
+    expect(outcomeKindsOf(done)).toContain("pending_completed");
+    const orders = await chatOrders(f);
+    expect(orders).toHaveLength(2);
+    expect(orders[0]!.id).toBe(order.id);
+    expect(orders[1]!.items.map((item) => item.variantId)).toEqual([variantOf(catalog.polo, "M", "Negro")]);
+  } finally { await f.cleanup(); }
+});
+
+test("two orderless pendings follow the two different orders reopened after each and end with them", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    const withPolo = mentionsOf(catalog.polo.productId);
+    setNow("2026-10-01T10:00:00Z");
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    const [first] = await chatOrders(f);
+    const paidFirst = await addPayment(f, first!.id, "confirmed", "2026-10-01T10:30:00.000Z");
+    setNow("2026-10-01T11:00:00Z");
+    await apply(f, await message(f, { codes: [f.variantIds[1]!] }));
+    const [, second] = await chatOrders(f);
+    const paidSecond = await addPayment(f, second!.id, "confirmed", "2026-10-01T11:30:00.000Z");
+    setNow("2026-10-02T10:00:00Z");
+    await say(f, "un polo", addProduct(catalog.polo.productId), withPolo);
+    await voidPayment(f, paidFirst, "2026-10-03T10:00:00.000Z");
+    await addPayment(f, first!.id, "reported", "2026-10-03T10:30:00.000Z");
+    setNow("2026-10-03T12:00:00Z");
+    const secondPending = await showProduct(f, catalog.polo.productId);
+    expect(outcomeKindsOf(secondPending)).toEqual(["pending_ended", "pending_created", "variant_missing"]); // the first one joined the reopened first order and its payment ended it
+    await voidPayment(f, paidSecond, "2026-10-04T10:00:00.000Z");
+    await addPayment(f, second!.id, "reported", "2026-10-04T10:30:00.000Z");
+    setNow("2026-10-05T10:00:00Z");
+    const late = await say(f, "en M", (text, input) => (input.pendings.length ? completeFirst({ Talla: "M" }) : variantOnly({ Talla: "M" }))(text, input));
+    expect(outcomeKindsOf(late)).toEqual(["pending_ended", "order_closed"]);
+    expect(await pendingCount(f)).toBe(0);
+  } finally { await f.cleanup(); }
+});
+
+test("a gorra photo whose caption names the pending polo adds both items with no notice", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    setNow("2026-10-01T10:00:00Z");
+    await showProduct(f, catalog.polo.productId);
+    setNow("2026-10-01T10:05:00Z");
+    const caption = "y el polo negro M";
+    const done = await showProduct(f, catalog.gorra.productId, () => ({ intent: { kind: "requests", language: "es", addresses: [], requests: [
+        { id: "R1" as RequestRef, kind: "add", quote: quote("y") }, { id: "R2" as RequestRef, kind: "complete_pending", quote: quote("el polo negro M") }] },
+      extraction: [{ request: "R1" as RequestRef, kind: "add", target: { kind: "photo_same_message" }, values: [], quantity: null, price: null, changeVerb: null },
+        { request: "R2" as RequestRef, kind: "complete_pending", target: { kind: "pending", ref: "Q1" as never, named: quote("el polo") }, values: valuesOf({ Talla: "M", Color: "negro" }), quantity: null, price: null, changeVerb: null }] }), caption);
+    expect(caption).toContain("polo");
+    expect(noticeDue(done)).toBe(false);
+    expect(await itemsOf(f)).toEqual([[catalog.gorra.variantIds[0]!, variantOf(catalog.polo, "M", "Negro")].sort()]);
+    expect(await pendingCount(f)).toBe(0);
+  } finally { await f.cleanup(); }
+});
+
+test("ready with a pending, then completion sends ready", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    setNow("2026-10-01T10:00:00Z");
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    setNow("2026-10-01T10:05:00Z");
+    await showProduct(f, catalog.polo.productId);
+    setNow("2026-10-01T10:10:00Z");
+    const ready = await say(f, "listo", readyReader);
+    expect(outcomeKindsOf(ready)).toEqual(["ready_with_pendings"]);
+    expect(noticeDue(ready)).toBe(true);
+    setNow("2026-10-01T10:15:00Z");
+    const completed = await say(f, "negro M", completeFirst({ Talla: "M", Color: "Negro" }));
+    expect(outcomeKindsOf(completed)).toEqual(expect.arrayContaining(["pending_completed", "ready"]));
+    expect(noticeDue(completed)).toBe(true);
+  } finally { await f.cleanup(); }
+});
+
+test("the same completing message delivered twice adds one item", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    setNow("2026-10-01T10:00:00Z");
+    await showProduct(f, catalog.polo.productId);
+    setNow("2026-10-01T10:05:00Z");
+    const first = await say(f, "negro M", completeFirst({ Talla: "M", Color: "Negro" }));
+    const again = await apply(f, first.messageId, asReader(completeFirst({ Talla: "M", Color: "Negro" })));
+    expect(again).toMatchObject({ success: true, data: { kind: "already_processed" } });
+    const [order] = await chatOrders(f);
+    expect(order!.items.map((item) => Number(item.quantity))).toEqual([1]);
+  } finally { await f.cleanup(); }
+});
+
+test("a deactivated product's pending ends with product not available", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    setNow("2026-10-01T10:00:00Z");
+    await showProduct(f, catalog.polo.productId);
+    await inTenant(f, () => prisma.productVariant.updateMany({ where: { productId: catalog.polo.productId }, data: { status: "inactive" } }));
+    setNow("2026-10-01T10:05:00Z");
+    const done = await say(f, "negro M", completeFirst({ Talla: "M", Color: "Negro" }));
+    expect(outcomeKindsOf(done)).toEqual(["pending_ended", "product_not_available"]);
+    expect(noticeDue(done)).toBe(true);
+    expect(await chatOrders(f)).toHaveLength(0);
+    expect(await pendingCount(f)).toBe(0);
+  } finally { await f.cleanup(); }
+});
+
+test("eleven pendings end the first silently", async () => {
+  const f = await fixture();
+  try {
+    const seeded = await Promise.all(Array.from({ length: 11 }, (_, n) => inTenant(f, () => seedProduct({ name: `Producto ${n}`, variants: [{ attributes: { Talla: "M" }, salePrice: 10 }, { attributes: { Talla: "L" }, salePrice: 10 }] }))));
+    let last: Awaited<ReturnType<typeof say>> | null = null;
+    for (const [n, product] of seeded.entries()) {
+      setNow(`2026-10-01T10:${String(n).padStart(2, "0")}:00Z`);
+      last = await say(f, `quiero producto ${n}`, addProduct(product.productId), mentionsOf(product.productId));
+    }
+    expect(await pendingCount(f)).toBe(10);
+    expect(outcomeKindsOf(last!)).toEqual(["pending_created", "variant_missing", "pending_ended"]);
+    const ids = ((await storedPendings(f))!.pendings as Array<{ subject: { productId: string } }>).map((pending) => pending.subject.productId);
+    expect(ids).not.toContain(seeded[0]!.productId);
+    expect(ids).toContain(seeded[10]!.productId);
+  } finally { await f.cleanup(); }
+});
+
+test("two concurrent runs of one message write one item and one outcome", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    setNow("2026-10-01T10:00:00Z");
+    await showProduct(f, catalog.polo.productId);
+    setNow("2026-10-01T10:05:00Z");
+    const messageId = await message(f, { text: "negro M" });
+    const over = asReader(completeFirst({ Talla: "M", Color: "Negro" }));
+    const results = await Promise.all([apply(f, messageId, over), apply(f, messageId, over)]);
+    expect(results.map(kind).sort()).toEqual(["already_processed", "applied"]);
+    const [order] = await chatOrders(f);
+    expect(order!.items.map((item) => Number(item.quantity))).toEqual([1]);
+    expect(await inTenant(f, () => prisma.chatMessageOutcome.count({ where: { messageId } }))).toBe(1);
+  } finally { await f.cleanup(); }
+});
+
+const changesOf = (f: Fixture) => inTenant(f, () => prisma.orderItemChange.findMany({ orderBy: { seq: "asc" } }));
+const access = (f: Fixture) => ({ companyId: f.companyId as CompanyId, userId: f.sellerId as UserId });
+const undo = (f: Fixture, orderId: string, messageId: string) => inTenant(f, () => orders.undoMessage({ orderId: orderId as OrderId, messageId: messageId as ChatMessageId }, access(f)));
+
+test("the message transaction writes order lines, pendings, outcome, order message and changes together or not at all", async () => {
+  const f = await fixture();
+  try {
+    const failing = await message(f, { codes: [f.variantIds[0]!] });
+    const rolledBack = await apply(f, failing, { saveMessageChanges: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "down" }) });
+    expect(rolledBack.success).toBe(false);
+    expect(await chatOrders(f)).toHaveLength(0);
+    expect(await inTenant(f, () => prisma.orderMessage.count())).toBe(0);
+    expect(await inTenant(f, () => prisma.chatMessageOutcome.count())).toBe(0);
+    expect(await changesOf(f)).toHaveLength(0);
+
+    expect(await apply(f, failing)).toMatchObject({ success: true, data: { kind: "applied", createdOrder: true } });
+    const [order] = await chatOrders(f);
+    expect(await changesOf(f)).toMatchObject([{ orderId: order!.id, messageId: failing, seq: 1, position: 0, kind: "added", decision: "applied", verdict: null, itemId: order!.items[0]!.id }]);
+    expect(await inTenant(f, () => prisma.orderMessage.count({ where: { messageId: failing } }))).toBe(1);
+  } finally { await f.cleanup(); }
+});
+
+test("change rows of one company are invisible to another company", async () => {
+  const [a, b] = [await fixture(), await fixture()];
+  try {
+    await apply(a, await message(a, { codes: [a.variantIds[0]!] }));
+    expect(await changesOf(a)).toHaveLength(1);
+    expect(await changesOf(b)).toHaveLength(0);
+  } finally { await a.cleanup(); await b.cleanup(); }
+});
+
+test("undo restores lines and the touched pendings and records the undone verdict in one transaction", async () => {
+  const f = await fixture();
+  try {
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    const second = await message(f, { codes: [f.variantIds[1]!] });
+    await apply(f, second);
+    const [order] = await chatOrders(f);
+    expect(Object.keys(quantities(order!))).toHaveLength(2);
+
+    const undone = await undo(f, order!.id, second);
+    expect(undone).toMatchObject({ success: true, data: { undone: true, changeCount: 1 } });
+    expect(quantities((await chatOrders(f))[0]!)).toEqual({ [f.variantIds[0]!]: 1 });
+    expect((await changesOf(f)).map((change) => [change.messageId === second, change.verdict])).toEqual([[false, null], [true, "undone"]]);
+    expect(await inTenant(f, () => prisma.orderMessage.findFirstOrThrow({ where: { messageId: second } }))).toMatchObject({ undoneById: f.sellerId });
+    expect((await inTenant(f, () => prisma.order.findUniqueOrThrow({ where: { id: order!.id } }))).sellerActedAt).not.toBeNull();
+
+    expect(await undo(f, order!.id, second)).toMatchObject({ success: true, data: { undone: false } });
+    expect(await undo(f, order!.id, randomUUID())).toMatchObject({ success: false, error: { code: "MESSAGE_CHANGES_NOT_FOUND" } });
+  } finally { await f.cleanup(); }
+});
+
+/** Waits until `count` backends wait for an order row lock. */
+async function waitForOrderLockWaiters(f: Fixture, count: number) {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const [waiting] = await inTenant(f, () => prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
+      WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid() AND query LIKE '%FROM "Order"%' AND query LIKE '%FOR UPDATE%'`);
+    if (waiting!.n >= count) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`Fewer than ${count} backends waited for the order lock`);
+}
+
+test("a message waiting on the order lock applies after an undo and reads the undone order", async () => {
+  const f = await fixture();
+  try {
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    const second = await message(f, { codes: [f.variantIds[1]!] });
+    await apply(f, second);
+    const [order] = await chatOrders(f);
+    const third = await message(f, { codes: [f.variantIds[1]!] });
+
+    // A holder keeps the order lock so that the undo, then the message, are both seen waiting and queue in that order.
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    let locked!: () => void;
+    const hasLock = new Promise<void>((resolve) => { locked = resolve; });
+    const holder = withTenantIsolation(f.companyId, () => withinTransaction(async () => {
+      await withLockedForUpdate(f.companyId, Prisma.sql`SELECT id FROM "Order" WHERE id = ${order!.id}::uuid`, () => ok(null));
+      locked();
+      await released;
+      return ok(null);
+    }));
+    await hasLock;
+    const undoing = undo(f, order!.id, second);
+    await waitForOrderLockWaiters(f, 1);
+    const waiting = apply(f, third);
+    await waitForOrderLockWaiters(f, 2);
+    release();
+    await holder;
+    expect(await undoing).toMatchObject({ success: true, data: { undone: true } });
+    expect(await waiting).toMatchObject({ success: true, data: { kind: "applied", createdOrder: false } });
+    expect(quantities((await chatOrders(f))[0]!)).toEqual({ [f.variantIds[0]!]: 1, [f.variantIds[1]!]: 1 });
+    expect((await changesOf(f)).map((change) => change.seq)).toEqual([1, 2, 3]);
+  } finally { await f.cleanup(); }
+});
+
+test("undo restores the pending a message completed, with its earlier last change, and a repeat changes nothing", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    setNow("2026-10-01T10:00:00Z");
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    setNow("2026-10-01T10:05:00Z");
+    await showProduct(f, catalog.polo.productId);
+    const pendingBefore = (await storedPendings(f))!.pendings;
+    expect(pendingBefore as unknown[]).toHaveLength(1);
+    setNow("2026-10-01T10:10:00Z");
+    const completing = await say(f, "negro M", completeFirst({ Talla: "M", Color: "Negro" }));
+    expect(await pendingCount(f)).toBe(0);
+    const [order] = await chatOrders(f);
+    expect(order!.items).toHaveLength(2);
+
+    expect(await undo(f, order!.id, completing.messageId)).toMatchObject({ success: true, data: { undone: true, pendingsRestored: 1 } });
+    expect((await storedPendings(f))!.pendings).toEqual(pendingBefore);
+    expect(Object.keys(quantities((await chatOrders(f))[0]!))).toEqual([f.variantIds[0]!]);
+
+    expect(await undo(f, order!.id, completing.messageId)).toMatchObject({ success: true, data: { undone: false } });
+    expect((await storedPendings(f))!.pendings).toEqual(pendingBefore);
+  } finally { await f.cleanup(); }
+});
+
+test("an earlier undo is refused while a later message holds the line and is available again once that message is undone", async () => {
+  const f = await fixture();
+  try {
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    const earlier = await message(f, { codes: [f.variantIds[1]!] });
+    await apply(f, earlier);
+    const later = await message(f, { codes: [f.variantIds[1]!] });
+    await apply(f, later);
+    const [order] = await chatOrders(f);
+    expect(quantities(order!)[f.variantIds[1]!]).toBe(2);
+
+    expect(await undo(f, order!.id, earlier)).toMatchObject({ success: false, error: { code: "UNDO_REFUSED", reason: "later_change" } });
+    expect(await undo(f, order!.id, later)).toMatchObject({ success: true, data: { undone: true } });
+    expect(await undo(f, order!.id, earlier)).toMatchObject({ success: true, data: { undone: true } });
+    expect(quantities((await chatOrders(f))[0]!)).toEqual({ [f.variantIds[0]!]: 1 });
+  } finally { await f.cleanup(); }
+});
+
+test("an edit sets the verdict of the edited items' changes, clears their marks and records sellerActedAt", async () => {
+  const f = await fixture();
+  try {
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { codes: [f.variantIds[1]!] }));
+    const [order] = await chatOrders(f);
+    const loaded = await inTenant(f, () => orders.getAggregate(order!.id as OrderId, access(f)));
+    if (!loaded.success) throw new Error(loaded.error.message);
+    const keptItem = order!.items.find((item) => item.variantId === f.variantIds[0])!;
+    const removedItem = order!.items.find((item) => item.variantId === f.variantIds[1])!;
+    const edited = await inTenant(f, () => orders.edit({ orderId: order!.id as OrderId,
+      items: { base: orders.revisions(loaded.data).items, lines: [{ variantId: f.variantIds[0] as VariantId, quantity: 3 as OrderLineQuantity }] } }, access(f)));
+    expect(edited.success).toBe(true);
+    const verdicts = Object.fromEntries((await changesOf(f)).map((change) => [change.itemId, change.verdict]));
+    expect(verdicts[removedItem.id]).toBe("removed");
+    expect(verdicts[keptItem.id]).toBe("quantity_changed");
+    expect((await inTenant(f, () => prisma.order.findUniqueOrThrow({ where: { id: order!.id } }))).sellerActedAt).not.toBeNull();
+  } finally { await f.cleanup(); }
+});
+
+const hideProduct = (f: Fixture, productId: string, hidden = true) => inTenant(f, () => prisma.product.update({ where: { id: productId }, data: { hidden } }));
+const outcomesOf = (messageId: string, f: Fixture) => inTenant(f, () => prisma.chatMessageOutcome.findFirstOrThrow({ where: { messageId } })).then((row) => row.outcomes);
+const unoMas: Reader = (text) => ({ intent: { kind: "requests", requests: [{ id: "R1" as RequestRef, kind: "change_quantity", quote: quote(text) }], language: "es", addresses: [] },
+  extraction: [{ request: "R1" as RequestRef, kind: "change_quantity", target: { kind: "context", basis: "only_item", ref: "I1" as never }, values: [], quantity: { value: 1, mode: "add", quote: quote(text) }, price: null, changeVerb: null }] });
+
+test("a photo of a hidden product's QR label gives the hidden notice and adds nothing", async () => {
+  const f = await fixture();
+  try {
+    await hideProduct(f, f.productId);
+    const messageId = await message(f, { codes: [f.variantIds[0]!] });
+    expect(await apply(f, messageId)).toMatchObject({ success: true, data: { kind: "applied", noticeDue: true } });
+    expect(await outcomesOf(messageId, f)).toEqual([{ kind: "product_not_available", productId: f.productId, reason: "hidden" }]);
+    expect(await inTenant(f, () => prisma.orderItem.count())).toBe(0);
+  } finally { await f.cleanup(); }
+});
+
+test("a chat message changes the items of an order with a live receipt once its payment was voided: the receipt does not close the order", async () => {
+  const f = await fixture();
+  try {
+    setNow("2026-10-01T10:00:00Z");
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    const [order] = await chatOrders(f);
+    const paymentId = await addPayment(f, order!.id, "confirmed", "2026-10-01T10:10:00.000Z");
+    await inTenant(f, () => prisma.order.update({ where: { id: order!.id }, data: { receiptLock: { receiptId: randomUUID(), status: "issued" } } }));
+    await voidPayment(f, paymentId, "2026-10-01T10:30:00.000Z");
+    setNow("2026-10-01T10:40:00Z");
+    const done = await say(f, "uno más", unoMas);
+    expect(outcomeKindsOf(done)).not.toContain("order_closed");
+    const orders = await chatOrders(f);
+    expect(orders).toHaveLength(1);
+    expect(quantities(orders[0]!)).toEqual({ [f.variantIds[0]!]: 2 });
+    expect(orders[0]!.receiptLock).toMatchObject({ status: "issued" });
+  } finally { await f.cleanup(); }
+});
+
+test("a buyer cannot raise a hidden item by message", async () => {
+  const f = await fixture();
+  try {
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await hideProduct(f, f.productId);
+    const done = await say(f, "uno más", unoMas);
+    expect(outcomeKindsOf(done)).toEqual(["product_not_available"]);
+    expect(noticeDue(done)).toBe(true);
+    expect(await outcomesOf(done.messageId, f)).toEqual([{ kind: "product_not_available", productId: f.productId, reason: "hidden" }]);
+    const [order] = await chatOrders(f);
+    expect(quantities(order!)).toEqual({ [f.variantIds[0]!]: 1 });
+  } finally { await f.cleanup(); }
+});
+
+
+// ---- Volume prices: a polo with 10.00 and 8.00 from 10 units. ----
+
+async function seedTiered(f: Fixture) {
+  return inTenant(f, () => seedProduct({ name: "Polo por volumen", variants: [{ attributes: { Talla: "M" }, salePrice: 10, volumePrices: [{ minQuantity: 10, unitPrice: 8 }] }, { attributes: { Talla: "L" }, salePrice: 10 }]
+    .map((variant) => ({ ...variant, qrCode: randomUUID() })), options: [{ name: "Talla", values: ["M", "L"] }] }));
+}
+/** Adds the polo in the size given, resolved by the reading's own values. */
+const addSized = (productId: string, talla: string, quantity: number): Reader => (text, input) => ({ ...addProduct(productId, { Talla: talla }, quantity)(text, input),
+  resolutions: [{ request: "R1" as RequestRef, kind: "chosen", productId: productId as ProductId, values: [{ attribute: "Talla", value: talla, quote: quote(talla) }] }] });
+const setQuantity = (quantity: number): Reader => (text) => ({ intent: { kind: "requests", requests: [{ id: "R1" as RequestRef, kind: "change_quantity", quote: quote(text) }], language: "es", addresses: [] },
+  extraction: [{ request: "R1" as RequestRef, kind: "change_quantity", target: { kind: "context", basis: "only_item", ref: "I1" as never }, values: [], quantity: { value: quantity, mode: "set", quote: quote(text) }, price: null, changeVerb: null }] });
+const storedLines = async (f: Fixture) => (await chatOrders(f)).flatMap((order) => order.items.map((item) => [Number(item.quantity), Number(item.unitPrice), Number(item.subtotal)]));
+const statementsOf = async (work: () => Promise<unknown>) => {
+  const pg = await import("pg");
+  const original = pg.Client.prototype.query;
+  const statements: string[] = [];
+  const spy = vi.spyOn(pg.Client.prototype, "query").mockImplementation(function (this: unknown, ...args: unknown[]) {
+    const first = args[0];
+    const text = typeof first === "string" ? first : (first as { text?: string } | undefined)?.text ?? "";
+    if (!/^\s*(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|SET TRANSACTION)/i.test(text)) statements.push(text);
+    return (original as (...rest: unknown[]) => unknown).apply(this, args);
+  } as never);
+  try { await work(); } finally { spy.mockRestore(); }
+  return statements;
+};
+
+test("«ponme 12 polos M» creates the line at 8.00 and 96.00", async () => {
+  const f = await fixture();
+  try {
+    const polo = await seedTiered(f);
+    const done = await say(f, "ponme 12 polos M", addSized(polo.productId, "M", 12), mentionsOf(polo.productId));
+    expect(done.applied).toMatchObject({ kind: "applied", repricedLines: 1 });
+    expect(await storedLines(f)).toEqual([[12, 8, 96]]);
+    expect(Number((await chatOrders(f))[0]!.total)).toBe(96);
+  } finally { await f.cleanup(); }
+});
+
+test("«¿qué talla?» answered «M» completes the pending of 12 at 8.00", async () => {
+  const f = await fixture();
+  try {
+    const polo = await seedTiered(f);
+    const asked = await say(f, "ponme 12 polos", addProduct(polo.productId, {}, 12), mentionsOf(polo.productId));
+    expect(outcomeKindsOf(asked)).toContain("pending_created");
+    await say(f, "M", completeFirst({ Talla: "M" }));
+    expect(await storedLines(f)).toEqual([[12, 8, 96]]);
+  } finally { await f.cleanup(); }
+});
+
+test("a buyer raising an item from 3 to 10 by message stores 8.00 and undoing that message restores 3 × 10.00 with the stored totals check passing", async () => {
+  const f = await fixture();
+  try {
+    const polo = await seedTiered(f);
+    await say(f, "ponme 3 polos M", addSized(polo.productId, "M", 3), mentionsOf(polo.productId));
+    expect(await storedLines(f)).toEqual([[3, 10, 30]]);
+    const raised = await say(f, "que sean 10", setQuantity(10));
+    expect(await storedLines(f)).toEqual([[10, 8, 80]]);
+
+    const [order] = await chatOrders(f);
+    expect(await undo(f, order!.id, raised.messageId)).toMatchObject({ success: true, data: { undone: true } });
+    expect(await storedLines(f)).toEqual([[3, 10, 30]]);
+    const read = await inTenant(f, () => findOrderAggregate(order!.id as OrderId, f.companyId as CompanyId));
+    expect(read.success).toBe(true);
+    expect(read.success && read.data?.total).toEqual({ amount: 30, currency: "PEN" });
+  } finally { await f.cleanup(); }
+});
+
+test("a message asking for 100 reports the quantity limit and changes nothing", async () => {
+  const f = await fixture();
+  try {
+    const polo = await seedTiered(f);
+    await say(f, "ponme 3 polos M", addSized(polo.productId, "M", 3), mentionsOf(polo.productId));
+    const done = await say(f, "que sean 100", setQuantity(100));
+    expect(outcomeKindsOf(done)).toEqual(["quantity_above_limit"]);
+    expect(await storedLines(f)).toEqual([[3, 10, 30]]);
+  } finally { await f.cleanup(); }
+});
+
+test("applying a message that adds one line issues exactly one volume prices statement and a message that changes no quantity issues none", async () => {
+  const f = await fixture();
+  try {
+    const polo = await seedTiered(f);
+    const adding = await message(f, { text: "ponme 12 polos M" });
+    const added = await statementsOf(() => apply(f, adding, { ...asReader(addSized(polo.productId, "M", 12)), ...mentionsOf(polo.productId) }));
+    expect(added.filter((text) => text.includes("ProductVariantVolumePrice"))).toHaveLength(1);
+
+    const greeting = await message(f, { text: "hola" });
+    const none = await statementsOf(() => apply(f, greeting, asReader(noIntent)));
+    expect(none.filter((text) => text.includes("ProductVariantVolumePrice"))).toHaveLength(0);
+  } finally { await f.cleanup(); }
+});
+
+test("a new line whose variant vanished before the lock is retryable and writes nothing", async () => {
+  const f = await fixture();
+  try {
+    const polo = await seedTiered(f);
+    const result = await apply(f, await message(f, { text: "ponme 12 polos M" }), { ...asReader(addSized(polo.productId, "M", 12)), ...mentionsOf(polo.productId),
+      findVariantPricing: async () => ok(new Map()) });
+    expect(result).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
+    expect(await chatOrders(f)).toHaveLength(0);
+    expect(await inTenant(f, () => prisma.chatMessageOutcome.count())).toBe(0);
+  } finally { await f.cleanup(); }
+});

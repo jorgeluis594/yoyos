@@ -1,0 +1,745 @@
+---
+import { Picture } from "astro:assets";
+import Check from "@lucide/astro/icons/circle-check";
+import Phone from "@lucide/astro/icons/phone";
+import openBox from "@landing/src/assets/plates/open-box.png";
+import PillarIcon from "@landing/src/components/pillar-icon.astro";
+import WhatsappIcon from "@landing/src/components/whatsapp-icon.astro";
+import { siteConfig } from "@landing/src/config/site";
+import { pillars } from "@landing/src/content/pillars";
+import { heroContent, heroImageSizing } from "@landing/src/content/sections/hero";
+import { brandName, ctaLabels } from "@landing/src/content/site";
+import { telUrl, whatsappUrl } from "@landing/src/lib/contact";
+import { kraftTileUrl } from "@landing/src/lib/kraft-tile";
+
+const { demoForm, phone, whatsapp } = siteConfig;
+const kraft = await kraftTileUrl();
+const { screen } = heroContent;
+---
+
+<section id="inicio" class="hero" style={`--kraft: url(${kraft});`}>
+  <div class="layout">
+    <div class="copy">
+      <h1>
+        {heroContent.heading.lead}{" "}
+        <span class="marked">
+          {heroContent.heading.marked}
+          <svg class="swoosh" viewBox="0 0 300 14" preserveAspectRatio="none" fill="none" aria-hidden="true">
+            <path d="M3 9C60 3 150 2 297 6" stroke="currentColor" stroke-width="6" stroke-linecap="round"></path>
+          </svg>
+        </span>
+      </h1>
+      <div class="say">
+        <p class="lead">{heroContent.lead}</p>
+        <p class="proof">{heroContent.proof}</p>
+      </div>
+
+      <p class="offer">
+        <span class="price">
+          <strong>{heroContent.price.amount}</strong>{" "}
+          {heroContent.price.period}
+        </span>{" "}
+        <span class="divider" aria-hidden="true"></span>
+        <span class="commission">{heroContent.commission}</span>
+      </p>
+
+      <div class="cta-row">
+        <a class="cta" href={whatsappUrl(whatsapp)} data-event="whatsapp_click" data-location="hero" target="_blank" rel="noopener">
+          <WhatsappIcon class="cta-icon" />
+          {ctaLabels.whatsapp}
+        </a>
+        <a class="quiet" href={telUrl(phone)} data-event="call_click" data-location="hero">
+          <Phone class="quiet-icon" aria-hidden="true" />
+          {heroContent.callLink}
+        </a>
+        {demoForm.kind === "enabled" && (
+          <a class="quiet" href="#demo" data-event="demo_form_open" data-location="hero">{ctaLabels.demo}</a>
+        )}
+      </div>
+    </div>
+
+    <div class="show">
+      <div class="scene">
+        <Picture
+          class="box"
+          src={openBox}
+          formats={["avif", "webp"]}
+          widths={[...heroImageSizing.widths]}
+          sizes={heroImageSizing.sizes}
+          loading="eager"
+          fetchpriority="high"
+          alt={heroContent.boxAlt}
+        />
+        <span class="stamp" aria-hidden="true">{heroContent.stamp}<Check class="stamp-check" /></span>
+        <div class="phone" role="group" aria-label={screen.label}>
+          <div class="screen">
+            <p class="app-bar">
+              <span class="app-brand">{brandName}</span>
+              <span class="app-store">{screen.store}</span>
+            </p>
+            <p class="period">{screen.period}</p>
+            <dl class="stats">
+              {screen.stats.map((stat) => (
+                <div class={`stat ${stat.id}`}>
+                  <dt>{stat.label}</dt>
+                  <dd>
+                    {stat.value}
+                    {"unit" in stat && <span class="unit"> {stat.unit}</span>}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <p class="orders-title">{screen.ordersTitle}</p>
+            <ul class="orders">
+              {screen.orders.map((order) => (
+                <li>
+                  <span class="order-name"><b>{order.number}</b> {order.product}</span>
+                  <span class={`pill ${order.tone}`}>{order.status}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </div>
+      <ul class="pillars" aria-label={heroContent.pillarsLabel}>
+        {pillars.map((pillar) => (
+          <li>
+            <span class="pillar-icon"><PillarIcon id={pillar.id} class="glyph" /></span>
+            {pillar.name}
+          </li>
+        ))}
+      </ul>
+    </div>
+  </div>
+</section>
+
+<style>
+  /* The packing table: kraft paper under everything, the copy written on it, and on it the phone with the week's
+     numbers in Yoyos, the packed box behind it. */
+  .hero {
+    padding-block: var(--space-6) var(--space-12);
+    overflow-x: clip;
+    background:
+      linear-gradient(var(--kraft-wash), var(--kraft-wash)),
+      var(--kraft-shade) var(--kraft) repeat;
+    background-size:
+      auto,
+      var(--kraft-tile-size) auto;
+    color: var(--kraft-ink);
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6);
+    max-width: var(--hero-max-width);
+    margin-inline: auto;
+    padding-inline: var(--page-gutter-mobile);
+  }
+
+  /* Phone: the copy's children join the layout grid so the scene can sit between the call to action and the steps. */
+  .copy {
+    display: contents;
+  }
+
+  h1 {
+    font-family: var(--font-display);
+    font-size: var(--hero-headline-size-phone);
+    line-height: 1.12;
+    font-weight: 800;
+    letter-spacing: var(--tracking-display);
+    text-wrap: balance;
+  }
+
+  /* A torn strip of paper under the last two words, with a pen stroke below them. */
+  .marked {
+    position: relative;
+    isolation: isolate;
+    display: inline-block;
+    padding: 0 var(--space-3) var(--space-2);
+    rotate: -1deg;
+    filter: drop-shadow(var(--shadow-paper));
+  }
+
+  .marked::before,
+  .pillars::before,
+  .offer::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--paper);
+    clip-path: polygon(0.6% 4%, 99.2% 0, 100% 22%, 99% 40%, 99.8% 62%, 98.9% 81%, 99.6% 100%, 0.4% 97%, 1.1% 78%, 0.2% 58%, 1% 37%, 0 18%);
+  }
+
+  .swoosh {
+    position: absolute;
+    inset-block-end: 4%;
+    inset-inline-start: 8%;
+    width: 86%;
+    height: 9%;
+    max-width: none;
+    color: var(--primary);
+  }
+
+  .say {
+    order: 1;
+    display: grid;
+    gap: var(--space-2);
+    max-width: var(--hero-lead-measure);
+  }
+
+  .lead {
+    color: var(--kraft-ink-soft);
+    font-size: var(--hero-lead-size);
+    line-height: 1.45;
+    font-weight: 500;
+    text-wrap: pretty;
+  }
+
+  .proof {
+    font-family: var(--font-display);
+    font-size: var(--hero-lead-size);
+    line-height: 1.35;
+    font-weight: 700;
+    text-wrap: pretty;
+  }
+
+  /* The scene and, right under it, the five things Yoyos covers. */
+  .show {
+    order: 3;
+    display: grid;
+    gap: var(--space-6);
+  }
+
+  /* One paper slip under the scene: the five pillars read as a single caption, not as loose icons. */
+  .pillars {
+    position: relative;
+    isolation: isolate;
+    justify-self: center;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-2) var(--space-4);
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    rotate: 0.6deg;
+    filter: drop-shadow(var(--shadow-paper));
+    list-style: none;
+    font-family: var(--font-display);
+    font-size: var(--text-body-compact-size);
+    font-weight: 600;
+    line-height: 1.2;
+  }
+
+  .pillars li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .pillar-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--space-8);
+    height: var(--space-8);
+    border-radius: var(--radius-pill);
+    background: var(--secondary);
+    color: var(--primary-hover);
+  }
+
+  .pillar-icon :global(.glyph) {
+    width: var(--icon-action-size);
+    height: var(--icon-action-size);
+  }
+
+  .offer {
+    order: 5;
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    justify-self: center;
+    gap: var(--space-1) var(--space-4);
+    padding: var(--space-2) var(--space-6);
+    rotate: -1.2deg;
+    filter: drop-shadow(var(--shadow-paper));
+    font-family: var(--font-display);
+    font-weight: 700;
+    line-height: 1.2;
+  }
+
+  .price {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    font-size: var(--text-page-title-size);
+  }
+
+  .price strong {
+    color: var(--primary-hover);
+    font-size: var(--hero-price-size);
+    line-height: 1;
+    font-weight: 800;
+    letter-spacing: var(--tracking-display);
+  }
+
+  .divider {
+    display: none;
+    align-self: stretch;
+    width: var(--border-width);
+    background: var(--paper-line);
+  }
+
+  /* A length of packing tape stuck across the table holds the call to action. */
+  .cta-row {
+    order: 2;
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: var(--space-1);
+    padding-block: var(--space-4) var(--space-2);
+  }
+
+  .cta-row::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline: -100% -40%;
+    background: var(--tape);
+    clip-path: polygon(0 0, 99.4% 0, 100% 18%, 99.3% 34%, 100% 52%, 99.2% 70%, 99.9% 86%, 99.4% 100%, 0 100%);
+  }
+
+  .cta-row > * {
+    position: relative;
+  }
+
+  .cta {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    justify-self: stretch;
+    gap: var(--space-3);
+    min-height: var(--space-16);
+    padding: var(--space-3) var(--space-6);
+    border-radius: var(--radius-overlay);
+    background: var(--whatsapp);
+    box-shadow: var(--shadow-paper);
+    color: var(--card);
+    font-family: var(--font-display);
+    font-size: var(--text-section-title-size);
+    line-height: 1.2;
+    font-weight: 700;
+    text-decoration: none;
+    transition:
+      background-color var(--motion-feedback) var(--motion-easing),
+      translate var(--motion-feedback) var(--motion-easing);
+  }
+
+  .cta:hover {
+    background: var(--whatsapp-hover);
+    color: var(--card);
+    translate: 0 calc(-1 * var(--motion-lift));
+  }
+
+  .cta :global(.cta-icon) {
+    flex: none;
+    width: var(--icon-navigation-size);
+    height: var(--icon-navigation-size);
+  }
+
+  /* Secondary on purpose: the WhatsApp button is the one call to action of the hero. */
+  .quiet {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--touch-target-min-size);
+    color: var(--kraft-ink-soft);
+    font-size: var(--text-body-compact-size);
+    font-weight: 500;
+  }
+
+  .quiet:hover {
+    color: var(--kraft-ink);
+    text-decoration-thickness: var(--focus-width);
+  }
+
+  .quiet :global(.quiet-icon) {
+    flex: none;
+    width: var(--icon-action-size);
+    height: var(--icon-action-size);
+  }
+
+  .hero :focus-visible {
+    outline-color: var(--kraft-ink);
+  }
+
+  /* The phone stands in front, showing the week in Yoyos; the packed box is its companion behind. Both cast their
+     shadow on the paper. */
+  .scene {
+    position: relative;
+    aspect-ratio: 1 / 1;
+    width: 100%;
+    max-width: var(--form-max-width);
+    margin-inline: auto;
+  }
+
+  .scene :global(img) {
+    position: absolute;
+    inset-block-start: 4%;
+    inset-inline-end: -4%;
+    width: 70%;
+    height: auto;
+    filter: drop-shadow(var(--shadow-object));
+  }
+
+  /* The phone is drawn, not photographed: every size inside it is a share of its own width, so the screen keeps its
+     proportions at any size of the scene. */
+  .phone {
+    container-type: inline-size;
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline-start: 2%;
+    width: 50%;
+    aspect-ratio: 9 / 18;
+    rotate: -4deg;
+    filter: drop-shadow(var(--shadow-object));
+  }
+
+  .screen {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--mock-unit) * 3);
+    height: 100%;
+    padding: calc(var(--mock-unit) * 9) calc(var(--mock-unit) * 6) 0;
+    overflow: hidden;
+    border: calc(var(--mock-unit) * 3.5) solid var(--mock-bezel);
+    border-radius: calc(var(--mock-unit) * 14);
+    background: var(--background);
+    color: var(--foreground);
+    font-size: calc(var(--mock-unit) * 5.4);
+    line-height: 1.25;
+  }
+
+  .app-bar {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: calc(var(--mock-unit) * 2);
+  }
+
+  .app-brand {
+    font-family: var(--font-display);
+    font-size: calc(var(--mock-unit) * 8);
+    font-weight: 800;
+    letter-spacing: var(--tracking-display);
+  }
+
+  .app-store {
+    overflow: hidden;
+    color: var(--muted-foreground);
+    font-size: calc(var(--mock-unit) * 4.4);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .period,
+  .orders-title {
+    color: var(--muted-foreground);
+    font-size: calc(var(--mock-unit) * 4.6);
+    font-weight: 600;
+  }
+
+  .stats {
+    display: grid;
+    gap: calc(var(--mock-unit) * 3);
+    margin: 0;
+  }
+
+  .stat {
+    display: grid;
+    gap: calc(var(--mock-unit) * 1);
+    padding: calc(var(--mock-unit) * 4) calc(var(--mock-unit) * 5);
+    border: var(--border-width) solid var(--border);
+    border-radius: calc(var(--mock-unit) * 5);
+    background: var(--card);
+  }
+
+  .stat dt {
+    color: var(--muted-foreground);
+    font-size: calc(var(--mock-unit) * 5.4);
+    font-weight: 600;
+  }
+
+  .stat dd {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: calc(var(--mock-unit) * 11.5);
+    line-height: 1;
+    font-weight: 800;
+    letter-spacing: var(--tracking-display);
+  }
+
+  .stat.paid dd {
+    color: var(--success);
+  }
+
+  .stat.pending dd {
+    color: var(--primary-hover);
+  }
+
+  .unit {
+    font-size: calc(var(--mock-unit) * 5.4);
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+
+  .orders {
+    display: grid;
+    margin: 0;
+    padding: 0 calc(var(--mock-unit) * 4);
+    border: var(--border-width) solid var(--border);
+    border-radius: calc(var(--mock-unit) * 5);
+    background: var(--card);
+    list-style: none;
+  }
+
+  .orders li {
+    display: grid;
+    gap: calc(var(--mock-unit) * 1.5);
+    justify-items: start;
+    padding-block: calc(var(--mock-unit) * 3.5);
+    font-size: calc(var(--mock-unit) * 4.6);
+  }
+
+  .orders li + li {
+    border-block-start: var(--border-width) solid var(--border);
+  }
+
+  .order-name {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pill {
+    padding: calc(var(--mock-unit) * 0.8) calc(var(--mock-unit) * 3);
+    border-radius: var(--radius-pill);
+    font-size: calc(var(--mock-unit) * 4);
+    font-weight: 600;
+  }
+
+  .pill.paid {
+    background: var(--success-surface);
+    color: var(--success);
+  }
+
+  .pill.unpaid {
+    background: var(--warning-surface);
+    color: var(--warning);
+  }
+
+  .pill.pending {
+    background: var(--info-surface);
+    color: var(--info);
+  }
+
+  .stamp {
+    position: absolute;
+    inset-block-start: 3%;
+    inset-inline-end: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: min-content;
+    padding: var(--space-1) var(--space-3);
+    border: var(--stamp-border) solid currentColor;
+    border-radius: var(--radius-card);
+    rotate: -9deg;
+    color: var(--stamp-ink);
+    opacity: 0.86;
+    mix-blend-mode: multiply;
+    font-family: var(--font-display);
+    font-size: var(--text-body-compact-size);
+    line-height: 1;
+    font-weight: 800;
+    text-transform: uppercase;
+  }
+
+  .stamp :global(.stamp-check) {
+    flex: none;
+    width: var(--icon-navigation-size);
+    height: var(--icon-navigation-size);
+  }
+
+  @media (min-width: 40em) {
+    h1 {
+      font-size: var(--hero-headline-size);
+    }
+
+    .pillars {
+      font-size: inherit;
+    }
+
+    .offer {
+      justify-content: flex-start;
+      justify-self: start;
+      padding: var(--space-3) var(--space-6);
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-2) var(--space-6);
+      padding-block: var(--space-4);
+    }
+
+    .cta {
+      justify-self: auto;
+      min-height: var(--touch-target-min-size);
+    }
+  }
+
+  @media (min-width: 64em) {
+    .hero {
+      display: grid;
+      align-items: center;
+      min-height: var(--hero-min-height);
+      padding-block: var(--space-4) var(--space-12);
+    }
+
+    .layout {
+      width: 100%;
+    }
+
+    .layout {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      align-items: center;
+      gap: var(--space-8);
+      padding-inline: var(--page-gutter-desktop);
+    }
+
+    .copy {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-6);
+    }
+
+    .show,
+    .say,
+    .offer,
+    .cta-row {
+      order: 0;
+    }
+
+    .scene {
+      aspect-ratio: 10 / 9;
+    }
+
+    .phone {
+      width: 42%;
+    }
+
+    /* The scene never grows taller than the first screen leaves for it. */
+    .scene {
+      justify-self: center;
+      width: min(104%, var(--hero-scene-max-width));
+      max-width: none;
+      margin-inline: 0;
+    }
+
+    .stamp {
+      inset-block-start: 5%;
+      inset-inline-end: 3%;
+      font-size: var(--text-headline-size);
+    }
+  }
+
+  @media (min-width: 80em) {
+    .divider {
+      display: block;
+    }
+  }
+
+  @media (min-width: 90em) {
+    .pillars {
+      flex-wrap: nowrap;
+    }
+  }
+  /* The opening sequence, once per load and short: the phone slides onto the table, the order gets stamped, and the
+     WhatsApp button answers: it keeps nudging every few seconds, like a chat that wants a reply. Everything else is
+     still from the first frame; reduced motion gets the static page. */
+  @media (prefers-reduced-motion: no-preference) {
+    @keyframes hero-slide {
+      from {
+        opacity: 0;
+        translate: -45% 6%;
+        rotate: -9deg;
+      }
+    }
+
+    @keyframes hero-stamp {
+      from {
+        opacity: 0;
+        scale: 2.2;
+      }
+    }
+
+    @keyframes hero-nudge {
+      0%,
+      12%,
+      100% {
+        scale: 1;
+      }
+
+      5% {
+        scale: 1.07;
+      }
+    }
+
+    @keyframes hero-ring {
+      0%,
+      14%,
+      100% {
+        rotate: 0deg;
+      }
+
+      3% {
+        rotate: -18deg;
+      }
+
+      6% {
+        rotate: 15deg;
+      }
+
+      9% {
+        rotate: -10deg;
+      }
+
+      12% {
+        rotate: 6deg;
+      }
+    }
+
+    .phone {
+      animation: hero-slide var(--motion-scene) var(--motion-arrive) both;
+    }
+
+    .stamp {
+      animation: hero-stamp var(--motion-stamp) ease-in calc(var(--motion-beat) * 4) both;
+    }
+
+    .cta {
+      animation: hero-nudge var(--motion-nudge-cycle) ease-in-out calc(var(--motion-beat) * 8) infinite;
+    }
+
+    .cta :global(.cta-icon) {
+      animation: hero-ring var(--motion-nudge-cycle) ease-in-out calc(var(--motion-beat) * 8) infinite;
+    }
+  }
+</style>

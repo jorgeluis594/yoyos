@@ -1,0 +1,50 @@
+name: Notification reader native module
+
+on:
+  pull_request:
+    paths:
+      - 'apps/mobile/modules/notification-reader/**'
+      - 'apps/mobile/tests/notification-reader-native-app/**'
+      - '.github/workflows/notification-reader-native.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v6
+        with:
+          version: '12.15.0'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install pinned Android SDK parts
+        run: |
+          test -d "$ANDROID_HOME/cmdline-tools"
+          sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -1)
+          test -n "$sdkmanager"
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+      - run: pnpm --dir shared install --frozen-lockfile
+      - run: pnpm --dir apps/mobile install --frozen-lockfile
+      - name: Link the module into the isolated test app
+        run: |
+          ln -s ../../node_modules tests/notification-reader-native-app/node_modules
+          mkdir -p tests/notification-reader-native-app/modules
+          ln -s ../../../modules/notification-reader tests/notification-reader-native-app/modules/notification-reader
+        working-directory: apps/mobile
+      - run: pnpm exec expo prebuild tests/notification-reader-native-app --platform android --no-install
+        working-directory: apps/mobile
+      - name: JVM tests of the capture policy (no emulator)
+        run: ./gradlew :yoyos-notification-reader:testDebugUnitTest
+        working-directory: apps/mobile/tests/notification-reader-native-app/android
+      - run: ./gradlew :app:assembleRelease
+        working-directory: apps/mobile/tests/notification-reader-native-app/android

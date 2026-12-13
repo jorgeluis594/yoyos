@@ -1,0 +1,294 @@
+import { orderBillingSchema } from "@shared/orders-billing";
+import { customerDocumentSchema } from "@shared/contracts/customers";
+import { z } from "zod";
+import { currencies } from "@shared/money";
+import { moneySchema } from "@shared/contracts/money";
+import { peruDeliveryDistrictSchema, peruDistrictCodeSchema } from "@shared/contracts/peru-location";
+import { pickupPointSchema } from "@shared/contracts/delivery-settings";
+import { orderRevisionSchema } from "@shared/contracts/order-revisions";
+import { parseDispatchDate } from "@shared/dispatch-date";
+import { maxOrderLines } from "@shared/orders-edit";
+import { internationalPhonePattern } from "@shared/phone";
+import { walletProviderFitsMethod, walletProviderSchema } from "@shared/wallet-providers";
+
+export const dispatchDateSchema = z.string().refine((value) => parseDispatchDate(value).success, { message: "Invalid dispatch date" });
+
+export const orderSelectionSchema = z.strictObject({
+  id: z.uuid(),
+  items: z.array(z.strictObject({ variantId: z.uuid(), quantity: z.number().int().positive().safe() })).min(1),
+});
+export type OrderSelectionRequest = z.infer<typeof orderSelectionSchema>;
+
+export const orderCustomerSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("general_public") }),
+  z.strictObject({ kind: z.literal("contact"), contactId: z.uuid(), name: z.string().nullable(), phone: z.string().nullable() }),
+]);
+export const orderBuyerSchema = z.strictObject({ contactId: z.uuid().nullable(), name: z.string().nullable(), phone: z.string().nullable() });
+export const orderSourceSchema = z.enum(["manual", "whatsapp", "catalog"]);
+/** Price the buyer wrote in the chat for one item; the order currency applies. */
+export const mentionedPriceSchema = z.strictObject({ amount: moneySchema, units: z.number().int().min(1).max(99) });
+export const orderItemSchema = z.strictObject({ id: z.uuid(), variantId: z.uuid(), productName: z.string(), variantAttributes: z.record(z.string(), z.string()), sku: z.string().nullable(), quantity: z.number().int().positive().safe(), unitPrice: z.number().positive(), subtotal: z.number().positive(), mentionedPrice: mentionedPriceSchema.nullable() });
+export const orderSchema = z.strictObject({ number: z.number().int().safe().min(1001), id: z.uuid(), companyId: z.uuid(), sellerId: z.string().nullable(), buyer: orderBuyerSchema.nullable(), source: orderSourceSchema, paymentMethod: z.literal("digital_wallet"), completedAt: z.iso.datetime(), currency: z.enum(currencies), items: z.array(orderItemSchema).min(1), total: z.number().positive() });
+export type OrderResponse = z.infer<typeof orderSchema>;
+
+export { moneySchema } from "@shared/contracts/money";
+const identitySchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("absent") }),
+  z.strictObject({ kind: z.literal("document"), documentType: z.enum(["national_id", "passport", "foreign_id"]), document: z.string().trim().min(1) }),
+]);
+export const recipientSchema = z.strictObject({ name: z.string().trim().min(1), phone: z.string().trim().min(1), identity: identitySchema });
+export const agencyRecipientSchema = z.strictObject({ name: z.string().trim().min(1), phone: z.string().trim().min(1),
+  identity: z.strictObject({ kind: z.literal("document"), documentType: z.enum(["national_id", "passport", "foreign_id"]), document: z.string().trim().min(1) }) });
+const homeDestinationSchema = z.strictObject({ address: z.string().trim().min(1).max(500), district: z.string().trim().min(1).max(120), instructions: z.string().trim().min(1).max(1000).nullable() });
+const deliveryAuthorSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("seller"), userId: z.string().trim().min(1) }),
+  z.strictObject({ kind: z.literal("buyer") }),
+]);
+export const ratedDeliverySelectionSchema = z.discriminatedUnion("method", [
+  z.strictObject({ method: z.literal("home"), recipient: recipientSchema, rateId: z.uuid(), destination: z.strictObject({
+    districtCode: peruDistrictCodeSchema, address: z.string().trim().min(1).max(500), instructions: z.string().trim().max(1000).nullable(),
+  }) }),
+  z.strictObject({ method: z.literal("agency"), recipient: agencyRecipientSchema, rateId: z.uuid(),
+    districtCode: peruDistrictCodeSchema, agencyId: z.uuid() }),
+  z.strictObject({ method: z.literal("store"), recipient: recipientSchema }),
+]);
+export const setRatedOrderDeliverySchema = z.strictObject({ delivery: ratedDeliverySelectionSchema, expectedPrice: moneySchema });
+export type RatedDeliverySelectionRequest = z.infer<typeof ratedDeliverySelectionSchema>;
+export type SetRatedOrderDeliveryRequest = z.infer<typeof setRatedOrderDeliverySchema>;
+
+/** The customer a seller types by hand when creating an order; saved as the order buyer. */
+export const newOrderCustomerSchema = z.strictObject({ name: z.string().trim().min(1).max(120), phone: z.string().regex(internationalPhonePattern) });
+export type NewOrderCustomer = z.infer<typeof newOrderCustomerSchema>;
+
+/** The customer of a new order: one a seller picked, or one typed (Nuevo cliente, and the installed app's `{ name, phone }`, which stays valid). */
+export const orderCustomerInputSchema = z.union([
+  z.strictObject({ customerId: z.uuid(), name: newOrderCustomerSchema.shape.name, phone: newOrderCustomerSchema.shape.phone }),
+  z.strictObject({ ...newOrderCustomerSchema.shape, document: customerDocumentSchema.optional() }),
+]);
+export type OrderCustomerInputJson = z.infer<typeof orderCustomerInputSchema>;
+
+/** `POST /api/orders/pending` and `/immediate-sale`: the selection and, optionally, the customer. */
+export const pendingOrderSchema = orderSelectionSchema.extend({ customer: orderCustomerInputSchema.optional() });
+
+export const completeOrderSchema = orderSelectionSchema.extend({
+  customer: orderCustomerInputSchema.optional(),
+  payments: z.array(z.strictObject({ paymentId: z.uuid(), amount: moneySchema,
+    method: z.enum(["digital_wallet", "bank_transfer"]), walletProvider: walletProviderSchema.optional(), deductStockIfPartial: z.boolean() })
+    .refine(walletProviderFitsMethod, { message: "Only a digital wallet has a provider" })).optional(),
+  delivery: setRatedOrderDeliverySchema.optional(),
+  deliverImmediately: z.boolean().optional(),
+  shipImmediately: z.boolean().optional(),
+  deferStockDeduction: z.boolean().optional(),
+  scheduledDispatchDate: dispatchDateSchema.optional(),
+});
+export const createRatedOrderSchema = completeOrderSchema.extend({ delivery: setRatedOrderDeliverySchema });
+export type CreateRatedOrderRequest = z.infer<typeof createRatedOrderSchema>;
+export type CompleteOrderRequest = z.infer<typeof completeOrderSchema>;
+export const createOrderSchema = z.union([
+  completeOrderSchema,
+  orderSelectionSchema.extend({
+    payment: z.strictObject({ method: z.literal("digital_wallet") }),
+    delivery: z.strictObject({ method: z.literal("handover") }),
+    customer: orderCustomerInputSchema.optional(),
+    scheduledDispatchDate: dispatchDateSchema.optional(),
+  }),
+]);
+export type CreateOrderRequest = z.infer<typeof createOrderSchema>;
+const settingsVersionSchema = z.number().int().min(0).max(2147483647);
+const deliveryPricingSchema = z.strictObject({ quotationId: z.uuid(), rateId: z.uuid(), optionId: z.uuid(), settingsVersion: settingsVersionSchema });
+export const homeDeliverySnapshotSchema = z.strictObject({ method: z.literal("home"), recipient: recipientSchema,
+  destination: homeDestinationSchema.extend(peruDeliveryDistrictSchema.shape), pricing: deliveryPricingSchema, recordedBy: deliveryAuthorSchema });
+const snapshotCourierSchema = z.strictObject({ id: z.uuid(), name: z.string().trim().min(1).max(120) });
+const snapshotAgencySchema = z.strictObject({ id: z.uuid(), name: z.string().trim().min(1).max(120),
+  address: z.string().trim().min(1).max(500), location: peruDeliveryDistrictSchema });
+export const agencyDeliverySnapshotSchema = z.strictObject({ method: z.literal("agency"), recipient: agencyRecipientSchema,
+  destination: peruDeliveryDistrictSchema, pricing: deliveryPricingSchema, courier: snapshotCourierSchema, agency: snapshotAgencySchema, recordedBy: deliveryAuthorSchema });
+export const storeDeliverySnapshotSchema = z.strictObject({ method: z.literal("store"), recipient: recipientSchema,
+  pickupPoint: pickupPointSchema, settingsVersion: settingsVersionSchema, recordedBy: deliveryAuthorSchema });
+export const deliverySnapshotSchema = z.discriminatedUnion("method",
+  [homeDeliverySnapshotSchema, agencyDeliverySnapshotSchema, storeDeliverySnapshotSchema]);
+const reportDataSchema = z.strictObject({ receiptImageId: z.uuid(), reportedAt: z.iso.datetime() });
+const amountMismatchSchema = z.strictObject({ provider: walletProviderSchema, amount: moneySchema,
+  code: z.string().regex(/^[A-Za-z0-9]{1,12}$/).nullable(), occurredAt: z.iso.datetime() });
+const walletPaymentReferenceSchema = z.strictObject({ id: z.uuid(), code: z.string().nullable(), occurredAt: z.iso.datetime() });
+const confirmationDataSchema = z.strictObject({ confirmedAt: z.iso.datetime(),
+  confirmedBy: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("seller"), userId: z.string().min(1) }), z.strictObject({ kind: z.literal("system") }), z.strictObject({ kind: z.literal("legacy") })]),
+  walletPayment: walletPaymentReferenceSchema.optional(),
+  evidence: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("manual") }), z.strictObject({ kind: z.literal("buyer_report"), report: reportDataSchema })]) });
+export const rejectionDataSchema = z.strictObject({ report: reportDataSchema, rejectedAt: z.iso.datetime(), rejectedBy: z.string().min(1),
+  reason: z.string().min(1).max(200).nullable() });
+const paymentIdentitySchema = { id: z.uuid(), orderId: z.uuid() };
+export const paymentSchema = z.discriminatedUnion("status", [
+  z.strictObject({ ...paymentIdentitySchema, status: z.literal("reported"), currency: z.enum(currencies),
+    amount: z.null(), method: z.null(), data: reportDataSchema.extend({ amountMismatch: amountMismatchSchema.nullable() }) }),
+  z.strictObject({ ...paymentIdentitySchema, status: z.literal("confirmed"), amount: moneySchema,
+    method: z.enum(["digital_wallet", "bank_transfer"]), walletProvider: walletProviderSchema.optional(), data: confirmationDataSchema })
+    .refine(walletProviderFitsMethod, { message: "Only a digital wallet has a provider" }),
+  z.strictObject({ ...paymentIdentitySchema, status: z.literal("voided"), amount: moneySchema,
+    method: z.enum(["digital_wallet", "bank_transfer"]), walletProvider: walletProviderSchema.optional(),
+    data: confirmationDataSchema.extend({ voidedAt: z.iso.datetime(), voidedBy: z.string().min(1) }) })
+    .refine(walletProviderFitsMethod, { message: "Only a digital wallet has a provider" }),
+  z.strictObject({ ...paymentIdentitySchema, status: z.literal("rejected"), currency: z.enum(currencies),
+    amount: z.null(), method: z.null(), data: rejectionDataSchema }),
+]);
+export const orderStockDueSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("waiting"), shortItems: z.array(z.strictObject({
+    variantId: z.uuid(), available: z.number().int().nonnegative().safe() })).min(1) }),
+  /** The order's stock was deducted, but an edit added units that did not fit yet. */
+  z.strictObject({ kind: z.literal("partial_waiting"), shortItems: z.array(z.strictObject({
+    variantId: z.uuid(), available: z.number().int().nonnegative().safe() })).min(1) }),
+  z.strictObject({ kind: z.literal("deducting") }),
+]);
+export type OrderStockDue = z.infer<typeof orderStockDueSchema>;
+export const orderAggregateSchema = z.strictObject({ checkoutEnabledAt: z.iso.datetime().nullable(), checkoutConfirmedAt: z.iso.datetime().nullable(), number: z.number().int().safe().min(1001), id: z.uuid(), companyId: z.uuid(), sellerId: z.string().nullable(), buyer: orderBuyerSchema.nullable(), source: orderSourceSchema,
+  createdAt: z.iso.datetime(), scheduledDispatchDate: dispatchDateSchema.nullable(), shippedAt: z.iso.datetime().nullable(), deliveredAt: z.iso.datetime().nullable(), completedAt: z.iso.datetime().nullable(), cancelledAt: z.iso.datetime().nullable(), stockDeductedAt: z.iso.datetime().nullable(), status: z.enum(["active", "cancelled", "completed"]),
+  paymentStatus: z.enum(["pending", "paid"]), paidAmount: moneySchema, balanceDue: moneySchema, overpaidAmount: moneySchema,
+  cancelled: z.boolean(), delivery: deliverySnapshotSchema.nullable(), deliveryStatus: z.enum(["pending", "shipped", "delivered"]),
+  stockDeducted: z.boolean(), stockDue: orderStockDueSchema.nullable(), items: z.array(z.strictObject({ id: z.uuid(), variantId: z.uuid(), productName: z.string(),
+    variantAttributes: z.record(z.string(), z.string()), sku: z.string().nullable(), quantity: z.number().int().positive().safe(),
+    unitPrice: moneySchema, subtotal: moneySchema, mentionedPrice: mentionedPriceSchema.nullable() })).min(1), payments: z.array(paymentSchema),
+  itemsTotal: moneySchema, deliveryCost: moneySchema, deliveryCharge: moneySchema, total: moneySchema,
+  /** Set while the order has a live boleta or factura; items and priced delivery changes are refused meanwhile. `in_doubt` covers a receipt that is pending or unconfirmed. */
+  receiptLock: z.strictObject({ status: z.enum(["issued", "in_doubt"]) }).nullable(),
+  /** The buyer's billing data, the prefill of the order's boleta or factura. Core always sends it; missing means none. */
+  billing: orderBillingSchema.nullable().optional(),
+  /** The items revision, the base a mobile edit sends back. */
+  revisions: z.strictObject({ items: orderRevisionSchema }),
+  /** Only sent by GET /api/orders/:id/aggregate. Missing means unknown, never "no link": the client falls back to POST /checkout-link. */
+  checkoutLink: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("ready"), url: z.url() }), z.strictObject({ kind: z.literal("subdomain_required") })]).optional() });
+export type OrderAggregateResponse = z.infer<typeof orderAggregateSchema>;
+export const listOrderAggregatesSchema = z.strictObject({
+  search: z.string().max(120).optional(),
+  view: z.enum(["all", "unpaid", "undelivered"]).optional(),
+  page: z.coerce.number().int().positive().safe().default(1),
+  customer: z.enum(["all", "general_public"]).default("all"),
+  createdFrom: z.iso.datetime().optional(), createdBefore: z.iso.datetime().optional(),
+  deliveryStatus: z.enum(["pending", "shipped", "delivered"]).optional(), courierId: z.uuid().optional(),
+  scheduledFrom: dispatchDateSchema.optional(), scheduledThrough: dispatchDateSchema.optional(),
+  unscheduled: z.literal("true").optional(),
+  shippedFrom: z.iso.datetime().optional(), shippedBefore: z.iso.datetime().optional(),
+}).refine((value) => Number.isSafeInteger((value.page - 1) * 20),
+    { message: "Page exceeds safe offset", path: ["page"] })
+  .refine((value) => !value.createdFrom || !value.createdBefore ||
+    new Date(value.createdFrom).getTime() < new Date(value.createdBefore).getTime(),
+    { message: "Invalid date interval", path: ["createdBefore"] });
+export type ListOrderAggregatesRequest = z.infer<typeof listOrderAggregatesSchema>;
+export const orderAggregateSummarySchema = orderAggregateSchema.pick({ checkoutEnabledAt: true, checkoutConfirmedAt: true, number: true, id: true, createdAt: true, scheduledDispatchDate: true, shippedAt: true, deliveredAt: true, completedAt: true, status: true,
+  paymentStatus: true, deliveryStatus: true, stockDeducted: true, buyer: true, source: true, sellerId: true, total: true, balanceDue: true })
+  .extend({ courier: snapshotCourierSchema.nullable().optional(),
+    /** Something in the order needs the seller's review: an active WhatsApp order with changes, marks or points not reviewed yet. */
+    toReview: z.boolean() });
+export const listOrderAggregatesResponseSchema = z.strictObject({ items: z.array(orderAggregateSummarySchema),
+  page: z.number().int().positive(), pageSize: z.literal(20), total: z.number().int().nonnegative() });
+export type ListOrderAggregatesResponse = z.infer<typeof listOrderAggregatesResponseSchema>;
+export const updateOrderShippingSchema = z.strictObject({
+  scheduledDispatchDate: dispatchDateSchema.nullable().optional(),
+  status: z.enum(["shipped", "delivered"]).optional(),
+}).refine((value) => value.scheduledDispatchDate !== undefined || value.status !== undefined,
+  { message: "At least one field is required" });
+export type UpdateOrderShippingRequest = z.infer<typeof updateOrderShippingSchema>;
+export const registerPaymentSchema = z.strictObject({ paymentId: z.uuid(), source: z.enum(["manual", "buyer_report"]).optional(),
+  amount: moneySchema, method: z.enum(["digital_wallet", "bank_transfer"]), walletProvider: walletProviderSchema.optional(), deductStockIfPartial: z.boolean() })
+  .refine(walletProviderFitsMethod, { message: "Only a digital wallet has a provider" });
+export type RegisterPaymentRequest = z.infer<typeof registerPaymentSchema>;
+export const registerPaymentResponseSchema = z.strictObject({ order: orderAggregateSchema });
+export type RegisterPaymentResponse = z.infer<typeof registerPaymentResponseSchema>;
+export const rejectPaymentSchema = z.strictObject({ reason: z.string().max(1000).nullable() });
+export type RejectPaymentRequest = z.infer<typeof rejectPaymentSchema>;
+export const reportPaymentSchema = z.strictObject({ paymentId: z.uuid(), receiptImageId: z.uuid() });
+export const reportPaymentResponseSchema = z.strictObject({ paymentId: z.uuid(), status: z.literal("reported") });
+export const buyerPaymentViewSchema = z.strictObject({ orderId: z.uuid(), total: moneySchema, deliveryCharge: moneySchema,
+  availability: z.enum(["available", "delivery_quote_pending", "checkout_pending", "cancelled"]).default("available"),
+  paidAmount: moneySchema, balanceDue: moneySchema, paymentStatus: z.enum(["pending", "paid"]),
+  settings: z.array(z.discriminatedUnion("method", [
+    z.strictObject({ method: z.literal("digital_wallet"), provider: z.string(), holder: z.string(), imageUrl: z.url() }),
+    z.strictObject({ method: z.literal("bank_transfer"), bank: z.string(), holder: z.string(), accountNumber: z.string().nullable(), cci: z.string().nullable(), imageUrl: z.url().nullable() }),
+  ])),
+  payments: z.array(z.strictObject({ id: z.uuid(), status: z.enum(["reported", "confirmed", "voided", "rejected"]),
+    amount: moneySchema.nullable(), method: z.enum(["digital_wallet", "bank_transfer"]).nullable(), receiptImageUrl: z.url().nullable(),
+    rejectionReason: z.string().nullable(), reportedAt: z.iso.datetime().nullable() })
+    .refine((payment) => payment.status !== "reported" || payment.reportedAt !== null, { message: "A reported payment has a report date" })),
+  rejectedReport: z.strictObject({ reason: z.string().nullable() }).nullable() });
+export type BuyerPaymentView = z.infer<typeof buyerPaymentViewSchema>;
+
+export const listOrdersSchema = z.strictObject({
+  page: z.coerce.number().int().positive().safe().default(1),
+  customer: z.enum(["all", "general_public"]).default("all"),
+  completedFrom: z.iso.datetime().optional(),
+  completedBefore: z.iso.datetime().optional(),
+}).refine((value) => Number.isSafeInteger((value.page - 1) * 20),
+    { message: "Page exceeds safe offset", path: ["page"] })
+  .refine((value) => !value.completedFrom || !value.completedBefore ||
+    new Date(value.completedFrom).getTime() < new Date(value.completedBefore).getTime(),
+    { message: "Invalid date interval", path: ["completedBefore"] });
+export type ListOrdersRequest = z.infer<typeof listOrdersSchema>;
+export const orderSummarySchema = orderSchema.pick({ number: true, id: true, completedAt: true, buyer: true, source: true, sellerId: true, currency: true, total: true });
+export const listOrdersResponseSchema = z.strictObject({ items: z.array(orderSummarySchema), page: z.number().int().positive(), pageSize: z.literal(20), total: z.number().int().nonnegative() });
+export const orderCatalogSchema = z.array(z.strictObject({ id: z.uuid(), name: z.string(), currency: z.enum(currencies),
+  variants: z.array(z.strictObject({ id: z.uuid(), attributes: z.record(z.string(), z.string()), sku: z.string().nullable(), price: z.number().positive(), stock: z.number().int().nonnegative().safe(),
+    // Bare numbers in the product's currency, as `price`; sorted by minQuantity, empty when the variant has no tiers.
+    volumePrices: z.array(z.strictObject({ minQuantity: z.number().int().min(2), unitPrice: z.number().positive() })) })) }));
+/** `GET /api/orders/variant-prices?variantIds=a,b`: 1 to maxOrderLines distinct UUIDs, comma separated. */
+export const variantPricesQuerySchema = z.strictObject({ variantIds: z.string().transform((value) => value.split(","))
+  .pipe(z.array(z.uuid()).min(1).max(maxOrderLines).refine((values) => new Set(values).size === values.length)) });
+/** Sale price and tiers of the company's variants, any status; only the variants found. Money, as the order item prices the edit screens show next to it. */
+export const variantPricesResponseSchema = z.array(z.strictObject({ variantId: z.uuid(), salePrice: moneySchema,
+  volumePrices: z.array(z.strictObject({ minQuantity: z.number().int().min(2), unitPrice: moneySchema })) }));
+export const orderApiIssueSchema = z.strictObject({
+  field: z.string(), reason: z.string(), index: z.number().int().nonnegative().optional(), variantId: z.uuid().optional(),
+});
+export type OrderApiIssue = z.infer<typeof orderApiIssueSchema>;
+export const orderApiErrorSchema = z.strictObject({
+  code: z.enum([
+    "INVALID_INPUT", "UNSUPPORTED_MEDIA_TYPE", "PAYLOAD_TOO_LARGE",
+    "INVALID_ORDER", "CURRENCY_MISMATCH", "VARIANT_NOT_FOUND",
+    "INSUFFICIENT_STOCK", "ORDER_ALREADY_EXISTS", "ORDER_NOT_FOUND", "SERVICE_UNAVAILABLE",
+    "INVALID_PAYMENT", "PAYMENT_CONFLICT", "PAYMENT_NOT_FOUND", "RECEIPT_NOT_FOUND", "INVALID_TRANSITION", "DELIVERY_LOCKED", "PAYMENT_REQUIRED",
+    "STOCK_NOT_DEDUCTED", "ORDER_CANCELLED", "DELIVERY_UNAVAILABLE",
+    "DELIVERY_METHOD_DISABLED", "INTERNAL_ERROR", "RATE_UNAVAILABLE", "TOTAL_CHANGED", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE", "SUBDOMAIN_REQUIRED",
+    "PAYMENT_EXCEEDS_BALANCE", "CUSTOMER_NOT_FOUND",
+  ]),
+  error: z.string(),
+  issues: z.array(orderApiIssueSchema).optional(),
+  currentPrice: moneySchema.extend({ amount: z.number().finite().nonnegative().max(9999999999999.99).multipleOf(0.01) }).optional(),
+  /** Sent only with PAYMENT_EXCEEDS_BALANCE: what is still left to collect. */
+  balanceDue: moneySchema.optional(),
+});
+export type OrderApiError = z.infer<typeof orderApiErrorSchema>;
+export const orderActionErrorSchema = z.strictObject({ code: z.string(), error: z.string(), currentPrice: orderApiErrorSchema.shape.currentPrice, variantId: z.uuid().optional() });
+/** «Nueva venta» loads no catalog: the picker asks for products on demand. `orderId` is the id of the sale being typed, kept across save attempts. */
+export const newOrderLoaderSchema = z.strictObject({ base: z.string(), orderId: z.uuid(), currency: moneySchema.shape.currency });
+export const orderListDatePresets = ["today", "yesterday", "last7", "last30", "month", "range"] as const;
+export const orderListPaymentOptions = ["none", "partial", "paid"] as const;
+export const orderListDeliveryOptions = ["pending", "shipped", "delivered"] as const;
+export const orderListMethodOptions = ["home", "agency", "store"] as const;
+export const orderListSourceOptions = ["manual", "whatsapp", "catalog"] as const;
+const listOptions = <T extends string>(values: readonly [T, ...T[]]) => z.array(z.enum(values)).min(1).optional();
+/** The web sales list's search, toggles and drawer filters, as the page's address holds them. */
+export const orderListFiltersSchema = z.strictObject({
+  search: z.string().max(120).optional(), page: z.number().int().positive().safe(),
+  unpaid: z.boolean(), undelivered: z.boolean(),
+  date: z.enum(orderListDatePresets).optional(), from: z.iso.date().optional(), to: z.iso.date().optional(),
+  payment: listOptions(orderListPaymentOptions), delivery: listOptions(orderListDeliveryOptions),
+  method: listOptions(orderListMethodOptions), source: listOptions(orderListSourceOptions),
+  category: z.uuid().optional(), customer: z.enum(["all", "general_public"]),
+});
+export type OrderListFilters = z.infer<typeof orderListFiltersSchema>;
+export const orderListLoaderSchema = z.strictObject({ list: listOrderAggregatesResponseSchema.extend({ items: z.array(orderAggregateSummarySchema.extend({ itemCount: z.number().int().positive().safe(), balanceDue: moneySchema,
+  deliveryMethod: z.enum(["home", "agency", "pickup", "none"]), district: z.string().nullable() })) }), filters: orderListFiltersSchema, base: z.string(),
+  counts: z.strictObject({ unpaid: z.number().int().nonnegative(), undelivered: z.number().int().nonnegative() }),
+  categories: z.array(z.strictObject({ id: z.uuid(), name: z.string() })), today: z.iso.date(),
+  courierUploadFormats: z.array(z.strictObject({ id: z.string(), name: z.string() })) });
+export const orderListCountSchema = z.strictObject({ total: z.number().int().nonnegative() });
+export const orderDetailLoaderSchema = z.strictObject({ order: orderAggregateSchema, base: z.string(), manualPaymentId: z.uuid(),
+  receiptUrls: z.record(z.string(), z.url()) });
+
+export const cancelOrderParamsSchema = z.strictObject({ id: z.uuid() });
+export const cancelOrderResponseSchema = orderAggregateSchema.extend({ status: z.literal("cancelled"), cancelled: z.literal(true),
+  deliveryStatus: z.literal("pending"), deliveredAt: z.null(), completedAt: z.null() });
+export const cancelOrderErrorSchema = orderApiErrorSchema.extend({ code: z.enum([
+  "INVALID_INPUT", "ORDER_NOT_FOUND", "INVALID_TRANSITION", "INVALID_ORDER", "INVALID_PAYMENT", "CURRENCY_MISMATCH", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR",
+]) });
+export type CancelOrderResponse = z.infer<typeof cancelOrderResponseSchema>;
+export type CancelOrderParams = z.infer<typeof cancelOrderParamsSchema>;
+export type CancelOrderHttpError = z.infer<typeof cancelOrderErrorSchema>;

@@ -1,0 +1,10 @@
+{
+  "name": "@yoyos/shared",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.15.0",
+  "dependencies": {
+    "decimal.js": "^10.6.0",
+    "zod": "4.6.6"
+  }
+}

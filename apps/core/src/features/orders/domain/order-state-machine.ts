@@ -1,0 +1,510 @@
+import type { OrderBilling } from "@shared/orders-billing";
+import { parseOrderNumber, type OrderNumber, type OrderBuyer } from "@core/src/features/orders/domain/checkout";
+import { add, compare, isCurrency, subtract, type Currency, type Money } from "@shared/money";
+import { err, ok } from "@shared/functional";
+import type { Result } from "@shared/result";
+import { type DispatchDate } from "@shared/dispatch-date";
+import { z } from "zod";
+import { buildOrder, type BuildOrderInput, type BuildOrderError, type CompanyId, type MentionedPrice, type OrderId, type OrderItem, type OrderItemId, type PositiveInteger, type UserId } from "@core/src/features/orders/domain/order";
+import { parsePayment, rejectPayment, voidPayment, type ConfirmedPayment, type Payment, type Rejection, type RejectedPayment, type ReportedPayment } from "@core/src/features/orders/domain/payment";
+import { parsePeruDistrictCode, peruDeliveryDistrict, type PeruDistrictCode, type PeruDistrictError } from "@shared/peru-geography";
+import type { QuotationId, DeliveryRateId, DeliveryOptionId, DeliveryAgencyId, DeliverySettingsVersion, ResolvedDeliveryRate, CourierId } from "@core/src/features/delivery-settings";
+import type { PickupPoint } from "@core/src/features/delivery-settings";
+import type { ChatId } from "@core/src/features/orders/domain/message-order";
+import type { CustomerId } from "@core/src/features/customers/domain/customer";
+
+export type OrderStatus = "active" | "cancelled" | "completed";
+export type PaymentStatus = "pending" | "paid";
+export type DeliveryStatus = "pending" | "shipped" | "delivered";
+export type { Payment, PaymentMethod, WalletProvider } from "@core/src/features/orders/domain/payment";
+export type DocumentType = "national_id" | "passport" | "foreign_id";
+export type Recipient = Readonly<{ name: string; phone: string; identity: { kind: "absent" } | { kind: "document"; documentType: DocumentType; document: string } }>;
+export type AgencyRecipient = Readonly<Omit<Recipient, "identity"> & { identity: Extract<Recipient["identity"], { kind: "document" }> }>;
+export type { CourierId, PickupPoint } from "@core/src/features/delivery-settings";
+export type { DeliveryAgencyId } from "@core/src/features/delivery-settings";
+export type HomeDestination = Readonly<{ address: string; district: string; instructions: string | null }>;
+export type DeliveryAuthor = Readonly<{ kind: "seller"; userId: UserId }> | Readonly<{ kind: "buyer" }>;
+export type RatedDeliverySelection =
+  | Readonly<{ method: "home"; recipient: Recipient; rateId: DeliveryRateId;
+      destination: Readonly<{ districtCode: PeruDistrictCode; address: string; instructions: string | null }> }>
+  | Readonly<{ method: "agency"; recipient: AgencyRecipient; rateId: DeliveryRateId; districtCode: PeruDistrictCode; agencyId: DeliveryAgencyId }>
+  | Readonly<{ method: "store"; recipient: Recipient }>;
+export type DeliveryPricing = Readonly<{ quotationId: QuotationId; rateId: DeliveryRateId; optionId: DeliveryOptionId; settingsVersion: DeliverySettingsVersion }>;
+export type PeruDeliveryDistrict = Readonly<{ country: "PE"; districtCode: PeruDistrictCode; district: string; province: string; department: string }>;
+export type SnapshotAgency = Readonly<{ id: DeliveryAgencyId; name: string; address: string; location: PeruDeliveryDistrict }>;
+export type DeliverySnapshot = Readonly<{ recordedBy: DeliveryAuthor }> & (
+  | Readonly<{ method: "home"; recipient: Recipient; destination: HomeDestination & PeruDeliveryDistrict; pricing: DeliveryPricing }>
+  | Readonly<{ method: "agency"; recipient: AgencyRecipient; destination: PeruDeliveryDistrict; pricing: DeliveryPricing;
+      courier: Readonly<{ id: CourierId; name: string }>; agency: SnapshotAgency }>
+  | Readonly<{ method: "store"; recipient: Recipient; pickupPoint: PickupPoint; settingsVersion: DeliverySettingsVersion }>
+);
+/** Set while the order has a live receipt: `in_doubt` covers a receipt that is pending or unconfirmed. Orders knows nothing else about the receipt. */
+export type ReceiptLock = Readonly<{ receiptId: string; status: "issued" | "in_doubt" }>;
+const receiptLockSchema = z.strictObject({ receiptId: z.uuid(), status: z.enum(["issued", "in_doubt"]) });
+/** Stored value to ReceiptLock; anything that is not exactly `{ receiptId, status }` is invalid stored data. */
+export function parseReceiptLock(value: unknown): Result<ReceiptLock, AggregateValidationError> {
+  const parsed = receiptLockSchema.safeParse(value);
+  return parsed.success ? ok(parsed.data) : err({ code: "INVALID_ORDER", message: "Invalid stored receipt lock" });
+}
+export type OrderAggregate = Readonly<{
+  number: OrderNumber;
+  id: OrderId;
+  companyId: CompanyId;
+  /** null only for catalog orders, which have no creating user. */
+  sellerId: UserId | null;
+  fromCatalog: boolean;
+  buyer: OrderBuyer | null;
+  /** Chat que originó la orden; ausente o null en órdenes manuales. */
+  chatId?: ChatId | null;
+  /** The customer of the order's buyer, read from `Order.customerId`. Internal: the order JSON never exposes it. Absent or null while the order has none. */
+  customerId?: CustomerId | null;
+  checkoutEnabledAt: Date | null;
+  checkoutConfirmedAt: Date | null;
+  createdAt: Date;
+  scheduledDispatchDate: DispatchDate | null;
+  shippedAt: Date | null;
+  deliveredAt: Date | null;
+  completedAt: Date | null;
+  cancelled: boolean;
+  /** Set once when the order is cancelled and never cleared: `cancelled` is true exactly when it is set. */
+  cancelledAt: Date | null;
+  items: readonly [OrderItem, ...OrderItem[]];
+  payments: readonly Payment[];
+  delivery: DeliverySnapshot | null;
+  deliveryStatus: DeliveryStatus;
+  stockDeducted: boolean;
+  /** Time of the first stock deduction, kept when a cancelled order's stock is restored: `stockDeducted` implies it, not the converse. */
+  stockDeductedAt: Date | null;
+  itemsTotal: Money;
+  deliveryCost: Money;
+  deliveryCharge: Money;
+  total: Money;
+  /** null for every order built here; only invoicing sets it, through the orders capability. */
+  receiptLock: ReceiptLock | null;
+  /** The buyer's billing data, the prefill of a boleta or factura; changed only with the customer. */
+  billing: OrderBilling | null;
+}>;
+/** What invoicing reads of an order. Payments are not part of it: they never block issuing. */
+export type OrderForReceipt = Pick<OrderAggregate, "id" | "number" | "cancelled" | "items" | "delivery" | "deliveryCharge" | "total" | "receiptLock">;
+export type PaymentSummary = Readonly<{ status: PaymentStatus; paidAmount: Money; balanceDue: Money; overpaidAmount: Money }>;
+export type OrderLifecycle =
+  | Readonly<{ status: "active"; completedAt: null }>
+  | Readonly<{ status: "cancelled"; completedAt: null }>
+  | Readonly<{ status: "completed"; completedAt: Date }>;
+export type OrderDomainError =
+  | Readonly<{ code: "INVALID_ORDER" | "INVALID_PAYMENT" | "CURRENCY_MISMATCH" | "PAYMENT_CONFLICT" | "INVALID_TRANSITION" | "DELIVERY_LOCKED" | "PAYMENT_REQUIRED" | "STOCK_NOT_DEDUCTED" | "ORDER_CANCELLED"; message: string }>
+  /** Money above the pending balance is settled with the buyer outside Yoyos; the client needs the balance to say how much is left. */
+  | Readonly<{ code: "PAYMENT_EXCEEDS_BALANCE"; message: string; balanceDue: Money }>;
+export type ResolvedDelivery = Readonly<{ delivery: DeliverySnapshot; cost: Money }>;
+export type SetDeliveryChange = Readonly<{ resolved: ResolvedDelivery }>;
+export type StockDeductionPlan =
+  | Readonly<{ kind: "none"; reason: "already_deducted" | "not_requested"; nextOrder: OrderAggregate }>
+  | Readonly<{ kind: "deduct"; nextOrder: OrderAggregate }>;
+export type CancelledOrder = OrderAggregate & Readonly<{ cancelled: true; cancelledAt: Date; deliveryStatus: "pending"; deliveredAt: null; completedAt: null }>;
+export type AggregateValidationError = Readonly<{ code: "INVALID_ORDER" | "INVALID_PAYMENT" | "CURRENCY_MISMATCH"; message: string }>;
+export type CancellationDomainError = AggregateValidationError | Readonly<{ code: "INVALID_TRANSITION"; message: string }>;
+export type CancellationPlan = Readonly<{ nextOrder: CancelledOrder; emitOrderCancelled: boolean }>;
+export type BuildPendingOrderInput = Omit<BuildOrderInput, "sellerId"> & Readonly<{ sellerId: UserId; number: OrderNumber; scheduledDispatchDate?: DispatchDate }>;
+export type BuildPendingCatalogOrderInput = Omit<BuildPendingOrderInput, "sellerId">;
+export type DispatchScheduleChange = Pick<OrderAggregate, "scheduledDispatchDate">;
+export type FulfillmentChange = Pick<OrderAggregate, "deliveryStatus" | "shippedAt" | "deliveredAt" | "completedAt">;
+
+export function orderSource(order: Readonly<{ fromCatalog: boolean; chatId?: string | null }>) {
+  return order.fromCatalog ? "catalog" as const : order.chatId ? "whatsapp" as const : "manual" as const;
+}
+
+export function buildPendingOrder(input: BuildPendingOrderInput): Result<OrderAggregate, BuildOrderError> {
+  if (!input.sellerId) return err({ code: "INVALID_ORDER", message: "Order requires a seller" });
+  return newPendingOrder(input, false);
+}
+
+/** The only order built without a seller: a catalog order has none until the seller takes it. */
+export function buildPendingCatalogOrder(input: BuildPendingCatalogOrderInput): Result<OrderAggregate, BuildOrderError> {
+  return newPendingOrder({ ...input, sellerId: null }, true);
+}
+
+function newPendingOrder(input: BuildOrderInput & Pick<BuildPendingOrderInput, "number" | "scheduledDispatchDate">, fromCatalog: boolean): Result<OrderAggregate, BuildOrderError> {
+  if (!parseOrderNumber(input.number).success) return err({ code: "INVALID_ORDER", message: "Invalid order number" });
+  const built = buildOrder(input);
+  if (!built.success) return built;
+  const snapshot = built.data;
+  const zero: Money = { amount: 0, currency: snapshot.total.currency };
+  return ok({ number: input.number, id: snapshot.id, companyId: snapshot.companyId, sellerId: snapshot.sellerId,
+    buyer: snapshot.customer.kind === "contact" ? { contactId: snapshot.customer.contactId, name: snapshot.customer.name, phone: snapshot.customer.phone }
+      : snapshot.customer.kind === "buyer" ? { contactId: null, name: snapshot.customer.name, phone: snapshot.customer.phone } : null,
+    fromCatalog, checkoutEnabledAt: new Date(input.createdAt), checkoutConfirmedAt: null, items: snapshot.items, total: snapshot.total,
+    createdAt: new Date(input.createdAt), scheduledDispatchDate: input.scheduledDispatchDate ?? null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
+    payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
+    itemsTotal: snapshot.total, deliveryCost: zero, deliveryCharge: zero, receiptLock: null, billing: null });
+}
+
+const maxCents = 999999999999999n;
+const moneyAmount = z.number().finite().refine((value) => /^\d+(?:\.\d{1,2})?$/.test(value.toString()) &&
+  BigInt(value.toFixed(2).replace(".", "")) <= maxCents);
+const requiredText = z.string().trim().min(1);
+const identity = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("absent") }),
+  z.strictObject({ kind: z.literal("document"), documentType: z.enum(["national_id", "passport", "foreign_id"]), document: requiredText }),
+]);
+const recipient = z.strictObject({ name: requiredText, phone: requiredText, identity });
+const documentedRecipient = z.strictObject({ name: requiredText, phone: requiredText,
+  identity: z.strictObject({ kind: z.literal("document"), documentType: z.enum(["national_id", "passport", "foreign_id"]), document: requiredText }) });
+const homeDestination = z.strictObject({ address: requiredText.max(500), district: requiredText.max(120), instructions: requiredText.max(1000).nullable() });
+const pickupPoint = z.strictObject({ name: requiredText.max(120), address: requiredText.max(500), instructions: requiredText.max(1000).nullable() });
+const recordedBy = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("seller"), userId: requiredText.transform((value) => value as UserId) }),
+  z.strictObject({ kind: z.literal("buyer") }),
+]);
+const rateId = z.uuid().transform(value => value as DeliveryRateId);
+const ratedSelection = z.discriminatedUnion("method", [
+  z.strictObject({ method: z.literal("home"), recipient, rateId, destination: z.strictObject({ districtCode: z.string(),
+    address: requiredText.max(500), instructions: z.string().trim().max(1000).nullable().transform(value => value || null) }) }),
+  z.strictObject({ method: z.literal("agency"), recipient: documentedRecipient, rateId, districtCode: z.string(),
+    agencyId: z.uuid().transform(value => value as DeliveryAgencyId) }),
+  z.strictObject({ method: z.literal("store"), recipient }),
+]);
+export function parseRatedDeliverySelection(value: unknown): Result<RatedDeliverySelection, OrderDomainError | PeruDistrictError> {
+  const parsed = ratedSelection.safeParse(value);
+  if (!parsed.success) return err({ code: "INVALID_ORDER", message: "Invalid rated delivery selection" });
+  const selection = parsed.data;
+  if (selection.method === "store") return ok(selection);
+  const district = parsePeruDistrictCode(selection.method === "home" ? selection.destination.districtCode : selection.districtCode);
+  if (!district.success) return district;
+  return selection.method === "home" ? ok({ ...selection, destination: { ...selection.destination, districtCode: district.data } })
+    : ok({ ...selection, districtCode: district.data });
+}
+
+export function buildRatedDeliverySnapshot(selection: Exclude<RatedDeliverySelection, { method: "store" }>, rate: ResolvedDeliveryRate,
+  author: DeliveryAuthor): Result<DeliverySnapshot, OrderDomainError | PeruDistrictError> {
+  if (rate.method !== selection.method || rate.rateId !== selection.rateId)
+    return err({ code: "INVALID_ORDER", message: "Resolved rate differs from delivery selection" });
+  const code = selection.method === "home" ? selection.destination.districtCode : selection.districtCode;
+  const destination = peruDeliveryDistrict(code);
+  if (!destination) return err({ code: "INVALID_DISTRICT", message: "Select a district from the Peru catalog" });
+  const pricing: DeliveryPricing = { quotationId: rate.quotationId, rateId: rate.rateId, optionId: rate.optionId, settingsVersion: rate.settingsVersion };
+  if (selection.method === "home")
+    return parseDeliverySnapshot({ method: "home", recipient: selection.recipient, destination: { ...destination, address: selection.destination.address, instructions: selection.destination.instructions }, pricing, recordedBy: author });
+  if (rate.method !== "agency" || rate.agency.id !== selection.agencyId)
+    return err({ code: "INVALID_ORDER", message: "Resolved agency differs from delivery selection" });
+  const location = peruDeliveryDistrict(rate.agency.districtCode);
+  if (!location) return err({ code: "INVALID_DISTRICT", message: "Select a district from the Peru catalog" });
+  return parseDeliverySnapshot({ method: "agency", recipient: selection.recipient, destination, courier: rate.courier,
+    agency: { id: rate.agency.id, name: rate.agency.name, address: rate.agency.address, location }, pricing, recordedBy: author });
+}
+
+const settingsVersion = z.number().int().min(0).max(2147483647).transform(value => value as DeliverySettingsVersion);
+const pricing = z.strictObject({ quotationId: z.uuid().transform(value => value as QuotationId),
+  rateId: z.uuid().transform(value => value as DeliveryRateId), optionId: z.uuid().transform(value => value as DeliveryOptionId), settingsVersion });
+const peruDistrict = z.strictObject({ country: z.literal("PE"),
+  districtCode: z.string().refine(value => parsePeruDistrictCode(value).success).transform(value => value as PeruDistrictCode),
+  district: requiredText.max(120), province: requiredText.max(120), department: requiredText.max(120) });
+const ratedAgency = { method: z.literal("agency"), recipient: documentedRecipient, destination: peruDistrict, pricing, recordedBy,
+  courier: z.strictObject({ id: z.uuid().transform(value => value as CourierId), name: requiredText.max(120) }),
+  agency: z.strictObject({ id: z.uuid().transform(value => value as DeliveryAgencyId), name: requiredText.max(120), address: requiredText.max(500), location: peruDistrict }) };
+const delivery = z.discriminatedUnion("method", [
+  z.strictObject({ method: z.literal("home"), recipient, destination: homeDestination.extend(peruDistrict.shape), pricing, recordedBy }),
+  z.strictObject(ratedAgency),
+  z.strictObject({ method: z.literal("store"), recipient, pickupPoint, settingsVersion, recordedBy }),
+]);
+export function parseDeliverySnapshot(value: unknown): Result<DeliverySnapshot, OrderDomainError> {
+  const parsed = delivery.safeParse(value);
+  return parsed.success ? ok(parsed.data) : err({ code: "INVALID_ORDER", message: "Invalid delivery snapshot" });
+}
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const validDate = (date: Date) => date instanceof Date && Number.isFinite(date.getTime());
+const failure = <Code extends Exclude<OrderDomainError, { code: "PAYMENT_EXCEEDS_BALANCE" }>["code"]>(code: Code, message: string): Result<never, Readonly<{ code: Code; message: string }>> => err({ code, message });
+const validMoney = (value: Money, positive: boolean) => isCurrency(value?.currency) && moneyAmount.safeParse(value?.amount).success && (!positive || value.amount > 0);
+
+export function validateDeliveryCost(cost: Money, currency: Currency): Result<Money, OrderDomainError> {
+  if (!validMoney(cost, false)) return failure("INVALID_ORDER", "Invalid delivery cost");
+  return cost.currency === currency ? ok(cost) : failure("CURRENCY_MISMATCH", "Delivery currency differs from order");
+}
+
+function paymentSummary(order: OrderAggregate): Result<PaymentSummary, AggregateValidationError> {
+  if (!uuid.test(order.id) || !uuid.test(order.companyId) || (order.sellerId === null ? !order.fromCatalog : !order.sellerId) || !order.items.length ||
+    (order.delivery !== null && !delivery.safeParse(order.delivery).success) ||
+    !validMoney(order.total, true) || !validMoney(order.itemsTotal, true) || !validMoney(order.deliveryCost, false) || !validMoney(order.deliveryCharge, false) ||
+    order.itemsTotal.currency !== order.total.currency || order.deliveryCost.currency !== order.total.currency || order.deliveryCharge.currency !== order.total.currency ||
+    (order.delivery === null && (order.deliveryCost.amount !== 0 || order.deliveryCharge.amount !== 0)) ||
+    (order.deliveryCharge.amount !== 0 && order.deliveryCharge.amount !== order.deliveryCost.amount)) return failure("INVALID_ORDER", "Invalid order amounts");
+  const expectedTotal = add(order.deliveryCharge)(order.itemsTotal);
+  if (!expectedTotal.success || expectedTotal.data.amount !== order.total.amount) return failure("INVALID_ORDER", "Invalid order total");
+  let paidAmount: Money = { amount: 0, currency: order.total.currency };
+  const ids = new Set<string>();
+  for (const payment of order.payments) {
+    if (!parsePayment(payment).success || ids.has(payment.id) || payment.orderId !== order.id)
+      return failure("INVALID_PAYMENT", "Invalid payment");
+    const currency = payment.status === "reported" || payment.status === "rejected" ? payment.currency : payment.amount.currency;
+    if (currency !== order.total.currency) return failure("CURRENCY_MISMATCH", "Payment currency differs from order");
+    ids.add(payment.id);
+    if (payment.status !== "confirmed") continue;
+    const sum = add(payment.amount)(paidAmount);
+    if (!sum.success || !validMoney(sum.data, false)) return failure("INVALID_PAYMENT", "Payments exceed supported range");
+    paidAmount = sum.data;
+  }
+  const coverage = compare(order.total)(paidAmount);
+  if (!coverage.success) return failure("INVALID_ORDER", "Invalid payment comparison");
+  const zero: Money = { amount: 0, currency: order.total.currency };
+  const difference = coverage.data >= 0 ? subtract(order.total)(paidAmount) : subtract(paidAmount)(order.total);
+  if (!difference.success) return failure("INVALID_ORDER", "Invalid balance");
+  return ok({ status: coverage.data >= 0 ? "paid" : "pending", paidAmount,
+    balanceDue: coverage.data < 0 ? difference.data : zero, overpaidAmount: coverage.data > 0 ? difference.data : zero });
+}
+
+function lifecycle(order: OrderAggregate): Result<OrderLifecycle, AggregateValidationError> {
+  const summary = paymentSummary(order);
+  if (!summary.success) return summary;
+  if (!validDate(order.createdAt) || (order.deliveredAt !== null && !validDate(order.deliveredAt)) ||
+    (order.completedAt !== null && !validDate(order.completedAt)) ||
+    (order.deliveryStatus !== "pending" && order.deliveryStatus !== "shipped" && order.deliveryStatus !== "delivered") ||
+    ((order.deliveryStatus === "delivered") !== (order.deliveredAt !== null)) ||
+    ((order.deliveryStatus === "shipped" || order.deliveryStatus === "delivered") && !order.stockDeducted) ||
+    order.cancelled !== (order.cancelledAt !== null) || (order.cancelledAt !== null && !validDate(order.cancelledAt)) ||
+    (order.stockDeducted && (order.stockDeductedAt === null || !validDate(order.stockDeductedAt))) ||
+    (order.stockDeductedAt !== null && !validDate(order.stockDeductedAt))) return failure("INVALID_ORDER", "Invalid order state");
+  if (order.cancelled) return order.completedAt === null ? ok({ status: "cancelled", completedAt: null }) : failure("INVALID_ORDER", "Cancelled order has completion date");
+  if (order.deliveryStatus === "delivered") {
+    if (summary.data.status === "paid") return order.completedAt ? ok({ status: "completed", completedAt: order.completedAt }) : failure("INVALID_ORDER", "Covered delivery lacks completion date");
+    return order.completedAt === null ? ok({ status: "active", completedAt: null }) : failure("INVALID_ORDER", "Unpaid delivery has completion date");
+  }
+  return order.completedAt === null ? ok({ status: "active", completedAt: null }) : failure("INVALID_ORDER", "Active order has completion date");
+}
+
+type AppendedVariant = Pick<OrderItem, "variantId" | "productName" | "variantAttributes" | "sku" | "unitPrice"> & Readonly<{ quantity?: PositiveInteger; mentionedPrice?: MentionedPrice | null }>;
+
+function withItems(order: OrderAggregate, items: readonly OrderItem[]): Result<OrderAggregate, BuildOrderError> {
+  const built = buildOrder({ id: order.id, companyId: order.companyId, sellerId: order.sellerId, customer: { kind: "general_public" }, createdAt: order.createdAt, items });
+  if (!built.success) return built;
+  const total = add(order.deliveryCharge)(built.data.total);
+  if (!total.success || !validMoney(total.data, true)) return failure("INVALID_ORDER", "Total exceeds supported range");
+  return ok({ ...order, items: built.data.items, itemsTotal: built.data.total, total: total.data });
+}
+
+function appendItems(order: OrderAggregate, variants: readonly AppendedVariant[], newItemId: () => OrderItemId): Result<OrderAggregate, BuildOrderError> {
+  const items: OrderItem[] = [...order.items];
+  for (const variant of variants) {
+    const quantity = variant.quantity ?? (1 as PositiveInteger);
+    const index = items.findIndex((item) => item.variantId === variant.variantId);
+    if (index >= 0) {
+      const current = items[index]!;
+      items[index] = { ...current, quantity: (current.quantity + quantity) as PositiveInteger, mentionedPrice: variant.mentionedPrice ?? current.mentionedPrice ?? null };
+      continue;
+    }
+    const { variantId, productName, variantAttributes, sku, unitPrice } = variant;
+    items.push({ id: newItemId(), variantId, productName, variantAttributes, sku, quantity, unitPrice, subtotal: unitPrice, mentionedPrice: variant.mentionedPrice ?? null, stockDeductedQuantity: 0 });
+  }
+  return withItems(order, items);
+}
+
+function itemIndex(order: OrderAggregate, itemId: OrderItemId): Result<number, BuildOrderError> {
+  const index = order.items.findIndex((item) => item.id === itemId);
+  return index >= 0 ? ok(index) : failure("INVALID_ORDER", "Item is not in the order");
+}
+
+/** Removes an item. An order never ends without items, so the only item cannot be removed. */
+function removeItem(order: OrderAggregate, itemId: OrderItemId): Result<OrderAggregate, BuildOrderError> {
+  const index = itemIndex(order, itemId);
+  if (!index.success) return index;
+  if (order.items.length === 1) return failure("INVALID_ORDER", "An order needs at least one item");
+  return withItems(order, order.items.filter((item) => item.id !== itemId));
+}
+
+function setItemQuantity(order: OrderAggregate, itemId: OrderItemId, quantity: number): Result<OrderAggregate, BuildOrderError> {
+  const index = itemIndex(order, itemId);
+  if (!index.success) return index;
+  if (!Number.isSafeInteger(quantity) || quantity < 1) return failure("INVALID_ORDER", "Quantity must be a positive whole number");
+  return withItems(order, order.items.map((item) => item.id === itemId ? { ...item, quantity: quantity as PositiveInteger } : item));
+}
+
+/**
+ * Replaces the variant of an item, keeping its quantity and position, under a new item row. When the new variant is already in the order, the quantities add up on that item.
+ * The mentioned price is kept only when `mentionedPrice` is given; an existing item that absorbs the quantity keeps its own when none is given.
+ */
+function replaceItemVariant(order: OrderAggregate, itemId: OrderItemId, variant: Pick<OrderItem, "variantId" | "productName" | "variantAttributes" | "sku" | "unitPrice">,
+  mentionedPrice: MentionedPrice | null, newItemId: () => OrderItemId): Result<OrderAggregate, BuildOrderError> {
+  const index = itemIndex(order, itemId);
+  if (!index.success) return index;
+  const old = order.items[index.data]!;
+  const existing = order.items.find((item) => item.id !== itemId && item.variantId === variant.variantId);
+  if (existing) {
+    const merged: OrderItem = { ...existing, quantity: (existing.quantity + old.quantity) as PositiveInteger, mentionedPrice: mentionedPrice ?? existing.mentionedPrice ?? null };
+    return withItems(order, order.items.filter((item) => item.id !== itemId).map((item) => item.id === existing.id ? merged : item));
+  }
+  const { variantId, productName, variantAttributes, sku, unitPrice } = variant;
+  const replacement: OrderItem = { id: newItemId(), variantId, productName, variantAttributes, sku, quantity: old.quantity, unitPrice, subtotal: unitPrice, mentionedPrice, stockDeductedQuantity: 0 };
+  return withItems(order, order.items.map((item) => item.id === itemId ? replacement : item));
+}
+
+function setItemMentionedPrice(order: OrderAggregate, itemId: OrderItemId, mentionedPrice: MentionedPrice | null): Result<OrderAggregate, BuildOrderError> {
+  const index = itemIndex(order, itemId);
+  if (!index.success) return index;
+  return withItems(order, order.items.map((item) => item.id === itemId ? { ...item, mentionedPrice } : item));
+}
+
+function setDelivery(order: OrderAggregate, change: SetDeliveryChange): Result<OrderAggregate, OrderDomainError> {
+  const allowed = canSetDelivery(order);
+  if (!allowed.success) return allowed;
+  const { cost, delivery: details } = change.resolved;
+  if (!delivery.safeParse(details).success) return failure("INVALID_ORDER", "Invalid delivery");
+  const validatedCost = validateDeliveryCost(cost, order.total.currency);
+  if (!validatedCost.success) return validatedCost;
+  const charge = cost;
+  const total = add(charge)(order.itemsTotal);
+  if (!total.success || !validMoney(total.data, true)) return failure("INVALID_ORDER", "Total exceeds supported range");
+  return ok({ ...order, delivery: details, deliveryCost: cost, deliveryCharge: charge, total: total.data });
+}
+
+function canSetDelivery(order: OrderAggregate): Result<null, OrderDomainError> {
+  const state = lifecycle(order);
+  if (!state.success) return state;
+  if (state.data.status === "cancelled") return failure("ORDER_CANCELLED", "Order is cancelled");
+  return order.deliveryStatus === "pending" ? ok(null) : failure("DELIVERY_LOCKED", "Delivery has progressed");
+}
+
+function registerPayment(order: OrderAggregate, payment: ConfirmedPayment): Result<OrderAggregate, OrderDomainError> {
+  const state = lifecycle(order);
+  if (!state.success) return state;
+  if (state.data.status === "cancelled") return failure("ORDER_CANCELLED", "Order is cancelled");
+  if (!parsePayment(payment).success || payment.orderId !== order.id) return failure("INVALID_PAYMENT", "Invalid payment");
+  if (payment.amount.currency !== order.total.currency) return failure("CURRENCY_MISMATCH", "Payment currency differs from order");
+  const existing = order.payments.find((candidate) => candidate.id === payment.id);
+  if (existing?.status === "confirmed") return existing.amount.amount === payment.amount.amount && existing.amount.currency === payment.amount.currency &&
+    existing.method === payment.method && existing.data.evidence.kind === payment.data.evidence.kind
+    ? ok(order) : failure("PAYMENT_CONFLICT", "Payment ID has different data");
+  if (existing?.status === "voided") return failure("INVALID_TRANSITION", "Voided payment cannot be confirmed");
+  if (existing?.status === "rejected") return failure("PAYMENT_CONFLICT", "Rejected payment cannot be confirmed");
+  if (existing && (payment.data.evidence.kind !== "buyer_report" || payment.data.evidence.report.receiptImageId !== existing.data.receiptImageId))
+    return failure("PAYMENT_CONFLICT", "Payment report differs");
+  const before = paymentSummary(order);
+  if (!before.success) return before;
+  const exceeds = compare(before.data.balanceDue)(payment.amount);
+  if (!exceeds.success) return failure("INVALID_PAYMENT", "Invalid payment comparison");
+  if (exceeds.data > 0) return err({ code: "PAYMENT_EXCEEDS_BALANCE", message: "Payment exceeds the pending balance", balanceDue: before.data.balanceDue });
+  const next = { ...order, payments: existing ? order.payments.map((item) => item.id === payment.id ? payment : item) : [...order.payments, payment] };
+  const summary = paymentSummary(next);
+  if (!summary.success) return summary;
+  return ok(order.deliveryStatus === "delivered" && summary.data.status === "paid" ? { ...next, completedAt: order.completedAt ?? payment.data.confirmedAt } : next);
+}
+
+function addReportedPayment(order: OrderAggregate, payment: ReportedPayment): Result<OrderAggregate, OrderDomainError> {
+  const state = lifecycle(order);
+  if (!state.success) return state;
+  if (state.data.status === "cancelled") return failure("ORDER_CANCELLED", "Order is cancelled");
+  if (!parsePayment(payment).success || payment.orderId !== order.id) return failure("INVALID_PAYMENT", "Invalid report");
+  if (payment.currency !== order.total.currency) return failure("CURRENCY_MISMATCH", "Report currency differs from order");
+  if (order.payments.some((item) => item.id === payment.id)) return failure("PAYMENT_CONFLICT", "Payment ID already exists");
+  return ok({ ...order, payments: [...order.payments, payment] });
+}
+
+function voidConfirmedPayment(order: OrderAggregate, paymentId: string, actor: UserId, at: Date): Result<OrderAggregate, OrderDomainError> {
+  const state = lifecycle(order);
+  if (!state.success) return state;
+  const existing = order.payments.find((item) => item.id === paymentId);
+  if (!existing || existing.status === "reported" || existing.status === "rejected")
+    return failure("INVALID_TRANSITION", "Payment cannot be voided");
+  if (existing.status === "voided") return ok(order);
+  const payment = voidPayment(existing, actor, at);
+  if (!payment.success) return failure("INVALID_PAYMENT", payment.error.message);
+  const next = { ...order, payments: order.payments.map((item) => item.id === paymentId ? payment.data : item) };
+  const summary = paymentSummary(next);
+  if (!summary.success) return summary;
+  return ok({ ...next, completedAt: summary.data.status === "paid" ? order.completedAt : null });
+}
+
+function rejectReportedPayment(order: OrderAggregate, paymentId: string, rejection: Rejection): Result<Readonly<{ order: OrderAggregate; applied: boolean }>, OrderDomainError> {
+  const existing = order.payments.find((item) => item.id === paymentId);
+  if (existing?.status === "rejected") return ok({ order, applied: false });
+  const state = lifecycle(order);
+  if (!state.success) return state;
+  if (state.data.status === "cancelled") return failure("ORDER_CANCELLED", "Order is cancelled");
+  if (!existing) return failure("PAYMENT_CONFLICT", "Payment is not available");
+  const payment = rejectPayment(existing, rejection);
+  if (!payment.success) return failure(payment.error.code === "PAYMENT_CONFLICT" ? "PAYMENT_CONFLICT" : "INVALID_PAYMENT", payment.error.message);
+  const next = { ...order, payments: order.payments.map((item) => item.id === paymentId ? payment.data : item) };
+  const summary = paymentSummary(next);
+  return summary.success ? ok({ order: next, applied: true }) : summary;
+}
+
+function buyerReportedAt(payment: Payment): Date | null {
+  if (payment.status === "reported") return payment.data.reportedAt;
+  if (payment.status === "rejected") return payment.data.report.reportedAt;
+  return payment.data.evidence.kind === "buyer_report" ? payment.data.evidence.report.reportedAt : null;
+}
+
+function rejectionAwaitingNewReport(order: OrderAggregate): RejectedPayment | null {
+  if (order.payments.some((item) => item.status === "reported")) return null;
+  let latest: Payment | null = null;
+  let latestAt = 0;
+  for (const item of order.payments) {
+    const reportedAt = buyerReportedAt(item)?.getTime();
+    if (reportedAt !== undefined && (latest === null || reportedAt > latestAt)) { latest = item; latestAt = reportedAt; }
+  }
+  return latest?.status === "rejected" ? latest : null;
+}
+
+function planStockDeduction(order: OrderAggregate, requestedIfPartial: boolean, now: Date): Result<StockDeductionPlan, OrderDomainError> {
+  const state = lifecycle(order);
+  if (!state.success) return state;
+  if (state.data.status === "cancelled") return failure("ORDER_CANCELLED", "Order is cancelled");
+  if (!validDate(now)) return failure("INVALID_TRANSITION", "Invalid stock deduction date");
+  if (order.stockDeducted) return ok({ kind: "none", reason: "already_deducted", nextOrder: order });
+  const summary = paymentSummary(order);
+  if (!summary.success) return summary;
+  if (summary.data.paidAmount.amount === 0 || (summary.data.status === "pending" && !requestedIfPartial))
+    return ok({ kind: "none", reason: "not_requested", nextOrder: order });
+  return ok({ kind: "deduct", nextOrder: { ...order, stockDeducted: true, stockDeductedAt: new Date(now) } });
+}
+
+function requireFulfillment(order: OrderAggregate): Result<null, OrderDomainError> {
+  const state = lifecycle(order);
+  if (!state.success) return state;
+  if (state.data.status === "cancelled") return failure("ORDER_CANCELLED", "Order is cancelled");
+  const summary = paymentSummary(order);
+  if (!summary.success) return summary;
+  if (summary.data.paidAmount.amount === 0) return failure("PAYMENT_REQUIRED", "Order has no confirmed payment");
+  if (!order.stockDeducted) return failure("STOCK_NOT_DEDUCTED", "Order stock is not deducted");
+  return ok(null);
+}
+
+/** Shipping and delivering need a confirmed payment, partial or full, and deducted stock; the caller deducts stock first. */
+function registerShipment(order: OrderAggregate, shippedAt: Date): Result<OrderAggregate, OrderDomainError> {
+  const allowed = requireFulfillment(order);
+  if (!allowed.success) return allowed;
+  if (!validDate(shippedAt)) return failure("INVALID_TRANSITION", "Invalid shipment date");
+  return order.deliveryStatus === "pending" ? ok({ ...order, deliveryStatus: "shipped", shippedAt: new Date(shippedAt) }) : failure("INVALID_TRANSITION", "Delivery is not pending");
+}
+
+function scheduleDispatch(order: OrderAggregate, scheduledDispatchDate: DispatchDate | null): Result<OrderAggregate, OrderDomainError> {
+  if (order.cancelled) return failure("ORDER_CANCELLED", "Order is cancelled");
+  if (order.deliveryStatus !== "pending") return failure("INVALID_TRANSITION", "Dispatch can only be scheduled while pending");
+  return ok({ ...order, scheduledDispatchDate });
+}
+
+function registerDelivery(order: OrderAggregate, completedAt: Date): Result<OrderAggregate, OrderDomainError> {
+  const allowed = requireFulfillment(order);
+  if (!allowed.success) return allowed;
+  if (!validDate(completedAt)) return failure("INVALID_TRANSITION", "Invalid completion date");
+  const summary = paymentSummary(order);
+  if (!summary.success) return summary;
+  return order.deliveryStatus === "pending" || order.deliveryStatus === "shipped"
+    ? ok({ ...order, deliveryStatus: "delivered", deliveredAt: new Date(completedAt), completedAt: summary.data.status === "paid" ? new Date(completedAt) : null })
+    : failure("INVALID_TRANSITION", "Delivery is already completed");
+}
+
+export function orderForReceiptOf(order: OrderAggregate): Result<OrderForReceipt, AggregateValidationError> {
+  const { id, number, cancelled, items, delivery, deliveryCharge, total, receiptLock } = order;
+  return ok({ id, number, cancelled, items, delivery, deliveryCharge, total, receiptLock });
+}
+
+function cancel(order: OrderAggregate, now: Date): Result<CancellationPlan, CancellationDomainError> {
+  const state = lifecycle(order);
+  if (!state.success) return state;
+  if (order.deliveryStatus !== "pending") return failure("INVALID_TRANSITION", "Dispatched order cannot be cancelled here");
+  if (order.deliveredAt !== null || order.completedAt !== null) return failure("INVALID_ORDER", "Invalid cancellation dates");
+  if (!validDate(now)) return failure("INVALID_TRANSITION", "Invalid cancellation date");
+  return ok({ nextOrder: { ...order, cancelled: true, cancelledAt: order.cancelledAt ?? new Date(now), deliveryStatus: "pending", deliveredAt: null, completedAt: null },
+    emitOrderCancelled: !order.cancelled });
+}
+
+export const orderStateMachine = { appendItems, removeItem, setItemQuantity, replaceItemVariant, setItemMentionedPrice, setDelivery, canSetDelivery, registerPayment, addReportedPayment, voidConfirmedPayment, rejectReportedPayment, rejectionAwaitingNewReport, planStockDeduction, registerShipment, scheduleDispatch,
+  registerDelivery, cancel, getPaymentSummary: paymentSummary, getLifecycle: lifecycle } as const;

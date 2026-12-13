@@ -1,0 +1,462 @@
+import { OrderItemsCard } from "@mobile/features/orders/presentation/order-items-card";
+import { ProductPickerSheet } from "@mobile/features/orders/presentation/product-picker-sheet";
+import { OrderCustomerCard } from "@mobile/features/orders/presentation/order-customer-card";
+import { OrderPaymentCard } from "@mobile/features/orders/presentation/order-payment-card";
+import { usePendingOrders } from "@mobile/features/orders/presentation/pending-order-sync-provider";
+import { DeliveryFields, deliveryDraftFromOrder, recipientPhoneInvalid } from "@mobile/features/orders/presentation/delivery-fields";
+import { deliverySettings } from "@mobile/features/delivery-settings";
+import type { DeliveryQuotation } from "@mobile/features/delivery-settings";
+import { orderDeliveryFormSchema, type OrderDeliveryFormValues } from "@mobile/features/orders/presentation/order-delivery-form";
+import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
+import { savedPhoneForForm } from "@shared/phone";
+import { deliveryStatusLabel, orderLanguage } from "@mobile/features/orders/presentation/order-labels";
+import { useDispatchPrint } from "@mobile/features/orders/presentation/dispatch-print-review";
+import { DeliveryBadge, DeliveryRow, OptionSheet, deliveryRowSymbols, useShippingSummary } from "@mobile/features/orders/presentation/order-delivery-parts";
+import type { Result } from "@shared/result";
+import { add, subtract, type Money } from "@shared/money";
+import { ok } from "@shared/functional";
+import { useEffect, useRef, useState } from "react";
+import { SymbolView } from "expo-symbols";
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useNavigation, useRouter } from "expo-router";
+import { useTranslation } from "react-i18next";
+import { usePreventRemove } from "expo-router/react-navigation";
+import * as Crypto from "expo-crypto";
+import * as Network from "expo-network";
+import { z } from "zod";
+import { orderCatalogSchema } from "@shared/contracts/orders";
+import { orders } from "@mobile/features/orders/composition";
+import { ThemedText } from "@mobile/components/themed-text";
+import { ThemedView } from "@mobile/components/themed-view";
+import { Button } from "@mobile/components/ui/button";
+import { OrderDayField } from "@mobile/features/orders/presentation/order-day-field";
+import { showConfirmation } from "@mobile/components/ui/show-confirmation";
+import { useAccess } from "@mobile/features/users/presentation/access-provider";
+import { addDraftItem, catalogVariantPricing, changeDraftQuantity, newDraftItem, draftPaidAmount, emptyOrderDraft, exceedsShownStock, paymentsDeductStock, prepareOrder, removeDraftItem, type RatedDeliveryAssignment,
+  type OrderDraft } from "@mobile/features/orders/domain/order-draft";
+import type { ConfirmOrderOutcome, ConfirmOrderError } from "@mobile/features/orders/application/order-operations";
+import { useOrderDraft } from "@mobile/features/orders/presentation/order-draft-guard";
+import { useOrderResult } from "@mobile/features/orders/presentation/order-result";
+import { useTheme } from "@mobile/hooks/use-theme";
+import translations from "@mobile/i18n";
+
+type Catalog = z.infer<typeof orderCatalogSchema>;
+const money = (amount: number, currency: string, locale: string) => new Intl.NumberFormat(locale, { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
+const errorKeys: Record<string, string> = {
+  TOTAL_CHANGED: 'orderDeliveryPriceChanged', RATE_UNAVAILABLE: 'orderDeliveryRateUnavailable', INVALID_DELIVERY_RATE: 'orderDeliveryRateUnavailable', INVALID_DISTRICT: 'invalidHomeDestination',
+  INSUFFICIENT_STOCK: 'insufficientStock', VARIANT_NOT_FOUND: 'variantNotFound',
+  CURRENCY_MISMATCH: 'currencyMismatch',
+  INVALID_ORDER: 'invalidOrder', PAYMENT_EXCEEDS_BALANCE: 'newSalePaymentsOverTotal', INVALID_PAYMENT: 'invalidOrder', PAYMENT_REQUIRED: 'immediateRequirements',
+  DELIVERY_UNAVAILABLE: 'orderDeliveryUnavailable', DELIVERY_METHOD_DISABLED: 'orderDeliveryDisabled', PENDING_STORAGE_UNAVAILABLE: 'pendingStorageUnavailable',
+  INVALID_PENDING_DATA: 'invalidPendingData', PENDING_CONFIRMATION: 'pendingConfirmation',
+};
+
+export default function NewOrderScreen() {
+  const { state } = useAccess();
+  return state.status === "ready" ? <CompanyOrderScreen key={state.company.id} /> : null;
+}
+
+function CompanyOrderScreen() {
+  const router = useRouter();
+  const theme = useTheme();
+  const scroll = useRef<ScrollView>(null);
+  const { t, i18n } = useTranslation();
+  const locale = i18n.language === 'pt-BR' ? 'pt-BR' : 'es-PE';
+  const navigation = useNavigation();
+  const network = Network.useNetworkState();
+  const { state } = useAccess();
+  const { dirty, setDirty, discardVersion } = useOrderDraft();
+  const { show } = useOrderResult();
+  const { open: openPrint } = useDispatchPrint();
+  const [draft, setDraft] = useState<OrderDraft>(emptyOrderDraft);
+  const [stage, setStage] = useState<"products" | "review">("products");
+  const [search, setSearch] = useState("");
+  const [catalog, setCatalog] = useState<Catalog>([]);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [selected, setSelected] = useState<Catalog[number] | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(false);
+  const [shippingCollapsed, setShippingCollapsed] = useState(false);
+  const { pending, refresh: refreshPending, trigger: syncPending } = usePendingOrders();
+  const [reviewingOrder, setReviewingOrder] = useState(false);
+  const [unavailableVariants, setUnavailableVariants] = useState<readonly string[]>([]);
+  const [unavailableLabels, setUnavailableLabels] = useState<Readonly<Record<string, string>>>({});
+  const [checking, setChecking] = useState(false);
+  const [queuedNotice, setQueuedNotice] = useState<false | "sale" | "label">(false);
+  const [sending, setSending] = useState<false | "save" | "ship" | "label">(false);
+  const [settings, setSettings] = useState<DeliverySettingsResponse | null>(null);
+  const [initialDelivery, setInitialDelivery] = useState<OrderDeliveryFormValues | null>(null);
+  const [quoteResult, setQuoteResult] = useState<{ key: string; quotation: DeliveryQuotation | null; error: boolean } | null>(null);
+  const [quoteAttempt, setQuoteAttempt] = useState(0);
+  const saving = useRef(false);
+  const [error, setError] = useState("");
+  const [problemVariantId, setProblemVariantId] = useState<string | null>(null);
+  const [problemCode, setProblemCode] = useState<string | null>(null);
+  const leaveAllowed = useRef(false);
+  const version = useRef(discardVersion);
+  const companyId = state.status === "ready" ? state.company.id : "";
+  const activeCompany = useRef(companyId);
+  const offline = network.isConnected === false || network.isInternetReachable === false;
+  const productTotal = prepareOrder({ ...draft, payments: undefined, ratedDelivery: undefined });
+  const method = initialDelivery?.method;
+  const districtCode = initialDelivery?.districtCode ?? "";
+  const deliveryEnabled = !!method && !!settings?.[method].enabled;
+  const canQuote = !!initialDelivery && deliveryEnabled && (method === "home" || method === "agency") && !!districtCode;
+  const requestKey = `${companyId}/${method}/${districtCode}/${quoteAttempt}/${settings?.version}`;
+  const quotation = canQuote && quoteResult?.key === requestKey ? quoteResult.quotation : null;
+  const quoting = canQuote && quoteResult?.key !== requestKey;
+  const quoteError = canQuote && quoteResult?.key === requestKey && quoteResult.error;
+  const rates = quotation?.districtCode === districtCode ? quotation.rates.filter(rate => rate.method === method) : [];
+  const selectedRate = rates.find(rate => rate.id === initialDelivery?.rateId);
+  const deliverySelection = initialDelivery ? orderDeliveryFormSchema.safeParse({ ...initialDelivery,
+    currency: productTotal.success ? productTotal.data.shownTotal.currency : initialDelivery.currency,
+    price: selectedRate?.price ?? null,
+  }) : null;
+  const agencyChosen = selectedRate?.method === "agency" && selectedRate.agencies.some(agency => agency.id === initialDelivery?.agencyId);
+  const ratedDelivery = deliveryEnabled && !quoting && deliverySelection?.success && !(initialDelivery && recipientPhoneInvalid(initialDelivery)) && (method === "store" || (selectedRate && (method !== "agency" || agencyChosen))) ? deliverySelection.data : undefined;
+  // Only the explicit ship action sends shipImmediately; a draft restored from a refused sale never carries it.
+  const saveDraft = { ...draft, ratedDelivery, shipImmediately: undefined };
+  const prepared = prepareOrder(saveDraft);
+  const deliveryReady = !initialDelivery || !!ratedDelivery;
+  const reviewedPrice = initialDelivery && deliveryEnabled && productTotal.success
+    ? method === "store" ? { amount: 0, currency: productTotal.data.shownTotal.currency } : selectedRate?.price
+    : undefined;
+  const reviewedTotal = productTotal.success && (!initialDelivery || reviewedPrice)
+    ? reviewedPrice ? add(reviewedPrice)(productTotal.data.shownTotal) : ok(productTotal.data.shownTotal) : null;
+  const retryQuotation = () => {
+    setInitialDelivery(current => current ? { ...current, rateId: "", agencyId: "", price: null } : null);
+    setQuoteAttempt(value => value + 1);
+  };
+  const paidAmount = draftPaidAmount(draft);
+  const currency = productTotal.success ? productTotal.data.shownTotal.currency : "";
+  const orderTotal = reviewedTotal?.success ? reviewedTotal.data : productTotal.success ? productTotal.data.shownTotal : null;
+  const language = orderLanguage(state.status === "ready" ? state.company.country : "PE", i18n.language);
+  const deliveryState = draft.deliverImmediately ? "delivered" : "pending";
+  const shippingSummary = useShippingSummary();
+  const shippingChoice = !initialDelivery?.method ? null : initialDelivery.method === "store" ? { method: "store" as const } : { method: initialDelivery.method, districtCode: initialDelivery.districtCode };
+  const card = { backgroundColor: theme.backgroundElement, borderColor: theme.border };
+  const stockShort = exceedsShownStock(draft.items);
+  const paymentNeedsStock = stockShort && !draft.deliverImmediately
+    && paymentsDeductStock(draft.payments ?? [], initialDelivery ? (reviewedTotal?.success ? reviewedTotal.data : null) : orderTotal);
+  const stockBlocked = stockShort && !!draft.deliverImmediately;
+  const balance = paidAmount && reviewedTotal?.success ? subtract(paidAmount)(reviewedTotal.data) : null;
+  // Delivering on save needs at least one payment, partial or full.
+  const unpaidDelivery = !!draft.deliverImmediately && paidAmount?.amount === 0;
+  const saveBlocked = !prepared.success || !deliveryReady || offline || !!unavailableVariants.length || unpaidDelivery || stockBlocked;
+  // Labels and shipping do not apply to store pickup; with home delivery or agency they wait for complete, rated shipping data.
+  const dispatchApplies = initialDelivery?.method !== "store";
+  const dispatchable = !!ratedDelivery && ratedDelivery.delivery.method !== "store";
+  const hasPayment = prepared.success && !!prepared.data.request.payments?.length;
+  const shortItems = draft.items.filter(item => item.quantity > item.shownStock)
+    .map(item => t('shipItemShort', { name: item.productName, quantity: item.quantity, stock: item.shownStock }));
+  const shipBlock = !dispatchable ? t('shipNeedsShipping') : draft.deliverImmediately ? t('shipExcludesDelivered')
+    : stockShort ? t('shipNeedsStock', { items: shortItems.join(", ") }) : !hasPayment ? t('shipNeedsPayment') : null;
+
+  useEffect(() => {
+    if (error && stage === "review") scroll.current?.scrollToEnd({ animated: false });
+  }, [error, stage]);
+  useEffect(() => {
+    if (!canQuote) return;
+    let active = true;
+    void deliverySettings.createQuotation(districtCode).then(result => {
+      if (active) setQuoteResult({ key: requestKey, quotation: result.success ? result.data : null, error: !result.success });
+    });
+    return () => { active = false; };
+  }, [canQuote, districtCode, requestKey]);
+  useEffect(() => {
+    activeCompany.current = companyId;
+    let active = true;
+    if (companyId) void deliverySettings.get().then(result => { if (active) setSettings(result.success ? result.data : null); });
+    return () => { active = false; activeCompany.current = ""; };
+  }, [companyId]);
+  useEffect(() => {
+    if (draft.kind === "empty") leaveAllowed.current = false;
+    setDirty((draft.kind === "items" || reviewingOrder) && !leaveAllowed.current);
+  }, [draft, reviewingOrder, setDirty]);
+  useEffect(() => () => setDirty(false), [setDirty]);
+  useEffect(() => {
+    if (version.current === discardVersion) return;
+    version.current = discardVersion;
+    leaveAllowed.current = true;
+    setDraft(emptyOrderDraft());
+    setStage("products");
+    setInitialDelivery(null);
+    setReviewingOrder(false); setUnavailableVariants([]);
+    setQuoteAttempt(value => value + 1);
+  }, [discardVersion]);
+  usePreventRemove(dirty, ({ data }) => {
+    if (leaveAllowed.current) { navigation.dispatch(data.action); return; }
+    showConfirmation({ title: t('discardOrder'), description: t('discardOrderHint'),
+      confirmLabel: t('discard'), cancelLabel: t('keepEditing'), destructive: true,
+      onConfirm: () => { leaveAllowed.current = true; setDirty(false); navigation.dispatch(data.action); } });
+  });
+
+  useEffect(() => {
+    if (!companyId || !pickerOpen) return;
+    let active = true;
+    const timer = setTimeout(() => { void orders.searchOrderCatalog(search.trim()).then((result) => {
+      if (!active) return;
+      setCatalogLoading(false);
+      if (result.success) { setCatalog(result.data.filter((product) => product.variants.length)); setError(""); }
+      else setError(translations.t('searchProductsError'));
+    }); }, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [companyId, search, pickerOpen]);
+
+  const openCompleted = (outcome: Extract<ConfirmOrderOutcome, { kind: "completed" }>, thenPrint = false) => {
+    leaveAllowed.current = true;
+    setDirty(false);
+    show({ id: outcome.order.id, shownTotal: outcome.shownTotal });
+    if (thenPrint) openPrint([{ id: outcome.order.id, number: outcome.order.number }]);
+    router.replace(`/orders/${outcome.order.id}`);
+  };
+  const performSave = async (work: () => Promise<Result<ConfirmOrderOutcome, ConfirmOrderError>>, thenPrint = false, shipping = false) => {
+    if (saving.current) return;
+    saving.current = true;
+    setSending(shipping ? "ship" : thenPrint ? "label" : "save");
+    try {
+      const connection = await Network.getNetworkStateAsync().catch(() => null);
+      if (connection?.isConnected === false || connection?.isInternetReachable === false) { setError(t('offlineDraftSaved')); return; }
+      const result = await work();
+      if (activeCompany.current !== companyId) return;
+      if (!result.success) {
+        const failingVariantId = "issues" in result.error ? result.error.issues?.find(issue => issue.variantId)?.variantId ?? null : null;
+        const missing = result.error.code === "VARIANT_NOT_FOUND" ? draft.items.find(item => item.variantId === failingVariantId) : undefined;
+        setError(missing
+          ? translations.t('itemNoLongerAvailable', { name: Object.values(missing.variantAttributes).join(" / ") || missing.productName })
+          : shipping && result.error.code === "PAYMENT_REQUIRED" ? translations.t('shipNeedsPayment')
+          : translations.t(errorKeys[result.error.code] ?? 'confirmOrderError'));
+        if (["TOTAL_CHANGED", "RATE_UNAVAILABLE", "INVALID_DELIVERY_RATE", "INVALID_DISTRICT", "DELIVERY_METHOD_DISABLED"].includes(result.error.code)) {
+          setQuoteResult(null);
+          const latest = await deliverySettings.get();
+          if (activeCompany.current !== companyId) return;
+          if (latest.success) setSettings(latest.data);
+          retryQuotation();
+        }
+        setProblemVariantId(failingVariantId);
+        setProblemCode(result.error.code);
+        void refreshPending();
+        return;
+      }
+      if (result.data.kind === "completed") { openCompleted(result.data, thenPrint); return; }
+      // Core may not have it yet: the sale waits on the phone under its own ID and the sync sends it, so it never duplicates.
+      startNewSale(); setQueuedNotice(thenPrint ? "label" : "sale");
+      void refreshPending(); syncPending();
+    } finally { saving.current = false; setSending(false); }
+  };
+  const send = (toSend: OrderDraft, thenPrint = false) => performSave(reviewingOrder ? () => orders.reviewPendingOrder(companyId, toSend) : () => orders.completeOrder(toSend, companyId), thenPrint, !!toSend.shipImmediately);
+  // Shipping is exclusive with delivering, so it never carries the delivered flag.
+  const ship = () => { if (!shipBlock && !saveBlocked) void send({ ...saveDraft, shipImmediately: true, deliverImmediately: undefined }); };
+  const complete = (thenPrint = false) => {
+    if (!deliveryReady || !prepared.success || unavailableVariants.length) return;
+    return send(saveDraft, thenPrint);
+  };
+  const startNewSale = () => {
+    leaveAllowed.current = true;
+    setDraft(emptyOrderDraft()); setStage("products"); setInitialDelivery(null);
+    setReviewingOrder(false); setUnavailableVariants([]); setUnavailableLabels({}); setError(""); setProblemVariantId(null); setProblemCode(null);
+    scroll.current?.scrollTo({ y: 0, animated: true });
+  };
+  const restoreDelivery = (selection: RatedDeliveryAssignment["delivery"], currency: Money["currency"]) => {
+    const recipient = selection.recipient;
+    setInitialDelivery({ method: selection.method, name: recipient.name, phone: selection.method === "store" ? recipient.phone : savedPhoneForForm(recipient.phone),
+      documentType: recipient.identity.kind === "document" ? recipient.identity.documentType : "absent",
+      document: recipient.identity.kind === "document" ? recipient.identity.document : "",
+      address: selection.method === "home" ? selection.destination.address : "",
+      instructions: selection.method === "home" ? selection.destination.instructions ?? "" : "",
+      districtCode: "", rateId: "", agencyId: "", price: null, currency });
+    setQuoteAttempt(value => value + 1);
+  };
+  const reviewSavedOrder = async (id: string) => {
+    if (checking || sending) return;
+    setChecking(true);
+    const result = await orders.loadPendingOrderReview(companyId, id);
+    if (activeCompany.current !== companyId) return;
+    setChecking(false);
+    if (!result.success) { setError(translations.t(errorKeys[result.error.code] ?? 'reviewSaleUnavailable')); return; }
+    if (result.data.kind === "completed") { void refreshPending(); openCompleted(result.data); return; }
+    if (result.data.kind !== "review") return;
+    setDraft(result.data.draft); setQueuedNotice(false);
+    setUnavailableVariants(result.data.unavailableVariantIds); setUnavailableLabels(result.data.unavailableLabels ?? {});
+    setReviewingOrder(true); setStage("review"); setError("");
+    const delivery = result.data.pending.request.delivery?.delivery;
+    if (delivery) restoreDelivery(delivery, result.data.pending.shownTotal.currency);
+    else setInitialDelivery(null);
+  };
+  const addVariant = (product: Catalog[number], variant: Catalog[number]["variants"][number]) => {
+    const result = addDraftItem(draft, newDraftItem({ variantId: variant.id, productName: product.name, variantAttributes: variant.attributes,
+      sku: variant.sku, shownStock: variant.stock, quantity: 1 }, catalogVariantPricing(product.currency, variant)),
+      () => Crypto.randomUUID());
+    if (result.success) { setDraft(result.data); setSelected(null); setPickerOpen(false); setError(""); setQueuedNotice(false); }
+    else setError(variant.stock === 0 ? t('outOfStock') : t('variantAlreadyAdded'));
+  };
+  const changeQuantity = (variantId: string, quantity: number) => {
+    const result = changeDraftQuantity(draft, variantId, quantity);
+    if (result.success) { setDraft(result.data); setError(""); }
+    else setError(t('quantityError'));
+  };
+
+  // The item list marks the unavailable item itself, so the review message is not repeated there.
+  const backToProducts = () => { if (problemCode === "VARIANT_NOT_FOUND") setError(""); setCatalogLoading(true); setStage("products"); scroll.current?.scrollTo({ y: 0, animated: false }); };
+  const showDeliveryFields = () => {
+    if (!settings) return;
+    const { name, phone, documentType, document, method, address, instructions } = deliveryDraftFromOrder({ delivery: null,
+      buyer: draft.customer ? { contactId: null, name: draft.customer.name, phone: draft.customer.phone } : null,
+      deliveryCharge: { amount: 0, currency: "PEN" } }, settings);
+    setInitialDelivery({ name, phone, documentType, document, method, address, instructions, rateId: "", agencyId: "", price: null, districtCode: "",
+      currency: productTotal.success ? productTotal.data.shownTotal.currency : "PEN" });
+    setQuoteAttempt(value => value + 1);
+  };
+
+  // The recipient follows the customer until the seller edits it; an edited recipient is kept and the customer never changes.
+  // Removing the customer keeps the recipient as it is (screen state only).
+  const changeCustomer = (customer: OrderDraft["customer"]) => {
+    const previous = draft.customer;
+    setDraft(current => ({ ...current, customer }));
+    if (!customer) return;
+    setInitialDelivery(current => current && (!current.name && !current.phone || current.name === (previous?.name ?? "") && current.phone === (previous?.phone ?? ""))
+      ? { ...current, name: customer.name, phone: customer.phone } : current);
+  };
+  const rejected = pending?.success ? pending.data.filter(sale => sale.rejection) : [];
+  const discardUnreadable = () => { void orders.discardPendingOrderConfirmation(companyId).then((result) => {
+    if (result.success) { void refreshPending(); syncPending(); setError(""); }
+    else setError(translations.t('pendingStorageUnavailable'));
+  }); };
+
+  if (state.status !== "ready") return null;
+
+  return <ThemedView style={styles.page}><SafeAreaView style={styles.page} edges={["top", "left", "right"]}>
+    <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <View testID="new-order-viewport" style={styles.page}>
+    <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag" contentInsetAdjustmentBehavior="never">
+      <View style={styles.heading}><Button variant="ghost" onPress={stage === "review" ? backToProducts : () => router.back()}>{t(stage === "review" ? 'editProducts' : 'backToOrders')}</Button>
+        <ThemedText type="title" accessibilityRole="header">{t('newOrder')}</ThemedText></View>
+      {queuedNotice ? <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite">{t(queuedNotice === "label" ? 'labelQueued' : 'saleQueued')}</ThemedText> : null}
+      {pending && !pending.success ? <View style={[styles.card, card]}>
+          <ThemedText type="smallBold" accessibilityRole="header">{t('pendingReadError')}</ThemedText>
+          {pending.error.code === "INVALID_PENDING_DATA" ? <>
+            <ThemedText type="small" themeColor="textSecondary">{t('discardInvalidAttemptHint')}</ThemedText>
+            <Button variant="secondary" onPress={discardUnreadable}>{t('discardInvalidAttempt')}</Button>
+          </> : <Button variant="secondary" onPress={() => void refreshPending()}>{t('retry')}</Button>}
+        </View> : null}
+      {!reviewingOrder ? rejected.map(sale => <View key={sale.id} testID="rejected-sale" style={[styles.card, card]}>
+          <ThemedText type="smallBold" accessibilityRole="header">{t('rejectedSale')}</ThemedText>
+          <ThemedText type="small">{sale.rejection?.code === "VARIANT_NOT_FOUND" && sale.rejection.variantId && sale.itemLabels?.[sale.rejection.variantId]
+            ? translations.t('itemNoLongerAvailable', { name: sale.itemLabels[sale.rejection.variantId] })
+            : translations.t(errorKeys[sale.rejection?.code ?? ""] ?? 'confirmOrderError')}</ThemedText>
+          <View style={styles.amountRow}><ThemedText>{t('itemCount', { count: sale.request.items.reduce((count, item) => count + item.quantity, 0) })}</ThemedText>
+            <ThemedText style={styles.amount}>{money(sale.shownTotal.amount, sale.shownTotal.currency, locale)}</ThemedText></View>
+          <Button variant="secondary" loading={checking} disabled={!!sending || draft.kind === "items"} onPress={() => void reviewSavedOrder(sale.id)}>{t('reviewRejectedSale')}</Button>
+        </View>) : null}
+      <OrderCustomerCard customer={draft.customer} busy={!!sending} onChange={changeCustomer} />
+      {stage === "products" ? <View style={[styles.card, card]}>
+            <ThemedText type="subtitle" accessibilityRole="header">{t('items')}</ThemedText>
+            {unavailableVariants.map((variantId, index) => <View key={variantId} style={styles.item}>
+              <ThemedText accessibilityRole="alert">{unavailableLabels[variantId] ? t('itemNoLongerAvailable', { name: unavailableLabels[variantId] }) : t('savedProductUnavailable', { number: index + 1 })}</ThemedText>
+              <Button variant="ghost" onPress={() => setUnavailableVariants(current => current.filter(id => id !== variantId))}>{t('removeUnavailableProduct', { number: index + 1 })}</Button>
+            </View>)}
+            {draft.items.map((item) => <View key={item.variantId} style={styles.item}>
+              <ThemedText type="smallBold">{item.productName}</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">{Object.entries(item.variantAttributes).map(([key, value]) => `${key}: ${value}`).join(" · ")} · {t('stockCount', { count: item.shownStock })}</ThemedText>
+              <ThemedText>{money(item.shownUnitPrice.amount, item.shownUnitPrice.currency, locale)} × {item.quantity}</ThemedText>
+              {item.quantity > item.shownStock ? <View style={[styles.note, { backgroundColor: theme.warningSurface }]}>
+                <SymbolView name={{ ios: "exclamationmark.triangle", android: "warning" }} size={18} tintColor={theme.warning} />
+                <ThemedText type="small" style={styles.noteText}>{t('creationStockWarning', { count: item.shownStock })}</ThemedText></View> : null}
+              {problemVariantId === item.variantId ? <ThemedText accessibilityRole="alert">{problemCode === "VARIANT_NOT_FOUND" ? t('itemNoLongerAvailable', { name: Object.values(item.variantAttributes).join(" / ") || item.productName }) : t('reviewVariant')}</ThemedText> : null}
+              <View style={styles.row}><Button variant="secondary" disabled={item.quantity <= 1} onPress={() => changeQuantity(item.variantId, item.quantity - 1)}>−</Button>
+                <Button variant="secondary" onPress={() => changeQuantity(item.variantId, item.quantity + 1)}>+</Button>
+                <Button variant="ghost" onPress={() => setDraft(removeDraftItem(draft, item.variantId))}>{t('remove')}</Button></View>
+            </View>)}
+            <Button variant="secondary" onPress={() => { setSelected(null); setCatalogLoading(true); setPickerOpen(true); }}>{t('addProducts')}</Button>
+          </View> : null}
+      {stage === "products" ? null : <View style={styles.section}>
+            <OrderItemsCard items={draft.items} total={productTotal.success ? money(productTotal.data.shownTotal.amount, productTotal.data.shownTotal.currency, locale) : null}
+              format={(amount, currency) => money(amount, currency, locale)} onEdit={backToProducts} collapsible />
+            {unavailableVariants.length ? <ThemedText accessibilityRole="alert">{t('savedProductsNeedReview')}</ThemedText> : null}
+            <OrderPaymentCard payments={draft.payments ?? []} currency={currency} busy={!!sending} newId={() => Crypto.randomUUID()} format={amount => money(amount, currency, locale)}
+              total={orderTotal ? orderTotal.amount : null} totalConfirmed={!!reviewedTotal?.success}
+              onPaymentsChange={update => setDraft(current => ({ ...current, payments: update(current.payments ?? []) }))} />
+            {paymentNeedsStock ? <ThemedText accessibilityRole="alert" style={{ color: theme.warning }}>{t('paymentNeedsStock')}</ThemedText> : null}
+            <View style={[styles.card, card]}>
+            <View style={styles.cardHeader}>
+              <ThemedText type="subtitle" accessibilityRole="header" style={styles.flex}>{t('delivery')}</ThemedText>
+              <DeliveryBadge status={deliveryState} language={language} />
+            </View>
+            <DeliveryRow symbol={deliveryRowSymbols.status} label={t('rowDeliveryStatus')} value={deliveryStatusLabel(deliveryState, language)} disabled={!!sending} onPress={() => setStatusOpen(true)} />
+            <View style={[styles.divider, { borderColor: theme.border }]} />
+            <OrderDayField row label={t('rowDispatch')} value={draft.scheduledDispatchDate ?? ""}
+              onChange={day => setDraft(current => ({ ...current, scheduledDispatchDate: day || undefined }))} />
+            <View style={[styles.divider, { borderColor: theme.border }]} />
+            {settings && (initialDelivery || settings.home.enabled || settings.store.enabled || settings.agency.enabled) ? <>
+              <DeliveryRow symbol={deliveryRowSymbols.shipping} label={t('rowShipping')} value={shippingSummary(shippingChoice)}
+                muted={!initialDelivery} disabled={!!sending} expanded={initialDelivery ? !shippingCollapsed : undefined} onPress={() => {
+                  if (!initialDelivery) { setShippingCollapsed(false); showDeliveryFields(); }
+                  else setShippingCollapsed(value => !value);
+                }} />
+              {initialDelivery && !shippingCollapsed ? <>
+                <DeliveryFields value={initialDelivery} onChange={next => {
+                  if (next.method !== initialDelivery.method || next.districtCode !== initialDelivery.districtCode) setQuoteAttempt(value => value + 1);
+                  setInitialDelivery(next);
+                }} settings={settings} busy={!!sending} language={language}
+                  rates={rates} quoting={quoting} quoteError={quoteError} onRetry={retryQuotation} />
+                <Button variant="ghost" disabled={!!sending} onPress={() => { setInitialDelivery(null); setShippingCollapsed(false); setQuoteAttempt(value => value + 1); }}>{t('removeShippingDetails')}</Button>
+              </> : null}
+            </> : <ThemedText themeColor="textSecondary">{t(settings ? 'orderDeliveryDisabled' : 'loadOrderDeliveryError')}</ThemedText>}
+            {dispatchApplies && Platform.OS === "android" ? <>
+              <View style={[styles.divider, { borderColor: theme.border }]} />
+              <DeliveryRow symbol={deliveryRowSymbols.label} label={t('rowLabel')} value={sending === "label" ? t('dispatchPreparing') : t('rowLabelPrint')}
+                muted={!dispatchable} disabled={!!sending || !dispatchable || saveBlocked} onPress={() => complete(true)} />
+            </> : null}
+            {unpaidDelivery
+              ? <ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{t('deliveryNeedsPayment')}</ThemedText> : null}
+            {draft.deliverImmediately && stockShort
+              ? <ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{t('deliveryNeedsStock')}</ThemedText> : null}
+            {dispatchApplies ? <>
+              <Button variant="secondary" loading={sending === "ship"} disabled={!!shipBlock || saveBlocked || !!sending} onPress={ship}>{t('shipOrder')}</Button>
+              {shipBlock ? <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">{shipBlock}</ThemedText> : null}
+            </> : null}
+            </View>
+            <OptionSheet visible={statusOpen} title={t('rowDeliveryStatus')} value={deliveryState} onClose={() => setStatusOpen(false)}
+              options={(["pending", "delivered"] as const).map(value => ({ value, label: deliveryStatusLabel(value, language) }))}
+              onSelect={value => setDraft(current => ({ ...current, deliverImmediately: value === "delivered" }))} />
+            <View style={[styles.card, card]}>
+            <ThemedText type="subtitle" accessibilityRole="header">{t('creationSummary')}</ThemedText>
+            {productTotal.success ? <View style={styles.amountRow}><ThemedText>{t('estimatedProductsLabel')}</ThemedText><ThemedText style={styles.amount}>{money(productTotal.data.shownTotal.amount, productTotal.data.shownTotal.currency, locale)}</ThemedText></View> : null}
+            {reviewedPrice && reviewedTotal?.success ? <><View style={styles.amountRow}><ThemedText>{t('delivery')}</ThemedText><ThemedText style={styles.amount}>{money(reviewedPrice.amount, reviewedPrice.currency, locale)}</ThemedText></View>
+              <View style={styles.amountRow}><ThemedText>{t('totalLabel')}</ThemedText><ThemedText style={styles.amount}>{money(reviewedTotal.data.amount, reviewedTotal.data.currency, locale)}</ThemedText></View></> : null}
+            {paidAmount ? <View style={styles.amountRow}><ThemedText>{t('initialPaid')}</ThemedText><ThemedText style={styles.amount}>{money(paidAmount.amount, paidAmount.currency, locale)}</ThemedText></View> : null}
+            {balance?.success ? <View style={styles.amountRow}><ThemedText>{t('estimatedBalance')}</ThemedText><ThemedText style={styles.amount}>{money(Math.max(0, balance.data.amount), balance.data.currency, locale)}</ThemedText></View> : null}
+            <ThemedText themeColor="textSecondary">{t('creationPriceHint')}</ThemedText>
+            <Button disabled={saveBlocked || !!sending} loading={sending === "save"} onPress={() => void complete()}>{t(reviewingOrder ? 'saveReviewedOrder' : 'saveOrder')}</Button>
+            {offline ? <ThemedText type="small" accessibilityRole="alert">{t('offlineEditing')}</ThemedText> : null}
+            </View>
+          </View>}
+      {error && !pickerOpen ? <ThemedText accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.error, { color: theme.error }]}>{error}</ThemedText> : null}
+    </ScrollView>
+    {stage === "products" ? <View style={[styles.footer, { backgroundColor: theme.background, borderColor: theme.border }]}>
+      <View style={styles.footerTotal}>
+        <ThemedText type="small" themeColor="textSecondary">{t('estimatedProductsLabel')}</ThemedText>
+        <ThemedText style={styles.amount}>{productTotal.success ? money(productTotal.data.shownTotal.amount, productTotal.data.shownTotal.currency, locale) : "—"}</ThemedText>
+      </View>
+      <View style={styles.footerAction}>
+        <Button disabled={draft.kind === "empty" || !!unavailableVariants.length} onPress={() => { setStage("review"); setError(""); scroll.current?.scrollTo({ y: 0, animated: false }); }}>{t('continueOrder')}</Button>
+      </View>
+    </View> : null}
+    <ProductPickerSheet visible={pickerOpen} search={search} loading={catalogLoading} catalog={catalog} selected={selected}
+      addedVariantIds={draft.items.map(item => item.variantId)} error={error} format={(amount, currency) => money(amount, currency, locale)}
+      onSearchChange={value => { setCatalogLoading(true); setSearch(value); }} onSelect={setSelected} onAdd={addVariant}
+      onClose={() => { setPickerOpen(false); setSelected(null); setError(""); }} />
+    </View></KeyboardAvoidingView>
+  </SafeAreaView></ThemedView>;
+}
+
+const styles = StyleSheet.create({ page: { flex: 1 }, content: { gap: 16, padding: 16, paddingBottom: 24, maxWidth: 640, width: "100%", alignSelf: "center" },
+  heading: { gap: 4 }, cardHeader: { flexDirection: "row", alignItems: "center", gap: 8 }, flex: { flex: 1 }, divider: { borderTopWidth: 1 },
+  card: { borderWidth: 1, borderRadius: 8, padding: 16, gap: 12 },
+  amountRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  amount: { fontVariant: ["tabular-nums"], textAlign: "right", flexShrink: 1 }, section: { gap: 12 }, item: { gap: 8, paddingVertical: 12 }, row: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, error: { padding: 12 },
+  footer: { flexDirection: "row", alignItems: "center", gap: 16, padding: 16, borderTopWidth: 1 },
+  footerTotal: { flex: 1 }, footerAction: { flex: 1 },
+  note: { flexDirection: "row", alignItems: "flex-start", gap: 8, padding: 12, borderRadius: 8 }, noteText: { flex: 1 } });

@@ -1,0 +1,23 @@
+---
+import ChartColumn from "@lucide/astro/icons/chart-column";
+import ClipboardList from "@lucide/astro/icons/clipboard-list";
+import ReceiptText from "@lucide/astro/icons/receipt-text";
+import Truck from "@lucide/astro/icons/truck";
+import Wallet from "@lucide/astro/icons/wallet";
+import type { PillarId } from "@landing/src/content/pillars";
+
+type Props = Readonly<{ id: PillarId; class?: string }>;
+
+const icons = {
+  pedidos: ClipboardList,
+  cobros: Wallet,
+  envios: Truck,
+  facturacion: ReceiptText,
+  publicaciones: ChartColumn,
+} as const satisfies Record<PillarId, unknown>;
+
+const { id, class: className } = Astro.props;
+const Icon = icons[id];
+---
+
+<Icon class={className} aria-hidden="true" />

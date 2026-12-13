@@ -1,0 +1,192 @@
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
+import { Check, ChevronRight, House, LogOut, Menu, Moon, Megaphone, ShoppingBag, Sun, ReceiptText, Truck, CreditCard, Palette, Store, Bot } from "lucide-react";
+import { Link, Outlet, useLoaderData, useLocation, useMatches, useNavigate, type LoaderFunctionArgs } from "react-router";
+import { cn } from "@core/app/lib/utils";
+import { BrandLogo } from "@core/app/components/brand-logo";
+import { Alert, AlertDescription } from "@core/app/components/ui/alert";
+import { Button } from "@core/app/components/ui/button";
+import { PageContainer } from "@core/app/components/ui/page-container";
+import { Sheet, SheetContent, SheetTrigger } from "@core/app/components/ui/sheet";
+import { TextLink } from "@core/app/components/ui/text-link";
+import { privateUserContext } from "@core/app/private-user-context";
+import { authClient } from "@core/src/shared/infrastructure/auth-client";
+import { companyPath, localizedPath } from "@core/app/locale";
+import { invoicingCountryOf } from "@core/src/features/invoicing/composition";
+import { LinkQrDialog } from "@core/src/features/whatsapp-link/link-qr-dialog";
+import { PageTitle } from "@core/app/components/page-title";
+
+export { middleware } from "@core/app/private-access";
+
+export function loader({ context, request }: LoaderFunctionArgs) {
+  const { company, user } = context.get(privateUserContext);
+  return { company: company.name, home: companyPath(new URL(request.url).pathname, company.country, "/dashboard"), name: user.name, invoicing: invoicingCountryOf(company.country) !== null };
+}
+
+function Navigation({ name, home, productPath, orderPath, publicationsPath, settingsPath, paymentPath, invoicingPath, appearancePath, catalogPath, assistantsPath, invoicing, active, dark, pending, error, onTheme, onSignOut, onNavigate }: {
+  name: string;
+  home: string;
+  productPath: string;
+  orderPath: string;
+  publicationsPath: string;
+  settingsPath: string;
+  paymentPath: string;
+  invoicingPath: string;
+  invoicing: boolean;
+  appearancePath: string;
+  catalogPath: string;
+  assistantsPath: string;
+  active: "home" | "products" | "new" | "detail" | "orders" | "publications" | "settings" | "payments" | "invoicing" | "appearance" | "catalog" | "assistants";
+  dark: boolean;
+  pending: boolean;
+  error: string;
+  onTheme: () => void;
+  onSignOut: () => void;
+  onNavigate?: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex min-h-full flex-col gap-section bg-background px-4 pb-4 pt-3">
+      <Link to={home} onClick={onNavigate} className="flex min-h-app-header items-center px-3 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring">
+        <BrandLogo />
+      </Link>
+      <nav aria-label={t("nav.main")}>
+        <Link to={home} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "home" ? "page" : undefined} className={`flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background max-md:min-h-touch ${active === "home" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent"}`}>
+          <House className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.home")}
+          {active === "home" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}
+        </Link>
+        <Link to={productPath} onClick={onNavigate} data-slot="navigation-link" data-active={["products", "new", "detail"].includes(active) ? "true" : undefined} aria-current={active === "products" ? "page" : undefined} className={`mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background max-md:min-h-touch ${["products", "new", "detail"].includes(active) ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent"}`}>
+          <ShoppingBag className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.products")}
+          {["products", "new", "detail"].includes(active) && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}
+        </Link>
+        <Link to={orderPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "orders" ? "page" : undefined} className={`mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background max-md:min-h-touch ${active === "orders" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent"}`}><ReceiptText className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.orders")}{active === "orders" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
+        <Link to={publicationsPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "publications" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "publications" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Megaphone className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.socialPublications")}{active === "publications" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
+        <Link to={settingsPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "settings" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "settings" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Truck className="size-icon-navigation shrink-0" aria-hidden="true" />{t("deliverySettings.title")}{active === "settings" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
+        <Link to={paymentPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "payments" ? "page" : undefined} className={`mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-background max-md:min-h-touch ${active === "payments" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent"}`}><CreditCard className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.paymentSettings")}{active === "payments" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
+        {invoicing && <Link to={invoicingPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "invoicing" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "invoicing" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><ReceiptText className="size-icon-navigation shrink-0" aria-hidden="true" />{t("invoicingSettings.nav")}{active === "invoicing" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>}
+        <Link to={appearancePath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "appearance" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "appearance" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Palette className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.storeAppearance")}{active === "appearance" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
+        <Link to={catalogPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "catalog" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "catalog" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Store className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.catalogSettings")}{active === "catalog" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
+        <Link to={assistantsPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "assistants" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "assistants" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Bot className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.assistants")}{active === "assistants" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
+      </nav>
+      <div className="mt-auto flex flex-col gap-2 border-t border-border pt-4">
+        <div className="flex min-w-0 items-center gap-3 px-3 pb-2">
+          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-xs font-medium text-secondary-foreground" aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
+          <span className="min-w-0 break-words text-sm font-medium leading-5">{name}</span>
+        </div>
+        <Button type="button" variant="ghost" className="min-h-control w-full justify-start gap-3" onClick={onTheme} aria-label={t("nav.toggleTheme")} aria-pressed={dark}>
+          {dark ? <Sun data-icon="inline-start" aria-hidden="true" /> : <Moon data-icon="inline-start" aria-hidden="true" />}
+          {dark ? t("nav.lightMode") : t("nav.darkMode")}
+        </Button>
+        <Button type="button" variant="ghost" className="min-h-control w-full justify-start gap-3" onClick={onSignOut} disabled={pending}>
+          <LogOut data-icon="inline-start" aria-hidden="true" />{pending ? t("nav.signingOut") : t("nav.signOut")}
+        </Button>
+        {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+      </div>
+    </div>
+  );
+}
+
+export default function PrivateLayout() {
+  const { t } = useTranslation();
+  const { company, home, name, invoicing } = useLoaderData<typeof loader>();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [dark, setDark] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const syncTheme = () => {
+      const preference = localStorage.getItem("yoyos-theme");
+      const isDark = preference ? preference === "dark" : media.matches;
+      document.documentElement.classList.toggle("dark", isDark);
+      setDark(isDark);
+    };
+    syncTheme();
+    media.addEventListener("change", syncTheme);
+    return () => media.removeEventListener("change", syncTheme);
+  }, []);
+
+  function toggleTheme() {
+    const next = !document.documentElement.classList.contains("dark");
+    localStorage.setItem("yoyos-theme", next ? "dark" : "light");
+    document.documentElement.classList.toggle("dark", next);
+    setDark(next);
+  }
+
+  async function signOut() {
+    setPending(true);
+    setError("");
+    try {
+      const result = await authClient.signOut();
+      if (result.error) throw result.error;
+      setMenuOpen(false);
+      navigate(localizedPath(location.pathname, "/login"));
+    } catch {
+      setError(t("nav.signOutError"));
+      setPending(false);
+    }
+  }
+
+  const productPath = home.replace(/\/dashboard$/, "/products");
+  const orderPath = home.replace(/\/dashboard$/, "/orders");
+  const publicationsPath = home.replace(/\/dashboard$/, "/social-publications");
+  const paymentPath = home.replace(/\/dashboard$/, "/settings/payments");
+  const invoicingPath = home.replace(/\/dashboard$/, "/settings/invoicing");
+  const settingsPath = home.replace(/\/dashboard$/, "/settings/delivery");
+  const appearancePath = home.replace(/\/dashboard$/, "/settings/store-appearance");
+  const catalogPath = home.replace(/\/dashboard$/, "/settings/catalog");
+  const assistantsPath = home.replace(/\/dashboard$/, "/settings/assistants");
+  const active: "home" | "products" | "new" | "detail" | "orders" | "publications" | "settings" | "payments" | "invoicing" | "appearance" | "catalog" | "assistants" = location.pathname.includes("/social-publications") ? "publications" : location.pathname.includes("/settings/assistants") ? "assistants" : location.pathname.includes("/settings/catalog") ? "catalog" : location.pathname.includes("/settings/store-appearance") ? "appearance" : location.pathname.includes("/settings/payments") ? "payments" : location.pathname.includes("/settings/invoicing") ? "invoicing" : location.pathname.includes("/settings/delivery") ? "settings" : location.pathname.includes("/orders") ? "orders" : location.pathname.endsWith("/products") ? "products" : location.pathname.endsWith("/products/new") ? "new" : location.pathname.includes("/products/") ? "detail" : "home";
+  const crumb = pageCrumb(useMatches(), t);
+  const section = active === "settings" ? t("deliverySettings.title") : active === "payments" ? t("nav.paymentSettings") : active === "invoicing" ? t("invoicingSettings.nav") : active === "appearance" ? t("nav.storeAppearance") : active === "catalog" ? t("nav.catalogSettings") : active === "assistants" ? t("nav.assistants") : active === "home" ? t("nav.home") : active === "products" ? t("nav.products") : active === "new" ? t("nav.newProduct") : active === "orders" ? t("nav.orders") : active === "publications" ? t("nav.socialPublications") : t("nav.product");
+  const navigation = { name, home, productPath, orderPath, publicationsPath, settingsPath, paymentPath, invoicingPath, invoicing, appearancePath, catalogPath, assistantsPath, active, dark, pending, error, onTheme: toggleTheme, onSignOut: signOut };
+
+  return (
+    <div className="flex min-h-dvh flex-col md:flex-row">
+      <PageTitle>{crumb ?? section}</PageTitle>
+      <TextLink href="#main-content" className="sr-only no-underline focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-sm focus:bg-primary focus:px-4 focus:py-3 focus:text-primary-foreground">{t("nav.skipContent")}</TextLink>
+      <aside className="hidden md:sticky md:top-0 md:block md:h-dvh md:w-sidebar md:shrink-0 md:overflow-y-auto">
+        <Navigation {...navigation} />
+      </aside>
+      <div className="min-w-0 flex-1 bg-card text-card-foreground md:my-3 md:mr-3 md:rounded-md md:border md:border-border">
+        <header className="flex min-h-app-header items-center gap-3 border-b border-border px-page-mobile py-2 text-sm sm:px-page-desktop">
+          <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+            <SheetTrigger asChild><Button type="button" variant="ghost" size="icon" aria-label={t("nav.openMenu")} className="min-h-touch min-w-touch md:hidden"><Menu aria-hidden="true" /></Button></SheetTrigger>
+            <SheetContent title={t("nav.mainMenu")} description={company}>
+              <div className="min-h-0 flex-1 overflow-y-auto"><Navigation {...navigation} onNavigate={() => setMenuOpen(false)} /></div>
+            </SheetContent>
+          </Sheet>
+          <nav aria-label={t("nav.breadcrumb")} className="min-w-0">
+            <ol className="flex min-w-0 items-center gap-3">
+              <li className="min-w-0 truncate text-muted-foreground" title={company}>{company}</li>
+              <li className="flex shrink-0 items-center gap-3" aria-current={crumb ? undefined : "page"}>
+                <ChevronRight className="size-icon-inline text-muted-foreground" aria-hidden="true" />
+                {crumb && active === "orders" ? <Link to={orderPath} className="text-muted-foreground hover:text-foreground hover:underline">{t("nav.orders")}</Link> : <span className="font-medium">{section}</span>}
+              </li>
+              {crumb && active === "orders" && <li className="flex min-w-0 items-center gap-3" aria-current="page">
+                <ChevronRight className="size-icon-inline shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="truncate font-medium">{crumb}</span>
+              </li>}
+            </ol>
+          </nav>
+        </header>
+        <main id="main-content" tabIndex={-1} className="px-page-mobile py-section outline-none sm:px-page-desktop"><PageContainer className="max-w-content"><Outlet /></PageContainer></main>
+        <LinkQrDialog />
+      </div>
+    </div>
+  );
+}
+
+/** What a route's `handle.crumb` returns: the last page of the top bar's breadcrumb, such as «Pedido #1126». */
+export type PageCrumb = (data: unknown, t: TFunction) => string | null;
+function pageCrumb(matches: ReturnType<typeof useMatches>, t: TFunction): string | null {
+  for (const match of [...matches].reverse()) {
+    const handle = match.handle as { crumb?: PageCrumb } | undefined;
+    if (handle?.crumb) return handle.crumb(match.loaderData, t);
+  }
+  return null;
+}

@@ -1,0 +1,89 @@
+<!doctype html>
+<!-- Open Graph image (1200x630). Source of public/og/yoyos-1200x630.png; render from landing/ with:
+     chromium --headless --hide-scrollbars --window-size=1200,630 --screenshot=public/og/yoyos-1200x630.png assets-src/og-image.html
+     and then `node assets-src/render-assets.mjs`, which shrinks the capture to a palette PNG.
+     Colors and fonts are the landing's (src/styles/design-theme.ts); the copy is the hero's. -->
+<html lang="es-PE">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @font-face {
+        font-family: "Akt";
+        font-weight: 800;
+        src: url("../node_modules/@fontsource/akt/files/akt-latin-800-normal.woff2") format("woff2");
+      }
+      @font-face {
+        font-family: "Akt";
+        font-weight: 600;
+        src: url("../node_modules/@fontsource/akt/files/akt-latin-600-normal.woff2") format("woff2");
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+      body {
+        position: relative;
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+        background:
+          linear-gradient(rgb(252 240 218 / 0.3), rgb(252 240 218 / 0.3)),
+          #c59b6a url("../src/assets/plates/kraft.png") repeat;
+        background-size:
+          auto,
+          512px auto;
+        color: #2b1a0f;
+        font-family: "Akt", sans-serif;
+      }
+      .logo {
+        position: absolute;
+        top: 56px;
+        left: 64px;
+        height: 76px;
+      }
+      h1 {
+        position: absolute;
+        top: 160px;
+        left: 64px;
+        width: 700px;
+        font-size: 66px;
+        line-height: 1.12;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+      }
+      .paper {
+        position: relative;
+        display: inline-block;
+        padding: 0 18px 10px;
+        rotate: -1deg;
+        background: #faf5ec;
+        clip-path: polygon(0.6% 4%, 99.2% 0, 100% 22%, 99% 40%, 99.8% 62%, 98.9% 81%, 99.6% 100%, 0.4% 97%, 1.1% 78%, 0.2% 58%, 1% 37%, 0 18%);
+      }
+      .pillars {
+        position: absolute;
+        left: 64px;
+        bottom: 56px;
+        padding: 16px 28px;
+        rotate: 0.6deg;
+        background: #faf5ec;
+        clip-path: polygon(0.6% 4%, 99.2% 0, 100% 22%, 99% 40%, 99.8% 62%, 98.9% 81%, 99.6% 100%, 0.4% 97%, 1.1% 78%, 0.2% 58%, 1% 37%, 0 18%);
+        font-size: 30px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .box {
+        position: absolute;
+        top: 70px;
+        right: -70px;
+        width: 520px;
+        filter: drop-shadow(0 20px 24px rgb(43 26 15 / 0.38));
+      }
+    </style>
+  </head>
+  <body>
+    <img class="box" src="../src/assets/plates/open-box.png" alt="" />
+    <img class="logo" src="../src/assets/brand/yoyos-logo-light.svg" alt="" />
+    <h1>El sistema para emprendedores que venden por <span class="paper">redes sociales</span></h1>
+    <p class="pillars">Pedidos · Cobros · Envíos · Facturación · Publicaciones</p>
+  </body>
+</html>

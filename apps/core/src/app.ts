@@ -1,0 +1,162 @@
+import express from "express";
+import { toNodeHandler } from "better-auth/node";
+import { createCompanyRequestSchema, createCompanyResponseSchema, currentAccessDtoSchema } from "@shared/contracts/registration";
+import { createCompanyForUser } from "@core/src/features/companies";
+import { companyRepository } from "@core/src/features/companies/infrastructure/company-repository";
+import { dispatchSenderRoutes } from "@core/src/features/dispatch-sender/presentation/api-routes";
+import { courierUploadFileRoutes } from "@core/src/features/courier-upload-files/presentation/api-routes";
+import { dispatchLabelRoutes } from "@core/src/features/dispatch-labels/presentation/api-routes";
+import { paymentSettingsRoutes } from "@core/src/features/companies/presentation/payment-settings-routes";
+import { auth } from "@core/src/shared/infrastructure/auth";
+import { oauthMetadataRoutes } from "@core/src/features/assistants/presentation/oauth-metadata-routes";
+import { assistantMcpRoutes } from "@core/src/composition/assistant-server";
+import { apiError, loadApiAccess, requireApiCompany, type AuthenticatedLocals, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import type { Response } from "express";
+import { imageRoutes } from "@core/src/shared/images/presentation/routes";
+import { imageRepository } from "@core/src/shared/images/infrastructure/image-repository";
+import { createR2ImageStorage } from "@core/src/shared/images/infrastructure/r2-image-storage";
+import { mobileMessageParser, mobileMessageRoutes } from "@core/src/features/chats/presentation/mobile-message-routes";
+import { registerMobileMessage } from "@core/src/features/chats";
+import { createProductRoutes } from "@core/src/features/products/presentation/api-routes";
+import { variantRoutes } from "@core/src/features/products/presentation/variant-api-routes";
+import { walletPaymentRoutes } from "@core/src/features/wallet-payments/presentation/api-routes";
+import { customerRoutes } from "@core/src/features/customers/presentation/api-routes";
+import { orderRoutes } from "@core/src/features/orders/presentation/api-routes";
+import { messageUndoRoutes } from "@core/src/features/orders/presentation/message-undo-routes";
+import { hasDuplicateJsonKeys } from "@core/src/shared/presentation/json-keys";
+import { deliverySettingsRoutes } from "@core/src/features/delivery-settings/presentation/api-routes";
+import { quotationRoutes } from "@core/src/features/delivery-settings/presentation/quotation-routes";
+import { storeAppearanceRoutes } from "@core/src/features/store-appearance/presentation/api-routes";
+import { catalogStorefront } from "@core/src/features/catalog";
+import { catalogRoutes } from "@core/src/features/catalog/presentation/api-routes";
+import { brandHostBuyerOwner, brandHostEdge } from "@core/src/features/catalog/presentation/brand-host-edge";
+import { buyerPaymentRoutes } from "@core/src/features/orders/presentation/buyer-payment-routes";
+import { messageQuestionRoutes } from "@core/src/features/orders/presentation/message-question-routes";
+import { sellerNoticeRoutes } from "@core/src/features/orders/presentation/seller-notice-routes";
+import { orderReviewRoutes } from "@core/src/features/orders/presentation/order-review-routes";
+import { orderItemsRoutes } from "@core/src/features/orders/presentation/order-items-routes";
+import { pushDeviceRoutes, pushDeviceUnregisterRoutes } from "@core/src/features/notifications/presentation/push-device-routes";
+import { log, requestLogging } from "@core/src/shared/infrastructure/logger";
+import { linkQrHub } from "@core/src/features/whatsapp-link/link-qr-hub";
+import { linkQrRoutes } from "@core/src/features/whatsapp-link/link-qr-routes";
+
+export const app = express();
+// Coolify's proxy terminates HTTPS; without this React Router sees http and rejects actions as CSRF.
+app.set("trust proxy", "loopback, uniquelocal");
+const images = imageRoutes(createR2ImageStorage({
+  endpoint: process.env.R2_ENDPOINT ?? "",
+  bucket: process.env.R2_BUCKET ?? "",
+  accessKeyId: process.env.R2_ACCESS_KEY_ID ?? "",
+  secretAccessKey: process.env.R2_SECRET_ACCESS_KEY ?? "",
+  publicBaseUrl: process.env.R2_PUBLIC_BASE_URL ?? "",
+}), imageRepository);
+// Before request logging so Coolify's container healthcheck doesn't flood the logs.
+app.get("/health", (_request, response) => { response.send("ok"); });
+app.use(requestLogging);
+app.use(brandHostEdge);
+
+app.all("/api/auth/{*splat}", toNodeHandler(auth));
+app.use(oauthMetadataRoutes);
+// The remote MCP endpoint: outside /api, with its own body parser and bearer check.
+app.use(assistantMcpRoutes);
+
+app.use("/api/products", (_request, response, next) => {
+  response.set("Cache-Control", "no-store");
+  next();
+});
+app.use("/api/orders", (_request, response, next) => {
+  response.set("Cache-Control", "no-store");
+  next();
+});
+app.use("/api/delivery-settings", (_request, response, next) => {
+  response.set("Cache-Control", "no-store");
+  next();
+});
+app.use("/api/quotations", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+app.use("/api/catalog", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+app.use("/api/store-appearance", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+app.use("/api/push-devices", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+app.use("/api/wallet-payments", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+app.use("/api/seller-notices", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+app.use("/api/whatsapp-link", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+app.use("/api/orders", express.json({ limit: "100kb", verify: (_request, _response, body) => {
+  if (hasDuplicateJsonKeys(body.toString("utf8"))) throw new Error("Duplicate JSON key");
+} }));
+app.post("/api/messages", mobileMessageParser);
+app.use("/api", express.json({ limit: "100kb" }));
+app.use("/api/buyer/orders", brandHostBuyerOwner, buyerPaymentRoutes(images));
+app.use("/api/quotations", brandHostBuyerOwner, quotationRoutes);
+app.use("/api/push-devices", pushDeviceUnregisterRoutes);
+app.use("/api", loadApiAccess);
+
+app.get("/api/me", (_request, response: Response<unknown, AuthenticatedLocals>) => {
+  const parsed = currentAccessDtoSchema.safeParse(response.locals.auth);
+  if (!parsed.success) {
+    log.error({ event: "access_projection_invalid", errorCode: "INVALID_STORED_DATA" }, "Invalid access projection");
+    return apiError(response, 500, "INTERNAL_ERROR", "Internal error");
+  }
+  return response.set("Cache-Control", "no-store").json(parsed.data);
+});
+
+app.post("/api/company", async (request, response: Response<unknown, AuthenticatedLocals>) => {
+  const parsed = createCompanyRequestSchema.safeParse(request.body);
+  if (!parsed.success) return apiError(response, 400, "INVALID_COMPANY", "Invalid company");
+  const result = await createCompanyForUser({ userId: response.locals.auth.user.id, ...parsed.data }, companyRepository);
+  if (!result.success) {
+    switch (result.error.code) {
+      case "INVALID_COMPANY": return apiError(response, 400, "INVALID_COMPANY", "Invalid company");
+      case "USER_NOT_FOUND": return apiError(response, 401, "UNAUTHENTICATED", "Unauthorized");
+      case "EMAIL_VERIFICATION_REQUIRED": return apiError(response, 403, "EMAIL_VERIFICATION_REQUIRED", "Email verification required");
+      case "PERSISTENCE_UNAVAILABLE": return apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
+      default: return apiError(response, 500, "INTERNAL_ERROR", "Internal error");
+    }
+  }
+  const output = createCompanyResponseSchema.safeParse({ companyId: result.data.companyId });
+  if (!output.success) {
+    log.error({ event: "company_response_invalid", errorCode: "INVALID_STORED_DATA" }, "Invalid company response");
+    return apiError(response, 500, "INTERNAL_ERROR", "Internal error");
+  }
+  return response.status(result.data.created ? 201 : 200).json(output.data);
+});
+
+app.use("/api", requireApiCompany);
+app.use("/api/messages", mobileMessageRoutes(registerMobileMessage));
+app.use("/api/messages", messageQuestionRoutes);
+app.use("/api/push-devices", pushDeviceRoutes);
+app.use("/api/wallet-payments", walletPaymentRoutes);
+app.use("/api/seller-notices", sellerNoticeRoutes);
+app.use("/api/whatsapp-link/qr", linkQrRoutes(linkQrHub));
+app.use("/api/company/payment-settings", paymentSettingsRoutes);
+app.use("/api/company/dispatch-sender", dispatchSenderRoutes);
+app.use("/api/dispatch-labels", dispatchLabelRoutes);
+app.use("/api/courier-upload-files", courierUploadFileRoutes);
+app.use("/api/products/:productId/variants", variantRoutes);
+app.use("/api/products", createProductRoutes({ describeStorefront: catalogStorefront.describe }));
+app.use("/api/orders", messageUndoRoutes);
+app.use("/api/orders", orderItemsRoutes);
+app.use("/api/orders", orderReviewRoutes);
+app.use("/api/orders", orderRoutes);
+app.use("/api/customers", customerRoutes);
+app.use("/api/delivery-settings", deliverySettingsRoutes);
+app.use("/api/catalog", catalogRoutes);
+app.use("/api/store-appearance", storeAppearanceRoutes());
+app.use("/api/images", images);
+
+app.use("/api", (_request, response: Response<unknown, PrivateLocals>) => {
+  apiError(response, 404, "NOT_FOUND", "Not found");
+});
+
+app.use("/api", (error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
+  void _next;
+  const pathname = _request.originalUrl.split("?", 1)[0];
+  const isFeatureRequest = ["/api/products", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/wallet-payments", "/api/messages/questions"].some((base) => pathname === base || pathname.startsWith(`${base}/`));
+  if (pathname.startsWith("/api/orders") && typeof error === "object" && error !== null && "type" in error && error.type === "entity.verify.failed")
+    return apiError(response, 400, "INVALID_INPUT", "Duplicate JSON key");
+  if (error instanceof SyntaxError && "body" in error) return apiError(response, 400, isFeatureRequest ? "INVALID_INPUT" : "INVALID_COMPANY", "Invalid JSON", isFeatureRequest ? [{ field: "body", reason: "INVALID_JSON" }] : undefined);
+  if (typeof error === "object" && error !== null && "type" in error && error.type === "entity.too.large") {
+    return apiError(response, 413, "PAYLOAD_TOO_LARGE", "Request exceeds 100 kB");
+  }
+  log.error({ event: "api_unhandled_error", err: error }, "Unhandled API error");
+  return apiError(response, 500, "INTERNAL_ERROR", "Internal error");
+});
+

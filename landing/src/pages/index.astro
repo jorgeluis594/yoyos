@@ -1,0 +1,30 @@
+---
+import Faq from "@landing/src/components/sections/faq.astro";
+import Catalog from "@landing/src/components/sections/catalog.astro";
+import FinalCta from "@landing/src/components/sections/final-cta.astro";
+import Includes from "@landing/src/components/sections/includes.astro";
+import Hero from "@landing/src/components/sections/hero.astro";
+import Pricing from "@landing/src/components/sections/pricing.astro";
+import Problem from "@landing/src/components/sections/problem.astro";
+import Testimonials from "@landing/src/components/sections/testimonials.astro";
+import { siteConfig } from "@landing/src/config/site";
+import { faqEntries } from "@landing/src/content/faq";
+import openBox from "@landing/src/assets/plates/open-box.png";
+import { buildHeroPreload } from "@landing/src/content/sections/hero";
+import { pageSeo } from "@landing/src/content/site";
+import BaseLayout from "@landing/src/layouts/base-layout.astro";
+import { buildHomeStructuredData } from "@landing/src/lib/json-ld";
+
+const heroPreload = await buildHeroPreload(openBox);
+---
+
+<BaseLayout seo={pageSeo.home} structuredData={buildHomeStructuredData(siteConfig, faqEntries)} preloadImage={heroPreload}>
+  <Hero />
+  <Problem />
+  <Includes />
+  <Catalog />
+  <Testimonials />
+  <Pricing />
+  <Faq />
+  <FinalCta />
+</BaseLayout>

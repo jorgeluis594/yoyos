@@ -1,0 +1,159 @@
+import type { ComponentProps, ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { add, type Money } from "@shared/money";
+import type { PublicCheckoutResponse } from "@shared/contracts/order-checkout";
+import type { BuyerPaymentView } from "@shared/contracts/orders";
+import { Button } from "@core/app/components/ui/button";
+import { Checkbox } from "@core/app/components/ui/checkbox";
+import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from "@core/app/components/ui/field";
+import { PhoneField, type PhoneFieldProps } from "@core/app/components/phone-field";
+import { Input } from "@core/app/components/ui/input";
+import type { CheckoutDeliveryDraft } from "@core/app/components/checkout-delivery-fields";
+import { formatCurrency } from "@core/app/format-currency";
+import type { PublicStoreAppearance } from "@core/src/features/store-appearance/presentation/store-appearance-schemas";
+import { StoreBrandHeader } from "@core/src/features/store-appearance/presentation/store-brand-header";
+import { ProductThumbnail } from "@core/src/features/store-appearance/presentation/product-thumbnail";
+import { StoreTheme } from "@core/src/features/store-appearance/presentation/store-theme";
+import { BuyerPaymentContent } from "@core/src/features/orders/presentation/buyer-payment-content";
+import { checkoutScreen } from "@core/src/features/orders/presentation/buyer-checkout-screen";
+
+const checkoutAmount = (money: Money, language: string) => formatCurrency(money.amount, money.currency, language);
+
+/** Total the buyer would pay: the order total once confirmed, or items + the chosen delivery while pending. */
+export function checkoutTotal(checkout: PublicCheckoutResponse, deliveryDraft: CheckoutDeliveryDraft | null): Money | null {
+  const summed = deliveryDraft?.delivery.kind === "replace" ? add(deliveryDraft.price)(checkout.itemsTotal) : null;
+  return checkout.state.kind !== "pending" || deliveryDraft?.delivery.kind === "keep" ? checkout.total : summed?.success ? summed.data : null;
+}
+
+/** One coherent group of the checkout; every section shares this surface so groups read apart from each other. */
+export const checkoutCard = "flex flex-col gap-4 rounded-[var(--radius-card)] border bg-card p-4 text-card-foreground sm:p-6";
+const sectionTitle = "text-lg font-semibold";
+const page = "mx-auto w-full max-w-5xl px-4 sm:px-8";
+
+export function CheckoutShell({ appearance, checkout, banner, headerNotice, summary, children }: Readonly<{
+  appearance: PublicStoreAppearance | null;
+  checkout: Pick<PublicCheckoutResponse, "companyName" | "number" | "state">;
+  /** Rendered inside the theme, above the page (the preview bar). */
+  banner?: ReactNode;
+  /** Under the order title: the cancelled block or the closing card, chosen by whoever knows the screen. */
+  headerNotice?: ReactNode;
+  /** `<CheckoutOrderSummary>`: products above the form on small screens, beside it on wide ones. */
+  summary?: ReactNode;
+  children: ReactNode;
+}>) {
+  const { t } = useTranslation();
+  return <StoreTheme appearance={appearance}>{banner}
+    <header>
+      <div data-store-part="header" className="border-b bg-card"><div style={{ justifyContent: "var(--store-header-justify, flex-start)" }} className={`${page} flex min-h-16 items-center py-3`}><StoreBrandHeader companyName={checkout.companyName} logoUrl={appearance?.logoUrl ?? null} /></div></div>
+      <div className={`${page} pt-6 pb-5 sm:pt-10 sm:pb-8`}><h1 data-store-part="order-title" className="text-2xl font-semibold tracking-tight text-balance sm:text-3xl">{t("checkoutSections.order", { number: checkout.number })}</h1><p className="mt-1 text-muted-foreground">{t("checkoutSections.reviewHint")}</p>{headerNotice}</div>
+    </header>
+    <main className={`${page} grid gap-4 pb-12 [grid-template-areas:'products'_'main'_'totals'] lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_1fr] lg:gap-x-10 lg:[grid-template-areas:'main_products'_'main_totals']`}>
+      <div className="flex min-w-0 flex-col gap-4 [grid-area:main]">{children}</div>
+      {summary}
+    </main>
+  </StoreTheme>;
+}
+
+export function CheckoutCancelledNotice() {
+  const { t } = useTranslation();
+  return <section data-store-part="status" className="mt-5 flex flex-col gap-1 rounded-[var(--radius-card)] border border-transparent bg-[var(--error-surface)] p-4 text-[var(--error)] sm:p-6"><h2 id="checkout-cancelled-title" tabIndex={-1} className={sectionTitle}>{t("checkoutSections.cancelledTitle")}</h2><p>{t("checkoutSections.cancelledBody")}</p></section>;
+}
+
+export function CheckoutOrderSummary({ checkout, deliveryDraft, action }: Readonly<{
+  checkout: PublicCheckoutResponse; deliveryDraft: CheckoutDeliveryDraft | null;
+  /** `<CheckoutConfirmAction>`, kept beside the amount it commits to. */
+  action?: ReactNode;
+}>) {
+  const { t, i18n } = useTranslation();
+  const amount = (money: Money) => checkoutAmount(money, i18n.language);
+  const total = checkoutTotal(checkout, deliveryDraft);
+  const delivery = checkout.state.kind !== "pending" ? checkout.deliveryCharge : deliveryDraft?.price;
+  const totalLabel = t(checkout.state.kind === "pending" ? "checkoutSections.total" : "checkoutSections.orderTotal");
+  return <>
+    <section aria-labelledby="products-title" data-store-part="card" className={`${checkoutCard} [grid-area:products]`}><h2 id="products-title" data-store-part="section-title" className={sectionTitle}>{t("checkoutSections.products")}</h2>
+      <ul>{checkout.items.map((item, index) => <li key={index} data-store-part="product-row" className="flex items-center gap-3">
+        <ProductThumbnail name={item.productName} url={item.imageUrl} />
+        <div className="min-w-0 flex-1 break-words"><p data-store-part="product-name" className="font-medium">{item.productName}</p>{Object.keys(item.variantAttributes).length > 0 && <p data-store-part="product-meta" className="text-sm text-muted-foreground">{Object.values(item.variantAttributes).join(" · ")}</p>}<p data-store-part="product-meta" className="text-sm text-muted-foreground tabular-nums">{item.quantity} × {amount(item.unitPrice)}</p></div>
+        <span data-store-part="price" className="shrink-0 font-medium tabular-nums">{amount(item.subtotal)}</span></li>)}</ul>
+    </section>
+    <section aria-label={totalLabel} data-store-part="card" className={`${checkoutCard} self-start [grid-area:totals] lg:sticky lg:top-6`}>
+      <dl className="flex flex-col gap-2 text-sm">
+        <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{t("checkoutSections.subtotal")}</dt><dd className="tabular-nums">{amount(checkout.itemsTotal)}</dd></div>
+        <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{t("checkoutSections.delivery")}</dt><dd data-store-part={delivery?.amount === 0 ? "free" : undefined} className={delivery ? "tabular-nums" : "text-muted-foreground"}>{delivery ? (delivery.amount === 0 ? t("checkoutSections.free") : amount(delivery)) : t("checkoutSections.selectOption")}</dd></div>
+        <div data-store-part="total" className="mt-2 flex items-baseline justify-between gap-4 border-t pt-4"><dt data-store-part="total-label" className="text-base font-semibold">{totalLabel}</dt><dd data-store-part="total-amount" className={total ? "text-2xl font-semibold tabular-nums" : "text-muted-foreground"}>{total ? amount(total) : t("checkoutSections.selectDelivery")}</dd></div>
+      </dl>
+      {action}
+    </section>
+  </>;
+}
+
+type PhoneControl = Omit<PhoneFieldProps, "id" | "invalid" | "describedBy">;
+
+/** The content of the review form; whoever renders it supplies the `<form>`. */
+export function CheckoutReviewFields({ message, document, name, nameError, phone, phoneError, phoneNote, invoice, recipient, delivery }: Readonly<{
+  message: string | null;
+  /** «Documento (opcional)», first because it is what finds the customer. */
+  document?: ReactNode;
+  /** Under «Teléfono»: the autocomplete note. */
+  phoneNote?: ReactNode;
+  /** «Necesito factura» and its fields, after «Teléfono». */
+  invoice?: ReactNode;
+  name: ComponentProps<typeof Input>; nameError?: string;
+  phone: PhoneControl; phoneError?: string;
+  /** «Otra persona recibe el pedido»; leave it out when the delivery keeps the recipient it already has. */
+  recipient?: Readonly<{ other: boolean; onOtherChange: (other: boolean) => void; name: ComponentProps<typeof Input>; nameError?: string; phone: PhoneControl; phoneError?: string }>;
+  /** The delivery fieldset (`<CheckoutDeliveryFields>`). */
+  delivery: ReactNode;
+}>) {
+  const { t } = useTranslation();
+  return <>
+    {message && <p role="alert" data-store-part="status" className="rounded-[var(--radius-card)] border border-transparent bg-[var(--error-surface)] p-4 text-[var(--error)]">{message}</p>}
+    <section aria-labelledby="buyer-title" data-store-part="card" className={checkoutCard}><h2 id="buyer-title" data-store-part="section-title" className={sectionTitle}>{t("checkoutSections.yourData")}</h2><div data-store-part="field-group" className="flex flex-col gap-4">
+      {document}
+      <Field data-store-part="field" data-invalid={Boolean(nameError)}><FieldLabel htmlFor="buyer-name">{t("checkoutSections.name")}</FieldLabel><Input {...name} id="buyer-name" autoComplete="name" required aria-invalid={Boolean(nameError)} aria-describedby={nameError ? "name-error" : undefined} />{nameError && <FieldError id="name-error">{nameError}</FieldError>}</Field>
+      <Field data-store-part="field" data-invalid={Boolean(phoneError)}><FieldLabel htmlFor="buyer-phone">{t("checkoutSections.phone")}</FieldLabel><PhoneField {...phone} id="buyer-phone" required invalid={Boolean(phoneError)} describedBy={phoneError ? "phone-error" : undefined} />{phoneError && <FieldError id="phone-error">{phoneError}</FieldError>}</Field>
+      {phoneNote}
+      {invoice}
+      {recipient && <>
+        <Field data-store-part="field" orientation="horizontal"><Checkbox id="other-recipient" checked={recipient.other} aria-describedby="other-recipient-hint" onCheckedChange={checked => recipient.onOtherChange(checked === true)} />
+          <FieldContent><FieldLabel htmlFor="other-recipient">{t("checkoutRecipient.other")}</FieldLabel><FieldDescription id="other-recipient-hint">{t("checkoutRecipient.otherHint")}</FieldDescription></FieldContent></Field>
+        {recipient.other && <>
+          <Field data-store-part="field" data-invalid={Boolean(recipient.nameError)}><FieldLabel htmlFor="recipient-name">{t("checkoutRecipient.name")}</FieldLabel><Input {...recipient.name} id="recipient-name" autoComplete="off" required aria-invalid={Boolean(recipient.nameError)} aria-describedby={recipient.nameError ? "recipient-name-error" : undefined} />{recipient.nameError && <FieldError id="recipient-name-error">{recipient.nameError}</FieldError>}</Field>
+          <Field data-store-part="field" data-invalid={Boolean(recipient.phoneError)}><FieldLabel htmlFor="recipient-phone">{t("checkoutRecipient.phone")}</FieldLabel><PhoneField {...recipient.phone} id="recipient-phone" required invalid={Boolean(recipient.phoneError)} describedBy={recipient.phoneError ? "recipient-phone-error" : undefined} />{recipient.phoneError && <FieldError id="recipient-phone-error">{recipient.phoneError}</FieldError>}</Field>
+        </>}
+      </>}</div>
+    </section>
+    <div data-store-part="card" className={checkoutCard}>{delivery}</div>
+  </>;
+}
+
+/** The single confirmation button; `form` ties it to the review form when it renders outside it. */
+export function CheckoutConfirmAction({ form, type, disabled, pending }: Readonly<{ form?: string; type: "submit" | "button"; disabled: boolean; pending: boolean }>) {
+  const { t } = useTranslation();
+  return <div className="flex flex-col gap-3">
+    <Button form={form} type={type} disabled={disabled} className="h-12 w-full text-base">{pending ? t("checkoutSections.confirming") : t("checkoutSections.confirm")}</Button>
+    <p className="text-center text-sm text-muted-foreground text-pretty">{t("checkoutSections.confirmNote")}</p>
+  </div>;
+}
+
+/** Where the order goes, in one line: the delivery mode and its address. */
+function deliverySummary(delivery: NonNullable<PublicCheckoutResponse["delivery"]>, mode: string): string {
+  const where = delivery.method === "home" ? `${delivery.destination.address}, ${delivery.destination.district}`
+    : delivery.method === "store" ? delivery.pickupPoint.address : `${delivery.agency.name} · ${delivery.agency.address}`;
+  return `${mode} · ${where}`;
+}
+
+/** «Datos del comprador» in two lines: name and phone, then how and where the order is delivered. */
+export function CheckoutBuyerDetails({ buyer, delivery }: Readonly<{ buyer: PublicCheckoutResponse["buyer"]; delivery: PublicCheckoutResponse["delivery"] }>) {
+  const { t } = useTranslation();
+  return buyer && <section data-store-part="card" className={checkoutCard}><h2 data-store-part="section-title" className={sectionTitle}>{t("checkoutSections.buyerDetails")}</h2>
+    <div><p className="font-medium">{buyer.name} <span className="font-normal text-muted-foreground tabular-nums">· {buyer.phone}</span></p>
+      {delivery && <p className="text-muted-foreground">{deliverySummary(delivery, t(`checkoutDelivery.method.${delivery.method}`))}</p>}</div></section>;
+}
+
+export function CheckoutPayment({ view, notice, onReportSettled }: Readonly<{ view: BuyerPaymentView; notice?: ReactNode; onReportSettled?: () => void }>) {
+  const { t } = useTranslation();
+  const screen = checkoutScreen({ state: "confirmed", view });
+  if (screen.kind !== "payment" && screen.kind !== "paid" && screen.kind !== "payment_unavailable") return null;
+  return <section aria-label={t("checkoutSections.payment")} className="flex flex-col gap-4">{notice}<BuyerPaymentContent screen={screen} onReportSettled={onReportSettled} /></section>;
+}

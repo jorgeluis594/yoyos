@@ -1,0 +1,40 @@
+export type ChatMessageId = string & { readonly __brand: "ChatMessageId" };
+export type NativeMessageId = string & { readonly __brand: "NativeMessageId" };
+export type WhatsAppAccountId = string & { readonly __brand: "WhatsAppAccountId" };
+export type WhatsAppChatId = string & { readonly __brand: "WhatsAppChatId" };
+export type ProtocolMessageId = string & { readonly __brand: "ProtocolMessageId" };
+export type CompanyId = string & { readonly __brand: "CompanyId" };
+export type ImageId = string & { readonly __brand: "ImageId" };
+export type Chat = Readonly<{ id: string; contactId: string; createdAt: Date }>;
+
+export type MobileMessageContent =
+  | Readonly<{ type: "text"; text: string }>
+  | Readonly<{ type: "image"; caption: string | null; imageId: ImageId }>;
+
+export type MobileMessageInput = Readonly<{
+  externalId: NativeMessageId;
+  accountId: WhatsAppAccountId;
+  remoteChatId: WhatsAppChatId;
+  whatsappMessageId: ProtocolMessageId;
+  direction: "incoming" | "outgoing";
+  /** null = unknown date. */
+  sentAt: Date | null;
+  content: MobileMessageContent;
+}>;
+
+export type RegistrationContext = Readonly<{ companyId: CompanyId; uploadedByUserId: string; registeredBySessionId: string }>;
+export type NewMobileMessage = MobileMessageInput & RegistrationContext & Readonly<{ id: ChatMessageId; receivedAt: Date }>;
+/** Rows stored before the session was recorded have none. */
+export type MobileMessage = Omit<NewMobileMessage, "registeredBySessionId"> & Readonly<{ registeredBySessionId: string | null; chatId: string; eventDispatchedAt: Date | null }>;
+export type StoreOutcome = Readonly<{ created: boolean; message: MobileMessage }>;
+export type RegisterOutcome = Readonly<{ status: "stored" | "duplicate"; messageId: ChatMessageId; eventId: ChatMessageId; receivedAt: Date }>;
+export type RegisterMobileMessageError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "EVENT_BUS_UNAVAILABLE" | "INVALID_STORED_DATA" | "INVALID_EVENT" | "IMAGE_NOT_FOUND"; message: string }>;
+
+/**
+ * When an incoming message was sent: WhatsApp's send time, or the stored time when the phone gave none. Never later than the stored time,
+ * because a message cannot be sent after Yoyos received it, so a device clock that runs ahead never moves a contact into a future week.
+ */
+export function incomingMessageTime(message: Pick<MobileMessage, "sentAt" | "receivedAt">): Date {
+  const sentAt = message.sentAt;
+  return sentAt !== null && sentAt.getTime() < message.receivedAt.getTime() ? sentAt : message.receivedAt;
+}

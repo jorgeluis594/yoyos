@@ -1,0 +1,162 @@
+---
+import PillarIcon from "@landing/src/components/pillar-icon.astro";
+import { pillarLine, pillars } from "@landing/src/content/pillars";
+import { includesContent } from "@landing/src/content/sections/includes";
+import { kraftTileUrl } from "@landing/src/lib/kraft-tile";
+
+const kraft = await kraftTileUrl();
+---
+
+<section id="incluye" class="includes" aria-labelledby="incluye-titulo" style={`--kraft: url(${kraft});`}>
+  <div class="layout">
+    <h2 id="incluye-titulo">{includesContent.heading}</h2>
+    <ul class="cards">
+      {pillars.map((pillar) => (
+        <li>
+          <span class="tape" aria-hidden="true"></span>
+          <span class="icon"><PillarIcon id={pillar.id} class="glyph" /></span>
+          <h3>{pillar.name}</h3>
+          <p>{pillarLine(pillar)}</p>
+        </li>
+      ))}
+    </ul>
+  </div>
+</section>
+
+<style>
+  /* Back on the packing table: five shipping labels laid on the kraft, one per thing Yoyos covers. The sheet of the
+     section above ends in a torn edge over this one. */
+  .includes {
+    position: relative;
+    padding: var(--space-16) var(--page-gutter-mobile);
+    background:
+      linear-gradient(var(--kraft-wash), var(--kraft-wash)),
+      var(--kraft-shade) var(--kraft) repeat;
+    background-size:
+      auto,
+      var(--kraft-tile-size) auto;
+    color: var(--kraft-ink);
+  }
+
+  .includes::before {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    inset-block-start: 0;
+    height: var(--space-4);
+    margin-block-start: calc(-1 * var(--border-width));
+    background: var(--paper);
+    clip-path: polygon(0 0, 100% 0, 100% 48%, 97% 70%, 92% 40%, 86% 76%, 79% 34%, 73% 68%, 66% 38%, 60% 80%, 53% 46%, 47% 72%, 40% 32%, 34% 64%, 27% 40%, 21% 78%, 15% 44%, 9% 70%, 4% 36%, 0 58%);
+  }
+
+  .layout {
+    display: grid;
+    gap: var(--space-8);
+    max-width: var(--landing-max-width);
+    margin-inline: auto;
+  }
+
+  h2 {
+    font-family: var(--font-display);
+    font-size: var(--sheet-title-size);
+    line-height: 1.1;
+    font-weight: 800;
+    letter-spacing: var(--tracking-display);
+  }
+
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--label-card-width)), 1fr));
+    gap: var(--space-8) var(--space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .cards li {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    align-content: start;
+    gap: var(--space-3);
+    padding: var(--space-8) var(--space-4) var(--space-6);
+    background: var(--card);
+    box-shadow: var(--shadow-paper);
+  }
+
+  .cards li:nth-child(odd) {
+    rotate: -0.6deg;
+  }
+
+  .cards li:nth-child(even) {
+    rotate: 0.5deg;
+  }
+
+  /* Each label is held down by a short length of the same packing tape as the notebook sheet above. */
+  .tape {
+    position: absolute;
+    inset-block-start: calc(-1 * var(--space-3));
+    inset-inline-start: 50%;
+    width: 36%;
+    height: var(--space-6);
+    translate: -50% 0;
+    rotate: -3deg;
+    background: var(--tape-solid);
+    box-shadow: var(--shadow-paper);
+  }
+
+  .cards li:nth-child(even) .tape {
+    rotate: 2deg;
+  }
+
+  .icon {
+    display: grid;
+    place-items: center;
+    width: var(--touch-target-min-size);
+    height: var(--touch-target-min-size);
+    border-radius: var(--radius-pill);
+    background: var(--secondary);
+    color: var(--primary-hover);
+  }
+
+  .icon :global(.glyph) {
+    width: var(--icon-navigation-size);
+    height: var(--icon-navigation-size);
+  }
+
+  h3 {
+    font-family: var(--font-display);
+    font-size: var(--text-page-title-size);
+    line-height: 1.2;
+    font-weight: 800;
+  }
+
+  .cards p {
+    grid-column: 1 / -1;
+    padding-block-start: var(--space-3);
+    border-block-start: var(--border-width) dashed var(--paper-line);
+    color: var(--kraft-ink-soft);
+    font-weight: 500;
+    text-wrap: pretty;
+  }
+
+  @media (min-width: 64em) {
+    .includes {
+      padding: var(--space-24) var(--page-gutter-desktop);
+    }
+
+    .layout {
+      gap: var(--space-12);
+    }
+
+    h2 {
+      font-size: var(--hero-price-size);
+    }
+
+    /* Five labels in a row are narrow: the icon goes above the name so no name breaks in two. */
+    .cards li {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

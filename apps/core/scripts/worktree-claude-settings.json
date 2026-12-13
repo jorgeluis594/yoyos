@@ -1,0 +1,42 @@
+{
+  "enableArtifact": false,
+  "disableClaudeAiConnectors": true,
+  "enabledPlugins": {
+    "rrss-image@rrss-image": false,
+    "ruby-lsp@claude-plugins-official": false
+  },
+  "skillOverrides": {
+    "omarchy": "off",
+    "omarchy-app": "off",
+    "diagnose-crash": "off",
+    "launch-video-kit": "off",
+    "setup-api-key": "off",
+    "text-to-speech": "off"
+  },
+  "permissions": {
+    "deny": [
+      "Artifact",
+      "Workflow",
+      "ScheduleWakeup",
+      "mcp__fal"
+    ]
+  },
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "autoCompactWindow": 200000
+    }
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.implement-task/state.md\"; [ -f \"$f\" ] || exit 0; jq -n --rawfile c \"$f\" '{hookSpecificOutput:{hookEventName:\"SessionStart\",additionalContext:(\"State of the implement-task coordinator of this worktree (.implement-task/state.md). Ignore it unless you are that coordinator.\\n\" + $c)}}'"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,175 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/inter/wght.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --spacing: var(--space-unit);
+  --spacing-sidebar: var(--sidebar-width);
+  --spacing-navigation-drawer: var(--navigation-drawer-width);
+  --spacing-app-header: var(--app-header-min-height);
+  --spacing-page-mobile: var(--page-gutter-mobile);
+  --spacing-page-desktop: var(--page-gutter-desktop);
+  --spacing-section: var(--section-gap);
+  --spacing-control: var(--control-min-height);
+  --spacing-touch: var(--touch-target-min-size);
+  --spacing-icon-inline: var(--icon-inline-size);
+  --spacing-icon-navigation: var(--icon-navigation-size);
+  --font-sans: "Inter Variable", sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-views: var(--chart-views);
+  --color-chart-publications: var(--chart-publications);
+  --color-chart-chats: var(--chart-chats);
+  --color-chart-sales: var(--chart-sales);
+  --radius-sm: var(--radius-control);
+  --radius-md: var(--radius-card);
+  --radius-lg: var(--radius-overlay);
+  --container-content: var(--content-max-width);
+  --container-form: var(--form-max-width);
+  --container-reader: var(--reader-max-width);
+}
+
+@layer base {
+  * { @apply border-border; }
+  html { @apply font-sans; color-scheme: light; }
+  html.dark { color-scheme: dark; }
+  body { @apply min-h-screen bg-background text-foreground; }
+  button:not(:disabled) { cursor: pointer; }
+}
+
+/* Touch targets take precedence over compact component size utilities. */
+@media (pointer: coarse), (width < 48rem) {
+  [data-slot="button"], [data-slot="navigation-link"], [data-slot="pagination-link"], [data-slot="tabs-trigger"], [data-slot="toggle-group-item"] { min-height: var(--touch-target-min-size); }
+  [data-slot="inline-action"] { display: inline-flex; align-items: center; min-height: var(--touch-target-min-size); }
+  [data-slot="tabs-list"] { height: auto; }
+  [data-slot="button"][data-size^="icon"] { min-width: var(--touch-target-min-size); }
+  [data-slot="input"], [data-slot="select"] { min-height: var(--touch-target-min-size); }
+}
+
+/* Reflow the same semantic cells when the table's own space is limited. */
+.data-table-container { container-type: inline-size; }
+.data-table-container [data-slot="table-cell"] { padding-block: 0.75rem; white-space: normal; overflow-wrap: anywhere; }
+.data-table-container [data-mobile-role="value"] { white-space: nowrap; }
+.data-table-container > div:not([data-mobile-table]) [data-slot="table"] { min-width: max-content; }
+
+.order-list-table [data-slot="table-cell"] { vertical-align: top; }
+/* Same width as the table's own container: where it reflows to cards the header checkbox is hidden, so this one takes over. */
+.order-list-section { container-type: inline-size; }
+.order-list-select-page { display: none; }
+.order-list-blocks { display: none; }
+
+@container (width < 48rem) {
+  .order-list-select-page { display: flex; }
+  .order-list-table-wrap { display: none; }
+  .order-list-blocks { display: block; }
+  /* The visible box stays 16px; its tap area grows to the touch-target size. */
+  .order-list-select-page [data-slot="checkbox"]::after,
+  .order-list-blocks [data-slot="checkbox"]::after,
+  [data-mobile-table="true"] [data-slot="checkbox"]::after { inset: calc((1rem - var(--touch-target-min-size)) / 2); }
+  [data-mobile-table="true"] [data-slot="table-container"] { overflow: visible; }
+  [data-mobile-table="true"] table,
+  [data-mobile-table="true"] tbody { display: block; min-width: 0; }
+  [data-mobile-table="true"] thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  [data-mobile-table="true"] tbody tr:not([data-mobile-empty]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--touch-target-min-size);
+    gap: 0.5rem 0.75rem;
+    align-items: center;
+    padding: 1rem;
+    min-height: 3.5rem;
+  }
+  [data-mobile-table="true"] tbody tr:not(:has([data-mobile-role="actions"])) { grid-template-columns: minmax(0, 1fr); }
+  [data-mobile-table="true"] [data-slot="table-cell"] { min-width: 0; padding: 0; }
+  [data-mobile-table="true"] td:not([data-mobile-role]) { display: none; }
+  [data-mobile-table="true"] [data-mobile-role="title"] {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 1rem;
+    line-height: 1.5rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  [data-mobile-table="true"] [data-mobile-role="value"],
+  [data-mobile-table="true"] [data-mobile-role="description"] {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 0.75rem;
+    align-items: baseline;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+  [data-mobile-table="true"] [data-mobile-role="description"]:empty { display: none; }
+  [data-mobile-table="true"] [data-mobile-role="value"]::before,
+  [data-mobile-table="true"] [data-mobile-role="description"]::before {
+    content: attr(data-mobile-label);
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    font-weight: 400;
+    text-align: left;
+  }
+  [data-mobile-table="true"] [data-mobile-role="value"] {
+    border-top: 1px solid var(--border);
+    padding-top: 0.75rem;
+    font-size: 1rem;
+    font-weight: 600;
+    white-space: normal;
+  }
+  [data-mobile-table="true"] [data-mobile-role="actions"] { grid-column: 2; grid-row: 1; justify-self: end; }
+  [data-mobile-table="true"] [data-mobile-role="actions"] [data-slot="button"] { min-width: var(--touch-target-min-size); min-height: var(--touch-target-min-size); }
+  .order-list-table [data-mobile-role="description"] { align-items: start; }
+  [data-mobile-table="true"] [data-mobile-empty] td { display: table-cell; padding: 1rem; }
+  [data-mobile-table="true"] [aria-busy="true"] tbody tr { min-height: 6rem; }
+}
+
+.checkout-page { accent-color: var(--primary); caret-color: var(--primary); }
+.checkout-page ::selection { background: var(--primary); color: var(--primary-foreground); }
+@media (min-width: 48rem) {
+  .checkout-page details::details-content { content-visibility: visible; }
+  .checkout-page details > .checkout-products { display: block; }
+  .checkout-page aside summary { pointer-events: none; }
+}
+
+.top-loading-bar {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 100;
+  height: 3px;
+  width: 0;
+  background: var(--primary);
+  pointer-events: none;
+}
+.top-loading-bar[data-state="loading"] { animation: top-loading-bar-grow 8s cubic-bezier(0.1, 0.7, 0.2, 1) forwards; }
+.top-loading-bar[data-state="done"] { width: 100%; opacity: 0; transition: width 200ms ease-out, opacity 200ms ease-out 200ms; }
+@keyframes top-loading-bar-grow { from { width: 0; } 10% { width: 30%; } to { width: 90%; } }
+@media (prefers-reduced-motion: reduce) {
+  .top-loading-bar[data-state="loading"] { animation: none; width: 100%; opacity: 0.6; }
+  .top-loading-bar[data-state="done"] { transition: none; }
+}

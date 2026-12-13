@@ -1,0 +1,26 @@
+node_modules/
+.env
+.env.local
+
+.happy-memory/
+.pnpm-store/
+/.hermes_data/
+storybook-static/
+debug-storybook.log
+
+# Local Obsidian content workspace (notes, assets and app settings)
+/contenido-local/
+
+# Orca worktree port registry
+.worktree-ports
+
+# New Relic agent log written by local runs
+newrelic_agent.log
+
+# Written per worktree by apps/core/scripts/setup-worktree.sh
+.claude/settings.json
+.implement-task/
+
+# Capture files of one feature are not kept; example.capture.ts is the model.
+apps/core/tests/capture/*.capture.ts
+!apps/core/tests/capture/example.capture.ts
