@@ -48,6 +48,7 @@ import { useDispatchPrint } from "@mobile/features/orders/presentation/dispatch-
 import { OrderDayField } from "@mobile/features/orders/presentation/order-day-field";
 import { useCopyLink } from "@mobile/features/catalog/presentation/use-copy-link";
 import { OrderBuyerName } from "@mobile/features/orders/presentation/order-buyer";
+import { CurrentCustomerLine } from "@mobile/features/orders/presentation/current-customer-line";
 import { OrderItemsEditor, estimatedDraftTotal, draftLines, isDraftDirty, reconcileLostSave, startItemsDraft, type ItemsDraft, type ItemsLine } from "@mobile/features/orders/presentation/order-items-editor";
 import { isWaitingDue, joinLabels, shortStockLines } from "@mobile/features/orders/presentation/order-stock";
 import { DoubtBadge } from "@mobile/features/orders/presentation/doubt-badge";
@@ -596,6 +597,7 @@ export default function OrderDetailScreen() {
           {order.source === "catalog" ? <ThemedText type="small" themeColor="textSecondary">{t('fromCatalog')}</ThemedText> : null}
           <OrderBuyerName buyer={order.buyer} source={order.source} labelled />
           {order.buyer?.name && order.buyer.phone ? <ThemedText type="small" themeColor="textSecondary" selectable>{order.buyer.phone}</ThemedText> : null}
+          <CurrentCustomerLine orderId={order.id} buyer={order.buyer} />
         </View>
         {order.cancelled ? <ThemedText accessibilityRole="alert">{t("orderCancellation.cancelled")}</ThemedText> : null}
         {cancellationBusy ? <ThemedText accessibilityRole="alert">{t(cancellation.kind === "verifying" ? "orderCancellation.verifying" : "orderCancellation.submitting")}</ThemedText> : null}

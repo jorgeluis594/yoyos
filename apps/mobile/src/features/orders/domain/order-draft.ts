@@ -6,7 +6,9 @@ import { add, multiply, subtract, type Money } from "@shared/money";
 import { checkPaymentAmount } from "@shared/orders-payment";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { dispatchDateSchema, newOrderCustomerSchema, type NewOrderCustomer } from "@shared/contracts/orders";
+import { dispatchDateSchema, orderCustomerInputSchema, type OrderCustomerInputJson } from "@shared/contracts/orders";
+import type { CustomerDocument } from "@mobile/features/customers/domain/customer";
+import type { OrderBilling } from "@shared/orders-billing";
 import { normalizeDecimalInput } from "@mobile/shared/decimal-input";
 import { resolveLineUnitPrice, type VariantPricing } from "@shared/volume-prices";
 
@@ -35,7 +37,20 @@ export function newDraftItem(base: Omit<OrderDraftItem, "shownUnitPrice" | "pric
 }
 
 export type DraftPayment = Readonly<{ paymentId: string; amount: string; method: "digital_wallet" | "bank_transfer"; walletProvider?: WalletProvider; deductStockIfPartial: boolean }>;
-export type DraftCustomer = NewOrderCustomer;
+/** The customer of a sale being built: one the seller picked (the order copies its name and phone and takes its last billing) or a typed one that core resolves when the sale is saved. */
+export type DraftCustomer =
+  | Readonly<{ kind: "picked"; customerId: string; name: string; phone: string; document: CustomerDocument | null; lastBilling: OrderBilling | null }>
+  | Readonly<{ kind: "new"; name: string; phone: string; document: CustomerDocument | null }>;
+
+/** What the sale sends for its customer. */
+export const customerInputOf = (customer: DraftCustomer): OrderCustomerInputJson => customer.kind === "picked"
+  ? { customerId: customer.customerId, name: customer.name, phone: customer.phone }
+  : { name: customer.name, phone: customer.phone, ...(customer.document ? { document: customer.document } : {}) };
+
+/** The draft customer of a saved request; a picked one keeps no document or billing there, the card shows name and phone. */
+export const draftCustomerOf = (input: OrderCustomerInputJson): DraftCustomer => "customerId" in input
+  ? { kind: "picked", customerId: input.customerId, name: input.name, phone: input.phone, document: null, lastBilling: null }
+  : { kind: "new", name: input.name, phone: input.phone, document: input.document ?? null };
 type DraftOptions = Readonly<{ customer?: DraftCustomer; payments?: readonly DraftPayment[]; ratedDelivery?: RatedDeliveryAssignment; deliverImmediately?: boolean; shipImmediately?: boolean; scheduledDispatchDate?: string }>;
 const identity = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("absent") }),
   z.strictObject({ kind: z.literal("document"), documentType: z.enum(["national_id", "passport", "foreign_id"]), document: z.string().trim().min(1) })]);
@@ -52,7 +67,7 @@ export const ratedDeliveryAssignmentSchema = z.strictObject({
   ]),
 }).refine(value => value.delivery.method === "store" ? value.expectedPrice.amount === 0 : value.expectedPrice.currency === "PEN");
 export type RatedDeliveryAssignment = z.infer<typeof ratedDeliveryAssignmentSchema>;
-const submissionSchema = z.strictObject({ id: z.uuid(), customer: newOrderCustomerSchema.optional(),
+const submissionSchema = z.strictObject({ id: z.uuid(), customer: orderCustomerInputSchema.optional(),
   items: z.array(z.strictObject({ variantId: z.uuid(), quantity: z.number().int().positive().safe() })).min(1),
   payments: z.array(z.strictObject({ paymentId: z.uuid(), amount: z.strictObject({ amount: z.number().finite().positive().refine(value => /^\d+(?:\.\d{1,2})?$/.test(String(value))), currency: z.enum(currencies) }),
     method: z.enum(["digital_wallet", "bank_transfer"]), walletProvider: walletProviderSchema.optional(), deductStockIfPartial: z.boolean() })
@@ -133,7 +148,7 @@ function prepareUnchecked(draft: OrderDraft): Result<{ request: OrderSubmission;
   }
   if (new Set(draft.payments?.map(payment => payment.paymentId)).size !== (draft.payments?.length ?? 0)) return invalid();
   const parsed = submissionSchema.safeParse({ id: draft.id,
-    ...(draft.customer ? { customer: draft.customer } : {}),
+    ...(draft.customer ? { customer: customerInputOf(draft.customer) } : {}),
     ...(draft.payments ? { payments: draft.payments.map(payment => ({ ...payment, amount: { amount: Number(normalizeDecimalInput(payment.amount)), currency: total?.currency } })) } : {}),
     ...(ratedDelivery?.success ? { delivery: ratedDelivery.data } : {}),
     ...(draft.deliverImmediately !== undefined ? { deliverImmediately: draft.deliverImmediately } : {}),

@@ -7,6 +7,7 @@ import { translations as userTranslations } from '@mobile/features/users/present
 import { translations as orderTranslations } from '@mobile/features/orders/presentation/translations';
 import { orderDetailTranslations } from '@mobile/features/orders/presentation/order-detail-translations';
 import { orderReviewTranslations } from '@mobile/features/orders/presentation/order-review-translations';
+import { translations as customerTranslations } from '@mobile/features/customers/presentation/translations';
 import { translations as productTranslations } from '@mobile/features/products/presentation/translations';
 import { translations as deliverySettingsTranslations } from '@mobile/features/delivery-settings/presentation/translations';
 import { translations as catalogTranslations } from '@mobile/features/catalog/presentation/translations';
@@ -26,6 +27,7 @@ const resources = {
     ...userTranslations.es,
     ...orderTranslations.es,
     ...orderDetailTranslations.es,
+    ...customerTranslations.es,
     ...orderReviewTranslations.es,
     ...productTranslations.es,
     ...printTranslations.es,
@@ -42,6 +44,7 @@ const resources = {
     ...userTranslations['pt-BR'],
     ...orderTranslations['pt-BR'],
     ...orderDetailTranslations['pt-BR'],
+    ...customerTranslations['pt-BR'],
     ...orderReviewTranslations['pt-BR'],
     ...productTranslations['pt-BR'],
     ...printTranslations['pt-BR'],
