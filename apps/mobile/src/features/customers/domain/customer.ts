@@ -1,9 +1,10 @@
 import { dialCodeOf, splitPhone } from "@shared/phone";
-import { stripSpaces } from "@shared/customer-identity";
-import { customerSearchQuerySchema, type CustomerDocumentJson, type CustomerSummaryJson } from "@shared/contracts/customers";
+import { customerSearchPattern, stripSpaces, type CustomerDocumentTypeJson } from "@shared/customer-identity";
+import type { OrderBilling } from "@shared/orders-billing";
 
-export type CustomerSummary = CustomerSummaryJson;
-export type CustomerDocument = CustomerDocumentJson;
+/** A customer's personal document; the API adapter parses it with the shared contract, so it is valid by construction. */
+export type CustomerDocument = Readonly<{ type: CustomerDocumentTypeJson; number: string }>;
+export type CustomerSummary = Readonly<{ id: string; name: string; phone: string | null; document: CustomerDocument | null; lastBilling: OrderBilling | null }>;
 
 export const minSearchLength = 3;
 export const searchResultLimit = 20;
@@ -28,8 +29,7 @@ export function parseSearchText(text: string): Readonly<{ kind: "query"; q: stri
   const q = stripSpaces(text);
   if (q === "") return { kind: "idle" };
   if (q.replace(/^\+/, "").length < minSearchLength) return { kind: "too_short" };
-  const parsed = customerSearchQuerySchema.safeParse(q);
-  return parsed.success ? { kind: "query", q: parsed.data } : { kind: "unmatchable" };
+  return customerSearchPattern.test(q) ? { kind: "query", q } : { kind: "unmatchable" };
 }
 
 /** The state right after the seller types: previous results stay visible while a new search is on its way. */

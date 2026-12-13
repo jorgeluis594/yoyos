@@ -9,7 +9,7 @@ import { Button } from "@mobile/components/ui/button";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@mobile/components/ui/field";
 import { Input } from "@mobile/components/ui/input";
 import { OptionSelector } from "@mobile/components/ui/option-selector";
-import { PhoneField } from "@mobile/features/orders/presentation/phone-field";
+import { PhoneField } from "@mobile/components/phone-field";
 import type { DraftCustomer } from "@mobile/features/orders/domain/order-draft";
 import type { CustomerApi } from "@mobile/features/customers/infrastructure/customer-api";
 import { useCustomerLabels } from "@mobile/features/customers/presentation/customer-labels";
@@ -20,7 +20,7 @@ export type CustomerFormSeed =
   | Readonly<{ kind: "complete"; customerId: string; name: string; document: CustomerDocumentJson | null; lastBilling: OrderBilling | null }>;
 
 type Existing = Readonly<{ id: string; name: string; by: "phone" | "document"; phone: string; document: CustomerDocumentJson | null }>;
-type Props = Readonly<{ seed: CustomerFormSeed; api: CustomerApi; onUse: (customer: DraftCustomer) => void; onBack: () => void; onUseExisting: (existing: Existing) => Promise<void> }>;
+type Props = Readonly<{ seed: CustomerFormSeed; api: CustomerApi; onUse: (customer: DraftCustomer) => void; onBack: (typed: CustomerFormSeed | null) => void; onUseExisting: (existing: Existing) => Promise<void> }>;
 
 /** Name, phone and optional document. «Usar cliente» validates in place and, for a new customer, asks core whether the phone or document already belongs to someone. */
 export function CustomerForm({ seed, api, onUse, onBack, onUseExisting }: Props) {
@@ -75,7 +75,7 @@ export function CustomerForm({ seed, api, onUse, onBack, onUseExisting }: Props)
     </View> : null}
     {busy ? <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">{t("customerSheet.checking")}</ThemedText> : null}
     <Button disabled={busy} onPress={() => void use()}>{t("customerSheet.useCustomer")}</Button>
-    <Button variant="ghost" onPress={onBack}>{t("customerSheet.back")}</Button>
+    <Button variant="ghost" onPress={() => onBack(seed.kind === "new" ? { kind: "new", name, phone, document: typedDocument?.success ? typedDocument.data : null } : null)}>{t("customerSheet.back")}</Button>
   </View>;
 }
 

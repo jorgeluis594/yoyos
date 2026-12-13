@@ -88,3 +88,54 @@ test("a picked customer without phone opens Completar cliente and keeps the data
   expect(conflicts).not.toHaveBeenCalled();
   expect(onSelect).toHaveBeenCalledWith({ kind: "picked", customerId: noPhone.id, name: "Luis Paredes", phone: "+51911222333", document: noPhone.document, lastBilling: null });
 });
+
+test("Usar Carla Ríos for a customer without phone opens Completar cliente with her name and sends it under her id", async () => {
+  const onSelect = jest.fn();
+  const carlaNoPhone = { ...carla, phone: null };
+  search.mockResolvedValueOnce(ok({ customers: [], truncated: false, hasCustomers: true })).mockResolvedValueOnce(ok({ customers: [carlaNoPhone], truncated: false, hasCustomers: true }));
+  conflicts.mockResolvedValue(ok({ byPhone: null, byDocument: { id: carla.id, name: "Carla Ríos" } }));
+  render(<CustomerSheet customer={undefined} api={api} onSelect={onSelect} onRemove={jest.fn()} onClose={jest.fn()} />);
+  await openNewCustomer("45678912");
+  fireEvent.changeText(screen.getAllByLabelText(/Nombre/)[0], "Rosa Díaz");
+  fireEvent.changeText(screen.getByLabelText(/Celular/), "999888777");
+  await act(async () => { fireEvent.press(screen.getByText("Usar cliente")); });
+  expect(await screen.findByText("Ya existe Carla Ríos con ese documento.")).toBeTruthy();
+  await act(async () => { fireEvent.press(screen.getByText("Usar Carla Ríos")); });
+  expect(await screen.findByText("Completar cliente")).toBeTruthy();
+  expect(screen.queryByText(/Ya existe/)).toBeNull();
+  expect(screen.getAllByLabelText(/Nombre/)[0].props.value).toBe("Carla Ríos");
+  fireEvent.changeText(screen.getByLabelText(/Celular/), "911222333");
+  await act(async () => { fireEvent.press(screen.getByText("Usar cliente")); });
+  expect(onSelect).toHaveBeenCalledWith({ kind: "picked", customerId: carla.id, name: "Carla Ríos", phone: "+51911222333", document: carla.document, lastBilling: null });
+});
+
+test("Volver a buscar keeps the typed Nuevo cliente and the search answer", async () => {
+  search.mockResolvedValue(ok({ customers: [], truncated: false, hasCustomers: true }));
+  render(<CustomerSheet customer={undefined} api={api} onSelect={jest.fn()} onRemove={jest.fn()} onClose={jest.fn()} />);
+  await openNewCustomer("999888777");
+  fireEvent.changeText(screen.getAllByLabelText(/Nombre/)[0], "Rosa Díaz");
+  fireEvent.press(screen.getByText("Volver a buscar"));
+  expect(screen.getByText("No hay clientes con «999888777». Busca por documento o celular.")).toBeTruthy();
+  expect(screen.queryByText("Buscando…")).toBeNull();
+  fireEvent.press(screen.getByText("Nuevo cliente"));
+  expect(screen.getAllByLabelText(/Nombre/)[0].props.value).toBe("Rosa Díaz");
+  expect(screen.getByLabelText(/Celular/).props.value).toBe("999888777");
+});
+
+test("a search in flight when opening Completar cliente answers before going back", async () => {
+  let answer: (value: unknown) => void = () => undefined;
+  search.mockResolvedValueOnce(ok({ customers: [noPhone], truncated: false, hasCustomers: true }))
+    .mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+  render(<CustomerSheet customer={undefined} api={api} onSelect={jest.fn()} onRemove={jest.fn()} onClose={jest.fn()} />);
+  fireEvent.changeText(screen.getByLabelText(/Buscar por documento o celular/), "4567");
+  await act(async () => { jest.advanceTimersByTime(250); });
+  await screen.findByLabelText("Luis Paredes, DNI 45678912");
+  fireEvent.changeText(screen.getByLabelText(/Buscar por documento o celular/), "45678");
+  await act(async () => { jest.advanceTimersByTime(250); });
+  fireEvent.press(screen.getByLabelText("Luis Paredes, DNI 45678912"));
+  expect(screen.getByText("Completar cliente")).toBeTruthy();
+  await act(async () => { answer(ok({ customers: [noPhone], truncated: false, hasCustomers: true })); });
+  fireEvent.press(screen.getByText("Volver a buscar"));
+  expect(screen.queryByText("Buscando…")).toBeNull();
+  expect(screen.getByLabelText("Luis Paredes, DNI 45678912")).toBeTruthy();
+});

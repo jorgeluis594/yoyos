@@ -7,7 +7,7 @@ import { checkPaymentAmount } from "@shared/orders-payment";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { dispatchDateSchema, orderCustomerInputSchema, type OrderCustomerInputJson } from "@shared/contracts/orders";
-import type { CustomerDocumentJson } from "@shared/contracts/customers";
+import type { CustomerDocument } from "@mobile/features/customers/domain/customer";
 import type { OrderBilling } from "@shared/orders-billing";
 import { normalizeDecimalInput } from "@mobile/shared/decimal-input";
 import { resolveLineUnitPrice, type VariantPricing } from "@shared/volume-prices";
@@ -39,8 +39,8 @@ export function newDraftItem(base: Omit<OrderDraftItem, "shownUnitPrice" | "pric
 export type DraftPayment = Readonly<{ paymentId: string; amount: string; method: "digital_wallet" | "bank_transfer"; walletProvider?: WalletProvider; deductStockIfPartial: boolean }>;
 /** The customer of a sale being built: one the seller picked (the order copies its name and phone and takes its last billing) or a typed one that core resolves when the sale is saved. */
 export type DraftCustomer =
-  | Readonly<{ kind: "picked"; customerId: string; name: string; phone: string; document: CustomerDocumentJson | null; lastBilling: OrderBilling | null }>
-  | Readonly<{ kind: "new"; name: string; phone: string; document: CustomerDocumentJson | null }>;
+  | Readonly<{ kind: "picked"; customerId: string; name: string; phone: string; document: CustomerDocument | null; lastBilling: OrderBilling | null }>
+  | Readonly<{ kind: "new"; name: string; phone: string; document: CustomerDocument | null }>;
 
 /** What the sale sends for its customer. */
 export const customerInputOf = (customer: DraftCustomer): OrderCustomerInputJson => customer.kind === "picked"

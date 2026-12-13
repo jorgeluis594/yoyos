@@ -31,18 +31,19 @@ export function CustomerSheet({ customer, api, onSelect, onRemove, onClose }: Pr
   const [text, setText] = useState("");
   const [state, setState] = useState<SearchState>(idleSearch);
   const [form, setForm] = useState<CustomerFormSeed | null>(null);
+  // What the seller typed in Nuevo cliente, kept while they go back to the search.
+  const [kept, setKept] = useState<CustomerFormSeed | null>(null);
   const search = useMemo(() => createCustomerSearch((q, signal) => api.search(q, signal), setState), [api]);
   useEffect(() => search.dispose, [search]);
   const type = (next: string) => { setText(next); search.change(next); };
   const pick = (summary: CustomerSummary) => {
     if (summary.phone) return onSelect(pickedOf(summary));
-    search.dispose();
+    setKept(null);
     setForm({ kind: "complete", customerId: summary.id, name: summary.name, document: summary.document, lastBilling: summary.lastBilling });
   };
   const newCustomer = () => {
-    search.dispose();
     const placed = placeSearchText(text, defaultPhoneCountry);
-    setForm({ kind: "new", name: "", phone: placed?.field === "phone" ? joinPhone(defaultPhoneCountry, placed.value) : "",
+    setForm(kept ?? { kind: "new", name: "", phone: placed?.field === "phone" ? joinPhone(defaultPhoneCountry, placed.value) : "",
       document: placed?.field === "document" ? { type: "national_id", number: placed.value } as CustomerDocumentJson : null });
   };
   // The duplicate check only names the owner; its full data comes from a search by the same phone or document.
@@ -67,7 +68,7 @@ export function CustomerSheet({ customer, api, onSelect, onRemove, onClose }: Pr
           <Button variant="ghost" onPress={onClose}>{t("detailClose")}</Button>
         </View>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
-          {form ? <CustomerForm seed={form} api={api} onUse={onSelect} onBack={() => setForm(null)} onUseExisting={useExisting} /> : <>
+          {form ? <CustomerForm key={form.kind === "complete" ? `complete-${form.customerId}` : "new"} seed={form} api={api} onUse={onSelect} onBack={typed => { setKept(typed); setForm(null); }} onUseExisting={useExisting} /> : <>
             {customer ? <View style={styles.current}>
               <ThemedText>{customer.name}{customer.phone ? ` · ${customer.phone}` : ""}</ThemedText>
               <Button variant="secondary" onPress={() => input.current?.focus()}>{t("customerSheet.changeCustomer")}</Button>

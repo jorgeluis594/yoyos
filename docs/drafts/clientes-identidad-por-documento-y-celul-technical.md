@@ -523,13 +523,13 @@ Existing events (order stock events, checkout confirmation side effects) do not 
 
 | Layer | File | Change |
 |---|---|---|
-| domain | `src/features/customers/domain/customer.ts` (new) | `CustomerSummary` and `CustomerDocument` from the shared contracts. The search state machine: idle, too short, searching, results, empty, no customers, error, truncated. |
+| domain | `src/features/customers/domain/customer.ts` (new) | `CustomerSummary` and `CustomerDocument` as plain domain types (the API adapter parses them with the shared contracts). The search state machine: idle, too short, searching, results, empty, no customers, error, truncated. |
 | domain | `src/features/orders/domain/order-draft.ts` | `DraftCustomer` becomes `{ kind: "picked"; customerId; name; phone; document; lastBilling } \| { kind: "new"; name; phone; document }`. The submission maps to `orderCustomerInputSchema`. |
 | application | `src/features/customers/application/search-customers.ts` (new) | 250 ms debounce, minimum 3 characters. A new search aborts the previous request (`AbortController`). |
 | application | `src/features/orders/application/pending-order-sync.ts` | Sends the draft customer union. Queued entries with the old `{ name, phone }` remain valid typed customers. |
 | infrastructure | `src/features/customers/infrastructure/customer-api.ts` (new) | `POST /api/customers/search` and `/conflicts`, parsed with the shared schemas, with abort signals. |
 | infrastructure | `src/features/orders/infrastructure/order-api.ts` | `GET /api/orders/:id/customer` for the detail line. Not called when the order has no buyer (Público general). |
-| presentation | `src/features/customers/presentation/customer-sheet.tsx`, `customer-form.tsx` (new) | Search sheet, plus the «Nuevo cliente» and «Completar cliente» form with the phone country selector (`phone-field.tsx`) and the online duplicate check. The prefill comes from the shared `placeSearchText` with the selected country. Rows are at least 48 dp, with accessible names. |
+| presentation | `src/features/customers/presentation/customer-sheet.tsx`, `customer-form.tsx` (new) | Search sheet, plus the «Nuevo cliente» and «Completar cliente» form with the phone country selector (`phone-field.tsx`, shared UI in `src/components/`) and the online duplicate check. The prefill comes from the shared `placeSearchText` with the selected country. Rows are at least 48 dp, with accessible names. |
 | presentation | `src/features/orders/presentation/order-customer-card.tsx` | Three-line card, the «Facturación: …» line, «Nuevo cliente» as second line, «Cambiar cliente», «Quitar cliente». The recipient prefill rule is unchanged. |
 | presentation | `order-detail-screen.tsx`, `order-buyer.tsx` | The «Datos actuales del cliente» line when the current name or phone differ from the copy. «sin celular» when the phone is null. |
 | composition | `src/features/customers/composition.ts` (new) | Wires the API client. Orders presentation receives the sheet through composition. |

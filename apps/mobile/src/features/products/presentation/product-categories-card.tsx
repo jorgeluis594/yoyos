@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { categoryLimits, type CategoryChip } from "@shared/product-categories";
 import { ThemedText } from "@mobile/components/themed-text";
 import { useTheme } from "@mobile/hooks/use-theme";
-import { announceFocus } from "./announce-focus";
+import { announceFocus } from "@mobile/components/announce-focus";
 import { CategoryPickerSheet } from "./category-picker-sheet";
 import type { CategorySource } from "./use-category-source";
 import tokens from "../../../../../../docs/design-tokens.json";

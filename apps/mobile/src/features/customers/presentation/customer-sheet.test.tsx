@@ -8,7 +8,7 @@ import i18n from "@mobile/i18n";
 const mockSearch = jest.fn();
 const mockConflicts = jest.fn();
 const mockAnnounceFocus = jest.fn();
-jest.mock("@mobile/features/products/presentation/announce-focus", () => ({ announceFocus: (...args: unknown[]) => mockAnnounceFocus(...args) }));
+jest.mock("@mobile/components/announce-focus", () => ({ announceFocus: (...args: unknown[]) => mockAnnounceFocus(...args) }));
 jest.mock("@mobile/features/customers/composition", () => ({ customers: {
   search: (...args: unknown[]) => mockSearch(...args), conflicts: (...args: unknown[]) => mockConflicts(...args) } }));
 jest.mock("@expo/ui/community/menu", () => {

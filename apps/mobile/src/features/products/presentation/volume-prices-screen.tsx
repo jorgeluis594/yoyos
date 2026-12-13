@@ -20,7 +20,7 @@ import { formEdges } from "./form-edges";
 import { ProductTopBar } from "./product-top-bar";
 import { useProductEditor } from "./product-editor-state";
 import { moneyText, tierIssueText } from "./volume-price-texts";
-import { announceFocus } from "./announce-focus";
+import { announceFocus } from "@mobile/components/announce-focus";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 type Row = Readonly<{ key: number; min: string; price: string }>;

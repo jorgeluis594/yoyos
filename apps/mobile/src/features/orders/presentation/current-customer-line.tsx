@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { ThemedText } from "@mobile/components/themed-text";
 import { orders } from "@mobile/features/orders/composition";
-import { formatPhone } from "@mobile/features/customers/domain/customer";
+import { formatPhone } from "@mobile/features/customers/ui-composition";
 
 type Props = Readonly<{ orderId: string; buyer: OrderAggregateResponse["buyer"] }>;
 

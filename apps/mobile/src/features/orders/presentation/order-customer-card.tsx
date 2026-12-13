@@ -4,11 +4,9 @@ import { useTranslation } from "react-i18next";
 import type { DraftCustomer } from "@mobile/features/orders/domain/order-draft";
 import { ThemedText } from "@mobile/components/themed-text";
 import { DeliveryRow } from "@mobile/features/orders/presentation/order-delivery-parts";
-import { announceFocus } from "@mobile/features/products/presentation/announce-focus";
+import { announceFocus } from "@mobile/components/announce-focus";
 import { customers } from "@mobile/features/customers/composition";
-import { formatPhone } from "@mobile/features/customers/domain/customer";
-import { CustomerSheet } from "@mobile/features/customers/presentation/customer-sheet";
-import { useCustomerLabels } from "@mobile/features/customers/presentation/customer-labels";
+import { CustomerSheet, formatPhone, useCustomerLabels } from "@mobile/features/customers/ui-composition";
 import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../docs/design-tokens.json";
 
