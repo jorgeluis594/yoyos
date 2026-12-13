@@ -6,6 +6,7 @@
 // FORM: user-approved round2-a-resumen-conectado.png; grouped summary and compact contextual rows.
 // FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance.
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
+import { formatPhone } from "@mobile/features/customers/ui-composition";
 import { choiceOfPayment, defaultPaymentChoice, paymentFromChoice, type PaymentMethodAndProvider } from "@shared/wallet-providers";
 import type { CancellationRequestError, CancellationRecoveryError } from "@mobile/features/orders/application/cancel-order";
 import { orderFulfillmentBlock } from "@shared/orders-fulfillment";
@@ -596,7 +597,7 @@ export default function OrderDetailScreen() {
           </View>
           {order.source === "catalog" ? <ThemedText type="small" themeColor="textSecondary">{t('fromCatalog')}</ThemedText> : null}
           <OrderBuyerName buyer={order.buyer} source={order.source} labelled />
-          {order.buyer?.name && order.buyer.phone ? <ThemedText type="small" themeColor="textSecondary" selectable>{order.buyer.phone}</ThemedText> : null}
+          {order.buyer?.name && order.buyer.phone ? <ThemedText type="small" themeColor="textSecondary" selectable>{formatPhone(order.buyer.phone)}</ThemedText> : null}
           <CurrentCustomerLine orderId={order.id} buyer={order.buyer} />
         </View>
         {order.cancelled ? <ThemedText accessibilityRole="alert">{t("orderCancellation.cancelled")}</ThemedText> : null}

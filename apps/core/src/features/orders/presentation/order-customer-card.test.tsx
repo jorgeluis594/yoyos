@@ -162,6 +162,7 @@ test("says it when nobody matches and offers Nuevo cliente with 999888777 in Cel
   await vi.waitFor(() => expect(container.textContent).toContain("No hay clientes con «999888777». Busca por documento o celular."));
   await click(buttonNamed("Nuevo cliente"));
   expect(container.textContent).toContain("Nombre");
+  expect(container.textContent).not.toContain("Sin cliente: la venta queda como Público general.");
   expect(container.querySelector<HTMLInputElement>('input[type="tel"]')!.value).toBe("999888777");
   expect(container.querySelector<HTMLSelectElement>('select[data-slot="select"] ')?.value).toBeDefined();
   await type(formInput("-name"), "Rosa Díaz");
