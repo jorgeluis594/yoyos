@@ -11,7 +11,7 @@ test("loads the order aggregate and payment names in parallel on every refresh",
   const gate = new Promise<void>(resolve => { release = resolve; });
   const load = createLoadOrderDetail({
     getAggregate: async () => { started.push("aggregate"); await gate; return ok(order); },
-    getPaymentMethods: async () => { started.push("names"); await gate; return ok({ payments: [{ paymentId, kind: "cash", paymentMethod: { id: orderId, name: "Efectivo" } }] }); },
+    getPaymentMethods: async () => { started.push("names"); await gate; return ok(new Map([[paymentId, { kind: "cash" as const, name: "Efectivo" }]])); },
   });
   const loading = load(orderId);
   expect(started).toEqual(["aggregate", "names"]);
@@ -27,6 +27,6 @@ test("a names failure never fails the load", async () => {
 });
 
 test("an order failure fails the load", async () => {
-  const load = createLoadOrderDetail({ getAggregate: async () => err({ code: "ORDER_NOT_FOUND", message: "x" }), getPaymentMethods: async () => ok({ payments: [] }) });
+  const load = createLoadOrderDetail({ getAggregate: async () => err({ code: "ORDER_NOT_FOUND", message: "x" }), getPaymentMethods: async () => ok(new Map()) });
   expect(await load(orderId)).toMatchObject({ success: false, error: { code: "ORDER_NOT_FOUND" } });
 });

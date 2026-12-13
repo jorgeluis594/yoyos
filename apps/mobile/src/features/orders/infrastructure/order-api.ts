@@ -21,6 +21,7 @@ import type { VariantPricing } from "@shared/volume-prices";
 import { maxOrderLines } from "@shared/orders-edit";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 
+import type { PaymentNames } from "@mobile/features/orders/application/load-order-detail";
 import type { OrderRequestError, WalletCandidate, ReviewRequestError, UndoRequestError } from "@mobile/features/orders/application/order-operations";
 
 /** The final lines of the order and the items revision they were edited from. */
@@ -50,6 +51,10 @@ function httpErrorSchema(codes: readonly OrderApiError["code"][], invalidInputSt
     body.code === "INVALID_INPUT" ? invalidInputStatus : statusByCode[body.code]
   ));
 }
+
+/** The method of each payment by payment id, from the order's payment-methods response. */
+const paymentNamesOf = (response: OrderPaymentMethodsResponse): PaymentNames =>
+  new Map(response.payments.map(payment => [payment.paymentId, { kind: payment.kind, name: payment.paymentMethod?.name ?? null }]));
 
 const walletUnavailableSchema = z.object({ code: z.literal("WALLET_PAYMENT_UNAVAILABLE") });
 const commonErrorSchema = httpErrorSchema([]);
@@ -278,9 +283,10 @@ export function createOrderApi(request: Request) {
       return response(await request(`/api/orders/${id}/aggregate`), orderAggregateSchema, "aggregate");
     },
     /** The real kind and method name of each confirmed or voided payment, outside the strict aggregate older apps parse. */
-    getPaymentMethods: async (id: OrderAggregateResponse["id"]): Promise<Result<OrderPaymentMethodsResponse, OrderRequestError>> => {
+    getPaymentMethods: async (id: OrderAggregateResponse["id"]): Promise<Result<PaymentNames, OrderRequestError>> => {
       if (!z.uuid().safeParse(id).success) return err({ code: "INVALID_INPUT", message: "Invalid order ID" });
-      return response(await request(`/api/orders/${id}/payment-methods`), orderPaymentMethodsResponseSchema, "aggregate");
+      const names = await response(await request(`/api/orders/${id}/payment-methods`), orderPaymentMethodsResponseSchema, "aggregate");
+      return names.success ? ok(paymentNamesOf(names.data)) : names;
     },
     /** The customer the order is tied to now, with its current data; null when it has none. Asked only for orders that have a buyer. */
     getOrderCustomer: async (id: OrderAggregateResponse["id"]) => {
