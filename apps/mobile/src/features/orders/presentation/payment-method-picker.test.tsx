@@ -1,5 +1,7 @@
 import "@mobile/i18n";
+import { StyleSheet } from "react-native";
 import { fireEvent, render } from "@testing-library/react-native";
+import { selectionOfMethod } from "@mobile/features/orders/domain/payment-selection";
 import { PaymentMethodPicker } from "@mobile/features/orders/presentation/payment-method-picker";
 import type { PaymentChoiceState } from "@mobile/features/orders/domain/payment-method-choice";
 import { transferMethod, walletMethod } from "@mobile/features/orders/testing/payment-methods-fixtures";
@@ -30,6 +32,18 @@ test("uses chips up to four methods and the option selector above four", () => {
   expect(six.getAllByRole("menuitem").map(item => item.props.accessibilityLabel)).toEqual(["Yape 1", "BCP 2", "Yape 3", "BCP 4", "Yape 5", "BCP 6"]);
 });
 
+test("draws every chip with a border, the icon beside the label on one row and the minimum touch target", () => {
+  const picked = loaded(4);
+  const view = render(<PaymentMethodPicker state={picked} value={selectionOfMethodFor(picked, 0)} onChange={jest.fn()} onRetry={jest.fn()} />);
+  for (const chip of view.getAllByRole("radio")) {
+    const style = StyleSheet.flatten(chip.props.style);
+    expect(style).toEqual(expect.objectContaining({ borderWidth: 1, flexDirection: "row", alignItems: "center", minHeight: 48 }));
+  }
+  const [selected, other] = view.getAllByRole("radio").map(chip => StyleSheet.flatten(chip.props.style));
+  expect(selected.backgroundColor).not.toBe("transparent");
+  expect(other.backgroundColor).toBe("transparent");
+});
+
 test("offers the country catalog with the configuration hint only when the list is known empty, and nothing when it is unknown", () => {
   const empty = render(<PaymentMethodPicker state={{ kind: "loaded", methods: [], source: "server" }} value={null} onChange={jest.fn()} onRetry={jest.fn()} />);
   expect(empty.getAllByRole("radio").map(chip => chip.props.accessibilityLabel)).toEqual(["Yape", "Plin", "Transferencia bancaria"]);
@@ -47,3 +61,8 @@ test("offers the country catalog with the configuration hint only when the list 
   expect(loading.getByText("Cargando medios de cobro…")).toBeTruthy();
   expect(loading.queryByRole("radio")).toBeNull();
 });
+
+function selectionOfMethodFor(state: PaymentChoiceState, index: number) {
+  if (state.kind !== "loaded") throw new Error("loaded state expected");
+  return selectionOfMethod(state.methods[index]);
+}

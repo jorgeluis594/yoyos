@@ -72,8 +72,10 @@ export function PaymentMethodDialog({ mode, client, limit, onClose, onSaved, onR
   }
 
   function type(field: TextField, value: string) {
-    setForm((current) => typeInField(current, field, value, adding));
-    setErrors((current) => without(current, field as FormErrorField));
+    const next = typeInField(form, field, value, adding);
+    setForm(next);
+    // The name can be filled from the provider: its error goes once the name is no longer empty.
+    setErrors((current) => without(field === "provider" && next.name.trim() !== "" ? without(current, "name") : current, field as FormErrorField));
     setProblem((current) => current === "notSent" || current === "saveFailed" ? null : current);
   }
 
