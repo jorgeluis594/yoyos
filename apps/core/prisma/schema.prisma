@@ -152,7 +152,6 @@ model Company {
   orderItems OrderItem[]
   payments Payment[]
   deliverySettings CompanyDeliverySettings?
-  paymentSettings CompanyPaymentSettings?
   paymentMethods CompanyPaymentMethod[]
   dispatchSender CompanyDispatchSender?
   checkoutAppearance CompanyCheckoutAppearance?
@@ -326,12 +325,6 @@ model DeliveryOptionAgency {
 
   @@id([companyId, optionId, agencyId])
   @@index([companyId, agencyId])
-}
-
-model CompanyPaymentSettings {
-  companyId String @id @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  settings Json
 }
 
 /// One payment method of a company's list (a wallet, a transfer or cash). Deleted rows stay for the payments that copied them.
