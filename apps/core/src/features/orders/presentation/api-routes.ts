@@ -18,8 +18,6 @@ import type { Money } from "@shared/money";
 import type { RatedSetDeliveryInput } from "@core/src/features/orders/application/set-delivery";
 import type { RegisterPaymentInput } from "@core/src/features/orders/application/register-payment";
 import { toOrderCustomerInput } from "@core/src/features/orders/presentation/order-customer-input";
-import { ok } from "@shared/functional";
-import type { Result } from "@shared/result";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { WalletPaymentId } from "@core/src/features/orders/domain/payment";
 
@@ -100,14 +98,12 @@ const orderContext = (response: Response<unknown, PrivateLocals>): OrderAccess =
 });
 const orderId = (value: string | undefined) => z.uuid().safeParse(value);
 /** These routes serve the installed app; the web «Nueva venta» creates its orders through its own action. */
-function toCreateOrderInput(value: OrderSelectionRequest & Readonly<{ scheduledDispatchDate?: string; customer?: OrderCustomerInputJson }>): Result<CreateOrderInput, Readonly<{ code: "INVALID_ORDER"; message: string }>> {
+function toCreateOrderInput(value: OrderSelectionRequest & Readonly<{ scheduledDispatchDate?: string; customer?: OrderCustomerInputJson }>): CreateOrderInput {
   const [first, ...rest] = value.items;
   if (!first) throw new Error("Validated order has no items");
   const item = (selection: typeof first) => ({ variantId: selection.variantId as VariantId, quantity: selection.quantity as PositiveInteger });
-  const customer = value.customer ? toOrderCustomerInput(value.customer) : null;
-  if (customer && !customer.success) return customer;
-  return ok({ id: value.id as OrderId, scheduledDispatchDate: value.scheduledDispatchDate as DispatchDate | undefined, source: "installed_app",
-    ...customer ? { customer: customer.data } : {}, items: [item(first), ...rest.map(item)] });
+  return { id: value.id as OrderId, scheduledDispatchDate: value.scheduledDispatchDate as DispatchDate | undefined, source: "installed_app",
+    ...value.customer ? { customer: toOrderCustomerInput(value.customer) } : {}, items: [item(first), ...rest.map(item)] };
 }
 
 orderRoutes.get("/", async (request, response) => {
@@ -203,9 +199,7 @@ orderRoutes.post("/pending", async (request, response: Response<unknown, Private
   const parsed = pendingOrderSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order input");
   try {
-    const input = toCreateOrderInput(parsed.data);
-    if (!input.success) return operationError(response, input.error);
-    const result = await orders.create(input.data, orderContext(response));
+    const result = await orders.create(toCreateOrderInput(parsed.data), orderContext(response));
     return result.success ? sendOrder(response, result.data, { status: 201 }) : operationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
 });
@@ -215,9 +209,7 @@ orderRoutes.post("/immediate-sale", async (request, response: Response<unknown, 
   const parsed = pendingOrderSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order input");
   try {
-    const input = toCreateOrderInput(parsed.data);
-    if (!input.success) return operationError(response, input.error);
-    const result = await orders.registerImmediateSale(input.data, orderContext(response));
+    const result = await orders.registerImmediateSale(toCreateOrderInput(parsed.data), orderContext(response));
     return result.success ? sendOrder(response, result.data, { status: 201 }) : operationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
 });
@@ -330,9 +322,7 @@ orderRoutes.post("/", async (request, response: Response<unknown, PrivateLocals>
     return apiError(response, 400, "INVALID_INPUT", "Invalid order input");
   }
   try {
-    const created = toCreateOrderInput(parsed.data);
-    if (!created.success) return operationError(response, created.error);
-    const input = created.data;
+    const input = toCreateOrderInput(parsed.data);
     const context = orderContext(response);
     if ("payment" in parsed.data) {
       const result = await orders.registerImmediateSale(input, context);
