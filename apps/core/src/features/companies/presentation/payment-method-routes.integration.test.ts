@@ -81,7 +81,7 @@ beforeEach(() => { imageBytes.clear(); reader.down = false; });
 
 const wallet = (imageId: string, changes: Record<string, unknown> = {}) => ({ id: randomUUID(), kind: "digital_wallet", name: "Yape Rosa", visibleToBuyers: true, provider: "Yape", holder: "Rosa", imageId, ...changes });
 const transfer = (changes: Record<string, unknown> = {}) => ({ id: randomUUID(), kind: "bank_transfer", name: "BCP", visibleToBuyers: true, bank: "BCP", holder: "Rosa", accountNumber: "0012", cci: null, imageId: null, ...changes });
-const withoutId = ({ id: _id, ...rest }: Record<string, unknown>) => rest;
+const withoutId = (body: Record<string, unknown>) => Object.fromEntries(Object.entries(body).filter(([key]) => key !== "id"));
 const listed = async (cookie: string) => (await (await call("GET", "", cookie)).json()) as { methods: { id: string; name: string; version: number; visibleToBuyers?: boolean }[]; limit: number };
 const names = async (cookie: string) => (await listed(cookie)).methods.map((method) => method.name);
 

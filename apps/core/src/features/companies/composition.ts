@@ -110,7 +110,7 @@ async function resolveImageUrls(companyId: string, ids: readonly MethodsImageId[
   if (ids.length === 0) return ok(new Map());
   const resolved = await resolvePublicImages(ids);
   if (!resolved.success) {
-    log.error({ event: "unable_to_read_catalog", companyId, operation, errorCode: resolved.error.code }, "unable_to_read_catalog");
+    log.error({ event: "unable_to_read_payment_methods", companyId, operation, errorCode: resolved.error.code }, "unable_to_read_payment_methods");
     return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Payment images unavailable" });
   }
   return ok(new Map(resolved.data.images.map((image) => [image.id as MethodsImageId, image.url])));
@@ -143,7 +143,7 @@ const imageOfMethod = (method: PaymentMethod): MethodsImageId[] =>
   method.kind === "digital_wallet" ? [method.qrImageId] : method.kind === "bank_transfer" && method.imageId ? [method.imageId] : [];
 export type PaymentMethodWithImages = Readonly<{ method: PaymentMethod; imageUrls: ReadonlyMap<MethodsImageId, string> }>;
 async function withImages(companyId: string, method: PaymentMethod): Promise<Result<PaymentMethodWithImages, PaymentMethodsReadError>> {
-  const urls = await resolveImageUrls(companyId, imageOfMethod(method), "read_payment_methods");
+  const urls = await resolveImageUrls(companyId, imageOfMethod(method), "write_payment_method_image_urls");
   return urls.success ? ok({ method, imageUrls: urls.data }) : urls;
 }
 
@@ -164,7 +164,7 @@ export type AlreadyExistsWithImages = Readonly<{ code: "PAYMENT_METHOD_ALREADY_E
 
 async function listWithImages(companyId: string, userId: string) {
   return listPaymentMethods({ companyId: company(companyId), userId }, { listCurrent,
-    resolveImages: (ids) => resolveImageUrls(companyId, ids, "read_payment_methods"), limit: qrCheckConfig.PAYMENT_METHODS_LIMIT });
+    resolveImages: (ids) => resolveImageUrls(companyId, ids, "list_payment_method_image_urls"), limit: qrCheckConfig.PAYMENT_METHODS_LIMIT });
 }
 
 /** The company's payment methods as a list: reads, and the writes of the management API (each logs its outcome after commit). */
@@ -206,7 +206,7 @@ export const companyPaymentMethods = {
     const reordered = await reorderPaymentMethods({ ids: ids as readonly PaymentMethodId[] }, { companyId: company(companyId), userId }, methodsDependencies);
     if (!reordered.success) { logRefused("reorder", companyId, userId, null, reordered.error); return reordered as Result<never, ReorderPaymentMethodsError>; }
     log.info({ event: "payment_methods_reordered", companyId, userId, methodsCount: reordered.data.length }, "payment_methods_reordered");
-    const images = await resolveImageUrls(companyId, reordered.data.flatMap(imageOfMethod), "read_payment_methods");
+    const images = await resolveImageUrls(companyId, reordered.data.flatMap(imageOfMethod), "reorder_payment_method_image_urls");
     return images.success ? ok({ methods: reordered.data, imageUrls: images.data, limit: qrCheckConfig.PAYMENT_METHODS_LIMIT }) : images;
   },
   delete: async (companyId: string, userId: string, id: string): Promise<Result<null, DeletePaymentMethodError>> => {
@@ -221,7 +221,7 @@ export const companyPaymentMethods = {
     const methods = await listCurrent(company(companyId));
     if (!methods.success) return methods;
     const urls = await resolveImageUrls(companyId, methods.data.flatMap((method) =>
-      method.kind === "digital_wallet" ? [method.qrImageId] : method.kind === "bank_transfer" && method.imageId ? [method.imageId] : []), "read_payment_methods");
+      method.kind === "digital_wallet" ? [method.qrImageId] : method.kind === "bank_transfer" && method.imageId ? [method.imageId] : []), "offered_payment_method_image_urls");
     return urls.success ? ok(buyerMethods(methods.data, urls.data)) : urls;
   },
   /** The methods payments are recorded with, deleted ones included (one statement). */

@@ -103,7 +103,7 @@ const isNameViolation = (cause: unknown) => isUniqueViolation(cause) && /nameKey
 const nameTaken = (): Result<never, NameTaken> => err({ code: "PAYMENT_METHOD_NAME_TAKEN", message: "A current payment method already has this name" });
 
 function stored(method: PaymentMethod, now: Date) {
-  const { kind: _kind, ...details } = paymentMethodDetails(method);
+  const details = Object.fromEntries(Object.entries(paymentMethodDetails(method)).filter(([key]) => key !== "kind"));
   return {
     kind: method.kind, name: method.name, nameKey: paymentMethodNameKey(method.name), visibleToBuyers: method.kind === "cash" ? false : method.visibleToBuyers,
     walletProvider: method.kind === "digital_wallet" ? method.walletProvider : null,

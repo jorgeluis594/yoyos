@@ -115,7 +115,7 @@ function updateDeps(current: PaymentMethod | { id: PaymentMethodId; deletedAt: D
     updateIfVersion: async (method, expected) => { updates.push([method, expected]); return ok(true); }, clock: () => new Date("2026-12-13T10:00:00.000Z"), ...changes };
   return { deps, updates };
 }
-const { id: _id, ...walletChange } = walletBody();
+const walletChange = Object.fromEntries(Object.entries(walletBody()).filter(([key]) => key !== "id"));
 
 test("updates a wallet without reading its unchanged QR even when the checker is unavailable", async () => {
   const { deps, updates } = updateDeps(stored(), { detectQrCode: async () => err({ code: "QR_CHECK_UNAVAILABLE", message: "down" }) });
@@ -143,7 +143,7 @@ test("refuses an update whose version is not the stored one", async () => {
 });
 
 test("refuses an update that changes the kind", async () => {
-  const { id: _transferId, ...transferChange } = transferBody();
+  const transferChange = Object.fromEntries(Object.entries(transferBody()).filter(([key]) => key !== "id"));
   expect(await updatePaymentMethod({ ...transferChange, version: 2 }, { ...access, id: idA }, updateDeps(stored()).deps)).toMatchObject({ success: false, error: { code: "PAYMENT_METHOD_KIND_CHANGED" } });
 });
 
