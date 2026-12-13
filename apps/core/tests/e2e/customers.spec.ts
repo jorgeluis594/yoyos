@@ -176,7 +176,7 @@ test("seller corrects a customer's phone in Editar cliente and sees Cliente guar
     await browserExpect(dialog.getByRole("button", { name: "Cambiar cliente" })).toBeVisible();
     await dialog.getByLabel("Celular").fill("977909427");
     await dialog.getByRole("button", { name: "Guardar", exact: true }).click();
-    await browserExpect(page.getByText("Cliente guardado.")).toBeVisible();
+    await browserExpect(page.getByText("Cliente guardado.", { exact: true }).and(page.locator("[data-slot=toast-message]"))).toBeVisible();
     await browserExpect(dialog).toBeHidden();
     await browserExpect(page.getByRole("button", { name: "Editar cliente" })).toBeFocused();
     const fixed = await read();
@@ -190,7 +190,7 @@ test("seller corrects a customer's phone in Editar cliente and sees Cliente guar
     await browserExpect(dialog.getByText("Este celular ya es de Rosa Díaz.")).toBeVisible();
     expect((await read()).order.customerId).toBe(carlaId);
     await dialog.getByRole("button", { name: "Cambiar a Rosa Díaz" }).click();
-    await browserExpect(page.getByText("Pedido asignado a Rosa Díaz.")).toBeVisible();
+    await browserExpect(page.getByText("Pedido asignado a Rosa Díaz.", { exact: true }).and(page.locator("[data-slot=toast-message]"))).toBeVisible();
     const switched = await read();
     expect(switched.order.customerId).toBe(rosaId);
     expect(switched.customers).toEqual([{ id: carlaId, name: "Carla Ríos", phone: "+51977909427" }, { id: rosaId, name: "Rosa Díaz", phone: "+51988111222" }]);
