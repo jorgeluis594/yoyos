@@ -30,6 +30,8 @@ export const orderSavedTextsEs = {
     notSent: "No se pudo guardar el cliente. Revisa tu conexión e inténtalo de nuevo.", doubt: "No sabemos si se guardó. Verificando…",
     changed: "Este cliente cambió mientras lo editabas. Revisa los datos actuales y guarda de nuevo.", failed: "No se pudo guardar el cliente.",
     cancelledMeanwhile: "El pedido está cancelado; no se guardaron los cambios.",
+    current: "Datos actuales del cliente: {{data}}", assigned: "Pedido asignado a {{name}}.", phoneTaken: "Este celular ya es de {{name}}.", switchTo: "Cambiar a {{name}}",
+    changeBack: "Volver al pedido",
   },
 } as const;
 
@@ -64,5 +66,7 @@ export const orderSavedTextsPt = {
     notSent: "Não foi possível salvar o cliente. Verifique sua conexão e tente novamente.", doubt: "Não sabemos se foi salvo. Verificando…",
     changed: "Este cliente mudou enquanto você editava. Revise os dados atuais e salve novamente.", failed: "Não foi possível salvar o cliente.",
     cancelledMeanwhile: "O pedido está cancelado; as alterações não foram salvas.",
+    current: "Dados atuais do cliente: {{data}}", assigned: "Pedido atribuído a {{name}}.", phoneTaken: "Este celular já é de {{name}}.", switchTo: "Mudar para {{name}}",
+    changeBack: "Voltar ao pedido",
   },
 } as const;
