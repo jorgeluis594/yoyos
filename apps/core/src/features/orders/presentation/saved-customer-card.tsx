@@ -54,6 +54,8 @@ type Shown = Readonly<{ name: string; phone: string | null; document: CustomerDo
 type View = Readonly<{ kind: "edit" }> | Readonly<{ kind: "search" }> | Readonly<{ kind: "form"; seed: string }> | Readonly<{ kind: "complete"; picked: CustomerSummaryJson }>;
 type Sent = Readonly<{ checked: CheckedCustomer; link: CustomerLink; before: string | null }>;
 
+const shownOf = (customer: CurrentCustomerJson | null): Shown | null => hasCustomer(customer) ? { name: customer.name ?? "", phone: customer.phone, document: customer.document } : null;
+
 const outcomeOf = (sent: Sent, before: string | null): Outcome => {
   if (sent.link.kind === "existing") return sent.link.customerId === before ? { kind: "saved" } : { kind: "assigned", name: sent.link.name };
   return sent.link.kind === "new" ? { kind: "assigned", name: sent.link.name } : { kind: "saved" };
@@ -79,7 +81,7 @@ function EditCustomerDialog({ order, revision, required, current, onClose, onSav
   const [issues, setIssues] = useState<CustomerFormIssues>({});
   const [said, setSaid] = useState<Said>(null);
   const [link, setLink] = useState<CustomerLink>({ kind: "current" });
-  const [shown, setShown] = useState<Shown | null>(() => hasCustomer(current) ? { name: current.name ?? "", phone: current.phone, document: current.document } : null);
+  const [shown, setShown] = useState<Shown | null>(() => shownOf(current));
   const [taken, setTaken] = useState<Readonly<{ id: string; name: string }> | null>(null);
   const [view, setView] = useState<View>({ kind: "edit" });
   const [formDraft, setFormDraft] = useState<CustomerFormDraft | null>(null);
@@ -99,7 +101,7 @@ function EditCustomerDialog({ order, revision, required, current, onClose, onSav
 
   // After «cambió mientras lo editabas» the page reloads the order: the dialog shows its current data.
   const [shownOrder, setShownOrder] = useState(order);
-  if (said === "changed" && shownOrder !== order) { setShownOrder(order); setForm(customerFormOf(order)); }
+  if (said === "changed" && shownOrder !== order) { setShownOrder(order); setForm(customerFormOf(order)); setLink({ kind: "current" }); setShown(shownOf(current)); setTaken(null); }
 
   // The answer of **Guardar**: what the dialog itself says is set while rendering; the page's callbacks run after it.
   const result = fetcher.state === "idle" ? fetcher.data : undefined;
@@ -142,9 +144,9 @@ function EditCustomerDialog({ order, revision, required, current, onClose, onSav
     if (!checked.success) { setIssues(checked.error.issues); setSaid(null); document.getElementById(ids[Object.keys(checked.error.issues)[0] as CustomerFormField])?.focus(); return; }
     setIssues({}); setSaid(null); setTaken(null);
     const chosen = override ?? link;
-    if (override) setLink(override);
     const target = editTargetOf(chosen, checked.data.customer !== null);
-    sent.current = { checked: checked.data, link: chosen, before };
+    // The choice of «Cambiar a» goes only into the request: a save that is not applied leaves the dialog as it was.
+    sent.current = { checked: checked.data, link: target ? chosen : { kind: "current" }, before };
     void fetcher.submit({ operation: "save_changes", customer: { base: revision, value: checked.data.customer, billing: checked.data.billing, ...(target ? { target } : {}) } }, { method: "post", encType: "application/json" });
   }
 

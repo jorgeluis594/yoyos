@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, useMemo, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
@@ -35,9 +35,15 @@ describe("SavedCustomerCard", () => {
   beforeEach(() => { readCustomer.mockResolvedValue({ success: true, data: null }); });
   afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; sent.length = 0; vi.clearAllMocks(); });
 
+  let reload: (patch: Partial<OrderAggregateResponse>, current: CurrentCustomerJson | null) => void = () => {};
+  function Probe({ initial }: { initial: { patch: Partial<OrderAggregateResponse>; current: CurrentCustomerJson | null } }) {
+    const [loaded, setLoaded] = useState(initial);
+    reload = (patch, current) => act(() => setLoaded({ patch, current }));
+    const state = useMemo(() => savedState({ order: order1042(loaded.patch) }), [loaded]);
+    return <SavedCustomerCard state={state} current={loaded.current} onSaved={onSaved} />;
+  }
   async function mount(patch: Partial<OrderAggregateResponse> = {}, current: CurrentCustomerJson | null = null) {
-    const state = savedState({ order: order1042(patch) });
-    const router = createMemoryRouter([{ path: "/", element: <SavedCustomerCard state={state} current={current} onSaved={onSaved} />, loader: () => null,
+    const router = createMemoryRouter([{ path: "/", element: <Probe initial={{ patch, current }} />, loader: () => null,
       action: async ({ request }) => { sent.push(await request.json()); return answer(); } }]);
     root = createRoot(document.body.appendChild(document.createElement("div")));
     await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
@@ -309,6 +315,65 @@ describe("SavedCustomerCard", () => {
     expect(readCustomer).toHaveBeenCalledTimes(3);
     expect(dialog()).toBeNull();
     expect(toast()).toBe("Pedido asignado a Rosa Díaz.");
+  });
+
+  test("a Cambiar a that was not saved does not stay chosen: the next Guardar with a free phone sends no target", async () => {
+    answer = () => ({ operation: "save_changes", code: "PHONE_BELONGS_TO_OTHER_CUSTOMER", customer: { id: rosaId, name: "Rosa Díaz" } });
+    await editOf();
+    await openEdit();
+    await type("edit-customer-phone", "988111222");
+    await save();
+    await settle();
+    answer = () => ({ operation: "save_changes", lost: "offline" });
+    await click(button("Cambiar a Rosa Díaz", dialog()!));
+    await settle();
+    expect(dialog()!.querySelector("[role=alert]")?.textContent).toContain("Revisa tu conexión");
+    expect(dialog()!.querySelector("[data-testid=edit-customer-line]")?.textContent).toContain("Carla Ríos");
+    answer = saved;
+    await type("edit-customer-phone", "977909472");
+    await save();
+    await settle();
+    expect(sent[2]).toEqual({ operation: "save_changes", customer: { base: revisions.customer, value: { name: "Carla Ríos", phone: "+51977909472" }, billing: null } });
+    expect(toast()).toBe("Cliente guardado.");
+  });
+
+  test("after «cambió» the dialog shows the reloaded customer and the next Guardar sends no target", async () => {
+    answer = () => ({ operation: "save_changes", code: "ORDER_CHANGED", parts: ["customer"] });
+    fetchSearch.mockResolvedValue({ customers: [rosa], truncated: false, hasCustomers: true });
+    await editOf();
+    await openEdit();
+    await click(button("Cambiar cliente", dialog()!));
+    await type("edit-customer-search", "9881");
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+    await click(dialog()!.querySelector<HTMLElement>("[role=option]")!);
+    await save();
+    await settle();
+    expect(dialog()!.querySelector("[role=alert]")?.textContent).toContain("cambió mientras lo editabas");
+    reload({ buyer: carlaBuyer, billing: null }, carla);
+    await settle();
+    expect(dialog()!.querySelector("[data-testid=edit-customer-line]")?.textContent).toBe("Carla Ríos · DNI 45678912 · +51 977 909 427");
+    answer = saved;
+    await save();
+    await settle();
+    expect(sent.at(-1)).toEqual({ operation: "save_changes", customer: { base: revisions.customer, value: { name: "Carla Ríos", phone: "+51977909427" }, billing: null } });
+  });
+
+  test("a pick followed by emptying Nombre and Celular sends no target and says Cliente guardado", async () => {
+    answer = saved;
+    fetchSearch.mockResolvedValue({ customers: [rosa], truncated: false, hasCustomers: true });
+    await editOf();
+    await openEdit();
+    await click(button("Cambiar cliente", dialog()!));
+    await type("edit-customer-search", "9881");
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+    await click(dialog()!.querySelector<HTMLElement>("[role=option]")!);
+    await type("edit-customer-name", "");
+    await type("edit-customer-phone", "");
+    await save();
+    await settle();
+    expect(sent[0]).toMatchObject({ customer: { value: null } });
+    expect((sent[0] as { customer: object }).customer).not.toHaveProperty("target");
+    expect(toast()).toBe("Cliente guardado.");
   });
 
   test("closing the dialog gives focus back to Editar", async () => {
