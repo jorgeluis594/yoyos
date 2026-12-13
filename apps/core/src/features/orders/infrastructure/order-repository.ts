@@ -237,7 +237,8 @@ export async function savePendingOrder(order: OrderAggregate, source?: OrderChat
   let inserting: string | null = null;
   try {
     await prisma.order.create({ data: { number: BigInt(order.number), id: order.id, companyId: order.companyId, sellerId: order.sellerId, fromCatalog: order.fromCatalog,
-      ...(source ? { chatId: source.chatId, customerId: source.customerId } : {}),
+      ...(source ? { chatId: source.chatId, customerId: source.customerId } : order.customerId ? { customerId: order.customerId } : {}),
+      ...(order.billing ? { billing: order.billing } : {}),
       buyer: order.buyer ? { create: { contactId: order.buyer.contactId, name: order.buyer.name, phone: order.buyer.phone } } : undefined,
       checkoutEnabledAt: order.checkoutEnabledAt, checkoutConfirmedAt: order.checkoutConfirmedAt,
       currency: order.total.currency, total: new Prisma.Decimal(order.total.amount.toString()),

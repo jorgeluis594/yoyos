@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { err, ok } from "@shared/functional";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { restoreCancelledStock } from "@core/src/composition/event-handlers";
-import { orders, publishStockEvent } from "@core/src/features/orders/composition";
+import { editCustomerDependencies, orders, publishStockEvent } from "@core/src/features/orders/composition";
 import { editOrder, type EditOrderDependencies, type EditOrderInput } from "@core/src/features/orders/application/edit-order";
 import { findOrderAggregate, findOrderForUpdate, saveDelivery, saveItemChanges, saveOrderBilling, saveOrderCustomer } from "@core/src/features/orders/infrastructure/order-repository";
 import { orderRevisions } from "@core/src/features/orders/domain/order-revisions";
@@ -12,7 +12,7 @@ import { orderStateMachine, parseRatedDeliverySelection } from "@core/src/featur
 import type { DeliveryEdit, OrderLineQuantity, OrderLineRequest, OrderPart } from "@core/src/features/orders/domain/order-edit";
 import { findSellableVariants, findVariantPricing, findVariantStock } from "@core/src/features/products";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
-import { prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { prisma, systemPrisma, withLockedForUpdate, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import type { CompanyId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
@@ -65,6 +65,7 @@ async function shop(stocks = { traje: 5, deadpool: 4 }) {
     await prisma.orderItem.deleteMany();
     await prisma.order.deleteMany();
     await prisma.contact.deleteMany();
+    await prisma.customer.deleteMany();
     await prisma.deliveryRate.deleteMany();
     await prisma.quotation.deleteMany();
     await prisma.deliveryOption.deleteMany();
@@ -458,7 +459,7 @@ test("answers VARIANT_NOT_FOUND when a new variant is deleted between the lookup
       },
       findVariantPricing: async (ids) => { const found = await findVariantPricing(ids); return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message }); },
       resolveRatedDelivery: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "unused" }),
-      saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
+      saveItemChanges, saveOrderCustomer, ...editCustomerDependencies, saveOrderBilling, saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
       publishStockIncreased: (variantIds) => publishStockEvent("product_stock_increased", { companyId: s.companyId, variantIds }),
       findVariantStock, newItemId: () => randomUUID() as OrderItemId };
     const result = await s.run(() => editOrder({ orderId: id, items: { base: revisions.items, lines: s.lines([s.deadpool, 1], [variantId, 1]).lines as never } }, s.context, deps));
@@ -557,7 +558,7 @@ test("rolls back items and customer when the transaction ends during stock deduc
       findSellableVariants: async (ids) => { const found = await findSellableVariants(ids); return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message }); },
       findVariantPricing: async (ids) => { const found = await findVariantPricing(ids); return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message }); },
       resolveRatedDelivery: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "unused" }),
-      saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery,
+      saveItemChanges, saveOrderCustomer, ...editCustomerDependencies, saveOrderBilling, saveDelivery,
       publishStockEvent: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "closed", transactionEnding: true as const }),
       publishStockIncreased: async () => ok(null),
       findVariantStock, newItemId: () => randomUUID() as OrderItemId };
@@ -655,5 +656,124 @@ test("an undone edit target keeps the stored totals check: a raised line stores 
     const row = await s.run(() => prisma.orderItem.findFirstOrThrow({ where: { orderId: id } }));
     expect(Number(row.unitPrice)).toBe(8);
     expect(Number(row.subtotal)).toBe(96);
+  });
+});
+
+// Customers: Carla and Rosa are real customers; a chat order starts on the empty customer of its WhatsApp contact.
+const seedCustomer = (s: Shop, name: string, phone: string) => s.run(async () => {
+  const id = randomUUID();
+  await prisma.customer.create({ data: { id, name, phone, createdAt: new Date() } });
+  return id;
+});
+const customerRow = (s: Shop, id: string) => s.run(() => prisma.customer.findUniqueOrThrow({ where: { id } }));
+const orderCustomerId = (s: Shop, orderId: OrderId) => s.run(async () => (await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).customerId);
+const target = (customerId: string) => ({ kind: "existing", customerId }) as const;
+
+test("Editar cliente switch keeps both customers unchanged", async () => {
+  await inShop(async (s) => {
+    const carla = await seedCustomer(s, "Carla Ríos", "+51977909427");
+    const rosa = await seedCustomer(s, "Rosa Díaz", "+51988111222");
+    const carlaBefore = await customerRow(s, carla);
+    const rosaBefore = await customerRow(s, rosa);
+    const id = await s.create();
+    unwrap(await s.edit(id, { customer: { value: { name: "Carla Ríos", phone: "+51977909427" }, target: target(carla) } }));
+    expect(await orderCustomerId(s, id)).toBe(carla);
+    // Cambiar cliente to Rosa, then Cambiar a back to Carla: the typed fields equal each customer's own, and the link still moves.
+    unwrap(await s.edit(id, { customer: { value: { name: "Rosa Díaz", phone: "+51988111222" }, target: target(rosa) } }));
+    expect(await orderCustomerId(s, id)).toBe(rosa);
+    unwrap(await s.edit(id, { customer: { value: { name: "Carla Ríos", phone: "+51977909427" }, target: target(carla) } }));
+    expect(await orderCustomerId(s, id)).toBe(carla);
+    expect(await customerRow(s, carla)).toEqual(carlaBefore);
+    expect(await customerRow(s, rosa)).toEqual(rosaBefore);
+  });
+});
+
+test("the revisions returned by an assign equal a fresh read, so the next customer save is not refused", async () => {
+  await inShop(async (s) => {
+    const carla = await seedCustomer(s, "Carla Ríos", "+51977909427");
+    const rosa = await seedCustomer(s, "Rosa Díaz", "+51988111222");
+    const id = await s.create();
+    const assigned = unwrap(await s.edit(id, { customer: { value: { name: "Carla Ríos", phone: "+51977909427" }, target: target(carla) } }));
+    expect(orders.revisions(assigned.order)).toEqual((await s.load(id)).revisions);
+    const next = await s.edit(id, { customer: { value: { name: "Rosa Díaz", phone: "+51988111222" }, target: target(rosa) } }, orders.revisions(assigned.order));
+    expect(next).toMatchObject({ success: true });
+    expect(await orderCustomerId(s, id)).toBe(rosa);
+  });
+});
+
+test("a phone that belongs to another customer refuses the correction and leaves the order and both customers as they were", async () => {
+  await inShop(async (s) => {
+    const carla = await seedCustomer(s, "Carla Ríos", "+51977909427");
+    const rosa = await seedCustomer(s, "Rosa Díaz", "+51988111222");
+    const id = await s.create();
+    unwrap(await s.edit(id, { customer: { value: { name: "Carla Ríos", phone: "+51977909427" }, target: target(carla) } }));
+    const carlaBefore = await customerRow(s, carla);
+    const refused = await s.edit(id, { items: s.lines([s.trajeS, 2], [s.trajeM, 1], [s.deadpool, 1]), customer: { value: { name: "Carla Ríos", phone: "+51988111222" } } });
+    expect(refused).toMatchObject({ success: false, error: { code: "PHONE_BELONGS_TO_OTHER_CUSTOMER", customer: { id: rosa, name: "Rosa Díaz" } } });
+    expect(await customerRow(s, carla)).toEqual(carlaBefore);
+    expect((await s.load(id)).order).toMatchObject({ buyer: { phone: "+51977909427" }, items: expect.arrayContaining([expect.objectContaining({ quantity: 1 })]) });
+    expect(await orderCustomerId(s, id)).toBe(carla);
+    // The correction with a free phone corrects Carla herself.
+    unwrap(await s.edit(id, { customer: { value: { name: "Carla Ríos", phone: "+51977000111" } } }));
+    expect(await customerRow(s, carla)).toMatchObject({ phone: "+51977000111" });
+  });
+});
+
+/** A chat order: the contact, its empty customer, and an order tied to both. */
+async function chatOrderOf(s: Shop) {
+  const id = await s.create();
+  const contactId = randomUUID();
+  const emptyCustomerId = randomUUID();
+  await s.run(async () => {
+    await prisma.customer.create({ data: { id: emptyCustomerId, createdAt: new Date() } });
+    await prisma.contact.create({ data: { id: contactId, whatsappAccountId: `${contactId}@lid`, whatsappLid: `${contactId}-lid`, customerId: emptyCustomerId } });
+    await prisma.orderBuyer.upsert({ where: { orderId: id }, create: { orderId: id, contactId }, update: { contactId } });
+    await prisma.order.update({ where: { id }, data: { customerId: emptyCustomerId } });
+  });
+  return { id, contactId, emptyCustomerId };
+}
+const contactCustomerId = (s: Shop, contactId: string) => s.run(async () => (await prisma.contact.findUniqueOrThrow({ where: { id: contactId } })).customerId);
+
+test("picking a customer for a chat order moves the contact, so the next chat order starts on that customer", async () => {
+  await inShop(async (s) => {
+    const carla = await seedCustomer(s, "Carla Ríos", "+51977909427");
+    const chat = await chatOrderOf(s);
+    unwrap(await s.edit(chat.id, { customer: { value: { name: "Carla Ríos", phone: "+51977909427" }, target: target(carla) } }));
+    expect(await orderCustomerId(s, chat.id)).toBe(carla);
+    expect(await contactCustomerId(s, chat.contactId)).toBe(carla);
+    // Emptying the order returns it to the contact's customer, which is now Carla.
+    unwrap(await s.edit(chat.id, { customer: { value: null } }));
+    expect(await orderCustomerId(s, chat.id)).toBe(carla);
+  });
+});
+
+test("Nuevo cliente on a chat order on its empty contact customer fills that customer", async () => {
+  await inShop(async (s) => {
+    const chat = await chatOrderOf(s);
+    unwrap(await s.edit(chat.id, { customer: { value: { name: "Luis Paredes", phone: "+51911222333" }, target: { kind: "new", document: { type: "national_id", number: "45678912" } } } }));
+    expect(await orderCustomerId(s, chat.id)).toBe(chat.emptyCustomerId);
+    expect(await customerRow(s, chat.emptyCustomerId)).toMatchObject({ name: "Luis Paredes", phone: "+51911222333", documentType: "national_id", documentNumber: "45678912" });
+    expect(await contactCustomerId(s, chat.contactId)).toBe(chat.emptyCustomerId);
+  });
+});
+
+test("concurrent chat message and edit on the same chat order do not deadlock", async () => {
+  await inShop(async (s) => {
+    const carla = await seedCustomer(s, "Carla Ríos", "+51977909427");
+    const chat = await chatOrderOf(s);
+    // The chat message path locks the contact, then the order, and holds both for a while.
+    const chatMessage = s.run(() => withinTransaction(async () => {
+      const contact = await withLockedForUpdate(s.companyId, Prisma.sql`SELECT "id" FROM "Contact" WHERE "id" = ${chat.contactId}::uuid`, async () => ok(null));
+      if (!contact.success) throw new Error("contact lock");
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      const order = await findOrderForUpdate(chat.id, s.companyId, "edit_order");
+      if (!order.success) throw new Error("order lock");
+      return ok(null);
+    }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const edited = await s.edit(chat.id, { customer: { value: { name: "Carla Ríos", phone: "+51977909427" }, target: target(carla) } });
+    expect(await chatMessage).toMatchObject({ success: true });
+    expect(edited).toMatchObject({ success: true });
+    expect(await contactCustomerId(s, chat.contactId)).toBe(carla);
   });
 });

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ok } from "@shared/functional";
+import { err, ok } from "@shared/functional";
 import { registerImmediateSale, type RegisterImmediateSaleDependencies } from "@core/src/features/orders/application/register-immediate-sale";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
 import type { CompanyId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
@@ -19,6 +19,8 @@ function fixture(outcome: DeductionOutcome) {
     findVariants: async () => ok([{ variantId, productName: "Camisa", variantAttributes: {}, sku: null, unitPrice: { amount: 10, currency: "PEN" }, volumePrices: [] }]),
     allocateNumber: async () => ok(1001 as OrderNumber),
     saveOrder: async () => ok(null),
+    findCustomerForOrder: async () => ok(null), settleTypedCustomer: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unused" }),
+    rememberOrderDetails: async () => ok(null), reportCustomer: () => undefined,
     savePayment: async () => ok(null),
     publishPaymentConfirmed: async (event) => { events.push(event); return ok(outcome); },
     saveFulfillment: async () => ok(null),

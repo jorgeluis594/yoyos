@@ -2,6 +2,8 @@ import { ok } from "@shared/functional";
 import { getCompanyId, joinActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { correctCustomer as correctCustomerWith, type CorrectCustomerInput } from "@core/src/features/customers/application/correct-customer";
 import { settleCheckoutCustomer as settleCheckoutWith, settleTypedCustomer as settleTypedWith, type SettleInput } from "@core/src/features/customers/application/settle-customer";
+import { searchCustomers as searchCustomersWith, type SearchCustomersAccess } from "@core/src/features/customers/application/search-customers";
+import { findCustomerConflicts as findConflictsWith } from "@core/src/features/customers/application/find-customer-conflicts";
 import * as repository from "@core/src/features/customers/infrastructure/customer-repository";
 import type { CustomerDocument, CustomerId, PhoneNumber } from "@core/src/features/customers/domain/customer";
 
@@ -25,3 +27,9 @@ export async function lookupCustomer(input: Readonly<{ document: CustomerDocumen
   const found = await repository.findCustomerByIdentity(input);
   return found.success ? ok(found.data?.name ? found.data : null) : found;
 }
+
+/** Seller reads. They run in the request's company scope and write nothing. */
+export const searchCustomers = (input: Parameters<typeof searchCustomersWith>[0], access: SearchCustomersAccess) =>
+  searchCustomersWith(input, access, { search: repository.searchCustomers, hasAnyCustomer: repository.hasAnyCustomer });
+export const findCustomerConflicts = (input: Parameters<typeof findConflictsWith>[0]) =>
+  findConflictsWith(input, { findByIdentity: repository.findCustomerByIdentity });

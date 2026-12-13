@@ -6,8 +6,15 @@ import { agencyRecipientSchema, newOrderCustomerSchema, orderAggregateSchema, ra
 import { orderBillingSchema } from "@shared/orders-billing";
 import { orderLinesSchema } from "@shared/contracts/order-items-edit";
 import { orderRevisionSchema, orderRevisionsSchema } from "@shared/contracts/order-revisions";
+import { customerDocumentSchema } from "@shared/contracts/customers";
 
 const reference = z.string().trim().max(1000).nullable().transform((value) => value || null);
+/** What Editar cliente does with the customer link: pick or Cambiar a (`existing`), or Nuevo cliente with its optional personal document (`new`). Absent corrects the current customer. */
+export const editCustomerTargetSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("existing"), customerId: z.uuid() }),
+  z.strictObject({ kind: z.literal("new"), document: customerDocumentSchema.nullable() }),
+]);
+
 const amendmentSchema = z.discriminatedUnion("method", [
   z.strictObject({ method: z.literal("home"), recipient: recipientSchema, address: z.string().trim().min(1).max(500), instructions: reference }),
   z.strictObject({ method: z.literal("agency"), recipient: agencyRecipientSchema }),
@@ -18,7 +25,8 @@ export const editOrderRequestSchema = z.strictObject({
   operation: z.literal("save_changes"),
   items: z.strictObject({ base: orderRevisionSchema, lines: orderLinesSchema }).optional(),
   /** `billing` absent leaves the order's billing data as it is; `null` clears it. */
-  customer: z.strictObject({ base: orderRevisionSchema, value: newOrderCustomerSchema.nullable(), billing: orderBillingSchema.nullable().optional() }).optional(),
+  customer: z.strictObject({ base: orderRevisionSchema, value: newOrderCustomerSchema.nullable(), billing: orderBillingSchema.nullable().optional(), target: editCustomerTargetSchema.optional() })
+    .refine((customer) => customer.value !== null || customer.target === undefined).optional(),
   delivery: z.strictObject({ base: orderRevisionSchema, change: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("replace"), selection: ratedDeliverySelectionSchema, expectedPrice: moneySchema }),
     z.strictObject({ kind: z.literal("amend"), amendment: amendmentSchema }),
@@ -35,5 +43,5 @@ export type EditOrderResult = z.infer<typeof editOrderResultSchema>;
 /** What the `save_changes` action answers: the saved order, a known refusal of core, or the lost answer of the client action. */
 export type SaveChangesResult =
   | Readonly<{ operation: "save_changes" }> & EditOrderResult
-  | Readonly<{ operation: "save_changes"; code: string; parts?: readonly OrderPart[]; variantId?: string; currentPrice?: Money }>
+  | Readonly<{ operation: "save_changes"; code: string; parts?: readonly OrderPart[]; variantId?: string; currentPrice?: Money; customer?: Readonly<{ id: string; name: string | null }> }>
   | Readonly<{ operation: "save_changes"; lost: "offline" | "in-doubt" }>;
