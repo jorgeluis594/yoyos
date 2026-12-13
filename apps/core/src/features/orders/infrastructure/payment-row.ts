@@ -119,4 +119,3 @@ export function paymentDataJson(payment: Payment): Prisma.InputJsonObject {
       occurredAt: payment.data.walletPayment.occurredAt.toISOString() } } : {}),
     evidence, ...(payment.status === "voided" ? { voidedAt: payment.data.voidedAt.toISOString(), voidedBy: payment.data.voidedBy } : {}) };
 }
-

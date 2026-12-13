@@ -161,7 +161,7 @@ test("confirms a report and voids a delivered payment without changing stock or 
       const confirmation = { orderId, paymentId, source: "buyer_report" as const, amount: { amount: 0.2, currency: "PEN" as const },
         choice: { kind: "catalog" as const, method: "bank_transfer" as const }, deductStockIfPartial: false };
       expect(await orders.registerPayment(confirmation, context)).toMatchObject({ success: true,
-        data: { order: { payments: [{ status: "confirmed", choice: { kind: "catalog" as const, method: "bank_transfer" }, data: { evidence: { kind: "buyer_report", report: { receiptImageId } } } }] } } });
+        data: { order: { payments: [{ status: "confirmed", method: "bank_transfer", data: { evidence: { kind: "buyer_report", report: { receiptImageId } } } }] } } });
       expect(await orders.registerPayment(confirmation, context)).toMatchObject({ success: true });
       expect(await orders.deliver(orderId, context)).toMatchObject({ success: true, data: { completedAt: expect.any(Date) } });
       const deliveredAt = (await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).deliveredAt;

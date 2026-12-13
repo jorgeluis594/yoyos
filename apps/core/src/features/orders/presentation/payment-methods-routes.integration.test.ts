@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, expect, test } from "vitest";
+import { afterAll, afterEach, expect, test, vi } from "vitest";
+import { log } from "@core/src/shared/infrastructure/logger";
 import { orderAggregateSchema, orderPaymentMethodsResponseSchema } from "@shared/contracts/orders";
 import { app } from "@core/src/app";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
@@ -61,6 +62,7 @@ async function pendingOrder(owner: Seller) {
 const pay = (owner: Seller, orderId: string, body: object) => call(`/api/orders/${orderId}/payments`, owner.cookie, { paymentId: randomUUID(), amount: { amount: 80, currency: "PEN" }, deductStockIfPartial: false, ...body });
 const names = async (owner: Seller, orderId: string) => orderPaymentMethodsResponseSchema.parse(await (await call(`/api/orders/${orderId}/payment-methods`, owner.cookie)).json());
 
+afterEach(() => { vi.restoreAllMocks(); });
 afterAll(async () => {
   for (const cleanup of cleanups.reverse()) await cleanup();
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
@@ -133,4 +135,21 @@ test("parses every order JSON with the shared aggregate schema when it has cash 
   expect(parsed.payments.map((payment) => payment.status === "confirmed" ? [payment.method, payment.walletProvider ?? null] : null)).toEqual(expect.arrayContaining([["digital_wallet", null], ["bank_transfer", null]]));
   for (const copied of ["Efectivo", "Interbank", "0012345", "Ana Ruiz", "paymentMethod"]) expect(text).not.toContain(copied);
   expect(await names(owner, orderId)).toMatchObject({ payments: expect.arrayContaining([expect.objectContaining({ kind: "cash", paymentMethod: { id: money, name: "Efectivo" } })]) });
+});
+
+test("logs the kind and whether a method was attached on a confirmed payment, and the refusal of an unknown method, with ids only", async () => {
+  const info = vi.spyOn(log, "info");
+  const warn = vi.spyOn(log, "warn");
+  const owner = await createSeller();
+  const methodId = await addMethod(owner, interbank);
+  const orderId = await pendingOrder(owner);
+  const paymentId = randomUUID();
+  expect((await pay(owner, orderId, { paymentId, paymentMethodId: methodId, amount: { amount: 40, currency: "PEN" } })).status).toBe(200);
+  expect((await pay(owner, orderId, { paymentMethodId: randomUUID() })).status).toBe(422);
+  const confirmed = info.mock.calls.map(([fields]) => fields as Record<string, unknown>).find((fields) => fields.event === "payment_confirmed" && fields.paymentId === paymentId);
+  expect(confirmed).toMatchObject({ paymentKind: "bank_transfer", hasPaymentMethod: true });
+  const refused = warn.mock.calls.map(([fields]) => fields as Record<string, unknown>).find((fields) => fields.event === "payment_method_not_found");
+  expect(refused).toMatchObject({ companyId: owner.companyId, orderId, source: "manual" });
+  expect(Object.keys(refused ?? {}).sort()).toEqual(["companyId", "event", "orderId", "paymentId", "paymentMethodId", "source"]);
+  expect(JSON.stringify([...info.mock.calls, ...warn.mock.calls])).not.toContain("Interbank");
 });
