@@ -2,7 +2,8 @@ import { checkoutLinkSchema } from "@shared/contracts/order-checkout";
 import { log, bindRequestOperation } from "@core/src/shared/infrastructure/logger";
 import express, { type Request, type Response } from "express";
 import { z } from "zod";
-import { cancelOrderResponseSchema, createOrderSchema, setRatedOrderDeliverySchema, orderApiErrorSchema, orderSelectionSchema, type NewOrderCustomer, listOrderAggregatesSchema, listOrdersSchema, orderCatalogSchema, variantPricesQuerySchema, variantPricesResponseSchema, registerPaymentResponseSchema, registerPaymentSchema, rejectPaymentSchema, updateOrderShippingSchema, type OrderSelectionRequest } from "@shared/contracts/orders";
+import { orderCustomerResponseSchema } from "@shared/contracts/customers";
+import { cancelOrderResponseSchema, createOrderSchema, setRatedOrderDeliverySchema, orderApiErrorSchema, type OrderCustomerInputJson, pendingOrderSchema, listOrderAggregatesSchema, listOrdersSchema, orderCatalogSchema, variantPricesQuerySchema, variantPricesResponseSchema, registerPaymentResponseSchema, registerPaymentSchema, rejectPaymentSchema, updateOrderShippingSchema, type OrderSelectionRequest } from "@shared/contracts/orders";
 import { confirmWithWalletPaymentSchema, walletCandidatesResponseSchema } from "@shared/contracts/wallet-payments";
 import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
@@ -17,6 +18,7 @@ import type { DispatchDate } from "@shared/dispatch-date";
 import type { Money } from "@shared/money";
 import type { RatedSetDeliveryInput } from "@core/src/features/orders/application/set-delivery";
 import type { RegisterPaymentInput } from "@core/src/features/orders/application/register-payment";
+import { toOrderCustomerInput } from "@core/src/features/orders/presentation/order-customer-input";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { WalletPaymentId } from "@core/src/features/orders/domain/payment";
 
@@ -46,6 +48,7 @@ function operationError(response: Response, error: { code: string; variantId?: s
     case "INVALID_ORDER": return apiError(response, 422, "INVALID_ORDER", "Invalid order", issues);
     case "CURRENCY_MISMATCH": return apiError(response, 422, "CURRENCY_MISMATCH", "Currency mismatch", issues);
     case "VARIANT_NOT_FOUND": return apiError(response, 404, "VARIANT_NOT_FOUND", "Variant not found", issues);
+    case "CUSTOMER_NOT_FOUND": return apiError(response, 422, "CUSTOMER_NOT_FOUND", "Customer not found");
     case "INSUFFICIENT_STOCK": return apiError(response, 409, "INSUFFICIENT_STOCK", "Insufficient stock", issues);
     case "ORDER_ALREADY_EXISTS": return apiError(response, 409, "ORDER_ALREADY_EXISTS", "Order already exists");
     case "ORDER_NOT_FOUND": return apiError(response, 404, "ORDER_NOT_FOUND", "Order not found");
@@ -95,11 +98,13 @@ const orderContext = (response: Response<unknown, PrivateLocals>): OrderAccess =
   companyId: response.locals.auth.company.id as CompanyId, userId: response.locals.auth.user.id as UserId,
 });
 const orderId = (value: string | undefined) => z.uuid().safeParse(value);
-function toCreateOrderInput(value: OrderSelectionRequest & Readonly<{ scheduledDispatchDate?: string; customer?: NewOrderCustomer }>): CreateOrderInput {
+/** These routes serve the installed app; the web «Nueva venta» creates its orders through its own action. */
+function toCreateOrderInput(value: OrderSelectionRequest & Readonly<{ scheduledDispatchDate?: string; customer?: OrderCustomerInputJson }>): CreateOrderInput {
   const [first, ...rest] = value.items;
   if (!first) throw new Error("Validated order has no items");
   const item = (selection: typeof first) => ({ variantId: selection.variantId as VariantId, quantity: selection.quantity as PositiveInteger });
-  return { id: value.id as OrderId, scheduledDispatchDate: value.scheduledDispatchDate as DispatchDate | undefined, customer: value.customer, items: [item(first), ...rest.map(item)] };
+  return { id: value.id as OrderId, scheduledDispatchDate: value.scheduledDispatchDate as DispatchDate | undefined, source: "installed_app",
+    ...value.customer ? { customer: toOrderCustomerInput(value.customer) } : {}, items: [item(first), ...rest.map(item)] };
 }
 
 orderRoutes.get("/", async (request, response) => {
@@ -190,9 +195,21 @@ orderRoutes.get("/:id/aggregate", async (request, response: Response<unknown, Pr
   } catch (error) { return unexpected(response, error); }
 });
 
+orderRoutes.get("/:id/customer", async (request, response: Response<unknown, PrivateLocals>) => {
+  const parsed = orderId(request.params.id);
+  if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order ID");
+  try {
+    const result = await orders.readCustomer(parsed.data as OrderId, orderContext(response));
+    if (!result.success) return operationError(response, result.error);
+    const { customer } = result.data;
+    return response.json(orderCustomerResponseSchema.parse({ customer: customer ? { id: customer.id, name: customer.name, phone: customer.phone,
+      document: customer.document ? { type: customer.document.type, number: customer.document.number } : null } : null }));
+  } catch (error) { return unexpected(response, error); }
+});
+
 orderRoutes.post("/pending", async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
-  const parsed = orderSelectionSchema.safeParse(request.body);
+  const parsed = pendingOrderSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order input");
   try {
     const result = await orders.create(toCreateOrderInput(parsed.data), orderContext(response));
@@ -202,7 +219,7 @@ orderRoutes.post("/pending", async (request, response: Response<unknown, Private
 
 orderRoutes.post("/immediate-sale", async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
-  const parsed = orderSelectionSchema.safeParse(request.body);
+  const parsed = pendingOrderSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order input");
   try {
     const result = await orders.registerImmediateSale(toCreateOrderInput(parsed.data), orderContext(response));

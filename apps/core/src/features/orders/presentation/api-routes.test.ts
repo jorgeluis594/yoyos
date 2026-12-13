@@ -61,11 +61,11 @@ test("order API takes company and seller from access and identifies rejected sto
   expect(response).toMatchObject({ status: 409, body: { code: "INSUFFICIENT_STOCK",
     issues: [{ field: "items", variantId: contactId }] } });
   expect(create).toHaveBeenCalledOnce();
-  expect(create).toHaveBeenCalledWith(input, { companyId, userId: "seller" });
+  expect(create).toHaveBeenCalledWith({ ...input, source: "installed_app" }, { companyId, userId: "seller" });
   expect(pending).not.toHaveBeenCalled();
   expect(await request("/", "PE", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }))
     .toMatchObject({ status: 409, body: { code: "ORDER_ALREADY_EXISTS" } });
-  expect(pending).toHaveBeenCalledWith({ ...input, payments: undefined, delivery: undefined, deliverImmediately: undefined }, { companyId, userId: "seller" });
+  expect(pending).toHaveBeenCalledWith({ ...input, source: "installed_app", payments: undefined, delivery: undefined, deliverImmediately: undefined }, { companyId, userId: "seller" });
   expect(create).toHaveBeenCalledOnce();
   expect(await request("/", "PE", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ ...input, payment: { method: "digital_wallet" } }) }))
