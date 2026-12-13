@@ -164,6 +164,18 @@ test("places field errors under each field and focuses the first", async () => {
   expect(document.activeElement?.id).toBe("pm-holder");
 });
 
+test("clears the Nombre error when the provider fills the name in", async () => {
+  await mount(fakeClient([[]]));
+  await press("Agregar medio de cobro");
+  await press("Guardar");
+  expect(text()).toContain("Escribe un nombre.");
+  await typeInto("pm-provider", "Yape");
+  expect(field("pm-name").value).toBe("Yape");
+  expect(text()).not.toContain("Escribe un nombre.");
+  expect(text()).not.toContain("Escribe el proveedor.");
+  expect(text()).toContain("Escribe el nombre del titular.");
+});
+
 test("copies the provider or bank into Nombre while adding until the seller edits it, and never when editing", async () => {
   await mount(fakeClient([[wallet(1, "Yape Rosa")]]));
   await press("Agregar medio de cobro");
