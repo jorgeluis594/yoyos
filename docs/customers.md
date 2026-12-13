@@ -1,0 +1,152 @@
+# Customers
+
+A `Customer` is a person who buys from a company, recognized by a personal identity document or, without one, by phone. Every order that has a buyer is tied to one customer of its company, created automatically the first time. The seller picks an existing customer by document or phone on web and mobile instead of typing it, and a returning buyer gets their data filled in at checkout. Reason: a returning buyer retyped everything in every checkout and the seller could not tell that the person had already bought.
+
+Sources of truth:
+
+- Domain rules: `apps/core/src/features/customers/domain/` (`customer.ts`, `resolution.ts`, `customer-updates.ts`).
+- Persistence: `apps/core/prisma/schema.prisma` (`Customer`, `Order.customerId`, `Contact.customerId`).
+- JSON contracts: `shared/contracts/customers.ts`, `shared/contracts/orders.ts`, `shared/contracts/order-checkout.ts`.
+- Screens: [Checkout](checkout.md#buyer-and-recipient) for the buyer, [Order view](order-view.md#cliente) for the web seller, [Orders](orders.md#mobile-sales-flow) for mobile.
+
+## Scope
+
+- A customer per company has: a personal document (DNI, carné de extranjería or pasaporte, with its number), a phone in canonical international format, a name, the last home delivery address and the last billing data. Within one company there are never two customers with the same document nor two with the same phone.
+- No lookup in RENIEC, SUNAT or any document provider: the customer is what the buyer or seller typed. Reason: no cost per lookup.
+- Not kept: several addresses, tags, segments, email, notes, extra fields, history of earlier versions.
+- A RUC never identifies nor names a customer. The RUC, razón social and fiscal address of a factura are only the order's billing data (and so the customer's last billing data). Reason: a customer is a person; the factura's company is receipt data, and a RUC customer would turn phone-only buyers on the main channel into companies and land the same buyer on different customers depending on the order. A razón social never becomes a customer's name, from billing data or from autocomplete.
+- There is no search by name: search is by document or phone. Reason: the founder's scope; the empty state says so.
+- Prefilling a new sale's delivery from the customer's last address is not offered. Reason: it needs a district and a fresh quote, its own design. The address stays on the customer for later screens.
+- The agency recipient's document does not follow the buyer's document.
+- Mobile does not edit a saved order's customer; corrections are made on the web. The mobile order detail shows the customer's current data as information.
+- Existing duplicated customers (one empty customer per WhatsApp contact) are not merged and nothing is converted. They fill when the buyer buys again.
+
+## Identity rules
+
+| Aspect | Rule |
+| --- | --- |
+| What identifies a customer | First its document (type and number), then its phone. The name never identifies. |
+| Document | One per customer, always personal: `national_id`, `foreign_id` or `passport`, in one field with its type. Number stored without spaces and in uppercase; two documents are the same when type and number match, letters compared without case. Formats are the billing ones (DNI 8 digits; carné and pasaporte letters or digits, up to 12), checked by the same shared function; a RUC (`tax_id`) is rejected as a customer document. |
+| Phone | Canonical international format («+51977909427»). Search accepts it with or without the dial code and with spaces. |
+| Uniqueness | At most one customer per document and one per phone in a company, enforced by unique indexes. Nulls never collide. |
+| Name | The buyer's name. Never a razón social. |
+
+### Resolution
+
+With personal document D and phone P, the first rule that applies:
+
+1. A customer has D → it is the customer.
+2. A customer has P and no document → D is added to it (without exception). Reason: one buyer, one customer.
+3. A customer has P with another document → a new customer with D and no phone.
+4. Otherwise → a new customer with D and P.
+
+With phone P and no document: a customer has P → it is the customer; otherwise a new customer with P. When the order's current customer is an empty WhatsApp-contact customer (no document, no phone) and nothing matches, that customer is filled instead of creating another.
+
+- Document and phone pointing to different customers: the document wins. They are not merged: P stays with its customer and the document's customer keeps its own phone. Reason: one buyer, one customer, without destroying data.
+- Resolution uses only the personal document and the phone, never a RUC.
+- Customers are never merged. Merging is out of scope.
+
+### When an order gets its customer
+
+- Resolution runs once, when the buyer of an order without a customer is first saved: the checkout confirmation, a new sale with a typed **Nuevo cliente**, a sale from an installed app that sends only name and phone, a WhatsApp order whose buyer is saved, and name and phone typed in **Editar cliente** of an order without a customer. A WhatsApp order still tied to its contact's empty customer counts as without a customer.
+- After that only the seller changes it: pick, **Cambiar cliente**, **Cambiar a …**, or emptying the customer. A checkout confirmation never moves an order that already has its customer (picked by the seller, typed at save, or a known WhatsApp contact). Reason: no silent moves.
+- The customer is resolved in the same transaction as the order: an order is never saved without its customer, and a customer is never created by a save that failed. Reason: the offline queue and in-doubt saves never leave orphans or duplicates; retrying an in-doubt creation returns the saved order before any resolution.
+- Picking a customer, **Completar cliente** and a customer matched at save write nothing into the customer's name or phone. Picking while the order has no billing data copies the customer's last billing data into the order, visible before saving.
+- Document and phone are the buyer's own data: only order saves write them (and, later, a screen to edit customers). The WhatsApp contact never writes customer data.
+
+### What updates a customer
+
+One rule for the customer's name, phone and document: a save writes only the buyer's own data.
+
+- **Checkout confirmation:** writes the name and phone as confirmed (the buyer is the source). The phone only when no other customer has it; otherwise the confirmation still succeeds and the seller sees «Datos actuales del cliente». A customer without a document takes the personal document confirmed when no other customer has it.
+- **Editar cliente** (web): writes only a field the seller changed against the order's copy; a changed phone that belongs to another customer is refused (see [Order view · Cliente](order-view.md#cliente)). Saving without changing «Nombre» or «Celular» never reverts a customer's newer data. A field the seller changes in an older order updates the customer: the seller is correcting that customer.
+- **Last delivery address:** when an order of the customer gets a home delivery (set by the seller or the buyer), its district and address become the customer's. Agency and store pickup do not change it. It is never shown to the buyer. A plain re-save of an order records only the part it wrote, so re-saving an old delivery never rewrites the customer's billing.
+- **Last billing data:** when an order of the customer saves billing data (picked customers included), its document (personal or RUC), name or razón social and fiscal address become the customer's last billing data. It never changes the customer's own document or name.
+- A customer change never rewrites another order's copy nor an issued boleta or factura: each order keeps its own copy of the buyer, billing and delivery.
+
+### WhatsApp contact
+
+- A chat order starts tied to the contact's customer. When its buyer is saved and the resolved customer is another one, and the contact's customer has no document and no phone, the contact moves to the resolved customer so later chat orders go there; otherwise only the order moves.
+- Emptying the customer of a chat order ties it back to its contact's customer. The customer is kept in every case; empty customers are not deleted or merged.
+
+### Removing the customer
+
+**Quitar cliente** in a new sale, or emptying «Nombre» and «Celular» in **Editar cliente** (refused on an order the buyer confirmed), unties the order: «Público general», or for a WhatsApp order «Cliente del chat de WhatsApp». The customer is kept with its other orders.
+
+## Checkout (buyer)
+
+- «Tus datos» asks first «Documento (opcional)» with a type selector (**DNI** by default, **Carné de extranjería**, **Pasaporte**), «Número» and the helper «Opcional. Para tu boleta y para completar tus datos.»; then «Nombre», «Teléfono», the checkbox «Necesito factura» and «Otra persona recibe el pedido». Reason: the document is what finds the customer, and the helper says why it is asked. The document is optional so a sale without one ends as it always did.
+- «Necesito factura» shows «RUC» and «Razón social» (both required) and «Dirección fiscal (opcional)». They go only into the order's billing data. No lookup runs on the RUC, nothing is filled from it, and «Documento» stays the buyer's personal document.
+- **Prefill from the seller's billing data on the order:** a personal document goes to «Documento»; a RUC checks «Necesito factura» with its RUC, razón social and fiscal address. The customer lookup never fills an address, a RUC or a razón social.
+- **Lookup:** on leaving «Documento» with a valid format, Yoyos looks for a customer of the company with that document and fills «Nombre» and «Teléfono» only where they are empty. With «Documento» empty, on leaving «Teléfono» with a valid number it fills only an empty «Nombre» from the customer with that phone. A document typed that matched nobody means no phone lookup, so the same phone never fills differently depending on an unknown document. It never overwrites what the seller prefilled or the buyer typed; a late answer is ignored if the buyer already typed in a field it would fill, changed the document or phone, or confirmed.
+- While it runs, «Buscando tus datos…» shows under the field and **Confirmar pedido** stays enabled. When at least one field was filled, «Completamos tus datos de tu última compra. Puedes corregirlos.» shows under «Teléfono», announced politely; it disappears when the buyer edits a filled field. If the lookup fails, nothing is filled and nothing is shown.
+- **Format errors** show on leaving the field and on confirming, next to the number: «El DNI tiene 8 dígitos.», «El RUC tiene 11 dígitos y empieza con 1 o 2.» (also for an empty RUC with «Necesito factura» checked) and «Usa solo letras y números, hasta 12.» (carné and pasaporte). With «Necesito factura» and an empty razón social: «Escribe la razón social.». The form keeps everything typed and nothing is saved.
+- **Order billing on confirming:**
+  - «Necesito factura» checked: that RUC with the razón social and fiscal address on screen, or, with the fiscal address empty, the customer's last fiscal address for that same RUC (never shown to the buyer).
+  - Unchecked with a personal document: that document with the buyer's name and no fiscal address.
+  - Unchecked with the document empty: the order keeps the seller's billing data, except a seller's RUC, which is removed because the buyer unchecked the factura.
+  - In every case the customer is resolved by the personal document, or by phone without one.
+- The confirmed order's «Datos del comprador» keeps its two lines (name · phone, delivery); the document is not shown in the payment step. The buyer copy of the order keeps `{ name, phone, contactId }`, without the document.
+- The no-JavaScript form accepts the optional document and invoice fields; the lookup is a JavaScript-only enhancement. Fields missing in the body (a page opened before the feature) are read as no document and no invoice.
+
+## Customer search and Nuevo cliente
+
+Same behavior in the mobile «Cliente» sheet, the web new sale «Cliente» card and the web **Cambiar cliente**.
+
+- Field «Buscar por documento o celular», focused on open. Search starts at 3 characters, 250 ms after the last keystroke; a new search aborts the previous one and only the latest result shows. Up to 20 results, most recently updated first.
+- Matching: the typed characters match the start of the document number or the start of the phone, without country code or with it («977» and «+51977» find +51 977 909 427; «4567» finds DNI 45678912). Spaces are ignored. Customers without a name (empty contact customers) never appear.
+- Each result: the name, then «DNI 45678912 · +51 977 909 427» with only what the customer has. Mobile rows are at least 48 dp; each row's accessible name is «Carla Ríos, DNI 45678912, celular +51 977 909 427». Tap or Enter picks it. On web ↓ ↑ move through results, Enter picks and Esc closes the results keeping the text.
+- States, announced politely:
+  - nothing typed: «Busca por documento o celular.» with **Nuevo cliente**;
+  - 1 or 2 characters: «Escribe al menos 3 caracteres.»;
+  - searching: «Buscando…» keeping previous results;
+  - no results: «No hay clientes con «4567». Busca por documento o celular.» with **Nuevo cliente**;
+  - error: «No se pudo buscar. Revisa tu conexión.» with **Reintentar** and **Nuevo cliente**;
+  - 20 results: as the last row, «Mostrando los primeros 20. Escribe más para afinar.»;
+  - the company has no customers: «Todavía no tienes clientes. Se crean solos con cada venta.» with **Nuevo cliente**.
+- **Nuevo cliente** form (same fields on mobile and web): «Nombre» (required), «Celular» (country selector, Peru by default, required), «Documento (opcional)» with type and «Número». What was typed in the search goes to «Número» as DNI when it is a valid 8-digit DNI, to «Celular» when it is a valid phone for the selected country, else nowhere.
+- **Usar cliente** validates in place. When online it checks whether a customer already has that document or phone: «Ya existe Carla Ríos con ese celular.» (or «…con ese documento.») with **Usar Carla Ríos**; the typed data are discarded only if the seller chooses it. **Volver a buscar** returns to the search keeping the form. When the check fails or the app is offline it is skipped. Otherwise it returns to the sale; the customer is created when the sale is saved (also from the offline queue), not on **Usar cliente**. If it exists by then, the sale is tied to the existing customer, which is not changed, and the order shows «Datos actuales del cliente».
+- A picked customer without a phone opens the same form titled «Completar cliente» with its name and document filled. The name and phone go to this order only: the customer is not changed, there is no duplicate check and no switch offer. The customer gets its phone later from its own checkout confirmation.
+- A picked customer saved offline is queued with its id; if it no longer exists at sync, the sale is rejected permanently and shown in the pending review like other rejections.
+
+## Seller screens
+
+- **Mobile «Cliente · opcional» card** (new sale and pending-sale review): without a customer, **Agregar cliente** and «Sin cliente: la venta queda como Público general.». With one: «Carla Ríos · +51 977 909 427», a second line with the document («DNI 45678912») and, when the order will take billing data, «Facturación: RUC 20601234567 · Comercial Kira S.A.C.»; a new customer not yet saved shows «Nuevo cliente» as the second line. Tapping opens the sheet with the customer on top, **Cambiar cliente** and **Quitar cliente**. Closing the sheet discards only what is in it. The recipient prefill follows the customer while it is empty or equal to the previous customer. The pending-queue row shows the typed customer name; once synced, the sale shows the customer it was tied to.
+- **Web new sale «Cliente» card** replaces the typed «Nombre» and «Celular» with the search. Picking shows the same three lines as the mobile card with **Cambiar cliente** and **Quitar cliente**; **Nuevo cliente** opens the form inside the card. A WhatsApp order keeps its mark and offers no **Quitar cliente**; without a customer it shows «Cliente del chat de WhatsApp. Busca o agrega su cliente si lo conoces.». See [Order view](order-view.md#cliente-new-sale).
+- **Saved order «Cliente» section** (web and mobile detail): when the customer's current name or phone differ from the order's copy, it adds «Datos actuales del cliente: Carla R. Ríos · +51 988 111 222» (a customer without phone reads «… · sin celular»). It is information, not an error: a phone not stored on the customer, an existing customer matched with other data, or a customer that changed after this order. It is the only notice of a customer outcome.
+- **Editar cliente** and its conflict rules: [Order view · Cliente](order-view.md#cliente).
+- Installed mobile apps that do not know customers keep creating sales with name and phone; those are tied to a customer by phone. The order aggregate JSON read by installed apps carries no customer key; current customer data is read through `GET /api/orders/:id/customer`. Reason: the aggregate is a strict contract parsed by installed apps, and an unknown key would break them.
+
+## Security and privacy
+
+| Actor | Can see | Cannot |
+| --- | --- | --- |
+| Seller of the company | Their company's customers in search and on their orders: name, document, phone | See or search another company's customers |
+| Buyer with a pending checkout link | For an exact personal document: that customer's name and phone. For an exact phone: the name | See addresses, a document from a phone, other customers, or anything once the order is confirmed or cancelled |
+| MCP assistant | No customer document or address; phones only as last 3 digits | — |
+
+- The checkout lookup works only with an exact match and only while the checkout is pending. A non-existent customer, another company's customer, a confirmed or cancelled order and a failure all answer the same «no match». Reason: an old link cannot be used to read customers, and the page never reveals whose phone it is.
+- Known exposure: the public checkout routes have no rate limit. Someone holding a pending link can try documents or phones one by one and read the name and phone of that company's customers, and can overwrite one customer's name (and its phone when free) once per pending link. Issued orders and receipts are not affected. The limit belongs to the public routes as a whole, not to this lookup.
+- A confirmation where the typed phone belongs to another customer (the document wins) shows the buyer nothing different. The seller sees «Datos actuales del cliente».
+- Customer searches use `POST` so documents and phones stay out of URLs and access logs.
+
+## Architecture and concurrency
+
+- **Ownership:** the `customers` feature (`apps/core/src/features/customers/`) owns the customer's data, identity rules and writes, exposed from `customers/composition.ts` (no barrel). `orders` calls those capabilities inside its own transaction. `contacts` keeps only `Contact.customerId` and exposes the contact move from `contacts/composition.ts`. Everything is synchronous; there are no events or jobs.
+- **Storage:** columns on `Customer` (`documentType`, `documentNumber`, `name`, `phone`, `lastDelivery`, `lastBilling`, `updatedAt`) with CHECK constraints and unique indexes `(companyId, documentType, documentNumber)` and `(companyId, phone)`. Stored JSON (`lastDelivery`, `lastBilling`) is parsed on read; an invalid one reads as empty and is logged, an invalid identity column fails the read. `Order.customerId` is set for every order with a customer.
+- **Identity lock:** every identity write takes a per-company transaction advisory lock (`pg_advisory_xact_lock` on `customer_identity:<companyId>`), once per transaction, after the flow's own validations and right before the writes, so failed confirmations and edits never queue on it. The lock wait is bounded to 2000 ms, which becomes `PERSISTENCE_UNAVAILABLE`; each flow keeps its own statement limit. Lock order: contact → order → identity, matching chat message handling. Unique indexes are the backstop. Reason: two checkouts with the same new DNI must never both insert. Writing the last delivery or billing touches no unique field and takes no identity lock.
+- **Editar cliente intents:** the customer part of an edit carries an optional target. Absent: correct the current customer (or resolve, on an order without one) from the changed name and phone. `existing`: pick, **Cambiar cliente** or **Cambiar a …**, writing no customer identity. `new`: **Nuevo cliente**, resolving the typed name, phone and document as a new sale does and never writing into the current customer. The customer revision includes the order's customer, and a `new` target is never counted as already applied, so a stale correction never lands on a customer the order was moved from, and an assign whose fields equal the copy is never dropped. A changed phone owned by another customer fails with `PHONE_BELONGS_TO_OTHER_CUSTOMER` (409, with that customer's id and name); a missing picked customer answers `CUSTOMER_NOT_FOUND` (422, also on order creation).
+- **Search cost:** search is `starts_with` on document and phone, scoped by company, with no dedicated index. Reason: the scan is bounded by the company, and `starts_with` is leakproof, so a later `COLLATE "C"` index stays usable under forced RLS (`LIKE` is not). Trigger for the index: search p95 above 150 ms. There is no `Order(companyId, customerId)` index until something reads orders by customer.
+- **Observability:** customer events are logged by the orders use cases, where the outcome is known (`customer_resolved`, `customer_identity_updated`, `customer_checkout_phone_taken`, `order_customer_phone_conflict`, `order_customer_assigned`, `customer_contact_moved`, `checkout_customer_lookup`), with the infrastructure logging only its own failures (`customer_identity_lock_timeout`, `customer_stored_data_invalid`, `customer_identity_conflict`). Checkout and lookup events log `orderNumber`, never `orderId`, because the id is the checkout's credential. Names, phones, document numbers, search text, billing and addresses are never logged; the logger redacts `document`, `documentNumber`, `taxId`, `billing`, `lastBilling`, `lastDelivery`, `invoice` and `q`, so new logs name a document number only under `documentNumber`.
+- **Country rule:** domain and contracts say «personal document», «tax identifier» and «dial code»; the Peru formats stay in `shared/orders-billing.ts`, reused by customer documents, and the dial code reaches search through composition from the company's country. No new country literal is added to web or mobile.
+
+## Vocabulary
+
+- **cliente:** a person who buys from the company, recognized by personal document or phone. Shown as «Cliente».
+- **documento:** the customer's personal identity document. A RUC is not a documento of the customer.
+- **datos de facturación:** the order's billing data, prefilled from the customer's last billing data and kept on the order.
+- **Necesito factura:** the checkout checkbox that asks the RUC, razón social and fiscal address for the order's billing data.
+- **celular / teléfono:** the same data; seller screens say «Celular», the checkout says «Teléfono».
+- **Nuevo cliente:** the only name of the action and form that adds a customer; **Usar cliente** confirms it; «Completar cliente» is the form for a customer missing a phone.
+- **Público general:** an order without customer.
+- **contacto:** the WhatsApp chat's person; not a customer, but points to one.
