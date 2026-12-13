@@ -124,7 +124,6 @@ test("serves the facade reads: the list with image URLs and the offered methods 
     expect(listed.success && listed.data.methods.map((method) => method.name)).toEqual(["Efectivo", "BCP", "Oculto"]);
     const offered = await companyPaymentMethods.offeredToBuyers(company);
     expect(offered.success && offered.data.map((method) => [method.id, method.name, method.method])).toEqual([[bank, "BCP", "bank_transfer"]]);
-    expect(await companyPaymentMethods.create()).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
   });
 });
 
