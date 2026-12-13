@@ -129,7 +129,7 @@ Edited in place, with no **Editar** step; the changes are pending edits of the p
 - Title «Pago» with its label: «Falta S/ 162.00» (warning) while there is a balance and no report pending, «Pago por revisar» (info) while a report is pending, «Pagado» with a check (muted) when paid. No label on a cancelled order.
 - **Totals:** «Subtotal · 4 unidades», «Entrega» (only with a charge), «Total» and «Exceso recibido: S/ 12.00» on the old orders that have one. While there are unsaved changes they are an estimate and «El total final se calcula al guardar con los precios vigentes.» shows under them (the same note shows on mobile under the totals of «Editando productos»). The label and the rows keep showing the saved order's balance.
 - **Rows**, newest first, separated from the totals; the detail of each payment is in [Orders · Web «Pago» card](orders.md#web-pago-card).
-- **Registrar pago** ▾ offers one item per method the payment settings enable; each opens the payment form with the method preset and «Importe recibido» prefilled with the balance (the partial stock box follows its [rule](orders.md#payments)). Without configured methods it offers the country's catalog and **Configurar medios de cobro**. It shows only while the order is not cancelled, has a product and has a balance. Payment actions refresh the order afterwards.
+- **Registrar pago** ▾ offers one item per method of the company's [payment methods](checkout.md#payment-methods) (hidden ones and cash included); each opens the payment form with the method preset and «Importe recibido» prefilled with the balance (the partial stock box follows its [rule](orders.md#payments)). Loading, an unreadable list and an empty list follow [Orders · Web «Pago» card](orders.md#web-pago-card). It shows only while the order is not cancelled, has a product and has a balance. Payment actions refresh the order afterwards.
 - «Pago registrado.», «Pago registrado. El pedido queda esperando stock.» and «Pago actualizado.» show in the card.
 
 ### Entrega
@@ -190,7 +190,7 @@ The new sale uses the saved order's cards; this section lists only what differs.
 ### Pago (new sale)
 
 - Title «Pago» with «Falta S/ 162.00» (warning) while the draft payments do not cover the total, or «Pagado» when they do. The totals rows are the saved order's, always with the estimate note «El total final se calcula al guardar con los precios vigentes.». Without products: «Agrega productos para registrar pagos.».
-- **Registrar pago** ▾ offers the same methods as on a saved order (without configured methods, the country's catalog and **Configurar medios de cobro**). Each item adds a draft row prefilled with the balance at that moment and editable, with **Quitar** until **Guardar venta**; removing a row returns focus to **Registrar pago**. A later product change does not touch an amount already typed. An invalid draft amount is marked on its field.
+- **Registrar pago** ▾ offers the same methods as on a saved order, with the same loading and error states; the payment rows' «Medio de pago» use the design-system select. «Guardar venta» with a payment row stays disabled while the list loads. Each item adds a draft row prefilled with the balance at that moment and editable, with **Quitar** until **Guardar venta**; removing a row returns focus to **Registrar pago**. A later product change does not touch an amount already typed. An invalid draft amount is marked on its field. A sale with no payment rows can still be saved when the list cannot be read.
 
 ### Cliente (new sale)
 
