@@ -31,7 +31,8 @@ vi.mock("@core/src/features/orders/infrastructure/chat-pending-repository", () =
 vi.mock("@core/src/features/orders/infrastructure/chat-message-outcome-repository", () => ({ findOutcome: vi.fn(), recordOutcome: vi.fn(), insertFailedOutcome: vi.fn() }));
 vi.mock("@core/src/features/contacts", () => ({ findContactById: vi.fn(), searchSaleContacts: vi.fn(), ensureCustomerForContact: vi.fn(), lockContact: vi.fn() }));
 vi.mock("@core/src/features/contacts/composition", () => ({ moveContactToCustomer: vi.fn() }));
-vi.mock("@core/src/features/customers/composition", () => ({ lookupCustomer: vi.fn(), rememberOrderDetails: async () => ok(null),
+vi.mock("@core/src/features/customers/composition", () => ({ lookupCustomer: vi.fn(), findCustomerForOrder: vi.fn(), settleTypedCustomer: vi.fn(), correctCustomer: vi.fn(),
+  rememberOrderDetails: async () => ok(null),
   settleCheckoutCustomer: async () => ok({ customer: { id: "00000000-0000-4000-8000-0000000000c1", lastBilling: null }, outcome: "created", written: ["name", "phone"], phoneTaken: false }) }));
 vi.mock("@core/src/features/chats", () => ({ findOrderSourceMessage: vi.fn() }));
 const { publishEvent, cancelOrder } = vi.hoisted(() => ({ publishEvent: vi.fn(), cancelOrder: vi.fn() }));
