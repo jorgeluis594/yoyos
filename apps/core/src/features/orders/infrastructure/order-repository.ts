@@ -11,6 +11,7 @@ import type { Result } from "@shared/result";
 import { currencies, isCurrency, type Currency, type Money } from "@shared/money";
 import { walletProviderSchema } from "@shared/wallet-providers";
 import { orderBillingSchema, type OrderBilling } from "@shared/orders-billing";
+import { customerDocumentTypes } from "@shared/customer-identity";
 import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
 import { getCompanyId, inActiveTransaction, prisma, systemPrisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { buildOrder, type OrderItem, type OrderItemId, type OrderId, type ContactId, type CompanyId, type UserId, type PositiveInteger, type PaymentId } from "@core/src/features/orders/domain/order";
@@ -24,7 +25,7 @@ import type { NonNegativeInteger } from "@core/src/features/orders/domain/stock-
 import type { DispatchCandidate } from "@core/src/features/orders/domain/dispatch-readiness";
 import type { UnpaidSummary } from "@core/src/features/orders/application/summarize-unpaid-orders";
 import type { StockOrderRow } from "@core/src/features/orders/application/deduct-due-stock";
-import { parseCustomerDocument, type CustomerId, type CustomerName } from "@core/src/features/customers/domain/customer";
+import type { CustomerDocument, CustomerId, CustomerName, DocumentNumber } from "@core/src/features/customers/domain/customer";
 import type { CurrentOrderCustomer } from "@core/src/features/orders/domain/order-customer";
 import { isOpenForMessageItems, type ChatId, type OrderChatSource } from "@core/src/features/orders/domain/message-order";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order";
@@ -963,7 +964,8 @@ export async function findOrderContact(id: OrderId, companyId: CompanyId): Promi
   }
 }
 
-const currentCustomerRowSchema = z.object({ orderId: z.uuid(), customerId: z.uuid().nullable(), name: z.string().nullable(), phone: z.string().nullable(), documentType: z.string().nullable(), documentNumber: z.string().nullable() });
+const currentCustomerRowSchema = z.object({ orderId: z.uuid(), customerId: z.uuid().nullable(), name: z.string().nullable(), phone: z.string().nullable(), documentType: z.enum(customerDocumentTypes).nullable(), documentNumber: z.string().regex(/^[A-Z0-9]{1,12}$/).nullable() })
+  .refine((row) => (row.documentType === null) === (row.documentNumber === null));
 
 /**
  * The order's current customer in one query: the order by primary key and its customer by the company-scoped key.
@@ -979,9 +981,8 @@ export async function findOrderCustomer(id: OrderId, companyId: CompanyId): Prom
     const row = currentCustomerRowSchema.safeParse(rows[0]);
     if (!row.success) return err({ code: "INVALID_STORED_DATA" as const, message: "Invalid stored customer" });
     if (row.data.customerId === null) return ok({ customer: null });
-    const document = row.data.documentType === null ? ok(null) : parseCustomerDocument({ type: row.data.documentType, number: row.data.documentNumber });
-    if (!document.success) return err({ code: "INVALID_STORED_DATA" as const, message: "Invalid stored customer" });
-    return ok({ customer: { id: row.data.customerId as CustomerId, name: row.data.name as CustomerName | null, phone: row.data.phone as PhoneNumber | null, document: document.data } });
+    const document: CustomerDocument | null = row.data.documentType && row.data.documentNumber ? { type: row.data.documentType, number: row.data.documentNumber as DocumentNumber } : null;
+    return ok({ customer: { id: row.data.customerId as CustomerId, name: row.data.name as CustomerName | null, phone: row.data.phone as PhoneNumber | null, document } });
   } catch (cause) {
     if (!knownFailure(cause)) throw cause;
     log.error({ event: "unable_to_find_order_customer", orderId: id, err: cause }, "unable_to_find_order_customer");
