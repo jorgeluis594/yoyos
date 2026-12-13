@@ -4,6 +4,7 @@ import type { Money } from "@shared/money";
 import { maxOrderLineQuantity, maxOrderLines } from "@shared/orders-edit";
 import type { Result } from "@shared/result";
 import type { BuyerData } from "@core/src/features/orders/domain/checkout";
+import type { CustomerDocument, CustomerId } from "@core/src/features/customers/domain/customer";
 import type { BuildOrderError, OrderItem, OrderItemId, PositiveInteger } from "@core/src/features/orders/domain/order";
 import type { SellableVariant } from "@core/src/features/orders/domain/catalog-order";
 import { orderStateMachine, parseDeliverySnapshot, type AgencyRecipient, type DeliveryAuthor, type OrderAggregate, type OrderDomainError, type RatedDeliverySelection, type Recipient } from "@core/src/features/orders/domain/order-state-machine";
@@ -35,11 +36,19 @@ export type DeliveryEdit =
   | Readonly<{ kind: "replace"; selection: RatedDeliverySelection; expectedPrice: Money }>
   | Readonly<{ kind: "amend"; amendment: DeliveryAmendment }>;
 
+/**
+ * What Editar cliente does with the order's customer link. Absent: correct the current customer (or resolve one on an order without it).
+ * `existing`: pick, Cambiar cliente or Cambiar a. `new`: Nuevo cliente, with its optional personal document.
+ */
+export type EditCustomerTarget =
+  | Readonly<{ kind: "existing"; customerId: CustomerId }>
+  | Readonly<{ kind: "new"; document: CustomerDocument | null }>;
+
 /** The final state per part that a seller asks for. A part that is absent is not touched. */
 export type OrderEditParts = Readonly<{
   items?: Readonly<{ lines: readonly OrderLineRequest[] }>;
   /** `billing` absent leaves the stored billing data as it is. */
-  customer?: Readonly<{ value: BuyerData | null; billing?: OrderBilling | null }>;
+  customer?: Readonly<{ value: BuyerData | null; billing?: OrderBilling | null; target?: EditCustomerTarget }>;
   delivery?: Readonly<{ change: DeliveryEdit }>;
 }>;
 /** `lookup`: new and raised lines, which must be sellable. `repriced`: kept lines whose quantity is lowered, which only need their current pricing. */
@@ -64,9 +73,12 @@ function sameRecipient(a: Recipient, b: Recipient): boolean {
 const sameBilling = (a: OrderBilling | null, b: OrderBilling | null) =>
   a === null || b === null ? a === b : a.documentType === b.documentType && a.number === b.number && a.name === b.name && a.address === b.address;
 
-const isCustomerApplied = (order: OrderAggregate, value: BuyerData | null, billing: OrderBilling | null | undefined) =>
-  (order.buyer?.name ?? null) === (value?.name ?? null) && (order.buyer?.phone ?? null) === (value?.phone ?? null)
-  && (billing === undefined || sameBilling(order.billing, billing));
+/** A `new` target is never applied. Otherwise the target customer must be the order's own, besides the copy and billing being equal: an assign is never dropped for equal fields. */
+const isCustomerApplied = (order: OrderAggregate, part: NonNullable<OrderEditParts["customer"]>) =>
+  part.target?.kind !== "new"
+  && (part.target?.customerId ?? order.customerId ?? null) === (order.customerId ?? null)
+  && (order.buyer?.name ?? null) === (part.value?.name ?? null) && (order.buyer?.phone ?? null) === (part.value?.phone ?? null)
+  && (part.billing === undefined || sameBilling(order.billing, part.billing));
 
 function isDeliveryApplied(order: OrderAggregate, change: DeliveryEdit): boolean {
   const stored = order.delivery;
@@ -90,7 +102,7 @@ function isDeliveryApplied(order: OrderAggregate, change: DeliveryEdit): boolean
 /** True when the stored state of `part` already equals the requested one, so the part is dropped before any lock or revision check. */
 function isApplied(order: OrderAggregate, input: OrderEditParts, part: OrderPart): boolean {
   if (part === "items") return input.items !== undefined && isItemsApplied(order, input.items.lines);
-  if (part === "customer") return input.customer !== undefined && isCustomerApplied(order, input.customer.value, input.customer.billing);
+  if (part === "customer") return input.customer !== undefined && isCustomerApplied(order, input.customer);
   return input.delivery !== undefined && isDeliveryApplied(order, input.delivery.change);
 }
 
