@@ -8,7 +8,7 @@ import resources from "@core/app/locales";
 import { PaymentDecisionForm } from "@core/src/features/orders/presentation/payment-decision-form";
 import { emptyPaymentMethods, type PaymentChoiceFields, type PaymentMethodsState } from "@core/src/features/orders/presentation/payment-methods-state";
 
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
 
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
@@ -143,4 +143,32 @@ test("a register form opens with the first method of the list and sends its id",
   const submit = await mountApproval({ kind: "ready", methods: [cash(1, "Efectivo"), wallet(2, "Yape Rosa")] }, { kind: "register" });
   await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   expect(sentBody(submit).get("paymentMethodId")).toBe("00000000-0000-4000-8000-000000000001");
+});
+
+async function rerender(kind: "approve" | "register", methods: PaymentMethodsState) {
+  await act(async () => root!.render(<I18nextProvider i18n={i18n}>
+    <PaymentDecisionForm kind={kind} paymentId="p-1" order={order} heading={false} fetcher={{ state: "idle", submit: vi.fn() } as never} onSubmit={() => undefined} onCancel={() => undefined} methods={methods} noticeProvider={null} /></I18nextProvider>));
+}
+
+test("the preset applies when the list arrives after the seller typed the amount", async () => {
+  await mountApproval({ kind: "loading" });
+  typeAmount("100");
+  await rerender("approve", { kind: "ready", methods: [transfer(1, "BCP")] });
+  expect(trigger()!.textContent).toContain("BCP");
+  expect(submitButton().disabled).toBe(false);
+  act(() => root!.unmount());
+  container.remove();
+  await mountApproval({ kind: "unavailable", retry: vi.fn() }, { kind: "register" });
+  await rerender("register", { kind: "ready", methods: [cash(1, "Efectivo")] });
+  expect(trigger()!.textContent).toContain("Efectivo");
+  expect(submitButton().disabled).toBe(false);
+});
+
+test("typing the amount after picking another method keeps the picked method", async () => {
+  await mountApproval({ kind: "ready", methods: [cash(1, "Efectivo"), wallet(2, "Yape Rosa")] }, { kind: "register" });
+  await act(async () => trigger()!.click());
+  await act(async () => [...document.body.querySelectorAll<HTMLElement>("[role=option]")].find(option => option.textContent === "Yape Rosa")!.click());
+  expect(trigger()!.textContent).toContain("Yape Rosa");
+  typeAmount("50");
+  expect(trigger()!.textContent).toContain("Yape Rosa");
 });

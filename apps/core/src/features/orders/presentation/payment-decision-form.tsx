@@ -11,7 +11,7 @@ import { Input } from "@core/app/components/ui/input";
 import { formatCurrency } from "@core/app/format-currency";
 import { paymentAmountMessage } from "@core/src/features/orders/presentation/payment-amount-text";
 import { PaymentFields, type PaymentDraft } from "@core/src/features/orders/presentation/payment-fields";
-import { choiceRequestFields, presetChoice, type PaymentChoiceFields, type PaymentMethodsState } from "@core/src/features/orders/presentation/payment-methods-state";
+import { choiceKey, choiceRequestFields, presetChoice, type PaymentChoiceFields, type PaymentMethodsState } from "@core/src/features/orders/presentation/payment-methods-state";
 import type { WalletProvider } from "@shared/wallet-providers";
 
 /** What the route action answers to a payment decision. A recorded payment carries the order it left, which chooses the success text. */
@@ -89,7 +89,7 @@ export function PaymentDecisionForm({ kind, paymentId, order, heading, fetcher, 
         <Input id={`reject-reason-${paymentId}`} className="h-control" maxLength={200} value={reason} onChange={event => setReason(event.target.value)} autoFocus /></Field>
     </> : <>
       {alreadyPaid ? <p role="status" className="col-span-full text-sm text-muted-foreground">{t("orders.paymentPaidAlready")}</p>
-        : <PaymentFields value={draft} onChange={({ choice: next, ...rest }) => { setDraft(rest); setPicked(next); }} methods={methods} chooseHint={kind === "approve"} showStockBox={stockBox} autoFocusAmount error={problem ? paymentAmountMessage(t, i18n.language, problem, order.balanceDue) : null} />}</>}
+        : <PaymentFields value={draft} onChange={({ choice: next, ...rest }) => { setDraft(rest); if (next !== null && (choice === null || choiceKey(next) !== choiceKey(choice))) setPicked(next); }} methods={methods} chooseHint={kind === "approve"} showStockBox={stockBox} autoFocusAmount error={problem ? paymentAmountMessage(t, i18n.language, problem, order.balanceDue) : null} />}</>}
     <div className="col-span-full flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
       <Button type="button" variant="outline" className="min-h-touch md:min-h-control" onClick={onCancel}>{t(kind === "reject" ? "orders.backDecision" : "orders.cancelDecision")}</Button>
       <Button type="submit" variant={kind === "reject" ? "destructive" : "default"} className="min-h-touch md:min-h-control" disabled={pending || blocked}>{submitLabel}</Button>
