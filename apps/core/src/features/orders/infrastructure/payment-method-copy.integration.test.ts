@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { Prisma } from "@prisma/client";
 import { expect, test } from "vitest";
+import { ok } from "@shared/functional";
 import { orders } from "@core/src/features/orders/composition";
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { confirmPayment, voidPayment, type PaymentMethodId } from "@core/src/features/orders/domain/payment";
@@ -94,7 +95,14 @@ test("reads the sales summary payments with an index-only scan of the covering i
     expect(columns.rows[0]?.indexdef).toContain('INCLUDE (status, amount, method, "walletProvider", "paymentMethodName")');
     const statement = salesFiguresStatement({ current: { from: new Date("2026-03-01T05:00:00Z"), before: new Date("2026-04-01T05:00:00Z") },
       previous: { from: new Date("2026-02-01T05:00:00Z"), before: new Date("2026-03-01T05:00:00Z") } }, store.companyId as CompanyId);
-    const plan = await withTenantIsolation(store.companyId, async () => await prisma.$queryRaw<{ "QUERY PLAN": unknown }[]>(Prisma.sql`EXPLAIN (FORMAT JSON) ${statement}`));
+    // Every other way to reach a payment is switched off, so the plan has an index-only probe only when the index holds every column the statement reads.
+    const plan = await withTenantIsolation(store.companyId, async () => {
+      const run = await withinTransaction(async () => {
+        for (const setting of ["enable_seqscan", "enable_bitmapscan", "enable_indexscan"]) await prisma.$queryRaw`SELECT set_config(${setting}, 'off', true)`;
+        return ok(await prisma.$queryRaw<{ "QUERY PLAN": unknown }[]>(Prisma.sql`EXPLAIN (FORMAT JSON) ${statement}`));
+      });
+      return run.success ? run.data : [];
+    });
     type Node = { "Node Type": string; "Index Name"?: string; "Relation Name"?: string; Plans?: Node[] };
     const nodesOf = (node: Node): Node[] => [node, ...(node.Plans ?? []).flatMap(nodesOf)];
     const nodes = nodesOf((plan[0]!["QUERY PLAN"] as { Plan: Node }[])[0]!.Plan);
