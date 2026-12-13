@@ -14,6 +14,7 @@ import { createOrderApi } from "@mobile/features/orders/infrastructure/order-api
 import { createPendingOrderConfirmationStore } from "@mobile/features/orders/infrastructure/pending-order-confirmation";
 import NewOrderScreen from "@mobile/features/orders/presentation/new-order-screen";
 import "@mobile/i18n";
+import type { ChoosablePaymentMethod } from "@mobile/features/orders/domain/payment-method-choice";
 import { deliveryZonesSchema } from "@shared/contracts/delivery-settings";
 import { getPeruDistrict, getPeruProvinces, peruDepartments } from "@shared/peru-geography";
 
@@ -30,13 +31,20 @@ jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: jest.fn() }
 jest.mock("expo-crypto", () => ({ randomUUID: () => jest.requireActual<typeof import("node:crypto")>("node:crypto").randomUUID() }));
 jest.mock("expo-network", () => ({ useNetworkState: () => ({ isConnected: true, isInternetReachable: true }),
   getNetworkStateAsync: async () => ({ isConnected: true, isInternetReachable: true }) }));
-jest.mock("@mobile/features/orders/composition", () => ({ orders: {
+jest.mock("@mobile/features/orders/composition", () => {
+  const { createPaymentMethodsLoader } = jest.requireActual<typeof import("@mobile/features/orders/application/load-payment-methods")>("@mobile/features/orders/application/load-payment-methods");
+  const { createPaymentMethodsApi } = jest.requireActual<typeof import("@mobile/features/orders/infrastructure/payment-methods-api")>("@mobile/features/orders/infrastructure/payment-methods-api");
+  // The company's list is read through the real API; the phone's copy lives in memory for the journey.
+  const copies = new Map<string, readonly ChoosablePaymentMethod[]>();
+  const cache = { read: async (companyId: string) => copies.get(companyId) ?? null,
+    save: async (companyId: string, methods: readonly ChoosablePaymentMethod[]) => { copies.set(companyId, methods); }, clear: async (companyId: string) => { copies.delete(companyId); } };
+  return { paymentMethods: createPaymentMethodsLoader({ api: createPaymentMethodsApi((path, init) => mockRequest(path, init)), cache }), orders: {
   discardPendingOrderConfirmation: (...args: Parameters<typeof mockOrders.discardPendingOrderConfirmation>) => mockOrders.discardPendingOrderConfirmation(...args),
   searchOrderCatalog: (...args: Parameters<typeof mockOrders.searchOrderCatalog>) => mockOrders.searchOrderCatalog(...args),
   completeOrder: (...args: Parameters<typeof mockOrders.completeOrder>) => mockOrders.completeOrder(...args),
   loadPendingOrderReview: (...args: Parameters<typeof mockOrders.loadPendingOrderReview>) => mockOrders.loadPendingOrderReview(...args),
   reviewPendingOrder: (...args: Parameters<typeof mockOrders.reviewPendingOrder>) => mockOrders.reviewPendingOrder(...args),
-} }));
+} }; });
 // The queue is read from the real store; the harness sends it explicitly instead of on timers.
 jest.mock("@mobile/features/orders/presentation/pending-order-sync-provider", () => {
   const React = jest.requireActual<typeof import("react")>("react");
