@@ -3,7 +3,7 @@ import { RouterContextProvider, type ActionFunctionArgs, type LoaderFunctionArgs
 import resources from "@core/app/locales";
 import { brandHostCompanyContext } from "@core/app/brand-host-context";
 import { action, handle, headers, loader, shouldRevalidate } from "@core/app/routes/checkout";
-import { afterBuyerEdit, fillFromLookup, lookupRequestFor, noFilled, noteVisible, type LookupForm } from "@core/app/checkout-lookup";
+import { fillFromLookup, lookupRequestFor, noFilled, type LookupForm } from "@core/app/checkout-lookup";
 import { orders } from "@core/src/features/orders/composition";
 import { deliverySettings } from "@core/src/features/delivery-settings";
 import { storefrontContent } from "@core/src/features/catalog/content-composition";
@@ -526,17 +526,12 @@ describe("customer document, factura and lookup", () => {
     expect(fillFromLookup(null, { ...idle, current: { name: "", phone: "" } })).toEqual({});
   });
 
-  test("a match fills only empty Nombre and Teléfono, shows the note only when a field was filled, hides it when the buyer edits a filled field, and never fills razón social or Necesito factura", () => {
+  test("a match fills only empty Nombre and Celular and never fills razón social or Necesito factura", () => {
     const idle = { editedSince: noFilled, stale: false, confirming: false };
     const filled = fillFromLookup({ name: "Carla Ríos", phone: "+51977909427" }, { ...idle, current: { name: "", phone: "" } });
     expect(Object.keys(filled).sort()).toEqual(["name", "phone"]);
     expect(fillFromLookup({ name: "Carla Ríos" }, { ...idle, current: { name: "", phone: "+51911222333" } })).toEqual({ name: "Carla Ríos" });
     const nothing = fillFromLookup({ name: "Carla Ríos", phone: "+51977909427" }, { ...idle, current: { name: "Ana", phone: "+51911222333" } });
     expect(nothing).toEqual({});
-    expect(noteVisible({ name: Boolean(nothing.name), phone: Boolean(nothing.phone) })).toBe(false);
-    const shown = { name: true, phone: true };
-    expect(noteVisible(shown)).toBe(true);
-    expect(noteVisible(afterBuyerEdit(shown, "name"))).toBe(false);
-    expect(afterBuyerEdit({ name: true, phone: false }, "phone")).toEqual({ name: true, phone: false });
   });
 });

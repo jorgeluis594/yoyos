@@ -6,7 +6,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import resources from "@core/app/locales";
 import { describe, expect, test } from "vitest";
 import { CheckoutReviewFields } from "@core/app/components/checkout-sections";
-import { CheckoutAutocompleteNote, CheckoutDocumentField, CheckoutInvoiceFields } from "@core/app/components/checkout-customer-fields";
+import { CheckoutDocumentField, CheckoutInvoiceFields, CheckoutLookupStatus } from "@core/app/components/checkout-customer-fields";
 
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "es", resources });
@@ -14,31 +14,44 @@ const ptI18n = createInstance();
 await ptI18n.use(initReactI18next).init({ lng: "pt", resources });
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-type Options = Partial<{ needed: boolean; numberError: string; taxIdError: string; businessNameError: string; searching: boolean; noteVisible: boolean; noteSearching: boolean }>;
+type Options = Partial<{ needed: boolean; numberError: string; taxIdError: string; businessNameError: string; searching: boolean }>;
 function render(options: Options = {}, language = i18n) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
   void act(() => root.render(<I18nextProvider i18n={language}>
     <CheckoutReviewFields message={null} name={{ defaultValue: "Ana" }} phone={{ defaultValue: "+51977909427" }} delivery={null}
-      document={<CheckoutDocumentField searching={options.searching ?? false} type={{ name: "documentType", value: "national_id", onChange: () => undefined, onBlur: () => undefined }}
+      document={<CheckoutDocumentField type={{ name: "documentType", value: "national_id", onChange: () => undefined, onBlur: () => undefined }}
         number={{ defaultValue: "" }} numberError={options.numberError} />}
-      phoneNote={<CheckoutAutocompleteNote visible={options.noteVisible ?? false} searching={options.noteSearching ?? false} />}
+      lookupStatus={<CheckoutLookupStatus searching={options.searching ?? false} />}
       invoice={<CheckoutInvoiceFields needed={options.needed ?? false} onNeededChange={() => undefined} taxId={{ defaultValue: "" }} taxIdError={options.taxIdError}
         businessName={{ defaultValue: "" }} businessNameError={options.businessNameError} address={{ defaultValue: "" }} />} /></I18nextProvider>));
   return { container, unmount: () => act(() => root.unmount()) };
 }
 const labels = (container: HTMLElement) => [...container.querySelectorAll("label, #document-title")].map((label) => label.textContent);
+const open = async (trigger: HTMLElement) => { await act(async () => trigger.click()); return [...document.querySelectorAll<HTMLElement>("[role=option]")].map((option) => option.textContent); };
 
 describe("the checkout customer fields", () => {
-  test("ask the document first, then Nombre and Teléfono, then Necesito factura, with the reason for the document", () => {
+  test("ask the document first under one visible label, then Nombre and Celular, then Necesito factura, with the reason for the document said once", async () => {
     const { container, unmount } = render();
-    expect(labels(container)).toEqual(["Documento (opcional)", "Tipo de documento", "Número", "Nombre", "Teléfono", "Necesito factura"]);
-    expect(container.querySelector("#document-hint")?.textContent).toBe("Opcional. Para tu boleta y para completar tus datos.");
-    const select = container.querySelector<HTMLSelectElement>("#buyer-document-type")!;
-    expect(select.value).toBe("national_id");
-    expect([...select.options].map((option) => option.textContent)).toEqual(["DNI", "Carné de extranjería", "Pasaporte"]);
+    expect(labels(container)).toEqual(["Documento (opcional)", "Nombre", "Celular", "Necesito factura"]);
+    expect(container.querySelector("#document-hint")?.textContent).toBe("Para tu boleta y para completar tus datos.");
+    const group = container.querySelector("[role=group][aria-labelledby=document-title]")!;
+    const trigger = group.querySelector<HTMLElement>("#buyer-document-type")!;
+    const number = group.querySelector<HTMLInputElement>("#buyer-document-number")!;
+    expect(trigger.getAttribute("aria-label")).toBe("Tipo de documento");
+    expect(trigger.textContent).toMatch(/^DNI/);
+    expect(number.getAttribute("aria-label")).toBe("Número");
+    expect(group.querySelector<HTMLInputElement>("input[name=documentType]")?.value).toBe("national_id");
+    expect(await open(trigger)).toEqual(["DNI", "Carné de extranjería", "Pasaporte"]);
     expect(container.querySelector("#need-invoice")).not.toBeNull();
+    unmount();
+  });
+
+  test("open the selects inside the card, so their lists take the store theme", async () => {
+    const { container, unmount } = render();
+    await open(container.querySelector<HTMLElement>("#buyer-document-type")!);
+    expect(container.querySelector("[data-store-part=card] [data-slot=select-content]")).not.toBeNull();
     unmount();
   });
 
@@ -63,40 +76,25 @@ describe("the checkout customer fields", () => {
     unmount();
   });
 
-  test("announce the search and the autocomplete note politely, in regions that are always in the page", () => {
+  test("announce the search politely to screen readers, in a region that is always in the page, and never show an autocomplete note", () => {
     const quiet = render();
-    for (const id of ["document-status", "buyer-lookup-note"]) {
-      const region = quiet.container.querySelector(`#${id}`)!;
-      expect(region.getAttribute("role")).toBe("status");
-      expect(region.getAttribute("aria-live")).toBe("polite");
-      expect(region.textContent).toBe("");
-    }
+    const region = quiet.container.querySelector("#buyer-lookup-status")!;
+    expect(region.getAttribute("role")).toBe("status");
+    expect(region.getAttribute("aria-live")).toBe("polite");
+    expect(region.className).toContain("sr-only");
+    expect(region.textContent).toBe("");
     quiet.unmount();
     const searching = render({ searching: true });
-    expect(searching.container.querySelector("#document-status")?.textContent).toBe("Buscando tus datos…");
+    expect(searching.container.querySelector("#buyer-lookup-status")?.textContent).toBe("Buscando tus datos…");
+    expect(searching.container.textContent).not.toContain("Completamos tus datos");
     searching.unmount();
-    const phoneSearching = render({ noteSearching: true });
-    expect(phoneSearching.container.querySelector("#buyer-lookup-note")?.textContent).toBe("Buscando tus datos…");
-    phoneSearching.unmount();
-    const filled = render({ noteVisible: true });
-    expect(filled.container.querySelector("#buyer-lookup-note")?.textContent).toBe("Completamos tus datos de tu última compra. Puedes corregirlos.");
-    filled.unmount();
-  });
-
-  test("put the note right under Teléfono, before Necesito factura", () => {
-    const { container, unmount } = render({ noteVisible: true });
-    const phone = container.querySelector("#buyer-phone")!;
-    const note = container.querySelector("#buyer-lookup-note")!;
-    const invoice = container.querySelector("#need-invoice")!;
-    expect(phone.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(note.compareDocumentPosition(invoice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    unmount();
   });
 
   test("speak the buyer's language", () => {
     const { container, unmount } = render({ needed: true }, ptI18n);
     expect(container.textContent).toContain("Preciso de fatura");
     expect(container.textContent).toContain("Razão social");
+    expect(labels(container)).toContain("Celular");
     unmount();
   });
 });

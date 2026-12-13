@@ -80,7 +80,7 @@ test("buyer opens the brand host, adds two variants, continues to checkout on th
     expect((await page.request.get(`/api/orders/${orderId}`)).status()).toBe(404);
 
     await buyerPage.getByLabel("Nombre", { exact: true }).fill("Ana");
-    await buyerPage.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+    await buyerPage.getByLabel("Celular", { exact: true }).fill("+51987654321");
     await buyerPage.getByLabel("Recojo en tienda · Gratis").check();
     await buyerPage.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(buyerPage.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();

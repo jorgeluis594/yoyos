@@ -95,7 +95,7 @@ export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onCh
   const recipientInput = (name: "name" | "phone" | "document", label: string) => <Field data-invalid={marked.has(name)}>
     <FieldLabel htmlFor={`${idPrefix}-${name}`}>{label}</FieldLabel>
     {name === "phone" && tab !== "store"
-      ? <PhoneField id={`${idPrefix}-phone`} value={fields.phone} invalid={marked.has("phone")} required onChange={phone => set({ phone }, false)} />
+      ? <PhoneField styled id={`${idPrefix}-phone`} value={fields.phone} invalid={marked.has("phone")} required onChange={phone => set({ phone }, false)} />
       : <Input id={`${idPrefix}-${name}`} value={fields[name]} type={name === "phone" ? "tel" : "text"} required aria-invalid={marked.has(name)}
       onChange={event => set({ [name]: event.target.value }, name === "document" ? delivery.sameAsCustomer : false)} />}</Field>;
   const documentItems = [{ value: "absent", label: t("orderDelivery.noDocument") }, ...documentTypes.map(type => ({ value: type, label: t(`orders.documentType.${type}`) }))];

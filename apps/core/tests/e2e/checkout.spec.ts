@@ -69,15 +69,15 @@ test("anonymous mobile buyer reviews fixed products, corrects prefilled data and
     expect(response?.headers()["referrer-policy"]).toBe("no-referrer");
     await browserExpect(page.getByRole("heading", { name: "Pedido #1001" })).toBeVisible();
     await browserExpect(page.getByLabel("Nombre", { exact: true })).toHaveValue("");
-    await browserExpect(page.getByLabel("Teléfono", { exact: true })).toHaveValue("987654321");
+    await browserExpect(page.getByLabel("Celular", { exact: true })).toHaveValue("987654321");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await browserExpect(page.getByText("Cuaderno", { exact: true })).toBeVisible();
-    await page.getByLabel("Teléfono", { exact: true }).fill("invalid");
+    await page.getByLabel("Celular", { exact: true }).fill("invalid");
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByText("Ingresa tu nombre.")).toBeVisible();
     await browserExpect(page.locator("#phone-error")).toBeVisible();
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
-    await page.getByLabel("Teléfono", { exact: true }).fill("+14155552671");
+    await page.getByLabel("Celular", { exact: true }).fill("+14155552671");
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
     await browserExpect(page.getByRole("textbox")).toHaveCount(0);
@@ -110,7 +110,7 @@ test("changed total preserves buyer input and needs an explicit new confirmation
   try {
     await page.goto(f.path);
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
-    await page.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+    await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
     await withTenantIsolation(f.companyId, async () => {
       await prisma.order.update({ where: { id: f.orderId }, data: { total: 12, deliveryCost: 2, deliveryCharge: 2,
         delivery: { method: "home", recipient: { name: "Recipient", phone: "+51999999999", identity: { kind: "absent" } }, destination: { address: "Address", country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima", instructions: null }, pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1 }, recordedBy: { kind: "seller", userId: f.userId } } } });
@@ -118,7 +118,7 @@ test("changed total preserves buyer input and needs an explicit new confirmation
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("alert")).toContainText("El total cambió");
     await browserExpect(page.getByLabel("Nombre", { exact: true })).toHaveValue("Ana");
-    await browserExpect(page.getByLabel("Teléfono", { exact: true })).toHaveValue("987654321");
+    await browserExpect(page.getByLabel("Celular", { exact: true })).toHaveValue("987654321");
     await browserExpect(page.getByText("S/ 12.00", { exact: true })).toBeVisible();
     expect((await f.read()).checkoutConfirmedAt).toBeNull();
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
@@ -170,7 +170,7 @@ test("failed network requests recover pending orders and lost responses recover 
     await page.goto(f.path);
     await waitForHydration(page);
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
-    await page.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+    await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
     await page.route("**/checkout/**", async (route) => {
       if (route.request().method() === "POST") await route.abort("failed");
       else await route.continue();
@@ -182,7 +182,7 @@ test("failed network requests recover pending orders and lost responses recover 
     await page.getByRole("link", { name: "Reintentar" }).click();
     await waitForHydration(page);
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
-    await page.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+    await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
     await page.route("**/checkout/**", async (route) => {
       if (route.request().method() === "POST") { await route.fetch(); await route.abort("failed"); }
       else await route.continue();
@@ -239,7 +239,7 @@ test("seller copies a stable link and sees buyer confirmation separately from pa
     const buyerPage = await buyer.newPage();
     await buyerPage.goto(copied);
     await buyerPage.getByLabel("Nombre", { exact: true }).fill("Ana");
-    await buyerPage.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+    await buyerPage.getByLabel("Celular", { exact: true }).fill("+51987654321");
     await buyerPage.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(buyerPage.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
     expect(await mobileApi.getAggregate(orderId)).toMatchObject({ data: { number: 10000, buyer: { name: "Ana" }, checkoutConfirmedAt: expect.any(String), paymentStatus: "pending" } });
@@ -280,7 +280,7 @@ test("old links remain usable for paid, shipped and delivered orders", async ({ 
       const before = await f.read();
       await page.goto(f.path);
       await page.getByLabel("Nombre", { exact: true }).fill("Ana");
-      await page.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+      await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
       await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
       await browserExpect(page.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
       const after = await f.read();
@@ -300,7 +300,7 @@ test("pending submit is disabled and browser history cannot reopen confirmed buy
   try {
     await page.goto(f.path);
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
-    await page.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+    await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
     await page.route("**/checkout/**", async (route) => {
       if (route.request().method() === "POST" && !route.request().postData()?.includes("lookup_customer")) { submissions++; intercepted.resolve(); await release.promise; }
       await route.continue();
@@ -356,8 +356,9 @@ test("buyer selects a district rate, preserves the form on price conflict and co
     expect(quoted).toHaveLength(1);
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
     await browserExpect(page.getByLabel("Otra persona recibe el pedido")).not.toBeChecked();
-    await page.getByLabel("País del teléfono").first().selectOption("PE");
-    await page.getByLabel("Teléfono", { exact: true }).fill("977 909 427");
+    await page.getByLabel("País del teléfono").first().click();
+    await page.getByRole("option", { name: /^PE \+51/ }).click();
+    await page.getByLabel("Celular", { exact: true }).fill("977 909 427");
     await browserExpect(page.getByLabel("Nombre de quien recibe")).toHaveCount(0);
     await page.getByLabel("Dirección de entrega").fill("Street 123");
     await page.getByLabel("Indicaciones de entrega").fill("Door 3");
@@ -423,10 +424,10 @@ test("buyer of a store covering province Lima sees Lima preselected, picks Miraf
     await chooseDistrictInProvince(page, "150122");
     await browserExpect(page.getByText("Completamos automáticamente los campos que tienen una sola opción.")).toHaveCount(0);
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
-    await page.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+    await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
     await page.getByLabel("Otra persona recibe el pedido").check();
     await page.getByLabel("Nombre de quien recibe").fill("Recipient");
-    await page.getByLabel("Teléfono de quien recibe").fill("+51999999999");
+    await page.getByLabel("Celular de quien recibe").fill("+51999999999");
     const rates = page.getByLabel("Tarifa de envío");
     await browserExpect(rates.locator("option")).toHaveCount(2);
     await rates.selectOption({ index: 1 });
@@ -450,10 +451,10 @@ test("buyer pickup confirms explicit zero without district or quotation", async 
     await page.getByRole("radio", { name: "Recojo en tienda · Gratis" }).check();
     await browserExpect(page.getByText("Pickup address", { exact: true })).toBeVisible();
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
-    await page.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+    await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
     await page.getByLabel("Otra persona recibe el pedido").check();
     await page.getByLabel("Nombre de quien recibe").fill("Recipient");
-    await page.getByLabel("Teléfono de quien recibe").fill("+51999999999");
+    await page.getByLabel("Celular de quien recibe").fill("+51999999999");
     const before = await f.read();
     const missingDelivery = await page.request.post(f.path, { data: {
       buyer: { name: "Bypass", phone: "+51987654321" }, expectedTotal: { amount: 10, currency: "PEN" },
@@ -483,8 +484,8 @@ test("buyer pickup with nobody else receiving saves the buyer, typed in national
     await page.goto(f.path);
     await page.getByRole("radio", { name: "Recojo en tienda · Gratis" }).check();
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
-    await page.getByLabel("Teléfono", { exact: true }).fill("977 909 427");
-    await browserExpect(page.getByLabel("País del teléfono")).toHaveValue("PE");
+    await page.getByLabel("Celular", { exact: true }).fill("977 909 427");
+    await browserExpect(page.getByLabel("País del teléfono")).toHaveText(/^PE \+51/);
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
     const stored = await f.read();
@@ -508,7 +509,7 @@ test("a kept delivery saved for someone else opens with the check ticked and kee
     await browserExpect(page.getByRole("radiogroup", { name: "Forma de entrega" }).locator('input[value="keep"]')).toBeChecked();
     await browserExpect(page.getByLabel("Otra persona recibe el pedido")).toBeChecked();
     await browserExpect(page.getByLabel("Nombre de quien recibe")).toHaveValue("Recipient");
-    await browserExpect(page.getByLabel("Teléfono de quien recibe")).toHaveValue("999999999");
+    await browserExpect(page.getByLabel("Celular de quien recibe")).toHaveValue("999999999");
     await browserExpect(page.getByText("Recibe: Recipient · +51999999999")).toBeVisible();
     await page.getByLabel("Nombre de quien recibe").fill("Luis");
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
@@ -528,7 +529,7 @@ test("a kept delivery saved for the buyer opens unticked and follows the buyer's
     await browserExpect(page.getByLabel("Otra persona recibe el pedido")).not.toBeChecked();
     await browserExpect(page.getByLabel("Nombre de quien recibe")).toHaveCount(0);
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
-    await page.getByLabel("Teléfono", { exact: true }).fill("977 909 427");
+    await page.getByLabel("Celular", { exact: true }).fill("977 909 427");
     await browserExpect(page.getByText("Recibe: Ana · +51977909427")).toBeVisible();
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
@@ -589,10 +590,10 @@ async function pickDistrict(page: Page, _department: string, _province: string, 
 
 async function fillRecipient(page: Page, document?: string) {
   await page.getByLabel("Nombre", { exact: true }).fill("Ana");
-  await page.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+  await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
   await page.getByLabel("Otra persona recibe el pedido").check();
   await page.getByLabel("Nombre de quien recibe").fill("Recipient");
-  await page.getByLabel("Teléfono de quien recibe").fill("+51999999999");
+  await page.getByLabel("Celular de quien recibe").fill("+51999999999");
   if (document) await page.getByLabel("Documento de quien recibe", { exact: true }).fill(document);
 }
 
@@ -753,10 +754,10 @@ test("buyer waits for a district and recovers a failed quotation without losing 
     });
     await page.goto(f.path);
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
-    await page.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+    await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
     await page.getByLabel("Otra persona recibe el pedido").check();
     await page.getByLabel("Nombre de quien recibe").fill("Recipient");
-    await page.getByLabel("Teléfono de quien recibe").fill("+51999999999");
+    await page.getByLabel("Celular de quien recibe").fill("+51999999999");
     const confirm = page.getByRole("button", { name: "Confirmar pedido", exact: true });
     await browserExpect(confirm).toBeDisabled();
     // The only covered district is preselected, so the first quotation starts by itself and fails.
@@ -807,10 +808,10 @@ test("buyer distinguishes uncovered shipping from an explicit free home rate", a
         { companyId: f.companyId, userId: f.userId })).success).toBe(true);
     });
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
-    await page.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+    await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
     await page.getByLabel("Otra persona recibe el pedido").check();
     await page.getByLabel("Nombre de quien recibe").fill("Recipient");
-    await page.getByLabel("Teléfono de quien recibe").fill("+51999999999");
+    await page.getByLabel("Celular de quien recibe").fill("+51999999999");
     await chooseDistrict(page, "040110");
     const confirm = page.getByRole("button", { name: "Confirmar pedido", exact: true });
     await browserExpect(page.getByText("No hay opciones de envío para este distrito. Elige otro distrito o recojo en tienda.", { exact: true })).toBeVisible();
@@ -871,10 +872,10 @@ test("buyer keeps the selected district rate when an earlier real quotation arri
     });
     await page.goto(f.path);
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
-    await page.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+    await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
     await page.getByLabel("Otra persona recibe el pedido").check();
     await page.getByLabel("Nombre de quien recibe").fill("Recipient");
-    await page.getByLabel("Teléfono de quien recibe").fill("+51999999999");
+    await page.getByLabel("Celular de quien recibe").fill("+51999999999");
     await chooseDistrict(page, "150122");
     await firstReceived;
     await browserExpect(page.getByRole("button", { name: "Confirmar pedido", exact: true })).toBeDisabled();
@@ -928,10 +929,10 @@ test("buyer pickup removes the shipping rate and ignores a quotation still in fl
     });
     await page.goto(f.path);
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
-    await page.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+    await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
     await page.getByLabel("Otra persona recibe el pedido").check();
     await page.getByLabel("Nombre de quien recibe").fill("Recipient");
-    await page.getByLabel("Teléfono de quien recibe").fill("+51999999999");
+    await page.getByLabel("Celular de quien recibe").fill("+51999999999");
     await chooseDistrict(page, "150122");
     const rate = page.getByLabel("Tarifa de envío");
     await browserExpect(rate.locator("option")).toHaveCount(2);
@@ -988,11 +989,11 @@ test("buyer cannot use disabled pickup or confirm pickup disabled after opening 
     expect((await savePickup(true, 0)).success).toBe(true);
     await page.reload();
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
-    await page.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+    await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
     await mode("store").check();
     await page.getByLabel("Otra persona recibe el pedido").check();
     await page.getByLabel("Nombre de quien recibe").fill("Recipient");
-    await page.getByLabel("Teléfono de quien recibe").fill("+51999999999");
+    await page.getByLabel("Celular de quien recibe").fill("+51999999999");
     await browserExpect(page.getByText("Pickup address", { exact: true })).toBeVisible();
     const before = await f.read();
     expect((await savePickup(false, 1)).success).toBe(true);
@@ -1043,7 +1044,7 @@ test("buyer keeps a historical rate after its zone changes or replaces it with a
         await browserExpect(page.getByText("Total a pagar", { exact: true }).locator("..")).toContainText(/18[.,]00/);
         expect(quotations).toBe(0);
         await page.getByLabel("Nombre", { exact: true }).fill("Ana");
-        await page.getByLabel("Teléfono", { exact: true }).fill("+51987654321");
+        await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
         if (replace) {
           await page.getByRole("radiogroup", { name: "Forma de entrega" }).locator('input[value="home"]').check();
           const rates = page.getByLabel("Tarifa de envío");
@@ -1054,7 +1055,7 @@ test("buyer keeps a historical rate after its zone changes or replaces it with a
           await browserExpect(page.getByLabel("Dirección de entrega")).toHaveValue("Historical street");
           await page.getByLabel("Dirección de entrega").fill("Replacement street");
           await browserExpect(page.getByLabel("Otra persona recibe el pedido")).toBeChecked();
-          await page.getByLabel("Teléfono de quien recibe").fill("+51999999999");
+          await page.getByLabel("Celular de quien recibe").fill("+51999999999");
         }
         await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
         await browserExpect(page.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();

@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { add, type Money } from "@shared/money";
 import type { PublicCheckoutResponse } from "@shared/contracts/order-checkout";
@@ -8,6 +8,7 @@ import { Checkbox } from "@core/app/components/ui/checkbox";
 import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { PhoneField, type PhoneFieldProps } from "@core/app/components/phone-field";
 import { Input } from "@core/app/components/ui/input";
+import { SelectPortalContainer } from "@core/app/components/ui/select";
 import type { CheckoutDeliveryDraft } from "@core/app/components/checkout-delivery-fields";
 import { formatCurrency } from "@core/app/format-currency";
 import type { PublicStoreAppearance } from "@core/src/features/store-appearance/presentation/store-appearance-schemas";
@@ -90,13 +91,13 @@ export function CheckoutOrderSummary({ checkout, deliveryDraft, action }: Readon
 type PhoneControl = Omit<PhoneFieldProps, "id" | "invalid" | "describedBy">;
 
 /** The content of the review form; whoever renders it supplies the `<form>`. */
-export function CheckoutReviewFields({ message, document, name, nameError, phone, phoneError, phoneNote, invoice, recipient, delivery }: Readonly<{
+export function CheckoutReviewFields({ message, document, name, nameError, phone, phoneError, lookupStatus, invoice, recipient, delivery }: Readonly<{
   message: string | null;
   /** «Documento (opcional)», first because it is what finds the customer. */
   document?: ReactNode;
-  /** Under «Teléfono»: the autocomplete note. */
-  phoneNote?: ReactNode;
-  /** «Necesito factura» and its fields, after «Teléfono». */
+  /** `<CheckoutLookupStatus>`, the screen reader status of the autocomplete; it takes no room. */
+  lookupStatus?: ReactNode;
+  /** «Necesito factura» and its fields, after «Celular». */
   invoice?: ReactNode;
   name: ComponentProps<typeof Input>; nameError?: string;
   phone: PhoneControl; phoneError?: string;
@@ -106,23 +107,25 @@ export function CheckoutReviewFields({ message, document, name, nameError, phone
   delivery: ReactNode;
 }>) {
   const { t } = useTranslation();
+  // The selects open inside the card, so their lists take the store theme instead of the page's default look.
+  const [card, setCard] = useState<HTMLElement | null>(null);
   return <>
     {message && <p role="alert" data-store-part="status" className="rounded-[var(--radius-card)] border border-transparent bg-[var(--error-surface)] p-4 text-[var(--error)]">{message}</p>}
-    <section aria-labelledby="buyer-title" data-store-part="card" className={checkoutCard}><h2 id="buyer-title" data-store-part="section-title" className={sectionTitle}>{t("checkoutSections.yourData")}</h2><div data-store-part="field-group" className="flex flex-col gap-4">
+    <section ref={setCard} aria-labelledby="buyer-title" data-store-part="card" className={checkoutCard}><SelectPortalContainer.Provider value={card}><h2 id="buyer-title" data-store-part="section-title" className={sectionTitle}>{t("checkoutSections.yourData")}</h2><div data-store-part="field-group" className="flex flex-col gap-4">
       {document}
       <Field data-store-part="field" data-invalid={Boolean(nameError)}><FieldLabel htmlFor="buyer-name">{t("checkoutSections.name")}</FieldLabel><Input {...name} id="buyer-name" autoComplete="name" required aria-invalid={Boolean(nameError)} aria-describedby={nameError ? "name-error" : undefined} />{nameError && <FieldError id="name-error">{nameError}</FieldError>}</Field>
-      <Field data-store-part="field" data-invalid={Boolean(phoneError)}><FieldLabel htmlFor="buyer-phone">{t("checkoutSections.phone")}</FieldLabel><PhoneField {...phone} id="buyer-phone" required invalid={Boolean(phoneError)} describedBy={phoneError ? "phone-error" : undefined} />{phoneError && <FieldError id="phone-error">{phoneError}</FieldError>}</Field>
-      {phoneNote}
+      <Field data-store-part="field" data-invalid={Boolean(phoneError)}><FieldLabel htmlFor="buyer-phone">{t("checkoutSections.phone")}</FieldLabel><PhoneField {...phone} styled id="buyer-phone" required invalid={Boolean(phoneError)} describedBy={phoneError ? "phone-error" : undefined} />{phoneError && <FieldError id="phone-error">{phoneError}</FieldError>}</Field>
+      {lookupStatus}
       {invoice}
       {recipient && <>
         <Field data-store-part="field" orientation="horizontal"><Checkbox id="other-recipient" checked={recipient.other} aria-describedby="other-recipient-hint" onCheckedChange={checked => recipient.onOtherChange(checked === true)} />
           <FieldContent><FieldLabel htmlFor="other-recipient">{t("checkoutRecipient.other")}</FieldLabel><FieldDescription id="other-recipient-hint">{t("checkoutRecipient.otherHint")}</FieldDescription></FieldContent></Field>
         {recipient.other && <>
           <Field data-store-part="field" data-invalid={Boolean(recipient.nameError)}><FieldLabel htmlFor="recipient-name">{t("checkoutRecipient.name")}</FieldLabel><Input {...recipient.name} id="recipient-name" autoComplete="off" required aria-invalid={Boolean(recipient.nameError)} aria-describedby={recipient.nameError ? "recipient-name-error" : undefined} />{recipient.nameError && <FieldError id="recipient-name-error">{recipient.nameError}</FieldError>}</Field>
-          <Field data-store-part="field" data-invalid={Boolean(recipient.phoneError)}><FieldLabel htmlFor="recipient-phone">{t("checkoutRecipient.phone")}</FieldLabel><PhoneField {...recipient.phone} id="recipient-phone" required invalid={Boolean(recipient.phoneError)} describedBy={recipient.phoneError ? "recipient-phone-error" : undefined} />{recipient.phoneError && <FieldError id="recipient-phone-error">{recipient.phoneError}</FieldError>}</Field>
+          <Field data-store-part="field" data-invalid={Boolean(recipient.phoneError)}><FieldLabel htmlFor="recipient-phone">{t("checkoutRecipient.phone")}</FieldLabel><PhoneField {...recipient.phone} styled id="recipient-phone" required invalid={Boolean(recipient.phoneError)} describedBy={recipient.phoneError ? "recipient-phone-error" : undefined} />{recipient.phoneError && <FieldError id="recipient-phone-error">{recipient.phoneError}</FieldError>}</Field>
         </>}
       </>}</div>
-    </section>
+    </SelectPortalContainer.Provider></section>
     <div data-store-part="card" className={checkoutCard}>{delivery}</div>
   </>;
 }

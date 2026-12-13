@@ -1,12 +1,12 @@
-/** The checkout's personal document, «Necesito factura» and autocomplete texts, in the buyer's two languages. */
+/** The checkout's personal document, «Necesito factura» and lookup texts, in the buyer's two languages. */
 export const checkoutCustomerTextsEs = {
   documentTitle: "Documento (opcional)",
   documentType: "Tipo de documento",
   documentNumber: "Número",
-  documentHint: "Opcional. Para tu boleta y para completar tus datos.",
+  documentHint: "Para tu boleta y para completar tus datos.",
   documentTypes: { national_id: "DNI", foreign_id: "Carné de extranjería", passport: "Pasaporte" },
+  documentTypesShort: { national_id: "DNI", foreign_id: "CE", passport: "Pasaporte" },
   searching: "Buscando tus datos…",
-  filledNote: "Completamos tus datos de tu última compra. Puedes corregirlos.",
   needInvoice: "Necesito factura",
   taxId: "RUC",
   businessName: "Razón social",
@@ -24,10 +24,10 @@ export const checkoutCustomerTextsPt: typeof checkoutCustomerTextsEs = {
   documentTitle: "Documento (opcional)",
   documentType: "Tipo de documento",
   documentNumber: "Número",
-  documentHint: "Opcional. Para o seu comprovante e para completar seus dados.",
+  documentHint: "Para o seu comprovante e para completar seus dados.",
   documentTypes: { national_id: "DNI", foreign_id: "Carteira de estrangeiro", passport: "Passaporte" },
+  documentTypesShort: { national_id: "DNI", foreign_id: "CE", passport: "Passaporte" },
   searching: "Buscando seus dados…",
-  filledNote: "Completamos seus dados da sua última compra. Você pode corrigi-los.",
   needInvoice: "Preciso de fatura",
   taxId: "RUC",
   businessName: "Razão social",

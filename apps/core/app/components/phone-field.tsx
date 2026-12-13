@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { useClientReady } from "@core/app/use-client-ready";
 import { Input } from "@core/app/components/ui/input";
 import { controlClass } from "@core/app/components/ui/field";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { defaultPhoneCountry, joinPhone, phoneCountries, splitPhone } from "@shared/phone";
 
 export type PhoneFieldProps = Readonly<{
@@ -18,6 +19,8 @@ export type PhoneFieldProps = Readonly<{
   describedBy?: string;
   disabled?: boolean;
   required?: boolean;
+  /** The country in the house select with chevron, like the other selects of the seller's forms; without it a native select, which the store-themed checkout keeps. */
+  styled?: boolean;
 }>;
 
 type Parts = Readonly<{ country: string; text: string }>;
@@ -31,7 +34,7 @@ const parts = (phone: string, fallback = defaultPhoneCountry): Parts => {
 function useCountryOptions(language: string) {
   const ready = useClientReady();
   return useMemo(() => {
-    if (!ready) return phoneCountries.map(({ iso, dial }) => ({ iso, label: `${iso} +${dial}`, short: `${iso} +${dial}` }));
+    if (!ready) return phoneCountries.map(({ iso, dial }) => ({ iso, label: `${iso} +${dial}`, short: `${iso} +${dial}`, name: iso }));
     const names = new Intl.DisplayNames([language], { type: "region" });
     return phoneCountries.map(({ iso, dial }) => ({ iso, label: `${iso} +${dial} · ${names.of(iso) ?? iso}`, short: `${iso} +${dial}`, name: names.of(iso) ?? iso }))
       .sort((a, b) => a.name.localeCompare(b.name, language));
@@ -39,7 +42,7 @@ function useCountryOptions(language: string) {
 }
 
 /** Country selector plus the number in national format; reports the E.164 phone ("" until digits are typed). */
-export function PhoneField({ id, value, defaultValue = "", onChange, onBlur, invalid, describedBy, disabled, required }: PhoneFieldProps) {
+export function PhoneField({ id, value, defaultValue = "", onChange, onBlur, invalid, describedBy, disabled, required, styled }: PhoneFieldProps) {
   const { t, i18n } = useTranslation();
   const options = useCountryOptions(i18n.language);
   const [state, setState] = useState<Parts>(() => parts(value ?? defaultValue));
@@ -57,11 +60,21 @@ export function PhoneField({ id, value, defaultValue = "", onChange, onBlur, inv
     update(split ? { country: split.country, text: split.national }
       : { country: state.country, text: (international ? "+" : "") + text.replace(/[^\d\s().-]/g, "") });
   };
-  return <div data-store-part="phone" className="flex min-w-0 gap-2">
-    <select data-slot="select" aria-label={t("phoneField.country")} className={cn(controlClass, "w-[8.5rem] shrink-0")} value={state.country} disabled={disabled} onBlur={onBlur}
+  // Inside a Field the trigger would take the field's label («Celular»): it is named by its own hidden label instead.
+  const countryLabel = useId();
+  const country = styled
+    ? <Select items={options.map(option => ({ value: option.iso, label: option.short }))} value={state.country} disabled={disabled}
+      onValueChange={iso => { if (typeof iso === "string") update({ country: iso, text: state.text }); }}>
+      <span id={countryLabel} hidden>{t("phoneField.country")}</span>
+      <SelectTrigger aria-labelledby={countryLabel} className="w-[8.5rem] shrink-0" onBlur={onBlur}><SelectValue /></SelectTrigger>
+      <SelectContent className="w-72 max-w-[calc(100vw-2rem)]">{options.map(option => <SelectItem key={option.iso} value={option.iso} label={option.name}>{option.label}</SelectItem>)}</SelectContent>
+    </Select>
+    : <select data-slot="select" aria-label={t("phoneField.country")} className={cn(controlClass, "w-[8.5rem] shrink-0")} value={state.country} disabled={disabled} onBlur={onBlur}
       onChange={event => update({ country: event.target.value, text: state.text })}>
       {options.map(option => <option key={option.iso} value={option.iso}>{option.iso === state.country ? option.short : option.label}</option>)}
-    </select>
+    </select>;
+  return <div data-store-part="phone" className="flex min-w-0 gap-2">
+    {country}
     <Input id={id} className="min-w-0 flex-1" type="tel" inputMode="tel" autoComplete="tel-national" required={required} disabled={disabled} placeholder={t("phoneField.placeholder")}
       aria-invalid={invalid} aria-describedby={describedBy} value={state.text} onBlur={onBlur} onChange={event => type(event.target.value)} />
   </div>;

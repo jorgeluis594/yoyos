@@ -4,10 +4,10 @@ import { customerDocumentSchema, customerDocumentTypes, normalizeDocumentNumber,
 import { newOrderCustomerSchema } from "@shared/contracts/orders";
 import { defaultPhoneCountry, joinPhone } from "@shared/phone";
 import { Button } from "@core/app/components/ui/button";
-import { Field, FieldError, FieldLabel, controlClass } from "@core/app/components/ui/field";
+import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { PhoneField } from "@core/app/components/phone-field";
-import { cn } from "@/lib/utils";
 import { fetchCustomerConflicts } from "@core/src/features/customers/presentation/customer-client";
 
 export type CustomerFormValue = Readonly<{ name: string; phone: string; document: CustomerDocumentJson | null }>;
@@ -106,6 +106,7 @@ export function CustomerForm({ mode, seedText = "", initial, draft, onSubmit, on
     if (!picked) setFailed(true);
   }
 
+  const documentItems = customerDocumentTypes.map((value) => ({ value, label: t(`customers.documentTypes.${value}`) }));
   const heading = t(mode === "new" ? "customers.form.title" : "customers.form.titleComplete");
   return <form noValidate onSubmit={submit} aria-labelledby={`${base}-title`} className="flex min-w-0 flex-col gap-4">
     <h3 id={`${base}-title`} ref={title} tabIndex={-1} className="text-base font-medium outline-none">{heading}</h3>
@@ -117,16 +118,17 @@ export function CustomerForm({ mode, seedText = "", initial, draft, onSubmit, on
     </Field>
     <Field data-invalid={Boolean(issues.phone) || existing?.field === "phone"}>
       <FieldLabel htmlFor={fieldIds.phone}>{t("customers.form.phone")}</FieldLabel>
-      <PhoneField id={fieldIds.phone} value={phone} invalid={Boolean(issues.phone) || existing?.field === "phone"} onChange={edit(setPhone)}
+      <PhoneField styled id={fieldIds.phone} value={phone} invalid={Boolean(issues.phone) || existing?.field === "phone"} onChange={edit(setPhone)}
         describedBy={[issues.phone ? `${fieldIds.phone}-error` : null, existing?.field === "phone" ? `${base}-existing` : null].filter(Boolean).join(" ") || undefined} />
       {issues.phone && <FieldError id={`${fieldIds.phone}-error`}>{message(issues.phone)}</FieldError>}
     </Field>
     {mode === "new" && <fieldset className="flex min-w-0 flex-col gap-2">
-      <legend className="mb-1.5 text-sm font-medium">{t("customers.form.document")}</legend>
+      <legend className="mb-2 text-sm font-medium">{t("customers.form.document")}</legend>
       <div className="flex min-w-0 gap-2">
-        <select data-slot="select" id={fieldIds.type} aria-label={t("customers.form.documentType")} className={cn(controlClass, "w-[11rem] shrink-0")} value={type} onChange={(event) => edit(setType)(event.target.value as CustomerDocumentTypeJson)}>
-          {customerDocumentTypes.map((option) => <option key={option} value={option}>{t(`customers.documentTypes.${option}`)}</option>)}
-        </select>
+        <Select items={documentItems} value={type} onValueChange={(value) => { if (value) edit(setType)(value as CustomerDocumentTypeJson); }}>
+          <SelectTrigger id={fieldIds.type} aria-label={t("customers.form.documentType")} className="w-[11rem] shrink-0"><SelectValue /></SelectTrigger>
+          <SelectContent>{documentItems.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
+        </Select>
         <Input id={fieldIds.number} className="min-w-0 flex-1" autoComplete="off" aria-label={t("customers.form.number")} value={number} aria-invalid={Boolean(issues.number) || existing?.field === "document"}
           aria-describedby={[issues.number ? `${fieldIds.number}-error` : null, existing?.field === "document" ? `${base}-existing` : null].filter(Boolean).join(" ") || undefined}
           onChange={(event) => edit(setNumber)(event.target.value)} />

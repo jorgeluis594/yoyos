@@ -5,7 +5,7 @@ import { internationalPhonePattern } from "@shared/phone";
 export type LookupRequest = Readonly<{ kind: "document"; document: Readonly<{ type: CustomerDocumentTypeJson; number: string }> }> | Readonly<{ kind: "phone"; phone: string }>;
 export type LookupMatch = Readonly<{ name: string; phone?: string | null }>;
 export type LookupForm = Readonly<{ documentType: CustomerDocumentTypeJson; documentNumber: string; phone: string }>;
-/** Which of the buyer's fields an autocomplete filled: the note under «Teléfono» shows while any of them is still as filled. */
+/** One flag per buyer field the autocomplete fills, «Nombre» and «Celular» (for example, which ones the buyer typed in since a lookup started). */
 export type FilledFields = Readonly<{ name: boolean; phone: boolean }>;
 export const noFilled: FilledFields = { name: false, phone: false };
 
@@ -23,7 +23,7 @@ export function lookupRequestFor(trigger: "document" | "phone", form: LookupForm
 export const lookupKey = (request: LookupRequest) => request.kind === "document" ? `document:${request.document.type}:${request.document.number}` : `phone:${request.phone}`;
 
 /**
- * What a lookup answer fills: only «Nombre» and «Teléfono», only where they are empty and the buyer has not typed in them since the lookup started.
+ * What a lookup answer fills: only «Nombre» and «Celular», only where they are empty and the buyer has not typed in them since the lookup started.
  * An answer for a document or phone the buyer has changed, or one that arrives once the buyer confirmed, fills nothing.
  */
 export function fillFromLookup(match: LookupMatch | null, context: Readonly<{
@@ -35,7 +35,3 @@ export function fillFromLookup(match: LookupMatch | null, context: Readonly<{
     ...match.phone && context.current.phone.trim() === "" && !context.editedSince.phone ? { phone: match.phone } : {},
   };
 }
-
-export const noteVisible = (filled: FilledFields) => filled.name || filled.phone;
-/** The buyer edited a field: if it was filled by the lookup, the note no longer describes it. */
-export const afterBuyerEdit = (filled: FilledFields, field: keyof FilledFields): FilledFields => filled[field] ? noFilled : filled;

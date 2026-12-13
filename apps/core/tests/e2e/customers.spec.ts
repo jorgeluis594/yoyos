@@ -104,7 +104,7 @@ test("seller picks a searched customer in a new sale and the buyer confirms with
     await browserExpect(page.getByLabel("Razón social", { exact: true })).toHaveValue("Comercial Kira S.A.C.");
     await page.getByLabel("Número", { exact: true }).fill("45678912");
     await page.getByLabel("Nombre", { exact: true }).fill("Carla R. Ríos");
-    await page.getByLabel("Teléfono", { exact: true }).fill("+51977909427");
+    await page.getByLabel("Celular", { exact: true }).fill("+51977909427");
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
     const stored = await withTenantIsolation(tenantId, async () => ({
@@ -121,18 +121,16 @@ test("the document completes the buyer's data and a wrong document or razón soc
     await page.goto(f.path);
     await waitForReactHydration(page, "#buyer-name");
     const labels = await page.locator("#buyer-title ~ div :is(label, #document-title)").allTextContents();
-    expect(labels.slice(0, 5)).toEqual(["Documento (opcional)", "Tipo de documento", "Número", "Nombre", "Teléfono"]);
+    expect(labels.slice(0, 3)).toEqual(["Documento (opcional)", "Nombre", "Celular"]);
     await page.getByLabel("Número", { exact: true }).fill("4567");
     await page.getByLabel("Nombre", { exact: true }).click();
     await browserExpect(page.getByText("El DNI tiene 8 dígitos.")).toBeVisible();
     await page.getByLabel("Número", { exact: true }).fill("45678912");
     await page.getByLabel("Nombre", { exact: true }).click();
     await browserExpect(page.getByLabel("Nombre", { exact: true })).toHaveValue("Carla Ríos");
-    await browserExpect(page.getByLabel("Teléfono", { exact: true })).toHaveValue("977909427");
-    await browserExpect(page.getByText("Completamos tus datos de tu última compra. Puedes corregirlos.")).toBeVisible();
+    await browserExpect(page.getByLabel("Celular", { exact: true })).toHaveValue("977909427");
     await browserExpect(page.getByRole("checkbox", { name: "Necesito factura" })).not.toBeChecked();
     await page.getByLabel("Nombre", { exact: true }).fill("Carla R. Ríos");
-    await browserExpect(page.getByText("Completamos tus datos de tu última compra. Puedes corregirlos.")).toBeHidden();
     await page.getByRole("checkbox", { name: "Necesito factura" }).click();
     await page.getByLabel("RUC", { exact: true }).fill("20601234567");
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
@@ -174,7 +172,9 @@ test("seller corrects a customer's phone in Editar cliente and sees Cliente guar
     await page.goto(`/es-PE/orders/${orderId}`);
     await page.getByRole("button", { name: "Editar cliente" }).click();
     const dialog = page.getByRole("dialog", { name: "Editar cliente" });
-    await browserExpect(dialog.getByText("Carla Ríos · +51 977 909 472")).toBeVisible();
+    // The customer's summary row: the name, then what identifies them.
+    await browserExpect(dialog.getByTestId("edit-customer-line").getByText("Carla Ríos", { exact: true })).toBeVisible();
+    await browserExpect(dialog.getByTestId("edit-customer-line").getByText("+51 977 909 472", { exact: true })).toBeVisible();
     await browserExpect(dialog.getByRole("button", { name: "Cambiar cliente" })).toBeVisible();
     await dialog.getByLabel("Celular").fill("977909427");
     await dialog.getByRole("button", { name: "Guardar", exact: true }).click();

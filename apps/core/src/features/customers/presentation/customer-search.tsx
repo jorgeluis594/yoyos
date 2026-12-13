@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { Plus } from "lucide-react";
 import type { CustomerSummaryJson } from "@shared/contracts/customers";
 import { Button } from "@core/app/components/ui/button";
 import { Input } from "@core/app/components/ui/input";
@@ -24,6 +25,10 @@ export type CustomerSearchProps = Readonly<{
 }>;
 
 const noResults: readonly CustomerSummaryJson[] = [];
+
+/** Esc pressed in the open results or in an open select of the dialog closes only that list, not the dialog around it. */
+export const closesOwnPopup = (target: EventTarget | null): boolean =>
+  target instanceof Element && (target.getAttribute("aria-expanded") === "true" || target.closest("[data-slot=select-content]") !== null);
 
 /** The message each state says under the field, announced politely; `null` while results are listed. */
 function useStateText(view: SearchModel["view"], text: string) {
@@ -59,6 +64,8 @@ export function CustomerSearch({ onPick, onCreate, initialFocus = "field", disab
   if (answered !== customers) { setAnswered(customers); setActive(-1); }
 
   useEffect(() => { if (initialFocus !== "none") (initialFocus === "create" ? create.current : input.current)?.focus(); }, [initialFocus]);
+  // The list scrolls inside its own box: the row the arrows reach is brought into view.
+  useEffect(() => { if (active >= 0) document.getElementById(`${listId}-${active}`)?.scrollIntoView?.({ block: "nearest" }); }, [active, listId]);
 
   const withCreate = view.kind === "idle" || view.kind === "empty" || view.kind === "none" || view.kind === "error";
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -79,7 +86,7 @@ export function CustomerSearch({ onPick, onCreate, initialFocus = "field", disab
     }
   }
   const optionId = (index: number) => `${listId}-${index}`;
-  return <div className="flex min-w-0 flex-col gap-3">
+  return <div className="flex min-w-0 flex-col gap-2">
     <label htmlFor={id} className="text-sm font-medium">{t("customers.search.label")}</label>
     <Input ref={input} id={id} role="combobox" autoComplete="off" disabled={disabled} value={text} aria-expanded={listed} aria-controls={listId} aria-autocomplete="list" aria-invalid={invalid}
       aria-activedescendant={listed && active >= 0 ? optionId(active) : undefined} aria-describedby={describedBy}
@@ -87,20 +94,23 @@ export function CustomerSearch({ onPick, onCreate, initialFocus = "field", disab
     <div role="status" aria-live="polite" className={cn("text-sm text-muted-foreground", message === null && "sr-only")}>
       {message ?? t("customers.search.resultCount", { count: customers.length })}
     </div>
-    {listed && <div className="flex flex-col">
-      <ul id={listId} role="listbox" aria-label={t("customers.search.results")} className="flex flex-col divide-y rounded-[var(--radius-control)] border">
+    {listed && <div className="flex flex-col gap-1.5">
+      <ul id={listId} role="listbox" aria-label={t("customers.search.results")}
+        className="flex max-h-[min(15rem,40dvh)] flex-col overflow-y-auto overscroll-contain rounded-[var(--radius-control)] border bg-popover p-1">
         {customers.map((customer, index) => <li key={customer.id} id={optionId(index)} role="option" aria-selected={index === active} aria-label={rowLabel(t, customer)}
-          className={cn("flex min-h-control cursor-pointer flex-col justify-center px-3 py-2 text-sm", index === active ? "bg-accent" : "hover:bg-muted")}
+          className={cn("flex min-h-11 shrink-0 cursor-pointer flex-col justify-center rounded-sm px-2.5 py-1.5 text-sm",
+            index === active ? "bg-accent text-accent-foreground outline-2 -outline-offset-2 outline-ring" : "hover:bg-muted")}
           onMouseDown={(event) => event.preventDefault()} onClick={() => onPick(customer)}>
-          <span className="font-medium">{customer.name}</span>
-          <span className="text-muted-foreground" aria-hidden="true">{identityText(t, customer)}</span>
+          <span className="truncate font-medium">{customer.name}</span>
+          <span className="text-muted-foreground tabular-nums" aria-hidden="true">{identityText(t, customer)}</span>
         </li>)}
       </ul>
-      {view.kind === "results" && view.truncated && <p className="px-3 pt-2 text-sm text-muted-foreground">{t("customers.search.truncated")}</p>}
+      {view.kind === "results" && view.truncated && <p className="text-sm text-muted-foreground">{t("customers.search.truncated")}</p>}
     </div>}
-    {withCreate && <div className="flex flex-wrap gap-2">
+    {withCreate && <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       {view.kind === "error" && <Button type="button" variant="outline" className="min-h-control w-fit max-md:min-h-touch" onClick={retry}>{t("customers.search.retry")}</Button>}
-      <Button ref={create} type="button" variant="outline" className="min-h-control w-fit max-md:min-h-touch" disabled={disabled} onClick={() => onCreate(text)}>{t("customers.search.create")}</Button>
+      <Button ref={create} type="button" variant="ghost" className="h-auto min-h-control w-fit px-0 text-primary hover:bg-transparent hover:text-primary hover:underline max-md:min-h-touch" disabled={disabled}
+        onClick={() => onCreate(text)}><Plus aria-hidden="true" />{t("customers.search.create")}</Button>
     </div>}
   </div>;
 }

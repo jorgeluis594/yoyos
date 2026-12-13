@@ -174,7 +174,8 @@ test("says it when nobody matches and offers Nuevo cliente with 999888777 in Cel
   await click(buttonNamed("Nuevo cliente"));
   expect(document.body.textContent).toContain("Nombre");
   expect(document.body.querySelector<HTMLInputElement>('input[type="tel"]')!.value).toBe("999888777");
-  expect(document.body.querySelector<HTMLSelectElement>('select[data-slot="select"] ')?.value).toBeDefined();
+  const country = [...document.body.querySelectorAll('[role="combobox"][aria-labelledby]')].find(element => document.getElementById(element.getAttribute("aria-labelledby")!)?.textContent === "País del teléfono");
+  expect(country?.textContent).toContain("PE +51");
   await type(formInput("-name"), "Rosa Díaz");
   await click(buttonNamed("Usar cliente"));
   await vi.waitFor(() => expect(changes.at(-1)).toEqual({ kind: "new", name: "Rosa Díaz", phone: "+51999888777", document: null }));
@@ -296,7 +297,7 @@ test("a picked customer without phone opens Completar cliente and keeps the data
   expect(changes).toHaveLength(0);
   expect(document.body.textContent).toContain("Completar cliente");
   expect(formInput("-name").value).toBe("Carla Ríos");
-  expect(document.body.querySelector('select[data-slot="select"][id$="-document-type"]')).toBeNull();
+  expect(document.body.querySelector('[id$="-document-type"]')).toBeNull();
   await type(document.body.querySelector<HTMLInputElement>('input[type="tel"]')!, "977909427");
   await click(buttonNamed("Usar cliente"));
   expect(changes.at(-1)).toEqual({ kind: "picked", customerId: carlaId, name: "Carla Ríos", phone: "+51977909427", document: carla.document, lastBilling: null });

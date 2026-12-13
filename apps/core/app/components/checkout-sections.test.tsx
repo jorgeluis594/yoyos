@@ -131,7 +131,7 @@ describe("CheckoutOrderSummary", () => {
   });
 
   const sameText = [
-      "Lima Studio", "Pedido #1001", "Revisa los productos y el total de tu pedido.", "Tus datos", "Nombre", "Teléfono",
+      "Lima Studio", "Pedido #1001", "Revisa los productos y el total de tu pedido.", "Tus datos", "Nombre", "Celular",
       "Datos del comprador", "Ana Pérez · +51987654321", "Productos",
       "Polo básico", "M", "2 × S/ 49.00", "S/ 98.00", "Taza blanca", "1 × S/ 20.00", "S/ 20.00", "Subtotal de productos", "S/ 118.00",
       "Entrega", "Selecciona una opción", "Total a pagar", "Selecciona entrega",
@@ -145,11 +145,11 @@ describe("CheckoutOrderSummary", () => {
       </CheckoutShell>);
     // The thumbnails are the only content a theme adds, so their initials are left out, and so is the theme's stylesheet.
     const clone = container.cloneNode(true) as HTMLElement;
-    clone.querySelectorAll("[data-slot=product-thumbnail], style, option").forEach((added) => added.remove());
+    clone.querySelectorAll("[data-slot=product-thumbnail], style, [data-slot=select], [hidden]").forEach((added) => added.remove());
     expect(clone.textContent?.replaceAll("\u00a0", " ")).toBe(sameText);
     const group = container.querySelector("[data-store-part=field-group]")!;
     expect(group.querySelectorAll("[data-store-part=field]")).toHaveLength(2);
-    expect(group.querySelectorAll("input")).toHaveLength(2);
+    expect(group.querySelectorAll("input:not([aria-hidden=true])")).toHaveLength(2);
     expect(container.querySelector("[data-store-part=header]")?.querySelector("[data-store-part=header-brand]")).not.toBeNull();
     expect(container.querySelector("h1[data-store-part=order-title]")?.textContent).toBe("Pedido #1001");
     unmount();
@@ -176,7 +176,7 @@ describe("CheckoutReviewFields recipient", () => {
     const checkbox = container.querySelector("[role=checkbox]")!;
     expect(checkbox.getAttribute("aria-checked")).toBe("false");
     expect(container.querySelector(`label[for=${checkbox.id}]`)?.textContent).toBe("Otra persona recibe el pedido");
-    expect(container.textContent).toContain("Si no lo marcas, entregamos a tu nombre y teléfono.");
+    expect(container.textContent).toContain("Si no lo marcas, entregamos a tu nombre y celular.");
     expect(checkbox.getAttribute("aria-describedby")).toBeTruthy();
     expect(container.querySelector("#recipient-name")).toBeNull();
     expect(container.querySelector("#recipient-phone")).toBeNull();
@@ -187,10 +187,11 @@ describe("CheckoutReviewFields recipient", () => {
     const { container, unmount } = setup({ other: true, onOtherChange: () => undefined, ...person });
     expect(container.querySelector("[role=checkbox]")!.getAttribute("aria-checked")).toBe("true");
     expect(container.querySelector("label[for=recipient-name]")?.textContent).toBe("Nombre de quien recibe");
-    expect(container.querySelector("label[for=recipient-phone]")?.textContent).toBe("Teléfono de quien recibe");
+    expect(container.querySelector("label[for=recipient-phone]")?.textContent).toBe("Celular de quien recibe");
     expect(container.querySelector<HTMLInputElement>("#recipient-name")!.required).toBe(true);
     expect(container.querySelector<HTMLInputElement>("#recipient-phone")!.required).toBe(true);
-    expect(container.querySelectorAll("select[aria-label='País del teléfono']")).toHaveLength(2);
+    const countryNames = [...container.querySelectorAll("[data-slot=select]")].map(trigger => container.querySelector(`[id="${trigger.getAttribute("aria-labelledby")}"]`)?.textContent);
+    expect(countryNames).toEqual(["País del teléfono", "País del teléfono"]);
     unmount();
   });
 

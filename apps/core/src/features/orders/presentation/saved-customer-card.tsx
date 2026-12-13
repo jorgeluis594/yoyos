@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useFetcher, useRevalidator } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
@@ -14,7 +14,7 @@ import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectPortalContainer, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { PhoneField } from "@core/app/components/phone-field";
-import { CustomerForm as NewCustomerForm, CustomerSearch, documentText, fetchCustomerSearch, useCustomerSearch, type CustomerFormDraft, type CustomerFormValue } from "@core/src/features/customers/picker-composition";
+import { CustomerForm as NewCustomerForm, CustomerSearch, closesOwnPopup, documentText, fetchCustomerSearch, useCustomerSearch, type CustomerFormDraft, type CustomerFormValue } from "@core/src/features/customers/picker-composition";
 import { readCancellationOrder } from "@core/src/features/orders/presentation/cancellation-client";
 import { currentCustomerData, hasCustomer, type CurrentCustomerJson } from "@core/src/features/orders/presentation/current-customer";
 import { checkCustomerForm, customerFormAfterPick, customerFormOf, editTargetOf, holdsCustomer, holdsTarget, type CheckedCustomer, type CustomerForm, type CustomerFormField, type CustomerFormIssue, type CustomerFormIssues, type CustomerLink } from "@core/src/features/orders/presentation/edit-customer-form";
@@ -204,19 +204,20 @@ function EditCustomerDialog({ order, revision, required, current, onClose, onSav
     : said && <Alert variant="destructive"><AlertDescription role="alert">{t(`orderSaved.customer.${said}`)}</AlertDescription></Alert>;
   const phoneIssue = issues.phone;
   const phoneDescribedBy = [phoneIssue ? `${ids.phone}-error` : null, taken ? `${ids.phone}-taken` : null].filter(Boolean).join(" ") || undefined;
-  const customerLine = shown && [shown.name, shown.document && documentText(t, shown.document), shown.phone && spacedPhone(shown.phone)].filter(Boolean).join(" · ");
+  // Each part stays whole: on a narrow screen the phone moves to the next line instead of breaking.
+  const identity = shown ? [shown.document && documentText(t, shown.document), shown.phone && spacedPhone(shown.phone)].filter(part => Boolean(part)) : [];
   const away = view.kind !== "edit";
 
   return <Dialog open onOpenChange={open => { if (!open && !sending) onClose(); }}>
     <DialogContent ref={setContent} closeLabel={t("common.close")} className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
-      onEscapeKeyDown={event => { if (sending || (event.target as HTMLElement | null)?.getAttribute?.("aria-expanded") === "true") event.preventDefault(); }} onInteractOutside={event => { if (sending) event.preventDefault(); }}>
+      onEscapeKeyDown={event => { if (sending || closesOwnPopup(event.target)) event.preventDefault(); }} onInteractOutside={event => { if (sending) event.preventDefault(); }}>
       <SelectPortalContainer.Provider value={content}>
       <DialogHeader><DialogTitle>{t("orderSaved.customer.editTitle")}</DialogTitle>
         <DialogDescription className="sr-only">{t("orderSaved.customer.billingHint")}</DialogDescription></DialogHeader>
-      {view.kind === "search" && <div className="grid gap-4">
+      {view.kind === "search" && <>
         <CustomerSearch model={searchModel} id={searchId} initialFocus={searchFocus} onPick={pick} onCreate={seed => setView({ kind: "form", seed })} />
-        <Button type="button" variant="outline" className="w-fit" onClick={backToForm}>{t("orderSaved.customer.changeBack")}</Button>
-      </div>}
+        <DialogFooter><Button type="button" variant="outline" onClick={backToForm}>{t("orderSaved.customer.changeBack")}</Button></DialogFooter>
+      </>}
       {view.kind === "form" && <NewCustomerForm mode="new" seedText={view.seed} draft={formDraft ?? undefined} onSubmit={submitNew} onBack={backToSearch} onUseExisting={useExisting} />}
       {view.kind === "complete" && <NewCustomerForm mode="complete" initial={{ name: view.picked.name, document: view.picked.document }}
         onSubmit={value => submitComplete(view.picked, value)} onBack={() => { setSearchFocus("field"); setView({ kind: "search" }); }} />}
@@ -225,21 +226,26 @@ function EditCustomerDialog({ order, revision, required, current, onClose, onSav
         <section aria-labelledby="edit-customer-heading" className="grid gap-3">
           <h3 id="edit-customer-heading" className="text-sm font-semibold">{t("orderSaved.customer.title")}</h3>
           {shown
-            ? <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-              <p className="min-w-0 text-sm break-words" data-testid="edit-customer-line">{customerLine}</p>
-              <Button ref={changeButton} type="button" variant="outline" disabled={sending} onClick={() => { setSearchFocus("field"); setView({ kind: "search" }); }}>{t("customers.card.change")}</Button>
+            ? <div className="flex items-center gap-3 rounded-[var(--radius-control)] border bg-muted/40 px-3 py-2">
+              <p className="min-w-0 flex-1 text-sm" data-testid="edit-customer-line">
+                <span className="block font-medium break-words">{shown.name}</span>
+                {identity.length > 0 && <span className="block text-muted-foreground tabular-nums">
+                  {identity.map((part, index) => <Fragment key={index}>{index > 0 && " · "}<span className="whitespace-nowrap">{part}</span></Fragment>)}</span>}
+              </p>
+              <Button ref={changeButton} type="button" variant="link" className="h-auto px-0 font-normal underline underline-offset-4 md:pointer-fine:min-h-0!" disabled={sending}
+                aria-label={t("customers.card.change")} onClick={() => { setSearchFocus("field"); setView({ kind: "search" }); }}>{t("customers.card.changeShort")}</Button>
             </div>
             : <CustomerSearch model={searchModel} id={searchId} initialFocus="none" disabled={sending} onPick={pick} onCreate={seed => { setSearchFocus("create"); setView({ kind: "form", seed }); }} />}
         </section>
         {text("name", t("orderView.customer.name"), form.name)}
         {field("phone", t("orderView.customer.phone"), ({ id, invalid, describedBy }) =>
-          <PhoneField id={id} value={form.phone} invalid={invalid || taken !== null} describedBy={[describedBy, phoneDescribedBy].filter(Boolean).join(" ") || undefined} disabled={sending}
+          <PhoneField styled id={id} value={form.phone} invalid={invalid || taken !== null} describedBy={[describedBy, phoneDescribedBy].filter(Boolean).join(" ") || undefined} disabled={sending}
             onChange={phone => { setTaken(null); set({ phone }); }} />)}
         {taken && <div id={`${ids.phone}-taken`} role="alert" className="flex flex-col items-start gap-2 text-sm text-destructive">
           <p>{t("orderSaved.customer.phoneTaken", { name: taken.name })}</p>
           <Button type="button" variant="outline" disabled={sending} onClick={() => save({ kind: "existing", customerId: taken.id, name: taken.name })}>{t("orderSaved.customer.switchTo", { name: taken.name })}</Button>
         </div>}
-        <div className="grid gap-1 border-t pt-4">
+        <div className="mt-1 grid gap-1 border-t pt-5">
           <h3 className="text-sm font-semibold">{t("orderSaved.customer.billingTitle")}</h3>
           <p className="text-sm text-muted-foreground">{t("orderSaved.customer.billingHint")}</p>
         </div>

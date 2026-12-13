@@ -2,38 +2,44 @@ import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { customerDocumentTypes, type CustomerDocumentTypeJson } from "@shared/customer-identity";
 import { Checkbox } from "@core/app/components/ui/checkbox";
-import { Field, FieldDescription, FieldError, FieldLabel, controlClass } from "@core/app/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 
 /**
- * «Documento (opcional)»: the type (DNI by default), the number and the reason it is asked. The status line under it is always in the page,
- * so a screen reader announces «Buscando tus datos…» as the lookup starts.
+ * «Documento (opcional)» as one field: its label above a row with the type (DNI by default) and the number, the same row as «Celular»'s
+ * country and number, then the reason it is asked.
  */
-export function CheckoutDocumentField({ type, number, numberError, searching }: Readonly<{
+export function CheckoutDocumentField({ type, number, numberError }: Readonly<{
   type: Readonly<{ name: string; value: CustomerDocumentTypeJson; onChange: (type: CustomerDocumentTypeJson) => void; onBlur: () => void }>;
-  number: ComponentProps<typeof Input>; numberError?: string; searching: boolean;
+  number: ComponentProps<typeof Input>; numberError?: string;
 }>) {
   const { t } = useTranslation();
-  const describedBy = [numberError ? "document-error" : null, "document-hint", "document-status"].filter(Boolean).join(" ");
-  return <div role="group" aria-labelledby="document-title" data-store-part="field-group" className="flex min-w-0 flex-col gap-2">
-    <p id="document-title" className="mb-1 text-sm font-medium">{t("checkoutCustomer.documentTitle")}</p>
-    <div className="flex flex-col gap-3 sm:flex-row">
-      <Field data-store-part="field" className="sm:w-56"><FieldLabel htmlFor="buyer-document-type" className="sr-only">{t("checkoutCustomer.documentType")}</FieldLabel>
-        <select id="buyer-document-type" name={type.name} data-slot="select" className={controlClass} value={type.value} onBlur={type.onBlur} onChange={(event) => type.onChange(event.target.value as CustomerDocumentTypeJson)}>
-          {customerDocumentTypes.map((kind) => <option key={kind} value={kind}>{t(`checkoutCustomer.documentTypes.${kind}`)}</option>)}</select></Field>
-      <Field data-store-part="field" data-invalid={Boolean(numberError)} className="flex-1"><FieldLabel htmlFor="buyer-document-number">{t("checkoutCustomer.documentNumber")}</FieldLabel>
-        <Input {...number} id="buyer-document-number" autoComplete="off" inputMode="text" aria-invalid={Boolean(numberError)} aria-describedby={describedBy} />
-        {numberError && <FieldError id="document-error">{numberError}</FieldError>}</Field>
+  // The closed trigger shows the short name, so the type takes the width of «Celular»'s country; the list shows the full names.
+  const items = customerDocumentTypes.map((kind) => ({ value: kind, label: t(`checkoutCustomer.documentTypesShort.${kind}`) }));
+  const describedBy = [numberError ? "document-error" : null, "document-hint"].filter(Boolean).join(" ");
+  return <div role="group" aria-labelledby="document-title" data-slot="field" data-store-part="field" className="flex min-w-0 flex-col gap-2">
+    <p id="document-title" data-slot="field-label" className="text-sm font-medium">{t("checkoutCustomer.documentTitle")}</p>
+    <div className="flex min-w-0 gap-2">
+      <Select name={type.name} items={items} value={type.value} onValueChange={(value) => { if (value) type.onChange(value as CustomerDocumentTypeJson); }}>
+        <SelectTrigger id="buyer-document-type" aria-label={t("checkoutCustomer.documentType")} className="w-[8.5rem] shrink-0" onBlur={type.onBlur}><SelectValue /></SelectTrigger>
+        <SelectContent className="w-max max-w-[calc(100vw-2rem)]">{customerDocumentTypes.map((kind) => <SelectItem key={kind} value={kind}>{t(`checkoutCustomer.documentTypes.${kind}`)}</SelectItem>)}</SelectContent>
+      </Select>
+      <Input {...number} id="buyer-document-number" className="min-w-0 flex-1" autoComplete="off" inputMode="text" aria-label={t("checkoutCustomer.documentNumber")}
+        aria-invalid={Boolean(numberError)} aria-describedby={describedBy} />
     </div>
+    {numberError && <FieldError id="document-error">{numberError}</FieldError>}
     <FieldDescription id="document-hint">{t("checkoutCustomer.documentHint")}</FieldDescription>
-    <p id="document-status" role="status" aria-live="polite" className="min-h-0 text-sm text-muted-foreground">{searching ? t("checkoutCustomer.searching") : null}</p>
   </div>;
 }
 
-/** The note under «Teléfono»: its region is always rendered, so showing the text is announced politely. */
-export function CheckoutAutocompleteNote({ visible, searching }: Readonly<{ visible: boolean; searching: boolean }>) {
+/**
+ * «Buscando tus datos…» for screen readers while the document or the phone looks the buyer up. It is always in the page, so the text is
+ * announced politely, and it takes no room: on screen the fields simply fill in.
+ */
+export function CheckoutLookupStatus({ searching }: Readonly<{ searching: boolean }>) {
   const { t } = useTranslation();
-  return <p id="buyer-lookup-note" role="status" aria-live="polite" className="-mt-2 text-sm text-muted-foreground">{searching ? t("checkoutCustomer.searching") : visible ? t("checkoutCustomer.filledNote") : null}</p>;
+  return <p id="buyer-lookup-status" role="status" aria-live="polite" className="sr-only">{searching ? t("checkoutCustomer.searching") : null}</p>;
 }
 
 /**
@@ -46,8 +52,12 @@ export function CheckoutInvoiceFields({ needed, onNeededChange, taxId, taxIdErro
 }>) {
   const { t } = useTranslation();
   return <>
-    <Field data-store-part="field" orientation="horizontal"><Checkbox id="need-invoice" name="needInvoice" checked={needed} onCheckedChange={(checked) => onNeededChange(checked === true)} />
-      <FieldLabel htmlFor="need-invoice">{t("checkoutCustomer.needInvoice")}</FieldLabel></Field>
+    {/*
+      * A one-line checkbox takes one line in the form's rhythm, like a field's label: its touch-sized tap area is the label's padding, which
+      * reaches into the gaps around it instead of pushing the fields apart.
+      */}
+    <Field data-store-part="field" orientation="horizontal" className="min-h-0!"><Checkbox id="need-invoice" name="needInvoice" className="self-center" checked={needed} onCheckedChange={(checked) => onNeededChange(checked === true)} />
+      <FieldLabel htmlFor="need-invoice" className="-my-3 py-3">{t("checkoutCustomer.needInvoice")}</FieldLabel></Field>
     {needed && <>
       <Field data-store-part="field" data-invalid={Boolean(taxIdError)}><FieldLabel htmlFor="invoice-tax-id">{t("checkoutCustomer.taxId")}</FieldLabel>
         <Input {...taxId} id="invoice-tax-id" autoComplete="off" inputMode="numeric" aria-invalid={Boolean(taxIdError)} aria-describedby={taxIdError ? "tax-id-error" : undefined} />

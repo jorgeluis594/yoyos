@@ -51,6 +51,8 @@ describe("SavedCustomerCard", () => {
   const card = () => document.getElementById("order-customer")!;
   const toast = () => document.querySelector("[data-slot=toast-message]")?.textContent;
   const dialog = () => document.querySelector<HTMLElement>("[role=dialog]");
+  /** The customer block of the dialog, its name and identity lines read as one: «Carla Ríos · DNI 45678912 · +51 977 909 427». */
+  const customerLine = () => [...dialog()!.querySelectorAll("[data-testid=edit-customer-line] > span")].map(line => line.textContent).join(" · ");
   const button = (name: string, scope: ParentNode = document) => [...scope.querySelectorAll<HTMLButtonElement>("button")].find(item => item.textContent?.trim() === name || item.getAttribute("aria-label") === name);
   const click = (element: HTMLElement | undefined) => act(async () => { element!.click(); });
   const input = (id: string) => document.getElementById(id) as HTMLInputElement;
@@ -194,7 +196,7 @@ describe("SavedCustomerCard", () => {
     await editOf();
     await openEdit();
     const text = dialog()!.textContent!;
-    expect(dialog()!.querySelector("[data-testid=edit-customer-line]")?.textContent).toBe("Carla Ríos · DNI 45678912 · +51 977 909 427");
+    expect(customerLine()).toBe("Carla Ríos · DNI 45678912 · +51 977 909 427");
     expect(button("Cambiar cliente", dialog()!)).toBeDefined();
     expect(text.indexOf("Cliente")).toBeLessThan(text.indexOf("Nombre"));
     expect(text.indexOf("Celular")).toBeLessThan(text.indexOf("Datos de facturación"));
@@ -263,7 +265,7 @@ describe("SavedCustomerCard", () => {
     await type("edit-customer-search", "9881");
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
     await click(dialog()!.querySelector<HTMLElement>("[role=option]")!);
-    expect(dialog()!.querySelector("[data-testid=edit-customer-line]")?.textContent).toBe("Rosa Díaz · +51 988 111 222");
+    expect(customerLine()).toBe("Rosa Díaz · +51 988 111 222");
     expect(document.activeElement).toBe(button("Cambiar cliente", dialog()!));
     expect(input("edit-customer-name").value).toBe("Rosa Díaz");
     expect(input("edit-customer-number").value).toBe("20601234567");
@@ -290,7 +292,7 @@ describe("SavedCustomerCard", () => {
       await act(async () => { setter.call(element, value); element.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { dialog()!.querySelector<HTMLFormElement>("form")!.requestSubmit(); });
     await settle();
-    expect(dialog()!.querySelector("[data-testid=edit-customer-line]")?.textContent).toBe("Luis Paredes · DNI 45678913 · +51 911 222 333");
+    expect(customerLine()).toBe("Luis Paredes · DNI 45678913 · +51 911 222 333");
     await save();
     await settle();
     expect(sent[0]).toMatchObject({ customer: { value: { name: "Luis Paredes", phone: "+51911222333" }, target: { kind: "new", document: { type: "national_id", number: "45678913" } } } });
@@ -338,7 +340,7 @@ describe("SavedCustomerCard", () => {
     await click(button("Cambiar a Rosa Díaz", dialog()!));
     await settle();
     expect(dialog()!.querySelector("[role=alert]")?.textContent).toContain("Revisa tu conexión");
-    expect(dialog()!.querySelector("[data-testid=edit-customer-line]")?.textContent).toContain("Carla Ríos");
+    expect(customerLine()).toContain("Carla Ríos");
     answer = saved;
     await type("edit-customer-phone", "977909472");
     await save();
@@ -361,7 +363,7 @@ describe("SavedCustomerCard", () => {
     expect(dialog()!.querySelector("[role=alert]")?.textContent).toContain("cambió mientras lo editabas");
     reload({ buyer: carlaBuyer, billing: null }, carla);
     await settle();
-    expect(dialog()!.querySelector("[data-testid=edit-customer-line]")?.textContent).toBe("Carla Ríos · DNI 45678912 · +51 977 909 427");
+    expect(customerLine()).toBe("Carla Ríos · DNI 45678912 · +51 977 909 427");
     answer = saved;
     await save();
     await settle();

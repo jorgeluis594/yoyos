@@ -6,7 +6,7 @@ import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { SelectPortalContainer } from "@core/app/components/ui/select";
 import { CustomerSummaryCard } from "@core/src/features/orders/presentation/customer-summary-card";
-import { CustomerForm, CustomerSearch, documentText, fetchCustomerSearch, useCustomerSearch, type CustomerFormDraft, type CustomerFormValue } from "@core/src/features/customers/picker-composition";
+import { CustomerForm, CustomerSearch, closesOwnPopup, documentText, fetchCustomerSearch, useCustomerSearch, type CustomerFormDraft, type CustomerFormValue } from "@core/src/features/customers/picker-composition";
 import { customerFields, type CustomerDraft, type InvalidField } from "@core/src/features/orders/presentation/order-view-state";
 
 type OrderSource = OrderAggregateResponse["source"];
@@ -79,7 +79,7 @@ function EditCustomerDialog({ removable, markText, onChange, onRemove, onClose }
 
   return <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
     <DialogContent ref={setContent} closeLabel={t("common.close")} className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
-      onEscapeKeyDown={(event) => { if ((event.target as HTMLElement | null)?.getAttribute?.("aria-expanded") === "true") event.preventDefault(); }}>
+      onEscapeKeyDown={(event) => { if (closesOwnPopup(event.target)) event.preventDefault(); }}>
       <SelectPortalContainer.Provider value={content}>
         <DialogHeader><DialogTitle>{t("orderSaved.customer.editTitle")}</DialogTitle>
           <DialogDescription className="sr-only">{t("orderView.customer.hint")}</DialogDescription></DialogHeader>
@@ -88,7 +88,7 @@ function EditCustomerDialog({ removable, markText, onChange, onRemove, onClose }
             onPick={pick} onCreate={(seed) => setStep({ kind: "form", seed })} />
           {markText && <p id="customer-search-error" role="alert" className="text-sm text-destructive">{markText}</p>}
           <DialogFooter>
-            {removable && <Button type="button" variant="outline" onClick={() => { onRemove(); onClose(); }}>{t("customers.card.remove")}</Button>}
+            {removable && <Button type="button" variant="ghost" className="sm:mr-auto" onClick={() => { onRemove(); onClose(); }}>{t("customers.card.remove")}</Button>}
             <Button type="button" variant="outline" onClick={onClose}>{t("orderSaved.customer.cancel")}</Button>
           </DialogFooter>
         </>}
