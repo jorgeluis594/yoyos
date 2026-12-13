@@ -77,7 +77,6 @@ import { allocateOrderNumber, findOrderNumbers, findChatOrderTargetForUpdate, fi
 import { findSellableVariants, findSellableVariantStock, findProductIdsOfVariants, findProductNoticeNames, lockVariantStock, deductStockBulk, restoreStockBulk, findVariantStock, searchSaleCatalog, findVariantPricing } from "@core/src/features/products";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts";
 import { moveContactToCustomer } from "@core/src/features/contacts/composition";
-import { companyPaymentMethods } from "@core/src/features/companies/composition";
 import { settleCheckoutCustomer, rememberOrderDetails, lookupCustomer } from "@core/src/features/customers/composition";
 import type { PhoneNumber } from "@core/src/features/customers/domain/customer";
 import { findOrderContact as findOrderContactOf, setOrderCustomer as setOrderCustomerLink } from "@core/src/features/orders/infrastructure/order-repository";
