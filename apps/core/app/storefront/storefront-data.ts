@@ -1,7 +1,6 @@
 import type { CatalogCategory } from "@core/src/features/products/application/catalog-products";
 import type { CatalogCard, CatalogProduct } from "@core/src/features/products/domain/catalog-product";
 import type { HomeSection } from "@core/src/features/catalog/domain/home-sections";
-import type { PaymentMethodName } from "@core/src/features/catalog/domain/payment-method-names";
 import type { CategoryId } from "@core/src/features/products/domain/category";
 import type { PublicStoreAppearance } from "@core/src/features/store-appearance/presentation/store-appearance-schemas";
 
@@ -34,7 +33,7 @@ export type HomeSectionsData = Readonly<{ newest: readonly StorefrontCard[]; sec
 /** The store home at `/`: it exists only with loaded content and sections, so neither is nullable. */
 export type StoreHomeData = Readonly<{ store: StoreProfile; content: StorefrontContentData; sections: HomeSectionsData }>;
 /** Product module is the existing `CatalogProduct`, with the store's content and the payment methods it offers. */
-export type ProductData = Readonly<{ store: StoreProfile; product: CatalogProduct; content: StorefrontContentData | null; paymentMethods: readonly PaymentMethodName[] | null }>;
+export type ProductData = Readonly<{ store: StoreProfile; product: CatalogProduct; content: StorefrontContentData | null; paymentMethods: readonly string[] | null }>;
 
 /** The fields of the listing loader data the page contract reads; `content` is absent from a loader that carries none. */
 export type CatalogLoaderPage = Readonly<{ storeName: string; appearance: PublicStoreAppearance; content?: StorefrontChrome | null }> & CatalogListing;
@@ -42,7 +41,7 @@ export type CatalogLoaderPage = Readonly<{ storeName: string; appearance: Public
 export type StoreHomePage = Readonly<{ storeName: string; appearance: PublicStoreAppearance; content: StorefrontContentData; sections: HomeSectionsData }>;
 /** The fields of the found-product loader data the page contract reads. */
 export type FoundProductPage = Readonly<{ storeName: string; appearance: PublicStoreAppearance; product: CatalogProduct;
-  content?: StorefrontContentData | null; paymentMethods?: readonly PaymentMethodName[] | null }>;
+  content?: StorefrontContentData | null; paymentMethods?: readonly string[] | null }>;
 
 /** The loader's public content (without the sections switch) plus the store's own URL become what the layouts render; the chat needs both. */
 export function contentData(content: Readonly<{ announcement: string | null; hero: StorefrontContentData["hero"]; chatPhone: string | null }>, storeUrl: string): StorefrontContentData {

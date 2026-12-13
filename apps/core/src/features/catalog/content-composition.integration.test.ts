@@ -6,6 +6,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { storefrontContent } from "@core/src/features/catalog/content-composition";
 import { parseStorefrontContentChange } from "@core/src/features/catalog/domain/storefront-content";
+import { seedCashMethod, seedTransferMethod, seedWalletMethod } from "@core/tests/support/payment-method-seed";
 
 // The integration project has no image storage: URLs are faked, and the QR of a wallet resolves unless a test removes it.
 const unresolved = new Set<string>();
@@ -15,37 +16,42 @@ vi.mock("@core/src/shared/images", async (importOriginal) => ({ ...await importO
 
 const companies: string[] = [];
 const qrId = randomUUID();
-const bank = { method: "bank_transfer", bank: "BCP", holder: "Ana", accountNumber: "00123", cci: null, imageId: null };
-const yape = { method: "digital_wallet", provider: "Yape", holder: "Ana", qr: { status: "verified", imageId: qrId } };
 
 afterEach(() => { unresolved.clear(); vi.restoreAllMocks(); });
 afterAll(async () => {
   for (const companyId of companies) await withTenantIsolation(companyId, async () => {
     await prisma.companyStorefrontContent.deleteMany();
-    await prisma.companyPaymentSettings.deleteMany();
+    await prisma.companyPaymentMethod.deleteMany();
     await prisma.image.deleteMany();
     await prisma.company.delete({ where: { id: companyId } });
   });
 });
 
-async function company(settings: readonly unknown[] = []): Promise<Readonly<{ companyId: CompanyId; heroId: string }>> {
+async function company(seed: () => Promise<void> = async () => {}): Promise<Readonly<{ companyId: CompanyId; heroId: string }>> {
   const heroId = randomUUID();
   const companyId = randomUUID() as CompanyId;
   companies.push(companyId);
   await withTenantIsolation(companyId, async () => {
     await prisma.company.create({ data: { id: companyId, name: "Content", country: "PE" } });
     await prisma.image.create({ data: { id: heroId, storageKey: "hero.jpg" } });
-    await prisma.companyPaymentSettings.create({ data: { companyId, settings: settings as never } });
+    await seed();
   });
   return { companyId, heroId };
 }
 
-test("reads the payment method names under the company context", async () => {
-  const { companyId: withBoth } = await company([yape, bank]);
-  expect(await storefrontContent.paymentMethodNames(withBoth)).toEqual([{ kind: "wallet", provider: "Yape" }, { kind: "transfer", bank: "BCP" }]);
+test("reads every offered payment method name in list order under the company context", async () => {
+  const { companyId: withMethods } = await company(async () => {
+    await prisma.image.create({ data: { id: qrId, storageKey: "qr.png" } });
+    await seedWalletMethod("Yape Rosa", { position: 0, imageId: qrId });
+    await seedCashMethod("Efectivo", { position: 1 });
+    await seedTransferMethod("BCP", { position: 2 });
+    await seedTransferMethod("Interbank", { position: 3, visibleToBuyers: false });
+    await seedTransferMethod("Scotiabank", { position: 4 });
+  });
+  expect(await storefrontContent.paymentMethodNames(withMethods)).toEqual(["Yape Rosa", "BCP", "Scotiabank"]);
   unresolved.add(qrId);
-  expect(await storefrontContent.paymentMethodNames(withBoth)).toEqual([{ kind: "transfer", bank: "BCP" }]);
-  expect(await storefrontContent.paymentMethodNames((await company([])).companyId)).toBeNull();
+  expect(await storefrontContent.paymentMethodNames(withMethods)).toEqual(["BCP", "Scotiabank"]);
+  expect(await storefrontContent.paymentMethodNames((await company()).companyId)).toBeNull();
 });
 
 test("sets, reads and repeats the storefront content without writing twice", async () => {
