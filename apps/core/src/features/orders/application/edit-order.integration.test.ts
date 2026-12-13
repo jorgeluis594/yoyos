@@ -46,7 +46,7 @@ async function shop(stocks = { traje: 5, deadpool: 4 }) {
     if (!created.success) throw new Error(created.error.message);
     return id;
   });
-  const pay = (orderId: OrderId, amount: number) => run(() => orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId, amount: pen(amount), method: "digital_wallet", deductStockIfPartial: false }, context));
+  const pay = (orderId: OrderId, amount: number) => run(() => orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId, amount: pen(amount), choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false }, context));
   const load = (orderId: OrderId) => run(async () => {
     const found = await orders.getAggregate(orderId, context);
     if (!found.success) throw new Error(found.error.message);

@@ -19,7 +19,7 @@ import { Button } from "@core/app/components/ui/button";
 import { ErrorState } from "@core/app/components/ui/error-state";
 import { OrderView, type ViewNotice } from "@core/src/features/orders/presentation/order-view";
 import { checkOrderExists } from "@core/src/features/orders/presentation/order-existence";
-import { isCatalogPayment } from "@core/src/features/orders/presentation/catalog-payment";
+import { toPaymentChoice } from "@core/src/features/orders/presentation/payment-choice";
 import { applyRateRecovery, markSaleSaved, saleOutcome, type SaleActionResult, type SaleOutcome } from "@core/src/features/orders/presentation/new-sale-outcome";
 import { buildCreateRequest, initialDraft, invalidFields, isEmptyDraft, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
@@ -43,8 +43,6 @@ export async function action({ request, context }: ActionFunctionArgs) {
   catch { return orderActionErrorSchema.parse({ code: "INVALID_ORDER", error: "Revisa los datos de la venta." }); }
   const parsed = completeOrderSchema.safeParse(raw);
   if (!parsed.success) return orderActionErrorSchema.parse({ code: "INVALID_ORDER", error: "Revisa los datos de la venta." });
-  const payments = parsed.data.payments ?? [];
-  if (!payments.every(isCatalogPayment)) return orderActionErrorSchema.parse({ code: "PAYMENT_METHOD_NOT_FOUND", error: "Revisa los medios de pago de la venta." });
   const [first, ...rest] = parsed.data.items;
   if (!first) return orderActionErrorSchema.parse({ code: "INVALID_ORDER", error: "Revisa los datos de la venta." });
   const item = (selection: typeof first) => ({ variantId: selection.variantId as VariantId, quantity: selection.quantity as PositiveInteger });
@@ -57,7 +55,8 @@ export async function action({ request, context }: ActionFunctionArgs) {
   }
   const result = await createConfiguredOrder({ id: parsed.data.id as OrderId, ...parsed.data.customer ? { customer: toOrderCustomerInput(parsed.data.customer) } : {}, source: "seller_sale",
     items: [item(first), ...rest.map(item)],
-    payments: parsed.data.payments && payments.map(payment => ({ ...payment, paymentId: payment.paymentId as PaymentId })),
+    payments: parsed.data.payments?.map(payment => ({ paymentId: payment.paymentId as PaymentId, amount: payment.amount, choice: toPaymentChoice(payment),
+      deductStockIfPartial: payment.deductStockIfPartial })),
     delivery,
     deliverImmediately: parsed.data.deliverImmediately },
   { companyId: access.company.id, userId: access.user.id });

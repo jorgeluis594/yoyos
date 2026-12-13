@@ -20,7 +20,7 @@ const ids = { orderId: orderIdOf(1), paymentId: paymentIdOf(1) };
 test("seeds the match from the report or from the read payment and completes the job for every outcome", async () => {
   const info = vi.spyOn(log, "info").mockImplementation(() => undefined);
   const outcomes: MatchOutcome[] = [
-    { kind: "confirmed", ...ids, walletPaymentId: walletId(1), stockStatus: "deducted", ...counts },
+    { kind: "confirmed", ...ids, walletPaymentId: walletId(1), stockStatus: "deducted", paymentMethodAttached: false, ...counts },
     { kind: "amount_mismatch", ...ids, walletPaymentId: walletId(1), ...counts },
     ...(["not_eligible", "noticed", "no_buyer_name", "single_word_name", "no_name_rules", "no_name_match", "ambiguous", "competing", "notice_competing", "raced"] as const)
       .map((kind): MatchOutcome => ({ kind, orderId: null, paymentId: null, ...counts }))];

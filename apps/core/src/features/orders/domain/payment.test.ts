@@ -270,3 +270,7 @@ test("keeps the method copy when a payment is voided", () => {
 test("refuses a copied method whose kind differs from the payment kind", () => {
   expect(confirmPayment({ ...manual, method: "bank_transfer", paymentMethod: walletMethod }, null)).toMatchObject({ success: false, error: { code: "INVALID_PAYMENT" } });
 });
+
+test("refuses cash without the copy of the method that received it", () => {
+  expect(confirmPayment({ ...manual, method: "cash" }, null)).toMatchObject({ success: false, error: { code: "INVALID_PAYMENT" } });
+});

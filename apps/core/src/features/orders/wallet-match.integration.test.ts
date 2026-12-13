@@ -45,6 +45,7 @@ async function createSeller(unitPrice = 25) {
       await prisma.payment.deleteMany();
       await prisma.orderItem.deleteMany();
       await prisma.order.deleteMany();
+      await prisma.companyPaymentMethod.deleteMany();
       await prisma.image.deleteMany();
       await deleteSeededProducts();
       await systemPrisma.user.delete({ where: { id: userId } });
@@ -117,7 +118,7 @@ const candidates = async (owner: Seller, orderId: string, paymentId: string) => 
   return walletCandidatesResponseSchema.parse(await response.json()).candidates;
 };
 const approve = (owner: Seller, orderId: OrderId, paymentId: PaymentId) => inTenant(owner.companyId, () => orders.registerPayment({ orderId, paymentId, source: "buyer_report",
-  amount: { amount: 25, currency: "PEN" }, method: "bank_transfer", deductStockIfPartial: false }, { companyId: owner.companyId, userId: owner.userId }));
+  amount: { amount: 25, currency: "PEN" }, choice: { kind: "catalog", method: "bank_transfer" }, deductStockIfPartial: false }, { companyId: owner.companyId, userId: owner.userId }));
 const confirmedCount = (owner: Seller) => inTenant(owner.companyId, () => prisma.payment.count({ where: { status: "confirmed" } }));
 
 test("a report followed by its read payment ends confirmed with the system actor and stock deducted", async () => {
@@ -346,4 +347,35 @@ test("a whole report evaluation with 100 unused payments that do not decrypt fin
   expect(performance.now() - started).toBeLessThan(3000);
   expect(error.mock.calls.filter(([fields]) => (fields as { event?: string }).event === "wallet_payment_stored_invalid")).toHaveLength(100);
   expect((await aggregate(owner, order.orderId)).payments[0]).toMatchObject({ status: "reported" });
+});
+
+const addWallet = (owner: Seller, name: string, position: number) => inTenant(owner.companyId, async () => {
+  const image = await prisma.image.create({ data: { id: randomUUID(), storageKey: `test/${randomUUID()}` } });
+  const id = randomUUID();
+  const now = new Date();
+  await prisma.companyPaymentMethod.create({ data: { id, kind: "digital_wallet", name, nameKey: name.toLowerCase().replace(/\s/g, ""), visibleToBuyers: true, position, walletProvider: "yape",
+    imageId: image.id, details: { provider: "Yape", holder: "Rosa Díaz" }, createdAt: now, updatedAt: now } });
+  return id;
+});
+
+test("attaches the method on an automatic Yape confirmation with one Yape wallet", async () => {
+  const owner = await createSeller();
+  const methodId = await addWallet(owner, "Yape Rosa", 0);
+  const order = await reportedOrder(owner);
+  await readPayment(owner);
+  await pump();
+  const confirmed = await aggregate(owner, order.orderId);
+  expect(confirmed.payments[0]).toMatchObject({ status: "confirmed", method: "digital_wallet", walletProvider: "yape" });
+  const names = await (await call(`/api/orders/${order.orderId}/payment-methods`, owner.cookie)).json();
+  expect(names).toEqual({ payments: [{ paymentId: order.paymentId, kind: "digital_wallet", paymentMethod: { id: methodId, name: "Yape Rosa" } }] });
+});
+
+test("an automatic Yape confirmation with two Yape wallets records only the provider", async () => {
+  const owner = await createSeller();
+  await addWallet(owner, "Yape Rosa", 0); await addWallet(owner, "Yape Carla", 1);
+  const order = await reportedOrder(owner);
+  await readPayment(owner);
+  await pump();
+  expect(await (await call(`/api/orders/${order.orderId}/payment-methods`, owner.cookie)).json())
+    .toEqual({ payments: [{ paymentId: order.paymentId, kind: "digital_wallet", paymentMethod: null }] });
 });

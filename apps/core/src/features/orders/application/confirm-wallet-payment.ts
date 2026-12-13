@@ -4,6 +4,7 @@ import type { Result } from "@shared/result";
 import type { WalletProvider } from "@shared/wallet-providers";
 import type { CompanyId, OrderId, PaymentId } from "@core/src/features/orders/domain/order";
 import { orderStateMachine } from "@core/src/features/orders/domain/order-state-machine";
+import { paymentMethodSnapshot, type PaymentMethodSnapshotSource } from "@core/src/features/orders/domain/payment-method-snapshot";
 import { confirmPayment, type ConfirmationActor, type WalletPaymentId } from "@core/src/features/orders/domain/payment";
 import { isCandidate, walletMatchWindowMs } from "@core/src/features/orders/domain/wallet-match";
 import { describeOrderStockDue, orderWithStockDue, type StockEventResult, type StockReader } from "@core/src/features/orders/application/describe-order-stock-due";
@@ -25,6 +26,8 @@ export type ConfirmWalletPaymentDependencies = Readonly<{
   saveCompletion: RegisterPaymentDependencies["saveCompletion"];
   settleUnreviewedChanges: RegisterPaymentDependencies["settleUnreviewedChanges"];
   publishPaymentConfirmed: RegisterPaymentDependencies["publishPaymentConfirmed"];
+  /** The current wallet of the provider when exactly one exists (hidden ones count), else null. */
+  findSingleWalletOfProvider: (provider: WalletProvider, companyId: CompanyId) => Promise<Result<PaymentMethodSnapshotSource | null, RegisterPaymentError>>;
   findVariantStock: StockReader;
   clock: () => Date;
 }>;
@@ -60,8 +63,12 @@ export async function confirmWalletPayment(input: ConfirmWalletPaymentInput, dep
   const candidate = { id: input.walletPaymentId, provider: read.provider, amount: read.amount, occurredAt: read.occurredAt };
   if (!isCandidate(candidate, { orderId: order.id, paymentId: existing.id, orderCreatedAt: order.createdAt, total: order.total }, now))
     return refuse({ code: "WALLET_PAYMENT_UNAVAILABLE", message: "The read payment is not a candidate of this report" });
+  // A wallet added or deleted meanwhile changes only whether the method is attached, never whether the payment is confirmed.
+  const wallet = await deps.findSingleWalletOfProvider(read.provider, input.companyId);
+  if (!wallet.success) return wallet;
+  const method = wallet.data ? paymentMethodSnapshot(wallet.data) : null;
   const confirmed = confirmPayment({ id: input.paymentId, orderId: input.orderId, source: "buyer_report", amount: read.amount, method: "digital_wallet",
-    walletProvider: read.provider, deductStockIfPartial: false, confirmedBy: input.actor, confirmedAt: now,
+    walletProvider: read.provider, ...(method ? { paymentMethod: method.paymentMethod } : {}), deductStockIfPartial: false, confirmedBy: input.actor, confirmedAt: now,
     walletPayment: { id: input.walletPaymentId, code: read.code, occurredAt: read.occurredAt } }, existing);
   if (!confirmed.success) return confirmed;
   const next = orderStateMachine.registerPayment(order, confirmed.data);

@@ -6,13 +6,18 @@ import { buildPendingOrder } from "@core/src/features/orders/domain/order-state-
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { CompanyId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
+import type { PaymentMethodId } from "@core/src/features/orders/domain/payment";
+import type { PaymentMethodSnapshotSource } from "@core/src/features/orders/domain/payment-method-snapshot";
 import type { VariantId } from "@core/src/features/products/domain/product";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const context = { companyId: id(1) as CompanyId, userId: "seller" as UserId };
 const input: CreateCompleteOrderInput = { id: id(2) as OrderId, 
   items: [{ variantId: id(3) as VariantId, quantity: 1 as PositiveInteger }] };
-const payment = { paymentId: id(4) as PaymentId, amount: { amount: 10, currency: "PEN" as const }, method: "digital_wallet" as const, deductStockIfPartial: false };
+const payment = { paymentId: id(4) as PaymentId, amount: { amount: 10, currency: "PEN" as const }, choice: { kind: "catalog" as const, method: "digital_wallet" as const }, deductStockIfPartial: false };
+
+const known: PaymentMethodSnapshotSource = { id: id(901) as PaymentMethodId, name: "Interbank", kind: "bank_transfer", bank: "Interbank", holder: "Ana", accountNumber: "0012", cci: null };
+const listedPayment = (n: number, methodId: string = known.id) => ({ ...payment, paymentId: id(40 + n) as PaymentId, choice: { kind: "listed" as const, paymentMethodId: methodId as PaymentMethodId } });
 
 function fixture() {
   const built = buildPendingOrder({ ...input, number: 1001 as OrderNumber, companyId: context.companyId, sellerId: context.userId,
@@ -26,13 +31,15 @@ function fixture() {
     findCustomerForOrder: async () => ok(null), settleTypedCustomer: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unused" }),
     rememberOrderDetails: async () => ok(null), reportCustomer: () => undefined,
     saveOrder: async () => ok(null), newItemId: () => order.items[0].id, clock: () => order.createdAt }));
-  const registerPayment = vi.fn(async (): Promise<Awaited<ReturnType<CreateCompleteOrderDependencies["registerPayment"]>>> =>
+  const registerPayment = vi.fn<CreateCompleteOrderDependencies["recordPayment"]>(async () =>
     ok({ order, stockDue: null, outcome: { kind: "not_due" } }));
+  const findPaymentMethodsForPayments = vi.fn(async (ids: readonly PaymentMethodId[]): Promise<Awaited<ReturnType<CreateCompleteOrderDependencies["findPaymentMethodsForPayments"]>>> =>
+    ok(new Map(ids.flatMap((methodId) => methodId === known.id ? [[methodId, known] as const] : []))));
   const deliver = vi.fn(async () => ok(order));
   const transaction = vi.fn();
   const deps: CreateCompleteOrderDependencies = { transaction: async (_companyId, work) => { transaction(); return work(); }, create,
-    setDelivery: async () => ok({ order }), registerPayment, ship: async () => ok(order), deliver };
-  return { deps, transaction, create, registerPayment, deliver, order };
+    setDelivery: async () => ok({ order }), recordPayment: registerPayment, findPaymentMethodsForPayments, ship: async () => ok(order), deliver };
+  return { deps, transaction, create, registerPayment, findPaymentMethodsForPayments, deliver, order };
 }
 
 test("optional creation data does not turn a pending order into an immediate sale", async () => {
@@ -139,4 +146,29 @@ test("the home delivery of a complete order reaches creation, so it is recorded 
     expectedPrice: { amount: 5, currency: "PEN" } } as unknown as CreateCompleteOrderInput["delivery"];
   await createCompleteOrder({ ...input, delivery }, context, f.deps);
   expect(f.create).toHaveBeenCalledWith(expect.objectContaining({ homeDelivery: { districtCode: "150101", address: "Jr. Lima 456" } }), context);
+});
+
+test("reads all listed methods of a new sale with several payments in one call", async () => {
+  const f = fixture();
+  const result = await createCompleteOrder({ ...input, payments: [listedPayment(1), listedPayment(2), { ...payment, paymentId: id(60) as PaymentId }] }, context, f.deps);
+  expect(result).toMatchObject({ success: true });
+  expect(f.findPaymentMethodsForPayments).toHaveBeenCalledTimes(1);
+  expect(f.findPaymentMethodsForPayments).toHaveBeenCalledWith([known.id], context.companyId);
+  expect(f.registerPayment).toHaveBeenCalledTimes(3);
+  expect(f.registerPayment).toHaveBeenNthCalledWith(1, expect.objectContaining({ resolved: expect.objectContaining({ method: "bank_transfer" }) }), context);
+  expect(f.registerPayment).toHaveBeenNthCalledWith(3, expect.objectContaining({ resolved: { method: "digital_wallet" } }), context);
+});
+
+test("a new sale with only catalog payments reads no method", async () => {
+  const f = fixture();
+  await createCompleteOrder({ ...input, payments: [payment] }, context, f.deps);
+  expect(f.findPaymentMethodsForPayments).not.toHaveBeenCalled();
+});
+
+test("refuses a new sale with a payment whose method is not found and records nothing", async () => {
+  const f = fixture();
+  expect(await createCompleteOrder({ ...input, payments: [listedPayment(1), listedPayment(2, id(999))] }, context, f.deps))
+    .toMatchObject({ success: false, error: { code: "PAYMENT_METHOD_NOT_FOUND", paymentMethodId: id(999) } });
+  expect(f.registerPayment).not.toHaveBeenCalled();
+  expect(f.create).not.toHaveBeenCalled();
 });
