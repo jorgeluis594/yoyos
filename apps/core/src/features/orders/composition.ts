@@ -615,7 +615,7 @@ function editStage(code: string, observed: string): string {
 
 /** The customer capabilities of an edit, joined to its transaction. A contact that vanished is a persistence failure: the contact lock is only a guard. */
 export const editCustomerDependencies = {
-  findOrderContact: findOrderContactOf,
+  findOrderContact: (id: OrderId, companyId: CompanyId) => findOrderContactOf(id, companyId),
   lockContact: async (contactId: string) => {
     const locked = await lockContact(contactId);
     return locked.success ? locked : err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: locked.error.message });
@@ -627,7 +627,7 @@ export const editCustomerDependencies = {
   findCustomerForOrder: customerCapabilities.findCustomerForOrder,
   settleTypedCustomer: customerCapabilities.settleTypedCustomer,
   correctCustomer: customerCapabilities.correctCustomer,
-  setOrderCustomer: setOrderCustomerLink,
+  setOrderCustomer: (id: OrderId, companyId: CompanyId, customerId: CustomerId | null) => setOrderCustomerLink(id, companyId, customerId),
   moveContactToCustomer: contactCapabilities.moveContactToCustomer,
   rememberOrderDetails: customerCapabilities.rememberOrderDetails,
 } satisfies Partial<EditOrderDependencies>;
