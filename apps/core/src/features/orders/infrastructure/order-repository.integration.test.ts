@@ -55,6 +55,7 @@ async function fixture() {
       await prisma.order.deleteMany();
       await prisma.chat.deleteMany();
       await prisma.contact.deleteMany();
+      await prisma.customer.deleteMany();
       await deleteSeededProducts();
       await prisma.image.deleteMany();
       await systemPrisma.user.delete({ where: { id: sellerId } });
@@ -945,8 +946,11 @@ test("checkout enable and confirmation are idempotent under real concurrent tran
     expect(info.mock.calls.filter(([fields]) => typeof fields === "object" && fields && "event" in fields && fields.event === "order_checkout_confirmed")).toHaveLength(1);
     const stored = await withTenantIsolation(f.companyId, () => orderDetail(access.orderId, f));
     if (!stored.success) throw new Error("Unable to read confirmed order");
-    expect({ ...stored.data, buyer: order.buyer, checkoutConfirmedAt: null }).toEqual(order);
+    // The first confirmation ties the order to one customer (the same under both concurrent confirmations).
+    expect(stored.data.customerId).toEqual(expect.any(String));
+    expect({ ...stored.data, buyer: order.buyer, checkoutConfirmedAt: null, customerId: order.customerId }).toEqual(order);
     expect(stored.data.buyer?.contactId).toBe(f.contactId);
+    expect(await withTenantIsolation(f.companyId, async () => await prisma.customer.count({ where: { phone: "+14155552671" } }))).toBe(1);
     await withTenantIsolation(f.companyId, async () => {
       expect(await prisma.orderBuyer.count({ where: { orderId: access.orderId } })).toBe(1);
       expect(await prisma.payment.count()).toBe(0);

@@ -13,8 +13,7 @@ import { CheckoutConfirmAction, CheckoutOrderSummary, CheckoutReviewFields, Chec
 import { CheckoutStateView } from "@core/app/components/checkout-state-view";
 import { brandHostCompanyContext } from "@core/app/brand-host-context";
 import { orders } from "@core/src/features/orders/composition";
-import { parseBuyer, parseCheckoutInvoice, type CheckoutAccess, type CheckoutBuyer } from "@core/src/features/orders/domain/checkout";
-import { parseCustomerDocument } from "@core/src/features/customers/domain/customer";
+import { parseBuyer, parseCheckoutDocument, parseCheckoutInvoice, type CheckoutAccess, type CheckoutBuyer } from "@core/src/features/orders/domain/checkout";
 import { checkoutFormSchema, otherPersonReceives, type CheckoutForm } from "@core/app/checkout-recipient";
 import { internationalPhonePattern, savedPhoneForForm } from "@shared/phone";
 import { recipientForCheckout, recipientForKeptDelivery, withBuyerAsRecipient } from "@core/src/features/orders/domain/checkout-recipient";
@@ -175,14 +174,14 @@ async function lookupCustomer(body: { lookup?: unknown }, access: CheckoutAccess
     return lookupResponse(null);
   }
   const lookup = checkoutLookupSchema.safeParse(body.lookup);
-  const document = lookup.success && lookup.data.kind === "document" ? parseCustomerDocument(lookup.data.document) : null;
+  const document = lookup.success && lookup.data.kind === "document" ? parseCheckoutDocument(lookup.data.document) : null;
   if (!lookup.success || (document && !document.success)) {
     bindRequestOperation({ outcome: "invalid_input" });
     return lookupResponse(null, 422);
   }
   bindCompanyToRequest(access.companyId);
   try {
-    const found = await orders.lookupCheckoutCustomer(lookup.data.kind === "document" && document?.success ? { kind: "document", document: document.data } : { kind: "phone", phone: lookup.data.kind === "phone" ? lookup.data.phone : "" }, access);
+    const found = await orders.lookupCheckoutCustomer(lookup.data.kind === "document" && document?.success && document.data ? { kind: "document", document: document.data } : { kind: "phone", phone: lookup.data.kind === "phone" ? lookup.data.phone : "" }, access);
     return lookupResponse(found.match);
   } catch (cause) {
     log.error({ event: "order_checkout_request_failed", err: cause }, "Checkout lookup failed");
@@ -218,10 +217,10 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
     return response({ checkout: null, message: "Revisa los datos del formulario.", fieldErrors }, 422);
   }
   const buyer = parseBuyer({ name: parsed.data.buyer.name, phone: parsed.data.buyer.phone });
-  const document = parsed.data.buyer.document ? parseCustomerDocument(parsed.data.buyer.document) : null;
+  const document = parseCheckoutDocument(parsed.data.buyer.document);
   const invoice = parseCheckoutInvoice(parsed.data.invoice);
-  if (!buyer.success || (document && !document.success) || !invoice.success) return response({ checkout: null, message: "Revisa los datos del comprador." }, 422);
-  const confirmedBuyer: CheckoutBuyer = { ...buyer.data, ...document?.success ? { document: document.data } : {} };
+  if (!buyer.success || !document.success || !invoice.success) return response({ checkout: null, message: "Revisa los datos del comprador." }, 422);
+  const confirmedBuyer: CheckoutBuyer = { ...buyer.data, ...document.success && document.data ? { document: document.data } : {} };
   bindCompanyToRequest(access.companyId);
   try {
     let delivery: CheckoutDeliveryChange;
@@ -274,7 +273,7 @@ function useCustomerLookup(form: UseFormReturn<CheckoutForm>, confirming: boolea
   const edits = useRef({ name: 0, phone: 0 });
   const started = useRef<{ trigger: "document" | "phone"; key: string; name: number; phone: number } | null>(null);
   const confirmingNow = useRef(confirming);
-  confirmingNow.current = confirming;
+  useEffect(() => { confirmingNow.current = confirming; }, [confirming]);
   const formValues = () => { const { documentType, documentNumber, phone } = form.getValues(); return { documentType, documentNumber, phone }; };
 
   useEffect(() => {

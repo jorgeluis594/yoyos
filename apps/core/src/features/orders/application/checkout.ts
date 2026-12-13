@@ -8,12 +8,12 @@ import { resolveShippingCost, type ResolveShippingDependencies } from "@core/src
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
-import { checkoutState, checkoutView, checkExpectedTotal, parseBuyer, parseCheckoutInvoice,
+import { checkoutState, checkoutView, checkExpectedTotal, maxCustomerNameLength, parseBuyer, parseCheckoutDocument, parseCheckoutInvoice,
   type BuyerData, type CheckoutAccess, type CheckoutBuyer, type CheckoutError, type CheckoutOrder, type CheckoutView, type ConfirmedBuyer, type CustomerWriteStep, type OrderNumber,
 } from "@core/src/features/orders/domain/checkout";
 import { decideCheckoutBilling } from "@core/src/features/orders/domain/checkout-billing";
 import type { CheckoutInvoice } from "@core/src/features/orders/domain/order-customer";
-import { parseCustomerDocument, parseCustomerName, parseCustomerPhone, type CustomerDocument, type CustomerId, type CustomerName } from "@core/src/features/customers/domain/customer";
+import type { CustomerDocument, CustomerId, CustomerName } from "@core/src/features/customers/domain/customer";
 import type { SettleCheckoutResult, SettleInput } from "@core/src/features/customers/application/settle-customer";
 import type { ResolutionOutcome } from "@core/src/features/customers/domain/resolution";
 import type { IdentityField } from "@core/src/features/customers/domain/customer-updates";
@@ -101,13 +101,12 @@ type PreparedCustomer = Readonly<{ name: CustomerName; document: CustomerDocumen
 
 /** The buyer's customer data checked before any lock: a bad document, razón social or name fails here, so nothing is written. */
 function prepareCustomer(input: ConfirmOrderCheckoutInput): Result<PreparedCustomer, CheckoutError> {
-  const name = parseCustomerName(input.buyer.name);
-  if (!name.success) return err({ code: "INVALID_BUYER", message: "Buyer name is required", field: "buyer.name" });
-  if (!parseCustomerPhone(input.buyer.phone).success) return err({ code: "INVALID_BUYER", message: "Buyer phone is invalid" });
-  const document = input.buyer.document ? parseCustomerDocument(input.buyer.document) : ok(null);
-  if (!document.success) return err({ code: "INVALID_BUYER", message: "Invalid personal document", field: "buyer.document.number" });
+  const name = input.buyer.name.trim();
+  if (name.length < 1 || name.length > maxCustomerNameLength) return err({ code: "INVALID_BUYER", message: "Buyer name is required", field: "buyer.name" });
+  const document = parseCheckoutDocument(input.buyer.document);
+  if (!document.success) return document;
   const invoice = parseCheckoutInvoice(input.invoice);
-  return invoice.success ? ok({ name: name.data, document: document.data, invoice: invoice.data }) : invoice;
+  return invoice.success ? ok({ name: name as CustomerName, document: document.data, invoice: invoice.data }) : invoice;
 }
 
 /** Locks the buyer's WhatsApp contact before the order, as chat messages do. An order without a contact takes no contact lock. */

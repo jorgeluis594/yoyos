@@ -4,8 +4,8 @@ import type { Result } from "@shared/result";
 import { compare, currencies, type Money } from "@shared/money";
 import { internationalPhonePattern } from "@shared/phone";
 import { billingDocumentNumberValid, maxBillingAddress, maxBillingName, type OrderBilling } from "@shared/orders-billing";
+import { customerDocumentTypes, normalizeDocumentNumber } from "@shared/customer-identity";
 import type { CustomerDocument, CustomerId, DocumentNumber } from "@core/src/features/customers/domain/customer";
-import type { CheckoutInvoice } from "@core/src/features/orders/domain/order-customer";
 import type { DeliverySnapshot, ReceiptLock } from "@core/src/features/orders/domain/order-state-machine";
 import type { CompanyId, ContactId, OrderId, OrderItem } from "@core/src/features/orders/domain/order";
 
@@ -16,6 +16,8 @@ export type BuyerData = Readonly<{ name: BuyerName; phone: PhoneNumber }>;
 export type OrderBuyer = Readonly<{ contactId: ContactId | null; name: string | null; phone: string | null }>;
 export type ConfirmedBuyer = OrderBuyer & Readonly<{ phone: string }>;
 export type CheckoutAccess = Readonly<{ companyId: CompanyId; orderId: OrderId }>;
+/** The factura the buyer asks for. Same shape as `CheckoutInvoice` of `order-customer.ts`, which cannot be imported here without a cycle. */
+export type CheckoutInvoiceData = Readonly<{ taxId: DocumentNumber; name: string; address: string | null }>;
 /** The buyer's own data: name, phone and the optional personal document. */
 export type CheckoutBuyer = BuyerData & Readonly<{ document?: CustomerDocument | null }>;
 export type CheckoutField = "buyer.name" | "buyer.document.number" | "invoice.taxId" | "invoice.name";
@@ -59,7 +61,7 @@ export type CheckoutView = Readonly<{
   number: OrderNumber;
   /** `document` and `invoice` are the seller's prefill, only while pending: a personal billing document and a tax billing. */
   buyer: Readonly<{ name: string | null; phone: string | null; document?: CustomerDocument }> | null;
-  invoice?: CheckoutInvoice;
+  invoice?: CheckoutInvoiceData;
   items: readonly Pick<OrderItem, "variantId" | "productName" | "variantAttributes" | "sku" | "quantity" | "unitPrice" | "subtotal">[];
   itemsTotal: Money;
   total: Money;
@@ -86,7 +88,7 @@ export function parseBuyer(value: unknown): Result<BuyerData, CheckoutError> {
 }
 
 /** The factura the buyer asks for: a valid RUC and a razón social; the fiscal address is optional and blank means none. */
-export function parseCheckoutInvoice(value: Readonly<{ taxId: string; name: string; address: string | null }> | null | undefined): Result<CheckoutInvoice | null, CheckoutError> {
+export function parseCheckoutInvoice(value: Readonly<{ taxId: string; name: string; address: string | null }> | null | undefined): Result<CheckoutInvoiceData | null, CheckoutError> {
   if (!value) return ok(null);
   const taxId = value.taxId.replace(/\s+/g, "");
   const name = value.name.trim();
@@ -97,8 +99,20 @@ export function parseCheckoutInvoice(value: Readonly<{ taxId: string; name: stri
   return ok({ taxId: taxId as DocumentNumber, name, address });
 }
 
+/** The buyer's personal document: one of the three personal types, normalized (no spaces, uppercase) and in the format of its type. A RUC is never a personal document. */
+export function parseCheckoutDocument(value: Readonly<{ type: string; number: string }> | null | undefined): Result<CustomerDocument | null, CheckoutError> {
+  if (!value) return ok(null);
+  const type = customerDocumentTypes.find((candidate) => candidate === value.type);
+  const number = normalizeDocumentNumber(value.number);
+  return type && billingDocumentNumberValid(type, number) ? ok({ type, number: number as DocumentNumber })
+    : err({ code: "INVALID_BUYER", message: "Invalid personal document", field: "buyer.document.number" });
+}
+
+/** The longest name a customer takes (the buyer name has no limit of its own). */
+export const maxCustomerNameLength = 120;
+
 /** What the seller entered as billing, as the checkout's prefill: a personal document for «Documento», a RUC for «Necesito factura». */
-function billingPrefill(billing: OrderBilling | null): Readonly<{ document?: CustomerDocument; invoice?: CheckoutInvoice }> {
+function billingPrefill(billing: OrderBilling | null): Readonly<{ document?: CustomerDocument; invoice?: CheckoutInvoiceData }> {
   if (!billing) return {};
   if (billing.documentType === "tax_id") return { invoice: { taxId: billing.number as DocumentNumber, name: billing.name, address: billing.address } };
   return { document: { type: billing.documentType, number: billing.number as DocumentNumber } };

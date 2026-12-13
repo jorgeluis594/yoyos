@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, vi } from "vitest";
+import { err, ok } from "@shared/functional";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { orders } from "@core/src/features/orders/composition";
@@ -128,12 +129,12 @@ test("concurrent chat message and checkout on the same contact do not deadlock",
       holding.resolve();
       await new Promise((resolve) => setTimeout(resolve, 300));
       const order = await findOrderForUpdate(access.orderId, f.context.companyId);
-      return locked.success && order.success;
+      return locked.success && order.success ? ok(true) : err({ code: "FAILED" as const, message: "locks failed" });
     }));
     await holding.promise;
     const confirmation = await orders.confirmCheckout({ buyer: buyerInput("Luis Paredes", "+51911222333"), expectedTotal: total }, access);
     expect(confirmation).toMatchObject({ success: true });
-    expect(await chatMessage).toBe(true);
+    expect(await chatMessage).toEqual({ success: true, data: true });
   } finally { await f.cleanup(); }
 });
 
