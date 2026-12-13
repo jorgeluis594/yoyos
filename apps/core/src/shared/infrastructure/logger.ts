@@ -12,14 +12,18 @@ const globalLogging = globalThis as typeof globalThis & { __yoyosLogging?: Loggi
 const state: LoggingState = globalLogging.__yoyosLogging ??= { context: new AsyncLocalStorage<LogContext>() };
 const requestLog = state.context;
 
+/** Keys whose value is never logged, at the top level and up to three levels down. Personal documents, tax identifiers, billing, addresses and search text are among them. */
+export const redactedLogKeys = ["password", "token", "authorization", "cookie", "email", "phone", "headers", "body", "secret", "accessToken", "refreshToken", "apiKey", "url", "originalUrl", "referer", "buyer", "name", "address", "expectedTotal",
+  "document", "documentNumber", "number", "taxId", "billing", "lastBilling", "lastDelivery", "invoice", "q"] as const;
+export const redactedLogPaths = redactedLogKeys.flatMap((key) => [key, `*.${key}`, `*.*.${key}`, `*.*.*.${key}`]);
+
 export const log = state.log ??= pino({
   level: process.env.LOG_LEVEL ?? "info",
   base: { service: "yoyos-core" },
   mixin: () => ({ ...requestLog.getStore() }),
   serializers: { err: safeError },
   redact: {
-    paths: ["password", "token", "authorization", "cookie", "email", "phone", "headers", "body", "secret", "accessToken", "refreshToken", "apiKey", "url", "originalUrl", "referer", "buyer", "name", "address", "expectedTotal"]
-      .flatMap((key) => [key, `*.${key}`, `*.*.${key}`, `*.*.*.${key}`]),
+    paths: redactedLogPaths,
     censor: "[Redacted]",
   },
 });

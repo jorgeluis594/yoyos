@@ -11,6 +11,7 @@ import { parsePeruDistrictCode, peruDeliveryDistrict, type PeruDistrictCode, typ
 import type { QuotationId, DeliveryRateId, DeliveryOptionId, DeliveryAgencyId, DeliverySettingsVersion, ResolvedDeliveryRate, CourierId } from "@core/src/features/delivery-settings";
 import type { PickupPoint } from "@core/src/features/delivery-settings";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
+import type { CustomerId } from "@core/src/features/customers/domain/customer";
 
 export type OrderStatus = "active" | "cancelled" | "completed";
 export type PaymentStatus = "pending" | "paid";
@@ -55,6 +56,8 @@ export type OrderAggregate = Readonly<{
   buyer: OrderBuyer | null;
   /** Chat que originó la orden; ausente o null en órdenes manuales. */
   chatId?: ChatId | null;
+  /** The customer of the order's buyer, read from `Order.customerId`. Internal: the order JSON never exposes it. Absent or null while the order has none. */
+  customerId?: CustomerId | null;
   checkoutEnabledAt: Date | null;
   checkoutConfirmedAt: Date | null;
   createdAt: Date;

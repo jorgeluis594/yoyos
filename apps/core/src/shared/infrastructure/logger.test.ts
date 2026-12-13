@@ -2,7 +2,8 @@ import express from "express";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { afterEach, expect, it, vi } from "vitest";
-import { log, requestLogging, safeError } from "@core/src/shared/infrastructure/logger";
+import pino from "pino";
+import { log, redactedLogPaths, requestLogging, safeError } from "@core/src/shared/infrastructure/logger";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -287,4 +288,16 @@ it("logs the storeHost kind that the request context carries", () => {
   `], { cwd: process.cwd(), encoding: "utf8" });
   const completed = output.trim().split("\n").map((line) => JSON.parse(line)).filter((entry) => entry.event === "http_request_completed");
   expect(completed.map((entry) => entry.storeHost)).toEqual(["app", "store", "invalid"]);
+});
+
+it("redacts documents, tax identifiers, billing, invoice and search text at any shallow depth", () => {
+  const lines: string[] = [];
+  const logger = pino({ redact: { paths: redactedLogPaths, censor: "[Redacted]" } }, { write: (line: string) => { lines.push(line); } });
+  logger.info({ document: { type: "national_id", number: "45678912" }, documentNumber: "45678912", taxId: "20123456789", q: "4567",
+    billing: { name: "Empresa SAC" }, lastBilling: { number: "20123456789" }, lastDelivery: { address: "Av. Lima 1" }, invoice: { taxId: "20123456789" },
+    nested: { input: { document: "45678912", number: "AB1234", q: "977" } }, orderNumber: 1001, customerId: "c1" }, "event");
+  const line = lines.join("");
+  for (const secret of ["45678912", "20123456789", "Empresa SAC", "Av. Lima 1", "AB1234", "977", "\"4567\""]) expect(line).not.toContain(secret);
+  expect(line).toContain("\"orderNumber\":1001");
+  expect(line).toContain("\"customerId\":\"c1\"");
 });
