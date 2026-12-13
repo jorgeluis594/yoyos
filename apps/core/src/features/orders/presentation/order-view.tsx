@@ -1,19 +1,16 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
-import { ChevronRight } from "lucide-react";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
-import { Badge } from "@core/app/components/ui/badge";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { PageHeader } from "@core/app/components/ui/page-header";
 import { receiptSaveConfirmText, type ReceiptLockLabel } from "@core/src/features/orders/presentation/receipt-lock-text";
-import { OrderLinkCard, type OrderLink } from "@core/app/components/order-link-card";
+import type { OrderLink } from "@core/src/features/orders/presentation/order-link";
 import { formatCurrency } from "@core/app/format-currency";
 import { cn } from "@core/app/lib/utils";
 import { OrderCustomerCard, customerFieldId } from "@core/src/features/orders/presentation/order-customer-card";
-import { OrderDeliveryCard } from "@core/src/features/orders/presentation/order-delivery-card";
 import type { CurrentCustomerJson } from "@core/src/features/orders/presentation/current-customer";
 import { SavedCustomerCard } from "@core/src/features/orders/presentation/saved-customer-card";
 import { SavedDeliveryCard, type FulfillmentOperation } from "@core/src/features/orders/presentation/saved-delivery-card";
@@ -22,7 +19,7 @@ import { OrderProductsCard } from "@core/src/features/orders/presentation/order-
 import type { PaymentDecisionResult } from "@core/src/features/orders/presentation/payment-decision-form";
 import type { PaymentOptions } from "@core/src/features/orders/presentation/payment-options";
 import { touchTargets } from "@core/src/features/orders/presentation/touch-targets";
-import { SavedHeader, SavedNotices, type HeaderReceipt } from "@core/src/features/orders/presentation/order-view-saved";
+import { SavedHeader, SavedNotices, StateLabel, type HeaderReceipt } from "@core/src/features/orders/presentation/order-view-saved";
 import type { PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
 import { useOrderReviewSession, type ReviewViewProps } from "@core/src/features/orders/presentation/order-review-session";
 import { useKeptPricing } from "@core/src/features/orders/presentation/use-kept-pricing";
@@ -158,13 +155,10 @@ function useNarrowLayout(): boolean {
 }
 
 /**
- * The columns of each screen from `xl`, where the sidebar still leaves room for two. A saved order: Productos and Pago on the left, Entrega and Cliente on the right,
- * stacked in that order below `xl`. «Nueva venta» keeps today's columns.
+ * The columns from `xl`, where the sidebar still leaves room for two: Productos and Pago on the left, Entrega and Cliente on the right, stacked in that order below `xl`.
+ * «Nueva venta» and a saved order share them.
  */
-const columns = {
-  sale: { grid: "xl:grid-cols-[minmax(0,1.5fr)_minmax(22rem,1fr)]", first: "max-xl:order-1", second: "max-xl:order-2", third: "max-xl:order-3", fourth: "max-xl:order-5" },
-  saved: { grid: "xl:grid-cols-[minmax(0,1.7fr)_minmax(18rem,1fr)]", first: "max-xl:order-1", second: "max-xl:order-2", third: "max-xl:order-3", fourth: "max-xl:order-4" },
-} as const;
+const layout = { grid: "xl:grid-cols-[minmax(0,1.7fr)_minmax(18rem,1fr)]", first: "max-xl:order-1", second: "max-xl:order-2", third: "max-xl:order-3", fourth: "max-xl:order-4" } as const;
 
 const isTypingTarget = (target: EventTarget | null) =>
   target instanceof Element && target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='combobox'], [role='textbox']") !== null;
@@ -195,7 +189,6 @@ export function OrderView(props: OrderViewProps) {
   const saveOpener = useRef<HTMLElement | null>(null);
   const search = useCatalogSearch({ catalogEpoch: props.catalogEpoch });
   const [headerRef, headerOutOfView] = useHeaderOutOfView();
-  const layout = columns[props.saved ? "saved" : "sale"];
   const narrow = useNarrowLayout();
   const noticeRef = useRef<HTMLDivElement>(null);
   const firstMarkTarget = useRef<string | null>(null);
@@ -248,7 +241,7 @@ export function OrderView(props: OrderViewProps) {
   const canSave = !busy && (saved ? unsaved : hasProducts);
   const saveLabel = t(saving ? "orderView.header.saving" : saved ? "orderView.header.saveChanges" : "orderView.header.save");
   const zero = { amount: 0, currency: draft.currency };
-  const paymentTotals = totals.success ? totals.data : { total: zero, paid: zero, balance: zero, excess: zero };
+  const paymentTotals = totals.success ? totals.data : { subtotal: zero, delivery: zero, total: zero, paid: zero, balance: zero, excess: zero };
   const units = draft.items.reduce((sum, line) => sum + (Number(line.quantityText) || 0), 0);
   const savedTotals = totals.success ? { ...totals.data, units }
     : order ? { subtotal: order.itemsTotal, delivery: order.deliveryCharge, total: order.total, excess: order.overpaidAmount, units } : null;
@@ -269,21 +262,15 @@ export function OrderView(props: OrderViewProps) {
       link={saved.link} linkReview={reviewSession.linkReview} receipt={saved.receipt ?? null}
       onPrint={saved.onPrint} onDiscard={() => setDiscarding(true)} onSave={requestSave} onCancel={saved.onCancel} />
       : <div ref={headerRef} className="flex flex-col gap-3">
-        <nav aria-label={t("orderView.header.breadcrumb")}>
-          <ol className="flex items-center gap-1 text-sm text-muted-foreground">
-            <li><Link to={links.sales} className="inline-flex min-h-touch items-center hover:underline">{t("orderView.header.sales")}</Link></li>
-            <li aria-hidden="true"><ChevronRight className="size-icon-inline" /></li>
-            <li aria-current="page" className="text-foreground">{t("orderView.header.newSale")}</li>
-          </ol>
-        </nav>
         <PageHeader>
           <PageHeader.Heading>
-            <PageHeader.Title id="order-view-title" tabIndex={-1} className="outline-none">{t("orderView.header.newSale")}
-              <Badge variant="outline" className="text-muted-foreground">{t("orderView.header.unsaved")}</Badge></PageHeader.Title>
-            <PageHeader.Description>{t("orderView.header.newHint")}</PageHeader.Description>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <PageHeader.Title id="order-view-title" tabIndex={-1} className="outline-none">{t("orderView.header.newSale")}</PageHeader.Title>
+              <StateLabel label={{ text: t("orderView.header.unsaved"), tone: "neutral" }} />
+            </div>
+            <p className="mt-1 text-sm text-muted-foreground">{t("orderView.header.newHint")}</p>
           </PageHeader.Heading>
-          <PageHeader.Actions>
-            <Button asChild variant="ghost" className="text-muted-foreground"><Link to={links.sales}>{t("orderView.header.viewSales")}</Link></Button>
+          <PageHeader.Actions className="max-sm:grid max-sm:w-full max-sm:grid-cols-2 max-sm:gap-2">
             <Button type="button" variant="outline" disabled={empty || busy} onClick={() => setDiscarding(true)}>{t("orderView.header.discard")}</Button>
             {headerSave && <Button type="button" disabled={!canSave} aria-busy={saving || undefined} onClick={requestSave}>{saveLabel}</Button>}
           </PageHeader.Actions>
@@ -312,7 +299,7 @@ export function OrderView(props: OrderViewProps) {
       <div className="flex min-w-0 flex-col gap-6 max-xl:contents">
         <div className={cn("min-w-0", layout.first)}>
           <OrderProductsCard state={state} onChange={change} search={search} pickerOpen={pickerOpen} onPickerOpenChange={setPickerOpen}
-            createProductHref={links.createProduct} unavailableVariantId={unavailableVariantId} doubts={reviewSession.marks} compact={Boolean(saved)} />
+            createProductHref={links.createProduct} unavailableVariantId={unavailableVariantId} doubts={reviewSession.marks} compact />
         </div>
         {reviewSession.panel && <div className={cn("grid min-w-0 gap-6", layout.first)}>{reviewSession.panel}</div>}
         {reviewSession.changes && <div className={cn("grid min-w-0 gap-3", layout.first)}>{reviewSession.changes}</div>}
@@ -321,23 +308,22 @@ export function OrderView(props: OrderViewProps) {
             ? <OrderPaymentsPanel mode="saved" order={order} receiptUrls={saved.receiptUrls} manualPaymentId={saved.manualPaymentId} voidResult={saved.voidResult}
               unsavedChanges={unsaved} totals={savedTotals!} estimated={unsaved} hasProducts={hasProducts} busy={busy} format={format} paymentOptions={props.paymentOptions} paymentSettingsHref={links.paymentSettings} />
             : <OrderPaymentsPanel mode="new" payments={draft.payments} onChange={(payments) => change({ ...state, draft: { ...draft, payments } })}
-              estimate={paymentTotals} newPaymentId={props.newPaymentId} invalidPaymentIds={marksOf("payments").flatMap((mark) => mark.id ? [mark.id] : [])}
+              estimate={paymentTotals} units={units} newPaymentId={props.newPaymentId} invalidPaymentIds={marksOf("payments").flatMap((mark) => mark.id ? [mark.id] : [])}
               hasProducts={hasProducts} busy={busy} format={format} paymentOptions={props.paymentOptions} paymentSettingsHref={links.paymentSettings} />}
         </div>
-        {!(saved && order) && <div className={cn("min-w-0", layout.third)}>
-          <OrderCustomerCard key={draft.orderId} customer={draft.customer} source={order?.source ?? "manual"} locked={screenLocks(state).customer !== null} required={customerRequired(state)} marks={marksOf("customer")}
-            onChange={(customer) => change(setCustomer(state, customer))} onRemove={() => change(clearCustomer(state))} /></div>}
       </div>
       <div className="flex min-w-0 flex-col gap-6 max-xl:contents">
-        {!saved && <OrderLinkCard pendingSave state={null} link={{ kind: "unavailable" }} />}
-        <div className={cn("min-w-0", saved ? layout.third : layout.fourth)}>
-          {saved && order
-            ? <SavedDeliveryCard state={state} settings={settings} invalid={deliveryMarks} settingsHref={links.deliverySettings} onChange={setDelivery}
-              unsaved={unsaved} busy={busy} onFulfill={saved.onFulfill} feedback={saved.fulfillmentFeedback} />
-            : <OrderDeliveryCard state={state} settings={settings} invalid={deliveryMarks} settingsHref={links.deliverySettings} onChange={setDelivery}
-              onDeliverImmediatelyChange={(deliverImmediately) => change({ ...state, draft: { ...draft, deliverImmediately } })} />}
+        <div className={cn("min-w-0", layout.third)}>
+          <SavedDeliveryCard state={state} settings={settings} invalid={deliveryMarks} settingsHref={links.deliverySettings} onChange={setDelivery}
+            onDeliverImmediatelyChange={(deliverImmediately) => change({ ...state, draft: { ...draft, deliverImmediately } })}
+            unsaved={unsaved} busy={busy} onFulfill={saved?.onFulfill ?? (() => {})} feedback={saved?.fulfillmentFeedback} />
         </div>
-        {saved && order && <div className={cn("min-w-0", layout.fourth)}><SavedCustomerCard state={state} current={saved.customer ?? null} onSaved={(result) => change(applyCustomerSave(state, result))} /></div>}
+        <div className={cn("min-w-0", layout.fourth)}>
+          {saved && order
+            ? <SavedCustomerCard state={state} current={saved.customer ?? null} onSaved={(result) => change(applyCustomerSave(state, result))} />
+            : <OrderCustomerCard key={draft.orderId} customer={draft.customer} source={order?.source ?? "manual"} locked={screenLocks(state).customer !== null} required={customerRequired(state)} marks={marksOf("customer")}
+              onChange={(customer) => change(setCustomer(state, customer))} onRemove={() => change(clearCustomer(state))} />}
+        </div>
       </div>
     </div>
 

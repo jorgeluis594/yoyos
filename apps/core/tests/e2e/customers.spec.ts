@@ -63,21 +63,23 @@ test("seller picks a searched customer in a new sale and the buyer confirms with
       await prisma.customer.create({ data: { id: carlaId, createdAt: new Date(), name: "Carla Ríos", phone: "+51977909427", documentType: "national_id", documentNumber: "45678912", lastBilling: kira } });
     });
 
-    // Seller half: «Cliente · opcional» searches by the start of the DNI, picks Carla and saves the sale.
+    // Seller half: «Cliente» → Editar cliente searches by the start of the DNI, picks Carla and saves the sale.
     await page.goto("/es-PE/orders/new");
     await addToOrder(page, "Vestido floral", "M");
+    const customerCard = page.locator("#order-customer");
+    await browserExpect(customerCard).toContainText("Público general");
+    await customerCard.getByRole("button", { name: "Editar cliente" }).click();
     const search = page.getByRole("combobox", { name: "Buscar por documento o celular" });
-    await browserExpect(page.getByText("Sin cliente: la venta queda como Público general.")).toBeVisible();
     await search.fill("45");
     await browserExpect(page.getByText("Escribe al menos 3 caracteres.")).toBeVisible();
     await search.fill("4567");
     await browserExpect(page.getByRole("option", { name: "Carla Ríos, DNI 45678912, celular +51 977 909 427" })).toBeVisible();
     await search.press("ArrowDown");
     await search.press("Enter");
-    await browserExpect(page.getByText("Carla Ríos · +51 977 909 427")).toBeVisible();
-    await browserExpect(page.getByText("DNI 45678912", { exact: true })).toBeVisible();
-    await browserExpect(page.getByText("Facturación: RUC 20601234567 · Comercial Kira S.A.C.")).toBeVisible();
-    await browserExpect(page.getByRole("button", { name: "Cambiar cliente" })).toBeFocused();
+    await browserExpect(page.getByRole("dialog")).toHaveCount(0);
+    await browserExpect(customerCard).toContainText("Carla Ríos+51 977 909 427DNI 45678912");
+    await browserExpect(customerCard).toContainText("FacturaciónRUC 20601234567Comercial Kira S.A.C.");
+    await browserExpect(customerCard.getByRole("button", { name: "Editar cliente" })).toBeFocused();
     await page.getByRole("button", { name: "Guardar venta" }).click();
     await browserExpect(page).toHaveURL(/\/es-PE\/orders\/[0-9a-f-]+$/);
     const orderId = page.url().split("/").at(-1)!;

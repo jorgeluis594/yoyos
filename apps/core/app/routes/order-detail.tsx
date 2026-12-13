@@ -8,7 +8,7 @@ import { StockDueNotice } from "@core/src/features/orders/presentation/stock-due
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
-import { type OrderLink } from "@core/app/components/order-link-card";
+import { type OrderLink } from "@core/src/features/orders/presentation/order-link";
 import { catalogPublicationAnchor } from "@core/app/components/store-appearance-editor-actions";
 import { z } from "zod";
 import { log, bindRequestOperation } from "@core/src/shared/infrastructure/logger";

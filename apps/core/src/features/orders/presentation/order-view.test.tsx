@@ -49,14 +49,14 @@ const press = async (key: string, target: Element = document.body) => act(async 
 const click = async (element: Element | undefined) => act(async () => { (element as HTMLElement).click(); });
 
 describe("OrderView (new sale)", () => {
-  test("shows the sections in mockup order with the link grey until the sale is saved", async () => {
+  test("shows the sections of a saved order: Productos and Pago, then Entrega and Cliente", async () => {
     await mount(empty());
     const titles = [...container.querySelectorAll('[data-slot="card-title"]')].map((title) => title.textContent?.replace(/\s+/g, " ").trim());
-    expect(titles).toEqual(["Productos", "Pagos", "Cliente · opcional", "Enlace del pedido", "Entrega"]);
-    expect(container.textContent).toContain("Disponible al guardar");
+    expect(titles).toEqual(["Productos", "Pago", "Entrega", "Cliente"]);
     expect(container.textContent).toContain("Sin guardar");
     expect(container.querySelector("h1")?.textContent).toContain("Nueva venta");
-    expect(container.querySelector('nav a[href="/es-PE/orders"]')?.textContent).toBe("Ventas");
+    // The breadcrumb is the top bar's, as on a saved order.
+    expect(container.querySelector("nav")).toBeNull();
   });
 
   test("keeps Descartar disabled while the sale is empty and asks before emptying a started one", async () => {
@@ -91,12 +91,12 @@ describe("OrderView (new sale)", () => {
   test("opens the picker with the slash key only outside text fields and when no dialog is open", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("[]")));
     await mount(empty());
-    const name = container.querySelector<HTMLInputElement>("#customer-search")!;
-    await press("/", name);
+    const field = container.appendChild(document.createElement("input"));
+    await press("/", field);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     await press("/");
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(document.querySelector('[role="combobox"]:not(#customer-search)')).not.toBeNull();
+    expect(document.querySelector('[role="combobox"]')).not.toBeNull();
     await click(button("Listo"));
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
@@ -127,12 +127,14 @@ describe("OrderView (new sale)", () => {
   test("offers Quitar cliente on a new sale once a customer is picked and returns the draft to none", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ customers: [{ id: "00000000-0000-4000-8000-0000000000ca", name: "Carla Ríos", phone: "+51977909427", document: { type: "national_id", number: "45678912" }, lastBilling: null }], truncated: false, hasCustomers: true }))));
     await mount(empty());
+    await click(container.querySelector("#order-customer-edit")!);
     expect(button("Quitar cliente")).toBeUndefined();
-    const search = container.querySelector<HTMLInputElement>("#customer-search")!;
+    const search = document.body.querySelector<HTMLInputElement>("#customer-search")!;
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "4567"); search.dispatchEvent(new Event("input", { bubbles: true })); });
-    await vi.waitFor(() => expect(container.querySelector('[role="option"]')).not.toBeNull());
-    await click(container.querySelector('[role="option"]')!);
+    await vi.waitFor(() => expect(document.body.querySelector('[role="option"]')).not.toBeNull());
+    await click(document.body.querySelector('[role="option"]')!);
     expect(latest.draft.customer).toMatchObject({ kind: "picked", name: "Carla Ríos", phone: "+51977909427" });
+    await click(container.querySelector("#order-customer-edit")!);
     await click(button("Quitar cliente"));
     expect(latest.draft.customer).toEqual({ kind: "none" });
   });

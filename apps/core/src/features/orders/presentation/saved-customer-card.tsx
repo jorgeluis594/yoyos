@@ -7,8 +7,7 @@ import { savedCustomerName } from "@core/src/features/orders/presentation/saved-
 import { billingDocumentTypes, type BillingDocumentType } from "@shared/orders-billing";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
-import { WhatsAppMark } from "@core/app/components/order-buyer-label";
-import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
+import { CustomerSummaryCard } from "@core/src/features/orders/presentation/customer-summary-card";
 import { SuccessToast } from "@core/app/components/ui/toast";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
@@ -299,32 +298,15 @@ export function SavedCustomerCard({ state, current: loaded = null, onSaved }: Pr
     if (outcome && outcome !== "cancelled") { setToast(value => ({ text: outcome.kind === "saved" ? t("orderSaved.customer.saved") : t("orderSaved.customer.assigned", { name: outcome.name }), key: (value?.key ?? 0) + 1 })); }
     setReturned(count => count + 1);
   };
-  const link = "h-auto px-0 font-normal underline underline-offset-4 md:pointer-fine:min-h-0!";
-
-  return <Card id="order-customer" role="region" aria-labelledby="order-customer-title" className="min-w-0">
-    <CardHeader className="flex-row flex-wrap items-center gap-2">
-      <CardTitle id="order-customer-title" className="mr-auto flex items-center gap-2">{order.source === "whatsapp" && <WhatsAppMark />}{t("orderSaved.customer.title")}</CardTitle>
-      {!order.cancelled && <Button type="button" variant="link" className={link} aria-label={t("orderSaved.customer.editTitle")} onClick={event => open(event.currentTarget)}>{t("orderSaved.customer.edit")}</Button>}
-    </CardHeader>
-    <CardContent className="flex flex-col gap-4">
-      {said === "cancelled" && <Alert variant="destructive"><AlertDescription role="alert">{t("orderSaved.customer.cancelledMeanwhile")}</AlertDescription></Alert>}
-      <div className="grid gap-0.5 text-sm">
-        <p>{savedCustomerName(order, t)}</p>
-        {phone && <a href={`tel:${phone}`} className="w-fit text-primary underline underline-offset-4">{spacedPhone(phone)}</a>}
-        {data && <p className="text-muted-foreground break-words" data-testid="current-customer">
-          {t("orderSaved.customer.current", { data: [data.name, data.phone ? spacedPhone(data.phone) : t("customers.noPhone")].filter(Boolean).join(" · ") })}</p>}
-      </div>
-      <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-t pt-3.5 text-sm">
-        <span className="shrink-0 text-muted-foreground">{t("orderSaved.customer.billing")}</span>
-        {billing ? <span className="min-w-0 text-right break-words">{t(`orderSaved.customer.documents.${billing.documentType}`)} {billing.number}
-          <span className="block text-muted-foreground">{billing.name}</span></span>
-          : !order.cancelled && <Button type="button" variant="link" className={link} onClick={event => open(event.currentTarget)}>{t("orderSaved.customer.addBilling")}</Button>}
-      </div>
-    </CardContent>
+  return <CustomerSummaryCard whatsapp={order.source === "whatsapp"} onEdit={order.cancelled ? null : open} name={savedCustomerName(order, t)} phone={phone} billing={billing}
+    onAddBilling={order.cancelled ? undefined : open}
+    notices={said === "cancelled" && <Alert variant="destructive"><AlertDescription role="alert">{t("orderSaved.customer.cancelledMeanwhile")}</AlertDescription></Alert>}
+    details={data && <p className="text-muted-foreground break-words" data-testid="current-customer">
+      {t("orderSaved.customer.current", { data: [data.name, data.phone ? spacedPhone(data.phone) : t("customers.noPhone")].filter(Boolean).join(" · ") })}</p>}>
     {editing && <EditCustomerDialog order={order} revision={state.base.customer.revision} required={customerRequired(state)} current={current} onClose={() => close()}
       onSaved={(result, outcome) => { onSaved(result); close(outcome); readAgain(); }}
       onCancelledMeanwhile={() => { close("cancelled"); void revalidator.revalidate(); }}
       onSavedElsewhere={outcome => { close(outcome); readAgain(); void revalidator.revalidate(); }} />}
     {toast && <SuccessToast key={toast.key} open onOpenChange={open => { if (!open) setToast(null); }}>{toast.text}</SuccessToast>}
-  </Card>;
+  </CustomerSummaryCard>;
 }

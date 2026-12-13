@@ -1,7 +1,7 @@
 import { browserExpect, expect, prepareVerifiedCompany, subdomainOf, test } from "@core/tests/e2e/fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
-import { addToOrder, copyOrderLink, goToSales, orderTotal } from "@core/tests/e2e/order-view-helpers";
+import { addPayment, addToOrder, copyOrderLink, editDelivery, goToSales, orderTotal } from "@core/tests/e2e/order-view-helpers";
 
 test("creates a sale with the picker, a Yape advance and a customer, then opens the saved order with its link", async ({ page }) => {
   const email = `order-view-${crypto.randomUUID()}@example.test`;
@@ -22,10 +22,10 @@ test("creates a sale with the picker, a Yape advance and a customer, then opens 
     await page.getByRole("link", { name: "Nueva venta" }).click();
     await browserExpect(page.getByRole("heading", { name: "Nueva venta" })).toBeVisible();
     await browserExpect(page.getByText("Sin guardar", { exact: true })).toBeVisible();
-    await browserExpect(page.getByText("Disponible al guardar")).toBeVisible();
     await browserExpect(page.getByRole("button", { name: "Descartar", exact: true })).toBeDisabled();
     await browserExpect(page.getByRole("button", { name: "Guardar venta" })).toBeDisabled();
-    // No delivery method is enabled for this company: the card says so and guides to its settings.
+    // No delivery method is enabled for this company: Editar in Entrega says so and guides to its settings.
+    await editDelivery(page);
     await browserExpect(page.getByRole("link", { name: "Configurar modalidades de entrega" })).toBeVisible();
 
     // «/» opens the picker with the search focused; ← and → edit the text, ↓ and → choose the chip, Enter adds it twice.
@@ -50,7 +50,7 @@ test("creates a sale with the picker, a Yape advance and a customer, then opens 
     await browserExpect(page.getByLabel("Cantidad: Traje de Príncipe Azul, M")).toHaveValue("2");
 
     // «/» does nothing while a payment field has focus.
-    await page.getByRole("button", { name: "Agregar Yape" }).click();
+    await addPayment(page, "Yape");
     const amount = page.getByLabel("Importe recibido");
     await browserExpect(amount).toHaveValue("203.00");
     await amount.fill("150");
@@ -60,13 +60,14 @@ test("creates a sale with the picker, a Yape advance and a customer, then opens 
     await amount.fill("150");
 
     // «Cliente»: the search finds nobody, Nuevo cliente carries what was typed into «Celular».
+    await page.getByRole("button", { name: "Editar cliente" }).click();
     await page.getByRole("combobox", { name: "Buscar por documento o celular" }).fill("977909427");
     await page.getByRole("button", { name: "Nuevo cliente" }).click();
     const newCustomer = page.getByRole("form", { name: "Nuevo cliente" });
     await browserExpect(newCustomer.getByRole("textbox", { name: "Celular" })).toHaveValue("977909427");
     await newCustomer.getByLabel("Nombre").fill("Jorge Gonzalez");
     await newCustomer.getByRole("button", { name: "Usar cliente" }).click();
-    await browserExpect(page.getByText("Jorge Gonzalez · +51 977 909 427")).toBeVisible();
+    await browserExpect(page.locator("#order-customer")).toContainText("Jorge Gonzalez+51 977 909 427");
     await page.getByRole("button", { name: "Guardar venta" }).click();
 
     await browserExpect(page).toHaveURL(/\/es-PE\/orders\/[0-9a-f-]+$/);
@@ -100,7 +101,7 @@ test("refuses an incomplete sale with its field marked, asks before leaving and 
     await withTenantIsolation(tenantId, () => seedProduct({ name: "Agenda", variants: [{ attributes: {}, salePrice: 10, stock: 5 }] }));
     await page.goto("/es-PE/orders/new");
     await addToOrder(page, "Agenda");
-    await page.getByRole("button", { name: "Agregar Yape" }).click();
+    await addPayment(page, "Yape");
     const amount = page.getByLabel("Importe recibido");
     await amount.fill("");
     await page.getByRole("button", { name: "Guardar venta" }).click();
@@ -108,7 +109,7 @@ test("refuses an incomplete sale with its field marked, asks before leaving and 
     await browserExpect(amount).toBeFocused();
     expect(await withTenantIsolation(tenantId, async () => await prisma.order.count())).toBe(0);
 
-    await page.getByRole("link", { name: "Ver ventas" }).click();
+    await goToSales(page);
     await browserExpect(page.getByText("¿Descartar los cambios?")).toBeVisible();
     await page.getByRole("button", { name: "Seguir editando" }).click();
     await browserExpect(page).toHaveURL(/\/es-PE\/orders\/new$/);

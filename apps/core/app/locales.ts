@@ -342,13 +342,6 @@ const es = {
     position: "{{index}} de {{count}}",
   },
   orderDetail: { mentionedPrice_one: "El cliente mencionó {{amount}} por unidad", mentionedPrice_other: "El cliente mencionó {{amount}} por {{count}}" },
-  orderLink: {
-    title: "Enlace del pedido", confirmed: "Confirmado por el comprador", pending: "Pendiente de confirmación", cancelled: "Pedido cancelado",
-    label: "Enlace del pedido", copy: "Copiar enlace", open: "Abrir enlace en una pestaña nueva", copied: "Enlace copiado",
-    help: "Comparte este enlace con el comprador para que confirme y pague.",
-    subdomainRequired: "Para compartir este pedido, elige primero el link de tu tienda en Apariencia de la tienda.", goToAppearance: "Ir a Apariencia de la tienda",
-    unavailable: "No se pudo obtener el enlace. Inténtalo de nuevo.", retry: "Reintentar",
-  },
   orderReview: {
     title: "Revisa el pedido #{{number}}", subtitle: "Antes de enviar el enlace", close: "Cerrar", confirm: "Confirmar revisión", confirming: "Guardando…",
     loading: "Actualizando pedido…", loadError: "No pudimos cargar el pedido. Revisa tu conexión.", retry: "Reintentar",
@@ -605,8 +598,8 @@ const es = {
   },
   orderView: {
     header: {
-      sales: "Ventas", breadcrumb: "Ruta de navegación", newSale: "Nueva venta", unsaved: "Sin guardar", newHint: "Completa los productos, pagos, cliente y entrega. Todo se puede editar después.",
-      viewSales: "Ver ventas", discard: "Descartar", save: "Guardar venta", saving: "Guardando…", printLabel: "Imprimir rótulo", discardChanges: "Descartar cambios", saveChanges: "Guardar cambios",
+      newSale: "Nueva venta", unsaved: "Sin guardar", newHint: "Completa los productos, pagos, cliente y entrega. Todo se puede editar después.",
+      discard: "Descartar", save: "Guardar venta", saving: "Guardando…", printLabel: "Imprimir rótulo", discardChanges: "Descartar cambios", saveChanges: "Guardar cambios",
       viewSale: "Ver la venta", createdOn: "Creado el {{date}}", completedOn: "Venta completada el {{date}}",
       origin: { manual: "Registrado por el vendedor", catalog: "Pedido desde el catálogo", whatsapp: "Pedido desde WhatsApp" },
     },
@@ -647,19 +640,16 @@ const es = {
       emptyCatalog: "Todavía no hay productos", loadError: "No se pudo cargar el catálogo.", retry: "Reintentar", tooMany: "Mostrando los primeros {{count}}. Escribe más para afinar la búsqueda.",
     },
     payments: {
-      title: "Pagos", none: "Sin pagos · necesario para enviar", partial: "Pago parcial · falta {{amount}}", paid: "Pagado", paidExcess: "Pagado · Exceso recibido: {{amount}}", review: "Pago por revisar",
-      addWallet: "Agregar {{wallet}}", bankTransfer: "Transferencia bancaria", unconfigured: "Aún no configuras tus medios de cobro, así que se muestran todos.", configure: "Configurar medios de cobro", needProducts: "Agrega productos para registrar pagos.", empty: "Aún no hay pagos registrados.",
+      paid: "Pagado", review: "Pago por revisar",
+      configure: "Configurar medios de cobro", needProducts: "Agrega productos para registrar pagos.",
       received: "Importe recibido", partialStock: "Descontar stock aunque sea un abono parcial", remove: "Quitar",
       confirmed: "Confirmado", reported: "Por revisar", rejected: "Rechazado", voided: "Anulado",
       viewReceipt: "Ver captura", reject: "Rechazar", approve: "Aprobar", void: "Anular pago", receiptTitle: "Comprobante de pago", rejectedReason: "Motivo: {{reason}}",
     },
     customer: {
-      title: "Cliente · opcional", name: "Nombre", phone: "Celular", hint: "Sin cliente: la venta queda como Público general.", incomplete: "Completa nombre y celular, o deja ambos vacíos.", incompleteRequired: "Completa nombre y celular.", invalidPhone: "Escribe un celular válido con su código de país.", invalidName: "El nombre admite hasta 120 caracteres.",
-      titleRequired: "Cliente", requiredNote: "El comprador confirmó este pedido con sus datos. Puedes cambiar el cliente, pero no dejarlo vacío.",
+      name: "Nombre", phone: "Celular", hint: "Sin cliente: la venta queda como Público general.", incomplete: "Completa nombre y celular, o deja ambos vacíos.", incompleteRequired: "Completa nombre y celular.", invalidPhone: "Escribe un celular válido con su código de país.", invalidName: "El nombre admite hasta 120 caracteres.",
+      requiredNote: "El comprador confirmó este pedido con sus datos. Puedes cambiar el cliente, pero no dejarlo vacío.",
       remove: "Quitar cliente", whatsapp: "Cliente del chat de WhatsApp. Busca o agrega su cliente si lo conoces.", generalPublic: "Público general",
-    },
-    link: {
-      title: "Enlace del pedido", availableOnSave: "Disponible al guardar", noSubdomain: "Elige el link de tu tienda para compartir este pedido.", goAppearance: "Ir a Apariencia de la tienda", cancelled: "Pedido cancelado",
     },
     delivery: {
       title: "Entrega", markShipped: "Marcar enviado", markDelivered: "Marcar entregado", deliverOnSave: "Marcar como entregado al guardar",
@@ -1048,13 +1038,6 @@ const pt = {
     position: "{{index}} de {{count}}",
   },
   orderDetail: { mentionedPrice_one: "O cliente mencionou {{amount}} por unidade", mentionedPrice_other: "O cliente mencionou {{amount}} por {{count}}" },
-  orderLink: {
-    title: "Link do pedido", confirmed: "Confirmado pelo comprador", pending: "Aguardando confirmação", cancelled: "Pedido cancelado",
-    label: "Link do pedido", copy: "Copiar link", open: "Abrir link em uma nova aba", copied: "Link copiado",
-    help: "Compartilhe este link com o comprador para que ele confirme e pague.",
-    subdomainRequired: "Para compartilhar este pedido, escolha primeiro o link da sua loja em Aparência da loja.", goToAppearance: "Ir para Aparência da loja",
-    unavailable: "Não foi possível obter o link. Tente novamente.", retry: "Tentar novamente",
-  },
   orderReview: {
     title: "Revise o pedido #{{number}}", subtitle: "Antes de enviar o link", close: "Fechar", confirm: "Confirmar revisão", confirming: "Salvando…",
     loading: "Atualizando pedido…", loadError: "Não foi possível carregar o pedido. Verifique sua conexão.", retry: "Tentar de novo",
@@ -1311,8 +1294,8 @@ const pt = {
   },
   orderView: {
     header: {
-      sales: "Vendas", breadcrumb: "Caminho de navegação", newSale: "Nova venda", unsaved: "Não salva", newHint: "Preencha os produtos, pagamentos, cliente e entrega. Tudo pode ser editado depois.",
-      viewSales: "Ver vendas", discard: "Descartar", save: "Salvar venda", saving: "Salvando…", printLabel: "Imprimir etiqueta", discardChanges: "Descartar alterações", saveChanges: "Salvar alterações",
+      newSale: "Nova venda", unsaved: "Não salva", newHint: "Preencha os produtos, pagamentos, cliente e entrega. Tudo pode ser editado depois.",
+      discard: "Descartar", save: "Salvar venda", saving: "Salvando…", printLabel: "Imprimir etiqueta", discardChanges: "Descartar alterações", saveChanges: "Salvar alterações",
       viewSale: "Ver a venda", createdOn: "Criado em {{date}}", completedOn: "Venda concluída em {{date}}",
       origin: { manual: "Registrado pelo vendedor", catalog: "Pedido do catálogo", whatsapp: "Pedido do WhatsApp" },
     },
@@ -1353,19 +1336,16 @@ const pt = {
       emptyCatalog: "Ainda não há produtos", loadError: "Não foi possível carregar o catálogo.", retry: "Tentar novamente", tooMany: "Mostrando os primeiros {{count}}. Digite mais para refinar a busca.",
     },
     payments: {
-      title: "Pagamentos", none: "Sem pagamentos · necessário para enviar", partial: "Pagamento parcial · faltam {{amount}}", paid: "Pago", paidExcess: "Pago · Excesso recebido: {{amount}}", review: "Pagamento para revisar",
-      addWallet: "Adicionar {{wallet}}", bankTransfer: "Transferência bancária", unconfigured: "Você ainda não configurou seus meios de pagamento, então todos são mostrados.", configure: "Configurar meios de pagamento", needProducts: "Adicione produtos para registrar pagamentos.", empty: "Ainda não há pagamentos registrados.",
+      paid: "Pago", review: "Pagamento para revisar",
+      configure: "Configurar meios de pagamento", needProducts: "Adicione produtos para registrar pagamentos.",
       received: "Valor recebido", partialStock: "Baixar estoque mesmo sendo um pagamento parcial", remove: "Remover",
       confirmed: "Confirmado", reported: "Para revisar", rejected: "Rejeitado", voided: "Anulado",
       viewReceipt: "Ver captura", reject: "Rejeitar", approve: "Aprovar", void: "Anular pagamento", receiptTitle: "Comprovante de pagamento", rejectedReason: "Motivo: {{reason}}",
     },
     customer: {
-      title: "Cliente · opcional", name: "Nome", phone: "Celular", hint: "Sem cliente: a venda fica como Público geral.", incomplete: "Preencha nome e celular, ou deixe ambos vazios.", incompleteRequired: "Preencha nome e celular.", invalidPhone: "Digite um celular válido com o código do país.", invalidName: "O nome admite até 120 caracteres.",
-      titleRequired: "Cliente", requiredNote: "O comprador confirmou este pedido com os dados dele. Você pode trocar o cliente, mas não deixá-lo vazio.",
+      name: "Nome", phone: "Celular", hint: "Sem cliente: a venda fica como Público geral.", incomplete: "Preencha nome e celular, ou deixe ambos vazios.", incompleteRequired: "Preencha nome e celular.", invalidPhone: "Digite um celular válido com o código do país.", invalidName: "O nome admite até 120 caracteres.",
+      requiredNote: "O comprador confirmou este pedido com os dados dele. Você pode trocar o cliente, mas não deixá-lo vazio.",
       remove: "Remover cliente", whatsapp: "Cliente do chat do WhatsApp. Busque ou adicione o cliente se você o conhecer.", generalPublic: "Público geral",
-    },
-    link: {
-      title: "Link do pedido", availableOnSave: "Disponível ao salvar", noSubdomain: "Escolha o link da sua loja para compartilhar este pedido.", goAppearance: "Ir para Aparência da loja", cancelled: "Pedido cancelado",
     },
     delivery: {
       title: "Entrega", markShipped: "Marcar como enviado", markDelivered: "Marcar como entregue", deliverOnSave: "Marcar como entregue ao salvar",

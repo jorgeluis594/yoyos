@@ -8,7 +8,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { PaymentRow } from "@core/src/features/orders/presentation/order-view-state";
-import { OrderPaymentsPanel, paymentsSummary, type PaymentsPanelProps } from "@core/src/features/orders/presentation/order-payments-panel";
+import { OrderPaymentsPanel, type PaymentsPanelProps } from "@core/src/features/orders/presentation/order-payments-panel";
 import { catalogPaymentOptions, type PaymentOptions } from "@core/src/features/orders/presentation/payment-options";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -33,7 +33,7 @@ function savedOrder(overrides: Record<string, unknown> = {}) {
 const savedProps = (order: OrderAggregateResponse, extra: Record<string, unknown> = {}) =>
   ({ mode: "saved", order, receiptUrls: {}, manualPaymentId: "new-payment", voidResult: undefined, unsavedChanges: false, hasProducts: true, format, estimated: false,
     totals: { subtotal: order.total, delivery: order.deliveryCharge, total: order.total, excess: order.overpaidAmount, units: 3 }, paymentOptions: catalogPaymentOptions, paymentSettingsHref: "/es-PE/settings/payments", ...extra }) as unknown as PaymentsPanelProps;
-const estimate = (total: number, paid: number) => ({ total: money(total), paid: money(paid), balance: money(Math.max(total - paid, 0)), excess: money(Math.max(paid - total, 0)) });
+const estimate = (total: number, paid: number) => ({ subtotal: money(total), delivery: money(0), total: money(total), paid: money(paid), balance: money(Math.max(total - paid, 0)), excess: money(Math.max(paid - total, 0)) });
 
 async function mount(element: React.ReactElement) {
   const Stub = createRoutesStub([{ path: "*", Component: () => element }]);
@@ -73,13 +73,13 @@ function NewSale({ total: initialTotal, products = true, initial = [], togglable
   return <>
     {togglable && <button type="button" data-testid="products-change" onClick={() => setTotal(total + 100)} />}
     <OrderPaymentsPanel mode="new" hasProducts={products} format={format} payments={payments} onChange={setPayments}
-      estimate={estimate(total, paid)} newPaymentId={() => `draft-${++next}`} paymentOptions={options} paymentSettingsHref="/es-PE/settings/payments" />
+      estimate={estimate(total, paid)} units={3} newPaymentId={() => `draft-${++next}`} paymentOptions={options} paymentSettingsHref="/es-PE/settings/payments" />
   </>;
 }
 
-test("shows one button per wallet of the country plus bank transfer", async () => {
+test("Registrar pago offers each wallet of the country plus bank transfer, on a new sale and a saved order", async () => {
   await mount(<NewSale total={418} />);
-  expect(buttons().map(button => button.textContent)).toEqual(["Agregar Yape", "Agregar Plin", "Transferencia bancaria"]);
+  expect(await registerMenu()).toEqual(["Yape", "Plin", "Transferencia bancaria"]);
   act(() => root!.unmount());
   container.remove();
   await mount(<OrderPaymentsPanel {...savedProps(savedOrder())} />);
@@ -89,7 +89,7 @@ test("shows one button per wallet of the country plus bank transfer", async () =
 test("offers only the methods the payment settings enable, on a new sale and a saved order", async () => {
   const options: PaymentOptions = { choices: ["plin", "bank_transfer"], walletName: "Plin", unconfigured: false };
   await mount(<NewSale total={418} options={options} />);
-  expect(buttons().map(button => button.textContent)).toEqual(["Agregar Plin", "Transferencia bancaria"]);
+  expect(await registerMenu()).toEqual(["Plin", "Transferencia bancaria"]);
   act(() => root!.unmount());
   container.remove();
   await mount(<OrderPaymentsPanel {...savedProps(savedOrder(), { paymentOptions: options })} />);
@@ -99,7 +99,7 @@ test("offers only the methods the payment settings enable, on a new sale and a s
 test("records the company's own wallet under its configured name and without a provider", async () => {
   let rows: readonly PaymentRow[] = [];
   await mount(<NewSale total={418} options={{ choices: ["digital_wallet"], walletName: "Lukita", unconfigured: false }} onRows={next => { rows = next; }} />);
-  act(() => buttonNamed("Agregar Lukita")!.click());
+  await registerWith("Lukita");
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ method: "digital_wallet" });
   expect(rows[0]).not.toHaveProperty("walletProvider");
@@ -108,26 +108,24 @@ test("records the company's own wallet under its configured name and without a p
 
 test("offers the whole catalog and links to the settings while no method is configured", async () => {
   await mount(<NewSale total={418} options={{ ...catalogPaymentOptions, unconfigured: true }} />);
-  expect(buttons().map(button => button.textContent)).toEqual(["Agregar Yape", "Agregar Plin", "Transferencia bancaria"]);
-  const link = [...container.querySelectorAll("a")].find(anchor => anchor.textContent === "Configurar medios de cobro");
-  expect(link?.getAttribute("href")).toBe("/es-PE/settings/payments");
+  expect(await registerMenu()).toEqual(["Yape", "Plin", "Transferencia bancaria", "Configurar medios de cobro"]);
+  expect(menuItems().at(-1)!.getAttribute("href")).toBe("/es-PE/settings/payments");
 });
 
 test("adds a draft row prefilled with the balance and removes it with Quitar", async () => {
   await mount(<NewSale total={418} />);
-  act(() => buttonNamed("Agregar Plin")!.click());
+  await registerWith("Plin");
   expect(amountInputs().map(input => input.value)).toEqual(["418.00"]);
   expect(container.textContent).toContain("Plin");
   act(() => buttonNamed("Quitar")!.click());
   expect(amountInputs()).toHaveLength(0);
-  expect(container.textContent).toContain("Aún no hay pagos registrados.");
 });
 
 const stockBoxes = () => [...container.querySelectorAll<HTMLElement>("button[role=checkbox], input[type=checkbox]")];
 
 test("shows the partial stock box only while the draft row leaves a balance", async () => {
   await mount(<NewSale total={418} />);
-  act(() => buttonNamed("Agregar Yape")!.click());
+  await registerWith("Yape");
   expect(stockBoxes()).toHaveLength(0);
   type(amountInputs()[0]!, "50");
   expect(stockBoxes()).toHaveLength(1);
@@ -138,7 +136,7 @@ test("shows the partial stock box only while the draft row leaves a balance", as
 test("stores deductStockIfPartial false once the stock box disappears after being ticked", async () => {
   let rows: readonly PaymentRow[] = [];
   await mount(<NewSale total={418} onRows={current => { rows = current; }} />);
-  act(() => buttonNamed("Agregar Yape")!.click());
+  await registerWith("Yape");
   type(amountInputs()[0]!, "50");
   act(() => stockBoxes()[0]!.click());
   expect(rows[0]!.deductStockIfPartial).toBe(true);
@@ -147,16 +145,16 @@ test("stores deductStockIfPartial false once the stock box disappears after bein
   expect(rows[0]!.deductStockIfPartial).toBe(false);
 });
 
-test("returns the focus to the first payment button after Quitar", async () => {
+test("returns the focus to Registrar pago after Quitar", async () => {
   await mount(<NewSale total={418} />);
-  act(() => buttonNamed("Agregar Plin")!.click());
+  await registerWith("Plin");
   act(() => buttonNamed("Quitar")!.click());
-  expect(document.activeElement).toBe(buttonNamed("Agregar Yape"));
+  expect(document.activeElement).toBe(buttonNamed("Registrar pago"));
 });
 
 test("keeps a typed draft amount when products change", async () => {
   await mount(<NewSale total={418} togglable />);
-  act(() => buttonNamed("Agregar Yape")!.click());
+  await registerWith("Yape");
   type(amountInputs()[0]!, "150");
   act(() => container.querySelector<HTMLButtonElement>("[data-testid=products-change]")!.click());
   expect(amountInputs()[0]!.value).toBe("150");
@@ -242,14 +240,6 @@ test("shows each payment row by its state and gives only the confirmed one the A
   // Newest first: the report of the 30th comes before the confirmed payment of the 29th.
   const text = container.textContent!;
   expect(text.indexOf("2026-10-30")).toBeLessThan(text.indexOf("2026-10-29"));
-});
-
-test("summarizes none, partial, paid, excess and pending review", () => {
-  const base = { reviewPending: false };
-  expect(paymentsSummary({ ...base, ...estimate(418, 0) })).toEqual({ key: "none" });
-  expect(paymentsSummary({ ...base, ...estimate(418, 150) })).toEqual({ key: "partial", amount: money(268) });
-  expect(paymentsSummary({ ...base, ...estimate(418, 418) })).toEqual({ key: "paid" });
-  expect(paymentsSummary({ ...base, ...estimate(418, 430) })).toEqual({ key: "paidExcess", amount: money(12) });
 });
 
 const cardHeader = () => plain(container.querySelector("[data-slot=card-header]")?.textContent);

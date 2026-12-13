@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { CustomerSummaryJson } from "@shared/contracts/customers";
 import { Button } from "@core/app/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
-import { WhatsAppMark } from "@core/app/components/order-buyer-label";
-import { CustomerForm, CustomerSearch, billingText, documentText, fetchCustomerSearch, useCustomerSearch, type CustomerFormDraft, type CustomerFormValue } from "@core/src/features/customers/picker-composition";
-import { spacedPhone } from "@core/src/shared/presentation/spaced-phone";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
+import { SelectPortalContainer } from "@core/app/components/ui/select";
+import { CustomerSummaryCard } from "@core/src/features/orders/presentation/customer-summary-card";
+import { CustomerForm, CustomerSearch, documentText, fetchCustomerSearch, useCustomerSearch, type CustomerFormDraft, type CustomerFormValue } from "@core/src/features/customers/picker-composition";
 import { customerFields, type CustomerDraft, type InvalidField } from "@core/src/features/orders/presentation/order-view-state";
 
 type OrderSource = OrderAggregateResponse["source"];
@@ -25,51 +25,41 @@ export type OrderCustomerCardProps = Readonly<{
 }>;
 
 const searchId = "customer-search";
-/** The element id a customer mark (`InvalidField.field`) points at, for focus and the alert link. */
-export const customerFieldId = (field: string): string | undefined => field === "" ? undefined : searchId;
+const editId = "order-customer-edit";
+/** The element id a customer mark (`InvalidField.field`) points at, for focus and the alert link: **Editar**, which opens the search. */
+export const customerFieldId = (field: string): string | undefined => field === "" ? undefined : editId;
 
-/** What the card is doing besides showing the customer: choosing another, typing a new one, or completing a picked one without phone. */
-type Step = Readonly<{ kind: "show" }> | Readonly<{ kind: "change" }> | Readonly<{ kind: "form"; seed: string }> | Readonly<{ kind: "complete"; picked: CustomerSummaryJson }>;
+/** What **Editar cliente** shows: the search, the new customer form, or the completion of a picked customer without phone. */
+type Step = Readonly<{ kind: "search" }> | Readonly<{ kind: "form"; seed: string }> | Readonly<{ kind: "complete"; picked: CustomerSummaryJson }>;
 
 const pickedOf = (customer: CustomerSummaryJson, name: string, phone: string): CustomerDraft =>
   ({ kind: "picked", customerId: customer.id, name, phone, document: customer.document, lastBilling: customer.lastBilling });
 
-export function OrderCustomerCard({ customer, source, locked, required, marks, onChange, onRemove }: OrderCustomerCardProps) {
+type DialogProps = Readonly<{
+  /** **Quitar cliente** is offered: the sale holds a customer the seller may leave out. */
+  removable: boolean;
+  markText: string | null;
+  onChange: (customer: CustomerDraft) => void;
+  onRemove: () => void;
+  onClose: () => void;
+}>;
+
+/** **Editar cliente** of «Nueva venta»: the customer search and **Nuevo cliente**; a pick or a new customer goes to the sale and closes it. Nothing is saved until **Guardar venta**. */
+function EditCustomerDialog({ removable, markText, onChange, onRemove, onClose }: DialogProps) {
   const { t } = useTranslation();
-  const whatsapp = source === "whatsapp";
-  // The search text and the half-typed Nuevo cliente live here, so they survive Volver a buscar; the card is keyed on the sale and starts over with it.
+  const [content, setContent] = useState<HTMLDivElement | null>(null);
+  // The search text and the half-typed Nuevo cliente live here, so they survive Volver a buscar; each opening starts over.
   const searchModel = useCustomerSearch();
   const [formDraft, setFormDraft] = useState<CustomerFormDraft | null>(null);
-  const [step, setStep] = useState<Step>({ kind: "show" });
-  const [initialFocus, setInitialFocus] = useState<"field" | "create" | "none">("none");
-  const changeButton = useRef<HTMLButtonElement>(null);
-  // After a pick or a new customer the card shows its lines: focus goes to **Cambiar cliente**, where the seller's next step is.
-  const [changeFocus, setChangeFocus] = useState(0);
-  useEffect(() => { if (changeFocus > 0) changeButton.current?.focus(); }, [changeFocus]);
+  const [step, setStep] = useState<Step>({ kind: "search" });
+  const [initialFocus, setInitialFocus] = useState<"field" | "create" | "none">("field");
 
-  const mark = marks[0];
-  const markText = mark ? t(mark.reason === "customer_incomplete" ? (required ? "orderView.customer.incompleteRequired" : "orderView.customer.incomplete") : "orderView.customer.invalidPhone") : null;
-  const { name, phone } = customerFields(customer);
-  const held = customer.kind !== "none";
-
+  const choose = (customer: CustomerDraft) => { onChange(customer); onClose(); };
   function pick(summary: CustomerSummaryJson) {
     setFormDraft(null);
     // A customer without phone cannot be the order's buyer: the seller adds name and phone for this order first.
     if (summary.phone === null) { setStep({ kind: "complete", picked: summary }); return; }
-    onChange(pickedOf(summary, summary.name, summary.phone));
-    setStep({ kind: "show" });
-    setChangeFocus((value) => value + 1);
-  }
-  function submitNew(value: CustomerFormValue) {
-    setFormDraft(null);
-    onChange({ kind: "new", name: value.name, phone: value.phone, document: value.document });
-    setStep({ kind: "show" });
-    setChangeFocus((value) => value + 1);
-  }
-  function submitComplete(picked: CustomerSummaryJson, value: CustomerFormValue) {
-    onChange(pickedOf(picked, value.name, value.phone));
-    setStep({ kind: "show" });
-    setChangeFocus((value) => value + 1);
+    choose(pickedOf(summary, summary.name, summary.phone));
   }
   /** **Usar Carla Ríos**: the conflict only knows the id and the name, so the full customer comes from a search by the value that matched. */
   async function useExisting(found: { id: string; name: string }, field: "phone" | "document", form: CustomerFormValue) {
@@ -84,42 +74,55 @@ export function OrderCustomerCard({ customer, source, locked, required, marks, o
   function backToSearch(typed: CustomerFormDraft) {
     setFormDraft(typed);
     setInitialFocus("create");
-    setStep(held ? { kind: "change" } : { kind: "show" });
-  }
-  function remove() {
-    onRemove();
-    setFormDraft(null);
-    setStep({ kind: "show" });
-    setInitialFocus("field");
+    setStep({ kind: "search" });
   }
 
-  const searching = step.kind === "change" || (!held && step.kind === "show");
-  const lines = held && step.kind !== "form" && step.kind !== "complete";
-  const note = required ? t("orderView.customer.requiredNote") : whatsapp && !held ? t("orderView.customer.whatsapp") : !held && step.kind !== "form" ? t("orderView.customer.hint") : null;
-  return <Card role="region" aria-labelledby="order-customer-title" className="min-w-0 max-xl:order-3">
-    <CardHeader><CardTitle id="order-customer-title" className="flex items-center gap-2">{whatsapp && <WhatsAppMark />}{t(required ? "orderView.customer.titleRequired" : "orderView.customer.title")}</CardTitle></CardHeader>
-    <CardContent className="flex flex-col gap-4">
-      {note && <p className="text-sm text-muted-foreground">{note}</p>}
-      {lines && <div className="flex min-w-0 flex-col gap-3">
-        <div className="flex min-w-0 flex-col gap-0.5 text-sm" data-testid="order-customer">
-          <p className="font-medium break-words">{[name, phone && spacedPhone(phone)].filter(Boolean).join(" · ")}</p>
-          {customer.kind === "new" && <p className="text-muted-foreground">{t("customers.card.newCustomer")}</p>}
-          {customer.kind === "picked" && customer.document && <p className="text-muted-foreground">{documentText(t, customer.document)}</p>}
-          {customer.kind === "picked" && customer.lastBilling && <p className="text-muted-foreground break-words">
-            {t("customers.card.billing", { document: billingText(t, customer.lastBilling), name: customer.lastBilling.name })}</p>}
-        </div>
-        {locked ? <p className="text-sm text-muted-foreground">{t("customers.card.locked")}</p> : <div className="flex flex-wrap gap-2">
-          <Button ref={changeButton} type="button" variant="outline" className="min-h-control w-fit max-md:min-h-touch" onClick={() => { setInitialFocus("field"); setStep({ kind: "change" }); }}>{t("customers.card.change")}</Button>
-          {!required && !whatsapp && <Button type="button" variant="outline" className="min-h-control w-fit max-md:min-h-touch" onClick={remove}>{t("customers.card.remove")}</Button>}
-        </div>}
-      </div>}
-      {searching && !locked && <CustomerSearch model={searchModel} id={searchId} describedBy={markText ? "customer-search-error" : undefined} invalid={Boolean(markText)} initialFocus={initialFocus}
-        onPick={pick} onCreate={(seed) => setStep({ kind: "form", seed })} />}
-      {step.kind === "form" && <CustomerForm mode="new" seedText={step.seed} draft={formDraft ?? undefined} onSubmit={submitNew} onBack={backToSearch} onUseExisting={useExisting} />}
-      {step.kind === "complete" && <CustomerForm mode="complete" initial={{ name: step.picked.name, document: step.picked.document }}
-        onSubmit={(value) => submitComplete(step.picked, value)} onBack={() => { setInitialFocus("field"); setStep(held ? { kind: "change" } : { kind: "show" }); }} />}
-      {markText && <p id="customer-search-error" role="alert" className="text-sm text-destructive">{markText}</p>}
-    </CardContent>
-  </Card>;
+  return <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <DialogContent ref={setContent} closeLabel={t("common.close")} className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
+      onEscapeKeyDown={(event) => { if ((event.target as HTMLElement | null)?.getAttribute?.("aria-expanded") === "true") event.preventDefault(); }}>
+      <SelectPortalContainer.Provider value={content}>
+        <DialogHeader><DialogTitle>{t("orderSaved.customer.editTitle")}</DialogTitle>
+          <DialogDescription className="sr-only">{t("orderView.customer.hint")}</DialogDescription></DialogHeader>
+        {step.kind === "search" && <>
+          <CustomerSearch model={searchModel} id={searchId} describedBy={markText ? "customer-search-error" : undefined} invalid={Boolean(markText)} initialFocus={initialFocus}
+            onPick={pick} onCreate={(seed) => setStep({ kind: "form", seed })} />
+          {markText && <p id="customer-search-error" role="alert" className="text-sm text-destructive">{markText}</p>}
+          <DialogFooter>
+            {removable && <Button type="button" variant="outline" onClick={() => { onRemove(); onClose(); }}>{t("customers.card.remove")}</Button>}
+            <Button type="button" variant="outline" onClick={onClose}>{t("orderSaved.customer.cancel")}</Button>
+          </DialogFooter>
+        </>}
+        {step.kind === "form" && <CustomerForm mode="new" seedText={step.seed} draft={formDraft ?? undefined} onSubmit={(value) => choose({ kind: "new", name: value.name, phone: value.phone, document: value.document })}
+          onBack={backToSearch} onUseExisting={useExisting} />}
+        {step.kind === "complete" && <CustomerForm mode="complete" initial={{ name: step.picked.name, document: step.picked.document }}
+          onSubmit={(value) => choose(pickedOf(step.picked, value.name, value.phone))} onBack={() => { setInitialFocus("field"); setStep({ kind: "search" }); }} />}
+      </SelectPortalContainer.Provider>
+    </DialogContent>
+  </Dialog>;
 }
 
+/** «Cliente» of «Nueva venta», the same card as a saved order's: **Editar** opens the search, and nothing is saved until **Guardar venta**. */
+export function OrderCustomerCard({ customer, source, locked, required, marks, onChange, onRemove }: OrderCustomerCardProps) {
+  const { t } = useTranslation();
+  const whatsapp = source === "whatsapp";
+  const [editing, setEditing] = useState(false);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const mark = marks[0];
+  const markText = mark ? t(mark.reason === "customer_incomplete" ? (required ? "orderView.customer.incompleteRequired" : "orderView.customer.incomplete") : "orderView.customer.invalidPhone") : null;
+  const { name, phone } = customerFields(customer);
+  const held = customer.kind !== "none";
+  const muted = "text-sm text-muted-foreground";
+
+  return <CustomerSummaryCard whatsapp={whatsapp} onEdit={locked ? null : element => { opener.current = element; setEditing(true); }} editId={editId}
+    editDescribedBy={markText ? "order-customer-error" : undefined}
+    name={held ? name : t(whatsapp ? "orderSaved.header.whatsappCustomer" : "orderView.customer.generalPublic")} phone={held && phone ? phone : null}
+    billing={customer.kind === "picked" ? customer.lastBilling : null}
+    notices={<>{required && <p className={muted}>{t("orderView.customer.requiredNote")}</p>}
+      {whatsapp && !held && <p className={muted}>{t("orderView.customer.whatsapp")}</p>}</>}
+    details={<>{customer.kind === "new" && <p className="text-muted-foreground">{t("customers.card.newCustomer")}</p>}
+      {customer.kind === "picked" && customer.document && <p className="text-muted-foreground">{documentText(t, customer.document)}</p>}
+      {markText && <p id="order-customer-error" role="alert" className="mt-2 text-destructive">{markText}</p>}</>}>
+    {editing && <EditCustomerDialog removable={held && !required && !whatsapp} markText={markText} onChange={onChange} onRemove={onRemove}
+      onClose={() => { setEditing(false); requestAnimationFrame(() => opener.current?.focus()); }} />}
+  </CustomerSummaryCard>;
+}

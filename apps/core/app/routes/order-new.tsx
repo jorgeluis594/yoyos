@@ -22,6 +22,10 @@ import { checkOrderExists } from "@core/src/features/orders/presentation/order-e
 import { applyRateRecovery, markSaleSaved, saleOutcome, type SaleActionResult, type SaleOutcome } from "@core/src/features/orders/presentation/new-sale-outcome";
 import { buildCreateRequest, initialDraft, invalidFields, isEmptyDraft, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
+import type { PageCrumb } from "@core/app/routes/private-layout";
+
+/** The top bar's breadcrumb ends with «Nueva venta», as a saved order's ends with «Pedido #N»: the page itself has no breadcrumb. */
+export const handle: { crumb: PageCrumb } = { crumb: (_data, t) => t("orderView.header.newSale") };
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
   const access = context.get(privateUserContext);

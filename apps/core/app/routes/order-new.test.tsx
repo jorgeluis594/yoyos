@@ -52,7 +52,7 @@ async function addCrown() {
   await click(button("Listo"));
 }
 async function type(selector: string, value: string) {
-  const input = container.querySelector<HTMLInputElement>(selector)!;
+  const input = document.body.querySelector<HTMLInputElement>(selector)!;
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); });
 }
 
@@ -112,14 +112,15 @@ test("blocks saving and leaving while the in-doubt check is running and offers C
 test("saves a sale with the customer typed in Nuevo cliente and keeps it when the save is refused", async () => {
   const { submitted } = await mount(() => ({ code: "PERSISTENCE_UNAVAILABLE", error: "private" }));
   await addCrown();
+  await click(button("Editar cliente"));
   await type("#customer-search", "999888777");
-  await vi.waitFor(() => expect(container.textContent).toContain("No hay clientes con «999888777»."));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("No hay clientes con «999888777»."));
   await click(button("Nuevo cliente"));
-  expect(container.querySelector<HTMLInputElement>('input[type="tel"]')!.value).toBe("999888777");
-  const name = [...container.querySelectorAll<HTMLInputElement>("form input")].find((input) => input.id.endsWith("-name"))!;
+  expect(document.body.querySelector<HTMLInputElement>('input[type="tel"]')!.value).toBe("999888777");
+  const name = [...document.body.querySelectorAll<HTMLInputElement>("form input")].find((input) => input.id.endsWith("-name"))!;
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "Rosa Díaz"); name.dispatchEvent(new Event("input", { bubbles: true })); });
   await click(button("Usar cliente"));
-  await vi.waitFor(() => expect(container.querySelector('[data-testid="order-customer"]')?.textContent).toContain("Rosa Díaz · +51 999 888 777"));
+  await vi.waitFor(() => expect(container.querySelector('[data-testid="order-customer"]')?.textContent).toContain("Rosa Díaz+51 999 888 777"));
   await click(button("Guardar venta"));
   await vi.waitFor(() => expect(submitted).toHaveLength(1));
   expect(submitted[0]).toMatchObject({ customer: { name: "Rosa Díaz", phone: "+51999888777" } });
@@ -168,17 +169,21 @@ test("empties the view when the seller discards the sale", async () => {
   expect(button("Descartar")!.disabled).toBe(true);
 });
 
-test("a discarded sale leaves no search text nor half-typed Nuevo cliente in the next one", async () => {
+test("each opening of Editar cliente starts with no search text nor half-typed Nuevo cliente", async () => {
   await mount((body) => redirect(`/orders/${body.id}`));
   await addCrown();
+  await click(button("Editar cliente"));
   await type("#customer-search", "999888777");
-  await vi.waitFor(() => expect(container.textContent).toContain("No hay clientes con «999888777»."));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("No hay clientes con «999888777»."));
   await click(button("Nuevo cliente"));
-  expect(container.querySelector("form")).not.toBeNull();
+  expect(document.body.querySelector("form")).not.toBeNull();
+  await click(button("Cerrar"));
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   await click(button("Descartar"));
   await click(button("Descartar venta"));
   expect(container.textContent).toContain("Aún no hay productos");
-  expect(container.querySelector("form")).toBeNull();
-  expect(container.querySelector<HTMLInputElement>("#customer-search")!.value).toBe("");
-  expect(container.textContent).toContain("Busca por documento o celular.");
+  await click(button("Editar cliente"));
+  expect(document.body.querySelector("form")).toBeNull();
+  expect(document.body.querySelector<HTMLInputElement>("#customer-search")!.value).toBe("");
+  expect(document.body.textContent).toContain("Busca por documento o celular.");
 });

@@ -1,11 +1,11 @@
 # Order view
 
-The web has two views of an order. «Nueva venta» creates it in one form with the sections «Productos», «Pagos», «Cliente», «Enlace del pedido» and «Entrega». «Pedido #1042», the saved order, is a reading view: the seller sees what the order is, what is owed and what comes next, and acts in one click, with edits in place for the products and the delivery and a dialog for the customer. Both share the product picker, the delivery fields, the payment form and the rules for unsaved changes and leaving. The order rules (items, stock, payments, locks) are in [Orders](orders.md); this document describes what the screens show and how they behave. Mobile has its own screens ([Orders · Mobile sales flow](orders.md#mobile-sales-flow)).
+The web has two views of an order. «Nueva venta» creates it with the same layout and cards as the saved order: «Productos», «Pago», «Entrega» and «Cliente». «Pedido #1042», the saved order, is a reading view: the seller sees what the order is, what is owed and what comes next, and acts in one click, with edits in place for the products and the delivery and a dialog for the customer. Both share the product picker, the products card, the totals of «Pago», the delivery card, the customer card (`customer-summary-card.tsx`) and the rules for unsaved changes and leaving. Reason: the seller learns one screen. The order rules (items, stock, payments, locks) are in [Orders](orders.md); this document describes what the screens show and how they behave. Mobile has its own screens ([Orders · Mobile sales flow](orders.md#mobile-sales-flow)).
 
 Sources of truth:
 
 - Pure view model (drafts, pinned base, unsaved changes, invalid fields, estimates, request builders): `apps/core/src/features/orders/presentation/order-view-state.ts`.
-- Screens: `order-view.tsx` (both views), `order-view-saved.tsx` (the saved header and labels), `order-products-card.tsx`, `saved-delivery-card.tsx`, `saved-customer-card.tsx`, `order-payments-panel.tsx`, `product-picker-dialog.tsx` in the same folder; the new sale's `order-customer-card.tsx` and `order-delivery-card.tsx`; routes `app/routes/order-new.tsx` and `app/routes/order-detail.tsx`. The receipt button and its items come from `features/invoicing/presentation/order-receipt-actions.tsx`.
+- Screens: `order-view.tsx` (both views), `order-view-saved.tsx` (the saved header and labels), `order-products-card.tsx`, `saved-delivery-card.tsx`, `saved-customer-card.tsx`, `order-payments-panel.tsx`, `product-picker-dialog.tsx` in the same folder; `customer-summary-card.tsx` (the «Cliente» card of both views); the new sale's `order-customer-card.tsx` (its «Editar cliente» dialog); `order-delivery-card.tsx` (the delivery fields); routes `app/routes/order-new.tsx` and `app/routes/order-detail.tsx`. The receipt button and its items come from `features/invoicing/presentation/order-receipt-actions.tsx`.
 - Texts: `app/locales.ts` and `order-saved-texts.ts` (the saved view's, `orderSaved.*`), in Spanish and Portuguese.
 
 ## Saving model
@@ -13,7 +13,7 @@ Sources of truth:
 - **New sale.** **Guardar venta** creates the order in one step, all or nothing: products, draft payments, customer, delivery (or none) and «Marcar como entregado al guardar» ([Orders · Creating an order](orders.md#creating-an-order)). The view then becomes «Pedido #1042» at the order's address, replacing the history entry of «Nueva venta» so the back button goes to Ventas. Focus goes to the heading and «Venta guardada.» is announced; the mark that asks for the announcement travels in `sessionStorage` because the redirect can be the action's own. Reason: back never lands on an empty «Nueva venta».
 - **Saved order.** **Guardar cambios** saves the products and the delivery together through [`editOrder`](orders.md#editing-a-saved-order), sending only the parts that differ from the saved order. Payments, fulfillment (**Marcar enviado**, **Marcar entregado**, **Cancelar pedido**), the receipt and **Editar cliente** act at once. Reason: the balance shown equals the saved one, and approving or voiding is work that must not be lost with a discarded edit; the customer has no stock or price effect.
 - **Unsaved changes.** The view compares each field with the saved order. Reverting an edit to the saved value removes it: the header returns to its labels and its print and receipt buttons. A saved order is never "empty"; a new sale is empty until something is typed or chosen, and **Descartar** is disabled then.
-- **Leaving.** With unsaved changes, following a link, **Ver ventas** (new sale) or the back button asks «¿Descartar los cambios?» (**Descartar cambios** / **Seguir editando**); closing or reloading shows the browser's own warning. **Descartar** (header) or **Descartar cambios** (sticky bar) on a saved order asks the same and returns every field to the saved order. **Descartar** on a new sale asks «¿Descartar esta venta?». Nothing is kept: there is no draft. The guard stays active during a save and an in-doubt check.
+- **Leaving.** With unsaved changes, following a link or the back button asks «¿Descartar los cambios?» (**Descartar cambios** / **Seguir editando**); closing or reloading shows the browser's own warning. **Descartar** (header) or **Descartar cambios** (sticky bar) on a saved order asks the same and returns every field to the saved order. **Descartar** on a new sale asks «¿Descartar esta venta?». Nothing is kept: there is no draft. The guard stays active during a save and an in-doubt check.
 - **Pinned base.** For each part (items, customer, delivery) the view keeps the saved state and revision it loaded. A part's base changes only when that part has no unsaved edit, or when its draft already equals the fresh state:
   - After a successful save, a part that was sent takes the result (**Editar cliente** sends only the customer and the billing data, so pending product and delivery edits keep their base); a part with edits that were not sent keeps its base and draft. This is stricter than re-pinning every part. Reason: an edit not sent must still be compared with what it was made against.
   - After **Anular pago**, **Rechazar** or any other action that refreshes the order, parts with edits keep their base, so a change made elsewhere meanwhile is answered as a conflict on save.
@@ -58,14 +58,14 @@ A late response from an earlier attempt does not change the screen.
 
 ## Layout and header
 
-- **Columns.** Two columns from 1280 px (Tailwind `xl`). A saved order has «Productos» and «Pago» on the left (the review panel and «Cambios por mensajes» of a WhatsApp order under «Productos») and «Entrega» and «Cliente» on the right. A new sale has «Productos», «Pagos» and «Cliente» on the left and «Enlace del pedido» and «Entrega» on the right. Below 1280 px one column: «Productos», «Pago» (new sale: «Pagos»), «Entrega» and «Cliente» (new sale: «Cliente» before «Enlace del pedido» and «Entrega»). The saved view's receipt button is blocked by unsaved changes like the other immediate actions, because the header replaces it with the save buttons.
+- **Columns.** Two columns from 1280 px (Tailwind `xl`). A saved order has «Productos» and «Pago» on the left (the review panel and «Cambios por mensajes» of a WhatsApp order under «Productos») and «Entrega» and «Cliente» on the right. A new sale has the same columns. Below 1280 px one column: «Productos», «Pago», «Entrega» and «Cliente». The saved view's receipt button is blocked by unsaved changes like the other immediate actions, because the header replaces it with the save buttons.
 - **Touch targets.** On touch screens and narrow windows every control keeps the design system's touch target (48 px); with a mouse on a wide window the inline links and the compact product controls of the saved view can be smaller. Reason: the saved view is dense, and a mouse does not need the size.
 - **Sticky bar below 1280 px**, once the header has scrolled out of view: for a new sale with products, the total and **Guardar venta**; for a saved order with unsaved changes, «Cambios sin guardar», the total, **Descartar cambios** and **Guardar cambios**; otherwise only the total. A cancelled order shows only the total. It wraps its actions to a second row instead of overflowing. While the sticky bar is shown with a save, the header does not repeat **Guardar venta** / **Guardar cambios**; it shows it again when the header returns to view and always from 1280 px. Reason: one control per breakpoint, with no duplicate in the Tab order or the accessibility tree.
 - The «Esperando stock» / «Descontando stock» notice stays under the header ([Orders · Order detail: waiting for stock](orders.md#order-detail-waiting-for-stock)), with the save and conflict messages.
 
 ### New sale header
 
-- Breadcrumb Ventas › «Nueva venta» in the page, chip «Sin guardar», hint «Completa los productos, pagos, cliente y entrega. Todo se puede editar después.», and the actions **Ver ventas**, **Descartar** and **Guardar venta** (disabled until there is a product; «Guardando…» while sending).
+- Breadcrumb in the top bar: «Kira Store › Ventas › Nueva venta»; the page has none of its own and no **Ver ventas**. Title «Nueva venta» with the neutral label «Sin guardar», hint «Completa los productos, pagos, cliente y entrega. Todo se puede editar después.», and the actions **Descartar** and **Guardar venta** (disabled until there is a product; «Guardando…» while sending).
 
 ### Saved order header
 
@@ -180,32 +180,28 @@ Edited in place, with no **Editar** step; the changes are pending edits of the p
 
 ## New sale cards
 
+The new sale uses the saved order's cards; this section lists only what differs.
+
 ### Productos (new sale)
 
-- **Card header:** title, the count «3 productos · 3 unidades» and **Agregar producto** with the «/» hint. Each line shows initials, name, the combination in web format («Talla M · S/ 89.00 c/u») or «Variante única», the mentioned-price note, a stepper, the line subtotal and a remove icon.
-- **Totals:** «Subtotal», «Entrega» (only with a charge), «Pagado», «Total», and «Saldo pendiente» or «Exceso recibido: S/ 12.00». Until saved they are an estimate: «El total final se calcula al guardar con los precios vigentes.».
-- **Empty:** «Aún no hay productos», «Pulsa / o Agregar producto para buscar.». The dashed row «Buscar producto por nombre…» opens the picker.
+- The card of [Saved order · Productos](#productos), with no lock, no WhatsApp review and no only-line note.
+- **Empty:** «Aún no hay productos», «Pulsa / o Agregar producto para buscar.» above **Agregar producto**.
 
-### Pagos (new sale)
+### Pago (new sale)
 
-- One button per method the payment settings enable (**Agregar <wallet>** under the configured wallet name, **Transferencia bancaria**); without any method configured, every wallet of the country's catalog and **Transferencia bancaria** with the link **Configurar medios de cobro**. Without products: «Agrega productos para registrar pagos.». Empty: «Aún no hay pagos registrados.».
-- Each action adds a draft row prefilled with the balance at that moment and editable, with **Quitar** until **Guardar venta**. A later product change does not touch an amount already typed. An invalid draft amount is marked on its field.
+- Title «Pago» with «Falta S/ 162.00» (warning) while the draft payments do not cover the total, or «Pagado» when they do. The totals rows are the saved order's, always with the estimate note «El total final se calcula al guardar con los precios vigentes.». Without products: «Agrega productos para registrar pagos.».
+- **Registrar pago** ▾ offers the same methods as on a saved order (without configured methods, the country's catalog and **Configurar medios de cobro**). Each item adds a draft row prefilled with the balance at that moment and editable, with **Quitar** until **Guardar venta**; removing a row returns focus to **Registrar pago**. A later product change does not touch an amount already typed. An invalid draft amount is marked on its field.
 
 ### Cliente (new sale)
 
-- Titled «Cliente · opcional». It replaces typed fields with the customer search of [Customers · Customer search and Nuevo cliente](customers.md#customer-search-and-nuevo-cliente): without a customer, the search field; with one, three lines (name · phone, document, and «Facturación: RUC 20601234567 · Comercial Kira S.A.C.» when it has billing data) with **Cambiar cliente** and **Quitar cliente**; **Nuevo cliente** opens its form inside the card. A name without a phone, or the reverse, marks the missing field «Completa nombre y celular, o deja ambos vacíos.».
-- Saving ties the order to the picked customer, copying its name and phone and, when the order has no billing data, its last billing data (the customer is not changed); a typed new customer is created by the save. Reason: one way to choose a customer on web and mobile.
-- **Quitar cliente** returns to the empty search. A WhatsApp order keeps its mark and offers no **Quitar cliente**; without a customer it shows «Cliente del chat de WhatsApp. Busca o agrega su cliente si lo conoces.».
-
-### Enlace del pedido (new sale)
-
-Grey, with the input, copy and open buttons disabled and a lock next to «Disponible al guardar». The saved order has no such card: its link is **Copiar enlace** in the header.
+- The card of [Saved order · Cliente](#cliente): name (or «Público general»; a WhatsApp order without a customer, «Cliente del chat de WhatsApp»), phone, the document or «Nuevo cliente», and «Facturación» when the picked customer has last billing data. **Editar** opens **Editar cliente**.
+- **Editar cliente** (new sale) holds the customer search of [Customers · Customer search and Nuevo cliente](customers.md#customer-search-and-nuevo-cliente): picking a customer or creating one with **Nuevo cliente** closes the dialog and fills the card; **Quitar cliente** (when there is one, never on a WhatsApp order) empties it; **Cancelar** and Esc change nothing. Each opening starts with an empty search. It edits only the sale being built: nothing is sent until **Guardar venta**. Reason: a new sale is saved all at once.
+- Saving ties the order to the picked customer, copying its name and phone and, when the order has no billing data, its last billing data (the customer is not changed); a typed new customer is created by the save. A name without a phone, or the reverse, is marked «Completa nombre y celular, o deja ambos vacíos.» in the card.
+- There is no order link before saving: the link appears as **Copiar enlace** in the saved order's header.
 
 ### Entrega (new sale)
 
-Its fields are also the saved order's **Editar** fields.
-
-- In a new sale, «Marcar como entregado al guardar» with its requirements.
+The new sale shows the saved order's «Entrega» card: «Entrega por definir» with **Editar**, which opens these fields in the card, and under the summary the box «Marcar como entregado al guardar» with its requirements. A refused save opens the card on its marks.
 - **With a live boleta or factura** the delivery is editable like any other; **Guardar cambios** asks first ([What can change when](#what-can-change-when)).
 - **Method tabs:** **Por definir**, **Domicilio**, **Agencia** and **Recojo en tienda**, only the enabled methods. A new sale starts at **Por definir** («Entrega por definir. Puedes guardar sin entrega y elegirla después.»). Choosing a method shows its fields open. Choosing **Por definir** again before saving discards the half-filled delivery. On a saved order with a delivery, **Por definir** is disabled with «Una entrega guardada se puede cambiar, pero no quitar.». Reason: core has no operation that clears a delivery; it is replaced.
 - **Single rate:** when the quotation offers exactly one rate for the method and none is chosen, it is selected (with its single agency), so saving never asks «Selecciona una tarifa» for a choice of one. With several rates the seller still chooses.

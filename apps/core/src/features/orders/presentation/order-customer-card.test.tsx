@@ -52,26 +52,32 @@ async function mount(options: Options = {}) {
   await act(async () => root!.render(<I18nextProvider i18n={i18n}><Harness /></I18nextProvider>));
   return { changes, onRemove };
 }
-const searchInput = () => container.querySelector<HTMLInputElement>("#customer-search")!;
-const buttonNamed = (name: string) => [...container.querySelectorAll("button")].find(button => button.textContent === name);
-const options = () => [...container.querySelectorAll('[role="option"]')];
+const searchInput = () => document.body.querySelector<HTMLInputElement>("#customer-search")!;
+const card = () => container.querySelector('[data-testid="order-customer"]')?.textContent ?? "";
+const dialog = () => document.body.querySelector('[role="dialog"]');
+const buttonNamed = (name: string) => [...document.body.querySelectorAll("button")].find(button => button.textContent === name);
+const options = () => [...document.body.querySelectorAll('[role="option"]')];
 const click = async (element: Element | undefined) => act(async () => { (element as HTMLElement).click(); });
 async function type(input: HTMLInputElement, text: string) {
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   await act(async () => { setter.call(input, text); input.dispatchEvent(new Event("input", { bubbles: true })); });
 }
 const press = async (key: string, target: Element = searchInput()) => act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
-const formInput = (suffix: string) => [...container.querySelectorAll<HTMLInputElement>("form input")].find(input => input.id.endsWith(suffix))!;
+const formInput = (suffix: string) => [...document.body.querySelectorAll<HTMLInputElement>("form input")].find(input => input.id.endsWith(suffix))!;
+const editButton = () => container.querySelector<HTMLButtonElement>("#order-customer-edit");
+const openEdit = async () => click(editButton()!);
 const picked: CustomerDraft = { kind: "picked", customerId: carlaId, name: "Carla Ríos", phone: "+51977909427", document: carla.document, lastBilling: kira };
 
-test("shows the optional title, the general public hint and the search without taking focus on a new sale", async () => {
+test("a new sale shows Cliente with Público general and Editar, and opens the search only when asked", async () => {
   await mount();
-  expect(container.textContent).toContain("Cliente · opcional");
-  expect(container.textContent).toContain("Sin cliente: la venta queda como Público general.");
-  expect(container.textContent).toContain("Busca por documento o celular.");
+  expect(card()).toBe("Público general");
+  expect(container.textContent).toContain("Cliente");
+  expect(searchInput()).toBeNull();
+  // The page keeps its focus and its «/» shortcut: the search opens only from Editar.
+  await openEdit();
+  expect(dialog()?.textContent).toContain("Editar cliente");
+  expect(document.body.textContent).toContain("Busca por documento o celular.");
   expect(searchInput().getAttribute("role")).toBe("combobox");
-  // The page keeps its focus and its «/» shortcut: the search takes focus only when the seller asks to change or remove the customer.
-  expect(document.activeElement).not.toBe(searchInput());
   expect(buttonNamed("Nuevo cliente")).toBeDefined();
   expect(buttonNamed("Quitar cliente")).toBeUndefined();
 });
@@ -79,6 +85,7 @@ test("shows the optional title, the general public hint and the search without t
 test("searching 4567 lists Carla with her document and phone and picking fills the card", async () => {
   const calls = stubApi({ search: () => search([carla]) });
   const { changes } = await mount();
+  await openEdit();
   await type(searchInput(), "4567");
   await vi.waitFor(() => expect(options()).toHaveLength(1));
   expect(calls).toHaveLength(1);
@@ -87,24 +94,24 @@ test("searching 4567 lists Carla with her document and phone and picking fills t
   expect(options()[0]!.textContent).toContain("DNI 45678912 · +51 977 909 427");
   await click(options()[0]);
   expect(changes.at(-1)).toEqual({ kind: "picked", customerId: carlaId, name: "Carla Ríos", phone: "+51977909427", document: carla.document, lastBilling: null });
-  expect(container.querySelector('[data-testid="order-customer"]')?.textContent).toContain("Carla Ríos · +51 977 909 427");
-  expect(container.textContent).toContain("DNI 45678912");
-  expect(container.querySelector('[role="combobox"]')).toBeNull();
-  expect(document.activeElement).toBe(buttonNamed("Cambiar cliente"));
+  expect(card()).toBe("Carla Ríos+51 977 909 427DNI 45678912");
+  expect(dialog()).toBeNull();
+  await vi.waitFor(() => expect(document.activeElement).toBe(editButton()));
 });
 
 test("a picked card shows Facturación with the RUC and the razón social", async () => {
   await mount({ customer: picked });
-  expect(container.textContent).toContain("Facturación: RUC 20601234567 · Comercial Kira S.A.C.");
-  expect(buttonNamed("Cambiar cliente")).toBeDefined();
+  expect(container.textContent).toContain("FacturaciónRUC 20601234567Comercial Kira S.A.C.");
+  await openEdit();
   expect(buttonNamed("Quitar cliente")).toBeDefined();
 });
 
 test("shows Escribe al menos 3 caracteres below three characters and sends nothing", async () => {
   const calls = stubApi();
   await mount();
+  await openEdit();
   await type(searchInput(), "45");
-  expect(container.textContent).toContain("Escribe al menos 3 caracteres.");
+  expect(document.body.textContent).toContain("Escribe al menos 3 caracteres.");
   await new Promise(resolve => setTimeout(resolve, 320));
   expect(calls).toHaveLength(0);
 });
@@ -113,6 +120,7 @@ test("a new search aborts the previous request and only the latest answer is sho
   let release: (value: unknown) => void = () => {};
   const calls = stubApi({ search: q => q === "123" ? new Promise(resolve => { release = resolve; }) : search([{ ...carla, name: "Latest" }]) });
   await mount();
+  await openEdit();
   await type(searchInput(), "123");
   await vi.waitFor(() => expect(calls).toHaveLength(1));
   await type(searchInput(), "1234");
@@ -127,10 +135,11 @@ test("keeps the previous results while the next search runs", async () => {
   let release: (value: unknown) => void = () => {};
   stubApi({ search: q => q === "1234" ? new Promise(resolve => { release = resolve; }) : search([carla]) });
   await mount();
+  await openEdit();
   await type(searchInput(), "123");
   await vi.waitFor(() => expect(options()).toHaveLength(1));
   await type(searchInput(), "1234");
-  expect(container.textContent).toContain("Buscando…");
+  expect(document.body.textContent).toContain("Buscando…");
   expect(options()).toHaveLength(1);
   await act(async () => release(search([])));
 });
@@ -138,6 +147,7 @@ test("keeps the previous results while the next search runs", async () => {
 test("moves with the arrows, picks with Enter and closes the results with Escape keeping the text", async () => {
   stubApi({ search: () => search([carla, { ...carla, id: "00000000-0000-4000-8000-0000000000cb", name: "Carlos Paz" }]) });
   const { changes } = await mount();
+  await openEdit();
   await type(searchInput(), "4567");
   await vi.waitFor(() => expect(options()).toHaveLength(2));
   await press("ArrowDown");
@@ -158,43 +168,45 @@ test("moves with the arrows, picks with Enter and closes the results with Escape
 test("says it when nobody matches and offers Nuevo cliente with 999888777 in Celular", async () => {
   stubApi({ search: () => search([], { hasCustomers: true }) });
   const { changes } = await mount();
+  await openEdit();
   await type(searchInput(), "999888777");
-  await vi.waitFor(() => expect(container.textContent).toContain("No hay clientes con «999888777». Busca por documento o celular."));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("No hay clientes con «999888777». Busca por documento o celular."));
   await click(buttonNamed("Nuevo cliente"));
-  expect(container.textContent).toContain("Nombre");
-  expect(container.textContent).not.toContain("Sin cliente: la venta queda como Público general.");
-  expect(container.querySelector<HTMLInputElement>('input[type="tel"]')!.value).toBe("999888777");
-  expect(container.querySelector<HTMLSelectElement>('select[data-slot="select"] ')?.value).toBeDefined();
+  expect(document.body.textContent).toContain("Nombre");
+  expect(document.body.querySelector<HTMLInputElement>('input[type="tel"]')!.value).toBe("999888777");
+  expect(document.body.querySelector<HTMLSelectElement>('select[data-slot="select"] ')?.value).toBeDefined();
   await type(formInput("-name"), "Rosa Díaz");
   await click(buttonNamed("Usar cliente"));
   await vi.waitFor(() => expect(changes.at(-1)).toEqual({ kind: "new", name: "Rosa Díaz", phone: "+51999888777", document: null }));
-  expect(container.querySelector('[data-testid="order-customer"]')?.textContent).toContain("Rosa Díaz · +51 999 888 777");
-  expect(container.textContent).toContain("Nuevo cliente");
-  expect(document.activeElement).toBe(buttonNamed("Cambiar cliente"));
+  expect(card()).toBe("Rosa Díaz+51 999 888 777Nuevo cliente");
+  await vi.waitFor(() => expect(document.activeElement).toBe(editButton()));
 });
 
 test("places eight digits in the document of the new customer", async () => {
   stubApi({ search: () => search([], { hasCustomers: true }) });
   await mount();
+  await openEdit();
   await type(searchInput(), "45678912");
   await vi.waitFor(() => expect(buttonNamed("Nuevo cliente")).toBeDefined());
-  await vi.waitFor(() => expect(container.textContent).toContain("No hay clientes con"));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("No hay clientes con"));
   await click(buttonNamed("Nuevo cliente"));
   expect(formInput("-number").value).toBe("45678912");
-  expect(container.querySelector<HTMLInputElement>('input[type="tel"]')!.value).toBe("");
+  expect(document.body.querySelector<HTMLInputElement>('input[type="tel"]')!.value).toBe("");
 });
 
 test("says the business has no customers yet, and the failure of the search with Reintentar and Nuevo cliente", async () => {
   stubApi({ search: () => search([], { hasCustomers: false }) });
   await mount();
+  await openEdit();
   await type(searchInput(), "4567");
-  await vi.waitFor(() => expect(container.textContent).toContain("Todavía no tienes clientes. Se crean solos con cada venta."));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Todavía no tienes clientes. Se crean solos con cada venta."));
   expect(buttonNamed("Nuevo cliente")).toBeDefined();
   act(() => root!.unmount()); container.remove();
   stubApi({ failSearch: true });
   await mount();
+  await openEdit();
   await type(searchInput(), "4567");
-  await vi.waitFor(() => expect(container.textContent).toContain("No se pudo buscar. Revisa tu conexión."));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("No se pudo buscar. Revisa tu conexión."));
   expect(buttonNamed("Reintentar")).toBeDefined();
   expect(buttonNamed("Nuevo cliente")).toBeDefined();
   expect(searchInput().value).toBe("4567");
@@ -203,20 +215,22 @@ test("says the business has no customers yet, and the failure of the search with
 test("closes the list with the truncation note as its last row at 20 results", async () => {
   stubApi({ search: () => search(Array.from({ length: 20 }, (_, index) => ({ ...carla, id: `00000000-0000-4000-8000-0000000001${String(index).padStart(2, "0")}`, name: `Cliente ${index}` })), { truncated: true }) });
   await mount();
+  await openEdit();
   await type(searchInput(), "977");
   await vi.waitFor(() => expect(options()).toHaveLength(20));
-  expect(container.textContent).toContain("Mostrando los primeros 20. Escribe más para afinar.");
+  expect(document.body.textContent).toContain("Mostrando los primeros 20. Escribe más para afinar.");
 });
 
 test("online duplicate shows Ya existe Carla Ríos con ese celular with Usar Carla Ríos, which picks her", async () => {
   stubApi({ search: q => q === "+51977909427" ? search([carla]) : search([], { hasCustomers: true }), conflicts: { byPhone: { id: carlaId, name: "Carla Ríos" }, byDocument: null } });
   const { changes } = await mount();
+  await openEdit();
   await type(searchInput(), "977909427");
-  await vi.waitFor(() => expect(container.textContent).toContain("No hay clientes con"));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("No hay clientes con"));
   await click(buttonNamed("Nuevo cliente"));
   await type(formInput("-name"), "Rosa Díaz");
   await click(buttonNamed("Usar cliente"));
-  await vi.waitFor(() => expect(container.textContent).toContain("Ya existe Carla Ríos con ese celular."));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Ya existe Carla Ríos con ese celular."));
   expect(document.activeElement).toBe(buttonNamed("Usar Carla Ríos"));
   expect(changes).toHaveLength(0);
   await click(buttonNamed("Usar Carla Ríos"));
@@ -226,8 +240,9 @@ test("online duplicate shows Ya existe Carla Ríos con ese celular with Usar Car
 test("a duplicate check that fails keeps going and the form keeps what was typed when the sale is not refused here", async () => {
   stubApi({ search: () => search([], { hasCustomers: true }), failConflicts: true });
   const { changes } = await mount();
+  await openEdit();
   await type(searchInput(), "999888777");
-  await vi.waitFor(() => expect(container.textContent).toContain("No hay clientes con"));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("No hay clientes con"));
   await click(buttonNamed("Nuevo cliente"));
   await type(formInput("-name"), "Rosa Díaz");
   await click(buttonNamed("Usar cliente"));
@@ -237,13 +252,14 @@ test("a duplicate check that fails keeps going and the form keeps what was typed
 test("refuses an empty name and a DNI that is not 8 digits and keeps what was typed", async () => {
   stubApi({ search: () => search([], { hasCustomers: true }) });
   const { changes } = await mount();
+  await openEdit();
   await type(searchInput(), "999888777");
-  await vi.waitFor(() => expect(container.textContent).toContain("No hay clientes con"));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("No hay clientes con"));
   await click(buttonNamed("Nuevo cliente"));
   await type(formInput("-number"), "123");
   await click(buttonNamed("Usar cliente"));
-  expect(container.textContent).toContain("Escribe el nombre.");
-  expect(container.textContent).toContain("El DNI tiene 8 dígitos.");
+  expect(document.body.textContent).toContain("Escribe el nombre.");
+  expect(document.body.textContent).toContain("El DNI tiene 8 dígitos.");
   expect(document.activeElement).toBe(formInput("-name"));
   expect(formInput("-number").value).toBe("123");
   expect(changes).toHaveLength(0);
@@ -252,88 +268,102 @@ test("refuses an empty name and a DNI that is not 8 digits and keeps what was ty
 test("Volver a buscar keeps the search text and puts focus back on Nuevo cliente, and reopening shows what was typed", async () => {
   stubApi({ search: () => search([], { hasCustomers: true }) });
   await mount();
+  await openEdit();
   await type(searchInput(), "4567");
-  await vi.waitFor(() => expect(container.textContent).toContain("No hay clientes con «4567»"));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("No hay clientes con «4567»"));
   await click(buttonNamed("Nuevo cliente"));
   await type(formInput("-name"), "Rosa Díaz");
-  await type(container.querySelector<HTMLInputElement>('input[type="tel"]')!, "999888777");
+  await type(document.body.querySelector<HTMLInputElement>('input[type="tel"]')!, "999888777");
   await type(formInput("-number"), "45678912");
   await click(buttonNamed("Volver a buscar"));
-  expect(container.querySelector("form")).toBeNull();
+  expect(document.body.querySelector("form")).toBeNull();
   expect(searchInput().value).toBe("4567");
   expect(document.activeElement).toBe(buttonNamed("Nuevo cliente"));
   await click(buttonNamed("Nuevo cliente"));
   expect(formInput("-name").value).toBe("Rosa Díaz");
-  expect(container.querySelector<HTMLInputElement>('input[type="tel"]')!.value).toBe("999888777");
+  expect(document.body.querySelector<HTMLInputElement>('input[type="tel"]')!.value).toBe("999888777");
   expect(formInput("-number").value).toBe("45678912");
 });
 
 test("a picked customer without phone opens Completar cliente and keeps the data on the order only", async () => {
   const calls = stubApi({ search: () => search([{ ...carla, phone: null }]) });
   const { changes } = await mount();
+  await openEdit();
   await type(searchInput(), "4567");
   await vi.waitFor(() => expect(options()).toHaveLength(1));
   expect(options()[0]!.getAttribute("aria-label")).toBe("Carla Ríos, DNI 45678912");
   await click(options()[0]);
   expect(changes).toHaveLength(0);
-  expect(container.textContent).toContain("Completar cliente");
+  expect(document.body.textContent).toContain("Completar cliente");
   expect(formInput("-name").value).toBe("Carla Ríos");
-  expect(container.querySelector('select[data-slot="select"][id$="-document-type"]')).toBeNull();
-  await type(container.querySelector<HTMLInputElement>('input[type="tel"]')!, "977909427");
+  expect(document.body.querySelector('select[data-slot="select"][id$="-document-type"]')).toBeNull();
+  await type(document.body.querySelector<HTMLInputElement>('input[type="tel"]')!, "977909427");
   await click(buttonNamed("Usar cliente"));
   expect(changes.at(-1)).toEqual({ kind: "picked", customerId: carlaId, name: "Carla Ríos", phone: "+51977909427", document: carla.document, lastBilling: null });
   expect(calls.some(call => call.url === "/api/customers/conflicts")).toBe(false);
 });
 
-test("Cambiar cliente focuses the search and keeps the current customer until another is picked", async () => {
+test("Editar focuses the search and keeps the current customer until another is picked", async () => {
   stubApi({ search: () => search([{ ...carla, id: "00000000-0000-4000-8000-0000000000cb", name: "Carlos Paz" }]) });
   const { changes } = await mount({ customer: picked });
-  await click(buttonNamed("Cambiar cliente"));
+  await openEdit();
   expect(document.activeElement).toBe(searchInput());
-  expect(container.querySelector('[data-testid="order-customer"]')?.textContent).toContain("Carla Ríos");
+  expect(card()).toContain("Carla Ríos");
   await type(searchInput(), "977");
   await vi.waitFor(() => expect(options()).toHaveLength(1));
   await click(options()[0]);
   expect(changes.at(-1)).toMatchObject({ kind: "picked", name: "Carlos Paz" });
 });
 
-test("Quitar cliente returns to the search and focuses it", async () => {
+test("Cancelar closes Editar cliente and keeps the customer", async () => {
+  const { changes } = await mount({ customer: picked });
+  await openEdit();
+  await click(buttonNamed("Cancelar"));
+  expect(dialog()).toBeNull();
+  expect(changes).toHaveLength(0);
+  expect(card()).toContain("Carla Ríos");
+});
+
+test("Quitar cliente leaves the sale as Público general and closes the dialog", async () => {
   stubApi();
   const { onRemove } = await mount({ customer: picked });
+  await openEdit();
   await click(buttonNamed("Quitar cliente"));
   expect(onRemove).toHaveBeenCalledOnce();
-  expect(container.querySelector('[data-testid="order-customer"]')).toBeNull();
-  expect(document.activeElement).toBe(searchInput());
+  expect(dialog()).toBeNull();
+  expect(card()).toBe("Público general");
 });
 
 test("a WhatsApp order offers no Quitar cliente and asks to search or add its customer", async () => {
   stubApi();
   await mount({ source: "whatsapp" });
-  expect(container.textContent).toContain("Cliente del chat de WhatsApp. Busca o agrega su cliente si lo conoces.");
+  expect(document.body.textContent).toContain("Cliente del chat de WhatsApp. Busca o agrega su cliente si lo conoces.");
   act(() => root!.unmount()); container.remove();
   await mount({ source: "whatsapp", customer: picked });
+  await openEdit();
   expect(buttonNamed("Quitar cliente")).toBeUndefined();
-  expect(buttonNamed("Cambiar cliente")).toBeDefined();
+  expect(searchInput()).not.toBeNull();
 });
 
 test("a cancelled order is read-only", async () => {
   await mount({ locked: true, customer: picked });
   expect(buttonNamed("Quitar cliente")).toBeUndefined();
-  expect(buttonNamed("Cambiar cliente")).toBeUndefined();
-  expect(container.textContent).toContain("Carla Ríos");
+  expect(editButton()).toBeNull();
+  expect(card()).toContain("Carla Ríos");
 });
 
-test("a buyer-confirmed order drops Quitar cliente and the optional title, and says why the customer cannot be cleared", async () => {
+test("a buyer-confirmed order drops Quitar cliente and says why the customer cannot be cleared", async () => {
   await mount({ required: true, customer: { kind: "copy", name: "Jorge Gonzalez", phone: "+51977909427" } });
-  expect(container.textContent).toContain("Cliente");
-  expect(container.textContent).not.toContain("opcional");
   expect(container.textContent).toContain("El comprador confirmó este pedido con sus datos.");
+  await openEdit();
   expect(buttonNamed("Quitar cliente")).toBeUndefined();
 });
 
-test("shows the mark of an incomplete customer under the search", async () => {
+test("shows the mark of an incomplete customer on the card and in the search", async () => {
   const marks: InvalidField[] = [{ section: "customer", field: "customerPhone", reason: "customer_incomplete" }];
   await mount({ customer: { kind: "none" }, marks });
   expect(container.textContent).toContain("Completa nombre y celular, o deja ambos vacíos.");
+  expect(editButton()?.getAttribute("aria-describedby")).toBe("order-customer-error");
+  await openEdit();
   expect(searchInput().getAttribute("aria-invalid")).toBe("true");
 });

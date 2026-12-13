@@ -33,17 +33,6 @@ type Totals = Pick<Estimate, "total" | "paid" | "balance" | "excess">;
 
 export const draftPaymentRowId = (paymentId: string) => `payment-draft-${paymentId}`;
 
-export type PaymentsSummary =
-  | Readonly<{ key: "none" | "paid" }>
-  | Readonly<{ key: "partial" | "paidExcess"; amount: Money }>;
-
-/** The one line under the title: nothing paid, a balance left, paid, or paid with an excess. */
-export function paymentsSummary(totals: Totals): PaymentsSummary {
-  if (totals.paid.amount === 0) return { key: "none" };
-  if (totals.balance.amount > 0) return { key: "partial", amount: totals.balance };
-  return totals.excess.amount > 0 ? { key: "paidExcess", amount: totals.excess } : { key: "paid" };
-}
-
 /** Only a pending report of an open order can be reviewed; only a confirmed payment can be voided, also on a cancelled order. */
 function rowActions(payment: Pick<Payment, "status">, order: Pick<Order, "cancelled">) {
   const reviewable = payment.status === "reported" && !order.cancelled;
@@ -70,38 +59,31 @@ type SavedProps = Readonly<{
   totals: PaymentTotals; estimated: boolean;
 }>;
 type NewProps = Readonly<{
-  mode: "new"; payments: readonly PaymentRow[]; onChange: (payments: readonly PaymentRow[]) => void; estimate: Totals;
+  mode: "new"; payments: readonly PaymentRow[]; onChange: (payments: readonly PaymentRow[]) => void; estimate: Estimate;
+  /** The units of the products, for the subtotal row. */
+  units: number;
   newPaymentId: () => string; invalidPaymentIds?: readonly string[];
 }>;
 export type PaymentsPanelProps = Common & (SavedProps | NewProps);
-
-function ActionButtons({ options, settingsHref, blockedNote, disabled, onPick }: { options: PaymentOptions; settingsHref: string; blockedNote: string | null; disabled: boolean; onPick: (choice: OfferedChoice, element: HTMLElement) => void }) {
-  const { t } = useTranslation();
-  const noteId = useId();
-  return <div id="payment-actions" className="flex flex-col gap-2 border-t pt-4">
-    <div className="flex flex-wrap gap-2">{options.choices.map(choice => {
-      const blocked = blockedNote !== null;
-      const label = choice === "bank_transfer" ? t("orderView.payments.bankTransfer") : t("orderView.payments.addWallet", { wallet: offeredChoiceName(choice, options, { wallet: t("orders.wallet"), bankTransfer: t("orders.bankTransfer") }) });
-      return <Button key={choice} type="button" variant="outline" className="min-h-touch md:min-h-control" disabled={disabled}
-        aria-disabled={blocked ? true : undefined} aria-describedby={blocked ? noteId : undefined}
-        onClick={event => { if (!blocked) onPick(choice, event.currentTarget); }}>{label}</Button>;
-    })}</div>
-    {options.unconfigured && <p className="text-sm text-muted-foreground">{t("orderView.payments.unconfigured")}{" "}
-      <Link to={settingsHref} className="text-link underline underline-offset-4">{t("orderView.payments.configure")}</Link></p>}
-    {blockedNote && <p id={noteId} className="sr-only">{blockedNote}</p>}
-  </div>;
-}
 
 function methodLabel(t: TFunction, row: Pick<PaymentRow, "method" | "walletProvider">) {
   return row.walletProvider ? walletProviderLabel(row.walletProvider) : t(row.method === "digital_wallet" ? "orders.wallet" : "orders.bankTransfer");
 }
 
-function Summary({ totals, reviewPending, format }: { totals: Totals; reviewPending: boolean; format: PaymentFormat }) {
+/** The money rows of «Pago»: subtotal, delivery and total, the excess, and the note while the total is an estimate. */
+function TotalsRows({ totals, estimated, format }: { totals: PaymentTotals; estimated: boolean; format: PaymentFormat }) {
   const { t } = useTranslation();
-  const summary = paymentsSummary(totals);
-  const text = summary.key === "partial" || summary.key === "paidExcess" ? t(`orderView.payments.${summary.key}`, { amount: format.amount(summary.amount) }) : t(`orderView.payments.${summary.key}`);
-  return <div className="flex flex-col gap-1 text-sm tabular-nums"><p className="font-medium">{text}</p>
-    {reviewPending && <p className="font-medium text-warning-foreground">{t("orderView.payments.review")}</p>}</div>;
+  const row = (text: string, amount: Money, strong = false) => <div className={cn("flex justify-between gap-4", strong && "text-base font-semibold")}>
+    <dt className={cn(!strong && "text-muted-foreground")}>{text}</dt><dd className="tabular-nums">{format.amount(amount)}</dd></div>;
+  return <div className="grid gap-1 border-t pt-3.5">
+    <dl className="grid gap-1.5 text-sm">
+      {row(t("orderSaved.payment.subtotal", { count: totals.units }), totals.subtotal)}
+      {totals.delivery.amount > 0 && row(t("orderView.products.delivery"), totals.delivery)}
+      {row(t("orderView.products.total"), totals.total, true)}
+    </dl>
+    {totals.excess.amount > 0 && <p className="text-sm">{t("orderView.products.excess", { amount: format.amount(totals.excess) })}</p>}
+    {estimated && <p className="text-sm text-muted-foreground">{t("orderView.products.estimate")}</p>}
+  </div>;
 }
 
 export function OrderPaymentsPanel(props: PaymentsPanelProps) {
@@ -140,18 +122,18 @@ function DraftRow({ row, index, totals, check, options, invalid, autoFocus, busy
   </li>;
 }
 
-function NewPanel({ payments, onChange, estimate, newPaymentId, invalidPaymentIds = [], hasProducts, busy = false, format, paymentOptions, paymentSettingsHref }: Common & NewProps) {
+function NewPanel({ payments, onChange, estimate, units, newPaymentId, invalidPaymentIds = [], hasProducts, busy = false, format, paymentOptions, paymentSettingsHref }: Common & NewProps) {
   const { t } = useTranslation();
   const [lastAdded, setLastAdded] = useState<string | null>(null);
   const removed = useRef(false);
   const content = useRef<HTMLDivElement>(null);
   const canAdd = hasProducts && estimate.balance.amount > 0;
   const checks = useMemo(() => draftPaymentChecks(payments, estimate.total), [payments, estimate.total]);
-  // A removed row takes the focus with it: it goes back to the first payment button.
+  // A removed row takes the focus with it: it goes back to **Registrar pago**.
   useEffect(() => {
     if (!removed.current) return;
     removed.current = false;
-    const button = content.current?.querySelector<HTMLElement>("#payment-actions button:not(:disabled)");
+    const button = content.current?.querySelector<HTMLElement>("#payment-actions:not(:disabled)");
     if (button) return button.focus();
     const title = document.getElementById("order-payments-title");
     title?.setAttribute("tabindex", "-1");
@@ -168,17 +150,24 @@ function NewPanel({ payments, onChange, estimate, newPaymentId, invalidPaymentId
     setLastAdded(row.paymentId);
     onChange([...payments, row]);
   };
+  // The label of a saved order's «Pago», read from what the seller typed: what is missing, or paid.
+  const label = !hasProducts ? null : estimate.balance.amount > 0 ? { text: t("orderSaved.payment.due", { amount: format.amount(estimate.balance) }), tone: "warning" as const }
+    : { text: t("orderView.payments.paid"), tone: "done" as const };
   return <Card id="order-payments" role="region" aria-labelledby="order-payments-title" tabIndex={-1} className="min-w-0 outline-none">
-    <CardHeader><CardTitle id="order-payments-title">{t("orderView.payments.title")}</CardTitle></CardHeader>
+    <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
+      <CardTitle id="order-payments-title">{t("orderSaved.payment.title")}</CardTitle>
+      {label && <StateLabel label={label} />}
+    </CardHeader>
     <CardContent ref={content} className="flex flex-col gap-4">
-      {hasProducts && <Summary totals={estimate} reviewPending={false} format={format} />}
-      {!hasProducts && payments.length === 0 ? <p className="text-sm text-muted-foreground">{t("orderView.payments.needProducts")}</p>
-        : payments.length === 0 ? <p className="text-sm text-muted-foreground">{t("orderView.payments.empty")}</p>
-        : <ul className="flex flex-col gap-3">{payments.map((row, index) => <DraftRow key={row.paymentId} row={row} index={index} totals={estimate} check={checks.get(row.paymentId)} options={paymentOptions} busy={busy}
-            invalid={invalidPaymentIds.includes(row.paymentId)} autoFocus={row.paymentId === lastAdded}
-            onChange={next => onChange(payments.map(item => item.paymentId === row.paymentId ? next : item))}
-            onRemove={() => { removed.current = true; onChange(payments.filter(item => item.paymentId !== row.paymentId)); }} />)}</ul>}
-      {canAdd && <ActionButtons options={paymentOptions} settingsHref={paymentSettingsHref} blockedNote={null} disabled={busy} onPick={add} />}
+      {hasProducts ? <TotalsRows totals={{ ...estimate, units }} estimated format={format} />
+        : payments.length === 0 && <p className="border-t pt-3.5 text-sm text-muted-foreground">{t("orderView.payments.needProducts")}</p>}
+      {payments.length > 0 && <ul className="flex flex-col gap-3 border-t pt-3.5">{payments.map((row, index) => <DraftRow key={row.paymentId} row={row} index={index} totals={estimate} check={checks.get(row.paymentId)} options={paymentOptions} busy={busy}
+        invalid={invalidPaymentIds.includes(row.paymentId)} autoFocus={row.paymentId === lastAdded}
+        onChange={next => onChange(payments.map(item => item.paymentId === row.paymentId ? next : item))}
+        onRemove={() => { removed.current = true; onChange(payments.filter(item => item.paymentId !== row.paymentId)); }} />)}</ul>}
+      {canAdd && <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-3.5">
+        <RegisterPayment options={paymentOptions} settingsHref={paymentSettingsHref} blockedNote={null} disabled={busy} onPick={add} />
+      </div>}
     </CardContent>
   </Card>;
 }
@@ -288,8 +277,6 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
   const dialogPayment = dialog ? order.payments.find(payment => payment.id === dialog.paymentId) ?? null : null;
   function rowBlocked(paymentId: string) { return !idle || (uncertain !== null && uncertain.paymentId === paymentId && uncertain.order === order); }
   const label = paymentLabel(order, reviewPending, t, format);
-  const row = (text: string, amount: Money, strong = false) => <div className={cn("flex justify-between gap-4", strong && "text-base font-semibold")}>
-    <dt className={cn(!strong && "text-muted-foreground")}>{text}</dt><dd className="tabular-nums">{format.amount(amount)}</dd></div>;
   // Row buttons are small with a fine pointer on a wide window and keep the touch size elsewhere.
   const small = "md:pointer-fine:h-8 md:pointer-fine:min-h-0!";
   return <Card id="order-payments" role="region" aria-labelledby="order-payments-title" tabIndex={-1} className="min-w-0 outline-none">
@@ -298,15 +285,7 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
       {label && <StateLabel label={label} />}
     </CardHeader>
     <CardContent className="flex flex-col gap-4">
-      <div className="grid gap-1 border-t pt-3.5">
-        <dl className="grid gap-1.5 text-sm">
-          {row(t("orderSaved.payment.subtotal", { count: shown.units }), shown.subtotal)}
-          {shown.delivery.amount > 0 && row(t("orderView.products.delivery"), shown.delivery)}
-          {row(t("orderView.products.total"), shown.total, true)}
-        </dl>
-        {shown.excess.amount > 0 && <p className="text-sm">{t("orderView.products.excess", { amount: format.amount(shown.excess) })}</p>}
-        {estimated && <p className="text-sm text-muted-foreground">{t("orderView.products.estimate")}</p>}
-      </div>
+      <TotalsRows totals={shown} estimated={estimated} format={format} />
       {visibleVoid?.error && <Alert variant="destructive"><AlertDescription>{paymentErrorText(t, i18n.language, visibleVoid.error, visibleVoid.balanceDue)}</AlertDescription></Alert>}
       {!dialog && noticeAlert}
       {((saved && !visibleVoid?.error) || visibleVoid?.success) && <Alert variant="success"><AlertDescription role="status">{t(visibleVoid?.success ? "orders.paymentSaved" : saved ?? "orders.paymentSaved")}</AlertDescription></Alert>}
