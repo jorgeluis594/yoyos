@@ -194,8 +194,8 @@ test("buyer pays with the verified wallet qr and the seller approves the report 
       await prisma.productVariant.deleteMany();
       await prisma.productOption.deleteMany();
       await prisma.product.deleteMany();
-      await prisma.image.deleteMany();
       await prisma.companyPaymentMethod.deleteMany();
+      await prisma.image.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
       await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
@@ -234,7 +234,7 @@ test("seller rejects a report with a reason and the buyer sees it and sends anot
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("heading", { name: "Cómo pagar" })).toBeVisible();
     await page.goto(checkoutPath);
-    await browserExpect(page.getByRole("img", { name: "Instrucciones de billetera digital" })).toBeVisible();
+    await browserExpect(page.getByRole("img", { name: "Instrucciones de Plin Tienda" })).toBeVisible();
 
     const sendReceipt = async () => {
       await waitForReactHydration(page, "#receipt");
@@ -337,8 +337,8 @@ test("seller rejects a report with a reason and the buyer sees it and sends anot
       await prisma.productVariant.deleteMany();
       await prisma.productOption.deleteMany();
       await prisma.product.deleteMany();
-      await prisma.image.deleteMany();
       await prisma.companyPaymentMethod.deleteMany();
+      await prisma.image.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
       await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
@@ -426,8 +426,8 @@ test("buyer confirms, sends a receipt, sees the closing screen, gets rejected, r
       await prisma.productVariant.deleteMany();
       await prisma.productOption.deleteMany();
       await prisma.product.deleteMany();
-      await prisma.image.deleteMany();
       await prisma.companyPaymentMethod.deleteMany();
+      await prisma.image.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
       await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
