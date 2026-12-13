@@ -564,6 +564,30 @@ test("maps the conflict, the variant and the lock errors with their extra fields
   }
 });
 
+test("passes the customer target with its brands and answers the owner of a phone that belongs to another customer", async () => {
+  const edit = vi.spyOn(orders, "edit");
+  const carlaId = "00000000-0000-4000-8000-000000000070";
+  edit.mockResolvedValue(err({ code: "PHONE_BELONGS_TO_OTHER_CUSTOMER", message: "taken", customer: { id: carlaId as never, name: "Rosa Díaz" as never } }));
+  const body = (target: object) => ({ operation: "save_changes", customer: { ...customerBody.customer, target } });
+  expect(await action(jsonArgs(body({ kind: "existing", customerId: carlaId })))).toEqual({ operation: "save_changes", code: "PHONE_BELONGS_TO_OTHER_CUSTOMER", customer: { id: carlaId, name: "Rosa Díaz" } });
+  expect(edit).toHaveBeenLastCalledWith(expect.objectContaining({ customer: expect.objectContaining({ target: { kind: "existing", customerId: carlaId } }) }), expect.anything());
+  await action(jsonArgs(body({ kind: "new", document: { type: "national_id", number: "4567 8912" } })));
+  expect(edit).toHaveBeenLastCalledWith(expect.objectContaining({ customer: expect.objectContaining({ target: { kind: "new", document: { type: "national_id", number: "45678912" } } }) }), expect.anything());
+  await action(jsonArgs(body({ kind: "new", document: null })));
+  expect(edit).toHaveBeenLastCalledWith(expect.objectContaining({ customer: expect.objectContaining({ target: { kind: "new", document: null } }) }), expect.anything());
+});
+
+test("refuses a customer target that is not valid, or that comes with no customer", async () => {
+  const edit = vi.spyOn(orders, "edit");
+  edit.mockClear();
+  const invalid = { operation: "save_changes", code: "INVALID_INPUT" };
+  const customer = customerBody.customer;
+  expect(await action(jsonArgs({ operation: "save_changes", customer: { ...customer, target: { kind: "new", document: { type: "national_id", number: "123" } } } }))).toEqual(invalid);
+  expect(await action(jsonArgs({ operation: "save_changes", customer: { ...customer, target: { kind: "new", document: { type: "tax_id", number: "20601234567" } } } }))).toEqual(invalid);
+  expect(await action(jsonArgs({ operation: "save_changes", customer: { ...customer, value: null, target: { kind: "existing", customerId: "00000000-0000-4000-8000-000000000070" } } }))).toEqual(invalid);
+  expect(edit).not.toHaveBeenCalled();
+});
+
 test("a thrown error answers a persistence failure and is logged without personal data", async () => {
   vi.spyOn(orders, "edit").mockRejectedValue(new Error("boom"));
   const error = vi.spyOn(log, "error").mockImplementation(() => undefined as never);
