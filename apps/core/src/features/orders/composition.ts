@@ -74,6 +74,8 @@ import type { AggregatePage } from "@core/src/features/orders/application/list-o
 import { allocateOrderNumber, findOrderNumbers, findChatOrderTargetForUpdate, findChatOrderTarget, findChatOrdersOpenedSince, saveItemChanges as saveOrderItemChanges, saveOrderCustomer, saveOrderBilling, recordProcessedMessage, savePendingOrder, saveDelivery, savePayment, updatePayment, saveCompletion, saveStockDeduction, saveFulfillment, saveDispatchSchedule, saveCancellation, findOrderAggregate as findAnyOrderAggregate, findOrderAggregates, countOrderAggregates as countOrderAggregateRows, findOrderAggregatesByIds, findOrderForUpdate as findAnyOrderForUpdate, findEligibleReportsBefore, findReportForMatch, findOrderForReceipt as findReceiptOrder, lockOrderReceiptLock as lockReceiptLock, setReceiptLock as saveReceiptLock, findOrders, orderExists, readCatalogOrderConfirmation as readConfirmation, listCompaniesWithExpiredCatalogOrders, deleteExpiredCatalogOrders as deleteCompanyExpiredCatalogOrders } from "@core/src/features/orders/infrastructure/order-repository";
 import { findSellableVariants, findSellableVariantStock, findProductIdsOfVariants, findProductNoticeNames, lockVariantStock, deductStockBulk, restoreStockBulk, findVariantStock, searchSaleCatalog, findVariantPricing } from "@core/src/features/products";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts";
+import * as customers from "@core/src/features/customers/composition";
+import type { CreateCustomerEvent } from "@core/src/features/orders/application/create-order";
 import { findOrderSourceMessage } from "@core/src/features/chats";
 import { findRecentChatMessages } from "@core/src/features/chats/composition";
 import { loadReadingContext as loadReadingContextWith, type ReadingMessage } from "@core/src/features/orders/application/reader/load-reading-context";
@@ -405,6 +407,19 @@ function logExceededBalance<T, E extends AppError>(result: Result<T, E>, operati
     source: input.source ?? "manual", userId: access.userId, errorCode: result.error.code }, "payment_exceeds_balance");
   return result;
 }
+
+/** Customer events of a new order: the resolution is logged once the order committed, a failed write when it happens. Never the name, phone or document. */
+function reportNewOrderCustomer(event: CreateCustomerEvent) {
+  const companyId = getCompanyId();
+  if (event.kind === "write_failed") {
+    log.error({ event: "customer_write_failed", companyId, orderNumber: event.orderNumber, operation: event.operation, errorCode: event.errorCode }, "customer_write_failed");
+    return;
+  }
+  afterTransactionCommit(() => log.info({ event: "customer_resolved", companyId, orderNumber: event.orderNumber, customerId: event.customerId,
+    outcome: event.outcome, source: event.source }, "customer_resolved"));
+}
+const newOrderCustomerDependencies = { findCustomerForOrder: customers.findCustomerForOrder, settleTypedCustomer: customers.settleTypedCustomer,
+  rememberOrderDetails: customers.rememberOrderDetails, reportCustomer: reportNewOrderCustomer };
 
 export function createConfiguredOrder(input: CreateCompleteOrderInput, context: OrderAccess) {
   return createCompleteOrder(input, context, {
@@ -877,7 +892,7 @@ export const orders = {
   },
   registerImmediateSale: (input: Parameters<typeof registerImmediateSale>[0], context: Parameters<typeof registerImmediateSale>[1]) =>
     registerImmediateSale(input, context, { transaction: immediateTransaction, orderExists,
-      findVariants: findSellableOrderVariants, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber,
+      findVariants: findSellableOrderVariants, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber, ...newOrderCustomerDependencies,
       savePayment, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), saveFulfillment,
       newItemId: () => randomUUID() as OrderItemId, newPaymentId: () => randomUUID() as PaymentId, clock: () => new Date() }),
   registerPayment: async (input: Parameters<typeof registerPayment>[0], context: Parameters<typeof registerPayment>[1]) => {
@@ -942,7 +957,7 @@ export const orders = {
   describeStockDue,
   create: (input: Parameters<typeof createOrder>[0], context: Parameters<typeof createOrder>[1]) =>
     createOrder(input, context, { transaction: pendingTransaction, orderExists,
-      findVariants: findSellableOrderVariants, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber,
+      findVariants: findSellableOrderVariants, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber, ...newOrderCustomerDependencies,
       newItemId: () => randomUUID() as OrderItemId, clock: () => new Date() }),
   list: (criteria: Parameters<typeof listOrders>[0]) => listOrders(criteria, findOrders),
   searchProducts: searchSaleCatalog,

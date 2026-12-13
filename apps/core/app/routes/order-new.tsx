@@ -12,6 +12,7 @@ import { countryCurrencies, type Country } from "@shared/country";
 import { completeOrderSchema, newOrderLoaderSchema, orderActionErrorSchema } from "@shared/contracts/orders";
 import { privateUserContext } from "@core/app/private-user-context";
 import { createConfiguredOrder } from "@core/src/features/orders/composition";
+import { toOrderCustomerInput } from "@core/src/features/orders/presentation/order-customer-input";
 import type { OrderId, PaymentId, PositiveInteger } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { Button } from "@core/app/components/ui/button";
@@ -47,7 +48,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
     if (!selected.success) return orderActionErrorSchema.parse({ code: "INVALID_ORDER", error: "Revisa la entrega." });
     delivery = { delivery: selected.data, expectedPrice: input.expectedPrice };
   }
-  const result = await createConfiguredOrder({ id: parsed.data.id as OrderId, customer: parsed.data.customer,
+  const result = await createConfiguredOrder({ id: parsed.data.id as OrderId, ...parsed.data.customer ? { customer: toOrderCustomerInput(parsed.data.customer) } : {}, source: "seller_sale",
     items: [item(first), ...rest.map(item)],
     payments: parsed.data.payments?.map(payment => ({ ...payment, paymentId: payment.paymentId as PaymentId })),
     delivery,
