@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { BillingDocumentType } from "@shared/orders-billing";
 import { Button } from "@core/app/components/ui/button";
@@ -24,6 +25,8 @@ type Props = Readonly<{
   billing: Billing | null;
   /** **Agregar facturación** when there is no billing; without it the row shows only with billing. */
   onAddBilling?: (opener: HTMLButtonElement) => void;
+  /** **Ver cliente**: the customer's page, shown next to **Editar**. */
+  view?: Readonly<{ href: string; label: string }> | null;
   /** Notes and alerts above the customer. */
   notices?: ReactNode;
   /** The dialog, the toast and the marks: rendered after the card's content. */
@@ -31,11 +34,12 @@ type Props = Readonly<{
 }>;
 
 /** «Cliente» as a saved order and «Nueva venta» show it: who buys, their phone and billing data, and **Editar**. */
-export function CustomerSummaryCard({ whatsapp, onEdit, editId, editDescribedBy, name, phone, details, billing, onAddBilling, notices, children }: Props) {
+export function CustomerSummaryCard({ whatsapp, onEdit, editId, editDescribedBy, name, phone, details, billing, onAddBilling, notices, view, children }: Props) {
   const { t } = useTranslation();
   return <Card id="order-customer" role="region" aria-labelledby="order-customer-title" className="min-w-0">
     <CardHeader className="flex-row flex-wrap items-center gap-2">
       <CardTitle id="order-customer-title" className="mr-auto flex items-center gap-2">{whatsapp && <WhatsAppMark />}{t("orderSaved.customer.title")}</CardTitle>
+      {view && <Button asChild variant="link" size="inline"><Link to={view.href} aria-label={view.label}>{t("orderSaved.customer.view")}</Link></Button>}
       {onEdit && <Button id={editId} type="button" variant="link" size="inline" aria-label={t("orderSaved.customer.editTitle")} aria-describedby={editDescribedBy}
         onClick={event => onEdit(event.currentTarget)}>{t("orderSaved.customer.edit")}</Button>}
     </CardHeader>

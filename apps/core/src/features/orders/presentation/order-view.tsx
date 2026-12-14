@@ -41,7 +41,7 @@ export type ViewNotice =
   /** The order shipped, was delivered or was cancelled meanwhile; the text follows the order the view shows. */
   | Readonly<{ kind: "locked"; code: "DELIVERY_LOCKED" | "ORDER_CANCELLED" }>;
 
-export type OrderViewLinks = Readonly<{ sales: string; deliverySettings: string; paymentSettings: string; createProduct: string }>;
+export type OrderViewLinks = Readonly<{ sales: string; deliverySettings: string; paymentSettings: string; createProduct: string; customers?: string }>;
 
 /** What a saved order adds to the view: the data its cards need and the actions the route owns. Absent on a new sale. */
 export type SavedViewProps = Readonly<{
@@ -324,7 +324,7 @@ export function OrderView(props: OrderViewProps) {
         </div>
         <div className={cn("min-w-0", layout.fourth)}>
           {saved && order
-            ? <SavedCustomerCard state={state} current={saved.customer ?? null} onSaved={(result) => change(applyCustomerSave(state, result))} />
+            ? <SavedCustomerCard state={state} current={saved.customer ?? null} customersPath={links.customers} onSaved={(result) => change(applyCustomerSave(state, result))} />
             : <OrderCustomerCard key={draft.orderId} customer={draft.customer} source={order?.source ?? "manual"} locked={screenLocks(state).customer !== null} required={customerRequired(state)} marks={marksOf("customer")}
               onChange={(customer) => change(setCustomer(state, customer))} onRemove={() => change(clearCustomer(state))} />}
         </div>

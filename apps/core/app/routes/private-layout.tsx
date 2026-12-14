@@ -16,6 +16,7 @@ import { companyPath, localizedPath } from "@core/app/locale";
 import { invoicingCountryOf } from "@core/src/features/invoicing/composition";
 import { LinkQrDialog } from "@core/src/features/whatsapp-link/link-qr-dialog";
 import { PageTitle } from "@core/app/components/page-title";
+import { customerListReturnPath } from "@core/src/features/customers/presentation/customer-breadcrumb";
 
 export { middleware } from "@core/app/private-access";
 
@@ -141,6 +142,7 @@ export default function PrivateLayout() {
   const catalogPath = home.replace(/\/dashboard$/, "/settings/catalog");
   const assistantsPath = home.replace(/\/dashboard$/, "/settings/assistants");
   const active: "home" | "products" | "new" | "detail" | "orders" | "publications" | "settings" | "payments" | "invoicing" | "appearance" | "catalog" | "assistants" = location.pathname.includes("/social-publications") ? "publications" : location.pathname.includes("/settings/assistants") ? "assistants" : location.pathname.includes("/settings/catalog") ? "catalog" : location.pathname.includes("/settings/store-appearance") ? "appearance" : location.pathname.includes("/settings/payments") ? "payments" : location.pathname.includes("/settings/invoicing") ? "invoicing" : location.pathname.includes("/settings/delivery") ? "settings" : location.pathname.includes("/orders") ? "orders" : location.pathname.endsWith("/products") ? "products" : location.pathname.endsWith("/products/new") ? "new" : location.pathname.includes("/products/") ? "detail" : "home";
+  const customerPage = /\/customers\/[^/]+$/.test(location.pathname);
   const crumb = pageCrumb(useMatches(), t);
   const section = active === "settings" ? t("deliverySettings.title") : active === "payments" ? t("nav.paymentSettings") : active === "invoicing" ? t("invoicingSettings.nav") : active === "appearance" ? t("nav.storeAppearance") : active === "catalog" ? t("nav.catalogSettings") : active === "assistants" ? t("nav.assistants") : active === "home" ? t("nav.home") : active === "products" ? t("nav.products") : active === "new" ? t("nav.newProduct") : active === "orders" ? t("nav.orders") : active === "publications" ? t("nav.socialPublications") : t("nav.product");
   const navigation = { name, home, productPath, orderPath, publicationsPath, settingsPath, paymentPath, invoicingPath, invoicing, appearancePath, catalogPath, assistantsPath, active, dark, pending, error, onTheme: toggleTheme, onSignOut: signOut };
@@ -165,9 +167,10 @@ export default function PrivateLayout() {
               <li className="min-w-0 truncate text-muted-foreground" title={company}>{company}</li>
               <li className="flex shrink-0 items-center gap-3" aria-current={crumb ? undefined : "page"}>
                 <ChevronRight className="size-icon-inline text-muted-foreground" aria-hidden="true" />
-                {crumb && active === "orders" ? <Link to={orderPath} className="text-muted-foreground hover:text-foreground hover:underline">{t("nav.orders")}</Link> : <span className="font-medium">{section}</span>}
+                {crumb && customerPage ? <Link to={customerListReturnPath(location.state, location.pathname)} className="text-muted-foreground hover:text-foreground hover:underline">{t("customersSection.detail.list")}</Link>
+                  : crumb && active === "orders" ? <Link to={orderPath} className="text-muted-foreground hover:text-foreground hover:underline">{t("nav.orders")}</Link> : <span className="font-medium">{section}</span>}
               </li>
-              {crumb && active === "orders" && <li className="flex min-w-0 items-center gap-3" aria-current="page">
+              {crumb && (active === "orders" || customerPage) && <li className="flex min-w-0 items-center gap-3" aria-current="page">
                 <ChevronRight className="size-icon-inline shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span className="truncate font-medium">{crumb}</span>
               </li>}

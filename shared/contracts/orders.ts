@@ -297,6 +297,8 @@ export const orderListLoaderSchema = z.strictObject({ list: listOrderAggregatesR
   counts: z.strictObject({ unpaid: z.number().int().nonnegative(), undelivered: z.number().int().nonnegative() }),
   categories: z.array(z.strictObject({ id: z.uuid(), name: z.string() })), today: z.iso.date(),
   courierUploadFormats: z.array(z.strictObject({ id: z.string(), name: z.string() })) });
+/** The orders of one customer: the fields «Ventas» cells read, without the web list's dispatch fields. */
+export const customerOrderPageSchema = listOrderAggregatesResponseSchema.extend({ items: z.array(orderAggregateSummarySchema.extend({ balanceDue: moneySchema })) });
 export const orderListCountSchema = z.strictObject({ total: z.number().int().nonnegative() });
 export const orderDetailLoaderSchema = z.strictObject({ order: orderAggregateSchema, base: z.string(), manualPaymentId: z.uuid(),
   receiptUrls: z.record(z.string(), z.url()) });
