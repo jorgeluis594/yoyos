@@ -306,7 +306,7 @@ test("GET review returns quotes while the trace exists and only reasons after it
 });
 
 const payment = (f: Fixture, orderId: string, amount: number) => inTenant(f, () => orders.registerPayment({ orderId: orderId as OrderId, paymentId: randomUUID() as PaymentId,
-  amount: { amount, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: true }, access(f)));
+  amount: { amount, currency: "PEN" }, choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: true }, access(f)));
 const verdicts = async (f: Fixture) => (await changes(f)).map((change) => change.verdict);
 
 test("a payment that completes a delivered order fixes not_reviewed on its unverdicted changes", async () => {
@@ -358,7 +358,7 @@ test("voiding the completing payment keeps the not_reviewed verdicts", async () 
   try {
     const order = await orderWithDoubtfulItem(f);
     const paymentId = randomUUID() as PaymentId;
-    expect(await inTenant(f, () => orders.registerPayment({ orderId: order.id as OrderId, paymentId, amount: { amount: 30, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: true }, access(f)))).toMatchObject({ success: true });
+    expect(await inTenant(f, () => orders.registerPayment({ orderId: order.id as OrderId, paymentId, amount: { amount: 30, currency: "PEN" }, choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: true }, access(f)))).toMatchObject({ success: true });
     await inTenant(f, () => orders.deliver(order.id as OrderId, access(f)));
     expect(await verdicts(f)).toEqual(["not_reviewed", "not_reviewed"]);
     expect(await inTenant(f, () => orders.voidPayment({ orderId: order.id as OrderId, paymentId }, access(f)))).toMatchObject({ success: true });
@@ -398,7 +398,7 @@ test("confirming a review with corrections on a deducted order settles the stock
       const id = randomUUID() as OrderId;
       const created = await orders.create({ id, items: [{ variantId: removed as VariantId, quantity: 1 as PositiveInteger }] }, access(f));
       expect(created.success).toBe(true);
-      expect(await orders.registerPayment({ orderId: id, paymentId: randomUUID() as PaymentId, amount: { amount: 20, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }, access(f))).toMatchObject({ success: true });
+      expect(await orders.registerPayment({ orderId: id, paymentId: randomUUID() as PaymentId, amount: { amount: 20, currency: "PEN" }, choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false }, access(f))).toMatchObject({ success: true });
       return id;
     });
     expect((await inTenant(f, () => prisma.order.findUniqueOrThrow({ where: { id: waiting } }))).stockDeducted).toBe(false);

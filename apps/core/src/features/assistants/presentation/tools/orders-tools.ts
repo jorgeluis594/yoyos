@@ -70,7 +70,7 @@ const orderSchema = summarySchema.extend({
   productos: z.array(z.strictObject({ producto: text, combinacion: text.optional(), cantidad: z.number(), precio_unitario: text, subtotal: text, precio_mencionado: text.optional() })).readonly(),
   total_productos: text, entrega_cobrada: text.optional(), sobrepago: text.optional(),
   pagos: z.array(z.strictObject({
-    estado: z.enum(["Confirmado", "Por revisar", "Rechazado", "Anulado"]), fecha: text, monto: text.optional(), metodo: z.enum(["Billetera digital", "Transferencia bancaria"]).optional(),
+    estado: z.enum(["Confirmado", "Por revisar", "Rechazado", "Anulado"]), fecha: text, monto: text.optional(), metodo: text.optional(),
     con_comprobante: z.literal(true).optional(), motivo: text.optional(),
   })).readonly(),
   entrega: z.strictObject({
@@ -252,7 +252,7 @@ function sampleOrderOutput(itemCount: number, paymentCount: number): z.output<ty
       producto: long(maxProductName, "Camisa "), combinacion: long(maxCombination, "M · Azul "), cantidad: 99999, precio_unitario: "S/ 99,999,999.00", subtotal: "S/ 99,999,999.00", precio_mencionado: "S/ 99,999,999.00 por 99999",
     })),
     pagos: Array.from({ length: paymentCount }, () => ({
-      estado: "Rechazado" as const, fecha: "30/10/2026 10:42", monto: "S/ 99,999,999.00", metodo: "Transferencia bancaria" as const, con_comprobante: true as const, motivo: long(maxRejectionReason, "Monto incorrecto "),
+      estado: "Rechazado" as const, fecha: "30/10/2026 10:42", monto: "S/ 99,999,999.00", metodo: long(40, "Banco "), con_comprobante: true as const, motivo: long(maxRejectionReason, "Monto incorrecto "),
     })),
     entrega: { modalidad: "Agencia", destino: long(400, "Agencia "), courier: long(80, "Olva "), destinatario: long(200, "Ana "), telefono: "termina en 789", punto_de_recojo: long(100) },
     stock: "Esperando stock", preparacion: { listo: false, texto: `Para enviar falta stock de ${long(300, "Camisa (M · Azul), ")}.` },

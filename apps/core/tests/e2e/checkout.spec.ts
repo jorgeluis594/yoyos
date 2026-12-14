@@ -301,7 +301,7 @@ test("old links remain usable for paid, shipped and delivered orders", async ({ 
       await withTenantIsolation(f.companyId, async () => {
         const context = { companyId: f.companyId, userId: f.userId };
         expect(await orders.registerPayment({ orderId: f.orderId, paymentId: randomUUID() as PaymentId,
-          amount: { amount: 10, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }, context)).toMatchObject({ success: true });
+          amount: { amount: 10, currency: "PEN" }, choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false }, context)).toMatchObject({ success: true });
         if (state !== "paid") expect(await orders.ship(f.orderId, context)).toMatchObject({ success: true });
         if (state === "delivered") expect(await orders.deliver(f.orderId, context)).toMatchObject({ success: true });
         await prisma.order.update({ where: { id: f.orderId }, data: { checkoutEnabledAt: new Date("2000-01-01") } });

@@ -12,15 +12,17 @@ type Props = Readonly<{
   action?: Readonly<{ element: ReactNode; altText: string }>;
   duration?: number;
   className?: string;
+  /** `error` keeps the same floating notice for a change that was not saved. */
+  tone?: "success" | "error";
 }>;
 
 /** A success notice that floats over the page instead of taking room in it, and closes by itself. */
-export function SuccessToast({ open, onOpenChange, children, action, duration = 6000, className }: Props) {
+export function SuccessToast({ open, onOpenChange, children, action, duration = 6000, className, tone = "success" }: Props) {
   const { t } = useTranslation();
   return <ToastPrimitive.Provider duration={duration} label={t("common.notification")}>
     <ToastPrimitive.Root data-slot="toast" open={open} onOpenChange={onOpenChange} type="foreground"
       className={cn("grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 rounded-[var(--radius-card)] border border-border bg-card p-3 text-sm text-card-foreground shadow-lg data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom-2 data-[swipe=end]:translate-x-[var(--radix-toast-swipe-end-x)] data-[swipe=move]:translate-x-[var(--radix-toast-swipe-move-x)]", className)}>
-      <ToastPrimitive.Description data-slot="toast-message" className="text-[var(--success)]">{children}</ToastPrimitive.Description>
+      <ToastPrimitive.Description data-slot="toast-message" className={tone === "error" ? "text-destructive" : "text-[var(--success)]"}>{children}</ToastPrimitive.Description>
       <ToastPrimitive.Close aria-label={t("common.closeNotification")} className="row-span-2 self-start rounded-sm p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"><X aria-hidden="true" className="size-4" /></ToastPrimitive.Close>
       {action && <ToastPrimitive.Action asChild altText={action.altText}>{action.element}</ToastPrimitive.Action>}
     </ToastPrimitive.Root>

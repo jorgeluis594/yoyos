@@ -177,3 +177,18 @@ test("a draft line follows the volume price of its quantity: 12 units show 8.00 
   const nine = changeDraftQuantity(twelve.data, id(1), 9);
   expect(nine.success && prepareOrder(nine.data)).toMatchObject({ success: true, data: { shownTotal: { amount: 90, currency: "PEN" } } });
 });
+
+test("builds a new sale submission with the chosen method id or the catalog choice", () => {
+  const first = addDraftItem(emptyOrderDraft(), item(1, 10), () => id(9));
+  if (!first.success) throw new Error("Invalid fixture");
+  const listed = { paymentId: id(5), amount: "4.50", paymentMethodId: id(70), methodName: "Yape Rosa", deductStockIfPartial: false };
+  const catalog = { paymentId: id(6), amount: "2", method: "digital_wallet" as const, walletProvider: "plin" as const, deductStockIfPartial: true };
+  const prepared = prepareOrder({ ...first.data, payments: [listed, catalog] });
+  expect(prepared).toMatchObject({ success: true });
+  if (!prepared.success) return;
+  expect(prepared.data.request.payments).toEqual([
+    { paymentId: id(5), amount: { amount: 4.5, currency: "PEN" }, paymentMethodId: id(70), deductStockIfPartial: false },
+    { paymentId: id(6), amount: { amount: 2, currency: "PEN" }, method: "digital_wallet", walletProvider: "plin", deductStockIfPartial: true },
+  ]);
+  expect(prepareOrder({ ...first.data, payments: [{ ...listed, paymentMethodId: "not-an-id" }] })).toMatchObject({ success: false });
+});

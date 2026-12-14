@@ -47,7 +47,7 @@ async function shop(stocks: (number | bigint)[]) {
     return id;
   });
   const pay = (orderId: OrderId, amount: number, deductStockIfPartial = false) => run(() => orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId,
-    amount: { amount, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial }, context));
+    amount: { amount, currency: "PEN" }, choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial }, context));
   const deducted = (orderId: OrderId) => run(async () => (await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).stockDeducted);
   const restock = (index: number, quantity: number) => run(() => withinTransaction(async () => {
     // A restoration of a cancelled order is the only caller today; the event is published the same way a stock edit will.
@@ -188,10 +188,10 @@ test("a delivery change that raises the total above the payments takes the order
 test("creating an order with payments and short stock saves it waiting, and with enough stock saves it deducted", async () => {
   const s = await shop([3]);
   const short = await s.run(() => createConfiguredOrder({ id: randomUUID() as OrderId, items: [{ variantId: s.variants[0]!, quantity: 4 as PositiveInteger }],
-    payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 40, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }] }, s.context));
+    payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 40, currency: "PEN" }, choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false }] }, s.context));
   expect(short).toMatchObject({ success: true, data: { order: { stockDeducted: false }, stockDue: waiting(s, 0, 3) } });
   const fits = await s.run(() => createConfiguredOrder({ id: randomUUID() as OrderId, items: [{ variantId: s.variants[0]!, quantity: 3 as PositiveInteger }],
-    payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 30, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }] }, s.context));
+    payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 30, currency: "PEN" }, choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false }] }, s.context));
   expect(fits).toMatchObject({ success: true, data: { order: { stockDeducted: true }, stockDue: null } });
   expect(await s.stock()).toBe(0);
 });
@@ -200,7 +200,7 @@ test("creating a paid and delivered sale with short stock answers INSUFFICIENT_S
   const s = await shop([3]);
   const id = randomUUID() as OrderId;
   const result = await s.run(() => createConfiguredOrder({ id, items: [{ variantId: s.variants[0]!, quantity: 4 as PositiveInteger }], deliverImmediately: true,
-    payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 40, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }] }, s.context));
+    payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 40, currency: "PEN" }, choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false }] }, s.context));
   expect(result).toMatchObject({ success: false, error: { code: "INSUFFICIENT_STOCK", variantId: s.variants[0] } });
   expect(await s.run(async () => await prisma.order.count({ where: { id } }))).toBe(0);
   expect(await s.run(async () => await prisma.payment.count())).toBe(0);
@@ -563,7 +563,7 @@ async function reported(s: Shop, orderId: OrderId) {
     await prisma.payment.create({ data: { id: paymentId, orderId, status: "reported", currency: "PEN", amount: null, method: null,
       data: { receiptImageId: randomUUID(), reportedAt: new Date().toISOString() } } });
   });
-  const approve = () => s.run(() => orders.registerPayment({ orderId, paymentId, source: "buyer_report", amount: { amount: 40, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }, s.context));
+  const approve = () => s.run(() => orders.registerPayment({ orderId, paymentId, source: "buyer_report", amount: { amount: 40, currency: "PEN" }, choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false }, s.context));
   return { paymentId, approve };
 }
 

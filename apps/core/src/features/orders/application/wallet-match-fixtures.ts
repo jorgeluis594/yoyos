@@ -8,6 +8,7 @@ import { buildPendingOrder, orderStateMachine, type OrderAggregate, type Payment
 import { reportPayment, type ImageId, type WalletPaymentId } from "@core/src/features/orders/domain/payment";
 import { reportForMatch, type NamedReport, type NamedReportForMatch, type NamedWalletPayment } from "@core/src/features/orders/domain/wallet-match";
 import type { NameMatchRules } from "@core/src/features/orders/domain/name-match";
+import type { PaymentMethodSnapshotSource } from "@core/src/features/orders/domain/payment-method-snapshot";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
 import type { ConfirmWalletPaymentDependencies, ConsumedWalletPayment } from "@core/src/features/orders/application/confirm-wallet-payment";
@@ -32,6 +33,8 @@ type StoredWalletPayment = { id: WalletPaymentId; provider: WalletProvider; amou
 export function createWorld(options: { outcome?: DeductionOutcome; failPersistence?: boolean; limits?: { seedReports: number; seedBudgetMs: number }; clock?: () => Date } = {}) {
   let orders = new Map<OrderId, OrderAggregate>();
   let wallets = new Map<WalletPaymentId, StoredWalletPayment>();
+  /** The current wallet methods of the company (a payment attaches one only when it is the single wallet of its provider). */
+  const walletMethods: PaymentMethodSnapshotSource[] = [];
   const published: unknown[] = [];
   const locked: OrderId[] = [];
   let transactions = 0;
@@ -78,6 +81,10 @@ export function createWorld(options: { outcome?: DeductionOutcome; failPersisten
       wallets.set(walletPaymentId, { ...found, consumed: true });
       return ok({ provider: found.provider, amount: found.amount, code: found.code, occurredAt: found.occurredAt });
     },
+    findSingleWalletOfProvider: async (provider) => {
+      const same = walletMethods.filter((method) => method.kind === "digital_wallet" && method.walletProvider === provider);
+      return ok(same.length === 1 ? same[0] : null);
+    },
     updatePayment: async (next) => {
       const current = orders.get(next.orderId);
       const existing = current?.payments.find((p) => p.id === next.id);
@@ -119,5 +126,6 @@ export function createWorld(options: { outcome?: DeductionOutcome; failPersisten
     clock: options.clock ?? (() => now),
     limits: options.limits ?? { seedReports: 20, seedBudgetMs: 20_000 },
   };
-  return { addOrder, addReport, addWallet, order, payment, wallet, setOrder, published, locked, transactionCount: () => transactions, matchDeps, findReportForMatch, confirmDeps, confirmStep, transaction };
+  const addWalletMethod = (method: PaymentMethodSnapshotSource) => { walletMethods.push(method); };
+  return { addOrder, addReport, addWallet, addWalletMethod, order, payment, wallet, setOrder, published, locked, transactionCount: () => transactions, matchDeps, findReportForMatch, confirmDeps, confirmStep, transaction };
 }

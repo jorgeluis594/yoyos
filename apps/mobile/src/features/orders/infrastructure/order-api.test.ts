@@ -525,3 +525,18 @@ test("reads the current customer of an order and refuses a response it does not 
   expect(await api.getOrderCustomer("nope")).toMatchObject({ success: false, error: { code: "INVALID_INPUT" } });
   expect(await createOrderApi(async () => ok({ customer: "x" })).getOrderCustomer(orderId)).toMatchObject({ success: false });
 });
+
+test("reads the method name of each payment, and none for a payment without a method", async () => {
+  const orderId = "00000000-0000-4000-8000-000000000003";
+  const withMethod = "00000000-0000-4000-8000-000000000010";
+  const without = "00000000-0000-4000-8000-000000000011";
+  const paths: string[] = [];
+  const api = createOrderApi(async path => { paths.push(path); return ok({ payments: [
+    { paymentId: withMethod, kind: "cash", paymentMethod: { id: orderId, name: "Efectivo" } },
+    { paymentId: without, kind: "digital_wallet", paymentMethod: null }] }); });
+  const names = await api.getPaymentMethods(orderId);
+  expect(names.success && [...names.data]).toEqual([[withMethod, { kind: "cash", name: "Efectivo" }], [without, { kind: "digital_wallet", name: null }]]);
+  expect(paths).toEqual([`/api/orders/${orderId}/payment-methods`]);
+  expect(await api.getPaymentMethods("nope")).toMatchObject({ success: false, error: { code: "INVALID_INPUT" } });
+  expect(await createOrderApi(async () => ok({ payments: "x" })).getPaymentMethods(orderId)).toMatchObject({ success: false });
+});

@@ -36,7 +36,8 @@ async function run(deps: MatchWalletPaymentHandlerDependencies, seed: MatchSeed,
     for (const outcome of outcomes) {
       const walletPaymentId = "walletPaymentId" in outcome ? outcome.walletPaymentId : fields.walletPaymentId;
       log.info({ event: "wallet_payment_match_evaluated", ...fields, orderId: outcome.orderId ?? undefined, paymentId: outcome.paymentId ?? undefined, walletPaymentId,
-        result: outcome.kind, paymentCount: outcome.paymentCount, exactCount: outcome.exactCount, competitorCount: outcome.competitorCount, reportCount: outcome.reportCount, durationMs }, "wallet_payment_match_evaluated");
+        result: outcome.kind, paymentCount: outcome.paymentCount, exactCount: outcome.exactCount, competitorCount: outcome.competitorCount, reportCount: outcome.reportCount, durationMs,
+        ...(outcome.kind === "confirmed" ? { paymentMethodAttached: outcome.paymentMethodAttached } : {}) }, "wallet_payment_match_evaluated");
     }
     if (truncation && seed.kind === "wallet_payment") log.warn({ event: "wallet_payment_match_seed_truncated", companyId, walletPaymentId: seed.walletPaymentId,
       evaluatedCount: truncation.evaluatedCount, remainingCount: truncation.remainingCount, reason: truncation.reason, durationMs }, "wallet_payment_match_seed_truncated");

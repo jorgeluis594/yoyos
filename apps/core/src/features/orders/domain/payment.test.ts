@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { confirmPayment, noticeAmountMismatch, parsePayment, parseRejectionReason, rejectPayment, reportPayment, voidPayment, type AmountMismatch, type ConfirmationActor, type ImageId, type RejectionReason, type WalletPaymentId } from "@core/src/features/orders/domain/payment";
+import { confirmPayment, noticeAmountMismatch, parsePayment, parseRejectionReason, rejectPayment, reportPayment, voidPayment, type AmountMismatch, type ConfirmationActor, type ImageId, type PaymentMethodId, type RejectionReason, type WalletPaymentId } from "@core/src/features/orders/domain/payment";
 import type { OrderId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -56,7 +56,7 @@ test("rejects malformed state combinations, dates and monetary precision", () =>
   if (!manual.success) return;
   for (const invalid of [
     { ...manual.data, status: "reported" },
-    { ...manual.data, method: "cash" },
+    { ...manual.data, method: "card" },
     { ...manual.data, amount: null },
     { ...manual.data, data: { ...manual.data.data, confirmedAt: new Date("invalid") } },
     { ...manual.data, data: { ...manual.data.data, evidence: { kind: "buyer_report" } } },
@@ -220,4 +220,57 @@ test("approving, picking or rejecting a noticed report keeps no notice on the de
   }
   expect(rejected).toMatchObject({ success: true, data: { status: "rejected", data: { report: { receiptImageId: imageId, reportedAt } } } });
   if (rejected.success && rejected.data.status === "rejected") expect(Object.keys(rejected.data.data.report).sort()).toEqual(["receiptImageId", "reportedAt"]);
+});
+
+const walletMethod = { id: id(20) as PaymentMethodId, name: "Yape Rosa", kind: "digital_wallet" as const, provider: "Yape", holder: "Rosa Quispe" };
+const cashMethod = { id: id(21) as PaymentMethodId, name: "Efectivo", kind: "cash" as const };
+const manual = { ...input, source: "manual" as const };
+
+test("confirms a payment with a listed method keeping its id and a copy of its name and data", () => {
+  const confirmed = confirmPayment({ ...manual, method: "digital_wallet", walletProvider: "yape", paymentMethod: walletMethod }, null);
+  expect(confirmed).toMatchObject({ success: true, data: { status: "confirmed", method: "digital_wallet", walletProvider: "yape", paymentMethod: walletMethod } });
+});
+
+test("records cash as the payment kind of a cash method", () => {
+  const confirmed = confirmPayment({ ...manual, method: "cash", paymentMethod: cashMethod }, null);
+  expect(confirmed).toMatchObject({ success: true, data: { method: "cash", paymentMethod: cashMethod } });
+  expect(confirmPayment({ ...manual, method: "cash", walletProvider: "yape", paymentMethod: cashMethod }, null))
+    .toMatchObject({ success: false, error: { code: "INVALID_PAYMENT" } });
+});
+
+test("replays a confirmed payment with the same method id even after the method was renamed", () => {
+  const first = confirmPayment({ ...manual, method: "digital_wallet", walletProvider: "yape", paymentMethod: walletMethod }, null);
+  if (!first.success) throw new Error("Invalid fixture");
+  const renamed = { ...walletMethod, name: "Yape nuevo", holder: "Otra persona" };
+  expect(confirmPayment({ ...manual, method: "digital_wallet", walletProvider: "plin", paymentMethod: renamed }, first.data)).toEqual(first);
+});
+
+test("replays a listed payment after its method's provider changed", () => {
+  const first = confirmPayment({ ...manual, method: "digital_wallet", walletProvider: "yape", paymentMethod: walletMethod }, null);
+  if (!first.success) throw new Error("Invalid fixture");
+  expect(confirmPayment({ ...manual, method: "digital_wallet", paymentMethod: walletMethod }, first.data)).toEqual(first);
+});
+
+test("treats the same payment id with another method id as a conflict", () => {
+  const first = confirmPayment({ ...manual, method: "digital_wallet", walletProvider: "yape", paymentMethod: walletMethod }, null);
+  if (!first.success) throw new Error("Invalid fixture");
+  const other = { ...walletMethod, id: id(22) as PaymentMethodId };
+  expect(confirmPayment({ ...manual, method: "digital_wallet", walletProvider: "yape", paymentMethod: other }, first.data))
+    .toMatchObject({ success: false, error: { code: "PAYMENT_CONFLICT" } });
+  expect(confirmPayment({ ...manual, method: "digital_wallet", walletProvider: "yape" }, first.data))
+    .toMatchObject({ success: false, error: { code: "PAYMENT_CONFLICT" } });
+});
+
+test("keeps the method copy when a payment is voided", () => {
+  const first = confirmPayment({ ...manual, method: "cash", paymentMethod: cashMethod }, null);
+  if (!first.success) throw new Error("Invalid fixture");
+  expect(voidPayment(first.data, seller, new Date())).toMatchObject({ success: true, data: { status: "voided", paymentMethod: cashMethod } });
+});
+
+test("refuses a copied method whose kind differs from the payment kind", () => {
+  expect(confirmPayment({ ...manual, method: "bank_transfer", paymentMethod: walletMethod }, null)).toMatchObject({ success: false, error: { code: "INVALID_PAYMENT" } });
+});
+
+test("refuses cash without the copy of the method that received it", () => {
+  expect(confirmPayment({ ...manual, method: "cash" }, null)).toMatchObject({ success: false, error: { code: "INVALID_PAYMENT" } });
 });

@@ -7,7 +7,7 @@ import { createRoutesStub } from "react-router";
 import { afterEach, expect, test } from "vitest";
 import resources from "@core/app/locales";
 import { PaymentDialog } from "@core/src/features/orders/presentation/receipt-dialog";
-import { catalogPaymentOptions } from "@core/src/features/orders/presentation/payment-options";
+import { emptyPaymentMethods } from "@core/src/features/orders/presentation/payment-methods-state";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -22,10 +22,10 @@ const order = { number: 1042, cancelled: false, stockDeducted: false, total: mon
 const reported = { id: "p-2", status: "reported", amount: null, method: null, data: { reportedAt: "2026-10-30T10:00:00.000Z", amountMismatch: null } } as never;
 const format = { amount: (value: { amount: number }) => `S/ ${value.amount.toFixed(2)}`, date: (iso: string) => iso.slice(0, 10) };
 
-async function mount(extra: { initialChoice?: "plin"; approveBlockedNote?: string } = {}) {
+async function mount(extra: { initialChoice?: { method: "digital_wallet"; walletProvider: "plin" }; approveBlockedNote?: string } = {}) {
   const noop = () => undefined;
   const Stub = createRoutesStub([{ path: "*", Component: () => <PaymentDialog kind="receipt" paymentId="p-2" payment={reported} order={order} receiptUrl={null} format={format}
-    onClose={noop} onDone={noop} onSubmitted={noop} onUncertain={noop} onCloseAutoFocus={noop} options={catalogPaymentOptions} {...extra} /> }]);
+    onClose={noop} onDone={noop} onSubmitted={noop} onUncertain={noop} onCloseAutoFocus={noop} methods={emptyPaymentMethods} {...extra} /> }]);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
   await act(async () => root!.render(<I18nextProvider i18n={i18n}><Stub initialEntries={["/"]} /></I18nextProvider>));

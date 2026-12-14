@@ -3,7 +3,9 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { SymbolView } from "expo-symbols";
 import { useTranslation } from "react-i18next";
 import { paymentsOverLeft, type DraftPayment } from "@mobile/features/orders/domain/order-draft";
-import { PaymentBadge, PaymentRegisterSheet, PaymentRow, PaymentSummary, paymentMethodLabel } from "@mobile/features/orders/presentation/order-payment-parts";
+import type { PaymentMethodChoices } from "@mobile/features/orders/presentation/use-payment-methods";
+import { draftPaymentLabel } from "@mobile/features/orders/domain/payment-selection";
+import { PaymentBadge, PaymentRegisterSheet, PaymentRow, PaymentSummary } from "@mobile/features/orders/presentation/order-payment-parts";
 import { paymentProgress } from "@shared/orders-payment";
 import type { Money } from "@shared/money";
 import { ThemedText } from "@mobile/components/themed-text";
@@ -22,6 +24,7 @@ type Props = {
   format: (amount: number) => string;
   onPaymentsChange: (update: (payments: readonly DraftPayment[]) => readonly DraftPayment[]) => void;
   newId: () => string;
+  choices: PaymentMethodChoices;
 };
 
 const validAmount = (value: string) => /^\d+(?:\.\d{1,2})?$/.test(value) && Number(value) > 0;
@@ -29,7 +32,7 @@ const cents = (amount: number) => Math.round(amount * 100);
 const amountCents = (payment: DraftPayment) => validAmount(payment.amount) ? cents(Number(payment.amount)) : 0;
 
 /** Payments of a sale being built: status at a glance, amounts, the entered payments and one action to register more. */
-export function OrderPaymentCard({ payments, total, totalConfirmed, currency, busy, format, onPaymentsChange, newId }: Props) {
+export function OrderPaymentCard({ payments, total, totalConfirmed, currency, busy, format, onPaymentsChange, newId, choices }: Props) {
   const { t } = useTranslation();
   const theme = useTheme();
   const [sheet, setSheet] = useState(false);
@@ -57,7 +60,7 @@ export function OrderPaymentCard({ payments, total, totalConfirmed, currency, bu
       <PaymentBadge progress={progress} format={format} />
     </View>
     {total !== null && totalConfirmed ? <PaymentSummary total={format(total)} paid={format(paid)} balance={format(balance)} showPaid={payments.length > 0} /> : null}
-    {payments.map(payment => <PaymentRow key={payment.paymentId} method={paymentMethodLabel(t, payment)} amount={validAmount(payment.amount) ? format(Number(payment.amount)) : payment.amount}
+    {payments.map(payment => <PaymentRow key={payment.paymentId} method={draftPaymentLabel(t, payment, choices.state)} amount={validAmount(payment.amount) ? format(Number(payment.amount)) : payment.amount}
       tag={advanceIds.has(payment.paymentId) ? t('advancePayment') : undefined}
       error={overLeft.has(payment.paymentId) ? t('newSalePaymentOver', { amount: format(overLeft.get(payment.paymentId)!) }) : undefined}
       trailing={<Pressable accessibilityRole="button" accessibilityLabel={`${t('removePayment')} ${validAmount(payment.amount) ? format(Number(payment.amount)) : payment.amount}`} disabled={busy}
@@ -67,7 +70,7 @@ export function OrderPaymentCard({ payments, total, totalConfirmed, currency, bu
     {total !== null && balance > 0 ? <Button disabled={busy} onPress={open}>{payments.length ? t('collectBalance', { amount: format(balance) }) : t('detailRegisterPayment')}</Button> : null}
     {payments.length === 0 ? <ThemedText type="small" themeColor="textSecondary">{t('noInitialPayments')}</ThemedText> : null}
 
-    <PaymentRegisterSheet visible={sheet} capAtBalance={totalConfirmed} balance={balance} currency={currency} format={format} busy={busy}
+    <PaymentRegisterSheet visible={sheet} choices={choices} capAtBalance={totalConfirmed} balance={balance} currency={currency} format={format} busy={busy}
       error=""
       stockOffer={amount => amount === null || cents(amount) < cents(balance) ? { offered: true, reason: null }
         : { offered: false, reason: t('stockWithFullPayment') }}

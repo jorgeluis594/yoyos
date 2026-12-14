@@ -61,6 +61,6 @@ export function fixtureProduct(): CatalogProduct {
 export function fixtureProductData(overrides: Partial<ProductData> = {}): ProductData {
   return {
     store: { name: "Moda Lucía", appearance: fixtureAppearance }, product: fixtureProduct(),
-    content: fixtureContent, paymentMethods: [{ kind: "wallet", provider: "Yape" }, { kind: "transfer", bank: "BCP" }], ...overrides,
+    content: fixtureContent, paymentMethods: ["Yape", "BCP"], ...overrides,
   };
 }

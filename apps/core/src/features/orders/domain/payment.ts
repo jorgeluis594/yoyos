@@ -6,7 +6,14 @@ import { walletProviderFitsMethod, walletProviderSchema, type WalletProvider } f
 import type { OrderId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
 
 export type ImageId = string & { readonly __brand: "ImageId" };
-export type PaymentMethod = "digital_wallet" | "bank_transfer";
+/** What a payment was received as. Cash exists only for payments recorded with a method of the company's list. */
+export type PaymentKind = "digital_wallet" | "bank_transfer" | "cash";
+export type PaymentMethodId = string & { readonly __brand: "PaymentMethodId" };
+/** What the payment keeps of its method when it was confirmed; it never changes afterwards. No image. */
+export type PaymentMethodSnapshot = Readonly<{ id: PaymentMethodId; name: string }> & (
+  | Readonly<{ kind: "digital_wallet"; provider: string; holder: string }>
+  | Readonly<{ kind: "bank_transfer"; bank: string; holder: string; accountNumber: string; cci: string | null }>
+  | Readonly<{ kind: "cash" }>);
 /** Only digital wallet payments have a provider; payments saved before providers existed have none. */
 export type { WalletProvider };
 export type ReportData = Readonly<{ receiptImageId: ImageId; reportedAt: Date }>;
@@ -22,10 +29,10 @@ type PaymentIdentity = Readonly<{ id: PaymentId; orderId: OrderId }>;
 export type AmountMismatch = Readonly<{ provider: WalletProvider; amount: Money; code: string | null; occurredAt: Date }>;
 export type ReportedPayment = PaymentIdentity & Readonly<{ status: "reported"; currency: Currency; amount: null; method: null; walletProvider?: undefined;
   data: ReportData & Readonly<{ amountMismatch?: AmountMismatch }> }>;
-export type ConfirmedPayment = PaymentIdentity & Readonly<{ status: "confirmed"; amount: Money; method: PaymentMethod; walletProvider?: WalletProvider;
+export type ConfirmedPayment = PaymentIdentity & Readonly<{ status: "confirmed"; amount: Money; method: PaymentKind; walletProvider?: WalletProvider; paymentMethod?: PaymentMethodSnapshot;
   /** The seller asked to deduct stock even if this payment leaves the order partially paid. */
   deductStockIfPartial: boolean; data: ConfirmationData }>;
-export type VoidedPayment = PaymentIdentity & Readonly<{ status: "voided"; amount: Money; method: PaymentMethod; walletProvider?: WalletProvider; deductStockIfPartial: boolean; data: ConfirmationData & Readonly<{ voidedAt: Date; voidedBy: UserId }> }>;
+export type VoidedPayment = PaymentIdentity & Readonly<{ status: "voided"; amount: Money; method: PaymentKind; walletProvider?: WalletProvider; paymentMethod?: PaymentMethodSnapshot; deductStockIfPartial: boolean; data: ConfirmationData & Readonly<{ voidedAt: Date; voidedBy: UserId }> }>;
 export type RejectionReason = string & { readonly __brand: "RejectionReason" };
 export type RejectedPayment = PaymentIdentity & Readonly<{ status: "rejected"; currency: Currency; amount: null; method: null; walletProvider?: undefined;
   data: Readonly<{ report: ReportData; rejectedAt: Date; rejectedBy: UserId; reason: RejectionReason | null }> }>;
@@ -44,16 +51,27 @@ const actor = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("se
 const evidence = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("manual") }), z.strictObject({ kind: z.literal("buyer_report"), report })]);
 export const rejectionDataSchema = z.strictObject({ report, rejectedAt: date, rejectedBy: z.string().min(1),
   reason: z.string().min(1).max(maxRejectionReasonLength).nullable() });
+const methodText = z.string().min(1).max(80);
+const snapshotCommon = { id: uuid, name: methodText };
+const paymentMethodSnapshot = z.discriminatedUnion("kind", [
+  z.strictObject({ ...snapshotCommon, kind: z.literal("digital_wallet"), provider: methodText, holder: methodText }),
+  z.strictObject({ ...snapshotCommon, kind: z.literal("bank_transfer"), bank: methodText, holder: methodText, accountNumber: methodText, cci: methodText.nullable() }),
+  z.strictObject({ ...snapshotCommon, kind: z.literal("cash") }),
+]);
+const paymentKind = z.enum(["digital_wallet", "bank_transfer", "cash"]);
+/** The payment's kind and the kind of its copied method agree, only a digital wallet has a provider, and cash exists only through a method of the list. */
+const kindAgreesWithMethod = (payment: Readonly<{ method: PaymentKind; walletProvider?: WalletProvider; paymentMethod?: Readonly<{ kind: PaymentKind }> }>) =>
+  walletProviderFitsMethod(payment) && (payment.paymentMethod === undefined ? payment.method !== "cash" : payment.paymentMethod.kind === payment.method);
 const walletPaymentReference = z.strictObject({ id: uuid, code: z.string().nullable(), occurredAt: date });
 const confirmation = z.strictObject({ confirmedAt: date, confirmedBy: actor, evidence, walletPayment: walletPaymentReference.optional() });
 const identity = { id: uuid, orderId: uuid };
 const payment = z.discriminatedUnion("status", [
   z.strictObject({ ...identity, status: z.literal("reported"), currency: z.enum(currencies), amount: z.null(), method: z.null(), data: report.extend({ amountMismatch: amountMismatch.optional() }) }),
-  z.strictObject({ ...identity, status: z.literal("confirmed"), amount: money, method: z.enum(["digital_wallet", "bank_transfer"]), walletProvider: walletProviderSchema.optional(), deductStockIfPartial: z.boolean(), data: confirmation })
-    .refine(walletProviderFitsMethod),
-  z.strictObject({ ...identity, status: z.literal("voided"), amount: money, method: z.enum(["digital_wallet", "bank_transfer"]),
-    walletProvider: walletProviderSchema.optional(), deductStockIfPartial: z.boolean(), data: confirmation.extend({ voidedAt: date, voidedBy: z.string().min(1) }) })
-    .refine(walletProviderFitsMethod),
+  z.strictObject({ ...identity, status: z.literal("confirmed"), amount: money, method: paymentKind, walletProvider: walletProviderSchema.optional(), paymentMethod: paymentMethodSnapshot.optional(), deductStockIfPartial: z.boolean(), data: confirmation })
+    .refine(kindAgreesWithMethod),
+  z.strictObject({ ...identity, status: z.literal("voided"), amount: money, method: paymentKind,
+    walletProvider: walletProviderSchema.optional(), paymentMethod: paymentMethodSnapshot.optional(), deductStockIfPartial: z.boolean(), data: confirmation.extend({ voidedAt: date, voidedBy: z.string().min(1) }) })
+    .refine(kindAgreesWithMethod),
   z.strictObject({ ...identity, status: z.literal("rejected"), currency: z.enum(currencies), amount: z.null(), method: z.null(), data: rejectionDataSchema }),
 ]);
 
@@ -90,8 +108,19 @@ export function reportPayment(input: { id: PaymentId; orderId: OrderId; currency
     amount: null, method: null, data: { receiptImageId: input.receiptImageId, reportedAt: input.reportedAt } });
 }
 
+/**
+ * A replay names the same method: with a method on both sides only its id is compared (the provider follows from the method, which the seller
+ * may have edited between attempts, and the copied name and data are never compared); with none on either side the provider is.
+ */
+function sameMethod(existing: Readonly<{ walletProvider?: WalletProvider; paymentMethod?: PaymentMethodSnapshot }>,
+  input: Readonly<{ walletProvider?: WalletProvider; paymentMethod?: PaymentMethodSnapshot }>): boolean {
+  if (existing.paymentMethod && input.paymentMethod) return existing.paymentMethod.id === input.paymentMethod.id;
+  if (existing.paymentMethod || input.paymentMethod) return false;
+  return existing.walletProvider === input.walletProvider;
+}
+
 export function confirmPayment(input: { id: PaymentId; orderId: OrderId; source: "manual" | "buyer_report";
-  amount: Money; method: PaymentMethod; walletProvider?: WalletProvider; deductStockIfPartial: boolean; confirmedBy: ConfirmationActor; walletPayment?: WalletPaymentReference; confirmedAt: Date }, existing: Payment | null): Result<ConfirmedPayment, PaymentError> {
+  amount: Money; method: PaymentKind; walletProvider?: WalletProvider; paymentMethod?: PaymentMethodSnapshot; deductStockIfPartial: boolean; confirmedBy: ConfirmationActor; walletPayment?: WalletPaymentReference; confirmedAt: Date }, existing: Payment | null): Result<ConfirmedPayment, PaymentError> {
   if (existing && (existing.id !== input.id || existing.orderId !== input.orderId)) return err({ code: "PAYMENT_CONFLICT", message: "Payment belongs to another order" });
   if (existing?.status === "voided") return err({ code: "INVALID_TRANSITION", message: "Voided payment cannot be confirmed" });
   if (existing?.status === "rejected") return err({ code: "PAYMENT_CONFLICT", message: "Rejected payment cannot be confirmed" });
@@ -101,12 +130,12 @@ export function confirmPayment(input: { id: PaymentId; orderId: OrderId; source:
   if (!existing && input.source === "buyer_report") return err({ code: "PAYMENT_NOT_FOUND", message: "Reported payment is unavailable" });
   if (existing?.status === "confirmed") {
     if (existing.amount.amount === input.amount.amount && existing.amount.currency === input.amount.currency &&
-      existing.method === input.method && existing.walletProvider === input.walletProvider && existing.data.evidence.kind === input.source &&
+      existing.method === input.method && sameMethod(existing, input) && existing.data.evidence.kind === input.source &&
       existing.data.walletPayment?.id === input.walletPayment?.id) return ok(existing);
     return err({ code: "PAYMENT_CONFLICT", message: "Payment ID has different confirmation" });
   }
   const candidate = { id: input.id, orderId: input.orderId, status: "confirmed", amount: input.amount, method: input.method,
-    ...(input.walletProvider ? { walletProvider: input.walletProvider } : {}), deductStockIfPartial: input.deductStockIfPartial, data: { confirmedAt: input.confirmedAt, confirmedBy: input.confirmedBy,
+    ...(input.walletProvider ? { walletProvider: input.walletProvider } : {}), ...(input.paymentMethod ? { paymentMethod: input.paymentMethod } : {}), deductStockIfPartial: input.deductStockIfPartial, data: { confirmedAt: input.confirmedAt, confirmedBy: input.confirmedBy,
       ...(input.walletPayment ? { walletPayment: input.walletPayment } : {}),
       evidence: existing ? { kind: "buyer_report", report: reportOf(existing.data) } : { kind: "manual" } } };
   const parsed = parsePayment(candidate);

@@ -11,9 +11,11 @@ vi.mock("@core/src/features/store-appearance/infrastructure/store-appearance-rep
   loadStoreAppearance: vi.fn(), loadCompanyName: vi.fn(), persistStoreAppearance: async () => ok(null),
 }));
 vi.mock("@core/src/shared/images", () => ({ findAvailablePublicImage: async () => ok({ id: "image" }), resolvePublicImage: vi.fn(async () => ok({ id: "image", url: "https://cdn.example/logo.png" })) }));
-vi.mock("@core/src/features/companies", () => ({ companyPaymentSettings: { get: vi.fn() } }));
+vi.mock("@core/src/features/companies", () => ({ companyPaymentMethods: { offeredToBuyers: vi.fn() } }));
 
 import { resolvePublicImage } from "@core/src/shared/images";
+import { companyPaymentMethods } from "@core/src/features/companies";
+import { loadCompanyName } from "@core/src/features/store-appearance/infrastructure/store-appearance-repository";
 import { storeAppearance } from "@core/src/features/store-appearance/composition";
 
 const companyResult = parseCompanyId(tenant);
@@ -59,5 +61,18 @@ describe("store logo url", () => {
     expect(saved).toEqual(ok({ appearance: { logoImageId, theme: "noche" }, logoUrl: null }));
     expect(warn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ event: "store_logo_url_unavailable", companyId,
       operation: "save_store_appearance", errorCode: "IMAGE_STORAGE_CONFIG_ERROR" }), "store_logo_url_unavailable");
+  });
+});
+
+describe("store preview payment methods", () => {
+  test("lists what buyers see through the single offered-methods read and keeps no methods as null", async () => {
+    vi.mocked(loadCompanyName).mockResolvedValue(ok("Lima Studio"));
+    const offered = [{ id: "m1", name: "Yape Rosa", method: "digital_wallet", provider: "Yape", holder: "Ana", imageUrl: "https://cdn.example/qr.png" }];
+    vi.mocked(companyPaymentMethods.offeredToBuyers).mockResolvedValueOnce(ok(offered) as never);
+    expect(await storeAppearance.getPreview(companyId)).toEqual(ok({ companyName: "Lima Studio", paymentMethods: offered }));
+    vi.mocked(companyPaymentMethods.offeredToBuyers).mockResolvedValueOnce(ok([]) as never);
+    expect(await storeAppearance.getPreview(companyId)).toEqual(ok({ companyName: "Lima Studio", paymentMethods: null }));
+    vi.mocked(companyPaymentMethods.offeredToBuyers).mockResolvedValueOnce(err({ code: "PERSISTENCE_UNAVAILABLE", message: "down" }) as never);
+    expect(await storeAppearance.getPreview(companyId)).toEqual(ok({ companyName: "Lima Studio", paymentMethods: null }));
   });
 });

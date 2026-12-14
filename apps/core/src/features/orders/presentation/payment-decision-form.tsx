@@ -11,7 +11,8 @@ import { Input } from "@core/app/components/ui/input";
 import { formatCurrency } from "@core/app/format-currency";
 import { paymentAmountMessage } from "@core/src/features/orders/presentation/payment-amount-text";
 import { PaymentFields, type PaymentDraft } from "@core/src/features/orders/presentation/payment-fields";
-import { offeredPayment, type OfferedChoice, type PaymentOptions } from "@core/src/features/orders/presentation/payment-options";
+import { choiceKey, choiceRequestFields, presetChoice, type PaymentChoiceFields, type PaymentMethodsState } from "@core/src/features/orders/presentation/payment-methods-state";
+import type { WalletProvider } from "@shared/wallet-providers";
 
 /** What the route action answers to a payment decision. A recorded payment carries the order it left, which chooses the success text. */
 export type PaymentDecisionResult = Readonly<{ success: boolean; error: string | false; recorded?: boolean; order?: Pick<OrderAggregateResponse, "stockDue">;
@@ -25,6 +26,7 @@ export function paymentErrorKey(error: string) {
   if (error === "ALREADY_REVIEWED") return "orders.paymentAlreadyReviewed" as const;
   if (error === "NO_RESPONSE" || error === "INTERNAL_ERROR" || error === "PERSISTENCE_UNAVAILABLE") return "orders.paymentUncertain" as const;
   if (error === "PAYMENT_EXCEEDS_BALANCE") return "orders.paymentExceedsBalance" as const;
+  if (error === "PAYMENT_METHOD_NOT_FOUND") return "paymentChoice.notFound" as const;
   return "orders.paymentSaveError" as const;
 }
 
@@ -36,16 +38,22 @@ export function paymentErrorText(t: TFunction, language: string, error: string, 
 
 /** The fetcher belongs to the dialog: the form unmounts as soon as the reload shows the payment decided, before it could report the answer. */
 type FormProps = Readonly<{ kind: DecisionKind; paymentId: string; order: Pick<OrderAggregateResponse, "stockDeducted" | "balanceDue" | "total">;
-  heading: boolean; fetcher: FetcherWithComponents<unknown>; onSubmit: () => void; onCancel: () => void; options: PaymentOptions;
-  /** The method the form opens with; the first offered choice when absent. */
-  initialChoice?: OfferedChoice;
+  heading: boolean; fetcher: FetcherWithComponents<unknown>; onSubmit: () => void; onCancel: () => void; methods: PaymentMethodsState;
+  /** The method the form opens with; the list's preset when absent. */
+  initialChoice?: PaymentChoiceFields;
+  /** The provider of the report's notice («Recibiste S/ 20.00 por Yape»): an approval presets the single wallet of that provider. */
+  noticeProvider?: WalletProvider | null;
   /** What the amount opens with instead of the balance: the amount received by a report with the notice. */
   prefill?: Money }>;
 
-export function PaymentDecisionForm({ kind, paymentId, order, heading, fetcher, onSubmit, onCancel, options, initialChoice, prefill }: FormProps) {
+export function PaymentDecisionForm({ kind, paymentId, order, heading, fetcher, onSubmit, onCancel, methods, initialChoice, noticeProvider = null, prefill }: FormProps) {
   const { t, i18n } = useTranslation();
   const opening = kind === "approve" && prefill ? prefill : order.balanceDue;
-  const [draft, setDraft] = useState<PaymentDraft>({ amount: opening.amount > 0 ? opening.amount.toFixed(2) : "", ...offeredPayment(initialChoice ?? options.choices[0]), deductStockIfPartial: false });
+  const [typedDraft, setDraft] = useState<Omit<PaymentDraft, "choice">>({ amount: opening.amount > 0 ? opening.amount.toFixed(2) : "", deductStockIfPartial: false });
+  // The preset follows the list while the seller has not chosen: it may arrive after the form opened.
+  const [picked, setPicked] = useState<PaymentChoiceFields | null | undefined>(undefined);
+  const choice = picked !== undefined ? picked : initialChoice ?? presetChoice(methods, kind === "approve" ? { kind: "approve", noticeProvider } : { kind: "record" });
+  const draft: PaymentDraft = { ...typedDraft, choice };
   const [reason, setReason] = useState("");
   const pending = fetcher.state !== "idle";
 
@@ -54,7 +62,7 @@ export function PaymentDecisionForm({ kind, paymentId, order, heading, fetcher, 
   // A report on an order with nothing left to collect cannot be approved: the only step is to reject it.
   const alreadyPaid = kind === "approve" && order.balanceDue.amount === 0;
   const problem = kind === "reject" || alreadyPaid || checked.success ? null : checked.error.problem;
-  const blocked = kind !== "reject" && (alreadyPaid || !checked.success);
+  const blocked = kind !== "reject" && (alreadyPaid || !checked.success || methods.kind !== "ready" || choice === null);
   const stockBox = kind !== "reject" && offersPartialStockDeduction(order, typed);
   const submitLabel = kind === "reject" ? t("orders.rejectConfirm") : kind === "register" ? t("orders.confirmPayment")
     : typed ? t("orders.approvePaymentAmount", { amount: formatCurrency(typed.amount, typed.currency, i18n.language) }) : t("orders.approvePayment");
@@ -68,8 +76,7 @@ export function PaymentDecisionForm({ kind, paymentId, order, heading, fetcher, 
     if (kind === "reject") { body.set("operation", "reject"); body.set("reason", reason); }
     else {
       body.set("operation", "confirm"); body.set("source", kind === "register" ? "manual" : "buyer_report");
-      body.set("currency", order.total.currency); body.set("amount", draft.amount); body.set("method", draft.method);
-      if (draft.walletProvider) body.set("walletProvider", draft.walletProvider);
+      body.set("currency", order.total.currency); body.set("amount", draft.amount); for (const [name, value] of Object.entries(choice ? choiceRequestFields(choice) : {})) body.set(name, value);
       if (stockBox && draft.deductStockIfPartial) body.set("deductStockIfPartial", "on");
     }
     fetcher.submit(body, { method: "post" });
@@ -82,7 +89,7 @@ export function PaymentDecisionForm({ kind, paymentId, order, heading, fetcher, 
         <Input id={`reject-reason-${paymentId}`} className="h-control" maxLength={200} value={reason} onChange={event => setReason(event.target.value)} autoFocus /></Field>
     </> : <>
       {alreadyPaid ? <p role="status" className="col-span-full text-sm text-muted-foreground">{t("orders.paymentPaidAlready")}</p>
-        : <PaymentFields value={draft} onChange={setDraft} options={options} showStockBox={stockBox} autoFocusAmount error={problem ? paymentAmountMessage(t, i18n.language, problem, order.balanceDue) : null} />}</>}
+        : <PaymentFields value={draft} onChange={({ choice: next, ...rest }) => { setDraft(rest); if (next !== null && (choice === null || choiceKey(next) !== choiceKey(choice))) setPicked(next); }} methods={methods} chooseHint={kind === "approve"} showStockBox={stockBox} autoFocusAmount error={problem ? paymentAmountMessage(t, i18n.language, problem, order.balanceDue) : null} />}</>}
     <div className="col-span-full flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
       <Button type="button" variant="outline" className="min-h-touch md:min-h-control" onClick={onCancel}>{t(kind === "reject" ? "orders.backDecision" : "orders.cancelDecision")}</Button>
       <Button type="submit" variant={kind === "reject" ? "destructive" : "default"} className="min-h-touch md:min-h-control" disabled={pending || blocked}>{submitLabel}</Button>

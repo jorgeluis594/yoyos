@@ -2,6 +2,7 @@ import { AccessibilityInfo, Alert, Linking, Share, StyleSheet } from "react-nati
 import * as Clipboard from "expo-clipboard";
 import { act, configure, fireEvent, render, waitFor } from "@testing-library/react-native";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
+import { cashMethod, loadedChoices, paymentNames, resetPaymentChoices, walletMethod } from "@mobile/features/orders/testing/payment-methods-fixtures";
 import OrderDetailScreen from "@mobile/features/orders/presentation/order-detail-screen";
 import i18n from "@mobile/i18n";
 
@@ -48,13 +49,15 @@ const initialOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43
     productName: "Camisa", variantAttributes: { Talla: "M" }, sku: null, quantity: 1,
     unitPrice: { amount: 12, currency: "PEN" }, subtotal: { amount: 12, currency: "PEN" }, mentionedPrice: null }] };
 let mockOrder = initialOrder;
-beforeEach(() => { mockLoadCustomer.mockReset(); mockLoadCustomer.mockResolvedValue({ success: true, data: { customer: null } }); mockEditItems.mockReset(); mockFindPrices.mockReset(); mockFindPrices.mockResolvedValue({ success: true, data: new Map() }); mockUserId = "seller"; mockCancel.mockReset(); mockCheckCancellation.mockReset(); mockOrder = initialOrder; mockNotice = null; mockCountry = "PE"; mockPush.mockReset(); mockLoadFailed = false; mockLoads = 0; mockNoticeAt = null; mockStopArrivals.mockReset(); mockEnableCheckout.mockReset(); mockEnableCheckout.mockResolvedValue({ success: true, data: { url: linkUrl } }); mockShip.mockReset(); mockDeliver.mockReset(); mockRegisterPayment.mockReset(); mockRejectPayment.mockReset(); mockVoidPayment.mockReset(); jest.mocked(Clipboard.setStringAsync).mockResolvedValue(true); });
+beforeEach(() => { paymentNames.current = null; resetPaymentChoices(); mockLoadCustomer.mockReset(); mockLoadCustomer.mockResolvedValue({ success: true, data: { customer: null } }); mockEditItems.mockReset(); mockFindPrices.mockReset(); mockFindPrices.mockResolvedValue({ success: true, data: new Map() }); mockUserId = "seller"; mockCancel.mockReset(); mockCheckCancellation.mockReset(); mockOrder = initialOrder; mockNotice = null; mockCountry = "PE"; mockPush.mockReset(); mockLoadFailed = false; mockLoads = 0; mockNoticeAt = null; mockStopArrivals.mockReset(); mockEnableCheckout.mockReset(); mockEnableCheckout.mockResolvedValue({ success: true, data: { url: linkUrl } }); mockShip.mockReset(); mockDeliver.mockReset(); mockRegisterPayment.mockReset(); mockRejectPayment.mockReset(); mockVoidPayment.mockReset(); jest.mocked(Clipboard.setStringAsync).mockResolvedValue(true); });
 
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: (...args: unknown[]) => mockUsePreventRemove(...args) }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), push: mockPush }), useNavigation: () => ({ dispatch: mockDispatch }),
   useLocalSearchParams: () => ({ id: mockId, ...(mockNoticeAt === null ? {} : { noticeAt: mockNoticeAt }) }),
   useFocusEffect: (callback: () => void) => { mockFocus = callback; jest.requireActual("react").useEffect(callback, [callback]); } }));
+jest.mock("@mobile/features/orders/presentation/use-payment-methods", () => jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures").usePaymentMethodsMock());
 jest.mock("@mobile/features/orders/composition", () => ({ orders: {
+  get loadOrderDetail() { return jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures").detailOf(this); },
   loadOrderCustomer: (...args: unknown[]) => mockLoadCustomer(...args),
   updateOrderShipping: (...args: unknown[]) => mockUpdateShipping(...args),
   editOrderItems: (...args: unknown[]) => mockEditItems(...args),
@@ -1697,4 +1700,47 @@ test("a failed current customer request leaves the detail without the line", asy
   await screen.findByText("Rosa Díaz");
   await waitFor(() => expect(mockLoadCustomer).toHaveBeenCalled());
   expect(screen.queryByText(/Datos actuales del cliente/)).toBeNull();
+});
+
+test("labels payment rows with the method name and falls back to today's label when names cannot be read", async () => {
+  const paymentId = "00000000-0000-4000-8000-000000000006";
+  paymentNames.current = new Map([[paymentId, { kind: "cash", name: "Efectivo" }]]);
+  const screen = render(<OrderDetailScreen />);
+  expect(await screen.findByText("Efectivo")).toBeTruthy();
+  expect(screen.queryByText("Billetera digital")).toBeNull();
+  screen.unmount();
+  // A payment without a method, or a names read that failed, keeps the label the aggregate gives.
+  paymentNames.current = new Map([[paymentId, { kind: "digital_wallet", name: null }]]);
+  const withoutMethod = render(<OrderDetailScreen />);
+  expect(await withoutMethod.findByText("Billetera digital")).toBeTruthy();
+  withoutMethod.unmount();
+  paymentNames.current = null;
+  const failed = render(<OrderDetailScreen />);
+  expect(await failed.findByText("Billetera digital")).toBeTruthy();
+});
+
+test("registers a payment with the chosen method id, shows its name and keeps the open sheet when the request fails", async () => {
+  const efectivo = cashMethod(1);
+  const rosa = walletMethod(2, "Yape Rosa");
+  resetPaymentChoices(loadedChoices([efectivo, rosa]));
+  mockOrder = { ...initialOrder, status: "active", completedAt: null, paymentStatus: "pending", payments: [],
+    paidAmount: { amount: 0, currency: "PEN" }, balanceDue: { amount: 12, currency: "PEN" } };
+  const screen = render(<OrderDetailScreen />);
+  await screen.findByText("Total");
+  fireEvent.press(screen.getByRole("button", { name: "Registrar pago" }));
+  expect(screen.getByRole("radio", { name: "Efectivo" })).toHaveProp("accessibilityState", expect.objectContaining({ checked: true }));
+  fireEvent.press(screen.getByRole("radio", { name: "Yape Rosa" }));
+  mockRegisterPayment.mockResolvedValueOnce({ success: false, error: { code: "NETWORK_ERROR", message: "off" } });
+  fireEvent.press(screen.getByRole("button", { name: /^Registrar S/ }));
+  await waitFor(() => expect(mockRegisterPayment).toHaveBeenCalledTimes(1));
+  expect(mockRegisterPayment.mock.calls[0][1]).toMatchObject({ source: "manual", paymentMethodId: rosa.id, amount: { amount: 12, currency: "PEN" } });
+  expect(mockRegisterPayment.mock.calls[0][1]).not.toHaveProperty("method");
+  // The sheet stays open with the chosen method.
+  expect(screen.getByRole("radio", { name: "Yape Rosa" })).toHaveProp("accessibilityState", expect.objectContaining({ checked: true }));
+  const paidOrder = { ...mockOrder, status: "completed" as const, paymentStatus: "paid" as const, paidAmount: { amount: 12, currency: "PEN" as const }, balanceDue: { amount: 0, currency: "PEN" as const },
+    payments: [{ id: "00000000-0000-4000-8000-000000001000", orderId: mockId, amount: { amount: 12, currency: "PEN" as const }, method: "digital_wallet" as const, walletProvider: "yape" as const, status: "confirmed" as const,
+      data: { confirmedAt: "2026-09-29T12:00:00.000Z", confirmedBy: { kind: "legacy" as const }, evidence: { kind: "manual" as const } } }] };
+  mockRegisterPayment.mockResolvedValueOnce({ success: true, data: { order: paidOrder } });
+  fireEvent.press(screen.getByRole("button", { name: /^Registrar S/ }));
+  expect(await screen.findByText("Yape Rosa")).toBeTruthy();
 });

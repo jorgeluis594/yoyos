@@ -28,7 +28,7 @@ import type { NameMatchRules } from "@core/src/features/orders/domain/name-match
 import { describeDispatchReadiness, toReadinessSubject, type DispatchStock } from "@core/src/features/orders/domain/dispatch-readiness";
 import { describeOrderStockDue } from "@core/src/features/orders/application/describe-order-stock-due";
 import { parseStockQuantity, type NonNegativeInteger, type StockDue, type VariantStock } from "@core/src/features/orders/domain/stock-deduction";
-import { countUndatedPendingOrders, existsOrder, findOrderCustomer, findDispatchCandidates, findOrderAggregateByNumber as findAnyOrderAggregateByNumber, summarizeUnpaidOrders as summarizeUnpaidInDatabase, listCompaniesWithOverdueStockDeductions, listOverdueOrderIds, listWaitingOrderIds, loadStockOrders, lockOrdersSkipLocked, saveLineDeductions, saveStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
+import { countUndatedPendingOrders, existsOrder, findOrderCustomer, findPaymentMethodNames, findDispatchCandidates, findOrderAggregateByNumber as findAnyOrderAggregateByNumber, summarizeUnpaidOrders as summarizeUnpaidInDatabase, listCompaniesWithOverdueStockDeductions, listOverdueOrderIds, listWaitingOrderIds, loadStockOrders, lockOrdersSkipLocked, saveLineDeductions, saveStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
 import { err, map, ok } from "@shared/functional";
 import type { AppError, Result } from "@shared/result";
 import { afterTransactionCommit, getCompanyId, requireActiveTransaction, requireNoActiveTransaction, setLocalTimeouts, withinReadSnapshot, withinSavepoint, withinTransaction, withTenantIsolation, type TransactionOptions } from "@core/src/shared/infrastructure/persistance";
@@ -47,7 +47,7 @@ import type { CatalogSubdomain } from "@shared/catalog-subdomain";
 import { createCatalogOrder, type CatalogOrderAccess, type CreateCatalogOrderError, type CreateCatalogOrderInput } from "@core/src/features/orders/application/create-catalog-order";
 import { z } from "zod";
 import { createOrder, type CreateOrderDependencies } from "@core/src/features/orders/application/create-order";
-import { registerPayment, type RegisterPaymentDependencies } from "@core/src/features/orders/application/register-payment";
+import { registerPayment, recordPayment, type RegisterPaymentDependencies } from "@core/src/features/orders/application/register-payment";
 import { confirmWalletPayment, type ConfirmWalletPaymentDependencies } from "@core/src/features/orders/application/confirm-wallet-payment";
 import { confirmWithWalletPayment, type ConfirmWithWalletPaymentDependencies } from "@core/src/features/orders/application/confirm-with-wallet-payment";
 import { listWalletCandidates } from "@core/src/features/orders/application/list-wallet-candidates";
@@ -63,6 +63,7 @@ import { updateOrderShipping, type UpdateOrderShippingDependencies } from "@core
 import { registerShipment, registerDelivery, type FulfillOrderDependencies } from "@core/src/features/orders/application/fulfill-order";
 import { getOrderAggregate } from "@core/src/features/orders/application/read-order-aggregate";
 import { readOrderCustomer } from "@core/src/features/orders/application/read-order-customer";
+import { readOrderPaymentMethods } from "@core/src/features/orders/application/read-order-payment-methods";
 import { countOrderAggregates, listOrderAggregates } from "@core/src/features/orders/application/list-order-aggregates";
 import { listOrders } from "@core/src/features/orders/application/read-orders";
 import { deleteExpiredMessageTraces, type DeleteExpiredMessageTracesDependencies, type DeleteExpiredMessageTracesInput } from "@core/src/features/orders/application/delete-expired-message-traces";
@@ -126,7 +127,7 @@ import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import { findAvailablePublicImage, readImageBytes, resolvePublicImages } from "@core/src/shared/images";
-import { companyPaymentSettings } from "@core/src/features/companies";
+import { companyPaymentMethods } from "@core/src/features/companies";
 import type { ImageId, VariantId } from "@core/src/features/products/domain/product";
 import { orderStateMachine } from "@core/src/features/orders/domain/order-state-machine";
 import type { BuyerPaymentView } from "@shared/contracts/orders";
@@ -332,6 +333,31 @@ const findSellableOrderVariants: CreateOrderDependencies["findVariants"] = async
 };
 const pendingTransaction: CreateOrderDependencies["transaction"] = scopedOrderTransaction;
 const paymentTransaction: RegisterPaymentDependencies["transaction"] = producerTransaction;
+/** The companies reads run inside the order's tenant transaction (same connection, RLS); a failed read is a persistence failure for the payment. */
+const findPaymentMethodsForPayments: RegisterPaymentDependencies["findPaymentMethodsForPayments"] = async (ids, companyId) => {
+  const found = await companyPaymentMethods.findForPayments(companyId, ids);
+  return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: found.error.message });
+};
+const findSingleWalletOfProvider: ConfirmWalletPaymentDependencies["findSingleWalletOfProvider"] = async (provider, companyId) => {
+  const found = await companyPaymentMethods.findSingleWalletOfProvider(companyId, provider);
+  return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: found.error.message });
+};
+
+/** A listed method nobody found is a business refusal; ids only, never a name. */
+function logPaymentMethodNotFound<T, E extends AppError>(result: Result<T, E>, input: Readonly<{ orderId: OrderId; paymentId: PaymentId; source?: "manual" | "buyer_report" }>,
+  access: Readonly<{ companyId: CompanyId }>): Result<T, E> {
+  if (!result.success && result.error.code === "PAYMENT_METHOD_NOT_FOUND" && "paymentMethodId" in result.error)
+    log.warn({ event: "payment_method_not_found", companyId: access.companyId, orderId: input.orderId, paymentId: input.paymentId,
+      paymentMethodId: result.error.paymentMethodId, source: input.source ?? "manual" }, "payment_method_not_found");
+  return result;
+}
+
+/** What `payment_confirmed` says about the payment's method: its kind and whether it carries a method of the list. */
+function methodLogFields(order: OrderAggregate, paymentId: PaymentId) {
+  const payment = order.payments.find((item) => item.id === paymentId);
+  return { paymentKind: payment && payment.status !== "reported" && payment.status !== "rejected" ? payment.method : undefined,
+    hasPaymentMethod: payment && payment.status !== "reported" && payment.status !== "rejected" ? payment.paymentMethod !== undefined : false };
+}
 const reportTransaction: ReportPaymentDependencies["transaction"] = scopedOrderTransaction;
 const voidTransaction: VoidPaymentDependencies["transaction"] = scopedOrderTransaction;
 const rejectTransaction: RejectPaymentDependencies["transaction"] = scopedOrderTransaction;
@@ -429,17 +455,24 @@ function reportNewOrderCustomer(event: CreateCustomerEvent) {
 const newOrderCustomerDependencies = { findCustomerForOrder: customers.findCustomerForOrder, settleTypedCustomer: customers.settleTypedCustomer,
   rememberOrderDetails: customers.rememberOrderDetails, reportCustomer: reportNewOrderCustomer };
 
-export function createConfiguredOrder(input: CreateCompleteOrderInput, context: OrderAccess) {
-  return createCompleteOrder(input, context, {
+export async function createConfiguredOrder(input: CreateCompleteOrderInput, context: OrderAccess) {
+  const result = await createCompleteOrder(input, context, {
     transaction: producerTransaction,
     create: orders.create,
     setDelivery: (delivery, access) => setConfiguredOrderDelivery(delivery, access),
-    registerPayment: async (payment, access) => logExceededBalance(await registerPayment(payment, access, { transaction: paymentTransaction,
+    findPaymentMethodsForPayments,
+    recordPayment: async (payment, access) => logExceededBalance(await recordPayment(payment, access, {
       findOrderForUpdate, savePayment, updatePayment, saveCompletion, settleUnreviewedChanges, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock, clock: () => new Date() }),
       "create_order", payment, access),
     ship: orders.ship,
     deliver: orders.deliver,
   });
+  if (!result.success && result.error.code === "PAYMENT_METHOD_NOT_FOUND" && "paymentMethodId" in result.error) {
+    const missing = result.error.paymentMethodId;
+    const payment = input.payments?.find((item) => item.choice.kind === "listed" && item.choice.paymentMethodId === missing);
+    if (payment) logPaymentMethodNotFound(result, { orderId: input.id, paymentId: payment.paymentId, source: "manual" }, context);
+  }
+  return result;
 }
 
 /** The customer capabilities of a confirmation join its transaction; a customer or contact failure reads as the checkout's own persistence failure. */
@@ -526,35 +559,31 @@ export async function getBuyerPaymentView(id: string, hostCompanyId: CompanyId) 
   if (!z.uuid().safeParse(id).success) return err({ code: "INVALID_ORDER" as const, message: "Invalid order ID" });
   const access = { data: { companyId: hostCompanyId, orderId: id as OrderId } };
   return withTenantIsolation(access.data.companyId, async () => {
-    const [found, settings] = await Promise.all([
+    const [found, offered] = await Promise.all([
       // A pending catalog order is not found here either: payment starts only after the buyer confirms.
-      findOrderAggregate(access.data.orderId, access.data.companyId), companyPaymentSettings.get(access.data.companyId),
+      findOrderAggregate(access.data.orderId, access.data.companyId), companyPaymentMethods.offeredToBuyers(access.data.companyId),
     ]);
     if (!found.success) return found;
     if (!found.data) return err({ code: "ORDER_NOT_FOUND" as const, message: "Order not found" });
     const allowed = canAccessBuyerPayment(found.data);
     if (!allowed.success) return allowed;
-    if (!settings.success) return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Payment settings unavailable" });
+    if (!offered.success) return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Payment methods unavailable" });
     const summary = orderStateMachine.getPaymentSummary(found.data);
     if (!summary.success) return summary;
-    const settingImageIds = settings.data.map((item) => item.imageId);
-    const imageIds = [...settingImageIds, ...found.data.payments.map(receiptImageId)].filter((value): value is NonNullable<typeof value> => value !== null);
+    const imageIds = found.data.payments.map(receiptImageId).filter((value): value is NonNullable<typeof value> => value !== null);
     const resolved = await resolvePublicImages(imageIds);
     if (!resolved.success) return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Image unavailable" });
     const images = new Map(resolved.data.images.map((image) => [image.id, image.url]));
     const availability = "available" as const;
-    // A wallet whose QR url does not resolve is not listed: a missing image never fails the whole view.
-    const offered: BuyerPaymentView["settings"] = settings.data.flatMap((item): BuyerPaymentView["settings"] => {
-      if (item.method === "bank_transfer") return [{ method: item.method, bank: item.bank, holder: item.holder, accountNumber: item.accountNumber, cci: item.cci,
-        imageUrl: item.imageId ? images.get(item.imageId) ?? null : null }];
-      const imageUrl = images.get(item.imageId);
-      return imageUrl ? [{ method: item.method, provider: item.provider, holder: item.holder, imageUrl }] : [];
-    });
+    // `offeredToBuyers` already left out a wallet whose QR url does not resolve: a missing image never fails the whole view.
+    const methods: BuyerPaymentView["methods"] = offered.data.map((item) => item.method === "bank_transfer"
+      ? { id: item.id, name: item.name, method: item.method, bank: item.bank, holder: item.holder, accountNumber: item.accountNumber, cci: item.cci, imageUrl: item.imageUrl }
+      : { id: item.id, name: item.name, method: item.method, provider: item.provider, holder: item.holder, imageUrl: item.imageUrl });
     const view: BuyerPaymentView = { orderId: found.data.id, total: found.data.total, deliveryCharge: found.data.deliveryCharge, availability,
       paidAmount: summary.data.paidAmount, balanceDue: summary.data.balanceDue, paymentStatus: summary.data.status,
-      settings: offered,
+      methods,
       payments: found.data.payments.map((payment) => { const imageId = receiptImageId(payment);
-        return { id: payment.id, status: payment.status, amount: payment.amount, method: payment.method,
+        return { id: payment.id, status: payment.status, amount: payment.amount,
           receiptImageUrl: imageId ? images.get(imageId) ?? null : null, rejectionReason: payment.status === "rejected" ? payment.data.reason : null,
           reportedAt: reportedAt(payment)?.toISOString() ?? null }; }),
       rejectedReport: rejectedReport(found.data) };
@@ -960,6 +989,8 @@ export const orders = {
   getAggregatesByIds: (ids: readonly OrderId[], companyId: CompanyId) => findOrderAggregatesByIds(ids, companyId),
   /** Read-only: the customer the order is tied to now, in one query. */
   readCustomer: (orderId: OrderId, context: OrderAccess) => readOrderCustomer({ orderId }, context, findOrderCustomer),
+  /** Read-only: the real kind and copied method of each confirmed or voided payment, in one query. */
+  readPaymentMethods: (orderId: OrderId, context: OrderAccess) => readOrderPaymentMethods({ orderId }, context, findPaymentMethodNames),
   getAggregate: (id: Parameters<typeof getOrderAggregate>[0], context: Parameters<typeof getOrderAggregate>[1]) =>
     getOrderAggregate(id, context, findOrderAggregate),
   /** Read-only. An unconfirmed catalog order and another company's number both answer `ORDER_NOT_FOUND`. */
@@ -1003,14 +1034,14 @@ export const orders = {
     let applied = false;
     const markSaved: typeof savePayment = async (...args) => { const result = await savePayment(...args); if (result.success) applied = true; return result; };
     const markUpdated: typeof updatePayment = async (...args) => { const result = await updatePayment(...args); if (result.success) applied = true; return result; };
-    const result = await registerPayment(input, context, { transaction: paymentTransaction, findOrderForUpdate,
+    const result = logPaymentMethodNotFound(await registerPayment(input, context, { transaction: paymentTransaction, findOrderForUpdate, findPaymentMethodsForPayments,
       savePayment: markSaved, updatePayment: markUpdated, saveCompletion, settleUnreviewedChanges,
-      publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock, clock: () => new Date() });
+      publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock, clock: () => new Date() }), input, context);
     if (result.success) {
       const { order, stockDue } = result.data;
       const stockStatus = order.stockDeducted ? "deducted" : stockDue?.kind ?? "not_due";
       if (applied) log.info({ event: "payment_confirmed", paymentId: input.paymentId, actorKind: "seller", userId: context.userId,
-        source: input.source ?? "manual", stockStatus, transactionOutcome: "committed" }, "payment_confirmed");
+        source: input.source ?? "manual", stockStatus, ...methodLogFields(order, input.paymentId), transactionOutcome: "committed" }, "payment_confirmed");
       else log.debug({ event: "payment_operation_replayed", operation: "confirm", paymentId: input.paymentId }, "payment_operation_replayed");
     } else if (result.error.code === "PAYMENT_EXCEEDS_BALANCE") logExceededBalance(result, "confirm", input, context);
     else if (result.error.code === "PAYMENT_CONFLICT") log.debug({ event: "payment_operation_conflict", operation: "confirm",
@@ -1195,7 +1226,7 @@ export const chatMessageDeadLetterHandler = createChatMessageDeadLetterHandler(c
 
 /** Wallet matching. The read-payment capabilities run in the caller's tenant transaction; the lazy wrappers keep module load free of repository access. */
 const confirmWalletPaymentDependencies = (): ConfirmWalletPaymentDependencies => ({ findOrderForUpdate, consumeWalletPayment: (id, since, consumedAt) => walletPaymentReads.consumeWalletPayment(id, since, consumedAt),
-  updatePayment, saveCompletion, settleUnreviewedChanges, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock, clock: () => new Date() });
+  findSingleWalletOfProvider, updatePayment, saveCompletion, settleUnreviewedChanges, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock, clock: () => new Date() });
 const confirmWalletPaymentStep: ConfirmWithWalletPaymentDependencies["confirm"] = (input) => confirmWalletPayment(input, confirmWalletPaymentDependencies());
 const walletMatchLimits = readWalletMatchLimits(process.env);
 const matchWalletPaymentDependencies: MatchWalletPaymentDependencies = { transaction: producerTransaction,
@@ -1222,7 +1253,7 @@ async function matchConfiguredWalletPayment(seed: Parameters<typeof matchWalletP
   const result = await matchWalletPayment(seed, access, rules, matchWalletPaymentDependencies);
   if (result.success) for (const outcome of result.data.outcomes) if (outcome.kind === "confirmed" && outcome.orderId && outcome.paymentId)
     log.info({ event: "payment_confirmed", companyId: access.companyId, orderId: outcome.orderId, paymentId: outcome.paymentId,
-      actorKind: "system", source: "wallet_match", walletPaymentId: outcome.walletPaymentId, stockStatus: outcome.stockStatus, transactionOutcome: "committed" }, "payment_confirmed");
+      actorKind: "system", source: "wallet_match", walletPaymentId: outcome.walletPaymentId, stockStatus: outcome.stockStatus, paymentKind: "digital_wallet", hasPaymentMethod: outcome.paymentMethodAttached, transactionOutcome: "committed" }, "payment_confirmed");
   return result;
 }
 
@@ -1249,7 +1280,7 @@ async function confirmConfiguredWithWalletPayment(input: Parameters<typeof confi
     const { order, stockDue, replayed } = result.data;
     if (replayed) log.debug({ event: "payment_operation_replayed", operation: "wallet_match", paymentId: input.paymentId }, "payment_operation_replayed");
     else log.info({ event: "payment_confirmed", companyId: context.companyId, orderId: input.orderId, paymentId: input.paymentId, actorKind: "seller", userId: context.userId,
-      source: "wallet_match", walletPaymentId: input.walletPaymentId, stockStatus: order.stockDeducted ? "deducted" : stockDue?.kind ?? "not_due", transactionOutcome: "committed" }, "payment_confirmed");
+      source: "wallet_match", walletPaymentId: input.walletPaymentId, stockStatus: order.stockDeducted ? "deducted" : stockDue?.kind ?? "not_due", ...methodLogFields(order, input.paymentId), transactionOutcome: "committed" }, "payment_confirmed");
   } else if (result.error.code !== "PERSISTENCE_UNAVAILABLE") log.info({ event: "wallet_payment_pick_refused", orderId: input.orderId, paymentId: input.paymentId,
     walletPaymentId: input.walletPaymentId, errorCode: result.error.code }, "wallet_payment_pick_refused");
   return result;

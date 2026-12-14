@@ -509,8 +509,8 @@ async function applyEvent(step: EventStep, chat: Chat, company: EvalCompany, clo
   const confirm = async (id: string, source: "manual" | "buyer_report", partial = false) => {
     const aggregate = await run(() => findOrderAggregate(orderId, access.companyId));
     if (!aggregate) throw new Error("Order not found");
-    await run(() => registerPayment({ orderId, paymentId: id as PaymentId, source, amount: partial ? { ...aggregate.total, amount: Math.floor(Math.round(aggregate.total.amount * 100) / 2) / 100 } : aggregate.total, method: "digital_wallet", deductStockIfPartial: false },
-      access, { transaction, findOrderForUpdate, savePayment, updatePayment, saveCompletion, settleUnreviewedChanges,
+    await run(() => registerPayment({ orderId, paymentId: id as PaymentId, source, amount: partial ? { ...aggregate.total, amount: Math.floor(Math.round(aggregate.total.amount * 100) / 2) / 100 } : aggregate.total, choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false },
+      access, { transaction, findOrderForUpdate, savePayment, updatePayment, saveCompletion, settleUnreviewedChanges, findPaymentMethodsForPayments: async () => ok(new Map()),
         publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock, clock }));
   };
   switch (step.event) {

@@ -21,6 +21,8 @@ import type { RegisterPaymentInput } from "@core/src/features/orders/application
 import { toOrderCustomerInput } from "@core/src/features/orders/presentation/order-customer-input";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { WalletPaymentId } from "@core/src/features/orders/domain/payment";
+import { toPaymentChoice } from "@core/src/features/orders/presentation/payment-choice";
+import { toOrderPaymentMethodsJson } from "@core/src/features/orders/presentation/order-payment-methods-json";
 
 const maxCatalogVariantIds = 100;
 const searchSchema = z.strictObject({ search: z.string().trim().max(100).default(""), inStock: z.literal("true").optional() });
@@ -49,6 +51,7 @@ function operationError(response: Response, error: { code: string; variantId?: s
     case "CURRENCY_MISMATCH": return apiError(response, 422, "CURRENCY_MISMATCH", "Currency mismatch", issues);
     case "VARIANT_NOT_FOUND": return apiError(response, 404, "VARIANT_NOT_FOUND", "Variant not found", issues);
     case "CUSTOMER_NOT_FOUND": return apiError(response, 422, "CUSTOMER_NOT_FOUND", "Customer not found");
+    case "PAYMENT_METHOD_NOT_FOUND": return apiError(response, 422, "PAYMENT_METHOD_NOT_FOUND", "Payment method not found");
     case "INSUFFICIENT_STOCK": return apiError(response, 409, "INSUFFICIENT_STOCK", "Insufficient stock", issues);
     case "ORDER_ALREADY_EXISTS": return apiError(response, 409, "ORDER_ALREADY_EXISTS", "Order already exists");
     case "ORDER_NOT_FOUND": return apiError(response, 404, "ORDER_NOT_FOUND", "Order not found");
@@ -207,6 +210,15 @@ orderRoutes.get("/:id/customer", async (request, response: Response<unknown, Pri
   } catch (error) { return unexpected(response, error); }
 });
 
+orderRoutes.get("/:id/payment-methods", async (request, response: Response<unknown, PrivateLocals>) => {
+  const parsed = orderId(request.params.id);
+  if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order ID");
+  try {
+    const result = await orders.readPaymentMethods(parsed.data as OrderId, orderContext(response));
+    return result.success ? response.json(toOrderPaymentMethodsJson(result.data)) : operationError(response, result.error);
+  } catch (error) { return unexpected(response, error); }
+});
+
 orderRoutes.post("/pending", async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const parsed = pendingOrderSchema.safeParse(request.body);
@@ -233,7 +245,8 @@ orderRoutes.post("/:id/payments", async (request, response: Response<unknown, Pr
   const parsed = registerPaymentSchema.safeParse(request.body);
   if (!parsedId.success || !parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid payment input");
   try {
-    const input: RegisterPaymentInput = { ...parsed.data, orderId: parsedId.data as OrderId, paymentId: parsed.data.paymentId as PaymentId };
+    const input: RegisterPaymentInput = { orderId: parsedId.data as OrderId, paymentId: parsed.data.paymentId as PaymentId, source: parsed.data.source,
+      amount: parsed.data.amount, choice: toPaymentChoice(parsed.data), deductStockIfPartial: parsed.data.deductStockIfPartial };
     const result = await orders.registerPayment(input, orderContext(response));
     return result.success ? response.json(registerPaymentResponseSchema.parse({ order: toOrderAggregateJson(result.data.order, result.data.stockDue) }))
       : operationError(response, result.error);
@@ -349,7 +362,8 @@ orderRoutes.post("/", async (request, response: Response<unknown, PrivateLocals>
       delivery = { delivery: selection.data, expectedPrice: change.expectedPrice };
     }
     const result = await createConfiguredOrder({ ...input,
-      payments: parsed.data.payments?.map(payment => ({ ...payment, paymentId: payment.paymentId as PaymentId })), delivery,
+      payments: parsed.data.payments?.map(payment => ({ paymentId: payment.paymentId as PaymentId, amount: payment.amount, choice: toPaymentChoice(payment),
+        deductStockIfPartial: payment.deductStockIfPartial })), delivery,
       deliverImmediately: parsed.data.deliverImmediately, shipImmediately: parsed.data.shipImmediately }, context);
     return result.success ? response.status(201).json(toOrderAggregateJson(result.data.order, result.data.stockDue)) : operationError(response, result.error);
   } catch (error) { return unexpected(response, error); }

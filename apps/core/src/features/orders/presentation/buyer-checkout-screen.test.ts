@@ -5,11 +5,11 @@ import { amountRows, checkoutScreen, focusTargetFor } from "@core/src/features/o
 const pen = (amount: number) => ({ amount, currency: "PEN" as const });
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 type ViewPayment = BuyerPaymentView["payments"][number];
-const payment = (n: number, status: ViewPayment["status"], overrides: Partial<ViewPayment> = {}): ViewPayment => ({ id: id(n), status, amount: null, method: null,
+const payment = (n: number, status: ViewPayment["status"], overrides: Partial<ViewPayment> = {}): ViewPayment => ({ id: id(n), status, amount: null,
   receiptImageUrl: `https://cdn.example/${n}.png`, rejectionReason: null, reportedAt: status === "reported" || status === "rejected" ? "2026-10-30T23:42:00.000Z" : null, ...overrides });
-const confirmed = (n: number, amount: number) => payment(n, "confirmed", { amount: pen(amount), method: "bank_transfer", reportedAt: null });
+const confirmed = (n: number, amount: number) => payment(n, "confirmed", { amount: pen(amount), reportedAt: null });
 const view = (overrides: Partial<BuyerPaymentView> = {}): BuyerPaymentView => ({ orderId: id(1), total: pen(30), deliveryCharge: pen(10), availability: "available",
-  paidAmount: pen(0), balanceDue: pen(30), paymentStatus: "pending", rejectedReport: null, settings: [], payments: [], ...overrides });
+  paidAmount: pen(0), balanceDue: pen(30), paymentStatus: "pending", rejectedReport: null, methods: [], payments: [], ...overrides });
 const screenOf = (value: BuyerPaymentView) => checkoutScreen({ state: "confirmed", view: value });
 
 describe("checkoutScreen", () => {
@@ -39,7 +39,7 @@ describe("checkoutScreen", () => {
   });
 
   test("keeps the closing screen when a confirmed payment is voided while a receipt is pending", () => {
-    const voided = payment(2, "voided", { amount: pen(30), method: "bank_transfer", reportedAt: null });
+    const voided = payment(2, "voided", { amount: pen(30), reportedAt: null });
     expect(screenOf(view({ payments: [voided, payment(3, "reported")] })).kind).toBe("closing");
   });
 
@@ -76,7 +76,7 @@ describe("amountRows", () => {
   });
 
   test("gives «Monto a pagar» with the full total again after the only confirmed payment is voided", () => {
-    const voided = payment(2, "voided", { amount: pen(30), method: "bank_transfer", reportedAt: null });
+    const voided = payment(2, "voided", { amount: pen(30), reportedAt: null });
     expect(amountRows(view({ payments: [voided] }), "payment_box")).toEqual({ kind: "single", label: "amountToPay", amount: pen(30) });
   });
 });

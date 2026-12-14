@@ -10,7 +10,7 @@ import { recordLinkActionRequestSchema, type RecordLinkActionRequest } from "@sh
 import { z } from "zod";
 import { createOrderSchema, listOrderAggregatesResponseSchema, listOrderAggregatesSchema, listOrdersResponseSchema, listOrdersSchema, orderAggregateSchema, orderApiErrorSchema,
   orderCatalogSchema, variantPricesResponseSchema, setRatedOrderDeliverySchema, type SetRatedOrderDeliveryRequest, registerPaymentResponseSchema, registerPaymentSchema, type CreateRatedOrderRequest, type CreateOrderRequest, type UpdateOrderShippingRequest, updateOrderShippingSchema, type ListOrderAggregatesRequest, type ListOrdersRequest, type RegisterPaymentRequest,
-  rejectPaymentSchema, type OrderAggregateResponse, type OrderApiError } from "@shared/contracts/orders";
+  rejectPaymentSchema, orderPaymentMethodsResponseSchema, type OrderPaymentMethodsResponse, type OrderAggregateResponse, type OrderApiError } from "@shared/contracts/orders";
 import { err, ok } from "@shared/functional";
 import { imageResponseSchema } from "@shared/contracts/images";
 import { confirmWithWalletPaymentSchema, walletCandidatesResponseSchema } from "@shared/contracts/wallet-payments";
@@ -21,6 +21,7 @@ import type { VariantPricing } from "@shared/volume-prices";
 import { maxOrderLines } from "@shared/orders-edit";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 
+import type { PaymentNames } from "@mobile/features/orders/application/load-order-detail";
 import type { OrderRequestError, WalletCandidate, ReviewRequestError, UndoRequestError } from "@mobile/features/orders/application/order-operations";
 
 /** The final lines of the order and the items revision they were edited from. */
@@ -37,7 +38,7 @@ const statusByCode: Record<OrderApiError["code"], number> = {
   INSUFFICIENT_STOCK: 409, ORDER_ALREADY_EXISTS: 409, ORDER_NOT_FOUND: 404, SERVICE_UNAVAILABLE: 503,
   INVALID_PAYMENT: 422, PAYMENT_CONFLICT: 409, PAYMENT_NOT_FOUND: 404, RECEIPT_NOT_FOUND: 422, INVALID_TRANSITION: 409, DELIVERY_LOCKED: 409,
   PAYMENT_REQUIRED: 409, STOCK_NOT_DEDUCTED: 409, ORDER_CANCELLED: 409, SUBDOMAIN_REQUIRED: 409, DELIVERY_UNAVAILABLE: 422,
-  INTERNAL_ERROR: 500, DELIVERY_METHOD_DISABLED: 422,
+  INTERNAL_ERROR: 500, DELIVERY_METHOD_DISABLED: 422, PAYMENT_METHOD_NOT_FOUND: 422,
   RATE_UNAVAILABLE: 422, TOTAL_CHANGED: 409, INVALID_DISTRICT: 422, INVALID_DELIVERY_RATE: 422, PAYMENT_EXCEEDS_BALANCE: 409, CUSTOMER_NOT_FOUND: 422,
 };
 function httpErrorSchema(codes: readonly OrderApiError["code"][], invalidInputStatus = 400) {
@@ -51,17 +52,21 @@ function httpErrorSchema(codes: readonly OrderApiError["code"][], invalidInputSt
   ));
 }
 
+/** The method of each payment by payment id, from the order's payment-methods response. */
+const paymentNamesOf = (response: OrderPaymentMethodsResponse): PaymentNames =>
+  new Map(response.payments.map(payment => [payment.paymentId, { kind: payment.kind, name: payment.paymentMethod?.name ?? null }]));
+
 const walletUnavailableSchema = z.object({ code: z.literal("WALLET_PAYMENT_UNAVAILABLE") });
 const commonErrorSchema = httpErrorSchema([]);
 const getErrorSchema = httpErrorSchema(["ORDER_NOT_FOUND"]);
 const errorSchemas = {
   checkout: httpErrorSchema(["ORDER_NOT_FOUND", "ORDER_CANCELLED", "SUBDOMAIN_REQUIRED"], 422),
   create: httpErrorSchema(["INVALID_ORDER", "CURRENCY_MISMATCH", "VARIANT_NOT_FOUND",
-    "INSUFFICIENT_STOCK", "ORDER_ALREADY_EXISTS", "INVALID_PAYMENT", "PAYMENT_CONFLICT", "PAYMENT_REQUIRED",
+    "INSUFFICIENT_STOCK", "ORDER_ALREADY_EXISTS", "INVALID_PAYMENT", "PAYMENT_CONFLICT", "PAYMENT_REQUIRED", "PAYMENT_METHOD_NOT_FOUND",
     "INVALID_TRANSITION", "STOCK_NOT_DEDUCTED", "DELIVERY_UNAVAILABLE", "DELIVERY_METHOD_DISABLED",
     "RATE_UNAVAILABLE", "TOTAL_CHANGED", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE", "PAYMENT_EXCEEDS_BALANCE", "UNSUPPORTED_MEDIA_TYPE", "PAYLOAD_TOO_LARGE"]),
   payment: httpErrorSchema(["ORDER_NOT_FOUND", "INVALID_ORDER", "INVALID_PAYMENT", "CURRENCY_MISMATCH",
-    "PAYMENT_CONFLICT", "PAYMENT_NOT_FOUND", "INVALID_TRANSITION", "ORDER_CANCELLED", "PAYMENT_EXCEEDS_BALANCE",
+    "PAYMENT_CONFLICT", "PAYMENT_NOT_FOUND", "PAYMENT_METHOD_NOT_FOUND", "INVALID_TRANSITION", "ORDER_CANCELLED", "PAYMENT_EXCEEDS_BALANCE",
     "UNSUPPORTED_MEDIA_TYPE", "PAYLOAD_TOO_LARGE"]),
   void: httpErrorSchema(["ORDER_NOT_FOUND", "PAYMENT_NOT_FOUND", "PAYMENT_CONFLICT", "INVALID_TRANSITION", "INVALID_ORDER"]),
   reject: httpErrorSchema(["ORDER_NOT_FOUND", "PAYMENT_NOT_FOUND", "PAYMENT_CONFLICT", "INVALID_TRANSITION", "ORDER_CANCELLED",
@@ -276,6 +281,12 @@ export function createOrderApi(request: Request) {
     getAggregate: async (id: OrderAggregateResponse["id"]): Promise<Result<OrderAggregateResponse, OrderRequestError>> => {
       if (!z.uuid().safeParse(id).success) return err({ code: "INVALID_INPUT", message: "Invalid order ID" });
       return response(await request(`/api/orders/${id}/aggregate`), orderAggregateSchema, "aggregate");
+    },
+    /** The real kind and method name of each confirmed or voided payment, outside the strict aggregate older apps parse. */
+    getPaymentMethods: async (id: OrderAggregateResponse["id"]): Promise<Result<PaymentNames, OrderRequestError>> => {
+      if (!z.uuid().safeParse(id).success) return err({ code: "INVALID_INPUT", message: "Invalid order ID" });
+      const names = await response(await request(`/api/orders/${id}/payment-methods`), orderPaymentMethodsResponseSchema, "aggregate");
+      return names.success ? ok(paymentNamesOf(names.data)) : names;
     },
     /** The customer the order is tied to now, with its current data; null when it has none. Asked only for orders that have a buyer. */
     getOrderCustomer: async (id: OrderAggregateResponse["id"]) => {

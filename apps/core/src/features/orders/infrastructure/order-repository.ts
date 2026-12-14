@@ -8,15 +8,15 @@ import { visibleOrder } from "@core/src/features/orders/infrastructure/order-vis
 import { orderBalance } from "@core/src/features/orders/infrastructure/order-balance";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { currencies, isCurrency, type Currency, type Money } from "@shared/money";
-import { walletProviderSchema } from "@shared/wallet-providers";
+import { isCurrency, type Currency, type Money } from "@shared/money";
 import { orderBillingSchema, type OrderBilling } from "@shared/orders-billing";
 import { customerDocumentTypes } from "@shared/customer-identity";
 import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
 import { getCompanyId, inActiveTransaction, prisma, systemPrisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { buildOrder, type OrderItem, type OrderItemId, type OrderId, type ContactId, type CompanyId, type UserId, type PositiveInteger, type PaymentId } from "@core/src/features/orders/domain/order";
 import { orderForReceiptOf, orderSource, orderStateMachine, parseDeliverySnapshot, parseReceiptLock, type OrderForReceipt, type ReceiptLock, type DispatchScheduleChange, type FulfillmentChange, type OrderAggregate, type Payment } from "@core/src/features/orders/domain/order-state-machine";
-import { parsePayment, type WalletPaymentId } from "@core/src/features/orders/domain/payment";
+import type { PaymentKind, PaymentMethodId } from "@core/src/features/orders/domain/payment";
+import { InvalidStoredPaymentError, paymentDataJson, paymentFromRow, paymentMethodColumns } from "@core/src/features/orders/infrastructure/payment-row";
 import type { NamedReport, NamedReportForMatch } from "@core/src/features/orders/domain/wallet-match";
 import type { OrderCriteria } from "@core/src/features/orders/application/read-orders";
 import type { AggregateCriteria, AggregatePage } from "@core/src/features/orders/application/list-order-aggregates";
@@ -36,19 +36,6 @@ const aggregateInclude = { buyer: true, items: { orderBy: [{ position: "asc" as 
 type DbAggregate = Prisma.OrderGetPayload<{ include: typeof aggregateInclude }>;
 class InvalidStoredOrderError extends Error {}
 class InvalidStoredDeliveryError extends InvalidStoredOrderError {}
-const dateText = z.iso.datetime();
-const reportData = z.strictObject({ receiptImageId: z.uuid(), reportedAt: dateText });
-const amountMismatchData = z.strictObject({ provider: walletProviderSchema,
-  amount: z.strictObject({ amount: z.string().regex(/^\d{1,13}\.\d{2}$/), currency: z.enum(currencies) }),
-  code: z.string().regex(/^[A-Za-z0-9]{1,12}$/).nullable(), occurredAt: dateText });
-const reportedData = reportData.extend({ amountMismatch: amountMismatchData.optional() });
-const walletPaymentData = z.strictObject({ id: z.uuid(), code: z.string().nullable(), occurredAt: dateText });
-const confirmationData = z.strictObject({ confirmedAt: dateText,
-  confirmedBy: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("seller"), userId: z.string().min(1) }), z.strictObject({ kind: z.literal("system") }), z.strictObject({ kind: z.literal("legacy") })]),
-  walletPayment: walletPaymentData.optional(),
-  evidence: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("manual") }), z.strictObject({ kind: z.literal("buyer_report"), report: reportData })]) });
-const rejectedData = z.strictObject({ report: reportData, rejectedAt: dateText, rejectedBy: z.string().min(1), reason: z.string().min(1).max(200).nullable() });
-const voidedData = confirmationData.extend({ voidedAt: dateText, voidedBy: z.string().min(1) });
 
 /** Definer function: returns only company ids, so each delete still runs under RLS. */
 export async function listCompaniesWithExpiredCatalogOrders(cutoff: Date) {
@@ -81,72 +68,16 @@ export async function deleteExpiredCatalogOrders(companyId: CompanyId, cutoff: D
   }
 }
 
-function mapPaymentUnsafe(row: DbAggregate["payments"][number]): Payment {
-  if (!isCurrency(row.currency)) throw new InvalidStoredOrderError("Invalid stored payment currency");
-  let candidate: unknown;
-  if (row.status === "reported") {
-    const parsed = reportedData.safeParse(row.data);
-    if (!parsed.success || row.amount !== null || row.method !== null) throw new InvalidStoredOrderError("Invalid stored payment report");
-    const notice = parsed.data.amountMismatch;
-    candidate = { id: row.id, orderId: row.orderId, status: row.status, currency: row.currency,
-      amount: null, method: null, data: { receiptImageId: parsed.data.receiptImageId, reportedAt: new Date(parsed.data.reportedAt),
-        ...(notice ? { amountMismatch: { provider: notice.provider, amount: { amount: Number(notice.amount.amount), currency: notice.amount.currency },
-          code: notice.code, occurredAt: new Date(notice.occurredAt) } } : {}) } };
-  } else if (row.status === "rejected") {
-    const parsed = rejectedData.safeParse(row.data);
-    if (!parsed.success || row.amount !== null || row.method !== null) throw new InvalidStoredOrderError("Invalid stored payment rejection");
-    candidate = { id: row.id, orderId: row.orderId, status: row.status, currency: row.currency, amount: null, method: null,
-      data: { report: { receiptImageId: parsed.data.report.receiptImageId, reportedAt: new Date(parsed.data.report.reportedAt) },
-        rejectedAt: new Date(parsed.data.rejectedAt), rejectedBy: parsed.data.rejectedBy, reason: parsed.data.reason } };
-  } else if (row.status === "confirmed" || row.status === "voided") {
-    const parsed = (row.status === "confirmed" ? confirmationData : voidedData).safeParse(row.data);
-    if (!parsed.success || row.amount === null || (row.method !== "digital_wallet" && row.method !== "bank_transfer"))
-      throw new InvalidStoredOrderError("Invalid stored payment confirmation");
-    const voided = row.status === "voided" ? voidedData.safeParse(row.data) : null;
-    if (voided && !voided.success) throw new InvalidStoredOrderError("Invalid stored payment void");
-    const evidence = parsed.data.evidence.kind === "manual" ? parsed.data.evidence : { kind: "buyer_report",
-      report: { receiptImageId: parsed.data.evidence.report.receiptImageId, reportedAt: new Date(parsed.data.evidence.report.reportedAt) } };
-    candidate = { id: row.id, orderId: row.orderId, status: row.status,
-      amount: { amount: row.amount.toNumber(), currency: row.currency }, method: row.method,
-      ...(row.walletProvider === null ? {} : { walletProvider: row.walletProvider }), deductStockIfPartial: row.deductStockIfPartial,
-      data: { confirmedAt: new Date(parsed.data.confirmedAt), confirmedBy: parsed.data.confirmedBy, evidence,
-        ...(parsed.data.walletPayment ? { walletPayment: { id: parsed.data.walletPayment.id as WalletPaymentId, code: parsed.data.walletPayment.code,
-          occurredAt: new Date(parsed.data.walletPayment.occurredAt) } } : {}),
-        ...(voided?.success ? { voidedAt: new Date(voided.data.voidedAt), voidedBy: voided.data.voidedBy } : {}) } };
-  } else throw new InvalidStoredOrderError("Invalid stored payment status");
-  const payment = parsePayment(candidate);
-  if (!payment.success) throw new InvalidStoredOrderError("Invalid stored payment");
-  return payment.data;
-}
-
 function mapPayment(row: DbAggregate["payments"][number]): Payment {
-  try { return mapPaymentUnsafe(row); }
+  try { return paymentFromRow(row); }
   catch (cause) {
-    if (cause instanceof InvalidStoredOrderError) log.error({ event: "invalid_stored_payment", paymentId: row.id,
-      errorCode: "INVALID_STORED_DATA" }, "invalid_stored_payment");
-    throw cause;
+    if (!(cause instanceof InvalidStoredPaymentError)) throw cause;
+    log.error({ event: "invalid_stored_payment", paymentId: row.id, errorCode: "INVALID_STORED_DATA" }, "invalid_stored_payment");
+    throw new InvalidStoredOrderError(cause.message);
   }
 }
 
 const stockRequested = (payment: Payment) => payment.status === "confirmed" || payment.status === "voided" ? payment.deductStockIfPartial : false;
-
-function paymentDataJson(payment: Payment): Prisma.InputJsonObject {
-  if (payment.status === "reported") {
-    const notice = payment.data.amountMismatch;
-    return { receiptImageId: payment.data.receiptImageId, reportedAt: payment.data.reportedAt.toISOString(),
-      ...(notice ? { amountMismatch: { provider: notice.provider, amount: { amount: notice.amount.amount.toFixed(2), currency: notice.amount.currency },
-        code: notice.code, occurredAt: notice.occurredAt.toISOString() } } : {}) };
-  }
-  if (payment.status === "rejected") return { report: { receiptImageId: payment.data.report.receiptImageId, reportedAt: payment.data.report.reportedAt.toISOString() },
-    rejectedAt: payment.data.rejectedAt.toISOString(), rejectedBy: payment.data.rejectedBy, reason: payment.data.reason };
-  const evidence: Prisma.InputJsonObject = payment.data.evidence.kind === "manual" ? { kind: "manual" } :
-    { kind: "buyer_report", report: { receiptImageId: payment.data.evidence.report.receiptImageId,
-      reportedAt: payment.data.evidence.report.reportedAt.toISOString() } };
-  return { confirmedAt: payment.data.confirmedAt.toISOString(), confirmedBy: payment.data.confirmedBy,
-    ...(payment.data.walletPayment ? { walletPayment: { id: payment.data.walletPayment.id, code: payment.data.walletPayment.code,
-      occurredAt: payment.data.walletPayment.occurredAt.toISOString() } } : {}),
-    evidence, ...(payment.status === "voided" ? { voidedAt: payment.data.voidedAt.toISOString(), voidedBy: payment.data.voidedBy } : {}) };
-}
 
 function knownFailure(cause: unknown) {
   return cause instanceof Prisma.PrismaClientKnownRequestError || cause instanceof Prisma.PrismaClientUnknownRequestError || cause instanceof Prisma.PrismaClientInitializationError;
@@ -441,7 +372,7 @@ export async function savePayment(payment: Payment, companyId: CompanyId) {
     await prisma.payment.create({ data: { id: payment.id, companyId, orderId: payment.orderId,
       status: payment.status, amount: payment.amount ? new Prisma.Decimal(payment.amount.amount.toString()) : null,
       currency: payment.amount ? payment.amount.currency : payment.currency,
-      method: payment.method, walletProvider: payment.walletProvider ?? null, deductStockIfPartial: stockRequested(payment), data: paymentDataJson(payment) } });
+      method: payment.method, walletProvider: payment.walletProvider ?? null, ...paymentMethodColumns(payment), deductStockIfPartial: stockRequested(payment), data: paymentDataJson(payment) } });
     return ok<null>(null);
   } catch (cause) {
     if (!knownFailure(cause)) throw cause;
@@ -457,7 +388,7 @@ export async function updatePayment(payment: Payment, companyId: CompanyId, expe
   try {
     const updated = await prisma.payment.updateMany({ where: { id: payment.id, orderId: payment.orderId, companyId, status: expectedStatus },
       data: { status: payment.status, amount: payment.amount ? new Prisma.Decimal(payment.amount.amount.toString()) : null,
-        method: payment.method, walletProvider: payment.walletProvider ?? null, deductStockIfPartial: stockRequested(payment), data: paymentDataJson(payment) } });
+        method: payment.method, walletProvider: payment.walletProvider ?? null, ...paymentMethodColumns(payment), deductStockIfPartial: stockRequested(payment), data: paymentDataJson(payment) } });
     return updated.count === 1 ? ok<null>(null) : err({ code: "PAYMENT_CONFLICT" as const, message: "Payment changed during update" });
   } catch (cause) {
     if (!knownFailure(cause)) throw cause;
@@ -967,6 +898,40 @@ export async function findOrderContact(id: OrderId, companyId: CompanyId): Promi
 
 const currentCustomerRowSchema = z.object({ orderId: z.uuid(), customerId: z.uuid().nullable(), name: z.string().nullable(), phone: z.string().nullable(), documentType: z.enum(customerDocumentTypes).nullable(), documentNumber: z.string().regex(/^[A-Z0-9]{1,12}$/).nullable() })
   .refine((row) => (row.documentType === null) === (row.documentNumber === null));
+
+const paymentMethodNameRowSchema = z.object({ orderId: z.string(), paymentId: z.string().nullable(), method: z.enum(["digital_wallet", "bank_transfer", "cash"]).nullable(),
+  paymentMethodId: z.string().nullable(), paymentMethodName: z.string().nullable() });
+export type OrderPaymentMethodName = Readonly<{ paymentId: PaymentId; kind: PaymentKind; paymentMethod: Readonly<{ id: PaymentMethodId; name: string }> | null }>;
+
+/**
+ * The real kind and the method copied at confirmation of each confirmed or voided payment of one order, in one statement that also checks the order exists.
+ * It reads no `data` and never loads the aggregate; its cost is bounded by the order's payments. `null` when the order does not exist.
+ */
+export async function findPaymentMethodNames(id: OrderId, companyId: CompanyId): Promise<Result<readonly OrderPaymentMethodName[] | null, Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>>> {
+  if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
+  try {
+    const rows = await prisma.$queryRaw<unknown[]>`SELECT o.id AS "orderId", p.id AS "paymentId", p.method, p."paymentMethodId", p."paymentMethodName"
+      FROM "Order" o LEFT JOIN "Payment" p ON p."companyId" = o."companyId" AND p."orderId" = o.id AND p.status IN ('confirmed', 'voided')
+      WHERE o."companyId" = ${companyId}::uuid AND o.id = ${id}::uuid ORDER BY p.id`;
+    if (rows.length === 0) return ok(null);
+    const names: OrderPaymentMethodName[] = [];
+    for (const raw of rows) {
+      const row = paymentMethodNameRowSchema.safeParse(raw);
+      if (!row.success || (row.data.paymentId !== null && row.data.method === null) || (row.data.paymentMethodId === null) !== (row.data.paymentMethodName === null)) {
+        log.error({ event: "invalid_stored_payment", companyId, orderId: id, operation: "find_payment_method_names", errorCode: "INVALID_STORED_DATA" }, "invalid_stored_payment");
+        return err({ code: "INVALID_STORED_DATA" as const, message: "Invalid stored payment" });
+      }
+      if (row.data.paymentId === null || row.data.method === null) continue;
+      names.push({ paymentId: row.data.paymentId as PaymentId, kind: row.data.method,
+        paymentMethod: row.data.paymentMethodId && row.data.paymentMethodName ? { id: row.data.paymentMethodId as PaymentMethodId, name: row.data.paymentMethodName } : null });
+    }
+    return ok(names);
+  } catch (cause) {
+    if (!knownFailure(cause)) throw cause;
+    log.error({ event: "unable_to_find_payment_method_names", companyId, orderId: id, err: cause }, "unable_to_find_payment_method_names");
+    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to find payment method names" });
+  }
+}
 
 /**
  * The order's current customer in one query: the order by primary key and its customer by the company-scoped key.

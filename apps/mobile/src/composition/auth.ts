@@ -4,6 +4,7 @@ import { authClient } from "@mobile/shared/infrastructure/auth-client";
 import * as SecureStore from "expo-secure-store";
 import { cleanNotices } from "./notice-cleanup";
 import { readerAccountHooks } from "./reader-account-hooks";
+import { forgetPaymentMethods, rememberPaymentMethodsCompany } from "./payment-methods-session";
 import { coreUrl } from "@mobile/shared/infrastructure/core-url";
 
 const authSdk: AuthClientBoundary = {
@@ -21,7 +22,7 @@ const operations = createAuthOperations(
   SecureStore,
   fetch,
   coreUrl,
-  async (revocation) => { await Promise.allSettled([cleanNotices(revocation), Promise.resolve().then(() => readerAccountHooks.onSignedOut())]); },
-  (access) => readerAccountHooks.onSignedIn(access),
+  async (revocation) => { await Promise.allSettled([cleanNotices(revocation), forgetPaymentMethods(), Promise.resolve().then(() => readerAccountHooks.onSignedOut())]); },
+  (access) => { rememberPaymentMethodsCompany(access.user.companyId); return readerAccountHooks.onSignedIn(access); },
 );
 export const { register, completeCompany, signIn, restoreSession, signOut, request, sessionGeneration, requestVerification, requestPasswordReset } = operations;

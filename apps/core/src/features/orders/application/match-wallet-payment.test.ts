@@ -263,3 +263,30 @@ test("returns a retryable failure when persistence is unavailable and keeps the 
   expect(world.payment(1).status).toBe("reported");
   expect(ok(undefined).success).toBe(true);
 });
+
+const yapeRosa = { id: "00000000-0000-4000-8000-0000000009a1" as never, name: "Yape Rosa", kind: "digital_wallet" as const, provider: "Yape", holder: "Rosa Díaz", walletProvider: "yape" as const };
+const yapeCarla = { ...yapeRosa, id: "00000000-0000-4000-8000-0000000009a2" as never, name: "Yape Carla", holder: "Carla Díaz" };
+
+test("attaches the single current wallet of the provider on an automatic confirmation", async () => {
+  const world = createWorld();
+  world.addOrder(1, 25, undefined, "Lucia Quispe"); world.addReport(1); world.addWallet(1, 25, undefined, null); world.addWalletMethod(yapeRosa);
+  expect(await run(world, reportSeed(1))).toMatchObject({ success: true, data: { outcomes: [{ kind: "confirmed", paymentMethodAttached: true }] } });
+  expect(world.payment(1)).toMatchObject({ status: "confirmed", method: "digital_wallet", walletProvider: "yape",
+    paymentMethod: { id: yapeRosa.id, name: "Yape Rosa", kind: "digital_wallet", provider: "Yape", holder: "Rosa Díaz" } });
+});
+
+test("records only the provider when two current wallets share it", async () => {
+  const world = createWorld();
+  world.addOrder(1, 25, undefined, "Lucia Quispe"); world.addReport(1); world.addWallet(1, 25, undefined, null); world.addWalletMethod(yapeRosa); world.addWalletMethod(yapeCarla);
+  expect(await run(world, reportSeed(1))).toMatchObject({ success: true, data: { outcomes: [{ kind: "confirmed", paymentMethodAttached: false }] } });
+  expect(world.payment(1)).toMatchObject({ status: "confirmed", walletProvider: "yape" });
+  expect(world.payment(1)).not.toHaveProperty("paymentMethod");
+});
+
+test("records only the provider when the company has no wallet of that provider", async () => {
+  const world = createWorld();
+  world.addOrder(1, 25, undefined, "Lucia Quispe"); world.addReport(1); world.addWallet(1, 25, undefined, null);
+  world.addWalletMethod({ ...yapeRosa, provider: "Plin", walletProvider: "plin" });
+  expect(await run(world, reportSeed(1))).toMatchObject({ success: true, data: { outcomes: [{ kind: "confirmed", paymentMethodAttached: false }] } });
+  expect(world.payment(1)).not.toHaveProperty("paymentMethod");
+});

@@ -84,3 +84,11 @@ test("answers order cancelled for a cancelled order", async () => {
   expect(await confirmWithWalletPayment(pick(1, 1), seller, depsOf(world))).toMatchObject({ success: false, error: { code: "ORDER_CANCELLED" } });
   expect(world.wallet(1)?.consumed).toBe(false);
 });
+
+test("attaches the single wallet of the provider when the seller picks Es este pago", async () => {
+  const world = createWorld();
+  world.addOrder(3); world.addReport(3); world.addWallet(1);
+  world.addWalletMethod({ id: "00000000-0000-4000-8000-0000000009a1" as never, name: "Yape Rosa", kind: "digital_wallet", provider: "Yape", holder: "Rosa Díaz", walletProvider: "yape" });
+  expect(await confirmWithWalletPayment(pick(3, 1), seller, depsOf(world))).toMatchObject({ success: true });
+  expect(world.payment(3)).toMatchObject({ status: "confirmed", paymentMethod: { name: "Yape Rosa", kind: "digital_wallet" } });
+});

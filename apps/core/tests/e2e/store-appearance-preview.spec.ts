@@ -3,6 +3,7 @@ import { browserExpect, expect, prepareVerifiedCompany, test } from "@core/tests
 import { storeThemes } from "@shared/store-themes";
 import { openEditor, removeCompanyAppearance, rgb, sharedCheckoutPath } from "@core/tests/e2e/store-appearance-fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { seedCashMethod, seedTransferMethod } from "@core/tests/support/payment-method-seed";
 
 const previewPath = "/settings/store-appearance/preview";
 const update = (overrides: object = {}) => ({
@@ -23,12 +24,12 @@ const primary = (page: Page) => page.getByRole("button", { name: "Confirmar pedi
 const post = (page: Page, data: unknown, origin?: string) => page.evaluate(([message, from]) =>
   window.dispatchEvent(new MessageEvent("message", { data: message, origin: from ?? window.location.origin, source: window })), [data, origin] as const);
 
-async function withCompany(run: (page: Page) => Promise<void>, page: Page) {
+async function withCompany(run: (page: Page, companyId: string) => Promise<void>, page: Page) {
   const email = `checkout-preview-${crypto.randomUUID()}@example.test`;
   let companyId: string | undefined;
   try {
     companyId = await prepareVerifiedCompany(page, { email, name: "Vendedora", companyName: "Lima Studio", country: "PE" });
-    await run(page);
+    await run(page, companyId);
   } finally {
     if (companyId) await systemPrisma.company.deleteMany({ where: { id: companyId } });
     await systemPrisma.user.deleteMany({ where: { email } });
@@ -69,18 +70,20 @@ test("shows the checkout with sample data and labelled sample payment methods", 
 });
 
 test("shows the company's real payment methods in the payment state", async ({ page }) => {
-  await withCompany(async () => {
-    await page.goto("/es-PE/settings/payments");
-    // A wallet needs a checked QR image, so the saved method is a bank transfer.
-    await page.getByLabel("Ofrecer transferencia bancaria").check();
-    await page.getByLabel("Banco", { exact: true }).fill("BCP Lima");
-    await page.getByLabel("Titular").first().fill("Lima Studio");
-    await page.getByLabel("CCI").fill("00200000000000000001");
-    await page.getByRole("button", { name: "Guardar cambios" }).click();
-    await browserExpect(page.getByText("Medios de cobro guardados.")).toBeVisible();
+  await withCompany(async (_page, companyId) => {
+    // The preview lists what buyers see: visible wallets and transfers in list order, never cash or a hidden method.
+    await withTenantIsolation(companyId, async () => {
+      await seedCashMethod("Efectivo", { position: 0 });
+      await seedTransferMethod("BCP Lima", { position: 1, holder: "Lima Studio", cci: "00200000000000000001" });
+      await seedTransferMethod("Oculto", { position: 2, visibleToBuyers: false });
+      await seedTransferMethod("Interbank", { position: 3 });
+    });
     await openPreview(page);
     await post(page, update({ state: "payment" }));
-    await browserExpect(page.getByRole("radio", { name: "Transferencia", exact: true })).toBeVisible();
+    await browserExpect(page.getByRole("radio")).toHaveCount(2);
+    await browserExpect(page.getByRole("radio").first()).toBeChecked();
+    await browserExpect(page.getByRole("radio", { name: "BCP Lima" })).toBeVisible();
+    await browserExpect(page.getByRole("radio", { name: "Interbank" })).toBeVisible();
     await browserExpect(page.getByRole("note")).toHaveCount(0);
   }, page);
 });
@@ -175,7 +178,7 @@ test("never confirms orders, registers payments or submits forms from the previe
     await page.getByRole("button", { name: "Confirmar pedido" }).click();
     await page.getByLabel("Nombre", { exact: true }).press("Enter");
     await post(page, update({ state: "payment" }));
-    await page.getByRole("radio", { name: "Transferencia", exact: true }).check();
+    await page.getByRole("radio", { name: "Banco de ejemplo" }).check();
     await page.getByRole("button", { name: "Copiar cuenta" }).click();
     await page.locator("input[type=file]").setInputFiles({ name: "pago.png", mimeType: "image/png", buffer: Buffer.from("x") });
     await browserExpect(page.getByRole("button", { name: "Ya pagué" })).toBeDisabled();

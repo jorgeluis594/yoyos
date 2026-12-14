@@ -44,7 +44,8 @@ import { editOrderRequestSchema, editOrderResultSchema, orderLineCatalogSchema, 
 import type { OrderId, PaymentId, CompanyId, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
-import { salePaymentOptions } from "@core/app/routes/sale-payment-options";
+import { toOrderPaymentMethodsJson } from "@core/src/features/orders/presentation/order-payment-methods-json";
+import { usePaymentMethods } from "@core/src/features/orders/presentation/use-payment-methods";
 import { OrderView, type ViewNotice } from "@core/src/features/orders/presentation/order-view";
 import { clearSaleSaved, readSaleSaved } from "@core/src/features/orders/presentation/new-sale-outcome";
 import { saveChangesOutcome, type SaveChangesResult } from "@core/src/features/orders/presentation/save-changes-outcome";
@@ -55,6 +56,7 @@ import { Button } from "@core/app/components/ui/button";
 import { ErrorState } from "@core/app/components/ui/error-state";
 import type { PageCrumb } from "@core/app/routes/private-layout";
 import { DispatchLabelPrintDialog } from "@core/src/features/dispatch-labels/presentation/dispatch-label-print-dialog";
+import { toPaymentChoice } from "@core/src/features/orders/presentation/payment-choice";
 
 /** The stock of the lines, for the warnings: unknown (`null`) when the read fails or throws, because it never fails the page or the save. */
 async function lineCatalogOf(order: OrderAggregate, entryPoint: "detail_loader" | "save_result") {
@@ -96,6 +98,21 @@ async function receiptUrlsOf(order: OrderAggregate) {
   return receiptUrls;
 }
 
+/** The name each confirmed or voided payment copied from its method, by payment id. A failed read shows today's labels instead of failing the page. */
+async function paymentNamesOf(orderId: OrderId, seller: Parameters<typeof orders.readPaymentMethods>[1]): Promise<Record<string, string>> {
+  try {
+    const result = await orders.readPaymentMethods(orderId, seller);
+    if (!result.success) {
+      log.warn({ event: "order_payment_names_unavailable", orderId, errorCode: result.error.code }, "order_payment_names_unavailable");
+      return {};
+    }
+    return Object.fromEntries(toOrderPaymentMethodsJson(result.data).payments.flatMap(payment => payment.paymentMethod ? [[payment.paymentId, payment.paymentMethod.name]] : []));
+  } catch (cause) {
+    log.warn({ event: "order_payment_names_unavailable", orderId, errorCode: "INTERNAL_ERROR", err: cause }, "order_payment_names_unavailable");
+    return {};
+  }
+}
+
 export async function loader({ params, context, request }: LoaderFunctionArgs) {
   const access = context.get(privateUserContext);
   const result = await orders.getAggregate((params.orderId ?? "") as OrderId,
@@ -106,9 +123,9 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
   const appearancePath = `${companyPath(pathname, access.company.country, "/settings/store-appearance")}#${catalogPublicationAnchor}`;
   // The aggregate comes first: the line catalog needs its variants. The rest reads in parallel.
   const seller = { companyId: access.company.id, userId: access.user.id };
-  const [described, receiptUrls, settings, link, lineCatalog, review, paymentOptions, receiptCard, currentCustomer] = await Promise.all([
+  const [described, receiptUrls, settings, link, lineCatalog, review, paymentNames, receiptCard, currentCustomer] = await Promise.all([
     orders.describeStockDue([order]), receiptUrlsOf(order), deliverySettings.get({ companyId: access.company.id, userId: access.user.id }),
-    orderLink(order, access.company.id, appearancePath), lineCatalogOf(order, "detail_loader"), orders.loadOrderReview({ orderId: order.id }, seller), salePaymentOptions(access.company.id),
+    orderLink(order, access.company.id, appearancePath), lineCatalogOf(order, "detail_loader"), orders.loadOrderReview({ orderId: order.id }, seller), paymentNamesOf(order.id, seller),
     receiptCardOf(order, context), orders.readCustomer(order.id, seller),
   ]);
   if (!described.success) throw new Response(described.error.message, { status: 503 });
@@ -121,7 +138,7 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
     revisions: orderRevisionsSchema.parse(orders.revisions(order)), lineCatalog,
     settings: settings.success ? toDeliverySettingsResponse(settings.data) : null,
     settingsPath: companyPath(pathname, access.company.country, "/settings/delivery"),
-    paymentOptions, paymentSettingsPath: companyPath(pathname, access.company.country, "/settings/payments"),
+    paymentNames, paymentSettingsPath: companyPath(pathname, access.company.country, "/settings/payments"),
     link, review: toOrderReviewJson(review.data), customer: toCurrentCustomerJson(currentCustomer.data.customer),
     receiptCard, receiptPath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/receipt`, invoicingSettingsPath: companyPath(pathname, access.company.country, "/settings/invoicing") };
 }
@@ -336,11 +353,12 @@ export async function action({ params, context, request }: ActionFunctionArgs) {
         return { url: null, success: true, error: false, order: orderAggregateSchema.parse(toOrderAggregateJson(result.data.order, described.data.get(result.data.order.id) ?? null)) };
       }
       const parsed = registerPaymentSchema.safeParse({ paymentId: paymentId.data, source: fields.get("source"),
-        amount: { amount: Number(fields.get("amount")), currency: fields.get("currency") }, method: fields.get("method"), walletProvider: fields.get("walletProvider") ?? undefined,
+        amount: { amount: Number(fields.get("amount")), currency: fields.get("currency") },
+        ...fields.get("paymentMethodId") !== null ? { paymentMethodId: fields.get("paymentMethodId") } : { method: fields.get("method"), walletProvider: fields.get("walletProvider") ?? undefined },
         deductStockIfPartial: fields.get("deductStockIfPartial") === "on" });
       if (!parsed.success) return { url: null, success: false, error: "INVALID_INPUT" };
-      const result = await orders.registerPayment({ ...parsed.data, orderId: id.data as OrderId,
-        paymentId: parsed.data.paymentId as PaymentId }, seller);
+      const result = await orders.registerPayment({ orderId: id.data as OrderId, paymentId: parsed.data.paymentId as PaymentId, source: parsed.data.source,
+        amount: parsed.data.amount, choice: toPaymentChoice(parsed.data), deductStockIfPartial: parsed.data.deductStockIfPartial }, seller);
       if (!result.success) return { url: null, success: false, error: paymentErrorCode(result.error.code), ...(result.error.code === "PAYMENT_EXCEEDS_BALANCE" ? { balanceDue: result.error.balanceDue } : {}) };
       return { url: null, success: true, error: false, recorded: true, order: orderAggregateSchema.parse(toOrderAggregateJson(result.data.order, result.data.stockDue)) };
     } catch (cause) {
@@ -365,7 +383,8 @@ export default function OrderDetail() {
 
 function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   const { t, i18n } = useTranslation();
-  const { base, manualPaymentId, receiptUrls, settings, settingsPath, paymentOptions, paymentSettingsPath, link, receiptPath, invoicingSettingsPath } = loaded;
+  const { base, manualPaymentId, receiptUrls, settings, settingsPath, paymentNames, paymentSettingsPath, link, receiptPath, invoicingSettingsPath } = loaded;
+  const paymentMethods = usePaymentMethods();
   const receiptCard = loaded.receiptCard as ReceiptCardJson | null;
   const receiptApi = useMemo(() => webReceiptApi(receiptPath), [receiptPath]);
   const rawAction = useActionData<typeof clientAction>();
@@ -538,12 +557,12 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     {fulfillment?.success && <Alert variant="success"><AlertDescription>{t(`orderFulfillment.${fulfillment.operation}Saved`)}</AlertDescription></Alert>}
   </>;
 
-  return <OrderView state={state} onStateChange={edit} settings={settings} paymentOptions={paymentOptions}
+  return <OrderView state={state} onStateChange={edit} settings={settings} paymentMethods={paymentMethods}
     links={{ sales: base, deliverySettings: settingsPath, paymentSettings: paymentSettingsPath, createProduct: base.replace(/\/orders$/, "/products") + "/new" }}
     catalogEpoch={catalogEpoch} guard={guard} saving={saving} notice={doubt ? { kind: "doubt", checking: doubt === "checking" } : notice} attempts={attempts} headingFocus={headingFocus}
     unavailableVariantId={unavailableVariantId} coverRequired={false} format={{ amount: money, date }}
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")}
-    saved={{ link, customer: loaded.customer, receiptUrls, manualPaymentId, voidResult, actionBusy: blocked && !saving && doubt === null, underHeader, onFulfill: operation => submit({ operation }, { method: "post" }), fulfillmentFeedback,
+    saved={{ link, customer: loaded.customer, receiptUrls, manualPaymentId, paymentNames, voidResult, actionBusy: blocked && !saving && doubt === null, underHeader, onFulfill: operation => submit({ operation }, { method: "post" }), fulfillmentFeedback,
       onPrint: () => setPrintOpen(true), onDiscardChanges: discard, onReload: reload,
       review: { review: loaded.review, onChanged: () => void revalidator.revalidate() }, receiptLock, receipt, onCancel: () => setCancelOpen(true) }} />;
 }

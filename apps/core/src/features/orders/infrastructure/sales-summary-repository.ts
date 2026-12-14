@@ -25,7 +25,7 @@ const figuresRow = z.object({
   cancelledOrders: count, cancelledTotal: centsText, cancelledConfirmed: centsText,
 });
 // A stored provider outside the country catalog reads as a wallet without provider rather than failing the whole summary.
-const methodRow = z.object({ kind: z.literal("method"), current: z.boolean(), currency, method: z.enum(["digital_wallet", "bank_transfer"]), provider: walletProviderSchema.nullable().catch(null), received: centsText });
+const methodRow = z.object({ kind: z.literal("method"), current: z.boolean(), currency, method: z.enum(["digital_wallet", "bank_transfer", "cash"]), provider: walletProviderSchema.nullable().catch(null), methodName: z.string().nullable(), received: centsText });
 const reportsRow = z.object({ kind: z.literal("reports"), reports: count, reportOrders: count });
 const existsRow = z.object({ kind: z.literal("exists"), found: z.boolean() });
 const salesRow = z.discriminatedUnion("kind", [figuresRow, methodRow, reportsRow, existsRow]);
@@ -50,7 +50,7 @@ export function salesFiguresStatement(input: SummarizeSalesInput, companyId: Com
         WHERE o."companyId" = ${companyId}::uuid AND ${visibleOrder}
           AND ((o."createdAt" >= ${current.from} AND o."createdAt" < ${current.before}) OR (o."createdAt" >= ${previous.from} AND o."createdAt" < ${previous.before}))
       ), pay AS (
-        SELECT p."orderId", p.status, p.amount, p.method, p."walletProvider"
+        SELECT p."orderId", p.status, p.amount, p.method, p."walletProvider", CASE WHEN p.status = 'confirmed' THEN p."paymentMethodName" END AS "paymentMethodName"
         FROM "Payment" p
         WHERE p."companyId" = ${companyId}::uuid AND p."orderId" = ANY (ARRAY(SELECT id FROM win)) AND p.status IN ('confirmed', 'reported')
       ), paid AS (
@@ -59,7 +59,7 @@ export function salesFiguresStatement(input: SummarizeSalesInput, companyId: Com
       ), w AS (
         SELECT win.*, coalesce(paid.confirmed, 0) AS confirmed, coalesce(paid.reports, 0) AS reports FROM win LEFT JOIN paid ON paid."orderId" = win.id
       )
-      SELECT 'figures'::text AS kind, w."isCurrent" AS current, w.currency, NULL::text AS method, NULL::text AS provider,
+      SELECT 'figures'::text AS kind, w."isCurrent" AS current, w.currency, NULL::text AS method, NULL::text AS provider, NULL::text AS "methodName",
         (count(*) FILTER (WHERE NOT w.cancelled))::int AS orders,
         ${cents(Prisma.sql`w."itemsTotal"`, notCancelled)} AS items, ${cents(Prisma.sql`w."deliveryCharge"`, notCancelled)} AS charges, ${cents(Prisma.sql`w.total`, notCancelled)} AS total,
         ${cents(Prisma.sql`w.confirmed`, notCancelled)} AS received, ${cents(balance.owed, notCancelled)} AS owed, ${cents(balance.overpaid, notCancelled)} AS overpaid,
@@ -67,13 +67,13 @@ export function salesFiguresStatement(input: SummarizeSalesInput, companyId: Com
         NULL::int AS reports, NULL::int AS "reportOrders", NULL::boolean AS found
       FROM w GROUP BY w."isCurrent", w.currency
       UNION ALL
-      SELECT 'method', win."isCurrent", win.currency, pay.method, pay."walletProvider", NULL, NULL, NULL, NULL, ${cents(Prisma.sql`pay.amount`)}, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
-      FROM pay JOIN win ON win.id = pay."orderId" WHERE pay.status = 'confirmed' AND NOT win.cancelled GROUP BY win."isCurrent", win.currency, pay.method, pay."walletProvider"
+      SELECT 'method', win."isCurrent", win.currency, pay.method, pay."walletProvider", pay."paymentMethodName", NULL, NULL, NULL, NULL, ${cents(Prisma.sql`pay.amount`)}, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+      FROM pay JOIN win ON win.id = pay."orderId" WHERE pay.status = 'confirmed' AND NOT win.cancelled GROUP BY win."isCurrent", win.currency, pay.method, pay."walletProvider", pay."paymentMethodName"
       UNION ALL
-      SELECT 'reports', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, coalesce(sum(w.reports), 0)::int, count(*)::int, NULL
+      SELECT 'reports', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, coalesce(sum(w.reports), 0)::int, count(*)::int, NULL
       FROM w WHERE w."isCurrent" AND NOT w.cancelled AND w.reports > 0
       UNION ALL
-      SELECT 'exists', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+      SELECT 'exists', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
         EXISTS (SELECT 1 FROM "Order" o WHERE o."companyId" = ${companyId}::uuid AND ${visibleOrder})`;
 }
 
@@ -103,7 +103,7 @@ function summaryOf(rows: readonly SalesRow[]): SalesSummary {
     .map((row) => {
       const code = row.currency;
       const receivedBy = rows.filter((method): method is z.output<typeof methodRow> => method.kind === "method" && method.current === isCurrent && method.currency === row.currency)
-        .map((method) => ({ method: method.method, walletProvider: method.provider, amount: moneyOfCents(method.received, code) }));
+        .map((method) => ({ method: method.method, walletProvider: method.provider, paymentMethodName: method.methodName, amount: moneyOfCents(method.received, code) }));
       return {
         currency: code, orders: row.orders, items: moneyOfCents(row.items, code), deliveryCharges: moneyOfCents(row.charges, code), total: moneyOfCents(row.total, code),
         received: moneyOfCents(row.received, code), owed: moneyOfCents(row.owed, code), overpaid: moneyOfCents(row.overpaid, code), receivedBy,

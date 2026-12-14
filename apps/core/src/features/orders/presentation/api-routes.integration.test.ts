@@ -25,6 +25,7 @@ import { imageRepository } from "@core/src/shared/images/infrastructure/image-re
 import { deleteAgencies, insertAgency, seededCourier, withCatalogAdmin } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { seedTransferMethod, seedWalletMethod } from "@core/tests/support/payment-method-seed";
 
 const shalomId = (await seededCourier("shalom")).id;
 
@@ -136,6 +137,7 @@ async function fixture(country: "PE" | "CL") {
       await prisma.deliveryZone.deleteMany();
       await prisma.companyCourier.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
+      await prisma.companyPaymentMethod.deleteMany();
       await prisma.image.deleteMany();
       await systemPrisma.user.delete({ where: { id: userId } });
       await prisma.customer.deleteMany();
@@ -1448,7 +1450,7 @@ test("buyer view exposes the rejected status, its reason and rejectedReport", as
   const view = await report.buyer(`${report.buyerPath}/payment`);
   expect(view.status).toBe(200);
   expect(buyerPaymentViewSchema.parse(await view.json())).toMatchObject({ balanceDue: { amount: 10 },
-    payments: [{ id: report.paymentId, status: "rejected", amount: null, method: null, rejectionReason: "El monto no coincide" }],
+    payments: [{ id: report.paymentId, status: "rejected", amount: null, rejectionReason: "El monto no coincide" }],
     rejectedReport: { reason: "El monto no coincide" } });
   const newPaymentId = randomUUID();
   const newImageId = randomUUID();
@@ -1481,7 +1483,7 @@ test("buyer view carries the report date of reported, rejected and report-confir
   expect(reportedAt(manualId, await viewOf())).toBeNull();
 });
 
-test("buyer view resolves the bank transfer image and every receipt url with one image lookup", async () => {
+test("buyer view resolves the bank transfer image and every receipt url with one lookup each", async () => {
   const seller = await fixture("PE");
   const report = await reportedOrder(seller);
   expect((await report.reject(seller.cookie)).status).toBe(200);
@@ -1490,34 +1492,36 @@ test("buyer view resolves the bank transfer image and every receipt url with one
   await withTenantIsolation(seller.companyId, async () => {
     await prisma.image.create({ data: { id: secondImageId, storageKey: `test/${secondImageId}` } });
     await prisma.image.create({ data: { id: bankImageId, storageKey: `test/${bankImageId}` } });
-    await prisma.companyPaymentSettings.create({ data: { companyId: seller.companyId, settings: [{ method: "bank_transfer", bank: "BCP", holder: "Ana",
-      accountNumber: "1234", cci: null, imageId: bankImageId }] } });
+    await seedTransferMethod("BCP", { position: 0, bank: "BCP", imageId: bankImageId });
   });
   expect((await report.buyer(`${report.buyerPath}/reports`, undefined, { paymentId: randomUUID(), receiptImageId: secondImageId }, "POST")).status).toBe(201);
   const findMany = vi.spyOn(imageRepository, "findMany");
   const find = vi.spyOn(imageRepository, "find");
   const view = await report.buyer(`${report.buyerPath}/payment`);
   expect(view.status).toBe(200);
-  expect(findMany).toHaveBeenCalledTimes(1);
-  expect(findMany.mock.calls[0]?.[0]).toEqual(expect.arrayContaining([bankImageId, report.imageId, secondImageId]));
+  expect(findMany).toHaveBeenCalledTimes(2);
+  expect(findMany.mock.calls.map(([ids]) => ids).flat()).toEqual(expect.arrayContaining([bankImageId, report.imageId, secondImageId]));
   expect(find).not.toHaveBeenCalled();
-  expect(await view.json()).toMatchObject({ settings: [{ method: "bank_transfer", bank: "BCP" }], payments: expect.arrayContaining([expect.objectContaining({ status: "rejected" }), expect.objectContaining({ status: "reported" })]) });
+  expect(await view.json()).toMatchObject({ methods: [{ name: "BCP", method: "bank_transfer", bank: "BCP" }], payments: expect.arrayContaining([expect.objectContaining({ status: "rejected" }), expect.objectContaining({ status: "reported" })]) });
 });
 
 test("buyer view drops a wallet whose image url does not resolve", async () => {
   const seller = await fixture("PE");
   const report = await reportedOrder(seller);
   const bankImageId = randomUUID();
+  const walletImageId = randomUUID();
   await withTenantIsolation(seller.companyId, async () => {
     await prisma.image.create({ data: { id: bankImageId, storageKey: `test/${bankImageId}` } });
-    await prisma.companyPaymentSettings.create({ data: { companyId: seller.companyId, settings: [
-      { method: "digital_wallet", provider: "Yape", holder: "Ana", qr: { status: "verified", imageId: randomUUID() } },
-      { method: "bank_transfer", bank: "BCP", holder: "Ana", accountNumber: "1234", cci: null, imageId: bankImageId }] } });
+    await prisma.image.create({ data: { id: walletImageId, storageKey: `test/${walletImageId}` } });
+    await seedWalletMethod("Yape Rosa", { position: 0, imageId: walletImageId });
+    await seedTransferMethod("BCP", { position: 1, imageId: bankImageId });
   });
+  const findRecords = imageRepository.findMany.bind(imageRepository);
+  vi.spyOn(imageRepository, "findMany").mockImplementation((ids) => findRecords(ids.filter((id) => id !== walletImageId)));
   const view = await report.buyer(`${report.buyerPath}/payment`);
   expect(view.status).toBe(200);
   const parsed = buyerPaymentViewSchema.parse(await view.json());
-  expect(parsed.settings.map((setting) => setting.method)).toEqual(["bank_transfer"]);
+  expect(parsed.methods.map((method) => method.name)).toEqual(["BCP"]);
 });
 
 test("repeating a buyer report after its rejection returns the rejected payment", async () => {

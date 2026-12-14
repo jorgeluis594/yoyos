@@ -4,7 +4,7 @@ import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infr
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 
 /** A payment of a seeded sale; a reported or rejected one carries no amount, as the stored ones do. */
-export type SeedPayment = Readonly<{ status: "confirmed" | "reported" | "rejected" | "voided"; amount?: number; method?: "digital_wallet" | "bank_transfer"; walletProvider?: "yape" | "plin" }>;
+export type SeedPayment = Readonly<{ status: "confirmed" | "reported" | "rejected" | "voided"; amount?: number; method?: "digital_wallet" | "bank_transfer" | "cash"; walletProvider?: "yape" | "plin"; methodName?: string }>;
 /** An order with one item line: `items` is the item subtotal, `charge` the delivery charge the buyer pays, and the total their sum. */
 export type SeedSale = Readonly<{
   number: number; createdAt: Date; items: number; charge?: number; currency?: string; cancelled?: boolean;
@@ -17,6 +17,7 @@ export type SalesStore = Readonly<{ companyId: string; sellerId: string; variant
 export const lima = (isoLocal: string): Date => new Date(`${isoLocal}:00-05:00`);
 
 const confirmedData = (sellerId: string) => ({ confirmedAt: "2026-11-03T15:00:00.000Z", confirmedBy: { kind: "seller", userId: sellerId }, evidence: { kind: "manual" } });
+const methodDetails = (kind: string) => kind === "cash" ? {} : kind === "bank_transfer" ? { bank: "Banco", holder: "Ana", accountNumber: "0012", cci: null } : { provider: "Yape", holder: "Ana" };
 
 /** A company with a seller and one variant, plus a way to write sales in it through the tenant connection; every test uses its own isolated company. */
 export async function createSalesStore(name: string): Promise<SalesStore> {
@@ -27,6 +28,19 @@ export async function createSalesStore(name: string): Promise<SalesStore> {
     await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, emailVerified: true, companyId } });
     return [...(await seedProduct({ variants: [{ attributes: { Talla: "M" }, stock: 10 }] })).variantIds][0] as string;
   });
+  const methodIds = new Map<string, string>();
+  /** The saved method a payment is copied from: one row per name, created the first time a payment uses it. */
+  const methodOf = async (name: string, kind: string, walletProvider: string | null): Promise<string> => {
+    const known = methodIds.get(name);
+    if (known) return known;
+    const id = randomUUID();
+    const at = new Date("2026-11-01T00:00:00.000Z");
+    const imageId = kind === "digital_wallet" ? randomUUID() : null;
+    if (imageId) await prisma.image.create({ data: { id: imageId, storageKey: `images/${imageId}` } });
+    await prisma.companyPaymentMethod.create({ data: { id, kind, imageId, name, nameKey: name.toLowerCase(), visibleToBuyers: kind !== "cash", position: methodIds.size, walletProvider, details: methodDetails(kind), createdAt: at, updatedAt: at } });
+    methodIds.set(name, id);
+    return id;
+  };
   const sell = (sale: SeedSale) => withTenantIsolation(companyId, async () => {
     const id = randomUUID();
     const charge = sale.charge ?? 0;
@@ -38,17 +52,21 @@ export async function createSalesStore(name: string): Promise<SalesStore> {
     await prisma.orderItem.create({ data: { orderId: id, orderCreatedAt: sale.createdAt, variantId, productName: "Polo", variantAttributes: { Talla: "M" }, quantity: 1n, unitPrice: new Prisma.Decimal(sale.items), subtotal: new Prisma.Decimal(sale.items) } });
     for (const payment of sale.payments ?? []) {
       const reported = payment.status === "reported" || payment.status === "rejected";
+      const kind = payment.method ?? "digital_wallet";
+      const methodId = payment.methodName && !reported ? await methodOf(payment.methodName, kind, payment.walletProvider ?? null) : null;
       await prisma.payment.create({ data: {
         id: randomUUID(), orderId: id, status: payment.status, amount: reported ? null : new Prisma.Decimal(payment.amount ?? 0), currency: sale.currency ?? "PEN",
         method: reported ? null : payment.method ?? "digital_wallet", walletProvider: reported ? null : payment.walletProvider ?? null,
-        data: reported ? { receiptImageId: randomUUID(), reportedAt: "2026-11-03T15:00:00.000Z" } : confirmedData(sellerId),
+        paymentMethodId: methodId, paymentMethodName: methodId ? payment.methodName : null,
+        data: reported ? { receiptImageId: randomUUID(), reportedAt: "2026-11-03T15:00:00.000Z" }
+          : { ...confirmedData(sellerId), ...(methodId ? { paymentMethod: { id: methodId, kind, name: payment.methodName, ...methodDetails(kind) } } : {}) },
       } });
     }
     return id;
   });
   const dispose = async () => {
     await withTenantIsolation(companyId, async () => {
-      await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
+      await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany(); await prisma.companyPaymentMethod.deleteMany(); await prisma.image.deleteMany();
       await prisma.assistantConnection.deleteMany();
     });
   };

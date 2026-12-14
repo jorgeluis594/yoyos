@@ -11,7 +11,7 @@ import { paymentErrorKey, paymentErrorText, PaymentDecisionForm, type DecisionKi
 import { amountMismatchOf, paymentDate, reportedAt, visibleAmountMismatch, type PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
 import { AmountMismatchNotice } from "@core/src/features/orders/presentation/amount-mismatch-notice";
 import { approvalPrefill } from "@core/src/features/orders/presentation/approval-prefill";
-import type { OfferedChoice, PaymentOptions } from "@core/src/features/orders/presentation/payment-options";
+import type { PaymentChoiceFields, PaymentMethodsState } from "@core/src/features/orders/presentation/payment-methods-state";
 
 type Order = OrderAggregateResponse;
 export type PaymentDialogKind = "receipt" | DecisionKind;
@@ -20,7 +20,7 @@ type Step = "choose" | "approve" | "reject";
 type Props = Readonly<{ kind: PaymentDialogKind; paymentId: string; payment: Order["payments"][number] | null; order: Order; receiptUrl: string | null;
   format: PaymentFormat; onClose: () => void; onDone: (paymentId: string, result: PaymentDecisionResult) => void; onSubmitted: (paymentId: string) => void; onUncertain: (paymentId: string) => void; onCloseAutoFocus: (event: Event) => void;
   /** The methods the company offers, and the one a registered payment opens with. */
-  options: PaymentOptions; initialChoice?: OfferedChoice;
+  methods: PaymentMethodsState; initialChoice?: PaymentChoiceFields;
   /** When set, Aprobar stays focusable but does nothing, and this note describes why. Rechazar is not affected. */
   approveBlockedNote?: string;
   /** The read payments that could pay a pending report, and what the last **Es este pago** answered. */
@@ -31,7 +31,7 @@ function ReceiptImage({ url, className }: { url: string; className: string }) {
   return <RetryableImage url={url} alt={t("orders.receiptAlt")} className={className} failedText={t("orders.receiptLoadFailed")} retryText={t("orders.receiptRetry")} />;
 }
 
-export function PaymentDialog({ kind, paymentId, payment, order, receiptUrl, format, onClose, onDone, onSubmitted, onUncertain, onCloseAutoFocus, options, initialChoice, approveBlockedNote, walletCandidates, walletNotice }: Props) {
+export function PaymentDialog({ kind, paymentId, payment, order, receiptUrl, format, onClose, onDone, onSubmitted, onUncertain, onCloseAutoFocus, methods, initialChoice, approveBlockedNote, walletCandidates, walletNotice }: Props) {
   const { t, i18n } = useTranslation();
   const approveNoteId = useId();
   const [step, setStep] = useState<Step>(kind === "receipt" ? "choose" : kind === "reject" ? "reject" : "approve");
@@ -82,7 +82,7 @@ export function PaymentDialog({ kind, paymentId, payment, order, receiptUrl, for
           {kind === "receipt" && step === "choose" && reviewable && walletCandidates}
           {kind === "receipt" && step === "choose" && walletNotice}
           {deciding ? <PaymentDecisionForm kind={kind === "receipt" ? step as DecisionKind : kind} paymentId={paymentId} order={order}
-              heading={kind === "receipt"} prefill={prefill} fetcher={fetcher} options={options} initialChoice={initialChoice} onSubmit={() => { clearFailure(); onSubmitted(paymentId); }} onCancel={back} />
+              heading={kind === "receipt"} prefill={prefill} fetcher={fetcher} methods={methods} initialChoice={initialChoice} noticeProvider={amountMismatchOf(payment)?.provider ?? null} onSubmit={() => { clearFailure(); onSubmitted(paymentId); }} onCancel={back} />
             : reviewable ? <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm font-medium tabular-nums">{t("orders.orderPendingBalance", { amount: format.amount(order.balanceDue) })}</p>
               <div className="flex gap-2">

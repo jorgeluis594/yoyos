@@ -1,4 +1,5 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { seedTransferMethod, seedWalletMethod } from "@core/tests/support/payment-method-seed";
+import { mkdir } from "node:fs/promises";
 import type { Server } from "node:http";
 import type { Route } from "@playwright/test";
 import { afterAll, beforeAll } from "vitest";
@@ -11,11 +12,10 @@ import { copyOrderLink } from "@core/tests/e2e/order-view-helpers";
 
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==", "base64");
 
-// The settings save reads the wallet QR from the object storage the e2e server uses (server-setup.ts points R2_ENDPOINT at port + 1000).
+// Receipts are uploaded to the object storage the e2e server uses (server-setup.ts points R2_ENDPOINT at port + 1000).
 let storage: Server;
 beforeAll(async () => { storage = await startFakeS3(Number(process.env.CORE_E2E_PORT ?? "4173") + 1000); });
 afterAll(async () => { await new Promise<void>((resolve) => storage?.close(() => resolve())); });
-const walletQr = new URL("../../src/shared/images/infrastructure/qr-fixtures/non-uuid-qr.jpg", import.meta.url);
 
 test("buyer pays with the verified wallet qr and the seller approves the report from the receipt dialog", async ({ page, request }) => {
   const email = `buyer-payment-${crypto.randomUUID()}@example.test`;
@@ -32,22 +32,14 @@ test("buyer pays with the verified wallet qr and the seller approves the report 
     expect(product.success).toBe(true);
     if (!product.success) return;
     const variantId = await withTenantIsolation(tenantId, async () => (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id);
-    await page.goto("/es-PE/settings/payments");
-    await browserExpect(page.getByRole("heading", { name: "Medios de cobro" })).toBeVisible();
-    await page.getByLabel("Ofrecer billetera digital").check();
-    await page.getByLabel("Proveedor").fill("Yape");
-    await page.getByLabel("Titular").first().fill("Tienda");
+    // The company's list is seeded: configuring it on screen belongs to the settings screen's own journey.
     await page.route("**/test-images/*", (route) => route.fulfill({ status: 200, contentType: "image/png", body: png }));
-    const chooser = page.waitForEvent("filechooser");
-    await page.getByRole("button", { name: "Subir QR" }).click();
-    await (await chooser).setFiles({ name: "plin.jpg", mimeType: "image/jpeg", buffer: await readFile(walletQr) });
-    await browserExpect(page.getByText("✓ QR válido")).toBeVisible();
-    await page.getByLabel("Ofrecer transferencia bancaria").check();
-    await page.getByLabel("Banco", { exact: true }).fill("BCP");
-    await page.getByLabel("Titular").last().fill("Tienda");
-    await page.getByLabel("CCI").fill("00200000000000000001");
-    await page.getByRole("button", { name: "Guardar cambios" }).click();
-    await browserExpect(page.getByText("Medios de cobro guardados.")).toBeVisible();
+    const walletQrId = crypto.randomUUID();
+    await withTenantIsolation(tenantId, async () => {
+      await prisma.image.create({ data: { id: walletQrId, storageKey: `test/${walletQrId}` } });
+      await seedWalletMethod("Yape Rosa", { position: 0, provider: "Yape", holder: "Tienda", imageId: walletQrId });
+      await seedTransferMethod("BCP", { position: 1, bank: "BCP", holder: "Tienda", cci: "00200000000000000001" });
+    });
     const orderId = crypto.randomUUID();
     expect((await page.request.post("/api/orders/pending", { data: { id: orderId,
       items: [{ variantId, quantity: 1 }] } })).status()).toBe(201);
@@ -77,10 +69,10 @@ test("buyer pays with the verified wallet qr and the seller approves the report 
     await page.goto(`/pago/${orderId}`);
     await browserExpect(page.getByRole("heading", { name: "Página no encontrada" })).toBeVisible();
     await page.goto(checkoutAddress);
-    await browserExpect(page.getByRole("radio", { name: "Yape" })).toBeVisible();
-    await browserExpect(page.getByRole("img", { name: "Instrucciones de billetera digital" })).toBeVisible();
-    await page.getByRole("radio", { name: "Transferencia", exact: true }).check();
-    await browserExpect(page.getByText("BCP")).toBeVisible();
+    await browserExpect(page.getByRole("radio", { name: "Yape Rosa" })).toBeChecked();
+    await browserExpect(page.getByRole("img", { name: "Instrucciones de Yape Rosa" })).toBeVisible();
+    await page.getByRole("radio", { name: "BCP", exact: true }).check();
+    await browserExpect(page.getByRole("heading", { name: "BCP" })).toBeVisible();
     await browserExpect(page.getByText(formatCurrency(12.5, "PEN", "es")).first()).toBeVisible();
     await browserExpect(page.getByRole("button", { name: "Ya pagué" })).toBeDisabled();
     await mkdir("../../.impeccable/review", { recursive: true });
@@ -93,7 +85,7 @@ test("buyer pays with the verified wallet qr and the seller approves the report 
     await page.emulateMedia({ colorScheme: "dark" });
     await page.evaluate(() => localStorage.setItem("yoyos-theme", "dark"));
     await page.reload();
-    await page.getByRole("radio", { name: "Transferencia", exact: true }).check();
+    await page.getByRole("radio", { name: "BCP", exact: true }).check();
     await browserExpect(page.locator("html")).toHaveAttribute("data-color-scheme", "fixed");
     await browserExpect(page.locator("html")).not.toHaveClass(/dark/);
     await page.screenshot({ animations: "disabled", path: "../../.impeccable/review/mobile-dark.png", fullPage: true });
@@ -165,11 +157,11 @@ test("buyer pays with the verified wallet qr and the seller approves the report 
     await dialog.getByLabel("Importe recibido").fill("12.50");
     await browserExpect(dialog.getByLabel("Descontar stock aunque sea un abono parcial")).toHaveCount(0);
     await dialog.getByRole("combobox", { name: "Medio de pago" }).click();
-    await page.getByRole("listbox").getByRole("option", { name: "Transferencia bancaria" }).click();
+    await page.getByRole("listbox").getByRole("option", { name: "BCP", exact: true }).click();
     await dialog.getByRole("button", { name: "Aprobar pago S/ 12.50" }).click();
     await browserExpect(dialog).toHaveCount(0);
     await browserExpect(page.getByText("Pago registrado.", { exact: true })).toBeVisible();
-    await browserExpect(page.locator("#order-payments").getByRole("listitem").filter({ hasText: "Transferencia bancaria" })).toBeFocused();
+    await browserExpect(page.locator("#order-payments").getByRole("listitem").filter({ hasText: "BCP" })).toBeFocused();
     expect((await withTenantIsolation(tenantId, async () => await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } }))).status).toBe("confirmed");
     await page.goto(checkoutAddress);
     await browserExpect(page.getByRole("heading", { name: "Pedido pagado" })).toBeVisible();
@@ -202,8 +194,8 @@ test("buyer pays with the verified wallet qr and the seller approves the report 
       await prisma.productVariant.deleteMany();
       await prisma.productOption.deleteMany();
       await prisma.product.deleteMany();
+      await prisma.companyPaymentMethod.deleteMany();
       await prisma.image.deleteMany();
-      await prisma.companyPaymentSettings.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
       await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
@@ -227,8 +219,7 @@ test("seller rejects a report with a reason and the buyer sees it and sends anot
     const qrImageId = crypto.randomUUID();
     await withTenantIsolation(tenantId, async () => {
       await prisma.image.create({ data: { id: qrImageId, storageKey: `test/${qrImageId}` } });
-      await prisma.companyPaymentSettings.create({ data: { companyId: tenantId, settings: [{ method: "digital_wallet", provider: "Plin", holder: "Tienda",
-        qr: { status: "verified", imageId: qrImageId } }] } });
+      await seedWalletMethod("Plin Tienda", { position: 0, provider: "Plin", holder: "Tienda", imageId: qrImageId });
     });
     const orderId = crypto.randomUUID();
     expect((await page.request.post("/api/orders/pending", { data: { id: orderId, items: [{ variantId, quantity: 1 }] } })).status()).toBe(201);
@@ -243,7 +234,7 @@ test("seller rejects a report with a reason and the buyer sees it and sends anot
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("heading", { name: "Cómo pagar" })).toBeVisible();
     await page.goto(checkoutPath);
-    await browserExpect(page.getByRole("img", { name: "Instrucciones de billetera digital" })).toBeVisible();
+    await browserExpect(page.getByRole("img", { name: "Instrucciones de Plin Tienda" })).toBeVisible();
 
     const sendReceipt = async () => {
       await waitForReactHydration(page, "#receipt");
@@ -346,8 +337,8 @@ test("seller rejects a report with a reason and the buyer sees it and sends anot
       await prisma.productVariant.deleteMany();
       await prisma.productOption.deleteMany();
       await prisma.product.deleteMany();
+      await prisma.companyPaymentMethod.deleteMany();
       await prisma.image.deleteMany();
-      await prisma.companyPaymentSettings.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
       await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
@@ -369,8 +360,7 @@ test("buyer confirms, sends a receipt, sees the closing screen, gets rejected, r
     const qrImageId = crypto.randomUUID();
     await withTenantIsolation(tenantId, async () => {
       await prisma.image.create({ data: { id: qrImageId, storageKey: `test/${qrImageId}` } });
-      await prisma.companyPaymentSettings.create({ data: { companyId: tenantId, settings: [{ method: "digital_wallet", provider: "Plin", holder: "Tienda",
-        qr: { status: "verified", imageId: qrImageId } }] } });
+      await seedWalletMethod("Plin Tienda", { position: 0, provider: "Plin", holder: "Tienda", imageId: qrImageId });
     });
     const orderId = crypto.randomUUID();
     expect((await page.request.post("/api/orders/pending", { data: { id: orderId, items: [{ variantId, quantity: 1 }] } })).status()).toBe(201);
@@ -436,8 +426,8 @@ test("buyer confirms, sends a receipt, sees the closing screen, gets rejected, r
       await prisma.productVariant.deleteMany();
       await prisma.productOption.deleteMany();
       await prisma.product.deleteMany();
+      await prisma.companyPaymentMethod.deleteMany();
       await prisma.image.deleteMany();
-      await prisma.companyPaymentSettings.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
       await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });

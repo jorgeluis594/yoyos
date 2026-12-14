@@ -21,8 +21,6 @@ import { paymentRecordedKey } from "@core/src/features/orders/presentation/stock
 import type { OrderReviewProjection } from "@core/src/features/orders/domain/order-review";
 import type { ChangeSeq } from "@core/src/features/orders/domain/message-changes";
 import type { OrderRevision } from "@core/src/features/orders/domain/order-revisions";
-import { catalogPaymentOptions } from "@core/src/features/orders/presentation/payment-options";
-import { companyPaymentSettings } from "@core/src/features/companies";
 import type { CustomerDocument, CustomerId, CustomerName, PhoneNumber } from "@core/src/features/customers/domain/customer";
 import { receipts } from "@core/src/features/invoicing/receipt-composition";
 
@@ -54,7 +52,7 @@ beforeEach(() => {
   vi.spyOn(orders, "readCustomer").mockResolvedValue(ok({ customer: null }));
   vi.spyOn(orders, "lineCatalog").mockResolvedValue(null);
   vi.spyOn(deliverySettings, "get").mockResolvedValue(err({ code: "PERSISTENCE_UNAVAILABLE", message: "unused" }));
-  vi.spyOn(companyPaymentSettings, "getConfiguration").mockResolvedValue(err({ code: "PERSISTENCE_UNAVAILABLE", message: "unused" }) as never);
+  vi.spyOn(orders, "readPaymentMethods").mockResolvedValue(ok([]));
   vi.mocked(resolvePublicImages).mockReset().mockResolvedValue(ok({ images: [], failures: [] }));
 });
 const loaderArgs = (company: Record<string, unknown> = { id: companyId, country: "PE" }) => ({ params: { orderId },
@@ -77,6 +75,18 @@ test("the loader builds the absolute brand-host link from the company's subdomai
   expect(await loader(loaderArgs())).toMatchObject({ link: { kind: "ready", url } });
   expect(checkoutUrl).toHaveBeenCalledWith(companyId, orderId);
   expect(enable).not.toHaveBeenCalled();
+});
+
+test("the loader maps each payment to the method name it copied and never fails when the names cannot be read", async () => {
+  vi.spyOn(orders, "getAggregate").mockResolvedValue(ok(aggregate()));
+  vi.spyOn(orders, "checkoutUrl").mockResolvedValue(err({ code: "SUBDOMAIN_REQUIRED", message: "x" }));
+  const read = vi.spyOn(orders, "readPaymentMethods").mockResolvedValue(ok([
+    { paymentId: "00000000-0000-4000-8000-0000000000a1", kind: "bank_transfer", paymentMethod: { id: "00000000-0000-4000-8000-0000000000b1", name: "Interbank" } },
+    { paymentId: "00000000-0000-4000-8000-0000000000a2", kind: "digital_wallet", paymentMethod: null }] as never));
+  expect(await loader(loaderArgs())).toMatchObject({ paymentNames: { "00000000-0000-4000-8000-0000000000a1": "Interbank" } });
+  expect(read).toHaveBeenCalledWith(orderId, { companyId, userId: "authenticated-seller" });
+  read.mockResolvedValue(err({ code: "PERSISTENCE_UNAVAILABLE", message: "x" }));
+  expect(await loader(loaderArgs())).toMatchObject({ paymentNames: {}, order: { id: orderId } });
 });
 
 test("the loader reads the receipt card with the aggregate it already loaded and gives the paths of the card", async () => {
@@ -153,6 +163,15 @@ test("a payment refused for exceeding the balance answers with the balance core 
     .toEqual({ url: null, success: false, error: "PAYMENT_EXCEEDS_BALANCE", balanceDue: { amount: 60, currency: "PEN" } });
 });
 
+test("a payment with a listed method sends its id as a choice, and an unknown method answers PAYMENT_METHOD_NOT_FOUND", async () => {
+  const paymentId = "00000000-0000-4000-8000-000000000003";
+  const methodId = "00000000-0000-4000-8000-0000000000b1";
+  const confirm = vi.spyOn(orders, "registerPayment").mockResolvedValue(err({ code: "PAYMENT_METHOD_NOT_FOUND", message: "Unknown method", paymentMethodId: methodId as never }));
+  expect(await action(args({ operation: "confirm", paymentId, source: "manual", amount: "12.50", currency: "PEN", paymentMethodId: methodId })))
+    .toMatchObject({ success: false, error: "PAYMENT_METHOD_NOT_FOUND" });
+  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ paymentId, choice: { kind: "listed", paymentMethodId: methodId } }), { companyId, userId: "authenticated-seller" });
+});
+
 test.each(["confirm", "void"])("seller %s action dispatches payment operations without enabling checkout", async (operation) => {
   const enable = vi.spyOn(orders, "enableCheckout");
   const confirm = vi.spyOn(orders, "registerPayment").mockResolvedValue(err({ code: "ORDER_NOT_FOUND", message: "Unavailable" }));
@@ -225,7 +244,7 @@ test("order detail names the origin in the line under the title and never prints
   const render = (order: OrderAggregate) => {
     const router = createMemoryRouter([{ id: "detail", path: "/", element: createElement(OrderDetail), loader: () => null }], {
       hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(order, null), base: "/es-PE/orders", manualPaymentId: id(5), receiptUrls: {},
-        settings: null, settingsPath: "/es-PE/settings/delivery", paymentOptions: catalogPaymentOptions, paymentSettingsPath: "/es-PE/settings/payments", receiptCard: { kind: "unavailable" }, receiptPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "ready", url: "https://fantasio.yoyos.lat/checkout/7bf00000-0000-4000-8000-000000000002" } } } } });
+        settings: null, settingsPath: "/es-PE/settings/delivery", paymentNames: {}, paymentSettingsPath: "/es-PE/settings/payments", receiptCard: { kind: "unavailable" }, receiptPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "ready", url: "https://fantasio.yoyos.lat/checkout/7bf00000-0000-4000-8000-000000000002" } } } } });
     try { return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router }))); }
     finally { router.dispose(); }
   };
@@ -249,7 +268,7 @@ test("order detail offers «Imprimir rótulo» for any order, cancelled included
   const render = (order: OrderAggregate) => {
     const router = createMemoryRouter([{ id: "detail", path: "/", element: createElement(OrderDetail), loader: () => null }], {
       hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(order, null), base: "/es-PE/orders", manualPaymentId: id(5), receiptUrls: {},
-        settings: null, settingsPath: "/es-PE/settings/delivery", paymentOptions: catalogPaymentOptions, paymentSettingsPath: "/es-PE/settings/payments", receiptCard: { kind: "unavailable" }, receiptPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "unavailable" } } } } });
+        settings: null, settingsPath: "/es-PE/settings/delivery", paymentNames: {}, paymentSettingsPath: "/es-PE/settings/payments", receiptCard: { kind: "unavailable" }, receiptPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "unavailable" } } } } });
     try { return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router }))); }
     finally { router.dispose(); }
   };
@@ -291,7 +310,7 @@ test("order detail labels a rejected payment as Pago rechazado and never as conf
     data: { report: { receiptImageId: id(20), reportedAt: at }, rejectedAt: at, rejectedBy: "seller", reason: "No coincide" } }] } as unknown as OrderAggregate;
   const router = createMemoryRouter([{ id: "detail", path: "/", element: createElement(OrderDetail), loader: () => null }], {
     hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(order, null), base: "/es-PE/orders", manualPaymentId: id(5),
-      receiptUrls: { [id(6)]: "https://cdn.example/20.png" }, settings: null, settingsPath: "/es-PE/settings/delivery", paymentOptions: catalogPaymentOptions, paymentSettingsPath: "/es-PE/settings/payments", receiptCard: { kind: "unavailable" }, receiptPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "unavailable" } } } } });
+      receiptUrls: { [id(6)]: "https://cdn.example/20.png" }, settings: null, settingsPath: "/es-PE/settings/delivery", paymentNames: {}, paymentSettingsPath: "/es-PE/settings/payments", receiptCard: { kind: "unavailable" }, receiptPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "unavailable" } } } } });
   try {
     const html = renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router })));
     expect(html).toContain("Pago rechazado");
@@ -343,7 +362,7 @@ test("a reported payment offers Ver captura instead of a thumbnail", async () =>
     data: { receiptImageId: id(20), reportedAt: at } }] } as unknown as OrderAggregate;
   const router = createMemoryRouter([{ id: "detail", path: "/", element: createElement(OrderDetail), loader: () => null }], {
     hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(withReport, null), base: "/es-PE/orders", manualPaymentId: id(5),
-      receiptUrls: { [id(6)]: "https://cdn.example/20.png" }, settings: null, settingsPath: "/es-PE/settings/delivery", paymentOptions: catalogPaymentOptions, paymentSettingsPath: "/es-PE/settings/payments", receiptCard: { kind: "unavailable" }, receiptPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "unavailable" } } } } });
+      receiptUrls: { [id(6)]: "https://cdn.example/20.png" }, settings: null, settingsPath: "/es-PE/settings/delivery", paymentNames: {}, paymentSettingsPath: "/es-PE/settings/payments", receiptCard: { kind: "unavailable" }, receiptPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "unavailable" } } } } });
   try {
     const html = renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router })));
     expect(html).not.toContain("<img");
@@ -384,7 +403,7 @@ async function renderStockDetail(patch: { stockDue: StockDueJson; stockDeducted?
     stockDeducted: patch.stockDeducted ?? false, stockDue: patch.stockDue };
   const router = createMemoryRouter([{ id: "detail", path: "/", element: createElement(OrderDetail), loader: () => null }], {
     hydrationData: { loaderData: { detail: { order, base: "/es-PE/orders", manualPaymentId: stockId(5), receiptUrls: {}, settings: null,
-      settingsPath: "/es-PE/settings/delivery", paymentOptions: catalogPaymentOptions, paymentSettingsPath: "/es-PE/settings/payments", receiptCard: { kind: "unavailable" }, receiptPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "unavailable" } } } } });
+      settingsPath: "/es-PE/settings/delivery", paymentNames: {}, paymentSettingsPath: "/es-PE/settings/payments", receiptCard: { kind: "unavailable" }, receiptPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "unavailable" } } } } });
   try { return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router }))); }
   finally { router.dispose(); }
 }

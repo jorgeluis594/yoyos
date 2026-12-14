@@ -9,7 +9,7 @@ import resources from "@core/app/locales";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { PaymentRow } from "@core/src/features/orders/presentation/order-view-state";
 import { OrderPaymentsPanel, type PaymentsPanelProps } from "@core/src/features/orders/presentation/order-payments-panel";
-import { catalogPaymentOptions, type PaymentOptions } from "@core/src/features/orders/presentation/payment-options";
+import { emptyPaymentMethods, type PaymentMethodsState } from "@core/src/features/orders/presentation/payment-methods-state";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -32,7 +32,7 @@ function savedOrder(overrides: Record<string, unknown> = {}) {
 }
 const savedProps = (order: OrderAggregateResponse, extra: Record<string, unknown> = {}) =>
   ({ mode: "saved", order, receiptUrls: {}, manualPaymentId: "new-payment", voidResult: undefined, unsavedChanges: false, hasProducts: true, format, estimated: false,
-    totals: { subtotal: order.total, delivery: order.deliveryCharge, total: order.total, excess: order.overpaidAmount, units: 3 }, paymentOptions: catalogPaymentOptions, paymentSettingsHref: "/es-PE/settings/payments", ...extra }) as unknown as PaymentsPanelProps;
+    totals: { subtotal: order.total, delivery: order.deliveryCharge, total: order.total, excess: order.overpaidAmount, units: 3 }, paymentMethods: emptyPaymentMethods, paymentSettingsHref: "/es-PE/settings/payments", ...extra }) as unknown as PaymentsPanelProps;
 const estimate = (total: number, paid: number) => ({ subtotal: money(total), delivery: money(0), total: money(total), paid: money(paid), balance: money(Math.max(total - paid, 0)), excess: money(Math.max(paid - total, 0)) });
 
 async function mount(element: React.ReactElement) {
@@ -64,7 +64,7 @@ const type = (input: HTMLInputElement, value: string) => act(() => {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 });
 
-function NewSale({ total: initialTotal, products = true, initial = [], togglable = false, onRows, options = catalogPaymentOptions }: { total: number; products?: boolean; initial?: PaymentRow[]; togglable?: boolean; onRows?: (rows: readonly PaymentRow[]) => void; options?: PaymentOptions }) {
+function NewSale({ total: initialTotal, products = true, initial = [], togglable = false, onRows, methods = emptyPaymentMethods }: { total: number; products?: boolean; initial?: PaymentRow[]; togglable?: boolean; onRows?: (rows: readonly PaymentRow[]) => void; methods?: PaymentMethodsState }) {
   const [payments, setPayments] = useState<readonly PaymentRow[]>(initial);
   onRows?.(payments);
   const [total, setTotal] = useState(initialTotal);
@@ -73,43 +73,81 @@ function NewSale({ total: initialTotal, products = true, initial = [], togglable
   return <>
     {togglable && <button type="button" data-testid="products-change" onClick={() => setTotal(total + 100)} />}
     <OrderPaymentsPanel mode="new" hasProducts={products} format={format} payments={payments} onChange={setPayments}
-      estimate={estimate(total, paid)} units={3} newPaymentId={() => `draft-${++next}`} paymentOptions={options} paymentSettingsHref="/es-PE/settings/payments" />
+      estimate={estimate(total, paid)} units={3} newPaymentId={() => `draft-${++next}`} paymentMethods={methods} paymentSettingsHref="/es-PE/settings/payments" />
   </>;
 }
 
-test("Registrar pago offers each wallet of the country plus bank transfer, on a new sale and a saved order", async () => {
+test("Registrar pago offers each wallet of the country plus bank transfer while the loaded list is empty, on a new sale and a saved order", async () => {
   await mount(<NewSale total={418} />);
-  expect(await registerMenu()).toEqual(["Yape", "Plin", "Transferencia bancaria"]);
+  expect(await registerMenu()).toEqual(["Yape", "Plin", "Transferencia bancaria", "Configurar medios de cobro"]);
   act(() => root!.unmount());
   container.remove();
   await mount(<OrderPaymentsPanel {...savedProps(savedOrder())} />);
-  expect(await registerMenu()).toEqual(["Yape", "Plin", "Transferencia bancaria"]);
+  expect(await registerMenu()).toEqual(["Yape", "Plin", "Transferencia bancaria", "Configurar medios de cobro"]);
 });
 
-test("offers only the methods the payment settings enable, on a new sale and a saved order", async () => {
-  const options: PaymentOptions = { choices: ["plin", "bank_transfer"], walletName: "Plin", unconfigured: false };
-  await mount(<NewSale total={418} options={options} />);
-  expect(await registerMenu()).toEqual(["Plin", "Transferencia bancaria"]);
+const image = { id: "00000000-0000-4000-8000-0000000000f1", url: "https://cdn.example/qr.png" };
+const walletMethod = (id: string, name: string, visibleToBuyers = true) => ({ id: `00000000-0000-4000-8000-00000000000${id}`, version: 1, kind: "digital_wallet" as const, name, visibleToBuyers, provider: "Yape", walletProvider: "yape" as const, holder: "Rosa", image });
+const cashMethod = (id: string, name: string) => ({ id: `00000000-0000-4000-8000-00000000000${id}`, version: 1, kind: "cash" as const, name });
+const ready = (...methods: Extract<PaymentMethodsState, { kind: "ready" }>["methods"][number][]): PaymentMethodsState => ({ kind: "ready", methods });
+const listed = ready(cashMethod("1", "Efectivo"), walletMethod("2", "Yape Rosa", false), walletMethod("3", "Yape Carla"));
+
+test("keeps Registrar pago disabled until the list loads and lists one item per method", async () => {
+  await mount(<NewSale total={418} methods={{ kind: "loading" }} />);
+  expect(buttonNamed("Cargando medios de cobro…")!.disabled).toBe(true);
+  expect(buttonNamed("Registrar pago")).toBeUndefined();
   act(() => root!.unmount());
   container.remove();
-  await mount(<OrderPaymentsPanel {...savedProps(savedOrder(), { paymentOptions: options })} />);
-  expect(await registerMenu()).toEqual(["Plin", "Transferencia bancaria"]);
+  await mount(<NewSale total={418} methods={listed} />);
+  expect(await registerMenu()).toEqual(["Efectivo", "Yape Rosa", "Yape Carla"]);
+  act(() => root!.unmount());
+  container.remove();
+  await mount(<OrderPaymentsPanel {...savedProps(savedOrder(), { paymentMethods: { kind: "loading" } })} />);
+  expect(buttonNamed("Cargando medios de cobro…")!.disabled).toBe(true);
+  act(() => root!.unmount());
+  container.remove();
+  await mount(<OrderPaymentsPanel {...savedProps(savedOrder(), { paymentMethods: listed })} />);
+  expect(await registerMenu()).toEqual(["Efectivo", "Yape Rosa", "Yape Carla"]);
 });
 
-test("records the company's own wallet under its configured name and without a provider", async () => {
+test("adds a draft row that names the chosen method of the list and never a catalog provider", async () => {
   let rows: readonly PaymentRow[] = [];
-  await mount(<NewSale total={418} options={{ choices: ["digital_wallet"], walletName: "Lukita", unconfigured: false }} onRows={next => { rows = next; }} />);
-  await registerWith("Lukita");
+  await mount(<NewSale total={418} methods={listed} onRows={next => { rows = next; }} />);
+  await registerWith("Yape Carla");
   expect(rows).toHaveLength(1);
-  expect(rows[0]).toMatchObject({ method: "digital_wallet" });
-  expect(rows[0]).not.toHaveProperty("walletProvider");
-  expect(container.textContent).toContain("Lukita");
+  expect(rows[0]).toMatchObject({ paymentMethodId: "00000000-0000-4000-8000-000000000003" });
+  expect(rows[0]).not.toHaveProperty("method");
+  expect(container.textContent).toContain("Yape Carla");
 });
 
-test("offers the whole catalog and links to the settings while no method is configured", async () => {
-  await mount(<NewSale total={418} options={{ ...catalogPaymentOptions, unconfigured: true }} />);
+test("offers the catalog with Configurar medios de cobro only when the list is loaded and empty", async () => {
+  await mount(<NewSale total={418} methods={emptyPaymentMethods} />);
   expect(await registerMenu()).toEqual(["Yape", "Plin", "Transferencia bancaria", "Configurar medios de cobro"]);
   expect(menuItems().at(-1)!.getAttribute("href")).toBe("/es-PE/settings/payments");
+  await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  act(() => root!.unmount());
+  container.remove();
+  await mount(<NewSale total={418} methods={listed} />);
+  expect(await registerMenu()).not.toContain("Configurar medios de cobro");
+  act(() => root!.unmount());
+  container.remove();
+  const retry = vi.fn();
+  await mount(<NewSale total={418} methods={{ kind: "unavailable", retry }} />);
+  expect(buttonNamed("Registrar pago")!.disabled).toBe(true);
+  expect(container.textContent).toContain("No se pudieron cargar tus medios de cobro.");
+  expect(container.textContent).not.toContain("Yape");
+  act(() => buttonNamed("Reintentar")!.click());
+  expect(retry).toHaveBeenCalledOnce();
+});
+
+test("shows the copied method name on a confirmed and a voided payment row", async () => {
+  await mount(<OrderPaymentsPanel {...savedProps(savedOrder({ payments: [confirmed, voided] }), { paymentNames: { "p-1": "Yape Rosa", "p-4": "Interbank" } })} />);
+  const titles = [...container.querySelectorAll("li p.font-medium")].map(node => node.textContent);
+  expect(titles).toEqual(["Yape Rosa", "Interbank"]);
+  act(() => root!.unmount());
+  container.remove();
+  await mount(<OrderPaymentsPanel {...savedProps(savedOrder({ payments: [confirmed, voided] }))} />);
+  expect([...container.querySelectorAll("li p.font-medium")].map(node => node.textContent)).toEqual(["Yape", "Transferencia bancaria"]);
 });
 
 test("adds a draft row prefilled with the balance and removes it with Quitar", async () => {
@@ -164,12 +202,6 @@ test("says to add products first and offers no payment button without products",
   await mount(<NewSale total={0} products={false} />);
   expect(container.textContent).toContain("Agrega productos para registrar pagos.");
   expect(buttons()).toHaveLength(0);
-});
-
-test("offers the catalog and the settings link in Registrar pago while no method is configured", async () => {
-  await mount(<OrderPaymentsPanel {...savedProps(savedOrder(), { paymentOptions: { ...catalogPaymentOptions, unconfigured: true } })} />);
-  expect(await registerMenu()).toEqual(["Yape", "Plin", "Transferencia bancaria", "Configurar medios de cobro"]);
-  expect(menuItems().at(-1)!.getAttribute("href")).toBe("/es-PE/settings/payments");
 });
 
 test("hides Registrar pago once the balance is zero and on a cancelled order", async () => {

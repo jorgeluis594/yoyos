@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { browserExpect, expect, prepareVerifiedCompany, publishCatalog, test } from "@core/tests/e2e/fixtures";
-import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { normalizeCategoryName } from "@core/src/features/products/domain/category";
 import { storeAppearance } from "@core/src/features/store-appearance/composition";
 import { storefrontContent } from "@core/src/features/catalog/content-composition";
-import { companyPaymentSettings } from "@core/src/features/companies";
+import { seedTransferMethod } from "@core/tests/support/payment-method-seed";
 import { parseCompanyId } from "@core/src/features/store-appearance/domain/store-appearance";
 
 const baseURL = `http://127.0.0.1:${process.env.CORE_E2E_PORT ?? "4173"}`;
@@ -32,12 +32,11 @@ test("a buyer browses the sections home, opens a category with Ver más at /prod
     for (let index = 1; index <= 5; index++) await addProduct(`Vestido ${index}`, vestidos);
     for (let index = 1; index <= 4; index++) await addProduct(`Blusa ${index}`, blusas);
   });
-  const user = await systemPrisma.user.findFirstOrThrow({ where: { email } });
   const storeAddress = await publishCatalog(companyId);
   expect(await storeAppearance.assignPrivateTheme({ privateTheme: "rosa" }, { companyId: company.data })).toEqual({ success: true, data: { change: "assigned" } });
   expect((await storefrontContent.set(company.data, { announcement: "Envíos gratis a todo el Perú", homeSections: true, chatPhone: "51987654321" } as never)).success).toBe(true);
   await withTenantIsolation(companyId, async () => {
-    expect((await companyPaymentSettings.save(companyId, user.id, [{ method: "bank_transfer", bank: "BCP", holder: "Tienda", accountNumber: null, cci: "00200000000000000001", imageId: null }])).success).toBe(true);
+    await seedTransferMethod("BCP", { position: 0, holder: "Tienda", cci: "00200000000000000001" });
   });
 
   const buyer = await page.context().browser()!.newContext({ baseURL, viewport: { width: 390, height: 844 } });
@@ -89,7 +88,7 @@ test("a buyer browses the sections home, opens a category with Ver más at /prod
     await buyerPage.getByRole("link", { name: /Vestido 5/ }).first().click();
     await buyerPage.waitForURL(/\/productos\/[0-9a-f-]{36}$/);
     await browserExpect(buyerPage.getByRole("link", { name: "Vestidos" })).toHaveAttribute("href", `/productos?categoria=${vestidos}`);
-    await browserExpect(buyerPage.locator('[data-store-part="rosa-payments"]').getByText("Transferencia BCP")).toBeVisible();
+    await browserExpect(buyerPage.locator('[data-store-part="rosa-payments"]').getByText("BCP")).toBeVisible();
     await browserExpect(buyerPage.locator('[data-store-part="chat-order"]')).toHaveAttribute("href", /^https:\/\/wa\.me\/51987654321\?text=.*Vestido%205/);
     await browserExpect(buyerPage.getByText("Precio unitario")).toBeVisible();
     await browserExpect(async () => {
@@ -106,7 +105,7 @@ test("a buyer browses the sections home, opens a category with Ver más at /prod
   } finally {
     await buyer.close();
     await withTenantIsolation(companyId, async () => {
-      await prisma.companyStorefrontContent.deleteMany(); await prisma.companyPaymentSettings.deleteMany(); await prisma.companyCheckoutAppearance.deleteMany();
+      await prisma.companyStorefrontContent.deleteMany(); await prisma.companyPaymentMethod.deleteMany(); await prisma.companyCheckoutAppearance.deleteMany();
     });
   }
 });

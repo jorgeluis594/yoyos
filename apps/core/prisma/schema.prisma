@@ -152,7 +152,7 @@ model Company {
   orderItems OrderItem[]
   payments Payment[]
   deliverySettings CompanyDeliverySettings?
-  paymentSettings CompanyPaymentSettings?
+  paymentMethods CompanyPaymentMethod[]
   dispatchSender CompanyDispatchSender?
   checkoutAppearance CompanyCheckoutAppearance?
   storefrontContent CompanyStorefrontContent?
@@ -327,10 +327,32 @@ model DeliveryOptionAgency {
   @@index([companyId, agencyId])
 }
 
-model CompanyPaymentSettings {
-  companyId String @id @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+/// One payment method of a company's list (a wallet, a transfer or cash). Deleted rows stay for the payments that copied them.
+model CompanyPaymentMethod {
+  id String @id @db.Uuid
+  companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  settings Json
+  kind String
+  /// Up to 40 characters by contract; the column is wider so changing the limit needs no migration.
+  name String @db.VarChar(80)
+  nameKey String
+  visibleToBuyers Boolean
+  position Int
+  walletProvider String?
+  imageId String? @db.Uuid
+  image Image? @relation(fields: [companyId, imageId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  /// Text data of the kind: provider and holder, bank, holder, account number and CCI, or empty for cash.
+  details Json
+  version Int @default(1)
+  createdAt DateTime @db.Timestamptz(6)
+  updatedAt DateTime @db.Timestamptz(6)
+  deletedAt DateTime? @db.Timestamptz(6)
+  payments Payment[]
+
+  @@unique([companyId, id])
+  // Built in SQL as UNIQUE (companyId, nameKey) WHERE deletedAt IS NULL and INDEX (companyId, position) WHERE deletedAt IS NULL; Prisma cannot declare the WHERE, so both mirror them without it (migration add_company_payment_methods).
+  @@unique([companyId, nameKey], map: "CompanyPaymentMethod_companyId_nameKey_current_key")
+  @@index([companyId, position], map: "CompanyPaymentMethod_companyId_position_current_idx")
 }
 
 model CompanyDispatchSender {
@@ -420,6 +442,7 @@ model Image {
   productPhotos ProductPhoto[]
   variantPhotos ProductVariant[] @relation("ProductVariantPhoto")
   checkoutAppearances CompanyCheckoutAppearance[]
+  paymentMethods CompanyPaymentMethod[]
   storefrontContents CompanyStorefrontContent[]
   embeddings         ImageEmbedding[]
 
@@ -762,14 +785,18 @@ model Payment {
   method String?
   walletProvider String?
   deductStockIfPartial Boolean @default(false)
+  /// The method of the company's list that received the payment, with the name it had when the payment was confirmed. Both set or both null.
+  paymentMethodId String? @db.Uuid
+  paymentMethod CompanyPaymentMethod? @relation(fields: [companyId, paymentMethodId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  paymentMethodName String? @db.VarChar(80)
   data Json
 
   @@unique([companyId, id])
   @@index([companyId, orderId, id])
   // Built in SQL as (companyId) WHERE status = 'reported' (migration add_payment_reported_index); Prisma cannot declare the WHERE, so it is a plain index here.
   @@index([companyId], map: "Payment_companyId_reported_idx")
-  // Built in SQL as (companyId, orderId) INCLUDE (status, amount, method, walletProvider), which Prisma can only declare as one index over all six columns (migration add_payment_order_covering_index).
-  @@index([companyId, orderId, status, amount, method, walletProvider], map: "Payment_companyId_orderId_covering_idx")
+  // Built in SQL as (companyId, orderId) INCLUDE (status, amount, method, walletProvider, paymentMethodName), which Prisma can only declare as one index over all seven columns (migrations add_payment_order_covering_index, add_company_payment_methods).
+  @@index([companyId, orderId, status, amount, method, walletProvider, paymentMethodName], map: "Payment_companyId_orderId_covering_idx")
 }
 
 model OrderItem {
