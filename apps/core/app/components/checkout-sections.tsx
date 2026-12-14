@@ -15,7 +15,7 @@ import type { PublicStoreAppearance } from "@core/src/features/store-appearance/
 import { StoreBrandHeader } from "@core/src/features/store-appearance/presentation/store-brand-header";
 import { ProductThumbnail } from "@core/src/features/store-appearance/presentation/product-thumbnail";
 import { StoreTheme } from "@core/src/features/store-appearance/presentation/store-theme";
-import { PaidAtDestinationMark, destinationFeeOf } from "@core/app/components/paid-at-destination";
+import { PaidAtDestinationMark, destinationFeeOf, type DestinationExtraFee } from "@core/app/components/paid-at-destination";
 import { BuyerPaymentContent } from "@core/src/features/orders/presentation/buyer-payment-content";
 import { checkoutScreen } from "@core/src/features/orders/presentation/buyer-checkout-screen";
 
@@ -71,6 +71,8 @@ export function CheckoutOrderSummary({ checkout, deliveryDraft, action }: Readon
   // The fee paid at destination shows its cost with the icon, never «Gratis», and is not part of the total.
   const delivery = checkout.state.kind !== "pending" ? checkout.deliveryCost : deliveryDraft?.price;
   const atDestination = checkout.state.kind !== "pending" ? destinationFeeOf(checkout) !== null : deliveryDraft?.deliveryPayment === "at_destination";
+  // The extra fee row only exists above zero: the quoted or stored fee, with its own mark when it is paid at destination.
+  const extraFee = checkout.state.kind !== "pending" ? (checkout.delivery && checkout.delivery.method !== "store" ? checkout.delivery.pricing.extraFee : null) : deliveryDraft?.extraFee ?? null;
   const totalLabel = t(checkout.state.kind === "pending" ? "checkoutSections.total" : "checkoutSections.orderTotal");
   return <>
     <section aria-labelledby="products-title" data-store-part="card" className={`${checkoutCard} [grid-area:products]`}><h2 id="products-title" data-store-part="section-title" className={sectionTitle}>{t("checkoutSections.products")}</h2>
@@ -84,6 +86,8 @@ export function CheckoutOrderSummary({ checkout, deliveryDraft, action }: Readon
         <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{t("checkoutSections.subtotal")}</dt><dd className="tabular-nums">{amount(checkout.itemsTotal)}</dd></div>
         <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{t("checkoutSections.delivery")}{delivery && atDestination && <PaidAtDestinationMark layout="underLabel" />}</dt>
           <dd data-store-part={delivery?.amount === 0 && !atDestination ? "free" : undefined} className={delivery ? "tabular-nums" : "text-muted-foreground"}>{delivery ? (delivery.amount === 0 && !atDestination ? t("checkoutSections.free") : amount(delivery)) : t("checkoutSections.selectOption")}</dd></div>
+        {extraFee && <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{extraFee.name}{extraFee.payment === "at_destination" && <PaidAtDestinationMark layout="underLabel" />}</dt>
+          <dd className="tabular-nums">{amount(extraFee.amount)}</dd></div>}
         <div data-store-part="total" className="mt-2 flex items-baseline justify-between gap-4 border-t pt-4"><dt data-store-part="total-label" className="text-base font-semibold">{totalLabel}</dt><dd data-store-part="total-amount" className={total ? "text-2xl font-semibold tabular-nums" : "text-muted-foreground"}>{total ? amount(total) : t("checkoutSections.selectDelivery")}</dd></div>
       </dl>
       {action}
@@ -157,9 +161,9 @@ export function CheckoutBuyerDetails({ buyer, delivery }: Readonly<{ buyer: Publ
       {delivery && <p className="text-muted-foreground">{deliverySummary(delivery, t(`checkoutDelivery.method.${delivery.method}`))}</p>}</div></section>;
 }
 
-export function CheckoutPayment({ view, notice, onReportSettled, destinationFee }: Readonly<{ view: BuyerPaymentView; notice?: ReactNode; onReportSettled?: () => void; destinationFee?: Money | null }>) {
+export function CheckoutPayment({ view, notice, onReportSettled, destinationFee, destinationExtraFee }: Readonly<{ view: BuyerPaymentView; notice?: ReactNode; onReportSettled?: () => void; destinationFee?: Money | null; destinationExtraFee?: DestinationExtraFee | null }>) {
   const { t } = useTranslation();
   const screen = checkoutScreen({ state: "confirmed", view });
   if (screen.kind !== "payment" && screen.kind !== "paid" && screen.kind !== "payment_unavailable") return null;
-  return <section aria-label={t("checkoutSections.payment")} className="flex flex-col gap-4">{notice}<BuyerPaymentContent screen={screen} onReportSettled={onReportSettled} destinationFee={destinationFee} /></section>;
+  return <section aria-label={t("checkoutSections.payment")} className="flex flex-col gap-4">{notice}<BuyerPaymentContent screen={screen} onReportSettled={onReportSettled} destinationFee={destinationFee} destinationExtraFee={destinationExtraFee} /></section>;
 }

@@ -1,11 +1,11 @@
 import { useTranslation } from "react-i18next";
 import { Clock, ExternalLink } from "lucide-react";
 import type { Money } from "@shared/money";
-import { DestinationFeeSentence } from "@core/app/components/paid-at-destination";
+import { DestinationFeeSentence, type DestinationExtraFee } from "@core/app/components/paid-at-destination";
 import { formatReceiptDate, type PendingReceipt } from "@core/src/features/orders/presentation/buyer-checkout-screen";
 
 /** What the buyer sees under the order title while a receipt waits for the seller: information, never approval. */
-export function CheckoutClosingCard({ receipts, destinationFee = null }: Readonly<{ receipts: ReadonlyArray<PendingReceipt>; destinationFee?: Money | null }>) {
+export function CheckoutClosingCard({ receipts, destinationFee = null, destinationExtraFee = null }: Readonly<{ receipts: ReadonlyArray<PendingReceipt>; destinationFee?: Money | null; destinationExtraFee?: DestinationExtraFee | null }>) {
   const { t, i18n } = useTranslation();
   const dated = receipts.length > 1;
   // A single pending receipt without an image has nothing to show; with several, the dated line keeps it listed.
@@ -15,7 +15,7 @@ export function CheckoutClosingCard({ receipts, destinationFee = null }: Readonl
     <h2 id="checkout-closing-title" tabIndex={-1} className="flex items-center gap-2 text-lg font-semibold"><Clock className="size-5" aria-hidden="true" />{t("buyerPaymentContent.closingTitle")}</h2>
     <p>{t("buyerPaymentContent.closingBody")}</p>
     <p>{t("buyerPaymentContent.closingHint")}</p>
-    {destinationFee && <DestinationFeeSentence fee={destinationFee} />}
+    {(destinationFee || destinationExtraFee) && <DestinationFeeSentence fee={destinationFee} extraFee={destinationExtraFee} />}
     {entries.length > 0 && <ul className="flex flex-col">{entries.map((receipt) => <li key={receipt.id}>
       {receipt.url ? <a href={receipt.url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 min-w-11 items-center gap-2 font-medium underline underline-offset-4">
         <ExternalLink className="size-4 shrink-0" aria-hidden="true" /><span suppressHydrationWarning>{label(receipt)}</span><span className="sr-only">{t("buyerPaymentContent.opensInNewTab")}</span></a>

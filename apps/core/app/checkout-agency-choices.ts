@@ -3,7 +3,7 @@ import type { BuyerDeliveryRateContract, QuotedAgencyContract } from "@shared/co
 type Money = BuyerDeliveryRateContract["price"];
 type DeliveryPayment = BuyerDeliveryRateContract["deliveryPayment"];
 /** `orderTotal` is the order total core computed for this rate: the checkout shows it and never adds amounts. */
-export type AgencyChoice = Readonly<{ agency: QuotedAgencyContract; rateId: string; optionName: string; price: Money; deliveryPayment: DeliveryPayment; orderTotal: Money }>;
+export type AgencyChoice = Readonly<{ agency: QuotedAgencyContract; rateId: string; optionName: string; price: Money; deliveryPayment: DeliveryPayment; extraFee: BuyerDeliveryRateContract["extraFee"]; orderTotal: Money }>;
 export type AgencyChoiceLevel = "district" | "province" | "department";
 export type AgencyChoices =
   | Readonly<{ level: AgencyChoiceLevel; choices: readonly [AgencyChoice, ...AgencyChoice[]] }>
@@ -23,7 +23,7 @@ export function agencyChoices(rates: readonly BuyerDeliveryRateContract[], distr
   for (const rate of rates) {
     if (rate.method !== "agency") continue;
     for (const agency of rate.agencies) {
-      const choice = { agency, rateId: rate.id, optionName: rate.name, price: rate.price, deliveryPayment: rate.deliveryPayment, orderTotal: rate.orderTotal };
+      const choice = { agency, rateId: rate.id, optionName: rate.name, price: rate.price, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee, orderTotal: rate.orderTotal };
       const current = byAgency.get(agency.id);
       if (!current || better(choice, current) < 0) byAgency.set(agency.id, choice);
     }

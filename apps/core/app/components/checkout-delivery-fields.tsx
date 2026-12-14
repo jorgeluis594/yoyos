@@ -27,7 +27,9 @@ const draftSchema = z.object({ mode: z.enum(["", "keep", "home", "agency", "stor
 type Draft = z.infer<typeof draftSchema>;
 type DeliveryPayment = "prepaid" | "at_destination";
 /** The delivery the buyer is choosing: its price, the order total core computed for it and who pays the courier. The total is never summed in the browser. */
-export type CheckoutDeliveryDraft = Readonly<{ delivery: ConfirmCheckoutDeliveryRequest["delivery"]; price: Money; orderTotal: Money; deliveryPayment: DeliveryPayment | null }>;
+type ExtraFee = BuyerQuotationResponse["rates"][number]["extraFee"];
+/** The extra fee of the delivery being chosen travels with its price: the summary shows it in its own row, the total already includes it. */
+export type CheckoutDeliveryDraft = Readonly<{ delivery: ConfirmCheckoutDeliveryRequest["delivery"]; price: Money; orderTotal: Money; deliveryPayment: DeliveryPayment | null; extraFee: ExtraFee }>;
 
 /** The first method on the page, and the form's location and notice for it; the saved delivery's district is the starting point. */
 function initialLocation(options: CheckoutDeliveryOptions, saved: PublicCheckoutResponse["delivery"]) {
@@ -97,22 +99,23 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
     return () => { controller.abort(); setInFlight(false); };
   }, [ready, quoting, draft.mode, districtCode, districtSource, orderId, revision, recoveryVersion]);
   const savedPayment = saved && saved.method !== "store" ? saved.pricing.deliveryPayment : null;
+  const savedExtraFee = saved && saved.method !== "store" ? saved.pricing.extraFee : null;
   const prepared = useMemo<CheckoutDeliveryDraft | null>(() => {
-    if (draft.mode === "keep") return saved ? { delivery: { kind: "keep" }, price: checkout.deliveryCost, orderTotal: checkout.total, deliveryPayment: savedPayment } : null;
+    if (draft.mode === "keep") return saved ? { delivery: { kind: "keep" }, price: checkout.deliveryCost, orderTotal: checkout.total, deliveryPayment: savedPayment, extraFee: savedExtraFee } : null;
     const identity = draft.mode === "agency" || draft.document?.trim()
       ? { kind: "document", documentType: draft.documentType, document: draft.document }
       : { kind: "absent" };
     const recipientData = { name: recipient.name, phone: recipient.phone, identity };
-    const priced = draft.mode === "store" && options.store.enabled ? { price: { amount: 0, currency: checkout.total.currency }, orderTotal: checkout.itemsTotal, deliveryPayment: null }
+    const priced = draft.mode === "store" && options.store.enabled ? { price: { amount: 0, currency: checkout.total.currency }, orderTotal: checkout.itemsTotal, deliveryPayment: null, extraFee: null }
       : draft.mode === "agency" ? choice : rate;
     const price: Money | undefined = priced?.price;
     const selection = draft.mode === "store" ? { method: "store", recipient: recipientData } : draft.mode === "home"
       ? { method: "home", rateId: rate?.id, recipient: recipientData, destination: { districtCode, address: draft.address, instructions: draft.instructions?.trim() || null } }
       : { method: "agency", rateId: choice?.rateId, recipient: recipientData, districtCode, agencyId: choice?.agency.id };
     const parsed = checkoutDeliveryChangeSchema.safeParse({ kind: "replace", selection, expectedPrice: price });
-    return priced && parsed.success ? { delivery: parsed.data, price: priced.price, orderTotal: priced.orderTotal, deliveryPayment: priced.deliveryPayment } : null;
+    return priced && parsed.success ? { delivery: parsed.data, price: priced.price, orderTotal: priced.orderTotal, deliveryPayment: priced.deliveryPayment, extraFee: priced.extraFee } : null;
   }, [draft.mode, recipient.name, recipient.phone, draft.documentType, draft.document, districtCode, draft.address, draft.instructions,
-    rate, choice, saved, savedPayment, checkout.deliveryCost, checkout.total, checkout.itemsTotal, options.store.enabled]);
+    rate, choice, saved, savedPayment, savedExtraFee, checkout.deliveryCost, checkout.total, checkout.itemsTotal, options.store.enabled]);
   useEffect(() => onChange(prepared), [prepared, onChange]);
   // A fee paid at destination is never «Gratis»: the cost is shown and named.
   const amount = (price: Money, deliveryPayment: DeliveryPayment | null = null) => deliveryPayment === "at_destination" ? `${formatCurrency(price.amount, price.currency, i18n.language)} · ${t("paidAtDestination.label")}`
