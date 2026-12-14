@@ -49,6 +49,15 @@ export function holdsCustomer(order: Pick<OrderAggregateResponse, "buyer" | "bil
   return sameCustomer && JSON.stringify(order.billing ?? null) === JSON.stringify(sent.billing);
 }
 
+/** «Pago favorito» while the seller edits: the choice, and the customer's own value it started from. Only a changed choice is sent. */
+export type FavoriteChoice = Readonly<{ value: string | null; from: string | null }>;
+export const favoriteChoiceOf = (from: string | null): FavoriteChoice => ({ value: from, from });
+
+/** What **Guardar** sends as `favoritePaymentMethodId`: nothing for an unchanged choice or a form without customer, since it belongs to the customer. */
+export function favoriteToSend(choice: FavoriteChoice, hasCustomer: boolean): string | null | undefined {
+  return hasCustomer && choice.value !== choice.from ? choice.value : undefined;
+}
+
 /** Who the order will belong to after **Guardar**: the same customer corrected, a picked one (or **Cambiar a …**), or the one **Nuevo cliente** creates. */
 export type CustomerLink =
   | Readonly<{ kind: "current" }>

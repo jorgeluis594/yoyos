@@ -32,6 +32,7 @@ export const orderSavedTextsEs = {
     cancelledMeanwhile: "El pedido está cancelado; no se guardaron los cambios.",
     current: "Datos actuales del cliente: {{data}}", assigned: "Pedido asignado a {{name}}.", phoneTaken: "Este celular ya es de {{name}}.", switchTo: "Cambiar a {{name}}",
     changeBack: "Volver al pedido",
+    favorite: "Pago favorito", favoriteNone: "Sin pago favorito", favoriteGone: "Ese medio de pago ya no existe. Elige otro y guarda de nuevo.",
   },
 } as const;
 
@@ -68,5 +69,6 @@ export const orderSavedTextsPt = {
     cancelledMeanwhile: "O pedido está cancelado; as alterações não foram salvas.",
     current: "Dados atuais do cliente: {{data}}", assigned: "Pedido atribuído a {{name}}.", phoneTaken: "Este celular já é de {{name}}.", switchTo: "Mudar para {{name}}",
     changeBack: "Voltar ao pedido",
+    favorite: "Pagamento favorito", favoriteNone: "Sem pagamento favorito", favoriteGone: "Esse meio de pagamento não existe mais. Escolha outro e salve novamente.",
   },
 } as const;
