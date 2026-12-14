@@ -17,7 +17,8 @@ import { OrderDeliveryCard, placeIsSaved } from "@core/src/features/orders/prese
 import { StateLabel } from "@core/src/features/orders/presentation/order-view-saved";
 import { spacedPhone } from "@core/src/shared/presentation/spaced-phone";
 import { fulfillmentReason } from "@core/src/features/orders/presentation/stock-due";
-import { invalidFields, screenLocks, type DeliveryDraft, type InvalidField, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
+import { PaidAtDestinationMark } from "@core/app/components/paid-at-destination";
+import { invalidFields, isPaidAtDestination, screenLocks, type DeliveryDraft, type InvalidField, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 
 type Order = OrderAggregateResponse;
 export type FulfillmentOperation = "ship" | "deliver";
@@ -61,7 +62,9 @@ function useSummaryRows(state: OrderViewState, settings: DeliverySettingsRespons
   const modality: Row = { label: t("orderSaved.delivery.modality"), value: t(`orderSaved.delivery.method.${tab}`),
     detail: chosenByBuyer ? t("orderView.delivery.chosenByBuyer") : undefined };
   const receives: Row = { label: t("orderSaved.delivery.receives"), value: recipient };
-  const internalCost: Row[] = cost === null ? [] : [{ label: t("orderSaved.delivery.internalCost"), value: money(cost) }];
+  const atDestination = fields.ratePrice !== null ? fields.rateAtDestination === true : untouched && isPaidAtDestination(saved);
+  const internalCost: Row[] = cost === null ? [] : [{ label: t("orderSaved.delivery.internalCost"),
+    value: atDestination ? <span className="inline-flex flex-wrap items-center gap-x-2">{formatCurrency(cost, state.draft.currency, i18n.language)}<PaidAtDestinationMark /></span> : money(cost) }];
   if (tab === "store") {
     const point = untouched && saved?.method === "store" ? saved.pickupPoint : settings?.store.pickupPoint ?? null;
     return [modality, ...(point ? [{ label: t("orderSaved.delivery.pickupPoint"), value: point.name, detail: point.address }] : []), receives];

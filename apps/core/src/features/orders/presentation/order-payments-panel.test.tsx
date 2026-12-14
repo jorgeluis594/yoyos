@@ -290,6 +290,14 @@ test("labels «Pago» with what is missing, a report to review or paid, and noth
   await mount(<OrderPaymentsPanel {...savedProps(savedOrder())} />);
 });
 
+test("the delivery row shows the fee with the paid-at-destination mark and the total does not include it", async () => {
+  const totals = { subtotal: money(150), delivery: money(0), total: money(150), excess: money(0), units: 3, destinationFee: money(12) };
+  await mount(<OrderPaymentsPanel {...savedProps(savedOrder(), { totals })} />);
+  const dl = plain(container.querySelector("dl")?.textContent);
+  expect(dl).toBe("Subtotal · 3 unidadesS/ 150.00EntregaS/ 12.00Pago en destinoTotalS/ 150.00");
+  act(() => root!.unmount());
+});
+
 test("shows the subtotal with its units, the delivery charge only when there is one, the total and the excess", async () => {
   const totals = { subtotal: money(152), delivery: money(10), total: money(162), excess: money(12), units: 4 };
   await mount(<OrderPaymentsPanel {...savedProps(savedOrder(), { totals })} />);

@@ -26,6 +26,7 @@ import { ConfirmedByWallet, WalletCandidates } from "@core/src/features/orders/p
 import type { WalletPickOutcome } from "@core/src/features/orders/presentation/wallet-match-client";
 import { PaymentDialog, type PaymentDialogKind } from "@core/src/features/orders/presentation/receipt-dialog";
 import { draftPaymentChecks, type DraftPaymentCheck, type Estimate, type PaymentRow } from "@core/src/features/orders/presentation/order-view-state";
+import { PaidAtDestinationMark } from "@core/app/components/paid-at-destination";
 import { paymentRecordedKey } from "@core/src/features/orders/presentation/stock-due";
 
 type Order = OrderAggregateResponse;
@@ -52,7 +53,9 @@ type Common = Readonly<{
   paymentSettingsHref: string;
 }>;
 /** The money rows of «Pago»: the saved order's, or the estimate while products or delivery have unsaved changes. */
-export type PaymentTotals = Readonly<{ subtotal: Money; delivery: Money; total: Money; excess: Money; units: number }>;
+export type PaymentTotals = Readonly<{ subtotal: Money; delivery: Money; total: Money; excess: Money; units: number;
+  /** The delivery fee the buyer pays the courier at destination: shown with its icon, never part of the total. */
+  destinationFee?: Money | null }>;
 type SavedProps = Readonly<{
   mode: "saved"; order: Order; receiptUrls: Record<string, string>; manualPaymentId: string; voidResult: PaymentDecisionResult | undefined;
   /** Edits of products, customer or delivery not saved yet: they block the actions that need the saved balance. */
@@ -88,6 +91,7 @@ function TotalsRows({ totals, estimated, format }: { totals: PaymentTotals; esti
     <DescriptionList className="gap-1.5">
       {row(t("orderSaved.payment.subtotal", { count: totals.units }), totals.subtotal)}
       {totals.delivery.amount > 0 && row(t("orderView.products.delivery"), totals.delivery)}
+      {totals.destinationFee && <DescriptionItem><DescriptionTerm>{t("orderView.products.delivery")}</DescriptionTerm><DescriptionDetails><span className="inline-flex flex-wrap items-center justify-end gap-x-2">{format.amount(totals.destinationFee)}<PaidAtDestinationMark /></span></DescriptionDetails></DescriptionItem>}
       {row(t("orderView.products.total"), totals.total, true)}
     </DescriptionList>
     {totals.excess.amount > 0 && <p className="text-sm">{t("orderView.products.excess", { amount: format.amount(totals.excess) })}</p>}

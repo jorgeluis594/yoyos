@@ -337,6 +337,11 @@ describe("estimate", () => {
     expect(estimate(replaced)).toMatchObject({ data: { delivery: pen(12), total: pen(310) } });
   });
 
+  test("a rate paid at destination adds nothing to the estimate and is reported as the fee shown with the delivery", () => {
+    const replaced = withDelivery(savedState(), { fields: { districtCode: "150101", ratePrice: pen(12), rateAtDestination: true } });
+    expect(estimate(replaced)).toMatchObject({ data: { delivery: pen(0), total: pen(298), destinationFee: pen(12) } });
+  });
+
   test("counts a line with an empty quantity as zero units", () => {
     expect(estimate(typeQuantity(savedState(), deadpoolM, ""))).toMatchObject({ data: { subtotal: pen(178) } });
   });

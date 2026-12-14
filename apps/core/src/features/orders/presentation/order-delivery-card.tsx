@@ -12,9 +12,10 @@ import { PhoneField } from "@core/app/components/phone-field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@core/app/components/ui/tabs";
 import { TextLink } from "@core/app/components/ui/text-link";
+import { PaidAtDestinationMark } from "@core/app/components/paid-at-destination";
 import { QuotedPlaceFields } from "@core/src/features/orders/presentation/rated-delivery-form";
 import {
-  customerFields, screenLocks, type DeliveryDraft, type DeliveryFields, type DeliveryTab, type DocumentType, type InvalidField, type OrderViewState,
+  customerFields, isPaidAtDestination, screenLocks, type DeliveryDraft, type DeliveryFields, type DeliveryTab, type DocumentType, type InvalidField, type OrderViewState,
 } from "@core/src/features/orders/presentation/order-view-state";
 
 const idPrefix = "order-delivery";
@@ -58,13 +59,13 @@ function SavedDelivery({ order, fieldsShown }: Readonly<{ order: OrderAggregateR
     {!fieldsShown && <div><dt className="text-muted-foreground">{t("orderDelivery.district")}</dt><dd>{delivery.destination.district}, {delivery.destination.province}</dd></div>}
     {agency && <div><dt className="text-muted-foreground">{t("orderDelivery.agency")}</dt>
       <dd>{agency.courier.name} · {agency.agency.name} · {agency.agency.address} · {agency.agency.location.district}, {agency.agency.location.province}</dd></div>}
-    {!fieldsShown && <div><dt className="text-muted-foreground">{t("orderDelivery.rate")}</dt><dd>{price(order.deliveryCost)}</dd></div>}
+    {!fieldsShown && <div><dt className="text-muted-foreground">{t("orderDelivery.rate")}</dt><dd className="flex flex-wrap items-center gap-x-2">{price(order.deliveryCost)}{isPaidAtDestination(delivery) && <PaidAtDestinationMark />}</dd></div>}
   </dl>;
 }
 
-function InternalCost({ amount, currency }: Readonly<{ amount: number; currency: Money["currency"] }>) {
+function InternalCost({ amount, currency, atDestination }: Readonly<{ amount: number; currency: Money["currency"]; atDestination: boolean }>) {
   const { t, i18n } = useTranslation();
-  return <p className="text-sm">{t("orderView.delivery.internalCost")}: {amount === 0 ? t("deliveryZones.free") : formatCurrency(amount, currency, i18n.language)}</p>;
+  return <p className="flex flex-wrap items-center gap-x-2 text-sm">{t("orderView.delivery.internalCost")}: {amount === 0 && !atDestination ? t("deliveryZones.free") : formatCurrency(amount, currency, i18n.language)}{atDestination && <PaidAtDestinationMark />}</p>;
 }
 
 export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onChange, onDeliverImmediatelyChange, actions }: Props) {
@@ -129,7 +130,7 @@ export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onCh
                 <SelectTrigger id={`${idPrefix}-documentType`} aria-invalid={marked.has("document") && fields.documentType === "absent"}><SelectValue /></SelectTrigger>
                 <SelectContent>{documentItems.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select></Field>
             {fields.documentType !== "absent" && recipientInput("document", t("orderDelivery.document"))}
-            {internalCost !== null && <InternalCost amount={internalCost} currency={draft.currency} />}
+            {internalCost !== null && <InternalCost amount={internalCost} currency={draft.currency} atDestination={fields.ratePrice !== null ? fields.rateAtDestination === true : untouched && isPaidAtDestination(loaded?.order.delivery ?? null)} />}
           </>}
           {incomplete && <FieldError id={`${idPrefix}-incomplete`} role="alert">{incomplete}</FieldError>}
         </FieldSet>}
