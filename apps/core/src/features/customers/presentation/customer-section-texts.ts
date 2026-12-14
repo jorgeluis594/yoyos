@@ -1,4 +1,4 @@
-/** The seller texts of the «Clientes» section (`customersSection.*`). One block per screen: `list` here; the detail adds its own block. */
+/** The seller texts of the «Clientes» section (`customersSection.*`). Each page keeps its own block: `list` and `detail`. */
 export const customerSectionTextsEs = {
   list: {
     title: "Clientes", caption: "Todos los clientes",
@@ -12,8 +12,6 @@ export const customerSectionTextsEs = {
     loadError: "No se pudieron cargar los clientes.", retry: "Reintentar",
     invalidAddress: "La búsqueda o la página de la dirección no son válidas.",
   },
-/** The seller texts of the «Clientes» section (`customersSection.*`). Each page keeps its own block. */
-export const customerSectionTextsEs = {
   detail: {
     list: "Clientes",
     data: {
