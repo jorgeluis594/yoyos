@@ -13,14 +13,25 @@ const rules: Pick<InvoicingCountryRules, "currency" | "splitTaxIncluded"> = {
 const buildReceiptLines = (order: OrderForReceipt) => build(order, rules);
 const item = (name: string, quantity: number, unit: number, attributes: Record<string, string> = {}, sku: string | null = null) =>
   ({ id: "i", variantId: "v", productName: name, variantAttributes: attributes, sku, quantity, unitPrice: money(unit), subtotal: money(Math.round(unit * quantity * 100) / 100), stockDeductedQuantity: 0 });
-const orderOf = (items: ReturnType<typeof item>[], deliveryCharge: number, total: number): OrderForReceipt =>
-  ({ id: "o", number: 1042, cancelled: false, items, delivery: null, deliveryCharge: money(deliveryCharge), total: money(total), receiptLock: null, billing: null } as unknown as OrderForReceipt);
+const orderOf = (items: ReturnType<typeof item>[], deliveryCharge: number, total: number, fee?: Readonly<{ name: string; amount: number; payment: "prepaid" | "at_destination" }>): OrderForReceipt =>
+  ({ id: "o", number: 1042, cancelled: false, items, receiptLock: null, billing: null, total: money(total), deliveryCharge: money(deliveryCharge),
+    delivery: fee ? { method: "home", pricing: { extraFee: { name: fee.name, amount: money(fee.amount), payment: fee.payment } } } : null,
+    extraFeeCharge: money(fee && fee.payment === "prepaid" ? fee.amount : 0) } as unknown as OrderForReceipt);
 
 describe("buildReceiptLines", () => {
   test("builds one line per item and an Entrega line when the order charges delivery", () => {
     const built = buildReceiptLines(orderOf([item("Traje de Príncipe Azul", 1, 89, { Talla: "M" }, "TP-M"), item("Gorro", 2, 10)], 5, 114));
     expect(built.success && built.data.lines.map((line) => [line.description, line.unit, line.quantity, line.code])).toEqual([
       ["Traje de Príncipe Azul · M", "product", 1, "TP-M"], ["Gorro", "product", 2, null], ["Entrega", "service", 1, null]]);
+  });
+  test("prints a fee line with its name next to the Entrega line", () => {
+    const built = buildReceiptLines(orderOf([item("Traje", 1, 89)], 12, 106, { name: "Embalaje", amount: 5, payment: "prepaid" }));
+    expect(built.success && built.data.lines.map((line) => [line.description, line.unit, line.total.amount])).toEqual([["Traje", "product", 89], ["Entrega", "service", 12], ["Embalaje", "service", 5]]);
+    expect(built.success && built.data.totals.total.amount).toBe(106);
+  });
+  test("leaves a fee paid at destination out of the receipt", () => {
+    const built = buildReceiptLines(orderOf([item("Traje", 1, 89)], 12, 101, { name: "Embalaje", amount: 5, payment: "at_destination" }));
+    expect(built.success && built.data.lines.map((line) => line.description)).toEqual(["Traje", "Entrega"]);
   });
   test("leaves out items at zero and keeps the total", () => {
     const built = buildReceiptLines(orderOf([item("Traje", 1, 89), item("Regalo", 1, 0)], 0, 89));

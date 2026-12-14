@@ -13,7 +13,7 @@ import { bindCompanyToRequest, bindRequestOperation, log } from "@core/src/share
 
 function toRateContract(quoted: QuotedDeliveryRate) {
   const { rate, name, zoneName } = quoted;
-  const common = { id: rate.id, optionId: rate.optionId, name, zoneName, price: rate.price, deliveryPayment: rate.deliveryPayment };
+  const common = { id: rate.id, optionId: rate.optionId, name, zoneName, price: rate.price, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee };
   return "agencies" in quoted
     ? { ...common, method: "agency", agencies: quoted.agencies.map(({ agency, courier }) => ({ id: agency.id, name: agency.name, address: agency.address,
       location: peruDeliveryDistrict(agency.districtCode), courier: { id: courier.id, name: courier.name } })) }
@@ -75,7 +75,7 @@ quotationRoutes.post("/", (request, response, next) => {
   const itemsTotal = response.locals.quotationItemsTotal;
   // The buyer's quotation carries the order total core computes for each rate; the seller's does not.
   const buyerRates = response.locals.quotationOrigin === "buyer" && itemsTotal ? result.data.rates.map(({ rate }, index) => {
-    const total = orders.previewOrderTotal({ itemsTotal }, { price: rate.price, deliveryPayment: rate.deliveryPayment });
+    const total = orders.previewOrderTotal({ itemsTotal }, { price: rate.price, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee });
     return total.success ? { ...rates[index], orderTotal: total.data } : null;
   }) : null;
   const output = buyerRates ? buyerQuotationResponseSchema.safeParse({ ...quotation, rates: buyerRates })

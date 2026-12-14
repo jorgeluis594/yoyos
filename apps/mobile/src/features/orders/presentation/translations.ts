@@ -9,7 +9,7 @@ export const translations = {
     orderQuotationRetry: "Consultar tarifas nuevamente", orderRatedDeliveryHint: "El cliente paga la tarifa completa. El recojo en tienda es gratis.",
     estimatedProductsLabel: "Productos (referencial)",
     orderDeliveryProductsAmount: "Productos: {{amount}}", orderDeliveryTotalAmount: "Total: {{amount}}",
-    orderDeliveryAmount: "Entrega: {{amount}}", orderDeliveryAmountAtDestination: "Entrega: {{amount}} · Pago en destino", orderDeliveryPriceChanged: "La tarifa cambió. Revisa las nuevas opciones y vuelve a confirmar.",
+    orderDeliveryAmount: "Entrega: {{amount}}", orderDeliveryAmountAtDestination: "Entrega: {{amount}} · Pago en destino", orderDeliveryExtraFee: "{{name}}: {{amount}}", orderDeliveryExtraFeeAtDestination: "{{name}}: {{amount}} · Pago en destino", extraFeeAtDestinationRow: "{{name}} · Pago en destino", orderDeliveryPriceChanged: "La tarifa cambió. Revisa las nuevas opciones y vuelve a confirmar.",
     orderDeliveryRateUnavailable: "La tarifa ya no está disponible. Selecciona una opción vigente.",
   orderFulfillment: {
     ship: "Marcar como enviado", deliver: "Marcar como entregado", shipSaved: "Pedido marcado como enviado.", deliverSaved: "Pedido marcado como entregado.",
@@ -244,7 +244,7 @@ export const translations = {
     orderQuotationRetry: "Consultar tarifas novamente", orderRatedDeliveryHint: "O cliente paga a tarifa integral. A retirada na loja é grátis.",
     estimatedProductsLabel: "Produtos (estimativa)",
     orderDeliveryProductsAmount: "Produtos: {{amount}}", orderDeliveryTotalAmount: "Total: {{amount}}",
-    orderDeliveryAmount: "Entrega: {{amount}}", orderDeliveryAmountAtDestination: "Entrega: {{amount}} · Pagamento no destino", orderDeliveryPriceChanged: "A tarifa mudou. Revise as novas opções e confirme novamente.",
+    orderDeliveryAmount: "Entrega: {{amount}}", orderDeliveryAmountAtDestination: "Entrega: {{amount}} · Pagamento no destino", orderDeliveryExtraFee: "{{name}}: {{amount}}", orderDeliveryExtraFeeAtDestination: "{{name}}: {{amount}} · Pagamento no destino", extraFeeAtDestinationRow: "{{name}} · Pagamento no destino", orderDeliveryPriceChanged: "A tarifa mudou. Revise as novas opções e confirme novamente.",
     orderDeliveryRateUnavailable: "A tarifa não está mais disponível. Selecione uma opção atual.",
   orderFulfillment: {
     ship: "Marcar como enviado", deliver: "Marcar como entregue", shipSaved: "Pedido marcado como enviado.", deliverSaved: "Pedido marcado como entregue.",

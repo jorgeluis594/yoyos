@@ -559,7 +559,8 @@ export default function OrderDetailScreen() {
   if (!order || error) return <ScreenState status="error" title={t('openOrderError')} description={error} onRetry={() => void reload()} />;
 
   const atDestination = order.delivery !== null && order.delivery.method !== 'store' && order.delivery.pricing.deliveryPayment === 'at_destination';
-  const estimatedItemsTotal = itemsDraft ? (() => { const items = subtract(order.deliveryCharge)(estimatedDraftTotal(order, itemsDraft, variantPricing)); return items.success ? items.data : order.itemsTotal; })() : order.itemsTotal;
+  const extraFee = order.delivery !== null && order.delivery.method !== 'store' ? order.delivery.pricing.extraFee : null;
+  const estimatedItemsTotal = itemsDraft ? (() => { const withoutDelivery = subtract(order.deliveryCharge)(estimatedDraftTotal(order, itemsDraft, variantPricing)); const items = withoutDelivery.success ? subtract(order.extraFeeCharge)(withoutDelivery.data) : withoutDelivery; return items.success ? items.data : order.itemsTotal; })() : order.itemsTotal;
   const original = notice?.id === order.id ? notice.shownTotal : null;
   const difference = original?.currency === order.total.currency ? subtract(original)(order.total) : null;
   const changed = original && (original.currency !== order.total.currency || original.amount !== order.total.amount);
@@ -697,6 +698,16 @@ export default function OrderDetailScreen() {
               </View>
               <ThemedText style={styles.moneyValue}>{format(order.deliveryCost)}</ThemedText>
             </View> : <MoneyRow label={t('detailShippingCharge')} value={format(order.deliveryCharge)} />}
+            {extraFee ? extraFee.payment === 'at_destination' ? <View style={styles.moneyRow}>
+              <View style={styles.moneyLabel}>
+                <ThemedText themeColor="textSecondary">{extraFee.name}</ThemedText>
+                <View style={styles.destinationMark}>
+                  <SymbolView name={{ ios: 'banknote', android: 'payments' }} size={14} tintColor={theme.textSecondary} />
+                  <ThemedText type="small" themeColor="textSecondary">{t('detailPaidAtDestination')}</ThemedText>
+                </View>
+              </View>
+              <ThemedText style={styles.moneyValue}>{format(extraFee.amount)}</ThemedText>
+            </View> : <MoneyRow label={extraFee.name} value={format(order.extraFeeCharge)} /> : null}
             {itemsDraft && itemsDirty ? <ThemedText type="small" themeColor="textSecondary">{t("itemsEdit.estimateNote")}</ThemedText> : null}
           </View>
         </View>

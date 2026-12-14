@@ -17,7 +17,7 @@ const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const at = new Date("2026-09-29T12:00:00Z");
 const access = { companyId: id(2) as CompanyId, userId: "seller" as UserId };
 const district = { country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima" } as unknown as PeruDeliveryDistrict;
-const pricing = { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1, deliveryPayment: "prepaid" as const } as DeliveryPricing;
+const pricing = { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null } as DeliveryPricing;
 const ana = { name: "Ana", phone: "999", identity: { kind: "absent" } } as const;
 const home: DeliverySnapshot = { method: "home", recipient: ana, destination: { ...district, address: "Av. Lima 123", instructions: "Timbre roto" }, pricing, recordedBy: { kind: "buyer" } };
 
@@ -33,9 +33,9 @@ const order = (overrides: Partial<OrderAggregate> = {}): OrderAggregate => ({
   createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
   items: [item(3, "Traje", { Talla: "S" }, 1, 89), item(4, "Traje", { Talla: "M" }, 1, 89), item(5, "Deadpool", { Talla: "M" }, 1, 120)] as never,
   payments: [payment], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
-  itemsTotal: money(298), deliveryCost: money(0), deliveryCharge: money(0), total: money(298), receiptLock: null, billing: null, ...overrides,
+  itemsTotal: money(298), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(298), receiptLock: null, billing: null, ...overrides,
 });
-const withHome = (overrides: Partial<OrderAggregate> = {}) => order({ delivery: home, deliveryCost: money(10), deliveryCharge: money(10), total: money(308), ...overrides });
+const withHome = (overrides: Partial<OrderAggregate> = {}) => order({ delivery: home, deliveryCost: money(10), deliveryCharge: money(10), extraFeeCharge: money(0), total: money(308), ...overrides });
 const line = (n: number, quantity: number): OrderLineRequest => ({ variantId: variantOf(n), quantity: quantity as OrderLineQuantity });
 const lines = (...entries: OrderLineRequest[]) => entries as unknown as EditOrderInput["items"] extends infer I ? (I extends { lines: infer L } ? L : never) : never;
 const sellable = (n: number, unit: number): SellableVariant => ({ variantId: variantOf(n), productName: "Nuevo", variantAttributes: { Talla: "L" }, sku: null, unitPrice: money(unit), available: 5, volumePrices: [] });
@@ -124,7 +124,7 @@ test("saves items, customer and delivery together and returns the recalculated o
   const stored = order();
   const { deps, writes } = dependencies({ current: stored });
   const result = await editOrder(request(stored, { items: { lines: deadpoolTwo }, customer: { value: { name: "Marta", phone: "+51999000111" } }, delivery: { change: replaceEdit() } }), access, deps);
-  expect(result).toMatchObject({ success: true, data: { applied: ["items", "customer", "delivery"], order: { itemsTotal: money(418), deliveryCharge: money(10), total: money(428),
+  expect(result).toMatchObject({ success: true, data: { applied: ["items", "customer", "delivery"], order: { itemsTotal: money(418), deliveryCharge: money(10), extraFeeCharge: money(0), total: money(428),
     buyer: { name: "Marta", phone: "+51999000111" }, delivery: { recordedBy: { kind: "seller", userId: "seller" } } } } });
   expect(writes).toEqual(["items", "customer", "delivery"]);
 });
@@ -271,7 +271,7 @@ test("does not quote an amended delivery", async () => {
   const stored = withHome();
   const { deps, resolveRatedDelivery } = dependencies({ current: stored });
   const result = await editOrder(request(stored, { delivery: { change: amendEdit } }), access, deps);
-  expect(result).toMatchObject({ success: true, data: { applied: ["delivery"], order: { deliveryCost: money(10), deliveryCharge: money(10), total: money(308),
+  expect(result).toMatchObject({ success: true, data: { applied: ["delivery"], order: { deliveryCost: money(10), deliveryCharge: money(10), extraFeeCharge: money(0), total: money(308),
     delivery: { recipient: { name: "Ana Pérez" }, recordedBy: { kind: "seller" } } } } });
   expect(resolveRatedDelivery).not.toHaveBeenCalled();
 });
@@ -372,7 +372,7 @@ test("accepts a recipient and address amendment of an order with a live receipt"
   const stored = withHome({ receiptLock: lock });
   const { deps, writes } = dependencies({ current: stored });
   const result = await editOrder(request(stored, { customer: { value: { name: "Marta", phone: "+51999000111" } }, delivery: { change: amendEdit } }), access, deps);
-  expect(result).toMatchObject({ success: true, data: { applied: ["customer", "delivery"], order: { receiptLock: lock, deliveryCharge: money(10), delivery: { recipient: { name: "Ana Pérez" } } } } });
+  expect(result).toMatchObject({ success: true, data: { applied: ["customer", "delivery"], order: { receiptLock: lock, deliveryCharge: money(10), extraFeeCharge: money(0), delivery: { recipient: { name: "Ana Pérez" } } } } });
   expect(writes).toEqual(["customer", "delivery"]);
 });
 

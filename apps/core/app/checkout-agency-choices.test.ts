@@ -14,7 +14,7 @@ const agency = (n: number, name: string, courier: string, place: keyof typeof pl
   id: id(n), name, address, courier: { id: id(n + 100), name: courier }, location: { country: "PE", ...places[place] },
 });
 const rate = (n: number, name: string, amount: number, agencies: QuotedAgencyContract[]): BuyerDeliveryRateContract => ({
-  id: id(n), optionId: id(n + 50), name, zoneName: "Arequipa", price: { amount, currency: "PEN" }, deliveryPayment: "prepaid" as const, orderTotal: { amount: amount + 100, currency: "PEN" }, method: "agency", agencies,
+  id: id(n), optionId: id(n + 50), name, zoneName: "Arequipa", price: { amount, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null, orderTotal: { amount: amount + 100, currency: "PEN" }, method: "agency", agencies,
 });
 const cayma = agency(1, "Agencia Cayma", "Shalom", "cayma");
 const yanahuara = agency(2, "Agencia Yanahuara", "Shalom", "yanahuara");
@@ -49,7 +49,7 @@ test("a buyer in Callao never sees agencies located in Lima province", () => {
 });
 
 test("returns no agencies when the quotation of the district has only home rates", () => {
-  const home: BuyerDeliveryRateContract = { id: id(20), optionId: id(70), name: "Moto", zoneName: "Arequipa", price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid" as const, orderTotal: { amount: 105, currency: "PEN" }, method: "home" };
+  const home: BuyerDeliveryRateContract = { id: id(20), optionId: id(70), name: "Moto", zoneName: "Arequipa", price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null, orderTotal: { amount: 105, currency: "PEN" }, method: "home" };
   expect(agencyChoices([home], "040103")).toEqual({ level: "none" });
 });
 

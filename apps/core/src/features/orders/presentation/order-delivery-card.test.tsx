@@ -32,7 +32,7 @@ const recipient = { name: "Jorge Gonzalez", phone: "+51977909427", identity: { k
 const homeDelivery = {
   method: "home" as const, recipient,
   destination: { address: "Av. Lima 123", district: "Miraflores", instructions: null, country: "PE" as const, districtCode: "150122", province: "Lima", department: "Lima" },
-  pricing: { quotationId: "00000000-0000-4000-8000-0000000000f1", rateId, optionId: "00000000-0000-4000-8000-0000000000f2", settingsVersion: 1, deliveryPayment: "prepaid" as const },
+  pricing: { quotationId: "00000000-0000-4000-8000-0000000000f1", rateId, optionId: "00000000-0000-4000-8000-0000000000f2", settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null },
   recordedBy: { kind: "seller" as const, userId: "user-1" },
 };
 const agencyDelivery = {
@@ -44,7 +44,7 @@ const agencyDelivery = {
 };
 const order = (patch: Partial<OrderAggregateResponse> = {}) => ({
   id: orderId, buyer: { contactId: null, name: "Jorge Gonzalez", phone: "+51977909427" }, cancelled: false, deliveryStatus: "pending", stockDeducted: false, stockDue: null,
-  items: [], payments: [], paidAmount: pen(0), delivery: homeDelivery, itemsTotal: pen(298), deliveryCost: pen(5), deliveryCharge: pen(0), total: pen(298), ...patch,
+  items: [], payments: [], paidAmount: pen(0), delivery: homeDelivery, itemsTotal: pen(298), deliveryCost: pen(5), deliveryCharge: pen(0), extraFeeCharge: pen(0), total: pen(298), ...patch,
 }) as unknown as OrderAggregateResponse;
 const revisions = { items: "A".repeat(43), customer: "B".repeat(43), delivery: "C".repeat(43) };
 const savedState = (patch: Partial<OrderAggregateResponse> = {}) => initialDraft({ kind: "saved", order: order(patch), revisions, lineCatalog: null });

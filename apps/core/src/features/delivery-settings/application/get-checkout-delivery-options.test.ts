@@ -13,7 +13,7 @@ const courier = { id: id(50), catalogId: id(51), name: "Courier", enabled: true,
 const agency = { id: id(60), courierId: courier.catalogId, name: "Agency", address: "Street", districtCode: "150122", enabled: true, courierEnabled: true } as DeliveryAgency;
 const configuration = (withAgency: boolean): DeliveryConfiguration => {
   const zone = parseDeliveryZone({ id: id(2), name: "Zone", enabled: true, districtCodes: ["150122"], options: [
-    { id: id(3), method: "agency", name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid", agencyIds: [id(60)] }] }, "PEN");
+    { id: id(3), method: "agency", name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, agencyIds: [id(60)] }] }, "PEN");
   if (!zone.success) throw new Error(zone.error.message);
   return { country: "PE", currency: "PEN", settings: { ...initialDeliverySettings(), version: 4, agency: { enabled: true }, couriers: [courier] },
     zones: [zone.data], agencies: withAgency ? [agency] : [] };

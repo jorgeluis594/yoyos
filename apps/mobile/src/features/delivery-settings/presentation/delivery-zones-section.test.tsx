@@ -9,7 +9,7 @@ jest.mock("@expo/ui/community/menu", () => ({
 }));
 
 const olva = { id: "00000000-0000-4000-8000-000000000102", code: "olva", name: "Olva" };
-const legacy = { id: "00000000-0000-4000-8000-000000000011", method: "agency" as const, name: "Legado", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, agencyIds: [] };
+const legacy = { id: "00000000-0000-4000-8000-000000000011", method: "agency" as const, name: "Legado", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [] };
 const state = { version: 5, currency: "PEN" as const, home: { enabled: true }, agency: { enabled: true }, agencies: [],
   zones: [{ id: "00000000-0000-4000-8000-000000000010", name: "Lima", enabled: true, departmentCodes: [], provinceCodes: [], districtCodes: ["150122"], options: [legacy] }] };
 
@@ -30,7 +30,7 @@ test("a new agency option needs an agency before saving, while a saved one witho
     expect.objectContaining({ kind: "existing", id: legacy.id, agencyIds: [] })] })] }));
 });
 
-const home = (name: string, amount: number) => ({ id: "00000000-0000-4000-8000-0000000000a1", method: "home" as const, name, enabled: true, price: { amount, currency: "PEN" as const }, deliveryPayment: "prepaid" as const });
+const home = (name: string, amount: number) => ({ id: "00000000-0000-4000-8000-0000000000a1", method: "home" as const, name, enabled: true, price: { amount, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null });
 type Zone = DeliveryZonesResponse["zones"][number];
 const zone = (id: string, name: string, enabled: boolean, areas: Partial<Pick<Zone, "departmentCodes" | "provinceCodes" | "districtCodes">>): Zone =>
   ({ id, name, enabled, departmentCodes: [], provinceCodes: [], districtCodes: [], options: [home(name, 15)], ...areas });
@@ -88,7 +88,7 @@ const shalomId = "00000000-0000-4000-8000-000000000101";
 const agencyIn = (n: number, districtCode: string, enabled = true): DeliveryZonesResponse["agencies"][number] => ({ id: `00000000-0000-4000-8000-0000000003${n}0`, courierId: shalomId,
   name: `Agencia ${n}`, address: "Av. 1", enabled, location: { country: "PE", districtCode, district: "D", province: "P", department: "X" } });
 const viaAgencies = (...agencies: DeliveryZonesResponse["agencies"]) => ({ id: "00000000-0000-4000-8000-0000000000b1", method: "agency" as const, name: "Shalom", enabled: true,
-  price: { amount: 8, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, agencyIds: agencies.map(agency => agency.id) });
+  price: { amount: 8, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: agencies.map(agency => agency.id) });
 const agencyWarning = (areas: Partial<Pick<Zone, "departmentCodes" | "provinceCodes" | "districtCodes">>, agencies: DeliveryZonesResponse["agencies"], enabledCourier = true) =>
   coverageWarnings(zonesCoverage([{ ...zone("00000000-0000-4000-8000-000000000030", "Zona", true, areas), options: [viaAgencies(...agencies)] }], agencies,
     [{ courierId: shalomId, name: "Shalom", enabled: enabledCourier }]), { home: true, agency: true }).agency;
@@ -136,7 +136,7 @@ test("zones coverage hook returns the same object while zones and couriers keep 
 
 test("the zone editor sends the paid-at-destination switch and the saved option summary says so", async () => {
   const onSave = jest.fn(async () => ok(state));
-  const saved = { ...state, zones: [{ ...state.zones[0], options: [{ ...home("Moto", 12), deliveryPayment: "at_destination" as const }] }] };
+  const saved = { ...state, zones: [{ ...state.zones[0], options: [{ ...home("Moto", 12), deliveryPayment: "at_destination" as const, extraFee: null }] }] };
   const screen = render(<DeliveryZonesSection state={saved} couriers={[]} catalog={[olva]} loadAgencies={async () => ok({ agencies: [] })}
     disabled={false} blocked={false} onSave={onSave} onReload={() => undefined} />);
   expect(screen.getByText(/Moto · Domicilio · S\/ 12.00 · Pago en destino/)).toBeTruthy();
@@ -145,5 +145,43 @@ test("the zone editor sends the paid-at-destination switch and the saved option 
   fireEvent(screen.getByLabelText("Pago en destino 1"), "valueChange", false);
   fireEvent.press(screen.getByText("Guardar zona"));
   await waitFor(() => expect(onSave).toHaveBeenCalledWith({ expectedVersion: 5, zones: [expect.objectContaining({ options: [
-    expect.objectContaining({ kind: "existing", deliveryPayment: "prepaid" })] })] }));
+    expect.objectContaining({ kind: "existing", deliveryPayment: "prepaid", extraFee: null })] })] }));
+});
+
+const renderOption = (option: Zone["options"][number], onSave = jest.fn(async () => ok(state))) => ({ onSave,
+  screen: render(<DeliveryZonesSection state={{ ...state, zones: [{ ...state.zones[0], options: [option] }] }} couriers={[]} catalog={[olva]} loadAgencies={async () => ok({ agencies: [] })}
+    disabled={false} blocked={false} onSave={onSave} onReload={() => undefined} />) });
+
+test("saves a zone option with an extra fee from the zone editor", async () => {
+  const { screen, onSave } = renderOption(home("Moto", 12));
+  fireEvent.press(screen.getByText("Editar Lima"));
+  fireEvent.changeText(screen.getByLabelText("Nombre del cargo"), " Embalaje ");
+  fireEvent.changeText(screen.getByLabelText("Monto del cargo (S/)"), "5,50");
+  fireEvent(screen.getByLabelText("Pago en destino del cargo adicional 1"), "valueChange", true);
+  fireEvent.press(screen.getByText("Guardar zona"));
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith({ expectedVersion: 5, zones: [expect.objectContaining({ options: [
+    expect.objectContaining({ kind: "existing", deliveryPayment: "prepaid", extraFee: { name: "Embalaje", amount: { amount: 5.5, currency: "PEN" }, payment: "at_destination" } })] })] }));
+});
+
+test("shows the saved fee as the option's second line", () => {
+  const { screen } = renderOption({ ...home("Moto", 12), extraFee: { name: "Embalaje", amount: { amount: 5, currency: "PEN" }, payment: "at_destination" } });
+  expect(screen.getByText("Embalaje · S/ 5.00 · Pago en destino")).toBeTruthy();
+});
+
+test("refuses a fee name without amount and an amount without name in the zone editor", () => {
+  const { screen, onSave } = renderOption(home("Moto", 12));
+  fireEvent.press(screen.getByText("Editar Lima"));
+  fireEvent.changeText(screen.getByLabelText("Nombre del cargo"), "Embalaje");
+  fireEvent.press(screen.getByText("Guardar zona"));
+  expect(screen.getByText("Ingresa el monto del cargo o borra el nombre.")).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText("Nombre del cargo"), "");
+  fireEvent.changeText(screen.getByLabelText("Monto del cargo (S/)"), "3");
+  fireEvent.press(screen.getByText("Guardar zona"));
+  expect(screen.getByText("Escribe el nombre que verá tu cliente, por ejemplo Embalaje.")).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText("Nombre del cargo"), "Embalaje");
+  fireEvent.changeText(screen.getByLabelText("Monto del cargo (S/)"), "-2");
+  fireEvent.press(screen.getByText("Guardar zona"));
+  expect(screen.getByText("Ingresa un monto válido, por ejemplo 5.00.")).toBeTruthy();
+  expect(screen.getByLabelText("Nombre del cargo").props.value).toBe("Embalaje");
+  expect(onSave).not.toHaveBeenCalled();
 });

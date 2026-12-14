@@ -103,7 +103,7 @@ test("rated pickup freezes its point, a recipient correction records the editor 
     await browserExpect(page.getByText("Completa la entrega o descarta sus cambios.")).toBeVisible();
     expect((await (await page.request.get(`/api/orders/${orderId}/aggregate`)).json()).delivery.method).toBe("store");
     expect((await page.request.put("/api/delivery-settings/zones", { data: { expectedVersion: 3,
-      zones: [{ kind: "new", name: "Free home", enabled: true, districtCodes: ["040110"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid" }] }] } })).ok()).toBe(true);
+      zones: [{ kind: "new", name: "Free home", enabled: true, districtCodes: ["040110"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] }] } })).ok()).toBe(true);
     await chooseDistrict(page, "040110");
     const rates = await openOptions(page, "Tarifa de entrega");
     await browserExpect(rates).toHaveCount(1);

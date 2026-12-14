@@ -17,7 +17,7 @@ const withI18n = (element: React.ReactElement) => <I18nextProvider i18n={i18n}>{
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const pending = previewCheckout("Lima Studio", "review");
-const replace = { delivery: { kind: "replace" }, price: { amount: 10, currency: "PEN" }, orderTotal: { amount: 128, currency: "PEN" }, deliveryPayment: "prepaid" } as unknown as CheckoutDeliveryDraft;
+const replace = { delivery: { kind: "replace" }, price: { amount: 10, currency: "PEN" }, orderTotal: { amount: 128, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null } as unknown as CheckoutDeliveryDraft;
 const keep = { delivery: { kind: "keep" }, price: { amount: 0, currency: "PEN" }, orderTotal: pending.total, deliveryPayment: null } as unknown as CheckoutDeliveryDraft;
 
 describe("checkoutTotal", () => {
@@ -29,7 +29,7 @@ describe("checkoutTotal", () => {
     expect(checkoutTotal(pending, null)).toBeNull();
   });
   test("the checkout total while pending is the chosen rate's order total and is never summed in the browser", () => {
-    const atDestination = { ...replace, price: { amount: 12, currency: "PEN" }, orderTotal: pending.itemsTotal, deliveryPayment: "at_destination" } as unknown as CheckoutDeliveryDraft;
+    const atDestination = { ...replace, price: { amount: 12, currency: "PEN" }, orderTotal: pending.itemsTotal, deliveryPayment: "at_destination", extraFee: null } as unknown as CheckoutDeliveryDraft;
     expect(checkoutTotal(pending, atDestination)).toEqual(pending.itemsTotal);
     expect(checkoutTotal(pending, replace)).toEqual({ amount: 128, currency: "PEN" });
   });
@@ -115,7 +115,7 @@ describe("CheckoutOrderSummary", () => {
   });
 
   test("the delivery row shows the fee with the paid-at-destination icon instead of free", () => {
-    const draft = { delivery: { kind: "replace" }, price: { amount: 0, currency: "PEN" }, orderTotal: pending.itemsTotal, deliveryPayment: "at_destination" } as unknown as CheckoutDeliveryDraft;
+    const draft = { delivery: { kind: "replace" }, price: { amount: 0, currency: "PEN" }, orderTotal: pending.itemsTotal, deliveryPayment: "at_destination", extraFee: null } as unknown as CheckoutDeliveryDraft;
     const { container, unmount } = render(<CheckoutOrderSummary checkout={withPhotos} deliveryDraft={{ ...draft, price: { amount: 12, currency: "PEN" } }} />);
     const row = container.querySelector("dl")!.children[1]!;
     expect(row.textContent).toContain("12.00");
@@ -124,6 +124,32 @@ describe("CheckoutOrderSummary", () => {
     expect(row.querySelector("svg[aria-hidden=true]")).not.toBeNull();
     expect(container.querySelector("[data-store-part=total-amount]")?.textContent).toContain(String(pending.itemsTotal.amount));
     unmount();
+  });
+
+  test("shows Entrega and the fee each with its paid at destination mark and the total equal to the subtotal", () => {
+    const draft = { delivery: { kind: "replace" }, price: { amount: 12, currency: "PEN" }, orderTotal: pending.itemsTotal, deliveryPayment: "at_destination",
+      extraFee: { name: "Embalaje", amount: { amount: 5, currency: "PEN" }, payment: "at_destination" } } as unknown as CheckoutDeliveryDraft;
+    const { container, unmount } = render(<CheckoutOrderSummary checkout={withPhotos} deliveryDraft={draft} />);
+    const rows = [...container.querySelector("dl")!.children];
+    expect(rows[2]?.textContent).toContain("Embalaje");
+    expect(rows[2]?.textContent).toContain("5.00");
+    expect(rows[2]?.textContent).toContain("Pago en destino");
+    expect(rows[1]?.textContent).toContain("Pago en destino");
+    expect(container.querySelector("[data-store-part=total-amount]")?.textContent).toContain(String(pending.itemsTotal.amount));
+    unmount();
+  });
+
+  test("shows a prepaid fee row without a mark and no row when the delivery has no fee", () => {
+    const base = { delivery: { kind: "replace" }, price: { amount: 12, currency: "PEN" }, orderTotal: { amount: pending.itemsTotal.amount + 17, currency: "PEN" }, deliveryPayment: "prepaid" };
+    const fee = { ...base, extraFee: { name: "Gestión", amount: { amount: 5, currency: "PEN" }, payment: "prepaid" } } as unknown as CheckoutDeliveryDraft;
+    const first = render(<CheckoutOrderSummary checkout={withPhotos} deliveryDraft={fee} />);
+    const row = first.container.querySelector("dl")!.children[2]!;
+    expect(row.textContent).toContain("Gestión");
+    expect(row.textContent).not.toContain("Pago en destino");
+    first.unmount();
+    const second = render(<CheckoutOrderSummary checkout={withPhotos} deliveryDraft={{ ...fee, extraFee: null } as unknown as CheckoutDeliveryDraft} />);
+    expect(second.container.querySelector("dl")!.children).toHaveLength(3);
+    second.unmount();
   });
 
   test("labels the total «Total del pedido» once the checkout is confirmed or cancelled", () => {

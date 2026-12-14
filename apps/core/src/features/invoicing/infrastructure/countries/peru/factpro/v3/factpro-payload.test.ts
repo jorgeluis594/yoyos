@@ -6,7 +6,7 @@ import { peruRules } from "@core/src/features/invoicing/infrastructure/countries
 import type { OrderForReceipt } from "@core/src/features/orders/domain/order-state-machine";
 
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
-const order = { items: [{ productName: "Polo", variantAttributes: { Talla: "M" }, sku: "P-M", quantity: 3, unitPrice: money(29.9), subtotal: money(89.7) }], deliveryCharge: money(10), total: money(99.7) } as unknown as OrderForReceipt;
+const order = { items: [{ productName: "Polo", variantAttributes: { Talla: "M" }, sku: "P-M", quantity: 3, unitPrice: money(29.9), subtotal: money(89.7) }], deliveryCharge: money(10), extraFeeCharge: money(0), total: money(99.7) } as unknown as OrderForReceipt;
 const built = buildReceiptLines(order, peruRules);
 if (!built.success) throw new Error("fixture");
 const documentFor = (buyer: ReceiptBuyer, extra: Partial<ReceiptDocument> = {}): ReceiptDocument => ({

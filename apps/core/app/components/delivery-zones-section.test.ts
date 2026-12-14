@@ -3,15 +3,16 @@ import { createInstance } from "i18next";
 import { createElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { I18nextProvider } from "react-i18next";
 import { expect, test } from "vitest";
 import resources from "@core/app/locales";
-import { courierOptionName, coverageWarnings, uniqueOptionName, useZonesCoverage, zoneDraftSchema, zonesCoverage } from "@core/app/components/delivery-zones-section";
+import { DeliveryZonesSection, courierOptionName, coverageWarnings, uniqueOptionName, useZonesCoverage, zoneDraftSchema, zonesCoverage } from "@core/app/components/delivery-zones-section";
 import { zoneEntries, zoneOverlaps } from "@core/app/components/zone-entries";
 import type { DeliveryZonesResponse } from "@shared/contracts/delivery-settings";
 
 const i18n = createInstance();
 await i18n.init({ lng: "es", resources });
-const option = { method: "home", name: "Standard", amount: "0", enabled: true, paidAtDestination: false, agencyIds: [] };
+const option = { method: "home", name: "Standard", amount: "0", enabled: true, paidAtDestination: false, feeName: "", feeAmount: "", feePaidAtDestination: false, agencyIds: [] };
 
 test("zone draft requires unique official districts, options with explicit prices and agency options with agencies, while accepting free delivery", () => {
   const agency = { ...option, method: "agency", name: "Agency", agencyIds: ["00000000-0000-4000-8000-000000000001"] };
@@ -51,10 +52,11 @@ const arequipaDistrict = "040101";
 const cuscoDistrict = "080101";
 const price = { amount: 5, currency: "PEN" as const };
 const deliveryPayment = "prepaid" as const;
+const extraFee = null;
 const agencyIn = (value: number, districtCode: string, enabled = true): DeliveryZonesResponse["agencies"][number] => ({ id: id(value), courierId: id(4), name: `Agencia ${value}`, address: "Av. 1", enabled,
   location: { country: "PE", districtCode, district: "D", province: "P", department: "X" } });
-const viaAgencies = (...agencyIds: string[]) => ({ id: id(6), method: "agency" as const, name: "Shalom", enabled: true, price, deliveryPayment, agencyIds });
-const homeOption = { id: id(5), method: "home" as const, name: "Moto", enabled: true, price, deliveryPayment };
+const viaAgencies = (...agencyIds: string[]) => ({ id: id(6), method: "agency" as const, name: "Shalom", enabled: true, price, deliveryPayment, extraFee, agencyIds });
+const homeOption = { id: id(5), method: "home" as const, name: "Moto", enabled: true, price, deliveryPayment, extraFee };
 const zoneOf = (area: Partial<Pick<DeliveryZonesResponse["zones"][number], "departmentCodes" | "provinceCodes" | "districtCodes">>, options: DeliveryZonesResponse["zones"][number]["options"], enabled = true) =>
   ({ id: id(7), name: "Zona", enabled, departmentCodes: [], provinceCodes: [], districtCodes: [], options, ...area });
 const couriers = [{ id: id(4), courierId: id(4), name: "Shalom", enabled: true }] as const;
@@ -137,4 +139,42 @@ test("zone draft rejects an empty selection with the department, province or dis
   expect(!empty.success && empty.error.issues[0]?.path).toEqual(["districtCodes"]);
   for (const complete of [{ departmentCodes: ["04"] }, { provinceCodes: ["1501"] }, { districtCodes: ["150122"] }]) expect(zoneDraftSchema.safeParse({ ...draft, ...complete }).success).toBe(true);
   expect(zoneDraftSchema.safeParse({ ...draft, departmentCodes: ["04"], districtCodes: ["040103"] }).success).toBe(false);
+});
+
+const zoneWith = (change: Partial<typeof option>) => ({ name: "Lima", departmentCodes: [], provinceCodes: [], districtCodes: ["150122"], enabled: true, options: [{ ...option, ...change }] });
+const fieldOf = (change: Partial<typeof option>) => { const result = zoneDraftSchema.safeParse(zoneWith(change)); return result.success ? null : [result.error.issues[0]?.path.join("."), result.error.issues[0]?.message]; };
+
+test("refuses saving an option with a fee amount and no name", () => {
+  expect(fieldOf({ feeAmount: "3" })).toEqual(["options.0.feeName", "deliveryZones.extraFee.nameRequired"]);
+  expect(i18n.t("deliveryZones.extraFee.nameRequired")).toBe("Escribe el nombre que verá tu cliente, por ejemplo Embalaje.");
+});
+
+test("refuses saving an option with a fee name and no amount", () => {
+  for (const feeAmount of ["", "0", "0,00"]) expect(fieldOf({ feeName: "Embalaje", feeAmount })).toEqual(["options.0.feeAmount", "deliveryZones.extraFee.amountRequired"]);
+  expect(i18n.t("deliveryZones.extraFee.amountRequired")).toBe("Ingresa el monto del cargo o borra el nombre.");
+});
+
+test("refuses saving an option with a negative fee amount and keeps the typed fields", () => {
+  for (const feeAmount of ["-2", "5.123", "abc", "1e2"]) expect(fieldOf({ feeName: "Embalaje", feeAmount })).toEqual(["options.0.feeAmount", "deliveryZones.extraFee.invalidAmount"]);
+  expect(i18n.t("deliveryZones.extraFee.invalidAmount")).toBe("Ingresa un monto válido, por ejemplo 5.00.");
+  expect(fieldOf({ feeName: "n".repeat(41), feeAmount: "5" })).toEqual(["options.0.feeName", "deliveryZones.extraFee.invalidName"]);
+});
+
+test("accepts no fee, an empty fee amount of zero without name, and a complete fee with comma or period", () => {
+  for (const change of [{}, { feeAmount: "0" }, { feeName: "Embalaje", feeAmount: "5" }, { feeName: " Gestión ", feeAmount: "5,50", feePaidAtDestination: true }]) expect(fieldOf(change)).toBeNull();
+});
+
+test("shows the fee on a second line under the option with its amount in the price column", () => {
+  const fee = { name: "Embalaje", amount: { amount: 5, currency: "PEN" as const }, payment: "prepaid" as const };
+  const state: DeliveryZonesResponse = { version: 1, currency: "PEN", home: { enabled: true }, agency: { enabled: true }, agencies: [],
+    zones: [zoneOf({ districtCodes: ["150122"] }, [{ ...homeOption, price: { amount: 12, currency: "PEN" }, deliveryPayment: "at_destination", extraFee: fee }, { ...homeOption, id: id(8), name: "Sin cargo" }])] };
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  act(() => root.render(createElement(I18nextProvider, { i18n }, createElement(DeliveryZonesSection, { state, couriers: [], catalog: [], pending: false, onSave: () => undefined, onReload: () => undefined }))));
+  const [first, second] = [...host.querySelectorAll("ul ul > li")];
+  const rows = [...first!.children[0]!.children, ...first!.children[1]!.children].map(node => node.textContent?.replace(/\u00a0/g, " "));
+  expect(rows).toEqual(["Moto · Domicilio · Pago en destino", "S/ 12.00", "Embalaje", "S/ 5.00"]);
+  expect(second!.children).toHaveLength(1);
+  act(() => root.unmount());
 });

@@ -16,14 +16,14 @@ test("web creation rejects a stale rate atomically and retries the same order wi
     });
     expect((await page.request.put("/api/delivery-settings", { data: { expectedVersion: 0, home: { enabled: true }, agency: { enabled: false },
       store: { enabled: false, pickupPoint: null } } })).ok()).toBe(true);
-    const zone = { kind: "new", name: "Zone", enabled: true, districtCodes: ["040110"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" }] };
+    const zone = { kind: "new", name: "Zone", enabled: true, districtCodes: ["040110"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] };
     expect((await page.request.put("/api/delivery-settings/zones", { data: { expectedVersion: 1, zones: [zone] } })).ok()).toBe(true);
     const quoted = await page.request.post("/api/quotations", { data: { destination: { country: "PE", districtCode: "040110" } } });
     const rate = (await quoted.json()).rates[0];
     const zones = await (await page.request.get("/api/delivery-settings/zones")).json();
     expect((await page.request.put("/api/delivery-settings/zones", { data: { expectedVersion: 2,
       zones: [{ ...zone, kind: "existing", id: zones.zones[0].id,
-        options: [{ kind: "existing", id: zones.zones[0].options[0].id, method: "home", name: "Home", enabled: true, price: { amount: 10, currency: "PEN" }, deliveryPayment: "prepaid" }] }] } })).ok()).toBe(true);
+        options: [{ kind: "existing", id: zones.zones[0].options[0].id, method: "home", name: "Home", enabled: true, price: { amount: 10, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] }] } })).ok()).toBe(true);
     const id = crypto.randomUUID();
     const paymentId = crypto.randomUUID();
     const request = { id, items: [{ variantId, quantity: 1 }],

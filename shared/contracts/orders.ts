@@ -4,7 +4,7 @@ import { z } from "zod";
 import { currencies } from "@shared/money";
 import { moneySchema } from "@shared/contracts/money";
 import { peruDeliveryDistrictSchema, peruDistrictCodeSchema } from "@shared/contracts/peru-location";
-import { deliveryPaymentSchema, pickupPointSchema } from "@shared/contracts/delivery-settings";
+import { deliveryExtraFeeSchema, deliveryPaymentSchema, pickupPointSchema } from "@shared/contracts/delivery-settings";
 import { orderRevisionSchema } from "@shared/contracts/order-revisions";
 import { parseDispatchDate } from "@shared/dispatch-date";
 import { maxOrderLines } from "@shared/orders-edit";
@@ -107,7 +107,7 @@ export const createOrderSchema = z.union([
 export type CreateOrderRequest = z.infer<typeof createOrderSchema>;
 const settingsVersionSchema = z.number().int().min(0).max(2147483647);
 const deliveryPricingSchema = z.strictObject({ quotationId: z.uuid(), rateId: z.uuid(), optionId: z.uuid(), settingsVersion: settingsVersionSchema,
-  deliveryPayment: deliveryPaymentSchema });
+  deliveryPayment: deliveryPaymentSchema, extraFee: deliveryExtraFeeSchema.nullable() });
 export const homeDeliverySnapshotSchema = z.strictObject({ method: z.literal("home"), recipient: recipientSchema,
   destination: homeDestinationSchema.extend(peruDeliveryDistrictSchema.shape), pricing: deliveryPricingSchema, recordedBy: deliveryAuthorSchema });
 const snapshotCourierSchema = z.strictObject({ id: z.uuid(), name: z.string().trim().min(1).max(120) });
@@ -159,7 +159,7 @@ export const orderAggregateSchema = z.strictObject({ checkoutEnabledAt: z.iso.da
   stockDeducted: z.boolean(), stockDue: orderStockDueSchema.nullable(), items: z.array(z.strictObject({ id: z.uuid(), variantId: z.uuid(), productName: z.string(),
     variantAttributes: z.record(z.string(), z.string()), sku: z.string().nullable(), quantity: z.number().int().positive().safe(),
     unitPrice: moneySchema, subtotal: moneySchema, mentionedPrice: mentionedPriceSchema.nullable() })).min(1), payments: z.array(paymentSchema),
-  itemsTotal: moneySchema, deliveryCost: moneySchema, deliveryCharge: moneySchema, total: moneySchema,
+  itemsTotal: moneySchema, deliveryCost: moneySchema, deliveryCharge: moneySchema, extraFeeCharge: moneySchema, total: moneySchema,
   /** Set while the order has a live boleta or factura; items and priced delivery changes are refused meanwhile. `in_doubt` covers a receipt that is pending or unconfirmed. */
   receiptLock: z.strictObject({ status: z.enum(["issued", "in_doubt"]) }).nullable(),
   /** The buyer's billing data, the prefill of the order's boleta or factura. Core always sends it; missing means none. */

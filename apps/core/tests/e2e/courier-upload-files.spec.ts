@@ -8,7 +8,7 @@ import { seedProduct, deleteSeededProducts } from "@core/src/features/products/i
 const district = { country: "PE", districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima" };
 const recipient = { name: "Ana Pérez Rojas", phone: "999 888 777", identity: { kind: "document", documentType: "national_id", document: "12345678" } };
 const home = () => ({ method: "home", recipient, recordedBy: { kind: "seller", userId: "seller" },
-  pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const },
+  pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null },
   destination: { address: "Calle 2 #123", ...district, instructions: "Portón azul" } });
 
 test("seller selects orders, exports the Olva format and downloads an xlsx with those orders", async ({ page }) => {

@@ -133,7 +133,7 @@ describe("CheckoutStateView", () => {
 
   const atDestination = (): PublicCheckoutResponse => ({ ...checkoutOf(confirmedState), total: pen(20), deliveryCost: pen(12), delivery: { method: "home", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } },
     destination: { address: "Av. 1", country: "PE", districtCode: "150122", district: "MIRAFLORES", province: "LIMA", department: "LIMA", instructions: null },
-    pricing: { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1, deliveryPayment: "at_destination" } } });
+    pricing: { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1, deliveryPayment: "at_destination", extraFee: null } } });
 
   test("the closing screen tells the buyer the delivery costs S/ 12.00 and is paid at destination", async () => {
     const { container } = await mount({ checkout: atDestination(), payment: view({ total: pen(20), balanceDue: pen(20), payments: [reportedPayment(2, "2026-10-30T23:42:00.000Z")] }) });
@@ -145,6 +145,27 @@ describe("CheckoutStateView", () => {
     const paid = view({ total: pen(20), paymentStatus: "paid", paidAmount: pen(20), balanceDue: pen(0), payments: [confirmedPayment(2, 20)] });
     const { container } = await mount({ checkout: atDestination(), payment: paid });
     expect(container.querySelector("#checkout-paid-title")?.parentElement?.textContent).toMatch(/La entrega cuesta S\/\s12\.00 y se paga en destino\./);
+  });
+
+  const withFee = (payment: "prepaid" | "at_destination", deliveryPayment: "prepaid" | "at_destination" = "at_destination"): PublicCheckoutResponse => {
+    const base = atDestination();
+    return { ...base, delivery: { ...base.delivery!, pricing: { ...(base.delivery as { pricing: object }).pricing, deliveryPayment, extraFee: { name: "Embalaje", amount: pen(5), payment } } } } as PublicCheckoutResponse;
+  };
+
+  test("says the delivery and the fee are paid at destination after the receipt is sent", async () => {
+    const { container } = await mount({ checkout: withFee("at_destination"), payment: view({ total: pen(20), balanceDue: pen(20), payments: [reportedPayment(2, "2026-10-30T23:42:00.000Z")] }) });
+    expect(container.querySelector("header")?.textContent).toMatch(/Se paga en destino: Entrega S\/\s12\.00 · Embalaje S\/\s5\.00\./);
+    const totals = container.querySelector("section[aria-label='Total del pedido']")!;
+    expect(totals.textContent).toContain("Embalaje");
+    expect(totals.textContent?.match(/Pago en destino/g)).toHaveLength(2);
+  });
+
+  test("says only the fee is paid at destination when the delivery is prepaid, and shows a prepaid fee row without a mark", async () => {
+    const only = await mount({ checkout: withFee("at_destination", "prepaid"), payment: view({ total: pen(20), balanceDue: pen(20), payments: [reportedPayment(2, "2026-10-30T23:42:00.000Z")] }) });
+    expect(only.container.querySelector("header")?.textContent).toMatch(/Se paga en destino: Embalaje S\/\s5\.00\./);
+    const prepaid = await mount({ checkout: withFee("prepaid"), payment: view({ total: pen(25), balanceDue: pen(25), payments: [reportedPayment(2, "2026-10-30T23:42:00.000Z")] }) });
+    expect(prepaid.container.querySelector("header")?.textContent).not.toContain("Embalaje");
+    expect(prepaid.container.querySelector("section[aria-label='Total del pedido']")?.textContent).toMatch(/Embalaje.*5\.00/);
   });
 
   test("closing card lists two receipts with their Lima dates newest first and a new-tab accessible name", async () => {

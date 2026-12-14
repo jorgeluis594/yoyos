@@ -31,7 +31,7 @@ const automatic = (code: string | null) => ({ id: reportId, status: "confirmed",
   data: { confirmedAt: "2026-12-07T15:43:30.000Z", confirmedBy: { kind: "system" }, walletPayment: { id: walletId, code, occurredAt: "2026-12-07T15:42:00.000Z" },
     evidence: { kind: "buyer_report", report: { receiptImageId: "55555555-5555-4555-8555-555555555555", reportedAt: "2026-12-07T15:43:00.000Z" } } } });
 const order = (overrides: Record<string, unknown> = {}) => ({ id: orderId, number: 1003, cancelled: false, stockDeducted: false, total: money(25), paidAmount: money(0), balanceDue: money(25),
-  overpaidAmount: money(0), deliveryCharge: money(0), payments: [reported], ...overrides }) as unknown as OrderAggregateResponse;
+  overpaidAmount: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), payments: [reported], ...overrides }) as unknown as OrderAggregateResponse;
 /** What core answers to a pick: a complete order, as the contract requires. */
 const answered = (patch: Partial<OrderAggregateResponse> = {}) => order1042({ total: pen(25), paidAmount: pen(25), balanceDue: pen(0), paymentStatus: "paid",
   payments: [{ ...automatic("482"), orderId: "00000000-0000-4000-8000-000000001042" }] as unknown as OrderAggregateResponse["payments"], ...patch });

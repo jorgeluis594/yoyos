@@ -68,7 +68,7 @@ const readinessSchema = z.strictObject({ listo: z.boolean(), texto: text });
 const orderSchema = summarySchema.extend({
   despachado: text.optional(), entregado: text.optional(),
   productos: z.array(z.strictObject({ producto: text, combinacion: text.optional(), cantidad: z.number(), precio_unitario: text, subtotal: text, precio_mencionado: text.optional() })).readonly(),
-  total_productos: text, entrega_cobrada: text.optional(), sobrepago: text.optional(),
+  total_productos: text, entrega_cobrada: text.optional(), cargo_adicional: z.strictObject({ nombre: text, monto: text }).optional(), sobrepago: text.optional(),
   pagos: z.array(z.strictObject({
     estado: z.enum(["Confirmado", "Por revisar", "Rechazado", "Anulado"]), fecha: text, monto: text.optional(), metodo: text.optional(),
     con_comprobante: z.literal(true).optional(), motivo: text.optional(),

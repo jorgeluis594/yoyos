@@ -2,7 +2,7 @@ import { err, ok } from "@shared/functional";
 import { createQuotationApi } from "@mobile/features/delivery-settings/infrastructure/quotation-api";
 
 const id = "00000000-0000-4000-8000-000000000001";
-const rate = { id: "00000000-0000-4000-8000-000000000002", method: "home", optionId: "00000000-0000-4000-8000-000000000012", name: "Standard", zoneName: "Lima", price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" as const };
+const rate = { id: "00000000-0000-4000-8000-000000000002", method: "home", optionId: "00000000-0000-4000-8000-000000000012", name: "Standard", zoneName: "Lima", price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null };
 const quotation = { id, destination: { country: "PE", districtCode: "150122", address: null, instructions: null },
   createdAt: "2026-10-08T00:00:00.000Z", rates: [rate] };
 

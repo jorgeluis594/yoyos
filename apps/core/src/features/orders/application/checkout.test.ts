@@ -217,7 +217,7 @@ test("technical failures propagate without a false success or subsequent writes"
 function deliveryFixture(customers = customersFixture()) {
   const order = { ...base, items: [base.items[0]] as const, sellerId: seller.userId, fromCatalog: false, createdAt: now, scheduledDispatchDate: null, shippedAt: null,
     completedAt: null, deliveredAt: null, deliveryStatus: "pending" as const, stockDeducted: false, stockDeductedAt: null, cancelledAt: null, payments: [],
-    delivery: null, deliveryCost: { amount: 0, currency: "PEN" as const }, deliveryCharge: { amount: 0, currency: "PEN" as const }, total: base.itemsTotal, billing: null };
+    delivery: null, deliveryCost: { amount: 0, currency: "PEN" as const }, deliveryCharge: { amount: 0, currency: "PEN" as const }, extraFeeCharge: { amount: 0, currency: "PEN" as const }, total: base.itemsTotal, billing: null };
   const deps: ConfirmCheckoutDeliveryDependencies = {
     transaction: async (_company, work) => work(), findOrderForUpdate: async () => ok(order),
     getStoreSettings: vi.fn(async () => ok({ version: 2, home: { enabled: false }, agency: { enabled: false }, couriers: [],
@@ -254,9 +254,9 @@ test("checkout keep requires an existing delivery and preserves historical price
   const input = { ...f.input, delivery: { kind: "keep" as const } };
   expect(await confirmCheckoutDelivery(input, access, now, f.deps)).toMatchObject({ error: { code: "INVALID_CHECKOUT" } });
   const historical = { ...f.order, deliveryCost: { amount: 30, currency: "PEN" as const },
-    deliveryCharge: { amount: 0, currency: "PEN" as const }, delivery: { method: "home" as const,
+    deliveryCharge: { amount: 0, currency: "PEN" as const }, extraFeeCharge: { amount: 0, currency: "PEN" as const }, delivery: { method: "home" as const,
       recipient: f.input.delivery.selection.recipient, destination: { address: "Old street", country: "PE" as const, districtCode: "150101", district: "Old district", province: "Lima", department: "Lima", instructions: null },
-      pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1, deliveryPayment: "prepaid" as const },
+      pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null },
       recordedBy: { kind: "seller" as const, userId: seller.userId } } };
   f.deps = { ...f.deps, findOrderForUpdate: async () => ok(historical as unknown as typeof f.order) };
   expect(await confirmCheckoutDelivery({ ...input, expectedTotal: historical.total }, access, now, f.deps))
@@ -268,9 +268,9 @@ test("checkout keep requires an existing delivery and preserves historical price
 
 test("checkout keep sets only the recipient name and phone of the kept delivery when told who receives", async () => {
   const f = deliveryFixture();
-  const kept = { ...f.order, deliveryCost: { amount: 30, currency: "PEN" as const }, deliveryCharge: { amount: 0, currency: "PEN" as const }, delivery: { method: "home" as const, recipient: { name: "Seller typed", phone: "999", identity: { kind: "absent" as const } },
+  const kept = { ...f.order, deliveryCost: { amount: 30, currency: "PEN" as const }, deliveryCharge: { amount: 0, currency: "PEN" as const }, extraFeeCharge: { amount: 0, currency: "PEN" as const }, delivery: { method: "home" as const, recipient: { name: "Seller typed", phone: "999", identity: { kind: "absent" as const } },
     destination: { address: "Home street", country: "PE" as const, districtCode: "150101", district: "Old district", province: "Lima", department: "Lima", instructions: null },
-    pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1, deliveryPayment: "prepaid" as const },
+    pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null },
     recordedBy: { kind: "seller" as const, userId: seller.userId } } } as unknown as typeof f.order;
   f.deps = { ...f.deps, findOrderForUpdate: async () => ok(kept) };
   const input = { ...f.input, expectedTotal: kept.total, delivery: { kind: "keep" as const, recipient: { name: "Ana", phone: "+51977909427" } } };
@@ -286,10 +286,10 @@ test("checkout keep sets only the recipient name and phone of the kept delivery 
 
 test("checkout keep leaves the recipient of a delivery that already progressed untouched and still confirms", async () => {
   const f = deliveryFixture();
-  const kept = { ...f.order, deliveryCost: { amount: 30, currency: "PEN" as const }, deliveryCharge: { amount: 0, currency: "PEN" as const }, deliveryStatus: "shipped" as const, shippedAt: now,
+  const kept = { ...f.order, deliveryCost: { amount: 30, currency: "PEN" as const }, deliveryCharge: { amount: 0, currency: "PEN" as const }, extraFeeCharge: { amount: 0, currency: "PEN" as const }, deliveryStatus: "shipped" as const, shippedAt: now,
     delivery: { method: "home" as const, recipient: { name: "Seller typed", phone: "999", identity: { kind: "absent" as const } },
     destination: { address: "Home street", country: "PE" as const, districtCode: "150101", district: "Old district", province: "Lima", department: "Lima", instructions: null },
-    pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1, deliveryPayment: "prepaid" as const },
+    pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null },
     recordedBy: { kind: "seller" as const, userId: seller.userId } } } as unknown as typeof f.order;
   f.deps = { ...f.deps, findOrderForUpdate: async () => ok(kept) };
   const input = { ...f.input, expectedTotal: kept.total, delivery: { kind: "keep" as const, recipient: { name: "Ana", phone: "+51977909427" } } };
@@ -315,7 +315,7 @@ test("checkout confirmation replay preserves buyer and delivery without resolvin
 test("checkout exposes the saved delivery and customer charge without seller identity or repricing", async () => {
   const parsed = parseDeliverySnapshot({ method: "home", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } },
     destination: { address: "Historical street", country: "PE", districtCode: "150101", district: "Historical district", province: "Lima", department: "Lima", instructions: null },
-    pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1, deliveryPayment: "prepaid" as const }, recordedBy: { kind: "seller", userId: seller.userId } });
+    pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null }, recordedBy: { kind: "seller", userId: seller.userId } });
   if (!parsed.success) throw new Error("Invalid delivery fixture");
   const f = fixture({ ...base, delivery: parsed.data });
   const result = await getOrderCheckout(access, f.deps);
@@ -334,7 +334,7 @@ test("the buyer confirms a cheaper delivery with short stock", async () => {
   const priced = { ...f.order, payments: [paid], deliveryCost: { amount: 30, currency: "PEN" as const }, deliveryCharge: { amount: 30, currency: "PEN" as const },
     total: { amount: 130, currency: "PEN" as const },
     delivery: { method: "home" as const, recipient: f.input.delivery.selection.recipient, destination: { address: "Old street", country: "PE" as const, districtCode: "150101", district: "Old district", province: "Lima", department: "Lima", instructions: null },
-      pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1, deliveryPayment: "prepaid" as const },
+      pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null },
       recordedBy: { kind: "seller" as const, userId: seller.userId } } } as unknown as typeof f.order;
   f.deps = { ...f.deps, findOrderForUpdate: async () => ok(priced),
     publishStockEvent: vi.fn(async () => ok<DeductionOutcome>({ kind: "short", shortItems: [{ variantId: priced.items[0].variantId, available: 0 as never }] })) };
@@ -360,7 +360,7 @@ test("the public checkout shows nothing of a live receipt", async () => {
 
 const homeDelivery = (extra: Partial<{ address: string; districtCode: string }> = {}) => ({ method: "home" as const, recipient: { name: "Seller typed", phone: "999", identity: { kind: "absent" as const } },
   destination: { address: "Av. Arequipa 123", country: "PE" as const, districtCode: "150101", district: "Lince", province: "Lima", department: "Lima", instructions: null, ...extra },
-  pricing: { quotationId: uuid(20), rateId: uuid(21), optionId: uuid(22), settingsVersion: 1, deliveryPayment: "prepaid" as const }, recordedBy: { kind: "seller" as const, userId: seller.userId } });
+  pricing: { quotationId: uuid(20), rateId: uuid(21), optionId: uuid(22), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null }, recordedBy: { kind: "seller" as const, userId: seller.userId } });
 
 test("confirming an order without customer resolves it and ties the order", async () => {
   const f = fixture(base, customersFixture());
