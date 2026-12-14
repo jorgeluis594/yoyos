@@ -593,7 +593,7 @@ test("the recipient check sits beside its label and shows a checked state that d
 });
 
 
-type ZoneOption = Readonly<{ name: string; price: number; agencyIds?: readonly string[]; atDestination?: boolean }>;
+type ZoneOption = Readonly<{ name: string; price: number; agencyIds?: readonly string[]; atDestination?: boolean; extraFee?: Readonly<{ name: string; amount: number; payment: "prepaid" | "at_destination" }> }>;
 type AgencyZone = Readonly<{ districtCodes: readonly string[]; options: readonly ZoneOption[] }>;
 
 /** One zone per entry; an option with agencyIds is an agency option, any other is a home option. */
@@ -604,7 +604,7 @@ async function configureDelivery(f: Awaited<ReturnType<typeof fixture>>, zones: 
       store: { enabled: false, pickupPoint: null } }, access)).success).toBe(true);
     expect((await deliverySettings.saveZones({ expectedVersion: 1, zones: zones.map((zone, index) => ({ kind: "new" as const, name: `Zone ${index}`, enabled: true,
       districtCodes: [...zone.districtCodes], options: zone.options.map(option => option.agencyIds
-        ? { kind: "new" as const, method: "agency" as const, name: option.name, enabled: true, price: { amount: option.price, currency: "PEN" as const }, deliveryPayment: option.atDestination ? "at_destination" as const : "prepaid" as const, extraFee: null, agencyIds: [...option.agencyIds] }
+        ? { kind: "new" as const, method: "agency" as const, name: option.name, enabled: true, price: { amount: option.price, currency: "PEN" as const }, deliveryPayment: option.atDestination ? "at_destination" as const : "prepaid" as const, extraFee: option.extraFee ? { name: option.extraFee.name, amount: { amount: option.extraFee.amount, currency: "PEN" as const }, payment: option.extraFee.payment } : null, agencyIds: [...option.agencyIds] }
         : { kind: "new" as const, method: "home" as const, name: option.name, enabled: true, price: { amount: option.price, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null }) })) }, access)).success).toBe(true);
   });
 }
@@ -743,6 +743,26 @@ test("buyer picks another agency after the seller disables the chosen one before
   } finally { await f.cleanup(); await deleteAgencies(agencies); }
 });
 
+test("buyer confirms an agency with a prepaid packaging fee and sees it in the summary and total", async ({ page }) => {
+  const f = await fixture("none", true, false);
+  const agencies = [await insertAgency({ courierId: await seededCatalogId("shalom"), name: "Agencia Cayma", districtCode: "040103" })];
+  try {
+    await configureDelivery(f, [{ districtCodes: ["040103"], options: [{ name: "Shalom", price: 12, agencyIds: agencies, extraFee: { name: "Embalaje", amount: 5, payment: "prepaid" } }] }]);
+    await page.goto(f.path);
+    await pickDistrict(page, "04", "0401", "040103");
+    await fillRecipient(page, "12345678");
+    await page.getByLabel("Agencia de destino").selectOption(agencies[0]);
+    await browserExpect(page.locator("dl > div").filter({ has: page.getByText("Embalaje", { exact: true }) })).toContainText(/5[.,]00/);
+    await browserExpect(page.locator("dl > div").filter({ has: page.getByText("Total a pagar", { exact: true }) })).toContainText(/27[.,]00/);
+    await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
+    await browserExpect(page.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
+    const stored = await f.read();
+    expect([stored.deliveryCharge.toNumber(), stored.extraFeeCharge.toNumber(), stored.total.toNumber()]).toEqual([12, 5, 27]);
+    expect(stored.delivery).toMatchObject({ pricing: { extraFee: { name: "Embalaje", payment: "prepaid" } } });
+    await browserExpect(page.locator("dl > div").filter({ has: page.getByText("Embalaje", { exact: true }) })).toContainText(/5[.,]00/);
+  } finally { await f.cleanup(); await deleteAgencies(agencies); }
+});
+
 test("a buyer picks a paid-at-destination agency and the total excludes the fee", async ({ page }) => {
   const f = await fixture("none", true, false);
   const agencies = [await insertAgency({ courierId: await seededCatalogId("shalom"), name: "Agencia Cayma", districtCode: "040103" })];
@@ -752,7 +772,7 @@ test("a buyer picks a paid-at-destination agency and the total excludes the fee"
     await pickDistrict(page, "04", "0401", "040103");
     await fillRecipient(page, "12345678");
     await page.getByLabel("Agencia de destino").selectOption(agencies[0]);
-    const delivery = page.locator("dl > div").filter({ has: page.getByText("Entrega", { exact: true }) });
+    const delivery = page.locator("dl > div").filter({ has: page.locator("dt", { hasText: /^Entrega/ }) });
     await browserExpect(delivery).toContainText(/12[.,]00/);
     await browserExpect(delivery).toContainText("Pago en destino");
     await browserExpect(page.locator("dl > div").filter({ has: page.getByText("Total a pagar", { exact: true }) })).toContainText(/10[.,]00/);
@@ -761,7 +781,7 @@ test("a buyer picks a paid-at-destination agency and the total excludes the fee"
     const stored = await f.read();
     expect([stored.deliveryCost.toNumber(), stored.deliveryCharge.toNumber(), stored.total.toNumber()]).toEqual([12, 0, 10]);
     expect(stored.delivery).toMatchObject({ pricing: { deliveryPayment: "at_destination", extraFee: null } });
-    await browserExpect(page.locator("dl > div").filter({ has: page.getByText("Entrega", { exact: true }) })).toContainText("Pago en destino");
+    await browserExpect(page.locator("dl > div").filter({ has: page.locator("dt", { hasText: /^Entrega/ }) })).toContainText("Pago en destino");
   } finally { await f.cleanup(); await deleteAgencies(agencies); }
 });
 

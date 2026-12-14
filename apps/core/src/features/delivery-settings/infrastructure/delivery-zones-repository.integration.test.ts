@@ -406,7 +406,7 @@ test("quotes a rate carrying the option's fee and the buyer total including it",
       expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false }, store: { enabled: false, pickupPoint: null } }, f.context)).success).toBe(true);
       const quoted = await deliverySettings.createQuotation({ companyId: f.companyId as CompanyId, country: "PE", districtCode: "150122", address: null, instructions: null });
       expect(quoted).toMatchObject({ success: true, data: { rates: [{ rate: { extraFee: embalaje("prepaid") } }] } });
-      expect(await deliverySettings.resolveSelectedDeliveryRate({ companyId: f.companyId as CompanyId, rateId: quoted.success ? quoted.data.rates[0].rate.id : "", method: "home", districtCode: "150122" as PeruDistrictCode }))
+      expect(await deliverySettings.resolveSelectedDeliveryRate({ companyId: f.companyId as CompanyId, rateId: quoted.success ? quoted.data.rates[0].rate.id : (() => { throw new Error("Expected a quotation"); })(), method: "home", districtCode: "150122" as PeruDistrictCode }))
         .toMatchObject({ success: true, data: { price: { amount: 8, currency: "PEN" }, extraFee: embalaje("prepaid") } });
     });
   } finally { await f.cleanup(); }
