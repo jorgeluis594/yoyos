@@ -12,7 +12,7 @@ const at = new Date("2026-09-29T12:00:00Z");
 const seller = { kind: "seller", userId: "seller" as UserId } as const;
 const other = { kind: "seller", userId: "other" as UserId } as const;
 const district = { country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima" } as unknown as PeruDeliveryDistrict;
-const pricing = { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1, deliveryPayment: "prepaid" as const } as DeliveryPricing;
+const pricing = { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null } as DeliveryPricing;
 const ana = { name: "Ana", phone: "999", identity: { kind: "absent" } } as const;
 const home: DeliverySnapshot = { method: "home", recipient: ana, destination: { ...district, address: "Av. Lima 123", instructions: "Timbre roto" }, pricing, recordedBy: { kind: "buyer" } };
 
@@ -27,9 +27,9 @@ const order = (overrides: Partial<OrderAggregate> = {}): OrderAggregate => ({
   buyer: { contactId: id(50) as ContactId, name: "Luis", phone: "+51999111222" }, checkoutEnabledAt: null, checkoutConfirmedAt: null,
   createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
   items: [traje(3, "S"), traje(4, "M"), deadpool], payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
-  itemsTotal: money(298), deliveryCost: money(0), deliveryCharge: money(0), total: money(298), receiptLock: null, billing: null, ...overrides,
+  itemsTotal: money(298), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(298), receiptLock: null, billing: null, ...overrides,
 });
-const withHome = (overrides: Partial<OrderAggregate> = {}) => order({ delivery: home, deliveryCost: money(10), deliveryCharge: money(10), total: money(308), ...overrides });
+const withHome = (overrides: Partial<OrderAggregate> = {}) => order({ delivery: home, deliveryCost: money(10), deliveryCharge: money(10), extraFeeCharge: money(0), total: money(308), ...overrides });
 const line = (variantId: VariantId, quantity: number): OrderLineRequest => ({ variantId, quantity: quantity as OrderLineQuantity });
 const keepAll = [line(variantOf(3), 1), line(variantOf(4), 1), line(variantOf(5), 1)];
 const sellable = (n: number, unit: number, name = "Nuevo"): SellableVariant => ({ variantId: variantOf(n), productName: name, variantAttributes: { Talla: "L" }, sku: null, unitPrice: money(unit), available: 5, volumePrices: [] });
@@ -109,7 +109,7 @@ describe("isApplied", () => {
     const selection: RatedDeliverySelection = { method: "home", recipient: ana, rateId: pricing.rateId,
       destination: { districtCode: district.districtCode, address: "Av. Lima 123", instructions: "Timbre roto" } };
     const replace: DeliveryEdit = { kind: "replace", selection, expectedPrice: money(12) };
-    const atDestination = withHome({ delivery: { ...home, pricing: { ...pricing, deliveryPayment: "at_destination" }, recordedBy: seller }, deliveryCost: money(12), deliveryCharge: money(0), total: money(298) });
+    const atDestination = withHome({ delivery: { ...home, pricing: { ...pricing, deliveryPayment: "at_destination", extraFee: null }, recordedBy: seller }, deliveryCost: money(12), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(298) });
     expect(orderEdit.isApplied(atDestination, { delivery: { change: replace } }, "delivery")).toBe(true);
     expect(orderEdit.isApplied(atDestination, { delivery: { change: { ...replace, expectedPrice: money(0) } } }, "delivery")).toBe(false);
   });
@@ -253,7 +253,7 @@ describe("planItems and applyItems", () => {
 
   test("recalculates items total and total keeping the delivery charge", () => {
     const result = unwrap(orderEdit.applyItems(withHome(), [line(variantOf(3), 2), line(variantOf(4), 1), line(variantOf(5), 1)], [sellable(3, 95)], new Map(), newId));
-    expect(result.order).toMatchObject({ itemsTotal: money(387), deliveryCharge: money(10), deliveryCost: money(10), total: money(397) });
+    expect(result.order).toMatchObject({ itemsTotal: money(387), deliveryCharge: money(10), extraFeeCharge: money(0), deliveryCost: money(10), total: money(397) });
   });
 
   test("refuses a new variant in another currency", () => {

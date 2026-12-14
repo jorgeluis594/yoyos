@@ -18,7 +18,7 @@ const item = (n: number, quantity: number, deducted = 0): OrderItem => ({ id: id
 const order = (items: readonly OrderItem[], overrides: Partial<OrderAggregate> = {}): OrderAggregate => ({ number: 1042 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId,
   sellerId: "seller" as UserId, fromCatalog: false, buyer: null, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null,
   completedAt: null, cancelled: false, cancelledAt: null, items: items as never, payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
-  itemsTotal: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), deliveryCost: money(0), deliveryCharge: money(0),
+  itemsTotal: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0),
   total: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), receiptLock: null, billing: null, ...overrides });
 const line = (n: number, quantity: number): OrderLineRequest => ({ variantId: variantOf(n), quantity: quantity as OrderLineQuantity });
 const sellable = (n: number): SellableVariant => ({ variantId: variantOf(n), productName: `P${n}`, variantAttributes: {}, sku: null, unitPrice: money(10), available: 9, volumePrices: [] });

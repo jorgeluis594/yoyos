@@ -11,10 +11,10 @@ import { readDeliveryConfiguration, writeDeliveryZones } from "@core/src/feature
 import { writeDeliverySettings } from "@core/src/features/delivery-settings/infrastructure/delivery-settings-repository";
 import { prisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 
-const option = { kind: "new" as const, method: "home" as const, name: "Standard", enabled: true, price: { amount: 8, currency: "PEN" as const }, deliveryPayment: "prepaid" as const };
+const option = { kind: "new" as const, method: "home" as const, name: "Standard", enabled: true, price: { amount: 8, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null };
 const fields = { name: " Nearby ", enabled: true, districtCodes: ["150122"], options: [option] };
 const existing = ({ id, name, enabled, districtCodes, options }: DeliveryZone) => ({ kind: "existing" as const, id, name, enabled, districtCodes,
-  options: options.map(({ id, name, enabled, price, deliveryPayment, ...value }) => ({ kind: "existing" as const, id, name, enabled, price, deliveryPayment,
+  options: options.map(({ id, name, enabled, price, deliveryPayment, extraFee, ...value }) => ({ kind: "existing" as const, id, name, enabled, price, deliveryPayment, extraFee,
     ...(value.method === "agency" ? { method: value.method, agencyIds: [...value.agencyIds] } : { method: value.method }) })) });
 async function fixture() {
   const companyId = randomUUID();
@@ -44,8 +44,8 @@ test("zone saves keep general settings, retain disabled zones and options and ne
       expect(await prisma.companyDeliverySettings.count()).toBe(0);
       const saved = await deliverySettings.saveZones({ expectedVersion: 0, zones: [
         { kind: "new", ...fields },
-        { kind: "new", ...fields, name: "Free", options: [{ ...option, name: "Free", price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid" as const },
-          { ...option, name: "Express", price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid" as const }] },
+        { kind: "new", ...fields, name: "Free", options: [{ ...option, name: "Free", price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null },
+          { ...option, name: "Express", price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }] },
       ] }, f.context);
       if (!saved.success) throw new Error(saved.error.message);
       expect(saved.data).toMatchObject({ version: 1, home: { enabled: false }, agency: { enabled: false }, zones: [{ name: "Nearby" }, { name: "Free" }] });
@@ -87,7 +87,7 @@ test("zones and options round trip through the repository in a stable order", as
       if (!saved.success) throw new Error(saved.error.message);
       const loaded = await withinTransaction(() => readDeliveryConfiguration(f.companyId, "shared"));
       expect(loaded).toMatchObject({ success: true, data: { agencies: [], zones: saved.data.zones } });
-      expect(saved.data.zones[0].options).toMatchObject([{ method: "home", name: "Standard", price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" as const }]);
+      expect(saved.data.zones[0].options).toMatchObject([{ method: "home", name: "Standard", price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }]);
     });
   } finally { await f.cleanup(); }
 });
@@ -102,7 +102,7 @@ test("shared versions serialize concurrent initial zone creations and subsequent
     const winner = creations.find(result => result.success);
     if (!winner?.success) throw new Error("Expected one initial save");
     const edits = await Promise.all([10, 12].map(amount => f.run(() => deliverySettings.saveZones({ expectedVersion: 1,
-      zones: winner.data.zones.map(zone => ({ ...existing(zone), options: existing(zone).options.map(value => ({ ...value, price: { amount, currency: "PEN" as const }, deliveryPayment: "prepaid" as const })) })),
+      zones: winner.data.zones.map(zone => ({ ...existing(zone), options: existing(zone).options.map(value => ({ ...value, price: { amount, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null })) })),
     }, f.context))));
     expect(edits.filter(result => result.success)).toHaveLength(1);
     expect(edits.find(result => !result.success)).toMatchObject({ error: { code: "DELIVERY_SETTINGS_CONFLICT", currentVersion: 2 } });
@@ -169,7 +169,7 @@ test("agency options keep their catalog associations, replace them on save and r
   const courier = await seededCourier();
   const [first, second, other] = await Promise.all([insertAgency({ courierId: courier.id, name: "First" }),
     insertAgency({ courierId: courier.id, name: "Second", enabled: false }), insertAgency({ courierId: (await seededCourier("olva")).id, name: "Other" })]);
-  const agencyOption = (agencyIds: string[]) => ({ kind: "new" as const, method: "agency" as const, name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, agencyIds });
+  const agencyOption = (agencyIds: string[]) => ({ kind: "new" as const, method: "agency" as const, name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds });
   try {
     await f.run(async () => {
       expect(await deliverySettings.save({ expectedVersion: 0, home: { enabled: false }, agency: { enabled: true },
@@ -183,14 +183,14 @@ test("agency options keep their catalog associations, replace them on save and r
       expect(saved.data.agencies.map(agency => [agency.id, agency.enabled]).sort()).toEqual([[first, true], [second, false]].sort());
       expect(await prisma.deliveryOptionAgency.count()).toBe(2);
       const zone = saved.data.zones[0];
-      const replaced = await deliverySettings.saveZones({ expectedVersion: 2, zones: [{ ...existing(zone), options: [{ kind: "existing", id: zone.options[0].id, method: "agency", name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid" as const, agencyIds: [second] }] }] }, f.context);
+      const replaced = await deliverySettings.saveZones({ expectedVersion: 2, zones: [{ ...existing(zone), options: [{ kind: "existing", id: zone.options[0].id, method: "agency", name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [second] }] }] }, f.context);
       if (!replaced.success) throw new Error(replaced.error.message);
       expect(replaced.data.agencies.map(agency => agency.id)).toEqual([second]);
       expect((await prisma.deliveryOptionAgency.findMany()).map(row => row.agencyId)).toEqual([second]);
       const loaded = await deliverySettings.getZones(f.context);
       expect(loaded).toMatchObject({ success: true, data: { agencies: [{ id: second, enabled: false }], zones: [{ options: [{ agencyIds: [second] }] }] } });
       // The company ships with Shalom only: switching the option to an Olva agency enables Olva and disables Shalom in the same write.
-      expect(await deliverySettings.saveZones({ expectedVersion: 3, zones: [{ ...existing(zone), options: [{ kind: "existing", id: zone.options[0].id, method: "agency", name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid" as const, agencyIds: [other] }] }] }, f.context))
+      expect(await deliverySettings.saveZones({ expectedVersion: 3, zones: [{ ...existing(zone), options: [{ kind: "existing", id: zone.options[0].id, method: "agency", name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [other] }] }] }, f.context))
         .toMatchObject({ success: true, data: { version: 4 } });
       expect(await deliverySettings.get(f.context)).toMatchObject({ success: true, data: { couriers: expect.arrayContaining([expect.objectContaining({ name: "Shalom", enabled: false }), expect.objectContaining({ name: "Olva Courier", enabled: true })]) } });
     });
@@ -198,7 +198,7 @@ test("agency options keep their catalog associations, replace them on save and r
 });
 
 const zonaSur = { kind: "new" as const, name: "Zona sur", enabled: true, departmentCodes: ["04", "08"], provinceCodes: [], districtCodes: [],
-  options: [{ ...option, name: "Domicilio", price: { amount: 15, currency: "PEN" as const }, deliveryPayment: "prepaid" as const }] };
+  options: [{ ...option, name: "Domicilio", price: { amount: 15, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null }] };
 const enableHome = { home: { enabled: true }, agency: { enabled: false }, store: { enabled: false as const, pickupPoint: null } };
 
 test("delivery zones repository stores and reads whole departments and provinces as units", async () => {
@@ -242,7 +242,7 @@ test("quotation for Cayma returns the rate of a zone with Arequipa complete and 
       expect((await deliverySettings.saveZones({ expectedVersion: 0, zones: [zonaSur] }, f.context)).success).toBe(true);
       expect((await deliverySettings.save({ expectedVersion: 1, ...enableHome }, f.context)).success).toBe(true);
       const quote = (districtCode: string) => deliverySettings.createQuotation({ companyId: f.companyId as CompanyId, country: "PE", districtCode, address: null, instructions: null });
-      expect(await quote("040103")).toMatchObject({ success: true, data: { rates: [{ zoneName: "Zona sur", rate: { price: { amount: 15, currency: "PEN" }, deliveryPayment: "prepaid" as const } }] } });
+      expect(await quote("040103")).toMatchObject({ success: true, data: { rates: [{ zoneName: "Zona sur", rate: { price: { amount: 15, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null } }] } });
       expect(await quote("080101")).toMatchObject({ success: true, data: { rates: [{ zoneName: "Zona sur" }] } });
       expect(await quote("150122")).toMatchObject({ success: true, data: { rates: [] } });
     });
@@ -262,7 +262,7 @@ test("resolving a rate quoted through a complete province succeeds at order crea
       expect(huaral.data.rates).toEqual([]);
       const { rate } = miraflores.data.rates[0];
       expect(await deliverySettings.resolveSelectedDeliveryRate({ companyId: f.companyId as CompanyId, rateId: rate.id, method: "home", districtCode: rate.districtCode }))
-        .toMatchObject({ success: true, data: { price: { amount: 15, currency: "PEN" }, deliveryPayment: "prepaid" as const } });
+        .toMatchObject({ success: true, data: { price: { amount: 15, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null } });
     });
   } finally { await f.cleanup(); }
 });
@@ -287,7 +287,7 @@ test("checkout delivery options read real zones and report coverage lost when th
     await f.run(async () => {
       expect(await deliverySettings.save({ expectedVersion: 0, home: { enabled: false }, agency: { enabled: true }, store: { enabled: false, pickupPoint: null } }, f.context))
         .toMatchObject({ success: true });
-      const agencyOption = { kind: "new" as const, method: "agency" as const, name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, agencyIds: [branch] };
+      const agencyOption = { kind: "new" as const, method: "agency" as const, name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [branch] };
       expect(await deliverySettings.saveZones({ expectedVersion: 1, zones: [{ kind: "new", ...fields, options: [agencyOption] }] }, f.context)).toMatchObject({ success: true });
       expect(await deliverySettings.getCheckoutDeliveryOptions(f.companyId)).toMatchObject({ success: true, data: { settings: { agency: { enabled: true } }, coverage: { agency: { districtCodes: ["150122"] } } } });
       await prisma.companyCourier.updateMany({ data: { enabled: false } });
@@ -308,8 +308,8 @@ test("checkout delivery options apply the department bound with agencies read fr
       return await f.run(async () => {
         expect(await deliverySettings.save({ expectedVersion: 0, home: { enabled: true }, agency: { enabled: true }, store: { enabled: false, pickupPoint: null } }, f.context))
           .toMatchObject({ success: true });
-        const home = { kind: "new" as const, method: "home" as const, name: "Home", enabled: true, price: { amount: 4, currency: "PEN" as const }, deliveryPayment: "prepaid" as const };
-        const agency = { kind: "new" as const, method: "agency" as const, name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, agencyIds: [agencyId] };
+        const home = { kind: "new" as const, method: "home" as const, name: "Home", enabled: true, price: { amount: 4, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null };
+        const agency = { kind: "new" as const, method: "agency" as const, name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [agencyId] };
         expect(await deliverySettings.saveZones({ expectedVersion: 1, zones: [{ kind: "new", name: "Sur", enabled: true, departmentCodes, provinceCodes: [], districtCodes: [], options: [home, agency] }] }, f.context))
           .toMatchObject({ success: true });
         const loaded = await deliverySettings.getCheckoutDeliveryOptions(f.companyId);
@@ -332,7 +332,7 @@ test("a direct buyer quotation of an uncovered agency department still returns t
   try {
     await f.run(async () => {
       expect(await deliverySettings.save({ expectedVersion: 0, home: { enabled: false }, agency: { enabled: true }, store: { enabled: false, pickupPoint: null } }, f.context)).toMatchObject({ success: true });
-      const agencyOption = { kind: "new" as const, method: "agency" as const, name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, agencyIds: [arequipa] };
+      const agencyOption = { kind: "new" as const, method: "agency" as const, name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [arequipa] };
       expect(await deliverySettings.saveZones({ expectedVersion: 1, zones: [{ kind: "new", name: "Cusco", enabled: true, districtCodes: ["080101"], options: [agencyOption] }] }, f.context)).toMatchObject({ success: true });
       expect(await deliverySettings.getCheckoutDeliveryOptions(f.companyId)).toMatchObject({ success: true, data: { coverage: { agency: null } } });
       const quote = await deliverySettings.createQuotation({ companyId: f.companyId as CompanyId, country: "PE", districtCode: "080101", address: null, instructions: null });
@@ -340,7 +340,7 @@ test("a direct buyer quotation of an uncovered agency department still returns t
       expect(quote.data.rates).toHaveLength(1);
       const { rate } = quote.data.rates[0];
       expect(await deliverySettings.resolveSelectedDeliveryRate({ companyId: f.companyId as CompanyId, rateId: rate.id, method: "agency", districtCode: rate.districtCode, agencyId: arequipa as DeliveryAgencyId }))
-        .toMatchObject({ success: true, data: { price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid" as const } });
+        .toMatchObject({ success: true, data: { price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null } });
     });
   } finally { await f.cleanup(); await deleteAgencies([arequipa]); }
 });
@@ -366,13 +366,13 @@ test("saves and reads back a zone option marked paid at destination", async () =
   try {
     await f.run(async () => {
       const saved = await deliverySettings.saveZones({ expectedVersion: 0, zones: [
-        { kind: "new", ...fields, options: [{ ...option, name: "Shalom", price: { amount: 12, currency: "PEN" }, deliveryPayment: "at_destination" as const },
-          { ...option, name: "Moto", price: { amount: 10, currency: "PEN" }, deliveryPayment: "prepaid" as const }] }] }, f.context);
+        { kind: "new", ...fields, options: [{ ...option, name: "Shalom", price: { amount: 12, currency: "PEN" }, deliveryPayment: "at_destination" as const, extraFee: null },
+          { ...option, name: "Moto", price: { amount: 10, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }] }] }, f.context);
       expect(saved).toMatchObject({ success: true });
       const read = await deliverySettings.getZones(f.context);
       expect(read).toMatchObject({ success: true, data: { zones: [{ options: expect.arrayContaining([
-        expect.objectContaining({ name: "Moto", deliveryPayment: "prepaid" }),
-        expect.objectContaining({ name: "Shalom", price: { amount: 12, currency: "PEN" }, deliveryPayment: "at_destination" })]) }] } });
+        expect.objectContaining({ name: "Moto", deliveryPayment: "prepaid", extraFee: null }),
+        expect.objectContaining({ name: "Shalom", price: { amount: 12, currency: "PEN" }, deliveryPayment: "at_destination", extraFee: null })]) }] } });
     });
   } finally { await f.cleanup(); }
 });

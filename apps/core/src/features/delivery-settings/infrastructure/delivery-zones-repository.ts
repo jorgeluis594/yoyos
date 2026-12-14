@@ -7,6 +7,7 @@ import type { DeliveryConfiguration } from "@core/src/features/delivery-settings
 import type { QuotationStorageError } from "@core/src/features/delivery-settings/application/create-quotation";
 import { readDeliverySettings } from "@core/src/features/delivery-settings/infrastructure/delivery-settings-repository";
 import { readAgencies } from "@core/src/features/delivery-settings/infrastructure/agency-catalog-repository";
+import { extraFeeFromColumns, extraFeeToColumns } from "@core/src/features/delivery-settings/infrastructure/extra-fee-columns";
 import { prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -32,6 +33,7 @@ export async function readDeliveryConfiguration(companyId: string, lockMode: "sh
         provinceCodes: row.provinces.map(province => province.provinceCode), districtCodes: row.districts.map(district => district.districtCode),
         options: row.options.map(option => ({ id: option.id, method: option.method, name: option.name, enabled: option.enabled,
           price: { amount: option.priceAmount.toNumber(), currency: option.priceCurrency }, deliveryPayment: option.deliveryPayment,
+          extraFee: extraFeeFromColumns(option),
           ...(option.method === "agency" ? { agencyIds: option.agencies.map(agency => agency.agencyId) } : {}) })) }, currency);
       if (!parsed.success) {
         log.error({ event: "delivery_zones_stored_data_invalid", companyId, zoneId: row.id }, "Invalid stored delivery zone");
@@ -67,7 +69,7 @@ export async function writeDeliveryZones(companyId: string, zones: readonly Deli
       if (zone.districtCodes.length > 0)
         await prisma.deliveryZoneDistrict.createMany({ data: zone.districtCodes.map(districtCode => ({ companyId, zoneId: zone.id, districtCode })) });
       for (const option of zone.options) {
-        const fields = { name: option.name, enabled: option.enabled, priceAmount: option.price.amount, priceCurrency: option.price.currency, deliveryPayment: option.deliveryPayment };
+        const fields = { name: option.name, enabled: option.enabled, priceAmount: option.price.amount, priceCurrency: option.price.currency, deliveryPayment: option.deliveryPayment, ...extraFeeToColumns(option.extraFee) };
         const changed = await prisma.deliveryOption.updateMany({ where: { companyId, id: option.id }, data: fields });
         if (changed.count === 0) await prisma.deliveryOption.create({ data: { companyId, id: option.id, zoneId: zone.id, method: option.method, ...fields } });
         await prisma.deliveryOptionAgency.deleteMany({ where: { companyId, optionId: option.id } });

@@ -36,7 +36,7 @@ async function fixture(prefill: "none" | "phone" | "full" = "none", enabled = tr
     if (!created.success) throw new Error("Order fixture failed");
     if (prefill !== "none") await prisma.orderBuyer.create({ data: { orderId, contactId, name: prefill === "full" ? "Anterior" : null, phone: "+51987654321" } });
     if (assigned) await prisma.order.update({ where: { id: orderId }, data: { delivery: { method: "home",
-      recipient: { name: "Recipient", phone: "+51999999999", identity: { kind: "absent" } }, destination: { address: "Historical address", country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima", instructions: null }, pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const },
+      recipient: { name: "Recipient", phone: "+51999999999", identity: { kind: "absent" } }, destination: { address: "Historical address", country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima", instructions: null }, pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null },
       recordedBy: { kind: "seller", userId } } } });
     // The checkout lives on the brand host; the catalog stays hidden, which the checkout must not care about.
     await prisma.company.update({ where: { id: companyId }, data: { catalogSubdomain: subdomainOf(companyId) } });
@@ -113,7 +113,7 @@ test("changed total preserves buyer input and needs an explicit new confirmation
     await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
     await withTenantIsolation(f.companyId, async () => {
       await prisma.order.update({ where: { id: f.orderId }, data: { total: 12, deliveryCost: 2, deliveryCharge: 2,
-        delivery: { method: "home", recipient: { name: "Recipient", phone: "+51999999999", identity: { kind: "absent" } }, destination: { address: "Address", country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima", instructions: null }, pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const }, recordedBy: { kind: "seller", userId: f.userId } } } });
+        delivery: { method: "home", recipient: { name: "Recipient", phone: "+51999999999", identity: { kind: "absent" } }, destination: { address: "Address", country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima", instructions: null }, pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null }, recordedBy: { kind: "seller", userId: f.userId } } } });
     });
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("alert")).toContainText("El total cambió");
@@ -247,7 +247,7 @@ test("seller copies a stable link and sees buyer confirmation separately from pa
     await withTenantIsolation(companyId, async () => {
       const stored = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
       await prisma.order.update({ where: { id: orderId }, data: { delivery: { method: "home", recipient: { name: "Recipient", phone: "+51999999999", identity: { kind: "absent" } },
-        destination: { address: "Historical address", country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima", instructions: null }, pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const }, recordedBy: { kind: "seller", userId: stored.sellerId } } } });
+        destination: { address: "Historical address", country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima", instructions: null }, pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null }, recordedBy: { kind: "seller", userId: stored.sellerId } } } });
     });
     // Without a subdomain the card guides to the store link instead of showing one.
     await page.goto(`/es-PE/orders/${orderId}`);
@@ -357,7 +357,7 @@ test("buyer selects a district rate, preserves the form on price conflict and co
     const zones = await withTenantIsolation(f.companyId, async () => {
       const access = { companyId: f.companyId, userId: f.userId };
       const saved = await deliverySettings.saveZones({ expectedVersion: 0, zones: [8, 8].map(amount => ({ kind: "new", name: "Zone", enabled: true, districtCodes: ["150122"],
-        options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount, currency: "PEN" }, deliveryPayment: "prepaid" as const }] })) }, access);
+        options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }] })) }, access);
       if (!saved.success) throw new Error(saved.error.message);
       expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false },
         store: { enabled: true, pickupPoint: { name: "Shop", address: "Pickup address", instructions: "Door 2" } } }, access)).success).toBe(true);
@@ -405,7 +405,7 @@ test("buyer selects a district rate, preserves the form on price conflict and co
     await withTenantIsolation(f.companyId, async () => {
       expect((await deliverySettings.saveZones({ expectedVersion: 2, zones: zones.map(zone => ({ kind: "existing", id: zone.id,
         name: zone.name, enabled: true, districtCodes: zone.districtCodes,
-        options: zone.options.map(option => ({ kind: "existing", id: option.id, method: "home", name: option.name, enabled: true, price: { amount: 10, currency: "PEN" }, deliveryPayment: "prepaid" as const })) })) }, { companyId: f.companyId, userId: f.userId })).success).toBe(true);
+        options: zone.options.map(option => ({ kind: "existing", id: option.id, method: "home", name: option.name, enabled: true, price: { amount: 10, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null })) })) }, { companyId: f.companyId, userId: f.userId })).success).toBe(true);
     });
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("alert")).toContainText("El total cambió");
@@ -439,7 +439,7 @@ test("buyer of a store covering province Lima sees Lima preselected, picks Miraf
     await withTenantIsolation(f.companyId, async () => {
       const access = { companyId: f.companyId, userId: f.userId };
       expect((await deliverySettings.saveZones({ expectedVersion: 0, zones: [{ kind: "new", name: "Lima Metropolitana", enabled: true, provinceCodes: ["1501"], districtCodes: [],
-        options: [{ kind: "new", method: "home", name: "Motorizado", enabled: true, price: { amount: 10, currency: "PEN" }, deliveryPayment: "prepaid" as const }] }] }, access)).success).toBe(true);
+        options: [{ kind: "new", method: "home", name: "Motorizado", enabled: true, price: { amount: 10, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }] }] }, access)).success).toBe(true);
       expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false },
         store: { enabled: false, pickupPoint: null } }, access)).success).toBe(true);
     });
@@ -604,8 +604,8 @@ async function configureDelivery(f: Awaited<ReturnType<typeof fixture>>, zones: 
       store: { enabled: false, pickupPoint: null } }, access)).success).toBe(true);
     expect((await deliverySettings.saveZones({ expectedVersion: 1, zones: zones.map((zone, index) => ({ kind: "new" as const, name: `Zone ${index}`, enabled: true,
       districtCodes: [...zone.districtCodes], options: zone.options.map(option => option.agencyIds
-        ? { kind: "new" as const, method: "agency" as const, name: option.name, enabled: true, price: { amount: option.price, currency: "PEN" as const }, deliveryPayment: option.atDestination ? "at_destination" as const : "prepaid" as const, agencyIds: [...option.agencyIds] }
-        : { kind: "new" as const, method: "home" as const, name: option.name, enabled: true, price: { amount: option.price, currency: "PEN" as const }, deliveryPayment: "prepaid" as const }) })) }, access)).success).toBe(true);
+        ? { kind: "new" as const, method: "agency" as const, name: option.name, enabled: true, price: { amount: option.price, currency: "PEN" as const }, deliveryPayment: option.atDestination ? "at_destination" as const : "prepaid" as const, extraFee: null, agencyIds: [...option.agencyIds] }
+        : { kind: "new" as const, method: "home" as const, name: option.name, enabled: true, price: { amount: option.price, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null }) })) }, access)).success).toBe(true);
   });
 }
 
@@ -760,7 +760,7 @@ test("a buyer picks a paid-at-destination agency and the total excludes the fee"
     await browserExpect(page.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
     const stored = await f.read();
     expect([stored.deliveryCost.toNumber(), stored.deliveryCharge.toNumber(), stored.total.toNumber()]).toEqual([12, 0, 10]);
-    expect(stored.delivery).toMatchObject({ pricing: { deliveryPayment: "at_destination" } });
+    expect(stored.delivery).toMatchObject({ pricing: { deliveryPayment: "at_destination", extraFee: null } });
     await browserExpect(page.locator("dl > div").filter({ has: page.getByText("Entrega", { exact: true }) })).toContainText("Pago en destino");
   } finally { await f.cleanup(); await deleteAgencies(agencies); }
 });
@@ -793,7 +793,7 @@ test("buyer waits for a district and recovers a failed quotation without losing 
     await withTenantIsolation(f.companyId, async () => {
       const access = { companyId: f.companyId, userId: f.userId };
       expect((await deliverySettings.saveZones({ expectedVersion: 0,
-        zones: [{ kind: "new", name: "Home", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" as const }] }] }, access)).success).toBe(true);
+        zones: [{ kind: "new", name: "Home", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }] }] }, access)).success).toBe(true);
       expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false },
         store: { enabled: false, pickupPoint: null } }, access)).success).toBe(true);
     });
@@ -844,8 +844,8 @@ test("buyer distinguishes uncovered shipping from an explicit free home rate", a
     await withTenantIsolation(f.companyId, async () => {
       const access = { companyId: f.companyId, userId: f.userId };
       expect((await deliverySettings.saveZones({ expectedVersion: 0,
-        zones: [{ kind: "new", name: "Free home", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid" as const }] },
-          { kind: "new", name: "Later removed", enabled: true, districtCodes: ["040110"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 7, currency: "PEN" }, deliveryPayment: "prepaid" as const }] }] }, access)).success).toBe(true);
+        zones: [{ kind: "new", name: "Free home", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }] },
+          { kind: "new", name: "Later removed", enabled: true, districtCodes: ["040110"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 7, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }] }] }, access)).success).toBe(true);
       expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false },
         store: { enabled: true, pickupPoint: { name: "Shop", address: "Pickup address", instructions: "Door 2" } } }, access)).success).toBe(true);
     });
@@ -856,7 +856,7 @@ test("buyer distinguishes uncovered shipping from an explicit free home rate", a
       const current = await deliverySettings.getZones({ companyId: f.companyId, userId: f.userId });
       if (!current.success) throw new Error(current.error.message);
       expect((await deliverySettings.saveZones({ expectedVersion: 2, zones: current.data.zones.map(zone => ({ kind: "existing" as const, id: zone.id, name: zone.name, enabled: zone.name === "Free home",
-        districtCodes: zone.districtCodes, options: zone.options.map(option => ({ kind: "existing" as const, id: option.id, method: "home" as const, name: option.name, enabled: true, price: option.price, deliveryPayment: option.deliveryPayment })) })) },
+        districtCodes: zone.districtCodes, options: zone.options.map(option => ({ kind: "existing" as const, id: option.id, method: "home" as const, name: option.name, enabled: true, price: option.price, deliveryPayment: option.deliveryPayment, extraFee: option.extraFee })) })) },
         { companyId: f.companyId, userId: f.userId })).success).toBe(true);
     });
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
@@ -887,7 +887,7 @@ test("buyer distinguishes uncovered shipping from an explicit free home rate", a
     await browserExpect(page.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
     await browserExpect(page.getByText("Monto a pagar", { exact: true }).locator("..")).toContainText(/10[.,]00/);
     const stored = await f.read();
-    expect(stored.delivery).toMatchObject({ method: "home", destination: { districtCode: "150122" }, pricing: { settingsVersion: 3, deliveryPayment: "prepaid" as const } });
+    expect(stored.delivery).toMatchObject({ method: "home", destination: { districtCode: "150122" }, pricing: { settingsVersion: 3, deliveryPayment: "prepaid" as const, extraFee: null } });
     expect(stored.total.toNumber()).toBe(10);
     expect(stored.deliveryCharge.toNumber()).toBe(0);
     expect(stored.payments).toEqual([]);
@@ -907,8 +907,8 @@ test("buyer keeps the selected district rate when an earlier real quotation arri
     await withTenantIsolation(f.companyId, async () => {
       const access = { companyId: f.companyId, userId: f.userId };
       expect((await deliverySettings.saveZones({ expectedVersion: 0, zones: [
-        { kind: "new", name: "District A", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" as const }] },
-        { kind: "new", name: "District B", enabled: true, districtCodes: ["040110"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 12, currency: "PEN" }, deliveryPayment: "prepaid" as const }] },
+        { kind: "new", name: "District A", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }] },
+        { kind: "new", name: "District B", enabled: true, districtCodes: ["040110"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 12, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }] },
       ] }, access)).success).toBe(true);
       expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false },
         store: { enabled: false, pickupPoint: null } }, access)).success).toBe(true);
@@ -965,7 +965,7 @@ test("buyer pickup removes the shipping rate and ignores a quotation still in fl
     await withTenantIsolation(f.companyId, async () => {
       const access = { companyId: f.companyId, userId: f.userId };
       expect((await deliverySettings.saveZones({ expectedVersion: 0,
-        zones: [{ kind: "new", name: "Home", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" as const }] }] }, access)).success).toBe(true);
+        zones: [{ kind: "new", name: "Home", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }] }] }, access)).success).toBe(true);
       expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false },
         store: { enabled: true, pickupPoint: { name: "Shop", address: "Pickup address", instructions: "Door 2" } } }, access)).success).toBe(true);
     });
@@ -1067,7 +1067,7 @@ test("buyer keeps a historical rate after its zone changes or replaces it with a
       const original = await withTenantIsolation(f.companyId, async () => {
         const access = { companyId: f.companyId, userId: f.userId };
         const saved = await deliverySettings.saveZones({ expectedVersion: 0,
-          zones: [{ kind: "new", name: "Original", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" as const }] }] }, access);
+          zones: [{ kind: "new", name: "Original", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }] }] }, access);
         if (!saved.success) throw new Error(saved.error.message);
         expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false },
           store: { enabled: false, pickupPoint: null } }, access)).success).toBe(true);
@@ -1080,8 +1080,8 @@ test("buyer keeps a historical rate after its zone changes or replaces it with a
         expect((await orders.setDelivery({ orderId: f.orderId, delivery: selection.data, expectedPrice: { amount: 8, currency: "PEN" } }, access)).success).toBe(true);
         expect((await deliverySettings.saveZones({ expectedVersion: 2, zones: [
           { kind: "existing", id: saved.data.zones[0].id, name: "Original", enabled: false, districtCodes: ["150122"],
-            options: [{ kind: "existing", id: saved.data.zones[0].options[0].id, method: "home", name: "Home", enabled: true, price: { amount: 10, currency: "PEN" }, deliveryPayment: "prepaid" as const }] },
-          { kind: "new", name: "Current", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 12, currency: "PEN" }, deliveryPayment: "prepaid" as const }] },
+            options: [{ kind: "existing", id: saved.data.zones[0].options[0].id, method: "home", name: "Home", enabled: true, price: { amount: 10, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }] },
+          { kind: "new", name: "Current", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 12, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }] },
         ] }, access)).success).toBe(true);
         return quote.data.rates[0].rate.id;
       });
@@ -1134,7 +1134,7 @@ test("buyer sees the no-method text and cannot confirm when home is on but uncov
     await withTenantIsolation(f.companyId, async () => {
       const access = { companyId: f.companyId, userId: f.userId };
       expect((await deliverySettings.saveZones({ expectedVersion: 0,
-        zones: [{ kind: "new", name: "Disabled", enabled: false, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid" as const }] }] }, access)).success).toBe(true);
+        zones: [{ kind: "new", name: "Disabled", enabled: false, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }] }] }, access)).success).toBe(true);
       expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false }, store: { enabled: false, pickupPoint: null } }, access)).success).toBe(true);
     });
     await page.goto(f.path);
@@ -1145,7 +1145,7 @@ test("buyer sees the no-method text and cannot confirm when home is on but uncov
 
 test("buyer picks a place whose coverage was removed after load, sees the no-options text, and a reload offers a newly covered Callao", async ({ page }) => {
   const f = await fixture("none", true, false);
-  const home = (name: string) => ({ kind: "new" as const, method: "home" as const, name, enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const });
+  const home = (name: string) => ({ kind: "new" as const, method: "home" as const, name, enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null });
   try {
     await withTenantIsolation(f.companyId, async () => {
       const access = { companyId: f.companyId, userId: f.userId };
@@ -1162,7 +1162,7 @@ test("buyer picks a place whose coverage was removed after load, sees the no-opt
       const current = await deliverySettings.getZones(access);
       if (!current.success) throw new Error(current.error.message);
       expect((await deliverySettings.saveZones({ expectedVersion: 2, zones: current.data.zones.map(zone => ({ kind: "existing" as const, id: zone.id, name: zone.name, enabled: zone.name === "Barranco",
-        districtCodes: zone.districtCodes, options: zone.options.map(option => ({ kind: "existing" as const, id: option.id, method: "home" as const, name: option.name, enabled: true, price: option.price, deliveryPayment: option.deliveryPayment })) })) }, access)).success).toBe(true);
+        districtCodes: zone.districtCodes, options: zone.options.map(option => ({ kind: "existing" as const, id: option.id, method: "home" as const, name: option.name, enabled: true, price: option.price, deliveryPayment: option.deliveryPayment, extraFee: option.extraFee })) })) }, access)).success).toBe(true);
     });
     await chooseDistrict(page, "150122");
     await browserExpect(page.getByText("No hay opciones de envío para este distrito. Elige otro distrito.", { exact: true })).toBeVisible();
@@ -1172,7 +1172,7 @@ test("buyer picks a place whose coverage was removed after load, sees the no-opt
       const current = await deliverySettings.getZones(access);
       if (!current.success) throw new Error(current.error.message);
       expect((await deliverySettings.saveZones({ expectedVersion: 3, zones: [...current.data.zones.map(zone => ({ kind: "existing" as const, id: zone.id, name: zone.name, enabled: zone.name === "Barranco",
-        districtCodes: zone.districtCodes, options: zone.options.map(option => ({ kind: "existing" as const, id: option.id, method: "home" as const, name: option.name, enabled: true, price: option.price, deliveryPayment: option.deliveryPayment })) })),
+        districtCodes: zone.districtCodes, options: zone.options.map(option => ({ kind: "existing" as const, id: option.id, method: "home" as const, name: option.name, enabled: true, price: option.price, deliveryPayment: option.deliveryPayment, extraFee: option.extraFee })) })),
         { kind: "new" as const, name: "Callao", enabled: true, districtCodes: ["070101"], options: [home("Moto Callao")] }] }, access)).success).toBe(true);
     });
     await page.reload();

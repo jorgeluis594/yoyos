@@ -133,7 +133,7 @@ describe("CheckoutStateView", () => {
 
   const atDestination = (): PublicCheckoutResponse => ({ ...checkoutOf(confirmedState), total: pen(20), deliveryCost: pen(12), delivery: { method: "home", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } },
     destination: { address: "Av. 1", country: "PE", districtCode: "150122", district: "MIRAFLORES", province: "LIMA", department: "LIMA", instructions: null },
-    pricing: { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1, deliveryPayment: "at_destination" } } });
+    pricing: { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1, deliveryPayment: "at_destination", extraFee: null } } });
 
   test("the closing screen tells the buyer the delivery costs S/ 12.00 and is paid at destination", async () => {
     const { container } = await mount({ checkout: atDestination(), payment: view({ total: pen(20), balanceDue: pen(20), payments: [reportedPayment(2, "2026-10-30T23:42:00.000Z")] }) });

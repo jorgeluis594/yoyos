@@ -22,7 +22,7 @@ const itemOf = (n: number, name: string, quantity: number, unit = 20): OrderItem
 const orderOf = (items: readonly OrderItem[], overrides: Partial<OrderAggregate> = {}): OrderAggregate => ({ number: 1023 as OrderNumber, id: orderId, companyId: id(2) as CompanyId,
   sellerId: "seller" as UserId, fromCatalog: false, chatId, buyer: null, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt: at, scheduledDispatchDate: null, shippedAt: null,
   deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null, items: items as never, payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, receiptLock: null, billing: null,
-  stockDeductedAt: null, itemsTotal: money(0), deliveryCost: money(0), deliveryCharge: money(0), total: money(0), ...overrides } as OrderAggregate);
+  stockDeductedAt: null, itemsTotal: money(0), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(0), ...overrides } as OrderAggregate);
 const pendingOf = (n: number, overrides: Partial<ChatPending> = {}): ChatPending => ({ id: id(300 + n) as ChatPendingId, subject: { kind: "variant", productId: id(400 + n) as ProductId },
   known: {}, quantity: 1 as PositiveInteger, price: null, order: null, lastChangedAt: minutes(n), sourceMessageId: id(500 + n) as ChatMessageId, requestId: id(300 + n) as ChatPendingId,
   doubt: null, pointSince: minutes(n), acknowledgedAt: null, ...overrides });

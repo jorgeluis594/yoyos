@@ -25,7 +25,7 @@ const recipient = { name: "Jorge Gonzalez", phone: "+51977909427", identity: { k
 const homeDelivery = {
   method: "home" as const, recipient,
   destination: { address: "Av. Lima 123", district: "Miraflores", instructions: "Puerta azul", country: "PE" as const, districtCode: "150122", province: "Lima", department: "Lima" },
-  pricing: { quotationId: "00000000-0000-4000-8000-0000000000f1", rateId, optionId: "00000000-0000-4000-8000-0000000000f2", settingsVersion: 1, deliveryPayment: "prepaid" as const },
+  pricing: { quotationId: "00000000-0000-4000-8000-0000000000f1", rateId, optionId: "00000000-0000-4000-8000-0000000000f2", settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null },
   recordedBy: { kind: "seller" as const, userId: "user-1" },
 };
 const yape = {
@@ -41,7 +41,7 @@ function order1042(patch: Partial<OrderAggregateResponse> = {}): OrderAggregateR
     stockDeducted: false, stockDue: null,
     items: [item("00000000-0000-4000-8000-000000000001", trajeM, "Traje de Príncipe Azul", "M", 89), item("00000000-0000-4000-8000-000000000002", trajeL, "Traje de Príncipe Azul", "L", 89),
       item("00000000-0000-4000-8000-000000000003", deadpoolM, "Disfraz de Deadpool", "M", 120)],
-    payments: [yape], itemsTotal: pen(298), deliveryCost: pen(0), deliveryCharge: pen(0), total: pen(298), receiptLock: null, billing: null, revisions: { items: "A".repeat(43) }, ...patch,
+    payments: [yape], itemsTotal: pen(298), deliveryCost: pen(0), deliveryCharge: pen(0), extraFeeCharge: pen(0), total: pen(298), receiptLock: null, billing: null, revisions: { items: "A".repeat(43) }, ...patch,
   };
 }
 

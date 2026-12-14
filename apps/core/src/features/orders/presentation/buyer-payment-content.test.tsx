@@ -17,7 +17,7 @@ const imageId = "00000000-0000-4000-8000-000000000002";
 const pen = (amount: number) => ({ amount, currency: "PEN" as const });
 const wallet = { id: "00000000-0000-4000-8000-0000000000a1", name: "Plin Jorge", method: "digital_wallet", provider: "Plin", holder: "Jorge", imageUrl: "https://cdn.example/qr.png" } as const;
 const bank = { id: "00000000-0000-4000-8000-0000000000a2", name: "BCP Tienda", method: "bank_transfer", bank: "BCP", holder: "Tienda", accountNumber: "194-123", cci: "00200000000000000001", imageUrl: null } as const;
-const base: BuyerPaymentView = { orderId, total: pen(70), deliveryCharge: pen(10), availability: "available", paidAmount: pen(0),
+const base: BuyerPaymentView = { orderId, total: pen(70), deliveryCharge: pen(10), extraFeeCharge: pen(0), availability: "available", paidAmount: pen(0),
   balanceDue: pen(70), paymentStatus: "pending", methods: [wallet, bank], payments: [] };
 const i18n = createInstance();
 void i18n.use(initReactI18next).init({ lng: "es", resources });

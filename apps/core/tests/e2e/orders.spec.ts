@@ -247,7 +247,7 @@ test("new order saves partial payments, paid pending delivery and configured del
     expect((await page.request.put("/api/delivery-settings", { data: { expectedVersion: 0, home: { enabled: true },
       store: { enabled: false, pickupPoint: null }, agency: { enabled: false } } })).ok()).toBe(true);
     expect((await page.request.put("/api/delivery-settings/zones", { data: { expectedVersion: 1,
-      zones: [{ kind: "new", name: "Creation zone", enabled: true, districtCodes: ["040110"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 3, currency: "PEN" }, deliveryPayment: "prepaid" }] }] } })).ok()).toBe(true);
+      zones: [{ kind: "new", name: "Creation zone", enabled: true, districtCodes: ["040110"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 3, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] }] } })).ok()).toBe(true);
     for (const scenario of ["partial", "paid", "delivery", "no-stock"] as const) {
       if (scenario === "no-stock") await withTenantIsolation(companyId, async () => await prisma.productStock.updateMany({ data: { quantity: 0n } }));
       await page.goto("/es-PE/orders/new");

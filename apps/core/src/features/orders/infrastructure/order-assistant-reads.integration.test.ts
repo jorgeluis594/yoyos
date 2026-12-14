@@ -139,7 +139,7 @@ test("knows whether a store has any confirmed order", async () => {
 });
 
 const recipient = { name: "Rosa Quispe", phone: "+51987654321", identity: { kind: "absent" } };
-const pricing = { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const };
+const pricing = { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null };
 const home = { method: "home", recipient, pricing, recordedBy: { kind: "buyer" },
   destination: { country: "PE", districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima", address: "Av. Larco 123", instructions: null } };
 const storePickup = { method: "store", recipient, settingsVersion: 1, recordedBy: { kind: "buyer" }, pickupPoint: { name: "Tienda principal", address: "Av. Lima 1", instructions: null } };

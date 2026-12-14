@@ -6,7 +6,7 @@ import { createDispatchLabels, type CreateDispatchLabelsDependencies } from "@co
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const district = { country: "PE", districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima" };
-const pricing = { quotationId: uuid(99), rateId: uuid(99), optionId: uuid(99), settingsVersion: 1, deliveryPayment: "prepaid" as const };
+const pricing = { quotationId: uuid(99), rateId: uuid(99), optionId: uuid(99), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null };
 const recordedBy = { kind: "seller", userId: "u" };
 const recipient = { name: "Ana", phone: "999", identity: { kind: "document", documentType: "national_id", document: "12345678" } };
 const home = { method: "home", recipient, pricing, recordedBy, destination: { address: "Calle 2", ...district, instructions: null } };

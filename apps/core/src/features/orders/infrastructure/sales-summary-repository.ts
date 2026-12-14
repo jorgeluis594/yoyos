@@ -45,7 +45,7 @@ export function salesFiguresStatement(input: SummarizeSalesInput, companyId: Com
   const notCancelled = Prisma.sql`NOT w.cancelled`, cancelledOnly = Prisma.sql`w.cancelled`;
   return Prisma.sql`
       WITH win AS (
-        SELECT o.id, o.currency, o.total, o."itemsTotal", o."deliveryCharge", o.cancelled, (o."createdAt" >= ${current.from} AND o."createdAt" < ${current.before}) AS "isCurrent"
+        SELECT o.id, o.currency, o.total, o."itemsTotal", o."deliveryCharge", o."extraFeeCharge", o.cancelled, (o."createdAt" >= ${current.from} AND o."createdAt" < ${current.before}) AS "isCurrent"
         FROM "Order" o
         WHERE o."companyId" = ${companyId}::uuid AND ${visibleOrder}
           AND ((o."createdAt" >= ${current.from} AND o."createdAt" < ${current.before}) OR (o."createdAt" >= ${previous.from} AND o."createdAt" < ${previous.before}))
@@ -61,7 +61,7 @@ export function salesFiguresStatement(input: SummarizeSalesInput, companyId: Com
       )
       SELECT 'figures'::text AS kind, w."isCurrent" AS current, w.currency, NULL::text AS method, NULL::text AS provider, NULL::text AS "methodName",
         (count(*) FILTER (WHERE NOT w.cancelled))::int AS orders,
-        ${cents(Prisma.sql`w."itemsTotal"`, notCancelled)} AS items, ${cents(Prisma.sql`w."deliveryCharge"`, notCancelled)} AS charges, ${cents(Prisma.sql`w.total`, notCancelled)} AS total,
+        ${cents(Prisma.sql`w."itemsTotal"`, notCancelled)} AS items, ${cents(Prisma.sql`w."deliveryCharge" + w."extraFeeCharge"`, notCancelled)} AS charges, ${cents(Prisma.sql`w.total`, notCancelled)} AS total,
         ${cents(Prisma.sql`w.confirmed`, notCancelled)} AS received, ${cents(balance.owed, notCancelled)} AS owed, ${cents(balance.overpaid, notCancelled)} AS overpaid,
         (count(*) FILTER (WHERE w.cancelled))::int AS "cancelledOrders", ${cents(Prisma.sql`w.total`, cancelledOnly)} AS "cancelledTotal", ${cents(Prisma.sql`w.confirmed`, cancelledOnly)} AS "cancelledConfirmed",
         NULL::int AS reports, NULL::int AS "reportOrders", NULL::boolean AS found

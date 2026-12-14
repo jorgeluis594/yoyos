@@ -27,7 +27,7 @@ async function fixture(tiedTo: "carla" | "nobody") {
     await prisma.order.update({ where: { id: orderId }, data: { ...tiedTo === "carla" ? { customerId: carlaId, billing: kira } : {},
       delivery: { method: "home", recipient: { name: "Recipient", phone: "+51999999999", identity: { kind: "absent" } },
         destination: { address: "Av. Arequipa 123", country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima", instructions: null },
-        pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const }, recordedBy: { kind: "seller", userId } } } });
+        pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null }, recordedBy: { kind: "seller", userId } } } });
   });
   return { companyId, orderId, carlaId, path: storeUrl(subdomainOf(companyId), `/checkout/${orderId}`),
     read: () => withTenantIsolation(companyId, async () => ({
@@ -95,7 +95,7 @@ test("seller picks a searched customer in a new sale and the buyer confirms with
     await withTenantIsolation(tenantId, async () => {
       await prisma.order.update({ where: { id: orderId }, data: { delivery: { method: "home", recipient: { name: "Recipient", phone: "+51999999999", identity: { kind: "absent" } },
         destination: { address: "Av. Arequipa 123", country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima", instructions: null },
-        pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const }, recordedBy: { kind: "seller", userId: randomUUID() } } } });
+        pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null }, recordedBy: { kind: "seller", userId: randomUUID() } } } });
     });
     await page.goto(storeUrl(subdomainOf(tenantId), `/checkout/${orderId}`));
     await waitForReactHydration(page, "#buyer-name");

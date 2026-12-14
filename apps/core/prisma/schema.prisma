@@ -240,6 +240,9 @@ model DeliveryRate {
   priceAmount Decimal @db.Decimal(15, 2)
   priceCurrency String
   deliveryPayment String @default("prepaid")
+  extraFeeName String? @db.VarChar(40)
+  extraFeeAmount Decimal? @db.Decimal(15, 2)
+  extraFeePayment String?
   settingsVersion Int
   createdAt DateTime @db.Timestamptz(6)
 
@@ -295,6 +298,9 @@ model DeliveryOption {
   priceAmount   Decimal @db.Decimal(15, 2)
   priceCurrency String
   deliveryPayment String @default("prepaid")
+  extraFeeName String? @db.VarChar(40)
+  extraFeeAmount Decimal? @db.Decimal(15, 2)
+  extraFeePayment String?
   agencies      DeliveryOptionAgency[]
   rates         DeliveryRate[]
 
@@ -742,6 +748,7 @@ model Order {
   itemsTotal Decimal @db.Decimal(15, 2)
   deliveryCost Decimal @default(0) @db.Decimal(15, 2)
   deliveryCharge Decimal @default(0) @db.Decimal(15, 2)
+  extraFeeCharge Decimal @default(0) @db.Decimal(15, 2)
   delivery Json?
   deliveryStatus String @default("pending")
   stockDeducted Boolean @default(false)

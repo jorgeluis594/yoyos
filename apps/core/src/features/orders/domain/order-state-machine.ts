@@ -1,6 +1,6 @@
 import type { OrderBilling } from "@shared/orders-billing";
 import { parseOrderNumber, type OrderNumber, type OrderBuyer } from "@core/src/features/orders/domain/checkout";
-import { add, compare, isCurrency, subtract, type Currency, type Money } from "@shared/money";
+import { add, compare, currencies, isCurrency, subtract, type Currency, type Money } from "@shared/money";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { type DispatchDate } from "@shared/dispatch-date";
@@ -8,7 +8,7 @@ import { z } from "zod";
 import { buildOrder, type BuildOrderInput, type BuildOrderError, type CompanyId, type MentionedPrice, type OrderId, type OrderItem, type OrderItemId, type PositiveInteger, type UserId } from "@core/src/features/orders/domain/order";
 import { parsePayment, rejectPayment, voidPayment, type ConfirmedPayment, type Payment, type Rejection, type RejectedPayment, type ReportedPayment } from "@core/src/features/orders/domain/payment";
 import { parsePeruDistrictCode, peruDeliveryDistrict, type PeruDistrictCode, type PeruDistrictError } from "@shared/peru-geography";
-import type { QuotationId, DeliveryRateId, DeliveryOptionId, DeliveryPayment, DeliveryAgencyId, DeliverySettingsVersion, ResolvedDeliveryRate, CourierId } from "@core/src/features/delivery-settings";
+import type { QuotationId, DeliveryRateId, DeliveryOptionId, DeliveryPayment, DeliveryExtraFee, DeliveryAgencyId, DeliverySettingsVersion, ResolvedDeliveryRate, CourierId } from "@core/src/features/delivery-settings";
 import type { PickupPoint } from "@core/src/features/delivery-settings";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CustomerId } from "@core/src/features/customers/domain/customer";
@@ -29,9 +29,9 @@ export type RatedDeliverySelection =
       destination: Readonly<{ districtCode: PeruDistrictCode; address: string; instructions: string | null }> }>
   | Readonly<{ method: "agency"; recipient: AgencyRecipient; rateId: DeliveryRateId; districtCode: PeruDistrictCode; agencyId: DeliveryAgencyId }>
   | Readonly<{ method: "store"; recipient: Recipient }>;
-export type { DeliveryPayment } from "@core/src/features/delivery-settings";
+export type { DeliveryPayment, DeliveryExtraFee } from "@core/src/features/delivery-settings";
 export type DeliveryPricing = Readonly<{ quotationId: QuotationId; rateId: DeliveryRateId; optionId: DeliveryOptionId; settingsVersion: DeliverySettingsVersion;
-  deliveryPayment: DeliveryPayment }>;
+  deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null }>;
 export type PeruDeliveryDistrict = Readonly<{ country: "PE"; districtCode: PeruDistrictCode; district: string; province: string; department: string }>;
 export type SnapshotAgency = Readonly<{ id: DeliveryAgencyId; name: string; address: string; location: PeruDeliveryDistrict }>;
 export type DeliverySnapshot = Readonly<{ recordedBy: DeliveryAuthor }> & (
@@ -80,6 +80,8 @@ export type OrderAggregate = Readonly<{
   itemsTotal: Money;
   deliveryCost: Money;
   deliveryCharge: Money;
+  /** The part of the extra fee the business collects: the fee amount when prepaid, zero otherwise. */
+  extraFeeCharge: Money;
   total: Money;
   /** null for every order built here; only invoicing sets it, through the orders capability. */
   receiptLock: ReceiptLock | null;
@@ -87,7 +89,7 @@ export type OrderAggregate = Readonly<{
   billing: OrderBilling | null;
 }>;
 /** What invoicing reads of an order. Payments are not part of it: they never block issuing. */
-export type OrderForReceipt = Pick<OrderAggregate, "id" | "number" | "cancelled" | "items" | "delivery" | "deliveryCharge" | "total" | "receiptLock">;
+export type OrderForReceipt = Pick<OrderAggregate, "id" | "number" | "cancelled" | "items" | "delivery" | "deliveryCharge" | "extraFeeCharge" | "total" | "receiptLock">;
 export type PaymentSummary = Readonly<{ status: PaymentStatus; paidAmount: Money; balanceDue: Money; overpaidAmount: Money }>;
 export type OrderLifecycle =
   | Readonly<{ status: "active"; completedAt: null }>
@@ -137,7 +139,7 @@ function newPendingOrder(input: BuildOrderInput & Pick<BuildPendingOrderInput, "
     fromCatalog, checkoutEnabledAt: new Date(input.createdAt), checkoutConfirmedAt: null, items: snapshot.items, total: snapshot.total,
     createdAt: new Date(input.createdAt), scheduledDispatchDate: input.scheduledDispatchDate ?? null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
     payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
-    itemsTotal: snapshot.total, deliveryCost: zero, deliveryCharge: zero, receiptLock: null, billing: null });
+    itemsTotal: snapshot.total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero, receiptLock: null, billing: null });
 }
 
 const maxCents = 999999999999999n;
@@ -184,7 +186,7 @@ export function buildRatedDeliverySnapshot(selection: Exclude<RatedDeliverySelec
   const destination = peruDeliveryDistrict(code);
   if (!destination) return err({ code: "INVALID_DISTRICT", message: "Select a district from the Peru catalog" });
   const pricing: DeliveryPricing = { quotationId: rate.quotationId, rateId: rate.rateId, optionId: rate.optionId, settingsVersion: rate.settingsVersion,
-    deliveryPayment: rate.deliveryPayment };
+    deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee };
   if (selection.method === "home")
     return parseDeliverySnapshot({ method: "home", recipient: selection.recipient, destination: { ...destination, address: selection.destination.address, instructions: selection.destination.instructions }, pricing, recordedBy: author });
   if (rate.method !== "agency" || rate.agency.id !== selection.agencyId)
@@ -198,7 +200,8 @@ export function buildRatedDeliverySnapshot(selection: Exclude<RatedDeliverySelec
 const settingsVersion = z.number().int().min(0).max(2147483647).transform(value => value as DeliverySettingsVersion);
 const pricing = z.strictObject({ quotationId: z.uuid().transform(value => value as QuotationId),
   rateId: z.uuid().transform(value => value as DeliveryRateId), optionId: z.uuid().transform(value => value as DeliveryOptionId), settingsVersion,
-  deliveryPayment: z.enum(["prepaid", "at_destination"]) });
+  deliveryPayment: z.enum(["prepaid", "at_destination"]),
+  extraFee: z.strictObject({ name: requiredText.max(40), amount: z.strictObject({ amount: z.number().positive(), currency: z.enum(currencies) }), payment: z.enum(["prepaid", "at_destination"]) }).nullable() });
 const peruDistrict = z.strictObject({ country: z.literal("PE"),
   districtCode: z.string().refine(value => parsePeruDistrictCode(value).success).transform(value => value as PeruDistrictCode),
   district: requiredText.max(120), province: requiredText.max(120), department: requiredText.max(120) });
@@ -227,12 +230,13 @@ export function validateDeliveryCost(cost: Money, currency: Currency): Result<Mo
 function paymentSummary(order: OrderAggregate): Result<PaymentSummary, AggregateValidationError> {
   if (!uuid.test(order.id) || !uuid.test(order.companyId) || (order.sellerId === null ? !order.fromCatalog : !order.sellerId) || !order.items.length ||
     (order.delivery !== null && !delivery.safeParse(order.delivery).success) ||
-    !validMoney(order.total, true) || !validMoney(order.itemsTotal, true) || !validMoney(order.deliveryCost, false) || !validMoney(order.deliveryCharge, false) ||
+    !validMoney(order.total, true) || !validMoney(order.itemsTotal, true) || !validMoney(order.deliveryCost, false) || !validMoney(order.deliveryCharge, false) || !validMoney(order.extraFeeCharge, false) ||
+    order.extraFeeCharge.currency !== order.total.currency || order.extraFeeCharge.amount !== extraFeeChargeFor(extraFeeOf(order.delivery), order.total.currency).amount ||
     order.itemsTotal.currency !== order.total.currency || order.deliveryCost.currency !== order.total.currency || order.deliveryCharge.currency !== order.total.currency ||
     (order.delivery === null && (order.deliveryCost.amount !== 0 || order.deliveryCharge.amount !== 0)) ||
     (order.deliveryCharge.amount !== 0 && order.deliveryCharge.amount !== order.deliveryCost.amount) ||
     (deliveryPaymentOf(order.delivery) === "at_destination" && order.deliveryCharge.amount !== 0)) return failure("INVALID_ORDER", "Invalid order amounts");
-  const expectedTotal = add(order.deliveryCharge)(order.itemsTotal);
+  const expectedTotal = totalOf(order.itemsTotal, order.deliveryCharge, order.extraFeeCharge);
   if (!expectedTotal.success || expectedTotal.data.amount !== order.total.amount) return failure("INVALID_ORDER", "Invalid order total");
   let paidAmount: Money = { amount: 0, currency: order.total.currency };
   const ids = new Set<string>();
@@ -280,7 +284,7 @@ type AppendedVariant = Pick<OrderItem, "variantId" | "productName" | "variantAtt
 function withItems(order: OrderAggregate, items: readonly OrderItem[]): Result<OrderAggregate, BuildOrderError> {
   const built = buildOrder({ id: order.id, companyId: order.companyId, sellerId: order.sellerId, customer: { kind: "general_public" }, createdAt: order.createdAt, items });
   if (!built.success) return built;
-  const total = add(order.deliveryCharge)(built.data.total);
+  const total = totalOf(built.data.total, order.deliveryCharge, order.extraFeeCharge);
   if (!total.success || !validMoney(total.data, true)) return failure("INVALID_ORDER", "Total exceeds supported range");
   return ok({ ...order, items: built.data.items, itemsTotal: built.data.total, total: total.data });
 }
@@ -356,11 +360,27 @@ export function deliveryChargeFor(cost: Money, deliveryPayment: DeliveryPayment 
   return deliveryPayment === "at_destination" ? { amount: 0, currency: cost.currency } : cost;
 }
 
+/** The extra fee of a delivery snapshot; null without delivery and for store pickup. */
+export function extraFeeOf(snapshot: DeliverySnapshot | null): DeliveryExtraFee | null {
+  return snapshot === null || snapshot.method === "store" ? null : snapshot.pricing.extraFee;
+}
+
+/** What the business collects of the extra fee: its amount when prepaid, nothing when absent or paid at destination. */
+export function extraFeeChargeFor(extraFee: DeliveryExtraFee | null, currency: Currency): Money {
+  return extraFee !== null && extraFee.payment === "prepaid" ? extraFee.amount : { amount: 0, currency };
+}
+
+function totalOf(itemsTotal: Money, deliveryCharge: Money, extraFeeCharge: Money) {
+  const withDelivery = add(deliveryCharge)(itemsTotal);
+  return withDelivery.success ? add(extraFeeCharge)(withDelivery.data) : withDelivery;
+}
+
 /** The order total a quoted rate would produce; the same charge rule as assigning the rate. */
-export function previewOrderTotal(order: Readonly<{ itemsTotal: Money }>, rate: Readonly<{ price: Money; deliveryPayment: DeliveryPayment }>): Result<Money, OrderDomainError> {
+export function previewOrderTotal(order: Readonly<{ itemsTotal: Money }>,
+  rate: Readonly<{ price: Money; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null }>): Result<Money, OrderDomainError> {
   const validatedCost = validateDeliveryCost(rate.price, order.itemsTotal.currency);
   if (!validatedCost.success) return validatedCost;
-  const total = add(deliveryChargeFor(rate.price, rate.deliveryPayment))(order.itemsTotal);
+  const total = totalOf(order.itemsTotal, deliveryChargeFor(rate.price, rate.deliveryPayment), extraFeeChargeFor(rate.extraFee, order.itemsTotal.currency));
   if (!total.success || !validMoney(total.data, true)) return failure("INVALID_ORDER", "Total exceeds supported range");
   return ok(total.data);
 }
@@ -373,9 +393,11 @@ function setDelivery(order: OrderAggregate, change: SetDeliveryChange): Result<O
   const validatedCost = validateDeliveryCost(cost, order.total.currency);
   if (!validatedCost.success) return validatedCost;
   const charge = deliveryChargeFor(cost, deliveryPaymentOf(details));
-  const total = add(charge)(order.itemsTotal);
+  const extraFeeCharge = extraFeeChargeFor(extraFeeOf(details), order.total.currency);
+  if (!validMoney(extraFeeCharge, false) || extraFeeCharge.currency !== order.total.currency) return failure("CURRENCY_MISMATCH", "Extra fee currency differs from order");
+  const total = totalOf(order.itemsTotal, charge, extraFeeCharge);
   if (!total.success || !validMoney(total.data, true)) return failure("INVALID_ORDER", "Total exceeds supported range");
-  return ok({ ...order, delivery: details, deliveryCost: cost, deliveryCharge: charge, total: total.data });
+  return ok({ ...order, delivery: details, deliveryCost: cost, deliveryCharge: charge, extraFeeCharge, total: total.data });
 }
 
 function canSetDelivery(order: OrderAggregate): Result<null, OrderDomainError> {
@@ -516,8 +538,8 @@ function registerDelivery(order: OrderAggregate, completedAt: Date): Result<Orde
 }
 
 export function orderForReceiptOf(order: OrderAggregate): Result<OrderForReceipt, AggregateValidationError> {
-  const { id, number, cancelled, items, delivery, deliveryCharge, total, receiptLock } = order;
-  return ok({ id, number, cancelled, items, delivery, deliveryCharge, total, receiptLock });
+  const { id, number, cancelled, items, delivery, deliveryCharge, extraFeeCharge, total, receiptLock } = order;
+  return ok({ id, number, cancelled, items, delivery, deliveryCharge, extraFeeCharge, total, receiptLock });
 }
 
 function cancel(order: OrderAggregate, now: Date): Result<CancellationPlan, CancellationDomainError> {

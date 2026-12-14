@@ -36,6 +36,9 @@ export function buildReceiptLines(order: OrderForReceipt, rules: Pick<InvoicingC
   }
   const delivery = order.deliveryCharge;
   if (centsOf(delivery) > 0n) lines.push(lineOf(splitTaxIncluded, currency, "Entrega", "service", 1, delivery, centsOf(delivery), null));
+  const extraFee = order.delivery && order.delivery.method !== "store" ? order.delivery.pricing.extraFee : null;
+  if (extraFee && centsOf(order.extraFeeCharge) > 0n)
+    lines.push(lineOf(splitTaxIncluded, currency, extraFee.name, "service", 1, order.extraFeeCharge, centsOf(order.extraFeeCharge), null));
   const sum = (pick: (line: ReceiptLine) => Money) => lines.reduce((acc, line) => acc + centsOf(pick(line)), 0n);
   const totals: ReceiptTotals = { taxable: moneyOf(sum((line) => line.base), currency), tax: moneyOf(sum((line) => line.tax), currency), total: moneyOf(sum((line) => line.total), currency) };
   if (centsOf(totals.total) !== totalCents) return invalidStored("The lines do not add up to the order total");

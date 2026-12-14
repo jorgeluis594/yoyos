@@ -6,7 +6,7 @@ import { seedProduct, deleteSeededProducts } from "@core/src/features/products/i
 
 const district = { country: "PE", districtCode: "150122", district: "MIRAFLORES", province: "Lima", department: "Lima" };
 const recipient = { name: "Ana Pérez", phone: "999 888 777", identity: { kind: "document", documentType: "national_id", document: "12345678" } };
-const delivery = { method: "home", recipient, pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const },
+const delivery = { method: "home", recipient, pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null },
   recordedBy: { kind: "seller", userId: "seller" }, destination: { address: "Calle 2 #123", ...district, instructions: "Portón azul" } };
 
 async function prepareOrder(page: Page, email: string) {

@@ -46,7 +46,7 @@ test("composition selects the Peru module for a company in Peru and no module fo
 
 test("the Peru rules split the tax of an order into lines that add up to its total", () => {
   const money = (amount: number) => ({ amount, currency: "PEN" as const });
-  const order = { items: [{ productName: "Polo", variantAttributes: {}, sku: null, quantity: 3, unitPrice: money(29.9), subtotal: money(89.7) }], deliveryCharge: money(10), total: money(99.7) };
+  const order = { items: [{ productName: "Polo", variantAttributes: {}, sku: null, quantity: 3, unitPrice: money(29.9), subtotal: money(89.7) }], deliveryCharge: money(10), extraFeeCharge: money(0), total: money(99.7) };
   const built = buildReceiptLines(order as never, invoicingCountryOf("PE")!);
   expect(built.success && built.data.totals).toEqual({ taxable: money(84.49), tax: money(15.21), total: money(99.7) });
   expect(buildReceiptLines({ ...order, total: { amount: 99.7, currency: "USD" } } as never, invoicingCountryOf("PE")!)).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });

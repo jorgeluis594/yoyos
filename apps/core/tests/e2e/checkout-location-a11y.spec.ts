@@ -42,9 +42,9 @@ async function fixture() {
     async configureCoverage(agencyId: string) {
       await withTenantIsolation(companyId, async () => {
         expect((await deliverySettings.saveZones({ expectedVersion: 0, zones: [
-          { kind: "new", name: "Home", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Motorizado", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" as const }] },
+          { kind: "new", name: "Home", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Motorizado", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }] },
           { kind: "new", name: "Sur", enabled: true, departmentCodes: ["04"], districtCodes: [],
-            options: [{ kind: "new", method: "agency", name: "Shalom", enabled: true, price: { amount: 12, currency: "PEN" }, deliveryPayment: "prepaid" as const, agencyIds: [agencyId] }] },
+            options: [{ kind: "new", method: "agency", name: "Shalom", enabled: true, price: { amount: 12, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [agencyId] }] },
         ] }, access)).success).toBe(true);
         expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: true },
           store: { enabled: true, pickupPoint: { name: "Tienda", address: "Av. Recojo 1", instructions: null } } }, access)).success).toBe(true);
@@ -54,7 +54,7 @@ async function fixture() {
     async configureNoModes() {
       await withTenantIsolation(companyId, async () => {
         expect((await deliverySettings.saveZones({ expectedVersion: 0, zones: [
-          { kind: "new", name: "Disabled", enabled: false, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid" as const }] }] }, access)).success).toBe(true);
+          { kind: "new", name: "Disabled", enabled: false, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }] }] }, access)).success).toBe(true);
         expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false }, store: { enabled: false, pickupPoint: null } }, access)).success).toBe(true);
       });
     },

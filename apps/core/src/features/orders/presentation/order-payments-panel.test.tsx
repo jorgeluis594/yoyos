@@ -28,7 +28,7 @@ const rejected = { id: "p-3", status: "rejected", amount: null, method: null, da
 const voided = { id: "p-4", status: "voided", amount: money(20), method: "bank_transfer", data: { confirmedAt: "2026-10-26T10:00:00.000Z", evidence: { kind: "manual" } } };
 function savedOrder(overrides: Record<string, unknown> = {}) {
   return { number: 1042, cancelled: false, stockDeducted: false, total: money(418), paidAmount: money(150), balanceDue: money(268), overpaidAmount: money(0),
-    deliveryCharge: money(0), payments: [confirmed], ...overrides } as unknown as OrderAggregateResponse;
+    deliveryCharge: money(0), extraFeeCharge: money(0), payments: [confirmed], ...overrides } as unknown as OrderAggregateResponse;
 }
 const savedProps = (order: OrderAggregateResponse, extra: Record<string, unknown> = {}) =>
   ({ mode: "saved", order, receiptUrls: {}, manualPaymentId: "new-payment", voidResult: undefined, unsavedChanges: false, hasProducts: true, format, estimated: false,

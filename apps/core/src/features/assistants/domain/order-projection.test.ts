@@ -22,7 +22,7 @@ function order(overrides: Partial<ProjectableOrder> = {}): ProjectableOrder {
     number: 1001, id: "00000000-0000-4000-8000-000000000001", createdAt: new Date("2026-10-30T15:42:00Z"), scheduledDispatchDate: "2026-10-30", shippedAt: null, deliveredAt: null,
     completedAt: null, cancelled: false, fromCatalog: false, chatId: null, buyer: carla,
     items: [{ variantId: "v-m", productName: "Camisa", variantAttributes: { Talla: "M", Color: "Azul" }, quantity: 2, unitPrice: pen(40), subtotal: pen(80) }],
-    payments: [], delivery: homeDelivery, deliveryStatus: "pending", itemsTotal: pen(80), deliveryCharge: pen(0), total: pen(80), ...overrides,
+    payments: [], delivery: homeDelivery, deliveryStatus: "pending", itemsTotal: pen(80), deliveryCharge: pen(0), extraFeeCharge: pen(0), total: pen(80), ...overrides,
   };
 }
 
@@ -143,7 +143,7 @@ describe("projection", () => {
   test("shows an overpayment and a delivery charge and the price the customer mentioned only when it differs", () => {
     const full = toAssistantOrder(order({
       payments: [{ status: "confirmed", amount: pen(100), method: "digital_wallet", data: { confirmedAt: new Date(), evidence: { kind: "manual" } } }],
-      deliveryCharge: pen(10),
+      deliveryCharge: pen(10), extraFeeCharge: pen(0),
       items: [
         { variantId: "a", productName: "Camisa", variantAttributes: {}, quantity: 2, unitPrice: pen(40), subtotal: pen(80), mentionedPrice: { amount: pen(70), units: 2 } },
         { variantId: "b", productName: "Gorra", variantAttributes: {}, quantity: 1, unitPrice: pen(20), subtotal: pen(20), mentionedPrice: { amount: pen(20), units: 1 } },
@@ -318,5 +318,19 @@ describe("names never carry a complete phone", () => {
     const full = toAssistantOrder(order({ buyer: { name: "Carla 987654444", phone: "+51987654444" }, payments: [{ status: "rejected", data: { rejectedAt: new Date(), reason: "Llamar al 987654321" } }] }), { stockDue: null }, null, context);
     expect(JSON.stringify({ ...full, enlace: "" })).not.toMatch(/\d{6}/);
     expect(full.pagos[0]!.motivo).toBe("Llamar al •••321");
+  });
+});
+
+describe("extra fee", () => {
+  const withFee = { ...homeDelivery, pricing: { extraFee: { name: "Embalaje" } } } as ProjectableDelivery;
+
+  test("lists a prepaid fee apart from the delivery charge in the assistant order", () => {
+    const full = toAssistantOrder(order({ delivery: withFee, deliveryCharge: pen(10), extraFeeCharge: pen(5), total: pen(95) }), { stockDue: null }, null, context);
+    expect(full.entrega_cobrada).toBe("S/ 10.00");
+    expect(full.cargo_adicional).toEqual({ nombre: "Embalaje", monto: "S/ 5.00" });
+  });
+
+  test("leaves the fee out when nothing is charged for it", () => {
+    expect(toAssistantOrder(order({ delivery: withFee }), { stockDue: null }, null, context)).not.toHaveProperty("cargo_adicional");
   });
 });

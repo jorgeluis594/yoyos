@@ -35,7 +35,7 @@ function dependencies(current: OrderAggregate | null, amount = 3) {
     const { rateId, ...details } = selection;
     const snapshot = parseDeliverySnapshot({ ...details,
       destination: { ...selection.destination, country: "PE", district: "MIRAFLORES", province: "LIMA METROPOLITANA", department: "LIMA" },
-      pricing: { rateId, quotationId: id(7), optionId: id(8), settingsVersion: 1, deliveryPayment: "prepaid" as const },
+      pricing: { rateId, quotationId: id(7), optionId: id(8), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null },
       recordedBy: { kind: "seller", userId: access.userId } });
     if (!snapshot.success) throw new Error(snapshot.error.message);
     return ok({ delivery: snapshot.data, cost: money(amount) });
@@ -52,14 +52,14 @@ test("assigns and replaces the current snapshot with seller authorship and a com
   const initial = order();
   const first = await setOrderDelivery(input, context, dependencies(initial).deps);
   expect(first).toMatchObject({ success: true, data: { order: { delivery: { method: "home", pricing: { rateId: id(6) },
-    recordedBy: { kind: "seller", userId: context.userId } }, deliveryCost: money(3), deliveryCharge: money(3), total: money(13),
+    recordedBy: { kind: "seller", userId: context.userId } }, deliveryCost: money(3), deliveryCharge: money(3), extraFeeCharge: money(0), total: money(13),
     payments: [], stockDeducted: false } } });
   if (!first.success) throw new Error("Expected assigned delivery");
   const replacement = parseRatedDeliverySelection({ ...home, rateId: id(9) });
   if (!replacement.success) throw new Error("Invalid replacement fixture");
   const second = await setOrderDelivery({ ...input, delivery: replacement.data, expectedPrice: money(2) }, { ...context, userId: "second-seller" as UserId }, dependencies(first.data.order, 2).deps);
   expect(second).toMatchObject({ success: true, data: { order: { delivery: { pricing: { rateId: id(9) }, recordedBy: { kind: "seller", userId: "second-seller" } },
-    deliveryCost: money(2), deliveryCharge: money(2), total: money(12) } } });
+    deliveryCost: money(2), deliveryCharge: money(2), extraFeeCharge: money(0), total: money(12) } } });
   expect(initial.delivery).toBeNull();
   expect(first.data.order.delivery?.recordedBy).toEqual({ kind: "seller", userId: "seller" });
 });
@@ -126,7 +126,7 @@ test("rated assignments charge the validated price and publish the delivery chan
   const rated = { orderId: input.orderId, delivery, expectedPrice: money(0) };
   f.publishStockEvent.mockResolvedValue(ok({ kind: "deducted", stock: new Map(), deductedAt: new Date("2026-09-30T12:00:00Z") }));
   expect(await setOrderDelivery(rated, context, { ...f.deps, resolveRatedDelivery })).toMatchObject({ success: true, data: { order: {
-    stockDeducted: true, deliveryCost: money(0), deliveryCharge: money(0), total: money(10),
+    stockDeducted: true, deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(10),
   } } });
   expect(resolveRatedDelivery).toHaveBeenCalledWith(delivery, context, 'PEN', money(0));
   expect(f.publishStockEvent).toHaveBeenCalledTimes(1);
