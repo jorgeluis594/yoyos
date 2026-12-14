@@ -266,7 +266,7 @@ test("seller manages overlapping zones with delivery options and preserves an ed
     const stored = await (await page.request.get("/api/delivery-settings/zones")).json();
     expect(stored.zones.map((zone: { name: string }) => zone.name).sort()).toEqual(["Cercana", "Extendida"]);
     expect(stored.zones.find((zone: { name: string }) => zone.name === "Cercana")).toMatchObject({
-      enabled: false, districtCodes: ["040110", "150122"], options: [{ method: "home", name: "Moto", price: { amount: 8, currency: "PEN" } }],
+      enabled: false, districtCodes: ["040110", "150122"], options: [{ method: "home", name: "Moto", price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" }],
     });
     await page.getByRole("button", { name: "Recargar configuración", exact: true }).click();
     await browserExpect(page.getByRole("button", { name: "Editar Extendida", exact: true })).toBeVisible();
@@ -369,7 +369,7 @@ test("seller creates Zona sur with Arequipa and Cusco complete and a Cayma buyer
     // An existing zone covers Cayma only, so Zona sur overlaps it by one district.
     const first = await page.request.put("/api/delivery-settings/zones", { data: { expectedVersion: (await (await page.request.get("/api/delivery-settings")).json()).version,
       zones: [{ kind: "new", name: "Arequipa ciudad", enabled: true, districtCodes: ["040103"],
-        options: [{ kind: "new", method: "home", name: "Moto", enabled: true, price: { amount: 6, currency: "PEN" } }] }] } });
+        options: [{ kind: "new", method: "home", name: "Moto", enabled: true, price: { amount: 6, currency: "PEN" }, deliveryPayment: "prepaid" }] }] } });
     expect(first.status()).toBe(200);
     await page.reload();
 

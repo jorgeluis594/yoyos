@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { parsePeruDistrictCode } from "@shared/peru-geography";
-import { createQuotationRequestSchema, quotationApiErrorSchema, quotationResponseSchema, type QuotationResponse } from "@shared/contracts/quotations";
+import { buyerQuotationResponseSchema, createQuotationRequestSchema, quotationApiErrorSchema, quotationResponseSchema, type BuyerQuotationResponse, type QuotationResponse } from "@shared/contracts/quotations";
 
 export type QuotationRequestError = Readonly<{
   code: "INVALID_INPUT" | "INVALID_DISTRICT" | "INVALID_DESTINATION" | "UNSUPPORTED_COUNTRY" | "INVALID_DELIVERY_SETTINGS" | "INVALID_DELIVERY_RATE"
@@ -12,8 +12,19 @@ const errorStatuses = { INVALID_INPUT: 400, INVALID_DISTRICT: 422, INVALID_DESTI
   INVALID_DELIVERY_SETTINGS: 422, INVALID_DELIVERY_RATE: 422, CHECKOUT_UNAVAILABLE: 404, ORDER_CANCELLED: 422,
   SERVICE_UNAVAILABLE: 503, INTERNAL_ERROR: 500 } as const;
 
-export async function requestDeliveryQuotation(input: Readonly<{ districtCode: string; orderId?: string; trigger?: "picked" | "automatic" }>, signal?: AbortSignal,
-  fetcher: typeof fetch = fetch): Promise<Result<QuotationResponse, QuotationRequestError>> {
+type QuotationInput = Readonly<{ districtCode: string; orderId?: string; trigger?: "picked" | "automatic" }>;
+type QuotationBody = Readonly<{ destination: Readonly<{ districtCode: string }>; rates: readonly Readonly<{ id: string; price: Readonly<{ currency: string }> }>[] }>;
+
+/** The seller's quotation: the rates with their price. */
+export const requestDeliveryQuotation = (input: Omit<QuotationInput, "orderId">, signal?: AbortSignal, fetcher: typeof fetch = fetch) =>
+  requestQuotation<QuotationResponse>(input, quotationResponseSchema, signal, fetcher);
+
+/** The buyer's quotation of an order: each rate also carries the order total core computes for it. */
+export const requestBuyerDeliveryQuotation = (input: QuotationInput & Readonly<{ orderId: string }>, signal?: AbortSignal, fetcher: typeof fetch = fetch) =>
+  requestQuotation<BuyerQuotationResponse>(input, buyerQuotationResponseSchema, signal, fetcher);
+
+async function requestQuotation<T extends QuotationBody>(input: QuotationInput, schema: Readonly<{ safeParse: (value: unknown) => { success: true; data: T } | { success: false } }>,
+  signal?: AbortSignal, fetcher: typeof fetch = fetch): Promise<Result<T, QuotationRequestError>> {
   const district = parsePeruDistrictCode(input.districtCode);
   if (!district.success) return district;
   const request = createQuotationRequestSchema.safeParse({ ...(input.orderId === undefined ? {} : { orderId: input.orderId }),
@@ -35,7 +46,7 @@ export async function requestDeliveryQuotation(input: Readonly<{ districtCode: s
         ? err({ code: failure.data.code, message: "Unable to load delivery options" })
         : err({ code: "INVALID_RESPONSE", message: "Invalid quotation response" });
     }
-    const parsed = quotationResponseSchema.safeParse(body);
+    const parsed = schema.safeParse(body);
     if (!parsed.success || parsed.data.destination.districtCode !== district.data ||
       parsed.data.rates.some(rate => rate.price.currency !== "PEN") || new Set(parsed.data.rates.map(rate => rate.id)).size !== parsed.data.rates.length)
       return err({ code: "INVALID_RESPONSE", message: "Invalid quotation response" });

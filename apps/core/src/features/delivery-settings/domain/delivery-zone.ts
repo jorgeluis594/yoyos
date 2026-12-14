@@ -9,7 +9,8 @@ import type { DeliveryAgency, DeliveryAgencyId } from "@core/src/features/delive
 export type DeliveryZoneId = string & { readonly __brand: "DeliveryZoneId" };
 export type DeliveryOptionId = string & { readonly __brand: "DeliveryOptionId" };
 export type DeliveryMethodWithRate = "home" | "agency";
-type DeliveryOptionBase = Readonly<{ id: DeliveryOptionId; zoneId: DeliveryZoneId; name: string; enabled: boolean; price: Money }>;
+export type DeliveryPayment = "prepaid" | "at_destination";
+type DeliveryOptionBase = Readonly<{ id: DeliveryOptionId; zoneId: DeliveryZoneId; name: string; enabled: boolean; price: Money; deliveryPayment: DeliveryPayment }>;
 export type HomeDeliveryOption = DeliveryOptionBase & Readonly<{ method: "home" }>;
 export type AgencyDeliveryOption = DeliveryOptionBase & Readonly<{ method: "agency"; agencyIds: readonly DeliveryAgencyId[] }>;
 export type DeliveryOption = HomeDeliveryOption | AgencyDeliveryOption;
@@ -19,7 +20,7 @@ export type DeliveryZone = Readonly<{
   enabled: boolean;
   options: readonly DeliveryOption[];
 }> & PeruAreaSelection;
-type OptionInputFields = Readonly<{ name: string; enabled: boolean; price: Money }>;
+type OptionInputFields = Readonly<{ name: string; enabled: boolean; price: Money; deliveryPayment: DeliveryPayment }>;
 export type DeliveryOptionInput = (Readonly<{ kind: "new" }> | Readonly<{ kind: "existing"; id: string }>) & OptionInputFields
   & (Readonly<{ method: "home" }> | Readonly<{ method: "agency"; agencyIds: readonly string[] }>);
 export type DeliveryZoneInput = (Readonly<{ kind: "new" }> | Readonly<{ kind: "existing"; id: string }>)
@@ -28,7 +29,7 @@ export type DeliveryZoneInput = (Readonly<{ kind: "new" }> | Readonly<{ kind: "e
 export type DeliveryZoneError = Readonly<{
   code: "INVALID_DELIVERY_ZONE" | "INVALID_DELIVERY_OPTION";
   message: string;
-  field?: "id" | "name" | "enabled" | "departmentCodes" | "provinceCodes" | "districtCodes" | "zones" | "options" | "method" | "price" | "agencyIds";
+  field?: "id" | "name" | "enabled" | "departmentCodes" | "provinceCodes" | "districtCodes" | "zones" | "options" | "method" | "price" | "deliveryPayment" | "agencyIds";
   index?: number;
   optionIndex?: number;
 }>;
@@ -36,7 +37,8 @@ export type DeliveryZoneError = Readonly<{
 const zoneId = z.uuid().transform(value => value as DeliveryZoneId);
 const optionId = z.uuid().transform(value => value as DeliveryOptionId);
 const agencyId = z.uuid().transform(value => value as DeliveryAgencyId);
-const optionFields = { name: z.string().trim().min(1).max(120), enabled: z.boolean(), price: z.unknown() };
+const deliveryPayment = z.enum(["prepaid", "at_destination"]);
+const optionFields = { name: z.string().trim().min(1).max(120), enabled: z.boolean(), price: z.unknown(), deliveryPayment };
 const optionSchema = z.discriminatedUnion("method", [
   z.strictObject({ id: optionId, zoneId, method: z.literal("home"), ...optionFields }),
   z.strictObject({ id: optionId, zoneId, method: z.literal("agency"), ...optionFields,
@@ -48,7 +50,7 @@ const zoneFields = {
   departmentCodes: z.array(z.string()).default([]), provinceCodes: z.array(z.string()).default([]), districtCodes: z.array(z.string()),
 };
 const zoneSchema = z.strictObject({ id: zoneId, ...zoneFields, options: z.array(z.unknown()) });
-const inputFields = { name: z.string(), enabled: z.boolean(), price: z.unknown() };
+const inputFields = { name: z.string(), enabled: z.boolean(), price: z.unknown(), deliveryPayment };
 const optionInputSchema = z.union([
   z.strictObject({ kind: z.literal("new"), method: z.literal("home"), ...inputFields }),
   z.strictObject({ kind: z.literal("new"), method: z.literal("agency"), ...inputFields, agencyIds: z.array(z.string()) }),
@@ -93,7 +95,7 @@ function invalidInput(issuePath: readonly PropertyKey[]): DeliveryZoneError {
     return { code: "INVALID_DELIVERY_ZONE", message: "Invalid delivery zones", field, index };
   }
   const optionIndex = typeof issuePath[2] === "number" ? issuePath[2] : undefined;
-  const field = (["id", "name", "enabled", "price", "method", "agencyIds"] as const).find(field => field === issuePath[3]);
+  const field = (["id", "name", "enabled", "price", "deliveryPayment", "method", "agencyIds"] as const).find(field => field === issuePath[3]);
   return { code: "INVALID_DELIVERY_OPTION", message: "Invalid delivery option", field, index, optionIndex };
 }
 
@@ -127,7 +129,7 @@ export function prepareDeliveryZones(input: readonly DeliveryZoneInput[], contex
   for (const [index, zone] of parsed.data.entries()) {
     const id = zone.kind === "existing" ? zone.id : context.generateZoneId();
     const options = zone.options.map(option => ({ id: option.kind === "existing" ? option.id : context.generateOptionId(), zoneId: id,
-      method: option.method, name: option.name, enabled: option.enabled, price: option.price,
+      method: option.method, name: option.name, enabled: option.enabled, price: option.price, deliveryPayment: option.deliveryPayment,
       ...(option.method === "agency" ? { agencyIds: option.agencyIds } : {}) }));
     const result = parseDeliveryZone({ id, name: zone.name, enabled: zone.enabled, departmentCodes: zone.departmentCodes,
       provinceCodes: zone.provinceCodes, districtCodes: zone.districtCodes, options }, context.currency);

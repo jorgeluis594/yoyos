@@ -25,8 +25,8 @@ export function createQuotationApi(request: Request): CreateDeliveryQuotation {
         return err({ code: "INVALID_RESPONSE", message: "Invalid delivery quotation response" });
       return ok({ id: parsed.data.id, districtCode: parsed.data.destination.districtCode,
         rates: parsed.data.rates.map((rate): QuotedRate => {
-          const { id, name, zoneName, price } = rate;
-          return rate.method === "agency" ? { id, method: "agency", name, zoneName, price, agencies: rate.agencies } : { id, method: "home", name, zoneName, price };
+          const { id, name, zoneName, price, deliveryPayment } = rate;
+          return rate.method === "agency" ? { id, method: "agency", name, zoneName, price, deliveryPayment, agencies: rate.agencies } : { id, method: "home", name, zoneName, price, deliveryPayment };
         }) });
     }
     const error = result.error;

@@ -4,6 +4,7 @@ import type { PublicCheckoutResponse } from "@shared/contracts/order-checkout";
 import type { BuyerPaymentView } from "@shared/contracts/orders";
 import { CheckoutBuyerDetails, CheckoutCancelledNotice, CheckoutOrderSummary, CheckoutPayment, CheckoutShell } from "@core/app/components/checkout-sections";
 import { checkoutScreen, focusTargetFor, type CheckoutScreen } from "@core/src/features/orders/presentation/buyer-checkout-screen";
+import { destinationFeeOf } from "@core/app/components/paid-at-destination";
 import { CheckoutClosingCard } from "@core/src/features/orders/presentation/checkout-closing-card";
 import type { PublicStoreAppearance } from "@core/src/features/store-appearance/presentation/store-appearance-schemas";
 
@@ -29,9 +30,9 @@ export function CheckoutStateView({ appearance, checkout, payment }: Readonly<{
     intent.current = null;
   }, [settled, loaderData, screen]);
   return <CheckoutShell appearance={appearance} checkout={checkout}
-    headerNotice={screen?.kind === "cancelled" ? <CheckoutCancelledNotice /> : screen?.kind === "closing" ? <CheckoutClosingCard receipts={screen.receipts} /> : null}
+    headerNotice={screen?.kind === "cancelled" ? <CheckoutCancelledNotice /> : screen?.kind === "closing" ? <CheckoutClosingCard receipts={screen.receipts} destinationFee={destinationFeeOf(checkout)} /> : null}
     summary={<CheckoutOrderSummary checkout={checkout} deliveryDraft={null} />}>
     <CheckoutBuyerDetails buyer={checkout.buyer} delivery={checkout.delivery} />
-    {checkout.state.kind === "confirmed" && payment && <CheckoutPayment view={payment} onReportSettled={() => { intent.current = { data: loaderData }; setSettled((count) => count + 1); }} />}
+    {checkout.state.kind === "confirmed" && payment && <CheckoutPayment view={payment} destinationFee={destinationFeeOf(checkout)} onReportSettled={() => { intent.current = { data: loaderData }; setSettled((count) => count + 1); }} />}
   </CheckoutShell>;
 }

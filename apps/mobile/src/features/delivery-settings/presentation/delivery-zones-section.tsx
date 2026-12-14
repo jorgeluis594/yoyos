@@ -31,13 +31,14 @@ const nextKey = (options: readonly DeliveryOptionDraft[]) => Math.max(0, ...opti
 const empty: Draft = { name: "", enabled: true, departmentCodes: [], provinceCodes: [], districtCodes: [], options: [] };
 
 const existingOptionInput = (option: DeliveryZonesResponse["zones"][number]["options"][number]): OptionInput => option.method === "home"
-  ? { kind: "existing", id: option.id, method: "home", name: option.name, enabled: option.enabled, price: option.price }
-  : { kind: "existing", id: option.id, method: "agency", name: option.name, enabled: option.enabled, price: option.price, agencyIds: option.agencyIds };
+  ? { kind: "existing", id: option.id, method: "home", name: option.name, enabled: option.enabled, price: option.price, deliveryPayment: option.deliveryPayment }
+  : { kind: "existing", id: option.id, method: "agency", name: option.name, enabled: option.enabled, price: option.price, deliveryPayment: option.deliveryPayment, agencyIds: option.agencyIds };
 const optionDraft = (option: DeliveryZonesResponse["zones"][number]["options"][number]): DeliveryOptionDraft => ({ kind: "existing", id: option.id,
-  name: option.name, amount: String(option.price.amount), enabled: option.enabled,
+  name: option.name, amount: String(option.price.amount), enabled: option.enabled, paidAtDestination: option.deliveryPayment === "at_destination",
   ...(option.method === "home" ? { method: "home" as const } : { method: "agency" as const, agencyIds: option.agencyIds }) });
 const optionInput = (option: DeliveryOptionDraft, currency: DeliveryZonesResponse["currency"]): OptionInput => {
-  const fields = { name: option.name.trim(), enabled: option.enabled, price: { amount: Number(option.amount.replace(",", ".")), currency } };
+  const fields = { name: option.name.trim(), enabled: option.enabled, price: { amount: Number(option.amount.replace(",", ".")), currency },
+    deliveryPayment: option.paidAtDestination ? "at_destination" as const : "prepaid" as const };
   const method = option.method === "home" ? { method: "home" as const } : { method: "agency" as const, agencyIds: [...option.agencyIds] };
   return option.kind === "existing" ? { kind: "existing", id: option.id, ...method, ...fields } : { kind: "new", ...method, ...fields };
 };
@@ -109,7 +110,7 @@ export function DeliveryZonesSection({ state, couriers, catalog, loadAgencies, d
     else setError(result.error.code === "DELIVERY_SETTINGS_CONFLICT" ? "zonesConflict"
       : ["INVALID_DELIVERY_ZONE", "INVALID_DELIVERY_OPTION", "INVALID_INPUT"].includes(result.error.code) ? "zonesInvalid" : "zonesSaveError");
   };
-  const setOption = (index: number, change: Partial<Pick<DeliveryOptionDraft, "name" | "amount" | "enabled">> | { agencyIds: string[] }) =>
+  const setOption = (index: number, change: Partial<Pick<DeliveryOptionDraft, "name" | "amount" | "enabled" | "paidAtDestination">> | { agencyIds: string[] }) =>
     setDraft({ ...draft, options: draft.options.map((option, i) => i === index ? { ...option, ...change } : option) });
   const locked = disabled || blocked;
   const overlaps = editing === undefined ? [] : zoneOverlaps(draft, zones, typeof editing === "string" ? editing : null);
@@ -120,7 +121,7 @@ export function DeliveryZonesSection({ state, couriers, catalog, loadAgencies, d
     {zones.map(zone => <View key={zone.id} style={[styles.zone, { borderColor: theme.input }]}>
       <ThemedText style={styles.name}>{zone.name}</ThemedText>
       <ThemedText type="small" themeColor="textSecondary">{zoneEntries(zone, t)}</ThemedText>
-      {zone.options.map(option => <ThemedText key={option.id} type="small">{`${option.name} · ${t(option.method === "home" ? "optionHome" : "optionAgency")} · ${option.price.amount === 0 ? t("zonesFree") : `S/ ${option.price.amount.toFixed(2)}`}${option.enabled ? "" : ` · ${t("optionInactive")}`}${option.method === "agency" && !hasEligibleAgency(option, state, couriers) ? ` · ${t("optionNoEligibleAgencies")}` : ""}`}</ThemedText>)}
+      {zone.options.map(option => <ThemedText key={option.id} type="small">{`${option.name} · ${t(option.method === "home" ? "optionHome" : "optionAgency")} · ${option.price.amount === 0 ? t("zonesFree") : `S/ ${option.price.amount.toFixed(2)}`}${option.deliveryPayment === "at_destination" ? ` · ${t("optionPaidAtDestination")}` : ""}${option.enabled ? "" : ` · ${t("optionInactive")}`}${option.method === "agency" && !hasEligibleAgency(option, state, couriers) ? ` · ${t("optionNoEligibleAgencies")}` : ""}`}</ThemedText>)}
       <ThemedText type="small">{t(zone.enabled ? "zonesActive" : "zonesInactive")}</ThemedText>
       <Button variant="secondary" disabled={locked} onPress={() => { setDraft({ name: zone.name, enabled: zone.enabled, departmentCodes: zone.departmentCodes, provinceCodes: zone.provinceCodes,
     districtCodes: zone.districtCodes, options: zone.options.map(optionDraft) }); setEditing(zone.id); setBaseline(JSON.stringify(zone)); setSaved(false); setError(""); }}>{t("zonesEdit", { name: zone.name })}</Button>
@@ -142,11 +143,13 @@ export function DeliveryZonesSection({ state, couriers, catalog, loadAgencies, d
             onChange={agencyIds => setOption(index, { agencyIds })} /> : null}
           {error === "zonesInvalid" && option.kind === "new" && option.method === "agency" && option.agencyIds.length === 0
             ? <ThemedText type="small" style={{ color: theme.error }}>{t("agenciesRequired")}</ThemedText> : null}
+          <View style={styles.toggle}><ThemedText style={styles.label}>{t("optionPaidAtDestination")}</ThemedText><Switch accessibilityLabel={`${t("optionPaidAtDestination")} ${index + 1}`} value={option.paidAtDestination} disabled={locked} trackColor={{ true: theme.primary }} onValueChange={paidAtDestination => setOption(index, { paidAtDestination })} /></View>
+          <ThemedText type="small" themeColor="textSecondary">{t("optionPaidAtDestinationHint")}</ThemedText>
           <View style={styles.toggle}><ThemedText style={styles.label}>{t("optionActive")}</ThemedText><Switch accessibilityLabel={`${t("optionActive")} ${index + 1}`} value={option.enabled} disabled={locked} trackColor={{ true: theme.primary }} onValueChange={enabled => setOption(index, { enabled })} /></View>
           {option.kind === "new" ? <Button variant="ghost" disabled={locked} onPress={() => setDraft({ ...draft, options: draft.options.filter((_, i) => i !== index) })}>{t("optionRemove")}</Button> : null}
         </View>)}
-        <Button variant="secondary" disabled={locked} onPress={() => setDraft({ ...draft, options: [...draft.options, { kind: "new", localKey: nextKey(draft.options), method: "home", name: "", amount: "", enabled: true }] })}>{t("optionAddHome")}</Button>
-        {state.agency.enabled ? <Button variant="secondary" disabled={locked} onPress={() => setDraft({ ...draft, options: [...draft.options, { kind: "new", localKey: nextKey(draft.options), method: "agency", agencyIds: [], name: "", amount: "", enabled: true }] })}>{t("optionAddAgency")}</Button> : null}
+        <Button variant="secondary" disabled={locked} onPress={() => setDraft({ ...draft, options: [...draft.options, { kind: "new", localKey: nextKey(draft.options), method: "home", name: "", amount: "", enabled: true, paidAtDestination: false }] })}>{t("optionAddHome")}</Button>
+        {state.agency.enabled ? <Button variant="secondary" disabled={locked} onPress={() => setDraft({ ...draft, options: [...draft.options, { kind: "new", localKey: nextKey(draft.options), method: "agency", agencyIds: [], name: "", amount: "", enabled: true, paidAtDestination: false }] })}>{t("optionAddAgency")}</Button> : null}
         {overlaps.length > 0 ? <ThemedText type="small" accessibilityRole="alert">{overlapMessage(overlaps, t)}</ThemedText> : null}
         {zoneChanged ? <ThemedText type="small" accessibilityRole="alert">{t("zonesChanged")}</ThemedText> : null}
         <Button disabled={locked} loading={disabled} onPress={() => void save()}>{t("zonesSave")}</Button>

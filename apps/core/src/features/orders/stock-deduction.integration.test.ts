@@ -169,7 +169,7 @@ test("a delivery change that keeps the payments covering the total leaves the or
 test("a delivery change that raises the total above the payments takes the order out of waiting", async () => {
   const s = await shop([0]);
   const zone = await s.run(() => deliverySettings.saveZones({ expectedVersion: 0, zones: [{ kind: "new" as const, name: "Home zone", enabled: true, districtCodes: ["150122"],
-    options: [{ kind: "new" as const, method: "home" as const, name: "Home", enabled: true, price: { amount: 10, currency: "PEN" as const } }] }] }, s.context));
+    options: [{ kind: "new" as const, method: "home" as const, name: "Home", enabled: true, price: { amount: 10, currency: "PEN" as const }, deliveryPayment: "prepaid" as const }] }] }, s.context));
   expect(zone).toMatchObject({ success: true });
   expect(await s.run(() => deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false }, store: { enabled: false, pickupPoint: null } }, s.context)))
     .toMatchObject({ success: true });

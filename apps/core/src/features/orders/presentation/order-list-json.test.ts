@@ -11,7 +11,7 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")
 const district = (name: string) => ({ country: "PE", districtCode: "150122", district: name, province: "LIMA METROPOLITANA", department: "LIMA" }) as const;
 const recipient = { name: "Ana", phone: "999", identity: { kind: "absent" } } as const;
 const documented = { ...recipient, identity: { kind: "document", documentType: "passport", document: "001" } } as const;
-const pricing = { quotationId: id(11), rateId: id(12), optionId: id(13), settingsVersion: 1 };
+const pricing = { quotationId: id(11), rateId: id(12), optionId: id(13), settingsVersion: 1, deliveryPayment: "prepaid" as const };
 const recordedBy = { kind: "buyer" } as const;
 
 const snapshots = {

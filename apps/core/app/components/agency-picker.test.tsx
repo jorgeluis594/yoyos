@@ -54,7 +54,7 @@ test("a legacy option mixing couriers keeps every saved agency and warns that ch
 
 test("an agency option without an enabled agency of an enabled courier is flagged as not offered", () => {
   const state = { agencies: catalog } as unknown as DeliveryZonesResponse;
-  const option = (...agencyIds: string[]) => ({ id: id(50), method: "agency" as const, name: "A", enabled: true, price: { amount: 1, currency: "PEN" as const }, agencyIds });
+  const option = (...agencyIds: string[]) => ({ id: id(50), method: "agency" as const, name: "A", enabled: true, price: { amount: 1, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, agencyIds });
   const couriers = (enabled: boolean) => [{ id: id(60), courierId: id(100), name: "Shalom", enabled }];
   expect(hasEligibleAgency(option(id(1)), state, couriers(true))).toBe(true);
   expect(hasEligibleAgency(option(id(3)), state, couriers(true))).toBe(false);

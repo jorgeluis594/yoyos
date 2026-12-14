@@ -44,7 +44,7 @@ export type CheckoutOrder = Readonly<{
   itemsTotal: Money;
   total: Money;
   delivery: DeliverySnapshot | null;
-  deliveryCharge: Money;
+  deliveryCost: Money;
   cancelled: boolean;
   checkoutEnabledAt: Date | null;
   checkoutConfirmedAt: Date | null;
@@ -66,7 +66,7 @@ export type CheckoutView = Readonly<{
   itemsTotal: Money;
   total: Money;
   delivery: CheckoutDelivery | null;
-  deliveryCharge: Money;
+  deliveryCost: Money;
   state: Exclude<CheckoutState, { kind: "not_enabled" }>;
 }>;
 
@@ -143,7 +143,7 @@ export function checkoutView(order: CheckoutOrder): Result<CheckoutView, Checkou
       : prefill.document ? { name: null, phone: null, document: prefill.document } : null,
     ...prefill.invoice ? { invoice: prefill.invoice } : {},
     items: order.items.map(({ variantId, productName, variantAttributes, sku, quantity, unitPrice, subtotal }) => ({ variantId, productName, variantAttributes, sku, quantity, unitPrice, subtotal })),
-    itemsTotal: order.itemsTotal, delivery, deliveryCharge: order.deliveryCharge, total: order.total, state: state.data });
+    itemsTotal: order.itemsTotal, delivery, deliveryCost: order.deliveryCost, total: order.total, state: state.data });
 }
 
 export function canAccessBuyerPayment(order: Pick<CheckoutOrder, "checkoutEnabledAt" | "checkoutConfirmedAt" | "cancelled" | "buyer">): Result<null, CheckoutError> {

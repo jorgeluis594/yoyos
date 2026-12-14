@@ -11,7 +11,7 @@ import type { DeliveryZonesResponse } from "@shared/contracts/delivery-settings"
 
 const i18n = createInstance();
 await i18n.init({ lng: "es", resources });
-const option = { method: "home", name: "Standard", amount: "0", enabled: true, agencyIds: [] };
+const option = { method: "home", name: "Standard", amount: "0", enabled: true, paidAtDestination: false, agencyIds: [] };
 
 test("zone draft requires unique official districts, options with explicit prices and agency options with agencies, while accepting free delivery", () => {
   const agency = { ...option, method: "agency", name: "Agency", agencyIds: ["00000000-0000-4000-8000-000000000001"] };
@@ -50,10 +50,11 @@ const id = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(
 const arequipaDistrict = "040101";
 const cuscoDistrict = "080101";
 const price = { amount: 5, currency: "PEN" as const };
+const deliveryPayment = "prepaid" as const;
 const agencyIn = (value: number, districtCode: string, enabled = true): DeliveryZonesResponse["agencies"][number] => ({ id: id(value), courierId: id(4), name: `Agencia ${value}`, address: "Av. 1", enabled,
   location: { country: "PE", districtCode, district: "D", province: "P", department: "X" } });
-const viaAgencies = (...agencyIds: string[]) => ({ id: id(6), method: "agency" as const, name: "Shalom", enabled: true, price, agencyIds });
-const homeOption = { id: id(5), method: "home" as const, name: "Moto", enabled: true, price };
+const viaAgencies = (...agencyIds: string[]) => ({ id: id(6), method: "agency" as const, name: "Shalom", enabled: true, price, deliveryPayment, agencyIds });
+const homeOption = { id: id(5), method: "home" as const, name: "Moto", enabled: true, price, deliveryPayment };
 const zoneOf = (area: Partial<Pick<DeliveryZonesResponse["zones"][number], "departmentCodes" | "provinceCodes" | "districtCodes">>, options: DeliveryZonesResponse["zones"][number]["options"], enabled = true) =>
   ({ id: id(7), name: "Zona", enabled, departmentCodes: [], provinceCodes: [], districtCodes: [], options, ...area });
 const couriers = [{ id: id(4), courierId: id(4), name: "Shalom", enabled: true }] as const;

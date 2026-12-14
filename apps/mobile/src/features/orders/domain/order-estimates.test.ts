@@ -1,6 +1,6 @@
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { VariantPricing } from "@shared/volume-prices";
-import { estimatedAmount, estimatedOrderTotal, estimatedUnitPrice } from "@mobile/features/orders/domain/order-estimates";
+import { estimatedAmount, estimatedDeliveryCharge, estimatedOrderTotal, estimatedUnitPrice } from "@mobile/features/orders/domain/order-estimates";
 
 const pen = (amount: number) => ({ amount, currency: "PEN" as const });
 const item = (quantity: number, unit: number) => ({ id: "i1", variantId: "v1", quantity, unitPrice: pen(unit), subtotal: pen(unit * quantity) }) as OrderAggregateResponse["items"][number];
@@ -34,4 +34,10 @@ test("a failed prices read leaves stored prices on kept lines", () => {
 
 test("the estimated total adds the delivery charge to the estimated amounts", () => {
   expect(estimatedOrderTotal(order, [{ item: item(3, 10), quantity: 12 }], withTiers)).toEqual(pen(101));
+});
+
+test("estimates the total without the fee for a paid-at-destination rate", () => {
+  expect(estimatedDeliveryCharge(pen(12), "at_destination")).toEqual(pen(0));
+  expect(estimatedDeliveryCharge(pen(12), "prepaid")).toEqual(pen(12));
+  expect(estimatedDeliveryCharge(pen(12), null)).toEqual(pen(12));
 });

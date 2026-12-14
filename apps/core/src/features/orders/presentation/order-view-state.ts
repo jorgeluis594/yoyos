@@ -48,6 +48,8 @@ export type DeliveryFields = Readonly<{
   districtCode: string | null; rateId: string; agencyId: string;
   /** Price of the chosen rate, set by the delivery card once the quotation arrives. A store pickup costs nothing and needs none. */
   ratePrice: Money | null;
+  /** Set with `ratePrice`: the chosen rate is paid at destination, so the order is not charged its price. */
+  rateAtDestination?: boolean;
   name: string; phone: string; documentType: DocumentType; document: string; address: string; instructions: string;
 }>;
 export type DeliveryDraft = Readonly<{ tab: DeliveryTab; fields: DeliveryFields; sameAsCustomer: boolean }>;
@@ -236,7 +238,9 @@ export function lineWarnings(state: OrderViewState, line: DraftLine): Readonly<{
 // ---------------------------------------------------------------------------------------------------------------------
 // Estimate
 
-export type Estimate = Readonly<{ subtotal: Money; delivery: Money; paid: Money; total: Money; balance: Money; excess: Money }>;
+export type Estimate = Readonly<{ subtotal: Money; delivery: Money; paid: Money; total: Money; balance: Money; excess: Money;
+  /** The delivery fee the buyer pays the courier at destination: shown, never added to the total. */
+  destinationFee?: Money | null }>;
 
 const zero = (currency: Currency): Money => ({ amount: 0, currency });
 
@@ -280,13 +284,30 @@ export function changesReceipt(state: OrderViewState): boolean {
   return edited.includes("items") || (edited.includes("delivery") && deliveryChangeOf(state.draft.delivery, state.base) === "replace");
 }
 
+/** The price of the chosen rate as the order would be charged: nothing when the rate is paid at destination. */
+const chargeOfRate = (fields: DeliveryFields, price: Money): Money => fields.rateAtDestination ? zero(price.currency) : price;
+
 function deliveryCharge(state: OrderViewState, currency: Currency): Money {
   const { delivery } = state.draft;
   const savedCharge = state.loaded?.order.deliveryCharge ?? zero(currency);
   if (delivery.tab === "store") return zero(currency);
-  if (state.base === null) return delivery.tab === "none" ? zero(currency) : delivery.fields.ratePrice ?? zero(currency);
+  if (state.base === null) return delivery.tab === "none" || delivery.fields.ratePrice === null ? zero(currency) : chargeOfRate(delivery.fields, delivery.fields.ratePrice);
   if (delivery.tab === "none" || screenLocks(state).delivery !== null || deliveryChangeOf(delivery, state.base) === "amend") return savedCharge;
-  return delivery.fields.ratePrice ?? savedCharge;
+  return delivery.fields.ratePrice ? chargeOfRate(delivery.fields, delivery.fields.ratePrice) : savedCharge;
+}
+
+/** Whether a saved delivery was agreed to be paid at destination. */
+export const isPaidAtDestination = (delivery: OrderAggregateResponse["delivery"]): boolean => delivery !== null && delivery.method !== "store" && delivery.pricing.deliveryPayment === "at_destination";
+
+/** The fee the buyer pays at destination for the delivery on screen: the chosen rate's price, or the saved order's cost while the saved delivery stands. */
+function destinationFee(state: OrderViewState): Money | null {
+  const { delivery } = state.draft;
+  if (delivery.tab === "store" || delivery.tab === "none") return null;
+  const rated = delivery.fields.ratePrice;
+  const usesSaved = state.base !== null && (rated === null || screenLocks(state).delivery !== null || deliveryChangeOf(delivery, state.base) === "amend");
+  if (!usesSaved) return rated !== null && delivery.fields.rateAtDestination ? rated : null;
+  const order = state.loaded?.order;
+  return order && isPaidAtDestination(order.delivery) ? order.deliveryCost : null;
 }
 
 /** A new sale's draft payments that can be sent: each valid amount within what the rows above leave to collect. */
@@ -336,7 +357,7 @@ export function estimate(state: OrderViewState): Result<Estimate, MoneyError> {
   const balance = owed.data.amount > 0 ? owed.data : zero(currency);
   const excess = owed.data.amount < 0 ? multiply(owed.data)(-1) : ok(zero(currency));
   if (!excess.success) return excess;
-  return ok({ subtotal: subtotal.data, delivery, paid: paid.data, total: total.data, balance, excess: excess.data });
+  return ok({ subtotal: subtotal.data, delivery, paid: paid.data, total: total.data, balance, excess: excess.data, destinationFee: destinationFee(state) });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

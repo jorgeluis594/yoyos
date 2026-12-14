@@ -20,7 +20,7 @@ import type { VariantId } from "@core/src/features/products/domain/product";
 const pen = (amount: number) => ({ amount, currency: "PEN" as const });
 const ana = { name: "Ana", phone: "999", identity: { kind: "absent" as const } };
 const storedHome = { method: "home", recipient: ana, destination: { address: "Av. Lima 123", country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima", instructions: "Timbre roto" },
-  pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1 }, recordedBy: { kind: "buyer" } };
+  pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const }, recordedBy: { kind: "buyer" } };
 
 /** Order 1042 of the design: two «Traje» lines at S/ 89.00 and «Deadpool · M» at S/ 120.00, with a S/ 150.00 payment. */
 async function shop(stocks = { traje: 5, deadpool: 4 }) {
@@ -381,7 +381,7 @@ test("refuses a district change after the rate price changed and keeps the item 
     await s.run(async () => {
       expect(await deliverySettings.save({ expectedVersion: 0, agency: { enabled: false }, home: { enabled: true }, store: { enabled: false, pickupPoint: null } }, s.context)).toMatchObject({ success: true });
       expect(await deliverySettings.saveZones({ expectedVersion: 1, zones: [{ kind: "new", name: "Zona", enabled: true, districtCodes: ["150122"],
-        options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: pen(12) }] }] }, s.context)).toMatchObject({ success: true });
+        options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: pen(12), deliveryPayment: "prepaid" as const }] }] }, s.context)).toMatchObject({ success: true });
     });
     const quote = await s.run(() => deliverySettings.createQuotation({ companyId: s.companyId, country: "PE", districtCode: "150122", address: null, instructions: null }));
     if (!quote.success || !quote.data.rates[0]) throw new Error("Missing rate");

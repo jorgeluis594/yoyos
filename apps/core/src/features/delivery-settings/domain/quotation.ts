@@ -6,7 +6,7 @@ import { parsePeruDistrictCode, type PeruDistrictCode } from "@shared/peru-geogr
 import { deliveryCoverage, eligibleCoverageAgencies, type DeliveryCoverage } from "@shared/delivery-coverage";
 import type { Result } from "@shared/result";
 import { parseDeliverySettings, type Courier, type DeliverySettings } from "@core/src/features/delivery-settings/domain/delivery-settings";
-import { parseDeliveryZone, zoneCoversDistrict, type AgencyDeliveryOption, type DeliveryMethodWithRate, type DeliveryOptionId, type DeliveryZone,
+import { parseDeliveryZone, zoneCoversDistrict, type AgencyDeliveryOption, type DeliveryMethodWithRate, type DeliveryOptionId, type DeliveryPayment, type DeliveryZone,
   type HomeDeliveryOption } from "@core/src/features/delivery-settings/domain/delivery-zone";
 import type { DeliveryAgency } from "@core/src/features/delivery-settings/domain/delivery-agency";
 import { parseDeliveryPrice } from "@core/src/features/delivery-settings/domain/delivery-price";
@@ -17,7 +17,7 @@ export type DeliverySettingsVersion = number & { readonly __brand: "DeliverySett
 export type QuotationDestination = Readonly<{ country: "PE"; districtCode: PeruDistrictCode; address: string | null; instructions: string | null }>;
 export type Quotation = Readonly<{ id: QuotationId; companyId: CompanyId; destination: QuotationDestination; createdAt: Date }>;
 export type DeliveryRate = Readonly<{
-  id: DeliveryRateId; companyId: CompanyId; quotationId: QuotationId; price: Money;
+  id: DeliveryRateId; companyId: CompanyId; quotationId: QuotationId; price: Money; deliveryPayment: DeliveryPayment;
   settingsVersion: DeliverySettingsVersion; createdAt: Date; method: DeliveryMethodWithRate;
   optionId: DeliveryOptionId; districtCode: PeruDistrictCode;
 }>;
@@ -62,7 +62,7 @@ export function parseQuotation(value: unknown): Result<Quotation, QuotationError
 export function parseDeliveryRate(value: unknown, currency: Currency): Result<DeliveryRate, QuotationError> {
   const parsed = z.strictObject({ id: z.uuid().transform(value => value as DeliveryRateId), companyId: companyIdSchema,
     quotationId: z.uuid().transform(value => value as QuotationId), method: z.enum(["home", "agency"]),
-    optionId: z.uuid().transform(value => value as DeliveryOptionId), districtCode: districtCodeSchema, price: z.unknown(),
+    optionId: z.uuid().transform(value => value as DeliveryOptionId), districtCode: districtCodeSchema, price: z.unknown(), deliveryPayment: z.enum(["prepaid", "at_destination"]),
     settingsVersion: z.number().int().min(0).max(2147483647).transform(value => value as DeliverySettingsVersion), createdAt: z.date() }).safeParse(value);
   if (!parsed.success) return err({ code: "INVALID_DELIVERY_RATE", message: "Invalid persisted delivery rate" });
   const price = parseDeliveryPrice(parsed.data.price, currency);
@@ -162,7 +162,7 @@ export function buildQuotationWithRates(input: BuildQuotationInput): Result<Quot
   return ok({ quotation, rates: applicable.map((entry, index): QuotedDeliveryRate => {
     const rate = {
       id: header.data.rateIds[index] as DeliveryRateId, companyId: quotation.companyId, quotationId: quotation.id,
-      price: { ...entry.option.price }, settingsVersion: settings.data.version as DeliverySettingsVersion,
+      price: { ...entry.option.price }, deliveryPayment: entry.option.deliveryPayment, settingsVersion: settings.data.version as DeliverySettingsVersion,
       createdAt: new Date(quotation.createdAt), optionId: entry.option.id, districtCode: destination.data.districtCode,
     };
     return "agencies" in entry ? { rate: { ...rate, method: "agency" }, name: entry.option.name, zoneName: entry.zone.name, agencies: entry.agencies }

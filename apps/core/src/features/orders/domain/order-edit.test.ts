@@ -12,7 +12,7 @@ const at = new Date("2026-09-29T12:00:00Z");
 const seller = { kind: "seller", userId: "seller" as UserId } as const;
 const other = { kind: "seller", userId: "other" as UserId } as const;
 const district = { country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima" } as unknown as PeruDeliveryDistrict;
-const pricing = { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1 } as DeliveryPricing;
+const pricing = { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1, deliveryPayment: "prepaid" as const } as DeliveryPricing;
 const ana = { name: "Ana", phone: "999", identity: { kind: "absent" } } as const;
 const home: DeliverySnapshot = { method: "home", recipient: ana, destination: { ...district, address: "Av. Lima 123", instructions: "Timbre roto" }, pricing, recordedBy: { kind: "buyer" } };
 
@@ -103,6 +103,15 @@ describe("isApplied", () => {
     expect(orderEdit.isApplied(noReference, { delivery: { change: emptyReference } }, "delivery")).toBe(true);
     const otherRate = { ...selection, rateId: id(99) } as RatedDeliverySelection;
     expect(orderEdit.isApplied(bySeller, { delivery: { change: { ...replace, selection: otherRate } } }, "delivery")).toBe(false);
+  });
+
+  test("treats a paid-at-destination delivery as unchanged when the expected price equals its cost", () => {
+    const selection: RatedDeliverySelection = { method: "home", recipient: ana, rateId: pricing.rateId,
+      destination: { districtCode: district.districtCode, address: "Av. Lima 123", instructions: "Timbre roto" } };
+    const replace: DeliveryEdit = { kind: "replace", selection, expectedPrice: money(12) };
+    const atDestination = withHome({ delivery: { ...home, pricing: { ...pricing, deliveryPayment: "at_destination" }, recordedBy: seller }, deliveryCost: money(12), deliveryCharge: money(0), total: money(298) });
+    expect(orderEdit.isApplied(atDestination, { delivery: { change: replace } }, "delivery")).toBe(true);
+    expect(orderEdit.isApplied(atDestination, { delivery: { change: { ...replace, expectedPrice: money(0) } } }, "delivery")).toBe(false);
   });
 });
 

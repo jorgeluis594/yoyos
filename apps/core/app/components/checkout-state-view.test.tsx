@@ -30,10 +30,10 @@ const baseView: BuyerPaymentView = { orderId, total: pen(30), deliveryCharge: pe
 const view = (overrides: Partial<BuyerPaymentView> = {}): BuyerPaymentView => ({ ...baseView, ...overrides });
 const checkoutOf = (state: PublicCheckoutResponse["state"]): PublicCheckoutResponse => ({ companyName: "Lima Studio", number: 1001, buyer: { name: "Ana Pérez", phone: "+51987654321" },
   items: [{ productName: "Polo básico", variantAttributes: {}, sku: null, imageUrl: null, quantity: 1, unitPrice: pen(20), subtotal: pen(20) }],
-  itemsTotal: pen(20), deliveryCharge: pen(10), total: pen(30), delivery: null, state });
+  itemsTotal: pen(20), deliveryCost: pen(10), total: pen(30), delivery: null, state });
 const confirmedState = { kind: "confirmed", confirmedAt: "2026-10-30T12:00:00.000Z" } as const;
 
-const i18nFor = async (lng: string) => { const instance = createInstance(); await instance.use(initReactI18next).init({ lng, resources }); return instance; };
+const i18nFor = async (lng: string) => { const instance = createInstance(); await instance.use(initReactI18next).init({ lng, resources, interpolation: { escapeValue: false } }); return instance; };
 
 /** What the server answers; tests change it between loads to play the seller's moves. */
 type Server = { checkout: PublicCheckoutResponse; payment: BuyerPaymentView | null };
@@ -129,6 +129,22 @@ describe("CheckoutStateView", () => {
     expect(container.querySelector("input[type=file]")).toBeNull();
     expect(container.querySelector("[data-store-part=payment-details]")).toBeNull();
     for (const label of ["Monto a pagar", "Pagado", "Saldo pendiente"]) expect(labels(container)).not.toContain(label);
+  });
+
+  const atDestination = (): PublicCheckoutResponse => ({ ...checkoutOf(confirmedState), total: pen(20), deliveryCost: pen(12), delivery: { method: "home", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } },
+    destination: { address: "Av. 1", country: "PE", districtCode: "150122", district: "MIRAFLORES", province: "LIMA", department: "LIMA", instructions: null },
+    pricing: { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1, deliveryPayment: "at_destination" } } });
+
+  test("the closing screen tells the buyer the delivery costs S/ 12.00 and is paid at destination", async () => {
+    const { container } = await mount({ checkout: atDestination(), payment: view({ total: pen(20), balanceDue: pen(20), payments: [reportedPayment(2, "2026-10-30T23:42:00.000Z")] }) });
+    expect(container.querySelector("header")?.textContent).toMatch(/La entrega cuesta S\/\s12\.00 y se paga en destino\./);
+    expect(container.querySelector("section[aria-label='Total del pedido']")?.textContent).toContain("Pago en destino");
+  });
+
+  test("the paid state tells the buyer the delivery costs S/ 12.00 and is paid at destination, and a prepaid delivery says nothing", async () => {
+    const paid = view({ total: pen(20), paymentStatus: "paid", paidAmount: pen(20), balanceDue: pen(0), payments: [confirmedPayment(2, 20)] });
+    const { container } = await mount({ checkout: atDestination(), payment: paid });
+    expect(container.querySelector("#checkout-paid-title")?.parentElement?.textContent).toMatch(/La entrega cuesta S\/\s12\.00 y se paga en destino\./);
   });
 
   test("closing card lists two receipts with their Lima dates newest first and a new-tab accessible name", async () => {

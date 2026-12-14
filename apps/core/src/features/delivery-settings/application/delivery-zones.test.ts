@@ -10,10 +10,10 @@ const id = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(
 const context = { companyId: id(1), userId: "seller" };
 const price = (amount: number) => ({ amount, currency: "PEN" as const });
 const fields = { name: " Nearby ", enabled: true, districtCodes: ["150122"] };
-const newOption = { kind: "new" as const, method: "home" as const, name: "Standard", enabled: true, price: price(8) };
+const newOption = { kind: "new" as const, method: "home" as const, name: "Standard", enabled: true, price: price(8), deliveryPayment: "prepaid" as const };
 function zone(value: number): DeliveryZone {
   const result = parseDeliveryZone({ id: id(value), name: "Nearby", enabled: true, districtCodes: ["150122"],
-    options: [{ id: id(value + 100), method: "home", name: "Standard", enabled: true, price: price(8) }] }, "PEN");
+    options: [{ id: id(value + 100), method: "home", name: "Standard", enabled: true, price: price(8), deliveryPayment: "prepaid" as const }] }, "PEN");
   if (!result.success) throw new Error(result.error.message);
   return result.data;
 }
@@ -36,7 +36,7 @@ test("initial zones are prepared with disabled methods, server identities and on
   const repo = repository();
   const result = await saveDeliveryZones({ expectedVersion: 0, zones: [{ kind: "new", ...fields, options: [newOption] }] }, context, repo.deps);
   expect(result).toMatchObject({ success: true, data: { version: 1, home: { enabled: false }, agency: { enabled: false }, currency: "PEN",
-    zones: [{ id: id(10), name: "Nearby", options: [{ id: id(11), zoneId: id(10), method: "home", name: "Standard", price: { amount: 8, currency: "PEN" } }] }] } });
+    zones: [{ id: id(10), name: "Nearby", options: [{ id: id(11), zoneId: id(10), method: "home", name: "Standard", price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" as const }] }] } });
   expect(repo.read().settings).toEqual({ ...initialDeliverySettings(), version: 1 });
 });
 
@@ -45,7 +45,7 @@ test("editing zones preserves couriers and pickup point while returning every zo
     home: { enabled: true }, store: { enabled: true, pickupPoint: { name: "Shop", address: "Street", instructions: null } } } };
   const repo = repository(config);
   const retained = (value: number, enabled: boolean) => ({ kind: "existing" as const, id: id(value), ...fields, enabled, options: [
-    { kind: "existing" as const, id: id(value + 100), method: "home" as const, name: "Standard", enabled: true, price: price(8) }] });
+    { kind: "existing" as const, id: id(value + 100), method: "home" as const, name: "Standard", enabled: true, price: price(8), deliveryPayment: "prepaid" as const }] });
   const result = await saveDeliveryZones({ expectedVersion: 5, zones: [retained(2, false), retained(3, true)] }, context, repo.deps);
   expect(result).toMatchObject({ success: true, data: { version: 6, zones: [{ id: id(2), enabled: false }, { id: id(3), enabled: true }] } });
   expect(repo.read().settings).toEqual({ ...config.settings, version: 6 });
@@ -54,7 +54,7 @@ test("editing zones preserves couriers and pickup point while returning every zo
 test("stale versions, omitted zones or options and invalid prices reject without changing the configuration", async () => {
   const config = { ...initial(), settings: { ...initialDeliverySettings(), version: 2 }, zones: [zone(2)] };
   const existing = (options: unknown[]) => ({ kind: "existing" as const, id: id(2), ...fields, options: options as never });
-  const option = { kind: "existing" as const, id: id(102), method: "home" as const, name: "Standard", enabled: true, price: price(8) };
+  const option = { kind: "existing" as const, id: id(102), method: "home" as const, name: "Standard", enabled: true, price: price(8), deliveryPayment: "prepaid" as const };
   for (const input of [
     { expectedVersion: 1, zones: [existing([option])] },
     { expectedVersion: 2, zones: [] },
@@ -91,12 +91,12 @@ test("agency options reference catalog agencies read for the request, including 
     enabled, courierEnabled: true }) as unknown as DeliveryAgency;
   const settings = { ...initialDeliverySettings(), agency: { enabled: true }, couriers: [{ id: id(501), catalogId, name: "Courier", enabled: true, catalogEnabled: true }] } as never;
   const repo = repository({ ...initial(), settings, agencies: [agency(60, true), agency(61, false), agency(62, true)] });
-  const option = (agencyIds: string[]) => ({ kind: "new" as const, method: "agency" as const, name: "Agency", enabled: true, price: price(5), agencyIds });
+  const option = (agencyIds: string[]) => ({ kind: "new" as const, method: "agency" as const, name: "Agency", enabled: true, price: price(5), deliveryPayment: "prepaid" as const, agencyIds });
   const saved = await saveDeliveryZones({ expectedVersion: 0, zones: [{ kind: "new", ...fields, options: [option([id(60), id(61)])] }] }, context, repo.deps);
   expect(saved).toMatchObject({ success: true, data: { agencies: [{ id: id(60) }, { id: id(61), enabled: false }] } });
   expect(repo.read().zones[0].options[0]).toMatchObject({ method: "agency", agencyIds: [id(60), id(61)] });
   const rejected = await saveDeliveryZones({ expectedVersion: 1, zones: [{ kind: "existing", id: id(10), ...fields, options: [
-    { kind: "existing", id: id(11), method: "agency", name: "Agency", enabled: true, price: price(5), agencyIds: [id(99)] }] }] }, context, repo.deps);
+    { kind: "existing", id: id(11), method: "agency", name: "Agency", enabled: true, price: price(5), deliveryPayment: "prepaid" as const, agencyIds: [id(99)] }] }] }, context, repo.deps);
   expect(rejected).toMatchObject({ success: false, error: { code: "INVALID_DELIVERY_OPTION", field: "agencyIds" } });
   expect(repo.read().zones[0].options[0]).toMatchObject({ agencyIds: [id(60), id(61)] });
 });
@@ -104,7 +104,7 @@ test("agency options reference catalog agencies read for the request, including 
 test("the company couriers follow the agencies of the enabled options in the same versioned write", async () => {
   const catalogId = id(500) as CourierCatalogId;
   const agency = { id: id(60), courierId: catalogId, name: "Agency", address: "Street", districtCode: "150122", enabled: true, courierEnabled: true } as unknown as DeliveryAgency;
-  const option = { kind: "new" as const, method: "agency" as const, name: "Shalom", enabled: true, price: price(5), agencyIds: [id(60)] };
+  const option = { kind: "new" as const, method: "agency" as const, name: "Shalom", enabled: true, price: price(5), deliveryPayment: "prepaid" as const, agencyIds: [id(60)] };
   const repo = repository({ ...initial(), agencies: [agency] });
   expect(await saveDeliveryZones({ expectedVersion: 0, zones: [{ kind: "new", ...fields, options: [option] }] }, context, repo.deps)).toMatchObject({ success: true });
   expect(repo.read().settings).toMatchObject({ version: 1, agency: { enabled: false }, couriers: [{ id: id(10), catalogId, name: "Shalom", enabled: true }] });
@@ -126,7 +126,7 @@ test("the company couriers follow the agencies of the enabled options in the sam
 test("an inactive agency option, or one in an inactive zone, with a courier new to the company is saved with that courier disabled", async () => {
   const catalogId = id(500) as CourierCatalogId;
   const agency = { id: id(60), courierId: catalogId, name: "Agency", address: "Street", districtCode: "150122", enabled: true, courierEnabled: true } as unknown as DeliveryAgency;
-  const option = { kind: "new" as const, method: "agency" as const, name: "Shalom", enabled: true, price: price(5), agencyIds: [id(60)] };
+  const option = { kind: "new" as const, method: "agency" as const, name: "Shalom", enabled: true, price: price(5), deliveryPayment: "prepaid" as const, agencyIds: [id(60)] };
   for (const zones of [[{ kind: "new" as const, ...fields, options: [{ ...option, enabled: false }] }], [{ kind: "new" as const, ...fields, enabled: false, options: [option] }]]) {
     const repo = repository({ ...initial(), agencies: [agency] });
     expect(await saveDeliveryZones({ expectedVersion: 0, zones }, context, repo.deps)).toMatchObject({ success: true });

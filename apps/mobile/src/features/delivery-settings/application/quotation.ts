@@ -3,7 +3,8 @@ import type { Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 
-type RateFields = Readonly<{ id: string; name: string; zoneName: string; price: Money }>;
+export type DeliveryPayment = "prepaid" | "at_destination";
+type RateFields = Readonly<{ id: string; name: string; zoneName: string; price: Money; deliveryPayment: DeliveryPayment }>;
 export type QuotedAgency = QuotedAgencyContract;
 export type QuotedRate = (RateFields & Readonly<{ method: "home" }>) | (RateFields & Readonly<{ method: "agency"; agencies: readonly QuotedAgency[] }>);
 export type DeliveryQuotation = Readonly<{ id: string; districtCode: string; rates: readonly QuotedRate[] }>;

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { DeliveryRateContract, QuotedAgencyContract } from "@shared/contracts/quotations";
+import type { BuyerDeliveryRateContract, QuotedAgencyContract } from "@shared/contracts/quotations";
 import { agencyChoices, buyerAgencyLabel, chosenAgency } from "@core/app/checkout-agency-choices";
 
 const places = {
@@ -13,8 +13,8 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")
 const agency = (n: number, name: string, courier: string, place: keyof typeof places & ("cayma" | "yanahuara" | "mollendo" | "miraflores"), address = "Av. Ejército 1020"): QuotedAgencyContract => ({
   id: id(n), name, address, courier: { id: id(n + 100), name: courier }, location: { country: "PE", ...places[place] },
 });
-const rate = (n: number, name: string, amount: number, agencies: QuotedAgencyContract[]): DeliveryRateContract => ({
-  id: id(n), optionId: id(n + 50), name, zoneName: "Arequipa", price: { amount, currency: "PEN" }, method: "agency", agencies,
+const rate = (n: number, name: string, amount: number, agencies: QuotedAgencyContract[]): BuyerDeliveryRateContract => ({
+  id: id(n), optionId: id(n + 50), name, zoneName: "Arequipa", price: { amount, currency: "PEN" }, deliveryPayment: "prepaid" as const, orderTotal: { amount: amount + 100, currency: "PEN" }, method: "agency", agencies,
 });
 const cayma = agency(1, "Agencia Cayma", "Shalom", "cayma");
 const yanahuara = agency(2, "Agencia Yanahuara", "Shalom", "yanahuara");
@@ -49,7 +49,7 @@ test("a buyer in Callao never sees agencies located in Lima province", () => {
 });
 
 test("returns no agencies when the quotation of the district has only home rates", () => {
-  const home: DeliveryRateContract = { id: id(20), optionId: id(70), name: "Moto", zoneName: "Arequipa", price: { amount: 5, currency: "PEN" }, method: "home" };
+  const home: BuyerDeliveryRateContract = { id: id(20), optionId: id(70), name: "Moto", zoneName: "Arequipa", price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid" as const, orderTotal: { amount: 105, currency: "PEN" }, method: "home" };
   expect(agencyChoices([home], "040103")).toEqual({ level: "none" });
 });
 

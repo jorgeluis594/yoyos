@@ -8,6 +8,7 @@ import { confirmOrderReviewRequestSchema, confirmOrderReviewResponseSchema, orde
 import { undoMessageErrorSchema, undoMessageResponseSchema, type UndoMessageResponse } from "@shared/contracts/order-message-undo";
 import { recordLinkActionRequestSchema, type RecordLinkActionRequest } from "@shared/contracts/order-link-actions";
 import { z } from "zod";
+import type { Money } from "@shared/money";
 import { createOrderSchema, listOrderAggregatesResponseSchema, listOrderAggregatesSchema, listOrdersResponseSchema, listOrdersSchema, orderAggregateSchema, orderApiErrorSchema,
   orderCatalogSchema, variantPricesResponseSchema, setRatedOrderDeliverySchema, type SetRatedOrderDeliveryRequest, registerPaymentResponseSchema, registerPaymentSchema, type CreateRatedOrderRequest, type CreateOrderRequest, type UpdateOrderShippingRequest, updateOrderShippingSchema, type ListOrderAggregatesRequest, type ListOrdersRequest, type RegisterPaymentRequest,
   rejectPaymentSchema, orderPaymentMethodsResponseSchema, type OrderPaymentMethodsResponse, type OrderAggregateResponse, type OrderApiError } from "@shared/contracts/orders";
@@ -205,8 +206,11 @@ export function createOrderApi(request: Request) {
       const assigned = result.data.delivery;
       const invalid = () => err({ code: "INVALID_RESPONSE" as const, message: "Unexpected assigned order delivery" });
       if (result.data.id !== orderId || !assigned || assigned.method !== parsed.data.delivery.method) return invalid();
-      if ([result.data.deliveryCost, result.data.deliveryCharge].some(price => price.amount !== parsed.data.expectedPrice.amount || price.currency !== parsed.data.expectedPrice.currency))
-        return invalid();
+      const expected = parsed.data.expectedPrice;
+      const sameAsExpected = (price: Money) => price.amount === expected.amount && price.currency === expected.currency;
+      // The price is the cost; a rate paid at destination is not charged by the business.
+      const paidAtDestination = "pricing" in assigned && assigned.pricing.deliveryPayment === "at_destination";
+      if (!sameAsExpected(result.data.deliveryCost) || (paidAtDestination ? result.data.deliveryCharge.amount !== 0 : !sameAsExpected(result.data.deliveryCharge))) return invalid();
       const selected = parsed.data.delivery;
       if (selected.method === "store") {
         if (!("settingsVersion" in assigned)) return invalid();

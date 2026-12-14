@@ -9,6 +9,7 @@ import { Input } from "@core/app/components/ui/input";
 import { Field, FieldLabel, FieldError, FieldDescription, FieldLegend, FieldSet } from "@core/app/components/ui/field";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
 import { Checkbox } from "@core/app/components/ui/checkbox";
+import { Switch } from "@core/app/components/ui/switch";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { PeruDistrictMultiSelect } from "@core/app/components/peru-district-multi-select";
 import { parsePeruAreaSelection } from "@shared/peru-geography";
@@ -25,6 +26,7 @@ const optionDraftSchema = z.object({
   name: z.string().trim().min(1).max(120),
   amount: z.string().regex(/^\d+(?:[.,]\d{1,2})?$/).refine(value => parseDeliveryPrice({ amount: Number(value.replace(",", ".")), currency: "PEN" }, "PEN").success),
   enabled: z.boolean(),
+  paidAtDestination: z.boolean(),
   agencyIds: z.array(z.string()),
 // Saved agency options without agencies stay saveable, as the server accepts them; only new ones must pick an agency.
 }).refine(option => option.method === "home" || option.id !== undefined || option.agencyIds.length > 0, { path: ["agencyIds"] });
@@ -42,9 +44,10 @@ const empty: Draft = { name: "", departmentCodes: [], provinceCodes: [], distric
 
 const toDraft = (zone: Zone): Draft => ({ name: zone.name, departmentCodes: zone.departmentCodes, provinceCodes: zone.provinceCodes, districtCodes: zone.districtCodes, enabled: zone.enabled,
   options: zone.options.map(option => ({ id: option.id, method: option.method, name: option.name, amount: String(option.price.amount),
-    enabled: option.enabled, agencyIds: option.method === "agency" ? option.agencyIds : [] })) });
+    enabled: option.enabled, paidAtDestination: option.deliveryPayment === "at_destination", agencyIds: option.method === "agency" ? option.agencyIds : [] })) });
 const toOptionInput = (option: Draft["options"][number]): SaveDeliveryZonesRequest["zones"][number]["options"][number] => {
-  const fields = { name: option.name, enabled: option.enabled, price: { amount: Number(option.amount.replace(",", ".")), currency: "PEN" as const } };
+  const fields = { name: option.name, enabled: option.enabled, price: { amount: Number(option.amount.replace(",", ".")), currency: "PEN" as const },
+    deliveryPayment: option.paidAtDestination ? "at_destination" as const : "prepaid" as const };
   const identity = option.id ? { kind: "existing" as const, id: option.id } : { kind: "new" as const };
   return option.method === "home" ? { ...identity, method: "home", ...fields } : { ...identity, method: "agency", ...fields, agencyIds: option.agencyIds };
 };
@@ -102,7 +105,7 @@ export function DeliveryZonesSection({ state, couriers, catalog, pending, error,
   const catalogCouriers = catalog.map(courier => ({ courierId: courier.id, name: courier.name }));
   // An agency option starts named after the first courier, unique in the zone; choosing another courier renames it while the name is untouched.
   const newOption = (method: Draft["options"][number]["method"]): Draft["options"][number] => ({ method,
-    name: method === "agency" && catalog[0] ? uniqueOptionName(catalog[0].name, form.getValues("options").map(option => option.name)) : "", amount: "", enabled: true, agencyIds: [] });
+    name: method === "agency" && catalog[0] ? uniqueOptionName(catalog[0].name, form.getValues("options").map(option => option.name)) : "", amount: "", enabled: true, paidAtDestination: false, agencyIds: [] });
   const zones = state.zones;
   const blocked = error === "DELIVERY_SETTINGS_CONFLICT" || error === "INTERNAL_ERROR" || error === "SERVICE_UNAVAILABLE" || error === "PERSISTENCE_UNAVAILABLE";
   const { reset } = form;
@@ -127,7 +130,7 @@ export function DeliveryZonesSection({ state, couriers, catalog, pending, error,
       <p className="text-sm">{t(zone.enabled ? "deliverySettings.active" : "deliverySettings.inactive")}</p>
       {zone.options.length === 0 && <p className="text-sm text-muted-foreground">{t("deliveryZones.noOptions")}</p>}
       <ul className="flex flex-col gap-1">{zone.options.map(option => <li key={option.id} className="flex flex-wrap justify-between gap-2 text-sm">
-        <span className="break-words">{option.name} · {t(`deliveryZones.method.${option.method}`)}{!option.enabled && ` · ${t("deliverySettings.inactive")}`}
+        <span className="break-words">{option.name} · {t(`deliveryZones.method.${option.method}`)}{option.deliveryPayment === "at_destination" && ` · ${t("deliveryZones.paidAtDestination")}`}{!option.enabled && ` · ${t("deliverySettings.inactive")}`}
           {option.method === "agency" && !hasEligibleAgency(option, state, couriers) && <em className="block not-italic text-muted-foreground">{t("deliveryZones.noEligibleAgencies")}</em>}</span>
         <span>{price(option.price.amount, option.price.currency)}</span>
       </li>)}</ul>
@@ -190,6 +193,11 @@ export function DeliveryZonesSection({ state, couriers, catalog, pending, error,
                 </Field>} />
               </div>
               <FieldDescription id={`${id}-amount-${index}-hint`} className="-mt-2">{t("deliveryZones.priceHint")}</FieldDescription>
+              <Controller name={`options.${index}.paidAtDestination`} control={form.control} render={({ field }) => <Field orientation="horizontal">
+                <Switch id={`${id}-option-destination-${index}`} checked={field.value} onCheckedChange={field.onChange} aria-describedby={`${id}-option-destination-${index}-hint`} />
+                <div className="flex flex-col gap-1"><FieldLabel htmlFor={`${id}-option-destination-${index}`}>{t("deliveryZones.paidAtDestination")}</FieldLabel>
+                  <FieldDescription id={`${id}-option-destination-${index}-hint`}>{t("deliveryZones.paidAtDestinationHint")}</FieldDescription></div>
+              </Field>} />
               <Controller name={`options.${index}.enabled`} control={form.control} render={({ field }) => <Field orientation="horizontal">
                 <Checkbox id={`${id}-option-active-${index}`} checked={field.value} onCheckedChange={checked => field.onChange(checked === true)} /><FieldLabel htmlFor={`${id}-option-active-${index}`}>{t("deliveryZones.optionActive")}</FieldLabel>
               </Field>} />

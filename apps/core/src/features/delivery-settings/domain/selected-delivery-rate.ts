@@ -4,7 +4,7 @@ import { compare, type Money } from "@shared/money";
 import type { PeruDistrictCode } from "@shared/peru-geography";
 import type { Result } from "@shared/result";
 import type { DeliveryAgencyId } from "@core/src/features/delivery-settings/domain/delivery-agency";
-import type { DeliveryOptionId } from "@core/src/features/delivery-settings/domain/delivery-zone";
+import type { DeliveryOptionId, DeliveryPayment } from "@core/src/features/delivery-settings/domain/delivery-zone";
 import type { CourierId } from "@core/src/features/delivery-settings/domain/delivery-settings";
 import { applicableDeliveryOptions, type DeliveryConfiguration, type DeliveryRateId, type DeliverySettingsVersion, type QuotationId, type RateWithQuotation } from "@core/src/features/delivery-settings/domain/quotation";
 
@@ -12,7 +12,7 @@ export type ResolveSelectedRateInput =
   | Readonly<{ companyId: CompanyId; rateId: DeliveryRateId; method: "home"; districtCode: PeruDistrictCode }>
   | Readonly<{ companyId: CompanyId; rateId: DeliveryRateId; method: "agency"; districtCode: PeruDistrictCode; agencyId: DeliveryAgencyId }>;
 type ResolvedRateBase = Readonly<{
-  quotationId: QuotationId; rateId: DeliveryRateId; optionId: DeliveryOptionId; price: Money; settingsVersion: DeliverySettingsVersion;
+  quotationId: QuotationId; rateId: DeliveryRateId; optionId: DeliveryOptionId; price: Money; deliveryPayment: DeliveryPayment; settingsVersion: DeliverySettingsVersion;
 }>;
 export type ResolvedDeliveryRate =
   | ResolvedRateBase & Readonly<{ method: "home" }>
@@ -38,11 +38,12 @@ export function validateSelectedDeliveryRate(input: ResolveSelectedRateInput, va
   // The agency is checked before the price: a vanished agency is unavailable even when the price also changed.
   const eligible = "agencies" in applicable && input.method === "agency" ? applicable.agencies.find(value => value.agency.id === input.agencyId) : undefined;
   if (input.method === "agency" && !eligible) return unavailable();
+  if (rate.deliveryPayment !== applicable.option.deliveryPayment) return unavailable();
   const price = compare(rate.price)(applicable.option.price);
   if (!price.success) return unavailable();
   if (price.data !== 0)
     return err({ code: "TOTAL_CHANGED", message: "Delivery price changed", currentPrice: { ...applicable.option.price } });
-  const base = { quotationId: quotation.id, rateId: rate.id, optionId: rate.optionId, price: { ...rate.price }, settingsVersion: rate.settingsVersion };
+  const base = { quotationId: quotation.id, rateId: rate.id, optionId: rate.optionId, price: { ...rate.price }, deliveryPayment: rate.deliveryPayment, settingsVersion: rate.settingsVersion };
   if (!eligible) return ok({ ...base, method: "home" });
   const { agency, courier } = eligible;
   return ok({ ...base, method: "agency", courier: { id: courier.id, name: courier.name },

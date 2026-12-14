@@ -21,6 +21,11 @@ export function estimatedAmount(item: OrderItem, quantity: number, pricing: Vari
   return amount.success ? amount.data : item.subtotal;
 }
 
+/** What the business would charge for a quoted delivery: its price, or nothing when the buyer pays the courier at destination. Core decides on save. */
+export function estimatedDeliveryCharge(price: Money, deliveryPayment: "prepaid" | "at_destination" | null | undefined): Money {
+  return deliveryPayment === "at_destination" ? { amount: 0, currency: price.currency } : price;
+}
+
 /** Estimated order total: the estimated amounts of the lines left plus the delivery charge. */
 export function estimatedOrderTotal(order: EstimatedOrder, lines: readonly Readonly<{ item: OrderItem; quantity: number }>[], pricing: VariantPricingById | null): Money {
   let total: Money = order.deliveryCharge;

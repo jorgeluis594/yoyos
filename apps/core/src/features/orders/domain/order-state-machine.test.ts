@@ -1,6 +1,6 @@
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import { describe, expect, test } from "vitest";
-import { buildPendingCatalogOrder, buildPendingOrder, orderForReceiptOf, orderStateMachine, type CourierId, type OrderAggregate, type DeliverySnapshot, type DeliveryPricing, type PeruDeliveryDistrict } from "@core/src/features/orders/domain/order-state-machine";
+import { buildPendingCatalogOrder, buildPendingOrder, orderForReceiptOf, orderStateMachine, previewOrderTotal, type CourierId, type OrderAggregate, type DeliverySnapshot, type DeliveryPricing, type PeruDeliveryDistrict } from "@core/src/features/orders/domain/order-state-machine";
 import type { ConfirmedPayment, RejectedPayment, ReportedPayment, RejectionReason } from "@core/src/features/orders/domain/payment";
 import type { CompanyId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
@@ -25,7 +25,7 @@ const payment = (n: number, amount: number): ConfirmedPayment => ({ id: id(n) as
 /** The order of `order()` repriced to `amount` (single line), with the given payments. */
 const worth = (amount: number, payments: OrderAggregate["payments"] = []): OrderAggregate => ({ ...order(), itemsTotal: money(amount), total: money(amount), payments,
   items: [{ ...order().items[0]!, unitPrice: money(amount), subtotal: money(amount) }] });
-const pricing = { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1 } as DeliveryPricing;
+const pricing = { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1, deliveryPayment: "prepaid" as const } as DeliveryPricing;
 const catalogAgency = { id: id(9), name: "Branch", address: "Av. Test 123", location: { country: "PE", districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima" } } as unknown as Extract<DeliverySnapshot, { method: "agency" }>["agency"];
 const limaDistrict = { country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima" } as unknown as PeruDeliveryDistrict;
 const home: DeliverySnapshot = { method: "home", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } },
@@ -518,4 +518,39 @@ describe("order for receipt", () => {
     expect(view.data).toMatchObject({ id: id(1), receiptLock: { receiptId: id(70), status: "issued" } });
   });
 
+});
+
+describe("delivery paid at destination", () => {
+  const atDestination: DeliverySnapshot = { ...home, pricing: { ...pricing, deliveryPayment: "at_destination" } } as DeliverySnapshot;
+
+  test("charges nothing and keeps the cost when the assigned rate is paid at destination", () => {
+    const result = orderStateMachine.setDelivery(order(), { resolved: { delivery: atDestination, cost: money(12) } });
+    expect(result).toMatchObject({ success: true, data: { deliveryCost: money(12), deliveryCharge: money(0), total: money(10) } });
+  });
+
+  test("charges the full cost when the assigned rate is prepaid", () => {
+    const result = orderStateMachine.setDelivery(order(), { resolved: { delivery: home, cost: money(12) } });
+    expect(result).toMatchObject({ success: true, data: { deliveryCost: money(12), deliveryCharge: money(12), total: money(22) } });
+  });
+
+  test("rejects an order whose paid-at-destination delivery has a charge", () => {
+    const charged: OrderAggregate = { ...order(), delivery: atDestination, deliveryCost: money(12), deliveryCharge: money(12), total: money(22) };
+    expect(orderStateMachine.getPaymentSummary(charged)).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
+    const free: OrderAggregate = { ...charged, deliveryCharge: money(0), total: money(10) };
+    expect(orderStateMachine.getPaymentSummary(free)).toMatchObject({ success: true });
+  });
+
+  test("replacing a paid-at-destination delivery with a prepaid one adds the cost to the total", () => {
+    const first = orderStateMachine.setDelivery(order(), { resolved: { delivery: atDestination, cost: money(12) } });
+    if (!first.success) throw new Error(first.error.message);
+    const replaced = orderStateMachine.setDelivery(first.data, { resolved: { delivery: home, cost: money(10) } });
+    expect(replaced).toMatchObject({ success: true, data: { deliveryCost: money(10), deliveryCharge: money(10), total: money(20) } });
+  });
+
+  test("previews the order total without the fee for a paid-at-destination rate and with it for a prepaid one", () => {
+    expect(previewOrderTotal({ itemsTotal: money(98) }, { price: money(12), deliveryPayment: "at_destination" })).toEqual({ success: true, data: money(98) });
+    expect(previewOrderTotal({ itemsTotal: money(98) }, { price: money(10), deliveryPayment: "prepaid" })).toEqual({ success: true, data: money(108) });
+    expect(previewOrderTotal({ itemsTotal: money(98) }, { price: { amount: 5, currency: "USD" }, deliveryPayment: "prepaid" }))
+      .toMatchObject({ success: false, error: { code: "CURRENCY_MISMATCH" } });
+  });
 });

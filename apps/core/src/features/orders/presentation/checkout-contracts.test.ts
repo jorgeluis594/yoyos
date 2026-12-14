@@ -14,10 +14,10 @@ test("checkout boundaries reject extra authority, malformed UUIDs and invalid mo
 });
 
 test("public response validates confirmed buyers and excludes private aggregate fields", () => {
-  const view = { companyName: "Store", number: 1001, buyer: null, delivery: null, deliveryCharge: { amount: 0, currency: "PEN" }, itemsTotal: valid.expectedTotal, total: valid.expectedTotal,
+  const view = { companyName: "Store", number: 1001, buyer: null, delivery: null, deliveryCost: { amount: 0, currency: "PEN" }, itemsTotal: valid.expectedTotal, total: valid.expectedTotal,
     items: [{ productName: "Product", variantAttributes: {}, sku: null, imageUrl: null, quantity: 1, unitPrice: valid.expectedTotal, subtotal: valid.expectedTotal }], state: { kind: "pending" } };
   expect(publicCheckoutSchema.safeParse(view).success).toBe(true);
-  for (const response of [{ ...view, sellerId: "seller" }, { ...view, deliveryLocked: false }, { ...view, receiptLock: { status: "issued" } }, { ...view, payments: [] }, { ...view, deliveryCost: valid.expectedTotal },
+  for (const response of [{ ...view, sellerId: "seller" }, { ...view, deliveryLocked: false }, { ...view, receiptLock: { status: "issued" } }, { ...view, payments: [] }, { ...view, deliveryCharge: valid.expectedTotal },
     { ...view, buyer: { ...valid.buyer, contactId: "contact" } }, { ...view, state: { kind: "confirmed", confirmedAt: "2026-01-01T00:00:00.000Z" } }])
     expect(publicCheckoutSchema.safeParse(response).success).toBe(false);
 });
@@ -26,7 +26,7 @@ test("public response validates confirmed buyers and excludes private aggregate 
 test("public delivery keeps rated snapshots, rejects obsolete shapes and excludes author identity", () => {
   const recipient = { name: "Ana", phone: "999", identity: { kind: "absent" } };
   const pricing = { quotationId: "00000000-0000-4000-8000-000000000001", rateId: "00000000-0000-4000-8000-000000000002",
-    optionId: "00000000-0000-4000-8000-000000000003", settingsVersion: 2 };
+    optionId: "00000000-0000-4000-8000-000000000003", settingsVersion: 2, deliveryPayment: "prepaid" as const };
   const district = { country: "PE", districtCode: "150122", district: "MIRAFLORES", province: "LIMA METROPOLITANA", department: "LIMA" };
   const home = { method: "home", recipient, destination: { ...district, address: "Street", instructions: null }, pricing };
   expect(publicCheckoutDeliverySchema.safeParse(home).success).toBe(true);
@@ -56,7 +56,7 @@ test("delivery confirmation requires explicit change, rate identity and independ
 });
 
 test("accepts a checkout buyer with a null phone", () => {
-  const view = { companyName: "Store", number: 1001, buyer: { name: null, phone: null }, delivery: null, deliveryCharge: { amount: 0, currency: "PEN" }, itemsTotal: valid.expectedTotal, total: valid.expectedTotal,
+  const view = { companyName: "Store", number: 1001, buyer: { name: null, phone: null }, delivery: null, deliveryCost: { amount: 0, currency: "PEN" }, itemsTotal: valid.expectedTotal, total: valid.expectedTotal,
     items: [{ productName: "Product", variantAttributes: {}, sku: null, imageUrl: null, quantity: 1, unitPrice: valid.expectedTotal, subtotal: valid.expectedTotal }], state: { kind: "pending" } };
   expect(publicCheckoutSchema.safeParse(view).success).toBe(true);
   expect(confirmCheckoutSchema.safeParse({ ...valid, buyer: { name: "Ana", phone: null } }).success).toBe(false);

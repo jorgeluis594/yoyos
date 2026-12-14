@@ -7,6 +7,7 @@ import { formatCurrency } from "@core/app/format-currency";
 import { Button } from "@core/app/components/ui/button";
 import { amountRows, type AmountRows as AmountRowsData, type CheckoutScreen } from "@core/src/features/orders/presentation/buyer-checkout-screen";
 import { Upload, X } from "lucide-react";
+import { DestinationFeeSentence } from "@core/app/components/paid-at-destination";
 
 const card = "rounded-lg border bg-card p-4 sm:p-5";
 const sectionTitle = "text-base font-semibold sm:text-lg";
@@ -33,7 +34,9 @@ function Field({ label, children, className = "" }: Readonly<{ label: string; ch
 /** `ORDER_CANCELLED` answers with this body (a 409): the order was cancelled while the buyer was paying. */
 const orderCancelled = (body: unknown) => typeof body === "object" && body !== null && "code" in body && body.code === "ORDER_CANCELLED";
 
-export function BuyerPaymentContent({ screen, onReportSettled }: Readonly<{ screen: PaymentScreen; onReportSettled?: () => void }>) {
+export function BuyerPaymentContent({ screen, onReportSettled, destinationFee = null }: Readonly<{ screen: PaymentScreen; onReportSettled?: () => void;
+  /** The delivery fee the buyer pays at destination, told once the order is paid. */
+  destinationFee?: Money | null }>) {
   const { view } = screen;
   const { t } = useTranslation();
   const revalidator = useRevalidator();
@@ -119,7 +122,7 @@ export function BuyerPaymentContent({ screen, onReportSettled }: Readonly<{ scre
 
   return <div className="flex flex-col gap-4">
     {screen.kind !== "payment" && <section data-store-part="card" aria-label={t("buyerPaymentContent.summary")} className={card}><AmountRows rows={amountRows(view, "amounts_card")} money={money} /></section>}
-    {screen.kind === "payment_unavailable" ? <section data-store-part="card" role="status" className={card}><h2 data-store-part="section-title" className={sectionTitle}>{t(view.availability === "delivery_quote_pending" ? "buyerPaymentContent.quotePendingTitle" : "buyerPaymentContent.confirmTitle")}</h2><p className="mt-2 text-muted-foreground">{t(view.availability === "delivery_quote_pending" ? "buyerPaymentContent.quotePendingBody" : "buyerPaymentContent.contactStore")}</p></section> : screen.kind === "paid" ? <section data-store-part="card" className={card}><h2 id="checkout-paid-title" tabIndex={-1} data-store-part="section-title" className={sectionTitle}>{t("buyerPaymentContent.paidTitle")}</h2><p className="text-muted-foreground">{t("buyerPaymentContent.paidBody")}</p></section> : <>
+    {screen.kind === "payment_unavailable" ? <section data-store-part="card" role="status" className={card}><h2 data-store-part="section-title" className={sectionTitle}>{t(view.availability === "delivery_quote_pending" ? "buyerPaymentContent.quotePendingTitle" : "buyerPaymentContent.confirmTitle")}</h2><p className="mt-2 text-muted-foreground">{t(view.availability === "delivery_quote_pending" ? "buyerPaymentContent.quotePendingBody" : "buyerPaymentContent.contactStore")}</p></section> : screen.kind === "paid" ? <section data-store-part="card" className={card}><h2 id="checkout-paid-title" tabIndex={-1} data-store-part="section-title" className={sectionTitle}>{t("buyerPaymentContent.paidTitle")}</h2><p className="text-muted-foreground">{t("buyerPaymentContent.paidBody")}</p>{destinationFee && <div className="mt-2 text-muted-foreground"><DestinationFeeSentence fee={destinationFee} /></div>}</section> : <>
       <section data-store-part="card" className={`flex flex-col gap-3 ${card}`}><h2 data-store-part="section-title" className={sectionTitle}>{t("buyerPaymentContent.howToPay")}</h2>
         {view.methods.length === 0 ? <><p className="text-muted-foreground">{t("buyerPaymentContent.noSettings")}</p><AmountRows rows={amountRows(view, "payment_box")} money={money} /></> :
           <div className="flex flex-col gap-3">{view.methods.length > 1 && <fieldset className="flex flex-wrap gap-2"><legend className="sr-only">{t("buyerPaymentContent.paymentMethod")}</legend>{view.methods.map(option => <label key={option.id} data-store-part="payment-method" className="flex min-h-11 min-w-32 flex-1 cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm break-words has-[:checked]:border-primary has-[:checked]:bg-accent"><input type="radio" data-slot="radio-group-item" name="payment-method" value={option.id} checked={selected?.id === option.id} onChange={() => setMethodId(option.id)} className="accent-[var(--accent-strong,var(--primary))]" /><span className="min-w-0 break-words">{option.name}</span></label>)}</fieldset>}

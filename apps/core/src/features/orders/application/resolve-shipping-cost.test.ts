@@ -15,7 +15,7 @@ const money = (amount: number) => ({ amount, currency: "PEN" as const });
 function fixture(method: "home" | "agency" = "home") {
   const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   const zone = parseDeliveryZone({ id: id(1), name: "Zone", enabled: true, districtCodes: ["150122"], options: [{ id: id(7), method, name: "Option",
-    enabled: true, price: money(8), ...(method === "agency" ? { agencyIds: [id(8)] } : {}) }] }, "PEN");
+    enabled: true, price: money(8), deliveryPayment: "prepaid", ...(method === "agency" ? { agencyIds: [id(8)] } : {}) }] }, "PEN");
   if (!zone.success) throw new Error(zone.error.message);
   const settings = { ...initialDeliverySettings(), version: 2, home: { enabled: true }, agency: { enabled: method === "agency" },
     couriers: method === "agency" ? [{ id: id(5) as CourierId, catalogId: id(6) as CourierCatalogId, name: "Courier", enabled: true, catalogEnabled: true }] : [],
@@ -44,7 +44,7 @@ test("shipping uses the chosen rate's price and references and obtains geographi
     const f = fixture(method);
     const result = await resolveShippingCost(f.input, f.context, "PEN", money(8), f.deps);
     expect(result).toMatchObject({ success: true, data: { cost: money(8), delivery: { method, recipient: f.recipient,
-      pricing: { rateId: f.rate.rateId, quotationId: f.rate.quotationId, optionId: f.rate.optionId, settingsVersion: 2 }, recordedBy: { kind: "buyer" },
+      pricing: { rateId: f.rate.rateId, quotationId: f.rate.quotationId, optionId: f.rate.optionId, settingsVersion: 2, deliveryPayment: "prepaid" as const }, recordedBy: { kind: "buyer" },
       destination: { country: "PE", districtCode: "150122", district: "MIRAFLORES", province: "LIMA METROPOLITANA", department: "LIMA" } } } });
     expect(await resolveShippingCost(f.input, { ...f.context, author: { kind: "seller", userId: "seller" as UserId } }, "PEN", money(0),
       { ...f.deps, resolveSelectedDeliveryRate: async () => ok({ ...f.rate, price: money(0) }) })).toMatchObject({ success: true, data: {

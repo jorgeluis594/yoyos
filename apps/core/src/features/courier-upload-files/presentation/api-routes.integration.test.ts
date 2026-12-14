@@ -15,7 +15,7 @@ const origin = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 const fixtures: { companyId: string; userId: string }[] = [];
 
 const district = { country: "PE", districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima" };
-const pricing = () => ({ quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1 });
+const pricing = () => ({ quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const });
 const recordedBy = { kind: "seller", userId: "seller" };
 const recipient = { name: "Ana Pérez Rojas", phone: "999 888 777", identity: { kind: "document", documentType: "national_id", document: "12345678" } };
 const home = () => ({ method: "home", recipient, pricing: pricing(), recordedBy, destination: { address: "Calle 2 #123", ...district, instructions: "Portón azul" } });

@@ -1,6 +1,7 @@
 import express, { type Response } from "express";
-import { createQuotationRequestSchema, quotationApiErrorSchema, quotationResponseSchema, type CreateQuotationRequest } from "@shared/contracts/quotations";
+import { buyerQuotationResponseSchema, createQuotationRequestSchema, quotationApiErrorSchema, quotationResponseSchema, type CreateQuotationRequest } from "@shared/contracts/quotations";
 import { orders } from "@core/src/features/orders";
+import type { Money } from "@shared/money";
 import { peruDeliveryDistrict, type PeruDistrictCode } from "@shared/peru-geography";
 import { agencyRatesInDestinationDepartment } from "@core/src/features/delivery-settings/domain/quotation-metrics";
 import type { QuotedDeliveryRate } from "@core/src/features/delivery-settings/domain/quotation";
@@ -12,7 +13,7 @@ import { bindCompanyToRequest, bindRequestOperation, log } from "@core/src/share
 
 function toRateContract(quoted: QuotedDeliveryRate) {
   const { rate, name, zoneName } = quoted;
-  const common = { id: rate.id, optionId: rate.optionId, name, zoneName, price: rate.price };
+  const common = { id: rate.id, optionId: rate.optionId, name, zoneName, price: rate.price, deliveryPayment: rate.deliveryPayment };
   return "agencies" in quoted
     ? { ...common, method: "agency", agencies: quoted.agencies.map(({ agency, courier }) => ({ id: agency.id, name: agency.name, address: agency.address,
       location: peruDeliveryDistrict(agency.districtCode), courier: { id: courier.id, name: courier.name } })) }
@@ -27,7 +28,7 @@ quotationRoutes.post("/", (request, response, next) => {
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid quotation request");
   response.locals.quotationInput = parsed.data;
   return next();
-}, async (request, response: Response<unknown, AuthenticatedLocals & { quotationInput: CreateQuotationRequest; quotationCompanyId: string; quotationOrigin: "buyer" | "seller" }>, next) => {
+}, async (request, response: Response<unknown, AuthenticatedLocals & { quotationInput: CreateQuotationRequest; quotationCompanyId: string; quotationOrigin: "buyer" | "seller"; quotationItemsTotal?: Money }>, next) => {
   const input = response.locals.quotationInput as CreateQuotationRequest;
   // Order-link authorization takes precedence over any seller session.
   // The buyer's quotation is served on the brand host of the order's company; the seller's, on the app host only.
@@ -47,6 +48,7 @@ quotationRoutes.post("/", (request, response, next) => {
     if (checkout.data.state.kind === "cancelled") return apiError(response, 422, "ORDER_CANCELLED", "Order cancelled");
     response.locals.quotationCompanyId = access.data.companyId;
     response.locals.quotationOrigin = "buyer";
+    response.locals.quotationItemsTotal = checkout.data.itemsTotal;
     return withTenantIsolation(access.data.companyId, next);
   }
   return loadApiAccess(request, response, () => requireApiCompany(request, response, () => {
@@ -68,8 +70,16 @@ quotationRoutes.post("/", (request, response, next) => {
     return response.status(status).json(quotationApiErrorSchema.parse({ code: error.code, error: "Unable to create quotation",
       ...("field" in error ? { field: error.field } : {}), ...("districtCode" in error ? { districtCode: error.districtCode } : {}) }));
   }
-  const output = quotationResponseSchema.safeParse({ id: result.data.quotation.id, destination: result.data.quotation.destination,
-    createdAt: result.data.quotation.createdAt.toISOString(), rates: result.data.rates.map(toRateContract) });
+  const quotation = { id: result.data.quotation.id, destination: result.data.quotation.destination, createdAt: result.data.quotation.createdAt.toISOString() };
+  const rates = result.data.rates.map(toRateContract);
+  const itemsTotal = response.locals.quotationItemsTotal;
+  // The buyer's quotation carries the order total core computes for each rate; the seller's does not.
+  const buyerRates = response.locals.quotationOrigin === "buyer" && itemsTotal ? result.data.rates.map(({ rate }, index) => {
+    const total = orders.previewOrderTotal({ itemsTotal }, { price: rate.price, deliveryPayment: rate.deliveryPayment });
+    return total.success ? { ...rates[index], orderTotal: total.data } : null;
+  }) : null;
+  const output = buyerRates ? buyerQuotationResponseSchema.safeParse({ ...quotation, rates: buyerRates })
+    : quotationResponseSchema.safeParse({ ...quotation, rates });
   if (!output.success) {
     log.error({ event: "quotation_response_invalid", companyId }, "Invalid quotation response");
     return apiError(response, 500, "INTERNAL_ERROR", "Internal error");
@@ -78,6 +88,7 @@ quotationRoutes.post("/", (request, response, next) => {
     const homeRateCount = result.data.rates.filter(({ rate }) => rate.method === "home").length;
     log.info({ event: "buyer_quotation_created", quotationId: output.data.id, trigger: input.trigger ?? "picked", homeRateCount,
       agencyRateCount: result.data.rates.length - homeRateCount,
+      atDestinationRateCount: result.data.rates.filter(({ rate }) => rate.deliveryPayment === "at_destination").length,
       agencyRateInDepartmentCount: agencyRatesInDestinationDepartment(result.data.rates, result.data.quotation.destination.districtCode as PeruDistrictCode) },
     "Buyer quotation created");
   }

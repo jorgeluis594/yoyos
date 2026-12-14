@@ -37,7 +37,7 @@ test("reports unexpected failures safely", async () => {
 });
 
 const zoneInput = { intent: "zones", expectedVersion: 0, zones: [{ kind: "new", name: "Lima", enabled: true, departmentCodes: [], provinceCodes: [], districtCodes: ["150122"],
-  options: [{ kind: "new", method: "home", name: "Standard", enabled: true, price: { amount: 8, currency: "PEN" } }] }] };
+  options: [{ kind: "new", method: "home", name: "Standard", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" }] }] };
 
 test("zone action validates the request and persists the complete zones with options under session authority", async () => {
   const write = vi.spyOn(deliverySettings, "saveZones").mockResolvedValue({ success: true, data: {
@@ -46,7 +46,7 @@ test("zone action validates the request and persists the complete zones with opt
   for (const invalid of [{ ...zoneInput, companyId: "forged" }, { ...zoneInput, intent: "other" },
     { ...zoneInput, method: "home" }, { ...zoneInput, expectedVersion: -1 },
     { ...zoneInput, zones: [{ ...zoneInput.zones[0], options: [{ kind: "new", method: "home", name: "Standard", enabled: true, price: null }] }] },
-    { ...zoneInput, zones: [{ ...zoneInput.zones[0], options: [{ kind: "new", method: "home", name: "Standard", enabled: true, price: { amount: 8, currency: "PEN" }, agencyIds: [] }] }] }]) {
+    { ...zoneInput, zones: [{ ...zoneInput.zones[0], options: [{ kind: "new", method: "home", name: "Standard", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", agencyIds: [] }] }] }]) {
     expect(await save(invalid)).toEqual({ zonesError: { code: "INVALID_INPUT" } });
   }
   expect(write).not.toHaveBeenCalled();

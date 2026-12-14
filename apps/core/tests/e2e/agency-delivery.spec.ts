@@ -39,7 +39,7 @@ test("rated agency requires a document and a catalog agency, preserves its snaps
     agencyIds.push(await insertAgency({ courierId: shalom.id, name: "Sucursal Arequipa", districtCode: "040110" }),
       await insertAgency({ courierId: shalom.id, name: "Sucursal Cercado", districtCode: "040110" }));
     expect((await page.request.put("/api/delivery-settings/zones", { data: { expectedVersion: initial.version, zones: [{ kind: "new", name: "Agency", enabled: true,
-      districtCodes: ["040110"], options: [{ kind: "new", method: "agency", name: "Agency", enabled: true, price: { amount: 3, currency: "PEN" }, agencyIds }] }] } })).ok()).toBe(true);
+      districtCodes: ["040110"], options: [{ kind: "new", method: "agency", name: "Agency", enabled: true, price: { amount: 3, currency: "PEN" }, deliveryPayment: "prepaid", agencyIds }] }] } })).ok()).toBe(true);
     // Choosing Shalom agencies is what enables Shalom for the company.
     const config = deliverySettingsSchema.parse(await (await page.request.get("/api/delivery-settings")).json());
     expect(config.couriers).toMatchObject([{ name: "Shalom", enabled: true }]);

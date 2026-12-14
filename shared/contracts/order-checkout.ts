@@ -62,7 +62,7 @@ export const publicCheckoutSchema = z.strictObject({
     // `z.httpUrl()` rejects IP and localhost hosts, which local storage endpoints use.
     imageUrl: z.url({ protocol: /^https?$/ }).nullable(),
     quantity: z.number().int().positive().safe(), unitPrice: checkoutMoneySchema, subtotal: checkoutMoneySchema })).min(1),
-  itemsTotal: checkoutMoneySchema, deliveryCharge: checkoutMoneySchema, total: checkoutMoneySchema,
+  itemsTotal: checkoutMoneySchema, deliveryCost: checkoutMoneySchema, total: checkoutMoneySchema,
   delivery: publicCheckoutDeliverySchema.nullable(),
   state: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("pending") }),
     z.strictObject({ kind: z.literal("confirmed"), confirmedAt: z.iso.datetime() }), z.strictObject({ kind: z.literal("cancelled") })]),

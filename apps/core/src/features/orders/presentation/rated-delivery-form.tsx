@@ -15,7 +15,7 @@ import { Field, FieldLabel, FieldSet } from "@core/app/components/ui/field";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 
-export type QuotedPlace = Readonly<{ districtCode: string | null; rateId: string; agencyId: string; ratePrice: Money | null; address: string; instructions: string }>;
+export type QuotedPlace = Readonly<{ districtCode: string | null; rateId: string; agencyId: string; ratePrice: Money | null; rateAtDestination?: boolean; address: string; instructions: string }>;
 
 /**
  * The place half of a delivery, controlled by the order view: district, quoted rate, agency and, for a home delivery, the address.
@@ -45,7 +45,7 @@ export function QuotedPlaceFields({ method, place, settings, disabled, invalid, 
   const onlyRate = rates.length === 1 ? rates[0] : null;
   useEffect(() => {
     if (!onlyRate || place.rateId !== "") return;
-    onChange({ ...place, rateId: onlyRate.id, ratePrice: onlyRate.price, agencyId: onlyRate.method === "agency" && onlyRate.agencies.length === 1 ? onlyRate.agencies[0].id : "" });
+    onChange({ ...place, rateId: onlyRate.id, ratePrice: onlyRate.price, rateAtDestination: onlyRate.deliveryPayment === "at_destination", agencyId: onlyRate.method === "agency" && onlyRate.agencies.length === 1 ? onlyRate.agencies[0].id : "" });
   }, [onlyRate, place, onChange]);
   useEffect(() => {
     if (current || !quotes || !place.districtCode) return;
@@ -58,7 +58,7 @@ export function QuotedPlaceFields({ method, place, settings, disabled, invalid, 
   const text = (name: "address" | "instructions", label: string, required: boolean) => <Field data-invalid={invalid.has(name)}>
     <FieldLabel htmlFor={`${idPrefix}-${name}`}>{label}</FieldLabel>
     <Input id={`${idPrefix}-${name}`} value={place[name]} required={required} aria-invalid={invalid.has(name)} onChange={event => onChange({ ...place, [name]: event.target.value })} /></Field>;
-  const rateItems = rates.map(item => ({ value: item.id, label: `${rateLabel(item, rates)} · ${item.price.amount === 0 ? t("deliveryZones.free") : formatCurrency(item.price.amount, item.price.currency, i18n.language)}` }));
+  const rateItems = rates.map(item => ({ value: item.id, label: `${rateLabel(item, rates)} · ${item.deliveryPayment === "at_destination" ? `${formatCurrency(item.price.amount, item.price.currency, i18n.language)} · ${t("paidAtDestination.label")}` : item.price.amount === 0 ? t("deliveryZones.free") : formatCurrency(item.price.amount, item.price.currency, i18n.language)}` }));
   const agencyItems = agencies.map(item => ({ value: item.id, label: agencyLabel(item) }));
   const pickup = settings.store.pickupPoint;
   if (method === "store") return pickup ? <p>{pickup.name} · {pickup.address}{pickup.instructions && <> · {pickup.instructions}</>}</p> : null;
@@ -73,7 +73,7 @@ export function QuotedPlaceFields({ method, place, settings, disabled, invalid, 
     {rates.length > 0 && <Field data-invalid={invalid.has("rateId")}><FieldLabel htmlFor={`${idPrefix}-rateId`}>{t("orderDelivery.rate")}</FieldLabel>
       <Select items={rateItems} value={rates.some(item => item.id === place.rateId) ? place.rateId : null} onValueChange={value => {
         const chosen = rates.find(item => item.id === value);
-        onChange({ ...place, rateId: String(value ?? ""), ratePrice: chosen?.price ?? null, agencyId: chosen?.method === "agency" && chosen.agencies.length === 1 ? chosen.agencies[0].id : "" });
+        onChange({ ...place, rateId: String(value ?? ""), ratePrice: chosen?.price ?? null, rateAtDestination: chosen?.deliveryPayment === "at_destination", agencyId: chosen?.method === "agency" && chosen.agencies.length === 1 ? chosen.agencies[0].id : "" });
       }}><SelectTrigger id={`${idPrefix}-rateId`} aria-invalid={invalid.has("rateId")}><SelectValue placeholder={t("orderDelivery.chooseRate")} /></SelectTrigger>
         <SelectContent>{rateItems.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select></Field>}
     {rates.length === 0 && quoting && invalid.has("rateId") && <Field data-invalid><FieldLabel htmlFor={`${idPrefix}-rateId`}>{t("orderDelivery.rate")}</FieldLabel>

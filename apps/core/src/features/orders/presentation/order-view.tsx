@@ -26,7 +26,7 @@ import { useKeptPricing } from "@core/src/features/orders/presentation/use-kept-
 import { useCatalogSearch } from "@core/src/features/orders/presentation/use-catalog-search";
 import type { LeaveGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import {
-  applyCustomerSave, changesReceipt, clearCustomer, customerRequired, estimate, invalidFields, isEmptyDraft, screenLocks, setCustomer, unsavedParts,
+  applyCustomerSave, changesReceipt, clearCustomer, customerRequired, estimate, invalidFields, isEmptyDraft, isPaidAtDestination, screenLocks, setCustomer, unsavedParts,
   type DeliveryDraft, type InvalidField, type OrderViewState,
 } from "@core/src/features/orders/presentation/order-view-state";
 
@@ -245,10 +245,11 @@ export function OrderView(props: OrderViewProps) {
   const canSave = !busy && (saved ? unsaved : hasProducts && methodsReady);
   const saveLabel = t(saving ? "orderView.header.saving" : saved ? "orderView.header.saveChanges" : "orderView.header.save");
   const zero = { amount: 0, currency: draft.currency };
-  const paymentTotals = totals.success ? totals.data : { subtotal: zero, delivery: zero, total: zero, paid: zero, balance: zero, excess: zero };
+  const paymentTotals = totals.success ? totals.data : { subtotal: zero, delivery: zero, total: zero, paid: zero, balance: zero, excess: zero, destinationFee: null };
   const units = draft.items.reduce((sum, line) => sum + (Number(line.quantityText) || 0), 0);
   const savedTotals = totals.success ? { ...totals.data, units }
-    : order ? { subtotal: order.itemsTotal, delivery: order.deliveryCharge, total: order.total, excess: order.overpaidAmount, units } : null;
+    : order ? { subtotal: order.itemsTotal, delivery: order.deliveryCharge, total: order.total, excess: order.overpaidAmount, units,
+      destinationFee: isPaidAtDestination(order.delivery) ? order.deliveryCost : null } : null;
   const discardTitle = saved ? "orderView.discard.leaveTitle" : "orderView.discard.saleTitle";
   const discardConfirm = saved ? "orderView.discard.leaveConfirm" : "orderView.discard.saleConfirm";
   const stickyLabel = inDoubt ? "orderView.status.stickyVerifying" : notice?.kind === "success" ? "orderView.status.stickySaved" : saved && unsaved && !order?.cancelled ? "orderView.status.stickyUnsaved" : "orderView.products.total";
