@@ -13,7 +13,7 @@ import type {
 } from "@core/src/features/customers/domain/customer";
 import { customerSearchTerms, type CustomerListSearch } from "@core/src/features/customers/domain/customer-list-search";
 import type { CustomerListRow } from "@core/src/features/customers/application/list-customers";
-import type { IdentityChange, NewCustomer } from "@core/src/features/customers/domain/customer-updates";
+import type { CustomerUpdate, NewCustomer } from "@core/src/features/customers/domain/customer-updates";
 
 import type { CandidateQuery, CustomerReadError, InvalidStoredData, PersistenceError } from "@core/src/features/customers/application/settle-customer";
 export type { CandidateQuery, CustomerReadError, InvalidStoredData, PersistenceError };
@@ -175,17 +175,31 @@ export async function insertCustomer(customer: NewCustomer): Promise<Result<Cust
   }
 }
 
-export async function updateCustomerIdentity(id: CustomerId, change: IdentityChange): Promise<Result<Customer, CustomerReadError>> {
+/**
+ * One `UPDATE … RETURNING` of the keys the update carries (`null` empties the phone or the document, both document columns together).
+ * The last billing is written only while the stored value is still the one the caller read, so an order save that rewrote it in between keeps its value.
+ * Without a billing key it writes exactly what an identity change always wrote.
+ */
+export async function updateCustomer(id: CustomerId, update: CustomerUpdate, guard: Readonly<{ billingRead: OrderBilling | null }> = { billingRead: null }): Promise<Result<Customer, CustomerReadError>> {
+  const companyId = getCompanyId();
+  const json = (billing: OrderBilling | null) => billing === null ? null : JSON.stringify(orderBillingSchema.parse(billing));
+  const sets = [
+    ...update.name === undefined ? [] : [Prisma.sql`name = ${update.name}`],
+    ...update.phone === undefined ? [] : [Prisma.sql`phone = ${update.phone}`],
+    ...update.document === undefined ? [] : [Prisma.sql`"documentType" = ${update.document?.type ?? null}`, Prisma.sql`"documentNumber" = ${update.document?.number ?? null}`],
+    ...update.lastBilling === undefined ? [] : [Prisma.sql`"lastBilling" = CASE WHEN "lastBilling" IS NOT DISTINCT FROM ${json(guard.billingRead)}::jsonb
+      THEN ${json(update.lastBilling)}::jsonb ELSE "lastBilling" END`],
+    Prisma.sql`"updatedAt" = ${new Date()}`,
+  ];
   try {
-    const row = await prisma.customer.update({ where: { companyId_id: { companyId: getCompanyId(), id } }, data: {
-      ...change.name === undefined ? {} : { name: change.name },
-      ...change.phone === undefined ? {} : { phone: change.phone },
-      ...change.document === undefined ? {} : { documentType: change.document.type, documentNumber: change.document.number },
-      updatedAt: new Date() },
-    select: { id: true, documentType: true, documentNumber: true, name: true, phone: true, lastDelivery: true, lastBilling: true } });
-    return mapCustomerRow(row, getCompanyId());
+    const rows = await readRows(companyId, Prisma.sql`UPDATE "Customer" SET ${Prisma.join(sets, ", ")}
+      WHERE "companyId" = ${companyId}::uuid AND id = ${id}::uuid RETURNING ${selectColumns}`);
+    if (!rows.success) return rows;
+    const [row] = rows.data;
+    if (!row) throw new Error("The customer to update does not exist");
+    return ok(row);
   } catch (cause) {
-    return err(writeFailure(cause, "update_customer_identity"));
+    return err(writeFailure(cause, "update_customer"));
   }
 }
 

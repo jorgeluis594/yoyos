@@ -1,4 +1,5 @@
-import { isRouteErrorResponse, useLoaderData, type LoaderFunctionArgs } from "react-router";
+import { useState } from "react";
+import { data, isRouteErrorResponse, useLoaderData, useLocation, type ActionFunctionArgs, type ClientActionFunctionArgs, type ClientLoaderFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { companyPath } from "@core/app/locale";
@@ -11,6 +12,9 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { readCustomer } from "@core/src/features/customers/composition";
 import { orders } from "@core/src/features/orders/composition";
 import { CustomerDetail } from "@core/src/features/customers/presentation/customer-detail";
+import { EditCustomer } from "@core/src/features/customers/presentation/edit-customer-dialog";
+import { runCustomerEdit } from "@core/src/features/customers/presentation/customer-edit-action";
+import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
 import { toOrderAggregateListJson } from "@core/src/features/orders/presentation/order-json";
 import { toCustomerDetailLoaderJson } from "@core/src/features/customers/presentation/customer-section-json";
 
@@ -40,22 +44,66 @@ export async function loader({ params, request, context }: LoaderFunctionArgs) {
     base: companyPath(url.pathname, company.country, "/orders"), today: limaCalendarDay(new Date()) });
 }
 
+export async function action({ params, request, context }: ActionFunctionArgs) {
+  const { company, user } = context.get(privateUserContext);
+  const body: unknown = await request.json().catch(() => null);
+  const { status, body: result } = await runCustomerEdit({ customerId: params.customerId ?? "", body }, { companyId: company.id, userId: user.id });
+  return data(result, { status });
+}
+
+// A save that gets no answer is in doubt, not failed: the dialog checks the customer. The 503 keeps React Router from reloading loaders that would fail too.
+export async function clientAction({ serverAction }: ClientActionFunctionArgs) {
+  try { return await serverAction<typeof action>(); }
+  catch (cause) {
+    const lost = lostResponse(cause);
+    if (!lost) throw cause;
+    return data({ lost }, { status: lostResponseStatus });
+  }
+}
+
+type Reloaded = Awaited<ReturnType<typeof loader>> | Readonly<{ reloadFailed: true }>;
+
+// A read that gets no answer (offline, a gateway failing) is not a load error once the page is open: the page keeps the last customer it read,
+// and the dialog's in-doubt check treats it as a check that failed.
+export async function clientLoader({ serverLoader }: ClientLoaderFunctionArgs): Promise<Reloaded> {
+  try { return await serverLoader<typeof loader>(); }
+  catch (cause) {
+    if (lostResponse(cause) === undefined) throw cause;
+    return { reloadFailed: true };
+  }
+}
+
 /** The top bar's breadcrumb ends with the customer's name. */
 export const handle: { crumb: PageCrumb } = { crumb: (data) => typeof data === "object" && data !== null && "customer" in data && typeof data.customer === "object" && data.customer !== null
   && "name" in data.customer && typeof data.customer.name === "string" ? data.customer.name : null };
 
 export const headers = () => ({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
 
+type Read = Readonly<{ data: Exclude<Reloaded, { reloadFailed: true }>; at: string }>;
+
 export default function CustomerDetailRoute() {
-  return <CustomerDetail data={useLoaderData<typeof loader>()} />;
+  const reloaded = useLoaderData<Reloaded>();
+  const { pathname, search } = useLocation();
+  const address = pathname + search;
+  const loaded = "reloadFailed" in reloaded ? null : reloaded;
+  // The last good read stays only for the address it was read at (the dialog's re-read, or a click on the same address): another customer or
+  // another orders page that gets no answer shows the load error, never the previous page's data.
+  const [kept, setKept] = useState<Read | null>(loaded && { data: loaded, at: address });
+  if (loaded && loaded !== kept?.data) setKept({ data: loaded, at: address });
+  const shown = loaded ?? (kept?.at === address ? kept.data : null);
+  if (!shown) return <DetailLoadError missing={false} />;
+  return <CustomerDetail data={shown} dataActions={<EditCustomer customer={shown.customer} reload={{ token: reloaded, failed: loaded === null }} />} />;
 }
 
-export function ErrorBoundary({ error }: { error: unknown }) {
+function DetailLoadError({ missing }: Readonly<{ missing: boolean }>) {
   const { t } = useTranslation();
-  const missing = isRouteErrorResponse(error) && error.status === 404;
   return <ErrorState title={missing ? t("customersSection.detail.missing") : t("customersSection.detail.loadError")}
     action={<>
       {!missing && <Button asChild><a href="">{t("customersSection.detail.retry")}</a></Button>}
       <Button asChild variant="outline"><a href="./">{t("customersSection.detail.backToList")}</a></Button>
     </>} />;
+}
+
+export function ErrorBoundary({ error }: { error: unknown }) {
+  return <DetailLoadError missing={isRouteErrorResponse(error) && error.status === 404} />;
 }

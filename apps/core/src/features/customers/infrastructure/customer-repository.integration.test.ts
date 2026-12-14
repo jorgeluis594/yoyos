@@ -390,3 +390,33 @@ test("lists a customer whose orders all moved to another customer without a last
     expect(data.items[1].lastOrderAt).toBeNull();
   } finally { await f.cleanup(); }
 });
+
+test("removes the phone and the document in one update", async () => {
+  const f = await fixture();
+  try {
+    const carla = await f.inCompany(() => create({ name: "Carla", phone: "+51977909427", document: dni("45678912") }));
+    const result = await f.inCompany(() => withinTransaction(() => repository.updateCustomer(carla.id as CustomerId, { phone: null, document: null })));
+    expect(result).toMatchObject({ success: true, data: { id: carla.id, name: "Carla", phone: null, document: null } });
+    const stored = await f.inCompany(() => prisma.customer.findUniqueOrThrow({ where: { id: carla.id } }));
+    expect([stored.phone, stored.documentType, stored.documentNumber]).toEqual([null, null, null]);
+  } finally { await f.cleanup(); }
+});
+
+test("writes the following last billing with the identity", async () => {
+  const f = await fixture();
+  try {
+    const before = { documentType: "national_id" as const, number: "45678921", name: "Carla Rios", address: null };
+    const carla = await f.inCompany(async () => {
+      const row = await create({ name: "Carla Rios", phone: "+51977909427", document: dni("45678921") });
+      await prisma.customer.update({ where: { id: row.id }, data: { lastBilling: before } });
+      return row;
+    });
+    const followed = { ...before, number: "45678912", name: "Carla Ríos" };
+    const result = await f.inCompany(() => withinTransaction(() => repository.updateCustomer(carla.id as CustomerId,
+      { name: name("Carla Ríos"), document: dni("45678912"), lastBilling: followed }, { billingRead: before })));
+    expect(result).toMatchObject({ success: true, data: { name: "Carla Ríos", document: { number: "45678912" }, lastBilling: followed } });
+    const stale = await f.inCompany(() => withinTransaction(() => repository.updateCustomer(carla.id as CustomerId,
+      { name: name("Carla R."), lastBilling: { ...followed, name: "Carla R." } }, { billingRead: before })));
+    expect(stale).toMatchObject({ success: true, data: { name: "Carla R.", lastBilling: followed } });
+  } finally { await f.cleanup(); }
+});

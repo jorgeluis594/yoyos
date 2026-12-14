@@ -198,3 +198,69 @@ test("seller corrects a customer's phone in Editar cliente and sees Cliente guar
     expect(switched.customers).toEqual([{ id: carlaId, name: "Carla Ríos", phone: "+51977909427" }, { id: rosaId, name: "Rosa Díaz", phone: "+51988111222" }]);
   } finally { await cleanupCompany(email); }
 });
+
+/** A seller's business with Carla Ríos (+51 977 909 427, DNI 45678912), Rosa Díaz, and one order of Carla's. */
+async function sectionFixture(page: Parameters<typeof prepareVerifiedCompany>[0], email: string) {
+  const carlaId = randomUUID();
+  const rosaId = randomUUID();
+  const orderId = randomUUID() as OrderId;
+  const tenantId = await prepareVerifiedCompany(page, { email, name: "Vendedora Clientes", companyName: "Clientes", country: "PE" });
+  const user = await systemPrisma.user.findUniqueOrThrow({ where: { email }, select: { id: true } });
+  await withTenantIsolation(tenantId, async () => {
+    const product = await seedProduct({ name: "Vestido floral", variants: [{ attributes: { Talla: "M" }, salePrice: 80, stock: 5 }] });
+    await prisma.customer.create({ data: { id: carlaId, createdAt: new Date(), name: "Carla Ríos", phone: "+51977909427", documentType: "national_id", documentNumber: "45678912" } });
+    await prisma.customer.create({ data: { id: rosaId, createdAt: new Date(), name: "Rosa Díaz", phone: "+51988111222" } });
+    const created = await orders.create({ id: orderId, items: [{ variantId: product.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }],
+      customer: { kind: "picked", customerId: carlaId as CustomerId, name: "Carla Ríos" as BuyerName, phone: "+51977909427" as PhoneNumber } }, { companyId: tenantId as CompanyId, userId: user.id as UserId });
+    if (!created.success) throw new Error("Order fixture failed");
+  });
+  const phoneOf = (id: string) => withTenantIsolation(tenantId, async () => (await prisma.customer.findUniqueOrThrow({ where: { id }, select: { phone: true } })).phone);
+  return { carlaId, rosaId, orderId, phoneOf };
+}
+
+test("seller finds a customer by the last phone digits, opens an order from the detail and corrects the phone", async ({ page }) => {
+  const email = `customers-section-${randomUUID()}@example.test`;
+  try {
+    const { carlaId, orderId, phoneOf } = await sectionFixture(page, email);
+    await page.goto("/es-PE/customers");
+    await waitForReactHydration(page, "input[type=search], [role=searchbox]");
+    await page.getByRole("searchbox", { name: "Buscar por nombre, documento o celular" }).fill("9427");
+    await page.getByRole("link", { name: "Carla Ríos" }).click();
+    await browserExpect(page.getByRole("heading", { name: "Carla Ríos" })).toBeVisible();
+    await browserExpect(page).toHaveURL(new RegExp(`/customers/${carlaId}$`));
+
+    // The order opens from the detail, and back returns to the same customer.
+    await page.getByRole("link", { name: /^Pedido #\d+$/ }).click();
+    await browserExpect(page).toHaveURL(new RegExp(`/orders/${orderId}$`));
+    await page.goBack();
+    await browserExpect(page.getByRole("heading", { name: "Carla Ríos" })).toBeVisible();
+
+    // A refused phone keeps the dialog as typed; a free phone saves, closes with the toast and gives focus back to Editar.
+    await waitForReactHydration(page, "button[aria-label='Editar datos del cliente']");
+    await page.getByRole("button", { name: "Editar datos del cliente" }).click();
+    const dialog = page.getByRole("dialog", { name: "Editar datos del cliente" });
+    await dialog.getByLabel("Celular").fill("988111222");
+    await dialog.getByRole("button", { name: "Guardar", exact: true }).click();
+    await browserExpect(dialog.getByText("Este celular ya es de Rosa Díaz.")).toBeVisible();
+    await browserExpect(dialog.getByRole("link", { name: "Ver Rosa Díaz (se abre en otra pestaña)" })).toBeVisible();
+    expect(await phoneOf(carlaId)).toBe("+51977909427");
+    await dialog.getByLabel("Celular").fill("977909428");
+    await dialog.getByRole("button", { name: "Guardar", exact: true }).click();
+    await browserExpect(page.getByText("Cliente guardado.", { exact: true }).and(page.locator("[data-slot=toast-message]"))).toBeVisible();
+    await browserExpect(dialog).toBeHidden();
+    await browserExpect(page.getByRole("button", { name: "Editar datos del cliente" })).toBeFocused();
+    await browserExpect(page.getByRole("link", { name: "+51 977 909 428" })).toBeVisible();
+    expect(await phoneOf(carlaId)).toBe("+51977909428");
+  } finally { await cleanupCompany(email); }
+});
+
+test("seller opens the customer from an order with Ver cliente", async ({ page }) => {
+  const email = `customers-view-${randomUUID()}@example.test`;
+  try {
+    const { carlaId, orderId } = await sectionFixture(page, email);
+    await page.goto(`/es-PE/orders/${orderId}`);
+    await page.getByRole("link", { name: "Ver cliente Carla Ríos" }).click();
+    await browserExpect(page).toHaveURL(new RegExp(`/customers/${carlaId}$`));
+    await browserExpect(page.getByRole("heading", { name: "Carla Ríos" })).toBeVisible();
+  } finally { await cleanupCompany(email); }
+});

@@ -26,6 +26,18 @@ export const customerSectionTextsEs = {
     },
     missing: "Este cliente no existe.", backToList: "Volver a clientes", loadError: "No se pudo cargar el cliente.", retry: "Reintentar",
   },
+  edit: {
+    action: "Editar", actionLabel: "Editar datos del cliente", title: "Editar datos del cliente",
+    hint: "Los pedidos y comprobantes ya emitidos conservan los datos con los que se hicieron.",
+    name: "Nombre", phone: "Celular", document: "Documento", documentType: "Tipo de documento", number: "Número",
+    save: "Guardar", saving: "Guardando…", cancel: "Cancelar", saved: "Cliente guardado.",
+    phoneTaken: "Este celular ya es de {{name}}.", documentTaken: "Este documento ya es de {{name}}.",
+    viewOwner: "Ver {{name}}", viewOwnerLabel: "Ver {{name}} (se abre en otra pestaña)",
+    identifierRequired: "Escribe el documento o el celular.",
+    changed: "Este cliente cambió mientras lo editabas. Revisa los datos actuales y guarda de nuevo.",
+    notSaved: "No se pudo guardar el cliente. Revisa tu conexión e inténtalo de nuevo.",
+    doubt: "No sabemos si se guardó. Verificando…", missing: "Este cliente ya no existe.",
+  },
 } as const;
 
 export const customerSectionTextsPt = {
@@ -54,5 +66,17 @@ export const customerSectionTextsPt = {
       columns: { order: "Pedido", payment: "Pagamento", delivery: "Entrega", total: "Total" },
     },
     missing: "Este cliente não existe.", backToList: "Voltar para clientes", loadError: "Não foi possível carregar o cliente.", retry: "Tentar novamente",
+  },
+  edit: {
+    action: "Editar", actionLabel: "Editar dados do cliente", title: "Editar dados do cliente",
+    hint: "Os pedidos e comprovantes já emitidos mantêm os dados com os quais foram feitos.",
+    name: "Nome", phone: "Celular", document: "Documento", documentType: "Tipo de documento", number: "Número",
+    save: "Salvar", saving: "Salvando…", cancel: "Cancelar", saved: "Cliente salvo.",
+    phoneTaken: "Este celular já é de {{name}}.", documentTaken: "Este documento já é de {{name}}.",
+    viewOwner: "Ver {{name}}", viewOwnerLabel: "Ver {{name}} (abre em outra aba)",
+    identifierRequired: "Digite o documento ou o celular.",
+    changed: "Este cliente mudou enquanto você editava. Confira os dados atuais e salve de novo.",
+    notSaved: "Não foi possível salvar o cliente. Confira sua conexão e tente novamente.",
+    doubt: "Não sabemos se foi salvo. Verificando…", missing: "Este cliente já não existe.",
   },
 } as const;
