@@ -10,7 +10,7 @@ import type { VariantId } from "@core/src/features/products/domain/product";
 import { editOrder, type EditOrderDependencies, type EditOrderInput } from "@core/src/features/orders/application/edit-order";
 import { settleTypedCustomer as settleTypedWith, type SettleDeps } from "@core/src/features/customers/application/settle-customer";
 import { correctCustomer as correctWith } from "@core/src/features/customers/application/correct-customer";
-import type { Customer, CustomerDocument, CustomerId, CustomerName, PhoneNumber as CustomerPhone } from "@core/src/features/customers/domain/customer";
+import type { Customer, CustomerDocument, CustomerId, CustomerName, FavoritePaymentMethodId, PhoneNumber as CustomerPhone } from "@core/src/features/customers/domain/customer";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
@@ -44,9 +44,11 @@ const ratedHome = { method: "home", rateId: id(21), recipient: ana, destination:
 type Stored = { current: OrderAggregate | null };
 
 const customerOf = (n: number, name: string | null, phone: string | null, document: CustomerDocument | null = null): Customer =>
-  ({ id: id(n) as CustomerId, name: name as CustomerName | null, phone: phone as CustomerPhone | null, document, lastDelivery: null, lastBilling: null });
+  ({ id: id(n) as CustomerId, name: name as CustomerName | null, phone: phone as CustomerPhone | null, document, lastDelivery: null, lastBilling: null, favoritePaymentMethodId: null });
 const carla = customerOf(70, "Carla Ríos", "+51977909427");
 const rosa = customerOf(71, "Rosa Díaz", "+51988111222");
+const yape = id(300) as FavoritePaymentMethodId;
+const bcp = id(301) as FavoritePaymentMethodId;
 /** The empty customer of the order's WhatsApp contact. */
 const emptyContactCustomer = customerOf(80, null, null);
 
@@ -65,7 +67,14 @@ function customerStore(initial: readonly Customer[]) {
     insert: async (created) => { const customer = { ...customerOf(sequence++, created.name, created.phone, created.document) }; rows.set(customer.id, customer); return ok(customer); },
     updateIdentity: async (customerId, change) => { const customer = { ...rows.get(customerId)!, ...change }; rows.set(customerId, customer); return ok(customer); },
   };
-  return { rows, identityLocks, repository };
+  /** The company's current payment methods are `yape` and `bcp`; any other id is refused like a deleted or foreign one. */
+  const setFavoritePaymentMethod: EditOrderDependencies["setFavoritePaymentMethod"] = async ({ customerId, paymentMethodId }) => {
+    if (paymentMethodId !== null && paymentMethodId !== yape && paymentMethodId !== bcp) return err({ code: "PAYMENT_METHOD_NOT_FOUND", message: "Payment method not found" });
+    const customer = rows.get(customerId)!;
+    rows.set(customerId, { ...customer, favoritePaymentMethodId: paymentMethodId });
+    return ok({ changed: customer.favoritePaymentMethodId !== paymentMethodId });
+  };
+  return { rows, identityLocks, repository, setFavoritePaymentMethod };
 }
 
 function dependencies(stored: Stored, overrides: Partial<EditOrderDependencies> = {}, customers: readonly Customer[] = [carla, rosa, emptyContactCustomer]) {
@@ -90,10 +99,10 @@ function dependencies(stored: Stored, overrides: Partial<EditOrderDependencies> 
     if (!snapshot.success) throw new Error(snapshot.error.message);
     return ok({ delivery: snapshot.data, cost: expectedPrice });
   });
-  const customerDependencies: Pick<EditOrderDependencies, "findOrderContact" | "lockContact" | "ensureCustomerForContact" | "setOrderCustomer" | "moveContactToCustomer" | "rememberOrderDetails" | "findCustomerForOrder" | "settleTypedCustomer" | "correctCustomer"> = { findOrderContact, lockContact, ensureCustomerForContact, setOrderCustomer, moveContactToCustomer, rememberOrderDetails,
+  const customerDependencies: Pick<EditOrderDependencies, "findOrderContact" | "lockContact" | "ensureCustomerForContact" | "setOrderCustomer" | "moveContactToCustomer" | "rememberOrderDetails" | "findCustomerForOrder" | "settleTypedCustomer" | "correctCustomer" | "setFavoritePaymentMethod"> = { findOrderContact, lockContact, ensureCustomerForContact, setOrderCustomer, moveContactToCustomer, rememberOrderDetails,
     findCustomerForOrder: async ({ customerId }) => ok(store.rows.get(customerId) ?? null),
     settleTypedCustomer: (input) => settleTypedWith(input, store.repository),
-    correctCustomer: (input) => correctWith(input, store.repository) };
+    correctCustomer: (input) => correctWith(input, store.repository), setFavoritePaymentMethod: store.setFavoritePaymentMethod };
   const deps: EditOrderDependencies = { transaction: async (_companyId, work) => work(), findOrderForUpdate: async () => { calls.push("findOrderForUpdate"); return ok(stored.current); },
     ...customerDependencies,
     findSellableVariants, findVariantPricing: async () => ok(new Map()), resolveRatedDelivery, saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, publishStockEvent, publishStockIncreased,
@@ -407,6 +416,40 @@ test("a changed phone owned by another customer fails with PHONE_BELONGS_TO_OTHE
   expect(setOrderCustomer).not.toHaveBeenCalled();
   expect(rememberOrderDetails).not.toHaveBeenCalled();
   expect(store.rows.get(carla.id)).toEqual(carla);
+});
+
+test("Pago favorito alone sets it on the order's customer and counts as a saved customer part, and a repeat writes nothing", async () => {
+  const stored = tiedTo(carla);
+  const { deps, store, writes } = dependencies({ current: stored });
+  const input = request(stored, { customer: { value: value("Carla Ríos", carla.phone!), favoritePaymentMethodId: yape } });
+  expect(await editOrder(input, access, deps)).toMatchObject({ success: true, data: { applied: ["customer"], customerEvents: [{ kind: "favorite_payment_method_set", customerId: carla.id, cleared: false }] } });
+  expect(store.rows.get(carla.id)?.favoritePaymentMethodId).toBe(yape);
+  expect(writes).toEqual([]);
+  expect(await editOrder(input, access, deps)).toMatchObject({ success: true, data: { applied: [], customerEvents: [] } });
+});
+
+test("Pago favorito goes on the customer the order moves to, not on the previous one", async () => {
+  const stored = tiedTo(carla);
+  const { deps, store } = dependencies({ current: stored });
+  const result = await editOrder(request(stored, { customer: { value: value(rosa.name!, rosa.phone!), target: existing(rosa), favoritePaymentMethodId: bcp } }), access, deps);
+  expect(result).toMatchObject({ success: true, data: { applied: ["customer"] } });
+  expect([store.rows.get(carla.id)?.favoritePaymentMethodId, store.rows.get(rosa.id)?.favoritePaymentMethodId]).toEqual([null, bcp]);
+});
+
+test("null removes the Pago favorito", async () => {
+  const stored = tiedTo(carla);
+  const { deps, store } = dependencies({ current: stored }, {}, [{ ...carla, favoritePaymentMethodId: yape }, rosa, emptyContactCustomer]);
+  const result = await editOrder(request(stored, { customer: { value: value("Carla Ríos", carla.phone!), favoritePaymentMethodId: null } }), access, deps);
+  expect(result).toMatchObject({ success: true, data: { customerEvents: [{ kind: "favorite_payment_method_set", cleared: true }] } });
+  expect(store.rows.get(carla.id)?.favoritePaymentMethodId).toBeNull();
+});
+
+test("a Pago favorito that is not a current method of the company refuses the whole edit", async () => {
+  const stored = tiedTo(carla);
+  const { deps, store } = dependencies({ current: stored });
+  const result = await editOrder(request(stored, { customer: { value: value("Carla Ríos", "+51977000111"), favoritePaymentMethodId: id(399) as FavoritePaymentMethodId } }), access, deps);
+  expect(result).toEqual(err({ code: "PAYMENT_METHOD_NOT_FOUND", message: expect.any(String) }));
+  expect(store.rows.get(carla.id)?.favoritePaymentMethodId).toBeNull();
 });
 
 test("assigning a customer whose name and phone equal the copy still moves the order", async () => {

@@ -705,6 +705,7 @@ export const editCustomerDependencies = {
   setOrderCustomer: (id: OrderId, companyId: CompanyId, customerId: CustomerId | null) => setOrderCustomerLink(id, companyId, customerId),
   moveContactToCustomer: contactCapabilities.moveContactToCustomer,
   rememberOrderDetails: customerCapabilities.rememberOrderDetails,
+  setFavoritePaymentMethod: customerCapabilities.setFavoritePaymentMethod,
 } satisfies Partial<EditOrderDependencies>;
 
 /** The customer events of a saved edit, logged after the commit. Names, phones and documents are never logged. */
@@ -715,6 +716,7 @@ function logCustomerEvents(companyId: CompanyId, order: OrderAggregate, events: 
       if (event.kind === "assigned") log.info({ event: "order_customer_assigned", companyId, orderId: order.id, fromCustomerId: event.fromCustomerId, toCustomerId: event.toCustomerId, target: event.target }, "order_customer_assigned");
       else if (event.kind === "resolved") log.info({ event: "customer_resolved", companyId, orderNumber: order.number, customerId: event.customerId, outcome: event.outcome, source }, "customer_resolved");
       else if (event.kind === "identity_updated") log.info({ event: "customer_identity_updated", companyId, orderNumber: order.number, customerId: event.customerId, written: event.written, source }, "customer_identity_updated");
+      else if (event.kind === "favorite_payment_method_set") log.info({ event: "customer_favorite_payment_method_set", companyId, orderNumber: order.number, customerId: event.customerId, cleared: event.cleared, source }, "customer_favorite_payment_method_set");
       else log.info({ event: "customer_contact_moved", companyId, orderNumber: order.number, contactId: event.contactId, fromCustomerId: event.fromCustomerId, toCustomerId: event.toCustomerId, moved: event.moved }, "customer_contact_moved");
     });
   }
@@ -762,6 +764,7 @@ export async function editConfiguredOrder(input: EditOrderInput, access: OrderAc
     setOrderCustomer: (id, companyId, customerId) => { observed.stage = "set_order_customer"; return editCustomerDependencies.setOrderCustomer(id, companyId, customerId); },
     moveContactToCustomer: (move) => { observed.stage = "move_contact"; return editCustomerDependencies.moveContactToCustomer(move); },
     rememberOrderDetails: (details) => { observed.stage = "remember_customer_details"; return editCustomerDependencies.rememberOrderDetails(details); },
+    setFavoritePaymentMethod: (favorite) => { observed.stage = "set_favorite_payment_method"; return editCustomerDependencies.setFavoritePaymentMethod(favorite); },
     saveOrderBilling: (id, companyId, billing) => { observed.stage = "save_billing"; return saveOrderBilling(id, companyId, billing); },
     saveDelivery: (id, companyId, change) => { observed.stage = "save_delivery"; return saveDelivery(id, companyId, change); },
     publishStockEvent: (payload) => { observed.stage = "deduct_stock"; return timed(() => publishStockEvent("order_edited", payload), (ms) => { observed.deductStockMs = ms; }); },

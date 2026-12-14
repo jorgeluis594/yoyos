@@ -10,7 +10,7 @@ const dni = (number: string): CustomerDocument => {
   if (!parsed.success) throw new Error("fixture");
   return parsed.data;
 };
-const customer = (n: number, fields: Partial<Customer> = {}): Customer => ({ id: id(n), name: name("Carla"), phone: null, document: null, lastDelivery: null, lastBilling: null, ...fields });
+const customer = (n: number, fields: Partial<Customer> = {}): Customer => ({ id: id(n), name: name("Carla"), phone: null, document: null, lastDelivery: null, lastBilling: null, favoritePaymentMethodId: null, ...fields });
 const none: Candidates = { current: null, byPhone: null, byDocument: null };
 
 test("checkout writes the confirmed name and a free phone in one change", () => {

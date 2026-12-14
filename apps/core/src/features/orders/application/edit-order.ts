@@ -9,7 +9,7 @@ import type { BuyerData, OrderBuyer } from "@core/src/features/orders/domain/che
 import type { SellableVariant } from "@core/src/features/orders/domain/catalog-order";
 import type { CompanyId, ContactId, OrderId, OrderItemId } from "@core/src/features/orders/domain/order";
 import { orderEdit, type CustomerRequired, type DeliveryEdit, type EditCustomerTarget, type OrderItemChanges, type OrderLineRequest, type OrderPart, type VariantNotFound } from "@core/src/features/orders/domain/order-edit";
-import type { Customer, CustomerDelivery, CustomerId } from "@core/src/features/customers/domain/customer";
+import type { Customer, CustomerDelivery, CustomerId, FavoritePaymentMethodId } from "@core/src/features/customers/domain/customer";
 import { isEmptyContactCustomer, typedIdentityOf } from "@core/src/features/orders/domain/order-customer";
 import type { ResolutionOutcome } from "@core/src/features/customers/domain/resolution";
 import type { IdentityField, PhoneConflict } from "@core/src/features/customers/domain/customer-updates";
@@ -28,8 +28,8 @@ import { planItemsEdit, settleEditStock, writeItemsEdit, type EditVerdicts, type
 export type EditOrderInput = Readonly<{
   orderId: OrderId;
   items?: Readonly<{ base: OrderRevision; lines: readonly [OrderLineRequest, ...OrderLineRequest[]] }>;
-  /** `billing` absent leaves the stored billing data as it is. */
-  customer?: Readonly<{ base: OrderRevision; value: BuyerData | null; billing?: OrderBilling | null; target?: EditCustomerTarget }>;
+  /** `billing` absent leaves the stored billing data as it is; `favoritePaymentMethodId` absent leaves the customer's «Pago favorito» as it is, `null` removes it. */
+  customer?: Readonly<{ base: OrderRevision; value: BuyerData | null; billing?: OrderBilling | null; target?: EditCustomerTarget; favoritePaymentMethodId?: FavoritePaymentMethodId | null }>;
   delivery?: Readonly<{ base: OrderRevision; change: DeliveryEdit }>;
 }>;
 export type EditOrderAccess = OrderAccess;
@@ -37,7 +37,7 @@ export type EditOrderAccess = OrderAccess;
 export type EditOrderError =
   | OrderDomainError | ResolveRateError | PeruDistrictError
   | Readonly<{ code: "INVALID_INPUT" | "ORDER_NOT_FOUND" | "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA" | "DELIVERY_UNAVAILABLE" | "DELIVERY_METHOD_DISABLED"; message: string }>
-  | CustomerRequired | CustomerNotFound | PhoneConflict
+  | CustomerRequired | CustomerNotFound | PhoneConflict | FavoritePaymentMethodNotFound
   | Readonly<{ code: "ORDER_CHANGED"; message: string; parts: readonly [OrderPart, ...OrderPart[]] }>
   | VariantNotFound
   | TransactionEndingError;
@@ -47,7 +47,8 @@ export type CustomerEditEvent =
   | Readonly<{ kind: "assigned"; fromCustomerId: CustomerId | null; toCustomerId: CustomerId; target: EditCustomerTarget["kind"] }>
   | Readonly<{ kind: "resolved"; customerId: CustomerId; outcome: ResolutionOutcome }>
   | Readonly<{ kind: "identity_updated"; customerId: CustomerId; written: readonly IdentityField[] }>
-  | Readonly<{ kind: "contact_moved"; contactId: ContactId; fromCustomerId: CustomerId; toCustomerId: CustomerId; moved: boolean }>;
+  | Readonly<{ kind: "contact_moved"; contactId: ContactId; fromCustomerId: CustomerId; toCustomerId: CustomerId; moved: boolean }>
+  | Readonly<{ kind: "favorite_payment_method_set"; customerId: CustomerId; cleared: boolean }>;
 
 export type OrderDetailsToRemember = Readonly<{ customerId: CustomerId; homeDelivery?: CustomerDelivery; billing?: OrderBilling }>;
 
@@ -72,6 +73,8 @@ export type EditOrderDependencies = Readonly<{
   setOrderCustomer: (id: OrderId, companyId: CompanyId, customerId: CustomerId | null) => Promise<Result<null, EditOrderError>>;
   moveContactToCustomer: (input: Readonly<{ contactId: ContactId; from: CustomerId; to: CustomerId }>) => Promise<Result<Readonly<{ moved: boolean }>, EditOrderError>>;
   rememberOrderDetails: (details: OrderDetailsToRemember) => Promise<Result<null, EditOrderError>>;
+  /** Customers capability: writes the «Pago favorito» only when it differs; a method that is not a current one of the company is refused. */
+  setFavoritePaymentMethod: (input: Readonly<{ customerId: CustomerId; paymentMethodId: FavoritePaymentMethodId | null }>) => Promise<Result<Readonly<{ changed: boolean }>, EditOrderError>>;
   saveOrderBilling: (id: OrderId, companyId: CompanyId, billing: OrderBilling | null) => Promise<Result<null, EditOrderError>>;
   saveDelivery: (id: OrderId, companyId: CompanyId, change: Pick<OrderAggregate, "delivery" | "deliveryCost" | "deliveryCharge" | "total">) => Promise<Result<null, EditOrderError>>;
   /** In-transaction event: the orders listener deducts the stock when the edit made the order due and it fits, or settles the difference of an order that is already deducted. */
@@ -163,6 +166,20 @@ async function applyCustomerLink(order: OrderAggregate, part: NonNullable<EditOr
   return ok({ ...linked.data, events });
 }
 
+export type FavoritePaymentMethodNotFound = Readonly<{ code: "PAYMENT_METHOD_NOT_FOUND"; message: string }>;
+
+/**
+ * The «Pago favorito» the seller chose in Editar cliente, written on the customer the order belongs to after the save. It is not part of the order:
+ * no revision guards it and an order without a customer (or a removed one) ignores it. A repeat writes nothing.
+ */
+async function applyFavorite(customerId: CustomerId | null, part: EditOrderInput["customer"], deps: EditOrderDependencies): Promise<Result<CustomerEditEvent | null, EditOrderError>> {
+  if (part?.favoritePaymentMethodId === undefined || part.value === null || customerId === null) return ok(null);
+  const paymentMethodId = part.favoritePaymentMethodId;
+  const set = await deps.setFavoritePaymentMethod({ customerId, paymentMethodId });
+  if (!set.success) return set;
+  return ok(set.data.changed ? { kind: "favorite_payment_method_set", customerId, cleared: paymentMethodId === null } : null);
+}
+
 /** Records on the customer what the order now has: everything when the order got a different customer, otherwise only the part this save wrote. */
 async function rememberDetails(order: OrderAggregate, next: OrderAggregate, link: CustomerLink, wrote: Readonly<{ billing: boolean; delivery: boolean }>, deps: EditOrderDependencies) {
   if (!link.customerId) return ok(null);
@@ -210,8 +227,12 @@ export async function editOrder(input: EditOrderInput, access: EditOrderAccess, 
 
     const parts = pendingParts(order, input);
     if (parts.length === 0) {
+      // Only the «Pago favorito» may differ: it goes on the order's customer and counts as a saved customer part.
+      const favorite = await applyFavorite(order.customerId ?? null, input.customer, deps);
+      if (!favorite.success) return favorite;
       const described = await describeOrderStockDue([order], { readStock: deps.findVariantStock, inSnapshot: (read) => read() });
-      return described.success ? ok({ order, stockDue: described.data.get(order.id) ?? null, outcome: null, applied: [], repricedLines: 0, customerEvents: [] }) : described;
+      return described.success ? ok({ order, stockDue: described.data.get(order.id) ?? null, outcome: null, applied: favorite.data ? ["customer"] : [], repricedLines: 0,
+        customerEvents: favorite.data ? [favorite.data] : [] }) : described;
     }
     const locked = orderEdit.checkLocks(order, new Set(parts));
     if (!locked.success) return locked;
@@ -277,11 +298,15 @@ export async function editOrder(input: EditOrderInput, access: EditOrderAccess, 
       const saved = await deps.saveDelivery(order.id, order.companyId, next);
       if (!saved.success) return saved;
     }
+    const favorite = await applyFavorite(link.customerId, input.customer, deps);
+    if (!favorite.success) return favorite;
+    if (favorite.data) link = { ...link, events: [...link.events, favorite.data] };
     const remembered = await rememberDetails(order, next, link, { billing: input.customer?.billing !== undefined && parts.includes("customer"), delivery: parts.includes("delivery") }, deps);
     if (!remembered.success) return remembered;
 
     const settled = await settleEditStock(order, next, { items: parts.includes("items"), delivery: parts.includes("delivery") }, planned?.returns ?? [], deps);
     if (!settled.success) return settled;
-    return ok({ ...settled.data, applied: parts, repricedLines: planned?.repricedLines ?? 0, customerEvents: link.events });
+    const applied = favorite.data ? (["items", "customer", "delivery"] as const).filter((part) => part === "customer" || parts.includes(part)) : parts;
+    return ok({ ...settled.data, applied, repricedLines: planned?.repricedLines ?? 0, customerEvents: link.events });
   });
 }

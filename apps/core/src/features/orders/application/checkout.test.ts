@@ -68,7 +68,7 @@ function customersFixture(initial: readonly Customer[] = [], contactId: ContactI
   return { deps, customers, calls, moves, orderCustomers, billings, remembered };
 }
 const carla = (fields: Partial<Customer> = {}): Customer => ({ id: uuid(50) as CustomerId, name: "Carla Ríos" as Customer["name"], phone: "+51977909427" as Customer["phone"],
-  document: null, lastDelivery: null, lastBilling: null, ...fields });
+  document: null, lastDelivery: null, lastBilling: null, favoritePaymentMethodId: null, ...fields });
 const dni = (number: string): CustomerDocument => ({ type: "national_id", number: number as DocumentNumber });
 const kira: OrderBilling = { documentType: "tax_id", number: "20601234567", name: "Comercial Kira S.A.C.", address: "Av. Arequipa 123, Lince" };
 const kiraInvoice = { taxId: "20601234567" as DocumentNumber, name: "Comercial Kira S.A.C.", address: "Av. Arequipa 123, Lince" };
@@ -412,7 +412,7 @@ test("the contact lock comes before the order lock and the identity lock", async
 
 test("a chat order on an empty contact customer moves the contact to the resolved customer", async () => {
   const contactId = uuid(5) as ContactId;
-  const empty: Customer = { id: uuid(70) as CustomerId, name: null, phone: null, document: null, lastDelivery: null, lastBilling: null };
+  const empty: Customer = { id: uuid(70) as CustomerId, name: null, phone: null, document: null, lastDelivery: null, lastBilling: null, favoritePaymentMethodId: null };
   const existing = carla();
   const customers = customersFixture([empty, existing], contactId);
   const f = fixture({ ...base, customerId: empty.id, buyer: { contactId, name: null, phone: null } }, customers);

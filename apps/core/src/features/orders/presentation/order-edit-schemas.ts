@@ -24,9 +24,10 @@ const amendmentSchema = z.discriminatedUnion("method", [
 export const editOrderRequestSchema = z.strictObject({
   operation: z.literal("save_changes"),
   items: z.strictObject({ base: orderRevisionSchema, lines: orderLinesSchema }).optional(),
-  /** `billing` absent leaves the order's billing data as it is; `null` clears it. */
-  customer: z.strictObject({ base: orderRevisionSchema, value: newOrderCustomerSchema.nullable(), billing: orderBillingSchema.nullable().optional(), target: editCustomerTargetSchema.optional() })
-    .refine((customer) => customer.value !== null || customer.target === undefined).optional(),
+  /** `billing` absent leaves the order's billing data as it is; `null` clears it. `favoritePaymentMethodId` is the customer's «Pago favorito» (absent: unchanged, `null`: none). */
+  customer: z.strictObject({ base: orderRevisionSchema, value: newOrderCustomerSchema.nullable(), billing: orderBillingSchema.nullable().optional(), target: editCustomerTargetSchema.optional(),
+    favoritePaymentMethodId: z.uuid().nullable().optional() })
+    .refine((customer) => customer.value !== null || (customer.target === undefined && customer.favoritePaymentMethodId === undefined)).optional(),
   delivery: z.strictObject({ base: orderRevisionSchema, change: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("replace"), selection: ratedDeliverySelectionSchema, expectedPrice: moneySchema }),
     z.strictObject({ kind: z.literal("amend"), amendment: amendmentSchema }),

@@ -11,7 +11,7 @@ const dni = (number: string): CustomerDocument => {
   if (!parsed.success) throw new Error("fixture");
   return parsed.data;
 };
-const customer = (n: number, fields: Partial<Customer> = {}): Customer => ({ id: id(n), name: name("Carla"), phone: null, document: null, lastDelivery: null, lastBilling: null, ...fields });
+const customer = (n: number, fields: Partial<Customer> = {}): Customer => ({ id: id(n), name: name("Carla"), phone: null, document: null, lastDelivery: null, lastBilling: null, favoritePaymentMethodId: null, ...fields });
 const none: Candidates = { current: null, byPhone: null, byDocument: null };
 const input = { document: dni("45678912") as CustomerDocument | null, phone: phone("+51977909427"), name: name("Carla Ríos") };
 

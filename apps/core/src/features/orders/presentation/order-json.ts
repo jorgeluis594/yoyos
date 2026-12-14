@@ -95,5 +95,6 @@ export function toOrderListJson(list: ListOrdersOutput) {
 
 /** The customer an order is tied to now, as the loader and `GET /api/orders/:id/customer` send it. */
 export function toCurrentCustomerJson(customer: CurrentOrderCustomer | null): CurrentCustomerJson | null {
-  return customer ? { id: customer.id, name: customer.name, phone: customer.phone, document: customer.document ? { type: customer.document.type, number: customer.document.number } : null } : null;
+  return customer ? { id: customer.id, name: customer.name, phone: customer.phone, document: customer.document ? { type: customer.document.type, number: customer.document.number } : null,
+    favoritePaymentMethodId: customer.favoritePaymentMethodId } : null;
 }

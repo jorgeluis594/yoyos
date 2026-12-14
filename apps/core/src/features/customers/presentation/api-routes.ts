@@ -26,7 +26,8 @@ customerRoutes.post("/search", async (request, response: Response<unknown, Priva
   log.debug({ event: "customer_search_completed", companyId: company.id, resultCount: result.data.customers.length, truncated: result.data.truncated,
     durationMs: Math.round(performance.now() - started) }, "customer_search_completed");
   return response.set("Cache-Control", "no-store").json(customerSearchResponseSchema.parse({
-    customers: result.data.customers.map((customer) => ({ id: customer.id, name: customer.name, phone: customer.phone, document: customer.document, lastBilling: customer.lastBilling })),
+    customers: result.data.customers.map((customer) => ({ id: customer.id, name: customer.name, phone: customer.phone, document: customer.document, lastBilling: customer.lastBilling,
+      favoritePaymentMethodId: customer.favoritePaymentMethodId })),
     truncated: result.data.truncated, hasCustomers: result.data.hasCustomers,
   }));
 });

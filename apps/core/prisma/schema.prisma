@@ -348,6 +348,7 @@ model CompanyPaymentMethod {
   updatedAt DateTime @db.Timestamptz(6)
   deletedAt DateTime? @db.Timestamptz(6)
   payments Payment[]
+  favoredBy Customer[]
 
   @@unique([companyId, id])
   // Built in SQL as UNIQUE (companyId, nameKey) WHERE deletedAt IS NULL and INDEX (companyId, position) WHERE deletedAt IS NULL; Prisma cannot declare the WHERE, so both mirror them without it (migration add_company_payment_methods).
@@ -661,6 +662,9 @@ model Customer {
   lastDelivery   Json?
   /// The order billing last recorded, parsed with orderBillingSchema on read.
   lastBilling    Json?
+  /// The seller's «Pago favorito»: one of the company's payment methods (a deleted one stays referenced).
+  favoritePaymentMethodId String? @db.Uuid
+  favoritePaymentMethod   CompanyPaymentMethod? @relation(fields: [companyId, favoritePaymentMethodId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
   updatedAt      DateTime @default(now()) @db.Timestamptz(3)
   contacts  Contact[]
   orders    Order[]
