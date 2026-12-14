@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { createMemoryRouter, RouterProvider, useLocation, type LoaderFunctionArgs } from "react-router";
+import { createMemoryRouter, RouterProvider, useLocation, useRouteError, type LoaderFunctionArgs } from "react-router";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -37,10 +37,11 @@ let router: ReturnType<typeof createMemoryRouter>;
 beforeEach(() => { listCustomers.mockReset(); vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); });
 afterEach(() => { vi.useRealTimers(); act(() => root?.unmount()); root = undefined; container?.remove(); vi.restoreAllMocks(); });
 
+function RouteError() { return createElement(ErrorBoundary, { error: useRouteError() }); }
 function Where() { const location = useLocation(); return createElement("output", { "data-testid": "where" }, `${location.pathname}${location.search}`); }
 
 async function mount(entry: string, handler: (args: LoaderFunctionArgs) => unknown) {
-  router = createMemoryRouter([{ path: base, element: createElement("div", null, createElement(CustomerListRoute), createElement(Where)), errorElement: createElement(ErrorBoundary, { error: null }), loader: handler as never },
+  router = createMemoryRouter([{ path: base, element: createElement("div", null, createElement(CustomerListRoute), createElement(Where)), errorElement: createElement(RouteError), loader: handler as never },
     { path: `${base}/:id`, element: createElement("p", null, "detalle") }], { initialEntries: [entry] });
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
@@ -163,5 +164,37 @@ test("keeps the title and the typed search on a load error and retries", async (
   expect(container.textContent).toContain("No se pudieron cargar los clientes.");
   expect(field().value).toBe("carla");
   await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Reintentar")!.click());
+  expect(names()).toEqual(["Cliente 1"]);
+});
+
+test("searches at once on Enter with the trimmed text and does not navigate again when the pause ends", async () => {
+  await mount(base, pageLoader([row(1)]));
+  const navigate = vi.spyOn(router, "navigate");
+  await type("  rosa ");
+  await act(async () => field().form!.requestSubmit());
+  expect(navigate).toHaveBeenCalledTimes(1);
+  expect(where()).toBe(`${base}?search=rosa`);
+  await wait(300);
+  expect(navigate).toHaveBeenCalledTimes(1);
+});
+
+test("ties the three-character hint to the field", async () => {
+  await mount(base, pageLoader([row(1)]));
+  expect(field().getAttribute("aria-describedby")).toBeNull();
+  await type("ro");
+  const hint = container.querySelector(`#${field().getAttribute("aria-describedby")}`);
+  expect(hint?.textContent).toBe("Escribe al menos 3 caracteres.");
+});
+
+test("searches again from the load-error state with the field the seller sees", async () => {
+  const load = vi.fn(async ({ request }: LoaderFunctionArgs) => {
+    if (!new URL(request.url).searchParams.has("search")) throw new Response("invalid", { status: 400 });
+    return data([row(1)], "rosa");
+  });
+  await mount(`${base}?page=0`, load);
+  expect(container.textContent).toContain("La búsqueda o la página de la dirección no son válidas.");
+  await type("rosa");
+  await act(async () => field().form!.requestSubmit());
+  expect(where()).toBe(`${base}?search=rosa`);
   expect(names()).toEqual(["Cliente 1"]);
 });

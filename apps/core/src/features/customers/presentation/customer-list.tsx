@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Link, useLocation, useNavigate, useNavigation, useRevalidator, useSearchParams } from "react-router";
-import { Search } from "lucide-react";
 import type { z } from "zod";
 import { customerListLoaderSchema, type CustomerListJson } from "@shared/contracts/customers";
 import { salesTimeZone } from "@shared/orders-date";
@@ -10,8 +9,7 @@ import { Button } from "@core/app/components/ui/button";
 import { DataTable, type TableColumn } from "@core/app/components/ui/data-table";
 import { Empty, EmptyContent, EmptyDescription } from "@core/app/components/ui/empty";
 import { ErrorState } from "@core/app/components/ui/error-state";
-import { Field, FieldDescription } from "@core/app/components/ui/field";
-import { Input } from "@core/app/components/ui/input";
+import { FilterBar } from "@core/app/components/ui/filter-bar";
 import { PageHeader } from "@core/app/components/ui/page-header";
 import { Pagination, PaginationContent, PaginationItem, PaginationNext, PaginationPrevious } from "@core/app/components/ui/pagination";
 import { TextLink } from "@core/app/components/ui/text-link";
@@ -44,28 +42,6 @@ export function customerListUrl(base: string, search: string, page = 1): string 
   if (page > 1) params.set("page", String(page));
   const query = params.toString();
   return query ? `${base}?${query}` : base;
-}
-
-type SearchFieldProps = Readonly<{ value: string; onChange: (value: string) => void; onSubmit: () => void; tooShort: boolean }>;
-
-function SearchField({ value, onChange, onSubmit, tooShort }: SearchFieldProps) {
-  const { t } = useTranslation();
-  const hint = "customer-search-hint";
-  return <form role="search" className="mt-6" onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
-    <Field className="min-w-0">
-      <div className="relative">
-        <Input id="customer-search" name="search" type="search" value={value} maxLength={customerListSearchMaxLength} autoComplete="off" className="peer min-h-11 pl-12"
-          aria-label={t("customersSection.list.search")} aria-describedby={tooShort ? hint : undefined} placeholder=" " onChange={(event) => onChange(event.target.value)} />
-        <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 left-12 flex items-center truncate text-muted-foreground peer-[:not(:placeholder-shown)]:hidden">
-          <span className="truncate max-sm:hidden">{t("customersSection.list.search")}</span><span className="truncate sm:hidden">{t("customersSection.list.searchShort")}</span>
-        </span>
-        <Button type="submit" variant="ghost" size="icon-lg" aria-label={t("customersSection.list.searchSubmit")} className="absolute inset-y-0 left-0 h-full w-11 rounded-r-none">
-          <Search aria-hidden="true" />
-        </Button>
-      </div>
-      {tooShort && <FieldDescription id={hint}>{t("customersSection.list.tooShort")}</FieldDescription>}
-    </Field>
-  </form>;
 }
 
 export function CustomerList({ data }: Readonly<{ data: LoaderData }>) {
@@ -122,7 +98,9 @@ export function CustomerList({ data }: Readonly<{ data: LoaderData }>) {
     <PageHeader>
       <PageHeader.Heading><PageHeader.Title>{t("customersSection.list.title")}<PageHeader.Count>{list.total}</PageHeader.Count></PageHeader.Title></PageHeader.Heading>
     </PageHeader>
-    <SearchField value={text} onChange={change} onSubmit={() => go(text)} tooShort={tooShort} />
+    <FilterBar searchName="search" searchValue={text} searchLabel={t("customersSection.list.search")} submitLabel={t("customersSection.list.searchSubmit")}
+      placeholder={{ full: t("customersSection.list.search"), short: t("customersSection.list.searchShort") }}
+      onSearchChange={change} onSearchSubmit={() => go(text)} searchMaxLength={customerListSearchMaxLength} searchHint={tooShort ? t("customersSection.list.tooShort") : undefined} />
     <div className="@container mt-6" aria-busy={loading} data-loading={loading || undefined}>
       <div className={`transition-opacity ${loading ? "opacity-60" : ""}`}>
         <div className="hidden @3xl:block">
@@ -156,7 +134,9 @@ export function CustomerListError({ invalid }: Readonly<{ invalid: boolean }>) {
   const base = location.pathname;
   return <section>
     <PageHeader><PageHeader.Heading><PageHeader.Title>{t("customersSection.list.title")}</PageHeader.Title></PageHeader.Heading></PageHeader>
-    <SearchField value={params.get("search") ?? ""} onChange={() => undefined} onSubmit={() => undefined} tooShort={false} />
+    <FilterBar key={params.get("search") ?? ""} searchName="search" searchValue={params.get("search") ?? ""} searchLabel={t("customersSection.list.search")}
+      submitLabel={t("customersSection.list.searchSubmit")} placeholder={{ full: t("customersSection.list.search"), short: t("customersSection.list.searchShort") }}
+      searchMaxLength={customerListSearchMaxLength} />
     <ErrorState className="mt-6 mx-0" title={invalid ? t("customersSection.list.invalidAddress") : t("customersSection.list.loadError")}
       action={invalid ? <Button asChild variant="outline"><Link to={base}>{t("customersSection.list.showAll")}</Link></Button>
         : <Button variant="outline" disabled={revalidator.state === "loading"} onClick={() => void revalidator.revalidate()}>{t("customersSection.list.retry")}</Button>} />
