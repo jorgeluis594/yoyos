@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { data, isRouteErrorResponse, useLoaderData, type ActionFunctionArgs, type ClientActionFunctionArgs, type ClientLoaderFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { data, isRouteErrorResponse, useLoaderData, useLocation, type ActionFunctionArgs, type ClientActionFunctionArgs, type ClientLoaderFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { companyPath } from "@core/app/locale";
@@ -79,23 +79,31 @@ export const handle: { crumb: PageCrumb } = { crumb: (data) => typeof data === "
 
 export const headers = () => ({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
 
+type Read = Readonly<{ data: Exclude<Reloaded, { reloadFailed: true }>; at: string }>;
+
 export default function CustomerDetailRoute() {
   const reloaded = useLoaderData<Reloaded>();
+  const { pathname, search } = useLocation();
+  const address = pathname + search;
   const loaded = "reloadFailed" in reloaded ? null : reloaded;
-  // The last customer read that worked stays on the page while a later read fails.
-  const [kept, setKept] = useState(loaded);
-  if (loaded && loaded !== kept) setKept(loaded);
-  const shown = loaded ?? kept;
-  if (!shown) return null;
+  // The last good read stays only for the address it was read at (the dialog's re-read, or a click on the same address): another customer or
+  // another orders page that gets no answer shows the load error, never the previous page's data.
+  const [kept, setKept] = useState<Read | null>(loaded && { data: loaded, at: address });
+  if (loaded && loaded !== kept?.data) setKept({ data: loaded, at: address });
+  const shown = loaded ?? (kept?.at === address ? kept.data : null);
+  if (!shown) return <DetailLoadError missing={false} />;
   return <CustomerDetail data={shown} dataActions={<EditCustomer customer={shown.customer} reload={{ token: reloaded, failed: loaded === null }} />} />;
 }
 
-export function ErrorBoundary({ error }: { error: unknown }) {
+function DetailLoadError({ missing }: Readonly<{ missing: boolean }>) {
   const { t } = useTranslation();
-  const missing = isRouteErrorResponse(error) && error.status === 404;
   return <ErrorState title={missing ? t("customersSection.detail.missing") : t("customersSection.detail.loadError")}
     action={<>
       {!missing && <Button asChild><a href="">{t("customersSection.detail.retry")}</a></Button>}
       <Button asChild variant="outline"><a href="./">{t("customersSection.detail.backToList")}</a></Button>
     </>} />;
+}
+
+export function ErrorBoundary({ error }: { error: unknown }) {
+  return <DetailLoadError missing={isRouteErrorResponse(error) && error.status === 404} />;
 }
