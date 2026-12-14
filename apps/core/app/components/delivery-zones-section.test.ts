@@ -3,9 +3,10 @@ import { createInstance } from "i18next";
 import { createElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { I18nextProvider } from "react-i18next";
 import { expect, test } from "vitest";
 import resources from "@core/app/locales";
-import { courierOptionName, coverageWarnings, uniqueOptionName, useZonesCoverage, zoneDraftSchema, zonesCoverage } from "@core/app/components/delivery-zones-section";
+import { DeliveryZonesSection, courierOptionName, coverageWarnings, uniqueOptionName, useZonesCoverage, zoneDraftSchema, zonesCoverage } from "@core/app/components/delivery-zones-section";
 import { zoneEntries, zoneOverlaps } from "@core/app/components/zone-entries";
 import type { DeliveryZonesResponse } from "@shared/contracts/delivery-settings";
 
@@ -161,4 +162,19 @@ test("refuses saving an option with a negative fee amount and keeps the typed fi
 
 test("accepts no fee, an empty fee amount of zero without name, and a complete fee with comma or period", () => {
   for (const change of [{}, { feeAmount: "0" }, { feeName: "Embalaje", feeAmount: "5" }, { feeName: " Gestión ", feeAmount: "5,50", feePaidAtDestination: true }]) expect(fieldOf(change)).toBeNull();
+});
+
+test("shows the fee on a second line under the option with its amount in the price column", () => {
+  const fee = { name: "Embalaje", amount: { amount: 5, currency: "PEN" as const }, payment: "prepaid" as const };
+  const state: DeliveryZonesResponse = { version: 1, currency: "PEN", home: { enabled: true }, agency: { enabled: true }, agencies: [],
+    zones: [zoneOf({ districtCodes: ["150122"] }, [{ ...homeOption, price: { amount: 12, currency: "PEN" }, deliveryPayment: "at_destination", extraFee: fee }, { ...homeOption, id: id(8), name: "Sin cargo" }])] };
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  act(() => root.render(createElement(I18nextProvider, { i18n }, createElement(DeliveryZonesSection, { state, couriers: [], catalog: [], pending: false, onSave: () => undefined, onReload: () => undefined }))));
+  const [first, second] = [...host.querySelectorAll("ul ul > li")];
+  const rows = [...first!.children[0]!.children, ...first!.children[1]!.children].map(node => node.textContent?.replace(/\u00a0/g, " "));
+  expect(rows).toEqual(["Moto · Domicilio · Pago en destino", "S/ 12.00", "Embalaje", "S/ 5.00"]);
+  expect(second!.children).toHaveLength(1);
+  act(() => root.unmount());
 });

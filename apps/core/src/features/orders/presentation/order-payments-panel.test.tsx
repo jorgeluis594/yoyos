@@ -298,6 +298,16 @@ test("the delivery row shows the fee with the paid-at-destination mark and the t
   act(() => root!.unmount());
 });
 
+test("shows the fee row after the delivery, with its mark only when it is paid at destination", async () => {
+  const totals = { subtotal: money(150), delivery: money(12), total: money(167), excess: money(0), units: 3, extraFee: { name: "Embalaje", amount: money(5), payment: "prepaid" as const } };
+  await mount(<OrderPaymentsPanel {...savedProps(savedOrder(), { totals })} />);
+  expect(plain(container.querySelector("dl")?.textContent)).toBe("Subtotal · 3 unidadesS/ 150.00EntregaS/ 12.00EmbalajeS/ 5.00TotalS/ 167.00");
+  act(() => root!.unmount());
+  container.remove();
+  await mount(<OrderPaymentsPanel {...savedProps(savedOrder(), { totals: { ...totals, delivery: money(0), total: money(150), destinationFee: money(12), extraFee: { ...totals.extraFee, payment: "at_destination" as const } } })} />);
+  expect(plain(container.querySelector("dl")?.textContent)).toBe("Subtotal · 3 unidadesS/ 150.00EntregaPago en destinoS/ 12.00EmbalajePago en destinoS/ 5.00TotalS/ 150.00");
+});
+
 test("shows the subtotal with its units, the delivery charge only when there is one, the total and the excess", async () => {
   const totals = { subtotal: money(152), delivery: money(10), total: money(162), excess: money(12), units: 4 };
   await mount(<OrderPaymentsPanel {...savedProps(savedOrder(), { totals })} />);

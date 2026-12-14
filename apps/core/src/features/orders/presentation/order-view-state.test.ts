@@ -342,6 +342,22 @@ describe("estimate", () => {
     expect(estimate(replaced)).toMatchObject({ data: { delivery: pen(0), total: pen(298), destinationFee: pen(12) } });
   });
 
+  test("estimates the new sale total with the chosen rate's prepaid fee and reports its row", () => {
+    const fee = { name: "Embalaje", amount: pen(5), payment: "prepaid" as const };
+    const replaced = withDelivery(savedState(), { fields: { districtCode: "150101", ratePrice: pen(12), rateExtraFee: fee } });
+    expect(estimate(replaced)).toMatchObject({ data: { delivery: pen(12), total: pen(315), extraFee: fee } });
+    const atDestination = withDelivery(savedState(), { fields: { districtCode: "150101", ratePrice: pen(12), rateAtDestination: true, rateExtraFee: { ...fee, payment: "at_destination" } } });
+    expect(estimate(atDestination)).toMatchObject({ data: { delivery: pen(0), total: pen(298), extraFee: { payment: "at_destination" } } });
+  });
+
+  test("drops the fee row and lowers the total when the delivery is replaced by an option without fee", () => {
+    const fee = { name: "Embalaje", amount: pen(5), payment: "prepaid" as const };
+    const delivery = { ...homeDelivery, pricing: { ...homeDelivery.pricing, extraFee: fee } };
+    const saved = savedState({ order: order1042({ delivery, extraFeeCharge: pen(5), total: pen(303) }) });
+    expect(estimate(withDelivery(saved, { fields: { address: "Jr. Cusco 10" } }))).toMatchObject({ data: { total: pen(303), extraFee: fee } });
+    expect(estimate(withDelivery(saved, { fields: { districtCode: "150101", ratePrice: pen(0), rateExtraFee: null } }))).toMatchObject({ data: { total: pen(298), extraFee: null } });
+  });
+
   test("counts a line with an empty quantity as zero units", () => {
     expect(estimate(typeQuantity(savedState(), deadpoolM, ""))).toMatchObject({ data: { subtotal: pen(178) } });
   });
