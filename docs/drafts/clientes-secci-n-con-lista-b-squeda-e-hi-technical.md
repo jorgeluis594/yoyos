@@ -555,6 +555,11 @@ Shared files touched by both wave-1 tasks: `app/routes.ts` (one route line each 
 6. A company without customers shows «Todavía no tienes clientes. Se crean solos con cada venta.».
 **Tests:** unit `customer-list-search.test.ts`, `list-customers.test.ts`, `customer-list.test.ts`; integration repository list tests of §14 (the six list titles).
 **Depends on:** nothing.
+**Implementation notes:**
+- `matching` is referenced twice, so PostgreSQL materializes it with every matching row: select only the columns the list returns and sorts by (`id`, `name`, `phone`, `documentType`, `documentNumber`, `updatedAt`, `lastOrderAt`), never `lastDelivery` or `lastBilling` (the list item omits both); parse rows with a list-specific strict schema instead of `mapCustomerRow`, so a list page neither carries the JSON columns nor logs `customer_stored_data_invalid` per row.
+- Normalize the name term once, not per row: bind it through a one-row `term AS (SELECT unaccent(lower($name)) AS t)` joined into `matching` (or an equivalent), and leave the per-row `unaccent(lower(c.name))` as the only per-row call.
+- Without a search, `hasCustomers` is `total > 0`; call `hasAnyCustomer` only when a search returned an empty page.
+- `lastOrderAt` is one index probe per matching customer and only becomes index-only once T2's `Order(companyId, customerId, createdAt DESC, id)` index is on the branch; the `EXPLAIN` and p95 check of section 15 runs after T2 is merged (T3 or final verification), not in T1 alone.
 
 ### T2. Customer detail, orders by customer and Ver cliente
 
@@ -570,6 +575,10 @@ Shared files touched by both wave-1 tasks: `app/routes.ts` (one route line each 
 7. «Ventas» renders exactly as before after the cell extraction.
 **Tests:** unit `read-customer.test.ts`, `customer-revision.test.ts`, the orders criteria test, `customer-detail.test.ts`, `saved-customer-card.test.tsx` additions; integration order-repository customer tests, `customer-detail.integration.test.ts` (404 and orders-failed titles).
 **Depends on:** nothing.
+**Implementation notes:**
+- The detail loader runs `customers.readCustomer` and `orders.listAggregates` in parallel (`Promise.all`, as «Ventas» and the order view); when the customer is not found the orders result is discarded and the page answers 404.
+- Keep the index columns exactly `("companyId", "customerId", "createdAt" DESC, id)` (id ascending) so it serves the listing's `ORDER BY "createdAt" DESC, id ASC` without a sort, and `max("createdAt")` as the first entry of each customer.
+- `prisma migrate dev --create-only` generates a plain `CREATE INDEX`: edit it to `CREATE INDEX CONCURRENTLY IF NOT EXISTS`, alone in the file with no other statement (Prisma runs a multi-statement file in a transaction). A failed concurrent build leaves an invalid index that `IF NOT EXISTS` would then skip: after applying, confirm `pg_index.indisvalid` for it, and drop and rebuild it if it is invalid.
 
 ### T3. Edit the customer from the detail, and the end-to-end journey
 
@@ -585,6 +594,9 @@ Shared files touched by both wave-1 tasks: `app/routes.ts` (one route line each 
 7. A 121-character name is refused under «Nombre» without sending.
 **Tests:** unit `customer-updates.test.ts` additions, `edit-customer.test.ts`, `edit-customer-dialog.test.tsx`; integration `edit-customer.integration.test.ts`, repository write tests, action outcomes in `customer-detail.integration.test.ts`; E2E both titles of §14.
 **Depends on:** T1 (the E2E starts from the list), T2 (the detail page and revision).
+**Implementation notes:**
+- Keep the transaction to lock → one candidates `SELECT` → one `UPDATE`: parsing the input (revision included) and the `IDENTIFIER_REQUIRED` check happen before `withinTransaction`, and `sellerEdit`/`followingBilling` run in memory between the read and the write; nothing else (no order reads, no logging I/O beyond the after-commit log) runs while the identity lock is held.
+- The in-doubt check revalidates the detail loader; no extra customer read is added for it.
 
 ### Final verification
 
