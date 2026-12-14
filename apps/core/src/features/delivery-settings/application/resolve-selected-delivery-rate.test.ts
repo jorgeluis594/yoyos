@@ -13,7 +13,7 @@ function fixture() {
   const other = parseQuotationCompanyId(id(99));
   if (!other.success) throw new Error(other.error.message);
   const parsed = parseDeliveryZone({ id: id(1), name: "Zone", enabled: true, districtCodes: ["150122"],
-    options: [{ id: id(5), method: "home", name: "Standard", enabled: true, price: { amount: 8, currency: "PEN" } }] }, "PEN");
+    options: [{ id: id(5), method: "home", name: "Standard", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" }] }, "PEN");
   if (!parsed.success) throw new Error(parsed.error.message);
   const zone = parsed.data;
   const settings = { ...initialDeliverySettings(), home: { enabled: true }, version: 2 };
@@ -31,7 +31,7 @@ test("selected rate preserves its snapshot version across unrelated configuratio
   const f = fixture();
   f.configuration.settings = { ...f.configuration.settings, version: 9 };
   expect(await resolveSelectedDeliveryRate(f.input, f.deps)).toEqual(ok({ quotationId: f.value.quotation.id, rateId: f.input.rateId,
-    price: { amount: 8, currency: "PEN" }, settingsVersion: 2, method: "home", optionId: f.zone.options[0].id }));
+    price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", settingsVersion: 2, method: "home", optionId: f.zone.options[0].id }));
 });
 
 test("price changes return currentPrice without modifying the generated rate", async () => {
@@ -39,6 +39,12 @@ test("price changes return currentPrice without modifying the generated rate", a
   f.configuration.zones = [{ ...f.zone, options: [{ ...f.zone.options[0], price: { amount: 10, currency: "PEN" } }] }];
   expect(await resolveSelectedDeliveryRate(f.input, f.deps)).toMatchObject({ success: false, error: { code: "TOTAL_CHANGED", currentPrice: { amount: 10, currency: "PEN" } } });
   expect(f.value.rate.price.amount).toBe(8);
+});
+
+test("rejects a selected rate whose paid-at-destination flag no longer matches the option as unavailable", async () => {
+  const f = fixture();
+  f.configuration.zones = [{ ...f.zone, options: [{ ...f.zone.options[0], deliveryPayment: "at_destination" }] }];
+  expect(await resolveSelectedDeliveryRate(f.input, f.deps)).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
 });
 
 test("missing or incompatible rates and disabled coverage have the same private error", async () => {
@@ -80,7 +86,7 @@ test("agency rates require agency delivery, an enabled courier and an eligible a
     settings: { ...f.configuration.settings, agency: { enabled: true }, couriers: [courier] } };
   const deps = { readConfigurationForShare: async () => ok(configuration), findRateWithQuotation: async () => ok(value) };
   expect(await resolveSelectedDeliveryRate(input, deps)).toEqual(ok({ quotationId: f.value.quotation.id, rateId: f.input.rateId, optionId: option.id,
-    price: { amount: 8, currency: "PEN" }, settingsVersion: 2, method: "agency", courier: { id: courier.id, name: "Courier" },
+    price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", settingsVersion: 2, method: "agency", courier: { id: courier.id, name: "Courier" },
     agency: { id: agency.id, name: "Agency", address: "Street", districtCode: "150122" } }));
   // An agency outside the option's associations is unavailable, even when it exists in the catalog.
   expect(await resolveSelectedDeliveryRate({ ...input, agencyId: id(71) as unknown as DeliveryAgencyId }, deps)).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });

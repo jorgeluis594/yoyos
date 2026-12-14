@@ -17,7 +17,7 @@ test("quotations persist all overlapping rates, remain immutable, isolate tenant
       await prisma.company.create({ data: { id: companyId, name: "Quotation test", country: "PE" } });
       const zones = await deliverySettings.saveZones({ expectedVersion: 0, zones: [0, 8, 8].map((amount, index) => ({
         kind: "new" as const, name: `Zone ${index}`, enabled: true, districtCodes: ["150122"],
-        options: [{ kind: "new" as const, method: "home" as const, name: "Home", enabled: true, price: { amount, currency: "PEN" as const } }],
+        options: [{ kind: "new" as const, method: "home" as const, name: "Home", enabled: true, price: { amount, currency: "PEN" as const }, deliveryPayment: "prepaid" as const }],
       })) }, context);
       expect(zones.success).toBe(true);
       expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false }, store: { enabled: false, pickupPoint: null } }, context)).success).toBe(true);
@@ -86,7 +86,7 @@ test("quotation generation waits for a complete concurrent price and coverage up
       await prisma.company.create({ data: { id: companyId, name: "Concurrent quotation", country: "PE" } });
       const saved = await deliverySettings.saveZones({ expectedVersion: 0, zones: [8, 12].map((amount, index) => ({
         kind: "new" as const, name: `Zone ${index}`, enabled: true, districtCodes: ["150122"],
-        options: [{ kind: "new" as const, method: "home" as const, name: "Home", enabled: true, price: { amount, currency: "PEN" as const } }],
+        options: [{ kind: "new" as const, method: "home" as const, name: "Home", enabled: true, price: { amount, currency: "PEN" as const }, deliveryPayment: "prepaid" as const }],
       })) }, context);
       if (!saved.success) throw new Error("Expected zones");
       expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false }, store: { enabled: false, pickupPoint: null } }, context)).success).toBe(true);
@@ -113,7 +113,7 @@ test("quotation generation waits for a complete concurrent price and coverage up
     const quotation = await reader;
     if (!quotation.success) throw new Error("Expected quotation");
     expect(quotation.data.rates).toHaveLength(1);
-    expect(quotation.data.rates[0].rate).toMatchObject({ optionId: zones[0].options[0].id, price: { amount: 10, currency: "PEN" }, settingsVersion: 3 });
+    expect(quotation.data.rates[0].rate).toMatchObject({ optionId: zones[0].options[0].id, price: { amount: 10, currency: "PEN" }, deliveryPayment: "prepaid" as const, settingsVersion: 3 });
     await run(async () => {
       expect(await withinTransaction(() => findRateWithQuotation(companyId, quotation.data.rates[0].rate.id)))
         .toEqual(ok({ quotation: quotation.data.quotation, rate: quotation.data.rates[0].rate }));

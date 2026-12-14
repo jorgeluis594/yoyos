@@ -184,14 +184,14 @@ test("zone HTTP persists zones with options, retains existing ones and returns m
   expect(first.status).toBe(200);
   expect(first.headers.get("cache-control")).toBe("no-store");
   expect(await first.json()).toEqual({ home: { enabled: false }, agency: { enabled: false }, version: 0, currency: "PEN", zones: [], agencies: [] });
-  const option = { kind: "new", method: "home", name: "Standard", enabled: true, price: { amount: 8, currency: "PEN" } };
+  const option = { kind: "new", method: "home", name: "Standard", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" as const };
   const fields = { kind: "new", name: " Nearby ", enabled: true, districtCodes: ["150122"], options: [option] };
-  const free = { ...fields, name: "Free", options: [{ ...option, name: "Free", price: { amount: 0, currency: "PEN" } },
-    { ...option, name: "Express", price: { amount: 5, currency: "PEN" } }] };
+  const free = { ...fields, name: "Free", options: [{ ...option, name: "Free", price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid" as const },
+    { ...option, name: "Express", price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid" as const }] };
   const input = { expectedVersion: 0, zones: [fields, free] };
   for (const body of [{ ...input, companyId: other.companyId }, { ...input, method: "home" }, { ...input, zones: [{ ...fields, id: randomUUID() }] },
     { ...input, zones: [{ ...fields, options: [{ ...option, price: undefined }] }] }, { ...input, zones: [{ ...fields, options: [{ ...option, agencyIds: [] }] }] },
-    { ...input, zones: [{ ...fields, price: { amount: 1, currency: "PEN" } }] }]) {
+    { ...input, zones: [{ ...fields, price: { amount: 1, currency: "PEN" }, deliveryPayment: "prepaid" as const }] }]) {
     expect((await request(path, seller.cookie, body, "PUT")).status).toBe(400);
   }
   for (const invalid of [{ ...fields, districtCodes: [] }, { ...fields, districtCodes: ["999999"] }, { ...fields, districtCodes: ["150122", "150122"] }]) {
@@ -199,7 +199,7 @@ test("zone HTTP persists zones with options, retains existing ones and returns m
     expect(response.status).toBe(422);
     expect(await response.json()).toMatchObject({ code: "INVALID_DELIVERY_ZONE", index: 0 });
   }
-  for (const change of [{ price: { amount: -1, currency: "PEN" } }, { price: { amount: 8.001, currency: "PEN" } }, { name: " " }]) {
+  for (const change of [{ price: { amount: -1, currency: "PEN" }, deliveryPayment: "prepaid" as const }, { price: { amount: 8.001, currency: "PEN" }, deliveryPayment: "prepaid" as const }, { name: " " }]) {
     const response = await request(path, seller.cookie, { ...input, zones: [{ ...fields, options: [{ ...option, ...change }] }] }, "PUT");
     expect(response.status).toBe(422);
     expect(await response.json()).toMatchObject({ code: "INVALID_DELIVERY_OPTION", ...("price" in change ? { field: "price" } : {}), index: 0, optionIndex: 0 });
@@ -216,8 +216,8 @@ test("zone HTTP persists zones with options, retains existing ones and returns m
   const saved = await request(path, seller.cookie, input, "PUT");
   expect(saved.status).toBe(200);
   const home = deliveryZonesSchema.parse(await saved.json());
-  expect(home).toMatchObject({ version: 1, home: { enabled: false }, zones: [{ name: "Nearby", options: [{ method: "home", price: { amount: 8 } }] },
-    { name: "Free", options: [{ price: { amount: 0 } }, { method: "home", name: "Express" }] }] });
+  expect(home).toMatchObject({ version: 1, home: { enabled: false }, zones: [{ name: "Nearby", options: [{ method: "home", price: { amount: 8 }, deliveryPayment: "prepaid" as const }] },
+    { name: "Free", options: [{ price: { amount: 0 }, deliveryPayment: "prepaid" as const }, { method: "home", name: "Express" }] }] });
   expect((await request("/api/delivery-settings", seller.cookie, { expectedVersion: 1, home: { enabled: true }, agency: { enabled: false }, store: { enabled: false, pickupPoint: null } }, "PUT")).status).toBe(200);
   const existing = home.zones.map(zone => ({ kind: "existing", id: zone.id, name: zone.name, enabled: zone.enabled, districtCodes: zone.districtCodes,
     options: zone.options.map(value => ({ kind: "existing", ...value })) }));
@@ -264,7 +264,7 @@ test("seller quotations require company access, validate destinations and persis
   const destination = { country: "PE", districtCode: "150122", address: null, instructions: null };
   expect((await request(path, undefined, { destination })).status).toBe(401);
   expect((await request(path, noCompany.cookie, { destination })).status).toBe(409);
-  for (const body of [{}, { destination: null }, { destination, companyId: seller.companyId }, { destination, price: { amount: 0, currency: "PEN" } },
+  for (const body of [{}, { destination: null }, { destination, companyId: seller.companyId }, { destination, price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid" as const },
     { destination: { ...destination, kind: "home" } }, { destination, orderId: "bad" }]) {
     expect((await request(path, seller.cookie, body)).status).toBe(400);
   }
@@ -304,17 +304,17 @@ test("mobile zone adapter consumes real authenticated saves and preserves confli
   });
   expect(await api.getZones()).toMatchObject({ success: true, data: { version: 0, currency: "PEN", zones: [] } });
   const input = { expectedVersion: 0, zones: [{ kind: "new" as const, name: "Free home", enabled: true, districtCodes: ["150122"],
-    options: [{ kind: "new" as const, method: "home" as const, name: "Free", enabled: true, price: { amount: 0, currency: "PEN" as const } }] }] };
+    options: [{ kind: "new" as const, method: "home" as const, name: "Free", enabled: true, price: { amount: 0, currency: "PEN" as const }, deliveryPayment: "prepaid" as const }] }] };
   const saved = await api.saveZones(input);
   expect(saved).toMatchObject({ success: true, data: { version: 1, zones: [expect.objectContaining({
-    id: expect.any(String), options: [expect.objectContaining({ method: "home", price: { amount: 0, currency: "PEN" } })],
+    id: expect.any(String), options: [expect.objectContaining({ method: "home", price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid" as const })],
   })] } });
   expect(await api.saveZones(input)).toMatchObject({ error: { code: "DELIVERY_SETTINGS_CONFLICT", currentVersion: 1, reason: "stale_version" } });
   expect(await api.getZones()).toEqual(saved);
   if (!saved.success) throw new Error("Expected saved zones");
   const [stored] = saved.data.zones;
   expect(await api.saveZones({ expectedVersion: 1, zones: [{ kind: "existing", id: stored.id, name: stored.name, enabled: true, districtCodes: ["000000"],
-    options: stored.options.map(({ id, method, name, enabled, price }) => ({ kind: "existing" as const, id, method: method as "home", name, enabled, price })) }] }))
+    options: stored.options.map(({ id, method, name, enabled, price }) => ({ kind: "existing" as const, id, method: method as "home", name, enabled, price, deliveryPayment: "prepaid" as const })) }] }))
     .toMatchObject({ error: { code: "INVALID_DELIVERY_ZONE", field: "districtCodes", index: 0 } });
   expect(await api.getZones()).toEqual(saved);
 });
@@ -324,7 +324,7 @@ test("mobile seller quotation adapter consumes overlapping real rates, empty cov
   expect((await request("/api/delivery-settings", seller.cookie, { expectedVersion: 0, home: { enabled: true },
     agency: { enabled: true }, store: { enabled: false, pickupPoint: null } }, "PUT")).status).toBe(200);
   const zone = (name: string, amount: number) => ({ kind: "new", name, enabled: true, districtCodes: ["150122"],
-    options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount, currency: "PEN" } }] });
+    options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount, currency: "PEN" }, deliveryPayment: "prepaid" as const }] });
   expect((await request("/api/delivery-settings/zones", seller.cookie, { expectedVersion: 1,
     zones: [zone("First", 8), zone("Second", 8), zone("Free", 0)] }, "PUT")).status).toBe(200);
   const api = createQuotationApi(async (path, init) => {
@@ -442,7 +442,7 @@ test("an agency with a district missing from the Peru catalog answers 500 INTERN
 });
 
 const unitZone = (extra: object) => ({ kind: "new", name: "Zona sur", enabled: true, districtCodes: [],
-  options: [{ kind: "new", method: "home", name: "Domicilio", enabled: true, price: { amount: 15, currency: "PEN" } }], ...extra });
+  options: [{ kind: "new", method: "home", name: "Domicilio", enabled: true, price: { amount: 15, currency: "PEN" }, deliveryPayment: "prepaid" as const }], ...extra });
 
 test("PUT /api/delivery-settings/zones saves Arequipa and Cusco complete and returns them unexpanded", async () => {
   const seller = await fixture();

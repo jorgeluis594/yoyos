@@ -40,8 +40,8 @@ test("preserves save conflicts without retry and checks error status and operati
 const zoneId = "00000000-0000-4000-8000-000000000010";
 const optionId = "00000000-0000-4000-8000-000000000011";
 const zoneInput = { expectedVersion: 0, zones: [{ kind: "new" as const, name: "Lima", enabled: true, departmentCodes: [] as string[], provinceCodes: [] as string[], districtCodes: ["150122"],
-  options: [{ kind: "new" as const, method: "home" as const, name: "Standard", enabled: true, price: { amount: 0, currency: "PEN" as const } }] }] };
-const homeOption = { id: optionId, method: "home", name: "Standard", enabled: true, price: { amount: 0, currency: "PEN" } };
+  options: [{ kind: "new" as const, method: "home" as const, name: "Standard", enabled: true, price: { amount: 0, currency: "PEN" as const }, deliveryPayment: "prepaid" as const }] }] };
+const homeOption = { id: optionId, method: "home", name: "Standard", enabled: true, price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid" as const };
 const zoneState = { version: 1, currency: "PEN", home: { enabled: true }, agency: { enabled: false }, agencies: [],
   zones: [{ id: zoneId, name: "Lima", enabled: true, departmentCodes: [], provinceCodes: [], districtCodes: ["150122"], options: [homeOption] }] };
 

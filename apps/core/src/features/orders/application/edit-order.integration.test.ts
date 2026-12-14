@@ -381,7 +381,7 @@ test("refuses a district change after the rate price changed and keeps the item 
     await s.run(async () => {
       expect(await deliverySettings.save({ expectedVersion: 0, agency: { enabled: false }, home: { enabled: true }, store: { enabled: false, pickupPoint: null } }, s.context)).toMatchObject({ success: true });
       expect(await deliverySettings.saveZones({ expectedVersion: 1, zones: [{ kind: "new", name: "Zona", enabled: true, districtCodes: ["150122"],
-        options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: pen(12) }] }] }, s.context)).toMatchObject({ success: true });
+        options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: pen(12), deliveryPayment: "prepaid" as const }] }] }, s.context)).toMatchObject({ success: true });
     });
     const quote = await s.run(() => deliverySettings.createQuotation({ companyId: s.companyId, country: "PE", districtCode: "150122", address: null, instructions: null }));
     if (!quote.success || !quote.data.rates[0]) throw new Error("Missing rate");

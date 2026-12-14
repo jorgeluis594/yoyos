@@ -90,7 +90,7 @@ async function configureAgencyDelivery(f: Fixture, agencies: string[]) {
     expect((await deliverySettings.save({ expectedVersion: 0, home: { enabled: false }, agency: { enabled: true },
       store: { enabled: false, pickupPoint: null } }, access)).success).toBe(true);
     expect((await deliverySettings.saveZones({ expectedVersion: 1, zones: [{ kind: "new", name: "Agency zone", enabled: true, districtCodes: ["150122"],
-      options: [{ kind: "new", method: "agency", name: "Retiro en agencia", enabled: true, price: { amount: 8, currency: "PEN" }, agencyIds: agencies }] }] }, access)).success).toBe(true);
+      options: [{ kind: "new", method: "agency", name: "Retiro en agencia", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" as const, agencyIds: agencies }] }] }, access)).success).toBe(true);
     await seedTransferMethod("BCP", { position: 0, holder: "Tienda", cci: "00200000000000000001" });
   });
 }

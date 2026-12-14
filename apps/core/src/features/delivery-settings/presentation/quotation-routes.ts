@@ -12,7 +12,7 @@ import { bindCompanyToRequest, bindRequestOperation, log } from "@core/src/share
 
 function toRateContract(quoted: QuotedDeliveryRate) {
   const { rate, name, zoneName } = quoted;
-  const common = { id: rate.id, optionId: rate.optionId, name, zoneName, price: rate.price };
+  const common = { id: rate.id, optionId: rate.optionId, name, zoneName, price: rate.price, deliveryPayment: rate.deliveryPayment };
   return "agencies" in quoted
     ? { ...common, method: "agency", agencies: quoted.agencies.map(({ agency, courier }) => ({ id: agency.id, name: agency.name, address: agency.address,
       location: peruDeliveryDistrict(agency.districtCode), courier: { id: courier.id, name: courier.name } })) }

@@ -17,7 +17,7 @@ test("shipping resolution reads persisted rates under the configuration transact
       await prisma.company.create({ data: { id: companyId, name: "Shipping resolution", country: "PE" } });
       const saved = await deliverySettings.saveZones({ expectedVersion: 0, zones: [0, 8].map(amount => ({
         kind: "new" as const, name: "Zone", enabled: true, districtCodes: ["150122"],
-        options: [{ kind: "new" as const, method: "home" as const, name: "Home", enabled: true, price: { amount, currency: "PEN" as const } }],
+        options: [{ kind: "new" as const, method: "home" as const, name: "Home", enabled: true, price: { amount, currency: "PEN" as const }, deliveryPayment: "prepaid" as const }],
       })) }, context);
       if (!saved.success) throw new Error(saved.error.message);
       expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false }, store: { enabled: true, pickupPoint: { name: "Shop", address: "Street", instructions: null } } }, context)).success).toBe(true);
@@ -46,7 +46,7 @@ test("shipping resolution reads persisted rates under the configuration transact
       const zones = (price: (optionId: string) => number, enabled: (optionId: string) => boolean = () => true) => saved.data.zones.map(zone => ({
         kind: "existing" as const, id: zone.id, name: zone.name, enabled: true, districtCodes: zone.districtCodes,
         options: zone.options.map(option => ({ kind: "existing" as const, id: option.id, method: "home" as const, name: option.name,
-          enabled: enabled(option.id), price: { amount: price(option.id), currency: "PEN" as const } })),
+          enabled: enabled(option.id), price: { amount: price(option.id), currency: "PEN" as const }, deliveryPayment: "prepaid" as const })),
       }));
       expect((await deliverySettings.saveZones({ expectedVersion: 2, zones: zones(id => id === rate.optionId ? 8 : 1) }, context)).success).toBe(true);
       expect(await resolve(input, 8)).toMatchObject({ success: true, data: { delivery: { pricing: { settingsVersion: 2 } } } });
@@ -83,7 +83,7 @@ test("agency resolution is serialized with zone saves: a snapshot never mixes an
       expect((await deliverySettings.save({ expectedVersion: 0, home: { enabled: false }, agency: { enabled: true },
         store: { enabled: false, pickupPoint: null } }, context)).success).toBe(true);
       const saved = await deliverySettings.saveZones({ expectedVersion: 1, zones: [{ kind: "new", name: "Zone", enabled: true, districtCodes: ["040110"], options: [
-        { kind: "new", method: "agency", name: "Agency", enabled: true, price: { amount: 4, currency: "PEN" }, agencyIds: [kept, dropped] }] }] }, context);
+        { kind: "new", method: "agency", name: "Agency", enabled: true, price: { amount: 4, currency: "PEN" }, deliveryPayment: "prepaid" as const, agencyIds: [kept, dropped] }] }] }, context);
       if (!saved.success) throw new Error(saved.error.message);
       const quote = await deliverySettings.createQuotation({ companyId, country: "PE", districtCode: "040110", address: null, instructions: null });
       if (!quote.success) throw new Error(quote.error.message);
@@ -118,7 +118,7 @@ test("agency resolution is serialized with zone saves: a snapshot never mixes an
       await reached;
       const zone = saved.data.zones[0];
       const removal = run(() => deliverySettings.saveZones({ expectedVersion: 2, zones: [{ kind: "existing", id: zone.id, name: zone.name, enabled: true, districtCodes: zone.districtCodes,
-        options: [{ kind: "existing", id: zone.options[0].id, method: "agency", name: "Agency", enabled: true, price: { amount: 4, currency: "PEN" }, agencyIds: [kept] }] }] }, context))
+        options: [{ kind: "existing", id: zone.options[0].id, method: "agency", name: "Agency", enabled: true, price: { amount: 4, currency: "PEN" }, deliveryPayment: "prepaid" as const, agencyIds: [kept] }] }] }, context))
         .then(result => { zonesSaved = true; return result; });
       await new Promise(resolve => setTimeout(resolve, 300));
       expect(zonesSaved).toBe(false);

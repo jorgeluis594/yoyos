@@ -7,11 +7,11 @@ import type { PeruDistrictCode } from "@shared/peru-geography";
 
 const id = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
 const settings: DeliverySettings = { ...initialDeliverySettings(), version: 3, home: { enabled: true } };
-type OptionSpec = Readonly<{ id: number; amount: number; method?: "home" | "agency"; enabled?: boolean; name?: string; agencyIds?: string[] }>;
+type OptionSpec = Readonly<{ id: number; amount: number; method?: "home" | "agency"; enabled?: boolean; name?: string; agencyIds?: string[]; deliveryPayment?: "prepaid" | "at_destination" }>;
 const zone = (value: number, options: readonly OptionSpec[], districtCode = "150122", enabled = true, name = "Zone"): DeliveryZone => {
   const parsed = parseDeliveryZone({ id: id(value), name, enabled, districtCodes: [districtCode], options: options.map(option => ({
     id: id(option.id), method: option.method ?? "home", name: option.name ?? `Option ${option.id}`, enabled: option.enabled ?? true,
-    price: { amount: option.amount, currency: "PEN" }, ...(option.method === "agency" ? { agencyIds: option.agencyIds ?? [] } : {}) })) }, "PEN");
+    price: { amount: option.amount, currency: "PEN" }, deliveryPayment: option.deliveryPayment ?? "prepaid", ...(option.method === "agency" ? { agencyIds: option.agencyIds ?? [] } : {}) })) }, "PEN");
   if (!parsed.success) throw new Error(parsed.error.message);
   return parsed.data;
 };
@@ -41,6 +41,11 @@ test("every applicable option generates its own rate named after the option, eve
     expect(rate).not.toHaveProperty("name");
   }
   expect(result.data.quotation.createdAt).not.toBe(original.createdAt);
+});
+
+test("copies the option's paid-at-destination flag into each quoted rate", () => {
+  const result = buildQuotationWithRates(input([zone(1, [{ id: 11, amount: 12, deliveryPayment: "at_destination" }, { id: 12, amount: 8 }])], [id(30), id(31)]));
+  expect(result).toMatchObject({ success: true, data: { rates: [{ rate: { optionId: id(12), deliveryPayment: "prepaid" } }, { rate: { optionId: id(11), deliveryPayment: "at_destination" } }] } });
 });
 
 test("home options apply only when home delivery, the zone, the option and the district are all active", () => {
@@ -111,7 +116,7 @@ test("stored rates validate the immutable destination and quotation relationship
 
 const unitZone = (value: number, units: object, name = "Zona sur") => {
   const parsed = parseDeliveryZone({ id: id(value), name, enabled: true, departmentCodes: [], provinceCodes: [], districtCodes: [], ...units,
-    options: [{ id: id(value + 100), method: "home", name: `Option ${value}`, enabled: true, price: { amount: 15, currency: "PEN" } }] }, "PEN");
+    options: [{ id: id(value + 100), method: "home", name: `Option ${value}`, enabled: true, price: { amount: 15, currency: "PEN" }, deliveryPayment: "prepaid" }] }, "PEN");
   if (!parsed.success) throw new Error(parsed.error.message);
   return parsed.data;
 };

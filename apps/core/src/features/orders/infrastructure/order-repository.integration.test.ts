@@ -428,7 +428,7 @@ test.each([2, 4])("replaces a paid delivery with a free rate atomically for quan
       const orderId = randomUUID() as OrderId;
       const context = { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId };
       expect(await deliverySettings.saveZones({ expectedVersion: 0, zones: [0.1, 0].map(amount => ({
-        kind: "new" as const, name: "Replacement zone", enabled: true, districtCodes: ["150122"], options: [{ kind: "new" as const, method: "home" as const, name: "Home", enabled: true, price: { amount, currency: "PEN" as const } }],
+        kind: "new" as const, name: "Replacement zone", enabled: true, districtCodes: ["150122"], options: [{ kind: "new" as const, method: "home" as const, name: "Home", enabled: true, price: { amount, currency: "PEN" as const }, deliveryPayment: "prepaid" as const }],
       })) }, context)).toMatchObject({ success: true });
       expect(await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false }, store: { enabled: false, pickupPoint: null } }, context)).toMatchObject({ success: true });
       const quote = await deliverySettings.createQuotation({ companyId: f.companyId, country: "PE", districtCode: "150122", address: null, instructions: null });
@@ -678,7 +678,7 @@ test("rolls back earlier stock deductions and the configured snapshot when a lat
       expect(await deliverySettings.save({ expectedVersion: 0, agency: { enabled: false }, home: { enabled: true }, store: { enabled: true,
         pickupPoint: { name: "Store", address: "Original", instructions: null } } }, context)).toMatchObject({ success: true });
       expect(await deliverySettings.saveZones({ expectedVersion: 1, zones: [{ kind: "new", name: "Paid delivery", enabled: true,
-        districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 1, currency: "PEN" } }] }] }, context)).toMatchObject({ success: true });
+        districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 1, currency: "PEN" }, deliveryPayment: "prepaid" as const }] }] }, context)).toMatchObject({ success: true });
       const quote = await deliverySettings.createQuotation({ companyId: f.companyId, country: "PE", districtCode: "150122", address: null, instructions: null });
       if (!quote.success || !quote.data.rates[0]) throw new Error("Missing paid delivery rate");
       const recipient = { name: "Ana", phone: "999", identity: { kind: "absent" as const } };
@@ -729,7 +729,7 @@ test("rolls back earlier stock deductions and the configured snapshot when a lat
 const existingZone = (zone: DeliveryZone, change: Readonly<{ amount?: number; enabled?: boolean }> = {}, enabled = zone.enabled) => ({
   kind: "existing" as const, id: zone.id, name: zone.name, enabled, districtCodes: zone.districtCodes,
   options: zone.options.map(value => ({ kind: "existing" as const, id: value.id, method: "home" as const, name: value.name, enabled: change.enabled ?? value.enabled,
-    price: { amount: change.amount ?? value.price.amount, currency: "PEN" as const } })),
+    price: { amount: change.amount ?? value.price.amount, currency: "PEN" as const }, deliveryPayment: "prepaid" as const })),
 });
 
 async function waitForDeliveryLock() {
@@ -795,7 +795,7 @@ test.each(["ship", "cancel"] as const)("delivery editing and %s serialize withou
   try {
     expect(await run(() => deliverySettings.save({ expectedVersion: 0, agency: { enabled: false }, home: { enabled: true }, store: { enabled: false, pickupPoint: null } }, context))).toMatchObject({ success: true });
     expect(await run(() => deliverySettings.saveZones({ expectedVersion: 1, zones: [{ kind: "new", name: "Free delivery", enabled: true,
-      districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 0, currency: "PEN" } }] }] }, context))).toMatchObject({ success: true });
+      districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid" as const }] }] }, context))).toMatchObject({ success: true });
     const quote = await run(() => deliverySettings.createQuotation({ companyId: f.companyId, country: "PE", districtCode: "150122", address: null, instructions: null }));
     if (!quote.success || !quote.data.rates[0]) throw new Error("Missing free delivery rate");
     const parsed = parseRatedDeliverySelection({ method: "home", rateId: quote.data.rates[0].rate.id,
@@ -1033,7 +1033,7 @@ test("two delivery edits serialize complete snapshots, authors and amounts", asy
     });
     const quote = await run(async () => {
       expect(await deliverySettings.saveZones({ expectedVersion: 1, zones: [3, 4].map(amount => ({
-        kind: "new" as const, name: "Concurrent delivery", enabled: true, districtCodes: ["150122"], options: [{ kind: "new" as const, method: "home" as const, name: "Home", enabled: true, price: { amount, currency: "PEN" as const } }],
+        kind: "new" as const, name: "Concurrent delivery", enabled: true, districtCodes: ["150122"], options: [{ kind: "new" as const, method: "home" as const, name: "Home", enabled: true, price: { amount, currency: "PEN" as const }, deliveryPayment: "prepaid" as const }],
       })) }, context)).toMatchObject({ success: true });
       return deliverySettings.createQuotation({ companyId: f.companyId, country: "PE", districtCode: "150122", address: null, instructions: null });
     });
@@ -1498,7 +1498,7 @@ test("complete creation resolves delivery charge before coverage and retains its
       const context = { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId };
       expect(await deliverySettings.save({ expectedVersion: 0, agency: { enabled: false }, home: { enabled: true }, store: { enabled: false, pickupPoint: null } }, context)).toMatchObject({ success: true });
       expect(await deliverySettings.saveZones({ expectedVersion: 1, zones: [{ kind: "new", name: "Creation zone", enabled: true,
-        districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 0.1, currency: "PEN" } }] }] }, context)).toMatchObject({ success: true });
+        districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 0.1, currency: "PEN" }, deliveryPayment: "prepaid" as const }] }] }, context)).toMatchObject({ success: true });
       const quote = await deliverySettings.createQuotation({ companyId: f.companyId, country: "PE", districtCode: "150122", address: null, instructions: null });
       if (!quote.success || !quote.data.rates[0]) throw new Error("Missing creation rate");
       const id = randomUUID() as OrderId;
@@ -1572,7 +1572,7 @@ test("rated assignment and initial creation persist prices atomically and deduct
     await withTenantIsolation(f.companyId, async () => {
       const context = { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId };
       const saved = await deliverySettings.saveZones({ expectedVersion: 0, zones: [0, 8].map(amount => ({
-        kind: "new" as const, name: "Zone", enabled: true, districtCodes: ["150122"], options: [{ kind: "new" as const, method: "home" as const, name: "Home", enabled: true, price: { amount, currency: "PEN" as const } }],
+        kind: "new" as const, name: "Zone", enabled: true, districtCodes: ["150122"], options: [{ kind: "new" as const, method: "home" as const, name: "Home", enabled: true, price: { amount, currency: "PEN" as const }, deliveryPayment: "prepaid" as const }],
       })) }, context);
       if (!saved.success) throw new Error(saved.error.message);
       expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false }, store: { enabled: false, pickupPoint: null } }, context)).success).toBe(true);
@@ -1733,7 +1733,7 @@ test("checkout validates immutable home rate and current price before total and 
     if (!buyer.success) throw new Error("Invalid buyer");
     const prepare = await withTenantIsolation(f.companyId, async () => {
       const saved = await deliverySettings.saveZones({ expectedVersion: 0,
-        zones: [{ kind: "new", name: "Home", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 8, currency: "PEN" } }] }] }, context);
+        zones: [{ kind: "new", name: "Home", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" as const }] }] }, context);
       if (!saved.success) throw new Error(saved.error.message);
       expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false }, store: { enabled: false, pickupPoint: null } }, context)).success).toBe(true);
       expect((await orders.create({ id: access.orderId, items: [{ variantId: f.variantIds[0] as VariantId, quantity: 2 as PositiveInteger }] }, context)).success).toBe(true);

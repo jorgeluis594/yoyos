@@ -10,11 +10,11 @@ export type DeliveryZonesError = Readonly<{
   message: string;
   currentVersion?: number;
   reason?: "stale_version" | "concurrent_creation";
-  field?: "id" | "name" | "enabled" | "departmentCodes" | "provinceCodes" | "districtCodes" | "zones" | "options" | "method" | "price" | "agencyIds";
+  field?: "id" | "name" | "enabled" | "departmentCodes" | "provinceCodes" | "districtCodes" | "zones" | "options" | "method" | "price" | "deliveryPayment" | "agencyIds";
   index?: number;
   optionIndex?: number;
 }>;
-export type DeliveryOptionDraft = Readonly<{ name: string; amount: string; enabled: boolean }>
+export type DeliveryOptionDraft = Readonly<{ name: string; amount: string; enabled: boolean; paidAtDestination: boolean }>
   & ({ kind: "existing"; id: string } | { kind: "new"; localKey: number })
   & ({ method: "home" } | { method: "agency"; agencyIds: readonly string[] });
 export type Confirmed = Pick<DeliverySettingsResponse, "version" | "home" | "agency" | "store">;

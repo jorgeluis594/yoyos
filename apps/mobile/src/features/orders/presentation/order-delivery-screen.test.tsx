@@ -44,7 +44,7 @@ const load = jest.mocked(orders.loadOrderAggregate);
 const save = jest.mocked(orders.setDelivery);
 const getSettings = jest.mocked(deliverySettings.get);
 const quote = jest.mocked(deliverySettings.createQuotation);
-const firstRate = { id: "00000000-0000-4000-8000-000000000030", method: "home" as const, name: "Standard", zoneName: "Lima", price: { amount: 8, currency: "PEN" as const } };
+const firstRate = { id: "00000000-0000-4000-8000-000000000030", method: "home" as const, name: "Standard", zoneName: "Lima", price: { amount: 8, currency: "PEN" as const }, deliveryPayment: "prepaid" as const };
 const secondRate = { ...firstRate, id: "00000000-0000-4000-8000-000000000031", price: { amount: 12, currency: "PEN" as const } };
 const agencyRate = { ...firstRate, id: "00000000-0000-4000-8000-000000000032", method: "agency" as const, price: { amount: 0, currency: "PEN" as const },
   agencies: [{ id: "00000000-0000-4000-8000-000000000040", name: "Branch", address: "Av. Test 123", courier: { id: "00000000-0000-4000-8000-000000000041", name: "Shalom" },

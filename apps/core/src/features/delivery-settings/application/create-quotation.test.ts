@@ -10,7 +10,7 @@ const id = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(
 const input = { companyId: id(1), country: "PE", districtCode: "150122", address: null, instructions: null };
 const configuration = (): DeliveryConfiguration => {
   const zone = parseDeliveryZone({ id: id(2), name: "Zone", enabled: true, districtCodes: ["150122"],
-    options: [{ id: id(3), method: "home", name: "Standard", enabled: true, price: { amount: 8, currency: "PEN" } }] }, "PEN");
+    options: [{ id: id(3), method: "home", name: "Standard", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" }] }, "PEN");
   if (!zone.success) throw new Error(zone.error.message);
   return { country: "PE", currency: "PEN", settings: { ...initialDeliverySettings(), home: { enabled: true }, version: 7 }, zones: [zone.data], agencies: [] };
 };
@@ -34,7 +34,7 @@ test("quotation persists and returns the complete generated aggregate without al
   const { deps, stored } = fake(config);
   const result = await createQuotation(input, deps);
   expect(result).toMatchObject({ success: true, data: { quotation: { id: id(10), companyId: input.companyId },
-    rates: [{ rate: { id: id(11), quotationId: id(10), optionId: id(3), settingsVersion: 7, price: { amount: 8, currency: "PEN" } }, name: "Standard", zoneName: "Zone" }] } });
+    rates: [{ rate: { id: id(11), quotationId: id(10), optionId: id(3), settingsVersion: 7, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid" }, name: "Standard", zoneName: "Zone" }] } });
   expect(stored).toHaveLength(1);
   if (result.success) expect(stored[0]).toEqual(result.data);
   expect(config).toEqual(configuration());
