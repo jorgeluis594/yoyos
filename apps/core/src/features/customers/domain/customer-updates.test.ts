@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { decideCheckoutCustomer, sellerCorrection } from "@core/src/features/customers/domain/customer-updates";
+import { decideCheckoutCustomer, followingBilling, sellerCorrection, sellerEdit } from "@core/src/features/customers/domain/customer-updates";
 import { parseCustomerDocument, type Candidates, type Customer, type CustomerDocument, type CustomerId, type CustomerName, type PhoneNumber } from "@core/src/features/customers/domain/customer";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}` as CustomerId;
@@ -58,4 +58,67 @@ test("seller correction writes only the changed fields", () => {
   expect(sellerCorrection(current, { name: name("Carla Ríos") }, null)).toEqual({ success: true, data: { name: "Carla Ríos" } });
   expect(sellerCorrection(current, { name: name("Carla"), phone: phone("+51922222222") }, null)).toEqual({ success: true, data: { phone: "+51922222222" } });
   expect(sellerCorrection(current, { phone: phone("+51911111111") }, current)).toEqual({ success: true, data: {} });
+});
+
+const rosa = (fields: Partial<Customer> = {}) => customer(2, { name: name("Rosa Díaz"), phone: phone("+51988114567"), ...fields });
+const billingOf = (documentType: "national_id" | "tax_id", number: string, billingName: string, address: string | null = null) => ({ documentType, number, name: billingName, address });
+
+test("writes only the fields that differ from the customer", () => {
+  const current = customer(1, { name: name("Carla"), phone: phone("+51977909427"), document: dni("45678912") }) as Customer & { name: CustomerName };
+  expect(sellerEdit(current, { name: name("Carla"), phone: phone("+51922222222"), document: dni("45678912") }, { ...none, current })).toEqual({ success: true, data: { phone: "+51922222222" } });
+});
+
+test("removes the document when the edit empties it and the phone remains", () => {
+  const current = customer(1, { phone: phone("+51977909427"), document: dni("45678912") }) as Customer & { name: CustomerName };
+  expect(sellerEdit(current, { document: null }, { ...none, current })).toEqual({ success: true, data: { document: null } });
+});
+
+test("refuses an edit that leaves neither phone nor document", () => {
+  const current = customer(1, { phone: phone("+51977909427"), document: dni("45678912") }) as Customer & { name: CustomerName };
+  expect(sellerEdit(current, { phone: null, document: null }, { ...none, current })).toMatchObject({ success: false, error: { code: "IDENTIFIER_REQUIRED" } });
+  const phoneOnly = customer(1, { phone: phone("+51977909427") }) as Customer & { name: CustomerName };
+  expect(sellerEdit(phoneOnly, { phone: null }, { ...none, current: phoneOnly })).toMatchObject({ success: false, error: { code: "IDENTIFIER_REQUIRED" } });
+});
+
+test("refuses a phone and a document owned by other customers naming both owners", () => {
+  const current = customer(1, { phone: phone("+51911111111") }) as Customer & { name: CustomerName };
+  const byPhone = rosa();
+  const byDocument = customer(3, { name: name("Ana Paz"), document: dni("11111111") });
+  expect(sellerEdit(current, { phone: phone("+51988114567"), document: dni("11111111") }, { current, byPhone, byDocument })).toEqual({ success: false, error: {
+    code: "CUSTOMER_IDENTITY_TAKEN", message: expect.any(String), phoneOwner: { id: id(2), name: "Rosa Díaz" }, documentOwner: { id: id(3), name: "Ana Paz" } } });
+});
+
+test("accepts the customer's own phone and document as unchanged", () => {
+  const current = customer(1, { phone: phone("+51977909427"), document: dni("45678912") }) as Customer & { name: CustomerName };
+  expect(sellerEdit(current, { phone: phone("+51977909427"), document: dni("45678912") }, { current, byPhone: current, byDocument: current })).toEqual({ success: true, data: {} });
+});
+
+test("moves a boleta's last billing to the corrected document keeping its full name", () => {
+  const before = customer(1, { name: name("Carla Rios"), document: dni("45678921"), lastBilling: billingOf("national_id", "45678921", "Carla María Ríos Pérez", "Av. Larco 1") }) as Customer & { name: CustomerName };
+  expect(followingBilling(before, { document: dni("45678912") })).toEqual(billingOf("national_id", "45678912", "Carla María Ríos Pérez", "Av. Larco 1"));
+  const current = { ...before, phone: phone("+51977909427") };
+  expect(sellerEdit(current, { document: dni("45678912") }, { ...none, current })).toMatchObject({ success: true, data: { document: dni("45678912"), lastBilling: { number: "45678912", name: "Carla María Ríos Pérez" } } });
+});
+
+test("renames a boleta's last billing only when its name was the customer's name", () => {
+  const same = customer(1, { name: name("Carla Rios"), document: dni("45678921"), lastBilling: billingOf("national_id", "45678921", "Carla Rios") }) as Customer & { name: CustomerName };
+  expect(followingBilling(same, { name: name("Carla Ríos") })).toEqual(billingOf("national_id", "45678921", "Carla Ríos"));
+  const other = { ...same, lastBilling: billingOf("national_id", "45678921", "Carla María Ríos Pérez") };
+  expect(followingBilling(other, { name: name("Carla Ríos") })).toBeUndefined();
+});
+
+test("removes the last billing when the document it matched is emptied", () => {
+  const before = customer(1, { phone: phone("+51977909427"), document: dni("45678921"), lastBilling: billingOf("national_id", "45678921", "Carla") }) as Customer & { name: CustomerName };
+  expect(followingBilling(before, { document: null })).toBeNull();
+});
+
+test("keeps a last billing with a tax identifier after a document correction", () => {
+  const before = customer(1, { document: dni("45678921"), lastBilling: billingOf("tax_id", "20601234567", "Comercial Kira S.A.C.", "Jr. Lima 1") }) as Customer & { name: CustomerName };
+  expect(followingBilling(before, { document: dni("45678912"), name: name("Carla Ríos") })).toBeUndefined();
+});
+
+test("keeps a last billing with another person's document", () => {
+  const before = customer(1, { document: dni("45678921"), lastBilling: billingOf("national_id", "11111111", "Carla Rios") }) as Customer & { name: CustomerName };
+  expect(followingBilling(before, { document: dni("45678912"), name: name("Carla Ríos") })).toBeUndefined();
+  expect(followingBilling(before, { document: null })).toBeUndefined();
 });

@@ -274,12 +274,14 @@ type Props = Readonly<{
   state: OrderViewState;
   /** The customer the order is tied to now (the detail loader reads it); `null` for an order without one. */
   current?: CurrentCustomerJson | null;
+  /** The company's «Clientes» address, for **Ver cliente**; without it the link is not shown. */
+  customersPath?: string;
   /** The customer and billing data were saved: the page takes the saved order and keeps its other edits. */
   onSaved: (result: EditOrderResult) => void;
 }>;
 
 /** «Cliente» of a saved order: who bought, their phone and billing data, and **Editar cliente**. */
-export function SavedCustomerCard({ state, current: loaded = null, onSaved }: Props) {
+export function SavedCustomerCard({ state, current: loaded = null, customersPath, onSaved }: Props) {
   const { t } = useTranslation();
   const revalidator = useRevalidator();
   const [editing, setEditing] = useState(false);
@@ -306,7 +308,9 @@ export function SavedCustomerCard({ state, current: loaded = null, onSaved }: Pr
     if (outcome && outcome !== "cancelled") { setToast(value => ({ text: outcome.kind === "saved" ? t("orderSaved.customer.saved") : t("orderSaved.customer.assigned", { name: outcome.name }), key: (value?.key ?? 0) + 1 })); }
     setReturned(count => count + 1);
   };
-  return <CustomerSummaryCard whatsapp={order.source === "whatsapp"} onEdit={order.cancelled ? null : open} name={savedCustomerName(order, t)} phone={phone} billing={billing}
+  // Only a customer the section shows: one with a name. Cancelled orders keep the link, since it changes nothing.
+  const view = customersPath && hasCustomer(current) && current.name ? { href: `${customersPath}/${current.id}`, label: t("orderSaved.customer.viewNamed", { name: current.name }) } : null;
+  return <CustomerSummaryCard view={view} whatsapp={order.source === "whatsapp"} onEdit={order.cancelled ? null : open} name={savedCustomerName(order, t)} phone={phone} billing={billing}
     onAddBilling={order.cancelled ? undefined : open}
     notices={said === "cancelled" && <Alert variant="destructive"><AlertDescription role="alert">{t("orderSaved.customer.cancelledMeanwhile")}</AlertDescription></Alert>}
     details={data && <p className="text-muted-foreground break-words" data-testid="current-customer">

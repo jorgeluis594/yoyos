@@ -1,10 +1,13 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { isEmptyCustomer, type Candidates, type Customer, type CustomerDocument, type CustomerId, type CustomerName, type PhoneNumber } from "@core/src/features/customers/domain/customer";
+import type { OrderBilling } from "@shared/orders-billing";
+import { isEmptyCustomer, type Candidates, type Customer, type CustomerDocument, type CustomerId, type CustomerName, type CustomerRef, type PhoneNumber } from "@core/src/features/customers/domain/customer";
 import { decideResolution, outcomeOf, type ResolutionDecision, type ResolutionOutcome } from "@core/src/features/customers/domain/resolution";
 
-/** The identity fields one write changes; a missing key is left as it is. */
-export type IdentityChange = Readonly<{ name?: CustomerName; phone?: PhoneNumber; document?: CustomerDocument }>;
+/** The identity fields one write changes; a missing key is left as it is, and `null` removes the phone or the document (the name is never removed). */
+export type IdentityChange = Readonly<{ name?: CustomerName; phone?: PhoneNumber | null; document?: CustomerDocument | null }>;
+/** One bounded write: the identity change and, when the seller's edit moves it, the customer's last billing data (`null` removes it). */
+export type CustomerUpdate = IdentityChange & Readonly<{ lastBilling?: OrderBilling | null }>;
 export type IdentityField = "name" | "phone" | "document";
 export type NewCustomer = Readonly<{ name: CustomerName; phone: PhoneNumber | null; document: CustomerDocument | null }>;
 
@@ -73,4 +76,49 @@ export function sellerCorrection(customer: Customer, changed: Readonly<{ name?: 
     ...changed.name !== undefined && changed.name !== customer.name ? { name: changed.name } : {},
     ...phoneChanged && changed.phone !== undefined ? { phone: changed.phone } : {},
   });
+}
+
+type NamedCustomer = Customer & Readonly<{ name: CustomerName }>;
+export type IdentifierRequired = Readonly<{ code: "IDENTIFIER_REQUIRED"; message: string }>;
+export type CustomerIdentityTaken = Readonly<{ code: "CUSTOMER_IDENTITY_TAKEN"; message: string; phoneOwner: CustomerRef | null; documentOwner: CustomerRef | null }>;
+
+const sameDocument = (a: CustomerDocument | null, b: CustomerDocument | null) => a === null || b === null ? a === b : a.type === b.type && a.number === b.number;
+const refOf = (owner: Customer | null, customerId: CustomerId): CustomerRef | null => owner && owner.id !== customerId ? { id: owner.id, name: (owner.name ?? "") as CustomerName } : null;
+
+/**
+ * The customer's last billing after an edit, or undefined when it stays as it is. It follows only a boleta made with the customer's own document
+ * (same type and number before the edit): a changed document replaces its document, a changed name replaces its name only when it was the customer's,
+ * emptying the document removes it. The fiscal address stays.
+ */
+export function followingBilling(before: NamedCustomer, change: IdentityChange): OrderBilling | null | undefined {
+  const billing = before.lastBilling;
+  const own = before.document;
+  if (billing === null || own === null || billing.documentType !== own.type || billing.number !== own.number) return undefined;
+  if (change.document === null) return null;
+  const next: OrderBilling = {
+    ...billing,
+    ...change.document ? { documentType: change.document.type, number: change.document.number } : {},
+    ...change.name !== undefined && billing.name === before.name ? { name: change.name } : {},
+  };
+  return next.documentType === billing.documentType && next.number === billing.number && next.name === billing.name ? undefined : next;
+}
+
+/** The section's edit: only the fields that differ; refuses a result without phone and document, and a phone or document another customer owns. */
+export function sellerEdit(customer: NamedCustomer, edit: Readonly<{ name?: CustomerName; phone?: PhoneNumber | null; document?: CustomerDocument | null }>, candidates: Candidates):
+  Result<CustomerUpdate, IdentifierRequired | CustomerIdentityTaken> {
+  const phoneChanged = edit.phone !== undefined && edit.phone !== customer.phone;
+  const documentChanged = edit.document !== undefined && !sameDocument(edit.document, customer.document);
+  const change: IdentityChange = {
+    ...edit.name !== undefined && edit.name !== customer.name ? { name: edit.name } : {},
+    ...phoneChanged ? { phone: edit.phone } : {},
+    ...documentChanged ? { document: edit.document } : {},
+  };
+  const resultingPhone = phoneChanged ? edit.phone : customer.phone;
+  const resultingDocument = documentChanged ? edit.document : customer.document;
+  if (!resultingPhone && !resultingDocument) return err({ code: "IDENTIFIER_REQUIRED", message: "Phone or document is required" });
+  const phoneOwner = phoneChanged && edit.phone ? refOf(candidates.byPhone, customer.id) : null;
+  const documentOwner = documentChanged && edit.document ? refOf(candidates.byDocument, customer.id) : null;
+  if (phoneOwner || documentOwner) return err({ code: "CUSTOMER_IDENTITY_TAKEN", message: "The phone or document belongs to another customer", phoneOwner, documentOwner });
+  const lastBilling = followingBilling(customer, change);
+  return ok(lastBilling === undefined ? change : { ...change, lastBilling });
 }

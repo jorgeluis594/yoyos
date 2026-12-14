@@ -5,9 +5,9 @@ import { formatCurrency } from "@core/app/format-currency";
 import { useEffect, useState, type ReactNode } from "react";
 import { isRouteErrorResponse, Link, useFetcher, useLoaderData, useNavigate, type LoaderFunctionArgs } from "react-router";
 import { Check, SlidersHorizontal, TriangleAlert, X } from "lucide-react";
-import { Badge } from "@core/app/components/ui/badge";
 import { orderListCountSchema, orderListLoaderSchema, type OrderListFilters } from "@shared/contracts/orders";
-import { limaCalendarDay, salesTimeZone } from "@shared/orders-date";
+import { limaCalendarDay } from "@shared/orders-date";
+import { DeliveryState, listDateTime, listDay, PaymentState } from "@core/app/components/order-list-cells";
 import { privateUserContext } from "@core/app/private-user-context";
 import { orders } from "@core/src/features/orders/composition";
 import { productCategories } from "@core/src/features/products/product-categories";
@@ -26,7 +26,6 @@ import { Empty, EmptyDescription, EmptyContent } from "@core/app/components/ui/e
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { Sheet, SheetContent, SheetTrigger } from "@core/app/components/ui/sheet";
 import { Checkbox } from "@core/app/components/ui/checkbox";
-import { titleCase } from "@core/app/components/zone-entries";
 import { courierUploadFiles } from "@core/src/features/courier-upload-files/composition";
 import { CourierUploadButton } from "@core/src/features/courier-upload-files/presentation/courier-upload-button";
 import { DispatchLabelPrintDialog } from "@core/src/features/dispatch-labels/presentation/dispatch-label-print-dialog";
@@ -63,44 +62,6 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
 
 type LoaderData = Awaited<ReturnType<typeof loader>>;
 type Sale = LoaderData["list"]["items"][number];
-
-const locale = (language: string) => language === "pt" ? "pt-BR" : "es-PE";
-
-/** «11 dic», with the year only when it is not the current one in Lima. */
-export function listDay(day: Date, language: string, today: string) {
-  const year = new Intl.DateTimeFormat("en-CA", { timeZone: salesTimeZone, year: "numeric" }).format(day);
-  const text = day.toLocaleDateString(locale(language), { day: "numeric", month: "short", timeZone: salesTimeZone, ...(year === today.slice(0, 4) ? {} : { year: "numeric" }) });
-  return text.replace(/\./g, "").replace(/ de /g, " ");
-}
-
-/** «11 dic · 3:05 p. m.» in Lima time. */
-export function listDateTime(iso: string, language: string, today: string) {
-  const date = new Date(iso);
-  return `${listDay(date, language, today)} · ${date.toLocaleTimeString(locale(language), { hour: "numeric", minute: "2-digit", timeZone: salesTimeZone })}`;
-}
-
-function Done({ children }: { children: ReactNode }) {
-  return <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"><Check className="size-3.5 shrink-0 text-success" aria-hidden="true" />{children}</span>;
-}
-
-function PaymentState({ sale }: { sale: Sale }) {
-  const { t, i18n } = useTranslation();
-  if (sale.status === "cancelled") return <span className="text-sm text-muted-foreground">{t("orderList.state.cancelled")}</span>;
-  if (sale.status === "completed") return <Done>{t("orderList.state.completed")}</Done>;
-  if (sale.paymentStatus === "paid") return <Done>{t("orderList.state.paid")}</Done>;
-  if (sale.balanceDue.amount < sale.total.amount)
-    return <Badge variant="warning">{t("orderList.state.balance", { amount: formatCurrency(sale.balanceDue.amount, sale.balanceDue.currency, i18n.language) })}</Badge>;
-  return <Badge variant="warning">{t("orderList.state.unpaid")}</Badge>;
-}
-
-function DeliveryState({ sale }: { sale: Sale }) {
-  const { t } = useTranslation();
-  if (sale.status !== "active") return null;
-  const state = sale.deliveryStatus === "delivered" ? <Done>{t("orderList.state.delivered")}</Done>
-    : sale.deliveryStatus === "shipped" ? <Badge variant="info">{t("orderList.state.shipped")}</Badge>
-      : <Badge variant="secondary">{t("orderList.state.undelivered")}</Badge>;
-  return <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">{state}{sale.district && <span className="text-sm text-muted-foreground">{titleCase(sale.district)}</span>}</span>;
-}
 
 function customerName(sale: Sale) {
   return sale.buyer?.name ?? sale.buyer?.phone ?? null;

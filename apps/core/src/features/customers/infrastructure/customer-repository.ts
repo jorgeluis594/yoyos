@@ -11,7 +11,9 @@ import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared
 import type {
   Candidates, Customer, CustomerDelivery, CustomerDocument, CustomerId, CustomerName, CustomerSearchQuery, DocumentNumber, PhoneNumber,
 } from "@core/src/features/customers/domain/customer";
-import type { IdentityChange, NewCustomer } from "@core/src/features/customers/domain/customer-updates";
+import { customerSearchTerms, type CustomerListSearch } from "@core/src/features/customers/domain/customer-list-search";
+import type { CustomerListRow } from "@core/src/features/customers/application/list-customers";
+import type { CustomerUpdate, NewCustomer } from "@core/src/features/customers/domain/customer-updates";
 
 import type { CandidateQuery, CustomerReadError, InvalidStoredData, PersistenceError } from "@core/src/features/customers/application/settle-customer";
 export type { CandidateQuery, CustomerReadError, InvalidStoredData, PersistenceError };
@@ -173,17 +175,31 @@ export async function insertCustomer(customer: NewCustomer): Promise<Result<Cust
   }
 }
 
-export async function updateCustomerIdentity(id: CustomerId, change: IdentityChange): Promise<Result<Customer, CustomerReadError>> {
+/**
+ * One `UPDATE … RETURNING` of the keys the update carries (`null` empties the phone or the document, both document columns together).
+ * The last billing is written only while the stored value is still the one the caller read, so an order save that rewrote it in between keeps its value.
+ * Without a billing key it writes exactly what an identity change always wrote.
+ */
+export async function updateCustomer(id: CustomerId, update: CustomerUpdate, guard: Readonly<{ billingRead: OrderBilling | null }> = { billingRead: null }): Promise<Result<Customer, CustomerReadError>> {
+  const companyId = getCompanyId();
+  const json = (billing: OrderBilling | null) => billing === null ? null : JSON.stringify(orderBillingSchema.parse(billing));
+  const sets = [
+    ...update.name === undefined ? [] : [Prisma.sql`name = ${update.name}`],
+    ...update.phone === undefined ? [] : [Prisma.sql`phone = ${update.phone}`],
+    ...update.document === undefined ? [] : [Prisma.sql`"documentType" = ${update.document?.type ?? null}`, Prisma.sql`"documentNumber" = ${update.document?.number ?? null}`],
+    ...update.lastBilling === undefined ? [] : [Prisma.sql`"lastBilling" = CASE WHEN "lastBilling" IS NOT DISTINCT FROM ${json(guard.billingRead)}::jsonb
+      THEN ${json(update.lastBilling)}::jsonb ELSE "lastBilling" END`],
+    Prisma.sql`"updatedAt" = ${new Date()}`,
+  ];
   try {
-    const row = await prisma.customer.update({ where: { companyId_id: { companyId: getCompanyId(), id } }, data: {
-      ...change.name === undefined ? {} : { name: change.name },
-      ...change.phone === undefined ? {} : { phone: change.phone },
-      ...change.document === undefined ? {} : { documentType: change.document.type, documentNumber: change.document.number },
-      updatedAt: new Date() },
-    select: { id: true, documentType: true, documentNumber: true, name: true, phone: true, lastDelivery: true, lastBilling: true } });
-    return mapCustomerRow(row, getCompanyId());
+    const rows = await readRows(companyId, Prisma.sql`UPDATE "Customer" SET ${Prisma.join(sets, ", ")}
+      WHERE "companyId" = ${companyId}::uuid AND id = ${id}::uuid RETURNING ${selectColumns}`);
+    if (!rows.success) return rows;
+    const [row] = rows.data;
+    if (!row) throw new Error("The customer to update does not exist");
+    return ok(row);
   } catch (cause) {
-    return err(writeFailure(cause, "update_customer_identity"));
+    return err(writeFailure(cause, "update_customer"));
   }
 }
 
@@ -235,5 +251,66 @@ export async function hasAnyCustomer(): Promise<Result<boolean, PersistenceError
     return ok(rows[0]?.found === true);
   } catch (cause) {
     return err(persistenceUnavailable(cause, "unable_to_check_customers", "Unable to check customers", { companyId }));
+  }
+}
+
+/** A list row as the page statement returns it: only what the list shows and sorts by, with no JSON columns. */
+const listRowSchema = z.strictObject({
+  id: z.uuid(),
+  documentType: z.enum(customerDocumentTypes).nullable(),
+  documentNumber: z.string().regex(/^[A-Z0-9]{1,12}$/).nullable(),
+  name: z.string().min(1).max(120),
+  phone: z.string().regex(/^\+[1-9]\d{7,14}$/).nullable(),
+  updatedAt: z.string(),
+  lastOrderAt: z.coerce.date().nullable(),
+});
+const listPageSchema = z.strictObject({ total: z.number().int().nonnegative(), items: z.array(listRowSchema) });
+
+function mapListRow(row: z.infer<typeof listRowSchema>): Result<CustomerListRow, InvalidStoredData> {
+  if ((row.documentType === null) !== (row.documentNumber === null)) return err({ code: "INVALID_STORED_DATA", message: "Invalid stored customer" });
+  return ok({
+    id: row.id as CustomerId, name: row.name as CustomerName, phone: row.phone as PhoneNumber | null,
+    document: row.documentType && row.documentNumber ? { type: row.documentType, number: row.documentNumber as DocumentNumber } : null,
+    lastOrderAt: row.lastOrderAt,
+  });
+}
+
+/**
+ * One page of the company's named customers and the total of the same predicates, from one statement. Order: most recent order of any status
+ * (none last), then last update, name and id. The name term is normalized once; the per-row `unaccent(lower(name))` is the only per-row call.
+ */
+export async function findCustomerPage(criteria: Readonly<{ search: CustomerListSearch | null; page: number }>, pageSize: number):
+  Promise<Result<Readonly<{ items: readonly CustomerListRow[]; total: number }>, CustomerReadError>> {
+  const companyId = getCompanyId();
+  const terms = criteria.search === null ? null : customerSearchTerms(criteria.search);
+  const matches = terms === null ? Prisma.empty : Prisma.sql`AND (
+    strpos(unaccent(lower(c.name)), term.t) > 0
+    ${terms.documentPrefix === null ? Prisma.empty : Prisma.sql`OR starts_with(c."documentNumber", ${terms.documentPrefix})`}
+    ${terms.phoneDigits === null ? Prisma.empty : Prisma.sql`OR strpos(c.phone, ${terms.phoneDigits}) > 0`})`;
+  const term = terms === null ? Prisma.empty : Prisma.sql`CROSS JOIN (SELECT unaccent(lower(${terms.name})) AS t) term`;
+  const offset = (criteria.page - 1) * pageSize;
+  try {
+    const rows = await prisma.$queryRaw<unknown[]>(Prisma.sql`
+      WITH matching AS (
+        SELECT c.id, c.name, c.phone, c."documentType", c."documentNumber", c."updatedAt",
+               (SELECT max(o."createdAt") FROM "Order" o WHERE o."companyId" = c."companyId" AND o."customerId" = c.id) AS "lastOrderAt"
+        FROM "Customer" c ${term}
+        WHERE c."companyId" = ${companyId}::uuid AND c.name IS NOT NULL ${matches}
+      )
+      SELECT (SELECT count(*)::int FROM matching) AS total,
+             COALESCE((SELECT json_agg(json_build_object('id', m.id, 'name', m.name, 'phone', m.phone, 'documentType', m."documentType", 'documentNumber', m."documentNumber",
+                 'updatedAt', m."updatedAt", 'lastOrderAt', m."lastOrderAt" AT TIME ZONE 'UTC') ORDER BY m."lastOrderAt" DESC NULLS LAST, m."updatedAt" DESC, m.name, m.id)
+               FROM (SELECT * FROM matching ORDER BY "lastOrderAt" DESC NULLS LAST, "updatedAt" DESC, name, id LIMIT ${pageSize} OFFSET ${offset}) m), '[]'::json) AS items`);
+    const parsed = listPageSchema.safeParse(rows[0]);
+    if (!parsed.success) return err({ code: "INVALID_STORED_DATA", message: "Invalid stored customer" });
+    const items: CustomerListRow[] = [];
+    for (const row of parsed.data.items) {
+      const mapped = mapListRow(row);
+      if (!mapped.success) return mapped;
+      items.push(mapped.data);
+    }
+    return ok({ items, total: parsed.data.total });
+  } catch (cause) {
+    return err(persistenceUnavailable(cause, "unable_to_list_customers", "Unable to list customers", { companyId }));
   }
 }

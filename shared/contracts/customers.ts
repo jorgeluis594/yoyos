@@ -23,6 +23,9 @@ export const customerSearchResponseSchema = z.strictObject({
   customers: z.array(customerSummarySchema).max(20), truncated: z.boolean(), hasCustomers: z.boolean(),
 });
 
+/** The token of a customer's name, phone and document that the edit sends back (SHA-256, base64url). */
+export const customerRevisionSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+
 export const customerRefSchema = z.strictObject({ id: z.uuid(), name: z.string() });
 export const customerConflictsRequestSchema = z.strictObject({
   phone: z.string().regex(internationalPhonePattern), document: customerDocumentSchema.nullable().optional(),
@@ -45,3 +48,17 @@ export function placeSearchText(text: string, phoneCountry: string): Readonly<{ 
   if (billingDocumentNumberValid("national_id", value)) return { field: "document", value };
   return internationalPhonePattern.test(joinPhone(phoneCountry, value)) ? { field: "phone", value } : null;
 }
+
+// «Clientes» list (web loader). The mobile screen will reuse these schemas through API routes.
+export const customerListQuerySchema = z.strictObject({
+  /** The customerListFilter decides: under 3 characters it is no filter, over 120 it matches nothing. */
+  search: z.string().optional(),
+  page: z.coerce.number().int().positive().default(1),
+});
+export const customerListItemSchema = customerSummarySchema.omit({ lastBilling: true }).extend({ lastOrderAt: z.iso.datetime().nullable() });
+export const customerListSchema = z.strictObject({
+  items: z.array(customerListItemSchema).max(20), page: z.number().int().positive(), pageSize: z.literal(20),
+  total: z.number().int().nonnegative(), hasCustomers: z.boolean(),
+});
+export const customerListLoaderSchema = z.strictObject({ list: customerListSchema, search: z.string(), base: z.string(), today: z.iso.date() });
+export type CustomerListJson = z.output<typeof customerListSchema>;

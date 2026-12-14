@@ -770,6 +770,7 @@ model Order {
   @@unique([companyId, createdAt, id])
   @@index([companyId, chatId, createdAt(sort: Desc)])
   @@index([companyId, completedAt(sort: Desc), id])
+  @@index([companyId, customerId, createdAt(sort: Desc), id])
   @@index([fromCatalog, checkoutConfirmedAt, createdAt])
 }
 

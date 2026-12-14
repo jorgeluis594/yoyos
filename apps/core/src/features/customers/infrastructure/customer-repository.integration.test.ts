@@ -6,6 +6,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import * as repository from "@core/src/features/customers/infrastructure/customer-repository";
 import { findCustomerForOrder, lookupCustomer, rememberOrderDetails, settleCheckoutCustomer, settleTypedCustomer } from "@core/src/features/customers/composition";
+import { customerListFilter } from "@core/src/features/customers/domain/customer-list-search";
 import { parseCustomerDocument, parseCustomerSearchQuery, type CustomerDocument, type CustomerId, type CustomerName, type CustomerSearchQuery, type PhoneNumber } from "@core/src/features/customers/domain/customer";
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -30,6 +31,7 @@ async function fixture() {
   const inOther = <T>(work: () => Promise<T>) => withTenantIsolation(otherCompanyId, async () => await work());
   return { companyId, otherCompanyId, inCompany, inOther, cleanup: async () => {
     for (const id of [companyId, otherCompanyId]) await withTenantIsolation(id, async () => {
+      await prisma.order.deleteMany({ where: { companyId: id } });
       await prisma.customer.deleteMany({ where: { companyId: id } });
       await prisma.company.deleteMany({ where: { id } });
     });
@@ -261,5 +263,160 @@ test("lookup finds a named customer by exact document or phone in its own compan
     expect(await f.inCompany(() => lookupCustomer({ phone: phone("+51977909427") }))).toMatchObject({ success: true, data: { name: "Carla" } });
     expect(await f.inCompany(() => lookupCustomer({ phone: phone("+51911111111") }))).toEqual({ success: true, data: null });
     expect(await f.inOther(() => lookupCustomer({ document: dni("45678912") }))).toEqual({ success: true, data: null });
+  } finally { await f.cleanup(); }
+});
+
+// «Clientes» list: findCustomerPage.
+const listSearch = (text: string) => {
+  const filter = customerListFilter(text);
+  if (filter.kind !== "search") throw new Error("fixture");
+  return filter.search;
+};
+let orderNumber = 1001n;
+const orderOf = (customerId: string | null, createdAt: string, cancelled = false) => prisma.order.create({ data: {
+  id: randomUUID(), number: orderNumber++, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date(createdAt), customerId, cancelled, fromCatalog: true } });
+const page = (f: Awaited<ReturnType<typeof fixture>>, search: string | null = null, pageNumber = 1) =>
+  f.inCompany(async () => {
+    const result = await repository.findCustomerPage({ search: search === null ? null : listSearch(search), page: pageNumber }, 20);
+    if (!result.success) throw new Error("fixture");
+    return result.data;
+  });
+const names = (data: Awaited<ReturnType<typeof page>>) => data.items.map((item) => item.name);
+
+test("lists named customers by most recent order, then customers without orders by last update", async () => {
+  const f = await fixture();
+  try {
+    await f.inCompany(async () => {
+      const carla = await create({ name: "Carla Ríos", phone: "+51977909427", document: dni("45678912"), updatedAt: new Date("2026-01-01") });
+      const rosa = await create({ name: "Rosa Díaz", phone: "+51988114567", updatedAt: new Date("2026-01-02") });
+      await create({ name: "Ana Paz", phone: "+51911111111", updatedAt: new Date("2026-03-01") });
+      await create({ name: "Beto Sin", phone: "+51922222222", updatedAt: new Date("2026-04-01") });
+      await orderOf(carla.id, "2026-12-11T20:05:00Z");
+      await orderOf(carla.id, "2026-10-01T20:05:00Z");
+      await orderOf(rosa.id, "2026-12-12T15:00:00Z");
+    });
+    const data = await page(f);
+    expect(names(data)).toEqual(["Rosa Díaz", "Carla Ríos", "Beto Sin", "Ana Paz"]);
+    expect(data.items.map((item) => item.lastOrderAt?.toISOString() ?? null)).toEqual(["2026-12-12T15:00:00.000Z", "2026-12-11T20:05:00.000Z", null, null]);
+    expect(data.items[1]).toMatchObject({ phone: "+51977909427", document: { type: "national_id", number: "45678912" } });
+    expect(data.items[0]).toMatchObject({ document: null });
+    expect(Object.keys(data.items[0]).sort()).toEqual(["document", "id", "lastOrderAt", "name", "phone"]);
+  } finally { await f.cleanup(); }
+});
+
+test("finds «Carla Ríos» by «rios» and «carla r» ignoring accents and case", async () => {
+  const f = await fixture();
+  try {
+    await f.inCompany(async () => { await create({ name: "Carla Ríos", phone: "+51977909427" }); await create({ name: "Rosa Díaz", phone: "+51988114567" }); });
+    expect(names(await page(f, "rios"))).toEqual(["Carla Ríos"]);
+    expect(names(await page(f, "carla r"))).toEqual(["Carla Ríos"]);
+    expect(names(await page(f, "RÍOS"))).toEqual(["Carla Ríos"]);
+    expect(names(await page(f, "zzz"))).toEqual([]);
+  } finally { await f.cleanup(); }
+});
+
+test("finds a document by its prefix and a phone by any run of its digits", async () => {
+  const f = await fixture();
+  try {
+    await f.inCompany(async () => {
+      await create({ name: "Carla Ríos", phone: "+51977909427", document: dni("45678912") });
+      await create({ name: "Rosa Díaz", phone: "+51988114567" });
+      await create({ name: "Ana Paz", phone: "+51911111111", document: dni("12345678") });
+    });
+    expect(names(await page(f, "4567")).sort()).toEqual(["Carla Ríos", "Rosa Díaz"]);
+    expect(names(await page(f, "45678912"))).toEqual(["Carla Ríos"]);
+    expect(names(await page(f, "8114"))).toEqual(["Rosa Díaz"]);
+    expect(names(await page(f, "5678"))).toEqual([]); // inside a document, not at its start
+    expect(names(await page(f, "977 909"))).toEqual(["Carla Ríos"]);
+    expect(names(await page(f, "+51977909"))).toEqual(["Carla Ríos"]);
+    expect(names(await page(f, "99999"))).toEqual([]);
+  } finally { await f.cleanup(); }
+});
+
+test("never lists empty contact customers or another company's customers", async () => {
+  const f = await fixture();
+  try {
+    await f.inCompany(async () => { await create({ name: "Carla Ríos", phone: "+51977909427" }); await create({ phone: "+51911111111" }); await create({}); });
+    await f.inOther(async () => { await create({ name: "Carla Otra", phone: "+51977909428" }); });
+    const data = await page(f);
+    expect(names(data)).toEqual(["Carla Ríos"]);
+    expect(data.total).toBe(1);
+    expect(names(await page(f, "carla"))).toEqual(["Carla Ríos"]);
+  } finally { await f.cleanup(); }
+});
+
+test("counts the same customers the page lists", async () => {
+  const f = await fixture();
+  try {
+    await f.inCompany(async () => {
+      for (let index = 0; index < 45; index++) await create({ name: `Cliente ${String(index).padStart(2, "0")}`, phone: `+5190000${String(1000 + index)}` });
+    });
+    const [first, third, beyond] = [await page(f), await page(f, null, 3), await page(f, null, 4)];
+    expect([first.total, first.items.length, third.total, third.items.length, beyond.total, beyond.items.length]).toEqual([45, 20, 45, 5, 45, 0]);
+    const searched = await page(f, "Cliente 4");
+    expect([searched.total, searched.items.length]).toEqual([5, 5]);
+    const all = [...first.items, ...(await page(f, null, 2)).items, ...third.items].map((item) => item.id);
+    expect(new Set(all).size).toBe(45);
+  } finally { await f.cleanup(); }
+});
+
+test("counts cancelled orders for the most recent order date", async () => {
+  const f = await fixture();
+  try {
+    await f.inCompany(async () => {
+      const carla = await create({ name: "Carla Ríos", phone: "+51977909427" });
+      const rosa = await create({ name: "Rosa Díaz", phone: "+51988114567" });
+      await orderOf(carla.id, "2026-12-01T10:00:00Z");
+      await orderOf(carla.id, "2026-12-12T10:00:00Z", true);
+      await orderOf(rosa.id, "2026-12-05T10:00:00Z");
+    });
+    const data = await page(f);
+    expect(names(data)).toEqual(["Carla Ríos", "Rosa Díaz"]);
+    expect(data.items[0].lastOrderAt?.toISOString()).toBe("2026-12-12T10:00:00.000Z");
+  } finally { await f.cleanup(); }
+});
+
+test("lists a customer whose orders all moved to another customer without a last order", async () => {
+  const f = await fixture();
+  try {
+    await f.inCompany(async () => {
+      const carla = await create({ name: "Carla Ríos", phone: "+51977909427" });
+      const rosa = await create({ name: "Rosa Díaz", phone: "+51988114567" });
+      const order = await orderOf(carla.id, "2026-12-01T10:00:00Z");
+      await prisma.order.update({ where: { companyId_id: { companyId: f.companyId, id: order.id } }, data: { customerId: rosa.id } });
+    });
+    const data = await page(f);
+    expect(names(data)).toEqual(["Rosa Díaz", "Carla Ríos"]);
+    expect(data.items[1].lastOrderAt).toBeNull();
+  } finally { await f.cleanup(); }
+});
+
+test("removes the phone and the document in one update", async () => {
+  const f = await fixture();
+  try {
+    const carla = await f.inCompany(() => create({ name: "Carla", phone: "+51977909427", document: dni("45678912") }));
+    const result = await f.inCompany(() => withinTransaction(() => repository.updateCustomer(carla.id as CustomerId, { phone: null, document: null })));
+    expect(result).toMatchObject({ success: true, data: { id: carla.id, name: "Carla", phone: null, document: null } });
+    const stored = await f.inCompany(() => prisma.customer.findUniqueOrThrow({ where: { id: carla.id } }));
+    expect([stored.phone, stored.documentType, stored.documentNumber]).toEqual([null, null, null]);
+  } finally { await f.cleanup(); }
+});
+
+test("writes the following last billing with the identity", async () => {
+  const f = await fixture();
+  try {
+    const before = { documentType: "national_id" as const, number: "45678921", name: "Carla Rios", address: null };
+    const carla = await f.inCompany(async () => {
+      const row = await create({ name: "Carla Rios", phone: "+51977909427", document: dni("45678921") });
+      await prisma.customer.update({ where: { id: row.id }, data: { lastBilling: before } });
+      return row;
+    });
+    const followed = { ...before, number: "45678912", name: "Carla Ríos" };
+    const result = await f.inCompany(() => withinTransaction(() => repository.updateCustomer(carla.id as CustomerId,
+      { name: name("Carla Ríos"), document: dni("45678912"), lastBilling: followed }, { billingRead: before })));
+    expect(result).toMatchObject({ success: true, data: { name: "Carla Ríos", document: { number: "45678912" }, lastBilling: followed } });
+    const stale = await f.inCompany(() => withinTransaction(() => repository.updateCustomer(carla.id as CustomerId,
+      { name: name("Carla R."), lastBilling: { ...followed, name: "Carla R." } }, { billingRead: before })));
+    expect(stale).toMatchObject({ success: true, data: { name: "Carla R.", lastBilling: followed } });
   } finally { await f.cleanup(); }
 });

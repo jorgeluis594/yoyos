@@ -12,6 +12,8 @@ export type CustomerDocument = Readonly<{ type: CustomerDocumentType; number: Do
 /** Trimmed, 1..120 characters (the buyer name's limit). */
 export type CustomerName = string & { readonly __brand: "CustomerName" };
 export type PhoneNumber = string & { readonly __brand: "PhoneNumber" };
+/** Another customer named in a refusal: enough to say who owns the phone or document and to open them. */
+export type CustomerRef = Readonly<{ id: CustomerId; name: CustomerName }>;
 export type CustomerSearchQuery = string & { readonly __brand: "CustomerSearchQuery" };
 export type CustomerDelivery = Readonly<{ districtCode: string; address: string }>;
 
