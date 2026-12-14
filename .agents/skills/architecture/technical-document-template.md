@@ -106,12 +106,14 @@ Section 16 of the technical draft. Implementation agents take it with the Implem
 
 ### Order and parallelism
 Diagram or list: which task blocks which; the rest in parallel.
+<N> tasks, and why not fewer: <what keeps each pair apart: a different area, parallel work, size>.
 
-### T0. <Minimal blocker: schema, type or shared contract>
+### T0. <Minimal blocker: schema, type or shared contract; only when two or more tasks depend on it in parallel>
 **Scope:** …
 **Out of scope:** …
 **Acceptance criteria:**
 1. <scenario with data and observable result>
+**Files:** modifies <paths>; creates <paths>; pattern to follow: <existing file>.
 **Review:** own — <what it touches: money, concurrency, isolation, data migration, contract or integration> | final
 **Depends on:** nothing.
 
@@ -119,6 +121,7 @@ Diagram or list: which task blocks which; the rest in parallel.
 **Scope:** …
 **Out of scope:** …
 **Acceptance criteria:** …
+**Files:** …
 **Review:** …
 **Depends on:** T0.
 
@@ -126,4 +129,4 @@ Diagram or list: which task blocks which; the rest in parallel.
 Manual or on-device tests that close the feature. Their results go in the pull request description, not in the draft.
 ```
 
-Rules: a task covers a probable end-to-end flow, not a file or a layer; blockers are isolated in the smallest possible task; each task names the tests from the technical document it must leave green and carries its review mark (Step 9.4 of the guide); deferred items with risk link their Todoist task when the founder had one created.
+Rules: a task covers a probable end-to-end flow, not a file or a layer; as few tasks as the work allows: a task with one use case and no migration or screen of its own joins the task of its area, tasks on the same folders are one, and a task above some 1,500 expected lines is split by flow (Step 9.2 of the guide); a blocker is its own task only when two or more tasks depend on it in parallel; each task names the tests from the technical document it must leave green, lists its files and carries its review mark (Steps 9.4 and 9.6); deferred items with risk link their Todoist task when the founder had one created.

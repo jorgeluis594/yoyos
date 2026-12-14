@@ -237,16 +237,25 @@ The split is the "Implementation plan" section of the technical draft; no separa
 **9.1 A task covers a probable flow, not a file.**
 Each task leaves something verifiable end to end (migration + use case + route + tests for that flow). Tasks are not split by layer or by file.
 
-**9.2 Blockers are isolated in small tasks to free the rest in parallel.**
-What everyone needs (a schema change, a shared type, a contract) is the first task, minimal; the others declare they depend on it and run in parallel.
+**9.2 As few tasks as the work allows.**
+Every task pays a fixed cost before its first line: a worktree, an agent that reads the documents and explores the code, a merge and its checks. Measured on 96 merged tasks, the smallest ones cost over three times more per line than the large ones. So:
+- A task with a single use case and no migration or screen of its own is not a task: it joins the task that works in the same area of the code.
+- Two tasks that touch the same folders are one task, unless both are large and gain from running in parallel.
+- A task above some 1,500 expected lines (code and tests) is split, by flow.
 
-**9.3 Each task carries scope, out of scope and acceptance criteria.**
-Criteria are concrete scenarios with data and an observable result, not categories.
+**9.3 A blocker is a task of its own only when it frees parallel work.**
+What others need (a schema change, a shared type, a contract) is a first, minimal task when two or more tasks depend on it and run in parallel. With a single dependent, it is part of that task.
 
-**9.4 Each task says whether it gets its own code review.**
+**9.4 Each task carries scope, out of scope, acceptance criteria and its files.**
+Criteria are concrete scenarios with data and an observable result, not categories. The files are the ones the design already names: those the task modifies, those it creates, and one existing file to follow as a pattern (the closest use case, route or screen). The implementer starts from them instead of exploring.
+
+**9.5 The plan says how many tasks it has and why not fewer.**
+One line under "Order and parallelism": the number of tasks and what keeps each pair apart (a different area, parallel work, size).
+
+**9.6 Each task says whether it gets its own code review.**
 `Review: own` when the task touches money (prices, totals, payments, stock), concurrency (transactions, locks, idempotency, jobs), company isolation or permissions (RLS, roles, sessions), a migration that changes or removes existing data, a contract between web and mobile, or an external integration, with the reason in a few words. Every other task is `Review: final`: it is merged when its implementer's checks pass and is checked with the whole branch by the final verifier. A wrong price or a leak between companies costs more than a review; a list or a form that looks wrong is caught at the end.
 
-**9.5 Deferred items with real risk are flagged to the founder.**
+**9.7 Deferred items with real risk are flagged to the founder.**
 If what is left out can cause loss, duplication or blocking, the draft marks it and the delivery lists it so the founder can ask for a Todoist task; the agent creates it only if asked, and the draft links it. What is only an improvement is listed in the document.
 
 ---
