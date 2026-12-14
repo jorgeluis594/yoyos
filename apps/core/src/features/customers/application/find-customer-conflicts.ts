@@ -1,9 +1,9 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { Customer, CustomerDocument, PhoneNumber } from "@core/src/features/customers/domain/customer";
+import type { Customer, CustomerDocument, CustomerRef, PhoneNumber } from "@core/src/features/customers/domain/customer";
 import type { CustomerReadError } from "@core/src/features/customers/application/settle-customer";
 
-export type CustomerRef = Readonly<{ id: string; name: string }>;
+export type { CustomerRef };
 export type FindCustomerConflictsDeps = Readonly<{
   findByIdentity: (by: Readonly<{ document: CustomerDocument } | { phone: PhoneNumber }>) => Promise<Result<Customer | null, CustomerReadError>>;
 }>;
