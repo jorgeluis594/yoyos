@@ -112,16 +112,18 @@ Diagram or list: which task blocks which; the rest in parallel.
 **Out of scope:** …
 **Acceptance criteria:**
 1. <scenario with data and observable result>
+**Review:** own — <what it touches: money, concurrency, isolation, data migration, contract or integration> | final
 **Depends on:** nothing.
 
 ### T1. <Complete verifiable flow>
 **Scope:** …
 **Out of scope:** …
 **Acceptance criteria:** …
+**Review:** …
 **Depends on:** T0.
 
 ### Final verification
 Manual or on-device tests that close the feature. Their results go in the pull request description, not in the draft.
 ```
 
-Rules: a task covers a probable end-to-end flow, not a file or a layer; blockers are isolated in the smallest possible task; each task names the tests from the technical document it must leave green; deferred items with risk link their Todoist task when the founder had one created.
+Rules: a task covers a probable end-to-end flow, not a file or a layer; blockers are isolated in the smallest possible task; each task names the tests from the technical document it must leave green and carries its review mark (Step 9.4 of the guide); deferred items with risk link their Todoist task when the founder had one created.

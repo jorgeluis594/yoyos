@@ -33,7 +33,7 @@ A behavior definition: a product draft in `docs/drafts/<concept>.md`, a Todoist 
 
 3. **Write the complete technical document** as a draft in `docs/drafts/<concept>-technical.md` using [technical-document-template.md](technical-document-template.md) and following the [Documentation](../documentation/SKILL.md) skill. If a technical draft on the concept exists, update it without losing detail instead of creating another. Include the test titles per level and the observability per event. Do not implement, do not create migrations or code files, do not commit during definition.
 
-4. **Write the implementation plan** as the "Implementation plan" section of the same draft (no separate tasks document; tasks live in Todoist): non-atomic slices that cover a probable flow, parallelizable, with blockers isolated in small tasks, each with scope, out of scope and acceptance criteria.
+4. **Write the implementation plan** as the "Implementation plan" section of the same draft (no separate tasks document; tasks live in Todoist): non-atomic slices that cover a probable flow, parallelizable, with blockers isolated in small tasks, each with scope, out of scope, acceptance criteria and its review mark.
 
 5. **Deliver in the chat** the absolute path of the draft, the "Questions" block in the guide's format (numbered, recommended option first, consequence of each alternative) and the "Decided unless objected" list with the routine decisions the founder should see. Nothing else: the content is in the documents.
 

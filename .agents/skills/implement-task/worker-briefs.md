@@ -51,8 +51,8 @@ Same restrictions as the product writer. No fields.
 <!-- brief: architecture-writer -->
 ```text
 TASK: design docs/drafts/{{topic}}.md (closed product definition) following the Architecture skill (.agents/skills/architecture/SKILL.md), and write docs/drafts/{{topic}}-technical.md including its implementation plan. Do not write a tasks document. Do not implement, create migrations or code files.
-The implementation plan must show the waves (which tasks run in parallel after which) and give each task scope, out of scope, acceptance criteria, test titles and dependencies.
-REPORT (worker_done): the path, the "Questions" block and the "Decided unless objected" list, the implementation plan as one line per task (number, title, wave, dependencies), and a change map in ten lines or fewer: how the affected part of the system works today, what changes (use cases, data and migrations, contracts between web and mobile, events and jobs, permissions) and what stays the same. Do not ask the founder anything yourself.
+The implementation plan must show the waves (which tasks run in parallel after which) and give each task scope, out of scope, acceptance criteria, test titles, dependencies and its review mark (own or final, per Step 9 of the guide).
+REPORT (worker_done): the path, the "Questions" block and the "Decided unless objected" list, the implementation plan as one line per task (number, title, wave, dependencies, review mark), and a change map in ten lines or fewer: how the affected part of the system works today, what changes (use cases, data and migrations, contracts between web and mobile, events and jobs, permissions) and what stays the same. Do not ask the founder anything yourself.
 ```
 
 ## Writer rounds and closing
@@ -106,7 +106,7 @@ the definition solves the task's problem for the business selling through social
 
 <!-- brief: focus-design -->
 ```text
-every product behavior and acceptance criterion maps to a use case, test title and plan task; layering per docs/architecture.md and docs/programming-style.md (pure domain, explicit dependencies, infrastructure adapters, Zod at JSON boundaries, Result); contracts between web and mobile in shared/; transactions and idempotency; company isolation and RLS; migrations safe per the database-migrations skill; observability; the plan's waves and dependencies let tasks run in parallel without touching the same files. Performance: for every read and write path, the queries it issues: N+1 patterns (queries inside loops, per-row lookups, lazy relations in lists), missing or wrong indexes for each filter, join, sort and uniqueness rule, including company_id leading composite indexes; unbounded lists without pagination; over-fetching; work inside transactions that holds locks; locking migrations on large tables; mobile payload size and request count per screen. A performance point that leaves the design as it is (an index to add, a query to batch, a list to paginate, a lock to shorten) is not a blocker and does not go back to the writer: write it yourself in the draft, as an "Implementation notes" line under the plan task it belongs to, so its implementer applies it. This is the one exception to review-only: touch nothing else in the draft, commit only that file, and list the notes you added in the report. It is a blocker only when fixing it changes the data model, a contract or the split into tasks.
+every product behavior and acceptance criterion maps to a use case, test title and plan task; layering per docs/architecture.md and docs/programming-style.md (pure domain, explicit dependencies, infrastructure adapters, Zod at JSON boundaries, Result); contracts between web and mobile in shared/; transactions and idempotency; company isolation and RLS; migrations safe per the database-migrations skill; observability; the plan's waves and dependencies let tasks run in parallel without touching the same files; every task that touches money (prices, totals, payments, stock), concurrency (transactions, locks, idempotency, jobs), company isolation or permissions (RLS, roles, sessions), a migration that changes or removes existing data, a contract between web and mobile, or an external integration is marked `Review: own`, and no task is marked own without one of those reasons. Performance: for every read and write path, the queries it issues: N+1 patterns (queries inside loops, per-row lookups, lazy relations in lists), missing or wrong indexes for each filter, join, sort and uniqueness rule, including company_id leading composite indexes; unbounded lists without pagination; over-fetching; work inside transactions that holds locks; locking migrations on large tables; mobile payload size and request count per screen. A performance point that leaves the design as it is (an index to add, a query to batch, a list to paginate, a lock to shorten) is not a blocker and does not go back to the writer: write it yourself in the draft, as an "Implementation notes" line under the plan task it belongs to, so its implementer applies it. This is the one exception to review-only: touch nothing else in the draft, commit only that file, and list the notes you added in the report. It is a blocker only when fixing it changes the data model, a contract or the split into tasks.
 ```
 
 ## Implementer
@@ -120,8 +120,24 @@ ALREADY MERGED IN YOUR BASE: {{merged}}
 RUNNING IN PARALLEL: {{parallel}}
 METHOD: write the listed tests first, then the code. Commit per logical unit (Implementation skill).
 ACCEPTANCE: lint, typecheck and unit tests of every app you touched pass; integration tests pass when persistence or contracts changed; E2E when the task lists it, plus the existing E2E and integration files of every screen and endpoint you changed, updated when your change makes them fail.
-BEFORE REPORTING, check each of these, the usual reasons a review rejects: every test title the plan lists for T{{task}} exists and can fail; every log event and field the design's observability section assigns to your task is emitted; user-facing texts and the order of elements are the ones the product draft gives, through i18n; a request that fails or is lost keeps the open form with what the user typed instead of the error screen; focus returns to the element that opened a dialog or panel when it closes. Every control comes from the design system (web apps/core/app/components/ui/, mobile apps/mobile/src/components/ui/): a search with results is the ui Combobox with a floating popup, never an inline list that pushes the layout; selects are the ui Select, never a native `<select>`; actions use the ui Button and the app's text-action pattern. Grep your diff for `<select`, `role="listbox"` and raw `<button` or `<input` outside components/ui/ and replace each.
+RULES: user-facing texts go through i18n. Controls come from the design system (web apps/core/app/components/ui/, mobile apps/mobile/src/components/ui/): the ui Combobox for a search with results, the ui Select, the ui Button.
 REPORT (worker_done): branch, commits, each check command with its result, deviations from the design with the reason, known debt. Use --files-modified.
+```
+
+## Single agent
+
+For the [single-agent path](SKILL.md#single-agent-path). `--slot N` gives its test ports. Fields: `request` (the task, or its Todoist task id), `known_context` (three lines: what the task asks, what exists, what is out of scope).
+
+<!-- brief: solo -->
+```text
+TASK: deliver {{request}} on this branch ({{integration}}) by yourself, from definition to committed code. No other worker implements or reviews it, so the result is yours.
+KNOWN CONTEXT: {{known_context}}
+GOAL: the behavior works end to end for the business selling through social media, with tests that would fail without it, and the checks green.
+DEFINITION FIRST: when the request leaves open what an actor sees or what a rule does, write docs/drafts/{{topic}}.md with the Product skill, commit it, and send the coordinator its change map and questions with `ask`; implement once it answers. When the request already says it, skip the draft. Write no technical draft: decide the design as you implement, following docs/architecture.md and docs/programming-style.md.
+STOP AND ASK the coordinator if the work turns out to touch money (prices, totals, payments, stock), concurrency (transactions, locks, idempotency, jobs), company isolation or permissions (RLS, roles, sessions), a migration that changes or removes existing data, a contract between web and mobile, or an external integration: that work goes through the full flow.
+RULES: user-facing texts go through i18n. Controls come from the design system (web apps/core/app/components/ui/, mobile apps/mobile/src/components/ui/): the ui Combobox for a search with results, the ui Select, the ui Button.
+DONE WHEN: `scripts/ci.sh --fast main` passes, and so do the integration and E2E files of the screens and endpoints you changed. Commit per logical unit.
+REPORT (worker_done): commits, each check command with its result, what you decided and why in five lines or fewer, known debt. Use --files-modified.
 ```
 
 ## Reviewer

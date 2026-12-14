@@ -5,7 +5,7 @@
 //          [--retain <dispatch_id>] [--ui] [--base-moved] [--doc product|architecture]
 //          [--set field=<text> | --set field=@<file>]... [--dry-run] [-- <extra worker-start flags>]
 // Roles: product-writer, architecture-writer, writer-round, writer-close, gate-ux, gate-product,
-//        gate-design, implementer, reviewer, fix-round, verifier, documentation, ci-fixer.
+//        gate-design, solo, implementer, reviewer, fix-round, verifier, documentation, ci-fixer.
 // It prints the dispatch id, terminal handle and workspace, and appends them to <state dir>/workers.log.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -30,6 +30,7 @@ const ROLES = {
   'gate-ux': { gate: 'product', role: 'UX/UI', slug: 'ux', model: SONNET },
   'gate-product': { gate: 'product', role: 'product', slug: 'product', model: OPUS },
   'gate-design': { gate: 'architecture', role: 'design and performance', slug: 'design', model: OPUS },
+  solo: { brief: 'solo', common: CODE_COMMON, model: OPUS, place: 'integration', needsSlot: true },
   implementer: { brief: 'implementer', common: CODE_COMMON, model: SONNET, place: 'child', needsTask: true, defaults: { merged: 'nothing', parallel: 'none' } },
   reviewer: { brief: 'reviewer', common: CODE_COMMON, model: OPUS, place: 'task', needsTask: true, defaults: { notes: 'none declared' } },
   'fix-round': { brief: 'fix-round', common: [], place: 'terminal', needsTask: true, needsRound: true },

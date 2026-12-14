@@ -243,7 +243,10 @@ What everyone needs (a schema change, a shared type, a contract) is the first ta
 **9.3 Each task carries scope, out of scope and acceptance criteria.**
 Criteria are concrete scenarios with data and an observable result, not categories.
 
-**9.4 Deferred items with real risk are flagged to the founder.**
+**9.4 Each task says whether it gets its own code review.**
+`Review: own` when the task touches money (prices, totals, payments, stock), concurrency (transactions, locks, idempotency, jobs), company isolation or permissions (RLS, roles, sessions), a migration that changes or removes existing data, a contract between web and mobile, or an external integration, with the reason in a few words. Every other task is `Review: final`: it is merged when its implementer's checks pass and is checked with the whole branch by the final verifier. A wrong price or a leak between companies costs more than a review; a list or a form that looks wrong is caught at the end.
+
+**9.5 Deferred items with real risk are flagged to the founder.**
 If what is left out can cause loss, duplication or blocking, the draft marks it and the delivery lists it so the founder can ask for a Todoist task; the agent creates it only if asked, and the draft links it. What is only an improvement is listed in the document.
 
 ---
