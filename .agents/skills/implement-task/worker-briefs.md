@@ -10,7 +10,7 @@ Code workers (implementer, reviewer, verifier, CI fixer) get the four blocks. Do
 
 <!-- brief: common-context -->
 ```text
-CONTEXT: Yoyos monorepo. Read AGENTS.md and follow it (happy-memory-recall before designing; happy-memory-maintainer before reporting when business rules or contracts change; database-migrations skill for schema changes; Implementation and Testing skills). Documents: docs/drafts/{{topic}}.md (product), docs/drafts/{{topic}}-technical.md (design and implementation plan, normative). Integration branch: {{integration}}.
+CONTEXT: Yoyos monorepo. AGENTS.md applies. Documents: docs/drafts/{{topic}}.md (product), docs/drafts/{{topic}}-technical.md (design and implementation plan, normative). Integration branch: {{integration}}.
 ```
 
 <!-- brief: common-constraints -->
@@ -73,7 +73,7 @@ Close the document as in step 6 of the {{skill}} skill (skip Todoist; the coordi
 
 ## Gate reviewers
 
-All three use the same frame with their own focus; the design reviewer also covers performance and writes its performance notes into the draft itself. `role`, `draft`, `guide`, `builds_on`, `gate` and `focus` are filled by the script. Fields: `change_map`, `questions` (the writer's block), `decided` (the writer's list). A later round goes to the same reviewer's terminal (`--round K --terminal <handle>`) with the round block; field: `changes` (what the writer changed and the consolidated answers).
+One reviewer per gate, with the same frame and its own focus: the product reviewer also covers UX/UI; the design reviewer also covers performance and writes its performance notes into the draft itself. `role`, `draft`, `guide`, `builds_on`, `gate` and `focus` are filled by the script. Fields: `change_map`, `questions` (the writer's block), `decided` (the writer's list). A later round goes to the same reviewer's terminal (`--round K --terminal <handle>`) with the round block; field: `changes` (what the writer changed and the consolidated answers).
 
 <!-- brief: gate-reviewer -->
 ```text
@@ -94,14 +94,9 @@ Read what changed (`git log -p` of the draft since your last read, then the sect
 REPORT as before, in gate-{{gate}}-{{role_slug}}-r{{round}}.md, with the same worker_done rules and --report-path.
 ```
 
-<!-- brief: focus-ux -->
-```text
-every flow is complete for web and mobile, with entry points, empty, loading, error and success states; the user always knows what happened and what to do next; copy is clear and consistent with existing screens; reuses existing components and patterns; accessibility (labels, contrast, touch targets); nothing asks for more steps or data than the goal needs.
-```
-
 <!-- brief: focus-product -->
 ```text
-the definition solves the task's problem for the business selling through social media; every actor, permission, state and failure has its behavior; acceptance criteria are verifiable; scope is the smallest that delivers value, with what is left out and its meeting point; no contradiction with memory, current docs or business rules; edge cases with money, stock and company isolation.
+the definition solves the task's problem for the business selling through social media; every actor, permission, state and failure has its behavior; acceptance criteria are verifiable; scope is the smallest that delivers value, with what is left out and its meeting point; no contradiction with memory, current docs or business rules; edge cases with money, stock and company isolation. UX/UI: every flow is complete for web and mobile, with entry points, empty, loading, error and success states; the user always knows what happened and what to do next; copy is clear and consistent with existing screens; reuses existing components and patterns of the design system; accessibility (labels, contrast, touch targets); nothing asks for more steps or data than the goal needs; a message in a modal is plain text, never a bullet list.
 ```
 
 <!-- brief: focus-design -->
@@ -118,8 +113,8 @@ Fields: `title`, `merged` (tasks and commits already in the base; default "nothi
 TASK: T{{task}} "{{title}}" of the implementation plan in docs/drafts/{{topic}}-technical.md. Read its Scope, Out of scope, Acceptance criteria, Files, Tests and the design sections it references, and implement exactly that. Start from the files it lists and the pattern it names; explore further only for what they do not answer.
 ALREADY MERGED IN YOUR BASE: {{merged}}
 RUNNING IN PARALLEL: {{parallel}}
-METHOD: write the listed tests first, then the code. Commit per logical unit (Implementation skill).
-ACCEPTANCE: lint, typecheck and unit tests of every app you touched pass; integration tests pass when persistence or contracts changed; E2E when the task lists it, plus the existing E2E and integration files of every screen and endpoint you changed, updated when your change makes them fail.
+Commit per logical unit.
+DONE WHEN: lint, typecheck and unit tests of every app you touched pass; integration tests pass when persistence or contracts changed; E2E when the task lists it, plus the existing E2E and integration files of every screen and endpoint you changed, updated when your change makes them fail.
 RULES: user-facing texts go through i18n. Controls come from the design system (web apps/core/app/components/ui/, mobile apps/mobile/src/components/ui/): the ui Combobox for a search with results, the ui Select, the ui Button.
 REPORT (worker_done): branch, commits, each check command with its result, deviations from the design with the reason, known debt. Use --files-modified.
 ```
@@ -155,7 +150,7 @@ REPORT: write review-t{{task}}-r{{round}}.md in the skill's report format (verdi
 <!-- brief: re-reviewer -->
 ```text
 RE-REVIEW of T{{task}} after fix round {{round}}, in this same session: you keep what you read. Still review-only: do not edit or commit. Follow "Re-review after a fix round" of the review-changes skill: your previous report review-t{{task}}-r{{prev_round}}.md, commit it reviewed {{sha}}. Confirm each of its blockers is fixed and review only `git diff {{sha}}..HEAD` against T{{task}} in the implementation plan of docs/drafts/{{topic}}-technical.md and the design. Run the checks with your ports.
-REPORT: write review-t{{task}}-r{{round}}.md in the skill's report format (verdict, numbered findings, approach and plan when rejected, checks run, commit reviewed). worker_done --outcome succeeded with "APPROVED" when there are no blockers, otherwise --outcome failed with "REJECTED" and the numbered blockers in one line each; --report-path review-t{{task}}-r{{round}}.md.
+REPORT as before, in review-t{{task}}-r{{round}}.md, with the same worker_done rules and --report-path.
 ```
 
 ## Fix round

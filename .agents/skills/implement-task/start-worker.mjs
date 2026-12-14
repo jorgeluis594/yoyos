@@ -4,7 +4,7 @@
 // Usage: start-worker.mjs <role> [--task N] [--round K] [--slot N] [--terminal <handle>]
 //          [--retain <dispatch_id>] [--ui] [--base-moved] [--doc product|architecture]
 //          [--set field=<text> | --set field=@<file>]... [--dry-run] [-- <extra worker-start flags>]
-// Roles: product-writer, architecture-writer, writer-round, writer-close, gate-ux, gate-product,
+// Roles: product-writer, architecture-writer, writer-round, writer-close, gate-product,
 //        gate-design, solo, implementer, reviewer, fix-round, verifier, documentation, ci-fixer.
 // It prints the dispatch id, terminal handle and workspace, and appends them to <state dir>/workers.log.
 import { execFileSync } from 'node:child_process';
@@ -27,8 +27,7 @@ const ROLES = {
   'architecture-writer': { brief: 'architecture-writer', common: DOCUMENT_COMMON, model: OPUS, place: 'integration', compactWindow: WRITER_COMPACT_WINDOW },
   'writer-round': { brief: 'writer-round', common: [], place: 'terminal', needsRound: true },
   'writer-close': { brief: 'writer-close', common: [], place: 'terminal', needsDoc: true },
-  'gate-ux': { gate: 'product', role: 'UX/UI', slug: 'ux', model: SONNET },
-  'gate-product': { gate: 'product', role: 'product', slug: 'product', model: OPUS },
+  'gate-product': { gate: 'product', role: 'product and UX/UI', slug: 'product', model: OPUS },
   'gate-design': { gate: 'architecture', role: 'design and performance', slug: 'design', model: OPUS },
   solo: { brief: 'solo', common: CODE_COMMON, model: OPUS, place: 'integration', needsSlot: true },
   implementer: { brief: 'implementer', common: CODE_COMMON, model: SONNET, place: 'child', needsTask: true, defaults: { merged: 'nothing', parallel: 'none' } },

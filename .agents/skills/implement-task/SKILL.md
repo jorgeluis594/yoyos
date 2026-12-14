@@ -9,8 +9,6 @@ Paths are relative to this skill. The agent running this skill is the **coordina
 
 The coordinator does not need the details (exact copy, field names, code). It must understand how the affected part of the system works and what is going to change, and it validates each output at that level with [System-level validation](#system-level-validation).
 
-This skill contains only the method. Feature state lives in the repository memory and in `docs/`; where each document goes is set by the [Documentation](../documentation/SKILL.md) skill.
-
 ## References
 
 | File | What it contains | When to read it |
@@ -44,7 +42,7 @@ Every command the coordinator runs sends its whole conversation to the model aga
    - Create `.implement-task/state.md` as described in [Coordinator economy](#coordinator-economy).
    - Workers are started with [start-worker.mjs](start-worker.mjs). It takes the topic from the branch, gives each task the test-port slot of its number (`--slot` for tasks above 9, the verifier and CI fixers), refuses a slot whose ports are in use, and saves each spec under `.implement-task/specs/`. Pass long fields as files: `--set change_map=@<file>`. `--dry-run` prints the spec without starting anything.
 
-4. **Product** (when it runs). Start the product writer (`start-worker.mjs product-writer --set request=... --set known_context=...`) and validate its draft from its report. Rounds and the closing go to its terminal (`writer-round --round K --terminal <handle> --set observations=...`, `writer-close --doc product --terminal <handle> --set answers=...`). Then run the [review gate](#review-gates) with a UX/UI reviewer and a product reviewer. When both approve, send the consolidated answers to the same worker to close the document and commit it. The founder is not asked.
+4. **Product** (when it runs). Start the product writer (`start-worker.mjs product-writer --set request=... --set known_context=...`) and validate its draft from its report. Rounds and the closing go to its terminal (`writer-round --round K --terminal <handle> --set observations=...`, `writer-close --doc product --terminal <handle> --set answers=...`). Then run the [review gate](#review-gates) with one product reviewer, who also covers UX/UI. When it approves, send the consolidated answers to the same worker to close the document and commit it. The founder is not asked.
 
 5. **Architecture** (when it runs). Same cycle with `architecture-writer` (and `writer-close --doc architecture`), taking the closed product document as input, and a review gate with one design reviewer, who also covers performance.
 
@@ -86,7 +84,7 @@ Applied by the coordinator to every output: product draft, technical draft, impl
 
 1. **Change map.** In ten lines or fewer: how the affected part of the system works today, what changes (screens and flows, use cases, data and migrations, contracts between web and mobile, events and jobs, permissions) and what stays the same. The writers deliver it in their report; for the other outputs, update it from the `worker_done` message. If a report does not let you hold the map, it is unclear: reject. Keep the map in the state file, update it with each validated output, pass it to the reviewers of each gate and include it in the final PR description.
 2. **Consistency.** Nothing contradicts the repository memory or current documents, nothing already discarded is re-proposed, and what the task leaves out stays out, with the meeting point defined.
-3. **Completeness.** Product: every actor, state and failure the task implies has its behavior. Architecture: every product behavior and acceptance criterion maps to a use case, a test title and a slice of the implementation plan. Implementation: the report matches the task's scope and the map, with checks run and their results; a change outside the map goes back to the worker, or into the technical document first if the design was wrong. Review: an approval with design findings or unchecked criteria is not an approval. Documentation: the permanent doc follows the Documentation skill and keeps every still-valid rule of the drafts, and the drafts are deleted.
+3. **Completeness.** Drafts: the gate reviewer checks it, not the coordinator. Implementation: the report matches the task's scope and the map, with checks run and their results; a change outside the map goes back to the worker, or into the technical document first if the design was wrong. Review: an approval with design findings or unchecked criteria is not an approval. Documentation: the permanent doc follows the Documentation skill and keeps every still-valid rule of the drafts, and the drafts are deleted.
 4. **Verdict.** Approve, or send numbered observations to the same worker for another round. Each observation states what is missing or inconsistent, never how to word or code it. After three rounds without approval, report to the founder.
 
 ## Worker models
@@ -101,10 +99,9 @@ Applied by the coordinator to every output: product draft, technical draft, impl
 | Conflict resolver (merge conflicts that touch logic) | Simple | `claude-sonnet-5-5` |
 | Final verifier (run checks, walk criteria, capture screenshots) | Simple | `claude-sonnet-5-5` |
 | Documentation worker (promote drafts, delete them) | Simple | `claude-sonnet-5-5` |
-| UX/UI reviewer | UX/UI validation | `claude-sonnet-5-5` |
 | Product writer, architecture writer | Design | `claude-opus-5-5` |
 | Single agent (defines, implements and tests contained work by itself) | Design | `claude-opus-5-5` |
-| Code reviewer, product reviewer (also for product questions during implementation), design reviewer (covers performance) | Review | `claude-opus-5-5` |
+| Code reviewer, product reviewer (covers UX/UI; also for product questions during implementation), design reviewer (covers performance) | Review | `claude-opus-5-5` |
 | `approach-planner` agent (started by the code reviewer inside its own session) | Design | `claude-opus-5-5`, set in `.claude/agents/approach-planner.md` |
 
 Compaction windows come from `apps/core/scripts/worktree-claude-settings.json`, per model: 200k for Opus (coordinator and reviewers) and 400k for Sonnet (implementers and the other simple roles). The two writers are the exception: the script starts them in their own terminal with a 400k window, because a writer holds a whole draft; close that terminal with `orca terminal close --terminal <handle>` once the document is closed.
@@ -117,13 +114,13 @@ The product and technical drafts are approved by reviewer workers, not by the fo
 
 | Gate | Reviewers (briefs in [worker-briefs.md](worker-briefs.md)) |
 | --- | --- |
-| Product | UX/UI reviewer and product reviewer |
+| Product | Product reviewer, who also covers UX/UI |
 | Architecture | Design reviewer, who also covers performance and adds its implementation notes to the draft |
 
-1. After the coordinator's own [validation](#system-level-validation) of the draft, start the reviewers of the gate at once on the integration worktree, each as a new worker: `start-worker.mjs gate-ux` and `gate-product`, or `gate-design` alone, with `--round K --set change_map=@<file> --set questions=@<file> --set decided=@<file>` (the writer's "Questions" and "Decided unless objected" blocks).
-2. Each reviewer reports blockers, suggestions and an answer, with its reason, to each question. The coordinator consolidates: with one reviewer its answer stands; with two, questions where both agree take that answer and on disagreement it takes the answer consistent with the repository memory and current documents, or else the more conservative one, and records why.
-3. If either reviewer has blockers, send them with the consolidated answers to the same writer as a new round, then send the new version to the same reviewers on their terminals (`start-worker.mjs gate-<role> --round K --terminal <handle> --set changes="<what the writer changed and the consolidated answers>"`). Repeat until every reviewer of the gate approves with no blockers. After three rounds without approval, or if a blocker needs a business decision no document or memory settles, report to the founder.
-4. On approval, `worker-release` the gate's reviewers (the script keeps them open for later rounds) and send the answers and accepted suggestions to the writer to close the document. The design reviewer writes its performance notes into the plan tasks of the technical draft itself, so they need no round with the writer. The questions are not removed: the document keeps each one in "Questions decided by the review gate" with its answer, who decided it (which reviewer, or the coordinator on disagreement), the reason and the discarded alternatives, because the founder confirms them in the final PR. Keep each gate's rounds and verdicts for the final PR.
+1. After the coordinator's own [validation](#system-level-validation) of the draft, start the reviewer of the gate on the integration worktree: `start-worker.mjs gate-product` or `gate-design`, with `--round K --set change_map=@<file> --set questions=@<file> --set decided=@<file>` (the writer's "Questions" and "Decided unless objected" blocks).
+2. The reviewer reports blockers, suggestions and an answer, with its reason, to each question. Its answers stand.
+3. If it has blockers, send them with its answers to the same writer as a new round, then send the new version to the same reviewer on its terminal (`start-worker.mjs gate-<role> --round K --terminal <handle> --set changes="<what the writer changed>"`). Repeat until it approves with no blockers. After three rounds without approval, or if a blocker needs a business decision no document or memory settles, report to the founder.
+4. On approval, `worker-release` the reviewer (the script keeps it open for later rounds) and send the answers and accepted suggestions to the writer to close the document. The design reviewer writes its performance notes into the plan tasks of the technical draft itself, so they need no round with the writer. The questions are not removed: the document keeps each one in "Questions decided by the review gate" with its answer, who decided it (the reviewer, or the coordinator for a question during implementation), the reason and the discarded alternatives, because the founder confirms them in the final PR. Keep each gate's rounds and verdicts for the final PR.
 
 ## Guardrails
 
