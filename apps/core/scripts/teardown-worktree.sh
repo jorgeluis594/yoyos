@@ -76,6 +76,11 @@ if [ -f "$registry" ]; then
   done < "$registry"
 fi
 
+# Compose gives the anonymous node_modules volumes no project label, and each `up -V` detaches the
+# previous ones, so the label filter above never finds them. Prune unused anonymous volumes (the
+# default without --all): named volumes such as postgres_data are kept.
+docker volume prune -f >/dev/null || echo "Could not prune unused anonymous volumes" >&2
+
 # Rewritten in place under the same lock setup-worktree.sh takes, so a concurrent setup keeps its slot.
 # A worktree whose teardown failed keeps its line, so the next teardown retries it.
 if [ -f "$registry" ] && [ "${#released[@]}" -gt 0 ]; then
