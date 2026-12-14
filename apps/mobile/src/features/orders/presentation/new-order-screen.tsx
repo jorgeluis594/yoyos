@@ -1,4 +1,5 @@
 import { OrderItemsCard } from "@mobile/features/orders/presentation/order-items-card";
+import { estimatedDeliveryCharge } from "@mobile/features/orders/domain/order-estimates";
 import { ProductPickerSheet } from "@mobile/features/orders/presentation/product-picker-sheet";
 import { OrderCustomerCard } from "@mobile/features/orders/presentation/order-customer-card";
 import { usePaymentMethods } from "@mobile/features/orders/presentation/use-payment-methods";
@@ -126,7 +127,7 @@ function CompanyOrderScreen() {
     ? method === "store" ? { amount: 0, currency: productTotal.data.shownTotal.currency } : selectedRate?.price
     : undefined;
   const reviewedTotal = productTotal.success && (!initialDelivery || reviewedPrice)
-    ? reviewedPrice ? add(reviewedPrice)(productTotal.data.shownTotal) : ok(productTotal.data.shownTotal) : null;
+    ? reviewedPrice ? add(estimatedDeliveryCharge(reviewedPrice, method === "store" ? null : selectedRate?.deliveryPayment))(productTotal.data.shownTotal) : ok(productTotal.data.shownTotal) : null;
   const retryQuotation = () => {
     setInitialDelivery(current => current ? { ...current, rateId: "", agencyId: "", price: null } : null);
     setQuoteAttempt(value => value + 1);

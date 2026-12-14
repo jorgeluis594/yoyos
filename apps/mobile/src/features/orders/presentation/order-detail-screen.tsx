@@ -558,6 +558,7 @@ export default function OrderDetailScreen() {
   if (loading) return <ScreenState status="loading" title={t('loadingOrder')} />;
   if (!order || error) return <ScreenState status="error" title={t('openOrderError')} description={error} onRetry={() => void reload()} />;
 
+  const atDestination = order.delivery !== null && order.delivery.method !== 'store' && order.delivery.pricing.deliveryPayment === 'at_destination';
   const estimatedItemsTotal = itemsDraft ? (() => { const items = subtract(order.deliveryCharge)(estimatedDraftTotal(order, itemsDraft, variantPricing)); return items.success ? items.data : order.itemsTotal; })() : order.itemsTotal;
   const original = notice?.id === order.id ? notice.shownTotal : null;
   const difference = original?.currency === order.total.currency ? subtract(original)(order.total) : null;
@@ -686,7 +687,13 @@ export default function OrderDetailScreen() {
           })}
           <View style={[styles.paymentSummary, { borderColor: theme.border }]}>
             <MoneyRow label={t('detailSubtotal')} value={format(itemsDirty ? estimatedItemsTotal : order.itemsTotal)} />
-            <MoneyRow label={t('detailShippingCharge')} value={format(order.deliveryCharge)} />
+            {atDestination ? <View style={styles.moneyRow}>
+              <ThemedText style={styles.moneyLabel} themeColor="textSecondary">{t('detailShippingAtDestination')}</ThemedText>
+              <View style={styles.destinationValue}>
+                <SymbolView name={{ ios: 'banknote', android: 'payments' }} size={16} tintColor={theme.textSecondary} />
+                <ThemedText style={styles.moneyValue}>{format(order.deliveryCost)}</ThemedText>
+              </View>
+            </View> : <MoneyRow label={t('detailShippingCharge')} value={format(order.deliveryCharge)} />}
             {itemsDraft && itemsDirty ? <ThemedText type="small" themeColor="textSecondary">{t("itemsEdit.estimateNote")}</ThemedText> : null}
           </View>
         </View>
@@ -770,7 +777,7 @@ export default function OrderDetailScreen() {
                 <ThemedText selectable>{order.delivery.agency.name}</ThemedText><ThemedText selectable>{order.delivery.agency.address}</ThemedText>
                 <ThemedText>{order.delivery.agency.location.district}, {order.delivery.agency.location.province}</ThemedText>
               </> : null}
-              <ThemedText type="small">{t('orderDeliveryCharge', { amount: format(order.deliveryCharge) })}</ThemedText>
+              <ThemedText type="small">{atDestination ? t('orderDeliveryAtDestination', { amount: format(order.deliveryCost) }) : t('orderDeliveryCharge', { amount: format(order.deliveryCharge) })}</ThemedText>
               {!canEditDelivery ? <ThemedText type="small" themeColor="textSecondary">{t('orderDeliveryLocked')}</ThemedText> : null}
             </View> : null}
           </> : null}
@@ -951,6 +958,7 @@ const styles = StyleSheet.create({
   productIdentity: { flexGrow: 1, flexShrink: 1, flexBasis: 170, gap: 2 },
   semibold: { fontWeight: "600" }, amount: { fontWeight: "600", fontVariant: ["tabular-nums"], textAlign: "right" },
   moneyRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: 8 },
+  destinationValue: { flexDirection: "row", alignItems: "center", gap: 6 },
   moneyLabel: { flexGrow: 1, flexShrink: 1, flexBasis: 150 }, moneyValue: { textAlign: "right", fontVariant: ["tabular-nums"] },
   disclosure: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48, paddingVertical: 4, borderRadius: 6 },
   modalHeader: { flexDirection: "row", alignItems: "center", gap: 12, padding: 16 },

@@ -9,7 +9,7 @@ export const translations = {
     orderQuotationRetry: "Consultar tarifas nuevamente", orderRatedDeliveryHint: "El cliente paga la tarifa completa. El recojo en tienda es gratis.",
     estimatedProductsLabel: "Productos (referencial)",
     orderDeliveryProductsAmount: "Productos: {{amount}}", orderDeliveryTotalAmount: "Total: {{amount}}",
-    orderDeliveryAmount: "Entrega: {{amount}}", orderDeliveryPriceChanged: "La tarifa cambió. Revisa las nuevas opciones y vuelve a confirmar.",
+    orderDeliveryAmount: "Entrega: {{amount}}", orderDeliveryAmountAtDestination: "Entrega: {{amount}} · Pago en destino", orderDeliveryPriceChanged: "La tarifa cambió. Revisa las nuevas opciones y vuelve a confirmar.",
     orderDeliveryRateUnavailable: "La tarifa ya no está disponible. Selecciona una opción vigente.",
   orderFulfillment: {
     ship: "Marcar como enviado", deliver: "Marcar como entregado", shipSaved: "Pedido marcado como enviado.", deliverSaved: "Pedido marcado como entregado.",
@@ -111,6 +111,7 @@ export const translations = {
     orderDeliveryUndefined: "Entrega por definir",
     orderDeliveryCost: "Costo de entrega: {{amount}}",
     orderDeliveryCharge: "Cargo al cliente: {{amount}}",
+    orderDeliveryAtDestination: "Pago en destino: {{amount}}",
     orderDeliverySeller: "Registrada por vendedor: {{id}}",
     orderDeliveryBuyer: "Registrada por comprador",
 
@@ -243,7 +244,7 @@ export const translations = {
     orderQuotationRetry: "Consultar tarifas novamente", orderRatedDeliveryHint: "O cliente paga a tarifa integral. A retirada na loja é grátis.",
     estimatedProductsLabel: "Produtos (estimativa)",
     orderDeliveryProductsAmount: "Produtos: {{amount}}", orderDeliveryTotalAmount: "Total: {{amount}}",
-    orderDeliveryAmount: "Entrega: {{amount}}", orderDeliveryPriceChanged: "A tarifa mudou. Revise as novas opções e confirme novamente.",
+    orderDeliveryAmount: "Entrega: {{amount}}", orderDeliveryAmountAtDestination: "Entrega: {{amount}} · Pagamento no destino", orderDeliveryPriceChanged: "A tarifa mudou. Revise as novas opções e confirme novamente.",
     orderDeliveryRateUnavailable: "A tarifa não está mais disponível. Selecione uma opção atual.",
   orderFulfillment: {
     ship: "Marcar como enviado", deliver: "Marcar como entregue", shipSaved: "Pedido marcado como enviado.", deliverSaved: "Pedido marcado como entregue.",
@@ -345,6 +346,7 @@ export const translations = {
     orderDeliveryUndefined: "Entrega a definir",
     orderDeliveryCost: "Custo de entrega: {{amount}}",
     orderDeliveryCharge: "Valor cobrado do cliente: {{amount}}",
+    orderDeliveryAtDestination: "Pagamento no destino: {{amount}}",
     orderDeliverySeller: "Registrada pelo vendedor: {{id}}",
     orderDeliveryBuyer: "Registrada pelo comprador",
 

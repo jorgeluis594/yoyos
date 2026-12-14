@@ -163,6 +163,12 @@ test("delivery API validates the complete authored snapshot and updated aggregat
     { ...homeOrder, deliveryCharge: { amount: 8, currency: "USD" } }]) {
     expect(await createOrderApi(async () => ok(wrong)).setDelivery(id(1), ratedHome)).toMatchObject({ error: { code: "INVALID_RESPONSE" } });
   }
+  const destinationOrder = { ...homeOrder, delivery: { ...homeSnapshot, pricing: { ...homeSnapshot.pricing, deliveryPayment: "at_destination" as const } },
+    deliveryCharge: zero, total: { amount: 10, currency: "PEN" }, balanceDue: { amount: 10, currency: "PEN" } };
+  // The price is the cost: a rate paid at destination is accepted with no charge, and only then.
+  expect(await createOrderApi(async () => ok(destinationOrder)).setDelivery(id(1), ratedHome)).toMatchObject({ success: true });
+  expect(await createOrderApi(async () => ok({ ...destinationOrder, deliveryCost: zero })).setDelivery(id(1), ratedHome)).toMatchObject({ error: { code: "INVALID_RESPONSE" } });
+  expect(await createOrderApi(async () => ok({ ...destinationOrder, deliveryCharge: ratedHome.expectedPrice })).setDelivery(id(1), ratedHome)).toMatchObject({ error: { code: "INVALID_RESPONSE" } });
   for (const wrong of [{ ...homeSnapshot, pricing: { ...homeSnapshot.pricing, rateId: id(8) } },
     { ...homeSnapshot, destination: { ...homeSnapshot.destination, districtCode: "040110" } }]) {
     expect(await createOrderApi(async () => ok({ ...homeOrder, delivery: wrong })).setDelivery(id(1), ratedHome))
