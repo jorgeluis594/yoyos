@@ -90,7 +90,7 @@ function isDeliveryApplied(order: OrderAggregate, change: DeliveryEdit): boolean
   }
   const { selection, expectedPrice } = change;
   if (stored.method !== selection.method || stored.recordedBy.kind !== "seller" || !sameRecipient(stored.recipient, selection.recipient) ||
-    order.deliveryCharge.amount !== expectedPrice.amount || order.deliveryCharge.currency !== expectedPrice.currency) return false;
+    order.deliveryCost.amount !== expectedPrice.amount || order.deliveryCost.currency !== expectedPrice.currency) return false;
   if (selection.method === "store") return true;
   if (stored.method === "home" && selection.method === "home")
     return stored.pricing.rateId === selection.rateId && stored.destination.districtCode === selection.destination.districtCode &&

@@ -36,7 +36,7 @@ test("shipping resolution reads persisted rates under the configuration transact
           resolveSelectedDeliveryRate: deliverySettings.resolveSelectedDeliveryRate,
         }));
       expect(await resolve(input, 8)).toMatchObject({ success: true, data: { cost: { amount: 8 }, delivery: {
-        pricing: { quotationId: quote.data.quotation.id, rateId: rate.id, optionId: rate.optionId, settingsVersion: 2 },
+        pricing: { quotationId: quote.data.quotation.id, rateId: rate.id, optionId: rate.optionId, settingsVersion: 2, deliveryPayment: "prepaid" as const },
         destination: { districtCode: "150122", district: "MIRAFLORES", province: "LIMA METROPOLITANA" }, recordedBy: { kind: "buyer" },
       } } });
       expect(await resolve({ method: "store", recipient }, 0)).toMatchObject({ success: true, data: { cost: { amount: 0 }, delivery: {
@@ -49,7 +49,7 @@ test("shipping resolution reads persisted rates under the configuration transact
           enabled: enabled(option.id), price: { amount: price(option.id), currency: "PEN" as const }, deliveryPayment: "prepaid" as const })),
       }));
       expect((await deliverySettings.saveZones({ expectedVersion: 2, zones: zones(id => id === rate.optionId ? 8 : 1) }, context)).success).toBe(true);
-      expect(await resolve(input, 8)).toMatchObject({ success: true, data: { delivery: { pricing: { settingsVersion: 2 } } } });
+      expect(await resolve(input, 8)).toMatchObject({ success: true, data: { delivery: { pricing: { settingsVersion: 2, deliveryPayment: "prepaid" as const } } } });
       expect((await deliverySettings.saveZones({ expectedVersion: 3, zones: zones(id => id === rate.optionId ? 10 : 1) }, context)).success).toBe(true);
       expect(await resolve(input, 8)).toMatchObject({ success: false, error: { code: "TOTAL_CHANGED", currentPrice: { amount: 10 } } });
       expect((await deliverySettings.saveZones({ expectedVersion: 4, zones: zones(id => id === rate.optionId ? 10 : 1, id => id !== rate.optionId) }, context)).success).toBe(true);

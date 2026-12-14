@@ -301,7 +301,7 @@ test("a failed refetch after returning hides obsolete details and offers retry",
 
 test("home details show historical address, district, instructions and seller alongside cost and charge", async () => {
   mockOrder = { ...initialOrder, status: "active", completedAt: null, deliveryStatus: "pending", deliveryCost: { amount: 3, currency: "PEN" },
-    delivery: { method: "home", recipient: { name: "Recipient", phone: "555", identity: { kind: "absent" } }, destination: { address: "Historic destination", country: "PE" as const, districtCode: "150101", province: "Lima", department: "Lima", district: "Historic district", instructions: "Historic instructions" }, pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1 }, recordedBy: { kind: "seller", userId: "second-seller" } } };
+    delivery: { method: "home", recipient: { name: "Recipient", phone: "555", identity: { kind: "absent" } }, destination: { address: "Historic destination", country: "PE" as const, districtCode: "150101", province: "Lima", department: "Lima", district: "Historic district", instructions: "Historic instructions" }, pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1, deliveryPayment: "prepaid" as const }, recordedBy: { kind: "seller", userId: "second-seller" } } };
   const screen = render(<OrderDetailScreen />);
   await screen.findByRole("button", { name: /^Envío: / });
   fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
@@ -531,7 +531,7 @@ test('rated agency delivery shows its courier and catalog agency', async () => {
   mockOrder = { ...initialOrder, delivery: { method: 'agency',
     recipient: { name: 'Ana', phone: '999', identity: { kind: 'document', documentType: 'national_id', document: '12345678' } },
     destination: { country: 'PE', districtCode: '150122', district: 'Miraflores', province: 'Lima', department: 'Lima' },
-    pricing: { quotationId: mockId, rateId: mockId, optionId: mockId, settingsVersion: 3 },
+    pricing: { quotationId: mockId, rateId: mockId, optionId: mockId, settingsVersion: 3, deliveryPayment: "prepaid" as const },
     courier: { id: mockId, name: 'Shalom' },
     agency: { id: mockId, name: 'Sucursal Miraflores', address: 'Av. Test 123', location: { country: 'PE', districtCode: '150122', district: 'Miraflores', province: 'Lima', department: 'Lima' } },
     recordedBy: { kind: 'buyer' } } };

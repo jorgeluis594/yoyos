@@ -44,7 +44,7 @@ test("shipping uses the chosen rate's price and references and obtains geographi
     const f = fixture(method);
     const result = await resolveShippingCost(f.input, f.context, "PEN", money(8), f.deps);
     expect(result).toMatchObject({ success: true, data: { cost: money(8), delivery: { method, recipient: f.recipient,
-      pricing: { rateId: f.rate.rateId, quotationId: f.rate.quotationId, optionId: f.rate.optionId, settingsVersion: 2 }, recordedBy: { kind: "buyer" },
+      pricing: { rateId: f.rate.rateId, quotationId: f.rate.quotationId, optionId: f.rate.optionId, settingsVersion: 2, deliveryPayment: "prepaid" as const }, recordedBy: { kind: "buyer" },
       destination: { country: "PE", districtCode: "150122", district: "MIRAFLORES", province: "LIMA METROPOLITANA", department: "LIMA" } } } });
     expect(await resolveShippingCost(f.input, { ...f.context, author: { kind: "seller", userId: "seller" as UserId } }, "PEN", money(0),
       { ...f.deps, resolveSelectedDeliveryRate: async () => ok({ ...f.rate, price: money(0) }) })).toMatchObject({ success: true, data: {

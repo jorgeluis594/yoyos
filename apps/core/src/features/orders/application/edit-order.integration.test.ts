@@ -20,7 +20,7 @@ import type { VariantId } from "@core/src/features/products/domain/product";
 const pen = (amount: number) => ({ amount, currency: "PEN" as const });
 const ana = { name: "Ana", phone: "999", identity: { kind: "absent" as const } };
 const storedHome = { method: "home", recipient: ana, destination: { address: "Av. Lima 123", country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima", instructions: "Timbre roto" },
-  pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1 }, recordedBy: { kind: "buyer" } };
+  pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const }, recordedBy: { kind: "buyer" } };
 
 /** Order 1042 of the design: two «Traje» lines at S/ 89.00 and «Deadpool · M» at S/ 120.00, with a S/ 150.00 payment. */
 async function shop(stocks = { traje: 5, deadpool: 4 }) {

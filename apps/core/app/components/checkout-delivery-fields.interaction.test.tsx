@@ -30,7 +30,7 @@ const checkout: PublicCheckoutResponse = { companyName: "Shop", number: 1001, bu
   items: [{ productName: "Product", variantAttributes: {}, sku: null, imageUrl: null, quantity: 1, unitPrice: total, subtotal: total }], state: { kind: "pending" } };
 const savedHome = (districtCode: string): PublicCheckoutResponse => ({ ...checkout, deliveryCharge: { amount: 8, currency: "PEN" }, total: { amount: 18, currency: "PEN" }, delivery: {
   method: "home", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } }, destination: { address: "Old street", country: "PE", districtCode, district: "Old district", province: "Lima", department: "Lima", instructions: null },
-  pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1 },
+  pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1, deliveryPayment: "prepaid" as const },
 } } as PublicCheckoutResponse);
 type Area = ReturnType<typeof canonicalPeruArea>;
 const savedStore = { ...checkout, delivery: { method: "store", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } },

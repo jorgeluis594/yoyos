@@ -25,7 +25,7 @@ const recipient = { name: "Jorge Gonzalez", phone: "+51977909427", identity: { k
 const homeDelivery = {
   method: "home" as const, recipient,
   destination: { address: "Av. Lima 123", district: "Miraflores", instructions: "Puerta azul", country: "PE" as const, districtCode: "150122", province: "Lima", department: "Lima" },
-  pricing: { quotationId: "00000000-0000-4000-8000-0000000000f1", rateId, optionId: "00000000-0000-4000-8000-0000000000f2", settingsVersion: 1 },
+  pricing: { quotationId: "00000000-0000-4000-8000-0000000000f1", rateId, optionId: "00000000-0000-4000-8000-0000000000f2", settingsVersion: 1, deliveryPayment: "prepaid" as const },
   recordedBy: { kind: "seller" as const, userId: "user-1" },
 };
 const yape = {

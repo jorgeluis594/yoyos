@@ -8,7 +8,7 @@ import { z } from "zod";
 import { buildOrder, type BuildOrderInput, type BuildOrderError, type CompanyId, type MentionedPrice, type OrderId, type OrderItem, type OrderItemId, type PositiveInteger, type UserId } from "@core/src/features/orders/domain/order";
 import { parsePayment, rejectPayment, voidPayment, type ConfirmedPayment, type Payment, type Rejection, type RejectedPayment, type ReportedPayment } from "@core/src/features/orders/domain/payment";
 import { parsePeruDistrictCode, peruDeliveryDistrict, type PeruDistrictCode, type PeruDistrictError } from "@shared/peru-geography";
-import type { QuotationId, DeliveryRateId, DeliveryOptionId, DeliveryAgencyId, DeliverySettingsVersion, ResolvedDeliveryRate, CourierId } from "@core/src/features/delivery-settings";
+import type { QuotationId, DeliveryRateId, DeliveryOptionId, DeliveryPayment, DeliveryAgencyId, DeliverySettingsVersion, ResolvedDeliveryRate, CourierId } from "@core/src/features/delivery-settings";
 import type { PickupPoint } from "@core/src/features/delivery-settings";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CustomerId } from "@core/src/features/customers/domain/customer";
@@ -29,7 +29,9 @@ export type RatedDeliverySelection =
       destination: Readonly<{ districtCode: PeruDistrictCode; address: string; instructions: string | null }> }>
   | Readonly<{ method: "agency"; recipient: AgencyRecipient; rateId: DeliveryRateId; districtCode: PeruDistrictCode; agencyId: DeliveryAgencyId }>
   | Readonly<{ method: "store"; recipient: Recipient }>;
-export type DeliveryPricing = Readonly<{ quotationId: QuotationId; rateId: DeliveryRateId; optionId: DeliveryOptionId; settingsVersion: DeliverySettingsVersion }>;
+export type { DeliveryPayment } from "@core/src/features/delivery-settings";
+export type DeliveryPricing = Readonly<{ quotationId: QuotationId; rateId: DeliveryRateId; optionId: DeliveryOptionId; settingsVersion: DeliverySettingsVersion;
+  deliveryPayment: DeliveryPayment }>;
 export type PeruDeliveryDistrict = Readonly<{ country: "PE"; districtCode: PeruDistrictCode; district: string; province: string; department: string }>;
 export type SnapshotAgency = Readonly<{ id: DeliveryAgencyId; name: string; address: string; location: PeruDeliveryDistrict }>;
 export type DeliverySnapshot = Readonly<{ recordedBy: DeliveryAuthor }> & (
@@ -181,7 +183,8 @@ export function buildRatedDeliverySnapshot(selection: Exclude<RatedDeliverySelec
   const code = selection.method === "home" ? selection.destination.districtCode : selection.districtCode;
   const destination = peruDeliveryDistrict(code);
   if (!destination) return err({ code: "INVALID_DISTRICT", message: "Select a district from the Peru catalog" });
-  const pricing: DeliveryPricing = { quotationId: rate.quotationId, rateId: rate.rateId, optionId: rate.optionId, settingsVersion: rate.settingsVersion };
+  const pricing: DeliveryPricing = { quotationId: rate.quotationId, rateId: rate.rateId, optionId: rate.optionId, settingsVersion: rate.settingsVersion,
+    deliveryPayment: rate.deliveryPayment };
   if (selection.method === "home")
     return parseDeliverySnapshot({ method: "home", recipient: selection.recipient, destination: { ...destination, address: selection.destination.address, instructions: selection.destination.instructions }, pricing, recordedBy: author });
   if (rate.method !== "agency" || rate.agency.id !== selection.agencyId)
@@ -194,7 +197,8 @@ export function buildRatedDeliverySnapshot(selection: Exclude<RatedDeliverySelec
 
 const settingsVersion = z.number().int().min(0).max(2147483647).transform(value => value as DeliverySettingsVersion);
 const pricing = z.strictObject({ quotationId: z.uuid().transform(value => value as QuotationId),
-  rateId: z.uuid().transform(value => value as DeliveryRateId), optionId: z.uuid().transform(value => value as DeliveryOptionId), settingsVersion });
+  rateId: z.uuid().transform(value => value as DeliveryRateId), optionId: z.uuid().transform(value => value as DeliveryOptionId), settingsVersion,
+  deliveryPayment: z.enum(["prepaid", "at_destination"]) });
 const peruDistrict = z.strictObject({ country: z.literal("PE"),
   districtCode: z.string().refine(value => parsePeruDistrictCode(value).success).transform(value => value as PeruDistrictCode),
   district: requiredText.max(120), province: requiredText.max(120), department: requiredText.max(120) });
@@ -226,7 +230,8 @@ function paymentSummary(order: OrderAggregate): Result<PaymentSummary, Aggregate
     !validMoney(order.total, true) || !validMoney(order.itemsTotal, true) || !validMoney(order.deliveryCost, false) || !validMoney(order.deliveryCharge, false) ||
     order.itemsTotal.currency !== order.total.currency || order.deliveryCost.currency !== order.total.currency || order.deliveryCharge.currency !== order.total.currency ||
     (order.delivery === null && (order.deliveryCost.amount !== 0 || order.deliveryCharge.amount !== 0)) ||
-    (order.deliveryCharge.amount !== 0 && order.deliveryCharge.amount !== order.deliveryCost.amount)) return failure("INVALID_ORDER", "Invalid order amounts");
+    (order.deliveryCharge.amount !== 0 && order.deliveryCharge.amount !== order.deliveryCost.amount) ||
+    (deliveryPaymentOf(order.delivery) === "at_destination" && order.deliveryCharge.amount !== 0)) return failure("INVALID_ORDER", "Invalid order amounts");
   const expectedTotal = add(order.deliveryCharge)(order.itemsTotal);
   if (!expectedTotal.success || expectedTotal.data.amount !== order.total.amount) return failure("INVALID_ORDER", "Invalid order total");
   let paidAmount: Money = { amount: 0, currency: order.total.currency };
@@ -341,6 +346,25 @@ function setItemMentionedPrice(order: OrderAggregate, itemId: OrderItemId, menti
   return withItems(order, order.items.map((item) => item.id === itemId ? { ...item, mentionedPrice } : item));
 }
 
+/** The agreement a delivery was made under; null when the order has no delivery or the buyer picks it up in store. */
+export function deliveryPaymentOf(snapshot: DeliverySnapshot | null): DeliveryPayment | null {
+  return snapshot === null || snapshot.method === "store" ? null : snapshot.pricing.deliveryPayment;
+}
+
+/** What the business collects for a delivery: the whole cost, or nothing when the buyer pays the courier at destination. */
+export function deliveryChargeFor(cost: Money, deliveryPayment: DeliveryPayment | null): Money {
+  return deliveryPayment === "at_destination" ? { amount: 0, currency: cost.currency } : cost;
+}
+
+/** The order total a quoted rate would produce; the same charge rule as assigning the rate. */
+export function previewOrderTotal(order: Readonly<{ itemsTotal: Money }>, rate: Readonly<{ price: Money; deliveryPayment: DeliveryPayment }>): Result<Money, OrderDomainError> {
+  const validatedCost = validateDeliveryCost(rate.price, order.itemsTotal.currency);
+  if (!validatedCost.success) return validatedCost;
+  const total = add(deliveryChargeFor(rate.price, rate.deliveryPayment))(order.itemsTotal);
+  if (!total.success || !validMoney(total.data, true)) return failure("INVALID_ORDER", "Total exceeds supported range");
+  return ok(total.data);
+}
+
 function setDelivery(order: OrderAggregate, change: SetDeliveryChange): Result<OrderAggregate, OrderDomainError> {
   const allowed = canSetDelivery(order);
   if (!allowed.success) return allowed;
@@ -348,7 +372,7 @@ function setDelivery(order: OrderAggregate, change: SetDeliveryChange): Result<O
   if (!delivery.safeParse(details).success) return failure("INVALID_ORDER", "Invalid delivery");
   const validatedCost = validateDeliveryCost(cost, order.total.currency);
   if (!validatedCost.success) return validatedCost;
-  const charge = cost;
+  const charge = deliveryChargeFor(cost, deliveryPaymentOf(details));
   const total = add(charge)(order.itemsTotal);
   if (!total.success || !validMoney(total.data, true)) return failure("INVALID_ORDER", "Total exceeds supported range");
   return ok({ ...order, delivery: details, deliveryCost: cost, deliveryCharge: charge, total: total.data });

@@ -126,7 +126,7 @@ async function callTool(token: string, name: string, args: unknown = {}) {
 }
 
 const recipient = { name: "Carla Pérez", phone: "+51987654789", identity: { kind: "document", documentType: "national_id", document: "45678912" } };
-const pricing = { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1 };
+const pricing = { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const };
 const home = { method: "home", recipient, pricing, recordedBy: { kind: "buyer" },
   destination: { country: "PE", districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima", address: "Av. Larco 123", instructions: "Portón verde" } };
 const storePickup = { method: "store", recipient: { name: "Luis Soto", phone: "+51999111222", identity: { kind: "absent" } }, settingsVersion: 1, recordedBy: { kind: "buyer" },

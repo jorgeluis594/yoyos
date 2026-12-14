@@ -4,7 +4,7 @@ import { z } from "zod";
 import { currencies } from "@shared/money";
 import { moneySchema } from "@shared/contracts/money";
 import { peruDeliveryDistrictSchema, peruDistrictCodeSchema } from "@shared/contracts/peru-location";
-import { pickupPointSchema } from "@shared/contracts/delivery-settings";
+import { deliveryPaymentSchema, pickupPointSchema } from "@shared/contracts/delivery-settings";
 import { orderRevisionSchema } from "@shared/contracts/order-revisions";
 import { parseDispatchDate } from "@shared/dispatch-date";
 import { maxOrderLines } from "@shared/orders-edit";
@@ -106,7 +106,8 @@ export const createOrderSchema = z.union([
 ]);
 export type CreateOrderRequest = z.infer<typeof createOrderSchema>;
 const settingsVersionSchema = z.number().int().min(0).max(2147483647);
-const deliveryPricingSchema = z.strictObject({ quotationId: z.uuid(), rateId: z.uuid(), optionId: z.uuid(), settingsVersion: settingsVersionSchema });
+const deliveryPricingSchema = z.strictObject({ quotationId: z.uuid(), rateId: z.uuid(), optionId: z.uuid(), settingsVersion: settingsVersionSchema,
+  deliveryPayment: deliveryPaymentSchema });
 export const homeDeliverySnapshotSchema = z.strictObject({ method: z.literal("home"), recipient: recipientSchema,
   destination: homeDestinationSchema.extend(peruDeliveryDistrictSchema.shape), pricing: deliveryPricingSchema, recordedBy: deliveryAuthorSchema });
 const snapshotCourierSchema = z.strictObject({ id: z.uuid(), name: z.string().trim().min(1).max(120) });

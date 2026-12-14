@@ -26,7 +26,7 @@ test("public response validates confirmed buyers and excludes private aggregate 
 test("public delivery keeps rated snapshots, rejects obsolete shapes and excludes author identity", () => {
   const recipient = { name: "Ana", phone: "999", identity: { kind: "absent" } };
   const pricing = { quotationId: "00000000-0000-4000-8000-000000000001", rateId: "00000000-0000-4000-8000-000000000002",
-    optionId: "00000000-0000-4000-8000-000000000003", settingsVersion: 2 };
+    optionId: "00000000-0000-4000-8000-000000000003", settingsVersion: 2, deliveryPayment: "prepaid" as const };
   const district = { country: "PE", districtCode: "150122", district: "MIRAFLORES", province: "LIMA METROPOLITANA", department: "LIMA" };
   const home = { method: "home", recipient, destination: { ...district, address: "Street", instructions: null }, pricing };
   expect(publicCheckoutDeliverySchema.safeParse(home).success).toBe(true);

@@ -11,7 +11,7 @@ const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const at = new Date("2026-09-29T12:00:00Z");
 const seller = { kind: "seller", userId: "seller" as UserId } as const;
 const district = { country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima" } as unknown as PeruDeliveryDistrict;
-const pricing = { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1 } as DeliveryPricing;
+const pricing = { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1, deliveryPayment: "prepaid" as const } as DeliveryPricing;
 const home: DeliverySnapshot = { method: "home", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } },
   destination: { ...district, address: "Av. Lima 123", instructions: null }, pricing, recordedBy: seller };
 const item = (n: number, quantity: number, unit: number) => ({ id: id(n) as OrderItemId, variantId: id(n + 100) as VariantId, productName: "Traje",
