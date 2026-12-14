@@ -113,14 +113,14 @@ test("caps the search field at 120 characters", async () => {
 
 test("shows the list states of the product: rows, short search hint, no matches, no customers", async () => {
   await mount(base, pageLoader([row(1, { phone: null, document: null, lastOrderAt: null }), row(2)]));
-  const text = container.textContent!.replace(/ /g, " ");
+  const text = container.textContent!.replace(new RegExp(String.fromCharCode(91, 160, 8239, 93), "g"), " ");
   expect(text).toContain("Clientes2");
   expect(text).toContain("Sin documento");
   expect(text).toContain("Sin celular");
   expect(text).toContain("Sin pedidos");
   expect(text).toContain("DNI 45678912");
   expect(text).toContain("+51 977 909 427");
-  expect(text).toContain("11 dic · 3:05 p. m.");
+  expect(text).toMatch(/11 dic · 3:05\s+p\.\s*m\./);
   await type("ca");
   expect(container.textContent).toContain("Escribe al menos 3 caracteres.");
   act(() => root?.unmount()); container.remove();
