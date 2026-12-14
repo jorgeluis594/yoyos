@@ -42,8 +42,8 @@ const breadcrumb = () => container.querySelector('nav[aria-label="Ruta de navega
 
 test("shows Publicaciones en redes right after Ventas with its breadcrumb when on the route", async () => {
   await mount("/es-PE/social-publications");
-  expect(links().map((link) => link.textContent)).toEqual(["Inicio", "Productos", "Ventas", "Publicaciones en redes", "Modalidades de entrega", "Medios de cobro", "Apariencia de la tienda", "Catálogo", "Asistentes de IA"].map((name) => expect.stringContaining(name)));
-  const publications = links()[3]!;
+  expect(links().map((link) => link.textContent)).toEqual(["Inicio", "Productos", "Ventas", "Clientes", "Publicaciones en redes", "Modalidades de entrega", "Medios de cobro", "Apariencia de la tienda", "Catálogo", "Asistentes de IA"].map((name) => expect.stringContaining(name)));
+  const publications = links()[4]!;
   expect(publications.getAttribute("href")).toBe("/es-PE/social-publications");
   expect(publications.getAttribute("aria-current")).toBe("page");
   expect(publications.querySelector("svg")).not.toBeNull();
@@ -53,7 +53,7 @@ test("shows Publicaciones en redes right after Ventas with its breadcrumb when o
 
 test("does not mark Publicaciones en redes elsewhere and does not take over Ventas", async () => {
   await mount("/es-PE/orders");
-  expect(links()[3]!.getAttribute("aria-current")).toBeNull();
+  expect(links()[4]!.getAttribute("aria-current")).toBeNull();
   expect(links()[2]!.getAttribute("aria-current")).toBe("page");
   expect(breadcrumb()).toBe("Tienda LucíaVentas");
   expect(document.title).toBe("Ventas · Yoyos");
@@ -66,4 +66,21 @@ test("ends the breadcrumb with the page a route names, with Ventas as a link bac
   expect(nav.querySelector("a")?.getAttribute("href")).toBe("/es-PE/orders");
   expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe("Pedido #1126");
   expect(document.title).toBe("Pedido #1126 · Yoyos");
+});
+
+test("shows Clientes right after Ventas, marked current on the list and the detail", async () => {
+  for (const path of ["/es-PE/customers", "/es-PE/customers/00000000-0000-4000-8000-000000000001"]) {
+    await mount(path);
+    const entries = links();
+    expect(entries[2]!.textContent).toContain("Ventas");
+    expect(entries[3]!.textContent).toContain("Clientes");
+    expect(entries[3]!.getAttribute("href")).toBe("/es-PE/customers");
+    expect(entries[3]!.querySelector("svg")).not.toBeNull();
+    expect(entries.filter((link) => link.getAttribute("aria-current") === "page")).toEqual([entries[3]]);
+    expect(breadcrumb()).toBe("Tienda LucíaClientes");
+    expect(document.title).toBe("Clientes · Yoyos");
+    act(() => root?.unmount()); root = undefined; container.remove();
+  }
+  await mount("/es-PE/orders");
+  expect(links()[3]!.getAttribute("aria-current")).toBeNull();
 });
