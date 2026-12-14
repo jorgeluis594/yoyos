@@ -67,7 +67,7 @@ const completedOrder = () => ({ revisions: { items: "A".repeat(43) }, receiptLoc
   checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, createdAt: "2026-09-29T11:00:00.000Z", deliveredAt: null, completedAt: null,
   cancelledAt: null, stockDeductedAt: null, status: "active", paymentStatus: "pending", paidAmount: { amount: 0, currency: "PEN" }, balanceDue: { amount: 10, currency: "PEN" },
   overpaidAmount: { amount: 0, currency: "PEN" }, cancelled: false, delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDue: null,
-  itemsTotal: { amount: 10, currency: "PEN" }, deliveryCost: { amount: 0, currency: "PEN" }, deliveryCharge: { amount: 0, currency: "PEN" }, total: { amount: 10, currency: "PEN" },
+  itemsTotal: { amount: 10, currency: "PEN" }, deliveryCost: { amount: 0, currency: "PEN" }, deliveryCharge: { amount: 0, currency: "PEN" }, extraFeeCharge: { amount: 0, currency: "PEN" }, total: { amount: 10, currency: "PEN" },
   payments: [], items: [{ id: id(5), variantId: id(2), productName: "Sample", variantAttributes: {}, sku: null, quantity: 1,
     unitPrice: { amount: 10, currency: "PEN" }, subtotal: { amount: 10, currency: "PEN" }, mentionedPrice: null }] });
 const queue = () => {

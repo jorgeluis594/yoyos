@@ -1,4 +1,5 @@
 import type { OrderSubmission } from "@mobile/features/orders/domain/order-draft";
+import { estimatedExtraFeeCharge } from "@mobile/features/orders/domain/order-estimates";
 import type { CancelledOrderState, CancellationOrderState, CancellationRequestError } from "@mobile/features/orders/application/cancel-order";
 import { cancelOrderParamsSchema, cancelOrderResponseSchema, cancelOrderErrorSchema } from "@shared/contracts/orders";
 import { orderCustomerResponseSchema } from "@shared/contracts/customers";
@@ -210,6 +211,10 @@ export function createOrderApi(request: Request) {
       const sameAsExpected = (price: Money) => price.amount === expected.amount && price.currency === expected.currency;
       // The price is the cost; a rate paid at destination is not charged by the business.
       const paidAtDestination = "pricing" in assigned && assigned.pricing.deliveryPayment === "at_destination";
+      // The fee is checked as core computes it: what the order collects is the fee amount when prepaid, zero otherwise.
+      const fee = "pricing" in assigned ? assigned.pricing.extraFee : null;
+      const expectedFeeCharge = estimatedExtraFeeCharge(fee, result.data.total.currency);
+      if (result.data.extraFeeCharge.currency !== expectedFeeCharge.currency || result.data.extraFeeCharge.amount !== expectedFeeCharge.amount) return invalid();
       if (!sameAsExpected(result.data.deliveryCost) || (paidAtDestination ? result.data.deliveryCharge.amount !== 0 : !sameAsExpected(result.data.deliveryCharge))) return invalid();
       const selected = parsed.data.delivery;
       if (selected.method === "store") {

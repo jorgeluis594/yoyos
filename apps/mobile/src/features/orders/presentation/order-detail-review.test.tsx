@@ -55,7 +55,7 @@ const gorra = { id: fixtureId(6), variantId: fixtureId(106), productName: "Gorra
 const baseOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43) }, receiptLock: null, number: 1001, id: orderId, companyId: "00000000-0000-4000-8000-000000000001", sellerId: "seller",
   buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, createdAt: "2026-10-31T11:00:00.000Z", deliveredAt: null, completedAt: null,
   cancelledAt: null, stockDeductedAt: null, status: "active", paymentStatus: "pending", paidAmount: pen(0), balanceDue: pen(119), overpaidAmount: pen(0), cancelled: false, delivery: null,
-  deliveryStatus: "pending", stockDeducted: false, stockDue: null, itemsTotal: pen(119), deliveryCost: pen(0), deliveryCharge: pen(0), total: pen(119), payments: [], items: [polera, gorra] };
+  deliveryStatus: "pending", stockDeducted: false, stockDue: null, itemsTotal: pen(119), deliveryCost: pen(0), deliveryCharge: pen(0), extraFeeCharge: pen(0), total: pen(119), payments: [], items: [polera, gorra] };
 
 const polo = reviewLine(7, { itemId: polera.id, variantId: polera.variantId, productName: "Polera gris", variantAttributes: { Talla: "M" }, quantity: 1 });
 const doubtChange = reviewChange(1, { messageId: fixtureId(301), kind: "variant_changed", before: { ...polo, variantAttributes: { Talla: "L" } }, after: polo,

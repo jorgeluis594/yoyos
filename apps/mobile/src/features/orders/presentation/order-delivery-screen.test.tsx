@@ -33,7 +33,7 @@ const initialOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43
   status: "completed", paymentStatus: "paid", paidAmount: { amount: 12, currency: "PEN" },
   balanceDue: { amount: 0, currency: "PEN" }, overpaidAmount: { amount: 0, currency: "PEN" }, cancelled: false,
   delivery: null, deliveryStatus: "delivered", stockDeducted: true, stockDue: null, itemsTotal: { amount: 12, currency: "PEN" },
-  deliveryCost: { amount: 0, currency: "PEN" }, deliveryCharge: { amount: 0, currency: "PEN" }, total: { amount: 12, currency: "PEN" },
+  deliveryCost: { amount: 0, currency: "PEN" }, deliveryCharge: { amount: 0, currency: "PEN" }, extraFeeCharge: { amount: 0, currency: "PEN" }, total: { amount: 12, currency: "PEN" },
   payments: [{ id: "00000000-0000-4000-8000-000000000006", orderId: mockId, amount: { amount: 12, currency: "PEN" },
     status: "confirmed", method: "digital_wallet", data: { confirmedAt: "2026-09-29T12:00:00.000Z", confirmedBy: { kind: "seller", userId: "seller" }, evidence: { kind: "manual" } } }],
   items: [{ id: "00000000-0000-4000-8000-000000000005", variantId: "00000000-0000-4000-8000-000000000002",
@@ -44,7 +44,7 @@ const load = jest.mocked(orders.loadOrderAggregate);
 const save = jest.mocked(orders.setDelivery);
 const getSettings = jest.mocked(deliverySettings.get);
 const quote = jest.mocked(deliverySettings.createQuotation);
-const firstRate = { id: "00000000-0000-4000-8000-000000000030", method: "home" as const, name: "Standard", zoneName: "Lima", price: { amount: 8, currency: "PEN" as const }, deliveryPayment: "prepaid" as const };
+const firstRate = { id: "00000000-0000-4000-8000-000000000030", method: "home" as const, name: "Standard", zoneName: "Lima", price: { amount: 8, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null };
 const secondRate = { ...firstRate, id: "00000000-0000-4000-8000-000000000031", price: { amount: 12, currency: "PEN" as const } };
 const agencyRate = { ...firstRate, id: "00000000-0000-4000-8000-000000000032", method: "agency" as const, price: { amount: 0, currency: "PEN" as const },
   agencies: [{ id: "00000000-0000-4000-8000-000000000040", name: "Branch", address: "Av. Test 123", courier: { id: "00000000-0000-4000-8000-000000000041", name: "Shalom" },
@@ -181,6 +181,24 @@ function selectDistrict(screen: ReturnType<typeof render>, code = "150122") {
   fireEvent.changeText(screen.getByLabelText("Buscar distrito"), code);
   fireEvent(screen.getByTestId("delivery-district"), "valueChange", 0);
 }
+
+test("shows the fee line in the delivery assignment footer and the total with a prepaid fee", async () => {
+  const fee = { name: "Embalaje", amount: { amount: 5, currency: "PEN" as const }, payment: "prepaid" as const };
+  quote.mockResolvedValue(ok({ ...quotation, rates: [{ ...firstRate, extraFee: fee }, { ...secondRate, extraFee: { ...fee, payment: "at_destination" as const } }] }));
+  getSettings.mockResolvedValue(ok(allMethods));
+  const screen = render(<OrderDeliveryScreen />);
+  await screen.findByText("Current address");
+  fireEvent(screen.getByTestId("delivery-method"), "valueChange", 1);
+  selectDistrict(screen);
+  await screen.findByTestId("delivery-rate");
+  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 0);
+  expect(screen.getByText(/Entrega:\sS\/\s8\.00/)).toBeTruthy();
+  expect(screen.getByText(/Embalaje:\sS\/\s5\.00$/)).toBeTruthy();
+  expect(screen.getByText(/Total:\sS\/\s25\.00/)).toBeTruthy();
+  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 1);
+  expect(screen.getByText(/Embalaje:\sS\/\s5\.00 · Pago en destino/)).toBeTruthy();
+  expect(screen.getByText(/Total:\sS\/\s24\.00/)).toBeTruthy();
+});
 
 test("seller chooses one home rate, sees products plus one charge, and editing recipient or street does not requote", async () => {
   getSettings.mockResolvedValue(ok(allMethods));
