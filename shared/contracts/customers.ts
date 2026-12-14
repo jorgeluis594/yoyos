@@ -48,3 +48,17 @@ export function placeSearchText(text: string, phoneCountry: string): Readonly<{ 
   if (billingDocumentNumberValid("national_id", value)) return { field: "document", value };
   return internationalPhonePattern.test(joinPhone(phoneCountry, value)) ? { field: "phone", value } : null;
 }
+
+// «Clientes» list (web loader). The mobile screen will reuse these schemas through API routes.
+export const customerListQuerySchema = z.strictObject({
+  /** The customerListFilter decides: under 3 characters it is no filter, over 120 it matches nothing. */
+  search: z.string().optional(),
+  page: z.coerce.number().int().positive().default(1),
+});
+export const customerListItemSchema = customerSummarySchema.omit({ lastBilling: true }).extend({ lastOrderAt: z.iso.datetime().nullable() });
+export const customerListSchema = z.strictObject({
+  items: z.array(customerListItemSchema).max(20), page: z.number().int().positive(), pageSize: z.literal(20),
+  total: z.number().int().nonnegative(), hasCustomers: z.boolean(),
+});
+export const customerListLoaderSchema = z.strictObject({ list: customerListSchema, search: z.string(), base: z.string(), today: z.iso.date() });
+export type CustomerListJson = z.output<typeof customerListSchema>;
