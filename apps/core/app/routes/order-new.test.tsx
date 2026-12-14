@@ -27,7 +27,7 @@ async function mount(action: Answer, fetchOrder: () => Promise<Response> = async
   const submitted: { id: string }[] = [];
   const fetchStub = vi.fn(async (input: RequestInfo | URL) => String(input).startsWith("/api/orders/catalog") ? new Response(JSON.stringify([crown]))
     : String(input) === "/api/company/payment-methods" ? new Response(JSON.stringify({ methods: [], limit: 20 }))
-    : String(input) === "/api/customers/search" ? new Response(JSON.stringify({ customers: [], truncated: false, hasCustomers: true }))
+    : String(input) === "/api/customers/search?include=favorite" ? new Response(JSON.stringify({ customers: [], truncated: false, hasCustomers: true }))
       : String(input) === "/api/customers/conflicts" ? new Response(JSON.stringify({ byPhone: null, byDocument: null })) : fetchOrder());
   vi.stubGlobal("fetch", fetchStub);
   const router = createMemoryRouter([

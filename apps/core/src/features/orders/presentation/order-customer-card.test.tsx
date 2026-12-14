@@ -28,7 +28,7 @@ function stubApi(answers: { search?: (q: string) => unknown | Promise<unknown>; 
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     calls.push({ url: String(input), body, signal: init!.signal! });
-    if (String(input) === "/api/customers/search") {
+    if (String(input) === "/api/customers/search?include=favorite") {
       if (answers.failSearch) throw new TypeError("offline");
       return new Response(JSON.stringify(await (answers.search ?? (() => search()))(String(body.q))));
     }

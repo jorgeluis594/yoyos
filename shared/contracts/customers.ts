@@ -17,8 +17,8 @@ export const customerSearchRequestSchema = z.strictObject({ q: customerSearchQue
 export const customerSummarySchema = z.strictObject({
   id: z.uuid(), name: z.string(), phone: z.string().regex(internationalPhonePattern).nullable(),
   document: customerDocumentSchema.nullable(), lastBilling: orderBillingSchema.nullable(),
-  /** «Pago favorito»: the id of one of the company's payment methods. */
-  favoritePaymentMethodId: z.uuid().nullable(),
+  /** «Pago favorito»: the id of one of the company's payment methods. Sent only with `?include=favorite` (the web): installed mobile apps parse this answer strictly. */
+  favoritePaymentMethodId: z.uuid().nullable().optional(),
 });
 export type CustomerSummaryJson = z.output<typeof customerSummarySchema>;
 export const customerSearchResponseSchema = z.strictObject({

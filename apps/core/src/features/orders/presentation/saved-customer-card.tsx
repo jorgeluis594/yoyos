@@ -176,11 +176,11 @@ function EditCustomerDialog({ order, revision, required, current, paymentMethods
     // A customer without phone cannot be the order's buyer: the seller adds name and phone for this order first.
     if (summary.phone === null) { setView({ kind: "complete", picked: summary }); return; }
     const next = customerFormAfterPick(form, { name: summary.name, phone: summary.phone, lastBilling: summary.lastBilling });
-    choose({ kind: "existing", customerId: summary.id, name: summary.name }, { name: summary.name, phone: summary.phone, document: summary.document }, next, summary.favoritePaymentMethodId);
+    choose({ kind: "existing", customerId: summary.id, name: summary.name }, { name: summary.name, phone: summary.phone, document: summary.document }, next, summary.favoritePaymentMethodId ?? null);
   }
   function submitComplete(picked: CustomerSummaryJson, value: CustomerFormValue) {
     const next = customerFormAfterPick(form, { name: value.name, phone: value.phone, lastBilling: picked.lastBilling });
-    choose({ kind: "existing", customerId: picked.id, name: picked.name }, { name: picked.name, phone: value.phone, document: picked.document }, next, picked.favoritePaymentMethodId);
+    choose({ kind: "existing", customerId: picked.id, name: picked.name }, { name: picked.name, phone: value.phone, document: picked.document }, next, picked.favoritePaymentMethodId ?? null);
   }
   function submitNew(value: CustomerFormValue) {
     choose({ kind: "new", name: value.name, document: value.document }, { name: value.name, phone: value.phone, document: value.document }, { name: value.name, phone: value.phone }, null);

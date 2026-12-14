@@ -55,7 +55,9 @@ test("POST /api/customers/search requires a seller session and never returns ano
     expect(found.customers.map((customer: { name: string }) => customer.name), q).toEqual(["Carla Ríos"]);
   }
   expect(await search(a.cookie, "4567")).toEqual({ truncated: false, hasCustomers: true, customers: [
-    { id: expect.any(String), name: "Carla Ríos", phone: "+51977909427", document: { type: "national_id", number: "45678912" }, lastBilling: null, favoritePaymentMethodId: null }] });
+    { id: expect.any(String), name: "Carla Ríos", phone: "+51977909427", document: { type: "national_id", number: "45678912" }, lastBilling: null }] });
+  // The «Pago favorito» only with ?include=favorite: installed mobile apps parse this answer strictly.
+  expect((await (await post("search?include=favorite", { q: "4567" }, a.cookie)).json()).customers[0]).toMatchObject({ favoritePaymentMethodId: null });
   expect((await search(b.cookie, "4567")).customers.map((customer: { name: string }) => customer.name)).toEqual(["Bruno Paz"]);
   expect((await post("search", { q: "45" }, a.cookie)).status).toBe(400);
   expect((await post("search", { q: "45678912", extra: 1 }, a.cookie)).status).toBe(400);
