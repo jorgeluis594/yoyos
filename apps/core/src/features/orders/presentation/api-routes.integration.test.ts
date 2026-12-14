@@ -788,7 +788,7 @@ test("quotation HTTP uses the checkout order tenant even with a foreign seller s
   expect((await callOnHost(sellerHost, "/api/quotations", undefined, { destination })).status).toBe(404);
   expect((await call(`/api/orders/${orderId}/checkout-link`, seller.cookie, {})).status).toBe(200);
   expect((await call("/api/delivery-settings/zones", seller.cookie, { expectedVersion: 0,
-    zones: [0, 8, 8].map((amount, index) => ({ kind: "new", name: "Private zone", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount, currency: "PEN" }, deliveryPayment: index === 2 ? "at_destination" : "prepaid" }] })) }, "PUT")).status).toBe(200);
+    zones: [0, 8, 8].map((amount, index) => ({ kind: "new", name: "Private zone", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount, currency: "PEN" }, deliveryPayment: index === 2 ? "at_destination" : "prepaid", extraFee: null }] })) }, "PUT")).status).toBe(200);
   expect((await call("/api/delivery-settings", seller.cookie, { expectedVersion: 1, home: { enabled: true }, agency: { enabled: true },
     store: { enabled: false, pickupPoint: null } }, "PUT")).status).toBe(200);
   const orderBefore = await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json();
@@ -965,6 +965,29 @@ test("rated delivery HTTP assigns the selected option, reports price conflicts a
   await withTenantIsolation(seller.companyId, async () => expect((await prisma.productStock.findUnique({ where: { variantId: seller.variantId } }))?.quantity).toBe(1n));
 });
 
+
+test("seller assigns a rate with a prepaid fee, the order stores it and keeps it after the option's fee changes", async () => {
+  const seller = await fixture("PE");
+  const recipient = { name: "Ana", phone: "999", identity: { kind: "document", documentType: "national_id", document: "12345678" } };
+  const fee = { name: "Embalaje", amount: { amount: 5, currency: "PEN" }, payment: "prepaid" };
+  expect((await call("/api/delivery-settings/zones", seller.cookie, { expectedVersion: 0, zones: [{ kind: "new", name: "Zone", enabled: true, districtCodes: ["150122"], options: [
+    { kind: "new", method: "home", name: "Moto", enabled: true, price: { amount: 10, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: fee }] }] }, "PUT")).status).toBe(200);
+  expect((await call("/api/delivery-settings", seller.cookie, { expectedVersion: 1, home: { enabled: true }, agency: { enabled: false },
+    store: { enabled: false, pickupPoint: null } }, "PUT")).status).toBe(200);
+  const quote = quotationResponseSchema.parse(await (await call("/api/quotations", seller.cookie, { destination: { country: "PE", districtCode: "150122", address: null, instructions: null } })).json());
+  expect(quote.rates[0]).toMatchObject({ extraFee: fee });
+  const orderId = randomUUID();
+  expect((await call("/api/orders/pending", seller.cookie, { id: orderId, items: [{ variantId: seller.variantId, quantity: 1 }] })).status).toBe(201);
+  const path = `/api/orders/${orderId}/delivery`;
+  const body = { delivery: { method: "home", rateId: quote.rates[0].id, recipient, destination: { districtCode: "150122", address: "Final street", instructions: null } }, expectedPrice: quote.rates[0].price };
+  const assigned = await call(path, seller.cookie, body, "PUT");
+  expect(assigned.status).toBe(200);
+  const expected = { deliveryCharge: { amount: 10 }, extraFeeCharge: { amount: 5 }, total: { amount: 25 }, delivery: { pricing: { extraFee: fee } } };
+  expect(orderAggregateSchema.parse(await assigned.json())).toMatchObject(expected);
+  await withTenantIsolation(seller.companyId, async () => { await prisma.deliveryOption.updateMany({ data: { extraFeeAmount: new Prisma.Decimal(9) } }); });
+  const read = await call(`/api/orders/${orderId}/aggregate`, seller.cookie);
+  expect(orderAggregateSchema.parse(await read.json())).toMatchObject(expected);
+});
 
 test("seller assigns a paid-at-destination home rate and the order total excludes the fee", async () => {
   const seller = await fixture("PE");

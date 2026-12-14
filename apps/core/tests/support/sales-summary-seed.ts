@@ -7,7 +7,7 @@ import { seedProduct } from "@core/src/features/products/infrastructure/product-
 export type SeedPayment = Readonly<{ status: "confirmed" | "reported" | "rejected" | "voided"; amount?: number; method?: "digital_wallet" | "bank_transfer" | "cash"; walletProvider?: "yape" | "plin"; methodName?: string }>;
 /** An order with one item line: `items` is the item subtotal, `charge` the delivery charge the buyer pays, and the total their sum. */
 export type SeedSale = Readonly<{
-  number: number; createdAt: Date; items: number; charge?: number; currency?: string; cancelled?: boolean;
+  number: number; createdAt: Date; items: number; charge?: number; extraFee?: number; currency?: string; cancelled?: boolean;
   unconfirmedCatalog?: boolean; payments?: readonly SeedPayment[];
 }>;
 
@@ -44,8 +44,9 @@ export async function createSalesStore(name: string): Promise<SalesStore> {
   const sell = (sale: SeedSale) => withTenantIsolation(companyId, async () => {
     const id = randomUUID();
     const charge = sale.charge ?? 0;
+    const extraFee = sale.extraFee ?? 0;
     await prisma.order.create({ data: {
-      id, number: BigInt(sale.number), currency: sale.currency ?? "PEN", total: new Prisma.Decimal(sale.items + charge), itemsTotal: new Prisma.Decimal(sale.items), deliveryCost: new Prisma.Decimal(charge), deliveryCharge: new Prisma.Decimal(charge),
+      id, number: BigInt(sale.number), currency: sale.currency ?? "PEN", total: new Prisma.Decimal(sale.items + charge + extraFee), extraFeeCharge: new Prisma.Decimal(extraFee), itemsTotal: new Prisma.Decimal(sale.items), deliveryCost: new Prisma.Decimal(charge), deliveryCharge: new Prisma.Decimal(charge),
       createdAt: sale.createdAt, cancelled: sale.cancelled ?? false, cancelledAt: sale.cancelled ? sale.createdAt : null,
       fromCatalog: sale.unconfirmedCatalog ?? false, checkoutEnabledAt: sale.unconfirmedCatalog ? sale.createdAt : null, sellerId: sale.unconfirmedCatalog ? null : sellerId,
     } });
