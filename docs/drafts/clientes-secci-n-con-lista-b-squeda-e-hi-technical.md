@@ -1,6 +1,6 @@
 # Clientes section on web: technical design
 
-**Status:** draft with open questions. Based on `docs/drafts/clientes-secci-n-con-lista-b-squeda-e-hi.md`. Base: branch `clientes-secci-n-con-lista-b-squeda-e-hi` at `3e7957c8`.
+**Status:** design closed, pending implementation (architecture review gate approved in round 1). Based on `docs/drafts/clientes-secci-n-con-lista-b-squeda-e-hi.md`. Base: branch `clientes-secci-n-con-lista-b-squeda-e-hi` at `3e7957c8`.
 
 ## 1. Technical goal
 
@@ -22,8 +22,8 @@ Core gains two seller pages, «Clientes» (`/customers`) and the customer detail
 | Transport | React Router loaders and an action on the two new routes, as «Ventas» and the order view. No new `/api/customers/*` JSON route in this version (see Questions 1). The loader and action payloads are validated with Zod schemas in `shared/contracts/customers.ts`, so the mobile task adds API routes that reuse the same use cases and schemas. |
 | Routes | `customers` and `customers/:customerId` inside both private layouts (`public-*` and `localized-*` ids), as `orders`. Menu entry right after «Ventas». |
 | Address parameters | List: `search` and `page`, the names «Ventas» uses. Detail: `page` (orders). |
-| Search | One text parsed into three terms: name contains (case and accent insensitive, `unaccent(lower(…))` with `strpos`), document number starts with (spaces removed, uppercase, `starts_with`), phone contains the digits (spaces, `+` and dashes removed, `strpos`). OR between them. Under 3 characters after trimming there is no filter. More than 120 characters is an invalid address (`INVALID_QUERY`), shown as the load error. |
-| Search cost | No new index for search. The scan is bounded by the company. Trigger for a trigram index: list p95 above 300 ms in a company (initial value, adjustable). |
+| Search | One text parsed into three terms: name contains (case and accent insensitive, `unaccent(lower(…))` with `strpos`), document number starts with (spaces removed, uppercase, `starts_with`), phone contains the digits (spaces, `+` and dashes removed, `strpos`). OR between them. Under 3 characters after trimming there is no filter. The field accepts at most 120 characters (`maxLength`); a longer search in a hand-typed address matches no customer and shows the no-matches state, never a load error. |
+| Search cost | No new index for search. The scan is bounded by the company. Trigger: list p95 above 300 ms in a company (initial value, adjustable). The p95 check says which of two answers it needs: a trigram index when the search predicates dominate, or a stored `lastOrderAt` on `Customer` (a data model change, maintained by order saves and moves) when computing and sorting `lastOrderAt` for every matching customer dominates, which a trigram index does not help. |
 | Search in the address | Accepted per the product draft. The application logger already redacts `url`, `originalUrl` and `referer`; New Relic excludes `request.*` and `url.*`. The reverse proxy access log is outside the app and is checked during implementation (section 15). The picker keeps `POST /api/customers/search` unchanged. |
 | List order | `lastOrderAt DESC NULLS LAST`, then `updatedAt DESC`, then `name`, then `id`. `lastOrderAt` is `max("Order"."createdAt")` over the orders whose `customerId` is the customer, any status. Computed in the query; not stored. |
 | Reading orders from customers | The customers repository reads only `"Order"."customerId"` and `"Order"."createdAt"` (the relation `docs/customers.md` already lists under customers' persistence) to compute `lastOrderAt`. The orders of a customer are listed by orders through `listAggregates`, never by customers. |
@@ -36,7 +36,8 @@ Core gains two seller pages, «Clientes» (`/customers`) and the customer detail
 | Concurrent change | `CustomerRevision`: SHA-256 (base64url) of the canonical `{ name, phone, document }`. Not stored. The detail loader returns it; the action sends it back; a mismatch is `CUSTOMER_CHANGED` (409) with the current customer and revision. Last delivery and last billing are outside the digest. |
 | Partial edit | `undefined` = not changed, `null` = removed (phone or document). The client sends only the fields the seller changed. |
 | Conflicts | One error `CUSTOMER_IDENTITY_TAKEN` (409) with `phoneOwner` and `documentOwner` (each `{ id, name } \| null`), so both fields can show their message in one answer. |
-| Lock | The existing per-company identity advisory lock (`lockIdentity("edit_customer")`, 2000 ms bound) for every edit that writes, inside `withinTransaction`. |
+| Lock | The existing per-company identity advisory lock (`lockIdentity("edit_customer")`, 2000 ms bound) for every edit that writes, inside `withinTransaction`. No customer row lock is taken. |
+| Followed billing race | The billing part of the edit's `UPDATE` is conditional on the stored `lastBilling` still being the one the edit read (`IS NOT DISTINCT FROM`). An order save that rewrote the last billing in between keeps its value. |
 | Last billing follow | Pure rule in `customers/domain/customer-updates.ts`, written in the same `UPDATE` as the identity. |
 | In-doubt check | Client side: the dialog revalidates the detail loader and compares the customer with what was sent, as the order view. |
 | Breadcrumb return | The list links pass the list URL in React Router location state (`{ from }`); the breadcrumb uses it only when it is a `/customers` list path of the same locale, otherwise `/customers`. Nothing is stored. |
@@ -84,13 +85,13 @@ Core gains two seller pages, «Clientes» (`/customers`) and the customer detail
 ### 5.1 `listCustomers` (new, `customers/application/list-customers.ts`)
 
 ```ts
-export type CustomerListCriteria = Readonly<{ search: CustomerListSearch | null; page: number }>;
+export type CustomerListCriteria = Readonly<{ filter: CustomerListFilter; page: number }>;
 export type CustomerListAccess = Readonly<{ companyId: string; userId: string }>;
 export type CustomerListRow = Customer & Readonly<{ name: CustomerName; lastOrderAt: Date | null }>;
 export type CustomerListPage = Readonly<{ items: readonly CustomerListRow[]; page: number; pageSize: 20; total: number; hasCustomers: boolean }>;
 export type ListCustomersError = CustomerReadError | Readonly<{ code: "INVALID_CRITERIA"; message: string }>;
 export type ListCustomersDeps = Readonly<{
-  findPage: (criteria: CustomerListCriteria, pageSize: 20) => Promise<Result<Readonly<{ items: readonly CustomerListRow[]; total: number }>, CustomerReadError>>;
+  findPage: (criteria: Readonly<{ search: CustomerListSearch | null; page: number }>, pageSize: 20) => Promise<Result<Readonly<{ items: readonly CustomerListRow[]; total: number }>, CustomerReadError>>;
   hasAnyCustomer: () => Promise<Result<boolean, PersistenceError>>;
 }>;
 export async function listCustomers(criteria: CustomerListCriteria, access: CustomerListAccess, deps: ListCustomersDeps): Promise<Result<CustomerListPage, ListCustomersError>>
@@ -98,9 +99,10 @@ export async function listCustomers(criteria: CustomerListCriteria, access: Cust
 
 Flow:
 1. Reject a page that is not a safe positive integer (`INVALID_CRITERIA`).
-2. `findPage` reads the page and the total with the same predicates in one statement (company equality, `name IS NOT NULL`, search terms).
-3. When the page is empty, `hasAnyCustomer` tells the empty company from no matches; otherwise `hasCustomers` is `true`.
-4. Return the page.
+2. `filter.kind === "no_match"`: return an empty page with `total: 0` without calling `findPage`; `hasAnyCustomer` sets `hasCustomers`, so the screen shows the no-matches state.
+3. Otherwise `findPage` reads the page and the total with the same predicates in one statement (company equality, `name IS NOT NULL`, search terms when `filter.kind === "search"`).
+4. Without a search, `hasCustomers` is `total > 0`. With a search and an empty page, `hasAnyCustomer` tells the empty company from no matches; with rows it is `true`.
+5. Return the page.
 
 ### 5.2 `readCustomer` (new, `customers/application/read-customer.ts`)
 
@@ -114,7 +116,7 @@ export async function readCustomer(input: Readonly<{ customerId: string }>, acce
 
 Flow: a non-UUID id is `CUSTOMER_NOT_FOUND`; `findCustomer` (company-scoped, existing); `null` or `name === null` is `CUSTOMER_NOT_FOUND`; return the customer and `customerRevision(customer)`.
 
-`NamedCustomer` replaces the picker's `CustomerSummary` (same definition, `Customer & { name: CustomerName }`); `search-customers.ts` imports it instead of declaring its own.
+`NamedCustomer` replaces the picker's `CustomerSummary` (same definition, `Customer & { name: CustomerName }`); `search-customers.ts` imports it instead of declaring its own. T2 owns this change; T1 does not use `NamedCustomer` (`CustomerListRow` spells its own `name`).
 
 ### 5.3 `listOrderAggregates` (changed, orders)
 
@@ -141,7 +143,7 @@ export type EditCustomerDeps = Readonly<{
   transaction: <T, E>(work: () => Promise<Result<T, E>>) => Promise<Result<T, E>>;
   lockIdentity: (operation: string) => Promise<Result<null, PersistenceError>>;
   loadCandidates: (query: CandidateQuery) => Promise<Result<Candidates, CustomerReadError>>;
-  updateCustomer: (id: CustomerId, change: CustomerUpdate) => Promise<Result<Customer, CustomerReadError>>;
+  updateCustomer: (id: CustomerId, change: CustomerUpdate, guard: Readonly<{ billingRead: OrderBilling | null }>) => Promise<Result<Customer, CustomerReadError>>;
 }>;
 export type EditCustomerOutput = Readonly<{ customer: NamedCustomer; revision: CustomerRevision; written: readonly IdentityField[]; billingFollowed: boolean }>;
 export async function editCustomer(input: EditCustomerInput, access: CustomerListAccess, deps: EditCustomerDeps): Promise<Result<EditCustomerOutput, EditCustomerError>>
@@ -156,7 +158,7 @@ Flow:
 6. `customerRevision(current) !== input.revision`: `CUSTOMER_CHANGED` with the current customer and revision.
 7. `sellerEdit(current, input, candidates)` (domain, §6.2) returns the `CustomerUpdate` or `IDENTIFIER_REQUIRED` (the result would have neither phone nor document) or `CUSTOMER_IDENTITY_TAKEN`.
 8. An empty update returns the current customer with `written: []` without writing.
-9. `updateCustomer(id, update)`: one `UPDATE` of the changed identity columns, `lastBilling` when it follows, and `updatedAt`.
+9. `updateCustomer(id, update, { billingRead: current.lastBilling })`: one `UPDATE … RETURNING` of the changed identity columns, `updatedAt`, and, when it follows, `lastBilling = CASE WHEN "lastBilling" IS NOT DISTINCT FROM $billingRead THEN $followed ELSE "lastBilling" END`. `billingFollowed` is whether the returned `lastBilling` equals the followed value.
 10. Return the saved customer, its new revision, the written fields and whether the billing followed.
 
 Composition wires `transaction` to `withinTransaction` (independent transaction; the action runs outside any other transaction).
@@ -167,7 +169,7 @@ Composition wires `transaction` to `withinTransaction` (independent transaction;
 
 | Type | File | Why |
 | --- | --- | --- |
-| `CustomerListSearch` | `customers/domain/customer-list-search.ts` | The list's search has different rules than `CustomerSearchQuery` (names with spaces and accents, phone contains, 120 characters); a separate brand keeps the picker unchanged. |
+| `CustomerListSearch`, `CustomerListFilter` | `customers/domain/customer-list-search.ts` | The list's search has different rules than `CustomerSearchQuery` (names with spaces and accents, phone contains, 120 characters); a separate brand keeps the picker unchanged. The filter union says «no filter», «search» or «matches nothing» without a null or an error. |
 | `CustomerRevision` | `customers/domain/customer-revision.ts` | The concurrent-change check needs a token over name, phone and document only; `updatedAt` also moves with last delivery and billing writes. |
 | `CustomerUpdate` | `customers/domain/customer-updates.ts` | `IdentityChange` plus `lastBilling`; one bounded write type for the edit. |
 | `CustomerRef` | `customers/application/edit-customer.ts` | Moves from `find-customer-conflicts.ts` (same shape) with a branded id and name; both use it. |
@@ -178,10 +180,13 @@ Composition wires `transaction` to `withinTransaction` (independent transaction;
 export type CustomerListSearch = string & { readonly __brand: "CustomerListSearch" };
 /** The terms one search text produces. A null term does not search that field. */
 export type CustomerSearchTerms = Readonly<{ name: string; documentPrefix: string | null; phoneDigits: string | null }>;
-export type InvalidListSearch = Readonly<{ code: "INVALID_QUERY"; message: string }>;
+export type CustomerListFilter =
+  | Readonly<{ kind: "all" }>
+  | Readonly<{ kind: "search"; search: CustomerListSearch }>
+  | Readonly<{ kind: "no_match" }>;
 
-/** Trimmed and with inner whitespace collapsed. Under 3 characters: `ok(null)` (no filter). Over 120: INVALID_QUERY. */
-export function parseCustomerListSearch(raw: string | null): Result<CustomerListSearch | null, InvalidListSearch>;
+/** Trimmed and with inner whitespace collapsed. Absent or under 3 characters: all. Over 120 (only a hand-typed address; the field caps at 120): no_match. Total, never fails. */
+export function customerListFilter(raw: string | undefined): CustomerListFilter;
 /**
  * name: the text itself.
  * documentPrefix: spaces removed and uppercased, when it is 1..12 letters or digits.
@@ -235,7 +240,7 @@ export function followingBilling(before: NamedCustomer, change: IdentityChange):
 | Layer | Types and authority |
 | --- | --- |
 | Shared contracts | `customerListLoaderSchema`, `customerDetailLoaderSchema`, `customerEditRequestSchema`, `customerEditResultSchema` (§8). Shape only. |
-| Presentation (route) | Parses the address with `customerListQuerySchema`, the body with `customerEditRequestSchema`; turns raw values into domain types with `parseCustomerListSearch`, `parseCustomerName`, `parseCustomerPhone`, `parseCustomerDocument`, `parseCustomerRevision`. Maps error codes to statuses. Builds the JSON. |
+| Presentation (route) | Parses the address with `customerListQuerySchema`, the body with `customerEditRequestSchema`; turns raw values into domain types with `customerListFilter`, `parseCustomerName`, `parseCustomerPhone`, `parseCustomerDocument`, `parseCustomerRevision`. Maps error codes to statuses. Builds the JSON. |
 | Application | `listCustomers`, `readCustomer`, `editCustomer`. Authority over not-found, revision, conflicts and the identifier rule. |
 | Domain | `CustomerListSearch`, `customerSearchTerms`, `CustomerRevision`, `sellerEdit`, `followingBilling`. Pure. |
 | Infrastructure | `findCustomerPage`, `updateCustomer`, the existing lock and candidate reads. |
@@ -280,7 +285,7 @@ Each item is parsed with the existing strict `rowSchema` extended with `lastOrde
 
 ### 7.3 Writes
 
-`updateCustomer(id, update)` replaces `updateCustomerIdentity`: a Prisma `update` on `companyId_id` with only the keys present (`documentType` and `documentNumber` set or nulled together; `lastBilling` as JSON or `Prisma.DbNull`), plus `updatedAt`. `lastBilling` is validated with `orderBillingSchema` before writing (programmer error otherwise). Unique violations keep mapping to `customer_identity_conflict` and `PERSISTENCE_UNAVAILABLE` (backstop of the lock).
+`updateCustomer(id, update, guard)` replaces `updateCustomerIdentity`: one raw `UPDATE "Customer" … WHERE "companyId" = $company AND id = $id RETURNING <columns>` with only the keys present (`documentType` and `documentNumber` set or nulled together), plus `updatedAt`. When `update.lastBilling` is present (JSON or `NULL`), it is written only if the stored value is still `guard.billingRead` (`CASE WHEN "lastBilling" IS NOT DISTINCT FROM $billingRead::jsonb THEN $followed::jsonb ELSE "lastBilling" END`). Under READ COMMITTED a concurrent order save that already updated the row makes this `UPDATE` wait and re-evaluate on the newest row, so the order's newer billing is kept. Existing callers pass no `lastBilling` and write exactly as today. `lastBilling` is validated with `orderBillingSchema` before writing (programmer error otherwise). Unique violations keep mapping to `customer_identity_conflict` and `PERSISTENCE_UNAVAILABLE` (backstop of the lock).
 
 ## 8. Contracts between applications
 
@@ -288,7 +293,7 @@ Mobile does not consume anything in this version. The schemas live in `shared/co
 
 ```ts
 export const customerListQuerySchema = z.strictObject({
-  search: z.string().max(200).optional(),          // the use case parses it; >120 after trimming is INVALID_QUERY
+  search: z.string().optional(),                   // customerListFilter decides: under 3 → all, over 120 → no_match
   page: z.coerce.number().int().positive().default(1),
 });
 export const customerListItemSchema = customerSummarySchema.omit({ lastBilling: true }).extend({ lastOrderAt: z.iso.datetime().nullable() });
@@ -357,6 +362,7 @@ The customers feature does not import orders, and orders does not gain a depende
 Guarantees:
 - Every identity writer (checkout, order saves, **Editar cliente**, this edit) takes the same lock, so a phone or document cannot be taken between the owner check and the write. Unique indexes stay as the backstop.
 - A checkout or order save that changes name, phone or document between the dialog's load and the save changes the revision, so the save is refused with `CUSTOMER_CHANGED`. A save that writes only `lastDelivery` or `lastBilling` takes no identity lock and does not move the revision.
+- An order save that rewrites only the last billing takes no identity lock. If it commits between the edit's read and its `UPDATE`, the conditional billing write sees a stored value different from the one read and keeps the order's; the identity part of the edit still applies.
 - Two tabs saving the same customer: the second waits on the lock, then sees a different revision and is refused.
 - A retried in-doubt save that was applied: the revision no longer matches; `CUSTOMER_CHANGED` returns the saved data, so nothing is applied twice.
 - Lock order stays contact → order → identity → customer row; this flow takes only identity and customer row.
@@ -367,7 +373,7 @@ The list and detail reads take no lock.
 
 | File | Change |
 | --- | --- |
-| `apps/core/src/features/customers/domain/customer-list-search.ts` (+ test) | New: `parseCustomerListSearch`, `customerSearchTerms`. |
+| `apps/core/src/features/customers/domain/customer-list-search.ts` (+ test) | New: `customerListFilter`, `customerSearchTerms`. |
 | `customers/domain/customer-revision.ts` (+ test) | New: `customerRevision`, `parseCustomerRevision`. |
 | `customers/domain/customer-updates.ts` (+ test) | `IdentityChange` with `null`; `CustomerUpdate`; `sellerEdit`; `followingBilling`. |
 | `customers/application/list-customers.ts` (+ test) | New use case. |
@@ -420,7 +426,7 @@ Pre-existing country debt touched: the delivery area text imports `shared/peru-g
 
 `customers/domain/customer-list-search.test.ts`
 - `test("treats a search under three characters after trimming as no filter")`
-- `test("rejects a search longer than 120 characters")`
+- `test("treats a search longer than 120 characters as matching nothing")`
 - `test("derives name, document prefix and phone digits from «4567»")`
 - `test("derives phone digits from «+51 977-909» without a document prefix")`
 - `test("keeps accents and spaces in the name term and gives no phone term for «carla r»")`
@@ -444,6 +450,7 @@ Pre-existing country debt touched: the delivery area text imports `shared/peru-g
 
 `customers/application/list-customers.test.ts`
 - `test("rejects a page that is not a positive integer")`
+- `test("answers a no-match filter with an empty page without reading customers")`
 - `test("tells an empty company from a search with no matches")`
 - `test("returns a persistence failure instead of an empty page")`
 
@@ -469,14 +476,21 @@ Pre-existing country debt touched: the delivery area text imports `shared/peru-g
 - `test("closes as saved when the in-doubt check finds what was typed")`
 - `test("stays open with the not-saved message when the in-doubt check fails")`
 - `test("ignores an answer that arrives after the dialog closed")`
+- `test("refuses a 121-character name under Nombre without sending")`
+- `test("keeps the form and shows the not-saved message when the save was not sent, and saves once on Guardar")`
 
 `app/routes/customer-list.test.ts`
 - `test("keeps search and page in the address and returns to page 1 when the search changes")`
 - `test("keeps the previous rows while a new search loads")`
+- `test("caps the search field at 120 characters")`
+
+`app/routes/private-layout.test.tsx`
+- `test("shows Clientes right after Ventas, marked current on the list and the detail")`
 
 `app/routes/customer-detail.test.ts`
 - `test("breadcrumb returns to the list address it came from in this tab")`
 - `test("breadcrumb opens the first page without search after a reload")`
+- `test("shows Sin documento, Sin dirección de entrega, Sin datos de facturación and the no-orders text for a customer with only name and phone")`
 
 `orders/presentation/saved-customer-card.test.tsx`
 - `test("shows Ver cliente only for a current customer with a name")`
@@ -503,6 +517,7 @@ Pre-existing country debt touched: the delivery area text imports `shared/peru-g
 - `test("refuses a phone another customer owns and changes neither customer")`
 - `test("refuses the save when a checkout changed the customer's phone after the dialog loaded")`
 - `test("does not refuse the save when an order only rewrote the last billing")`
+- `test("keeps the billing an order wrote between the edit's read and its update")`
 - `test("serializes two edits of the same phone so only one customer gets it")`
 - `test("refuses a retried save that was already applied with the saved data")`
 
@@ -526,7 +541,7 @@ Pre-existing country debt touched: the delivery area text imports `shared/peru-g
 ## 15. Limits and checks during implementation
 
 - Check the reverse proxy (Coolify/Traefik) access log configuration: whether it records query strings for `/customers?search=…`. If it does, record it in the pull request; «Ventas» already has the same exposure with names and phones.
-- Verify with `EXPLAIN` as the tenant role that the `lastOrderAt` subquery uses the new index (index-only scan) on a company with 5,000 customers and 50,000 orders, and record the list p95.
+- Verify with `EXPLAIN` as the tenant role that the `lastOrderAt` subquery uses the new index (index-only scan) on a company with 5,000 customers and 50,000 orders, and record the list p95. Above the trigger, the plan says whether the search predicates or the `lastOrderAt` computation dominate, which decides between a trigram index and a stored `lastOrderAt` (section 2).
 - Verify `unaccent(lower(name))` works under the tenant role (product search already uses it).
 - Out of this design: totals per customer, sorting or filtering by anything else, export, merging, deleting, creating customers from the section, editing last delivery or billing, the mobile screen, `/api/customers` list, detail and edit routes (see Questions 1).
 - Deferred with real risk: none. The country-module decoupling of the delivery area text (`shared/peru-geography.ts` imported from presentation) is an improvement, not a risk; it can be its own task.
@@ -540,11 +555,23 @@ Wave 1:  T1 (list)   T2 (detail read, orders by customer, Ver cliente, index)   
 Wave 2:  T3 (edit dialog and E2E)                                               — after T1 and T2
 ```
 
-Shared files touched by both wave-1 tasks: `app/routes.ts` (one route line each per layout), `app/routes/private-layout.tsx` (only T1), `app/locales.ts` (separate spreads), `shared/contracts/customers.ts` (separate schemas). Conflicts are line-level and resolved on merge.
+Shared files touched by both wave-1 tasks, each with separate additions:
+
+| File | T1 | T2 |
+| --- | --- | --- |
+| `apps/core/app/routes.ts` | `customers` route in each private layout | `customers/:customerId` route in each private layout |
+| `apps/core/app/locales.ts` | spreads list texts | spreads detail texts, `orderSaved.customer.view` |
+| `shared/contracts/customers.ts` | list schemas | detail schemas, `customerRevisionSchema` |
+| `customers/composition.ts` | exports `listCustomers` | exports `readCustomer` |
+| `customers/presentation/customer-section-texts.ts` | list block of `es` and `pt` | detail block of `es` and `pt` |
+| `customers/presentation/customer-section-json.ts` | `toCustomerListJson` | `toCustomerDetailJson` |
+| `customers/infrastructure/customer-repository.ts` | `findCustomerPage` | nothing (reuses `findCustomer`) |
+
+Only T1 touches `app/routes/private-layout.tsx`; only T2 touches `search-customers.ts` (`NamedCustomer`) and the orders files. Conflicts are line-level and resolved on merge. T3 also touches `composition.ts`, `customer-section-texts.ts`, `customer-section-json.ts`, `shared/contracts/customers.ts` and `customer-repository.ts` after both are merged.
 
 ### T1. «Clientes» list with server search
 
-**Scope:** `CustomerListSearch` and `customerSearchTerms`; `listCustomers`; `findCustomerPage`; `NamedCustomer` replacing `CustomerSummary`; `customerListQuerySchema`, `customerListSchema`, `customerListLoaderSchema`; route `customers` in both layouts; menu entry after «Ventas»; `customer-list.tsx` screen with all list states, blocks under 48rem, debounce and address sync; list texts in `es` and `pt`; observability rows `customer_list_*`. Rows link to `customers/:customerId` passing `{ from }` state (the detail page itself is T2).
+**Scope:** `CustomerListSearch`, `CustomerListFilter`, `customerListFilter` and `customerSearchTerms`; `listCustomers`; `findCustomerPage`; `customerListQuerySchema`, `customerListSchema`, `customerListLoaderSchema`; route `customers` in both layouts; menu entry after «Ventas» (active on `customers` and `customers/:customerId`); `customer-list.tsx` screen with all list states, the search field capped at 120 characters, blocks under 48rem, debounce and address sync; list texts in `es` and `pt`; observability rows `customer_list_*`. Rows link to `customers/:customerId` passing `{ from }` state (the detail page itself is T2).
 **Out of scope:** the detail page, the edit, the `Order` index, any change to the picker or `POST /api/customers/search`.
 **Acceptance criteria:**
 1. Carla Ríos (DNI 45678912, +51 977 909 427, last order 11/12/2026), Rosa Díaz (+51 988 114 567, last order 12/12/2026) and Ana Paz (no orders): the list shows Rosa, Carla, Ana with «Sin pedidos».
@@ -553,7 +580,9 @@ Shared files touched by both wave-1 tasks: `app/routes.ts` (one route line each 
 4. 45 customers: `page=3` shows 5; changing the search returns to page 1.
 5. An empty WhatsApp-contact customer and another company's customers never appear.
 6. A company without customers shows «Todavía no tienes clientes. Se crean solos con cada venta.».
-**Tests:** unit `customer-list-search.test.ts`, `list-customers.test.ts`, `customer-list.test.ts`; integration repository list tests of §14 (the six list titles).
+7. A hand-typed address with a 130-character `search` shows the no-matches state, not a load error.
+8. The menu shows «Clientes» right after «Ventas», marked current on the list and on the detail (AC21).
+**Tests:** unit `customer-list-search.test.ts`, `list-customers.test.ts`, `customer-list.test.ts`, `private-layout.test.tsx` («shows Clientes right after Ventas, marked current on the list and the detail»); integration repository list tests of §14 (the seven list titles).
 **Depends on:** nothing.
 **Implementation notes:**
 - `matching` is referenced twice, so PostgreSQL materializes it with every matching row: select only the columns the list returns and sorts by (`id`, `name`, `phone`, `documentType`, `documentNumber`, `updatedAt`, `lastOrderAt`), never `lastDelivery` or `lastBilling` (the list item omits both); parse rows with a list-specific strict schema instead of `mapCustomerRow`, so a list page neither carries the JSON columns nor logs `customer_stored_data_invalid` per row.
@@ -563,7 +592,7 @@ Shared files touched by both wave-1 tasks: `app/routes.ts` (one route line each 
 
 ### T2. Customer detail, orders by customer and Ver cliente
 
-**Scope:** `readCustomer` (with `customerRevision` and `parseCustomerRevision`, needed for the payload); the `{ kind: "customer" }` variant of `AggregateCriteria` and its predicate; the `Order(companyId, customerId, createdAt DESC, id)` index migration; `customerOrderPageSchema`, `customerDetailSchema`, `customerDetailLoaderSchema`; route `customers/:customerId` (loader only) in both layouts; `customer-detail.tsx` with «Datos» and «Pedidos» cards, all their states, not-found and load-error pages, breadcrumb with `{ from }`; extraction of `PaymentState`, `DeliveryState`, `listDateTime`, `listDay` into `orders/presentation/order-list-cells.tsx` and of the area text into `app/components/delivery-area.ts`; **Ver cliente** in `saved-customer-card.tsx`; detail texts and `orderSaved.customer.view` in `es` and `pt`; observability rows `customer_detail_*`. **Editar** is not rendered yet.
+**Scope:** `readCustomer` and `NamedCustomer`, replacing `CustomerSummary` in `search-customers.ts` (with `customerRevision` and `parseCustomerRevision`, needed for the payload); the `{ kind: "customer" }` variant of `AggregateCriteria` and its predicate; the `Order(companyId, customerId, createdAt DESC, id)` index migration; `customerOrderPageSchema`, `customerDetailSchema`, `customerDetailLoaderSchema`; route `customers/:customerId` (loader only) in both layouts; `customer-detail.tsx` with «Datos» and «Pedidos» cards, all their states, not-found and load-error pages, breadcrumb with `{ from }`; extraction of `PaymentState`, `DeliveryState`, `listDateTime`, `listDay` into `orders/presentation/order-list-cells.tsx` and of the area text into `app/components/delivery-area.ts`; **Ver cliente** in `saved-customer-card.tsx`; detail texts and `orderSaved.customer.view` in `es` and `pt`; observability rows `customer_detail_*`. **Editar** is not rendered yet.
 **Out of scope:** the edit dialog and action; the list page.
 **Acceptance criteria:**
 1. Carla's detail is titled «Carla Ríos», shows her data, «Dirección de entrega» from her last home delivery, «Datos de facturación» RUC 20601234567 · Comercial Kira S.A.C., and her 3 orders (WhatsApp, catalog, seller; one cancelled and muted), newest first; «#1126» opens the order.
@@ -573,7 +602,7 @@ Shared files touched by both wave-1 tasks: `app/routes.ts` (one route line each 
 5. Another company's customer, an empty contact customer and a malformed id show «Este cliente no existe.».
 6. Order #1126 shows **Ver cliente**, which opens Carla's detail; a «Público general» order and a «Cliente del chat de WhatsApp» order do not.
 7. «Ventas» renders exactly as before after the cell extraction.
-**Tests:** unit `read-customer.test.ts`, `customer-revision.test.ts`, the orders criteria test, `customer-detail.test.ts`, `saved-customer-card.test.tsx` additions; integration order-repository customer tests, `customer-detail.integration.test.ts` (404 and orders-failed titles).
+**Tests:** unit `read-customer.test.ts`, `customer-revision.test.ts`, the orders criteria test, `customer-detail.test.ts` (including «shows Sin documento, Sin dirección de entrega, Sin datos de facturación and the no-orders text for a customer with only name and phone» for AC10), `saved-customer-card.test.tsx` additions; integration order-repository customer tests, `customer-detail.integration.test.ts` (404 and orders-failed titles).
 **Depends on:** nothing.
 **Implementation notes:**
 - The detail loader runs `customers.readCustomer` and `orders.listAggregates` in parallel (`Promise.all`, as «Ventas» and the order view); when the customer is not found the orders result is discarded and the page answers 404.
@@ -582,7 +611,7 @@ Shared files touched by both wave-1 tasks: `app/routes.ts` (one route line each 
 
 ### T3. Edit the customer from the detail, and the end-to-end journey
 
-**Scope:** `IdentityChange` with `null`, `CustomerUpdate`, `sellerEdit`, `followingBilling`; `editCustomer` and its composition in `withinTransaction`; `updateCustomer` replacing `updateCustomerIdentity` (callers updated, behavior unchanged); `CustomerRef` moved; `customerEditRequestSchema`, `customerEditResultSchema`; the detail route's `action` and `clientAction`; **Editar** in «Datos»; `edit-customer-dialog.tsx` with all failure rows of the product draft, conflict links in a new tab, in-doubt check, focus rules and toast; edit texts in `es` and `pt`; observability rows `customer_edit*`; E2E journeys in `tests/e2e/customers.spec.ts`.
+**Scope:** `IdentityChange` with `null`, `CustomerUpdate`, `sellerEdit`, `followingBilling`; `editCustomer` and its composition in `withinTransaction`; `updateCustomer` replacing `updateCustomerIdentity` (callers updated, behavior unchanged) with the conditional billing write; `CustomerRef` moved; `customerEditRequestSchema`, `customerEditResultSchema`; the detail route's `action` and `clientAction`; **Editar** in «Datos»; `edit-customer-dialog.tsx` with all failure rows of the product draft, conflict links in a new tab, in-doubt check, focus rules and toast; edit texts in `es` and `pt`; observability rows `customer_edit*`; E2E journeys in `tests/e2e/customers.spec.ts`.
 **Out of scope:** editing last delivery or billing directly; any change to the order's **Editar cliente**.
 **Acceptance criteria:**
 1. Changing Carla's name to «Carla R. Ríos» shows «Cliente guardado.»; order #1126 keeps «Carla Ríos» and shows «Datos actuales del cliente: Carla R. Ríos · +51 977 909 427»; its boleta is unchanged.
@@ -592,7 +621,8 @@ Shared files touched by both wave-1 tasks: `app/routes.ts` (one route line each 
 5. A checkout confirming a new phone for Carla while the dialog is open makes the save fail with «Este cliente cambió mientras lo editabas…» and the dialog shows the new phone.
 6. A save without connection shows the not-saved message and saving again succeeds once; a lost answer of an applied save resolves to «Cliente guardado.».
 7. A 121-character name is refused under «Nombre» without sending.
-**Tests:** unit `customer-updates.test.ts` additions, `edit-customer.test.ts`, `edit-customer-dialog.test.tsx`; integration `edit-customer.integration.test.ts`, repository write tests, action outcomes in `customer-detail.integration.test.ts`; E2E both titles of §14.
+8. An order save that rewrites Carla's last billing between the edit's read and its update keeps the order's billing.
+**Tests:** unit `customer-updates.test.ts` additions, `edit-customer.test.ts`, `edit-customer-dialog.test.tsx` (including «refuses a 121-character name under Nombre without sending» for AC13 and «keeps the form and shows the not-saved message when the save was not sent, and saves once on Guardar» for AC17); integration `edit-customer.integration.test.ts` (including «keeps the billing an order wrote between the edit's read and its update»), repository write tests, action outcomes in `customer-detail.integration.test.ts`; E2E both titles of §14.
 **Depends on:** T1 (the E2E starts from the list), T2 (the detail page and revision).
 **Implementation notes:**
 - Keep the transaction to lock → one candidates `SELECT` → one `UPDATE`: parsing the input (revision included) and the `IDENTIFIER_REQUIRED` check happen before `withinTransaction`, and `sellerEdit`/`followingBilling` run in memory between the read and the write; nothing else (no order reads, no logging I/O beyond the after-commit log) runs while the identity lock is held.
@@ -602,10 +632,14 @@ Shared files touched by both wave-1 tasks: `app/routes.ts` (one route line each 
 
 The manual checks of §14 on web at 390 px and desktop, with a screen reader for the dialog. Results go in the pull request description, which also states that the mobile screen is pending.
 
-## 17. Open items and questions
+## 17. Questions decided by the review gate
 
-Questions (answer with the option number):
+1. **Does this version also expose the list, detail and edit as `/api/customers` JSON routes for the mobile task?** Answer: (1) no. Web uses loaders and an action like «Ventas» and the order view; the schemas live in `shared/contracts/customers.ts` and the use cases take plain input, so the mobile task adds three thin routes without changing anything here. Decided by the design reviewer of the architecture review gate in round 1. Reason: shipping the routes now freezes a public contract with no consumer before mobile tries it and adds about one task of effort. Discarded: (2) the three routes now, with integration tests and no consumer until mobile.
 
-1. Does this version also expose the list, detail and edit as `/api/customers` JSON routes for the mobile task?
-   (1) No. Recommended: web uses loaders and an action like «Ventas» and the order view; the schemas are already in `shared/contracts/customers.ts` and the use cases take plain input, so the mobile task adds three thin routes without changing anything here.
-   (2) Yes, now. Three routes with integration tests and no consumer until mobile; about one more task of effort and a public contract frozen before mobile tries it.
+Suggestions and objection of the same gate, applied (decided by the design reviewer, round 1):
+
+- A search over 120 characters no longer shows a load error that **Reintentar** cannot fix: the field caps at 120 and a longer hand-typed search matches nothing (`CustomerListFilter`). Discarded: the load error.
+- An order save that rewrites only the last billing can no longer be overwritten by the edit's followed billing: the billing part of the `UPDATE` is conditional on the stored value read (§7.3, §11). Discarded: a customer row lock (`FOR UPDATE`), which adds a second lock to the identity-lock order for the same guarantee.
+- The shared-files table of §16 lists every file both wave-1 tasks touch; `NamedCustomer` belongs to T2 only.
+- AC10, AC13, AC17 and AC21 have test titles in their tasks.
+- The p95 trigger names both answers: a trigram index or a stored `lastOrderAt`.
