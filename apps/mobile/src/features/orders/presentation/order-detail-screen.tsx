@@ -688,11 +688,14 @@ export default function OrderDetailScreen() {
           <View style={[styles.paymentSummary, { borderColor: theme.border }]}>
             <MoneyRow label={t('detailSubtotal')} value={format(itemsDirty ? estimatedItemsTotal : order.itemsTotal)} />
             {atDestination ? <View style={styles.moneyRow}>
-              <ThemedText style={styles.moneyLabel} themeColor="textSecondary">{t('detailShippingAtDestination')}</ThemedText>
-              <View style={styles.destinationValue}>
-                <SymbolView name={{ ios: 'banknote', android: 'payments' }} size={16} tintColor={theme.textSecondary} />
-                <ThemedText style={styles.moneyValue}>{format(order.deliveryCost)}</ThemedText>
+              <View style={styles.moneyLabel}>
+                <ThemedText themeColor="textSecondary">{t('detailShipping')}</ThemedText>
+                <View style={styles.destinationMark}>
+                  <SymbolView name={{ ios: 'banknote', android: 'payments' }} size={14} tintColor={theme.textSecondary} />
+                  <ThemedText type="small" themeColor="textSecondary">{t('detailPaidAtDestination')}</ThemedText>
+                </View>
               </View>
+              <ThemedText style={styles.moneyValue}>{format(order.deliveryCost)}</ThemedText>
             </View> : <MoneyRow label={t('detailShippingCharge')} value={format(order.deliveryCharge)} />}
             {itemsDraft && itemsDirty ? <ThemedText type="small" themeColor="textSecondary">{t("itemsEdit.estimateNote")}</ThemedText> : null}
           </View>
@@ -958,7 +961,7 @@ const styles = StyleSheet.create({
   productIdentity: { flexGrow: 1, flexShrink: 1, flexBasis: 170, gap: 2 },
   semibold: { fontWeight: "600" }, amount: { fontWeight: "600", fontVariant: ["tabular-nums"], textAlign: "right" },
   moneyRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: 8 },
-  destinationValue: { flexDirection: "row", alignItems: "center", gap: 6 },
+  destinationMark: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 },
   moneyLabel: { flexGrow: 1, flexShrink: 1, flexBasis: 150 }, moneyValue: { textAlign: "right", fontVariant: ["tabular-nums"] },
   disclosure: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48, paddingVertical: 4, borderRadius: 6 },
   modalHeader: { flexDirection: "row", alignItems: "center", gap: 12, padding: 16 },

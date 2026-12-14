@@ -318,7 +318,7 @@ test("a delivery paid at destination shows its cost with the paid-at-destination
     delivery: { method: "home", recipient: { name: "Recipient", phone: "555", identity: { kind: "absent" } }, destination: { address: "Street", country: "PE" as const, districtCode: "150101", province: "Lima", department: "Lima", district: "Lima", instructions: null },
       pricing: { quotationId: mockId, rateId: mockId, optionId: mockId, settingsVersion: 3, deliveryPayment: "at_destination" as const }, recordedBy: { kind: "seller", userId: "second-seller" } } };
   const screen = render(<OrderDetailScreen />);
-  expect(await screen.findByText("Envío · Pago en destino")).toBeTruthy();
+  expect(await screen.findByText("Pago en destino")).toBeTruthy();
   expect(screen.queryByText("Envío al cliente")).toBeNull();
   fireEvent.press(await screen.findByRole("button", { name: /^Envío: / }));
   expect(screen.getByText(/Pago en destino: .*12\.00/)).toBeTruthy();

@@ -41,7 +41,7 @@ function useFullDate() {
   };
 }
 
-type Row = Readonly<{ label: string; value: ReactNode; detail?: ReactNode }>;
+type Row = Readonly<{ label: string; labelDetail?: ReactNode; value: ReactNode; detail?: ReactNode }>;
 
 /** The summary rows of the delivery as the page holds it: the saved one, or the seller's edit once closed with **Listo**. */
 function useSummaryRows(state: OrderViewState, settings: DeliverySettingsResponse | null): readonly Row[] {
@@ -63,8 +63,10 @@ function useSummaryRows(state: OrderViewState, settings: DeliverySettingsRespons
     detail: chosenByBuyer ? t("orderView.delivery.chosenByBuyer") : undefined };
   const receives: Row = { label: t("orderSaved.delivery.receives"), value: recipient };
   const atDestination = fields.ratePrice !== null ? fields.rateAtDestination === true : untouched && isPaidAtDestination(saved);
+  // The paid-at-destination mark sits under the label, so the amount keeps its place in the value column.
   const internalCost: Row[] = cost === null ? [] : [{ label: t("orderSaved.delivery.internalCost"),
-    value: atDestination ? <span className="inline-flex flex-wrap items-center gap-x-2">{formatCurrency(cost, state.draft.currency, i18n.language)}<PaidAtDestinationMark /></span> : money(cost) }];
+    labelDetail: atDestination ? <PaidAtDestinationMark className="mt-0.5 flex w-fit text-xs" /> : undefined,
+    value: atDestination ? formatCurrency(cost, state.draft.currency, i18n.language) : money(cost) }];
   if (tab === "store") {
     const point = untouched && saved?.method === "store" ? saved.pickupPoint : settings?.store.pickupPoint ?? null;
     return [modality, ...(point ? [{ label: t("orderSaved.delivery.pickupPoint"), value: point.name, detail: point.address }] : []), receives];
@@ -178,7 +180,7 @@ export function SavedDeliveryCard({ state, settings, invalid, settingsHref, onCh
     <CardContent className="flex flex-col gap-4">
       {rows.length === 0 ? pending && <p className="border-t pt-3.5 text-sm text-muted-foreground">{t("orderSaved.delivery.undefined")}</p>
         : <dl className="grid gap-3 border-t pt-3.5 text-sm">{rows.map(row => <div key={row.label} className="flex justify-between gap-4">
-          <dt className="shrink-0 text-muted-foreground">{row.label}</dt>
+          <dt className="shrink-0 text-muted-foreground">{row.label}{row.labelDetail}</dt>
           <dd className="min-w-0 text-right break-words">{row.value}{row.detail && <span className="block text-muted-foreground">{row.detail}</span>}</dd>
         </div>)}</dl>}
       {order ? <FulfillmentFoot order={order} unsaved={unsaved} busy={busy} onFulfill={onFulfill} />

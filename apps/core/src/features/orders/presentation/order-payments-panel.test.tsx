@@ -294,7 +294,7 @@ test("the delivery row shows the fee with the paid-at-destination mark and the t
   const totals = { subtotal: money(150), delivery: money(0), total: money(150), excess: money(0), units: 3, destinationFee: money(12) };
   await mount(<OrderPaymentsPanel {...savedProps(savedOrder(), { totals })} />);
   const dl = plain(container.querySelector("dl")?.textContent);
-  expect(dl).toBe("Subtotal · 3 unidadesS/ 150.00EntregaS/ 12.00Pago en destinoTotalS/ 150.00");
+  expect(dl).toBe("Subtotal · 3 unidadesS/ 150.00EntregaPago en destinoS/ 12.00TotalS/ 150.00");
   act(() => root!.unmount());
 });
 

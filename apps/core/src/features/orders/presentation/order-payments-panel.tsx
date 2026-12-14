@@ -91,7 +91,7 @@ function TotalsRows({ totals, estimated, format }: { totals: PaymentTotals; esti
     <DescriptionList className="gap-1.5">
       {row(t("orderSaved.payment.subtotal", { count: totals.units }), totals.subtotal)}
       {totals.delivery.amount > 0 && row(t("orderView.products.delivery"), totals.delivery)}
-      {totals.destinationFee && <DescriptionItem><DescriptionTerm>{t("orderView.products.delivery")}</DescriptionTerm><DescriptionDetails><span className="inline-flex flex-wrap items-center justify-end gap-x-2">{format.amount(totals.destinationFee)}<PaidAtDestinationMark /></span></DescriptionDetails></DescriptionItem>}
+      {totals.destinationFee && <DescriptionItem><DescriptionTerm>{t("orderView.products.delivery")}<PaidAtDestinationMark className="mt-0.5 flex w-fit text-xs" /></DescriptionTerm><DescriptionDetails>{format.amount(totals.destinationFee)}</DescriptionDetails></DescriptionItem>}
       {row(t("orderView.products.total"), totals.total, true)}
     </DescriptionList>
     {totals.excess.amount > 0 && <p className="text-sm">{t("orderView.products.excess", { amount: format.amount(totals.excess) })}</p>}
