@@ -327,7 +327,7 @@ test("confirmed checkout keeps its saved summary and loads the payment view with
   const settings = vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions");
   expect(await loader({ params, context } as unknown as LoaderFunctionArgs)).toMatchObject({
     data: { checkout: { total, state: { kind: "confirmed" } }, payment: paymentView }, init: { headers: headers() } });
-  expect(payment).toHaveBeenCalledWith(params.orderId, companyId);
+  expect(payment).toHaveBeenCalledWith(params.orderId, companyId, undefined);
   expect(settings).not.toHaveBeenCalled();
 });
 
@@ -345,6 +345,42 @@ test("confirmed checkout logs and answers 503 for an invalid payment view", asyn
   vi.spyOn(orders, "getBuyerPaymentView").mockResolvedValue(ok({ ...paymentView, orderId: "bad" }));
   await expect(loader({ params, context } as unknown as LoaderFunctionArgs)).rejects.toMatchObject({ status: 503 });
   expect(error).toHaveBeenCalledWith(expect.objectContaining({ event: "order_checkout_data_invalid" }), expect.any(String));
+});
+
+describe("the private design's fixed payment method", () => {
+  const rosa = { logoUrl: null, theme: "rosa" as const };
+  const fixed = { firstTimeMethodId: "00000000-0000-4000-8000-0000000000a1", favoriteMethodId: "00000000-0000-4000-8000-0000000000b2" };
+  const pendingSettings = () => vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ settings: { version: 0, home: { enabled: false }, agency: { enabled: false }, couriers: [], store: { enabled: false, pickupPoint: null } }, coverage: { home: null, agency: null } }));
+  beforeEach(() => {
+    vi.mocked(storeAppearance.getPublic).mockResolvedValue({ kind: "custom", appearance: rosa });
+    vi.spyOn(storeAppearance, "checkoutPaymentsOf").mockImplementation((theme) => theme === "rosa" ? fixed : null);
+  });
+
+  test("a confirmed checkout of the design loads the payment view with its fixed methods", async () => {
+    vi.spyOn(orders, "getCheckout").mockResolvedValue(confirmed);
+    const payment = vi.spyOn(orders, "getBuyerPaymentView").mockResolvedValue(ok(paymentView));
+    await loader({ params, context } as unknown as LoaderFunctionArgs);
+    expect(payment).toHaveBeenCalledWith(params.orderId, companyId, fixed);
+  });
+
+  test("a pending checkout of the design carries the favorite method for the hidden field, and another theme carries none", async () => {
+    pendingSettings();
+    vi.spyOn(orders, "getCheckout").mockResolvedValue(ok(page(view)));
+    expect(await loader({ params, context } as unknown as LoaderFunctionArgs)).toMatchObject({ data: { favoritePaymentMethodId: fixed.favoriteMethodId } });
+    vi.mocked(storeAppearance.getPublic).mockResolvedValue({ kind: "default" });
+    expect((await loader({ params, context } as unknown as LoaderFunctionArgs) as { data: object }).data).not.toHaveProperty("favoritePaymentMethodId");
+  });
+
+  test("the confirmation passes the hidden favorite method, with JS and without", async () => {
+    const confirm = vi.spyOn(orders, "confirmCheckoutDelivery").mockResolvedValue(ok(view));
+    expect(await action(args({ ...body, favoritePaymentMethodId: fixed.favoriteMethodId }))).toBeInstanceOf(Response);
+    expect(confirm).toHaveBeenLastCalledWith(expect.objectContaining({ favoritePaymentMethodId: fixed.favoriteMethodId }), access);
+    const fields = { ...body.buyer, expectedTotal: JSON.stringify(total), delivery: JSON.stringify(body.delivery), favoritePaymentMethodId: fixed.favoriteMethodId };
+    expect(await action({ params, context, request: new Request("http://localhost/checkout/order", { method: "POST", body: new URLSearchParams(fields) }) } as unknown as ActionFunctionArgs)).toBeInstanceOf(Response);
+    expect(confirm).toHaveBeenLastCalledWith(expect.objectContaining({ favoritePaymentMethodId: fixed.favoriteMethodId }), access);
+    expect(await action(args({ ...body, favoritePaymentMethodId: "yape" }))).toMatchObject({ init: { status: 422 } });
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("checkout appearance", () => {

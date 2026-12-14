@@ -9,6 +9,7 @@ import {
 import {
   isDefaultStoreAppearance, type CompanyId, type ImageId, type UserId,
 } from "@core/src/features/store-appearance/domain/store-appearance";
+import { privateCheckoutPaymentsOf } from "@core/src/features/store-appearance/domain/private-checkout-payments";
 import { assignPrivateStoreTheme, type AssignPrivateStoreThemeInput, type OperationsAccess } from "@core/src/features/store-appearance/application/assign-private-store-theme";
 import {
   loadStoreAppearance, loadCompanyName, persistStoreAppearance,
@@ -60,6 +61,8 @@ export const storeAppearance = {
     "store_appearance_saved");
     return result;
   },
+  /** The fixed methods of a private design's checkout payment step; `null` for every other theme. */
+  checkoutPaymentsOf: privateCheckoutPaymentsOf,
   getPublic: (companyId: CompanyId) => withTenantIsolation(companyId, () => getPublicStoreAppearance(companyId, { ...dependencies })),
   getPreview: (companyId: CompanyId) => getStorePreview(companyId, { companyName: loadCompanyName, paymentMethods }),
   /** Operations only (`scripts/assign-store-design.ts`): no seller route reaches it. */

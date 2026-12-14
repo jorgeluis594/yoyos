@@ -20,6 +20,7 @@ afterAll(async () => {
     await prisma.orderItem.deleteMany();
     await prisma.orderBuyer.deleteMany();
     await prisma.order.deleteMany();
+    await prisma.customer.deleteMany();
     await deleteSeededProducts();
     await prisma.companyPaymentMethod.deleteMany();
     await prisma.image.deleteMany();
@@ -106,4 +107,41 @@ test("store-appearance checkout preview lists exactly what the checkout offers",
   const preview = await withTenantIsolation(seller.companyId, () => storeAppearance.getPreview(seller.companyId as never));
   expect(preview.success && preview.data.paymentMethods?.map((method) => method.name)).toEqual(["Yape Rosa", "Interbank"]);
   expect(await buyerNames(seller)).toEqual(["Yape Rosa", "Interbank"]);
+});
+
+test("a private design shows its first-time method on the customer's first checkout and their «Pago favorito» afterwards", async () => {
+  const ids = { first: randomUUID(), favorite: randomUUID(), customer: randomUUID(), later: randomUUID() };
+  const seller = await company(async () => {
+    await seedTransferMethod("Primera vez", { id: ids.first, position: 0, visibleToBuyers: false });
+    await seedWalletMethod("Favorito", { id: ids.favorite, position: 1, imageId: await image() });
+    await seedTransferMethod("Interbank", { position: 2 });
+  });
+  const fixed = { firstTimeMethodId: ids.first, favoriteMethodId: ids.favorite };
+  const names = async (orderId: string) => {
+    const view = await orders.getBuyerPaymentView(orderId, seller.companyId as CompanyId, fixed);
+    if (!view.success) throw new Error(`buyer view failed: ${view.error.code}`);
+    return view.data.methods.map((method) => method.name);
+  };
+  await withTenantIsolation(seller.companyId, async () => {
+    await prisma.customer.create({ data: { id: ids.customer, name: "Ana", phone: "+51987654321", createdAt: new Date() } });
+    await prisma.order.update({ where: { id: seller.orderId }, data: { customerId: ids.customer, checkoutConfirmedAt: new Date("2026-12-01T10:00:00Z") } });
+  });
+  expect(await names(seller.orderId)).toEqual(["Primera vez"]);
+
+  // The first confirmation made the favorite: the first order keeps its first-time method, the next checkout shows the favorite.
+  await withTenantIsolation(seller.companyId, async () => {
+    await prisma.customer.update({ where: { id: ids.customer }, data: { favoritePaymentMethodId: ids.favorite } });
+    const item = await prisma.orderItem.findFirstOrThrow({ where: { orderId: seller.orderId } });
+    await prisma.order.create({ data: { id: ids.later, number: 1002n, fromCatalog: true, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date(), customerId: ids.customer,
+      checkoutEnabledAt: new Date(), checkoutConfirmedAt: new Date("2026-12-05T10:00:00Z"), buyer: { create: { name: "Ana", phone: "+51987654321" } },
+      items: { create: { variantId: item.variantId, productName: item.productName, variantAttributes: item.variantAttributes ?? {}, sku: item.sku, quantity: item.quantity, unitPrice: item.unitPrice, subtotal: item.subtotal } } } });
+  });
+  expect(await names(seller.orderId)).toEqual(["Primera vez"]);
+  expect(await names(ids.later)).toEqual(["Favorito"]);
+  // Without the design every visible method is offered, as before.
+  expect(await buyerNames({ companyId: seller.companyId, orderId: ids.later })).toEqual(["Favorito", "Interbank"]);
+
+  // A deleted fixed method never leaves the buyer without a way to pay.
+  await withTenantIsolation(seller.companyId, async () => { await prisma.companyPaymentMethod.update({ where: { id: ids.first }, data: { deletedAt: new Date() } }); });
+  expect(await names(seller.orderId)).toEqual(["Favorito", "Interbank"]);
 });

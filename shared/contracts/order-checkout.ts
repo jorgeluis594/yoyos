@@ -27,7 +27,9 @@ export const checkoutLookupSchema = z.discriminatedUnion("kind", [
 export type CheckoutLookupRequest = z.output<typeof checkoutLookupSchema>;
 export const checkoutLookupResponseSchema = z.strictObject({ match: z.strictObject({ name: z.string(), phone: e164.nullable().optional() }).nullable() });
 const checkoutMoneySchema = moneySchema.extend({ amount: z.number().finite().nonnegative().refine((value) => /^\d+(?:\.\d{1,2})?$/.test(String(value))) });
-export const confirmCheckoutSchema = z.strictObject({ buyer: checkoutBuyerSchema, invoice: checkoutInvoiceSchema.nullable().optional(), expectedTotal: checkoutMoneySchema });
+/** `favoritePaymentMethodId` is a hidden field of the private design's checkout: it becomes the customer's «Pago favorito» when they have none. */
+export const confirmCheckoutSchema = z.strictObject({ buyer: checkoutBuyerSchema, invoice: checkoutInvoiceSchema.nullable().optional(), expectedTotal: checkoutMoneySchema,
+  favoritePaymentMethodId: z.uuid().optional() });
 export type ConfirmCheckoutRequest = z.infer<typeof confirmCheckoutSchema>;
 export const checkoutDeliveryChangeSchema = z.discriminatedUnion("kind", [
   /** `recipient` only travels with the form, to say who receives the delivery that is kept; it is never stored as such. */

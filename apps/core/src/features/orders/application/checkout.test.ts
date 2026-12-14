@@ -4,7 +4,7 @@ import { expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import { confirmCheckoutDelivery, type ConfirmCheckoutDeliveryDependencies, confirmOrderCheckout, enableOrderCheckout, getOrderCheckout, lookupCheckoutCustomer, type CheckoutCustomerDependencies, type CheckoutDependencies, type GetOrderCheckoutDependencies } from "@core/src/features/orders/application/checkout";
 import { settleCheckoutCustomer } from "@core/src/features/customers/application/settle-customer";
-import type { Customer, CustomerDocument, CustomerId, DocumentNumber } from "@core/src/features/customers/domain/customer";
+import type { Customer, CustomerDocument, CustomerId, DocumentNumber, FavoritePaymentMethodId } from "@core/src/features/customers/domain/customer";
 import type { OrderBilling } from "@shared/orders-billing";
 import { parseBuyer, parseOrderNumber, type BuyerData, type CheckoutAccess, type CheckoutOrder } from "@core/src/features/orders/domain/checkout";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
@@ -44,7 +44,7 @@ function customersFixture(initial: readonly Customer[] = [], contactId: ContactI
       byPhone: all().find((customer) => query.phone && customer.phone === query.phone) ?? null,
       byDocument: all().find((customer) => query.document && customer.document?.type === query.document.type && customer.document.number === query.document.number) ?? null }),
     insert: async (customer: Omit<Customer, "id" | "lastDelivery" | "lastBilling">) => {
-      const saved = { ...customer, id: uuid(created++) as CustomerId, lastDelivery: null, lastBilling: null } as Customer;
+      const saved = { ...customer, id: uuid(created++) as CustomerId, lastDelivery: null, lastBilling: null, favoritePaymentMethodId: null } as Customer;
       customers.set(saved.id, saved);
       calls.push("customer_insert");
       return ok(saved);
@@ -64,6 +64,11 @@ function customersFixture(initial: readonly Customer[] = [], contactId: ContactI
     moveContactToCustomer: async (input) => { moves.push(input); return ok({ moved: true }); },
     saveOrderBilling: async (_access, billing) => { billings.push(billing); return ok(null); },
     rememberOrderDetails: async (details) => { remembered.push(details); return ok(null); },
+    setFavoritePaymentMethod: async ({ customerId, paymentMethodId }) => {
+      calls.push("favorite");
+      customers.set(customerId, { ...customers.get(customerId)!, favoritePaymentMethodId: paymentMethodId });
+      return ok({ applied: true });
+    },
   };
   return { deps, customers, calls, moves, orderCustomers, billings, remembered };
 }
@@ -386,6 +391,30 @@ test("a repeated confirmation writes no customer", async () => {
     .toMatchObject({ data: { changed: false, customer: null } });
   expect(f.customers.calls).toEqual(before);
   expect(f.customers.remembered).toHaveLength(1);
+});
+
+test("a confirmation with a favorite method makes it the «Pago favorito» of a customer without one", async () => {
+  const f = fixture();
+  const yape = uuid(70) as FavoritePaymentMethodId;
+  expect((await confirmOrderCheckout({ buyer, expectedTotal: total, favoritePaymentMethodId: yape }, access, now, f.deps)).success).toBe(true);
+  expect([...f.customers.customers.values()].map((customer) => customer.favoritePaymentMethodId)).toEqual([yape]);
+});
+
+test("a confirmation keeps the «Pago favorito» a customer already has", async () => {
+  const bcp = uuid(71) as FavoritePaymentMethodId;
+  const customers = customersFixture([carla({ favoritePaymentMethodId: bcp })]);
+  const f = fixture(base, customers);
+  const carlaBuyer = { name: "Carla Ríos" as BuyerData["name"], phone: carla().phone as unknown as BuyerData["phone"] };
+  expect((await confirmOrderCheckout({ buyer: carlaBuyer, expectedTotal: total, favoritePaymentMethodId: uuid(70) as FavoritePaymentMethodId }, access, now, f.deps)).success).toBe(true);
+  expect(customers.orderCustomers).toEqual([carla().id]);
+  expect(customers.customers.get(carla().id)?.favoritePaymentMethodId).toBe(bcp);
+  expect(customers.calls).not.toContain("favorite");
+});
+
+test("a confirmation without a favorite method sets none", async () => {
+  const f = fixture();
+  await confirmOrderCheckout({ buyer, expectedTotal: total }, access, now, f.deps);
+  expect(f.customers.calls).not.toContain("favorite");
 });
 
 test("a confirmation failing with TOTAL_CHANGED takes no identity lock and writes no customer", async () => {

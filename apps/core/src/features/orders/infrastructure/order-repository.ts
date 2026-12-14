@@ -958,6 +958,30 @@ export async function findOrderCustomer(id: OrderId, companyId: CompanyId): Prom
   }
 }
 
+const checkoutPaymentRowSchema = z.object({ favoritePaymentMethodId: z.uuid().nullable(), earlierCheckout: z.boolean() });
+
+/**
+ * What a private design's payment step needs about the order's customer: their «Pago favorito» and whether they confirmed another checkout before this order.
+ * `null` when the order does not exist; no customer reads as no favorite and no earlier checkout.
+ */
+export async function findCheckoutPaymentChoice(id: OrderId, companyId: CompanyId): Promise<Result<Readonly<{ favoritePaymentMethodId: string | null; earlierCheckout: boolean }> | null, Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>>> {
+  if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
+  try {
+    const rows = await prisma.$queryRaw<unknown[]>`SELECT c."favoritePaymentMethodId",
+        EXISTS (SELECT 1 FROM "Order" earlier WHERE earlier."companyId" = o."companyId" AND earlier."customerId" = o."customerId" AND earlier.id <> o.id
+          AND earlier."checkoutConfirmedAt" IS NOT NULL AND (o."checkoutConfirmedAt" IS NULL OR earlier."checkoutConfirmedAt" < o."checkoutConfirmedAt")) AS "earlierCheckout"
+      FROM "Order" o LEFT JOIN "Customer" c ON c."companyId" = o."companyId" AND c.id = o."customerId"
+      WHERE o."companyId" = ${companyId}::uuid AND o.id = ${id}::uuid`;
+    if (rows.length === 0) return ok(null);
+    const row = checkoutPaymentRowSchema.safeParse(rows[0]);
+    return row.success ? ok(row.data) : err({ code: "INVALID_STORED_DATA" as const, message: "Invalid stored customer" });
+  } catch (cause) {
+    if (!knownFailure(cause)) throw cause;
+    log.error({ event: "unable_to_find_checkout_payment_choice", orderId: id, err: cause }, "unable_to_find_checkout_payment_choice");
+    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to find checkout payment choice" });
+  }
+}
+
 type InvalidStoredData = Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
 type FindProductIds = (variantIds: readonly VariantId[]) => Promise<Result<ReadonlyMap<VariantId, ProductId>, Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>>;
 
