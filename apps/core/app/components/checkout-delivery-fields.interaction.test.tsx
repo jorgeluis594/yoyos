@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import { CheckoutDeliveryFields } from "@core/app/components/checkout-delivery-fields";
 import { enterLocationMethod } from "@core/app/components/checkout-location";
-import { requestDeliveryQuotation } from "@core/src/features/delivery-settings/infrastructure/quotation-api";
+import { requestBuyerDeliveryQuotation } from "@core/src/features/delivery-settings/infrastructure/quotation-api";
 import { err, ok } from "@shared/functional";
 import { canonicalPeruArea } from "@shared/peru-geography";
 import type { CheckoutDeliveryOptions, PublicCheckoutResponse } from "@shared/contracts/order-checkout";
@@ -17,7 +17,7 @@ vi.mock("@core/app/components/checkout-location", async importOriginal => {
   const actual = await importOriginal<typeof import("@core/app/components/checkout-location")>();
   return { ...actual, enterLocationMethod: vi.fn(actual.enterLocationMethod) };
 });
-vi.mock("@core/src/features/delivery-settings/infrastructure/quotation-api", () => ({ requestDeliveryQuotation: vi.fn() }));
+vi.mock("@core/src/features/delivery-settings/infrastructure/quotation-api", () => ({ requestBuyerDeliveryQuotation: vi.fn() }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const instances = { es: createInstance(), pt: createInstance() };
@@ -26,9 +26,9 @@ await instances.pt.use(initReactI18next).init({ lng: "pt", resources });
 
 const total = { amount: 10, currency: "PEN" as const };
 const checkout: PublicCheckoutResponse = { companyName: "Shop", number: 1001, buyer: null, delivery: null,
-  deliveryCharge: { amount: 0, currency: "PEN" }, itemsTotal: total, total,
+  deliveryCost: { amount: 0, currency: "PEN" }, itemsTotal: total, total,
   items: [{ productName: "Product", variantAttributes: {}, sku: null, imageUrl: null, quantity: 1, unitPrice: total, subtotal: total }], state: { kind: "pending" } };
-const savedHome = (districtCode: string): PublicCheckoutResponse => ({ ...checkout, deliveryCharge: { amount: 8, currency: "PEN" }, total: { amount: 18, currency: "PEN" }, delivery: {
+const savedHome = (districtCode: string): PublicCheckoutResponse => ({ ...checkout, deliveryCost: { amount: 8, currency: "PEN" }, total: { amount: 18, currency: "PEN" }, delivery: {
   method: "home", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } }, destination: { address: "Old street", country: "PE", districtCode, district: "Old district", province: "Lima", department: "Lima", instructions: null },
   pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1, deliveryPayment: "prepaid" as const },
 } } as PublicCheckoutResponse);
@@ -42,7 +42,7 @@ const method = (area: Area | null) => area ? { offered: true as const, places: a
 const optionsOf = (home: Area | null, agency: Area | null): CheckoutDeliveryOptions => ({ home: method(home), agency: method(agency), store }) as CheckoutDeliveryOptions;
 
 const mounted: (() => void)[] = [];
-const requests = vi.mocked(requestDeliveryQuotation);
+const requests = vi.mocked(requestBuyerDeliveryQuotation);
 beforeEach(() => { requests.mockReset(); requests.mockResolvedValue(ok({ rates: [] } as never)); });
 afterEach(() => { mounted.splice(0).forEach(unmount => unmount()); document.body.innerHTML = ""; });
 
@@ -246,7 +246,7 @@ test("the notice is one polite status before the quotation status, empty while s
 });
 
 test("picking a district shows the loading text only after the request starts, inside the region that already existed", async () => {
-  let release: (value: Awaited<ReturnType<typeof requestDeliveryQuotation>>) => void = () => undefined;
+  let release: (value: Awaited<ReturnType<typeof requestBuyerDeliveryQuotation>>) => void = () => undefined;
   requests.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
   await mount(optionsOf(lima, null));
   const region = regions()[1]!;

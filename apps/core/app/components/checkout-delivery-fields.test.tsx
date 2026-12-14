@@ -14,7 +14,7 @@ const withI18n = (element: React.ReactElement) => <I18nextProvider i18n={i18n}>{
 
 const total = { amount: 10, currency: "PEN" as const };
 const checkout: PublicCheckoutResponse = { companyName: "Shop", number: 1001, buyer: null, delivery: null,
-  deliveryCharge: { amount: 0, currency: "PEN" }, itemsTotal: total, total,
+  deliveryCost: { amount: 0, currency: "PEN" }, itemsTotal: total, total,
   items: [{ productName: "Product", variantAttributes: {}, sku: null, imageUrl: null, quantity: 1, unitPrice: total, subtotal: total }], state: { kind: "pending" } };
 const places = { departmentCodes: ["15"], provinceCodes: [], districtCodes: [] } as unknown as PeruAreaSelection;
 const offered = { offered: true as const, places };
@@ -38,7 +38,7 @@ test("unassigned delivery asks for a district, leaves the recipient to «Tus dat
   expect(html).not.toContain("Dirección de entrega");
 });
 
-const savedHome: PublicCheckoutResponse = { ...checkout, deliveryCharge: { amount: 8, currency: "PEN" }, total: { amount: 18, currency: "PEN" }, delivery: {
+const savedHome: PublicCheckoutResponse = { ...checkout, deliveryCost: { amount: 8, currency: "PEN" }, total: { amount: 18, currency: "PEN" }, delivery: {
   method: "home", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } }, destination: { address: "Old street", country: "PE", districtCode: "150101", district: "Old district", province: "Lima", department: "Lima", instructions: null },
   pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1, deliveryPayment: "prepaid" as const },
 } };
@@ -131,7 +131,7 @@ test("businesses without available delivery methods cannot offer an implicit del
 
 test("a saved agency delivery is summarized as Envío a agencia with courier, agency and address", () => {
   const district = { country: "PE" as const, districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima" };
-  const html = render({ ...checkout, deliveryCharge: { amount: 5, currency: "PEN" }, total: { amount: 15, currency: "PEN" }, delivery: {
+  const html = render({ ...checkout, deliveryCost: { amount: 5, currency: "PEN" }, total: { amount: 15, currency: "PEN" }, delivery: {
     method: "agency", recipient: { name: "Ana", phone: "999", identity: { kind: "document", documentType: "national_id", document: "12345678" } }, destination: district,
     pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1, deliveryPayment: "prepaid" as const },
     courier: { id: "00000000-0000-4000-8000-000000000023", name: "Shalom" },

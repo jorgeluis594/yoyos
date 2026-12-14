@@ -28,8 +28,17 @@ export const deliveryRateSchema = z.discriminatedUnion("method", [
   z.strictObject({ ...rateFields, method: z.literal("home") }),
   z.strictObject({ ...rateFields, method: z.literal("agency"), agencies: z.array(quotedAgencySchema).min(1) }),
 ]);
+const buyerRateFields = { ...rateFields, orderTotal: rateFields.price };
+/** A buyer's rate also carries the order total core computes for it, so the checkout never sums amounts in the browser. */
+export const buyerDeliveryRateSchema = z.discriminatedUnion("method", [
+  z.strictObject({ ...buyerRateFields, method: z.literal("home") }),
+  z.strictObject({ ...buyerRateFields, method: z.literal("agency"), agencies: z.array(quotedAgencySchema).min(1) }),
+]);
 export const quotationResponseSchema = z.strictObject({
   id: z.uuid(), destination: quotationDestinationSchema, createdAt: z.iso.datetime(), rates: z.array(deliveryRateSchema),
+});
+export const buyerQuotationResponseSchema = z.strictObject({
+  id: z.uuid(), destination: quotationDestinationSchema, createdAt: z.iso.datetime(), rates: z.array(buyerDeliveryRateSchema),
 });
 export const quotationApiErrorSchema = z.strictObject({
   code: z.enum(["INVALID_INPUT", "INVALID_DELIVERY_SETTINGS", "INVALID_DELIVERY_RATE", "INVALID_DESTINATION", "INVALID_DISTRICT",
@@ -41,3 +50,5 @@ export type QuotationDestinationContract = z.infer<typeof quotationDestinationSc
 export type QuotedAgencyContract = z.infer<typeof quotedAgencySchema>;
 export type DeliveryRateContract = z.infer<typeof deliveryRateSchema>;
 export type QuotationResponse = z.infer<typeof quotationResponseSchema>;
+export type BuyerDeliveryRateContract = z.infer<typeof buyerDeliveryRateSchema>;
+export type BuyerQuotationResponse = z.infer<typeof buyerQuotationResponseSchema>;

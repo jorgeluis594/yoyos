@@ -1,7 +1,9 @@
-import type { DeliveryRateContract, QuotedAgencyContract } from "@shared/contracts/quotations";
+import type { BuyerDeliveryRateContract, QuotedAgencyContract } from "@shared/contracts/quotations";
 
-type Money = DeliveryRateContract["price"];
-export type AgencyChoice = Readonly<{ agency: QuotedAgencyContract; rateId: string; optionName: string; price: Money }>;
+type Money = BuyerDeliveryRateContract["price"];
+type DeliveryPayment = BuyerDeliveryRateContract["deliveryPayment"];
+/** `orderTotal` is the order total core computed for this rate: the checkout shows it and never adds amounts. */
+export type AgencyChoice = Readonly<{ agency: QuotedAgencyContract; rateId: string; optionName: string; price: Money; deliveryPayment: DeliveryPayment; orderTotal: Money }>;
 export type AgencyChoiceLevel = "district" | "province" | "department";
 export type AgencyChoices =
   | Readonly<{ level: AgencyChoiceLevel; choices: readonly [AgencyChoice, ...AgencyChoice[]] }>
@@ -16,12 +18,12 @@ const better = (a: AgencyChoice, b: AgencyChoice) =>
 const inOrder = (a: AgencyChoice, b: AgencyChoice) =>
   a.price.amount - b.price.amount || compare(a.agency.name, b.agency.name) || compare(a.agency.courier.name, b.agency.courier.name) || compare(a.agency.id, b.agency.id);
 
-export function agencyChoices(rates: readonly DeliveryRateContract[], districtCode: string): AgencyChoices {
+export function agencyChoices(rates: readonly BuyerDeliveryRateContract[], districtCode: string): AgencyChoices {
   const byAgency = new Map<string, AgencyChoice>();
   for (const rate of rates) {
     if (rate.method !== "agency") continue;
     for (const agency of rate.agencies) {
-      const choice = { agency, rateId: rate.id, optionName: rate.name, price: rate.price };
+      const choice = { agency, rateId: rate.id, optionName: rate.name, price: rate.price, deliveryPayment: rate.deliveryPayment, orderTotal: rate.orderTotal };
       const current = byAgency.get(agency.id);
       if (!current || better(choice, current) < 0) byAgency.set(agency.id, choice);
     }
@@ -42,7 +44,7 @@ export function chosenAgency(choices: AgencyChoices, agencyId: string): AgencyCh
   return choices.choices.find(choice => choice.agency.id === agencyId) ?? null;
 }
 
-export function buyerAgencyLabel(choice: AgencyChoice, amount: (price: Money) => string): string {
+export function buyerAgencyLabel(choice: AgencyChoice, amount: (price: Money, deliveryPayment: DeliveryPayment) => string): string {
   const { agency } = choice;
-  return `${agency.name} · ${agency.courier.name} · ${agency.address} · ${agency.location.district}, ${agency.location.province} · ${amount(choice.price)}`;
+  return `${agency.name} · ${agency.courier.name} · ${agency.address} · ${agency.location.district}, ${agency.location.province} · ${amount(choice.price, choice.deliveryPayment)}`;
 }

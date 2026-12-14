@@ -33,8 +33,8 @@ async function request(extra: Record<string, unknown> = {}, districtCode = "1501
 }
 function authorize() {
   vi.spyOn(orders, "resolveBuyerAccess").mockResolvedValue(ok({ kind: "buyer", companyId, orderId }));
-  return vi.spyOn(orders, "getCheckoutView").mockResolvedValue(ok({ companyName: "Shop", number: 1001 as OrderNumber, buyer: null, delivery: null, deliveryCharge: { amount: 0, currency: "PEN" }, items: [],
-    itemsTotal: { amount: 0, currency: "PEN" }, total: { amount: 0, currency: "PEN" }, state: { kind: "pending" } }));
+  return vi.spyOn(orders, "getCheckoutView").mockResolvedValue(ok({ companyName: "Shop", number: 1001 as OrderNumber, buyer: null, delivery: null, deliveryCost: { amount: 0, currency: "PEN" }, items: [],
+    itemsTotal: { amount: 10, currency: "PEN" }, total: { amount: 10, currency: "PEN" }, state: { kind: "pending" } }));
 }
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -86,7 +86,7 @@ test("agency rates are answered with their eligible agencies, courier and catalo
   vi.spyOn(deliverySettings, "createQuotation").mockResolvedValue(ok(value as unknown as QuotationWithRates));
   const response = await request();
   expect(response.status).toBe(201);
-  expect(response.body.rates).toEqual([{ id: id(10), method: "agency", optionId: id(12), name: "Agency", zoneName: "Lima", price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid",
+  expect(response.body.rates).toEqual([{ id: id(10), method: "agency", optionId: id(12), name: "Agency", zoneName: "Lima", price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid", orderTotal: { amount: 15, currency: "PEN" },
     agencies: [{ id: id(20), name: "Branch", address: "Av. Test 123", courier: { id: id(31), name: "Shalom" },
       location: { country: "PE", districtCode: "150122", district: "MIRAFLORES", province: "LIMA METROPOLITANA", department: "LIMA" } }] }]);
 });
@@ -120,9 +120,9 @@ test("buyer quotation logs trigger, rate counts and agency rates in the destinat
   expect((await request({ trigger: "picked" }, "080101")).status).toBe(201);
   const events = info.mock.calls.map(([fields]) => fields as Record<string, unknown>).filter(fields => fields.event === "buyer_quotation_created");
   expect(events).toEqual([
-    { event: "buyer_quotation_created", quotationId: rateId(11), trigger: "picked", homeRateCount: 0, agencyRateCount: 0, agencyRateInDepartmentCount: 0 },
-    { event: "buyer_quotation_created", quotationId: rateId(11), trigger: "automatic", homeRateCount: 0, agencyRateCount: 0, agencyRateInDepartmentCount: 0 },
-    { event: "buyer_quotation_created", quotationId: rateId(11), trigger: "picked", homeRateCount: 1, agencyRateCount: 1, agencyRateInDepartmentCount: 0 },
+    { event: "buyer_quotation_created", quotationId: rateId(11), trigger: "picked", homeRateCount: 0, agencyRateCount: 0, atDestinationRateCount: 0, agencyRateInDepartmentCount: 0 },
+    { event: "buyer_quotation_created", quotationId: rateId(11), trigger: "automatic", homeRateCount: 0, agencyRateCount: 0, atDestinationRateCount: 0, agencyRateInDepartmentCount: 0 },
+    { event: "buyer_quotation_created", quotationId: rateId(11), trigger: "picked", homeRateCount: 1, agencyRateCount: 1, atDestinationRateCount: 0, agencyRateInDepartmentCount: 0 },
   ]);
   expect(JSON.stringify(info.mock.calls)).not.toContain(orderId);
 });

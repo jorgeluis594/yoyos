@@ -17,15 +17,17 @@ import { getPeruDistrict, isNewUpperPeruPlace, peruDeliveryDistrict, type PeruAr
 import type { Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import { checkoutDeliveryChangeSchema, type CheckoutDeliveryOptions, type ConfirmCheckoutDeliveryRequest, type PublicCheckoutResponse } from "@shared/contracts/order-checkout";
-import type { QuotationResponse } from "@shared/contracts/quotations";
+import type { BuyerQuotationResponse } from "@shared/contracts/quotations";
 import { rateLabel } from "@core/app/rate-label";
-import { requestDeliveryQuotation, type QuotationRequestError } from "@core/src/features/delivery-settings/infrastructure/quotation-api";
+import { requestBuyerDeliveryQuotation, type QuotationRequestError } from "@core/src/features/delivery-settings/infrastructure/quotation-api";
 
 const draftSchema = z.object({ mode: z.enum(["", "keep", "home", "agency", "store"]), location: z.custom<PeruArea | null>(), districtSource: z.enum(["picked", "automatic"]), rateId: z.string(), agencyId: z.string(),
   address: z.string(), instructions: z.string(), document: z.string(),
   documentType: z.enum(["national_id", "passport", "foreign_id"]) });
 type Draft = z.infer<typeof draftSchema>;
-export type CheckoutDeliveryDraft = Readonly<{ delivery: ConfirmCheckoutDeliveryRequest["delivery"]; price: Money }>;
+type DeliveryPayment = "prepaid" | "at_destination";
+/** The delivery the buyer is choosing: its price, the order total core computed for it and who pays the courier. The total is never summed in the browser. */
+export type CheckoutDeliveryDraft = Readonly<{ delivery: ConfirmCheckoutDeliveryRequest["delivery"]; price: Money; orderTotal: Money; deliveryPayment: DeliveryPayment | null }>;
 
 /** The first method on the page, and the form's location and notice for it; the saved delivery's district is the starting point. */
 function initialLocation(options: CheckoutDeliveryOptions, saved: PublicCheckoutResponse["delivery"]) {
@@ -62,7 +64,7 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
   } });
   const draft = useWatch({ control: form.control });
   const [revision, setRevision] = useState(0);
-  const [received, setReceived] = useState<Readonly<{ districtCode: string; revision: number; recoveryVersion: number | object; result: Result<QuotationResponse, QuotationRequestError> }> | null>(null);
+  const [received, setReceived] = useState<Readonly<{ districtCode: string; revision: number; recoveryVersion: number | object; result: Result<BuyerQuotationResponse, QuotationRequestError> }> | null>(null);
   const districtCode = draft.location?.kind === "district" ? draft.location.code : null;
   const districtSource = draft.districtSource ?? "automatic";
   const current = received && received.districtCode === districtCode && received.revision === revision && received.recoveryVersion === recoveryVersion ? received.result : null;
@@ -86,7 +88,7 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
     // The loading text comes from this state, so it always lands in an update after the notice's (the design's «Announcements»).
     const request = async () => {
       setInFlight(true);
-      const result = await requestDeliveryQuotation({ orderId, districtCode, trigger }, controller.signal);
+      const result = await requestBuyerDeliveryQuotation({ orderId, districtCode, trigger }, controller.signal);
       if (controller.signal.aborted) return;
       setReceived({ districtCode, revision, recoveryVersion, result });
       setInFlight(false);
@@ -94,22 +96,27 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
     void request();
     return () => { controller.abort(); setInFlight(false); };
   }, [ready, quoting, draft.mode, districtCode, districtSource, orderId, revision, recoveryVersion]);
+  const savedPayment = saved && saved.method !== "store" ? saved.pricing.deliveryPayment : null;
   const prepared = useMemo<CheckoutDeliveryDraft | null>(() => {
-    if (draft.mode === "keep") return saved ? { delivery: { kind: "keep" }, price: checkout.deliveryCharge } : null;
+    if (draft.mode === "keep") return saved ? { delivery: { kind: "keep" }, price: checkout.deliveryCost, orderTotal: checkout.total, deliveryPayment: savedPayment } : null;
     const identity = draft.mode === "agency" || draft.document?.trim()
       ? { kind: "document", documentType: draft.documentType, document: draft.document }
       : { kind: "absent" };
     const recipientData = { name: recipient.name, phone: recipient.phone, identity };
-    const price: Money | undefined = draft.mode === "store" && options.store.enabled ? { amount: 0, currency: checkout.total.currency } : draft.mode === "agency" ? choice?.price : rate?.price;
+    const priced = draft.mode === "store" && options.store.enabled ? { price: { amount: 0, currency: checkout.total.currency }, orderTotal: checkout.itemsTotal, deliveryPayment: null }
+      : draft.mode === "agency" ? choice : rate;
+    const price: Money | undefined = priced?.price;
     const selection = draft.mode === "store" ? { method: "store", recipient: recipientData } : draft.mode === "home"
       ? { method: "home", rateId: rate?.id, recipient: recipientData, destination: { districtCode, address: draft.address, instructions: draft.instructions?.trim() || null } }
       : { method: "agency", rateId: choice?.rateId, recipient: recipientData, districtCode, agencyId: choice?.agency.id };
     const parsed = checkoutDeliveryChangeSchema.safeParse({ kind: "replace", selection, expectedPrice: price });
-    return price && parsed.success ? { delivery: parsed.data, price } : null;
+    return priced && parsed.success ? { delivery: parsed.data, price: priced.price, orderTotal: priced.orderTotal, deliveryPayment: priced.deliveryPayment } : null;
   }, [draft.mode, recipient.name, recipient.phone, draft.documentType, draft.document, districtCode, draft.address, draft.instructions,
-    rate, choice, saved, checkout.deliveryCharge, checkout.total.currency, options.store.enabled]);
+    rate, choice, saved, savedPayment, checkout.deliveryCost, checkout.total, checkout.itemsTotal, options.store.enabled]);
   useEffect(() => onChange(prepared), [prepared, onChange]);
-  const amount = (price: Money) => price.amount === 0 ? t("checkoutDelivery.free") : formatCurrency(price.amount, price.currency, i18n.language);
+  // A fee paid at destination is never «Gratis»: the cost is shown and named.
+  const amount = (price: Money, deliveryPayment: DeliveryPayment | null = null) => deliveryPayment === "at_destination" ? `${formatCurrency(price.amount, price.currency, i18n.language)} · ${t("paidAtDestination.label")}`
+    : price.amount === 0 ? t("checkoutDelivery.free") : formatCurrency(price.amount, price.currency, i18n.language);
   const placesOf = (mode: Draft["mode"]) => mode === "home" && options.home.offered ? options.home.places : mode === "agency" && options.agency.offered ? options.agency.places : undefined;
   const places = placesOf(draft.mode ?? "");
   const applyStep = (step: Readonly<{ location: PeruArea | null; notice: LocationNotice }>) => {
@@ -151,7 +158,7 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
     <div role="status" aria-live="polite" className="-mb-4 min-w-0">
       {noticeText && <p className={`mb-4 text-sm text-muted-foreground ${notice.kind === "cleared" ? "rounded-[var(--radius-control)] bg-muted p-4" : ""}`}>{noticeText}</p>}
     </div>
-    {draft.mode === "keep" && saved && <div className="space-y-1 rounded-[var(--radius-control)] bg-muted p-4 text-sm"><p className="font-medium">{t(`checkoutDelivery.method.${saved.method}`)} · {amount(checkout.deliveryCharge)}</p>
+    {draft.mode === "keep" && saved && <div className="space-y-1 rounded-[var(--radius-control)] bg-muted p-4 text-sm"><p className="font-medium">{t(`checkoutDelivery.method.${saved.method}`)} · {amount(checkout.deliveryCost, savedPayment)}</p>
       <p>{saved.method === "home" ? `${saved.destination.address}, ${saved.destination.district}` : saved.method === "store" ? saved.pickupPoint.address : `${saved.courier.name} · ${saved.agency.name} · ${saved.agency.address}`}</p><p>{t("checkoutDelivery.receives", { name: recipient.name, phone: recipient.phone })}</p><p className="text-muted-foreground">{t("checkoutDelivery.kept")}</p></div>}
     {draft.mode === "store" && options.store.enabled && <div className="space-y-1 rounded-[var(--radius-control)] bg-muted p-4 text-sm"><p className="font-medium">{options.store.pickupPoint.name} · {t("checkoutDelivery.free")}</p><p>{options.store.pickupPoint.address}</p>{options.store.pickupPoint.instructions && <p>{options.store.pickupPoint.instructions}</p>}</div>}
     {quoting && <div ref={districtRef}><PeruLocationFields themed value={(draft.location ?? null) as PeruArea | null} places={places} texts={locationTexts} disabled={disabled} onChange={changeLocation} /></div>}
@@ -160,7 +167,7 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
       {current && !current.success && <div className="flex flex-col items-start gap-2"><p role="alert" className="text-sm text-[var(--error)]">{t("checkoutDelivery.ratesError")}</p><Button type="button" variant="outline" onClick={() => setRevision(value => value + 1)}>{t("checkoutDelivery.retry")}</Button></div>}
       {draft.mode === "home" && current?.success && homeRates.length === 0 && <p role="status" className="rounded-[var(--radius-control)] bg-muted p-4 text-sm text-muted-foreground">{t(options.store.enabled ? "checkoutDelivery.noRatesOrStore" : "checkoutDelivery.noRates")}</p>}
       {draft.mode === "home" && homeRates.length > 0 && <Controller name="rateId" control={form.control} render={({ field }) => <div data-store-part="field-group" className="flex flex-col gap-4"><Field data-store-part="field"><FieldLabel htmlFor="delivery-rate">{t("checkoutDelivery.rate")}</FieldLabel><select id="delivery-rate" data-slot="select" className={controlClass} value={field.value} onBlur={field.onBlur} onChange={field.onChange}>
-        <option value="">{t("checkoutDelivery.selectRate")}</option>{homeRates.map(item => <option key={item.id} value={item.id}>{rateLabel(item, homeRates)} · {amount(item.price)}</option>)}</select></Field></div>} />}
+        <option value="">{t("checkoutDelivery.selectRate")}</option>{homeRates.map(item => <option key={item.id} value={item.id}>{rateLabel(item, homeRates)} · {amount(item.price, item.deliveryPayment)}</option>)}</select></Field></div>} />}
       {draft.mode === "agency" && current?.success && buyerDistrict && <CheckoutAgencyDestination choices={choices} buyerDistrict={buyerDistrict} value={draft.agencyId ?? ""} homeOffered={homeEnabled} disabled={disabled}
         onChange={agencyId => form.setValue("agencyId", agencyId)} onChangeDistrict={changeDistrict} onSwitchToHome={() => changeMode("home")} amount={amount} />}
     </>}

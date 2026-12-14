@@ -1,6 +1,6 @@
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { add, type Money } from "@shared/money";
+import type { Money } from "@shared/money";
 import type { PublicCheckoutResponse } from "@shared/contracts/order-checkout";
 import type { BuyerPaymentView } from "@shared/contracts/orders";
 import { Button } from "@core/app/components/ui/button";
@@ -15,15 +15,15 @@ import type { PublicStoreAppearance } from "@core/src/features/store-appearance/
 import { StoreBrandHeader } from "@core/src/features/store-appearance/presentation/store-brand-header";
 import { ProductThumbnail } from "@core/src/features/store-appearance/presentation/product-thumbnail";
 import { StoreTheme } from "@core/src/features/store-appearance/presentation/store-theme";
+import { PaidAtDestinationMark, destinationFeeOf } from "@core/app/components/paid-at-destination";
 import { BuyerPaymentContent } from "@core/src/features/orders/presentation/buyer-payment-content";
 import { checkoutScreen } from "@core/src/features/orders/presentation/buyer-checkout-screen";
 
 const checkoutAmount = (money: Money, language: string) => formatCurrency(money.amount, money.currency, language);
 
-/** Total the buyer would pay: the order total once confirmed, or items + the chosen delivery while pending. */
+/** Total the buyer would pay: the order total once confirmed, or the one core computed for the chosen delivery while pending. Nothing is summed here. */
 export function checkoutTotal(checkout: PublicCheckoutResponse, deliveryDraft: CheckoutDeliveryDraft | null): Money | null {
-  const summed = deliveryDraft?.delivery.kind === "replace" ? add(deliveryDraft.price)(checkout.itemsTotal) : null;
-  return checkout.state.kind !== "pending" || deliveryDraft?.delivery.kind === "keep" ? checkout.total : summed?.success ? summed.data : null;
+  return checkout.state.kind !== "pending" ? checkout.total : deliveryDraft?.orderTotal ?? null;
 }
 
 /** One coherent group of the checkout; every section shares this surface so groups read apart from each other. */
@@ -68,7 +68,9 @@ export function CheckoutOrderSummary({ checkout, deliveryDraft, action }: Readon
   const { t, i18n } = useTranslation();
   const amount = (money: Money) => checkoutAmount(money, i18n.language);
   const total = checkoutTotal(checkout, deliveryDraft);
-  const delivery = checkout.state.kind !== "pending" ? checkout.deliveryCharge : deliveryDraft?.price;
+  // The fee paid at destination shows its cost with the icon, never «Gratis», and is not part of the total.
+  const delivery = checkout.state.kind !== "pending" ? checkout.deliveryCost : deliveryDraft?.price;
+  const atDestination = checkout.state.kind !== "pending" ? destinationFeeOf(checkout) !== null : deliveryDraft?.deliveryPayment === "at_destination";
   const totalLabel = t(checkout.state.kind === "pending" ? "checkoutSections.total" : "checkoutSections.orderTotal");
   return <>
     <section aria-labelledby="products-title" data-store-part="card" className={`${checkoutCard} [grid-area:products]`}><h2 id="products-title" data-store-part="section-title" className={sectionTitle}>{t("checkoutSections.products")}</h2>
@@ -80,7 +82,8 @@ export function CheckoutOrderSummary({ checkout, deliveryDraft, action }: Readon
     <section aria-label={totalLabel} data-store-part="card" className={`${checkoutCard} self-start [grid-area:totals] lg:sticky lg:top-6`}>
       <dl className="flex flex-col gap-2 text-sm">
         <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{t("checkoutSections.subtotal")}</dt><dd className="tabular-nums">{amount(checkout.itemsTotal)}</dd></div>
-        <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{t("checkoutSections.delivery")}</dt><dd data-store-part={delivery?.amount === 0 ? "free" : undefined} className={delivery ? "tabular-nums" : "text-muted-foreground"}>{delivery ? (delivery.amount === 0 ? t("checkoutSections.free") : amount(delivery)) : t("checkoutSections.selectOption")}</dd></div>
+        <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{t("checkoutSections.delivery")}</dt><dd data-store-part={delivery?.amount === 0 && !atDestination ? "free" : undefined} className={delivery ? "tabular-nums" : "text-muted-foreground"}>{delivery ? (atDestination ? <span className="inline-flex flex-wrap items-center justify-end gap-x-2">{amount(delivery)}<PaidAtDestinationMark /></span>
+          : delivery.amount === 0 ? t("checkoutSections.free") : amount(delivery)) : t("checkoutSections.selectOption")}</dd></div>
         <div data-store-part="total" className="mt-2 flex items-baseline justify-between gap-4 border-t pt-4"><dt data-store-part="total-label" className="text-base font-semibold">{totalLabel}</dt><dd data-store-part="total-amount" className={total ? "text-2xl font-semibold tabular-nums" : "text-muted-foreground"}>{total ? amount(total) : t("checkoutSections.selectDelivery")}</dd></div>
       </dl>
       {action}
@@ -154,9 +157,9 @@ export function CheckoutBuyerDetails({ buyer, delivery }: Readonly<{ buyer: Publ
       {delivery && <p className="text-muted-foreground">{deliverySummary(delivery, t(`checkoutDelivery.method.${delivery.method}`))}</p>}</div></section>;
 }
 
-export function CheckoutPayment({ view, notice, onReportSettled }: Readonly<{ view: BuyerPaymentView; notice?: ReactNode; onReportSettled?: () => void }>) {
+export function CheckoutPayment({ view, notice, onReportSettled, destinationFee }: Readonly<{ view: BuyerPaymentView; notice?: ReactNode; onReportSettled?: () => void; destinationFee?: Money | null }>) {
   const { t } = useTranslation();
   const screen = checkoutScreen({ state: "confirmed", view });
   if (screen.kind !== "payment" && screen.kind !== "paid" && screen.kind !== "payment_unavailable") return null;
-  return <section aria-label={t("checkoutSections.payment")} className="flex flex-col gap-4">{notice}<BuyerPaymentContent screen={screen} onReportSettled={onReportSettled} /></section>;
+  return <section aria-label={t("checkoutSections.payment")} className="flex flex-col gap-4">{notice}<BuyerPaymentContent screen={screen} onReportSettled={onReportSettled} destinationFee={destinationFee} /></section>;
 }

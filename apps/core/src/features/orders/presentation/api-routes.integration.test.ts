@@ -1,4 +1,4 @@
-import { requestDeliveryQuotation } from "@core/src/features/delivery-settings/infrastructure/quotation-api";
+import { requestBuyerDeliveryQuotation } from "@core/src/features/delivery-settings/infrastructure/quotation-api";
 import { applicationEventBus } from "@core/src/composition/event-bus";
 import { orders } from "@core/src/features/orders/composition";
 import { createCancellationOperations } from "@mobile/features/orders/application/cancel-order";
@@ -17,7 +17,7 @@ import { request as httpRequest } from "node:http";
 import { afterAll, afterEach, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import { createOrderApi } from "@mobile/features/orders/infrastructure/order-api";
-import { quotationResponseSchema } from "@shared/contracts/quotations";
+import { buyerQuotationResponseSchema, quotationResponseSchema } from "@shared/contracts/quotations";
 import { deliverySettingsSchema } from "@shared/contracts/delivery-settings";
 import { buyerPaymentViewSchema, cancelOrderResponseSchema, cancelOrderErrorSchema, orderAggregateSchema, orderCatalogSchema, variantPricesResponseSchema } from "@shared/contracts/orders";
 import { app } from "@core/src/app";
@@ -788,23 +788,25 @@ test("quotation HTTP uses the checkout order tenant even with a foreign seller s
   expect((await callOnHost(sellerHost, "/api/quotations", undefined, { destination })).status).toBe(404);
   expect((await call(`/api/orders/${orderId}/checkout-link`, seller.cookie, {})).status).toBe(200);
   expect((await call("/api/delivery-settings/zones", seller.cookie, { expectedVersion: 0,
-    zones: [0, 8, 8].map(amount => ({ kind: "new", name: "Private zone", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount, currency: "PEN" }, deliveryPayment: "prepaid" }] })) }, "PUT")).status).toBe(200);
+    zones: [0, 8, 8].map((amount, index) => ({ kind: "new", name: "Private zone", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount, currency: "PEN" }, deliveryPayment: index === 2 ? "at_destination" : "prepaid" }] })) }, "PUT")).status).toBe(200);
   expect((await call("/api/delivery-settings", seller.cookie, { expectedVersion: 1, home: { enabled: true }, agency: { enabled: true },
     store: { enabled: false, pickupPoint: null } }, "PUT")).status).toBe(200);
   const orderBefore = await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json();
   const browserFetch = fetchOnHost(sellerHost);
-  const a = await requestDeliveryQuotation({ orderId, districtCode: destination.districtCode }, undefined, browserFetch);
+  const a = await requestBuyerDeliveryQuotation({ orderId, districtCode: destination.districtCode }, undefined, browserFetch);
   const b = await buyer(sellerHost);
   expect(a.success).toBe(true);
   expect(b.status).toBe(201);
   expect(b.headers["cache-control"]).toBe("no-store");
   if (!a.success) throw new Error("Browser quotation failed");
   const first = a.data;
-  const second = quotationResponseSchema.parse(await b.json());
+  const second = buyerQuotationResponseSchema.parse(await b.json());
   expect(first.id).not.toBe(second.id);
   expect(first.rates.map(rate => [rate.method, rate.price.amount])).toEqual([["home", 0], ["home", 8], ["home", 8]]);
   expect(second.rates.map(rate => [rate.method, rate.price.amount])).toEqual(first.rates.map(rate => [rate.method, rate.price.amount]));
   expect(new Set([...first.rates, ...second.rates].map(rate => rate.id)).size).toBe(6);
+  // The buyer's quotation carries the order total core computes for each rate (the items cost 10); the seller's does not.
+  expect(second.rates.map(rate => [rate.deliveryPayment, rate.orderTotal.amount])).toEqual([["prepaid", 10], ["prepaid", 18], ["at_destination", 10]]);
   await withTenantIsolation(seller.companyId, async () => {
     expect(await prisma.quotation.count()).toBe(2);
     expect(await prisma.deliveryRate.count()).toBe(6);
@@ -820,9 +822,12 @@ test("quotation HTTP uses the checkout order tenant even with a foreign seller s
   const cancelled = await buyer(sellerHost);
   expect(cancelled.status).toBe(422);
   expect(await cancelled.json()).toMatchObject({ code: "ORDER_CANCELLED" });
-  expect(await requestDeliveryQuotation({ orderId, districtCode: destination.districtCode }, undefined, browserFetch))
+  expect(await requestBuyerDeliveryQuotation({ orderId, districtCode: destination.districtCode }, undefined, browserFetch))
     .toMatchObject({ success: false, error: { code: "ORDER_CANCELLED" } });
   await withTenantIsolation(seller.companyId, async () => expect(await prisma.quotation.count()).toBe(2));
+  const sellerQuote = await (await call("/api/quotations", seller.cookie, { destination })).json();
+  expect(quotationResponseSchema.safeParse(sellerQuote).success).toBe(true);
+  expect(JSON.stringify(sellerQuote)).not.toContain("orderTotal");
 });
 
 

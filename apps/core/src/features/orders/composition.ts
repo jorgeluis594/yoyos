@@ -129,7 +129,7 @@ import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import { findAvailablePublicImage, readImageBytes, resolvePublicImages } from "@core/src/shared/images";
 import { companyPaymentMethods } from "@core/src/features/companies";
 import type { ImageId, VariantId } from "@core/src/features/products/domain/product";
-import { orderStateMachine } from "@core/src/features/orders/domain/order-state-machine";
+import { orderStateMachine, previewOrderTotal } from "@core/src/features/orders/domain/order-state-machine";
 import type { BuyerPaymentView } from "@shared/contracts/orders";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
 
@@ -995,6 +995,8 @@ export const orders = {
     return map(link, (url) => ({ url }));
   },
   getCheckout: (access: CheckoutAccess) => readCheckout(access, getCheckoutDependencies),
+  /** The order total a quoted rate would produce, by the same charge rule as assigning it. */
+  previewOrderTotal,
   getCheckoutView: async (access: CheckoutAccess) => map(await readCheckout(access, getCheckoutViewDependencies), ({ checkout }) => checkout),
   confirmCheckout: async (input: ConfirmOrderCheckoutInput, access: CheckoutAccess) => {
     requireNoActiveTransaction();
