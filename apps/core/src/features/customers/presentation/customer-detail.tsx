@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Link, useRevalidator } from "react-router";
+import { Link, useLocation, useRevalidator } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { formatCurrency } from "@core/app/format-currency";
@@ -16,7 +16,7 @@ import { Pagination, PaginationContent, PaginationItem, PaginationNext, Paginati
 import { Skeleton } from "@core/app/components/ui/skeleton";
 import { TextLink } from "@core/app/components/ui/text-link";
 import { billingText, documentText } from "@core/src/features/customers/presentation/customer-text";
-import { DeliveryState, listDateTime, PaymentState } from "@core/src/features/orders/presentation/order-list-cells";
+import { DeliveryState, listDateTime, PaymentState } from "@core/app/components/order-list-cells";
 import { spacedPhone } from "@core/src/shared/presentation/spaced-phone";
 
 type Orders = Extract<CustomerDetailLoaderJson["orders"], { kind: "loaded" }>["list"];
@@ -102,12 +102,14 @@ function OrdersTable({ list, base, today }: Readonly<{ list: Orders; base: strin
 
 function OrdersPagination({ list }: Readonly<{ list: Orders }>) {
   const { t } = useTranslation();
+  // Paging keeps the list the seller came from, so «Clientes» in the breadcrumb still returns to it.
+  const { state } = useLocation();
   const to = (page: number) => ({ search: page > 1 ? `?page=${page}` : "?" });
   return <Pagination aria-label={t("customersSection.detail.orders.pages")} className="mt-4 items-center justify-end gap-2">
     <span className="mr-auto text-sm text-muted-foreground">{t("orders.page", { page: list.page })}</span>
     <PaginationContent>
-      {list.page > 1 && <PaginationItem><PaginationPrevious asChild><Link to={to(list.page - 1)}>{t("orders.previous")}</Link></PaginationPrevious></PaginationItem>}
-      {list.page * list.pageSize < list.total && <PaginationItem><PaginationNext asChild><Link to={to(list.page + 1)}>{t("orders.next")}</Link></PaginationNext></PaginationItem>}
+      {list.page > 1 && <PaginationItem><PaginationPrevious asChild><Link to={to(list.page - 1)} state={state}>{t("orders.previous")}</Link></PaginationPrevious></PaginationItem>}
+      {list.page * list.pageSize < list.total && <PaginationItem><PaginationNext asChild><Link to={to(list.page + 1)} state={state}>{t("orders.next")}</Link></PaginationNext></PaginationItem>}
     </PaginationContent>
   </Pagination>;
 }

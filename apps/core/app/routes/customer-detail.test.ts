@@ -47,7 +47,7 @@ test("breadcrumb returns to the list address it came from in this tab", () => {
   expect(customerListReturnPath({ from: "/es-PE/customers" }, `/es-PE/customers/${id}`)).toBe("/es-PE/customers");
 });
 
-test("breadcrumb opens the first page without search after a reload", () => {
+test("breadcrumb opens the first page without search when the detail has no list state", () => {
   const detail = `/es-PE/customers/${id}`;
   expect(customerListReturnPath(null, detail)).toBe("/es-PE/customers");
   expect(customerListReturnPath(undefined, detail)).toBe("/es-PE/customers");

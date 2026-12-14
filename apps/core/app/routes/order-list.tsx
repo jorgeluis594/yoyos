@@ -7,7 +7,7 @@ import { isRouteErrorResponse, Link, useFetcher, useLoaderData, useNavigate, typ
 import { Check, SlidersHorizontal, TriangleAlert, X } from "lucide-react";
 import { orderListCountSchema, orderListLoaderSchema, type OrderListFilters } from "@shared/contracts/orders";
 import { limaCalendarDay } from "@shared/orders-date";
-import { DeliveryState, listDateTime, listDay, PaymentState } from "@core/src/features/orders/presentation/order-list-cells";
+import { DeliveryState, listDateTime, listDay, PaymentState } from "@core/app/components/order-list-cells";
 import { privateUserContext } from "@core/app/private-user-context";
 import { orders } from "@core/src/features/orders/composition";
 import { productCategories } from "@core/src/features/products/product-categories";

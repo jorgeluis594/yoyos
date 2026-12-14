@@ -11,6 +11,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { readCustomer } from "@core/src/features/customers/composition";
 import { orders } from "@core/src/features/orders/composition";
 import { CustomerDetail } from "@core/src/features/customers/presentation/customer-detail";
+import { toOrderAggregateListJson } from "@core/src/features/orders/presentation/order-json";
 import { toCustomerDetailLoaderJson } from "@core/src/features/customers/presentation/customer-section-json";
 
 const pageSchema = z.coerce.number().int().positive().max(1_000_000).catch(1);
@@ -35,7 +36,7 @@ export async function loader({ params, request, context }: LoaderFunctionArgs) {
   if (!found.success) log.error({ event: "customer_detail_failed", companyId: company.id, customerId, stage: "orders", errorCode: found.error.code }, "customer_detail_failed");
   log.debug({ event: "customer_detail_loaded", companyId: company.id, customerId, ordersLoaded: found.success, orderCount: found.success ? found.data.total : 0,
     durationMs: Date.now() - started }, "customer_detail_loaded");
-  return toCustomerDetailLoaderJson({ customer: read.data.customer, revision: read.data.revision, orders: found.success ? found.data : null,
+  return toCustomerDetailLoaderJson({ customer: read.data.customer, revision: read.data.revision, orders: found.success ? toOrderAggregateListJson(found.data) : null,
     base: companyPath(url.pathname, company.country, "/orders"), today: limaCalendarDay(new Date()) });
 }
 

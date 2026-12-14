@@ -5,8 +5,9 @@ export type CustomerListReturn = Readonly<{ from: string }>;
 const listPath = /^\/[A-Za-z-]+\/customers(\?[^#]*)?$/;
 
 /**
- * Where «Clientes» in the breadcrumb of the detail goes: the list as the seller left it when they came from it in this tab (the state is lost on reload,
- * on a link from an order and on a new tab), otherwise the list's first page. The state counts only when it is a list path of the same locale.
+ * Where «Clientes» in the breadcrumb of the detail goes: the list as the seller left it when they came from it in this tab (the browser keeps the state
+ * across a reload, like Back; a link from an order, a new tab or a shared link carries none), otherwise the list's first page.
+ * The state counts only when it is a list path of the same locale.
  */
 export function customerListReturnPath(state: unknown, pathname: string): string {
   const [, locale] = pathname.split("/");

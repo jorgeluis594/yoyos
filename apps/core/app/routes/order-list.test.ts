@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { LoaderFunctionArgs } from "react-router";
 import { ok } from "@shared/functional";
 import OrderList, { groupLabel, loader } from "@core/app/routes/order-list";
-import { listDateTime } from "@core/src/features/orders/presentation/order-list-cells";
+import { listDateTime } from "@core/app/components/order-list-cells";
 import { buildPendingOrder, orderStateMachine, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { CompanyId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
