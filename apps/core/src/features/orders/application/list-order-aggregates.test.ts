@@ -65,3 +65,11 @@ test("rejects empty or unknown list filter values before counting, and counts va
     .toEqual({ success: true, data: 3 });
   expect(count).toHaveBeenCalledWith(expect.objectContaining({ search: "ana", unpaid: true, payments: ["none", "partial"] }), "c");
 });
+
+test("rejects a customer filter with a malformed id", async () => {
+  const find = vi.fn(async () => ok({ items: [], page: 1, pageSize: 20 as const, total: 0 }));
+  const context = { companyId: "c" as CompanyId } as Parameters<typeof listOrderAggregates>[1];
+  expect(await listOrderAggregates({ page: 1, customer: { kind: "customer", customerId: "carla" } }, context, find)).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
+  expect(find).not.toHaveBeenCalled();
+  expect((await listOrderAggregates({ page: 1, customer: { kind: "customer", customerId: "00000000-0000-4000-8000-0000000000c1" } }, context, find)).success).toBe(true);
+});

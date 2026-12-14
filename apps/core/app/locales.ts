@@ -3,6 +3,7 @@ import { checkoutCustomerTextsEs, checkoutCustomerTextsPt } from "@core/app/chec
 import { storefrontTextsEs, storefrontTextsPt } from "@core/app/storefront/storefront-texts";
 import { customerSectionTextsEs, customerSectionTextsPt } from "@core/src/features/customers/presentation/customer-section-texts";
 import { orderSavedTextsEs, orderSavedTextsPt } from "@core/src/features/orders/presentation/order-saved-texts";
+import { customerSectionTextsEs, customerSectionTextsPt } from "@core/src/features/customers/presentation/customer-section-texts";
 import { invoicingTextsEs, invoicingTextsPt, receiptLockTextsEs, receiptLockTextsPt, orderReceiptTextsEs, orderReceiptTextsPt } from "@core/src/features/invoicing/presentation/invoicing-texts";
 
 const es = {

@@ -40,7 +40,7 @@ describe("SavedCustomerCard", () => {
     const [loaded, setLoaded] = useState(initial);
     reload = (patch, current) => act(() => setLoaded({ patch, current }));
     const state = useMemo(() => savedState({ order: order1042(loaded.patch) }), [loaded]);
-    return <SavedCustomerCard state={state} current={loaded.current} onSaved={onSaved} />;
+    return <SavedCustomerCard state={state} current={loaded.current} customersPath="/es-PE/customers" onSaved={onSaved} />;
   }
   async function mount(patch: Partial<OrderAggregateResponse> = {}, current: CurrentCustomerJson | null = null) {
     const router = createMemoryRouter([{ path: "/", element: <Probe initial={{ patch, current }} />, loader: () => null,
@@ -77,6 +77,27 @@ describe("SavedCustomerCard", () => {
     expect(card().textContent).toContain("RUC 20601234567");
     expect(card().textContent).toContain("Kira Store SAC");
     expect(button("Agregar datos de facturación", card())).toBeUndefined();
+  });
+
+  test("shows Ver cliente only for a current customer with a name", async () => {
+    const carla: CurrentCustomerJson = { id: carlaId, name: "Carla Ríos", phone: "+51977909427", document: null };
+    await mount({}, carla);
+    const link = card().querySelector<HTMLAnchorElement>("a[href='/es-PE/customers/" + carlaId + "']");
+    expect(link?.textContent).toBe("Ver cliente");
+    act(() => root?.unmount()); document.body.innerHTML = "";
+    await mount({}, { ...carla, name: null });
+    expect(card().textContent).not.toContain("Ver cliente");
+    act(() => root?.unmount()); document.body.innerHTML = "";
+    await mount({ buyer: null }, null);
+    expect(card().textContent).not.toContain("Ver cliente");
+    act(() => root?.unmount()); document.body.innerHTML = "";
+    await mount({ cancelled: true, status: "cancelled" }, carla);
+    expect(card().textContent).toContain("Ver cliente");
+  });
+
+  test("names the link with the customer's current name", async () => {
+    await mount({}, { id: carlaId, name: "Carla R. Ríos", phone: "+51977909427", document: null });
+    expect(card().querySelector("a[href$='" + carlaId + "']")?.getAttribute("aria-label")).toBe("Ver cliente Carla R. Ríos");
   });
 
   test("names an order without a customer, and a cancelled order offers no edit", async () => {

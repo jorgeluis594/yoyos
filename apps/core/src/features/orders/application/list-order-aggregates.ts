@@ -37,7 +37,7 @@ export type OrderSourceFilter = (typeof orderSources)[number];
  * `payments`, `deliveries`, `methods` and `sources` match any of their values; every filter narrows the others.
  * Payment and delivery filters never match a cancelled order.
  */
-export type AggregateCriteria = Readonly<{ page: number; customer: { kind: "all" } | { kind: "general_public" };
+export type AggregateCriteria = Readonly<{ page: number; customer: { kind: "all" } | { kind: "general_public" } | { kind: "customer"; customerId: string };
   search?: string; view?: "all" | "unpaid" | "paid" | "undelivered"; cancelled?: "exclude"; searchPhone?: "exclude"; createdFrom?: Date; createdBefore?: Date;
   deliveryStatus?: "pending" | "shipped" | "delivered"; courierId?: string; scheduled?: ScheduledDispatchFilter; shippedFrom?: Date; shippedBefore?: Date;
   unpaid?: true; undelivered?: true; payments?: readonly PaymentStateFilter[]; deliveries?: readonly DeliveryStateFilter[];
@@ -49,7 +49,8 @@ const subsetOf = (values: readonly string[] | undefined, allowed: readonly strin
   values === undefined || (Array.isArray(values) && values.length > 0 && values.every((value) => allowed.includes(value)));
 
 function invalidCriteria(criteria: AggregateCriteria) {
-  return !subsetOf(criteria.payments, paymentStates) || !subsetOf(criteria.deliveries, deliveryStates) ||
+  return (criteria.customer.kind === "customer" && !z.uuid().safeParse(criteria.customer.customerId).success) ||
+    !subsetOf(criteria.payments, paymentStates) || !subsetOf(criteria.deliveries, deliveryStates) ||
     !subsetOf(criteria.methods, deliveryMethods) || !subsetOf(criteria.sources, orderSources) ||
     (criteria.unpaid !== undefined && criteria.unpaid !== true) || (criteria.undelivered !== undefined && criteria.undelivered !== true) ||
     (criteria.categoryId !== undefined && !z.uuid().safeParse(criteria.categoryId).success) ||

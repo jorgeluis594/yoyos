@@ -3,6 +3,7 @@ import { getCompanyId, joinActiveTransaction } from "@core/src/shared/infrastruc
 import { correctCustomer as correctCustomerWith, type CorrectCustomerInput } from "@core/src/features/customers/application/correct-customer";
 import { settleCheckoutCustomer as settleCheckoutWith, settleTypedCustomer as settleTypedWith, type SettleInput } from "@core/src/features/customers/application/settle-customer";
 import { searchCustomers as searchCustomersWith, type SearchCustomersAccess } from "@core/src/features/customers/application/search-customers";
+import { readCustomer as readCustomerWith, type ReadCustomerAccess } from "@core/src/features/customers/application/read-customer";
 import { findCustomerConflicts as findConflictsWith } from "@core/src/features/customers/application/find-customer-conflicts";
 import { listCustomers as listCustomersWith, type CustomerListAccess } from "@core/src/features/customers/application/list-customers";
 import * as repository from "@core/src/features/customers/infrastructure/customer-repository";
@@ -38,3 +39,7 @@ export const findCustomerConflicts = (input: Parameters<typeof findConflictsWith
 /** The «Clientes» list: the company's named customers, a page at a time. Reads only. */
 export const listCustomers = (input: Parameters<typeof listCustomersWith>[0], access: CustomerListAccess) =>
   listCustomersWith(input, access, { findPage: repository.findCustomerPage, hasAnyCustomer: repository.hasAnyCustomer });
+
+/** One customer for the seller's detail page: not found for a malformed id, another company's customer and an unnamed one. */
+export const readCustomer = (input: Parameters<typeof readCustomerWith>[0], access: ReadCustomerAccess) =>
+  readCustomerWith(input, access, { findCustomer: repository.findCustomer });

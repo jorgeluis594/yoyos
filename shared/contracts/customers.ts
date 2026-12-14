@@ -23,6 +23,9 @@ export const customerSearchResponseSchema = z.strictObject({
   customers: z.array(customerSummarySchema).max(20), truncated: z.boolean(), hasCustomers: z.boolean(),
 });
 
+/** The token of a customer's name, phone and document that the edit sends back (SHA-256, base64url). */
+export const customerRevisionSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+
 export const customerRefSchema = z.strictObject({ id: z.uuid(), name: z.string() });
 export const customerConflictsRequestSchema = z.strictObject({
   phone: z.string().regex(internationalPhonePattern), document: customerDocumentSchema.nullable().optional(),

@@ -558,7 +558,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   </>;
 
   return <OrderView state={state} onStateChange={edit} settings={settings} paymentMethods={paymentMethods}
-    links={{ sales: base, deliverySettings: settingsPath, paymentSettings: paymentSettingsPath, createProduct: base.replace(/\/orders$/, "/products") + "/new" }}
+    links={{ sales: base, deliverySettings: settingsPath, paymentSettings: paymentSettingsPath, createProduct: base.replace(/\/orders$/, "/products") + "/new", customers: base.replace(/\/orders$/, "/customers") }}
     catalogEpoch={catalogEpoch} guard={guard} saving={saving} notice={doubt ? { kind: "doubt", checking: doubt === "checking" } : notice} attempts={attempts} headingFocus={headingFocus}
     unavailableVariantId={unavailableVariantId} coverRequired={false} format={{ amount: money, date }}
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")}
