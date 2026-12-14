@@ -2704,3 +2704,54 @@ test("reads the buyer name and the notice flag of eligible reports created befor
     });
   } finally { await f.cleanup(); }
 });
+
+const orderRow = (variantId: string, number: number, createdAt: Date, extra: Record<string, unknown> = {}) => {
+  const id = randomUUID();
+  return { number: BigInt(number), id, currency: "PEN", total: 10, itemsTotal: 10, createdAt, ...extra,
+    items: { create: [{ variantId, productName: "Sample product", variantAttributes: {}, quantity: 1n, unitPrice: 10, subtotal: 10 }] } };
+};
+
+test("lists only the orders of one customer, newest first, in pages of 20", async () => {
+  const f = await fixture();
+  try {
+    const [carla, rosa] = [randomUUID(), randomUUID()];
+    const ids = await withTenantIsolation(f.companyId, async () => {
+      for (const id of [carla, rosa]) await prisma.customer.create({ data: { id, createdAt: new Date(), name: id === carla ? "Carla" : "Rosa", phone: id === carla ? "+51977909427" : "+51988114567" } });
+      const rows = Array.from({ length: 25 }, (_, n) => orderRow(f.variantIds[0]!, 9000 + n, new Date(Date.UTC(2026, 10, 1, 12, n)), { customerId: carla, sellerId: f.sellerId }));
+      for (const row of rows) await prisma.order.create({ data: row });
+      await prisma.order.create({ data: orderRow(f.variantIds[0]!, 9100, new Date(Date.UTC(2026, 10, 2)), { customerId: rosa, sellerId: f.sellerId }) });
+      await prisma.order.create({ data: orderRow(f.variantIds[0]!, 9101, new Date(Date.UTC(2026, 10, 3)), { sellerId: f.sellerId }) });
+      return rows.map((row) => row.id).reverse();
+    });
+    await withTenantIsolation(f.companyId, async () => {
+      const page = async (number: number) => {
+        const found = await findOrderAggregates({ page: number, customer: { kind: "customer", customerId: carla } }, f.companyId as CompanyId);
+        if (!found.success) throw new Error(found.error.message);
+        return found.data;
+      };
+      const [first, second] = [await page(1), await page(2)];
+      expect(first.total).toBe(25);
+      expect(first.items.map((item) => item.id)).toEqual(ids.slice(0, 20));
+      expect(second.items.map((item) => item.id)).toEqual(ids.slice(20));
+    });
+  } finally { await f.cleanup(); }
+});
+
+test("never lists an unconfirmed catalog order under a customer", async () => {
+  const f = await fixture();
+  try {
+    const carla = randomUUID();
+    await withTenantIsolation(f.companyId, async () => {
+      await prisma.customer.create({ data: { id: carla, createdAt: new Date(), name: "Carla", phone: "+51977909427" } });
+      const confirmed = orderRow(f.variantIds[0]!, 9200, new Date(Date.UTC(2026, 10, 1)), { customerId: carla, sellerId: f.sellerId });
+      await prisma.order.create({ data: confirmed });
+      // A catalog order whose buyer has not confirmed yet carries no customer: it stays out of every customer's list.
+      await prisma.order.create({ data: orderRow(f.variantIds[0]!, 9201, new Date(Date.UTC(2026, 10, 2)), { sellerId: f.sellerId, fromCatalog: true }) });
+      const found = await findOrderAggregates({ page: 1, customer: { kind: "customer", customerId: carla } }, f.companyId as CompanyId);
+      if (!found.success) throw new Error(found.error.message);
+      expect(found.data.items.map((item) => item.id)).toEqual([confirmed.id]);
+      const unconfirmed = await prisma.order.count({ where: { fromCatalog: true, checkoutConfirmedAt: null, customerId: { not: null } } });
+      expect(unconfirmed).toBe(0);
+    });
+  } finally { await f.cleanup(); }
+});
