@@ -205,8 +205,11 @@ orderRoutes.get("/:id/customer", async (request, response: Response<unknown, Pri
     const result = await orders.readCustomer(parsed.data as OrderId, orderContext(response));
     if (!result.success) return operationError(response, result.error);
     const { customer } = result.data;
+    // The «Pago favorito» only on request (the web): installed mobile apps parse this answer strictly.
+    const favorite = request.query.include === "favorite";
     return response.json(orderCustomerResponseSchema.parse({ customer: customer ? { id: customer.id, name: customer.name, phone: customer.phone,
-      document: customer.document ? { type: customer.document.type, number: customer.document.number } : null } : null }));
+      document: customer.document ? { type: customer.document.type, number: customer.document.number } : null,
+      ...(favorite ? { favoritePaymentMethodId: customer.favoritePaymentMethodId } : {}) } : null }));
   } catch (error) { return unexpected(response, error); }
 });
 

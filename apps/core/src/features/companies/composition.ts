@@ -187,6 +187,15 @@ export const companyPaymentMethods = {
       method.kind === "digital_wallet" ? [method.qrImageId] : method.kind === "bank_transfer" && method.imageId ? [method.imageId] : []), "offered_payment_method_image_urls");
     return urls.success ? ok(buyerMethods(methods.data, urls.data)) : urls;
   },
+  /** The current wallets and transfers with these ids, hidden ones included, in list order: what a private design's checkout names by id. */
+  offeredByIds: async (companyId: string, ids: readonly string[]) => {
+    const methods = await listCurrent(company(companyId));
+    if (!methods.success) return methods;
+    const named = methods.data.filter((method) => ids.includes(method.id));
+    const urls = await resolveImageUrls(companyId, named.flatMap((method) =>
+      method.kind === "digital_wallet" ? [method.qrImageId] : method.kind === "bank_transfer" && method.imageId ? [method.imageId] : []), "offered_payment_method_image_urls");
+    return urls.success ? ok(buyerMethods(named, urls.data, { includeHidden: true })) : urls;
+  },
   /** The methods payments are recorded with, deleted ones included (one statement). */
   findForPayments: (companyId: string, ids: readonly string[]) => findForPayments(ids as readonly PaymentMethodId[], company(companyId)),
   findById: (companyId: string, id: string) => findById(id as PaymentMethodId, company(companyId)),

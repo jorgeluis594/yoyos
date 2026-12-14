@@ -148,7 +148,7 @@ describe("OrderView (new sale)", () => {
   });
 
   test("offers Quitar cliente on a new sale once a customer is picked and returns the draft to none", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ customers: [{ id: "00000000-0000-4000-8000-0000000000ca", name: "Carla Ríos", phone: "+51977909427", document: { type: "national_id", number: "45678912" }, lastBilling: null }], truncated: false, hasCustomers: true }))));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ customers: [{ id: "00000000-0000-4000-8000-0000000000ca", name: "Carla Ríos", phone: "+51977909427", document: { type: "national_id", number: "45678912" }, lastBilling: null, favoritePaymentMethodId: null }], truncated: false, hasCustomers: true }))));
     await mount(empty());
     await click(container.querySelector("#order-customer-edit")!);
     expect(button("Quitar cliente")).toBeUndefined();

@@ -28,7 +28,7 @@ import type { NameMatchRules } from "@core/src/features/orders/domain/name-match
 import { describeDispatchReadiness, toReadinessSubject, type DispatchStock } from "@core/src/features/orders/domain/dispatch-readiness";
 import { describeOrderStockDue } from "@core/src/features/orders/application/describe-order-stock-due";
 import { parseStockQuantity, type NonNegativeInteger, type StockDue, type VariantStock } from "@core/src/features/orders/domain/stock-deduction";
-import { countUndatedPendingOrders, existsOrder, findOrderCustomer, findPaymentMethodNames, findDispatchCandidates, findOrderAggregateByNumber as findAnyOrderAggregateByNumber, summarizeUnpaidOrders as summarizeUnpaidInDatabase, listCompaniesWithOverdueStockDeductions, listOverdueOrderIds, listWaitingOrderIds, loadStockOrders, lockOrdersSkipLocked, saveLineDeductions, saveStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
+import { countUndatedPendingOrders, existsOrder, findCheckoutPaymentChoice, findOrderCustomer, findPaymentMethodNames, findDispatchCandidates, findOrderAggregateByNumber as findAnyOrderAggregateByNumber, summarizeUnpaidOrders as summarizeUnpaidInDatabase, listCompaniesWithOverdueStockDeductions, listOverdueOrderIds, listWaitingOrderIds, loadStockOrders, lockOrdersSkipLocked, saveLineDeductions, saveStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
 import { err, map, ok } from "@shared/functional";
 import type { AppError, Result } from "@shared/result";
 import { afterTransactionCommit, getCompanyId, requireActiveTransaction, requireNoActiveTransaction, setLocalTimeouts, withinReadSnapshot, withinSavepoint, withinTransaction, withTenantIsolation, type TransactionOptions } from "@core/src/shared/infrastructure/persistance";
@@ -488,6 +488,14 @@ export const checkoutCustomerDependencies: CheckoutCustomerDependencies = {
   moveContactToCustomer: async (input) => asCheckoutResult(await moveContactToCustomer(input)),
   saveOrderBilling: saveCheckoutBilling,
   rememberOrderDetails: async (details) => asCheckoutResult(await rememberOrderDetails(details)),
+  // A favorite that is not a current method of the company never stops a purchase: the buyer cannot fix a hidden field.
+  setFavoritePaymentMethod: async (input) => {
+    const set = await customerCapabilities.setFavoritePaymentMethod(input);
+    if (set.success) return ok({ applied: true });
+    if (set.error.code !== "PAYMENT_METHOD_NOT_FOUND") return err(checkoutFailure(set.error.message));
+    log.warn({ event: "checkout_favorite_payment_method_ignored", customerId: input.customerId, paymentMethodId: input.paymentMethodId }, "checkout_favorite_payment_method_ignored");
+    return ok({ applied: false });
+  },
 };
 const checkoutDependencies: CheckoutDependencies = { transaction: producerTransaction,
   findOrder: findCheckoutOrder, findOrderForUpdate: findAnyCheckoutOrderForUpdate,
@@ -555,13 +563,31 @@ function rejectedReport(order: OrderAggregate): BuyerPaymentView["rejectedReport
   return rejected ? { reason: rejected.data.reason } : null;
 }
 
-export async function getBuyerPaymentView(id: string, hostCompanyId: CompanyId) {
+/** A private design's fixed payment step: the method its customers see on their first checkout and the one their confirmation makes their «Pago favorito». */
+type FixedCheckoutPayments = Readonly<{ firstTimeMethodId: string; favoriteMethodId: string }>;
+
+/**
+ * The one method a private design shows: on the customer's first checkout the first-time method, afterwards their «Pago favorito» (or the first-time method while they have none).
+ * Every visible method when that one is no longer a current wallet or transfer, so a deleted method never leaves the buyer without a way to pay.
+ */
+async function offeredForCheckout(orderId: OrderId, companyId: CompanyId, fixed: FixedCheckoutPayments | undefined) {
+  if (!fixed) return companyPaymentMethods.offeredToBuyers(companyId);
+  const choice = await findCheckoutPaymentChoice(orderId, companyId);
+  if (!choice.success) return choice;
+  const target = choice.data?.earlierCheckout ? choice.data.favoritePaymentMethodId ?? fixed.firstTimeMethodId : fixed.firstTimeMethodId;
+  const named = await companyPaymentMethods.offeredByIds(companyId, [target]);
+  if (!named.success || named.data.length > 0) return named;
+  log.warn({ event: "checkout_fixed_payment_method_missing", orderId }, "Fixed checkout payment method is not current; offering every visible method");
+  return companyPaymentMethods.offeredToBuyers(companyId);
+}
+
+export async function getBuyerPaymentView(id: string, hostCompanyId: CompanyId, fixed?: FixedCheckoutPayments) {
   if (!z.uuid().safeParse(id).success) return err({ code: "INVALID_ORDER" as const, message: "Invalid order ID" });
   const access = { data: { companyId: hostCompanyId, orderId: id as OrderId } };
   return withTenantIsolation(access.data.companyId, async () => {
     const [found, offered] = await Promise.all([
       // A pending catalog order is not found here either: payment starts only after the buyer confirms.
-      findOrderAggregate(access.data.orderId, access.data.companyId), companyPaymentMethods.offeredToBuyers(access.data.companyId),
+      findOrderAggregate(access.data.orderId, access.data.companyId), offeredForCheckout(access.data.orderId, access.data.companyId, fixed),
     ]);
     if (!found.success) return found;
     if (!found.data) return err({ code: "ORDER_NOT_FOUND" as const, message: "Order not found" });
@@ -705,6 +731,7 @@ export const editCustomerDependencies = {
   setOrderCustomer: (id: OrderId, companyId: CompanyId, customerId: CustomerId | null) => setOrderCustomerLink(id, companyId, customerId),
   moveContactToCustomer: contactCapabilities.moveContactToCustomer,
   rememberOrderDetails: customerCapabilities.rememberOrderDetails,
+  setFavoritePaymentMethod: customerCapabilities.setFavoritePaymentMethod,
 } satisfies Partial<EditOrderDependencies>;
 
 /** The customer events of a saved edit, logged after the commit. Names, phones and documents are never logged. */
@@ -715,6 +742,7 @@ function logCustomerEvents(companyId: CompanyId, order: OrderAggregate, events: 
       if (event.kind === "assigned") log.info({ event: "order_customer_assigned", companyId, orderId: order.id, fromCustomerId: event.fromCustomerId, toCustomerId: event.toCustomerId, target: event.target }, "order_customer_assigned");
       else if (event.kind === "resolved") log.info({ event: "customer_resolved", companyId, orderNumber: order.number, customerId: event.customerId, outcome: event.outcome, source }, "customer_resolved");
       else if (event.kind === "identity_updated") log.info({ event: "customer_identity_updated", companyId, orderNumber: order.number, customerId: event.customerId, written: event.written, source }, "customer_identity_updated");
+      else if (event.kind === "favorite_payment_method_set") log.info({ event: "customer_favorite_payment_method_set", companyId, orderNumber: order.number, customerId: event.customerId, cleared: event.cleared, source }, "customer_favorite_payment_method_set");
       else log.info({ event: "customer_contact_moved", companyId, orderNumber: order.number, contactId: event.contactId, fromCustomerId: event.fromCustomerId, toCustomerId: event.toCustomerId, moved: event.moved }, "customer_contact_moved");
     });
   }
@@ -762,6 +790,7 @@ export async function editConfiguredOrder(input: EditOrderInput, access: OrderAc
     setOrderCustomer: (id, companyId, customerId) => { observed.stage = "set_order_customer"; return editCustomerDependencies.setOrderCustomer(id, companyId, customerId); },
     moveContactToCustomer: (move) => { observed.stage = "move_contact"; return editCustomerDependencies.moveContactToCustomer(move); },
     rememberOrderDetails: (details) => { observed.stage = "remember_customer_details"; return editCustomerDependencies.rememberOrderDetails(details); },
+    setFavoritePaymentMethod: (favorite) => { observed.stage = "set_favorite_payment_method"; return editCustomerDependencies.setFavoritePaymentMethod(favorite); },
     saveOrderBilling: (id, companyId, billing) => { observed.stage = "save_billing"; return saveOrderBilling(id, companyId, billing); },
     saveDelivery: (id, companyId, change) => { observed.stage = "save_delivery"; return saveDelivery(id, companyId, change); },
     publishStockEvent: (payload) => { observed.stage = "deduct_stock"; return timed(() => publishStockEvent("order_edited", payload), (ms) => { observed.deductStockMs = ms; }); },

@@ -16,6 +16,8 @@ export type PhoneNumber = string & { readonly __brand: "PhoneNumber" };
 export type CustomerRef = Readonly<{ id: CustomerId; name: CustomerName }>;
 export type CustomerSearchQuery = string & { readonly __brand: "CustomerSearchQuery" };
 export type CustomerDelivery = Readonly<{ districtCode: string; address: string }>;
+/** One of the company's payment methods, as the customer references it for its «Pago favorito». */
+export type FavoritePaymentMethodId = string & { readonly __brand: "FavoritePaymentMethodId" };
 
 export type Customer = Readonly<{
   id: CustomerId;
@@ -25,6 +27,8 @@ export type Customer = Readonly<{
   document: CustomerDocument | null;
   lastDelivery: CustomerDelivery | null;
   lastBilling: OrderBilling | null;
+  /** «Pago favorito»: set only by the seller; it may point to a method deleted since. */
+  favoritePaymentMethodId: FavoritePaymentMethodId | null;
 }>;
 /** The customers an identity decision looks at: the order's current one, and the owners of the typed phone and document. */
 export type Candidates = Readonly<{ current: Customer | null; byPhone: Customer | null; byDocument: Customer | null }>;

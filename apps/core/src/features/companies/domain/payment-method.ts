@@ -128,9 +128,10 @@ export type BuyerPaymentMethod =
   | Readonly<{ id: PaymentMethodId; name: PaymentMethodName; method: "bank_transfer"; bank: string; holder: string; accountNumber: string; cci: string | null; imageUrl: string | null }>;
 
 /** Visible wallets and transfers in list order; a wallet whose QR image URL did not resolve is left out, a transfer keeps a null image URL. */
-export function buyerPaymentMethods(methods: readonly PaymentMethod[], urls: ReadonlyMap<string, string>): readonly BuyerPaymentMethod[] {
+/** `includeHidden` keeps the methods hidden from buyers: a private design's checkout names its own methods by id. Cash is never offered. */
+export function buyerPaymentMethods(methods: readonly PaymentMethod[], urls: ReadonlyMap<string, string>, options: Readonly<{ includeHidden?: boolean }> = {}): readonly BuyerPaymentMethod[] {
   return methods.flatMap((method): BuyerPaymentMethod[] => {
-    if (method.kind === "cash" || !method.visibleToBuyers) return [];
+    if (method.kind === "cash" || (!method.visibleToBuyers && !options.includeHidden)) return [];
     if (method.kind === "bank_transfer") {
       return [{ id: method.id, name: method.name, method: method.kind, bank: method.bank, holder: method.holder, accountNumber: method.accountNumber, cci: method.cci,
         imageUrl: method.imageId ? urls.get(method.imageId) ?? null : null }];

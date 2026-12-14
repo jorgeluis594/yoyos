@@ -13,15 +13,15 @@ import { checkoutState, checkoutView, checkExpectedTotal, maxCustomerNameLength,
 } from "@core/src/features/orders/domain/checkout";
 import { decideCheckoutBilling } from "@core/src/features/orders/domain/checkout-billing";
 import type { CheckoutInvoice } from "@core/src/features/orders/domain/order-customer";
-import type { CustomerDocument, CustomerId, CustomerName } from "@core/src/features/customers/domain/customer";
+import type { CustomerDocument, CustomerId, CustomerName, FavoritePaymentMethodId } from "@core/src/features/customers/domain/customer";
 import type { SettleCheckoutResult, SettleInput } from "@core/src/features/customers/application/settle-customer";
 import type { ResolutionOutcome } from "@core/src/features/customers/domain/resolution";
 import type { IdentityField } from "@core/src/features/customers/domain/customer-updates";
 import type { OrderBilling } from "@shared/orders-billing";
 import type { ContactId } from "@core/src/features/orders/domain/order";
 
-/** `buyer.document` and `invoice` are missing (read as null) in a page opened before the deploy. */
-export type ConfirmOrderCheckoutInput = Readonly<{ buyer: CheckoutBuyer; invoice?: CheckoutInvoice | null; expectedTotal: Money }>;
+/** `buyer.document` and `invoice` are missing (read as null) in a page opened before the deploy. `favoritePaymentMethodId` becomes the customer's «Pago favorito» only when they have none. */
+export type ConfirmOrderCheckoutInput = Readonly<{ buyer: CheckoutBuyer; invoice?: CheckoutInvoice | null; expectedTotal: Money; favoritePaymentMethodId?: FavoritePaymentMethodId }>;
 /** `recipient` names who receives the delivery that is kept; without it the kept delivery is untouched. */
 export type CheckoutDeliveryChange = Readonly<{ kind: "keep"; recipient?: Readonly<{ name: string; phone: string }> }> | Readonly<{ kind: "replace"; selection: RatedDeliverySelection; expectedPrice: Money }>;
 export type ConfirmCheckoutDeliveryInput = ConfirmOrderCheckoutInput & Readonly<{ delivery: CheckoutDeliveryChange }>;
@@ -46,6 +46,8 @@ export type CheckoutCustomerDependencies = Readonly<{
   moveContactToCustomer: (input: Readonly<{ contactId: ContactId; from: CustomerId; to: CustomerId }>) => Promise<Result<Readonly<{ moved: boolean }>, CheckoutError>>;
   saveOrderBilling: (access: CheckoutAccess, billing: OrderBilling | null) => Promise<Result<null, CheckoutError>>;
   rememberOrderDetails: (details: Readonly<{ customerId: CustomerId; homeDelivery?: Readonly<{ districtCode: string; address: string }>; billing?: OrderBilling }>) => Promise<Result<null, CheckoutError>>;
+  /** Customers capability: a method that is not a current one of the company answers `applied: false` and the confirmation goes on. */
+  setFavoritePaymentMethod: (input: Readonly<{ customerId: CustomerId; paymentMethodId: FavoritePaymentMethodId }>) => Promise<Result<Readonly<{ applied: boolean }>, CheckoutError>>;
 }>;
 export type CheckoutDependencies = CheckoutCustomerDependencies & Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, CheckoutError>>) => Promise<Result<T, CheckoutError>>;
@@ -129,7 +131,7 @@ type SettledCheckout = Readonly<{ customerId: CustomerId; billing: OrderBilling 
  * move the WhatsApp contact off its empty customer, and decide the order's billing.
  */
 async function settleBuyer(order: CheckoutOrder, access: CheckoutAccess, buyer: BuyerData, prepared: PreparedCustomer, contactId: ContactId | null,
-  deps: CheckoutCustomerDependencies): Promise<Result<SettledCheckout, CheckoutError>> {
+  favorite: FavoritePaymentMethodId | undefined, deps: CheckoutCustomerDependencies): Promise<Result<SettledCheckout, CheckoutError>> {
   const current = order.customerId ?? null;
   const settled = await deps.settleCheckoutCustomer({ current, document: prepared.document, phone: buyer.phone as unknown as SettleInput["phone"], name: prepared.name });
   if (!settled.success) return err(failedStep("settle_customer", order.number)(settled.error));
@@ -143,6 +145,11 @@ async function settleBuyer(order: CheckoutOrder, access: CheckoutAccess, buyer: 
       if (!moved.success) return err(failedStep("move_contact", order.number)(moved.error));
       contactMove = { contactId, from: current, to: customerId, moved: moved.data.moved };
     }
+  }
+  // The hidden field of the private design's checkout: it defines the favorite once and never replaces one the customer already has.
+  if (favorite && settled.data.customer.favoritePaymentMethodId === null) {
+    const set = await deps.setFavoritePaymentMethod({ customerId, paymentMethodId: favorite });
+    if (!set.success) return err(failedStep("set_favorite_payment_method", order.number)(set.error));
   }
   const billing = decideCheckoutBilling({ invoice: prepared.invoice, document: prepared.document, buyerName: buyer.name,
     sellerBilling: order.billing, customerLastBilling: settled.data.customer.lastBilling });
@@ -180,7 +187,7 @@ export async function confirmOrderCheckout(input: ConfirmOrderCheckoutInput, acc
     if (!prepared.success) return prepared;
     const total = checkExpectedTotal(input.expectedTotal, order.total);
     if (!total.success) return total;
-    const settled = await settleBuyer(order, access, buyer.data, prepared.data, contactId.data, deps);
+    const settled = await settleBuyer(order, access, buyer.data, prepared.data, contactId.data, input.favoritePaymentMethodId, deps);
     if (!settled.success) return settled;
     const snapshot = { ...buyer.data, contactId: order.buyer?.contactId ?? null };
     const savedBuyer = await deps.saveBuyer(access, snapshot);
@@ -235,7 +242,7 @@ export async function confirmCheckoutDelivery(input: ConfirmCheckoutDeliveryInpu
     if (!total.success) return total;
     const savedDelivery = await persistDeliveryChange(order, next, deps);
     if (!savedDelivery.success) return savedDelivery;
-    const settled = await settleBuyer(order, access, buyer.data, prepared.data, contactId.data, deps);
+    const settled = await settleBuyer(order, access, buyer.data, prepared.data, contactId.data, input.favoritePaymentMethodId, deps);
     if (!settled.success) return settled;
     const snapshot = { ...buyer.data, contactId: order.buyer?.contactId ?? null };
     const savedBuyer = await deps.saveBuyer(access, snapshot);

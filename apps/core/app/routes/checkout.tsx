@@ -20,6 +20,7 @@ import { recipientForCheckout, recipientForKeptDelivery, withBuyerAsRecipient } 
 import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import type { CheckoutDeliveryChange, CheckoutPage } from "@core/src/features/orders/application/checkout";
 import type { Money } from "@shared/money";
+import type { FavoritePaymentMethodId } from "@core/src/features/customers/domain/customer";
 import { deliverySettings } from "@core/src/features/delivery-settings";
 import { withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import type { DeliveryCoverage } from "@shared/delivery-coverage";
@@ -42,7 +43,7 @@ export const handle = { colorScheme: (data: unknown) => (data as Partial<PageDat
 export const meta = () => [{ title: "Revisa tu pedido" }, { name: "robots", content: "noindex, nofollow" }];
 const unavailable = "Enlace no disponible";
 const retry = "No se pudo completar la solicitud. Inténtalo de nuevo.";
-type PageData = { checkout: PublicCheckoutResponse | null; payment?: BuyerPaymentView; appearance?: PublicStoreAppearance | null; deliveryOptions?: CheckoutDeliveryOptions; message: string | null; fieldErrors?: { name?: string; phone?: string; recipientName?: string; recipientPhone?: string; documentNumber?: true; taxId?: true; invoiceName?: true }; unavailable?: boolean; code?: string; currentPrice?: Money };
+type PageData = { checkout: PublicCheckoutResponse | null; payment?: BuyerPaymentView; favoritePaymentMethodId?: string; appearance?: PublicStoreAppearance | null; deliveryOptions?: CheckoutDeliveryOptions; message: string | null; fieldErrors?: { name?: string; phone?: string; recipientName?: string; recipientPhone?: string; documentNumber?: true; taxId?: true; invoiceName?: true }; unavailable?: boolean; code?: string; currentPrice?: Money };
 const response = (value: PageData, status = 200) => data(value, { status, headers: privacyHeaders });
 
 function serialize({ checkout, photos }: CheckoutPage): PublicCheckoutResponse {
@@ -86,8 +87,8 @@ async function loadAppearance(companyId: string): Promise<PublicStoreAppearance 
   return appearance;
 }
 
-async function loadPayment(access: CheckoutAccess): Promise<BuyerPaymentView> {
-  const payment = await orders.getBuyerPaymentView(access.orderId, access.companyId);
+async function loadPayment(access: CheckoutAccess, appearance: PublicStoreAppearance | null): Promise<BuyerPaymentView> {
+  const payment = await orders.getBuyerPaymentView(access.orderId, access.companyId, storeAppearance.checkoutPaymentsOf(appearance?.theme) ?? undefined);
   if (!payment.success) log.error({ event: "order_checkout_payment_unavailable", errorCode: payment.error.code }, "Checkout payment view unavailable");
   const parsed = payment.success ? buyerPaymentViewSchema.safeParse(payment.data) : null;
   if (parsed?.success) return parsed.data;
@@ -116,8 +117,9 @@ export async function loader({ params, context }: LoaderFunctionArgs) {
     { status: result.error.code === "CHECKOUT_UNAVAILABLE" ? 404 : 503, headers: privacyHeaders });
   const appearance = loadAppearance(access.companyId);
   if (result.data.checkout.state.kind === "confirmed") {
-    const [payment, branded] = await Promise.all([loadPayment(access), appearance]);
-    return response({ checkout: serialize(result.data), payment, appearance: branded, message: null });
+    // A private design names its payment method by id, so the theme is read before the payment view.
+    const branded = await appearance;
+    return response({ checkout: serialize(result.data), payment: await loadPayment(access, branded), appearance: branded, message: null });
   }
   if (result.data.checkout.state.kind !== "pending") return response({ checkout: serialize(result.data), appearance: await appearance, message: null });
   const [settings, branded] = await Promise.all([withTenantIsolation(access.companyId, () => deliverySettings.getCheckoutDeliveryOptions(access.companyId)), appearance]);
@@ -134,7 +136,8 @@ export async function loader({ params, context }: LoaderFunctionArgs) {
     bindRequestOperation({ outcome: "technical_failure" });
     throw new Response(retry, { status: 503, headers: privacyHeaders });
   }
-  return response({ checkout: serialize(result.data), deliveryOptions: options.data, appearance: branded, message: null });
+  const favorite = storeAppearance.checkoutPaymentsOf(branded?.theme)?.favoriteMethodId;
+  return response({ checkout: serialize(result.data), deliveryOptions: options.data, appearance: branded, ...favorite ? { favoritePaymentMethodId: favorite } : {}, message: null });
 }
 
 const recipientFieldErrors = (recipient?: { name: string; phone: string }): NonNullable<PageData["fieldErrors"]> => ({
@@ -144,7 +147,8 @@ const recipientFieldErrors = (recipient?: { name: string; phone: string }): NonN
 const sentRecipient = (body: unknown) => (body as { delivery?: { selection?: { recipient?: { name: string; phone: string } } } } | null)?.delivery?.selection?.recipient;
 /** The no-JS form: the four fields of the confirmation, and optionally the personal document and the factura (the checkbox only travels when checked). */
 const formSchema = z.strictObject({ name: z.string(), phone: z.string(), expectedTotal: z.string(), delivery: z.string(),
-  documentType: z.string().optional(), documentNumber: z.string().optional(), needInvoice: z.string().optional(), taxId: z.string().optional(), invoiceName: z.string().optional(), invoiceAddress: z.string().optional() });
+  documentType: z.string().optional(), documentNumber: z.string().optional(), needInvoice: z.string().optional(), taxId: z.string().optional(), invoiceName: z.string().optional(), invoiceAddress: z.string().optional(),
+  favoritePaymentMethodId: z.string().optional() });
 const lookupIntent = "lookup_customer";
 /** The lookup's answer is exactly `checkoutLookupResponseSchema`: the page's `PageData` type describes the confirmation, so it is read as that for the action's union. */
 const lookupResponse = (match: { name: string; phone?: string | null } | null, status = 200) => data({ match } as unknown as PageData, { status, headers: privacyHeaders });
@@ -155,7 +159,7 @@ function formBody(fields: FormData): unknown {
   const form = parsed.data;
   return { buyer: { name: form.name, phone: form.phone, ...form.documentNumber?.trim() ? { document: { type: form.documentType, number: form.documentNumber } } : {} },
     ...form.needInvoice ? { invoice: { taxId: form.taxId ?? "", name: form.invoiceName ?? "", address: form.invoiceAddress ?? null } } : {},
-    expectedTotal: JSON.parse(form.expectedTotal), delivery: JSON.parse(form.delivery) };
+    expectedTotal: JSON.parse(form.expectedTotal), delivery: JSON.parse(form.delivery), ...form.favoritePaymentMethodId ? { favoritePaymentMethodId: form.favoritePaymentMethodId } : {} };
 }
 
 async function readBody(request: Request): Promise<unknown> {
@@ -235,7 +239,8 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
       if (!selection.success) return response({ checkout: null, message: "Revisa el destino y los datos de entrega.", code: selection.error.code }, 422);
       delivery = { kind: "replace", selection: selection.data, expectedPrice: parsed.data.delivery.expectedPrice };
     }
-    const result = await orders.confirmCheckoutDelivery({ buyer: confirmedBuyer, ...invoice.data ? { invoice: invoice.data } : {}, expectedTotal: parsed.data.expectedTotal, delivery }, access);
+    const result = await orders.confirmCheckoutDelivery({ buyer: confirmedBuyer, ...invoice.data ? { invoice: invoice.data } : {}, expectedTotal: parsed.data.expectedTotal, delivery,
+      ...parsed.data.favoritePaymentMethodId ? { favoritePaymentMethodId: parsed.data.favoritePaymentMethodId as FavoritePaymentMethodId } : {} }, access);
     if (result.success) return redirect(`/checkout/${access.orderId}`, { headers: privacyHeaders });
     if (result.error.code === "CHECKOUT_UNAVAILABLE") return response({ checkout: null, message: unavailable, unavailable: true }, 404);
     if (result.error.code === "TOTAL_CHANGED" || result.error.code === "ORDER_CANCELLED") {
@@ -368,8 +373,10 @@ export default function Checkout() {
       const number = normalizeDocumentNumber(form.documentNumber);
       const document = number ? { type: form.documentType, number } : null;
       const invoice = form.needInvoice ? { taxId: normalizeDocumentNumber(form.taxId), name: form.invoiceName.trim(), address: form.invoiceAddress.trim() || null } : null;
-      fetcher.submit({ buyer: { name: form.name, phone: form.phone, document }, invoice, delivery: kept, expectedTotal: total, otherRecipient: form.otherRecipient }, { method: "post", encType: "application/json" });
+      fetcher.submit({ buyer: { name: form.name, phone: form.phone, document }, invoice, delivery: kept, expectedTotal: total, otherRecipient: form.otherRecipient,
+        ...initialData.favoritePaymentMethodId ? { favoritePaymentMethodId: initialData.favoritePaymentMethodId } : {} }, { method: "post", encType: "application/json" });
     })}>
+      {initialData.favoritePaymentMethodId && <input type="hidden" name="favoritePaymentMethodId" value={initialData.favoritePaymentMethodId} />}
       <CheckoutReviewFields message={fetcher.data?.message ?? null}
         document={<CheckoutDocumentField
           type={{ name: "documentType", value: documentType.field.value, onChange: documentType.field.onChange, onBlur: documentType.field.onBlur }}

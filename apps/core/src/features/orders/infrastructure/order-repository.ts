@@ -25,7 +25,7 @@ import type { NonNegativeInteger } from "@core/src/features/orders/domain/stock-
 import type { DispatchCandidate } from "@core/src/features/orders/domain/dispatch-readiness";
 import type { UnpaidSummary } from "@core/src/features/orders/application/summarize-unpaid-orders";
 import type { StockOrderRow } from "@core/src/features/orders/application/deduct-due-stock";
-import type { CustomerDocument, CustomerId, CustomerName, DocumentNumber } from "@core/src/features/customers/domain/customer";
+import type { CustomerDocument, CustomerId, CustomerName, DocumentNumber, FavoritePaymentMethodId } from "@core/src/features/customers/domain/customer";
 import type { CurrentOrderCustomer } from "@core/src/features/orders/domain/order-customer";
 import { isOpenForMessageItems, type ChatId, type OrderChatSource } from "@core/src/features/orders/domain/message-order";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order";
@@ -897,8 +897,8 @@ export async function findOrderContact(id: OrderId, companyId: CompanyId): Promi
   }
 }
 
-const currentCustomerRowSchema = z.object({ orderId: z.uuid(), customerId: z.uuid().nullable(), name: z.string().nullable(), phone: z.string().nullable(), documentType: z.enum(customerDocumentTypes).nullable(), documentNumber: z.string().regex(/^[A-Z0-9]{1,12}$/).nullable() })
-  .refine((row) => (row.documentType === null) === (row.documentNumber === null));
+const currentCustomerRowSchema = z.object({ orderId: z.uuid(), customerId: z.uuid().nullable(), name: z.string().nullable(), phone: z.string().nullable(), documentType: z.enum(customerDocumentTypes).nullable(), documentNumber: z.string().regex(/^[A-Z0-9]{1,12}$/).nullable(),
+  favoritePaymentMethodId: z.uuid().nullable() }).refine((row) => (row.documentType === null) === (row.documentNumber === null));
 
 const paymentMethodNameRowSchema = z.object({ orderId: z.string(), paymentId: z.string().nullable(), method: z.enum(["digital_wallet", "bank_transfer", "cash"]).nullable(),
   paymentMethodId: z.string().nullable(), paymentMethodName: z.string().nullable() });
@@ -941,7 +941,7 @@ export async function findPaymentMethodNames(id: OrderId, companyId: CompanyId):
 export async function findOrderCustomer(id: OrderId, companyId: CompanyId): Promise<Result<Readonly<{ customer: CurrentOrderCustomer | null }> | null, Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>>> {
   if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
   try {
-    const rows = await prisma.$queryRaw<unknown[]>`SELECT o.id AS "orderId", c.id AS "customerId", c.name, c.phone, c."documentType", c."documentNumber"
+    const rows = await prisma.$queryRaw<unknown[]>`SELECT o.id AS "orderId", c.id AS "customerId", c.name, c.phone, c."documentType", c."documentNumber", c."favoritePaymentMethodId"
       FROM "Order" o LEFT JOIN "Customer" c ON c."companyId" = o."companyId" AND c.id = o."customerId"
       WHERE o."companyId" = ${companyId}::uuid AND o.id = ${id}::uuid`;
     if (rows.length === 0) return ok(null);
@@ -949,11 +949,36 @@ export async function findOrderCustomer(id: OrderId, companyId: CompanyId): Prom
     if (!row.success) return err({ code: "INVALID_STORED_DATA" as const, message: "Invalid stored customer" });
     if (row.data.customerId === null) return ok({ customer: null });
     const document: CustomerDocument | null = row.data.documentType && row.data.documentNumber ? { type: row.data.documentType, number: row.data.documentNumber as DocumentNumber } : null;
-    return ok({ customer: { id: row.data.customerId as CustomerId, name: row.data.name as CustomerName | null, phone: row.data.phone as PhoneNumber | null, document } });
+    return ok({ customer: { id: row.data.customerId as CustomerId, name: row.data.name as CustomerName | null, phone: row.data.phone as PhoneNumber | null, document,
+      favoritePaymentMethodId: row.data.favoritePaymentMethodId as FavoritePaymentMethodId | null } });
   } catch (cause) {
     if (!knownFailure(cause)) throw cause;
     log.error({ event: "unable_to_find_order_customer", orderId: id, err: cause }, "unable_to_find_order_customer");
     return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to find order customer" });
+  }
+}
+
+const checkoutPaymentRowSchema = z.object({ favoritePaymentMethodId: z.uuid().nullable(), earlierCheckout: z.boolean() });
+
+/**
+ * What a private design's payment step needs about the order's customer: their «Pago favorito» and whether they confirmed another checkout before this order.
+ * `null` when the order does not exist; no customer reads as no favorite and no earlier checkout.
+ */
+export async function findCheckoutPaymentChoice(id: OrderId, companyId: CompanyId): Promise<Result<Readonly<{ favoritePaymentMethodId: string | null; earlierCheckout: boolean }> | null, Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>>> {
+  if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
+  try {
+    const rows = await prisma.$queryRaw<unknown[]>`SELECT c."favoritePaymentMethodId",
+        EXISTS (SELECT 1 FROM "Order" earlier WHERE earlier."companyId" = o."companyId" AND earlier."customerId" = o."customerId" AND earlier.id <> o.id
+          AND earlier."checkoutConfirmedAt" IS NOT NULL AND (o."checkoutConfirmedAt" IS NULL OR earlier."checkoutConfirmedAt" < o."checkoutConfirmedAt")) AS "earlierCheckout"
+      FROM "Order" o LEFT JOIN "Customer" c ON c."companyId" = o."companyId" AND c.id = o."customerId"
+      WHERE o."companyId" = ${companyId}::uuid AND o.id = ${id}::uuid`;
+    if (rows.length === 0) return ok(null);
+    const row = checkoutPaymentRowSchema.safeParse(rows[0]);
+    return row.success ? ok(row.data) : err({ code: "INVALID_STORED_DATA" as const, message: "Invalid stored customer" });
+  } catch (cause) {
+    if (!knownFailure(cause)) throw cause;
+    log.error({ event: "unable_to_find_checkout_payment_choice", orderId: id, err: cause }, "unable_to_find_checkout_payment_choice");
+    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to find checkout payment choice" });
   }
 }
 

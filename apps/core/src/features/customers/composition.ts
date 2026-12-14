@@ -13,7 +13,7 @@ import { findCustomerConflicts as findConflictsWith } from "@core/src/features/c
 import { listCustomers as listCustomersWith, type CustomerListAccess } from "@core/src/features/customers/application/list-customers";
 import * as repository from "@core/src/features/customers/infrastructure/customer-repository";
 import type { IdentityChange } from "@core/src/features/customers/domain/customer-updates";
-import type { CustomerDocument, CustomerId, PhoneNumber } from "@core/src/features/customers/domain/customer";
+import type { CustomerDocument, CustomerId, FavoritePaymentMethodId, PhoneNumber } from "@core/src/features/customers/domain/customer";
 
 const deps = {
   lockIdentity: repository.lockIdentity, loadCandidates: repository.loadCandidates, insert: repository.insertCustomer, updateIdentity: (id: CustomerId, change: IdentityChange) => repository.updateCustomer(id, change),
@@ -29,6 +29,10 @@ export const findCustomerForOrder = (input: Readonly<{ customerId: CustomerId }>
 
 /** Records the order's current home delivery and billing on its customer. It takes no identity lock because it touches no unique field. */
 export const rememberOrderDetails = (input: repository.OrderDetails) => repository.rememberOrderDetails(input);
+
+/** The seller's «Pago favorito» of a customer, joined to the caller's transaction (the orders edit). */
+export const setFavoritePaymentMethod = (input: Readonly<{ customerId: CustomerId; paymentMethodId: FavoritePaymentMethodId | null }>) =>
+  repository.setFavoritePaymentMethod(input.customerId, input.paymentMethodId);
 
 /** The checkout lookup: one exact read on a unique index. A customer without a name counts as not found. */
 export async function lookupCustomer(input: Readonly<{ document: CustomerDocument } | { phone: PhoneNumber }>) {

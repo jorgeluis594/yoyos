@@ -22,7 +22,7 @@ export type CheckoutInvoiceData = Readonly<{ taxId: DocumentNumber; name: string
 export type CheckoutBuyer = BuyerData & Readonly<{ document?: CustomerDocument | null }>;
 export type CheckoutField = "buyer.name" | "buyer.document.number" | "invoice.taxId" | "invoice.name";
 /** The customer write that failed, so the caller logs `customer_write_failed` with the order number (never the order id). */
-export type CustomerWriteStep = "settle_customer" | "set_order_customer" | "move_contact" | "save_billing" | "remember_details";
+export type CustomerWriteStep = "settle_customer" | "set_order_customer" | "move_contact" | "save_billing" | "remember_details" | "set_favorite_payment_method";
 export type CheckoutError = Readonly<{
   code: "CHECKOUT_UNAVAILABLE" | "ORDER_CANCELLED" | "INVALID_BUYER" | "TOTAL_CHANGED" | "INVALID_CHECKOUT" | "PERSISTENCE_UNAVAILABLE";
   message: string;

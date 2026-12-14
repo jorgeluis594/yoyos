@@ -4,7 +4,7 @@ import type { Customer, CustomerId, CustomerName, DocumentNumber, PhoneNumber } 
 
 const carla: Customer = {
   id: "00000000-0000-4000-8000-0000000000c1" as CustomerId, name: "Carla Ríos" as CustomerName, phone: "+51977909427" as PhoneNumber,
-  document: { type: "national_id", number: "45678912" as DocumentNumber }, lastDelivery: null, lastBilling: null,
+  document: { type: "national_id", number: "45678912" as DocumentNumber }, lastDelivery: null, lastBilling: null, favoritePaymentMethodId: null,
 };
 
 test("gives the same revision for the same name, phone and document", () => {

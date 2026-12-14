@@ -8,7 +8,7 @@ const id = "00000000-0000-4000-8000-0000000000c1" as CustomerId;
 const access = { companyId: "company", userId: "seller" };
 const dni = (number: string) => ({ type: "national_id", number }) as CustomerDocument;
 const carla: Customer = { id, name: "Carla Rios" as CustomerName, phone: "+51977909427" as PhoneNumber, document: dni("45678921"), lastDelivery: null,
-  lastBilling: { documentType: "national_id", number: "45678921", name: "Carla Rios", address: null } };
+  lastBilling: { documentType: "national_id", number: "45678921", name: "Carla Rios", address: null }, favoritePaymentMethodId: null };
 const revision = customerRevision(carla);
 
 function deps(overrides: Partial<EditCustomerDeps> = {}, candidates: Partial<Candidates> = {}) {

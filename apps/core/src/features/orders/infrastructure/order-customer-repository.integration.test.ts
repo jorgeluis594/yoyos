@@ -50,7 +50,7 @@ test("setOrderCustomer ties the order to a customer, the aggregate carries it an
       expect(await withinTransaction(() => setOrderCustomer(order.id, f.companyId, customerId))).toEqual({ success: true, data: null });
       expect(await findOrderAggregate(order.id, f.companyId)).toMatchObject({ success: true, data: { customerId } });
       expect(await findOrderCustomer(order.id, f.companyId)).toEqual({ success: true,
-        data: { customer: { id: customerId, name: "Carla", phone: "+51977909427", document: { type: "national_id", number: "45678912" } } } });
+        data: { customer: { id: customerId, name: "Carla", phone: "+51977909427", document: { type: "national_id", number: "45678912" }, favoritePaymentMethodId: null } } });
       expect(await findOrderCustomer(randomUUID() as OrderId, f.companyId)).toEqual({ success: true, data: null });
       expect(await withinTransaction(() => setOrderCustomer(order.id, f.companyId, null))).toEqual({ success: true, data: null });
       expect(await findOrderCustomer(order.id, f.companyId)).toEqual({ success: true, data: { customer: null } });

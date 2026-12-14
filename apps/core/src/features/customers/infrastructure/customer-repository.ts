@@ -9,7 +9,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { classifyPersistenceFailure, isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import type {
-  Candidates, Customer, CustomerDelivery, CustomerDocument, CustomerId, CustomerName, CustomerSearchQuery, DocumentNumber, PhoneNumber,
+  Candidates, Customer, CustomerDelivery, CustomerDocument, CustomerId, CustomerName, CustomerSearchQuery, DocumentNumber, FavoritePaymentMethodId, PhoneNumber,
 } from "@core/src/features/customers/domain/customer";
 import { customerSearchTerms, type CustomerListSearch } from "@core/src/features/customers/domain/customer-list-search";
 import type { CustomerListRow } from "@core/src/features/customers/application/list-customers";
@@ -29,9 +29,10 @@ const rowSchema = z.strictObject({
   phone: z.string().regex(/^\+[1-9]\d{7,14}$/).nullable(),
   lastDelivery: z.unknown(),
   lastBilling: z.unknown(),
+  favoritePaymentMethodId: z.uuid().nullable(),
 });
 const deliverySchema = z.strictObject({ districtCode: z.string().min(1), address: z.string().min(1) });
-const selectColumns = Prisma.sql`id, "documentType", "documentNumber", name, phone, "lastDelivery", "lastBilling"`;
+const selectColumns = Prisma.sql`id, "documentType", "documentNumber", name, phone, "lastDelivery", "lastBilling", "favoritePaymentMethodId"`;
 
 type StoredField = "lastDelivery" | "lastBilling";
 function invalidStoredField(companyId: string, customerId: string, field: StoredField) {
@@ -52,6 +53,7 @@ export function mapCustomerRow(raw: unknown, companyId: string): Result<Customer
     id: data.id as CustomerId, name: data.name as CustomerName | null, phone: data.phone as PhoneNumber | null,
     document: data.documentType && data.documentNumber ? { type: data.documentType, number: data.documentNumber as DocumentNumber } : null,
     lastDelivery: delivery?.success ? delivery.data : null, lastBilling: billing?.success ? billing.data : null,
+    favoritePaymentMethodId: data.favoritePaymentMethodId as FavoritePaymentMethodId | null,
   });
 }
 
@@ -168,7 +170,7 @@ export async function insertCustomer(customer: NewCustomer): Promise<Result<Cust
   try {
     const row = await prisma.customer.create({ data: { id, createdAt: new Date(), name: customer.name, phone: customer.phone,
       documentType: customer.document?.type ?? null, documentNumber: customer.document?.number ?? null },
-    select: { id: true, documentType: true, documentNumber: true, name: true, phone: true, lastDelivery: true, lastBilling: true } });
+    select: { id: true, documentType: true, documentNumber: true, name: true, phone: true, lastDelivery: true, lastBilling: true, favoritePaymentMethodId: true } });
     return mapCustomerRow(row, getCompanyId());
   } catch (cause) {
     return err(writeFailure(cause, "insert_customer"));
@@ -223,6 +225,29 @@ export async function rememberOrderDetails(details: OrderDetails): Promise<Resul
     return ok(null);
   } catch (cause) {
     return err(persistenceUnavailable(cause, "unable_to_remember_order_details", "Unable to record customer details", { companyId }));
+  }
+}
+
+export type FavoritePaymentMethodNotFound = Readonly<{ code: "PAYMENT_METHOD_NOT_FOUND"; message: string }>;
+
+/**
+ * Sets the customer's «Pago favorito» (`null` removes it). A new method must be a current (not deleted) method of the company; the update runs only
+ * when the value differs, so a repeat writes nothing. It takes no identity lock because it touches no unique field.
+ */
+export async function setFavoritePaymentMethod(id: CustomerId, methodId: FavoritePaymentMethodId | null):
+  Promise<Result<Readonly<{ changed: boolean }>, PersistenceError | FavoritePaymentMethodNotFound>> {
+  const companyId = getCompanyId();
+  try {
+    if (methodId !== null) {
+      const found = await prisma.$queryRaw<Array<{ found: boolean }>>`SELECT EXISTS (SELECT 1 FROM "CompanyPaymentMethod"
+        WHERE "companyId" = ${companyId}::uuid AND id = ${methodId}::uuid AND "deletedAt" IS NULL) AS found`;
+      if (found[0]?.found !== true) return err({ code: "PAYMENT_METHOD_NOT_FOUND", message: "Payment method not found" });
+    }
+    const changed = await prisma.$executeRaw`UPDATE "Customer" SET "favoritePaymentMethodId" = ${methodId}::uuid, "updatedAt" = now()
+      WHERE "companyId" = ${companyId}::uuid AND id = ${id}::uuid AND "favoritePaymentMethodId" IS DISTINCT FROM ${methodId}::uuid`;
+    return ok({ changed: changed > 0 });
+  } catch (cause) {
+    return err(persistenceUnavailable(cause, "unable_to_set_favorite_payment_method", "Unable to set favorite payment method", { companyId }));
   }
 }
 

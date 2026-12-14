@@ -11,6 +11,7 @@ import { SavedCustomerCard } from "@core/src/features/orders/presentation/saved-
 import type { SaveChangesResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 import type { CurrentCustomerJson } from "@core/src/features/orders/presentation/current-customer";
 import { order1042, revisions, savedState } from "@core/src/features/orders/presentation/order-1042.fixture";
+import type { PaymentMethodsState } from "@core/src/features/orders/presentation/payment-methods-state";
 
 const read = vi.hoisted(() => vi.fn());
 const readCustomer = vi.hoisted(() => vi.fn());
@@ -26,6 +27,12 @@ void i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { es
 
 const carlaId = "00000000-0000-4000-8000-0000000000c1";
 const rosaId = "00000000-0000-4000-8000-0000000000c2";
+const yapeId = "00000000-0000-4000-8000-0000000000e1";
+const bcpId = "00000000-0000-4000-8000-0000000000e2";
+const companyMethods: PaymentMethodsState = { kind: "ready", methods: [
+  { id: yapeId, version: 1, kind: "digital_wallet", name: "Yape Kira", visibleToBuyers: true, provider: "yape", holder: "Kira", image: null },
+  { id: bcpId, version: 1, kind: "bank_transfer", name: "BCP", visibleToBuyers: true, bank: "BCP", holder: "Kira", accountNumber: "123", cci: null, image: null },
+] } as PaymentMethodsState;
 
 describe("SavedCustomerCard", () => {
   let root: Root | undefined;
@@ -33,14 +40,15 @@ describe("SavedCustomerCard", () => {
   const sent: unknown[] = [];
   let answer: () => SaveChangesResult = () => ({ operation: "save_changes", code: "INTERNAL_ERROR" });
   beforeEach(() => { readCustomer.mockResolvedValue({ success: true, data: null }); });
-  afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; sent.length = 0; vi.clearAllMocks(); });
+  afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; sent.length = 0; methods = companyMethods; vi.clearAllMocks(); });
 
   let reload: (patch: Partial<OrderAggregateResponse>, current: CurrentCustomerJson | null) => void = () => {};
+  let methods: PaymentMethodsState = companyMethods;
   function Probe({ initial }: { initial: { patch: Partial<OrderAggregateResponse>; current: CurrentCustomerJson | null } }) {
     const [loaded, setLoaded] = useState(initial);
     reload = (patch, current) => act(() => setLoaded({ patch, current }));
     const state = useMemo(() => savedState({ order: order1042(loaded.patch) }), [loaded]);
-    return <SavedCustomerCard state={state} current={loaded.current} customersPath="/es-PE/customers" onSaved={onSaved} />;
+    return <SavedCustomerCard state={state} current={loaded.current} customersPath="/es-PE/customers" onSaved={onSaved} paymentMethods={methods} />;
   }
   async function mount(patch: Partial<OrderAggregateResponse> = {}, current: CurrentCustomerJson | null = null) {
     const router = createMemoryRouter([{ path: "/", element: <Probe initial={{ patch, current }} />, loader: () => null,
@@ -194,7 +202,7 @@ describe("SavedCustomerCard", () => {
   });
 
   const carla: CurrentCustomerJson = { id: carlaId, name: "Carla Ríos", phone: "+51977909427", document: { type: "national_id", number: "45678912" } };
-  const rosa = { id: rosaId, name: "Rosa Díaz", phone: "+51988111222", document: null, lastBilling: { documentType: "tax_id" as const, number: "20601234567", name: "Rosa SAC", address: null } };
+  const rosa = { id: rosaId, name: "Rosa Díaz", phone: "+51988111222", document: null, lastBilling: { documentType: "tax_id" as const, number: "20601234567", name: "Rosa SAC", address: null }, favoritePaymentMethodId: null };
   const carlaBuyer = { contactId: null, name: "Carla Ríos", phone: "+51977909427" };
   const editOf = (order: Partial<OrderAggregateResponse> = {}) => mount({ buyer: carlaBuyer, ...order }, carla);
   const openEdit = () => click(button("Editar cliente", card()));
@@ -407,6 +415,70 @@ describe("SavedCustomerCard", () => {
     expect(sent[0]).toMatchObject({ customer: { value: null } });
     expect((sent[0] as { customer: object }).customer).not.toHaveProperty("target");
     expect(toast()).toBe("Cliente guardado.");
+  });
+
+  const favoriteTrigger = () => document.getElementById("edit-customer-favorite");
+  const chooseFavorite = async (name: string) => {
+    await click(favoriteTrigger()!);
+    await click([...document.querySelectorAll<HTMLElement>("[role=option]")].find(option => option.textContent === name));
+  };
+
+  test("Pago favorito opens with the customer's favorite and sends only a changed choice", async () => {
+    answer = saved;
+    await mount({ buyer: carlaBuyer }, { ...carla, favoritePaymentMethodId: yapeId });
+    await openEdit();
+    expect(favoriteTrigger()?.textContent).toContain("Yape Kira");
+    await chooseFavorite("BCP");
+    await save();
+    await settle();
+    expect(sent).toEqual([{ operation: "save_changes", customer: { base: revisions.customer, value: { name: "Carla Ríos", phone: "+51977909427" }, billing: null, favoritePaymentMethodId: bcpId } }]);
+    expect(toast()).toBe("Cliente guardado.");
+  });
+
+  test("Sin pago favorito removes it, and an unchanged favorite is not sent", async () => {
+    answer = saved;
+    await mount({ buyer: carlaBuyer }, { ...carla, favoritePaymentMethodId: yapeId });
+    await openEdit();
+    await chooseFavorite("Sin pago favorito");
+    await save();
+    await settle();
+    expect(sent[0]).toMatchObject({ customer: { favoritePaymentMethodId: null } });
+    await openEdit();
+    await save();
+    await settle();
+    expect(sent[1]).not.toHaveProperty("customer.favoritePaymentMethodId");
+  });
+
+  test("picking another customer shows that customer's favorite", async () => {
+    fetchSearch.mockResolvedValue({ customers: [{ ...rosa, favoritePaymentMethodId: bcpId }], truncated: false, hasCustomers: true });
+    await mount({ buyer: carlaBuyer }, { ...carla, favoritePaymentMethodId: yapeId });
+    await openEdit();
+    await click(button("Cambiar cliente", dialog()!));
+    await type("edit-customer-search", "9881");
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+    await click(document.querySelector<HTMLElement>("[role=option]")!);
+    expect(favoriteTrigger()?.textContent).toContain("BCP");
+  });
+
+  test("a favorite deleted meanwhile is refused with its own message and the dialog stays open", async () => {
+    answer = () => ({ operation: "save_changes", code: "PAYMENT_METHOD_NOT_FOUND" });
+    await editOf();
+    await openEdit();
+    await chooseFavorite("Yape Kira");
+    await save();
+    await settle();
+    expect(dialog()!.textContent).toContain("Ese medio de pago ya no existe. Elige otro y guarda de nuevo.");
+  });
+
+  test("without loaded payment methods there is no Pago favorito and nothing about it is sent", async () => {
+    answer = saved;
+    methods = { kind: "loading" };
+    await editOf();
+    await openEdit();
+    expect(favoriteTrigger()).toBeNull();
+    await save();
+    await settle();
+    expect(sent[0]).not.toHaveProperty("customer.favoritePaymentMethodId");
   });
 
   test("closing the dialog gives focus back to Editar", async () => {

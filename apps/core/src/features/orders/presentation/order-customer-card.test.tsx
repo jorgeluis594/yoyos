@@ -17,7 +17,7 @@ let container: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); vi.unstubAllGlobals(); });
 
 const carlaId = "00000000-0000-4000-8000-0000000000ca";
-const carla = { id: carlaId, name: "Carla Ríos", phone: "+51977909427", document: { type: "national_id" as const, number: "45678912" }, lastBilling: null };
+const carla = { id: carlaId, name: "Carla Ríos", phone: "+51977909427", document: { type: "national_id" as const, number: "45678912" }, lastBilling: null, favoritePaymentMethodId: null };
 const kira = { documentType: "tax_id" as const, number: "20601234567", name: "Comercial Kira S.A.C.", address: null };
 const search = (customers: unknown[] = [], extra: { truncated?: boolean; hasCustomers?: boolean } = {}) => ({ customers, truncated: false, hasCustomers: customers.length > 0, ...extra });
 
@@ -28,7 +28,7 @@ function stubApi(answers: { search?: (q: string) => unknown | Promise<unknown>; 
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     calls.push({ url: String(input), body, signal: init!.signal! });
-    if (String(input) === "/api/customers/search") {
+    if (String(input) === "/api/customers/search?include=favorite") {
       if (answers.failSearch) throw new TypeError("offline");
       return new Response(JSON.stringify(await (answers.search ?? (() => search()))(String(body.q))));
     }

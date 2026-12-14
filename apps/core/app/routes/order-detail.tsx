@@ -35,7 +35,7 @@ import { toOrderReviewJson } from "@core/src/features/orders/presentation/order-
 import { orderDetailLoaderSchema, orderAggregateSchema, registerPaymentSchema } from "@shared/contracts/orders";
 import { parseOrderRevision } from "@core/src/features/orders/domain/order-revisions";
 import { parseOrderLineQuantity, type DeliveryEdit, type EditCustomerTarget, type OrderLineRequest } from "@core/src/features/orders/domain/order-edit";
-import { parseCustomerDocument, type CustomerId } from "@core/src/features/customers/domain/customer";
+import { parseCustomerDocument, type CustomerId, type FavoritePaymentMethodId } from "@core/src/features/customers/domain/customer";
 import { checkOrderBilling } from "@shared/orders-billing";
 import { parseBuyer } from "@core/src/features/orders/domain/checkout";
 import type { EditOrderInput } from "@core/src/features/orders/application/edit-order";
@@ -194,7 +194,8 @@ function editInputOf(orderId: OrderId, body: EditOrderRequest): EditOrderInput |
     const target = body.customer.target ? editTargetOf(body.customer.target) : undefined;
     if (target === null) return null;
     input.customer = { base: base.data, value: value === null ? null : value.success ? value.data : null,
-      ...(body.customer.billing === undefined ? {} : { billing: billing === null ? null : billing.data }), ...(target ? { target } : {}) };
+      ...(body.customer.billing === undefined ? {} : { billing: billing === null ? null : billing.data }), ...(target ? { target } : {}),
+      ...(body.customer.favoritePaymentMethodId === undefined ? {} : { favoritePaymentMethodId: body.customer.favoritePaymentMethodId as FavoritePaymentMethodId | null }) };
   }
   if (body.delivery) {
     const base = parseOrderRevision(body.delivery.base);

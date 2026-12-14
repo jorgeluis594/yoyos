@@ -643,7 +643,7 @@ test("the loader reads the order's current customer in parallel and fails with t
   const read = vi.mocked(orders.readCustomer);
   expect(await loader(loaderArgs())).toMatchObject({ customer: null });
   read.mockResolvedValue(ok({ customer: { id: "00000000-0000-4000-8000-0000000000c1" as CustomerId, name: "Carla Ríos" as CustomerName, phone: "+51977909427" as PhoneNumber,
-    document: { type: "national_id", number: "45678912" } as CustomerDocument } }));
+    document: { type: "national_id", number: "45678912" } as CustomerDocument, favoritePaymentMethodId: null } }));
   expect(await loader(loaderArgs())).toMatchObject({ customer: { id: "00000000-0000-4000-8000-0000000000c1", name: "Carla Ríos", phone: "+51977909427", document: { type: "national_id", number: "45678912" } } });
   expect(read).toHaveBeenCalledWith(orderId, { companyId, userId: "authenticated-seller" });
   read.mockResolvedValue(err({ code: "PERSISTENCE_UNAVAILABLE", message: "down" }));

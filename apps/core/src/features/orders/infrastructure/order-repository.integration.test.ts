@@ -33,6 +33,8 @@ import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
 import { removeStores, seedStore } from "@core/tests/support/sales-load-fixture";
+import { seedTransferMethod } from "@core/tests/support/payment-method-seed";
+import type { FavoritePaymentMethodId } from "@core/src/features/customers/domain/customer";
 
 
 async function fixture() {
@@ -56,6 +58,7 @@ async function fixture() {
       await prisma.chat.deleteMany();
       await prisma.contact.deleteMany();
       await prisma.customer.deleteMany();
+      await prisma.companyPaymentMethod.deleteMany();
       await deleteSeededProducts();
       await prisma.image.deleteMany();
       await systemPrisma.user.delete({ where: { id: sellerId } });
@@ -1687,6 +1690,39 @@ test("checkout delivery, buyer, confirmation and covered stock commit together a
   } finally { await f.cleanup(); }
 });
 
+
+test("a checkout confirmation sets the hidden favorite method on a customer without one, and an unknown method never blocks it", async () => {
+  const f = await fixture();
+  try {
+    const context = { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId };
+    const favorite = randomUUID();
+    const create = async () => {
+      const id = randomUUID() as OrderId;
+      await withTenantIsolation(f.companyId, async () => {
+        expect((await orders.create({ id, items: [{ variantId: f.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }] }, context)).success).toBe(true);
+        await prisma.order.update({ where: { id }, data: { checkoutEnabledAt: new Date() } });
+      });
+      return { companyId: context.companyId, orderId: id };
+    };
+    await withTenantIsolation(f.companyId, async () => {
+      await seedTransferMethod("Favorito", { id: favorite, position: 0 });
+      expect((await deliverySettings.save({ expectedVersion: 0, home: { enabled: false }, agency: { enabled: false }, store: { enabled: true, pickupPoint: { name: "Shop", address: "Street", instructions: null } } }, context)).success).toBe(true);
+    });
+    const pickup = parseRatedDeliverySelection({ method: "store", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } } });
+    if (!pickup.success) throw new Error("Invalid pickup");
+    const confirm = async (phone: string, favoritePaymentMethodId: string) => {
+      const buyer = parseBuyer({ name: "Ana", phone });
+      if (!buyer.success) throw new Error("Invalid buyer");
+      const access = await create();
+      expect(await orders.confirmCheckoutDelivery({ buyer: buyer.data, expectedTotal: { amount: 0.1, currency: "PEN" },
+        delivery: { kind: "replace", selection: pickup.data, expectedPrice: { amount: 0, currency: "PEN" } }, favoritePaymentMethodId: favoritePaymentMethodId as FavoritePaymentMethodId }, access)).toMatchObject({ success: true });
+      return withTenantIsolation(f.companyId, async () => (await prisma.customer.findFirstOrThrow({ where: { phone } })).favoritePaymentMethodId);
+    };
+    expect(await confirm("+51987654321", randomUUID())).toBeNull();
+    expect(await confirm("+51987654321", favorite)).toBe(favorite);
+    expect(await confirm("+51977909427", favorite)).toBe(favorite);
+  } finally { await f.cleanup(); }
+});
 
 test("checkout validates immutable home rate and current price before total and preserves confirmed snapshots", async () => {
   const f = await fixture();

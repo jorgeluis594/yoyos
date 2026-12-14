@@ -1310,7 +1310,7 @@ test("GET /api/orders/:id/aggregate returns the item's mentioned price", async (
   expect(priced.items[0]?.mentionedPrice).toEqual({ amount: { amount: 7.5, currency: "PEN" }, units: 2 });
 });
 
-test("GET /api/orders/:id/customer returns current customer data and 404 for another company's order", async () => {
+test("GET /api/orders/:id/customer returns current customer data (the favorite only on request) and 404 for another company's order", async () => {
   const seller = await fixture("PE");
   const other = await fixture("PE");
   const customerId = randomUUID();
@@ -1322,6 +1322,9 @@ test("GET /api/orders/:id/customer returns current customer data and 404 for ano
   });
   expect(await (await call(`/api/orders/${tied}/customer`, seller.cookie)).json()).toEqual({
     customer: { id: customerId, name: "Carla Ríos", phone: "+51977909427", document: { type: "national_id", number: "45678912" } } });
+  // Only the web asks for the «Pago favorito»: the default answer stays what installed mobile apps parse.
+  expect(await (await call(`/api/orders/${tied}/customer?include=favorite`, seller.cookie)).json()).toEqual({
+    customer: { id: customerId, name: "Carla Ríos", phone: "+51977909427", document: { type: "national_id", number: "45678912" }, favoritePaymentMethodId: null } });
   expect(await (await call(`/api/orders/${free}/customer`, seller.cookie)).json()).toEqual({ customer: null });
   expect((await call(`/api/orders/${tied}/customer`, other.cookie)).status).toBe(404);
   expect((await call(`/api/orders/${randomUUID()}/customer`, seller.cookie)).status).toBe(404);

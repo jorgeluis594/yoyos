@@ -11,9 +11,9 @@ async function post<T>(url: string, body: unknown, schema: z.ZodType<T>, signal:
   return parsed.success ? parsed.data : null;
 }
 
-/** `POST /api/customers/search`: the company's customers whose document or phone starts with `q`. `null` when the request fails or answers something else. */
+/** `POST /api/customers/search`: the company's customers whose document or phone starts with `q`, with their «Pago favorito». `null` when the request fails or answers something else. */
 export const fetchCustomerSearch = (q: string, signal: AbortSignal): Promise<CustomerSearchAnswer | null> =>
-  post("/api/customers/search", { q }, customerSearchResponseSchema, signal).catch(() => null);
+  post("/api/customers/search?include=favorite", { q }, customerSearchResponseSchema, signal).catch(() => null);
 
 /** `POST /api/customers/conflicts`: who already has this phone or document. `null` when it could not be checked. */
 export const fetchCustomerConflicts = (phone: string, document: CustomerDocumentJson | null, signal: AbortSignal): Promise<CustomerConflictsAnswer | null> =>

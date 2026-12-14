@@ -324,7 +324,7 @@ export function OrderView(props: OrderViewProps) {
         </div>
         <div className={cn("min-w-0", layout.fourth)}>
           {saved && order
-            ? <SavedCustomerCard state={state} current={saved.customer ?? null} customersPath={links.customers} onSaved={(result) => change(applyCustomerSave(state, result))} />
+            ? <SavedCustomerCard state={state} current={saved.customer ?? null} customersPath={links.customers} paymentMethods={props.paymentMethods} onSaved={(result) => change(applyCustomerSave(state, result))} />
             : <OrderCustomerCard key={draft.orderId} customer={draft.customer} source={order?.source ?? "manual"} locked={screenLocks(state).customer !== null} required={customerRequired(state)} marks={marksOf("customer")}
               onChange={(customer) => change(setCustomer(state, customer))} onRemove={() => change(clearCustomer(state))} />}
         </div>

@@ -17,7 +17,7 @@ const input: CreateOrderInput = { id: id(2) as OrderId,
 const carlaId = id(50) as CustomerId;
 const rucBilling: OrderBilling = { documentType: "tax_id", number: "20601234567", name: "Carla Ríos SAC", address: "Av. Arequipa 123" };
 const customerOf = (customerId: CustomerId, name: string, phone: string, lastBilling: OrderBilling | null = null): Customer =>
-  ({ id: customerId, name: name as CustomerName, phone: phone as PhoneNumber, document: null, lastDelivery: null, lastBilling });
+  ({ id: customerId, name: name as CustomerName, phone: phone as PhoneNumber, document: null, lastDelivery: null, lastBilling, favoritePaymentMethodId: null });
 const typed = (name: string, phone: string) => ({ kind: "typed" as const, name: name as BuyerName, phone: phone as BuyerPhone, document: null });
 
 function dependencies() {

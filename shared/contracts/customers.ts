@@ -17,6 +17,8 @@ export const customerSearchRequestSchema = z.strictObject({ q: customerSearchQue
 export const customerSummarySchema = z.strictObject({
   id: z.uuid(), name: z.string(), phone: z.string().regex(internationalPhonePattern).nullable(),
   document: customerDocumentSchema.nullable(), lastBilling: orderBillingSchema.nullable(),
+  /** «Pago favorito»: the id of one of the company's payment methods. Sent only with `?include=favorite` (the web): installed mobile apps parse this answer strictly. */
+  favoritePaymentMethodId: z.uuid().nullable().optional(),
 });
 export type CustomerSummaryJson = z.output<typeof customerSummarySchema>;
 export const customerSearchResponseSchema = z.strictObject({
@@ -35,6 +37,8 @@ export const customerConflictsResponseSchema = z.strictObject({ byPhone: custome
 export const orderCustomerResponseSchema = z.strictObject({
   customer: z.strictObject({
     id: z.uuid(), name: z.string().nullable(), phone: z.string().regex(internationalPhonePattern).nullable(), document: customerDocumentSchema.nullable(),
+    /** «Pago favorito». Only the web order detail sends it; the API leaves it out so installed mobile apps keep parsing the answer. */
+    favoritePaymentMethodId: z.uuid().nullable().optional(),
   }).nullable(),
 });
 
@@ -55,7 +59,7 @@ export const customerListQuerySchema = z.strictObject({
   search: z.string().optional(),
   page: z.coerce.number().int().positive().default(1),
 });
-export const customerListItemSchema = customerSummarySchema.omit({ lastBilling: true }).extend({ lastOrderAt: z.iso.datetime().nullable() });
+export const customerListItemSchema = customerSummarySchema.omit({ lastBilling: true, favoritePaymentMethodId: true }).extend({ lastOrderAt: z.iso.datetime().nullable() });
 export const customerListSchema = z.strictObject({
   items: z.array(customerListItemSchema).max(20), page: z.number().int().positive(), pageSize: z.literal(20),
   total: z.number().int().nonnegative(), hasCustomers: z.boolean(),

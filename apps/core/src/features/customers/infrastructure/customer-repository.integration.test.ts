@@ -420,3 +420,31 @@ test("writes the following last billing with the identity", async () => {
     expect(stale).toMatchObject({ success: true, data: { name: "Carla R.", lastBilling: followed } });
   } finally { await f.cleanup(); }
 });
+
+const cashMethod = (data: { name: string; deletedAt?: Date }) => {
+  const now = new Date();
+  return prisma.companyPaymentMethod.create({ data: { id: randomUUID(), kind: "cash", name: data.name, nameKey: data.name.toLowerCase(), visibleToBuyers: false, position: 0,
+    details: {}, createdAt: now, updatedAt: now, deletedAt: data.deletedAt ?? null } });
+};
+
+test("sets and removes the Pago favorito, writes nothing on a repeat and refuses a deleted or another company's method", async () => {
+  const f = await fixture();
+  try {
+    const foreign = await f.inOther(() => cashMethod({ name: "Efectivo" }));
+    await f.inCompany(async () => {
+      const carla = await create({ name: "Carla", phone: "+51977909427" });
+      const cash = await cashMethod({ name: "Efectivo" });
+      const gone = await cashMethod({ name: "Yape viejo", deletedAt: new Date() });
+      const id = carla.id as CustomerId;
+      expect(await repository.setFavoritePaymentMethod(id, cash.id as never)).toEqual({ success: true, data: { changed: true } });
+      expect(await repository.findCustomer(id)).toMatchObject({ success: true, data: { favoritePaymentMethodId: cash.id } });
+      expect(await repository.setFavoritePaymentMethod(id, cash.id as never)).toEqual({ success: true, data: { changed: false } });
+      expect(await repository.setFavoritePaymentMethod(id, gone.id as never)).toMatchObject({ success: false, error: { code: "PAYMENT_METHOD_NOT_FOUND" } });
+      expect(await repository.setFavoritePaymentMethod(id, foreign.id as never)).toMatchObject({ success: false, error: { code: "PAYMENT_METHOD_NOT_FOUND" } });
+      // The composite key is the backstop: another company's method cannot be stored even by a direct write.
+      await expect(prisma.customer.update({ where: { id }, data: { favoritePaymentMethodId: foreign.id } })).rejects.toThrow();
+      expect(await repository.setFavoritePaymentMethod(id, null)).toEqual({ success: true, data: { changed: true } });
+      expect(await repository.findCustomer(id)).toMatchObject({ success: true, data: { favoritePaymentMethodId: null } });
+    });
+  } finally { await f.cleanup(); }
+});

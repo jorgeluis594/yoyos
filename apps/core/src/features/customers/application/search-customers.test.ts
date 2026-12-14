@@ -6,7 +6,7 @@ import type { CustomerId, CustomerName, CustomerSearchQuery } from "@core/src/fe
 
 const q = "977" as CustomerSearchQuery;
 const access = { companyId: "c", dialCode: "51" };
-const summary = (index: number) => ({ id: `id-${index}` as CustomerId, name: `Cliente ${index}` as CustomerName, phone: null, document: null, lastDelivery: null, lastBilling: null }) satisfies NamedCustomer;
+const summary = (index: number) => ({ id: `id-${index}` as CustomerId, name: `Cliente ${index}` as CustomerName, phone: null, document: null, lastDelivery: null, lastBilling: null, favoritePaymentMethodId: null }) satisfies NamedCustomer;
 
 test("asks for one more than the limit, returns 20 and marks the list as truncated", async () => {
   const search = vi.fn(async () => ok(Array.from({ length: 21 }, (_, index) => summary(index))));

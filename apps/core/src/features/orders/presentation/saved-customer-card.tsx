@@ -18,16 +18,17 @@ import { PhoneField } from "@core/app/components/phone-field";
 import { CustomerForm as NewCustomerForm, CustomerSearch, closesOwnPopup, documentText, fetchCustomerSearch, useCustomerSearch, type CustomerFormDraft, type CustomerFormValue } from "@core/src/features/customers/picker-composition";
 import { readCancellationOrder } from "@core/src/features/orders/presentation/cancellation-client";
 import { currentCustomerData, hasCustomer, type CurrentCustomerJson } from "@core/src/features/orders/presentation/current-customer";
-import { checkCustomerForm, customerFormAfterPick, customerFormOf, editTargetOf, holdsCustomer, holdsTarget, type CheckedCustomer, type CustomerForm, type CustomerFormField, type CustomerFormIssue, type CustomerFormIssues, type CustomerLink } from "@core/src/features/orders/presentation/edit-customer-form";
+import { checkCustomerForm, customerFormAfterPick, customerFormOf, editTargetOf, favoriteChoiceOf, favoriteToSend, holdsCustomer, holdsTarget, type CheckedCustomer, type FavoriteChoice, type CustomerForm, type CustomerFormField, type CustomerFormIssue, type CustomerFormIssues, type CustomerLink } from "@core/src/features/orders/presentation/edit-customer-form";
 import { fetchOrderCustomer } from "@core/src/features/orders/presentation/order-customer-client";
 import type { EditOrderResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 import { customerRequired, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 import type { SaveChangesResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 import { spacedPhone } from "@core/src/shared/presentation/spaced-phone";
+import type { PaymentMethodsState } from "@core/src/features/orders/presentation/payment-methods-state";
 
 type Order = OrderAggregateResponse;
 /** What the dialog says about its last **Guardar**. */
-type Said = "notSent" | "doubt" | "changed" | "failed" | null;
+type Said = "notSent" | "doubt" | "changed" | "failed" | "favoriteGone" | null;
 /** What a saved edit tells the seller in the toast: the same customer saved, or the order moved to another. */
 type Outcome = Readonly<{ kind: "saved" }> | Readonly<{ kind: "assigned"; name: string }>;
 
@@ -36,6 +37,9 @@ const ids: Readonly<Record<CustomerFormField | "documentType", string>> = {
   billingName: "edit-customer-billing-name", address: "edit-customer-address",
 };
 const searchId = "edit-customer-search";
+const favoriteId = "edit-customer-favorite";
+/** The select value of «Sin pago favorito». */
+const noFavorite = "none";
 
 function useIssueText() {
   const { t } = useTranslation();
@@ -53,7 +57,7 @@ function useIssueText() {
 type Shown = Readonly<{ name: string; phone: string | null; document: CustomerDocumentJson | null }>;
 /** What the dialog shows now: the form, or the search and forms of **Cambiar cliente**. */
 type View = Readonly<{ kind: "edit" }> | Readonly<{ kind: "search" }> | Readonly<{ kind: "form"; seed: string }> | Readonly<{ kind: "complete"; picked: CustomerSummaryJson }>;
-type Sent = Readonly<{ checked: CheckedCustomer; link: CustomerLink; before: string | null }>;
+type Sent = Readonly<{ checked: CheckedCustomer; link: CustomerLink; before: string | null; favorite: string | null | undefined }>;
 
 const shownOf = (customer: CurrentCustomerJson | null): Shown | null => hasCustomer(customer) ? { name: customer.name ?? "", phone: customer.phone, document: customer.document } : null;
 
@@ -64,6 +68,8 @@ const outcomeOf = (sent: Sent, before: string | null): Outcome => {
 
 type DialogProps = Readonly<{
   order: Order; revision: string; required: boolean; current: CurrentCustomerJson | null;
+  /** The company's payment methods, the choices of «Pago favorito»; the field is shown only once they are loaded and there is at least one. */
+  paymentMethods: PaymentMethodsState;
   onClose: () => void; onSaved: (result: EditOrderResult, outcome: Outcome) => void;
   /** The order was cancelled meanwhile: the dialog closes and the page reloads. */
   onCancelledMeanwhile: () => void;
@@ -72,7 +78,7 @@ type DialogProps = Readonly<{
 }>;
 
 /** **Editar cliente**: the customer and the billing data, saved at once and on their own; the page's other edits stay pending. */
-function EditCustomerDialog({ order, revision, required, current, onClose, onSaved, onCancelledMeanwhile, onSavedElsewhere }: DialogProps) {
+function EditCustomerDialog({ order, revision, required, current, paymentMethods, onClose, onSaved, onCancelledMeanwhile, onSavedElsewhere }: DialogProps) {
   const { t } = useTranslation();
   const fetcher = useFetcher<SaveChangesResult>();
   const revalidator = useRevalidator();
@@ -85,6 +91,7 @@ function EditCustomerDialog({ order, revision, required, current, onClose, onSav
   const [shown, setShown] = useState<Shown | null>(() => shownOf(current));
   const [taken, setTaken] = useState<Readonly<{ id: string; name: string }> | null>(null);
   const [view, setView] = useState<View>({ kind: "edit" });
+  const [favorite, setFavorite] = useState<FavoriteChoice>(() => favoriteChoiceOf(current?.favoritePaymentMethodId ?? null));
   const [formDraft, setFormDraft] = useState<CustomerFormDraft | null>(null);
   const [searchFocus, setSearchFocus] = useState<"field" | "create" | "none">("none");
   const searchModel = useCustomerSearch();
@@ -102,7 +109,7 @@ function EditCustomerDialog({ order, revision, required, current, onClose, onSav
 
   // After «cambió mientras lo editabas» the page reloads the order: the dialog shows its current data.
   const [shownOrder, setShownOrder] = useState(order);
-  if (said === "changed" && shownOrder !== order) { setShownOrder(order); setForm(customerFormOf(order)); setLink({ kind: "current" }); setShown(shownOf(current)); setTaken(null); }
+  if (said === "changed" && shownOrder !== order) { setShownOrder(order); setForm(customerFormOf(order)); setLink({ kind: "current" }); setShown(shownOf(current)); setTaken(null); setFavorite(favoriteChoiceOf(current?.favoritePaymentMethodId ?? null)); }
 
   // The answer of **Guardar**: what the dialog itself says is set while rendering; the page's callbacks run after it.
   const result = fetcher.state === "idle" ? fetcher.data : undefined;
@@ -112,6 +119,7 @@ function EditCustomerDialog({ order, revision, required, current, onClose, onSav
     if ("lost" in result) setSaid(result.lost === "offline" ? "notSent" : "doubt");
     else if ("code" in result && result.code === "ORDER_CHANGED") setSaid("changed");
     else if ("code" in result && result.code === "CUSTOMER_REQUIRED") { setIssues({ name: "incompleteRequired" }); setSaid(null); }
+    else if ("code" in result && result.code === "PAYMENT_METHOD_NOT_FOUND") setSaid("favoriteGone");
     else if ("code" in result && result.code === "PHONE_BELONGS_TO_OTHER_CUSTOMER" && result.customer) { setTaken({ id: result.customer.id, name: result.customer.name ?? "" }); setSaid(null); }
     else if ("code" in result && result.code !== "ORDER_CANCELLED") setSaid(result.code === "PERSISTENCE_UNAVAILABLE" || result.code === "SERVICE_UNAVAILABLE" ? "notSent" : "failed");
   }
@@ -129,10 +137,13 @@ function EditCustomerDialog({ order, revision, required, current, onClose, onSav
     if (said !== "doubt") return;
     let live = true;
     const pending = sent.current;
-    void Promise.all([readCancellationOrder(order.id), pending && pending.link.kind !== "current" ? fetchOrderCustomer(order.id) : Promise.resolve(null)]).then(([found, customer]) => {
+    const readsCustomer = pending !== null && (pending.link.kind !== "current" || pending.favorite !== undefined);
+    void Promise.all([readCancellationOrder(order.id), readsCustomer ? fetchOrderCustomer(order.id) : Promise.resolve(null)]).then(([found, customer]) => {
       if (!live) return;
+      const now = customer !== null && customer.success ? customer.data : undefined;
       const holds = found.success && pending !== null && holdsCustomer(found.data, pending.checked)
-        && (pending.link.kind === "current" || (customer !== null && customer.success && holdsTarget(pending.link, pending.before, customer.data?.id ?? null)));
+        && (pending.link.kind === "current" || (now !== undefined && holdsTarget(pending.link, pending.before, now?.id ?? null)))
+        && (pending.favorite === undefined || (now !== undefined && (now?.favoritePaymentMethodId ?? null) === pending.favorite));
       if (holds && pending) { callbacks.current.onSavedElsewhere(outcomeOf(pending, pending.before)); return; }
       // Not saved, or not readable: the data stays and **Guardar** can be tried again (a change made elsewhere then answers «cambió»).
       setSaid("notSent");
@@ -147,14 +158,16 @@ function EditCustomerDialog({ order, revision, required, current, onClose, onSav
     const chosen = override ?? link;
     const target = editTargetOf(chosen, checked.data.customer !== null);
     // The choice of «Cambiar a» goes only into the request: a save that is not applied leaves the dialog as it was.
-    sent.current = { checked: checked.data, link: target ? chosen : { kind: "current" }, before };
-    void fetcher.submit({ operation: "save_changes", customer: { base: revision, value: checked.data.customer, billing: checked.data.billing, ...(target ? { target } : {}) } }, { method: "post", encType: "application/json" });
+    const favoritePaymentMethodId = favoriteToSend(favorite, checked.data.customer !== null);
+    sent.current = { checked: checked.data, link: target ? chosen : { kind: "current" }, before, favorite: favoritePaymentMethodId };
+    void fetcher.submit({ operation: "save_changes", customer: { base: revision, value: checked.data.customer, billing: checked.data.billing, ...(target ? { target } : {}),
+      ...(favoritePaymentMethodId === undefined ? {} : { favoritePaymentMethodId }) } }, { method: "post", encType: "application/json" });
   }
 
   const backToForm = () => { setView({ kind: "edit" }); setChangeFocus(count => count + 1); };
-  /** A pick or a new customer: «Nombre» and «Celular» take its data; the line shows it. */
-  function choose(next: CustomerLink, customer: Shown, patch: Partial<CustomerForm>) {
-    setLink(next); setShown(customer); setTaken(null); setFormDraft(null); setIssues({});
+  /** A pick or a new customer: «Nombre» and «Celular» take its data, «Pago favorito» its own; the line shows it. */
+  function choose(next: CustomerLink, customer: Shown, patch: Partial<CustomerForm>, favoriteFrom: string | null) {
+    setLink(next); setShown(customer); setTaken(null); setFormDraft(null); setIssues({}); setFavorite(favoriteChoiceOf(favoriteFrom));
     setForm(value => ({ ...value, ...patch }));
     backToForm();
   }
@@ -163,14 +176,14 @@ function EditCustomerDialog({ order, revision, required, current, onClose, onSav
     // A customer without phone cannot be the order's buyer: the seller adds name and phone for this order first.
     if (summary.phone === null) { setView({ kind: "complete", picked: summary }); return; }
     const next = customerFormAfterPick(form, { name: summary.name, phone: summary.phone, lastBilling: summary.lastBilling });
-    choose({ kind: "existing", customerId: summary.id, name: summary.name }, { name: summary.name, phone: summary.phone, document: summary.document }, next);
+    choose({ kind: "existing", customerId: summary.id, name: summary.name }, { name: summary.name, phone: summary.phone, document: summary.document }, next, summary.favoritePaymentMethodId ?? null);
   }
   function submitComplete(picked: CustomerSummaryJson, value: CustomerFormValue) {
     const next = customerFormAfterPick(form, { name: value.name, phone: value.phone, lastBilling: picked.lastBilling });
-    choose({ kind: "existing", customerId: picked.id, name: picked.name }, { name: picked.name, phone: value.phone, document: picked.document }, next);
+    choose({ kind: "existing", customerId: picked.id, name: picked.name }, { name: picked.name, phone: value.phone, document: picked.document }, next, picked.favoritePaymentMethodId ?? null);
   }
   function submitNew(value: CustomerFormValue) {
-    choose({ kind: "new", name: value.name, document: value.document }, { name: value.name, phone: value.phone, document: value.document }, { name: value.name, phone: value.phone });
+    choose({ kind: "new", name: value.name, document: value.document }, { name: value.name, phone: value.phone, document: value.document }, { name: value.name, phone: value.phone }, null);
   }
   /** **Usar Carla Ríos**: the conflict only knows the id and the name, so the full customer comes from a search by the value that matched. */
   async function useExisting(found: Readonly<{ id: string; name: string }>, field: "phone" | "document", typed: CustomerFormValue) {
@@ -208,6 +221,10 @@ function EditCustomerDialog({ order, revision, required, current, onClose, onSav
   // Each part stays whole: on a narrow screen the phone moves to the next line instead of breaking.
   const identity = shown ? [shown.document && documentText(t, shown.document), shown.phone && spacedPhone(shown.phone)].filter(part => Boolean(part)) : [];
   const away = view.kind !== "edit";
+  // A favorite that is no longer in the list (deleted since) shows as none and is kept unless the seller picks another.
+  const methods = paymentMethods.kind === "ready" ? paymentMethods.methods : [];
+  const favorites = [{ value: noFavorite, label: t("orderSaved.customer.favoriteNone") }, ...methods.map(method => ({ value: method.id, label: method.name }))];
+  const favoriteShown = favorite.value !== null && methods.some(method => method.id === favorite.value) ? favorite.value : noFavorite;
 
   return <Dialog open onOpenChange={open => { if (!open && !sending) onClose(); }}>
     <DialogContent ref={setContent} closeLabel={t("common.close")} className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
@@ -246,6 +263,11 @@ function EditCustomerDialog({ order, revision, required, current, onClose, onSav
           <AlertTitle>{t("orderSaved.customer.phoneTaken", { name: taken.name })}</AlertTitle>
           <AlertAction placement="below"><Button type="button" variant="outline" disabled={sending} onClick={() => save({ kind: "existing", customerId: taken.id, name: taken.name })}>{t("orderSaved.customer.switchTo", { name: taken.name })}</Button></AlertAction>
         </Alert>}
+        {methods.length > 0 && <Field><FieldLabel htmlFor={favoriteId}>{t("orderSaved.customer.favorite")}</FieldLabel>
+          <Select items={favorites} value={favoriteShown} disabled={sending}
+            onValueChange={value => setFavorite(choice => ({ ...choice, value: value === noFavorite || value === null ? null : String(value) }))}>
+            <SelectTrigger id={favoriteId}><SelectValue /></SelectTrigger>
+            <SelectContent>{favorites.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select></Field>}
         {/* The rule goes on a wrapper: a fieldset would draw its legend over its own top border. */}
         <div className="mt-1 border-t pt-5"><FieldSet aria-describedby="edit-customer-billing-hint">
             <FieldLegend variant="label" className="mb-1">{t("orderSaved.customer.billingTitle")}</FieldLegend>
@@ -278,10 +300,12 @@ type Props = Readonly<{
   customersPath?: string;
   /** The customer and billing data were saved: the page takes the saved order and keeps its other edits. */
   onSaved: (result: EditOrderResult) => void;
+  /** The company's payment methods, for «Pago favorito». */
+  paymentMethods?: PaymentMethodsState;
 }>;
 
 /** «Cliente» of a saved order: who bought, their phone and billing data, and **Editar cliente**. */
-export function SavedCustomerCard({ state, current: loaded = null, customersPath, onSaved }: Props) {
+export function SavedCustomerCard({ state, current: loaded = null, customersPath, onSaved, paymentMethods = { kind: "loading" } }: Props) {
   const { t } = useTranslation();
   const revalidator = useRevalidator();
   const [editing, setEditing] = useState(false);
@@ -315,7 +339,7 @@ export function SavedCustomerCard({ state, current: loaded = null, customersPath
     notices={said === "cancelled" && <Alert variant="destructive"><AlertDescription role="alert">{t("orderSaved.customer.cancelledMeanwhile")}</AlertDescription></Alert>}
     details={data && <p className="text-muted-foreground break-words" data-testid="current-customer">
       {t("orderSaved.customer.current", { data: [data.name, data.phone ? spacedPhone(data.phone) : t("customers.noPhone")].filter(Boolean).join(" · ") })}</p>}>
-    {editing && <EditCustomerDialog order={order} revision={state.base.customer.revision} required={customerRequired(state)} current={current} onClose={() => close()}
+    {editing && <EditCustomerDialog order={order} revision={state.base.customer.revision} required={customerRequired(state)} current={current} paymentMethods={paymentMethods} onClose={() => close()}
       onSaved={(result, outcome) => { onSaved(result); close(outcome); readAgain(); }}
       onCancelledMeanwhile={() => { close("cancelled"); void revalidator.revalidate(); }}
       onSavedElsewhere={outcome => { close(outcome); readAgain(); void revalidator.revalidate(); }} />}
