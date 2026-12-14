@@ -82,7 +82,7 @@ export function CheckoutOrderSummary({ checkout, deliveryDraft, action }: Readon
     <section aria-label={totalLabel} data-store-part="card" className={`${checkoutCard} self-start [grid-area:totals] lg:sticky lg:top-6`}>
       <dl className="flex flex-col gap-2 text-sm">
         <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{t("checkoutSections.subtotal")}</dt><dd className="tabular-nums">{amount(checkout.itemsTotal)}</dd></div>
-        <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{t("checkoutSections.delivery")}{delivery && atDestination && <PaidAtDestinationMark className="mt-0.5 flex w-fit text-xs" />}</dt>
+        <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{t("checkoutSections.delivery")}{delivery && atDestination && <PaidAtDestinationMark layout="underLabel" />}</dt>
           <dd data-store-part={delivery?.amount === 0 && !atDestination ? "free" : undefined} className={delivery ? "tabular-nums" : "text-muted-foreground"}>{delivery ? (delivery.amount === 0 && !atDestination ? t("checkoutSections.free") : amount(delivery)) : t("checkoutSections.selectOption")}</dd></div>
         <div data-store-part="total" className="mt-2 flex items-baseline justify-between gap-4 border-t pt-4"><dt data-store-part="total-label" className="text-base font-semibold">{totalLabel}</dt><dd data-store-part="total-amount" className={total ? "text-2xl font-semibold tabular-nums" : "text-muted-foreground"}>{total ? amount(total) : t("checkoutSections.selectDelivery")}</dd></div>
       </dl>

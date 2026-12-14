@@ -10,10 +10,13 @@ export function destinationFeeOf(checkout: Pick<PublicCheckoutResponse, "deliver
   return delivery && delivery.method !== "store" && delivery.pricing.deliveryPayment === "at_destination" ? checkout.deliveryCost : null;
 }
 
-/** «Pago en destino» as an icon with its visible name, so the agreement never depends on color or on the icon alone. */
-export function PaidAtDestinationMark({ className = "" }: Readonly<{ className?: string }>) {
+const markLayout = { inline: "inline-flex", underLabel: "mt-0.5 flex w-fit text-xs" } as const;
+
+/** «Pago en destino» as an icon with its visible name, so the agreement never depends on color or on the icon alone.
+ * Under a summary label it goes on its own line, so the amount keeps its place in the value column. */
+export function PaidAtDestinationMark({ layout = "inline" }: Readonly<{ layout?: keyof typeof markLayout }>) {
   const { t } = useTranslation();
-  return <span className={`inline-flex items-center gap-1 whitespace-nowrap ${className}`}><HandCoins aria-hidden="true" className="size-4 shrink-0" />{t("paidAtDestination.label")}</span>;
+  return <span className={`${markLayout[layout]} items-center gap-1 whitespace-nowrap`}><HandCoins aria-hidden="true" className={layout === "inline" ? "size-4 shrink-0" : "size-3.5 shrink-0"} />{t("paidAtDestination.label")}</span>;
 }
 
 /** «La entrega cuesta S/ 12.00 y se paga en destino.» for the screens after the buyer paid. */

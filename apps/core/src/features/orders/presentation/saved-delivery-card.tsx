@@ -65,7 +65,7 @@ function useSummaryRows(state: OrderViewState, settings: DeliverySettingsRespons
   const atDestination = fields.ratePrice !== null ? fields.rateAtDestination === true : untouched && isPaidAtDestination(saved);
   // The paid-at-destination mark sits under the label, so the amount keeps its place in the value column.
   const internalCost: Row[] = cost === null ? [] : [{ label: t("orderSaved.delivery.internalCost"),
-    labelDetail: atDestination ? <PaidAtDestinationMark className="mt-0.5 flex w-fit text-xs" /> : undefined,
+    labelDetail: atDestination ? <PaidAtDestinationMark layout="underLabel" /> : undefined,
     value: atDestination ? formatCurrency(cost, state.draft.currency, i18n.language) : money(cost) }];
   if (tab === "store") {
     const point = untouched && saved?.method === "store" ? saved.pickupPoint : settings?.store.pickupPoint ?? null;
