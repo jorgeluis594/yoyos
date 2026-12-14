@@ -40,7 +40,7 @@ Core gains two seller pages, «Clientes» (`/customers`) and the customer detail
 | Followed billing race | The billing part of the edit's `UPDATE` is conditional on the stored `lastBilling` still being the one the edit read (`IS NOT DISTINCT FROM`). An order save that rewrote the last billing in between keeps its value. |
 | Last billing follow | Pure rule in `customers/domain/customer-updates.ts`, written in the same `UPDATE` as the identity. |
 | In-doubt check | Client side: the dialog revalidates the detail loader and compares the customer with what was sent, as the order view. |
-| Breadcrumb return | The list links pass the list URL in React Router location state (`{ from }`); the breadcrumb uses it only when it is a `/customers` list path of the same locale, otherwise `/customers`. Nothing is stored. |
+| Breadcrumb return | The list links pass the list URL in React Router location state (`{ from }`); the breadcrumb uses it only when it is a `/customers` list path of the same locale, otherwise `/customers`. Nothing is stored. The browser keeps the state across a reload, so a reload keeps the return (decided during implementation); paging through «Pedidos» passes the state on. |
 | Last delivery text | Rendered with the order view's area text (district, province). The helper moves from `saved-delivery-card.tsx` to `apps/core/app/components/` so both screens use one function. |
 | Texts | Spanish and Portuguese in `apps/core/app/locales.ts` under a new `customersSection` key, plus `orderSaved.customer.view` for **Ver cliente**. |
 | Observability | Debug summaries for list and detail reads, info on a saved edit, warn on refusals, as section 13. |
@@ -120,7 +120,7 @@ Flow: a non-UUID id is `CUSTOMER_NOT_FOUND`; `findCustomer` (company-scoped, exi
 
 ### 5.3 `listOrderAggregates` (changed, orders)
 
-`AggregateCriteria.customer` becomes `{ kind: "all" } | { kind: "general_public" } | { kind: "customer"; customerId: string }`. `invalidCriteria` rejects a non-UUID `customerId`. `aggregatePredicates` adds `o."customerId" = ${customerId}::uuid`. Nothing else changes. The detail loader calls `orders.listAggregates({ page, customer: { kind: "customer", customerId } }, access)` and `toOrderAggregateListJson`, as «Ventas».
+`AggregateCriteria.customer` becomes `{ kind: "all" } | { kind: "general_public" } | { kind: "customer"; customerId: string }`. `invalidCriteria` rejects a non-UUID `customerId`. `aggregatePredicates` adds `o."customerId" = ${customerId}::uuid`. Nothing else changes. The detail route calls `orders.listAggregates({ page, customer: { kind: "customer", customerId } }, access)` and builds the JSON with `toOrderAggregateListJson`, as «Ventas»; `customer-section-json.ts` only validates the ready page.
 
 ### 5.4 `editCustomer` (new, `customers/application/edit-customer.ts`)
 
@@ -395,7 +395,7 @@ The list and detail reads take no lock.
 | `apps/core/src/features/orders/application/list-order-aggregates.ts` | `customer` variant `{ kind: "customer"; customerId }`. |
 | `orders/infrastructure/order-repository.ts` | Predicate for the new variant. |
 | `orders/presentation/saved-customer-card.tsx` | **Ver cliente** link when the current customer has a name. |
-| `orders/presentation/order-list-cells.tsx` | New: `PaymentState`, `DeliveryState`, `listDateTime`, `listDay` moved out of `app/routes/order-list.tsx` so the detail reuses them; `order-list.tsx` imports them. |
+| `apps/core/app/components/order-list-cells.tsx` | New: `PaymentState`, `DeliveryState`, `listDateTime`, `listDay` moved out of `app/routes/order-list.tsx` so the detail reuses them; `order-list.tsx` imports them. It lives in `app/components/` (like `delivery-area.ts`) because the customers presentation may not import orders internals. |
 | `apps/core/app/components/delivery-area.ts` | New: the area text moved from `saved-delivery-card.tsx`; both screens import it. |
 | `shared/contracts/customers.ts`, `shared/contracts/orders.ts` | Schemas of §8. |
 | `apps/core/prisma/schema.prisma`, migration | Index of §7.1. |
@@ -489,7 +489,8 @@ Pre-existing country debt touched: the delivery area text imports `shared/peru-g
 
 `app/routes/customer-detail.test.ts`
 - `test("breadcrumb returns to the list address it came from in this tab")`
-- `test("breadcrumb opens the first page without search after a reload")`
+- `test("keeps the list return while paging through the customer's orders")` (`app/routes/customer-detail.pagination.test.tsx`)
+- `test("breadcrumb opens the first page without search when the detail has no list state")`
 - `test("shows Sin documento, Sin dirección de entrega, Sin datos de facturación and the no-orders text for a customer with only name and phone")`
 
 `orders/presentation/saved-customer-card.test.tsx`
@@ -592,7 +593,7 @@ Only T1 touches `app/routes/private-layout.tsx`; only T2 touches `search-custome
 
 ### T2. Customer detail, orders by customer and Ver cliente
 
-**Scope:** `readCustomer` and `NamedCustomer`, replacing `CustomerSummary` in `search-customers.ts` (with `customerRevision` and `parseCustomerRevision`, needed for the payload); the `{ kind: "customer" }` variant of `AggregateCriteria` and its predicate; the `Order(companyId, customerId, createdAt DESC, id)` index migration; `customerOrderPageSchema`, `customerDetailSchema`, `customerDetailLoaderSchema`; route `customers/:customerId` (loader only) in both layouts; `customer-detail.tsx` with «Datos» and «Pedidos» cards, all their states, not-found and load-error pages, breadcrumb with `{ from }`; extraction of `PaymentState`, `DeliveryState`, `listDateTime`, `listDay` into `orders/presentation/order-list-cells.tsx` and of the area text into `app/components/delivery-area.ts`; **Ver cliente** in `saved-customer-card.tsx`; detail texts and `orderSaved.customer.view` in `es` and `pt`; observability rows `customer_detail_*`. **Editar** is not rendered yet.
+**Scope:** `readCustomer` and `NamedCustomer`, replacing `CustomerSummary` in `search-customers.ts` (with `customerRevision` and `parseCustomerRevision`, needed for the payload); the `{ kind: "customer" }` variant of `AggregateCriteria` and its predicate; the `Order(companyId, customerId, createdAt DESC, id)` index migration; `customerOrderPageSchema`, `customerDetailSchema`, `customerDetailLoaderSchema`; route `customers/:customerId` (loader only) in both layouts; `customer-detail.tsx` with «Datos» and «Pedidos» cards, all their states, not-found and load-error pages, breadcrumb with `{ from }`; extraction of `PaymentState`, `DeliveryState`, `listDateTime`, `listDay` into `app/components/order-list-cells.tsx` and of the area text into `app/components/delivery-area.ts`; **Ver cliente** in `saved-customer-card.tsx`; detail texts and `orderSaved.customer.view` in `es` and `pt`; observability rows `customer_detail_*`. **Editar** is not rendered yet.
 **Out of scope:** the edit dialog and action; the list page.
 **Acceptance criteria:**
 1. Carla's detail is titled «Carla Ríos», shows her data, «Dirección de entrega» from her last home delivery, «Datos de facturación» RUC 20601234567 · Comercial Kira S.A.C., and her 3 orders (WhatsApp, catalog, seller; one cancelled and muted), newest first; «#1126» opens the order.
