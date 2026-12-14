@@ -5,8 +5,8 @@ import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import { orderFulfillmentBlock } from "@shared/orders-fulfillment";
 import { salesTimeZone as timeZone } from "@shared/orders-date";
-import { getPeruDistrict, getPeruProvinces, type PeruDistrict } from "@shared/peru-geography";
-import { provinceLabel, titleCase } from "@core/app/components/zone-entries";
+import { getPeruDistrict } from "@shared/peru-geography";
+import { deliveryAreaText } from "@core/app/components/delivery-area";
 import { Button } from "@core/app/components/ui/button";
 import { cn } from "@core/app/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
@@ -40,12 +40,6 @@ function useFullDate() {
   };
 }
 
-/** «Miraflores, Lima»: the catalog's names as the product shows them. */
-function areaOf(district: PeruDistrict): string {
-  const province = getPeruProvinces(district.departmentCode).find(item => item.code === district.provinceCode);
-  return `${titleCase(district.name)}, ${province ? provinceLabel(province.code, province.name) : ""}`;
-}
-
 type Row = Readonly<{ label: string; value: ReactNode; detail?: ReactNode }>;
 
 /** The summary rows of the delivery as the page holds it: the saved one, or the seller's edit once closed with **Listo**. */
@@ -58,7 +52,7 @@ function useSummaryRows(state: OrderViewState, settings: DeliverySettingsRespons
   const saved = order?.delivery ?? null;
   const untouched = placeIsSaved(delivery, state.base?.delivery.saved ?? null) && saved !== null && saved.method === tab;
   const district = fields.districtCode === null ? null : getPeruDistrict(fields.districtCode);
-  const area = district ? areaOf(district) : null;
+  const area = district ? deliveryAreaText(district) : null;
   const money = (amount: number) => amount === 0 ? t("deliveryZones.free") : formatCurrency(amount, state.draft.currency, i18n.language);
   const cost = fields.ratePrice?.amount ?? (untouched && order ? order.deliveryCost.amount : null);
   const document = tab === "agency" && fields.documentType !== "absent" && fields.document ? `${t(`orders.documentType.${fields.documentType}`)} ${fields.document}` : null;

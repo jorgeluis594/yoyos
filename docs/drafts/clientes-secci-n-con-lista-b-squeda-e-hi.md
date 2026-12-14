@@ -88,7 +88,7 @@ Alternative paths:
 **Customer detail:** Clientes → Carla Ríos.
 
 - Header: the page title is the customer's current name («Carla Ríos»), browser tab «Carla Ríos · Clientes». Breadcrumb «Kira Store › Clientes › Carla Ríos», like the order view's.
-- «Clientes» in the breadcrumb returns to the list as the seller left it (search and page) when they arrived from the list in this tab; otherwise (an order's **Ver cliente**, **Ver Rosa Díaz**, a reload, a shared link) it opens page 1 without search. Browser back always works as usual.
+- «Clientes» in the breadcrumb returns to the list as the seller left it (search and page) when they arrived from the list in this tab; otherwise (an order's **Ver cliente**, **Ver Rosa Díaz**, a shared link, a new tab) it opens page 1 without search. A reload of the detail keeps the return, like browser back, because the browser keeps it with the history entry. Paging through «Pedidos» keeps it too.
 - «Datos» card, main action **Editar**:
   - «Nombre»: Carla Ríos.
   - «Documento»: «DNI 45678912»; «Sin documento» muted.
@@ -214,7 +214,7 @@ Alternative paths:
 1. A company with customers Carla Ríos (DNI 45678912, +51 977 909 427, last order 11/12/2026), Rosa Díaz (no document, +51 988 114 567, last order 12/12/2026) and Ana Paz (no orders): «Clientes» lists Rosa, Carla, then Ana with «Sin pedidos».
 2. Typing «4567» lists Carla (document starts with 4567) and Rosa (phone contains 4567); «rios» lists only Carla; «45678912» lists only Carla; «99999» shows «No hay clientes con «99999».».
 3. Typing «ca» keeps the full list, the full counter and «Escribe al menos 3 caracteres.».
-4. With 45 customers, page 3 shows 5; opening one and using «Clientes» in the breadcrumb returns to page 3 with the same search; reloading the detail and using «Clientes» opens page 1 without search.
+4. With 45 customers, page 3 shows 5; opening one and using «Clientes» in the breadcrumb returns to page 3 with the same search; opening the detail from an order, a new tab or a shared link and using «Clientes» opens page 1 without search; reloading the detail keeps the return to page 3.
 5. A company without customers shows «Todavía no tienes clientes. Se crean solos con cada venta.».
 6. A customer of another company does not appear in the list or search, and its detail address shows «Este cliente no existe.».
 7. An empty WhatsApp-contact customer never appears in the list, and its detail address shows «Este cliente no existe.».
@@ -239,3 +239,4 @@ Alternative paths:
 2. **Does the sale's customer picker also search by name and by the last digits of the phone?** Answer: (1) no, the picker stays as it is. Decided by both reviewers in rounds 1 and 2, confirmed by the coordinator. Reason: the task scopes the new search to the section, and the picker ships on web and in the mobile sheet with its texts. Discarded: (2) the same search in both, which changes shipped behavior on mobile.
 3. **Does the order view link to the customer detail?** Answer: (1) yes, **Ver cliente** in the order's «Cliente» section, only for customers the section shows. Decided by both reviewers in rounds 1 and 2, confirmed by the coordinator. Reason: the natural way from one order to everything the person bought, for the cost of one link. Discarded: (2) no link, the section reached only from the menu.
 4. **When only part of a customer is corrected, which parts of a boleta's last billing data follow?** Answer: each part follows only when the seller changed it, and the name only when the billing name was the customer's name. Decided by the coordinator on the suggestions of both reviewers in round 2 (the UX reviewer asked to confirm the name-only case, the product reviewer flagged a document-only correction overwriting a full billing name). Reason: the same "only changed fields" rule as the rest of the dialog, and a full legal name used on boletas is not lost. Discarded: the whole billing data taking the customer's new document and name on any correction, which drops a longer billing name.
+5. **Does a reload of the detail drop the return to the list?** Answer: (2) no, a reload keeps the return. Decided by the coordinator during implementation (review of T2, round 1). Reason: React Router location state survives a reload and detecting a reload adds complexity for no seller value. Discarded: (1) detect the reload and open page 1 without search.

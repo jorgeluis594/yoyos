@@ -22,7 +22,7 @@ export const orderSavedTextsEs = {
     needsPayment: { ship: "Se puede enviar cuando haya un pago confirmado.", deliver: "Se puede entregar cuando haya un pago confirmado." },
   },
   customer: {
-    title: "Cliente", edit: "Editar", billing: "Facturación", addBilling: "Agregar datos de facturación", saved: "Cliente guardado.",
+    title: "Cliente", edit: "Editar", view: "Ver cliente", viewNamed: "Ver cliente {{name}}", billing: "Facturación", addBilling: "Agregar datos de facturación", saved: "Cliente guardado.",
     editTitle: "Editar cliente", billingTitle: "Datos de facturación", billingHint: "Opcional. Se usan al emitir la boleta o factura de este pedido.",
     documentType: "Documento", number: "Número", billingName: "Nombre o razón social", address: "Dirección fiscal (opcional)",
     documents: { national_id: "DNI", tax_id: "RUC", foreign_id: "Carné de extranjería", passport: "Pasaporte" },
@@ -58,7 +58,7 @@ export const orderSavedTextsPt = {
     needsPayment: { ship: "Pode ser enviado quando houver um pagamento confirmado.", deliver: "Pode ser entregue quando houver um pagamento confirmado." },
   },
   customer: {
-    title: "Cliente", edit: "Editar", billing: "Faturamento", addBilling: "Adicionar dados de faturamento", saved: "Cliente salvo.",
+    title: "Cliente", edit: "Editar", view: "Ver cliente", viewNamed: "Ver cliente {{name}}", billing: "Faturamento", addBilling: "Adicionar dados de faturamento", saved: "Cliente salvo.",
     editTitle: "Editar cliente", billingTitle: "Dados de faturamento", billingHint: "Opcional. São usados ao emitir a boleta ou fatura deste pedido.",
     documentType: "Documento", number: "Número", billingName: "Nome ou razão social", address: "Endereço fiscal (opcional)",
     documents: { national_id: "DNI", tax_id: "RUC", foreign_id: "Carteira de estrangeiro", passport: "Passaporte" },

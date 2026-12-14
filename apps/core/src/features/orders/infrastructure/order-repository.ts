@@ -538,6 +538,7 @@ function aggregatePredicates(criteria: AggregateCriteria, companyId: CompanyId) 
   const predicates = [Prisma.sql`o."companyId" = ${companyId}::uuid`, visibleOrder];
   if (criteria.cancelled === "exclude") predicates.push(Prisma.sql`o.cancelled = false`);
   if (criteria.customer.kind === "general_public") predicates.push(Prisma.sql`b."orderId" IS NULL`);
+  if (criteria.customer.kind === "customer") predicates.push(Prisma.sql`o."customerId" = ${criteria.customer.customerId}::uuid`);
   if (criteria.createdFrom) predicates.push(Prisma.sql`o."createdAt" >= ${criteria.createdFrom}`);
   if (criteria.createdBefore) predicates.push(Prisma.sql`o."createdAt" < ${criteria.createdBefore}`);
   if (criteria.deliveryStatus) predicates.push(Prisma.sql`o."deliveryStatus" = ${criteria.deliveryStatus}`);

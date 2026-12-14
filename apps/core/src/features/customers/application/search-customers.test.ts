@@ -1,11 +1,12 @@
 import { expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
-import { searchCustomers, type CustomerSummary } from "@core/src/features/customers/application/search-customers";
+import { searchCustomers } from "@core/src/features/customers/application/search-customers";
+import type { NamedCustomer } from "@core/src/features/customers/application/read-customer";
 import type { CustomerId, CustomerName, CustomerSearchQuery } from "@core/src/features/customers/domain/customer";
 
 const q = "977" as CustomerSearchQuery;
 const access = { companyId: "c", dialCode: "51" };
-const summary = (index: number) => ({ id: `id-${index}` as CustomerId, name: `Cliente ${index}` as CustomerName, phone: null, document: null, lastDelivery: null, lastBilling: null }) satisfies CustomerSummary;
+const summary = (index: number) => ({ id: `id-${index}` as CustomerId, name: `Cliente ${index}` as CustomerName, phone: null, document: null, lastDelivery: null, lastBilling: null }) satisfies NamedCustomer;
 
 test("asks for one more than the limit, returns 20 and marks the list as truncated", async () => {
   const search = vi.fn(async () => ok(Array.from({ length: 21 }, (_, index) => summary(index))));
