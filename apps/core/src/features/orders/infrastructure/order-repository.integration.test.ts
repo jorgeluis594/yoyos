@@ -1767,7 +1767,7 @@ test("checkout validates immutable home rate and current price before total and 
     });
     expect(await orders.confirmCheckoutDelivery({ ...input, expectedTotal: { amount: 1, currency: "PEN" } }, access)).toMatchObject({ success: true, data: { total: { amount: 10.2 } } });
     const checkout = await orders.getCheckout(access);
-    expect(checkout).toMatchObject({ success: true, data: { checkout: { deliveryCharge: { amount: 10 }, total: { amount: 10.2 },
+    expect(checkout).toMatchObject({ success: true, data: { checkout: { deliveryCost: { amount: 10 }, total: { amount: 10.2 },
       delivery: { method: "home", destination: { districtCode: "150122", address: "Street" } } } } });
     if (!checkout.success) throw new Error("Expected persisted checkout");
     expect(checkout.data.checkout.delivery).not.toHaveProperty("recordedBy");

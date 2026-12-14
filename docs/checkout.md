@@ -134,7 +134,6 @@ One pure function (`checkoutScreen`, `apps/core/src/features/orders/presentation
 1. Cancelled → «Pedido cancelado» only.
 2. Payment not available (delivery awaiting a quote) → the not-available card. Dormant today: the buyer view always reports payment as available, and it keeps its place only to preserve the branch.
 3. Paid (confirmed payments cover the total, overpayment included) → «Pedido pagado» / «El pago de este pedido ya está confirmado.» with the amounts card and «Comprobantes enviados». A pending receipt or a manual payment covering the total wins over the closing screen.
-
 4. A receipt pending review → closing screen.
 5. Otherwise → payment step, with the rejection notice when the latest report was rejected.
 

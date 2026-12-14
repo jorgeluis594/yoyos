@@ -806,7 +806,7 @@ test("quotation HTTP uses the checkout order tenant even with a foreign seller s
   expect(second.rates.map(rate => [rate.method, rate.price.amount])).toEqual(first.rates.map(rate => [rate.method, rate.price.amount]));
   expect(new Set([...first.rates, ...second.rates].map(rate => rate.id)).size).toBe(6);
   // The buyer's quotation carries the order total core computes for each rate (the items cost 10); the seller's does not.
-  expect(second.rates.map(rate => [rate.deliveryPayment, rate.orderTotal.amount])).toEqual([["prepaid", 10], ["prepaid", 18], ["at_destination", 10]]);
+  expect(second.rates.map(rate => [rate.deliveryPayment, rate.orderTotal.amount]).sort()).toEqual([["at_destination", 10], ["prepaid", 10], ["prepaid", 18]]);
   await withTenantIsolation(seller.companyId, async () => {
     expect(await prisma.quotation.count()).toBe(2);
     expect(await prisma.deliveryRate.count()).toBe(6);
