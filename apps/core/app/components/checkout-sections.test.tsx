@@ -139,6 +139,17 @@ describe("CheckoutOrderSummary", () => {
     unmount();
   });
 
+  test("checkout summary shows Se paga en destino and the core total", () => {
+    const draft = { delivery: { kind: "replace" }, price: null, orderTotal: pending.itemsTotal, deliveryPayment: "at_destination", extraFee: null } as unknown as CheckoutDeliveryDraft;
+    const { container, unmount } = render(<CheckoutOrderSummary checkout={withPhotos} deliveryDraft={draft} />);
+    const row = container.querySelector("dl")!.children[1]!;
+    expect(row.textContent).toContain("Se paga en destino");
+    expect(row.textContent).not.toContain("Pago en destino");
+    expect(row.textContent).not.toContain("Gratis");
+    expect(container.querySelector("[data-store-part=total-amount]")?.textContent).toContain(String(pending.itemsTotal.amount));
+    unmount();
+  });
+
   test("shows a prepaid fee row without a mark and no row when the delivery has no fee", () => {
     const base = { delivery: { kind: "replace" }, price: { amount: 12, currency: "PEN" }, orderTotal: { amount: pending.itemsTotal.amount + 17, currency: "PEN" }, deliveryPayment: "prepaid" };
     const fee = { ...base, extraFee: { name: "Gestión", amount: { amount: 5, currency: "PEN" }, payment: "prepaid" } } as unknown as CheckoutDeliveryDraft;

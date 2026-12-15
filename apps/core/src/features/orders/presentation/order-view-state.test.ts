@@ -148,6 +148,14 @@ describe("edit request", () => {
       method: "home", recipient: { name: "Ana", phone: "+51977909427", identity: { kind: "absent" } }, address: "Jr. Cusco 10", instructions: null } } });
   });
 
+  test("rated delivery form sends expectedPrice null for a rate without price", () => {
+    const base = savedState();
+    const state = withDelivery(base, { fields: { districtCode: "150101", ratePrice: null, rateAtDestination: true } });
+    expect(expectRequest(buildEditRequest(state)).delivery?.change).toMatchObject({ kind: "replace", expectedPrice: null });
+    expect(estimate(state)).toMatchObject({ data: { delivery: pen(0), total: pen(298), destinationUnpriced: true } });
+    expect(buildEditRequest(withDelivery(base, { fields: { districtCode: "150101", ratePrice: undefined } })).success).toBe(false);
+  });
+
   test("chooses replace when the method, district, rate or agency changed", () => {
     const base = savedState();
     const rated = (fields: Partial<DeliveryDraft["fields"]>) => expectRequest(buildEditRequest(withDelivery(base, { fields: { ratePrice: pen(12), ...fields } }))).delivery?.change;
