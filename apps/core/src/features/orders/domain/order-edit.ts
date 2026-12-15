@@ -1,6 +1,6 @@
 import type { OrderBilling } from "@shared/orders-billing";
 import { err, ok } from "@shared/functional";
-import type { Money } from "@shared/money";
+import { sameOptionalMoney, type Money } from "@shared/money";
 import { maxOrderLineQuantity, maxOrderLines } from "@shared/orders-edit";
 import type { Result } from "@shared/result";
 import type { BuyerData } from "@core/src/features/orders/domain/checkout";
@@ -33,7 +33,7 @@ export type DeliveryAmendment =
   | Readonly<{ method: "store"; recipient: Recipient }>;
 /** `replace` always quotes again; `amend` keeps the stored pricing. */
 export type DeliveryEdit =
-  | Readonly<{ kind: "replace"; selection: RatedDeliverySelection; expectedPrice: Money }>
+  | Readonly<{ kind: "replace"; selection: RatedDeliverySelection; expectedPrice: Money | null }>
   | Readonly<{ kind: "amend"; amendment: DeliveryAmendment }>;
 
 /**
@@ -90,7 +90,7 @@ function isDeliveryApplied(order: OrderAggregate, change: DeliveryEdit): boolean
   }
   const { selection, expectedPrice } = change;
   if (stored.method !== selection.method || stored.recordedBy.kind !== "seller" || !sameRecipient(stored.recipient, selection.recipient) ||
-    order.deliveryCost.amount !== expectedPrice.amount || order.deliveryCost.currency !== expectedPrice.currency) return false;
+    !sameOptionalMoney(order.deliveryCost, expectedPrice)) return false;
   if (selection.method === "store") return true;
   if (stored.method === "home" && selection.method === "home")
     return stored.pricing.rateId === selection.rateId && stored.destination.districtCode === selection.destination.districtCode &&

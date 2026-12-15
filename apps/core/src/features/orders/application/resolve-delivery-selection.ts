@@ -16,10 +16,10 @@ export type ResolveShippingDependencies = Readonly<{
 
 // The assigning use case owns the transaction and keeps configuration locks until its writes finish.
 export async function resolveShippingCost(input: unknown, context: Readonly<{ companyId: CompanyId; author: DeliveryAuthor }>,
-  currency: Currency, expectedPrice: Money, deps: ResolveShippingDependencies): Promise<Result<ResolvedDelivery, ResolveShippingError>> {
+  currency: Currency, expectedPrice: Money | null, deps: ResolveShippingDependencies): Promise<Result<ResolvedDelivery, ResolveShippingError>> {
   const parsed = parseRatedDeliverySelection(input);
   if (!parsed.success) return parsed;
-  const expected = validateDeliveryCost(expectedPrice, currency);
+  const expected = expectedPrice === null ? ok(null) : validateDeliveryCost(expectedPrice, currency);
   if (!expected.success) return expected;
   const selection = parsed.data;
   let resolved: ResolvedDelivery;
@@ -37,13 +37,16 @@ export async function resolveShippingCost(input: unknown, context: Readonly<{ co
       ? { companyId: context.companyId, rateId: selection.rateId, method: "home", districtCode: selection.destination.districtCode }
       : { companyId: context.companyId, rateId: selection.rateId, method: "agency", districtCode: selection.districtCode, agencyId: selection.agencyId });
     if (!rate.success) return rate;
-    if (rate.data.price.currency !== currency) return err({ code: "RATE_UNAVAILABLE", message: "Selected delivery rate is unavailable" });
-    const price = validateDeliveryCost(rate.data.price, currency);
+    if (rate.data.price !== null && rate.data.price.currency !== currency) return err({ code: "RATE_UNAVAILABLE", message: "Selected delivery rate is unavailable" });
+    const price = rate.data.price === null ? ok(null) : validateDeliveryCost(rate.data.price, currency);
     if (!price.success) return price;
     const snapshot = buildRatedDeliverySnapshot(selection, rate.data, context.author);
     if (!snapshot.success) return snapshot;
     resolved = { delivery: snapshot.data, cost: price.data };
   }
+  // A price that appears or disappears is a new quote; only two different prices are a changed total.
+  if ((resolved.cost === null) !== (expected.data === null)) return err({ code: "RATE_UNAVAILABLE", message: "Selected delivery rate is unavailable" });
+  if (resolved.cost === null || expected.data === null) return ok(resolved);
   const price = compare(resolved.cost)(expected.data);
   if (!price.success) return err({ code: "INVALID_ORDER", message: price.error.message });
   return price.data === 0 ? ok(resolved)

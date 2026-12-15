@@ -1,5 +1,6 @@
 import { err, ok } from "@shared/functional";
 import { countryCurrencies, isCountry } from "@shared/country";
+import type { Currency } from "@shared/money";
 import type { Result } from "@shared/result";
 import { initialDeliverySettings } from "@core/src/features/delivery-settings/domain/delivery-settings";
 import { parseDeliveryZone, type DeliveryZone } from "@core/src/features/delivery-settings/domain/delivery-zone";
@@ -32,7 +33,7 @@ export async function readDeliveryConfiguration(companyId: string, lockMode: "sh
       const parsed = parseDeliveryZone({ id: row.id, name: row.name, enabled: row.enabled, departmentCodes: row.departments.map(department => department.departmentCode),
         provinceCodes: row.provinces.map(province => province.provinceCode), districtCodes: row.districts.map(district => district.districtCode),
         options: row.options.map(option => ({ id: option.id, method: option.method, name: option.name, enabled: option.enabled,
-          price: { amount: option.priceAmount.toNumber(), currency: option.priceCurrency }, deliveryPayment: option.deliveryPayment,
+          price: option.priceAmount === null ? null : { amount: option.priceAmount.toNumber(), currency: option.priceCurrency }, deliveryPayment: option.deliveryPayment,
           extraFee: extraFeeFromColumns(option),
           ...(option.method === "agency" ? { agencyIds: option.agencies.map(agency => agency.agencyId) } : {}) })) }, currency);
       if (!parsed.success) {
@@ -52,7 +53,7 @@ export async function readDeliveryConfiguration(companyId: string, lockMode: "sh
   }
 }
 
-export async function writeDeliveryZones(companyId: string, zones: readonly DeliveryZone[]): Promise<Result<null, QuotationStorageError>> {
+export async function writeDeliveryZones(companyId: string, zones: readonly DeliveryZone[], currency: Currency): Promise<Result<null, QuotationStorageError>> {
   requireActiveTransaction(companyId);
   try {
     for (const zone of zones) {
@@ -69,7 +70,7 @@ export async function writeDeliveryZones(companyId: string, zones: readonly Deli
       if (zone.districtCodes.length > 0)
         await prisma.deliveryZoneDistrict.createMany({ data: zone.districtCodes.map(districtCode => ({ companyId, zoneId: zone.id, districtCode })) });
       for (const option of zone.options) {
-        const fields = { name: option.name, enabled: option.enabled, priceAmount: option.price.amount, priceCurrency: option.price.currency, deliveryPayment: option.deliveryPayment, ...extraFeeToColumns(option.extraFee) };
+        const fields = { name: option.name, enabled: option.enabled, priceAmount: option.price === null ? null : option.price.amount, priceCurrency: currency, deliveryPayment: option.deliveryPayment, ...extraFeeToColumns(option.extraFee) };
         const changed = await prisma.deliveryOption.updateMany({ where: { companyId, id: option.id }, data: fields });
         if (changed.count === 0) await prisma.deliveryOption.create({ data: { companyId, id: option.id, zoneId: zone.id, method: option.method, ...fields } });
         await prisma.deliveryOptionAgency.deleteMany({ where: { companyId, optionId: option.id } });

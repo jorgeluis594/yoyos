@@ -78,7 +78,8 @@ export type OrderAggregate = Readonly<{
   /** Time of the first stock deduction, kept when a cancelled order's stock is restored: `stockDeducted` implies it, not the converse. */
   stockDeductedAt: Date | null;
   itemsTotal: Money;
-  deliveryCost: Money;
+  /** null: no price agreed (only paid at destination); never zero. */
+  deliveryCost: Money | null;
   deliveryCharge: Money;
   /** The part of the extra fee the business collects: the fee amount when prepaid, zero otherwise. */
   extraFeeCharge: Money;
@@ -99,7 +100,8 @@ export type OrderDomainError =
   | Readonly<{ code: "INVALID_ORDER" | "INVALID_PAYMENT" | "CURRENCY_MISMATCH" | "PAYMENT_CONFLICT" | "INVALID_TRANSITION" | "DELIVERY_LOCKED" | "PAYMENT_REQUIRED" | "STOCK_NOT_DEDUCTED" | "ORDER_CANCELLED"; message: string }>
   /** Money above the pending balance is settled with the buyer outside Yoyos; the client needs the balance to say how much is left. */
   | Readonly<{ code: "PAYMENT_EXCEEDS_BALANCE"; message: string; balanceDue: Money }>;
-export type ResolvedDelivery = Readonly<{ delivery: DeliverySnapshot; cost: Money }>;
+/** `cost` is null when the courier charges the receiver an amount nobody agreed on: never zero. */
+export type ResolvedDelivery = Readonly<{ delivery: DeliverySnapshot; cost: Money | null }>;
 export type SetDeliveryChange = Readonly<{ resolved: ResolvedDelivery }>;
 export type StockDeductionPlan =
   | Readonly<{ kind: "none"; reason: "already_deducted" | "not_requested"; nextOrder: OrderAggregate }>
@@ -230,11 +232,12 @@ export function validateDeliveryCost(cost: Money, currency: Currency): Result<Mo
 function paymentSummary(order: OrderAggregate): Result<PaymentSummary, AggregateValidationError> {
   if (!uuid.test(order.id) || !uuid.test(order.companyId) || (order.sellerId === null ? !order.fromCatalog : !order.sellerId) || !order.items.length ||
     (order.delivery !== null && !delivery.safeParse(order.delivery).success) ||
-    !validMoney(order.total, true) || !validMoney(order.itemsTotal, true) || !validMoney(order.deliveryCost, false) || !validMoney(order.deliveryCharge, false) || !validMoney(order.extraFeeCharge, false) ||
+    !validMoney(order.total, true) || !validMoney(order.itemsTotal, true) || (order.deliveryCost !== null && !validMoney(order.deliveryCost, false)) || !validMoney(order.deliveryCharge, false) || !validMoney(order.extraFeeCharge, false) ||
     order.extraFeeCharge.currency !== order.total.currency || order.extraFeeCharge.amount !== extraFeeChargeFor(extraFeeOf(order.delivery), order.total.currency).amount ||
-    order.itemsTotal.currency !== order.total.currency || order.deliveryCost.currency !== order.total.currency || order.deliveryCharge.currency !== order.total.currency ||
-    (order.delivery === null && (order.deliveryCost.amount !== 0 || order.deliveryCharge.amount !== 0)) ||
-    (order.deliveryCharge.amount !== 0 && order.deliveryCharge.amount !== order.deliveryCost.amount) ||
+    order.itemsTotal.currency !== order.total.currency || (order.deliveryCost !== null && order.deliveryCost.currency !== order.total.currency) || order.deliveryCharge.currency !== order.total.currency ||
+    (order.delivery === null && (order.deliveryCost === null || order.deliveryCost.amount !== 0 || order.deliveryCharge.amount !== 0)) ||
+    (order.deliveryCost === null && (order.delivery === null || deliveryPaymentOf(order.delivery) !== "at_destination" || order.deliveryCharge.amount !== 0)) ||
+    (order.deliveryCharge.amount !== 0 && (order.deliveryCost === null || order.deliveryCharge.amount !== order.deliveryCost.amount)) ||
     (deliveryPaymentOf(order.delivery) === "at_destination" && order.deliveryCharge.amount !== 0)) return failure("INVALID_ORDER", "Invalid order amounts");
   const expectedTotal = totalOf(order.itemsTotal, order.deliveryCharge, order.extraFeeCharge);
   if (!expectedTotal.success || expectedTotal.data.amount !== order.total.amount) return failure("INVALID_ORDER", "Invalid order total");
@@ -356,8 +359,8 @@ export function deliveryPaymentOf(snapshot: DeliverySnapshot | null): DeliveryPa
 }
 
 /** What the business collects for a delivery: the whole cost, or nothing when the buyer pays the courier at destination. */
-export function deliveryChargeFor(cost: Money, deliveryPayment: DeliveryPayment | null): Money {
-  return deliveryPayment === "at_destination" ? { amount: 0, currency: cost.currency } : cost;
+export function deliveryChargeFor(cost: Money | null, deliveryPayment: DeliveryPayment | null, currency: Currency): Money {
+  return cost === null || deliveryPayment === "at_destination" ? { amount: 0, currency } : cost;
 }
 
 /** The extra fee of a delivery snapshot; null without delivery and for store pickup. */
@@ -377,10 +380,12 @@ function totalOf(itemsTotal: Money, deliveryCharge: Money, extraFeeCharge: Money
 
 /** The order total a quoted rate would produce; the same charge rule as assigning the rate. */
 export function previewOrderTotal(order: Readonly<{ itemsTotal: Money }>,
-  rate: Readonly<{ price: Money; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null }>): Result<Money, OrderDomainError> {
-  const validatedCost = validateDeliveryCost(rate.price, order.itemsTotal.currency);
-  if (!validatedCost.success) return validatedCost;
-  const total = totalOf(order.itemsTotal, deliveryChargeFor(rate.price, rate.deliveryPayment), extraFeeChargeFor(rate.extraFee, order.itemsTotal.currency));
+  rate: Readonly<{ price: Money | null; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null }>): Result<Money, OrderDomainError> {
+  if (rate.price !== null) {
+    const validatedCost = validateDeliveryCost(rate.price, order.itemsTotal.currency);
+    if (!validatedCost.success) return validatedCost;
+  }
+  const total = totalOf(order.itemsTotal, deliveryChargeFor(rate.price, rate.deliveryPayment, order.itemsTotal.currency), extraFeeChargeFor(rate.extraFee, order.itemsTotal.currency));
   if (!total.success || !validMoney(total.data, true)) return failure("INVALID_ORDER", "Total exceeds supported range");
   return ok(total.data);
 }
@@ -390,9 +395,12 @@ function setDelivery(order: OrderAggregate, change: SetDeliveryChange): Result<O
   if (!allowed.success) return allowed;
   const { cost, delivery: details } = change.resolved;
   if (!delivery.safeParse(details).success) return failure("INVALID_ORDER", "Invalid delivery");
-  const validatedCost = validateDeliveryCost(cost, order.total.currency);
-  if (!validatedCost.success) return validatedCost;
-  const charge = deliveryChargeFor(cost, deliveryPaymentOf(details));
+  const payment = deliveryPaymentOf(details);
+  if (cost !== null) {
+    const validatedCost = validateDeliveryCost(cost, order.total.currency);
+    if (!validatedCost.success) return validatedCost;
+  } else if (payment !== "at_destination") return failure("INVALID_ORDER", "A delivery without price must be paid at destination");
+  const charge = deliveryChargeFor(cost, payment, order.total.currency);
   const extraFeeCharge = extraFeeChargeFor(extraFeeOf(details), order.total.currency);
   if (!validMoney(extraFeeCharge, false) || extraFeeCharge.currency !== order.total.currency) return failure("CURRENCY_MISMATCH", "Extra fee currency differs from order");
   const total = totalOf(order.itemsTotal, charge, extraFeeCharge);

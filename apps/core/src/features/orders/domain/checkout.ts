@@ -44,7 +44,7 @@ export type CheckoutOrder = Readonly<{
   itemsTotal: Money;
   total: Money;
   delivery: DeliverySnapshot | null;
-  deliveryCost: Money;
+  deliveryCost: Money | null;
   cancelled: boolean;
   checkoutEnabledAt: Date | null;
   checkoutConfirmedAt: Date | null;
@@ -66,7 +66,7 @@ export type CheckoutView = Readonly<{
   itemsTotal: Money;
   total: Money;
   delivery: CheckoutDelivery | null;
-  deliveryCost: Money;
+  deliveryCost: Money | null;
   state: Exclude<CheckoutState, { kind: "not_enabled" }>;
 }>;
 

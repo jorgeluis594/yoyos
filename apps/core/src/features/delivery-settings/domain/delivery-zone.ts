@@ -11,7 +11,7 @@ export type DeliveryOptionId = string & { readonly __brand: "DeliveryOptionId" }
 export type DeliveryMethodWithRate = "home" | "agency";
 export type DeliveryPayment = "prepaid" | "at_destination";
 export type DeliveryExtraFee = Readonly<{ name: string; amount: Money; payment: DeliveryPayment }>;
-type DeliveryOptionBase = Readonly<{ id: DeliveryOptionId; zoneId: DeliveryZoneId; name: string; enabled: boolean; price: Money; deliveryPayment: DeliveryPayment;
+type DeliveryOptionBase = Readonly<{ id: DeliveryOptionId; zoneId: DeliveryZoneId; name: string; enabled: boolean; price: Money | null; deliveryPayment: DeliveryPayment;
   extraFee: DeliveryExtraFee | null }>;
 export type HomeDeliveryOption = DeliveryOptionBase & Readonly<{ method: "home" }>;
 export type AgencyDeliveryOption = DeliveryOptionBase & Readonly<{ method: "agency"; agencyIds: readonly DeliveryAgencyId[] }>;
@@ -22,7 +22,7 @@ export type DeliveryZone = Readonly<{
   enabled: boolean;
   options: readonly DeliveryOption[];
 }> & PeruAreaSelection;
-type OptionInputFields = Readonly<{ name: string; enabled: boolean; price: Money; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null }>;
+type OptionInputFields = Readonly<{ name: string; enabled: boolean; price: Money | null; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null }>;
 export type DeliveryOptionInput = (Readonly<{ kind: "new" }> | Readonly<{ kind: "existing"; id: string }>) & OptionInputFields
   & (Readonly<{ method: "home" }> | Readonly<{ method: "agency"; agencyIds: readonly string[] }>);
 export type DeliveryZoneInput = (Readonly<{ kind: "new" }> | Readonly<{ kind: "existing"; id: string }>)
@@ -90,7 +90,9 @@ export function parseDeliveryZone(value: unknown, currency: Currency): Result<De
   for (const [optionIndex, raw] of parsed.data.options.entries()) {
     const option = optionSchema.safeParse(typeof raw === "object" && raw !== null ? { ...raw, zoneId: parsed.data.id } : raw);
     if (!option.success) return err({ code: "INVALID_DELIVERY_OPTION", optionIndex, message: "An option requires an identity, method, name and unique agencies" });
-    const price = parseDeliveryPrice(option.data.price, currency);
+    // «No price» is only valid when the courier charges the receiver: a prepaid option needs its price.
+    const price = option.data.price === null && option.data.deliveryPayment === "at_destination"
+      ? ok(null) : parseDeliveryPrice(option.data.price, currency);
     if (!price.success) return err({ code: "INVALID_DELIVERY_OPTION", field: "price", optionIndex, message: price.error.message });
     const extraFee = parseDeliveryExtraFee(option.data.extraFee, currency);
     if (!extraFee.success) return err({ ...extraFee.error, optionIndex });
