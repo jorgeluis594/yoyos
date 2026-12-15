@@ -520,6 +520,22 @@ test("new order selects one overlapping home rate and reviews the full charge wi
   } }), mockId(1));
 });
 
+test("the review summary marks a delivery paid at destination and the fee row, without adding them to the total", async () => {
+  const fee = { name: "Embalaje", amount: { amount: 5, currency: "PEN" as const }, payment: "at_destination" as const };
+  mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [{ ...firstRate, deliveryPayment: "at_destination" as const, extraFee: fee }, secondRate] }));
+  const screen = await review();
+  fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
+  selectDistrict(screen);
+  await screen.findByTestId("delivery-rate");
+  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 0);
+  expect(screen.getByText("Entrega · Pago en destino")).toBeTruthy();
+  expect(screen.getByText("Embalaje · Pago en destino")).toBeTruthy();
+  expect(screen.getAllByText(/S\/\s8\.00/).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/S\/\s5\.00/).length).toBeGreaterThan(0);
+  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 1);
+  expect(screen.queryByText("Entrega · Pago en destino")).toBeNull();
+});
+
 test("price conflict preserves creation fields and requires explicit selection of refreshed rates", async () => {
   mockCompleteOrder.mockResolvedValue(err({ code: "TOTAL_CHANGED", message: "Private", currentPrice: { amount: 10, currency: "PEN" } }));
   const screen = await review();
