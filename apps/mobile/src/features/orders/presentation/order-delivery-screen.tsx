@@ -219,7 +219,7 @@ export default function OrderDeliveryScreen() {
       {error ? <ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{t(error)}</ThemedText> : null}
     </ScrollView>
     {editable ? <View style={[styles.footer, { borderTopColor: theme.border, backgroundColor: theme.background }]}>
-      <View style={styles.amounts}>
+      <View testID="delivery-footer-amounts" style={styles.amounts}>
         <ThemedText type="small" themeColor="textSecondary">{t("orderDeliveryProductsAmount", { amount: formatPrice(order.itemsTotal) })}</ThemedText>
         {price && shownTotal?.success ? <ThemedText type="small" themeColor="textSecondary">{t(atDestination ? "orderDeliveryAmountAtDestination" : "orderDeliveryAmount", { amount: formatPrice(price) })}</ThemedText> : null}
         {extraFee && shownTotal?.success ? <ThemedText type="small" themeColor="textSecondary">{t(extraFee.payment === "at_destination" ? "orderDeliveryExtraFeeAtDestination" : "orderDeliveryExtraFee", { name: extraFee.name, amount: formatPrice(extraFee.amount) })}</ThemedText> : null}
@@ -238,5 +238,5 @@ const styles = StyleSheet.create({
   section: { gap: 16 },
   recipient: { borderTopWidth: 1, paddingTop: 16 },
   footer: { gap: 8, padding: 16, borderTopWidth: 1, maxWidth: 640, width: "100%", alignSelf: "center" },
-  amounts: { flexDirection: "row", flexWrap: "wrap", columnGap: 16, rowGap: 4 },
+  amounts: { gap: 4 },
 });
