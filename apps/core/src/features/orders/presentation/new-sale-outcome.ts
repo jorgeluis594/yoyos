@@ -55,7 +55,7 @@ export function saleOutcome(result: SaleActionResult, context: Readonly<{ t: TFu
 export function applyRateRecovery(state: OrderViewState, rate: SaleOutcome["rate"]): OrderViewState {
   if (rate === "keep" || state.draft.delivery.tab === "none") return state;
   const { delivery } = state.draft;
-  const fields: DeliveryFields = { ...delivery.fields, rateId: "", agencyId: "", ratePrice: null };
+  const fields: DeliveryFields = { ...delivery.fields, rateId: "", agencyId: "", ratePrice: undefined };
   return { ...state, quoteEpoch: (state.quoteEpoch ?? 0) + 1, draft: { ...state.draft, delivery: { ...delivery, fields } } };
 }
 

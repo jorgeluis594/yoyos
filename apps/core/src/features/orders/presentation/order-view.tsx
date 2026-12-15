@@ -249,7 +249,7 @@ export function OrderView(props: OrderViewProps) {
   const units = draft.items.reduce((sum, line) => sum + (Number(line.quantityText) || 0), 0);
   const savedTotals = totals.success ? { ...totals.data, units }
     : order ? { subtotal: order.itemsTotal, delivery: order.deliveryCharge, total: order.total, excess: order.overpaidAmount, units,
-      destinationFee: isPaidAtDestination(order.delivery) ? order.deliveryCost : null,
+      destinationFee: isPaidAtDestination(order.delivery) ? order.deliveryCost : null, destinationUnpriced: isPaidAtDestination(order.delivery) && order.deliveryCost === null,
       extraFee: order.delivery && order.delivery.method !== "store" ? order.delivery.pricing.extraFee : null } : null;
   const discardTitle = saved ? "orderView.discard.leaveTitle" : "orderView.discard.saleTitle";
   const discardConfirm = saved ? "orderView.discard.leaveConfirm" : "orderView.discard.saleConfirm";

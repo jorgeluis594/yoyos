@@ -56,6 +56,7 @@ type Common = Readonly<{
 export type PaymentTotals = Readonly<{ subtotal: Money; delivery: Money; total: Money; excess: Money; units: number;
   /** The delivery fee the buyer pays the courier at destination: shown with its icon, never part of the total. */
   destinationFee?: Money | null;
+  destinationUnpriced?: boolean;
   /** The extra fee of the delivery, in its own row; shown with its mark when it is paid at destination. */
   extraFee?: OrderExtraFee | null }>;
 type SavedProps = Readonly<{
@@ -93,6 +94,7 @@ function TotalsRows({ totals, estimated, format }: { totals: PaymentTotals; esti
     <DescriptionList className="gap-1.5">
       {row(t("orderSaved.payment.subtotal", { count: totals.units }), totals.subtotal)}
       {totals.delivery.amount > 0 && row(t("orderView.products.delivery"), totals.delivery)}
+      {totals.destinationUnpriced && <DescriptionItem><DescriptionTerm>{t("orderView.products.delivery")}</DescriptionTerm><DescriptionDetails>{t("paidAtDestination.unpriced")}</DescriptionDetails></DescriptionItem>}
       {totals.destinationFee && <DescriptionItem><DescriptionTerm>{t("orderView.products.delivery")}<PaidAtDestinationMark layout="underLabel" /></DescriptionTerm><DescriptionDetails>{format.amount(totals.destinationFee)}</DescriptionDetails></DescriptionItem>}
       {totals.extraFee && <DescriptionItem><DescriptionTerm>{totals.extraFee.name}{totals.extraFee.payment === "at_destination" && <PaidAtDestinationMark layout="underLabel" />}</DescriptionTerm><DescriptionDetails>{format.amount(totals.extraFee.amount)}</DescriptionDetails></DescriptionItem>}
       {row(t("orderView.products.total"), totals.total, true)}

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import { formatCurrency } from "@core/app/format-currency";
+import { deliveryAmountText } from "@core/app/delivery-amount";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
 import { Checkbox } from "@core/app/components/ui/checkbox";
 import { Field, FieldError, FieldLabel, FieldSet } from "@core/app/components/ui/field";
@@ -20,7 +21,7 @@ import {
 
 const idPrefix = "order-delivery";
 const documentTypes = ["national_id", "passport", "foreign_id"] as const;
-const blankPlace = { districtCode: null, rateId: "", agencyId: "", ratePrice: null, address: "", instructions: "" } as const;
+const blankPlace = { districtCode: null, rateId: "", agencyId: "", ratePrice: undefined, address: "", instructions: "" } as const;
 
 type Props = Readonly<{
   state: OrderViewState; settings: DeliverySettingsResponse | null; invalid: readonly InvalidField[]; settingsHref: string;
@@ -36,7 +37,7 @@ type Props = Readonly<{
 const withTab = (delivery: DeliveryDraft, tab: DeliveryTab, customer: { name: string; phone: string }, saved: DeliveryDraft | null): DeliveryDraft => {
   if (tab === "none") return { tab, sameAsCustomer: true, fields: { ...delivery.fields, ...blankPlace, name: customer.name, phone: customer.phone, documentType: "absent", document: "" } };
   const place = saved !== null && saved.tab === tab ? saved.fields : blankPlace;
-  return { ...delivery, tab, fields: { ...delivery.fields, districtCode: place.districtCode, rateId: place.rateId, agencyId: place.agencyId, ratePrice: null, address: place.address, instructions: place.instructions } };
+  return { ...delivery, tab, fields: { ...delivery.fields, districtCode: place.districtCode, rateId: place.rateId, agencyId: place.agencyId, ratePrice: undefined, address: place.address, instructions: place.instructions } };
 };
 
 /** The place is still the saved one: same method, district, rate and, for an agency, agency. Only then is nothing quoted and the saved snapshot shown. */
@@ -50,7 +51,7 @@ type Money = OrderAggregateResponse["deliveryCost"];
 function SavedDelivery({ order, fieldsShown }: Readonly<{ order: OrderAggregateResponse; fieldsShown: boolean }>) {
   const { t, i18n } = useTranslation();
   const { delivery } = order;
-  const price = (money: Money) => money.amount === 0 ? t("deliveryZones.free") : formatCurrency(money.amount, money.currency, i18n.language);
+  const price = (money: Money) => deliveryAmountText(money, null, t, i18n.language, "deliveryZones.free");
   if (!delivery) return null;
   if (delivery.method === "store") return <p className="text-sm">{delivery.pickupPoint.name} · {delivery.pickupPoint.address}{delivery.pickupPoint.instructions && <> · {delivery.pickupPoint.instructions}</>}</p>;
   const agency = delivery.method === "agency" ? delivery : null;
@@ -59,13 +60,14 @@ function SavedDelivery({ order, fieldsShown }: Readonly<{ order: OrderAggregateR
     {!fieldsShown && <div><dt className="text-muted-foreground">{t("orderDelivery.district")}</dt><dd>{delivery.destination.district}, {delivery.destination.province}</dd></div>}
     {agency && <div><dt className="text-muted-foreground">{t("orderDelivery.agency")}</dt>
       <dd>{agency.courier.name} · {agency.agency.name} · {agency.agency.address} · {agency.agency.location.district}, {agency.agency.location.province}</dd></div>}
-    {!fieldsShown && <div><dt className="text-muted-foreground">{t("orderDelivery.rate")}</dt><dd className="flex flex-wrap items-center gap-x-2">{price(order.deliveryCost)}{isPaidAtDestination(delivery) && <PaidAtDestinationMark />}</dd></div>}
+    {!fieldsShown && <div><dt className="text-muted-foreground">{t("orderDelivery.rate")}</dt><dd className="flex flex-wrap items-center gap-x-2">{price(order.deliveryCost)}{isPaidAtDestination(delivery) && order.deliveryCost !== null && <PaidAtDestinationMark />}</dd></div>}
   </dl>;
 }
 
-function InternalCost({ amount, currency, atDestination }: Readonly<{ amount: number; currency: Money["currency"]; atDestination: boolean }>) {
+function InternalCost({ amount, currency, atDestination }: Readonly<{ amount: number | null; currency: NonNullable<Money>["currency"]; atDestination: boolean }>) {
   const { t, i18n } = useTranslation();
-  return <p className="flex flex-wrap items-center gap-x-2 text-sm">{t("orderView.delivery.internalCost")}: {amount === 0 && !atDestination ? t("deliveryZones.free") : formatCurrency(amount, currency, i18n.language)}{atDestination && <PaidAtDestinationMark />}</p>;
+  const price = amount === null ? null : { amount, currency };
+  return <p className="flex flex-wrap items-center gap-x-2 text-sm">{t("orderView.delivery.internalCost")}: {deliveryAmountText(price, atDestination ? "at_destination" : "prepaid", t, i18n.language, "deliveryZones.free")}{atDestination && amount !== null && <PaidAtDestinationMark />}</p>;
 }
 
 export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onChange, onDeliverImmediatelyChange, actions }: Props) {
@@ -100,7 +102,8 @@ export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onCh
       : <Input id={`${idPrefix}-${name}`} value={fields[name]} type={name === "phone" ? "tel" : "text"} required aria-invalid={marked.has(name)}
       onChange={event => set({ [name]: event.target.value }, name === "document" ? delivery.sameAsCustomer : false)} />}</Field>;
   const documentItems = [{ value: "absent", label: t("orderDelivery.noDocument") }, ...documentTypes.map(type => ({ value: type, label: t(`orders.documentType.${type}`) }))];
-  const internalCost = tab === "store" ? 0 : fields.ratePrice?.amount ?? (untouched ? loaded?.order.deliveryCost.amount ?? null : null);
+  // `null` is a delivery without a price (shown as «Se paga en destino»); `undefined` is nothing to show yet.
+  const internalCost: number | null | undefined = tab === "store" ? 0 : fields.ratePrice !== undefined ? fields.ratePrice?.amount ?? null : untouched && loaded?.order.deliveryCost !== undefined ? loaded.order.deliveryCost?.amount ?? null : undefined;
   const incomplete = marked.size > 0 ? t(isNew || !savedHasDelivery ? "orderView.delivery.incompleteNew" : "orderView.delivery.incompleteSaved") : null;
   const lockedNote = lock === "shipped" ? t("orderView.delivery.lockedShipped") : lock === "delivered" ? t("orderView.delivery.lockedDelivered") : null;
 
@@ -130,7 +133,7 @@ export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onCh
                 <SelectTrigger id={`${idPrefix}-documentType`} aria-invalid={marked.has("document") && fields.documentType === "absent"}><SelectValue /></SelectTrigger>
                 <SelectContent>{documentItems.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select></Field>
             {fields.documentType !== "absent" && recipientInput("document", t("orderDelivery.document"))}
-            {internalCost !== null && <InternalCost amount={internalCost} currency={draft.currency} atDestination={fields.ratePrice !== null ? fields.rateAtDestination === true : untouched && isPaidAtDestination(loaded?.order.delivery ?? null)} />}
+            {internalCost !== undefined && <InternalCost amount={internalCost} currency={draft.currency} atDestination={fields.ratePrice !== undefined ? fields.rateAtDestination === true : untouched && isPaidAtDestination(loaded?.order.delivery ?? null)} />}
           </>}
           {incomplete && <FieldError id={`${idPrefix}-incomplete`} role="alert">{incomplete}</FieldError>}
         </FieldSet>}

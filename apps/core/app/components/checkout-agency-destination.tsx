@@ -9,7 +9,7 @@ const status = "rounded-[var(--radius-control)] bg-muted p-4 text-sm text-muted-
 export function CheckoutAgencyDestination({ choices, buyerDistrict, value, onChange, homeOffered, onChangeDistrict, onSwitchToHome, amount, disabled = false }: Readonly<{
   choices: AgencyChoices; buyerDistrict: Readonly<{ district: string; province: string; department: string }>;
   value: string; onChange: (agencyId: string) => void; homeOffered: boolean;
-  onChangeDistrict: () => void; onSwitchToHome: () => void; amount: (price: Money, deliveryPayment: "prepaid" | "at_destination") => string; disabled?: boolean;
+  onChangeDistrict: () => void; onSwitchToHome: () => void; amount: (price: Money | null, deliveryPayment: "prepaid" | "at_destination") => string; disabled?: boolean;
 }>) {
   const { t } = useTranslation();
   if (choices.level === "none") return <div role="status" className={`${status} flex flex-col items-start gap-3`}>

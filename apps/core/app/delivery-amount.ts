@@ -1,0 +1,8 @@
+import type { Money } from "@shared/money";
+import { formatCurrency } from "@core/app/format-currency";
+
+/** What a delivery shows where its amount goes: «Se paga en destino» without a price, the «free» text only for a prepaid zero, the amount otherwise. */
+export function deliveryAmountText(price: Money | null, deliveryPayment: "prepaid" | "at_destination" | null, t: (key: string) => string, language: string, freeKey: string): string {
+  if (price === null) return t("paidAtDestination.unpriced");
+  return price.amount === 0 && deliveryPayment !== "at_destination" ? t(freeKey) : formatCurrency(price.amount, price.currency, language);
+}

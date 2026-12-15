@@ -1,9 +1,10 @@
+import { compareOptionalPrice } from "@shared/money";
 import type { BuyerDeliveryRateContract, QuotedAgencyContract } from "@shared/contracts/quotations";
 
-type Money = BuyerDeliveryRateContract["price"];
+type Money = BuyerDeliveryRateContract["orderTotal"];
 type DeliveryPayment = BuyerDeliveryRateContract["deliveryPayment"];
 /** `orderTotal` is the order total core computed for this rate: the checkout shows it and never adds amounts. */
-export type AgencyChoice = Readonly<{ agency: QuotedAgencyContract; rateId: string; optionName: string; price: Money; deliveryPayment: DeliveryPayment; extraFee: BuyerDeliveryRateContract["extraFee"]; orderTotal: Money }>;
+export type AgencyChoice = Readonly<{ agency: QuotedAgencyContract; rateId: string; optionName: string; price: Money | null; deliveryPayment: DeliveryPayment; extraFee: BuyerDeliveryRateContract["extraFee"]; orderTotal: Money }>;
 export type AgencyChoiceLevel = "district" | "province" | "department";
 export type AgencyChoices =
   | Readonly<{ level: AgencyChoiceLevel; choices: readonly [AgencyChoice, ...AgencyChoice[]] }>
@@ -12,11 +13,11 @@ export type AgencyChoices =
 const compare = (a: string, b: string) => a.localeCompare(b, "es");
 const prefixes = [["district", 6], ["province", 4], ["department", 2]] as const;
 
-// Lower price wins; ties go to the option name, then the rate id, so the result is deterministic.
+// A priced choice beats an unpriced one and a lower price wins; ties go to the option name, then the rate id, so the result is deterministic.
 const better = (a: AgencyChoice, b: AgencyChoice) =>
-  a.price.amount - b.price.amount || compare(a.optionName, b.optionName) || compare(a.rateId, b.rateId);
+  compareOptionalPrice(a.price, b.price) || compare(a.optionName, b.optionName) || compare(a.rateId, b.rateId);
 const inOrder = (a: AgencyChoice, b: AgencyChoice) =>
-  a.price.amount - b.price.amount || compare(a.agency.name, b.agency.name) || compare(a.agency.courier.name, b.agency.courier.name) || compare(a.agency.id, b.agency.id);
+  compareOptionalPrice(a.price, b.price) || compare(a.agency.name, b.agency.name) || compare(a.agency.courier.name, b.agency.courier.name) || compare(a.agency.id, b.agency.id);
 
 export function agencyChoices(rates: readonly BuyerDeliveryRateContract[], districtCode: string): AgencyChoices {
   const byAgency = new Map<string, AgencyChoice>();
@@ -44,7 +45,7 @@ export function chosenAgency(choices: AgencyChoices, agencyId: string): AgencyCh
   return choices.choices.find(choice => choice.agency.id === agencyId) ?? null;
 }
 
-export function buyerAgencyLabel(choice: AgencyChoice, amount: (price: Money, deliveryPayment: DeliveryPayment) => string): string {
+export function buyerAgencyLabel(choice: AgencyChoice, amount: (price: Money | null, deliveryPayment: DeliveryPayment) => string): string {
   const { agency } = choice;
   return `${agency.name} · ${agency.courier.name} · ${agency.address} · ${agency.location.district}, ${agency.location.province} · ${amount(choice.price, choice.deliveryPayment)}`;
 }

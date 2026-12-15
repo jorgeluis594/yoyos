@@ -11,11 +11,12 @@ import { Input } from "@core/app/components/ui/input";
 import { SelectPortalContainer } from "@core/app/components/ui/select";
 import type { CheckoutDeliveryDraft } from "@core/app/components/checkout-delivery-fields";
 import { formatCurrency } from "@core/app/format-currency";
+import { deliveryAmountText } from "@core/app/delivery-amount";
 import type { PublicStoreAppearance } from "@core/src/features/store-appearance/presentation/store-appearance-schemas";
 import { StoreBrandHeader } from "@core/src/features/store-appearance/presentation/store-brand-header";
 import { ProductThumbnail } from "@core/src/features/store-appearance/presentation/product-thumbnail";
 import { StoreTheme } from "@core/src/features/store-appearance/presentation/store-theme";
-import { PaidAtDestinationMark, destinationFeeOf, type DestinationExtraFee } from "@core/app/components/paid-at-destination";
+import { PaidAtDestinationMark, destinationDeliveryOf, type DestinationDelivery, type DestinationExtraFee } from "@core/app/components/paid-at-destination";
 import { BuyerPaymentContent } from "@core/src/features/orders/presentation/buyer-payment-content";
 import { checkoutScreen } from "@core/src/features/orders/presentation/buyer-checkout-screen";
 
@@ -69,8 +70,9 @@ export function CheckoutOrderSummary({ checkout, deliveryDraft, action }: Readon
   const amount = (money: Money) => checkoutAmount(money, i18n.language);
   const total = checkoutTotal(checkout, deliveryDraft);
   // The fee paid at destination shows its cost with the icon, never «Gratis», and is not part of the total.
-  const delivery = checkout.state.kind !== "pending" ? checkout.deliveryCost : deliveryDraft?.price;
-  const atDestination = checkout.state.kind !== "pending" ? destinationFeeOf(checkout) !== null : deliveryDraft?.deliveryPayment === "at_destination";
+  // `undefined` is «no delivery chosen yet»; `null` is a delivery without a price.
+  const delivery: Money | null | undefined = checkout.state.kind !== "pending" ? checkout.deliveryCost : deliveryDraft?.price;
+  const atDestination = checkout.state.kind !== "pending" ? destinationDeliveryOf(checkout) !== null : deliveryDraft?.deliveryPayment === "at_destination";
   // The extra fee row only exists above zero: the quoted or stored fee, with its own mark when it is paid at destination.
   const extraFee = checkout.state.kind !== "pending" ? (checkout.delivery && checkout.delivery.method !== "store" ? checkout.delivery.pricing.extraFee : null) : deliveryDraft?.extraFee ?? null;
   const totalLabel = t(checkout.state.kind === "pending" ? "checkoutSections.total" : "checkoutSections.orderTotal");
@@ -85,7 +87,7 @@ export function CheckoutOrderSummary({ checkout, deliveryDraft, action }: Readon
       <dl className="flex flex-col gap-2 text-sm">
         <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{t("checkoutSections.subtotal")}</dt><dd className="tabular-nums">{amount(checkout.itemsTotal)}</dd></div>
         <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{t("checkoutSections.delivery")}{delivery && atDestination && <PaidAtDestinationMark layout="underLabel" />}</dt>
-          <dd data-store-part={delivery?.amount === 0 && !atDestination ? "free" : undefined} className={delivery ? "tabular-nums" : "text-muted-foreground"}>{delivery ? (delivery.amount === 0 && !atDestination ? t("checkoutSections.free") : amount(delivery)) : t("checkoutSections.selectOption")}</dd></div>
+          <dd data-store-part={delivery?.amount === 0 && !atDestination ? "free" : undefined} className={delivery ? "tabular-nums" : "text-muted-foreground"}>{delivery === undefined ? t("checkoutSections.selectOption") : deliveryAmountText(delivery, atDestination ? "at_destination" : "prepaid", t, i18n.language, "checkoutSections.free")}</dd></div>
         {extraFee && <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{extraFee.name}{extraFee.payment === "at_destination" && <PaidAtDestinationMark layout="underLabel" />}</dt>
           <dd className="tabular-nums">{amount(extraFee.amount)}</dd></div>}
         <div data-store-part="total" className="mt-2 flex items-baseline justify-between gap-4 border-t pt-4"><dt data-store-part="total-label" className="text-base font-semibold">{totalLabel}</dt><dd data-store-part="total-amount" className={total ? "text-2xl font-semibold tabular-nums" : "text-muted-foreground"}>{total ? amount(total) : t("checkoutSections.selectDelivery")}</dd></div>
@@ -161,9 +163,9 @@ export function CheckoutBuyerDetails({ buyer, delivery }: Readonly<{ buyer: Publ
       {delivery && <p className="text-muted-foreground">{deliverySummary(delivery, t(`checkoutDelivery.method.${delivery.method}`))}</p>}</div></section>;
 }
 
-export function CheckoutPayment({ view, notice, onReportSettled, destinationFee, destinationExtraFee }: Readonly<{ view: BuyerPaymentView; notice?: ReactNode; onReportSettled?: () => void; destinationFee?: Money | null; destinationExtraFee?: DestinationExtraFee | null }>) {
+export function CheckoutPayment({ view, notice, onReportSettled, destinationDelivery, destinationExtraFee }: Readonly<{ view: BuyerPaymentView; notice?: ReactNode; onReportSettled?: () => void; destinationDelivery?: DestinationDelivery | null; destinationExtraFee?: DestinationExtraFee | null }>) {
   const { t } = useTranslation();
   const screen = checkoutScreen({ state: "confirmed", view });
   if (screen.kind !== "payment" && screen.kind !== "paid" && screen.kind !== "payment_unavailable") return null;
-  return <section aria-label={t("checkoutSections.payment")} className="flex flex-col gap-4">{notice}<BuyerPaymentContent screen={screen} onReportSettled={onReportSettled} destinationFee={destinationFee} destinationExtraFee={destinationExtraFee} /></section>;
+  return <section aria-label={t("checkoutSections.payment")} className="flex flex-col gap-4">{notice}<BuyerPaymentContent screen={screen} onReportSettled={onReportSettled} destinationDelivery={destinationDelivery} destinationExtraFee={destinationExtraFee} /></section>;
 }
