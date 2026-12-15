@@ -38,7 +38,7 @@ test("price changes return currentPrice without modifying the generated rate", a
   const f = fixture();
   f.configuration.zones = [{ ...f.zone, options: [{ ...f.zone.options[0], price: { amount: 10, currency: "PEN" } }] }];
   expect(await resolveSelectedDeliveryRate(f.input, f.deps)).toMatchObject({ success: false, error: { code: "TOTAL_CHANGED", currentPrice: { amount: 10, currency: "PEN" } } });
-  expect(f.value.rate.price.amount).toBe(8);
+  expect(f.value.rate.price?.amount).toBe(8);
 });
 
 test("rejects a selected rate whose paid-at-destination flag no longer matches the option as unavailable", async () => {
@@ -119,4 +119,26 @@ test("accepts a selected rate whose fee only changed its name and keeps the quot
   f.value.rate = { ...f.value.rate, extraFee: quoted };
   f.configuration.zones = [{ ...f.zone, options: [{ ...f.zone.options[0], extraFee: { ...quoted, name: "Gestión" } }] }];
   expect(await resolveSelectedDeliveryRate(f.input, f.deps)).toMatchObject({ success: true, data: { extraFee: quoted } });
+});
+
+test("rejects a rate without price when the option now has a price as RATE_UNAVAILABLE", async () => {
+  const f = fixture();
+  f.configuration.zones = [{ ...f.zone, options: [{ ...f.zone.options[0], deliveryPayment: "at_destination", price: null }] }];
+  f.value.rate = { ...f.value.rate, deliveryPayment: "at_destination", price: null };
+  f.configuration.zones = [{ ...f.zone, options: [{ ...f.zone.options[0], deliveryPayment: "at_destination", price: { amount: 15, currency: "PEN" } }] }];
+  expect(await resolveSelectedDeliveryRate(f.input, f.deps)).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
+});
+
+test("rejects a priced rate when the option lost its price as RATE_UNAVAILABLE", async () => {
+  const f = fixture();
+  f.value.rate = { ...f.value.rate, deliveryPayment: "at_destination" };
+  f.configuration.zones = [{ ...f.zone, options: [{ ...f.zone.options[0], deliveryPayment: "at_destination", price: null }] }];
+  expect(await resolveSelectedDeliveryRate(f.input, f.deps)).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
+});
+
+test("resolves a rate and an option that both have no price", async () => {
+  const f = fixture();
+  f.value.rate = { ...f.value.rate, deliveryPayment: "at_destination", price: null };
+  f.configuration.zones = [{ ...f.zone, options: [{ ...f.zone.options[0], deliveryPayment: "at_destination", price: null }] }];
+  expect(await resolveSelectedDeliveryRate(f.input, f.deps)).toMatchObject({ success: true, data: { price: null, deliveryPayment: "at_destination" } });
 });
