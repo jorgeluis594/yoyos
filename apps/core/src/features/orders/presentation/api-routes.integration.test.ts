@@ -1820,7 +1820,7 @@ async function pendingOrder(seller: Awaited<ReturnType<typeof fixture>>, checkou
   if (checkout) await withTenantIsolation(seller.companyId, async () => { await prisma.order.update({ where: { id: orderId }, data: { checkoutEnabledAt: new Date() } }); });
   return orderId;
 }
-const confirmCheckout = async (seller: Awaited<ReturnType<typeof fixture>>, orderId: string, rateId: string, expectedPrice: { amount: number; currency: "PEN" } | null) => {
+const confirmCheckout = async (seller: Awaited<ReturnType<typeof fixture>>, orderId: string, rateId: string, expectedPrice: { amount: number; currency: "PEN" | "USD" | "COP" | "ARS" | "CLP" | "BRL" } | null) => {
   const input = { buyer: { name: "Ana", phone: "+51987654321" }, expectedTotal: { amount: 10, currency: "PEN" }, delivery: { kind: "replace",
     selection: { method: "home", rateId, recipient: unpricedRecipient, destination: { districtCode: "150122", address: "Final street", instructions: null } }, expectedPrice } };
   return await confirmCheckoutAction({ params: { orderId }, context: hostContext(seller.companyId), request: new Request(`${base}/checkout/${orderId}`, {

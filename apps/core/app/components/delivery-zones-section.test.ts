@@ -213,13 +213,13 @@ test("zone editor marks the empty price and shows the zone message when Pago en 
   unmount();
 });
 
-test("zone editor shows the required mark only while Pago en destino is off", async () => {
+test("zone editor requires the price only while Pago en destino is off", async () => {
   const { host, unmount } = mountEditor();
   press(host, "Editar");
-  const label = () => host.querySelector("label[for$='amount-0']")!.textContent;
-  expect(label()).not.toContain("*");
+  const required = () => host.querySelector("input[id$='amount-0']")!.getAttribute("aria-required");
+  expect(required()).toBe("false");
   await act(async () => { host.querySelector<HTMLElement>('button[role="switch"]')!.click(); });
-  expect(label()).toContain("*");
+  expect(required()).toBe("true");
   unmount();
 });
 

@@ -225,7 +225,7 @@ export function DeliveryZonesSection({ state, couriers, catalog, pending, error,
                   {fieldState.error && <FieldError>{t("deliveryZones.invalidOptionName")}</FieldError>}
                 </Field>} />
                 <Controller name={`options.${index}.amount`} control={form.control} render={({ field, fieldState }) => <Field>
-                  <FieldLabel htmlFor={`${id}-amount-${index}`}>{t("deliveryZones.price")}{!watchedOptions?.[index]?.paidAtDestination && <span aria-hidden="true"> *</span>}</FieldLabel><Input {...field} name={undefined} id={`${id}-amount-${index}`} inputMode="decimal" aria-required={!watchedOptions?.[index]?.paidAtDestination} aria-invalid={fieldState.invalid} aria-describedby={`${id}-amount-${index}-hint`} />
+                  <FieldLabel htmlFor={`${id}-amount-${index}`}>{t("deliveryZones.price")}</FieldLabel><Input {...field} name={undefined} id={`${id}-amount-${index}`} inputMode="decimal" aria-required={!watchedOptions?.[index]?.paidAtDestination} aria-invalid={fieldState.invalid} aria-describedby={`${id}-amount-${index}-hint`} />
                   {fieldState.error && <FieldError>{t(fieldState.error.message === "deliveryZones.priceRequired" ? "deliveryZones.priceRequired" : "deliveryZones.invalidPrice")}</FieldError>}
                 </Field>} />
               </div>
