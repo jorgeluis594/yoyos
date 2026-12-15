@@ -237,7 +237,7 @@ model DeliveryRate {
   optionId String @db.Uuid
   option DeliveryOption @relation(fields: [companyId, method, optionId], references: [companyId, method, id], onDelete: Restrict, onUpdate: NoAction)
   districtCode String @db.VarChar(6)
-  priceAmount Decimal @db.Decimal(15, 2)
+  priceAmount Decimal? @db.Decimal(15, 2)
   priceCurrency String
   deliveryPayment String @default("prepaid")
   extraFeeName String? @db.VarChar(40)
@@ -295,7 +295,7 @@ model DeliveryOption {
   method        String
   name          String @db.VarChar(120)
   enabled       Boolean
-  priceAmount   Decimal @db.Decimal(15, 2)
+  priceAmount   Decimal? @db.Decimal(15, 2)
   priceCurrency String
   deliveryPayment String @default("prepaid")
   extraFeeName String? @db.VarChar(40)
@@ -746,7 +746,7 @@ model Order {
   currency String
   total Decimal @db.Decimal(15, 2)
   itemsTotal Decimal @db.Decimal(15, 2)
-  deliveryCost Decimal @default(0) @db.Decimal(15, 2)
+  deliveryCost Decimal? @default(0) @db.Decimal(15, 2)
   deliveryCharge Decimal @default(0) @db.Decimal(15, 2)
   extraFeeCharge Decimal @default(0) @db.Decimal(15, 2)
   delivery Json?
