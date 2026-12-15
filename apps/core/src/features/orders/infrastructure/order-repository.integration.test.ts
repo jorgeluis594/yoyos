@@ -434,7 +434,7 @@ test.each([2, 4])("replaces a paid delivery with a free rate atomically for quan
       const quote = await deliverySettings.createQuotation({ companyId: f.companyId, country: "PE", districtCode: "150122", address: null, instructions: null });
       if (!quote.success) throw new Error(quote.error.message);
       const selection = (amount: number, address: string) => {
-        const rate = quote.data.rates.find(value => value.rate.price.amount === amount)?.rate;
+        const rate = quote.data.rates.find(value => value.rate.price!.amount === amount)?.rate;
         if (!rate) throw new Error("Missing replacement rate");
         const parsed = parseRatedDeliverySelection({ method: "home", rateId: rate.id,
           recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } },
@@ -729,7 +729,7 @@ test("rolls back earlier stock deductions and the configured snapshot when a lat
 const existingZone = (zone: DeliveryZone, change: Readonly<{ amount?: number; enabled?: boolean }> = {}, enabled = zone.enabled) => ({
   kind: "existing" as const, id: zone.id, name: zone.name, enabled, districtCodes: zone.districtCodes,
   options: zone.options.map(value => ({ kind: "existing" as const, id: value.id, method: "home" as const, name: value.name, enabled: change.enabled ?? value.enabled,
-    price: { amount: change.amount ?? value.price.amount, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null })),
+    price: { amount: change.amount ?? value.price!.amount, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null })),
 });
 
 async function waitForDeliveryLock() {
@@ -1039,7 +1039,7 @@ test("two delivery edits serialize complete snapshots, authors and amounts", asy
     });
     if (!quote.success) throw new Error(quote.error.message);
     const selection = (name: string, amount: number) => {
-      const rate = quote.data.rates.find(value => value.rate.price.amount === amount)?.rate;
+      const rate = quote.data.rates.find(value => value.rate.price!.amount === amount)?.rate;
       if (!rate) throw new Error("Missing concurrent delivery rate");
       const parsed = parseRatedDeliverySelection({ method: "home", rateId: rate.id,
         recipient: { name, phone: "00123", identity: { kind: "absent" } },
@@ -1579,7 +1579,7 @@ test("rated assignment and initial creation persist prices atomically and deduct
       const quote = await deliverySettings.createQuotation({ companyId: f.companyId, country: "PE", districtCode: "150122", address: null, instructions: null });
       if (!quote.success) throw new Error(quote.error.message);
       const selection = (amount: number) => {
-        const rate = quote.data.rates.find(value => value.rate.price.amount === amount)?.rate;
+        const rate = quote.data.rates.find(value => value.rate.price!.amount === amount)?.rate;
         if (!rate) throw new Error("Expected option");
         const parsed = parseRatedDeliverySelection({ method: "home", rateId: rate.id, recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } },
           destination: { districtCode: "150122", address: "Street", instructions: null } });
@@ -1594,7 +1594,7 @@ test("rated assignment and initial creation persist prices atomically and deduct
         .toMatchObject({ success: true, data: { order: { total: { amount: 8.2 }, deliveryCost: { amount: 8 }, deliveryCharge: { amount: 8 }, stockDeducted: false,
           delivery: { pricing: { quotationId: quote.data.quotation.id, settingsVersion: 2, deliveryPayment: "prepaid" as const, extraFee: null }, recordedBy: { kind: "seller", userId: f.sellerId } } } } });
       const before = await orderDetail(orderId, f);
-      const changed = await deliverySettings.saveZones({ expectedVersion: 2, zones: saved.data.zones.map(zone => existingZone(zone, { amount: zone.options[0].price.amount === 8 ? 10 : 0 })) }, context);
+      const changed = await deliverySettings.saveZones({ expectedVersion: 2, zones: saved.data.zones.map(zone => existingZone(zone, { amount: zone.options[0].price!.amount === 8 ? 10 : 0 })) }, context);
       expect(changed.success).toBe(true);
       expect(await orders.setDelivery({ orderId, delivery: selection(8), expectedPrice: { amount: 8, currency: "PEN" } }, context))
         .toMatchObject({ success: false, error: { code: "TOTAL_CHANGED", currentPrice: { amount: 10 } } });

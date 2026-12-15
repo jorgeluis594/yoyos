@@ -802,8 +802,8 @@ test("quotation HTTP uses the checkout order tenant even with a foreign seller s
   const first = a.data;
   const second = buyerQuotationResponseSchema.parse(await b.json());
   expect(first.id).not.toBe(second.id);
-  expect(first.rates.map(rate => [rate.method, rate.price.amount])).toEqual([["home", 0], ["home", 8], ["home", 8]]);
-  expect(second.rates.map(rate => [rate.method, rate.price.amount])).toEqual(first.rates.map(rate => [rate.method, rate.price.amount]));
+  expect(first.rates.map(rate => [rate.method, rate.price!.amount])).toEqual([["home", 0], ["home", 8], ["home", 8]]);
+  expect(second.rates.map(rate => [rate.method, rate.price!.amount])).toEqual(first.rates.map(rate => [rate.method, rate.price!.amount]));
   expect(new Set([...first.rates, ...second.rates].map(rate => rate.id)).size).toBe(6);
   // The buyer's quotation carries the order total core computes for each rate (the items cost 10); the seller's does not.
   expect(second.rates.map(rate => [rate.deliveryPayment, rate.orderTotal.amount]).sort()).toEqual([["at_destination", 10], ["prepaid", 10], ["prepaid", 18]]);
@@ -904,8 +904,8 @@ test("rated delivery HTTP assigns the selected option, reports price conflicts a
   expect(quoteResponse.status).toBe(201);
   const quote = quotationResponseSchema.parse(await quoteResponse.json());
   const foreignQuote = quotationResponseSchema.parse(await (await call("/api/quotations", foreign.cookie, { destination })).json());
-  const home = quote.rates.find(rate => rate.method === "home" && rate.price.amount === 8)!;
-  const free = quote.rates.find(rate => rate.method === "home" && rate.price.amount === 0)!;
+  const home = quote.rates.find(rate => rate.method === "home" && rate.price!.amount === 8)!;
+  const free = quote.rates.find(rate => rate.method === "home" && rate.price!.amount === 0)!;
   const orderId = randomUUID();
   expect((await call("/api/orders/pending", seller.cookie, { id: orderId, items: [{ variantId: seller.variantId, quantity: 1 }] })).status).toBe(201);
   const path = `/api/orders/${orderId}/delivery`;

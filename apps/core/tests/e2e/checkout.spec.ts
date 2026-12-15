@@ -779,7 +779,7 @@ test("a buyer picks a paid-at-destination agency and the total excludes the fee"
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
     const stored = await f.read();
-    expect([stored.deliveryCost.toNumber(), stored.deliveryCharge.toNumber(), stored.total.toNumber()]).toEqual([12, 0, 10]);
+    expect([stored.deliveryCost!.toNumber(), stored.deliveryCharge.toNumber(), stored.total.toNumber()]).toEqual([12, 0, 10]);
     expect(stored.delivery).toMatchObject({ pricing: { deliveryPayment: "at_destination", extraFee: null } });
     await browserExpect(page.locator("dl > div").filter({ has: page.locator("dt", { hasText: /^Entrega/ }) })).toContainText("Pago en destino");
   } finally { await f.cleanup(); await deleteAgencies(agencies); }

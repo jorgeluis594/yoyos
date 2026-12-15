@@ -23,7 +23,7 @@ test("shipping resolution reads persisted rates under the configuration transact
       expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false }, store: { enabled: true, pickupPoint: { name: "Shop", address: "Street", instructions: null } } }, context)).success).toBe(true);
       const quote = await deliverySettings.createQuotation({ companyId, country: "PE", districtCode: "150122", address: null, instructions: null });
       if (!quote.success) throw new Error(quote.error.message);
-      const rate = quote.data.rates.find(value => value.rate.price.amount === 8)?.rate;
+      const rate = quote.data.rates.find(value => value.rate.price!.amount === 8)?.rate;
       if (!rate) throw new Error("Expected paid option");
       const recipient = { name: "Ana", phone: "999", identity: { kind: "absent" } };
       const input = { method: "home", rateId: rate.id, recipient, destination: { districtCode: "150122", address: "Street", instructions: null } };
@@ -56,7 +56,7 @@ test("shipping resolution reads persisted rates under the configuration transact
       expect(await resolve(input, 8)).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
       expect(await prisma.quotation.count()).toBe(1);
       expect(await prisma.deliveryRate.count()).toBe(2);
-      expect((await prisma.deliveryRate.findUnique({ where: { id: rate.id } }))?.priceAmount.toNumber()).toBe(8);
+      expect((await prisma.deliveryRate.findUnique({ where: { id: rate.id } }))?.priceAmount!.toNumber()).toBe(8);
     });
   } finally {
     await run(async () => {

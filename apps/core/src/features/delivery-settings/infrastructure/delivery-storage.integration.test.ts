@@ -53,7 +53,7 @@ test("storage allows overlapping zones and multiple quotations while retaining g
       await prisma.deliveryZoneDistrict.deleteMany({ where: { zoneId: first.zone.id } });
       const persisted = await prisma.deliveryRate.findMany({ where: { quotationId: quotation.id }, orderBy: { optionId: "asc" } });
       expect(persisted).toHaveLength(2);
-      expect(persisted.every(rate => rate.priceAmount.toNumber() === 8 && rate.districtCode === "150122")).toBe(true);
+      expect(persisted.every(rate => rate.priceAmount!.toNumber() === 8 && rate.districtCode === "150122")).toBe(true);
       expect(await prisma.quotation.findUnique({ where: { id: quotation.id } })).toEqual(quotation);
       await expect(prisma.quotation.delete({ where: { id: quotation.id } })).rejects.toMatchObject({ code: "P2003" });
     });
@@ -69,7 +69,7 @@ test("option and rate constraints reject invalid prices, methods, versions and m
       for (const invalid of [{ method: "store" }, { name: " " }, { priceAmount: -1 }, { priceAmount: "NaN" }, { priceCurrency: "INVALID" }]) {
         await expect(prisma.deliveryOption.create({ data: { ...optionData(zone.id), ...invalid } })).rejects.toThrow();
       }
-      expect((await prisma.deliveryOption.create({ data: { ...optionData(zone.id), priceAmount: 0 } })).priceAmount.toNumber()).toBe(0);
+      expect((await prisma.deliveryOption.create({ data: { ...optionData(zone.id), priceAmount: 0 } })).priceAmount!.toNumber()).toBe(0);
       await expect(prisma.deliveryZoneDistrict.create({ data: { districtCode: "abc", zoneId: zone.id } })).rejects.toThrow();
       for (const invalid of [{}, { ...destination, country: null }, { ...destination, country: "US" },
         { ...destination, kind: "home" }, { ...destination, districtCode: 150122 }, { ...destination, address: 123 }]) {
@@ -194,6 +194,32 @@ test("app role reads but cannot write the courier and agency catalogs", async ()
       await expect(prisma.courier.create({ data: { id: randomUUID(), code: "x", name: "X", enabled: true } })).rejects.toThrow(/permission denied/);
       await expect(prisma.courier.update({ where: { id: courier.id }, data: { name: "Y" } })).rejects.toThrow(/permission denied/);
       await expect(prisma.deliveryAgency.create({ data: { id: randomUUID(), courierId: courier.id, name: "A", address: "B", districtCode: "150122", enabled: true } })).rejects.toThrow(/permission denied/);
+    });
+  } finally { await f.cleanup(); }
+});
+
+test("stores and reads an option and a rate without price", async () => {
+  const f = await fixture();
+  try {
+    await f.run(async () => {
+      const zone = await prisma.deliveryZone.create({ data: zoneData() });
+      const option = await prisma.deliveryOption.create({ data: { ...optionData(zone.id), priceAmount: null, deliveryPayment: "at_destination" } });
+      const quotation = await prisma.quotation.create({ data: quotationData() });
+      const rate = await prisma.deliveryRate.create({ data: { ...rateData(quotation.id, option.id), priceAmount: null, deliveryPayment: "at_destination" } });
+      expect((await prisma.deliveryOption.findUniqueOrThrow({ where: { id: option.id } })).priceAmount).toBeNull();
+      expect((await prisma.deliveryRate.findUniqueOrThrow({ where: { id: rate.id } })).priceAmount).toBeNull();
+    });
+  } finally { await f.cleanup(); }
+});
+
+test("database refuses a prepaid option or rate without price", async () => {
+  const f = await fixture();
+  try {
+    await f.run(async () => {
+      const { zone, option } = await zoneWithOption();
+      await expect(prisma.deliveryOption.create({ data: { ...optionData(zone.id), priceAmount: null, deliveryPayment: "prepaid" } })).rejects.toThrow();
+      const quotation = await prisma.quotation.create({ data: quotationData() });
+      await expect(prisma.deliveryRate.create({ data: { ...rateData(quotation.id, option.id), priceAmount: null, deliveryPayment: "prepaid" } })).rejects.toThrow();
     });
   } finally { await f.cleanup(); }
 });
