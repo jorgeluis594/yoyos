@@ -1899,3 +1899,23 @@ test("seller assignment with expectedPrice null stores the delivery without pric
     options: [{ kind: "existing", id: zone.options[0].id, method: "home", name: "Sin precio", enabled: true, price: { amount: 9, currency: "PEN" }, deliveryPayment: "at_destination", extraFee: null }] }] }, "PUT")).status).toBe(200);
   expect(orderAggregateSchema.parse(await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json())).toMatchObject({ deliveryCost: null, total: { amount: 10 } });
 });
+
+test("quotation stores the company currency for an unpriced rate and the database refuses inconsistent orders", async () => {
+  const seller = await fixture("PE");
+  await configureHome(seller, [homeOption("Sin precio", null, "at_destination")]);
+  const quote = quotationResponseSchema.parse(await (await call("/api/quotations", seller.cookie, { destination: unpricedDestination })).json());
+  await withTenantIsolation(seller.companyId, async () => {
+    expect(await prisma.deliveryRate.findUniqueOrThrow({ where: { id: quote.rates[0].id } })).toMatchObject({ priceAmount: null, priceCurrency: "PEN" });
+  });
+  const orderId = await pendingOrder(seller);
+  const delivery = { delivery: { method: "home", rateId: quote.rates[0].id, recipient: unpricedRecipient, destination: { districtCode: "150122", address: "Final street", instructions: null } }, expectedPrice: null };
+  expect((await call(`/api/orders/${orderId}/delivery`, seller.cookie, delivery, "PUT")).status).toBe(200);
+  await withTenantIsolation(seller.companyId, async () => {
+    await expect(prisma.order.update({ where: { id: orderId }, data: { deliveryCharge: 5 } })).rejects.toThrow();
+    await expect(prisma.$executeRaw`UPDATE "Order" SET "delivery" = jsonb_set("delivery", '{pricing,deliveryPayment}', '"prepaid"') WHERE id = ${orderId}::uuid`).rejects.toThrow();
+  });
+  const store = await call(`/api/orders/${orderId}/delivery`, seller.cookie, { delivery: { method: "store", recipient: unpricedRecipient }, expectedPrice: { amount: 0, currency: "PEN" } }, "PUT");
+  if (store.status === 200) await withTenantIsolation(seller.companyId, async () => {
+    await expect(prisma.order.update({ where: { id: orderId }, data: { deliveryCost: null } })).rejects.toThrow();
+  });
+});
