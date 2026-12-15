@@ -8,7 +8,7 @@ import { checkoutDeliveryChangeSchema, publicCheckoutSchema } from "./order-chec
 const id = "11111111-1111-4111-8111-111111111111";
 const pen = (amount) => ({ amount, currency: "PEN" });
 const selection = {
-  method: "home", rateId: id, recipient: { name: "Ana", phone: "999999999" },
+  method: "home", rateId: id, recipient: { name: "Ana", phone: "+51999999999", identity: { kind: "absent" } },
   destination: { districtCode: "150101", address: "Av. Lima 123", instructions: null },
 };
 
