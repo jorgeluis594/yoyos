@@ -119,6 +119,14 @@ test("issues for an order with undefined delivery", async () => {
   expect([response.status, body]).toMatchObject([200, { kind: "attempt", receipt: { status: "issued", totals: { total: 89 } } }]);
 });
 
+test("receipt has no delivery line and assistants report zero delivery charge for a delivery without price", async () => {
+  const company = await newCompany();
+  const orderId = await newOrder(company, { delivery: "unpriced" });
+  const { response, body } = await issue(company, orderId);
+  expect([response.status, body]).toMatchObject([200, { kind: "attempt", receipt: { status: "issued", totals: { total: 89 } } }]);
+  expect(JSON.stringify(body)).not.toMatch(/Entrega|env[ií]o/i);
+});
+
 test("issues for a cancelled order", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company, { cancelled: true });
