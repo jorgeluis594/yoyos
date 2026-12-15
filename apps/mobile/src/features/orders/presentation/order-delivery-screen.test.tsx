@@ -1,4 +1,5 @@
-import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
+import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { ok, err } from "@shared/functional";
 import { orders } from "@mobile/features/orders/composition";
@@ -194,6 +195,10 @@ test("shows the fee line in the delivery assignment footer and the total with a 
   fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 0);
   expect(screen.getByText(/Entrega:\sS\/\s8\.00/)).toBeTruthy();
   expect(screen.getByText(/Embalaje:\sS\/\s5\.00$/)).toBeTruthy();
+  const lines = screen.getByTestId("delivery-footer-amounts");
+  expect(StyleSheet.flatten(lines.props.style).flexDirection).toBeUndefined();
+  expect(within(lines).getByText(/Entrega:\sS\/\s8\.00/)).toBeTruthy();
+  expect(within(lines).getByText(/Embalaje:\sS\/\s5\.00$/)).toBeTruthy();
   expect(screen.getByText(/Total:\sS\/\s25\.00/)).toBeTruthy();
   fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 1);
   expect(screen.getByText(/Embalaje:\sS\/\s5\.00 · Pago en destino/)).toBeTruthy();
