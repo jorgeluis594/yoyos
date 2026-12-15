@@ -21,7 +21,8 @@ ALTER TABLE "DeliveryRate" ADD CONSTRAINT "DeliveryRate_price_required" CHECK ("
 ALTER TABLE "Order" DROP CONSTRAINT "Order_delivery_amounts_valid";
 ALTER TABLE "Order" ADD CONSTRAINT "Order_delivery_amounts_valid" CHECK (("deliveryCost" IS NULL OR "deliveryCost" >= 0) AND "deliveryCharge" >= 0 AND "extraFeeCharge" >= 0 AND ("deliveryCharge" = 0 OR ("deliveryCost" IS NOT NULL AND "deliveryCharge" = "deliveryCost")) AND "total" = "itemsTotal" + "deliveryCharge" + "extraFeeCharge");
 
--- A null cost only on a rated snapshot paid at destination (no delivery and store pickup carry no pricing).
-ALTER TABLE "Order" ADD CONSTRAINT "Order_delivery_cost_presence" CHECK ("deliveryCost" IS NOT NULL OR "delivery" -> 'pricing' ->> 'deliveryPayment' = 'at_destination');
+-- A null cost only on a rated snapshot paid at destination. No delivery and store pickup carry no pricing, so
+-- the comparison is NULL there and a CHECK accepts NULL: COALESCE turns it into false.
+ALTER TABLE "Order" ADD CONSTRAINT "Order_delivery_cost_presence" CHECK ("deliveryCost" IS NOT NULL OR COALESCE("delivery" -> 'pricing' ->> 'deliveryPayment' = 'at_destination', false));
 
 COMMIT;

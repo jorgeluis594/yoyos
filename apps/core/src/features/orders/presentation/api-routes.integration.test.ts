@@ -1900,22 +1900,44 @@ test("seller assignment with expectedPrice null stores the delivery without pric
   expect(orderAggregateSchema.parse(await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json())).toMatchObject({ deliveryCost: null, total: { amount: 10 } });
 });
 
-test("quotation stores the company currency for an unpriced rate and the database refuses inconsistent orders", async () => {
+test("quotation stores the company currency for an unpriced rate", async () => {
   const seller = await fixture("PE");
   await configureHome(seller, [homeOption("Sin precio", null, "at_destination")]);
   const quote = quotationResponseSchema.parse(await (await call("/api/quotations", seller.cookie, { destination: unpricedDestination })).json());
   await withTenantIsolation(seller.companyId, async () => {
     expect(await prisma.deliveryRate.findUniqueOrThrow({ where: { id: quote.rates[0].id } })).toMatchObject({ priceAmount: null, priceCurrency: "PEN" });
   });
+});
+
+test("database refuses an order with null cost and a delivery charge", async () => {
+  const seller = await fixture("PE");
+  await configureHome(seller, [homeOption("Sin precio", null, "at_destination")]);
+  const quote = quotationResponseSchema.parse(await (await call("/api/quotations", seller.cookie, { destination: unpricedDestination })).json());
   const orderId = await pendingOrder(seller);
   const delivery = { delivery: { method: "home", rateId: quote.rates[0].id, recipient: unpricedRecipient, destination: { districtCode: "150122", address: "Final street", instructions: null } }, expectedPrice: null };
   expect((await call(`/api/orders/${orderId}/delivery`, seller.cookie, delivery, "PUT")).status).toBe(200);
   await withTenantIsolation(seller.companyId, async () => {
     await expect(prisma.order.update({ where: { id: orderId }, data: { deliveryCharge: 5 } })).rejects.toThrow();
-    await expect(prisma.$executeRaw`UPDATE "Order" SET "delivery" = jsonb_set("delivery", '{pricing,deliveryPayment}', '"prepaid"') WHERE id = ${orderId}::uuid`).rejects.toThrow();
   });
-  const store = await call(`/api/orders/${orderId}/delivery`, seller.cookie, { delivery: { method: "store", recipient: unpricedRecipient }, expectedPrice: { amount: 0, currency: "PEN" } }, "PUT");
-  if (store.status === 200) await withTenantIsolation(seller.companyId, async () => {
+});
+
+test("database refuses a null cost on store pickup or a prepaid snapshot", async () => {
+  const seller = await fixture("PE");
+  await configureHome(seller, [homeOption("Sin precio", null, "at_destination")]);
+  expect((await call("/api/delivery-settings", seller.cookie, { expectedVersion: 2, home: { enabled: true }, agency: { enabled: false },
+    store: { enabled: true, pickupPoint: { name: "Shop", address: "Street", instructions: null } } }, "PUT")).status).toBe(200);
+  const quote = quotationResponseSchema.parse(await (await call("/api/quotations", seller.cookie, { destination: unpricedDestination })).json());
+  const noDelivery = await pendingOrder(seller);
+  const orderId = await pendingOrder(seller);
+  const path = `/api/orders/${orderId}/delivery`;
+  const home = { delivery: { method: "home", rateId: quote.rates[0].id, recipient: unpricedRecipient, destination: { districtCode: "150122", address: "Final street", instructions: null } }, expectedPrice: null };
+  expect((await call(path, seller.cookie, home, "PUT")).status).toBe(200);
+  await withTenantIsolation(seller.companyId, async () => {
+    await expect(prisma.$executeRaw`UPDATE "Order" SET "delivery" = jsonb_set("delivery", '{pricing,deliveryPayment}', '"prepaid"') WHERE id = ${orderId}::uuid`).rejects.toThrow();
+    await expect(prisma.order.update({ where: { id: noDelivery }, data: { deliveryCost: null } })).rejects.toThrow();
+  });
+  expect((await call(path, seller.cookie, { delivery: { method: "store", recipient: unpricedRecipient }, expectedPrice: { amount: 0, currency: "PEN" } }, "PUT")).status).toBe(200);
+  await withTenantIsolation(seller.companyId, async () => {
     await expect(prisma.order.update({ where: { id: orderId }, data: { deliveryCost: null } })).rejects.toThrow();
   });
 });
