@@ -34,7 +34,7 @@ export type ConfirmCheckoutRequest = z.infer<typeof confirmCheckoutSchema>;
 export const checkoutDeliveryChangeSchema = z.discriminatedUnion("kind", [
   /** `recipient` only travels with the form, to say who receives the delivery that is kept; it is never stored as such. */
   z.strictObject({ kind: z.literal("keep"), recipient: z.strictObject({ name: z.string(), phone: z.string() }).optional() }),
-  z.strictObject({ kind: z.literal("replace"), selection: ratedDeliverySelectionSchema, expectedPrice: checkoutMoneySchema }),
+  z.strictObject({ kind: z.literal("replace"), selection: ratedDeliverySelectionSchema, expectedPrice: checkoutMoneySchema.nullable() }),
 ]);
 /** `otherRecipient` only travels with the form: it is never stored. Without it the buyer is the recipient. */
 export const confirmCheckoutDeliverySchema = confirmCheckoutSchema.extend({ delivery: checkoutDeliveryChangeSchema, otherRecipient: z.boolean().default(false) });
@@ -62,7 +62,7 @@ export const publicCheckoutSchema = z.strictObject({
     // `z.httpUrl()` rejects IP and localhost hosts, which local storage endpoints use.
     imageUrl: z.url({ protocol: /^https?$/ }).nullable(),
     quantity: z.number().int().positive().safe(), unitPrice: checkoutMoneySchema, subtotal: checkoutMoneySchema })).min(1),
-  itemsTotal: checkoutMoneySchema, deliveryCost: checkoutMoneySchema, total: checkoutMoneySchema,
+  itemsTotal: checkoutMoneySchema, deliveryCost: checkoutMoneySchema.nullable(), total: checkoutMoneySchema,
   delivery: publicCheckoutDeliverySchema.nullable(),
   state: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("pending") }),
     z.strictObject({ kind: z.literal("confirmed"), confirmedAt: z.iso.datetime() }), z.strictObject({ kind: z.literal("cancelled") })]),

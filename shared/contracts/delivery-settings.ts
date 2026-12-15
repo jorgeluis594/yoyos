@@ -58,7 +58,7 @@ export const deliveryExtraFeeSchema = z.strictObject({
   amount: moneySchema.extend({ amount: z.number().finite().positive().max(9999999999999.99).multipleOf(0.01) }),
   payment: deliveryPaymentSchema,
 });
-const optionFields = { name: z.string().trim().min(1).max(120), enabled: z.boolean(), price: moneySchema, deliveryPayment: deliveryPaymentSchema, extraFee: deliveryExtraFeeSchema.nullable() };
+const optionFields = { name: z.string().trim().min(1).max(120), enabled: z.boolean(), price: moneySchema.nullable(), deliveryPayment: deliveryPaymentSchema, extraFee: deliveryExtraFeeSchema.nullable() };
 export const deliveryOptionSchema = z.discriminatedUnion("method", [
   z.strictObject({ id: z.uuid(), method: z.literal("home"), ...optionFields }),
   z.strictObject({ id: z.uuid(), method: z.literal("agency"), ...optionFields, agencyIds: z.array(z.uuid()) }),
@@ -73,7 +73,7 @@ export const deliveryZonesSchema = z.object({ // not strict at the root: older m
   version: z.number().int().min(0).max(2147483647), currency: z.enum(currencies), zones: z.array(deliveryZoneSchema),
   agencies: z.array(catalogAgencySchema), // referenced by the options' agencyIds, including disabled ones; `enabled` means usable: the catalog agency and its catalog courier are enabled
 });
-const optionInputFields = { name: z.string(), enabled: z.boolean(), price: moneySchema, deliveryPayment: deliveryPaymentSchema, extraFee: deliveryExtraFeeSchema.nullable() };
+const optionInputFields = { name: z.string(), enabled: z.boolean(), price: moneySchema.nullable(), deliveryPayment: deliveryPaymentSchema, extraFee: deliveryExtraFeeSchema.nullable() };
 const homeOptionInput = { method: z.literal("home"), ...optionInputFields };
 const agencyOptionInput = { method: z.literal("agency"), ...optionInputFields, agencyIds: z.array(z.uuid()) };
 export const deliveryOptionInputSchema = z.union([

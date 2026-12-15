@@ -73,3 +73,22 @@ test("rejects invalid scalars, zero divisors and results that lose precision", (
     if (!result.success) assert.equal(result.error.code, "PRECISION_LOSS");
   }
 });
+
+test("compareOptionalPrice puts every price before no price and orders prices by amount", async () => {
+  const { compareOptionalPrice } = await import("./money.ts");
+  assert.ok(compareOptionalPrice(pen(99), null) < 0);
+  assert.ok(compareOptionalPrice(null, pen(0)) > 0);
+  assert.equal(compareOptionalPrice(null, null), 0);
+  assert.ok(compareOptionalPrice(pen(5), pen(9)) < 0);
+  assert.ok(compareOptionalPrice(pen(9), pen(5)) > 0);
+  assert.equal(compareOptionalPrice(pen(5), pen(5)), 0);
+});
+
+test("sameOptionalMoney treats two nulls as equal and a null and S/ 0.00 as different", async () => {
+  const { sameOptionalMoney } = await import("./money.ts");
+  assert.equal(sameOptionalMoney(null, null), true);
+  assert.equal(sameOptionalMoney(null, pen(0)), false);
+  assert.equal(sameOptionalMoney(pen(0), null), false);
+  assert.equal(sameOptionalMoney(pen(3), pen(3)), true);
+  assert.equal(sameOptionalMoney(pen(3), { amount: 3, currency: "USD" }), false);
+});

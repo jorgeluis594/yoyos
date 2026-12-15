@@ -15,9 +15,10 @@ export const quotationDestinationSchema = z.strictObject({
   country: z.literal("PE"), districtCode: z.string().regex(/^\d{6}$/),
   address: z.string().min(1).max(500).nullable(), instructions: z.string().min(1).max(1000).nullable(),
 });
+const ratePriceSchema = moneySchema.extend({ amount: z.number().finite().min(0).max(9999999999999.99).multipleOf(0.01) });
 const rateFields = {
   id: z.uuid(), optionId: z.uuid(), name: z.string().trim().min(1).max(120), zoneName: z.string().trim().min(1).max(120),
-  price: moneySchema.extend({ amount: z.number().finite().min(0).max(9999999999999.99).multipleOf(0.01) }),
+  price: ratePriceSchema.nullable(),
   deliveryPayment: deliveryPaymentSchema,
   extraFee: deliveryExtraFeeSchema.nullable(),
 };
@@ -29,7 +30,7 @@ export const deliveryRateSchema = z.discriminatedUnion("method", [
   z.strictObject({ ...rateFields, method: z.literal("home") }),
   z.strictObject({ ...rateFields, method: z.literal("agency"), agencies: z.array(quotedAgencySchema).min(1) }),
 ]);
-const buyerRateFields = { ...rateFields, orderTotal: rateFields.price };
+const buyerRateFields = { ...rateFields, orderTotal: ratePriceSchema };
 /** A buyer's rate also carries the order total core computes for it, so the checkout never sums amounts in the browser. */
 export const buyerDeliveryRateSchema = z.discriminatedUnion("method", [
   z.strictObject({ ...buyerRateFields, method: z.literal("home") }),
