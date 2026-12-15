@@ -1,6 +1,6 @@
 # Delivery paid at destination without a price: technical design
 
-**Status:** design closed, pending implementation. Based on [pago-destino-sin-precio.md](pago-destino-sin-precio.md). Base: `pago-destino-sin-precio` at `703623ac` (main after PR #589).
+**Status:** design closed, pending implementation; the architecture review gate approved it in round 1 with no blockers and its suggestions are applied (the founder confirms in the pull request). 2026-12-14. Based on [pago-destino-sin-precio.md](pago-destino-sin-precio.md). Base: `pago-destino-sin-precio` at `703623ac` (main after PR #589).
 
 ## 1. Technical goal
 
@@ -73,8 +73,8 @@ No new use case. Changed ones:
 
 - **`saveDeliveryZones`** (delivery-settings): `parseDeliveryZones` reads `price` as `null` or money. `null` with `deliveryPayment: "prepaid"` → `INVALID_DELIVERY_OPTION`, `field: "price"`, `optionIndex`. `prepareDeliveryZones` and the repository copy the nullable price.
 - **`createQuotation`** (delivery-settings): `applicableDeliveryOptions` sorts with `compareOptionalPrice` (priced first, then amount); `buildQuotationWithRates` copies the nullable price.
-- **`validateSelectedDeliveryRate`** (delivery-settings domain): before the price comparison, `(rate.price === null) !== (option.price === null)` → `RATE_UNAVAILABLE`. Both `null` passes. Both priced keeps today's `TOTAL_CHANGED`. `ResolvedDeliveryRate.price` becomes `Money | null`.
-- **`resolveRatedShippingCost`** (orders, `resolve-delivery-selection.ts`): `expectedPrice: Money | null`; validated with `validateDeliveryCost` only when not null. Presence mismatch between `expectedPrice` and the resolved cost → `RATE_UNAVAILABLE`; amount mismatch → `TOTAL_CHANGED`. Output `{ delivery, cost: Money | null }`.
+- **`validateSelectedDeliveryRate`** (delivery-settings domain): before the price comparison, `(rate.price === null) !== (option.price === null)` → `RATE_UNAVAILABLE`. Both `null` passes. Both priced keeps today's `TOTAL_CHANGED`. The currency check (`rate.price.currency !== configuration.currency`) stays and runs only when the price is not null; it is not removed. `ResolvedDeliveryRate.price` becomes `Money | null`.
+- **`resolveRatedShippingCost`** (orders, `resolve-delivery-selection.ts`): `expectedPrice: Money | null`; validated with `validateDeliveryCost` only when not null. Presence mismatch between `expectedPrice` and the resolved cost → `RATE_UNAVAILABLE`; amount mismatch → `TOTAL_CHANGED`. The currency checks on the cost and on `expectedPrice` stay and run only on a non-null value. Output `{ delivery, cost: Money | null }`.
 - **`setDelivery`** (orders domain, used by `set-delivery.ts`, `edit-order.ts`, `checkout.ts`, `create-complete-order.ts`): `SetDeliveryChange` carries `cost: Money | null`; `null` with a non-`at_destination` snapshot → `INVALID_ORDER`; `charge = deliveryChargeFor(cost, deliveryPaymentOf(details), order.total.currency)`.
 - **`setDelivery`, `editOrder`, `confirmCheckout`, `createCompleteOrder`** (orders application): input `expectedPrice: Money | null` for rated deliveries; store pickup still requires 0. Their schemas (`checkout.ts:70`, `order-edit-schemas.ts:32`) follow the contracts.
 - **`isUnchangedDelivery`** (`order-edit.ts`): compares `order.deliveryCost` with `expectedPrice` through `sameOptionalMoney` (both null, or same amount and currency).
@@ -122,6 +122,8 @@ Migration `allow_delivery_without_price`, generated with the Prisma CLI and edit
 
 - `DeliveryOption.priceAmount Decimal?` and `DeliveryRate.priceAmount Decimal?` (`priceCurrency` stays required: the currency is the company's even without an amount). The existing `*_price_check` stay (a `NULL` passes them). New `DeliveryOption_price_required CHECK ("priceAmount" IS NOT NULL OR "deliveryPayment" = 'at_destination')` and the same `DeliveryRate_price_required`.
 - `Order.deliveryCost Decimal? @default(0)`. `Order_delivery_amounts_valid` is dropped and recreated: `("deliveryCost" IS NULL OR "deliveryCost" >= 0) AND "deliveryCharge" >= 0 AND "extraFeeCharge" >= 0 AND ("deliveryCharge" = 0 OR ("deliveryCost" IS NOT NULL AND "deliveryCharge" = "deliveryCost")) AND "total" = "itemsTotal" + "deliveryCharge" + "extraFeeCharge"`. The explicit `IS NOT NULL` matters: `"deliveryCharge" = NULL` is `NULL`, which a `CHECK` accepts.
+- `Order_delivery_cost_presence CHECK ("deliveryCost" IS NOT NULL OR "delivery"->'pricing'->>'deliveryPayment' = 'at_destination')`: a null cost only on a rated snapshot paid at destination (no delivery and store pickup have no `pricing`, so they fail it). It mirrors the domain invariant as the option and rate `CHECK`s do, and costs one scan of demo data.
+- `priceCurrency` of an unpriced row is the company currency: `writeDeliveryZones` writes the configuration currency (`countryCurrencies` of the company, already loaded for parsing) for every option, and `insertQuotationWithRates` gains a `currency: Currency` parameter (the quotation's `configuration.currency`, passed by `createQuotation`) written for every rate. The rate keeps no `currency` field and `priceCurrency` stays `NOT NULL`; reading an unpriced row ignores it beyond the existing `isCurrency` check.
 - `DROP NOT NULL` rewrites nothing; recreating the `CHECK`s scans the three tables, which hold demo data only.
 - No data step, no new index, table or policy; all three tables already carry `companyId` and row-level isolation.
 - Repositories: `delivery-zones-repository.ts`, `quotation-repository.ts` and `order-repository.ts` map `null` ↔ `null` (never `?? 0`) and validate rows with their existing Zod row schemas made nullable.
@@ -155,7 +157,7 @@ None. Orders keeps consuming delivery-settings through `resolveSelectedDeliveryR
 | `orders/infrastructure/order-api.ts` | Response check: `deliveryCost` equals `expectedPrice` through `sameOptionalMoney`; `deliveryCharge` is 0 when the cost is `null` or the pricing is at destination |
 | `orders/application/order-operations.ts` | Carries `expectedPrice: Money \| null`; `RATE_UNAVAILABLE` handling unchanged |
 | `orders/presentation/delivery-fields.tsx`, `order-delivery-form.ts`, `order-delivery-screen.tsx`, `new-order-screen.tsx` | Rate labels «Se paga en destino» for `null`; estimated total adds nothing; selected rate kept as an object so «no rate chosen» never reads as «rate without price» |
-| `orders/presentation/order-detail-screen.tsx` | Delivery row and summary line «Entrega: Se paga en destino» for `null` cost; totals unchanged (they come from core) |
+| `orders/presentation/order-detail-screen.tsx` | The three places that format `deliveryCost` (delivery money row around 699, delivery summary line around 794 with `orderDeliveryAtDestination`, delivery section line around 841 with `orderDeliveryCost`) show «Se paga en destino» / «Entrega: Se paga en destino» for `null`; totals unchanged (they come from core) |
 | `orders/presentation/translations.ts`, `order-detail-translations.ts` | `orderDeliveryUnpriced` «Entrega: Se paga en destino», `deliveryUnpriced` «Se paga en destino» (es and pt) |
 
 No SQLite migration and no new sync rule.
@@ -172,7 +174,7 @@ Unchanged. Zone saves keep the optimistic `expectedVersion`; assignment keeps th
 | `shared/money.ts`, `shared/money.test.mjs` | `compareOptionalPrice` (built on `compare`, a currency mismatch sorts as equal, as the quotation sort does today), `sameOptionalMoney` |
 | `shared/contracts/{delivery-settings,quotations,orders,order-checkout}.ts` (+ `.test.mjs`) | §8 |
 | `delivery-settings/domain/{delivery-zone,quotation,selected-delivery-rate}.ts` | §5, §6 |
-| `delivery-settings/infrastructure/{delivery-zones-repository,quotation-repository}.ts` | Nullable price |
+| `delivery-settings/infrastructure/{delivery-zones-repository,quotation-repository}.ts`, `delivery-settings/application/create-quotation.ts` | Nullable price; `priceCurrency` from the company currency (§7); `insertQuotationWithRates(quotation, currency)` |
 | `delivery-settings/presentation/{zones-response,quotation-routes}.ts` | Project `null` |
 | `orders/domain/{order-state-machine,order-edit,checkout}.ts` | §5, §6 |
 | `orders/application/{resolve-delivery-selection,set-delivery,edit-order,checkout,create-complete-order}.ts`, `orders/composition.ts` | `expectedPrice` and `cost` nullable |
@@ -181,6 +183,8 @@ Unchanged. Zone saves keep the optimistic `expectedVersion`; assignment keeps th
 | `apps/core/app/delivery-amount.ts` (new) | `deliveryAmountText(price: Money \| null, deliveryPayment, t, language)`: «Se paga en destino» for `null`, «Gratis» only for prepaid 0, the amount otherwise. Reason: seven web surfaces format the same thing |
 | `app/components/delivery-zones-section.tsx` | Editor rule and texts as in mobile; list amount column «Se paga en destino» without the «· Pago en destino» mark |
 | `app/checkout-agency-choices.ts` | `better` and `inOrder` with `compareOptionalPrice` |
+| `app/components/checkout-agency-destination.tsx` | Its `amount: (price: Money, …)` callback takes `Money \| null` and formats through `deliveryAmountText`, so an agency entry never formats `null` as an amount |
+| `app/routes/checkout.tsx`, `app/routes/order-detail.tsx`, `app/routes/order-new.tsx` | Forward `expectedPrice: Money \| null` |
 | `app/components/checkout-delivery-fields.tsx` | Rate and agency labels through `deliveryAmountText`; kept notice `checkoutDelivery.keptUnpriced` when the saved `deliveryCost` is `null` |
 | `app/components/checkout-sections.tsx` | Summary «Entrega» «Se paga en destino» in the secondary text color, no mark under the label |
 | `app/components/paid-at-destination.tsx` | `destinationDeliveryOf(checkout): { kind: "priced"; amount: Money } \| { kind: "unpriced" } \| null` replaces `destinationFeeOf`; `DestinationFeeSentence` renders the unpriced sentences («La entrega se paga en destino.», and with a fee at destination «… También se paga en destino: Embalaje S/ 5.00.»); priced sentences unchanged |
@@ -231,6 +235,9 @@ No `index.ts`; nothing new in compositions.
 - `test("buyer quotation lists the unpriced rate after priced ones with orderTotal equal to items")`
 - `test("checkout confirms an agency without price and stores null cost and total of items")`
 - `test("checkout refuses confirming after the option gained a price and re-quotes at the new price")`
+- `test("checkout confirms an agency in a priced and an unpriced option with the priced rate and stores cost 12.00")`
+- `test("database refuses a null cost on store pickup or a prepaid snapshot")`
+- `test("quotation stores the company currency for an unpriced rate")`
 - `test("seller assignment with expectedPrice null stores the delivery without price")`
 - `test("order keeps null cost after the option gets a price")`
 - `test("receipt has no delivery line and assistants report zero delivery charge for a delivery without price")`
@@ -244,6 +251,7 @@ No `index.ts`; nothing new in compositions.
 - `test("zone editor shows the required mark only while Pago en destino is off")`
 - `test("zone list shows Se paga en destino without the Pago en destino mark")`
 - `test("checkout summary shows Se paga en destino and the core total")`
+- `test("closing sentence for an unpriced delivery with a prepaid fee is only La entrega se paga en destino")`
 - `test("closing sentence for an unpriced delivery with a fee at destination keeps the fee in its own sentence")`
 - `test("kept delivery without price shows the kept-unpriced notice")`
 - `test("order view and Pago panel show Se paga en destino and add nothing to the estimate")`
@@ -291,13 +299,25 @@ Wave 1: T1. One task, and why not more: the change widens shared contracts (`pri
 4. Setting S/ 15.00 on the option while the checkout is open makes the confirmation answer `RATE_UNAVAILABLE`, the checkout re-quotes and shows S/ 15.00 with the mark; Pedido #1042 already assigned keeps `deliveryCost = NULL`.
 5. Rates «Olva» S/ 10.00 and «Reparto Arequipa» without price come in that order; agencies without price follow priced ones by agency name.
 6. Every test title in §14 is green.
-**Files:** modifies the files in §7, §10 and §12; creates `prisma/migrations/<ts>_allow_delivery_without_price/migration.sql` and `apps/core/app/delivery-amount.ts`; pattern to follow: the extra fee commits of PR #589 (option, rate, order column, contracts, editors) and `app/components/paid-at-destination.tsx`.
+**Files:** modifies the files in §7, §10 and §12, including `app/components/checkout-agency-destination.tsx`, `app/routes/{checkout,order-detail,order-new}.tsx`, `delivery-settings/application/create-quotation.ts` and the three `deliveryCost` spots of mobile `order-detail-screen.tsx`; creates `prisma/migrations/<ts>_allow_delivery_without_price/migration.sql` and `apps/core/app/delivery-amount.ts`; pattern to follow: the extra fee commits of PR #589 (option, rate, order column, contracts, editors) and `app/components/paid-at-destination.tsx`.
 **Review:** own — money (charge, total and invariant), a web–mobile contract and a migration that relaxes `CHECK`s on orders.
 **Depends on:** nothing.
 
 ### Final verification
 
 Emulator: zone editor with an empty price, order assignment and detail. Web: checkout of an unpriced agency in es and pt, with prepaid and at-destination fees, closing sentence, order view and «Pago» panel, boleta without «Entrega». Results go in the pull request description.
+
+## Questions decided by the review gate
+
+| Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| Technical questions for the founder | None were raised: the design gate approved round 1 with no blockers and no questions. | Reviewer (architecture gate, round 1) | Every product rule maps to a use case, a test and T1; the product questions were already decided by the product gate ([product draft](pago-destino-sin-precio.md#questions-decided-by-the-review-gate)). | — |
+| Where `priceCurrency` comes from for an unpriced row | The company currency, passed to both repositories; no `currency` field on the rate, the column stays `NOT NULL`. | Reviewer (architecture gate, round 1, suggestion) | Avoids a nullable currency or an invented default. | Nullable `priceCurrency`; a `currency` field on the rate. |
+| Should the order table enforce «null cost only at destination» | Yes, with `Order_delivery_cost_presence`. | Reviewer (architecture gate, round 1, suggestion) | Cheap, and mirrors the option and rate `CHECK`s. | Relying on the domain invariant alone. |
+
+## Deferred items
+
+None with real risk of loss, duplication or blocking. Improvements only: recording the courier's actual charge and price ranges (product triggers in the product draft).
 
 ## Decided unless objected
 
@@ -306,4 +326,5 @@ Emulator: zone editor with an empty price, order assignment and detail. Web: che
 - `expectedPrice: null` means the client saw no price; store pickup keeps 0.
 - The rule «no price only with Pago en destino» lives in the domain parser and database `CHECK`s; contracts only allow `null`.
 - One task for core, web and mobile, with its own review.
+- Unpriced option and rate rows store the company currency in `priceCurrency`; the order table refuses a null cost outside a rated snapshot paid at destination.
 - No migration data step and no new log event.
