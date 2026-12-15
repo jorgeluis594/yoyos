@@ -47,6 +47,16 @@ test("complete draft validates payment identity and amount while preserving sepa
   expect(changeDraftQuantity({ ...draft, payments: [{ ...payment, amount: "" }] }, id(1), 2)).toMatchObject({ success: true });
 });
 
+test("pending draft with expectedPrice null parses and syncs", () => {
+  const first = addDraftItem(emptyOrderDraft(), item(1, 50), () => id(9));
+  if (!first.success) throw new Error("Invalid fixture");
+  const ratedDelivery = { expectedPrice: null, delivery: { method: "home" as const, rateId: id(6), recipient: { name: "Ana", phone: "999", identity: { kind: "absent" as const } },
+    destination: { districtCode: "150122", address: "Calle 123", instructions: null } } };
+  expect(prepareOrder({ ...first.data, ratedDelivery })).toEqual({ success: true, data: {
+    request: { id: id(9), items: [{ variantId: id(1), quantity: 1 }], delivery: ratedDelivery }, shownTotal: { amount: 50, currency: "PEN" } } });
+  expect(prepareOrder({ ...first.data, ratedDelivery: { ...ratedDelivery, delivery: { method: "store" as const, recipient: ratedDelivery.delivery.recipient } } })).toMatchObject({ success: false });
+});
+
 test("rated creation reviews one full delivery price and keeps only its selected rate", () => {
   const first = addDraftItem(emptyOrderDraft(), item(1, 50), () => id(9));
   if (!first.success) throw new Error("Invalid fixture");

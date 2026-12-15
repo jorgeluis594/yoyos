@@ -97,7 +97,23 @@ test("a chosen agency keeps the buyer choice with the requoted price", () => {
 
 test("buyer label shows agency, courier, address, district, province and price, with zero as free", () => {
   const choice = (amount: number) => { const result = agencyChoices([rate(10, "Shalom", amount, [cayma])], "040103"); if (result.level === "none") throw new Error("expected"); return result.choices[0]; };
-  const amount = (price: { amount: number }) => price.amount === 0 ? "Gratis" : `S/ ${price.amount.toFixed(2)}`;
+  const amount = (price: { amount: number } | null) => price === null ? "Se paga en destino" : price.amount === 0 ? "Gratis" : `S/ ${price.amount.toFixed(2)}`;
   expect(buyerAgencyLabel(choice(12), amount)).toBe("Agencia Cayma · Shalom · Av. Ejército 1020 · CAYMA, AREQUIPA · S/ 12.00");
   expect(buyerAgencyLabel(choice(0), amount)).toMatch(/ · Gratis$/);
+});
+
+const unpricedRate = (n: number, name: string, agencies: QuotedAgencyContract[]): BuyerDeliveryRateContract =>
+  ({ ...rate(n, name, 0, agencies), price: null, deliveryPayment: "at_destination", orderTotal: { amount: 100, currency: "PEN" } });
+
+test("agencyChoices lists unpriced agencies after priced ones by agency then courier name", () => {
+  const zeta = agency(4, "Zeta Cayma", "Shalom", "cayma");
+  const alfa = agency(5, "Alfa Cayma", "Shalom", "cayma");
+  const result = agencyChoices([unpricedRate(20, "Sin precio", [zeta, alfa]), rate(11, "Olva", 10, [olva])], "040103");
+  expect(names(result)).toEqual(["Olva Cayma", "Alfa Cayma", "Zeta Cayma"]);
+});
+
+test("agencyChoices keeps the priced option when an agency is in a priced and an unpriced option", () => {
+  const result = agencyChoices([unpricedRate(20, "Sin precio", [cayma]), rate(10, "Shalom", 12, [cayma])], "040103");
+  expect(chosenAgency(result, cayma.id)).toMatchObject({ rateId: id(10), price: { amount: 12 } });
+  expect(names(result)).toEqual(["Agencia Cayma"]);
 });

@@ -5,7 +5,7 @@ import type { TransportError } from "@mobile/shared/application/transport-error"
 
 export type DeliveryPayment = "prepaid" | "at_destination";
 export type DeliveryExtraFee = Readonly<{ name: string; amount: Money; payment: DeliveryPayment }>;
-type RateFields = Readonly<{ id: string; name: string; zoneName: string; price: Money; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null }>;
+type RateFields = Readonly<{ id: string; name: string; zoneName: string; price: Money | null; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null }>;
 export type QuotedAgency = QuotedAgencyContract;
 export type QuotedRate = (RateFields & Readonly<{ method: "home" }>) | (RateFields & Readonly<{ method: "agency"; agencies: readonly QuotedAgency[] }>);
 export type DeliveryQuotation = Readonly<{ id: string; districtCode: string; rates: readonly QuotedRate[] }>;

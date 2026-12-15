@@ -335,7 +335,7 @@ test("mobile seller quotation adapter consumes overlapping real rates, empty cov
   const first = await api("150122");
   expect(first.success).toBe(true);
   if (!first.success) throw new Error("Expected quotation");
-  expect(first.data.rates.map(rate => rate.price.amount)).toEqual([0, 8, 8]);
+  expect(first.data.rates.map(rate => rate.price!.amount)).toEqual([0, 8, 8]);
   expect(first.data.rates.map(rate => rate.zoneName).sort()).toEqual(["First", "Free", "Second"]);
   expect(first.data.rates.every(rate => rate.name === "Home" && rate.method === "home")).toBe(true);
   const second = await api("150122");
@@ -460,4 +460,15 @@ test("PUT /api/delivery-settings/zones rejects a district inside a complete depa
     { expectedVersion: 0, zones: [unitZone({ departmentCodes: ["04"], districtCodes: ["040103"] })] }, "PUT");
   expect(rejected.status).toBe(422);
   expect(await rejected.json()).toMatchObject({ code: "INVALID_DELIVERY_ZONE", field: "districtCodes", index: 0 });
+});
+
+test("PUT delivery zones answers 422 field price for a prepaid option without price", async () => {
+  const seller = await fixture();
+  const option = { kind: "new", method: "home", name: "Domicilio", enabled: true, price: null, deliveryPayment: "prepaid", extraFee: null };
+  const rejected = await request("/api/delivery-settings/zones", seller.cookie, { expectedVersion: 0, zones: [unitZone({ departmentCodes: ["04"], options: [option] })] }, "PUT");
+  expect(rejected.status).toBe(422);
+  expect(await rejected.json()).toMatchObject({ code: "INVALID_DELIVERY_OPTION", field: "price" });
+  const accepted = await request("/api/delivery-settings/zones", seller.cookie,
+    { expectedVersion: 0, zones: [unitZone({ departmentCodes: ["04"], options: [{ ...option, deliveryPayment: "at_destination" }] })] }, "PUT");
+  expect(accepted.status).toBe(200);
 });

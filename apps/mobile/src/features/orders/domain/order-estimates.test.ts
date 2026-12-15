@@ -37,9 +37,13 @@ test("the estimated total adds the delivery charge to the estimated amounts", ()
 });
 
 test("estimates the total without the fee for a paid-at-destination rate", () => {
-  expect(estimatedDeliveryCharge(pen(12), "at_destination")).toEqual(pen(0));
-  expect(estimatedDeliveryCharge(pen(12), "prepaid")).toEqual(pen(12));
-  expect(estimatedDeliveryCharge(pen(12), null)).toEqual(pen(12));
+  expect(estimatedDeliveryCharge(pen(12), "at_destination", "PEN")).toEqual(pen(0));
+  expect(estimatedDeliveryCharge(pen(12), "prepaid", "PEN")).toEqual(pen(12));
+  expect(estimatedDeliveryCharge(pen(12), null, "PEN")).toEqual(pen(12));
+});
+
+test("estimates nothing for a rate without price", () => {
+  expect(estimatedDeliveryCharge(null, "at_destination", "PEN")).toEqual(pen(0));
 });
 
 test("the extra fee counts in the estimate only when it is prepaid, as core charges it", () => {

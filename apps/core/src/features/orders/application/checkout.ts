@@ -23,7 +23,7 @@ import type { ContactId } from "@core/src/features/orders/domain/order";
 /** `buyer.document` and `invoice` are missing (read as null) in a page opened before the deploy. `favoritePaymentMethodId` becomes the customer's «Pago favorito» only when they have none. */
 export type ConfirmOrderCheckoutInput = Readonly<{ buyer: CheckoutBuyer; invoice?: CheckoutInvoice | null; expectedTotal: Money; favoritePaymentMethodId?: FavoritePaymentMethodId }>;
 /** `recipient` names who receives the delivery that is kept; without it the kept delivery is untouched. */
-export type CheckoutDeliveryChange = Readonly<{ kind: "keep"; recipient?: Readonly<{ name: string; phone: string }> }> | Readonly<{ kind: "replace"; selection: RatedDeliverySelection; expectedPrice: Money }>;
+export type CheckoutDeliveryChange = Readonly<{ kind: "keep"; recipient?: Readonly<{ name: string; phone: string }> }> | Readonly<{ kind: "replace"; selection: RatedDeliverySelection; expectedPrice: Money | null }>;
 export type ConfirmCheckoutDeliveryInput = ConfirmOrderCheckoutInput & Readonly<{ delivery: CheckoutDeliveryChange }>;
 export type ConfirmCheckoutDeliveryError = CheckoutError | SetDeliveryError;
 export type ConfirmCheckoutDeliveryDependencies = Pick<CheckoutDependencies, "saveBuyer" | "saveConfirmed"> & CheckoutCustomerDependencies &

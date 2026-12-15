@@ -10,6 +10,7 @@ import { PeruLocationFields } from "@core/app/components/peru-district-select";
 import { titleCase } from "@core/app/components/zone-entries";
 import { chooseUpperLevel, enterLocationMethod, type LocationNotice, type LocationStep } from "@core/app/components/checkout-location";
 import { formatCurrency } from "@core/app/format-currency";
+import { deliveryAmountText } from "@core/app/delivery-amount";
 import { useClientReady } from "@core/app/use-client-ready";
 import { CheckoutAgencyDestination } from "@core/app/components/checkout-agency-destination";
 import { agencyChoices, chosenAgency } from "@core/app/checkout-agency-choices";
@@ -29,7 +30,7 @@ type DeliveryPayment = "prepaid" | "at_destination";
 /** The delivery the buyer is choosing: its price, the order total core computed for it and who pays the courier. The total is never summed in the browser. */
 type ExtraFee = BuyerQuotationResponse["rates"][number]["extraFee"];
 /** The extra fee of the delivery being chosen travels with its price: the summary shows it in its own row, the total already includes it. */
-export type CheckoutDeliveryDraft = Readonly<{ delivery: ConfirmCheckoutDeliveryRequest["delivery"]; price: Money; orderTotal: Money; deliveryPayment: DeliveryPayment | null; extraFee: ExtraFee }>;
+export type CheckoutDeliveryDraft = Readonly<{ delivery: ConfirmCheckoutDeliveryRequest["delivery"]; price: Money | null; orderTotal: Money; deliveryPayment: DeliveryPayment | null; extraFee: ExtraFee }>;
 
 /** The first method on the page, and the form's location and notice for it; the saved delivery's district is the starting point. */
 function initialLocation(options: CheckoutDeliveryOptions, saved: PublicCheckoutResponse["delivery"]) {
@@ -108,7 +109,7 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
     const recipientData = { name: recipient.name, phone: recipient.phone, identity };
     const priced = draft.mode === "store" && options.store.enabled ? { price: { amount: 0, currency: checkout.total.currency }, orderTotal: checkout.itemsTotal, deliveryPayment: null, extraFee: null }
       : draft.mode === "agency" ? choice : rate;
-    const price: Money | undefined = priced?.price;
+    const price: Money | null | undefined = priced?.price;
     const selection = draft.mode === "store" ? { method: "store", recipient: recipientData } : draft.mode === "home"
       ? { method: "home", rateId: rate?.id, recipient: recipientData, destination: { districtCode, address: draft.address, instructions: draft.instructions?.trim() || null } }
       : { method: "agency", rateId: choice?.rateId, recipient: recipientData, districtCode, agencyId: choice?.agency.id };
@@ -118,8 +119,9 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
     rate, choice, saved, savedPayment, savedExtraFee, checkout.deliveryCost, checkout.total, checkout.itemsTotal, options.store.enabled]);
   useEffect(() => onChange(prepared), [prepared, onChange]);
   // A fee paid at destination is never «Gratis»: the cost is shown and named.
-  const amount = (price: Money, deliveryPayment: DeliveryPayment | null = null) => deliveryPayment === "at_destination" ? `${formatCurrency(price.amount, price.currency, i18n.language)} · ${t("paidAtDestination.label")}`
-    : price.amount === 0 ? t("checkoutDelivery.free") : formatCurrency(price.amount, price.currency, i18n.language);
+  const amount = (price: Money | null, deliveryPayment: DeliveryPayment | null = null) => price !== null && deliveryPayment === "at_destination"
+    ? `${formatCurrency(price.amount, price.currency, i18n.language)} · ${t("paidAtDestination.label")}`
+    : deliveryAmountText(price, deliveryPayment, t, i18n.language, "checkoutDelivery.free");
   const placesOf = (mode: Draft["mode"]) => mode === "home" && options.home.offered ? options.home.places : mode === "agency" && options.agency.offered ? options.agency.places : undefined;
   const places = placesOf(draft.mode ?? "");
   const applyStep = (step: Readonly<{ location: PeruArea | null; notice: LocationNotice }>) => {
@@ -162,7 +164,7 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
       {noticeText && <p className={`mb-4 text-sm text-muted-foreground ${notice.kind === "cleared" ? "rounded-[var(--radius-control)] bg-muted p-4" : ""}`}>{noticeText}</p>}
     </div>
     {draft.mode === "keep" && saved && <div className="space-y-1 rounded-[var(--radius-control)] bg-muted p-4 text-sm"><p className="font-medium">{t(`checkoutDelivery.method.${saved.method}`)} · {amount(checkout.deliveryCost, savedPayment)}</p>
-      <p>{saved.method === "home" ? `${saved.destination.address}, ${saved.destination.district}` : saved.method === "store" ? saved.pickupPoint.address : `${saved.courier.name} · ${saved.agency.name} · ${saved.agency.address}`}</p><p>{t("checkoutDelivery.receives", { name: recipient.name, phone: recipient.phone })}</p><p className="text-muted-foreground">{t("checkoutDelivery.kept")}</p></div>}
+      <p>{saved.method === "home" ? `${saved.destination.address}, ${saved.destination.district}` : saved.method === "store" ? saved.pickupPoint.address : `${saved.courier.name} · ${saved.agency.name} · ${saved.agency.address}`}</p><p>{t("checkoutDelivery.receives", { name: recipient.name, phone: recipient.phone })}</p><p className="text-muted-foreground">{t(checkout.deliveryCost === null ? "checkoutDelivery.keptUnpriced" : "checkoutDelivery.kept")}</p></div>}
     {draft.mode === "store" && options.store.enabled && <div className="space-y-1 rounded-[var(--radius-control)] bg-muted p-4 text-sm"><p className="font-medium">{options.store.pickupPoint.name} · {t("checkoutDelivery.free")}</p><p>{options.store.pickupPoint.address}</p>{options.store.pickupPoint.instructions && <p>{options.store.pickupPoint.instructions}</p>}</div>}
     {quoting && <div ref={districtRef}><PeruLocationFields themed value={(draft.location ?? null) as PeruArea | null} places={places} texts={locationTexts} disabled={disabled} onChange={changeLocation} /></div>}
     <div role="status" aria-live="polite" className="-mb-4 min-w-0">{inFlight && <p className="mb-4 text-sm text-muted-foreground">{t("checkoutDelivery.loading")}</p>}</div>

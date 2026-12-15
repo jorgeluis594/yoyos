@@ -55,18 +55,20 @@ function useSummaryRows(state: OrderViewState, settings: DeliverySettingsRespons
   const district = fields.districtCode === null ? null : getPeruDistrict(fields.districtCode);
   const area = district ? deliveryAreaText(district) : null;
   const money = (amount: number) => amount === 0 ? t("deliveryZones.free") : formatCurrency(amount, state.draft.currency, i18n.language);
-  const cost = fields.ratePrice?.amount ?? (untouched && order ? order.deliveryCost.amount : null);
+  // `null` is a delivery without a price; `undefined` is nothing to show yet.
+  const cost: number | null | undefined = fields.ratePrice !== undefined ? fields.ratePrice?.amount ?? null : untouched && order ? order.deliveryCost?.amount ?? null : undefined;
   const document = tab === "agency" && fields.documentType !== "absent" && fields.document ? `${t(`orders.documentType.${fields.documentType}`)} ${fields.document}` : null;
   const recipient = [fields.name, fields.phone && spacedPhone(fields.phone), document].filter(Boolean).join(" · ");
   const chosenByBuyer = untouched && saved?.recordedBy.kind === "buyer";
   const modality: Row = { label: t("orderSaved.delivery.modality"), value: t(`orderSaved.delivery.method.${tab}`),
     detail: chosenByBuyer ? t("orderView.delivery.chosenByBuyer") : undefined };
   const receives: Row = { label: t("orderSaved.delivery.receives"), value: recipient };
-  const atDestination = fields.ratePrice !== null ? fields.rateAtDestination === true : untouched && isPaidAtDestination(saved);
+  const atDestination = fields.ratePrice !== undefined ? fields.rateAtDestination === true : untouched && isPaidAtDestination(saved);
   // The paid-at-destination mark sits under the label, so the amount keeps its place in the value column.
-  const internalCost: Row[] = cost === null ? [] : [{ label: t("orderSaved.delivery.internalCost"),
-    labelDetail: atDestination ? <PaidAtDestinationMark layout="underLabel" /> : undefined,
-    value: atDestination ? formatCurrency(cost, state.draft.currency, i18n.language) : money(cost) }];
+  const internalCost: Row[] = cost === undefined ? [] : cost === null ? [{ label: t("orderSaved.delivery.internalCost"), value: t("paidAtDestination.unpriced") }]
+    : [{ label: t("orderSaved.delivery.internalCost"),
+      labelDetail: atDestination ? <PaidAtDestinationMark layout="underLabel" /> : undefined,
+      value: atDestination ? formatCurrency(cost, state.draft.currency, i18n.language) : money(cost) }];
   if (tab === "store") {
     const point = untouched && saved?.method === "store" ? saved.pickupPoint : settings?.store.pickupPoint ?? null;
     return [modality, ...(point ? [{ label: t("orderSaved.delivery.pickupPoint"), value: point.name, detail: point.address }] : []), receives];

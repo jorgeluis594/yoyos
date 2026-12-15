@@ -688,7 +688,7 @@ export default function OrderDetailScreen() {
           })}
           <View style={[styles.paymentSummary, { borderColor: theme.border }]}>
             <MoneyRow label={t('detailSubtotal')} value={format(itemsDirty ? estimatedItemsTotal : order.itemsTotal)} />
-            {atDestination ? <View style={styles.moneyRow}>
+            {order.deliveryCost === null && atDestination ? <MoneyRow label={t('detailShipping')} value={t('deliveryUnpriced')} /> : atDestination ? <View style={styles.moneyRow}>
               <View style={styles.moneyLabel}>
                 <ThemedText themeColor="textSecondary">{t('detailShipping')}</ThemedText>
                 <View style={styles.destinationMark}>
@@ -696,7 +696,7 @@ export default function OrderDetailScreen() {
                   <ThemedText type="small" themeColor="textSecondary">{t('detailPaidAtDestination')}</ThemedText>
                 </View>
               </View>
-              <ThemedText style={styles.moneyValue}>{format(order.deliveryCost)}</ThemedText>
+              <ThemedText style={styles.moneyValue}>{format(order.deliveryCost!)}</ThemedText>
             </View> : <MoneyRow label={t('detailShippingCharge')} value={format(order.deliveryCharge)} />}
             {extraFee ? extraFee.payment === 'at_destination' ? <View style={styles.moneyRow}>
               <View style={styles.moneyLabel}>
@@ -791,7 +791,7 @@ export default function OrderDetailScreen() {
                 <ThemedText selectable>{order.delivery.agency.name}</ThemedText><ThemedText selectable>{order.delivery.agency.address}</ThemedText>
                 <ThemedText>{order.delivery.agency.location.district}, {order.delivery.agency.location.province}</ThemedText>
               </> : null}
-              <ThemedText type="small">{atDestination ? t('orderDeliveryAtDestination', { amount: format(order.deliveryCost) }) : t('orderDeliveryCharge', { amount: format(order.deliveryCharge) })}</ThemedText>
+              <ThemedText type="small">{order.deliveryCost === null ? t('orderDeliveryUnpriced') : atDestination ? t('orderDeliveryAtDestination', { amount: format(order.deliveryCost) }) : t('orderDeliveryCharge', { amount: format(order.deliveryCharge) })}</ThemedText>
               {!canEditDelivery ? <ThemedText type="small" themeColor="textSecondary">{t('orderDeliveryLocked')}</ThemedText> : null}
             </View> : null}
           </> : null}
@@ -838,7 +838,7 @@ export default function OrderDetailScreen() {
             {order.sellerId ? <ThemedText type="small" themeColor="textSecondary" selectable>{t('detailSeller', { id: order.sellerId })}</ThemedText> : null}
             {order.completedAt ? <ThemedText type="small" themeColor="textSecondary">{t('completedOn', { date: date(order.completedAt, locale) })}</ThemedText> : null}
             {order.delivery ? <>
-              <ThemedText type="small">{t('orderDeliveryCost', { amount: format(order.deliveryCost) })}</ThemedText>
+              <ThemedText type="small">{t('orderDeliveryCost', { amount: order.deliveryCost === null ? t('deliveryUnpriced') : format(order.deliveryCost) })}</ThemedText>
               <ThemedText type="small" themeColor="textSecondary">{order.delivery.recordedBy.kind === "seller" ? t('orderDeliverySeller', { id: order.delivery.recordedBy.userId }) : t('orderDeliveryBuyer')}</ThemedText>
             </> : null}
           </> : null}

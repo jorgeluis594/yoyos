@@ -3,7 +3,8 @@ import { createOrderApi } from "@mobile/features/orders/infrastructure/order-api
 import { ok, err } from "@shared/functional";
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { browserExpect, expect, prepareVerifiedCompany, publishCatalog, storeUrl, subdomainOf, test } from "@core/tests/e2e/fixtures";
+import { browserExpect, expect, prepareVerifiedCompany, publishCatalog, storeUrl, subdomainOf, test, waitForReactHydration } from "@core/tests/e2e/fixtures";
+import { seedWalletMethod } from "@core/tests/support/payment-method-seed";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { deliverySettings } from "@core/src/features/delivery-settings";
 import { deleteAgencies, insertAgency, seededCatalogId, withCatalogAdmin } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
@@ -593,7 +594,7 @@ test("the recipient check sits beside its label and shows a checked state that d
 });
 
 
-type ZoneOption = Readonly<{ name: string; price: number; agencyIds?: readonly string[]; atDestination?: boolean; extraFee?: Readonly<{ name: string; amount: number; payment: "prepaid" | "at_destination" }> }>;
+type ZoneOption = Readonly<{ name: string; price: number | null; agencyIds?: readonly string[]; atDestination?: boolean; extraFee?: Readonly<{ name: string; amount: number; payment: "prepaid" | "at_destination" }> }>;
 type AgencyZone = Readonly<{ districtCodes: readonly string[]; options: readonly ZoneOption[] }>;
 
 /** One zone per entry; an option with agencyIds is an agency option, any other is a home option. */
@@ -604,8 +605,8 @@ async function configureDelivery(f: Awaited<ReturnType<typeof fixture>>, zones: 
       store: { enabled: false, pickupPoint: null } }, access)).success).toBe(true);
     expect((await deliverySettings.saveZones({ expectedVersion: 1, zones: zones.map((zone, index) => ({ kind: "new" as const, name: `Zone ${index}`, enabled: true,
       districtCodes: [...zone.districtCodes], options: zone.options.map(option => option.agencyIds
-        ? { kind: "new" as const, method: "agency" as const, name: option.name, enabled: true, price: { amount: option.price, currency: "PEN" as const }, deliveryPayment: option.atDestination ? "at_destination" as const : "prepaid" as const, extraFee: option.extraFee ? { name: option.extraFee.name, amount: { amount: option.extraFee.amount, currency: "PEN" as const }, payment: option.extraFee.payment } : null, agencyIds: [...option.agencyIds] }
-        : { kind: "new" as const, method: "home" as const, name: option.name, enabled: true, price: { amount: option.price, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null }) })) }, access)).success).toBe(true);
+        ? { kind: "new" as const, method: "agency" as const, name: option.name, enabled: true, price: option.price === null ? null : { amount: option.price, currency: "PEN" as const }, deliveryPayment: option.atDestination ? "at_destination" as const : "prepaid" as const, extraFee: option.extraFee ? { name: option.extraFee.name, amount: { amount: option.extraFee.amount, currency: "PEN" as const }, payment: option.extraFee.payment } : null, agencyIds: [...option.agencyIds] }
+        : { kind: "new" as const, method: "home" as const, name: option.name, enabled: true, price: option.price === null ? null : { amount: option.price, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null }) })) }, access)).success).toBe(true);
   });
 }
 
@@ -779,10 +780,50 @@ test("a buyer picks a paid-at-destination agency and the total excludes the fee"
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
     const stored = await f.read();
-    expect([stored.deliveryCost.toNumber(), stored.deliveryCharge.toNumber(), stored.total.toNumber()]).toEqual([12, 0, 10]);
+    expect([stored.deliveryCost!.toNumber(), stored.deliveryCharge.toNumber(), stored.total.toNumber()]).toEqual([12, 0, 10]);
     expect(stored.delivery).toMatchObject({ pricing: { deliveryPayment: "at_destination", extraFee: null } });
     await browserExpect(page.locator("dl > div").filter({ has: page.locator("dt", { hasText: /^Entrega/ }) })).toContainText("Pago en destino");
   } finally { await f.cleanup(); await deleteAgencies(agencies); }
+});
+
+test("buyer confirms an agency without price, pays and sees La entrega se paga en destino", async ({ page }) => {
+  const f = await fixture("none", true, false);
+  const agencies = [await insertAgency({ courierId: await seededCatalogId("shalom"), name: "Agencia Cayma", districtCode: "040103" })];
+  try {
+    await configureDelivery(f, [{ districtCodes: ["040103"], options: [{ name: "Shalom", price: null, agencyIds: agencies, atDestination: true }] }]);
+    await page.goto(f.path);
+    await pickDistrict(page, "04", "0401", "040103");
+    await fillRecipient(page, "12345678");
+    await page.getByLabel("Agencia de destino").selectOption(agencies[0]);
+    const delivery = page.locator("dl > div").filter({ has: page.locator("dt", { hasText: /^Entrega/ }) });
+    await browserExpect(delivery).toContainText("Se paga en destino");
+    await browserExpect(page.locator("dl > div").filter({ has: page.getByText("Total a pagar", { exact: true }) })).toContainText(/10[.,]00/);
+    await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
+    await browserExpect(page.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
+    const stored = await f.read();
+    expect(stored.deliveryCost).toBeNull();
+    expect([stored.deliveryCharge.toNumber(), stored.total.toNumber()]).toEqual([0, 10]);
+    await browserExpect(page.locator("dl > div").filter({ has: page.locator("dt", { hasText: /^Entrega/ }) })).toContainText("Se paga en destino");
+    await withTenantIsolation(f.companyId, async () => {
+      const qrImageId = randomUUID();
+      await prisma.image.create({ data: { id: qrImageId, storageKey: `test/${qrImageId}` } });
+      await seedWalletMethod("Plin Tienda", { position: 0, provider: "Plin", holder: "Tienda", imageId: qrImageId });
+    });
+    await page.reload();
+    await waitForReactHydration(page, "#receipt");
+    const imageId = randomUUID();
+    await withTenantIsolation(f.companyId, async () => await prisma.image.create({ data: { id: imageId, storageKey: `test/${imageId}` } }));
+    await page.route(`**/api/buyer/orders/${f.orderId}/images`, (route) => route.fulfill({ status: 201, contentType: "application/json",
+      body: JSON.stringify({ id: imageId, url: `http://127.0.0.1:${process.env.CORE_E2E_PORT ?? "4173"}/test-images/test%2F${imageId}` }) }));
+    await page.getByLabel("Captura del pago").setInputFiles({ name: "pago.png", mimeType: "image/png",
+      buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==", "base64") });
+    await page.getByRole("button", { name: "Ya pagué" }).click();
+    await browserExpect(page.getByRole("heading", { name: "Recibimos tu comprobante" })).toBeVisible();
+    await browserExpect(page.getByText("La entrega se paga en destino.")).toBeVisible();
+  } finally {
+    await withTenantIsolation(f.companyId, async () => { await prisma.payment.deleteMany(); await prisma.companyPaymentMethod.deleteMany(); await prisma.image.deleteMany(); });
+    await f.cleanup(); await deleteAgencies(agencies);
+  }
 });
 
 test("mobile buyer at 390 px confirms Envío a agencia with a province agency", async ({ page }) => {

@@ -29,7 +29,7 @@ export const editOrderRequestSchema = z.strictObject({
     favoritePaymentMethodId: z.uuid().nullable().optional() })
     .refine((customer) => customer.value !== null || (customer.target === undefined && customer.favoritePaymentMethodId === undefined)).optional(),
   delivery: z.strictObject({ base: orderRevisionSchema, change: z.discriminatedUnion("kind", [
-    z.strictObject({ kind: z.literal("replace"), selection: ratedDeliverySelectionSchema, expectedPrice: moneySchema }),
+    z.strictObject({ kind: z.literal("replace"), selection: ratedDeliverySelectionSchema, expectedPrice: moneySchema.nullable() }),
     z.strictObject({ kind: z.literal("amend"), amendment: amendmentSchema }),
   ]) }).optional(),
 }).refine((body) => body.items || body.customer || body.delivery);

@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import { DeliveryZonesSection, courierOptionName, coverageWarnings, uniqueOptionName, useZonesCoverage, zoneDraftSchema, zonesCoverage } from "@core/app/components/delivery-zones-section";
 import { zoneEntries, zoneOverlaps } from "@core/app/components/zone-entries";
@@ -177,4 +177,57 @@ test("shows the fee on a second line under the option with its amount in the pri
   expect(rows).toEqual(["Moto · Domicilio · Pago en destino", "S/ 12.00", "Embalaje", "S/ 5.00"]);
   expect(second!.children).toHaveLength(1);
   act(() => root.unmount());
+});
+
+const unpricedState: DeliveryZonesResponse = { version: 1, currency: "PEN", home: { enabled: true }, agency: { enabled: true }, agencies: [],
+  zones: [zoneOf({ districtCodes: ["150122"] }, [{ ...homeOption, name: "Reparto", price: null, deliveryPayment: "at_destination", extraFee: null }])] };
+function mountEditor(onSave = () => undefined) {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  act(() => root.render(createElement(I18nextProvider, { i18n }, createElement(DeliveryZonesSection, { state: unpricedState, couriers: [], catalog: [], pending: false, onSave, onReload: () => undefined }))));
+  return { host, unmount: () => { act(() => root.unmount()); host.remove(); } };
+}
+const press = (host: HTMLElement, text: string) => act(() => { [...host.querySelectorAll("button")].find(button => button.textContent?.includes(text))!.click(); });
+
+test("zone editor saves an empty price while Pago en destino is on", async () => {
+  const onSave = vi.fn();
+  const { host, unmount } = mountEditor(onSave);
+  press(host, "Editar");
+  await act(async () => { press(host, "Guardar zona"); });
+  await vi.waitFor(() => expect(onSave).toHaveBeenCalled());
+  expect(onSave.mock.calls[0]![0].zones[0].options[0]).toMatchObject({ price: null, deliveryPayment: "at_destination" });
+  unmount();
+});
+
+test("zone editor marks the empty price and shows the zone message when Pago en destino is off", async () => {
+  const onSave = vi.fn();
+  const { host, unmount } = mountEditor(onSave);
+  press(host, "Editar");
+  await act(async () => { host.querySelector<HTMLElement>('button[role="switch"]')!.click(); });
+  await act(async () => { press(host, "Guardar zona"); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Escribe la tarifa. Solo puede quedar vacía con pago en destino."));
+  expect(host.textContent).toContain("Revisa el nombre, los distritos y las opciones de la zona.");
+  expect(onSave).not.toHaveBeenCalled();
+  unmount();
+});
+
+test("zone editor requires the price only while Pago en destino is off", async () => {
+  const { host, unmount } = mountEditor();
+  press(host, "Editar");
+  const required = () => host.querySelector("input[id$='amount-0']")!.getAttribute("aria-required");
+  expect(required()).toBe("false");
+  await act(async () => { host.querySelector<HTMLElement>('button[role="switch"]')!.click(); });
+  expect(required()).toBe("true");
+  unmount();
+});
+
+test("zone list shows Se paga en destino without the Pago en destino mark", () => {
+  const { host, unmount } = mountEditor();
+  const row = host.querySelector("ul ul > li")!;
+  expect(row.textContent).toContain("Se paga en destino");
+  expect(row.textContent).not.toContain("Pago en destino");
+  expect(row.textContent).not.toContain("gratis");
+  unmount();
 });

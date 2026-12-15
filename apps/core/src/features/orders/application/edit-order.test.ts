@@ -276,6 +276,13 @@ test("does not quote an amended delivery", async () => {
   expect(resolveRatedDelivery).not.toHaveBeenCalled();
 });
 
+test("keeps a null cost when the recipient is amended", async () => {
+  const stored = withHome({ delivery: { ...home, pricing: { ...pricing, deliveryPayment: "at_destination" } }, deliveryCost: null, deliveryCharge: money(0), total: money(298) });
+  const { deps } = dependencies({ current: stored });
+  const result = await editOrder(request(stored, { delivery: { change: amendEdit } }), access, deps);
+  expect(result).toMatchObject({ success: true, data: { order: { deliveryCost: null, deliveryCharge: money(0), total: money(298), delivery: { recipient: { name: "Ana Pérez" } } } } });
+});
+
 test("publishes order_edited once when items and delivery change", async () => {
   const stored = order();
   const { deps, publishStockEvent } = dependencies({ current: stored });

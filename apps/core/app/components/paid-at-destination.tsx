@@ -4,10 +4,12 @@ import type { Money } from "@shared/money";
 import type { PublicCheckoutResponse } from "@shared/contracts/order-checkout";
 import { formatCurrency } from "@core/app/format-currency";
 
-/** The delivery fee the buyer pays the courier on arrival, from a confirmed checkout; null when the delivery is prepaid or absent. */
-export function destinationFeeOf(checkout: Pick<PublicCheckoutResponse, "delivery" | "deliveryCost">): Money | null {
+/** What the buyer pays the courier on arrival for the delivery, from a confirmed checkout: its cost, «no price» or, when the delivery is prepaid or absent, null. */
+export type DestinationDelivery = Readonly<{ kind: "priced"; amount: Money }> | Readonly<{ kind: "unpriced" }>;
+export function destinationDeliveryOf(checkout: Pick<PublicCheckoutResponse, "delivery" | "deliveryCost">): DestinationDelivery | null {
   const { delivery } = checkout;
-  return delivery && delivery.method !== "store" && delivery.pricing.deliveryPayment === "at_destination" ? checkout.deliveryCost : null;
+  if (!delivery || delivery.method === "store" || delivery.pricing.deliveryPayment !== "at_destination") return null;
+  return checkout.deliveryCost === null ? { kind: "unpriced" } : { kind: "priced", amount: checkout.deliveryCost };
 }
 
 /** The extra fee the buyer pays the courier on arrival; null when it is prepaid, absent or the delivery is store pickup. */
@@ -28,11 +30,15 @@ export function PaidAtDestinationMark({ layout = "inline" }: Readonly<{ layout?:
 }
 
 /** «La entrega cuesta S/ 12.00 y se paga en destino.» for the screens after the buyer paid; with a fee at destination, one list: «Se paga en destino: Entrega S/ 12.00 · Embalaje S/ 5.00.».
+ * Without a price there is no amount to list: «La entrega se paga en destino.», and a fee at destination goes in its own sentence so its amount is never read as the delivery's.
  * The fee's name is the seller's text, so it is never put after an article. */
-export function DestinationFeeSentence({ fee, extraFee = null }: Readonly<{ fee: Money | null; extraFee?: DestinationExtraFee | null }>) {
+export function DestinationFeeSentence({ delivery, extraFee = null }: Readonly<{ delivery: DestinationDelivery | null; extraFee?: DestinationExtraFee | null }>) {
   const { t, i18n } = useTranslation();
   const amount = (money: Money) => formatCurrency(money.amount, money.currency, i18n.language);
+  const feeItem = extraFee ? `${extraFee.name} ${amount(extraFee.amount)}` : null;
+  if (delivery?.kind === "unpriced") return <p>{feeItem ? t("paidAtDestination.unpricedWithExtraFee", { item: feeItem }) : t("paidAtDestination.unpricedSentence")}</p>;
+  const fee = delivery?.amount ?? null;
   if (!extraFee && fee) return <p>{t("paidAtDestination.sentence", { amount: amount(fee) })}</p>;
-  const items = [...(fee ? [t("paidAtDestination.deliveryItem", { amount: amount(fee) })] : []), ...(extraFee ? [`${extraFee.name} ${amount(extraFee.amount)}`] : [])];
+  const items = [...(fee ? [t("paidAtDestination.deliveryItem", { amount: amount(fee) })] : []), ...(feeItem ? [feeItem] : [])];
   return items.length === 0 ? null : <p>{t("paidAtDestination.list", { items: items.join(" · ") })}</p>;
 }

@@ -16,7 +16,7 @@ const choice = (id: string, name: string, price: number, districtCode: string, d
 const olva = choice("a1", "Olva Cayma", 10, "040103", "CAYMA");
 const cayma = choice("a2", "Agencia Cayma", 12, "040103", "CAYMA");
 const buyerDistrict = { district: "CHARACATO", province: "AREQUIPA", department: "AREQUIPA" };
-const amount = (price: { amount: number }) => `S/ ${price.amount.toFixed(2)}`;
+const amount = (price: { amount: number } | null) => price === null ? "Se paga en destino" : `S/ ${price.amount.toFixed(2)}`;
 const render = (choices: AgencyChoices, props: { value?: string; homeOffered?: boolean } = {}) => renderToStaticMarkup(<I18nextProvider i18n={i18n}>
   <CheckoutAgencyDestination choices={choices} buyerDistrict={buyerDistrict} value={props.value ?? ""} homeOffered={props.homeOffered ?? true}
     onChange={() => undefined} onChangeDistrict={() => undefined} onSwitchToHome={() => undefined} amount={amount} /></I18nextProvider>);

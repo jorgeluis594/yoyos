@@ -59,7 +59,7 @@ export type EditOrderDependencies = Readonly<{
   findSellableVariants: (ids: readonly VariantId[]) => Promise<Result<readonly SellableVariant[], EditOrderError>>;
   /** Products capability: sale price and tiers of any variant, read only for kept lines whose quantity is lowered. */
   findVariantPricing: (ids: readonly VariantId[]) => Promise<Result<ReadonlyMap<VariantId, VariantPricing>, EditOrderError>>;
-  resolveRatedDelivery: (selection: RatedDeliverySelection, access: OrderAccess, currency: Currency, expectedPrice: Money) => Promise<Result<ResolvedDelivery, EditOrderError>>;
+  resolveRatedDelivery: (selection: RatedDeliverySelection, access: OrderAccess, currency: Currency, expectedPrice: Money | null) => Promise<Result<ResolvedDelivery, EditOrderError>>;
   saveItemChanges: (order: OrderAggregate, changes: OrderItemChanges) => Promise<Result<null, EditOrderError>>;
   saveOrderCustomer: (id: OrderId, companyId: CompanyId, buyer: OrderBuyer | null) => Promise<Result<null, EditOrderError>>;
   /** The buyer's contact, read without a lock: it is locked before the order, as chat message handling does. */

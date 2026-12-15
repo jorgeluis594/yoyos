@@ -22,7 +22,7 @@ export type SaveDeliveryZonesDependencies = Readonly<{
   saveSettings: (companyId: string, settings: DeliverySettings) => Promise<Result<null, DeliverySettingsError>>;
   readAgencies: (ids: readonly string[]) => Promise<Result<readonly DeliveryAgency[], QuotationStorageError>>;
   readCourierCatalog: () => Promise<Result<readonly CourierCatalogEntry[], DeliverySettingsReadError>>; // every catalog courier, enabled or not: quotation gates on catalog availability
-  saveZones: (companyId: string, zones: readonly DeliveryZone[]) => Promise<Result<null, QuotationStorageError>>;
+  saveZones: (companyId: string, zones: readonly DeliveryZone[], currency: Currency) => Promise<Result<null, QuotationStorageError>>;
   generateZoneId: () => string;
   generateOptionId: () => string;
   generateCourierId: () => CourierId;
@@ -69,7 +69,7 @@ export async function saveDeliveryZones(input: SaveDeliveryZonesInput, context: 
     const settings: DeliverySettings = { ...configuration.settings, couriers, version: input.expectedVersion + 1 };
     const savedSettings = await deps.saveSettings(context.companyId, settings);
     if (!savedSettings.success) return savedSettings;
-    const savedZones = await deps.saveZones(context.companyId, zones.data);
+    const savedZones = await deps.saveZones(context.companyId, zones.data, configuration.currency);
     return savedZones.success ? ok(zonesState({ ...configuration, settings, zones: zones.data, agencies: agencies.data })) : savedZones;
   });
 }

@@ -48,8 +48,8 @@ export const customerFields = (customer: CustomerDraft): Readonly<{ name: string
 export type OrderExtraFee = Readonly<{ name: string; amount: Money; payment: "prepaid" | "at_destination" }>;
 export type DeliveryFields = Readonly<{
   districtCode: string | null; rateId: string; agencyId: string;
-  /** Price of the chosen rate, set by the delivery card once the quotation arrives. A store pickup costs nothing and needs none. */
-  ratePrice: Money | null;
+  /** Price of the chosen rate, set by the delivery card once the quotation arrives; `null` is a chosen rate without a price, `undefined` is no rate chosen. A store pickup costs nothing and needs none. */
+  ratePrice?: Money | null;
   /** Set with `ratePrice`: the chosen rate is paid at destination, so the order is not charged its price. */
   rateAtDestination?: boolean;
   /** Set with `ratePrice`: the extra fee of the chosen rate, if any. */
@@ -91,7 +91,7 @@ const invalid = (message: string) => err({ code: "INVALID_DRAFT", message } as c
 // ---------------------------------------------------------------------------------------------------------------------
 // Saved state to draft
 
-const blankFields = (customer: CustomerDraft): DeliveryFields => ({ districtCode: null, rateId: "", agencyId: "", ratePrice: null,
+const blankFields = (customer: CustomerDraft): DeliveryFields => ({ districtCode: null, rateId: "", agencyId: "", ratePrice: undefined,
   ...customerFields(customer), documentType: "absent", document: "", address: "", instructions: "" });
 
 const digits = (phone: string) => phone.replace(/\D/g, "");
@@ -108,7 +108,7 @@ function linesOf(order: Order, lineCatalog: LineCatalog): readonly DraftLine[] {
 
 function deliveryFieldsOf(delivery: Delivery): DeliveryFields {
   const identity = delivery.recipient.identity;
-  const common = { ratePrice: null, name: delivery.recipient.name, phone: delivery.recipient.phone,
+  const common = { ratePrice: undefined, name: delivery.recipient.name, phone: delivery.recipient.phone,
     documentType: identity.kind === "document" ? identity.documentType : "absent" as const, document: identity.kind === "document" ? identity.document : "" };
   if (delivery.method === "home") return { ...common, districtCode: delivery.destination.districtCode, rateId: delivery.pricing.rateId, agencyId: "",
     address: delivery.destination.address, instructions: delivery.destination.instructions ?? "" };
@@ -245,6 +245,8 @@ export function lineWarnings(state: OrderViewState, line: DraftLine): Readonly<{
 export type Estimate = Readonly<{ subtotal: Money; delivery: Money; paid: Money; total: Money; balance: Money; excess: Money;
   /** The delivery fee the buyer pays the courier at destination: shown, never added to the total. */
   destinationFee?: Money | null;
+  /** The delivery is paid at destination without a price: shown as «Se paga en destino», adds nothing. */
+  destinationUnpriced?: boolean;
   /** The delivery's extra fee: shown in its own row; part of the total only when it is prepaid. */
   extraFee?: OrderExtraFee | null }>;
 
@@ -291,15 +293,15 @@ export function changesReceipt(state: OrderViewState): boolean {
 }
 
 /** The price of the chosen rate as the order would be charged: nothing when the rate is paid at destination. */
-const chargeOfRate = (fields: DeliveryFields, price: Money): Money => fields.rateAtDestination ? zero(price.currency) : price;
+const chargeOfRate = (fields: DeliveryFields, price: Money | null, currency: Currency): Money => price === null || fields.rateAtDestination ? zero(currency) : price;
 
 function deliveryCharge(state: OrderViewState, currency: Currency): Money {
   const { delivery } = state.draft;
   const savedCharge = state.loaded?.order.deliveryCharge ?? zero(currency);
   if (delivery.tab === "store") return zero(currency);
-  if (state.base === null) return delivery.tab === "none" || delivery.fields.ratePrice === null ? zero(currency) : chargeOfRate(delivery.fields, delivery.fields.ratePrice);
+  if (state.base === null) return delivery.tab === "none" || delivery.fields.ratePrice === undefined ? zero(currency) : chargeOfRate(delivery.fields, delivery.fields.ratePrice, currency);
   if (delivery.tab === "none" || screenLocks(state).delivery !== null || deliveryChangeOf(delivery, state.base) === "amend") return savedCharge;
-  return delivery.fields.ratePrice ? chargeOfRate(delivery.fields, delivery.fields.ratePrice) : savedCharge;
+  return delivery.fields.ratePrice !== undefined ? chargeOfRate(delivery.fields, delivery.fields.ratePrice, currency) : savedCharge;
 }
 
 /** Whether a saved delivery was agreed to be paid at destination. */
@@ -310,10 +312,21 @@ function destinationFee(state: OrderViewState): Money | null {
   const { delivery } = state.draft;
   if (delivery.tab === "store" || delivery.tab === "none") return null;
   const rated = delivery.fields.ratePrice;
-  const usesSaved = state.base !== null && (rated === null || screenLocks(state).delivery !== null || deliveryChangeOf(delivery, state.base) === "amend");
-  if (!usesSaved) return rated !== null && delivery.fields.rateAtDestination ? rated : null;
+  const usesSaved = state.base !== null && (rated === undefined || screenLocks(state).delivery !== null || deliveryChangeOf(delivery, state.base) === "amend");
+  if (!usesSaved) return rated !== undefined && delivery.fields.rateAtDestination ? rated : null;
   const order = state.loaded?.order;
   return order && isPaidAtDestination(order.delivery) ? order.deliveryCost : null;
+}
+
+/** Whether the delivery on screen is paid at destination without a price: the «Pago» panel shows «Se paga en destino» instead of an amount. */
+function destinationUnpriced(state: OrderViewState): boolean {
+  const { delivery } = state.draft;
+  if (delivery.tab === "store" || delivery.tab === "none") return false;
+  const rated = delivery.fields.ratePrice;
+  const usesSaved = state.base !== null && (rated === undefined || screenLocks(state).delivery !== null || deliveryChangeOf(delivery, state.base) === "amend");
+  if (!usesSaved) return rated === null && delivery.fields.rateAtDestination === true;
+  const order = state.loaded?.order;
+  return order !== undefined && isPaidAtDestination(order.delivery) && order.deliveryCost === null;
 }
 
 /** The extra fee of the delivery on screen: the chosen rate's, or the saved order's while the saved delivery stands. */
@@ -321,8 +334,8 @@ function extraFeeOnScreen(state: OrderViewState): OrderExtraFee | null {
   const { delivery } = state.draft;
   if (delivery.tab === "store" || delivery.tab === "none") return null;
   const rated = delivery.fields.ratePrice;
-  const usesSaved = state.base !== null && (rated === null || screenLocks(state).delivery !== null || deliveryChangeOf(delivery, state.base) === "amend");
-  if (!usesSaved) return rated !== null ? delivery.fields.rateExtraFee ?? null : null;
+  const usesSaved = state.base !== null && (rated === undefined || screenLocks(state).delivery !== null || deliveryChangeOf(delivery, state.base) === "amend");
+  if (!usesSaved) return rated !== undefined ? delivery.fields.rateExtraFee ?? null : null;
   const saved = state.loaded?.order.delivery;
   return saved && saved.method !== "store" ? saved.pricing.extraFee : null;
 }
@@ -376,7 +389,7 @@ export function estimate(state: OrderViewState): Result<Estimate, MoneyError> {
   const balance = owed.data.amount > 0 ? owed.data : zero(currency);
   const excess = owed.data.amount < 0 ? multiply(owed.data)(-1) : ok(zero(currency));
   if (!excess.success) return excess;
-  return ok({ subtotal: subtotal.data, delivery, paid: paid.data, total: total.data, balance, excess: excess.data, destinationFee: destinationFee(state), extraFee });
+  return ok({ subtotal: subtotal.data, delivery, paid: paid.data, total: total.data, balance, excess: excess.data, destinationFee: destinationFee(state), destinationUnpriced: destinationUnpriced(state), extraFee });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -421,7 +434,7 @@ function invalidDelivery(delivery: DeliveryDraft, base: ViewBase | null): readon
   const replaces = base === null || deliveryChangeOf(delivery, base) === "replace";
   const missing = [
     ...(quoted && !fields.districtCode ? ["districtCode"] : []),
-    ...(quoted && (!fields.rateId || (replaces && fields.ratePrice === null)) ? ["rateId"] : []),
+    ...(quoted && (!fields.rateId || (replaces && fields.ratePrice === undefined)) ? ["rateId"] : []),
     ...(tab === "agency" && !fields.agencyId ? ["agencyId"] : []),
     ...(fields.name.trim() === "" ? ["name"] : []), ...(fields.phone.trim() === "" ? ["phone"] : []),
     ...(tab === "home" && fields.address.trim() === "" ? ["address"] : []),
@@ -463,8 +476,8 @@ function selectionOf(delivery: DeliveryDraft) {
     : { method: "agency", recipient, rateId: fields.rateId, districtCode: fields.districtCode, agencyId: fields.agencyId });
 }
 
-/** Price the seller saw for the chosen rate; a store pickup is free. */
-const expectedPriceOf = (delivery: DeliveryDraft, currency: Currency): Money | null => delivery.tab === "store" ? zero(currency) : delivery.fields.ratePrice;
+/** Price the seller saw for the chosen rate; a store pickup is free; `null` is a rate without price and `undefined` is no rate chosen. */
+const expectedPriceOf = (delivery: DeliveryDraft, currency: Currency): Money | null | undefined => delivery.tab === "store" ? zero(currency) : delivery.fields.ratePrice;
 
 function amendmentOf(delivery: DeliveryDraft) {
   const { tab, fields } = delivery;
@@ -499,7 +512,7 @@ function deliveryRequest(delivery: DeliveryDraft, base: ViewBase, currency: Curr
   if (deliveryChangeOf(delivery, base) === "amend") return ok({ ...pinned, change: { kind: "amend", amendment: amendmentOf(delivery) } });
   const selection = selectionOf(delivery);
   const expectedPrice = expectedPriceOf(delivery, currency);
-  if (!selection.success || expectedPrice === null) return invalid("The delivery is incomplete");
+  if (!selection.success || expectedPrice === undefined) return invalid("The delivery is incomplete");
   return ok({ ...pinned, change: { kind: "replace", selection: selection.data, expectedPrice } });
 }
 
@@ -533,7 +546,7 @@ export function buildCreateRequest(state: OrderViewState): Result<CompleteOrderR
   if (draft.delivery.tab !== "none") {
     const selection = selectionOf(draft.delivery);
     const expectedPrice = expectedPriceOf(draft.delivery, draft.currency);
-    if (!selection.success || expectedPrice === null) return invalid("The delivery is incomplete");
+    if (!selection.success || expectedPrice === undefined) return invalid("The delivery is incomplete");
     delivery = { delivery: selection.data, expectedPrice };
   }
   const parsed = completeOrderSchema.safeParse({

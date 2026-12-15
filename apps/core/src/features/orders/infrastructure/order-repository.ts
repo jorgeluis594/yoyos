@@ -130,7 +130,7 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
     createdAt: row.createdAt, scheduledDispatchDate, shippedAt: row.shippedAt, deliveredAt: row.deliveredAt, completedAt: row.completedAt, cancelled: row.cancelled, cancelledAt: row.cancelledAt, items, payments,
     delivery: delivery === null ? null : delivery.data, deliveryStatus: row.deliveryStatus, stockDeducted: row.stockDeducted, stockDeductedAt: row.stockDeductedAt,
     itemsTotal: { amount: row.itemsTotal.toNumber(), currency: row.currency },
-    deliveryCost: { amount: row.deliveryCost.toNumber(), currency: row.currency },
+    deliveryCost: row.deliveryCost === null ? null : { amount: row.deliveryCost.toNumber(), currency: row.currency },
     deliveryCharge: { amount: row.deliveryCharge.toNumber(), currency: row.currency },
     extraFeeCharge: { amount: row.extraFeeCharge.toNumber(), currency: row.currency },
     total: { amount: row.total.toNumber(), currency: row.currency }, receiptLock: receiptLock === null ? null : receiptLock.data,
@@ -175,7 +175,7 @@ export async function savePendingOrder(order: OrderAggregate, source?: OrderChat
       checkoutEnabledAt: order.checkoutEnabledAt, checkoutConfirmedAt: order.checkoutConfirmedAt,
       currency: order.total.currency, total: new Prisma.Decimal(order.total.amount.toString()),
       itemsTotal: new Prisma.Decimal(order.itemsTotal.amount.toString()),
-      deliveryCost: new Prisma.Decimal(order.deliveryCost.amount.toString()),
+      deliveryCost: order.deliveryCost === null ? null : new Prisma.Decimal(order.deliveryCost.amount.toString()),
       deliveryCharge: new Prisma.Decimal(order.deliveryCharge.amount.toString()),
       extraFeeCharge: new Prisma.Decimal(order.extraFeeCharge.amount.toString()),
       delivery: Prisma.JsonNull,
@@ -475,7 +475,7 @@ export async function saveDelivery(id: OrderId, companyId: CompanyId, change: Pi
   try {
     const updated = await prisma.order.updateMany({ where: { id, companyId, deliveryStatus: "pending", cancelled: false },
       data: { delivery: change.delivery as Prisma.InputJsonObject,
-        deliveryCost: new Prisma.Decimal(change.deliveryCost.amount.toString()),
+        deliveryCost: change.deliveryCost === null ? null : new Prisma.Decimal(change.deliveryCost.amount.toString()),
         deliveryCharge: new Prisma.Decimal(change.deliveryCharge.amount.toString()),
         extraFeeCharge: new Prisma.Decimal(change.extraFeeCharge.amount.toString()),
         total: new Prisma.Decimal(change.total.amount.toString()) } });

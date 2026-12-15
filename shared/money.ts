@@ -90,3 +90,20 @@ export function compare(other: Money): (current: Money) => Result<-1 | 0 | 1, Mo
       left.lessThan(right) ? -1 : left.greaterThan(right) ? 1 : 0,
     );
 }
+
+/** Orders a price before «no price»; two prices by amount. A currency mismatch sorts as equal. */
+export function compareOptionalPrice(left: Money | null, right: Money | null): number {
+  if (left === null || right === null) {
+    return left === right ? 0 : left === null ? 1 : -1;
+  }
+  const result = compare(right)(left);
+  return result.success ? result.data : 0;
+}
+
+/** Two nulls are equal; null and a zero price are different. */
+export function sameOptionalMoney(left: Money | null, right: Money | null): boolean {
+  if (left === null || right === null) {
+    return left === right;
+  }
+  return left.currency === right.currency && left.amount === right.amount;
+}

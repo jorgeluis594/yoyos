@@ -189,3 +189,24 @@ test("refuses a partial stored fee row", () => {
     expect(parseDeliveryZone(zoneValue(1, [{ ...homeOption(2), extraFee }]), "PEN")).toMatchObject({ success: false, error: { code: "INVALID_DELIVERY_OPTION", field: "extraFee" } });
   }
 });
+
+test("saves an at-destination option without a price", () => {
+  const result = prepareDeliveryZones([{ kind: "new", ...fields, options: [{ ...newHome, name: "Shalom", price: null, deliveryPayment: "at_destination" }] }], context());
+  expect(result).toMatchObject({ success: true, data: [{ options: [{ name: "Shalom", price: null, deliveryPayment: "at_destination" }] }] });
+});
+
+test("rejects a prepaid option without a price with field price", () => {
+  expect(prepareDeliveryZones([{ kind: "new", ...fields, options: [{ ...newHome, price: null, deliveryPayment: "prepaid" }] }], context()))
+    .toMatchObject({ success: false, error: { code: "INVALID_DELIVERY_OPTION", field: "price", optionIndex: 0 } });
+  expect(prepareDeliveryZones([{ kind: "new", ...fields, options: [{ ...newHome, price: undefined as never, deliveryPayment: "at_destination" }] }], context()))
+    .toMatchObject({ success: false, error: { field: "price" } });
+});
+
+test("keeps S/ 0.00 as a price for prepaid and at-destination options", () => {
+  const result = prepareDeliveryZones([{ kind: "new", ...fields, options: [{ ...newHome, price: price(0) }, { ...newHome, name: "Shalom", price: price(0), deliveryPayment: "at_destination" }] }], context());
+  expect(result).toMatchObject({ success: true, data: [{ options: [{ price: price(0) }, { price: price(0), deliveryPayment: "at_destination" }] }] });
+});
+
+test("a stored prepaid option without a price does not parse", () => {
+  expect(parseDeliveryZone(zoneValue(1, [{ ...homeOption(2), price: null }]), "PEN")).toMatchObject({ success: false, error: { field: "price" } });
+});

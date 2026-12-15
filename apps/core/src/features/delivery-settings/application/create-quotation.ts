@@ -1,5 +1,6 @@
 import { err, ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
+import type { Currency } from "@shared/money";
 import type { Result } from "@shared/result";
 import { applicableDeliveryOptions, buildQuotationWithRates, parseQuotationCompanyId, parseQuotationDestination,
   type DeliveryConfiguration, type QuotationError, type QuotationWithRates } from "@core/src/features/delivery-settings/domain/quotation";
@@ -12,7 +13,7 @@ export type CreateQuotationError = QuotationError | QuotationStorageError;
 export type CreateQuotationDependencies = Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, CreateQuotationError>>) => Promise<Result<T, CreateQuotationError>>;
   readConfigurationForShare: (companyId: CompanyId) => Promise<Result<DeliveryConfiguration, QuotationStorageError>>;
-  insertQuotationWithRates: (value: QuotationWithRates) => Promise<Result<null, QuotationStorageError>>;
+  insertQuotationWithRates: (value: QuotationWithRates, currency: Currency) => Promise<Result<null, QuotationStorageError>>;
   generateId: () => string;
   now: () => Date;
 }>;
@@ -32,7 +33,7 @@ export async function createQuotation(input: CreateQuotationInput, deps: CreateQ
     const quotation = buildQuotationWithRates({ id: deps.generateId(), companyId: company.data, createdAt: deps.now(), destination: destination.data,
       configuration, rateIds: applicable.map(() => deps.generateId()) });
     if (!quotation.success) return quotation;
-    const inserted = await deps.insertQuotationWithRates(quotation.data);
+    const inserted = await deps.insertQuotationWithRates(quotation.data, configuration.currency);
     return inserted.success ? ok(quotation.data) : inserted;
   });
 }

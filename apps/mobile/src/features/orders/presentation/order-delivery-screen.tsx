@@ -113,7 +113,7 @@ export default function OrderDeliveryScreen() {
   const price = method === "store" && order ? { amount: 0, currency: order.total.currency } : selectedRate?.price;
   const atDestination = method !== "store" && selectedRate?.deliveryPayment === "at_destination";
   const extraFee = method !== "store" ? selectedRate?.extraFee ?? null : null;
-  const withDelivery = order && price ? add(estimatedDeliveryCharge(price, atDestination ? "at_destination" : null))(order.itemsTotal) : null;
+  const withDelivery = order && price !== undefined ? add(estimatedDeliveryCharge(price, atDestination ? "at_destination" : null, order.total.currency))(order.itemsTotal) : null;
   const shownTotal = withDelivery?.success ? add(estimatedExtraFeeCharge(extraFee, withDelivery.data.currency))(withDelivery.data) : withDelivery;
   const agencyChosen = selectedRate?.method === "agency" && selectedRate.agencies.some(agency => agency.id === agencyId);
   const selectionReady = (method === "store" || (!!selectedRate && (method !== "agency" || agencyChosen))) && shownTotal?.success === true;
@@ -188,7 +188,7 @@ export default function OrderDeliveryScreen() {
           {!quoting && quotation && rates.length === 0 ? <ThemedText>{t("orderQuotationEmpty")}</ThemedText> : null}
           {rates.length > 0 ? <Field disabled={busy || quoting} required><FieldLabel>{t("orderDeliveryRate")}</FieldLabel>
             <OptionSelector testID="delivery-rate" value={selectedRate?.id ?? null} options={rates.map(rate => ({ value: rate.id,
-              label: rateLabel(rate, rates, rate.deliveryPayment === "at_destination" ? `${formatPrice(rate.price)} · ${t("optionPaidAtDestination")}` : rate.price.amount === 0 ? t("zonesFree") : formatPrice(rate.price)) }))}
+              label: rateLabel(rate, rates, rate.price === null ? t("zonesUnpriced") : rate.deliveryPayment === "at_destination" ? `${formatPrice(rate.price)} · ${t("optionPaidAtDestination")}` : rate.price.amount === 0 ? t("zonesFree") : formatPrice(rate.price)) }))}
               onValueChange={id => { const rate = rates.find(rate => rate.id === id); setValue("rateId", rate?.id ?? ""); setValue("price", rate?.price ?? null);
                 setValue("agencyId", rate && "agencies" in rate && rate.agencies.length === 1 ? rate.agencies[0].id : ""); }} />
           </Field> : null}
@@ -221,7 +221,7 @@ export default function OrderDeliveryScreen() {
     {editable ? <View style={[styles.footer, { borderTopColor: theme.border, backgroundColor: theme.background }]}>
       <View testID="delivery-footer-amounts" style={styles.amounts}>
         <ThemedText type="small" themeColor="textSecondary">{t("orderDeliveryProductsAmount", { amount: formatPrice(order.itemsTotal) })}</ThemedText>
-        {price && shownTotal?.success ? <ThemedText type="small" themeColor="textSecondary">{t(atDestination ? "orderDeliveryAmountAtDestination" : "orderDeliveryAmount", { amount: formatPrice(price) })}</ThemedText> : null}
+        {price !== undefined && shownTotal?.success ? <ThemedText type="small" themeColor="textSecondary">{price === null ? t("orderDeliveryUnpriced") : t(atDestination ? "orderDeliveryAmountAtDestination" : "orderDeliveryAmount", { amount: formatPrice(price) })}</ThemedText> : null}
         {extraFee && shownTotal?.success ? <ThemedText type="small" themeColor="textSecondary">{t(extraFee.payment === "at_destination" ? "orderDeliveryExtraFeeAtDestination" : "orderDeliveryExtraFee", { name: extraFee.name, amount: formatPrice(extraFee.amount) })}</ThemedText> : null}
       </View>
       {shownTotal?.success ? <ThemedText type="subtitle" accessibilityLiveRegion="polite">{t("orderDeliveryTotalAmount", { amount: formatPrice(shownTotal.data) })}</ThemedText> : null}

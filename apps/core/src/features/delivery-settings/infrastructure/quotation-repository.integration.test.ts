@@ -25,7 +25,7 @@ test("quotations persist all overlapping rates, remain immutable, isolate tenant
       const first = await deliverySettings.createQuotation(request);
       const second = await deliverySettings.createQuotation(request);
       if (!first.success || !second.success) throw new Error("Expected quotations");
-      expect(first.data.rates.map(({ rate }) => rate.price.amount)).toEqual([0, 8, 8]);
+      expect(first.data.rates.map(({ rate }) => rate.price!.amount)).toEqual([0, 8, 8]);
       expect(first.data.rates[1].rate.optionId < first.data.rates[2].rate.optionId).toBe(true);
       expect(first.data.rates.map(({ zoneName }) => zoneName).sort()).toEqual(["Zone 0", "Zone 1", "Zone 2"]);
       expect(second.data.quotation.id).not.toBe(first.data.quotation.id);
@@ -48,7 +48,7 @@ test("quotations persist all overlapping rates, remain immutable, isolate tenant
       expect((await deliverySettings.get(context))).toMatchObject({ success: true, data: { version: 3 } });
       const failedId = randomUUID() as typeof first.data.quotation.id;
       const failed = await withinTransaction(() => insertQuotationWithRates({ quotation: { ...first.data.quotation, id: failedId },
-        rates: first.data.rates.map(value => ({ ...value, rate: { ...value.rate, quotationId: failedId } }) as typeof value) }));
+        rates: first.data.rates.map(value => ({ ...value, rate: { ...value.rate, quotationId: failedId } }) as typeof value) }, "PEN"));
       expect(failed).toMatchObject({ success: false, error: { code: "SERVICE_UNAVAILABLE" } });
       expect(await prisma.quotation.count()).toBe(3);
       expect(await prisma.deliveryRate.count()).toBe(6);

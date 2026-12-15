@@ -101,3 +101,22 @@ test("new shipping selections reject manual prices, unknown districts and forged
   expect(f.deps.resolveSelectedDeliveryRate).not.toHaveBeenCalled();
   for (const amount of [NaN, Infinity, -1, 8.001]) expect((await resolveShippingCost(f.input, f.context, "PEN", money(amount), f.deps)).success).toBe(false);
 });
+
+test("rejects an expectedPrice that differs in presence from the resolved cost as RATE_UNAVAILABLE", async () => {
+  const f = fixture();
+  expect(await resolveShippingCost(f.input, f.context, "PEN", null, f.deps)).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
+  const unpriced = { ...f.deps, resolveSelectedDeliveryRate: async () => ok({ ...f.rate, price: null, deliveryPayment: "at_destination" as const }) };
+  expect(await resolveShippingCost(f.input, f.context, "PEN", money(8), unpriced)).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
+  expect(await resolveShippingCost(f.input, f.context, "PEN", money(0), unpriced)).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
+});
+
+test("resolves a rate without price with a null cost when the client also saw no price", async () => {
+  const f = fixture();
+  const unpriced = { ...f.deps, resolveSelectedDeliveryRate: async () => ok({ ...f.rate, price: null, deliveryPayment: "at_destination" as const }) };
+  expect(await resolveShippingCost(f.input, f.context, "PEN", null, unpriced)).toMatchObject({ success: true, data: { cost: null, delivery: { pricing: { deliveryPayment: "at_destination" } } } });
+});
+
+test("keeps TOTAL_CHANGED with currentPrice when two prices differ", async () => {
+  const f = fixture();
+  expect(await resolveShippingCost(f.input, f.context, "PEN", money(5), f.deps)).toMatchObject({ success: false, error: { code: "TOTAL_CHANGED", currentPrice: money(8) } });
+});

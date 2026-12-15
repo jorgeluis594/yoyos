@@ -129,7 +129,7 @@ test("failed zone persistence rolls back the shared version and all earlier zone
         return writeDeliveryZones(f.companyId, [
           { ...zone, name: "Changed", districtCodes: ["040110" as typeof zone.districtCodes[number]] },
           { ...zone, id: randomUUID() as typeof zone.id, districtCodes: [zone.districtCodes[0], zone.districtCodes[0]] },
-        ]);
+        ], "PEN");
       });
       expect(result).toMatchObject({ success: false, error: { code: "SERVICE_UNAVAILABLE" } });
       expect(await deliverySettings.getZones(f.context)).toEqual(initial);

@@ -12,7 +12,7 @@ export type ResolveSelectedRateInput =
   | Readonly<{ companyId: CompanyId; rateId: DeliveryRateId; method: "home"; districtCode: PeruDistrictCode }>
   | Readonly<{ companyId: CompanyId; rateId: DeliveryRateId; method: "agency"; districtCode: PeruDistrictCode; agencyId: DeliveryAgencyId }>;
 type ResolvedRateBase = Readonly<{
-  quotationId: QuotationId; rateId: DeliveryRateId; optionId: DeliveryOptionId; price: Money; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null;
+  quotationId: QuotationId; rateId: DeliveryRateId; optionId: DeliveryOptionId; price: Money | null; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null;
   settingsVersion: DeliverySettingsVersion;
 }>;
 export type ResolvedDeliveryRate =
@@ -38,20 +38,24 @@ export function validateSelectedDeliveryRate(input: ResolveSelectedRateInput, va
   const { quotation, rate } = value;
   if (rate.id !== input.rateId || rate.companyId !== input.companyId || quotation.companyId !== input.companyId ||
     rate.quotationId !== quotation.id || rate.method !== input.method || rate.districtCode !== input.districtCode ||
-    quotation.destination.districtCode !== input.districtCode || quotation.destination.country !== "PE" || rate.price.currency !== configuration.currency)
+    quotation.destination.districtCode !== input.districtCode || quotation.destination.country !== "PE" || (rate.price !== null && rate.price.currency !== configuration.currency))
     return unavailable();
   const applicable = applicableDeliveryOptions(configuration, input.districtCode).find(entry => entry.option.id === rate.optionId && entry.option.method === input.method);
-  if (!applicable || applicable.option.price.currency !== configuration.currency) return unavailable();
+  if (!applicable || (applicable.option.price !== null && applicable.option.price.currency !== configuration.currency)) return unavailable();
   // The agency is checked before the price: a vanished agency is unavailable even when the price also changed.
   const eligible = "agencies" in applicable && input.method === "agency" ? applicable.agencies.find(value => value.agency.id === input.agencyId) : undefined;
   if (input.method === "agency" && !eligible) return unavailable();
   if (rate.deliveryPayment !== applicable.option.deliveryPayment) return unavailable();
   if (!sameFeeTerms(rate.extraFee, applicable.option.extraFee)) return unavailable();
-  const price = compare(rate.price)(applicable.option.price);
-  if (!price.success) return unavailable();
-  if (price.data !== 0)
-    return err({ code: "TOTAL_CHANGED", message: "Delivery price changed", currentPrice: { ...applicable.option.price } });
-  const base = { quotationId: quotation.id, rateId: rate.id, optionId: rate.optionId, price: { ...rate.price }, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee, settingsVersion: rate.settingsVersion };
+  // A price that appears or disappears is a new quote; only two different prices are a changed total.
+  if ((rate.price === null) !== (applicable.option.price === null)) return unavailable();
+  if (rate.price !== null && applicable.option.price !== null) {
+    const price = compare(rate.price)(applicable.option.price);
+    if (!price.success) return unavailable();
+    if (price.data !== 0)
+      return err({ code: "TOTAL_CHANGED", message: "Delivery price changed", currentPrice: { ...applicable.option.price } });
+  }
+  const base = { quotationId: quotation.id, rateId: rate.id, optionId: rate.optionId, price: rate.price === null ? null : { ...rate.price }, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee, settingsVersion: rate.settingsVersion };
   if (!eligible) return ok({ ...base, method: "home" });
   const { agency, courier } = eligible;
   return ok({ ...base, method: "agency", courier: { id: courier.id, name: courier.name },

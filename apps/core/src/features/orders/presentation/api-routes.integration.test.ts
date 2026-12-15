@@ -802,8 +802,8 @@ test("quotation HTTP uses the checkout order tenant even with a foreign seller s
   const first = a.data;
   const second = buyerQuotationResponseSchema.parse(await b.json());
   expect(first.id).not.toBe(second.id);
-  expect(first.rates.map(rate => [rate.method, rate.price.amount])).toEqual([["home", 0], ["home", 8], ["home", 8]]);
-  expect(second.rates.map(rate => [rate.method, rate.price.amount])).toEqual(first.rates.map(rate => [rate.method, rate.price.amount]));
+  expect(first.rates.map(rate => [rate.method, rate.price!.amount])).toEqual([["home", 0], ["home", 8], ["home", 8]]);
+  expect(second.rates.map(rate => [rate.method, rate.price!.amount])).toEqual(first.rates.map(rate => [rate.method, rate.price!.amount]));
   expect(new Set([...first.rates, ...second.rates].map(rate => rate.id)).size).toBe(6);
   // The buyer's quotation carries the order total core computes for each rate (the items cost 10); the seller's does not.
   expect(second.rates.map(rate => [rate.deliveryPayment, rate.orderTotal.amount]).sort()).toEqual([["at_destination", 10], ["prepaid", 10], ["prepaid", 18]]);
@@ -904,8 +904,8 @@ test("rated delivery HTTP assigns the selected option, reports price conflicts a
   expect(quoteResponse.status).toBe(201);
   const quote = quotationResponseSchema.parse(await quoteResponse.json());
   const foreignQuote = quotationResponseSchema.parse(await (await call("/api/quotations", foreign.cookie, { destination })).json());
-  const home = quote.rates.find(rate => rate.method === "home" && rate.price.amount === 8)!;
-  const free = quote.rates.find(rate => rate.method === "home" && rate.price.amount === 0)!;
+  const home = quote.rates.find(rate => rate.method === "home" && rate.price!.amount === 8)!;
+  const free = quote.rates.find(rate => rate.method === "home" && rate.price!.amount === 0)!;
   const orderId = randomUUID();
   expect((await call("/api/orders/pending", seller.cookie, { id: orderId, items: [{ variantId: seller.variantId, quantity: 1 }] })).status).toBe(201);
   const path = `/api/orders/${orderId}/delivery`;
@@ -1802,4 +1802,142 @@ test("a complete order with home delivery records the customer's last delivery",
   expect(created.status).toBe(201);
   const { customer } = await customerOfOrder(seller.companyId, orderId);
   expect(customer?.lastDelivery).toEqual({ districtCode: "040110", address: "Jr. Lima 456" });
+});
+
+const unpricedRecipient = { name: "Ana", phone: "999", identity: { kind: "document", documentType: "national_id", document: "12345678" } };
+const unpricedDestination = { country: "PE", districtCode: "150122", address: null, instructions: null };
+const homeOption = (name: string, amount: number | null, deliveryPayment: "prepaid" | "at_destination") =>
+  ({ kind: "new", method: "home", name, enabled: true, price: amount === null ? null : { amount, currency: "PEN" }, deliveryPayment, extraFee: null });
+async function configureHome(seller: Awaited<ReturnType<typeof fixture>>, options: ReturnType<typeof homeOption>[]) {
+  expect((await call("/api/delivery-settings/zones", seller.cookie, { expectedVersion: 0, zones: options.map(option =>
+    ({ kind: "new", name: option.name, enabled: true, districtCodes: ["150122"], options: [option] })) }, "PUT")).status).toBe(200);
+  expect((await call("/api/delivery-settings", seller.cookie, { expectedVersion: 1, home: { enabled: true }, agency: { enabled: false },
+    store: { enabled: false, pickupPoint: null } }, "PUT")).status).toBe(200);
+}
+async function pendingOrder(seller: Awaited<ReturnType<typeof fixture>>, checkout = false) {
+  const orderId = randomUUID();
+  expect((await call("/api/orders/pending", seller.cookie, { id: orderId, items: [{ variantId: seller.variantId, quantity: 1 }] })).status).toBe(201);
+  if (checkout) await withTenantIsolation(seller.companyId, async () => { await prisma.order.update({ where: { id: orderId }, data: { checkoutEnabledAt: new Date() } }); });
+  return orderId;
+}
+const confirmCheckout = async (seller: Awaited<ReturnType<typeof fixture>>, orderId: string, rateId: string, expectedPrice: { amount: number; currency: "PEN" | "USD" | "COP" | "ARS" | "CLP" | "BRL" } | null) => {
+  const input = { buyer: { name: "Ana", phone: "+51987654321" }, expectedTotal: { amount: 10, currency: "PEN" }, delivery: { kind: "replace",
+    selection: { method: "home", rateId, recipient: unpricedRecipient, destination: { districtCode: "150122", address: "Final street", instructions: null } }, expectedPrice } };
+  return await confirmCheckoutAction({ params: { orderId }, context: hostContext(seller.companyId), request: new Request(`${base}/checkout/${orderId}`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }) } as unknown as ActionFunctionArgs);
+};
+
+test("buyer quotation lists the unpriced rate after priced ones with orderTotal equal to items", async () => {
+  const seller = await fixture("PE");
+  await configureHome(seller, [homeOption("Sin precio", null, "at_destination"), homeOption("Con precio", 8, "prepaid")]);
+  const orderId = await pendingOrder(seller, true);
+  const response = await callOnHost(await brandHost(seller.companyId), "/api/quotations", undefined, { orderId, destination: unpricedDestination });
+  expect(response.status).toBe(201);
+  const quote = buyerQuotationResponseSchema.parse(await response.json());
+  expect(quote.rates.map(rate => rate.price?.amount ?? null)).toEqual([8, null]);
+  expect(quote.rates.map(rate => rate.orderTotal.amount)).toEqual([18, 10]);
+});
+
+test("checkout confirms an agency in a priced and an unpriced option with the priced rate and stores cost 12.00", async () => {
+  const seller = await fixture("PE");
+  await configureHome(seller, [homeOption("Sin precio", null, "at_destination"), homeOption("Con precio", 12, "at_destination")]);
+  const quote = quotationResponseSchema.parse(await (await call("/api/quotations", seller.cookie, { destination: unpricedDestination })).json());
+  expect(quote.rates.map(rate => rate.price?.amount ?? null)).toEqual([12, null]);
+  const orderId = await pendingOrder(seller, true);
+  expect(await confirmCheckout(seller, orderId, quote.rates[0].id, quote.rates[0].price)).toBeInstanceOf(Response);
+  await withTenantIsolation(seller.companyId, async () => {
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).toMatchObject({ deliveryCost: expect.anything(), deliveryCharge: expect.anything() });
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).deliveryCost!.toNumber()).toBe(12);
+  });
+});
+
+test("checkout confirms an agency without price and stores null cost and total of items", async () => {
+  const seller = await fixture("PE");
+  await configureHome(seller, [homeOption("Sin precio", null, "at_destination")]);
+  const quote = quotationResponseSchema.parse(await (await call("/api/quotations", seller.cookie, { destination: unpricedDestination })).json());
+  const orderId = await pendingOrder(seller, true);
+  expect(await confirmCheckout(seller, orderId, quote.rates[0].id, null)).toBeInstanceOf(Response);
+  await withTenantIsolation(seller.companyId, async () => {
+    const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+    expect(order.deliveryCost).toBeNull();
+    expect(order.deliveryCharge!.toNumber()).toBe(0);
+  });
+  const aggregate = orderAggregateSchema.parse(await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json());
+  expect(aggregate).toMatchObject({ deliveryCost: null, deliveryCharge: { amount: 0 }, total: { amount: 10 } });
+});
+
+test("checkout refuses confirming after the option gained a price and re-quotes at the new price", async () => {
+  const seller = await fixture("PE");
+  await configureHome(seller, [homeOption("Sin precio", null, "at_destination")]);
+  const quote = quotationResponseSchema.parse(await (await call("/api/quotations", seller.cookie, { destination: unpricedDestination })).json());
+  const orderId = await pendingOrder(seller, true);
+  const zones = await (await call("/api/delivery-settings/zones", seller.cookie)).json() as { version: number; zones: { id: string; options: { id: string }[] }[] };
+  const zone = zones.zones[0];
+  expect((await call("/api/delivery-settings/zones", seller.cookie, { expectedVersion: zones.version, zones: [{ kind: "existing", id: zone.id, name: "Sin precio", enabled: true, districtCodes: ["150122"],
+    options: [{ kind: "existing", id: zone.options[0].id, method: "home", name: "Sin precio", enabled: true, price: { amount: 9, currency: "PEN" }, deliveryPayment: "at_destination", extraFee: null }] }] }, "PUT")).status).toBe(200);
+  const result = await confirmCheckout(seller, orderId, quote.rates[0].id, null);
+  expect(result).not.toBeInstanceOf(Response);
+  await withTenantIsolation(seller.companyId, async () => expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).delivery).toBeNull());
+  const next = quotationResponseSchema.parse(await (await call("/api/quotations", seller.cookie, { destination: unpricedDestination })).json());
+  expect(next.rates[0].price).toMatchObject({ amount: 9 });
+});
+
+test("seller assignment with expectedPrice null stores the delivery without price and keeps it after the option gets a price", async () => {
+  const seller = await fixture("PE");
+  await configureHome(seller, [homeOption("Sin precio", null, "at_destination")]);
+  const quote = quotationResponseSchema.parse(await (await call("/api/quotations", seller.cookie, { destination: unpricedDestination })).json());
+  expect(quote.rates[0].price).toBeNull();
+  const orderId = await pendingOrder(seller);
+  const delivery = { delivery: { method: "home", rateId: quote.rates[0].id, recipient: unpricedRecipient, destination: { districtCode: "150122", address: "Final street", instructions: null } }, expectedPrice: null };
+  const assigned = await call(`/api/orders/${orderId}/delivery`, seller.cookie, delivery, "PUT");
+  expect(assigned.status).toBe(200);
+  expect(orderAggregateSchema.parse(await assigned.json())).toMatchObject({ deliveryCost: null, deliveryCharge: { amount: 0 }, total: { amount: 10 },
+    delivery: { pricing: { deliveryPayment: "at_destination" } } });
+  const zones = await (await call("/api/delivery-settings/zones", seller.cookie)).json() as { version: number; zones: { id: string; options: { id: string }[] }[] };
+  const zone = zones.zones[0];
+  expect((await call("/api/delivery-settings/zones", seller.cookie, { expectedVersion: zones.version, zones: [{ kind: "existing", id: zone.id, name: "Sin precio", enabled: true, districtCodes: ["150122"],
+    options: [{ kind: "existing", id: zone.options[0].id, method: "home", name: "Sin precio", enabled: true, price: { amount: 9, currency: "PEN" }, deliveryPayment: "at_destination", extraFee: null }] }] }, "PUT")).status).toBe(200);
+  expect(orderAggregateSchema.parse(await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json())).toMatchObject({ deliveryCost: null, total: { amount: 10 } });
+});
+
+test("quotation stores the company currency for an unpriced rate", async () => {
+  const seller = await fixture("PE");
+  await configureHome(seller, [homeOption("Sin precio", null, "at_destination")]);
+  const quote = quotationResponseSchema.parse(await (await call("/api/quotations", seller.cookie, { destination: unpricedDestination })).json());
+  await withTenantIsolation(seller.companyId, async () => {
+    expect(await prisma.deliveryRate.findUniqueOrThrow({ where: { id: quote.rates[0].id } })).toMatchObject({ priceAmount: null, priceCurrency: "PEN" });
+  });
+});
+
+test("database refuses an order with null cost and a delivery charge", async () => {
+  const seller = await fixture("PE");
+  await configureHome(seller, [homeOption("Sin precio", null, "at_destination")]);
+  const quote = quotationResponseSchema.parse(await (await call("/api/quotations", seller.cookie, { destination: unpricedDestination })).json());
+  const orderId = await pendingOrder(seller);
+  const delivery = { delivery: { method: "home", rateId: quote.rates[0].id, recipient: unpricedRecipient, destination: { districtCode: "150122", address: "Final street", instructions: null } }, expectedPrice: null };
+  expect((await call(`/api/orders/${orderId}/delivery`, seller.cookie, delivery, "PUT")).status).toBe(200);
+  await withTenantIsolation(seller.companyId, async () => {
+    await expect(prisma.order.update({ where: { id: orderId }, data: { deliveryCharge: 5 } })).rejects.toThrow();
+  });
+});
+
+test("database refuses a null cost on store pickup or a prepaid snapshot", async () => {
+  const seller = await fixture("PE");
+  await configureHome(seller, [homeOption("Sin precio", null, "at_destination")]);
+  expect((await call("/api/delivery-settings", seller.cookie, { expectedVersion: 2, home: { enabled: true }, agency: { enabled: false },
+    store: { enabled: true, pickupPoint: { name: "Shop", address: "Street", instructions: null } } }, "PUT")).status).toBe(200);
+  const quote = quotationResponseSchema.parse(await (await call("/api/quotations", seller.cookie, { destination: unpricedDestination })).json());
+  const noDelivery = await pendingOrder(seller);
+  const orderId = await pendingOrder(seller);
+  const path = `/api/orders/${orderId}/delivery`;
+  const home = { delivery: { method: "home", rateId: quote.rates[0].id, recipient: unpricedRecipient, destination: { districtCode: "150122", address: "Final street", instructions: null } }, expectedPrice: null };
+  expect((await call(path, seller.cookie, home, "PUT")).status).toBe(200);
+  await withTenantIsolation(seller.companyId, async () => {
+    await expect(prisma.$executeRaw`UPDATE "Order" SET "delivery" = jsonb_set("delivery", '{pricing,deliveryPayment}', '"prepaid"') WHERE id = ${orderId}::uuid`).rejects.toThrow();
+    await expect(prisma.order.update({ where: { id: noDelivery }, data: { deliveryCost: null } })).rejects.toThrow();
+  });
+  expect((await call(path, seller.cookie, { delivery: { method: "store", recipient: unpricedRecipient }, expectedPrice: { amount: 0, currency: "PEN" } }, "PUT")).status).toBe(200);
+  await withTenantIsolation(seller.companyId, async () => {
+    await expect(prisma.order.update({ where: { id: orderId }, data: { deliveryCost: null } })).rejects.toThrow();
+  });
 });

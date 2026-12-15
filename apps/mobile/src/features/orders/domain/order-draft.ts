@@ -61,7 +61,8 @@ const identity = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal(
 const recipient = z.strictObject({ name: z.string().trim().min(1), phone: z.string().trim().min(1), identity });
 const districtCode = z.string().refine(code => !!getPeruDistrict(code));
 export const ratedDeliveryAssignmentSchema = z.strictObject({
-  expectedPrice: z.strictObject({ amount: z.number().finite().nonnegative().refine(value => /^\d+(?:\.\d{1,2})?$/.test(String(value))), currency: z.enum(currencies) }),
+  // null: the seller saw a rate without price (paid at destination); it adds nothing to the total.
+  expectedPrice: z.strictObject({ amount: z.number().finite().nonnegative().refine(value => /^\d+(?:\.\d{1,2})?$/.test(String(value))), currency: z.enum(currencies) }).nullable(),
   delivery: z.discriminatedUnion("method", [
     z.strictObject({ method: z.literal("store"), recipient }),
     z.strictObject({ method: z.literal("home"), recipient, rateId: z.uuid(), destination: z.strictObject({
@@ -69,7 +70,7 @@ export const ratedDeliveryAssignmentSchema = z.strictObject({
     }) }),
     z.strictObject({ method: z.literal("agency"), recipient: recipient.extend({ identity: identity.options[1] }), rateId: z.uuid(), districtCode, agencyId: z.uuid() }),
   ]),
-}).refine(value => value.delivery.method === "store" ? value.expectedPrice.amount === 0 : value.expectedPrice.currency === "PEN");
+}).refine(value => value.delivery.method === "store" ? value.expectedPrice?.amount === 0 : value.expectedPrice === null || value.expectedPrice.currency === "PEN");
 export type RatedDeliveryAssignment = z.infer<typeof ratedDeliveryAssignmentSchema>;
 const draftAmount = z.strictObject({ amount: z.number().finite().positive().refine(value => /^\d+(?:\.\d{1,2})?$/.test(String(value))), currency: z.enum(currencies) });
 const submissionPayment = z.union([
@@ -150,9 +151,9 @@ function prepareUnchecked(draft: OrderDraft): Result<{ request: OrderSubmission;
   const ratedDelivery = draft.ratedDelivery ? ratedDeliveryAssignmentSchema.safeParse(draft.ratedDelivery) : null;
   if (ratedDelivery && !ratedDelivery.success) return invalid();
   if (ratedDelivery?.success && total) {
-    const sum = add(ratedDelivery.data.expectedPrice)(total);
-    if (!sum.success) return invalid();
-    total = sum.data;
+    const sum = ratedDelivery.data.expectedPrice === null ? null : add(ratedDelivery.data.expectedPrice)(total);
+    if (sum && !sum.success) return invalid();
+    if (sum) total = sum.data;
   }
   if (new Set(draft.payments?.map(payment => payment.paymentId)).size !== (draft.payments?.length ?? 0)) return invalid();
   const parsed = submissionSchema.safeParse({ id: draft.id,

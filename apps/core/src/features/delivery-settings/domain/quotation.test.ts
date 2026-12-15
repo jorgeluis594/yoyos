@@ -7,11 +7,11 @@ import type { PeruDistrictCode } from "@shared/peru-geography";
 
 const id = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
 const settings: DeliverySettings = { ...initialDeliverySettings(), version: 3, home: { enabled: true } };
-type OptionSpec = Readonly<{ id: number; amount: number; method?: "home" | "agency"; enabled?: boolean; name?: string; agencyIds?: string[]; deliveryPayment?: "prepaid" | "at_destination"; extraFee?: unknown }>;
+type OptionSpec = Readonly<{ id: number; amount: number | null; method?: "home" | "agency"; enabled?: boolean; name?: string; agencyIds?: string[]; deliveryPayment?: "prepaid" | "at_destination"; extraFee?: unknown }>;
 const zone = (value: number, options: readonly OptionSpec[], districtCode = "150122", enabled = true, name = "Zone"): DeliveryZone => {
   const parsed = parseDeliveryZone({ id: id(value), name, enabled, districtCodes: [districtCode], options: options.map(option => ({
     id: id(option.id), method: option.method ?? "home", name: option.name ?? `Option ${option.id}`, enabled: option.enabled ?? true,
-    price: { amount: option.amount, currency: "PEN" }, deliveryPayment: option.deliveryPayment ?? "prepaid", extraFee: option.extraFee ?? null, ...(option.method === "agency" ? { agencyIds: option.agencyIds ?? [] } : {}) })) }, "PEN");
+    price: option.amount === null ? null : { amount: option.amount, currency: "PEN" }, deliveryPayment: option.deliveryPayment ?? "prepaid", extraFee: option.extraFee ?? null, ...(option.method === "agency" ? { agencyIds: option.agencyIds ?? [] } : {}) })) }, "PEN");
   if (!parsed.success) throw new Error(parsed.error.message);
   return parsed.data;
 };
@@ -186,4 +186,17 @@ test("copies the option's extra fee into each quoted rate", () => {
   const extraFee = { name: "Embalaje", amount: { amount: 5, currency: "PEN" }, payment: "prepaid" };
   const result = buildQuotationWithRates(input([zone(1, [{ id: 11, amount: 12, extraFee }, { id: 12, amount: 8 }])], [id(30), id(31)]));
   expect(result).toMatchObject({ success: true, data: { rates: [{ rate: { optionId: id(12), extraFee: null } }, { rate: { optionId: id(11), extraFee } }] } });
+});
+
+test("orders quotation rates by method, priced before unpriced, price and id", () => {
+  const unpriced = { amount: null, deliveryPayment: "at_destination" as const };
+  const result = buildQuotationWithRates(input([zone(1, [{ id: 11, ...unpriced }, { id: 12, amount: 20 }, { id: 13, amount: 10 }, { id: 14, ...unpriced }])], [id(30), id(31), id(32), id(33)]));
+  expect(result).toMatchObject({ success: true });
+  if (!result.success) return;
+  expect(result.data.rates.map(({ rate }) => rate.optionId)).toEqual([id(13), id(12), id(11), id(14)]);
+});
+
+test("copies a null price into the rate", () => {
+  const result = buildQuotationWithRates(input([zone(1, [{ id: 11, amount: null, deliveryPayment: "at_destination" }])], [id(30)]));
+  expect(result).toMatchObject({ success: true, data: { rates: [{ rate: { price: null, deliveryPayment: "at_destination" } }] } });
 });

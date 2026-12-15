@@ -361,7 +361,7 @@ test("keeps the buyer-chosen delivery untouched when only a quantity changes", a
     const after = await s.run(() => prisma.order.findUniqueOrThrow({ where: { id } }));
     expect(after.delivery).toEqual(before.delivery);
     expect(JSON.stringify(after.delivery)).toBe(JSON.stringify(before.delivery));
-    expect([after.deliveryCost.toNumber(), after.deliveryCharge.toNumber(), after.total.toNumber()]).toEqual([10, 10, 428]);
+    expect([after.deliveryCost!.toNumber(), after.deliveryCharge.toNumber(), after.total.toNumber()]).toEqual([10, 10, 428]);
   });
 });
 

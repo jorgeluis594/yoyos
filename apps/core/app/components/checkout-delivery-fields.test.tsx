@@ -158,3 +158,10 @@ test("a delivery that is not locked keeps offering its choice", () => {
   expect(html).toContain("Forma de entrega");
   expect(html).toContain("Conservar entrega actual");
 });
+
+test("kept delivery without price shows the kept-unpriced notice", () => {
+  const unpriced: PublicCheckoutResponse = { ...savedHome, deliveryCost: null, total, delivery: { ...savedHome.delivery!, pricing: { ...(savedHome.delivery as { pricing: object }).pricing, deliveryPayment: "at_destination" } } as never };
+  const html = render(unpriced, { home: notOffered, agency: notOffered, store: pickup });
+  expect(html).toContain("Se conserva la entrega ya asignada. Se paga en destino.");
+  expect(html).not.toContain("Se conserva la entrega y el importe ya asignados.");
+});

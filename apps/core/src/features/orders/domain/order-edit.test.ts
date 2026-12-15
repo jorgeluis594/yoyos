@@ -115,6 +115,17 @@ describe("isApplied", () => {
   });
 });
 
+describe("an unchanged delivery without price", () => {
+  test("treats an unchanged delivery without price as unchanged when expectedPrice is null", () => {
+    const selection: RatedDeliverySelection = { method: "home", recipient: ana, rateId: pricing.rateId,
+      destination: { districtCode: district.districtCode, address: "Av. Lima 123", instructions: "Timbre roto" } };
+    const replace: DeliveryEdit = { kind: "replace", selection, expectedPrice: null };
+    const unpriced = withHome({ delivery: { ...home, pricing: { ...pricing, deliveryPayment: "at_destination", extraFee: null }, recordedBy: seller }, deliveryCost: null, deliveryCharge: money(0), extraFeeCharge: money(0), total: money(298) });
+    expect(orderEdit.isApplied(unpriced, { delivery: { change: replace } }, "delivery")).toBe(true);
+    expect(orderEdit.isApplied(unpriced, { delivery: { change: { ...replace, expectedPrice: money(0) } } }, "delivery")).toBe(false);
+  });
+});
+
 describe("checkCustomerRequired", () => {
   const confirmed = (overrides: Partial<OrderAggregate> = {}) => order({ checkoutEnabledAt: at, checkoutConfirmedAt: at, ...overrides });
   test("refuses clearing the customer of an order the buyer confirmed", () => {

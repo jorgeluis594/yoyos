@@ -179,7 +179,7 @@ test("mobile zone edit validates explicit zero and advances the shared version f
   fireEvent.press(screen.getByText("Editar Lima"));
   fireEvent.changeText(screen.getByLabelText("Tarifa por pedido (S/) *"), "");
   fireEvent.press(screen.getByText("Guardar zona"));
-  await screen.findByText(/Ingresa nombre, distritos/);
+  await screen.findByText(/Revisa el nombre, los distritos y las tarifas/);
   expect(saveZones).not.toHaveBeenCalled();
   fireEvent.changeText(screen.getByLabelText("Tarifa por pedido (S/) *"), "0");
   fireEvent.press(screen.getByText("Guardar zona"));
@@ -209,7 +209,7 @@ test("a new zone sends its options and rejects duplicate option names before the
   fireEvent.changeText(screen.getAllByLabelText("Tarifa por pedido (S/) *")[0], "8");
   fireEvent.changeText(screen.getAllByLabelText("Tarifa por pedido (S/) *")[1], "9");
   fireEvent.press(screen.getByText("Guardar zona"));
-  await screen.findByText(/Ingresa nombre, distritos/);
+  await screen.findByText(/Revisa el nombre, los distritos y las tarifas/);
   expect(saveZones).not.toHaveBeenCalled();
 });
 
@@ -312,7 +312,7 @@ test("a new agency option is offered only when agency delivery is enabled and ne
   // No courier is saved yet: the picker offers the catalog, since saving the zone is what enables a courier.
   await waitFor(() => expect(getAgencyCatalog).toHaveBeenCalledWith(shalomId));
   fireEvent.press(screen.getByText("Guardar zona"));
-  await screen.findByText(/Ingresa nombre, distritos/);
+  await screen.findByText(/Revisa el nombre, los distritos y las tarifas/);
   expect(saveZones).not.toHaveBeenCalled();
 });
 

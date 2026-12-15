@@ -13,7 +13,7 @@ const errorStatuses = { INVALID_INPUT: 400, INVALID_DISTRICT: 422, INVALID_DESTI
   SERVICE_UNAVAILABLE: 503, INTERNAL_ERROR: 500 } as const;
 
 type QuotationInput = Readonly<{ districtCode: string; orderId?: string; trigger?: "picked" | "automatic" }>;
-type QuotationBody = Readonly<{ destination: Readonly<{ districtCode: string }>; rates: readonly Readonly<{ id: string; price: Readonly<{ currency: string }> }>[] }>;
+type QuotationBody = Readonly<{ destination: Readonly<{ districtCode: string }>; rates: readonly Readonly<{ id: string; price: Readonly<{ currency: string }> | null }>[] }>;
 
 /** The seller's quotation: the rates with their price. */
 export const requestDeliveryQuotation = (input: Omit<QuotationInput, "orderId">, signal?: AbortSignal, fetcher: typeof fetch = fetch) =>
@@ -48,7 +48,7 @@ async function requestQuotation<T extends QuotationBody>(input: QuotationInput, 
     }
     const parsed = schema.safeParse(body);
     if (!parsed.success || parsed.data.destination.districtCode !== district.data ||
-      parsed.data.rates.some(rate => rate.price.currency !== "PEN") || new Set(parsed.data.rates.map(rate => rate.id)).size !== parsed.data.rates.length)
+      parsed.data.rates.some(rate => rate.price !== null && rate.price.currency !== "PEN") || new Set(parsed.data.rates.map(rate => rate.id)).size !== parsed.data.rates.length)
       return err({ code: "INVALID_RESPONSE", message: "Invalid quotation response" });
     return ok(parsed.data);
   } catch {
