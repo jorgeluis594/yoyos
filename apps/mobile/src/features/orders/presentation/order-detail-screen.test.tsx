@@ -313,6 +313,16 @@ test("home details show historical address, district, instructions and seller al
   expect(screen.getByText(/Cargo al cliente:/)).toBeTruthy();
 });
 
+test("order detail shows Entrega: Se paga en destino", async () => {
+  mockOrder = { ...initialOrder, status: "active", completedAt: null, deliveryStatus: "pending", deliveryCost: null, deliveryCharge: { amount: 0, currency: "PEN" },
+    delivery: { method: "home", recipient: { name: "Recipient", phone: "555", identity: { kind: "absent" } }, destination: { address: "Street", country: "PE" as const, districtCode: "150101", province: "Lima", department: "Lima", district: "Lima", instructions: null },
+      pricing: { quotationId: mockId, rateId: mockId, optionId: mockId, settingsVersion: 3, deliveryPayment: "at_destination" as const, extraFee: null }, recordedBy: { kind: "seller", userId: "second-seller" } } };
+  const screen = render(<OrderDetailScreen />);
+  expect((await screen.findAllByText("Se paga en destino")).length).toBeGreaterThan(0);
+  fireEvent.press(await screen.findByRole("button", { name: /^Envío: / }));
+  expect(screen.getByText("Entrega: Se paga en destino")).toBeTruthy();
+});
+
 test("a delivery paid at destination shows its cost with the paid-at-destination label and does not charge it", async () => {
   mockOrder = { ...initialOrder, status: "active", completedAt: null, deliveryStatus: "pending", deliveryCost: { amount: 12, currency: "PEN" }, deliveryCharge: { amount: 0, currency: "PEN" },
     delivery: { method: "home", recipient: { name: "Recipient", phone: "555", identity: { kind: "absent" } }, destination: { address: "Street", country: "PE" as const, districtCode: "150101", province: "Lima", department: "Lima", district: "Lima", instructions: null },

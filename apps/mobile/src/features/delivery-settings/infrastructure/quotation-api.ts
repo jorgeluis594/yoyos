@@ -21,7 +21,7 @@ export function createQuotationApi(request: Request): CreateDeliveryQuotation {
       const parsed = quotationResponseSchema.safeParse(result.data);
       if (!parsed.success || parsed.data.destination.districtCode !== districtCode ||
         new Set(parsed.data.rates.map(rate => rate.id)).size !== parsed.data.rates.length ||
-        parsed.data.rates.some(rate => rate.price.currency !== "PEN"))
+        parsed.data.rates.some(rate => rate.price !== null && rate.price.currency !== "PEN"))
         return err({ code: "INVALID_RESPONSE", message: "Invalid delivery quotation response" });
       return ok({ id: parsed.data.id, districtCode: parsed.data.destination.districtCode,
         rates: parsed.data.rates.map((rate): QuotedRate => {

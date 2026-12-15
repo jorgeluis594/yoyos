@@ -3,7 +3,6 @@ import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
-import { formatCurrency } from "@core/app/format-currency";
 import { deliveryAmountText } from "@core/app/delivery-amount";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
 import { Checkbox } from "@core/app/components/ui/checkbox";

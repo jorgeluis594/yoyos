@@ -70,7 +70,7 @@ export function DeliveryFields({ value, onChange, settings, busy, language, rate
           {!quoting && districtCode && !quoteError && rates.length === 0 ? <ThemedText>{t("orderQuotationEmpty")}</ThemedText> : null}
           {rates.length > 0 ? <Field required disabled={busy || quoting}><FieldLabel>{t("orderDeliveryRate")}</FieldLabel>
             <OptionSelector testID="delivery-rate" value={rates.some(rate => rate.id === rateId) ? rateId : null}
-              options={rates.map(rate => ({ value: rate.id, label: rateLabel(rate, rates, rate.deliveryPayment === "at_destination" ? `${formatPrice(rate.price.amount, rate.price.currency)} · ${t("optionPaidAtDestination")}` : rate.price.amount === 0 ? t("zonesFree") : formatPrice(rate.price.amount, rate.price.currency)) }))}
+              options={rates.map(rate => ({ value: rate.id, label: rateLabel(rate, rates, rate.price === null ? t("zonesUnpriced") : rate.deliveryPayment === "at_destination" ? `${formatPrice(rate.price.amount, rate.price.currency)} · ${t("optionPaidAtDestination")}` : rate.price.amount === 0 ? t("zonesFree") : formatPrice(rate.price.amount, rate.price.currency)) }))}
               onValueChange={id => { const rate = rates.find(rate => rate.id === id); onChange({ ...value, rateId: rate?.id ?? "", agencyId: rate && "agencies" in rate && rate.agencies.length === 1 ? rate.agencies[0].id : "", price: rate?.price ?? null }); }} />
           </Field> : null}
           {method === "agency" && selectedRate && "agencies" in selectedRate ? <Field required disabled={busy || quoting}><FieldLabel>{t("orderDeliveryAgency")}</FieldLabel>

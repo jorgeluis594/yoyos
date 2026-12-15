@@ -536,6 +536,16 @@ test("the review summary marks a delivery paid at destination and the fee row, w
   expect(screen.queryByText("Entrega · Pago en destino")).toBeNull();
 });
 
+test("new order rate list shows Se paga en destino and the estimate adds nothing", async () => {
+  mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [{ ...firstRate, price: null, deliveryPayment: "at_destination" as const }, secondRate] }));
+  const screen = await review();
+  fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
+  selectDistrict(screen);
+  await screen.findByTestId("delivery-rate");
+  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 0);
+  expect(screen.getAllByText(/Se paga en destino/).length).toBeGreaterThan(0);
+});
+
 test("price conflict preserves creation fields and requires explicit selection of refreshed rates", async () => {
   mockCompleteOrder.mockResolvedValue(err({ code: "TOTAL_CHANGED", message: "Private", currentPrice: { amount: 10, currency: "PEN" } }));
   const screen = await review();

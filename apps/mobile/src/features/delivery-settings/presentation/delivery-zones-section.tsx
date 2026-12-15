@@ -35,8 +35,10 @@ const feeInput = (option: DeliveryOptionDraft, currency: DeliveryZonesResponse["
 
 const draftSchema = z.object({ name: z.string().trim().min(1).max(120), enabled: z.boolean(),
   departmentCodes: z.array(z.string()), provinceCodes: z.array(z.string()), districtCodes: z.array(z.string()),
-  options: z.array(z.object({ name: z.string().trim().min(1).max(120), amount: amountSchema, kind: z.enum(["new", "existing"]), agencyIds: z.array(z.string()).optional(),
+  options: z.array(z.object({ name: z.string().trim().min(1).max(120), amount: z.string().refine(value => value.trim() === "" || amountSchema.safeParse(value).success), paidAtDestination: z.boolean(), kind: z.enum(["new", "existing"]), agencyIds: z.array(z.string()).optional(),
     feeName: z.string().max(40), feeAmount: z.string(), feePaidAtDestination: z.boolean() }).loose().refine(option => feeProblem(option) === null)
+    // An empty price means «no price agreed»: only while the option is paid at destination.
+    .refine(option => option.amount.trim() !== "" || option.paidAtDestination)
     // Saved agency options without agencies stay saveable, as the server accepts them; only new ones must pick an agency.
     .refine(option => option.kind === "existing" || option.agencyIds === undefined || option.agencyIds.length > 0))
     .refine(options => new Set(options.map(option => option.name.trim().toLowerCase())).size === options.length),
@@ -51,11 +53,11 @@ const existingOptionInput = (option: DeliveryZonesResponse["zones"][number]["opt
   ? { kind: "existing", id: option.id, method: "home", name: option.name, enabled: option.enabled, price: option.price, deliveryPayment: option.deliveryPayment, extraFee: option.extraFee }
   : { kind: "existing", id: option.id, method: "agency", name: option.name, enabled: option.enabled, price: option.price, deliveryPayment: option.deliveryPayment, extraFee: option.extraFee, agencyIds: option.agencyIds };
 const optionDraft = (option: DeliveryZonesResponse["zones"][number]["options"][number]): DeliveryOptionDraft => ({ kind: "existing", id: option.id,
-  name: option.name, amount: String(option.price.amount), enabled: option.enabled, paidAtDestination: option.deliveryPayment === "at_destination",
+  name: option.name, amount: option.price === null ? "" : String(option.price.amount), enabled: option.enabled, paidAtDestination: option.deliveryPayment === "at_destination",
   feeName: option.extraFee?.name ?? "", feeAmount: option.extraFee ? String(option.extraFee.amount.amount) : "", feePaidAtDestination: option.extraFee?.payment === "at_destination",
   ...(option.method === "home" ? { method: "home" as const } : { method: "agency" as const, agencyIds: option.agencyIds }) });
 const optionInput = (option: DeliveryOptionDraft, currency: DeliveryZonesResponse["currency"]): OptionInput => {
-  const fields = { name: option.name.trim(), enabled: option.enabled, price: { amount: Number(option.amount.replace(",", ".")), currency },
+  const fields = { name: option.name.trim(), enabled: option.enabled, price: option.amount.trim() === "" ? null : { amount: Number(option.amount.replace(",", ".")), currency },
     deliveryPayment: option.paidAtDestination ? "at_destination" as const : "prepaid" as const, extraFee: feeInput(option, currency) };
   const method = option.method === "home" ? { method: "home" as const } : { method: "agency" as const, agencyIds: [...option.agencyIds] };
   return option.kind === "existing" ? { kind: "existing", id: option.id, ...method, ...fields } : { kind: "new", ...method, ...fields };
@@ -139,7 +141,7 @@ export function DeliveryZonesSection({ state, couriers, catalog, loadAgencies, d
     {zones.map(zone => <View key={zone.id} style={[styles.zone, { borderColor: theme.input }]}>
       <ThemedText style={styles.name}>{zone.name}</ThemedText>
       <ThemedText type="small" themeColor="textSecondary">{zoneEntries(zone, t)}</ThemedText>
-      {zone.options.map(option => <View key={option.id} style={styles.optionSummary}><ThemedText type="small">{`${option.name} · ${t(option.method === "home" ? "optionHome" : "optionAgency")} · ${option.price.amount === 0 ? t("zonesFree") : `S/ ${option.price.amount.toFixed(2)}`}${option.deliveryPayment === "at_destination" ? ` · ${t("optionPaidAtDestination")}` : ""}${option.enabled ? "" : ` · ${t("optionInactive")}`}${option.method === "agency" && !hasEligibleAgency(option, state, couriers) ? ` · ${t("optionNoEligibleAgencies")}` : ""}`}</ThemedText>{option.extraFee ? <ThemedText type="small" themeColor="textSecondary">{`${option.extraFee.name} · S/ ${option.extraFee.amount.amount.toFixed(2)}${option.extraFee.payment === "at_destination" ? ` · ${t("optionPaidAtDestination")}` : ""}`}</ThemedText> : null}</View>)}
+      {zone.options.map(option => <View key={option.id} style={styles.optionSummary}><ThemedText type="small">{`${option.name} · ${t(option.method === "home" ? "optionHome" : "optionAgency")} · ${option.price === null ? t("zonesUnpriced") : option.price.amount === 0 ? t("zonesFree") : `S/ ${option.price.amount.toFixed(2)}`}${option.deliveryPayment === "at_destination" && option.price !== null ? ` · ${t("optionPaidAtDestination")}` : ""}${option.enabled ? "" : ` · ${t("optionInactive")}`}${option.method === "agency" && !hasEligibleAgency(option, state, couriers) ? ` · ${t("optionNoEligibleAgencies")}` : ""}`}</ThemedText>{option.extraFee ? <ThemedText type="small" themeColor="textSecondary">{`${option.extraFee.name} · S/ ${option.extraFee.amount.amount.toFixed(2)}${option.extraFee.payment === "at_destination" ? ` · ${t("optionPaidAtDestination")}` : ""}`}</ThemedText> : null}</View>)}
       <ThemedText type="small">{t(zone.enabled ? "zonesActive" : "zonesInactive")}</ThemedText>
       <Button variant="secondary" disabled={locked} onPress={() => { setDraft({ name: zone.name, enabled: zone.enabled, departmentCodes: zone.departmentCodes, provinceCodes: zone.provinceCodes,
     districtCodes: zone.districtCodes, options: zone.options.map(optionDraft) }); setEditing(zone.id); setBaseline(JSON.stringify(zone)); setSaved(false); setError(""); }}>{t("zonesEdit", { name: zone.name })}</Button>
@@ -156,7 +158,8 @@ export function DeliveryZonesSection({ state, couriers, catalog, loadAgencies, d
         {draft.options.map((option, index) => <View key={option.kind === "existing" ? option.id : `new-${option.localKey}`} style={[styles.zone, { borderColor: theme.input }]}>
           <ThemedText type="small">{t(option.method === "home" ? "optionHome" : "optionAgency")}</ThemedText>
           <Field disabled={locked} required><FieldLabel>{t("optionName")}</FieldLabel><Input accessibilityLabel={t("optionName")} maxLength={120} value={option.name} onChangeText={name => setOption(index, { name })} /></Field>
-          <Field disabled={locked} required><FieldLabel>{t("zonesPrice")}</FieldLabel><Input accessibilityLabel={t("zonesPrice")} keyboardType="decimal-pad" value={option.amount} onChangeText={amount => setOption(index, { amount })} /></Field>
+          <Field disabled={locked} required={!option.paidAtDestination}><FieldLabel>{t("zonesPrice")}</FieldLabel><Input accessibilityLabel={t("zonesPrice")} keyboardType="decimal-pad" value={option.amount} onChangeText={amount => setOption(index, { amount })} /></Field>
+          {error === "zonesInvalid" && option.amount.trim() === "" && !option.paidAtDestination ? <ThemedText type="small" style={{ color: theme.error }}>{t("zonesPriceRequired")}</ThemedText> : null}
           {option.method === "agency" ? <AgencyPicker couriers={catalog.map(courier => ({ courierId: courier.id, name: courier.name }))} knownCouriers={couriers} known={state.agencies} value={option.agencyIds} disabled={locked} loadCatalog={loadAgencies}
             onChange={agencyIds => setOption(index, { agencyIds })} /> : null}
           {error === "zonesInvalid" && option.kind === "new" && option.method === "agency" && option.agencyIds.length === 0

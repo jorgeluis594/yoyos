@@ -112,6 +112,8 @@ export const translations = {
     orderDeliveryCost: "Costo de entrega: {{amount}}",
     orderDeliveryCharge: "Cargo al cliente: {{amount}}",
     orderDeliveryAtDestination: "Pago en destino: {{amount}}",
+    orderDeliveryUnpriced: "Entrega: Se paga en destino",
+    deliveryUnpriced: "Se paga en destino",
     orderDeliverySeller: "Registrada por vendedor: {{id}}",
     orderDeliveryBuyer: "Registrada por comprador",
 
@@ -347,6 +349,8 @@ export const translations = {
     orderDeliveryCost: "Custo de entrega: {{amount}}",
     orderDeliveryCharge: "Valor cobrado do cliente: {{amount}}",
     orderDeliveryAtDestination: "Pagamento no destino: {{amount}}",
+    orderDeliveryUnpriced: "Entrega: Paga-se no destino",
+    deliveryUnpriced: "Paga-se no destino",
     orderDeliverySeller: "Registrada pelo vendedor: {{id}}",
     orderDeliveryBuyer: "Registrada pelo comprador",
 

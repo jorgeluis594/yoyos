@@ -78,7 +78,7 @@ test("a draft with a district inside a complete department is reported as invali
   fireEvent.press(screen.getByText("Editar Rota"));
   fireEvent.press(screen.getByText("Guardar zona"));
   expect(screen.queryByText("Selecciona al menos un distrito, provincia o departamento.")).toBeNull();
-  expect(screen.getByText(/Ingresa nombre, distritos y opciones/)).toBeTruthy();
+  expect(screen.getByText(/Revisa el nombre, los distritos y las tarifas/)).toBeTruthy();
   expect(onSave).not.toHaveBeenCalled();
 });
 
@@ -184,4 +184,30 @@ test("refuses a fee name without amount and an amount without name in the zone e
   expect(screen.getByText("Ingresa un monto válido, por ejemplo 5.00.")).toBeTruthy();
   expect(screen.getByLabelText("Nombre del cargo").props.value).toBe("Embalaje");
   expect(onSave).not.toHaveBeenCalled();
+});
+
+const unpriced = { ...home("Shalom", 0), method: "agency" as const, price: null, deliveryPayment: "at_destination" as const, agencyIds: [] };
+
+test("zone editor saves an empty price with Pago en destino on", async () => {
+  const { screen, onSave } = renderOption(unpriced);
+  fireEvent.press(screen.getByText("Editar Lima"));
+  expect(screen.getByLabelText(/Tarifa por pedido/).props.value).toBe("");
+  fireEvent.press(screen.getByText("Guardar zona"));
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith({ expectedVersion: 5, zones: [expect.objectContaining({ options: [
+    expect.objectContaining({ kind: "existing", price: null, deliveryPayment: "at_destination" })] })] }));
+});
+
+test("zone editor marks the empty price and shows the zone message when Pago en destino is off", () => {
+  const { screen, onSave } = renderOption(unpriced);
+  fireEvent.press(screen.getByText("Editar Lima"));
+  fireEvent(screen.getByLabelText("Pago en destino 1"), "valueChange", false);
+  fireEvent.press(screen.getByText("Guardar zona"));
+  expect(screen.getByText("Escribe la tarifa. Solo puede quedar vacía con pago en destino.")).toBeTruthy();
+  expect(screen.getByText("Revisa el nombre, los distritos y las tarifas de la zona.")).toBeTruthy();
+  expect(onSave).not.toHaveBeenCalled();
+});
+
+test("zone summary shows Agencia · Se paga en destino", () => {
+  const { screen } = renderOption(unpriced);
+  expect(screen.getByText(/Shalom · Agencia · Se paga en destino/)).toBeTruthy();
 });

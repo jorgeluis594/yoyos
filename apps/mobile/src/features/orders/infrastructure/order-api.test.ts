@@ -169,6 +169,11 @@ test("delivery API validates the complete authored snapshot and updated aggregat
   expect(await createOrderApi(async () => ok(destinationOrder)).setDelivery(id(1), ratedHome)).toMatchObject({ success: true });
   expect(await createOrderApi(async () => ok({ ...destinationOrder, deliveryCost: zero })).setDelivery(id(1), ratedHome)).toMatchObject({ error: { code: "INVALID_RESPONSE" } });
   expect(await createOrderApi(async () => ok({ ...destinationOrder, deliveryCharge: ratedHome.expectedPrice })).setDelivery(id(1), ratedHome)).toMatchObject({ error: { code: "INVALID_RESPONSE" } });
+  // A rate the seller saw without price: the order stores no cost and charges nothing.
+  const ratedUnpriced = { ...ratedHome, expectedPrice: null };
+  expect(await createOrderApi(async () => ok({ ...destinationOrder, deliveryCost: null })).setDelivery(id(1), ratedUnpriced)).toMatchObject({ success: true });
+  expect(await createOrderApi(async () => ok(destinationOrder)).setDelivery(id(1), ratedUnpriced)).toMatchObject({ error: { code: "INVALID_RESPONSE" } });
+  expect(await createOrderApi(async () => ok({ ...destinationOrder, deliveryCost: null, deliveryCharge: ratedHome.expectedPrice })).setDelivery(id(1), ratedUnpriced)).toMatchObject({ error: { code: "INVALID_RESPONSE" } });
   const fee = (payment: "prepaid" | "at_destination") => ({ name: "Embalaje", amount: { amount: 5, currency: "PEN" as const }, payment });
   const withFee = (payment: "prepaid" | "at_destination", charge: number) => ({ ...homeOrder, delivery: { ...homeSnapshot, pricing: { ...homeSnapshot.pricing, extraFee: fee(payment) } },
     extraFeeCharge: { amount: charge, currency: "PEN" }, total: { amount: 18 + charge, currency: "PEN" } });

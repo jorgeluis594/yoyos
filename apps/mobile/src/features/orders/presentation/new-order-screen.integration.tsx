@@ -338,7 +338,7 @@ test("a restarted rated attempt with a real HTTP price conflict saves a fresh ra
   const catalog = await mockOrders.searchOrderCatalog("Journey product");
   const quote = await deliverySettings.createQuotation("150122");
   if (!catalog.success || !catalog.data[0]?.variants[0] || !quote.success) throw new Error("Missing recovery fixtures");
-  const rate = quote.data.rates.find(value => value.method === "home" && value.price.amount === 10);
+  const rate = quote.data.rates.find(value => value.method === "home" && value.price?.amount === 10);
   if (!rate) throw new Error("Missing changed price rate");
   const orderId = randomUUID();
   const pending = { version: 2, companyId, id: orderId, shownTotal: { amount: 18, currency: "PEN" },

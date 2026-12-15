@@ -22,8 +22,8 @@ export function estimatedAmount(item: OrderItem, quantity: number, pricing: Vari
 }
 
 /** What the business would charge for a quoted delivery: its price, or nothing when the buyer pays the courier at destination. Core decides on save. */
-export function estimatedDeliveryCharge(price: Money, deliveryPayment: "prepaid" | "at_destination" | null | undefined): Money {
-  return deliveryPayment === "at_destination" ? { amount: 0, currency: price.currency } : price;
+export function estimatedDeliveryCharge(price: Money | null, deliveryPayment: "prepaid" | "at_destination" | null | undefined, currency: Money["currency"]): Money {
+  return price === null || deliveryPayment === "at_destination" ? { amount: 0, currency } : price;
 }
 
 /** What the business would collect of a quoted extra fee: its amount when prepaid, nothing when absent or paid at destination. Mirrors core's `extraFeeChargeFor`. */
