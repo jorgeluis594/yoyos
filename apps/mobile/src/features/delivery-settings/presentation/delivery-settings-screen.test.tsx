@@ -164,7 +164,7 @@ test("leaving with an unsaved pickup text asks for confirmation", async () => {
 
 const zoneId = "00000000-0000-4000-8000-000000000010";
 const optionId = "00000000-0000-4000-8000-000000000011";
-const homeOption = { id: optionId, method: "home" as const, name: "Standard", enabled: true, price: { amount: 8, currency: "PEN" as const }, deliveryPayment: "prepaid" as const };
+const homeOption = { id: optionId, method: "home" as const, name: "Standard", enabled: true, price: { amount: 8, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null };
 const homeZone = { id: zoneId, name: "Lima", enabled: true, departmentCodes: [], provinceCodes: [], districtCodes: ["150122"], options: [homeOption] };
 const zonesState = { version: 5, currency: "PEN" as const, home: { enabled: true }, agency: { enabled: false }, agencies: [], zones: [homeZone] };
 
@@ -186,7 +186,7 @@ test("mobile zone edit validates explicit zero and advances the shared version f
   await screen.findByText("Zona guardada.");
   expect(saveZones).toHaveBeenCalledWith({ expectedVersion: 5, zones: [{
     kind: "existing", id: zoneId, name: "Lima", enabled: true, departmentCodes: [], provinceCodes: [], districtCodes: ["150122"],
-    options: [{ kind: "existing", id: optionId, method: "home", name: "Standard", enabled: true, price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid" as const }],
+    options: [{ kind: "existing", id: optionId, method: "home", name: "Standard", enabled: true, price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }],
   }] });
   expect(screen.getByText(/Standard · Domicilio · Entrega gratis/)).toBeTruthy();
   fireEvent(switchOf(screen, "Ofrecer entrega a domicilio"), "valueChange", false);
@@ -261,7 +261,7 @@ test("agency options list their catalog agencies, flag options without eligible 
   const central = agencyOf(1, "Central");
   const north = agencyOf(2, "Norte");
   const closed = agencyOf(3, "Cerrada", false);
-  const agencyOption = { id: optionId, method: "agency" as const, name: "A agencia", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, agencyIds: [central.id] };
+  const agencyOption = { id: optionId, method: "agency" as const, name: "A agencia", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [central.id] };
   const orphan = { ...agencyOption, id: "00000000-0000-4000-8000-000000000012", name: "Sin agencia", agencyIds: [closed.id] };
   const state = { ...zonesState, agency: { enabled: true }, agencies: [central, closed], zones: [{ ...homeZone, options: [agencyOption, orphan] }] };
   getZones.mockResolvedValue(ok(state));
@@ -318,7 +318,7 @@ test("a new agency option is offered only when agency delivery is enabled and ne
 
 test("agency warning shows next to the switch when the only agency option has no eligible agency", async () => {
   const closed = agencyOf(3, "Cerrada", false);
-  const orphan = { id: optionId, method: "agency" as const, name: "A agencia", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, agencyIds: [closed.id] };
+  const orphan = { id: optionId, method: "agency" as const, name: "A agencia", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [closed.id] };
   getZones.mockResolvedValue(ok({ ...zonesState, agency: { enabled: true }, agencies: [closed], zones: [{ ...homeZone, options: [orphan] }] }));
   get.mockResolvedValue(ok({ ...empty, version: 5, home: { enabled: true }, agency: { enabled: true } }));
   const scrollTo = jest.spyOn(ScrollView.prototype, "scrollTo");
@@ -354,7 +354,7 @@ test("with an empty courier catalog the agency row explains it instead of a cove
 test("the agency warning disappears after saving a zone option with an eligible agency, without a reload", async () => {
   const closed = agencyOf(3, "Cerrada", false);
   const open = agencyOf(4, "Abierta");
-  const orphan = { id: optionId, method: "agency" as const, name: "A agencia", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, agencyIds: [closed.id] };
+  const orphan = { id: optionId, method: "agency" as const, name: "A agencia", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [closed.id] };
   const state = { ...zonesState, agency: { enabled: true }, agencies: [closed, open], zones: [{ ...homeZone, options: [orphan] }] };
   const shalom = { id: "00000000-0000-4000-8000-0000000000a1", courierId: shalomId, name: "Shalom", enabled: true };
   getZones.mockResolvedValue(ok(state));

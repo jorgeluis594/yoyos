@@ -4,7 +4,7 @@ import { peruDeliveryDistrict } from "@shared/peru-geography";
 import type { DeliveryOption } from "@core/src/features/delivery-settings/domain/delivery-zone";
 
 function toOptionContract(option: DeliveryOption): DeliveryOptionContract {
-  const common = { id: option.id, name: option.name, enabled: option.enabled, price: option.price, deliveryPayment: option.deliveryPayment };
+  const common = { id: option.id, name: option.name, enabled: option.enabled, price: option.price, deliveryPayment: option.deliveryPayment, extraFee: option.extraFee };
   return option.method === "home" ? { ...common, method: "home" } : { ...common, method: "agency", agencyIds: [...option.agencyIds] };
 }
 

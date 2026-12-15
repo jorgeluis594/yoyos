@@ -4,7 +4,7 @@ import { resolveLineUnitPrice, type VariantPricing } from "@shared/volume-prices
 /** The part of an order line the estimates read; the contract's line satisfies it structurally. */
 export type EstimatedItem = Readonly<{ variantId: string; quantity: number; unitPrice: Money; subtotal: Money }>;
 /** The part of an order the estimates read. */
-export type EstimatedOrder = Readonly<{ deliveryCharge: Money; total: Money }>;
+export type EstimatedOrder = Readonly<{ deliveryCharge: Money; extraFeeCharge: Money; total: Money }>;
 type OrderItem = EstimatedItem;
 
 /** What each variant of an order costs now, by variant id. Null when the read failed: lines then keep their stored prices. */
@@ -26,9 +26,16 @@ export function estimatedDeliveryCharge(price: Money, deliveryPayment: "prepaid"
   return deliveryPayment === "at_destination" ? { amount: 0, currency: price.currency } : price;
 }
 
-/** Estimated order total: the estimated amounts of the lines left plus the delivery charge. */
+/** What the business would collect of a quoted extra fee: its amount when prepaid, nothing when absent or paid at destination. Mirrors core's `extraFeeChargeFor`. */
+export function estimatedExtraFeeCharge(extraFee: Readonly<{ amount: Money; payment: "prepaid" | "at_destination" }> | null | undefined, currency: Money["currency"]): Money {
+  return extraFee && extraFee.payment === "prepaid" ? extraFee.amount : { amount: 0, currency };
+}
+
+/** Estimated order total: the estimated amounts of the lines left plus the delivery charge and the extra fee charge. */
 export function estimatedOrderTotal(order: EstimatedOrder, lines: readonly Readonly<{ item: OrderItem; quantity: number }>[], pricing: VariantPricingById | null): Money {
-  let total: Money = order.deliveryCharge;
+  const charges = add(order.extraFeeCharge)(order.deliveryCharge);
+  if (!charges.success) return order.total;
+  let total: Money = charges.data;
   for (const line of lines) {
     const sum = add(estimatedAmount(line.item, line.quantity, pricing))(total);
     if (!sum.success) return order.total;

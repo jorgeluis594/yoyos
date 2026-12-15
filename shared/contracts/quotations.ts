@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { moneySchema } from "@shared/contracts/money";
-import { deliveryPaymentSchema } from "@shared/contracts/delivery-settings";
+import { deliveryExtraFeeSchema, deliveryPaymentSchema } from "@shared/contracts/delivery-settings";
 import { peruDeliveryDistrictSchema } from "@shared/contracts/peru-location";
 
 export const createQuotationRequestSchema = z.strictObject({
@@ -19,6 +19,7 @@ const rateFields = {
   id: z.uuid(), optionId: z.uuid(), name: z.string().trim().min(1).max(120), zoneName: z.string().trim().min(1).max(120),
   price: moneySchema.extend({ amount: z.number().finite().min(0).max(9999999999999.99).multipleOf(0.01) }),
   deliveryPayment: deliveryPaymentSchema,
+  extraFee: deliveryExtraFeeSchema.nullable(),
 };
 export const quotedAgencySchema = z.strictObject({
   id: z.uuid(), name: z.string().trim().min(1).max(120), address: z.string().trim().min(1).max(500),

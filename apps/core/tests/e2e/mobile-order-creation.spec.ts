@@ -24,10 +24,10 @@ test("mobile creation screen integrates with real order API, database and persis
       store: { enabled: true, pickupPoint: { name: "Journey pickup", address: "Pickup street", instructions: null } },
     } })).status()).toBe(200);
     const zone = (name: string, amount: number) => ({ kind: "new", name, enabled: true, districtCodes: ["150122"],
-      options: [{ kind: "new", method: "home", name, enabled: true, price: { amount, currency: "PEN" }, deliveryPayment: "prepaid" }] });
+      options: [{ kind: "new", method: "home", name, enabled: true, price: { amount, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] });
     expect((await page.request.put("/api/delivery-settings/zones", { data: { expectedVersion: 1,
       zones: [zone("Journey home", 8), zone("Overlapping home", 12), { kind: "new", name: "Journey agency", enabled: true, districtCodes: ["150122"],
-        options: [{ kind: "new", method: "agency", name: "Journey agency", enabled: true, price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid", agencyIds: [agencyId] }] }],
+        options: [{ kind: "new", method: "agency", name: "Journey agency", enabled: true, price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, agencyIds: [agencyId] }] }],
     } })).status()).toBe(200);
     const cookie = (await page.context().cookies()).map(value => `${value.name}=${value.value}`).join("; ");
     try {

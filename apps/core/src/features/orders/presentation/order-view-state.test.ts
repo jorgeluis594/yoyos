@@ -25,7 +25,7 @@ const recipient = { name: "Jorge Gonzalez", phone: "+51977909427", identity: { k
 const homeDelivery = {
   method: "home" as const, recipient,
   destination: { address: "Av. Lima 123", district: "Miraflores", instructions: "Puerta azul", country: "PE" as const, districtCode: "150122", province: "Lima", department: "Lima" },
-  pricing: { quotationId: "00000000-0000-4000-8000-0000000000f1", rateId, optionId: "00000000-0000-4000-8000-0000000000f2", settingsVersion: 1, deliveryPayment: "prepaid" as const },
+  pricing: { quotationId: "00000000-0000-4000-8000-0000000000f1", rateId, optionId: "00000000-0000-4000-8000-0000000000f2", settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null },
   recordedBy: { kind: "seller" as const, userId: "user-1" },
 };
 const yape = {
@@ -41,7 +41,7 @@ function order1042(patch: Partial<OrderAggregateResponse> = {}): OrderAggregateR
     stockDeducted: false, stockDue: null,
     items: [item("00000000-0000-4000-8000-000000000001", trajeM, "Traje de Príncipe Azul", "M", 89), item("00000000-0000-4000-8000-000000000002", trajeL, "Traje de Príncipe Azul", "L", 89),
       item("00000000-0000-4000-8000-000000000003", deadpoolM, "Disfraz de Deadpool", "M", 120)],
-    payments: [yape], itemsTotal: pen(298), deliveryCost: pen(0), deliveryCharge: pen(0), total: pen(298), receiptLock: null, billing: null, revisions: { items: "A".repeat(43) }, ...patch,
+    payments: [yape], itemsTotal: pen(298), deliveryCost: pen(0), deliveryCharge: pen(0), extraFeeCharge: pen(0), total: pen(298), receiptLock: null, billing: null, revisions: { items: "A".repeat(43) }, ...patch,
   };
 }
 
@@ -340,6 +340,22 @@ describe("estimate", () => {
   test("a rate paid at destination adds nothing to the estimate and is reported as the fee shown with the delivery", () => {
     const replaced = withDelivery(savedState(), { fields: { districtCode: "150101", ratePrice: pen(12), rateAtDestination: true } });
     expect(estimate(replaced)).toMatchObject({ data: { delivery: pen(0), total: pen(298), destinationFee: pen(12) } });
+  });
+
+  test("estimates the new sale total with the chosen rate's prepaid fee and reports its row", () => {
+    const fee = { name: "Embalaje", amount: pen(5), payment: "prepaid" as const };
+    const replaced = withDelivery(savedState(), { fields: { districtCode: "150101", ratePrice: pen(12), rateExtraFee: fee } });
+    expect(estimate(replaced)).toMatchObject({ data: { delivery: pen(12), total: pen(315), extraFee: fee } });
+    const atDestination = withDelivery(savedState(), { fields: { districtCode: "150101", ratePrice: pen(12), rateAtDestination: true, rateExtraFee: { ...fee, payment: "at_destination" } } });
+    expect(estimate(atDestination)).toMatchObject({ data: { delivery: pen(0), total: pen(298), extraFee: { payment: "at_destination" } } });
+  });
+
+  test("drops the fee row and lowers the total when the delivery is replaced by an option without fee", () => {
+    const fee = { name: "Embalaje", amount: pen(5), payment: "prepaid" as const };
+    const delivery = { ...homeDelivery, pricing: { ...homeDelivery.pricing, extraFee: fee } };
+    const saved = savedState({ order: order1042({ delivery, extraFeeCharge: pen(5), total: pen(303) }) });
+    expect(estimate(withDelivery(saved, { fields: { address: "Jr. Cusco 10" } }))).toMatchObject({ data: { total: pen(303), extraFee: fee } });
+    expect(estimate(withDelivery(saved, { fields: { districtCode: "150101", ratePrice: pen(0), rateExtraFee: null } }))).toMatchObject({ data: { total: pen(298), extraFee: null } });
   });
 
   test("counts a line with an empty quantity as zero units", () => {

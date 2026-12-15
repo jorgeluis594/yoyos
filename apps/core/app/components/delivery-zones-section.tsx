@@ -20,6 +20,15 @@ import type { CourierCatalogResponse, DeliverySettingsResponse, DeliveryZonesRes
 import { formatCurrency } from "@core/app/format-currency";
 import { AgencyPicker } from "@core/app/components/agency-picker";
 
+/** The fee amount typed by the seller: null when it is not a price with up to two decimals, 0 when empty. */
+const parseFeeAmount = (value: string): number | null => {
+  const text = value.trim();
+  if (text === "") return 0;
+  if (!/^\d+(?:[.,]\d{1,2})?$/.test(text)) return null;
+  const amount = Number(text.replace(",", "."));
+  return parseDeliveryPrice({ amount, currency: "PEN" }, "PEN").success ? amount : null;
+};
+
 const optionDraftSchema = z.object({
   id: z.string().optional(),
   method: z.enum(["home", "agency"]),
@@ -27,9 +36,20 @@ const optionDraftSchema = z.object({
   amount: z.string().regex(/^\d+(?:[.,]\d{1,2})?$/).refine(value => parseDeliveryPrice({ amount: Number(value.replace(",", ".")), currency: "PEN" }, "PEN").success),
   enabled: z.boolean(),
   paidAtDestination: z.boolean(),
+  feeName: z.string(),
+  feeAmount: z.string(),
+  feePaidAtDestination: z.boolean(),
   agencyIds: z.array(z.string()),
 // Saved agency options without agencies stay saveable, as the server accepts them; only new ones must pick an agency.
-}).refine(option => option.method === "home" || option.id !== undefined || option.agencyIds.length > 0, { path: ["agencyIds"] });
+}).refine(option => option.method === "home" || option.id !== undefined || option.agencyIds.length > 0, { path: ["agencyIds"] })
+  .superRefine((option, context) => {
+    const name = option.feeName.trim();
+    const amount = option.feeAmount.trim();
+    if (name.length > 40) context.addIssue({ code: "custom", path: ["feeName"], message: "deliveryZones.extraFee.invalidName" });
+    if (amount !== "" && parseFeeAmount(amount) === null) context.addIssue({ code: "custom", path: ["feeAmount"], message: "deliveryZones.extraFee.invalidAmount" });
+    else if (name !== "" && !(parseFeeAmount(amount) ?? 0)) context.addIssue({ code: "custom", path: ["feeAmount"], message: "deliveryZones.extraFee.amountRequired" });
+    else if (name === "" && (parseFeeAmount(amount) ?? 0) > 0) context.addIssue({ code: "custom", path: ["feeName"], message: "deliveryZones.extraFee.nameRequired" });
+  });
 export const zoneDraftSchema = z.object({
   name: z.string().trim().min(1).max(120),
   departmentCodes: z.array(z.string()), provinceCodes: z.array(z.string()),
@@ -44,10 +64,15 @@ const empty: Draft = { name: "", departmentCodes: [], provinceCodes: [], distric
 
 const toDraft = (zone: Zone): Draft => ({ name: zone.name, departmentCodes: zone.departmentCodes, provinceCodes: zone.provinceCodes, districtCodes: zone.districtCodes, enabled: zone.enabled,
   options: zone.options.map(option => ({ id: option.id, method: option.method, name: option.name, amount: String(option.price.amount),
-    enabled: option.enabled, paidAtDestination: option.deliveryPayment === "at_destination", agencyIds: option.method === "agency" ? option.agencyIds : [] })) });
+    enabled: option.enabled, paidAtDestination: option.deliveryPayment === "at_destination",
+    feeName: option.extraFee?.name ?? "", feeAmount: option.extraFee ? String(option.extraFee.amount.amount) : "", feePaidAtDestination: option.extraFee?.payment === "at_destination",
+    agencyIds: option.method === "agency" ? option.agencyIds : [] })) });
 const toOptionInput = (option: Draft["options"][number]): SaveDeliveryZonesRequest["zones"][number]["options"][number] => {
+  const feeAmount = parseFeeAmount(option.feeAmount) ?? 0;
   const fields = { name: option.name, enabled: option.enabled, price: { amount: Number(option.amount.replace(",", ".")), currency: "PEN" as const },
-    deliveryPayment: option.paidAtDestination ? "at_destination" as const : "prepaid" as const };
+    deliveryPayment: option.paidAtDestination ? "at_destination" as const : "prepaid" as const,
+    // A name or an amount alone never gets here: the draft schema refuses it.
+    extraFee: feeAmount > 0 ? { name: option.feeName.trim(), amount: { amount: feeAmount, currency: "PEN" as const }, payment: option.feePaidAtDestination ? "at_destination" as const : "prepaid" as const } : null };
   const identity = option.id ? { kind: "existing" as const, id: option.id } : { kind: "new" as const };
   return option.method === "home" ? { ...identity, method: "home", ...fields } : { ...identity, method: "agency", ...fields, agencyIds: option.agencyIds };
 };
@@ -105,7 +130,7 @@ export function DeliveryZonesSection({ state, couriers, catalog, pending, error,
   const catalogCouriers = catalog.map(courier => ({ courierId: courier.id, name: courier.name }));
   // An agency option starts named after the first courier, unique in the zone; choosing another courier renames it while the name is untouched.
   const newOption = (method: Draft["options"][number]["method"]): Draft["options"][number] => ({ method,
-    name: method === "agency" && catalog[0] ? uniqueOptionName(catalog[0].name, form.getValues("options").map(option => option.name)) : "", amount: "", enabled: true, paidAtDestination: false, agencyIds: [] });
+    name: method === "agency" && catalog[0] ? uniqueOptionName(catalog[0].name, form.getValues("options").map(option => option.name)) : "", amount: "", enabled: true, paidAtDestination: false, feeName: "", feeAmount: "", feePaidAtDestination: false, agencyIds: [] });
   const zones = state.zones;
   const blocked = error === "DELIVERY_SETTINGS_CONFLICT" || error === "INTERNAL_ERROR" || error === "SERVICE_UNAVAILABLE" || error === "PERSISTENCE_UNAVAILABLE";
   const { reset } = form;
@@ -118,6 +143,9 @@ export function DeliveryZonesSection({ state, couriers, catalog, pending, error,
     if (draft && editing === null) inputs.push(toZoneInput(draft));
     onSave({ expectedVersion: state.version, zones: inputs });
   };
+  const feeError = (message: string | undefined) => message === "deliveryZones.extraFee.nameRequired" ? t("deliveryZones.extraFee.nameRequired")
+    : message === "deliveryZones.extraFee.amountRequired" ? t("deliveryZones.extraFee.amountRequired")
+    : message === "deliveryZones.extraFee.invalidName" ? t("deliveryZones.extraFee.invalidName") : t("deliveryZones.extraFee.invalidAmount");
   const price = (amount: number, currency: Zone["options"][number]["price"]["currency"]) => amount === 0 ? t("deliveryZones.free") : formatCurrency(amount, currency, "es");
   return <Card id="delivery-zones" className="min-w-0 scroll-mt-6" role="region" aria-labelledby={`${id}-title`}>
     <CardHeader><CardTitle id={`${id}-title`}>{t("deliveryZones.title")}</CardTitle></CardHeader>
@@ -129,10 +157,13 @@ export function DeliveryZonesSection({ state, couriers, catalog, pending, error,
       <p className="break-words text-sm text-muted-foreground">{zoneEntries(zone, t)}</p>
       <p className="text-sm">{t(zone.enabled ? "deliverySettings.active" : "deliverySettings.inactive")}</p>
       {zone.options.length === 0 && <p className="text-sm text-muted-foreground">{t("deliveryZones.noOptions")}</p>}
-      <ul className="flex flex-col gap-1">{zone.options.map(option => <li key={option.id} className="flex flex-wrap justify-between gap-2 text-sm">
+      <ul className="flex flex-col gap-1">{zone.options.map(option => <li key={option.id} className="flex flex-col gap-1 text-sm"><div className="flex flex-wrap justify-between gap-2">
         <span className="break-words">{option.name} · {t(`deliveryZones.method.${option.method}`)}{option.deliveryPayment === "at_destination" && ` · ${t("deliveryZones.paidAtDestination")}`}{!option.enabled && ` · ${t("deliverySettings.inactive")}`}
           {option.method === "agency" && !hasEligibleAgency(option, state, couriers) && <em className="block not-italic text-muted-foreground">{t("deliveryZones.noEligibleAgencies")}</em>}</span>
-        <span>{price(option.price.amount, option.price.currency)}</span>
+        <span>{price(option.price.amount, option.price.currency)}</span></div>
+        {option.extraFee && <div className="flex flex-wrap justify-between gap-2 text-muted-foreground">
+          <span className="break-words">{option.extraFee.name}{option.extraFee.payment === "at_destination" && ` · ${t("deliveryZones.paidAtDestination")}`}</span>
+          <span>{formatCurrency(option.extraFee.amount.amount, option.extraFee.amount.currency, "es")}</span></div>}
       </li>)}</ul>
       <div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={pending || blocked} onClick={() => { setEditing(zone.id); reset(toDraft(zone)); }}>{t("deliveryZones.edit", { name: zone.name })}</Button>
         <Button type="button" variant="ghost" disabled={pending || blocked || editing !== undefined} onClick={() => write(undefined, zone.id)}>{t(zone.enabled ? "deliveryZones.disable" : "deliveryZones.enable", { name: zone.name })}</Button></div>
@@ -198,6 +229,29 @@ export function DeliveryZonesSection({ state, couriers, catalog, pending, error,
                 <div className="flex flex-col gap-1"><FieldLabel htmlFor={`${id}-option-destination-${index}`}>{t("deliveryZones.paidAtDestination")}</FieldLabel>
                   <FieldDescription id={`${id}-option-destination-${index}-hint`}>{t("deliveryZones.paidAtDestinationHint")}</FieldDescription></div>
               </Field>} />
+              <hr className="border-border" />
+              <div role="group" aria-labelledby={`${id}-fee-${index}-title`} className="flex min-w-0 flex-col gap-4">
+                <div className="flex flex-col gap-1"><h6 id={`${id}-fee-${index}-title`} className="text-sm font-semibold">{t("deliveryZones.extraFee.title")}</h6>
+                  <FieldDescription>{t("deliveryZones.extraFee.hint")}</FieldDescription></div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Controller name={`options.${index}.feeName`} control={form.control} render={({ field, fieldState }) => <Field>
+                    <FieldLabel htmlFor={`${id}-fee-name-${index}`}>{t("deliveryZones.extraFee.name")}</FieldLabel>
+                    <Input {...field} name={undefined} id={`${id}-fee-name-${index}`} maxLength={40} placeholder={t("deliveryZones.extraFee.namePlaceholder")} aria-invalid={fieldState.invalid} />
+                    {fieldState.error && <FieldError>{feeError(fieldState.error.message)}</FieldError>}
+                  </Field>} />
+                  <Controller name={`options.${index}.feeAmount`} control={form.control} render={({ field, fieldState }) => <Field>
+                    <FieldLabel htmlFor={`${id}-fee-amount-${index}`}>{t("deliveryZones.extraFee.amount")}</FieldLabel>
+                    <Input {...field} name={undefined} id={`${id}-fee-amount-${index}`} inputMode="decimal" aria-invalid={fieldState.invalid} />
+                    {fieldState.error && <FieldError>{feeError(fieldState.error.message)}</FieldError>}
+                  </Field>} />
+                </div>
+                <Controller name={`options.${index}.feePaidAtDestination`} control={form.control} render={({ field }) => <Field orientation="horizontal">
+                  <Switch id={`${id}-fee-destination-${index}`} checked={field.value} onCheckedChange={field.onChange} aria-label={t("deliveryZones.extraFee.paidAtDestinationName")} aria-describedby={`${id}-fee-destination-${index}-hint`} />
+                  <div className="flex flex-col gap-1"><FieldLabel htmlFor={`${id}-fee-destination-${index}`}>{t("deliveryZones.paidAtDestination")}</FieldLabel>
+                    <FieldDescription id={`${id}-fee-destination-${index}-hint`}>{t("deliveryZones.extraFee.paidAtDestinationHint")}</FieldDescription></div>
+                </Field>} />
+              </div>
+              <hr className="border-border" />
               <Controller name={`options.${index}.enabled`} control={form.control} render={({ field }) => <Field orientation="horizontal">
                 <Checkbox id={`${id}-option-active-${index}`} checked={field.value} onCheckedChange={checked => field.onChange(checked === true)} /><FieldLabel htmlFor={`${id}-option-active-${index}`}>{t("deliveryZones.optionActive")}</FieldLabel>
               </Field>} />

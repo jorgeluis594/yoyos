@@ -76,7 +76,7 @@ export type EditOrderDependencies = Readonly<{
   /** Customers capability: writes the «Pago favorito» only when it differs; a method that is not a current one of the company is refused. */
   setFavoritePaymentMethod: (input: Readonly<{ customerId: CustomerId; paymentMethodId: FavoritePaymentMethodId | null }>) => Promise<Result<Readonly<{ changed: boolean }>, EditOrderError>>;
   saveOrderBilling: (id: OrderId, companyId: CompanyId, billing: OrderBilling | null) => Promise<Result<null, EditOrderError>>;
-  saveDelivery: (id: OrderId, companyId: CompanyId, change: Pick<OrderAggregate, "delivery" | "deliveryCost" | "deliveryCharge" | "total">) => Promise<Result<null, EditOrderError>>;
+  saveDelivery: (id: OrderId, companyId: CompanyId, change: Pick<OrderAggregate, "delivery" | "deliveryCost" | "deliveryCharge" | "extraFeeCharge" | "total">) => Promise<Result<null, EditOrderError>>;
   /** In-transaction event: the orders listener deducts the stock when the edit made the order due and it fits, or settles the difference of an order that is already deducted. */
   publishStockEvent: (payload: OrderEdited) => Promise<Result<DeductionOutcome, TransactionEndingError>>;
   /** In-transaction event after units went back to the stock: waiting orders that now fit are served. Contained failures come back inside the outcome and are ignored. */

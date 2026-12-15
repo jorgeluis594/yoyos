@@ -1,5 +1,5 @@
 import { deliveryDraftFromOrder } from "@mobile/features/orders/presentation/delivery-fields";
-import { estimatedDeliveryCharge } from "@mobile/features/orders/domain/order-estimates";
+import { estimatedDeliveryCharge, estimatedExtraFeeCharge } from "@mobile/features/orders/domain/order-estimates";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -112,7 +112,9 @@ export default function OrderDeliveryScreen() {
   }, [onlyRate, rateId, setValue]);
   const price = method === "store" && order ? { amount: 0, currency: order.total.currency } : selectedRate?.price;
   const atDestination = method !== "store" && selectedRate?.deliveryPayment === "at_destination";
-  const shownTotal = order && price ? add(estimatedDeliveryCharge(price, atDestination ? "at_destination" : null))(order.itemsTotal) : null;
+  const extraFee = method !== "store" ? selectedRate?.extraFee ?? null : null;
+  const withDelivery = order && price ? add(estimatedDeliveryCharge(price, atDestination ? "at_destination" : null))(order.itemsTotal) : null;
+  const shownTotal = withDelivery?.success ? add(estimatedExtraFeeCharge(extraFee, withDelivery.data.currency))(withDelivery.data) : withDelivery;
   const agencyChosen = selectedRate?.method === "agency" && selectedRate.agencies.some(agency => agency.id === agencyId);
   const selectionReady = (method === "store" || (!!selectedRate && (method !== "agency" || agencyChosen))) && shownTotal?.success === true;
   const save = async (request: SetRatedOrderDeliveryRequest) => {
@@ -217,9 +219,10 @@ export default function OrderDeliveryScreen() {
       {error ? <ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{t(error)}</ThemedText> : null}
     </ScrollView>
     {editable ? <View style={[styles.footer, { borderTopColor: theme.border, backgroundColor: theme.background }]}>
-      <View style={styles.amounts}>
+      <View testID="delivery-footer-amounts" style={styles.amounts}>
         <ThemedText type="small" themeColor="textSecondary">{t("orderDeliveryProductsAmount", { amount: formatPrice(order.itemsTotal) })}</ThemedText>
         {price && shownTotal?.success ? <ThemedText type="small" themeColor="textSecondary">{t(atDestination ? "orderDeliveryAmountAtDestination" : "orderDeliveryAmount", { amount: formatPrice(price) })}</ThemedText> : null}
+        {extraFee && shownTotal?.success ? <ThemedText type="small" themeColor="textSecondary">{t(extraFee.payment === "at_destination" ? "orderDeliveryExtraFeeAtDestination" : "orderDeliveryExtraFee", { name: extraFee.name, amount: formatPrice(extraFee.amount) })}</ThemedText> : null}
       </View>
       {shownTotal?.success ? <ThemedText type="subtitle" accessibilityLiveRegion="polite">{t("orderDeliveryTotalAmount", { amount: formatPrice(shownTotal.data) })}</ThemedText> : null}
       <Button onPress={() => void handleSubmit(save)()} loading={busy} disabled={busy || !enabled || !selectionReady || quoting}>{t("saveOrderDelivery")}</Button>
@@ -235,5 +238,5 @@ const styles = StyleSheet.create({
   section: { gap: 16 },
   recipient: { borderTopWidth: 1, paddingTop: 16 },
   footer: { gap: 8, padding: 16, borderTopWidth: 1, maxWidth: 640, width: "100%", alignSelf: "center" },
-  amounts: { flexDirection: "row", flexWrap: "wrap", columnGap: 16, rowGap: 4 },
+  amounts: { gap: 4 },
 });

@@ -5,7 +5,7 @@ import { receiptDigest } from "@core/src/features/invoicing/domain/receipt-diges
 import { buildReceiptLines as build } from "@core/src/features/invoicing/domain/receipt-lines";
 
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
-const order = (price: number) => ({ items: [{ productName: "Polo", variantAttributes: {}, sku: null, quantity: 1, unitPrice: money(price), subtotal: money(price) }], deliveryCharge: money(0), total: money(price) }) as unknown as OrderForReceipt;
+const order = (price: number) => ({ items: [{ productName: "Polo", variantAttributes: {}, sku: null, quantity: 1, unitPrice: money(price), subtotal: money(price) }], deliveryCharge: money(0), extraFeeCharge: money(0), total: money(price) }) as unknown as OrderForReceipt;
 const buildReceiptLines = (order: OrderForReceipt) => build(order, { currency: "PEN", splitTaxIncluded: (totalCents) => { const baseCents = (200n * totalCents + 118n) / 236n; return { baseCents, taxCents: totalCents - baseCents }; } });
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 

@@ -1,10 +1,10 @@
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { VariantPricing } from "@shared/volume-prices";
-import { estimatedAmount, estimatedDeliveryCharge, estimatedOrderTotal, estimatedUnitPrice } from "@mobile/features/orders/domain/order-estimates";
+import { estimatedAmount, estimatedDeliveryCharge, estimatedExtraFeeCharge, estimatedOrderTotal, estimatedUnitPrice } from "@mobile/features/orders/domain/order-estimates";
 
 const pen = (amount: number) => ({ amount, currency: "PEN" as const });
 const item = (quantity: number, unit: number) => ({ id: "i1", variantId: "v1", quantity, unitPrice: pen(unit), subtotal: pen(unit * quantity) }) as OrderAggregateResponse["items"][number];
-const order = { deliveryCharge: pen(5), total: pen(0) } as OrderAggregateResponse;
+const order = { deliveryCharge: pen(5), extraFeeCharge: pen(0), total: pen(0) } as OrderAggregateResponse;
 const tiered: VariantPricing = { salePrice: pen(10), volumePrices: [{ minQuantity: 10, unitPrice: pen(8) }] };
 const withTiers = new Map([["v1", tiered]]);
 
@@ -40,4 +40,11 @@ test("estimates the total without the fee for a paid-at-destination rate", () =>
   expect(estimatedDeliveryCharge(pen(12), "at_destination")).toEqual(pen(0));
   expect(estimatedDeliveryCharge(pen(12), "prepaid")).toEqual(pen(12));
   expect(estimatedDeliveryCharge(pen(12), null)).toEqual(pen(12));
+});
+
+test("the extra fee counts in the estimate only when it is prepaid, as core charges it", () => {
+  expect(estimatedExtraFeeCharge({ amount: pen(5), payment: "prepaid" }, "PEN")).toEqual(pen(5));
+  expect(estimatedExtraFeeCharge({ amount: pen(5), payment: "at_destination" }, "PEN")).toEqual(pen(0));
+  expect(estimatedExtraFeeCharge(null, "PEN")).toEqual(pen(0));
+  expect(estimatedOrderTotal({ ...order, extraFeeCharge: pen(5) }, [{ item: item(3, 10), quantity: 12 }], withTiers)).toEqual(pen(106));
 });

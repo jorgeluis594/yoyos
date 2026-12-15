@@ -16,7 +16,7 @@ const order = (number: number, overrides: Partial<ProjectableOrder> = {}): Proje
   number, id: `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`, createdAt: new Date("2026-10-30T15:00:00Z"), scheduledDispatchDate: null, shippedAt: null, deliveredAt: null,
   completedAt: null, cancelled: false, fromCatalog: false, buyer: { name: "Carla Pérez", phone: "987654789" },
   items: [{ variantId: "v", productName: "Camisa", variantAttributes: {}, quantity: 1, unitPrice: pen(80), subtotal: pen(80) }], payments: [], delivery: null,
-  deliveryStatus: "pending", itemsTotal: pen(80), deliveryCharge: pen(0), total: pen(80), ...overrides,
+  deliveryStatus: "pending", itemsTotal: pen(80), deliveryCharge: pen(0), extraFeeCharge: pen(0), total: pen(80), ...overrides,
 });
 const couriers = [{ id: "c-olva", name: "Olva Courier" }, { id: "c-shalom", name: "Shalom" }, { id: "c-shalom-2", name: "Shalom Express" }];
 

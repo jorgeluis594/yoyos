@@ -13,9 +13,10 @@ export type ProjectablePayment =
   | Readonly<{ status: "voided"; amount: Money; method: "digital_wallet" | "bank_transfer" | "cash"; paymentMethod?: Readonly<{ name: string }>; data: Readonly<{ voidedAt: Date }> }>
   | Readonly<{ status: "rejected"; data: Readonly<{ rejectedAt: Date; reason: string | null }> }>;
 
+type ProjectablePricing = Readonly<{ extraFee: Readonly<{ name: string }> | null }>;
 export type ProjectableDelivery =
-  | Readonly<{ method: "home"; recipient: Readonly<{ name: string; phone: string }>; destination: Place }>
-  | Readonly<{ method: "agency"; recipient: Readonly<{ name: string; phone: string }>; destination: Place;
+  | Readonly<{ method: "home"; recipient: Readonly<{ name: string; phone: string }>; destination: Place; pricing?: ProjectablePricing }>
+  | Readonly<{ method: "agency"; recipient: Readonly<{ name: string; phone: string }>; destination: Place; pricing?: ProjectablePricing;
       courier: Readonly<{ name: string }>; agency: Readonly<{ name: string; address: string; location: Place }> }>
   | Readonly<{ method: "store"; recipient: Readonly<{ name: string; phone: string }>; pickupPoint: Readonly<{ name: string; address: string }> }>;
 
@@ -28,7 +29,7 @@ export type ProjectableOrder = Readonly<{
   payments: readonly ProjectablePayment[];
   delivery: ProjectableDelivery | null;
   deliveryStatus: "pending" | "shipped" | "delivered";
-  itemsTotal: Money; deliveryCharge: Money; total: Money;
+  itemsTotal: Money; deliveryCharge: Money; extraFeeCharge: Money; total: Money;
 }>;
 
 export type ProjectableReadiness =
@@ -68,6 +69,7 @@ export type AssistantDelivery = Readonly<{
 }>;
 export type AssistantOrder = AssistantOrderSummary & Readonly<{
   despachado?: string; entregado?: string; productos: readonly AssistantItem[]; total_productos: string; entrega_cobrada?: string;
+  cargo_adicional?: Readonly<{ nombre: string; monto: string }>;
   sobrepago?: string; pagos: readonly AssistantPayment[]; entrega: AssistantDelivery; stock?: "Esperando stock" | "Descontando stock";
   preparacion?: ReadinessLine;
 }>;
@@ -242,12 +244,14 @@ export function toAssistantOrder(order: ProjectableOrder, state: DispatchStockSt
   const { display } = context;
   const { balance } = paymentFigures(order);
   const delivery = order.deliveryCharge.amount > 0 ? display.money(order.deliveryCharge) : undefined;
+  const extraFeeName = order.delivery && order.delivery.method !== "store" ? order.delivery.pricing?.extraFee?.name : undefined;
   return {
     ...toAssistantOrderSummary(order, context),
     ...(order.shippedAt ? { despachado: display.dateTime(order.shippedAt) } : {}),
     ...(order.deliveredAt ? { entregado: display.dateTime(order.deliveredAt) } : {}),
     productos: order.items.map((item) => toAssistantItem(item, display)), total_productos: display.money(order.itemsTotal),
     ...(delivery ? { entrega_cobrada: delivery } : {}),
+    ...(order.extraFeeCharge.amount > 0 && extraFeeName ? { cargo_adicional: { nombre: extraFeeName, monto: display.money(order.extraFeeCharge) } } : {}),
     ...(balance < 0 ? { sobrepago: display.money(moneyOfCents(-balance, order.total.currency)) } : {}),
     pagos: order.payments.map((payment) => toAssistantPayment(payment, display)),
     entrega: toAssistantDelivery(order.delivery),

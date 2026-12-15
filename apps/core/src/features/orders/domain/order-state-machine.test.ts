@@ -17,7 +17,7 @@ const order = (): OrderAggregate => ({
   items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId, productName: "Item", variantAttributes: {}, sku: null,
     quantity: 1 as PositiveInteger, unitPrice: money(10), subtotal: money(10), stockDeductedQuantity: 0 }],
   payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false,
-  itemsTotal: money(10), deliveryCost: money(0), deliveryCharge: money(0), total: money(10),
+  itemsTotal: money(10), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(10),
 });
 const payment = (n: number, amount: number): ConfirmedPayment => ({ id: id(n) as PaymentId, orderId: id(1) as OrderId,
   status: "confirmed", amount: money(amount), method: "digital_wallet", deductStockIfPartial: false,
@@ -25,7 +25,7 @@ const payment = (n: number, amount: number): ConfirmedPayment => ({ id: id(n) as
 /** The order of `order()` repriced to `amount` (single line), with the given payments. */
 const worth = (amount: number, payments: OrderAggregate["payments"] = []): OrderAggregate => ({ ...order(), itemsTotal: money(amount), total: money(amount), payments,
   items: [{ ...order().items[0]!, unitPrice: money(amount), subtotal: money(amount) }] });
-const pricing = { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1, deliveryPayment: "prepaid" as const } as DeliveryPricing;
+const pricing = { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null } as DeliveryPricing;
 const catalogAgency = { id: id(9), name: "Branch", address: "Av. Test 123", location: { country: "PE", districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima" } } as unknown as Extract<DeliverySnapshot, { method: "agency" }>["agency"];
 const limaDistrict = { country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima" } as unknown as PeruDeliveryDistrict;
 const home: DeliverySnapshot = { method: "home", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } },
@@ -40,7 +40,7 @@ describe("pending order construction", () => {
     const built = buildPendingOrder(input);
     expect(built).toMatchObject({ success: true, data: { id: id(1), createdAt, deliveredAt: null, completedAt: null, cancelled: false,
       payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, cancelledAt: null, stockDeductedAt: null,
-      itemsTotal: money(0.3), deliveryCost: money(0), deliveryCharge: money(0), total: money(0.3),
+      itemsTotal: money(0.3), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(0.3),
       items: [{ subtotal: money(0.3), variantAttributes: { Size: "M" } }] } });
     if (!built.success) return;
     input.items[0].variantAttributes.Size = "L";
@@ -182,10 +182,10 @@ describe("delivery and stock transitions", () => {
     const initial = orderStateMachine.registerPayment(order(), payment(5, 10));
     if (!initial.success) throw new Error("Expected payment");
     const free = orderStateMachine.setDelivery(initial.data, { resolved: { delivery: home, cost: money(0) } });
-    expect(free).toMatchObject({ success: true, data: { deliveryCost: money(0), deliveryCharge: money(0), total: money(10) } });
+    expect(free).toMatchObject({ success: true, data: { deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(10) } });
     if (!free.success) return;
     const charged = orderStateMachine.setDelivery(free.data, { resolved: { delivery: home, cost: money(2) } });
-    expect(charged).toMatchObject({ success: true, data: { deliveryCost: money(2), deliveryCharge: money(2), total: money(12) } });
+    expect(charged).toMatchObject({ success: true, data: { deliveryCost: money(2), deliveryCharge: money(2), extraFeeCharge: money(0), total: money(12) } });
     if (!charged.success) return;
     expect(orderStateMachine.getPaymentSummary(charged.data)).toMatchObject({ success: true, data: { status: "pending", balanceDue: money(2) } });
     expect(charged.data.items).toBe(initial.data.items);
@@ -392,9 +392,9 @@ describe("appendItems", () => {
   });
 
   test("appendItems recalculates items total and total including delivery", () => {
-    const withDelivery: OrderAggregate = { ...order(), delivery: home, deliveryCost: money(5), deliveryCharge: money(5), total: money(15) };
+    const withDelivery: OrderAggregate = { ...order(), delivery: home, deliveryCost: money(5), deliveryCharge: money(5), extraFeeCharge: money(0), total: money(15) };
     const result = orderStateMachine.appendItems(withDelivery, [variant(5, 7)], newItemId);
-    expect(result).toMatchObject({ success: true, data: { itemsTotal: money(17), deliveryCharge: money(5), total: money(22) } });
+    expect(result).toMatchObject({ success: true, data: { itemsTotal: money(17), deliveryCharge: money(5), extraFeeCharge: money(0), total: money(22) } });
   });
 
   test("appendItems rejects a variant in another currency with CURRENCY_MISMATCH", () => {
@@ -510,33 +510,33 @@ describe("order terminal times", () => {
 
 describe("order for receipt", () => {
   test("takes only the fields invoicing reads and never the payments", () => {
-    const aggregate = { ...worth(10, [payment(5, 10)]), delivery: home, deliveryCharge: money(0),
+    const aggregate = { ...worth(10, [payment(5, 10)]), delivery: home, deliveryCharge: money(0), extraFeeCharge: money(0),
       receiptLock: { receiptId: id(70), status: "issued" as const } };
     const view = orderForReceiptOf(aggregate);
     if (!view.success) throw new Error("Expected a valid order");
-    expect(Object.keys(view.data).sort()).toEqual(["cancelled", "delivery", "deliveryCharge", "id", "items", "number", "receiptLock", "total"]);
+    expect(Object.keys(view.data).sort()).toEqual(["cancelled", "delivery", "deliveryCharge", "extraFeeCharge", "id", "items", "number", "receiptLock", "total"]);
     expect(view.data).toMatchObject({ id: id(1), receiptLock: { receiptId: id(70), status: "issued" } });
   });
 
 });
 
 describe("delivery paid at destination", () => {
-  const atDestination: DeliverySnapshot = { ...home, pricing: { ...pricing, deliveryPayment: "at_destination" } } as DeliverySnapshot;
+  const atDestination: DeliverySnapshot = { ...home, pricing: { ...pricing, deliveryPayment: "at_destination", extraFee: null } } as DeliverySnapshot;
 
   test("charges nothing and keeps the cost when the assigned rate is paid at destination", () => {
     const result = orderStateMachine.setDelivery(order(), { resolved: { delivery: atDestination, cost: money(12) } });
-    expect(result).toMatchObject({ success: true, data: { deliveryCost: money(12), deliveryCharge: money(0), total: money(10) } });
+    expect(result).toMatchObject({ success: true, data: { deliveryCost: money(12), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(10) } });
   });
 
   test("charges the full cost when the assigned rate is prepaid", () => {
     const result = orderStateMachine.setDelivery(order(), { resolved: { delivery: home, cost: money(12) } });
-    expect(result).toMatchObject({ success: true, data: { deliveryCost: money(12), deliveryCharge: money(12), total: money(22) } });
+    expect(result).toMatchObject({ success: true, data: { deliveryCost: money(12), deliveryCharge: money(12), extraFeeCharge: money(0), total: money(22) } });
   });
 
   test("rejects an order whose paid-at-destination delivery has a charge", () => {
-    const charged: OrderAggregate = { ...order(), delivery: atDestination, deliveryCost: money(12), deliveryCharge: money(12), total: money(22) };
+    const charged: OrderAggregate = { ...order(), delivery: atDestination, deliveryCost: money(12), deliveryCharge: money(12), extraFeeCharge: money(0), total: money(22) };
     expect(orderStateMachine.getPaymentSummary(charged)).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
-    const free: OrderAggregate = { ...charged, deliveryCharge: money(0), total: money(10) };
+    const free: OrderAggregate = { ...charged, deliveryCharge: money(0), extraFeeCharge: money(0), total: money(10) };
     expect(orderStateMachine.getPaymentSummary(free)).toMatchObject({ success: true });
   });
 
@@ -544,13 +544,66 @@ describe("delivery paid at destination", () => {
     const first = orderStateMachine.setDelivery(order(), { resolved: { delivery: atDestination, cost: money(12) } });
     if (!first.success) throw new Error(first.error.message);
     const replaced = orderStateMachine.setDelivery(first.data, { resolved: { delivery: home, cost: money(10) } });
-    expect(replaced).toMatchObject({ success: true, data: { deliveryCost: money(10), deliveryCharge: money(10), total: money(20) } });
+    expect(replaced).toMatchObject({ success: true, data: { deliveryCost: money(10), deliveryCharge: money(10), extraFeeCharge: money(0), total: money(20) } });
   });
 
   test("previews the order total without the fee for a paid-at-destination rate and with it for a prepaid one", () => {
-    expect(previewOrderTotal({ itemsTotal: money(98) }, { price: money(12), deliveryPayment: "at_destination" })).toEqual({ success: true, data: money(98) });
-    expect(previewOrderTotal({ itemsTotal: money(98) }, { price: money(10), deliveryPayment: "prepaid" })).toEqual({ success: true, data: money(108) });
-    expect(previewOrderTotal({ itemsTotal: money(98) }, { price: { amount: 5, currency: "USD" }, deliveryPayment: "prepaid" }))
+    expect(previewOrderTotal({ itemsTotal: money(98) }, { price: money(12), deliveryPayment: "at_destination", extraFee: null })).toEqual({ success: true, data: money(98) });
+    expect(previewOrderTotal({ itemsTotal: money(98) }, { price: money(10), deliveryPayment: "prepaid", extraFee: null })).toEqual({ success: true, data: money(108) });
+    expect(previewOrderTotal({ itemsTotal: money(98) }, { price: { amount: 5, currency: "USD" }, deliveryPayment: "prepaid", extraFee: null }))
       .toMatchObject({ success: false, error: { code: "CURRENCY_MISMATCH" } });
+  });
+});
+
+describe("extra fee on the delivery", () => {
+  const fee = (payment: "prepaid" | "at_destination", amount = 5) => ({ name: "Embalaje", amount: money(amount), payment });
+  const withFee = (payment: "prepaid" | "at_destination", deliveryPayment: "prepaid" | "at_destination" = "prepaid"): DeliverySnapshot =>
+    ({ ...home, pricing: { ...pricing, deliveryPayment, extraFee: fee(payment) } }) as DeliverySnapshot;
+  const store: DeliverySnapshot = { method: "store", recipient: home.method === "home" ? home.recipient : { name: "Ana", phone: "999", identity: { kind: "absent" } },
+    pickupPoint: { name: "Tienda", address: "Av. 1", instructions: null }, settingsVersion: 1, recordedBy: { kind: "seller", userId: "seller" as UserId } } as unknown as DeliverySnapshot;
+
+  test("stores the fee amount as extraFeeCharge and adds it to the total when the fee is prepaid", () => {
+    const result = orderStateMachine.setDelivery(order(), { resolved: { delivery: withFee("prepaid"), cost: money(12) } });
+    expect(result).toMatchObject({ success: true, data: { deliveryCost: money(12), deliveryCharge: money(12), extraFeeCharge: money(5), total: money(27) } });
+  });
+
+  test("keeps extraFeeCharge at zero and the total without the fee when the fee is paid at destination", () => {
+    const result = orderStateMachine.setDelivery(order(), { resolved: { delivery: withFee("at_destination"), cost: money(12) } });
+    expect(result).toMatchObject({ success: true, data: { deliveryCharge: money(12), extraFeeCharge: money(0), total: money(22) } });
+  });
+
+  test("charges only the fee when the price is paid at destination and the fee is prepaid", () => {
+    const result = orderStateMachine.setDelivery(order(), { resolved: { delivery: withFee("prepaid", "at_destination"), cost: money(12) } });
+    expect(result).toMatchObject({ success: true, data: { deliveryCost: money(12), deliveryCharge: money(0), extraFeeCharge: money(5), total: money(15) } });
+  });
+
+  test("resets extraFeeCharge to zero when the delivery becomes store pickup", () => {
+    const first = orderStateMachine.setDelivery(order(), { resolved: { delivery: withFee("prepaid"), cost: money(12) } });
+    if (!first.success) throw new Error(first.error.message);
+    const replaced = orderStateMachine.setDelivery(first.data, { resolved: { delivery: store, cost: money(0) } });
+    expect(replaced).toMatchObject({ success: true, data: { deliveryCharge: money(0), extraFeeCharge: money(0), total: money(10) } });
+  });
+
+  test("keeps the fee in the total when the order items change", () => {
+    const first = orderStateMachine.setDelivery(order(), { resolved: { delivery: withFee("prepaid"), cost: money(12) } });
+    if (!first.success) throw new Error(first.error.message);
+    expect(orderStateMachine.setItemQuantity(first.data, id(3) as OrderItemId, 3))
+      .toMatchObject({ success: true, data: { itemsTotal: money(30), extraFeeCharge: money(5), total: money(47) } });
+  });
+
+  test("previews the buyer total with the prepaid fee included", () => {
+    expect(previewOrderTotal({ itemsTotal: money(98) }, { price: money(10), deliveryPayment: "prepaid", extraFee: fee("prepaid") })).toEqual({ success: true, data: money(113) });
+    expect(previewOrderTotal({ itemsTotal: money(98) }, { price: money(12), deliveryPayment: "at_destination", extraFee: fee("prepaid") })).toEqual({ success: true, data: money(103) });
+    expect(previewOrderTotal({ itemsTotal: money(98) }, { price: money(12), deliveryPayment: "at_destination", extraFee: fee("at_destination") })).toEqual({ success: true, data: money(98) });
+  });
+
+  test("rejects an order whose extraFeeCharge does not match its snapshot fee", () => {
+    const valid = orderStateMachine.setDelivery(order(), { resolved: { delivery: withFee("prepaid"), cost: money(12) } });
+    if (!valid.success) throw new Error(valid.error.message);
+    expect(orderStateMachine.getPaymentSummary(valid.data)).toMatchObject({ success: true });
+    expect(orderStateMachine.getPaymentSummary({ ...valid.data, extraFeeCharge: money(0), total: money(22) })).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
+    expect(orderStateMachine.getPaymentSummary({ ...valid.data, extraFeeCharge: money(4), total: money(26) })).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
+    expect(orderStateMachine.getPaymentSummary({ ...valid.data, total: money(22) })).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
+    expect(orderStateMachine.getPaymentSummary({ ...order(), extraFeeCharge: money(5), total: money(15) })).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
   });
 });

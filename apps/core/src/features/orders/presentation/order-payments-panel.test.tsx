@@ -28,7 +28,7 @@ const rejected = { id: "p-3", status: "rejected", amount: null, method: null, da
 const voided = { id: "p-4", status: "voided", amount: money(20), method: "bank_transfer", data: { confirmedAt: "2026-10-26T10:00:00.000Z", evidence: { kind: "manual" } } };
 function savedOrder(overrides: Record<string, unknown> = {}) {
   return { number: 1042, cancelled: false, stockDeducted: false, total: money(418), paidAmount: money(150), balanceDue: money(268), overpaidAmount: money(0),
-    deliveryCharge: money(0), payments: [confirmed], ...overrides } as unknown as OrderAggregateResponse;
+    deliveryCharge: money(0), extraFeeCharge: money(0), payments: [confirmed], ...overrides } as unknown as OrderAggregateResponse;
 }
 const savedProps = (order: OrderAggregateResponse, extra: Record<string, unknown> = {}) =>
   ({ mode: "saved", order, receiptUrls: {}, manualPaymentId: "new-payment", voidResult: undefined, unsavedChanges: false, hasProducts: true, format, estimated: false,
@@ -296,6 +296,16 @@ test("the delivery row shows the fee with the paid-at-destination mark and the t
   const dl = plain(container.querySelector("dl")?.textContent);
   expect(dl).toBe("Subtotal · 3 unidadesS/ 150.00EntregaPago en destinoS/ 12.00TotalS/ 150.00");
   act(() => root!.unmount());
+});
+
+test("shows the fee row after the delivery, with its mark only when it is paid at destination", async () => {
+  const totals = { subtotal: money(150), delivery: money(12), total: money(167), excess: money(0), units: 3, extraFee: { name: "Embalaje", amount: money(5), payment: "prepaid" as const } };
+  await mount(<OrderPaymentsPanel {...savedProps(savedOrder(), { totals })} />);
+  expect(plain(container.querySelector("dl")?.textContent)).toBe("Subtotal · 3 unidadesS/ 150.00EntregaS/ 12.00EmbalajeS/ 5.00TotalS/ 167.00");
+  act(() => root!.unmount());
+  container.remove();
+  await mount(<OrderPaymentsPanel {...savedProps(savedOrder(), { totals: { ...totals, delivery: money(0), total: money(150), destinationFee: money(12), extraFee: { ...totals.extraFee, payment: "at_destination" as const } } })} />);
+  expect(plain(container.querySelector("dl")?.textContent)).toBe("Subtotal · 3 unidadesS/ 150.00EntregaPago en destinoS/ 12.00EmbalajePago en destinoS/ 5.00TotalS/ 150.00");
 });
 
 test("shows the subtotal with its units, the delivery charge only when there is one, the total and the excess", async () => {

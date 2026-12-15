@@ -44,12 +44,16 @@ export type CustomerDraft =
 export const noCustomer: CustomerDraft = { kind: "none" };
 /** The name and phone the draft carries: the order's copy and the recipient's mirror. A draft without customer has none. */
 export const customerFields = (customer: CustomerDraft): Readonly<{ name: string; phone: string }> => customer.kind === "none" ? { name: "", phone: "" } : { name: customer.name, phone: customer.phone };
+/** The extra fee of a delivery as it is shown: its name, amount and who collects it. */
+export type OrderExtraFee = Readonly<{ name: string; amount: Money; payment: "prepaid" | "at_destination" }>;
 export type DeliveryFields = Readonly<{
   districtCode: string | null; rateId: string; agencyId: string;
   /** Price of the chosen rate, set by the delivery card once the quotation arrives. A store pickup costs nothing and needs none. */
   ratePrice: Money | null;
   /** Set with `ratePrice`: the chosen rate is paid at destination, so the order is not charged its price. */
   rateAtDestination?: boolean;
+  /** Set with `ratePrice`: the extra fee of the chosen rate, if any. */
+  rateExtraFee?: OrderExtraFee | null;
   name: string; phone: string; documentType: DocumentType; document: string; address: string; instructions: string;
 }>;
 export type DeliveryDraft = Readonly<{ tab: DeliveryTab; fields: DeliveryFields; sameAsCustomer: boolean }>;
@@ -240,7 +244,9 @@ export function lineWarnings(state: OrderViewState, line: DraftLine): Readonly<{
 
 export type Estimate = Readonly<{ subtotal: Money; delivery: Money; paid: Money; total: Money; balance: Money; excess: Money;
   /** The delivery fee the buyer pays the courier at destination: shown, never added to the total. */
-  destinationFee?: Money | null }>;
+  destinationFee?: Money | null;
+  /** The delivery's extra fee: shown in its own row; part of the total only when it is prepaid. */
+  extraFee?: OrderExtraFee | null }>;
 
 const zero = (currency: Currency): Money => ({ amount: 0, currency });
 
@@ -310,6 +316,17 @@ function destinationFee(state: OrderViewState): Money | null {
   return order && isPaidAtDestination(order.delivery) ? order.deliveryCost : null;
 }
 
+/** The extra fee of the delivery on screen: the chosen rate's, or the saved order's while the saved delivery stands. */
+function extraFeeOnScreen(state: OrderViewState): OrderExtraFee | null {
+  const { delivery } = state.draft;
+  if (delivery.tab === "store" || delivery.tab === "none") return null;
+  const rated = delivery.fields.ratePrice;
+  const usesSaved = state.base !== null && (rated === null || screenLocks(state).delivery !== null || deliveryChangeOf(delivery, state.base) === "amend");
+  if (!usesSaved) return rated !== null ? delivery.fields.rateExtraFee ?? null : null;
+  const saved = state.loaded?.order.delivery;
+  return saved && saved.method !== "store" ? saved.pricing.extraFee : null;
+}
+
 /** A new sale's draft payments that can be sent: each valid amount within what the rows above leave to collect. */
 function sumPaid(state: OrderViewState, currency: Currency, total: Money): Result<Money, MoneyError> {
   if (state.loaded) return ok(state.loaded.order.paidAmount);
@@ -348,7 +365,9 @@ export function estimate(state: OrderViewState): Result<Estimate, MoneyError> {
   }
   if (!subtotal.success) return subtotal;
   const delivery = deliveryCharge(state, currency);
-  const total = add(delivery)(subtotal.data);
+  const extraFee = extraFeeOnScreen(state);
+  const withDelivery = add(delivery)(subtotal.data);
+  const total = withDelivery.success && extraFee?.payment === "prepaid" ? add(extraFee.amount)(withDelivery.data) : withDelivery;
   if (!total.success) return total;
   const paid = sumPaid(state, currency, total.data);
   if (!paid.success) return paid;
@@ -357,7 +376,7 @@ export function estimate(state: OrderViewState): Result<Estimate, MoneyError> {
   const balance = owed.data.amount > 0 ? owed.data : zero(currency);
   const excess = owed.data.amount < 0 ? multiply(owed.data)(-1) : ok(zero(currency));
   if (!excess.success) return excess;
-  return ok({ subtotal: subtotal.data, delivery, paid: paid.data, total: total.data, balance, excess: excess.data, destinationFee: destinationFee(state) });
+  return ok({ subtotal: subtotal.data, delivery, paid: paid.data, total: total.data, balance, excess: excess.data, destinationFee: destinationFee(state), extraFee });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

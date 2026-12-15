@@ -132,6 +132,7 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
     itemsTotal: { amount: row.itemsTotal.toNumber(), currency: row.currency },
     deliveryCost: { amount: row.deliveryCost.toNumber(), currency: row.currency },
     deliveryCharge: { amount: row.deliveryCharge.toNumber(), currency: row.currency },
+    extraFeeCharge: { amount: row.extraFeeCharge.toNumber(), currency: row.currency },
     total: { amount: row.total.toNumber(), currency: row.currency }, receiptLock: receiptLock === null ? null : receiptLock.data,
     billing: billing === null ? null : billing.data };
   const rebuilt = buildOrder({ id: order.id, companyId: order.companyId, sellerId: order.sellerId,
@@ -176,6 +177,7 @@ export async function savePendingOrder(order: OrderAggregate, source?: OrderChat
       itemsTotal: new Prisma.Decimal(order.itemsTotal.amount.toString()),
       deliveryCost: new Prisma.Decimal(order.deliveryCost.amount.toString()),
       deliveryCharge: new Prisma.Decimal(order.deliveryCharge.amount.toString()),
+      extraFeeCharge: new Prisma.Decimal(order.extraFeeCharge.amount.toString()),
       delivery: Prisma.JsonNull,
       deliveryStatus: order.deliveryStatus, stockDeducted: order.stockDeducted, stockDeductedAt: order.stockDeductedAt, cancelled: order.cancelled, cancelledAt: order.cancelledAt,
       createdAt: order.createdAt, scheduledDispatchDate: order.scheduledDispatchDate && new Date(order.scheduledDispatchDate), shippedAt: order.shippedAt, deliveredAt: order.deliveredAt, completedAt: order.completedAt,
@@ -467,7 +469,7 @@ export async function saveStockRestoration(id: OrderId, companyId: CompanyId) {
   }
 }
 
-export async function saveDelivery(id: OrderId, companyId: CompanyId, change: Pick<OrderAggregate, "delivery" | "deliveryCost" | "deliveryCharge" | "total">) {
+export async function saveDelivery(id: OrderId, companyId: CompanyId, change: Pick<OrderAggregate, "delivery" | "deliveryCost" | "deliveryCharge" | "extraFeeCharge" | "total">) {
   requireActiveTransaction(companyId);
   if (change.delivery === null || !parseDeliverySnapshot(change.delivery).success) throw new Error("Invalid delivery snapshot");
   try {
@@ -475,6 +477,7 @@ export async function saveDelivery(id: OrderId, companyId: CompanyId, change: Pi
       data: { delivery: change.delivery as Prisma.InputJsonObject,
         deliveryCost: new Prisma.Decimal(change.deliveryCost.amount.toString()),
         deliveryCharge: new Prisma.Decimal(change.deliveryCharge.amount.toString()),
+        extraFeeCharge: new Prisma.Decimal(change.extraFeeCharge.amount.toString()),
         total: new Prisma.Decimal(change.total.amount.toString()) } });
     if (updated.count !== 1) throw new Error("Locked order was not available for delivery update");
     return ok<null>(null);

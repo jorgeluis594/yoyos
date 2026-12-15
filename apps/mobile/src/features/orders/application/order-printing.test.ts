@@ -4,7 +4,7 @@ import { prepareDispatchLabels } from "@mobile/features/orders/application/order
 
 const id = "00000000-0000-4000-8000-000000000001";
 const district = { country: "PE" as const, districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima" };
-const pricing = { quotationId: id, rateId: id, optionId: id, settingsVersion: 1, deliveryPayment: "prepaid" as const };
+const pricing = { quotationId: id, rateId: id, optionId: id, settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null };
 const recordedBy = { kind: "seller" as const, userId: "u" };
 const document = { kind: "document" as const, documentType: "national_id" as const, document: "12345678" };
 const recipient = { name: "Ana", phone: "999", identity: document };

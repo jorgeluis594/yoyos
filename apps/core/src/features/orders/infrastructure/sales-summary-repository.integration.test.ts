@@ -47,6 +47,13 @@ describe("the sales summary read", () => {
     ]);
   });
 
+  test("counts a prepaid fee in the sales summary shipping figure", async () => {
+    const store = await newStore("Cargo adicional");
+    await store.sell({ number: 1001, createdAt: lima("2026-10-05T10:00"), items: 100, charge: 10, extraFee: 5 });
+    await store.sell({ number: 1002, createdAt: lima("2026-10-06T10:00"), items: 50 });
+    expect(amounts(pen((await summarize(store)).current))).toMatchObject({ orders: 2, items: 150, charges: 15, total: 165 });
+  });
+
   test("keeps cancelled orders out of sales and counts their confirmed payments in the cancelled line only", async () => {
     const store = await newStore("Cancelados");
     await seedOctoberExample(store);

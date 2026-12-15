@@ -1,5 +1,5 @@
 import { OrderItemsCard } from "@mobile/features/orders/presentation/order-items-card";
-import { estimatedDeliveryCharge } from "@mobile/features/orders/domain/order-estimates";
+import { estimatedDeliveryCharge, estimatedExtraFeeCharge } from "@mobile/features/orders/domain/order-estimates";
 import { ProductPickerSheet } from "@mobile/features/orders/presentation/product-picker-sheet";
 import { OrderCustomerCard } from "@mobile/features/orders/presentation/order-customer-card";
 import { usePaymentMethods } from "@mobile/features/orders/presentation/use-payment-methods";
@@ -126,8 +126,10 @@ function CompanyOrderScreen() {
   const reviewedPrice = initialDelivery && deliveryEnabled && productTotal.success
     ? method === "store" ? { amount: 0, currency: productTotal.data.shownTotal.currency } : selectedRate?.price
     : undefined;
-  const reviewedTotal = productTotal.success && (!initialDelivery || reviewedPrice)
+  const reviewedExtraFee = initialDelivery && deliveryEnabled && method !== "store" ? selectedRate?.extraFee ?? null : null;
+  const reviewedWithDelivery = productTotal.success && (!initialDelivery || reviewedPrice)
     ? reviewedPrice ? add(estimatedDeliveryCharge(reviewedPrice, method === "store" ? null : selectedRate?.deliveryPayment))(productTotal.data.shownTotal) : ok(productTotal.data.shownTotal) : null;
+  const reviewedTotal = reviewedWithDelivery?.success ? add(estimatedExtraFeeCharge(reviewedExtraFee, reviewedWithDelivery.data.currency))(reviewedWithDelivery.data) : reviewedWithDelivery;
   const retryQuotation = () => {
     setInitialDelivery(current => current ? { ...current, rateId: "", agencyId: "", price: null } : null);
     setQuoteAttempt(value => value + 1);
@@ -430,7 +432,8 @@ function CompanyOrderScreen() {
             <View style={[styles.card, card]}>
             <ThemedText type="subtitle" accessibilityRole="header">{t('creationSummary')}</ThemedText>
             {productTotal.success ? <View style={styles.amountRow}><ThemedText>{t('estimatedProductsLabel')}</ThemedText><ThemedText style={styles.amount}>{money(productTotal.data.shownTotal.amount, productTotal.data.shownTotal.currency, locale)}</ThemedText></View> : null}
-            {reviewedPrice && reviewedTotal?.success ? <><View style={styles.amountRow}><ThemedText>{t('delivery')}</ThemedText><ThemedText style={styles.amount}>{money(reviewedPrice.amount, reviewedPrice.currency, locale)}</ThemedText></View>
+            {reviewedPrice && reviewedTotal?.success ? <><View style={styles.amountRow}><ThemedText>{selectedRate?.deliveryPayment === "at_destination" && method !== "store" ? t('extraFeeAtDestinationRow', { name: t('delivery') }) : t('delivery')}</ThemedText><ThemedText style={styles.amount}>{money(reviewedPrice.amount, reviewedPrice.currency, locale)}</ThemedText></View>
+              {reviewedExtraFee ? <View style={styles.amountRow}><ThemedText>{reviewedExtraFee.payment === "at_destination" ? t('extraFeeAtDestinationRow', { name: reviewedExtraFee.name }) : reviewedExtraFee.name}</ThemedText><ThemedText style={styles.amount}>{money(reviewedExtraFee.amount.amount, reviewedExtraFee.amount.currency, locale)}</ThemedText></View> : null}
               <View style={styles.amountRow}><ThemedText>{t('totalLabel')}</ThemedText><ThemedText style={styles.amount}>{money(reviewedTotal.data.amount, reviewedTotal.data.currency, locale)}</ThemedText></View></> : null}
             {paidAmount ? <View style={styles.amountRow}><ThemedText>{t('initialPaid')}</ThemedText><ThemedText style={styles.amount}>{money(paidAmount.amount, paidAmount.currency, locale)}</ThemedText></View> : null}
             {balance?.success ? <View style={styles.amountRow}><ThemedText>{t('estimatedBalance')}</ThemedText><ThemedText style={styles.amount}>{money(Math.max(0, balance.data.amount), balance.data.currency, locale)}</ThemedText></View> : null}

@@ -11,7 +11,7 @@ const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const at = new Date("2026-09-29T12:00:00Z");
 const seller = { kind: "seller", userId: "seller" as UserId } as const;
 const district = { country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima" } as unknown as PeruDeliveryDistrict;
-const pricing = { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1, deliveryPayment: "prepaid" as const } as DeliveryPricing;
+const pricing = { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null } as DeliveryPricing;
 const home: DeliverySnapshot = { method: "home", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } },
   destination: { ...district, address: "Av. Lima 123", instructions: null }, pricing, recordedBy: seller };
 const item = (n: number, quantity: number, unit: number) => ({ id: id(n) as OrderItemId, variantId: id(n + 100) as VariantId, productName: "Traje",
@@ -21,7 +21,7 @@ const order = (): OrderAggregate => ({
   buyer: { contactId: id(50) as ContactId, name: "Luis", phone: "+51999111222" }, checkoutEnabledAt: null, checkoutConfirmedAt: null,
   createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
   items: [item(3, 1, 89), item(4, 2, 30)], payments: [], delivery: home, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
-  itemsTotal: money(149), deliveryCost: money(10), deliveryCharge: money(10), total: money(159), receiptLock: null, billing: null,
+  itemsTotal: money(149), deliveryCost: money(10), deliveryCharge: money(10), extraFeeCharge: money(0), total: money(159), receiptLock: null, billing: null,
 });
 const payment = (n: number, status: "confirmed" = "confirmed"): ConfirmedPayment => ({ id: id(n) as PaymentId, orderId: id(1) as OrderId, status, amount: money(50),
   method: "digital_wallet", deductStockIfPartial: false, data: { confirmedAt: at, confirmedBy: seller, evidence: { kind: "manual" } } });

@@ -468,7 +468,7 @@ test("orders HTTP filters by dispatch status, courier, scheduled and shipped dat
   const courierId = randomUUID();
   const location = { country: "PE", districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima" };
   const delivery = { method: "agency", recipient: { name: "Ana", phone: "999", identity: { kind: "document", documentType: "national_id", document: "12345678" } },
-    destination: location, pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const },
+    destination: location, pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null },
     courier: { id: courierId, name: "Shalom" }, agency: { id: randomUUID(), name: "Agencia", address: "Av. 1", location },
     recordedBy: { kind: "seller", userId: seller.userId } };
   const base = { currency: "PEN", total: 10, itemsTotal: 10, stockDeducted: true, stockDeductedAt: new Date("2026-09-28T12:00:00.000Z"), createdAt: new Date("2026-09-28T12:00:00.000Z") };
@@ -520,7 +520,7 @@ test("home HTTP uses persisted enablement, requires district and replaces store 
   const before = await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json();
   expect(before).toMatchObject({ delivery: null, total: { amount: 10 } });
   expect((await call("/api/delivery-settings/zones", seller.cookie, { expectedVersion: 1,
-    zones: [{ kind: "new", name: "Home", enabled: true, districtCodes: ["040110"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: home.expectedPrice, deliveryPayment: "prepaid" }] }] }, "PUT")).status).toBe(200);
+    zones: [{ kind: "new", name: "Home", enabled: true, districtCodes: ["040110"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: home.expectedPrice, deliveryPayment: "prepaid", extraFee: null }] }] }, "PUT")).status).toBe(200);
   const quotation = await (await call("/api/quotations", seller.cookie, { destination: { country: "PE", districtCode: "040110" } })).json();
   home.delivery.rateId = quotation.rates[0].id;
   expect((await call(`/api/orders/${orderId}/delivery`, seller.cookie, { delivery: { method: "store", recipient }, expectedPrice: { amount: 0, currency: "PEN" } }, "PUT")).status).toBe(200);
@@ -564,7 +564,7 @@ test("rated agency adapters preserve snapshots and reject unavailable, unassocia
   const settingsInput = { expectedVersion: 0, home: { enabled: true }, store: { enabled: false as const, pickupPoint: null }, agency: { enabled: true } };
   expect(await settingsApi.save(settingsInput)).toMatchObject({ success: true });
   const agencyZone = (agencyId: string, name = "Agency") => ({ kind: "new" as const, name, enabled: true, districtCodes: ["040110"],
-    options: [{ kind: "new" as const, method: "agency" as const, name, enabled: true, price: { amount: 3, currency: "PEN" as const }, deliveryPayment: "prepaid", agencyIds: [agencyId] }] });
+    options: [{ kind: "new" as const, method: "agency" as const, name, enabled: true, price: { amount: 3, currency: "PEN" as const }, deliveryPayment: "prepaid", extraFee: null, agencyIds: [agencyId] }] });
   expect((await call("/api/orders/pending", seller.cookie, { id: orderId, items: [{ variantId: seller.variantId, quantity: 2 }] })).status).toBe(201);
   expect((await call("/api/delivery-settings/zones", seller.cookie, { expectedVersion: 1, zones: [agencyZone(associated)] }, "PUT")).status).toBe(200);
   // Choosing the agency in a zone is what creates the company courier.
@@ -788,7 +788,7 @@ test("quotation HTTP uses the checkout order tenant even with a foreign seller s
   expect((await callOnHost(sellerHost, "/api/quotations", undefined, { destination })).status).toBe(404);
   expect((await call(`/api/orders/${orderId}/checkout-link`, seller.cookie, {})).status).toBe(200);
   expect((await call("/api/delivery-settings/zones", seller.cookie, { expectedVersion: 0,
-    zones: [0, 8, 8].map((amount, index) => ({ kind: "new", name: "Private zone", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount, currency: "PEN" }, deliveryPayment: index === 2 ? "at_destination" : "prepaid" }] })) }, "PUT")).status).toBe(200);
+    zones: [0, 8, 8].map((amount, index) => ({ kind: "new", name: "Private zone", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount, currency: "PEN" }, deliveryPayment: index === 2 ? "at_destination" : "prepaid", extraFee: null }] })) }, "PUT")).status).toBe(200);
   expect((await call("/api/delivery-settings", seller.cookie, { expectedVersion: 1, home: { enabled: true }, agency: { enabled: true },
     store: { enabled: false, pickupPoint: null } }, "PUT")).status).toBe(200);
   const orderBefore = await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json();
@@ -837,7 +837,7 @@ test("aggregate reads preserve rated delivery snapshots without consulting curre
   expect((await call("/api/orders/pending", seller.cookie, { id: orderId, 
     items: [{ variantId: seller.variantId, quantity: 1 }] })).status).toBe(201);
   const recipient = { name: "Ana", phone: "999", identity: { kind: "document", documentType: "national_id", document: "12345678" } };
-  const pricing = { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 3, deliveryPayment: "prepaid" as const };
+  const pricing = { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 3, deliveryPayment: "prepaid" as const, extraFee: null };
   const district = { country: "PE", districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima" };
   const recordedBy = { kind: "buyer" };
   const home = { method: "home", recipient, destination: { ...district, address: "Street", instructions: null }, pricing, recordedBy };
@@ -894,7 +894,7 @@ test("rated delivery HTTP assigns the selected option, reports price conflicts a
   const destination = { country: "PE", districtCode: "150122", address: null, instructions: null };
   async function configure(owner: typeof seller, amounts: number[]) {
     expect((await call("/api/delivery-settings/zones", owner.cookie, { expectedVersion: 0,
-      zones: amounts.map(amount => ({ kind: "new", name: "Zone", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount, currency: "PEN" }, deliveryPayment: "prepaid" }] })) }, "PUT")).status).toBe(200);
+      zones: amounts.map(amount => ({ kind: "new", name: "Zone", enabled: true, districtCodes: ["150122"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] })) }, "PUT")).status).toBe(200);
     expect((await call("/api/delivery-settings", owner.cookie, { expectedVersion: 1, home: { enabled: true }, agency: { enabled: true },
       store: { enabled: true, pickupPoint: { name: "Shop", address: "Street", instructions: null } } }, "PUT")).status).toBe(200);
   }
@@ -915,7 +915,7 @@ test("rated delivery HTTP assigns the selected option, reports price conflicts a
   const before = orderAggregateSchema.parse(await saved.json());
   expect(before).toMatchObject({ deliveryCost: home.price, deliveryCharge: home.price, total: { amount: 18 },
     delivery: { destination: { district: "MIRAFLORES", province: "LIMA METROPOLITANA", address: "Final street" },
-      pricing: { rateId: home.id, quotationId: quote.id, optionId: home.optionId, settingsVersion: 2, deliveryPayment: "prepaid" as const }, recordedBy: { kind: "seller", userId: seller.userId } } });
+      pricing: { rateId: home.id, quotationId: quote.id, optionId: home.optionId, settingsVersion: 2, deliveryPayment: "prepaid" as const, extraFee: null }, recordedBy: { kind: "seller", userId: seller.userId } } });
   const otherRate = await call(path, seller.cookie, { ...input, delivery: { ...input.delivery, rateId: foreignQuote.rates[0].id } }, "PUT");
   expect(otherRate.status).toBe(422);
   expect(await otherRate.json()).toMatchObject({ code: "RATE_UNAVAILABLE" });
@@ -966,12 +966,35 @@ test("rated delivery HTTP assigns the selected option, reports price conflicts a
 });
 
 
+test("seller assigns a rate with a prepaid fee, the order stores it and keeps it after the option's fee changes", async () => {
+  const seller = await fixture("PE");
+  const recipient = { name: "Ana", phone: "999", identity: { kind: "document", documentType: "national_id", document: "12345678" } };
+  const fee = { name: "Embalaje", amount: { amount: 5, currency: "PEN" }, payment: "prepaid" };
+  expect((await call("/api/delivery-settings/zones", seller.cookie, { expectedVersion: 0, zones: [{ kind: "new", name: "Zone", enabled: true, districtCodes: ["150122"], options: [
+    { kind: "new", method: "home", name: "Moto", enabled: true, price: { amount: 10, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: fee }] }] }, "PUT")).status).toBe(200);
+  expect((await call("/api/delivery-settings", seller.cookie, { expectedVersion: 1, home: { enabled: true }, agency: { enabled: false },
+    store: { enabled: false, pickupPoint: null } }, "PUT")).status).toBe(200);
+  const quote = quotationResponseSchema.parse(await (await call("/api/quotations", seller.cookie, { destination: { country: "PE", districtCode: "150122", address: null, instructions: null } })).json());
+  expect(quote.rates[0]).toMatchObject({ extraFee: fee });
+  const orderId = randomUUID();
+  expect((await call("/api/orders/pending", seller.cookie, { id: orderId, items: [{ variantId: seller.variantId, quantity: 1 }] })).status).toBe(201);
+  const path = `/api/orders/${orderId}/delivery`;
+  const body = { delivery: { method: "home", rateId: quote.rates[0].id, recipient, destination: { districtCode: "150122", address: "Final street", instructions: null } }, expectedPrice: quote.rates[0].price };
+  const assigned = await call(path, seller.cookie, body, "PUT");
+  expect(assigned.status).toBe(200);
+  const expected = { deliveryCharge: { amount: 10 }, extraFeeCharge: { amount: 5 }, total: { amount: 25 }, delivery: { pricing: { extraFee: fee } } };
+  expect(orderAggregateSchema.parse(await assigned.json())).toMatchObject(expected);
+  await withTenantIsolation(seller.companyId, async () => { await prisma.deliveryOption.updateMany({ data: { extraFeeAmount: new Prisma.Decimal(9) } }); });
+  const read = await call(`/api/orders/${orderId}/aggregate`, seller.cookie);
+  expect(orderAggregateSchema.parse(await read.json())).toMatchObject(expected);
+});
+
 test("seller assigns a paid-at-destination home rate and the order total excludes the fee", async () => {
   const seller = await fixture("PE");
   const recipient = { name: "Ana", phone: "999", identity: { kind: "document", documentType: "national_id", document: "12345678" } };
   expect((await call("/api/delivery-settings/zones", seller.cookie, { expectedVersion: 0, zones: [{ kind: "new", name: "Zone", enabled: true, districtCodes: ["150122"], options: [
-    { kind: "new", method: "home", name: "Courier", enabled: true, price: { amount: 12, currency: "PEN" }, deliveryPayment: "at_destination" },
-    { kind: "new", method: "home", name: "Moto", enabled: true, price: { amount: 10, currency: "PEN" }, deliveryPayment: "prepaid" }] }] }, "PUT")).status).toBe(200);
+    { kind: "new", method: "home", name: "Courier", enabled: true, price: { amount: 12, currency: "PEN" }, deliveryPayment: "at_destination", extraFee: null },
+    { kind: "new", method: "home", name: "Moto", enabled: true, price: { amount: 10, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] }] }, "PUT")).status).toBe(200);
   expect((await call("/api/delivery-settings", seller.cookie, { expectedVersion: 1, home: { enabled: true }, agency: { enabled: false },
     store: { enabled: false, pickupPoint: null } }, "PUT")).status).toBe(200);
   const quote = quotationResponseSchema.parse(await (await call("/api/quotations", seller.cookie, { destination: { country: "PE", districtCode: "150122", address: null, instructions: null } })).json());
@@ -984,11 +1007,11 @@ test("seller assigns a paid-at-destination home rate and the order total exclude
   const assigned = await call(path, seller.cookie, delivery(courier), "PUT");
   expect(assigned.status).toBe(200);
   expect(orderAggregateSchema.parse(await assigned.json())).toMatchObject({ deliveryCost: { amount: 12 }, deliveryCharge: { amount: 0 }, total: { amount: 10 },
-    delivery: { pricing: { rateId: courier.id, deliveryPayment: "at_destination" } } });
+    delivery: { pricing: { rateId: courier.id, deliveryPayment: "at_destination", extraFee: null } } });
   const replaced = await call(path, seller.cookie, delivery(moto), "PUT");
   expect(replaced.status).toBe(200);
   expect(orderAggregateSchema.parse(await replaced.json())).toMatchObject({ deliveryCost: { amount: 10 }, deliveryCharge: { amount: 10 }, total: { amount: 20 },
-    delivery: { pricing: { deliveryPayment: "prepaid" } } });
+    delivery: { pricing: { deliveryPayment: "prepaid", extraFee: null } } });
 });
 
 
@@ -1031,7 +1054,7 @@ test("checkout loader sends only the covered places per method and no zone, opti
     const store = { enabled: true, pickupPoint: { name: "Shop", address: "Street", instructions: null } };
     expect((await call("/api/delivery-settings", seller.cookie, { expectedVersion: 0, agency: { enabled: false }, home: { enabled: true }, store }, "PUT")).status).toBe(200);
     expect((await call("/api/delivery-settings/zones", seller.cookie, { expectedVersion: 1, zones: [{ kind: "new", name: "Secret zone", enabled: true, districtCodes: [district],
-      options: [{ kind: "new", method: "home", name: "Secret option", enabled: true, price: { amount: 7, currency: "PEN" }, deliveryPayment: "prepaid" }] }] }, "PUT")).status).toBe(200);
+      options: [{ kind: "new", method: "home", name: "Secret option", enabled: true, price: { amount: 7, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] }] }, "PUT")).status).toBe(200);
     expect((await call("/api/orders/pending", seller.cookie, { id: orderId, items: [{ variantId: seller.variantId, quantity: 1 }] })).status).toBe(201);
     await withTenantIsolation(seller.companyId, async () => { await prisma.order.update({ where: { id: orderId }, data: { checkoutEnabledAt: new Date() } }); });
     return (await checkoutLoader({ params: { orderId }, context: hostContext(seller.companyId) } as unknown as LoaderFunctionArgs)).data.deliveryOptions;
@@ -1271,7 +1294,7 @@ test("reading mixed orders for label preparation never changes states, payments 
   const seller = await fixture("PE");
   const location = { country: "PE", districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima" };
   const agency = { method: "agency", recipient: { name: "Ana", phone: "999", identity: { kind: "document", documentType: "national_id", document: "12345678" } },
-    destination: location, pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const },
+    destination: location, pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null },
     courier: { id: shalomId, name: "Shalom" }, agency: { id: randomUUID(), name: "Agencia", address: "Av. 1", location },
     recordedBy: { kind: "seller", userId: seller.userId } };
   const base = { currency: "PEN", total: 10, itemsTotal: 10, stockDeducted: true, stockDeductedAt: new Date("2026-09-28T12:00:00.000Z"), sellerId: seller.userId, createdAt: new Date("2026-09-28T12:00:00.000Z") };
@@ -1770,7 +1793,7 @@ test("a complete order with home delivery records the customer's last delivery",
   expect((await call("/api/delivery-settings", seller.cookie, { expectedVersion: 0, agency: { enabled: false }, home: { enabled: true }, store }, "PUT")).status).toBe(200);
   const price = { amount: 6, currency: "PEN" as const };
   expect((await call("/api/delivery-settings/zones", seller.cookie, { expectedVersion: 1,
-    zones: [{ kind: "new", name: "Home", enabled: true, districtCodes: ["040110"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price, deliveryPayment: "prepaid" }] }] }, "PUT")).status).toBe(200);
+    zones: [{ kind: "new", name: "Home", enabled: true, districtCodes: ["040110"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price, deliveryPayment: "prepaid", extraFee: null }] }] }, "PUT")).status).toBe(200);
   const quotation = await (await call("/api/quotations", seller.cookie, { destination: { country: "PE", districtCode: "040110" } })).json();
   const orderId = randomUUID();
   const recipient = { name: "Carla Ríos", phone: "+51977909427", identity: { kind: "absent" } };

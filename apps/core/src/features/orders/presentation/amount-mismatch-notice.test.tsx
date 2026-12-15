@@ -35,7 +35,7 @@ const decided = (status: "confirmed" | "rejected") => status === "rejected"
   : { id: reportId, status, amount: money(20), method: "digital_wallet", walletProvider: "yape", data: { confirmedAt: "2026-12-07T15:50:00.000Z", confirmedBy: { kind: "seller", userId: "u-1" }, walletPayment: null,
     evidence: { kind: "buyer_report", report: { receiptImageId: "55555555-5555-4555-8555-555555555555", reportedAt: "2026-12-07T15:43:00.000Z" } } } };
 const order = (total: number, payment: unknown) => ({ id: orderId, number: 1003, cancelled: false, stockDeducted: false, total: money(total), paidAmount: money(0), balanceDue: money(total),
-  overpaidAmount: money(0), deliveryCharge: money(0), payments: [payment] }) as unknown as OrderAggregateResponse;
+  overpaidAmount: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), payments: [payment] }) as unknown as OrderAggregateResponse;
 const props = (current: OrderAggregateResponse) => ({ mode: "saved", order: current, receiptUrls: {}, manualPaymentId: "new-payment", voidResult: undefined, unsavedChanges: false, hasProducts: true, estimated: false,
   totals: { subtotal: current.total, delivery: current.deliveryCharge, total: current.total, excess: current.overpaidAmount, units: 1 },
   format, paymentMethods: emptyPaymentMethods, paymentSettingsHref: "/es-PE/settings/payments" }) as unknown as PaymentsPanelProps;

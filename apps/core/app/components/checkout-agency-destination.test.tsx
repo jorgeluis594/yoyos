@@ -10,7 +10,7 @@ const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "es", resources });
 
 const choice = (id: string, name: string, price: number, districtCode: string, district: string): AgencyChoice => ({
-  rateId: `rate-${id}`, optionName: "Agencia", price: { amount: price, currency: "PEN" }, deliveryPayment: "prepaid", orderTotal: { amount: price + 100, currency: "PEN" },
+  rateId: `rate-${id}`, optionName: "Agencia", price: { amount: price, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, orderTotal: { amount: price + 100, currency: "PEN" },
   agency: { id, name, address: "Av. Test 1", courier: { id: "courier", name: "Shalom" }, location: { country: "PE" as const, districtCode, district, province: "AREQUIPA", department: "AREQUIPA" } },
 });
 const olva = choice("a1", "Olva Cayma", 10, "040103", "CAYMA");

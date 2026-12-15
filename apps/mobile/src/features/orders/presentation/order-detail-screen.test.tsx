@@ -42,7 +42,7 @@ const initialOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43
   status: "completed", paymentStatus: "paid", paidAmount: { amount: 12, currency: "PEN" },
   balanceDue: { amount: 0, currency: "PEN" }, overpaidAmount: { amount: 0, currency: "PEN" }, cancelled: false,
   delivery: null, deliveryStatus: "delivered", stockDeducted: true, stockDue: null, itemsTotal: { amount: 12, currency: "PEN" },
-  deliveryCost: { amount: 0, currency: "PEN" }, deliveryCharge: { amount: 0, currency: "PEN" }, total: { amount: 12, currency: "PEN" },
+  deliveryCost: { amount: 0, currency: "PEN" }, deliveryCharge: { amount: 0, currency: "PEN" }, extraFeeCharge: { amount: 0, currency: "PEN" }, total: { amount: 12, currency: "PEN" },
   payments: [{ id: "00000000-0000-4000-8000-000000000006", orderId: mockId, amount: { amount: 12, currency: "PEN" },
     method: "digital_wallet", status: "confirmed", data: { confirmedAt: "2026-09-29T12:00:00.000Z", confirmedBy: { kind: "legacy" }, evidence: { kind: "manual" } } }],
   items: [{ id: "00000000-0000-4000-8000-000000000005", variantId: "00000000-0000-4000-8000-000000000002",
@@ -301,7 +301,7 @@ test("a failed refetch after returning hides obsolete details and offers retry",
 
 test("home details show historical address, district, instructions and seller alongside cost and charge", async () => {
   mockOrder = { ...initialOrder, status: "active", completedAt: null, deliveryStatus: "pending", deliveryCost: { amount: 3, currency: "PEN" },
-    delivery: { method: "home", recipient: { name: "Recipient", phone: "555", identity: { kind: "absent" } }, destination: { address: "Historic destination", country: "PE" as const, districtCode: "150101", province: "Lima", department: "Lima", district: "Historic district", instructions: "Historic instructions" }, pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1, deliveryPayment: "prepaid" as const }, recordedBy: { kind: "seller", userId: "second-seller" } } };
+    delivery: { method: "home", recipient: { name: "Recipient", phone: "555", identity: { kind: "absent" } }, destination: { address: "Historic destination", country: "PE" as const, districtCode: "150101", province: "Lima", department: "Lima", district: "Historic district", instructions: "Historic instructions" }, pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null }, recordedBy: { kind: "seller", userId: "second-seller" } } };
   const screen = render(<OrderDetailScreen />);
   await screen.findByRole("button", { name: /^Envío: / });
   fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
@@ -316,13 +316,31 @@ test("home details show historical address, district, instructions and seller al
 test("a delivery paid at destination shows its cost with the paid-at-destination label and does not charge it", async () => {
   mockOrder = { ...initialOrder, status: "active", completedAt: null, deliveryStatus: "pending", deliveryCost: { amount: 12, currency: "PEN" }, deliveryCharge: { amount: 0, currency: "PEN" },
     delivery: { method: "home", recipient: { name: "Recipient", phone: "555", identity: { kind: "absent" } }, destination: { address: "Street", country: "PE" as const, districtCode: "150101", province: "Lima", department: "Lima", district: "Lima", instructions: null },
-      pricing: { quotationId: mockId, rateId: mockId, optionId: mockId, settingsVersion: 3, deliveryPayment: "at_destination" as const }, recordedBy: { kind: "seller", userId: "second-seller" } } };
+      pricing: { quotationId: mockId, rateId: mockId, optionId: mockId, settingsVersion: 3, deliveryPayment: "at_destination" as const, extraFee: null }, recordedBy: { kind: "seller", userId: "second-seller" } } };
   const screen = render(<OrderDetailScreen />);
   expect(await screen.findByText("Pago en destino")).toBeTruthy();
   expect(screen.queryByText("Envío al cliente")).toBeNull();
   fireEvent.press(await screen.findByRole("button", { name: /^Envío: / }));
   expect(screen.getByText(/Pago en destino: .*12\.00/)).toBeTruthy();
   expect(screen.queryByText(/Cargo al cliente:/)).toBeNull();
+});
+
+test("shows the fee line in the order detail after the delivery row, with its mark when paid at destination", async () => {
+  const delivery = (payment: "prepaid" | "at_destination") => ({ method: "home" as const, recipient: { name: "Recipient", phone: "555", identity: { kind: "absent" as const } },
+    destination: { address: "Street", country: "PE" as const, districtCode: "150101", province: "Lima", department: "Lima", district: "Lima", instructions: null },
+    pricing: { quotationId: mockId, rateId: mockId, optionId: mockId, settingsVersion: 3, deliveryPayment: "prepaid" as const,
+      extraFee: { name: "Embalaje", amount: { amount: 5, currency: "PEN" as const }, payment }, }, recordedBy: { kind: "seller" as const, userId: "second-seller" } });
+  mockOrder = { ...initialOrder, status: "active", completedAt: null, deliveryStatus: "pending", deliveryCost: { amount: 12, currency: "PEN" }, deliveryCharge: { amount: 12, currency: "PEN" },
+    extraFeeCharge: { amount: 5, currency: "PEN" }, total: { amount: 29, currency: "PEN" }, delivery: delivery("prepaid") };
+  const first = render(<OrderDetailScreen />);
+  expect(await first.findByText("Embalaje")).toBeTruthy();
+  expect(first.getByText(/S\/\s*5\.00/)).toBeTruthy();
+  expect(first.queryByText("Pago en destino")).toBeNull();
+  first.unmount();
+  mockOrder = { ...mockOrder, extraFeeCharge: { amount: 0, currency: "PEN" }, total: { amount: 24, currency: "PEN" }, delivery: delivery("at_destination") };
+  const second = render(<OrderDetailScreen />);
+  expect(await second.findByText("Embalaje")).toBeTruthy();
+  expect(second.getByText("Pago en destino")).toBeTruthy();
 });
 
 const linkUrl = `https://fantasio.yoyos.lat/checkout/${mockId}`;
@@ -543,7 +561,7 @@ test('rated agency delivery shows its courier and catalog agency', async () => {
   mockOrder = { ...initialOrder, delivery: { method: 'agency',
     recipient: { name: 'Ana', phone: '999', identity: { kind: 'document', documentType: 'national_id', document: '12345678' } },
     destination: { country: 'PE', districtCode: '150122', district: 'Miraflores', province: 'Lima', department: 'Lima' },
-    pricing: { quotationId: mockId, rateId: mockId, optionId: mockId, settingsVersion: 3, deliveryPayment: "prepaid" as const },
+    pricing: { quotationId: mockId, rateId: mockId, optionId: mockId, settingsVersion: 3, deliveryPayment: "prepaid" as const, extraFee: null },
     courier: { id: mockId, name: 'Shalom' },
     agency: { id: mockId, name: 'Sucursal Miraflores', address: 'Av. Test 123', location: { country: 'PE', districtCode: '150122', district: 'Miraflores', province: 'Lima', department: 'Lima' } },
     recordedBy: { kind: 'buyer' } } };

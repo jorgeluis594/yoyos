@@ -30,7 +30,7 @@ const order = { number: 1042, id: orderId, companyId: "00000000-0000-4000-8000-0
   checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
   items: [{ id: "00000000-0000-4000-8000-000000000003", variantId: "00000000-0000-4000-8000-000000000103", productName: "Polo", variantAttributes: {}, sku: null, quantity: 2,
     unitPrice: money(35), subtotal: money(70), mentionedPrice: null, stockDeductedQuantity: 0 }],
-  payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null, itemsTotal: money(70), deliveryCost: money(0), deliveryCharge: money(0), total: money(70) } as unknown as OrderAggregate;
+  payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null, itemsTotal: money(70), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(70) } as unknown as OrderAggregate;
 const undone = { order, undone: true, changeCount: 1, pendingsRestored: 0, pendingsEnded: 0 };
 const review = { status: { openForMessages: true, toReview: false, doubtfulCount: 0, pointCount: 0, entry: "none" as const, hasPreviousReview: false }, doubtful: [], points: [],
   products: [], removedSinceLastReview: [], messageRows: [], moreRows: 0, loaded: { changesThrough: 0, changeIds: [], points: [], itemsRevision: "A".repeat(43) } } as unknown as OrderReviewProjection;

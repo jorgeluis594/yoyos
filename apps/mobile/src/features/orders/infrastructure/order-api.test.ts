@@ -76,7 +76,7 @@ test("order API reads mixed summaries and validates complete aggregate states", 
     deliveryStatus: "pending", stockDeducted: false, total, balanceDue: total };
   const { toReview: _toReview, ...aggregateBase } = summary;
   const order = { ...aggregateBase, revisions: { items: "A".repeat(43) }, receiptLock: null, cancelledAt: null, stockDeductedAt: null, stockDue: null, companyId: id(2), paidAmount: zero, balanceDue: total, overpaidAmount: zero,
-    cancelled: false, delivery: null, payments: [], itemsTotal: total, deliveryCost: zero, deliveryCharge: zero,
+    cancelled: false, delivery: null, payments: [], itemsTotal: total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero,
     items: [{ id: id(3), variantId: id(4), productName: "Item", variantAttributes: {}, sku: null,
       quantity: 1, unitPrice: total, subtotal: total, mentionedPrice: null }] };
   const paths: string[] = [];
@@ -105,7 +105,7 @@ test("the aggregate carries the receipt lock status, and an invalid or missing l
   const order = { number: 1001, id: id(1), buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, sellerId: "seller",
     createdAt: "2026-09-29T12:00:00.000Z", deliveredAt: null, completedAt: null, status: "active", paymentStatus: "pending", deliveryStatus: "pending", stockDeducted: false,
     revisions: { items: "A".repeat(43) }, receiptLock: null, cancelledAt: null, stockDeductedAt: null, stockDue: null, companyId: id(2), paidAmount: zero, balanceDue: total, overpaidAmount: zero,
-    cancelled: false, delivery: null, payments: [], itemsTotal: total, deliveryCost: zero, deliveryCharge: zero, total,
+    cancelled: false, delivery: null, payments: [], itemsTotal: total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero, total,
     items: [{ id: id(3), variantId: id(4), productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: total, subtotal: total, mentionedPrice: null }] };
   const read = (value: unknown) => createOrderApi(async () => ok(value)).getAggregate(id(1));
   for (const status of ["issued", "in_doubt"]) expect(await read({ ...order, receiptLock: { status } })).toMatchObject({ success: true, data: { receiptLock: { status } } });
@@ -142,7 +142,7 @@ test("delivery API validates the complete authored snapshot and updated aggregat
   const input = { delivery: { method: "store" as const, recipient: delivery.recipient }, expectedPrice: zero };
   const order = { revisions: { items: "A".repeat(43) }, receiptLock: null, id: id(1), companyId: id(2), sellerId: "original-seller", number: 1001, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, createdAt: "2026-10-05T12:00:00.000Z", completedAt: null, cancelledAt: null, stockDeductedAt: null,
     status: "active", paymentStatus: "pending", deliveryStatus: "pending", stockDeducted: false, stockDue: null, total, paidAmount: zero, balanceDue: total, overpaidAmount: zero,
-    cancelled: false, delivery, payments: [], itemsTotal: total, deliveryCost: { amount: 3, currency: "PEN" }, deliveryCharge: zero,
+    cancelled: false, delivery, payments: [], itemsTotal: total, deliveryCost: { amount: 3, currency: "PEN" }, deliveryCharge: zero, extraFeeCharge: zero,
     items: [{ id: id(3), variantId: id(4), productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: total, subtotal: total, mentionedPrice: null }] };
   expect(await createOrderApi(async () => ok(order)).get(id(1))).toMatchObject({ success: true, data: { delivery, total } });
   const ratedPickup = { delivery: input.delivery, expectedPrice: zero };
@@ -154,7 +154,7 @@ test("delivery API validates the complete authored snapshot and updated aggregat
   const ratedHome = { delivery: { method: "home" as const, recipient: delivery.recipient, rateId: id(5),
     destination: { districtCode: "150122", address: "Street", instructions: null } }, expectedPrice: { amount: 8, currency: "PEN" as const } };
   const homeSnapshot = { method: "home", recipient: delivery.recipient, recordedBy: delivery.recordedBy,
-    pricing: { rateId: id(5), quotationId: id(6), optionId: id(7), settingsVersion: 2, deliveryPayment: "prepaid" as const },
+    pricing: { rateId: id(5), quotationId: id(6), optionId: id(7), settingsVersion: 2, deliveryPayment: "prepaid" as const, extraFee: null },
     destination: { country: "PE", districtCode: "150122", district: "MIRAFLORES", province: "LIMA METROPOLITANA", department: "LIMA", address: "Street", instructions: null } };
   const homeOrder = { ...order, delivery: homeSnapshot, deliveryCost: ratedHome.expectedPrice, deliveryCharge: ratedHome.expectedPrice,
     total: { amount: 18, currency: "PEN" }, balanceDue: { amount: 18, currency: "PEN" } };
@@ -163,12 +163,20 @@ test("delivery API validates the complete authored snapshot and updated aggregat
     { ...homeOrder, deliveryCharge: { amount: 8, currency: "USD" } }]) {
     expect(await createOrderApi(async () => ok(wrong)).setDelivery(id(1), ratedHome)).toMatchObject({ error: { code: "INVALID_RESPONSE" } });
   }
-  const destinationOrder = { ...homeOrder, delivery: { ...homeSnapshot, pricing: { ...homeSnapshot.pricing, deliveryPayment: "at_destination" as const } },
+  const destinationOrder = { ...homeOrder, delivery: { ...homeSnapshot, pricing: { ...homeSnapshot.pricing, deliveryPayment: "at_destination" as const, extraFee: null } },
     deliveryCharge: zero, total: { amount: 10, currency: "PEN" }, balanceDue: { amount: 10, currency: "PEN" } };
   // The price is the cost: a rate paid at destination is accepted with no charge, and only then.
   expect(await createOrderApi(async () => ok(destinationOrder)).setDelivery(id(1), ratedHome)).toMatchObject({ success: true });
   expect(await createOrderApi(async () => ok({ ...destinationOrder, deliveryCost: zero })).setDelivery(id(1), ratedHome)).toMatchObject({ error: { code: "INVALID_RESPONSE" } });
   expect(await createOrderApi(async () => ok({ ...destinationOrder, deliveryCharge: ratedHome.expectedPrice })).setDelivery(id(1), ratedHome)).toMatchObject({ error: { code: "INVALID_RESPONSE" } });
+  const fee = (payment: "prepaid" | "at_destination") => ({ name: "Embalaje", amount: { amount: 5, currency: "PEN" as const }, payment });
+  const withFee = (payment: "prepaid" | "at_destination", charge: number) => ({ ...homeOrder, delivery: { ...homeSnapshot, pricing: { ...homeSnapshot.pricing, extraFee: fee(payment) } },
+    extraFeeCharge: { amount: charge, currency: "PEN" }, total: { amount: 18 + charge, currency: "PEN" } });
+  // The fee charge is the fee amount when it is prepaid and zero when it is paid at destination, as core computes it.
+  expect(await createOrderApi(async () => ok(withFee("prepaid", 5))).setDelivery(id(1), ratedHome)).toMatchObject({ success: true });
+  expect(await createOrderApi(async () => ok(withFee("at_destination", 0))).setDelivery(id(1), ratedHome)).toMatchObject({ success: true });
+  for (const wrong of [withFee("prepaid", 0), withFee("at_destination", 5), withFee("prepaid", 4)])
+    expect(await createOrderApi(async () => ok(wrong)).setDelivery(id(1), ratedHome)).toMatchObject({ error: { code: "INVALID_RESPONSE" } });
   for (const wrong of [{ ...homeSnapshot, pricing: { ...homeSnapshot.pricing, rateId: id(8) } },
     { ...homeSnapshot, destination: { ...homeSnapshot.destination, districtCode: "040110" } }]) {
     expect(await createOrderApi(async () => ok({ ...homeOrder, delivery: wrong })).setDelivery(id(1), ratedHome))
@@ -260,7 +268,7 @@ function cancellationFixture() {
     checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelledAt: null, stockDeductedAt: null,
     createdAt: "2026-10-05T12:00:00.000Z", status: "cancelled", paymentStatus: "pending",
     deliveryStatus: "pending", cancelled: true, stockDeducted: true, stockDue: null, delivery: null, payments: [],
-    total, paidAmount: zero, balanceDue: total, overpaidAmount: zero, itemsTotal: total, deliveryCost: zero, deliveryCharge: zero,
+    total, paidAmount: zero, balanceDue: total, overpaidAmount: zero, itemsTotal: total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero,
     items: [{ id: id(3), variantId: id(4), productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: total, subtotal: total, mentionedPrice: null }] };
 }
 
@@ -363,7 +371,7 @@ test("an order response keeps variantAttributes in option order after parsing", 
   const zero = { amount: 0, currency: "PEN" as const };
   const order = { revisions: { items: "A".repeat(43) }, receiptLock: null, number: 1001, id: id(1), companyId: id(2), buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null,
     sellerId: "seller", createdAt: "2026-09-29T12:00:00.000Z", deliveredAt: null, completedAt: null, cancelledAt: null, stockDeductedAt: null, status: "active", paymentStatus: "pending", deliveryStatus: "pending",
-    stockDeducted: false, stockDue: null, total, paidAmount: zero, balanceDue: total, overpaidAmount: zero, cancelled: false, delivery: null, payments: [], itemsTotal: total, deliveryCost: zero, deliveryCharge: zero,
+    stockDeducted: false, stockDue: null, total, paidAmount: zero, balanceDue: total, overpaidAmount: zero, cancelled: false, delivery: null, payments: [], itemsTotal: total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero,
     items: [{ id: id(3), variantId: id(4), productName: "Polo", variantAttributes: { Talla: "L", Color: "Azul", Manga: "Larga" }, sku: null, quantity: 1, unitPrice: total, subtotal: total, mentionedPrice: null }] };
   const result = await createOrderApi(async () => ok(order)).getAggregate(id(1));
   expect(result.success && Object.entries(result.data.items[0].variantAttributes)).toEqual([["Talla", "L"], ["Color", "Azul"], ["Manga", "Larga"]]);
@@ -513,7 +521,7 @@ test("maps the notice of a reported payment from the order response", async () =
   const order = { number: 1001, id: id(1), buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, sellerId: "seller",
     createdAt: "2026-12-07T15:30:00.000Z", deliveredAt: null, completedAt: null, status: "active", paymentStatus: "pending", deliveryStatus: "pending", stockDeducted: false,
     revisions: { items: "A".repeat(43) }, receiptLock: null, cancelledAt: null, stockDeductedAt: null, stockDue: null, companyId: id(2), paidAmount: zero, balanceDue: total, overpaidAmount: zero,
-    cancelled: false, delivery: null, itemsTotal: total, deliveryCost: zero, deliveryCharge: zero, total,
+    cancelled: false, delivery: null, itemsTotal: total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero, total,
     payments: [{ id: id(9), orderId: id(1), status: "reported", currency: "PEN", amount: null, method: null, data: { receiptImageId: id(8), reportedAt: "2026-12-07T15:43:00.000Z", amountMismatch: notice } }],
     items: [{ id: id(3), variantId: id(4), productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: total, subtotal: total, mentionedPrice: null }] };
   const read = await createOrderApi(async () => ok(order)).getAggregate(id(1));
