@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { browserExpect, expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
 import { chooseDistrict } from "@core/tests/e2e/district-combobox";
 import { productEditing } from "@core/src/features/products/product-editing";
@@ -10,7 +9,7 @@ async function screenshot(page: import("@playwright/test").Page, name: string) {
 }
 
 // The server of this suite talks to the fake Factpro that server-setup.ts starts: no outbound network. The fake answers `data.numero` as "B001-124", as v3 does.
-test("a seller configures invoicing, issues a boleta for a paid order, downloads its PDF and confirms before issuing an unpaid one", async ({ page }) => {
+test("a seller configures invoicing, issues a boleta for a paid order at once and confirms before issuing an unpaid one", async ({ page }) => {
   const email = `invoicing-${crypto.randomUUID()}@example.test`;
   const companyId = await prepareVerifiedCompany(page, { email, name: "Seller", companyName: "Invoicing", country: "PE" });
   const variantId = await withTenantIsolation(companyId, async () => {
@@ -62,11 +61,7 @@ test("a seller configures invoicing, issues a boleta for a paid order, downloads
   await dialog.getByRole("button", { name: "Emitir boleta", exact: true }).click();
   await browserExpect(receiptNumber).toHaveText("Boleta B001-124");
 
-  // Imprimir comprobante: the PDF is streamed through Yoyos, so the link of Factpro never reaches the page.
-  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Imprimir comprobante" }).click()]);
-  expect(download.suggestedFilename()).toBe("B001-124.pdf");
-  expect((await readFile(await download.path())).toString()).toContain("%PDF-1.4 fake B001-124");
-  expect(await page.content()).not.toContain("/files/");
+  // Issuing answers at once: the document is stored for delivery (the PDF and its download come with the own PDF), so the number is already in the header.
 
   // Changing an order that has a receipt is the business's decision: saving the products asks first, «Volver» keeps the edit and sends nothing.
   const quantity = page.locator("input[data-quantity]").first();

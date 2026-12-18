@@ -100,8 +100,8 @@ test("locks the profile row of a company that has one", async () => {
 });
 
 test("finds the highest number any attempt used with a series, in this company only", async () => {
-  const insert = `INSERT INTO "ElectronicReceipt" (id, "companyId", "orderId", "receiptKind", series, number, status, "requestedAt", "rejectedAt", "rejectionReason", "taxableAmount", "taxAmount", "totalAmount", currency, document)
-    VALUES ($1, $2, $3, 'consumer', 'B001', $4, $5, now(), $6, $7, 8.47, 1.53, 10, 'PEN', '{}')`;
+  const insert = `INSERT INTO "ElectronicReceipt" (id, "companyId", "orderId", "receiptKind", series, number, status, "requestedAt", "rejectedAt", "rejectionReason", "taxableAmount", "taxAmount", "totalAmount", currency, document, "pdfSource")
+    VALUES ($1, $2, $3, 'consumer', 'B001', $4, $5, now(), $6, $7, 8.47, 1.53, 10, 'PEN', '{}', 'provider')`;
   await admin.query(insert, [randomUUID(), companyA, orderA, 124, "rejected", new Date(), "provider_rejected"]);
   await admin.query(insert, [randomUUID(), companyA, orderA, 125, "unconfirmed", null, null]);
   expect(await asCompany(companyA, () => findLastUsedNumber("B001" as never))).toEqual({ success: true, data: 125 });

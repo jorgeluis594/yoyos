@@ -198,9 +198,9 @@ describe("saved order route", () => {
     expect(button("Guardar solo el cliente")).toBeUndefined();
   });
 
-  const issuedCard = (receiptKind: "consumer" | "business" = "consumer", status: "issued" | "unconfirmed" = "issued"): ReceiptCardJson => ({ kind: "attempt", blocking: null, canIssueAgain: false,
+  const issuedCard = (receiptKind: "consumer" | "business" = "consumer", status: "issued" | "unconfirmed" = "issued"): ReceiptCardJson => ({ kind: "receipt",
     receipt: { id: "00000000-0000-4000-8000-000000000124", receiptKind, series: receiptKind === "consumer" ? "B001" : "F001", number: 124, status, issuedAt: status === "issued" ? "2026-11-30T15:15:00.000Z" : null,
-      buyer: { kind: "anonymous" }, totals: { taxable: 75.42, tax: 13.58, total: 89 }, taxAuthority: status === "issued" ? { kind: "accepted", description: null } : null, rejection: null, checksStopped: false } });
+      buyer: { kind: "anonymous" }, totals: { taxable: 75.42, tax: 13.58, total: 89 }, taxAuthority: status === "issued" ? { kind: "accepted", description: null } : null, rejection: null, overdue: false } });
 
   const dialogText = () => (document.body.querySelector("[role=dialog]")?.textContent ?? "").replace(/\u00a0/g, " ");
 

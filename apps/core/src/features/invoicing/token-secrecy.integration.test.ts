@@ -4,6 +4,7 @@ import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { asSeller, cleanupCompanies, contextOf, newCompany, newOrder, sentinel, type Company } from "@core/src/features/invoicing/infrastructure/receipt-db.integration";
+import { settleAsIssued } from "@core/src/features/invoicing/infrastructure/receipt-settle.integration";
 import { startFakeFactpro } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/fake-factpro-server";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 
@@ -74,6 +75,14 @@ async function onboardingSecretsOf(company: Company, companyToken: string): Prom
   const sealed = (await admin.query(`SELECT "providerToken" FROM "FiscalProfile" WHERE "companyId" = $1`, [company.id])).rows[0].providerToken as Buffer;
   return [accountSentinel, companyToken, ...[accountSentinel, companyToken].flatMap((value) => [Buffer.from(value).toString("base64"), Buffer.from(value).toString("hex")]), sealed.toString("base64"), sealed.toString("hex")];
 }
+/** Puts a stored document in the state a send that may have reached the provider leaves it: «sin confirmar», due now, and registered at the provider when `registered`. */
+async function makeUnconfirmed(receiptId: string, registered = false) {
+  await admin.query(`UPDATE "ElectronicReceipt" SET status = 'unconfirmed', "unconfirmedAt" = now(), "lastSentAt" = "requestedAt", "nextCheckAt" = now() - interval '1 second' WHERE id = $1`, [receiptId]);
+  if (!registered) return;
+  const { series, number, totalAmount } = (await admin.query(`SELECT series, number, "totalAmount" FROM "ElectronicReceipt" WHERE id = $1`, [receiptId])).rows[0] as { series: string; number: string; totalAmount: string };
+  fake.documents.set(`${series}-${number}`, { serie: series, numero: String(number), items: [{ cantidad: 1, precio_unitario: Number(totalAmount) }], totales: { total_venta: Number(totalAmount) } });
+}
+const reject = (receiptId: string) => admin.query(`UPDATE "ElectronicReceipt" SET status = 'rejected', "rejectedAt" = now(), "rejectionReason" = 'provider_rejected', "nextCheckAt" = NULL WHERE id = $1`, [receiptId]);
 const everything = () => [...responses, ...logged.map((args) => inspect(args, { depth: 12, maxStringLength: null }))].join("\n");
 
 /** Raw object keys the gateway must never hand to the logger. */
@@ -128,8 +137,9 @@ test("no response or log line of the invoicing routes contains the provider toke
   const paid = await newOrder(company);
   await card(company, paid);
   const issued = await issue(company, paid);
+  await settleAsIssued(admin, fake, issued);
   await card(company, paid);
-  await issue(company, paid); // already live
+  await issue(company, paid); // the order already has its document
   await download(company, paid, issued, "pdf");
   fake.script.xml = "missing";
   await download(company, paid, issued, "xml");
@@ -142,10 +152,9 @@ test("no response or log line of the invoicing routes contains the provider toke
   await check(company, paid, { receiptId: issued });
 
   const rejectedOrder = await newOrder(company);
-  fake.script.documentos = () => ({ kind: "failure", mensaje: "Datos inválidos" });
   const rejected = await issue(company, rejectedOrder);
+  await reject(rejected);
   await check(company, rejectedOrder, { receiptId: rejected });
-  fake.script.documentos = () => ({ kind: "success" });
 
   const refusedOrder = await newOrder(company);
   fake.script.token = "another-token";
@@ -156,20 +165,12 @@ test("no response or log line of the invoicing routes contains the provider toke
   fake.script.token = sentinel;
 
   const unknownOrder = await newOrder(company);
-  fake.script.documentos = () => ({ kind: "hang" });
-  const sentBefore = fake.requests.length;
   const lost = await issue(company, unknownOrder);
-  const hungRequest = fake.requests.slice(sentBefore).find((request) => request.path === "/api/v2/documentos")!.body;
-  fake.script.documentos = () => ({ kind: "cut" });
-  await issue(company, await newOrder(company));
-  fake.script.documentos = () => ({ kind: "status", status: 500 });
-  await issue(company, await newOrder(company));
-  fake.script.documentos = () => ({ kind: "success" });
+  await makeUnconfirmed(lost, true);
   fake.script.consulta = () => ({ kind: "status", status: 502 });
   await check(company, unknownOrder, { receiptId: lost });
   fake.script.consulta = () => null;
-  const sent = hungRequest as never;
-  fake.documents.set(`${(sent as { serie: string }).serie}-${(sent as { numero: number }).numero}`, sent);
+  await makeUnconfirmed(lost, true);
   await check(company, unknownOrder, { receiptId: lost });
   fake.script.consulta = () => ({ kind: "success", tipoEstado: "09", descripcionEstado: "RECHAZADO POR SUNAT" });
   await check(company, unknownOrder, { receiptId: lost });
@@ -212,21 +213,22 @@ test("the provider gateway never passes the payload or the response body to the 
   const buyer = { documentType: "national_id", documentNumber: "45678912", name: "Rosa Quispe Marcador" };
   const orders = [await newOrder(company), await newOrder(company), await newOrder(company), await newOrder(company)];
   await issue(company, orders[0]!, { buyer });
-  fake.script.documentos = () => ({ kind: "failure", mensaje: marker });
   const rejected = await issue(company, orders[1]!, { buyer });
-  fake.script.documentos = () => ({ kind: "failure", mensaje: marker, status: 401 });
-  await issue(company, orders[1]!, { buyer });
-  fake.script.documentos = () => ({ kind: "status", status: 500, body: `<html>${marker}</html>` });
+  await reject(rejected);
   await issue(company, orders[2]!, { buyer });
-  fake.script.documentos = () => ({ kind: "hang" });
   const lost = await issue(company, orders[3]!, { buyer });
+  await makeUnconfirmed(lost, true);
   fake.script.consulta = () => ({ kind: "success", tipoEstado: "99", descripcionEstado: marker, numero: "B001-9999" });
   await check(company, orders[3]!, { receiptId: lost });
   fake.script.consulta = () => ({ kind: "failure", mensaje: marker });
   await check(company, orders[3]!, { receiptId: lost });
   await check(company, orders[1]!, { receiptId: rejected });
+  fake.script.consulta = () => null;
   fake.script.xml = { kind: "xml", ruc: "20999999999" };
-  await issue(company, await newOrder(company), { buyer });
+  const mismatched = await issue(company, await newOrder(company), { buyer });
+  await settleAsIssued(admin, fake, mismatched);
+  const mismatchedOrder = (await admin.query(`SELECT "orderId" FROM "ElectronicReceipt" WHERE id = $1`, [mismatched])).rows[0].orderId as string;
+  await download(company, mismatchedOrder, mismatched, "xml");
 
   expect(logged.length).toBeGreaterThan(3);
   const output = inspect(logged, { depth: 12, maxStringLength: null });

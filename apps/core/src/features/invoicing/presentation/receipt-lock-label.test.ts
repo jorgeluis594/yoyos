@@ -9,10 +9,10 @@ const i18n = createInstance();
 await i18n.init({ lng: "es", resources });
 const t = i18n.t.bind(i18n);
 
-const attempt = (status: "pending" | "unconfirmed" | "issued" | "rejected", receiptKind: "consumer" | "business" = "consumer"): ReceiptCardJson => ({
-  kind: "attempt", blocking: null, canIssueAgain: false,
+const attempt = (status: "queued" | "unconfirmed" | "issued" | "rejected", receiptKind: "consumer" | "business" = "consumer"): ReceiptCardJson => ({
+  kind: "receipt",
   receipt: { id: "r1", receiptKind, series: receiptKind === "consumer" ? "B001" : "F001", number: 124, status, issuedAt: null, buyer: { kind: "anonymous" },
-    totals: { taxable: 7542, tax: 1358, total: 8900 }, taxAuthority: null, rejection: null, checksStopped: false },
+    totals: { taxable: 7542, tax: 1358, total: 8900 }, taxAuthority: null, rejection: null, overdue: false },
 });
 
 describe("receipt lock label", () => {

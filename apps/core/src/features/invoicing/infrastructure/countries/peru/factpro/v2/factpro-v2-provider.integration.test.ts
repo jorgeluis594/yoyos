@@ -19,7 +19,7 @@ const provider = (overrides: Partial<{ baseUrl: string; token: boolean }> = {}) 
 const built = buildReceiptLines(paidOrder(), peruRules);
 if (!built.success) throw new Error("fixture");
 const document = (number = 124): ReceiptDocument => ({ receiptKind: "consumer", series: "B001" as Series, number: number as ReceiptNumber, issuedOn: "2026-12-01",
-  issuer: { taxId: "20601234567" as never, legalName: "Kira Store SAC", establishmentCode: "0000" as never }, buyer: { kind: "anonymous" }, lines: built.data.lines, totals: built.data.totals, currency: "PEN", payment: "cash" });
+  issuer: { taxId: "20601234567" as never, legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", establishmentCode: "0000" as never }, buyer: { kind: "anonymous" }, lines: built.data.lines, totals: built.data.totals, currency: "PEN", payment: "cash" });
 const key = (number: number) => ({ series: "B001" as Series, number: number as ReceiptNumber });
 const signal = (ms = 5000) => AbortSignal.timeout(ms);
 

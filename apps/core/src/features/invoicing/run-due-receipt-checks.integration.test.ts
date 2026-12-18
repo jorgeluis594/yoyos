@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { asSeller, cleanupCompanies, contextOf, newCompany as createCompany, newOrder, sentinel, type Company } from "@core/src/features/invoicing/infrastructure/receipt-db.integration";
+import { settleAsIssued } from "@core/src/features/invoicing/infrastructure/receipt-settle.integration";
 import { startFakeFactpro } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/fake-factpro-server";
 import type { ActionFunctionArgs } from "react-router";
 
@@ -33,8 +34,16 @@ async function issue(company: Company, orderId: string): Promise<string> {
   const { digest } = await (await post(company, orderId, { intent: "preview", receiptKind: "consumer" }) as Response).json() as { digest: string };
   const receiptId = randomUUID();
   const response = await post(company, orderId, { intent: "issue", receiptId, receiptKind: "consumer", buyer: {}, expectedDigest: digest }) as Response;
-  expect((await response.json() as { receipt: { status: string } }).receipt.status).toBe("issued");
+  expect((await response.json() as { receipt: { status: string } }).receipt.status).toBe("queued");
+  await settleAsIssued(admin, fake, receiptId);
   return receiptId;
+}
+/** A document that stays `queued`: nothing sends it in this task, so a run only moves its next due time. */
+async function issueQueued(company: Company, orderId: string): Promise<string> {
+  const id = await issue(company, orderId);
+  await admin.query(`UPDATE "ElectronicReceipt" SET status = 'queued', "issuedAt" = NULL, provider = NULL, "taxAuthorityStatus" = NULL, "taxAuthorityCode" = NULL, "taxAuthorityDescription" = NULL, "lastSentAt" = NULL, "pdfSource" = 'own', "nextCheckAt" = now() - interval '1 second' WHERE id = $1`, [id]);
+  await admin.query(`UPDATE "Order" SET "receiptLock" = $2 WHERE id = $1`, [orderId, { receiptId: id, status: "in_doubt" }]);
+  return id;
 }
 const row = async (id: string) => (await admin.query(`SELECT * FROM "ElectronicReceipt" WHERE id = $1`, [id])).rows[0];
 const orderLock = async (orderId: string) => (await admin.query(`SELECT "receiptLock" FROM "Order" WHERE id = $1`, [orderId])).rows[0].receiptLock;
@@ -42,10 +51,10 @@ const consultas = () => fake.requests.filter((request) => request.path === "/api
 const keyOf = (request: { body: unknown }) => { const { serie, numero } = request.body as { serie: string; numero: number }; return `${serie}-${numero}`; };
 
 /** Puts an issued receipt back in the state a crash after the provider's answer leaves: `unconfirmed` and due, with no provider record and no XML. */
-async function makeUnconfirmed(id: string, orderId: string, status: "unconfirmed" | "pending" = "unconfirmed") {
+async function makeUnconfirmed(id: string, orderId: string) {
   await admin.query(`DELETE FROM "ElectronicReceiptXml" WHERE "receiptId" = $1`, [id]);
-  await admin.query(`UPDATE "ElectronicReceipt" SET status = $2, "issuedAt" = NULL, provider = NULL, "taxAuthorityStatus" = NULL, "taxAuthorityCode" = NULL, "taxAuthorityDescription" = NULL, "xmlStoredAt" = NULL, "amountsCheck" = NULL,
-    "unconfirmedAt" = ${status === "unconfirmed" ? `now() - interval '10 minutes'` : "NULL"}, "requestedAt" = now() - interval '${status === "pending" ? "61 seconds" : "20 minutes"}', "nextCheckAt" = now() - interval '1 second' WHERE id = $1`, [id, status]);
+  await admin.query(`UPDATE "ElectronicReceipt" SET status = 'unconfirmed', "issuedAt" = NULL, provider = NULL, "taxAuthorityStatus" = NULL, "taxAuthorityCode" = NULL, "taxAuthorityDescription" = NULL, "xmlStoredAt" = NULL, "amountsCheck" = NULL,
+    "unconfirmedAt" = now() - interval '10 minutes', "requestedAt" = now() - interval '20 minutes', "lastSentAt" = now() - interval '20 minutes', "nextCheckAt" = now() - interval '1 second' WHERE id = $1`, [id]);
   await admin.query(`UPDATE "Order" SET "receiptLock" = $2 WHERE id = $1`, [orderId, { receiptId: id, status: "in_doubt" }]);
 }
 
@@ -53,11 +62,11 @@ beforeAll(async () => { await admin.connect(); });
 beforeEach(() => { fake.reset(); fake.script.token = sentinel; });
 afterAll(async () => { await cleanupCompanies(); await admin.end(); await fake.close(); });
 
-test("the scheduled check turns a stuck pending receipt unconfirmed and resolves it", async () => {
+test("the scheduled check resolves an unconfirmed receipt the provider has and stores its XML", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company);
   const id = await issue(company, orderId);
-  await makeUnconfirmed(id, orderId, "pending");
+  await makeUnconfirmed(id, orderId);
   const output = await run();
   expect(output).toMatchObject({ checked: 1, resolved: 1, budgetExhausted: false });
   expect(await row(id)).toMatchObject({ status: "issued", checkClaimedUntil: null });
@@ -65,11 +74,11 @@ test("the scheduled check turns a stuck pending receipt unconfirmed and resolves
   expect(await orderLock(orderId)).toEqual({ receiptId: id, status: "issued" });
 });
 
-test("a pending receipt the provider does not answer for becomes unconfirmed and keeps its order frozen", async () => {
+test("an unconfirmed receipt the provider does not answer for stays unconfirmed, due again in 5 minutes, and keeps its order frozen", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company);
   const id = await issue(company, orderId);
-  await makeUnconfirmed(id, orderId, "pending");
+  await makeUnconfirmed(id, orderId);
   fake.script.consulta = () => ({ kind: "status", status: 502 });
   const output = await run();
   expect(output).toMatchObject({ checked: 1, inconclusive: 1 });
@@ -77,6 +86,20 @@ test("a pending receipt the provider does not answer for becomes unconfirmed and
   expect(stored).toMatchObject({ status: "unconfirmed", checkClaimedUntil: null });
   expect(new Date(stored.nextCheckAt).getTime()).toBeGreaterThan(Date.now() + 4 * 60_000);
   expect(await orderLock(orderId)).toMatchObject({ status: "in_doubt" });
+});
+
+test("a queued document that is due is claimed and deferred to its next delivery time without calling the provider", async () => {
+  const company = await newCompany();
+  const orderId = await newOrder(company);
+  const id = await issueQueued(company, orderId);
+  fake.requests.length = 0;
+  const output = await run();
+  expect(output).toMatchObject({ checked: 1, inconclusive: 0 });
+  expect(fake.requests).toEqual([]);
+  const stored = await row(id);
+  expect(stored).toMatchObject({ status: "queued", checkClaimedUntil: null });
+  expect(new Date(stored.nextCheckAt).getTime()).toBeGreaterThan(Date.now() + 4 * 60_000);
+  expect(await run()).toMatchObject({ checked: 0 });
 });
 
 test("the scheduled check stores the XML of an issued receipt whose first fetch failed", async () => {
@@ -125,7 +148,7 @@ test("an issued factura that the tax authority rejects in a later check releases
   expect(await orderLock(orderId)).toBeNull();
 });
 
-test("after 24 hours of inconclusive checks the schedule ends", async () => {
+test("after 24 hours of inconclusive lookups the receipt is still looked up, hourly, with no end", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company);
   const id = await issue(company, orderId);
@@ -133,7 +156,11 @@ test("after 24 hours of inconclusive checks the schedule ends", async () => {
   await admin.query(`UPDATE "ElectronicReceipt" SET "requestedAt" = now() - interval '24 hours 1 minute' WHERE id = $1`, [id]);
   fake.script.consulta = () => ({ kind: "status", status: 503 });
   await run();
-  expect(await row(id)).toMatchObject({ status: "unconfirmed", nextCheckAt: null, checkClaimedUntil: null });
+  const stored = await row(id);
+  expect(stored).toMatchObject({ status: "unconfirmed", checkClaimedUntil: null });
+  const wait = new Date(stored.nextCheckAt).getTime() - Date.now();
+  expect(wait).toBeGreaterThan(55 * 60_000);
+  expect(wait).toBeLessThanOrEqual(60 * 60_000);
   expect(await orderLock(orderId)).toMatchObject({ status: "in_doubt" });
 });
 

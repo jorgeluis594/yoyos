@@ -11,7 +11,7 @@ const built = buildReceiptLines(order, peruRules);
 if (!built.success) throw new Error("fixture");
 const documentFor = (buyer: ReceiptBuyer, extra: Partial<ReceiptDocument> = {}): ReceiptDocument => ({
   receiptKind: "consumer", series: "B001" as Series, number: 124 as ReceiptNumber, issuedOn: "2026-11-30",
-  issuer: { taxId: "20601234567" as TaxId, legalName: "Kira Store", establishmentCode: "0000" as EstablishmentCode },
+  issuer: { taxId: "20601234567" as TaxId, legalName: "Kira Store", tradeName: null, address: "Av. Larco 123", establishmentCode: "0000" as EstablishmentCode },
   buyer, lines: built.data.lines, totals: built.data.totals, currency: "PEN", payment: "cash", ...extra });
 
 describe("factproBodyOf", () => {

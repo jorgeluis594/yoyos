@@ -27,12 +27,12 @@ async function seedReceipt(company: Company, seed: Seed = {}): Promise<{ id: str
   const id = randomUUID();
   const number = sequence++;
   const money = (amount: number) => ({ amount, currency: "PEN" });
-  const document = { receiptKind: "consumer", series: "B001", number, issuedOn: "2026-12-01", issuer: { taxId: "20601234567", legalName: "Kira Store SAC", establishmentCode: "0000" },
+  const document = { receiptKind: "consumer", series: "B001", number, issuedOn: "2026-12-01", issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", establishmentCode: "0000" },
     buyer: { kind: "anonymous" }, lines: [], totals: { taxable: money(75.42), tax: money(13.58), total: money(89) }, currency: "PEN", payment: "cash" };
   const issued = seed.status === "issued";
   const provider = { filename: `f-${number}`, hash: "h", qr: "q", amountInWords: null, files: { pdf: null, xml: null, cdr: null } };
   await admin.query(`INSERT INTO "ElectronicReceipt" (id, "companyId", "orderId", "receiptKind", series, number, status, "requestedAt", "unconfirmedAt", "issuedAt", "taxableAmount", "taxAmount", "totalAmount", currency,
-    document, provider, "taxAuthorityStatus", "taxAuthorityCode", "taxAuthorityDescription", "nextCheckAt", "checkClaimedUntil") VALUES ($1, $2, $3, 'consumer', 'B001', $4, $5, $6, $7, $8, 75.42, 13.58, 89, 'PEN', $9, $10, $11, $12, $13, $14, $15)`,
+    document, provider, "taxAuthorityStatus", "taxAuthorityCode", "taxAuthorityDescription", "nextCheckAt", "checkClaimedUntil", "pdfSource") VALUES ($1, $2, $3, 'consumer', 'B001', $4, $5, $6, $7, $8, 75.42, 13.58, 89, 'PEN', $9, $10, $11, $12, $13, $14, $15, 'provider')`,
   [id, company.id, orderId, number, issued ? "issued" : "unconfirmed", at(-30 * minute), issued ? null : at(-29 * minute), issued ? at(-20 * minute) : null, document, issued ? provider : null,
     issued ? "pending" : null, issued ? "C1" : null, issued ? "REGISTRADO" : null, seed.nextCheckAt === undefined ? at(-1000) : seed.nextCheckAt, seed.claimedUntil ?? null]);
   return { id, orderId };

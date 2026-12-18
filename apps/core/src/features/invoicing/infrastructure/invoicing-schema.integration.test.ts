@@ -50,7 +50,7 @@ async function failure(run: Promise<unknown>) {
 }
 
 const receipt = (id: string, orderId: string, overrides: Record<string, unknown> = {}) => {
-  const row = { id, orderId, receiptKind: "consumer", series: "B001", number: 1, status: "pending", requestedAt: new Date(), issuedAt: null,
+  const row = { id, orderId, receiptKind: "consumer", series: "B001", number: 1, status: "queued", requestedAt: new Date(), issuedAt: null, pdfSource: "provider",
     taxableAmount: 8.47, taxAmount: 1.53, totalAmount: 10, currency: "PEN", document: "{}", ...overrides };
   const columns = Object.keys(row);
   return { text: `INSERT INTO "ElectronicReceipt" (${columns.map((column) => `"${column}"`).join(", ")}) VALUES (${columns.map((_, index) => `$${index + 1}`).join(", ")})`,
@@ -64,12 +64,12 @@ test("the migration creates the invoicing tables with RLS forced and Order.recei
   expect(column.rows).toEqual([{ data_type: "jsonb", is_nullable: "YES" }]);
 });
 
-test("an order cannot have two live receipts, but can be issued again after a rejection", async () => {
+test("an order cannot have two live receipts, and legacy attempts after a rejection stay valid", async () => {
   const [first, second, third] = [randomUUID(), randomUUID(), randomUUID()];
   await asTenant(companyA, async (query) => {
     await query(receipt(first, orderA));
     await query("SAVEPOINT live");
-    for (const status of ["pending", "issued", "unconfirmed"]) {
+    for (const status of ["queued", "issued", "unconfirmed"]) {
       const duplicate = await failure(query(receipt(randomUUID(), orderA, { number: 2, status, issuedAt: status === "issued" ? new Date() : null })));
       expect(duplicate).toMatchObject({ code: "23505", constraint: "ElectronicReceipt_live_order_key" });
       await query("ROLLBACK TO live");
@@ -78,7 +78,24 @@ test("an order cannot have two live receipts, but can be issued again after a re
     await query(receipt(second, orderA, { number: 2 }));
     await query(`UPDATE "ElectronicReceipt" SET status = 'rejected', "rejectedAt" = now() WHERE id = $1`, [second]);
     await query(receipt(third, orderA, { number: 3, status: "issued", issuedAt: new Date() }));
-    expect((await query(`SELECT count(*)::int AS live FROM "ElectronicReceipt" WHERE status IN ('pending', 'issued', 'unconfirmed')`)).rows).toEqual([{ live: 1 }]);
+    expect((await query(`SELECT count(*)::int AS live FROM "ElectronicReceipt" WHERE status IN ('queued', 'issued', 'unconfirmed')`)).rows).toEqual([{ live: 1 }]);
+  });
+});
+
+test("an order has one document Yoyos prints, whatever its status, a rejected one included", async () => {
+  const [first, second] = [randomUUID(), randomUUID()];
+  await asTenant(companyA, async (query) => {
+    await query(receipt(first, orderA, { pdfSource: "own" }));
+    await query(`UPDATE "ElectronicReceipt" SET status = 'rejected', "rejectedAt" = now(), "rejectionReason" = 'provider_rejected', "nextCheckAt" = NULL WHERE id = $1`, [first]);
+    expect(await failure(query(receipt(second, orderA, { number: 2, pdfSource: "own" })))).toMatchObject({ code: "23505", constraint: "ElectronicReceipt_own_order_key" });
+  });
+});
+
+test("the delivery columns start empty and a send time does not have to follow the request time", async () => {
+  const id = randomUUID();
+  await asTenant(companyA, async (query) => {
+    await query(receipt(id, orderA, { pdfSource: "own", lastSentAt: new Date(Date.now() - 5_000), overdueLoggedAt: new Date(Date.now() - 5_000) }));
+    expect((await query(`SELECT "lastSentAt" IS NOT NULL AS sent, "overdueLoggedAt" IS NOT NULL AS logged FROM "ElectronicReceipt" WHERE id = $1`, [id])).rows).toEqual([{ sent: true, logged: true }]);
   });
 });
 
@@ -124,14 +141,16 @@ test.each([
   ["a receipt kind that is not consumer or business", { receiptKind: "boleta" }, "ElectronicReceipt_receiptKind_check"],
   // An unknown status also fails the issuedAt rule; Postgres reports the first constraint it evaluates, so either name proves the refusal.
   ["an unknown status", { status: "done" }, /ElectronicReceipt_(status|issuedAt)_check/],
-  ["a pending receipt with an issue date", { issuedAt: new Date() }, "ElectronicReceipt_issuedAt_check"],
+  ["a queued receipt with an issue date", { issuedAt: new Date() }, "ElectronicReceipt_issuedAt_check"],
   ["an issued receipt without an issue date", { status: "issued" }, "ElectronicReceipt_issuedAt_check"],
-  ["an XML date on a pending receipt", { xmlStoredAt: new Date() }, "ElectronicReceipt_xmlStoredAt_check"],
+  ["an XML date on a queued receipt", { xmlStoredAt: new Date() }, "ElectronicReceipt_xmlStoredAt_check"],
   ["an unknown tax authority status", { taxAuthorityStatus: "rejected" }, "ElectronicReceipt_taxAuthorityStatus_check"],
   ["a tax authority code that is too long", { taxAuthorityCode: "x".repeat(51) }, "ElectronicReceipt_taxAuthorityCode_check"],
   ["an unknown amounts check", { amountsCheck: "fine" }, "ElectronicReceipt_amountsCheck_check"],
   ["an unknown rejection reason", { rejectionReason: "bored" }, "ElectronicReceipt_rejectionReason_check"],
   ["a number below 1", { number: 0 }, "ElectronicReceipt_number_check"],
+  ["the legacy pending status", { status: "pending" }, /ElectronicReceipt_(status|issuedAt)_check/],
+  ["an unknown PDF source", { pdfSource: "stored" }, "ElectronicReceipt_pdfSource_check"],
 ])("the receipt table refuses %s", async (_title, overrides, constraint) => {
   const refused = await failure(asTenant(companyA, (query) => query(receipt(randomUUID(), orderA, overrides))));
   expect(refused.code).toBe("23514");
