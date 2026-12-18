@@ -206,9 +206,12 @@ test("two simultaneous issues of one order, as a boleta and as a factura, create
   const company = await newCompany();
   const orderId = await newOrder(company);
   const before = (await nextNumber(company, "consumer")) + (await nextNumber(company, "business"));
+  // Both previews first: a preview taken after the other issue committed answers 409 without a digest, which would make the issue a 400 for a missing digest.
+  const consumerDigest = (await preview(company, orderId)).digest;
+  const businessDigest = (await preview(company, orderId, "business")).digest;
   const [consumer, business] = await Promise.all([
-    issue(company, orderId),
-    issue(company, orderId, { receiptKind: "business", buyer: { taxId: "20100070970", legalName: "Cliente SAC", address: "" } }),
+    issue(company, orderId, { expectedDigest: consumerDigest }),
+    issue(company, orderId, { expectedDigest: businessDigest, receiptKind: "business", buyer: { taxId: "20100070970", legalName: "Cliente SAC", address: "" } }),
   ]);
   const outcomes = [consumer, business].map((attempt) => attempt.response.status).sort();
   expect(outcomes).toEqual([200, 409]);
