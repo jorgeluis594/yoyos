@@ -19,7 +19,7 @@ function refusal(error: Refusal): Response {
 
 const notFound = () => refusal({ code: "ORDER_NOT_FOUND", message: "Order not found" });
 
-/** The card of the order's receipt: the cheap refresh of a live attempt, or the order's blocking reason. */
+/** The card of the order's receipt: the cheap refresh of an existing document, or the order's blocking reason. */
 export async function loader({ context, params }: LoaderFunctionArgs) {
   if (!params.orderId || !isOrderId(params.orderId)) return notFound();
   const card = await receipts.readReceiptCard(sellerOf(context), params.orderId);
@@ -27,7 +27,7 @@ export async function loader({ context, params }: LoaderFunctionArgs) {
   return Response.json(toReceiptCardJson(card.data), { headers: noStore });
 }
 
-/** `preview` shows the document; `issue` sends it to the provider and answers the attempt's card. */
+/** `preview` shows the document; `issue` stores it queued, without waiting for the provider, and answers the document's card (a replay answers the stored one). */
 export async function action({ context, params, request }: ActionFunctionArgs) {
   if (!params.orderId || !isOrderId(params.orderId)) return notFound();
   const parsed = receiptActionSchema.safeParse(await request.json().catch(() => null));
@@ -41,5 +41,5 @@ export async function action({ context, params, request }: ActionFunctionArgs) {
   const { receiptId, receiptKind, buyer, expectedDigest } = parsed.data;
   const issued = await receipts.issueReceipt(access, { receiptId: receiptId as never, orderId: params.orderId, receiptKind, buyer, expectedDigest });
   if (!issued.success) return refusal(issued.error);
-  return Response.json(toReceiptCardJson({ kind: "attempt", receipt: cardRowOf(issued.data), blocking: null }), { headers: noStore });
+  return Response.json(toReceiptCardJson({ kind: "receipt", receipt: cardRowOf(issued.data), overdue: false }), { headers: noStore });
 }

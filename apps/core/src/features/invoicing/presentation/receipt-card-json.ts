@@ -12,20 +12,22 @@ const buyerSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("business"), taxId: z.string(), legalName: z.string(), address: z.string().nullable() }),
 ]);
 const taxAuthorityLineSchema = z.strictObject({ kind: z.enum(["accepted", "pending", "stopped", "voided"]), description: z.string().nullable() });
-const blockSchema = z.enum(["nothing_to_invoice"]).nullable();
-const attemptSchema = z.strictObject({
-  id: z.string(), receiptKind: z.enum(receiptKinds), series: z.string(), number: z.number(), status: z.enum(["pending", "unconfirmed", "issued", "rejected"]),
+const blockSchema = z.enum(["nothing_to_invoice", "cancelled"]).nullable();
+const receiptRowSchema = z.strictObject({
+  id: z.string(), receiptKind: z.enum(receiptKinds), series: z.string(), number: z.number(), status: z.enum(["queued", "unconfirmed", "issued", "rejected"]),
   issuedAt: z.string().nullable(), buyer: buyerSchema, totals: z.strictObject({ taxable: amount, tax: amount, total: amount }),
-  taxAuthority: taxAuthorityLineSchema.nullable(), rejection: z.strictObject({ reason: z.enum(["provider_rejected", "duplicate_number", "tax_authority_rejected", "not_registered"]), providerMessage: z.string().nullable() }).nullable(),
-  /** «Sin confirmar» whose automatic checks ended: the card says to review it in the provider. */
-  checksStopped: z.boolean(),
+  taxAuthority: taxAuthorityLineSchema.nullable(),
+  /** `afterIssue`: the tax authority rejected a document that had been issued. `not_registered` stays for documents rejected before this change. */
+  rejection: z.strictObject({ reason: z.enum(["provider_rejected", "duplicate_number", "tax_authority_rejected", "not_registered"]), providerMessage: z.string().nullable(), afterIssue: z.boolean() }).nullable(),
+  /** A document without a verdict 24 hours after it was requested: the card tells the seller to write to us. */
+  overdue: z.boolean(),
 });
-/** What the card reads. It never carries links, hash, QR, the token, the stored document or the amounts check. */
+/** What the card reads. It never carries links, hash, QR, the token, the stored document or the amounts check. An order has one document: once it exists, nothing is issued again. */
 export const receiptCardSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("unavailable") }),
   z.strictObject({ kind: z.literal("no_profile") }),
   z.strictObject({ kind: z.literal("none"), blocking: blockSchema }),
-  z.strictObject({ kind: z.literal("attempt"), receipt: attemptSchema, blocking: blockSchema, canIssueAgain: z.boolean() }),
+  z.strictObject({ kind: z.literal("receipt"), receipt: receiptRowSchema }),
 ]);
 export type ReceiptCardJson = z.infer<typeof receiptCardSchema>;
 export type ReceiptBuyerJson = z.infer<typeof buyerSchema>;
@@ -40,13 +42,13 @@ function taxAuthorityLineOf(row: ReceiptCardRow): z.infer<typeof taxAuthorityLin
 }
 
 export function toReceiptCardJson(card: OrderReceiptCard): ReceiptCardJson {
-  if (card.kind !== "attempt") return receiptCardSchema.parse(card);
+  if (card.kind !== "receipt") return receiptCardSchema.parse(card);
   const { receipt: row } = card;
   return receiptCardSchema.parse({
-    kind: "attempt", blocking: card.blocking, canIssueAgain: row.status === "rejected" && card.blocking === null,
+    kind: "receipt",
     receipt: { id: row.id, receiptKind: row.receiptKind, series: row.series, number: row.number, status: row.status, issuedAt: row.issuedAt?.toISOString() ?? null, buyer: row.buyer,
       totals: { taxable: row.totals.taxable.amount, tax: row.totals.tax.amount, total: row.totals.total.amount }, taxAuthority: taxAuthorityLineOf(row), rejection: row.rejection,
-      checksStopped: row.status === "unconfirmed" && row.nextCheckAt === null },
+      overdue: card.overdue },
   });
 }
 
@@ -62,18 +64,18 @@ export function toPreviewJson(preview: ReceiptPreview): ReceiptPreviewJson {
 export const receiptErrorStatus: Readonly<Record<string, number>> = {
   INVALID_BUYER: 400, INVALID_REQUEST: 400,
   ORDER_NOT_FOUND: 404, RECEIPT_NOT_FOUND: 404, INVOICING_UNAVAILABLE: 404,
-  ORDER_CHANGED: 409, RECEIPT_ALREADY_LIVE: 409, RECEIPT_ID_CONFLICT: 409, NOTHING_TO_INVOICE: 409, PROFILE_INCOMPLETE: 409,
+  ORDER_CHANGED: 409, ORDER_HAS_RECEIPT: 409, ORDER_CANCELLED: 409, RECEIPT_ID_CONFLICT: 409, NOTHING_TO_INVOICE: 409, PROFILE_INCOMPLETE: 409,
   CHECK_IN_PROGRESS: 409, NOTHING_TO_CHECK: 409,
   TOKEN_REFUSED: 422,
-  PROVIDER_UNREACHABLE: 503, CHECK_INCONCLUSIVE: 503, FILE_UNAVAILABLE: 503, PERSISTENCE_UNAVAILABLE: 503, INVALID_STORED_DATA: 503, INVOICING_MISCONFIGURED: 503,
+  CHECK_INCONCLUSIVE: 503, FILE_UNAVAILABLE: 503, PERSISTENCE_UNAVAILABLE: 503, INVALID_STORED_DATA: 503, INVOICING_MISCONFIGURED: 503,
 };
 
-/** The card row of an attempt just stored by the issue: the same fields the card read gets from its one row. */
+/** The card row of a document just stored by the issue: the same fields the card read gets from its one row. */
 export function cardRowOf(stored: ReceiptWithDocument): ReceiptCardRow {
   const { receipt, document } = stored;
   return {
     id: receipt.id, receiptKind: receipt.receiptKind, series: receipt.series, number: receipt.number, status: receipt.status, requestedAt: receipt.requestedAt,
-    issuedAt: receipt.status === "issued" ? receipt.issuedAt : null, totals: receipt.totals, taxAuthority: receipt.status === "issued" ? receipt.taxAuthority : null, nextCheckAt: receipt.nextCheckAt,
-    rejection: receipt.status === "rejected" ? { reason: receipt.reason, providerMessage: receipt.providerMessage } : null, buyer: document.buyer,
+    issuedAt: receipt.status === "issued" || receipt.status === "rejected" ? receipt.issuedAt : null, totals: receipt.totals, taxAuthority: receipt.status === "issued" ? receipt.taxAuthority : null, nextCheckAt: receipt.nextCheckAt,
+    rejection: receipt.status === "rejected" ? { reason: receipt.reason, providerMessage: receipt.providerMessage, afterIssue: receipt.issuedAt !== null } : null, buyer: document.buyer,
   };
 }

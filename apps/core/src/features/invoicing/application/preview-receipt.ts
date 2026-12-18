@@ -4,7 +4,7 @@ import type { OrderForReceipt } from "@core/src/features/orders/domain/order-sta
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { FiscalProfileView } from "@core/src/features/invoicing/domain/fiscal-profile";
 import type { BuildLinesError } from "@core/src/features/invoicing/domain/receipt-lines";
-import type { ReceiptKind } from "@core/src/features/invoicing/domain/receipt";
+import type { ReceiptId, ReceiptKind } from "@core/src/features/invoicing/domain/receipt";
 import { previewOf, type ReceiptPreview } from "@core/src/features/invoicing/application/receipt-rules";
 import { canIssue, type IssueRefusal } from "@core/src/features/invoicing/domain/issue-rules";
 import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/receipt-rules";
@@ -18,6 +18,8 @@ export type PreviewReceiptDeps = Readonly<{
   countryOf: (country: string) => InvoicingCountryRules | null;
   /** Without a transaction it reads without a lock. */
   findOrderForReceipt: (orderId: OrderId) => Promise<Result<OrderForReceipt | null, PersistenceUnavailable | InvalidStoredData>>;
+  /** The id of any receipt of the order, whatever its status. */
+  findOrderReceiptId: (orderId: OrderId) => Promise<Result<ReceiptId | null, PersistenceUnavailable>>;
   findFiscalProfile: (companyId: string, rules: InvoicingCountryRules) => Promise<Result<FiscalProfileView | null, PersistenceUnavailable | InvalidStoredData>>;
   sha256Hex: (text: string) => string;
   clock: () => Date;
@@ -33,7 +35,9 @@ export async function previewReceipt(input: PreviewReceiptInput, access: SellerA
   const order = await deps.findOrderForReceipt(input.orderId);
   if (!order.success) return order;
   if (!order.data) return err({ code: "ORDER_NOT_FOUND", message: "Order not found" });
-  const allowed = canIssue(order.data);
+  const existing = await deps.findOrderReceiptId(input.orderId);
+  if (!existing.success) return existing;
+  const allowed = canIssue(order.data, existing.data);
   if (!allowed.success) return allowed;
   const preview = previewOf(order.data, input.receiptKind, profile.data.series[input.receiptKind].series, deps.clock(), rules, deps.sha256Hex);
   return preview.success ? ok(preview.data) : preview;

@@ -871,7 +871,7 @@ test("the aggregate carries receiptLock while the receipt is live and null after
     withTenantIsolation(seller.companyId, async () => await prisma.order.update({ where: { id: orderId }, data: { receiptLock } }));
   expect(await (await read()).json()).toMatchObject({ receiptLock: null, billing: null });
   await withTenantIsolation(seller.companyId, async () => await prisma.electronicReceipt.create({ data: { id: receiptId, orderId, receiptKind: "consumer",
-    series: "B001", number: 1, status: "issued", requestedAt: new Date(), issuedAt: new Date(), taxableAmount: 8.47, taxAmount: 1.53, totalAmount: 10, currency: "PEN", document: {} } }));
+    series: "B001", number: 1, status: "issued", requestedAt: new Date(), issuedAt: new Date(), taxableAmount: 8.47, taxAmount: 1.53, totalAmount: 10, currency: "PEN", document: {}, pdfSource: "provider" } }));
   await setLock({ receiptId, status: "issued" });
   const issued = orderAggregateSchema.parse(await (await read()).json());
   expect(issued.receiptLock).toEqual({ status: "issued" });
@@ -1658,7 +1658,7 @@ test("PUT delivery on an order with a live receipt replaces the delivery, an ord
     const receiptId = randomUUID();
     await withTenantIsolation(seller.companyId, async () => {
       await prisma.electronicReceipt.create({ data: { id: receiptId, orderId, receiptKind: "consumer", series: "B001", number: Math.floor(Math.random() * 1e6) + 1, status: "issued",
-        requestedAt: new Date(), issuedAt: new Date(), taxableAmount: 8.47, taxAmount: 1.53, totalAmount: 10, currency: "PEN", document: {} } });
+        requestedAt: new Date(), issuedAt: new Date(), taxableAmount: 8.47, taxAmount: 1.53, totalAmount: 10, currency: "PEN", document: {}, pdfSource: "provider" } });
       await prisma.order.update({ where: { id: orderId }, data: { receiptLock: { receiptId, status: "issued" } } });
     });
     return receiptId;

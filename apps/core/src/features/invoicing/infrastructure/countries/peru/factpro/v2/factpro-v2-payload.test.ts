@@ -12,7 +12,7 @@ if (!built.success) throw new Error("fixture");
 const now = new Date("2026-12-01T15:04:05Z"); // 10:04:05 in Lima (UTC-5)
 const documentFor = (buyer: ReceiptBuyer, extra: Partial<ReceiptDocument> = {}): ReceiptDocument => ({
   receiptKind: "consumer", series: "B001" as Series, number: 124 as ReceiptNumber, issuedOn: "2026-12-01",
-  issuer: { taxId: "20601234567" as TaxId, legalName: "Kira Store", establishmentCode: "0001" as EstablishmentCode },
+  issuer: { taxId: "20601234567" as TaxId, legalName: "Kira Store", tradeName: null, address: "Av. Larco 123", establishmentCode: "0001" as EstablishmentCode },
   buyer, lines: built.data.lines, totals: built.data.totals, currency: "PEN", payment: "cash", ...extra });
 const bodyOf = (buyer: ReceiptBuyer = { kind: "anonymous" }, extra: Partial<ReceiptDocument> = {}) => factproV2BodyOf(documentFor(buyer, extra), now);
 

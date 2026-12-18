@@ -32,7 +32,7 @@ export type ReceiptTotals = Readonly<{ taxable: Money; tax: Money; total: Money 
 /** The frozen snapshot of what is sent. The issuer is what the receipt was issued with; later profile changes do not alter it. */
 export type ReceiptDocument = Readonly<{
   receiptKind: ReceiptKind; series: Series; number: ReceiptNumber; issuedOn: string;
-  issuer: Readonly<{ taxId: TaxId; legalName: string; establishmentCode: EstablishmentCode }>;
+  issuer: Readonly<{ taxId: TaxId; legalName: string; tradeName: string | null; address: string; establishmentCode: EstablishmentCode }>;
   buyer: ReceiptBuyer; lines: readonly ReceiptLine[]; totals: ReceiptTotals; currency: Currency; payment: "cash";
 }>;
 
@@ -45,13 +45,18 @@ export type TaxAuthorityAnswer = Readonly<{ kind: "pending" | "accepted" | "void
 export type AmountsCheck = "matches" | "tax_adjusted" | "total_differs";
 export type RejectionReason = "provider_rejected" | "duplicate_number" | "tax_authority_rejected" | "not_registered";
 
+/** Which PDF prints: drawn by Yoyos, or the provider's link (documents issued before this change). */
+export type PdfSource = "own" | "provider";
+export const pdfSources: readonly PdfSource[] = ["own", "provider"];
+
 type ReceiptBase = Readonly<{ id: ReceiptId; companyId: CompanyId; orderId: OrderId; receiptKind: ReceiptKind; series: Series; number: ReceiptNumber;
-  requestedAt: Date; totals: ReceiptTotals; amountsCheck: AmountsCheck | null; nextCheckAt: Date | null }>;
-export type PendingReceipt = ReceiptBase & Readonly<{ status: "pending" }>;
+  requestedAt: Date; totals: ReceiptTotals; amountsCheck: AmountsCheck | null; nextCheckAt: Date | null; lastSentAt: Date | null; overdueLoggedAt: Date | null; pdfSource: PdfSource }>;
+/** Stored in Yoyos and not yet at the provider (or certainly not received by it). The row is the outbox of the background send. */
+export type QueuedReceipt = ReceiptBase & Readonly<{ status: "queued" }>;
 export type UnconfirmedReceipt = ReceiptBase & Readonly<{ status: "unconfirmed"; unconfirmedAt: Date }>;
 export type IssuedReceipt = ReceiptBase & Readonly<{ status: "issued"; issuedAt: Date; provider: ProviderRecord; taxAuthority: TaxAuthorityAnswer; xmlStoredAt: Date | null }>;
-export type RejectedReceipt = ReceiptBase & Readonly<{ status: "rejected"; rejectedAt: Date; reason: RejectionReason; providerMessage: string | null; provider: ProviderRecord | null }>;
-export type Receipt = PendingReceipt | UnconfirmedReceipt | IssuedReceipt | RejectedReceipt;
+export type RejectedReceipt = ReceiptBase & Readonly<{ status: "rejected"; rejectedAt: Date; issuedAt: Date | null; reason: RejectionReason; providerMessage: string | null; provider: ProviderRecord | null }>;
+export type Receipt = QueuedReceipt | UnconfirmedReceipt | IssuedReceipt | RejectedReceipt;
 
 export type OrderLockStatus = Readonly<{ status: "issued" | "in_doubt" }>;
 export type ReceiptTransitionError = Readonly<{ code: "INVALID_TRANSITION"; message: string }>;
@@ -69,14 +74,12 @@ const hour = 60 * minute;
 
 /** Every interval of the check schedule; the environment can override the defaults. */
 export type Cadence = Readonly<{
-  pendingRecoveryMs: number;
-  unconfirmedFastEveryMs: number; unconfirmedFastForMs: number; unconfirmedSlowEveryMs: number; unconfirmedUntilMs: number;
+  deliveryFastEveryMs: number; deliveryFastForMs: number; deliverySlowEveryMs: number;     // queued and unconfirmed: no end
   taxAuthorityFirstMs: number; taxAuthorityEveryMs: number; taxAuthorityUntilMs: number;
   xmlFastEveryMs: number; xmlFastForMs: number; xmlSlowEveryMs: number; xmlUntilMs: number;
 }>;
 export const defaultCadence: Cadence = {
-  pendingRecoveryMs: minute,
-  unconfirmedFastEveryMs: 5 * minute, unconfirmedFastForMs: hour, unconfirmedSlowEveryMs: hour, unconfirmedUntilMs: 24 * hour,
+  deliveryFastEveryMs: 5 * minute, deliveryFastForMs: 24 * hour, deliverySlowEveryMs: hour,
   taxAuthorityFirstMs: 10 * minute, taxAuthorityEveryMs: hour, taxAuthorityUntilMs: 72 * hour,
   xmlFastEveryMs: 5 * minute, xmlFastForMs: hour, xmlSlowEveryMs: hour, xmlUntilMs: 72 * hour,
 };
@@ -85,9 +88,15 @@ export function isLive(receipt: Receipt): boolean {
   return receipt.status !== "rejected";
 }
 
+/** `in_doubt` for queued and unconfirmed, `issued` for issued, none for rejected. */
 export function lockFor(receipt: Receipt): OrderLockStatus | null {
   if (receipt.status === "rejected") return null;
   return { status: receipt.status === "issued" ? "issued" : "in_doubt" };
+}
+
+/** True when the receipt has no verdict yet and `now − requestedAt` reached the threshold: the card warns the seller. */
+export function isOverdue(receipt: Receipt, now: Date, overdueAfterMs: number): boolean {
+  return (receipt.status === "queued" || receipt.status === "unconfirmed") && now.getTime() - receipt.requestedAt.getTime() >= overdueAfterMs;
 }
 
 /** True when moving from `before` to `after` changes the order lock, so the write needs the order row. */
@@ -99,8 +108,8 @@ function after(base: Date, ms: number): Date {
   return new Date(base.getTime() + ms);
 }
 
-/** Retry rule shared by the unconfirmed lookup and the XML fetch: `fastEvery` until `fastFor`, then `slowEvery`, `null` past `until`. */
-function retryAt(since: Date, now: Date, fastEvery: number, fastFor: number, slowEvery: number, until: number): Date | null {
+/** Retry rule shared by the delivery and the XML fetch: `fastEvery` until `fastFor`, then `slowEvery`, `null` past `until` (no `until`: never). */
+function retryAt(since: Date, now: Date, fastEvery: number, fastFor: number, slowEvery: number, until: number = Number.POSITIVE_INFINITY): Date | null {
   const next = after(now, now.getTime() - since.getTime() < fastFor ? fastEvery : slowEvery);
   return next.getTime() - since.getTime() > until ? null : next;
 }
@@ -111,9 +120,10 @@ function earliest(dates: readonly (Date | null)[]): Date | null {
 
 export function nextCheckAt(receipt: Receipt, now: Date, cadence: Cadence = defaultCadence): Date | null {
   switch (receipt.status) {
-    case "pending": return after(receipt.requestedAt, cadence.pendingRecoveryMs);
     case "rejected": return null;
-    case "unconfirmed": return retryAt(receipt.requestedAt, now, cadence.unconfirmedFastEveryMs, cadence.unconfirmedFastForMs, cadence.unconfirmedSlowEveryMs, cadence.unconfirmedUntilMs);
+    // Every 5 minutes the first day, then hourly, with no end: the document is looked up (or sent) until there is a verdict.
+    case "queued":
+    case "unconfirmed": return retryAt(receipt.requestedAt, now, cadence.deliveryFastEveryMs, cadence.deliveryFastForMs, cadence.deliverySlowEveryMs);
     case "issued": {
       const xml = receipt.xmlStoredAt === null
         ? retryAt(receipt.issuedAt, now, cadence.xmlFastEveryMs, cadence.xmlFastForMs, cadence.xmlSlowEveryMs, cadence.xmlUntilMs) : null;
@@ -127,8 +137,9 @@ export function nextCheckAt(receipt: Receipt, now: Date, cadence: Cadence = defa
 
 export type NewReceipt = Readonly<Pick<ReceiptBase, "id" | "companyId" | "orderId" | "receiptKind" | "series" | "number" | "totals">>;
 
-export function startReceipt(input: NewReceipt, requestedAt: Date, cadence: Cadence = defaultCadence): ReceiptTransition {
-  const receipt: PendingReceipt = { ...input, status: "pending", requestedAt, amountsCheck: null, nextCheckAt: after(requestedAt, cadence.pendingRecoveryMs) };
+/** A new document is stored queued, due at once (the row is the outbox), never sent, and prints Yoyos's own PDF. */
+export function startReceipt(input: NewReceipt, requestedAt: Date): ReceiptTransition {
+  const receipt: QueuedReceipt = { ...input, status: "queued", requestedAt, amountsCheck: null, nextCheckAt: requestedAt, lastSentAt: null, overdueLoggedAt: null, pdfSource: "own" };
   return { receipt, lock: lockFor(receipt) };
 }
 
@@ -142,34 +153,27 @@ function transition(receipt: Receipt): Result<ReceiptTransition, ReceiptTransiti
 
 /** The fields every status shares, so a transition never carries the previous status's fields along. */
 function baseOf(receipt: Receipt): ReceiptBase {
-  const { id, companyId, orderId, receiptKind, series, number, requestedAt, totals, amountsCheck } = receipt;
-  return { id, companyId, orderId, receiptKind, series, number, requestedAt, totals, amountsCheck, nextCheckAt: null };
+  const { id, companyId, orderId, receiptKind, series, number, requestedAt, totals, amountsCheck, lastSentAt, overdueLoggedAt, pdfSource } = receipt;
+  return { id, companyId, orderId, receiptKind, series, number, requestedAt, totals, amountsCheck, nextCheckAt: null, lastSentAt, overdueLoggedAt, pdfSource };
 }
 
 function withNextCheck<R extends Receipt>(receipt: R, now: Date, cadence: Cadence): R {
   return { ...receipt, nextCheckAt: nextCheckAt(receipt, now, cadence) };
 }
 
-/** pending or unconfirmed becomes issued: the provider answered a success, or a lookup found the document. */
+/** queued or unconfirmed becomes issued: the provider answered a success, or a lookup found the document. */
 export function issue(receipt: Receipt, input: Readonly<{ provider: ProviderRecord; taxAuthority: TaxAuthorityAnswer }>, now: Date, cadence: Cadence = defaultCadence): Result<ReceiptTransition, ReceiptTransitionError> {
-  if (receipt.status !== "pending" && receipt.status !== "unconfirmed") return invalid(`A ${receipt.status} receipt cannot be issued`);
+  if (receipt.status !== "queued" && receipt.status !== "unconfirmed") return invalid(`A ${receipt.status} receipt cannot be issued`);
   const issued: IssuedReceipt = { ...baseOf(receipt), status: "issued", issuedAt: now, provider: input.provider, taxAuthority: input.taxAuthority, xmlStoredAt: null };
   return transition(withNextCheck(issued, now, cadence));
 }
 
-/** pending or unconfirmed becomes rejected, or an issued receipt that the tax authority rejected (`tax_authority_rejected`, which keeps the provider record). */
+/** queued or unconfirmed becomes rejected, or an issued receipt that the tax authority rejected (`tax_authority_rejected`, which keeps the provider record). */
 export function reject(receipt: Receipt, input: Readonly<{ reason: RejectionReason; providerMessage: string | null; provider?: ProviderRecord | null }>, now: Date): Result<ReceiptTransition, ReceiptTransitionError> {
   if (receipt.status === "rejected") return invalid("A rejected receipt accepts no transition");
   if (receipt.status === "issued" && (input.reason !== "tax_authority_rejected" || receipt.taxAuthority.kind !== "pending")) return invalid("Only an issued receipt with the tax authority pending can be rejected by it");
   const provider = input.provider ?? (receipt.status === "issued" ? receipt.provider : null);
-  return transition({ ...baseOf(receipt), status: "rejected", rejectedAt: now, reason: input.reason, providerMessage: input.providerMessage, provider });
-}
-
-/** pending becomes unconfirmed: the answer was lost (`unknown`) or the recovery check found it stuck. A number mismatch stops the checks. */
-export function markUnconfirmed(receipt: Receipt, now: Date, options: Readonly<{ numberMismatch?: boolean }> = {}, cadence: Cadence = defaultCadence): Result<ReceiptTransition, ReceiptTransitionError> {
-  if (receipt.status !== "pending") return invalid(`A ${receipt.status} receipt cannot become unconfirmed`);
-  const unconfirmed: UnconfirmedReceipt = { ...baseOf(receipt), status: "unconfirmed", unconfirmedAt: now };
-  return transition(options.numberMismatch === true ? unconfirmed : withNextCheck(unconfirmed, now, cadence));
+  return transition({ ...baseOf(receipt), status: "rejected", rejectedAt: now, issuedAt: receipt.status === "issued" ? receipt.issuedAt : null, reason: input.reason, providerMessage: input.providerMessage, provider });
 }
 
 /** A tax authority answer on an issued receipt that is not a rejection: it updates its answer and reschedules. */
@@ -192,9 +196,4 @@ export function rescheduleCheck(receipt: Receipt, now: Date, cadence: Cadence = 
 /** Ends the automatic checks without changing the state: a lookup that answered another number (A1) leaves the receipt for the seller to review in the provider. */
 export function stopChecks(receipt: Receipt): Receipt {
   return { ...receipt, nextCheckAt: null };
-}
-
-/** A `pending` receipt older than the recovery window is treated as unconfirmed by the check. */
-export function isStuckPending(receipt: Receipt, now: Date, cadence: Cadence = defaultCadence): boolean {
-  return receipt.status === "pending" && now.getTime() - receipt.requestedAt.getTime() >= cadence.pendingRecoveryMs;
 }

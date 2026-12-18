@@ -20,8 +20,8 @@ const preview = (over: Partial<ReceiptPreviewJson> = {}, total = 89): ReceiptPre
   lines: [{ description: "Traje de Príncipe Azul · M", unit: "product", quantity: 1, unitPrice: total, total, base: 75.42, tax: 13.58 }],
   totals: { taxable: 75.42, tax: 13.58, total }, ...over,
 });
-const attempt = (id: string, status: "issued" | "rejected" = "issued"): ReceiptCardJson => ({ kind: "attempt", blocking: null, canIssueAgain: false,
-  receipt: { id, receiptKind: "consumer", series: "B001", number: 124, status, issuedAt: "2026-11-30T15:15:00.000Z", buyer: { kind: "anonymous" }, totals: { taxable: 75.42, tax: 13.58, total: 89 }, taxAuthority: null, rejection: null, checksStopped: false } });
+const attempt = (id: string, status: "issued" | "rejected" = "issued"): ReceiptCardJson => ({ kind: "receipt",
+  receipt: { id, receiptKind: "consumer", series: "B001", number: 124, status, issuedAt: "2026-11-30T15:15:00.000Z", buyer: { kind: "anonymous" }, totals: { taxable: 75.42, tax: 13.58, total: 89 }, taxAuthority: null, rejection: null, overdue: false } });
 
 function fakeApi(over: Partial<ReceiptApi> = {}): ReceiptApi {
   return {
@@ -38,7 +38,7 @@ let root: Root | undefined;
 afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; });
 
 async function mount(api: ReceiptApi, over: Partial<IssueReceiptDialogProps> = {}) {
-  const handlers = { onCancel: vi.fn(), onIssued: vi.fn(), onAlreadyLive: vi.fn() };
+  const handlers = { onCancel: vi.fn(), onIssued: vi.fn(), onHasReceipt: vi.fn() };
   root = createRoot(document.body.appendChild(document.createElement("div")));
   await act(async () => root!.render(<I18nextProvider i18n={i18n}>
     <IssueReceiptDialog api={api} settingsHref="/es-PE/settings/invoicing" money={(amount) => `S/ ${amount.toFixed(2)}`} {...handlers} {...over} /></I18nextProvider>));
@@ -88,7 +88,7 @@ describe("IssueReceiptDialog", () => {
     await click(issueButton());
     expect(api.issue).toHaveBeenCalledWith({ receiptId: expect.stringMatching(/^[0-9a-f-]{36}$/), receiptKind: "consumer",
       buyer: { documentType: "national_id", documentNumber: "", name: "" }, expectedDigest: "digest-89" });
-    expect(onIssued).toHaveBeenCalledWith(expect.objectContaining({ kind: "attempt" }));
+    expect(onIssued).toHaveBeenCalledWith(expect.objectContaining({ kind: "receipt" }));
   });
 
   test("a factura whose RUC the server refuses marks the field with the server's issue", async () => {
@@ -265,10 +265,10 @@ describe("IssueReceiptDialog", () => {
   });
 
   test("another tab already issued: the dialog hands over to the card", async () => {
-    const api = fakeApi({ issue: vi.fn(async () => err({ code: "RECEIPT_ALREADY_LIVE", message: "live" })) });
-    const { onAlreadyLive } = await mount(api);
+    const api = fakeApi({ issue: vi.fn(async () => err({ code: "ORDER_HAS_RECEIPT", message: "live" })) });
+    const { onHasReceipt } = await mount(api);
     await click(issueButton());
-    expect(onAlreadyLive).toHaveBeenCalledOnce();
+    expect(onHasReceipt).toHaveBeenCalledOnce();
   });
 
   test("a lost answer reads the card: an attempt of this dialog is shown, otherwise the send failure", async () => {
@@ -276,7 +276,7 @@ describe("IssueReceiptDialog", () => {
     const found = fakeApi({ issue: vi.fn(async (request) => { id = request.receiptId; return err({ code: "no_answer", message: "x" }); }), read: vi.fn(async () => ok(attempt(id))) });
     const first = await mount(found);
     await click(issueButton());
-    expect(first.onIssued).toHaveBeenCalledWith(expect.objectContaining({ kind: "attempt" }));
+    expect(first.onIssued).toHaveBeenCalledWith(expect.objectContaining({ kind: "receipt" }));
     act(() => root?.unmount()); document.body.innerHTML = "";
     const missing = fakeApi({ issue: vi.fn(async () => err({ code: "no_answer", message: "x" })) });
     const second = await mount(missing);

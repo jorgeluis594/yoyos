@@ -3,7 +3,7 @@ import type { Result } from "@shared/result";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { ReceiptLock } from "@core/src/features/orders/domain/order-state-machine";
 import {
-  applyTaxAuthorityAnswer, changesLock, isStuckPending, issue, lockFor, markUnconfirmed, nextCheckAt, reject, rescheduleCheck, stopChecks,
+  applyTaxAuthorityAnswer, changesLock, issue, lockFor, nextCheckAt, reject, rescheduleCheck, stopChecks,
   type Cadence, type IssuedReceipt, type Receipt, type ReceiptId, type ReceiptTransition,
 } from "@core/src/features/invoicing/domain/receipt";
 import type { InvoicingLog, LookupOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
@@ -91,8 +91,8 @@ export async function checkReceipt(input: CheckReceiptInput, signal: AbortSignal
   const base = { companyId, orderId: receipt.orderId, receiptId: receipt.id };
 
   // Decide what is needed, without I/O.
-  const stuck = isStuckPending(receipt, started, deps.cadence);
-  const needsLookup = stuck || receipt.status === "unconfirmed" || (receipt.status === "issued" && receipt.taxAuthority.kind === "pending");
+  // A `queued` document is sent by the background send, never looked up: its check answers NOTHING_TO_CHECK and only moves the next due time.
+  const needsLookup = receipt.status === "unconfirmed" || (receipt.status === "issued" && receipt.taxAuthority.kind === "pending");
   const needsXml = receipt.status === "issued" && receipt.xmlStoredAt === null;
   if (!needsLookup && !needsXml) {
     await deps.deferCheck(receipt.id, nextCheckAt(receipt, started, deps.cadence));
@@ -103,7 +103,7 @@ export async function checkReceipt(input: CheckReceiptInput, signal: AbortSignal
   let inconclusive: Extract<Next, { kind: "inconclusive" }> | null = null;
   if (needsLookup) {
     const lookup = await deps.lookupReceipt(companyId, { series: receipt.series, number: receipt.number }, AbortSignal.any([signal, deps.signalAfter(deps.limits.lookupTimeoutMs)]));
-    const next = decide(receipt, stuck, lookup, deps, base);
+    const next = decide(receipt, lookup, deps, base);
     const after = next.kind === "transition" ? next.transition.receipt : next.receipt;
     const written = await write(receipt, after, trigger, deps, base, runsXmlStep(after, next.kind === "inconclusive" ? next : null));
     if (!written.success) return written;
@@ -121,9 +121,6 @@ export async function checkReceipt(input: CheckReceiptInput, signal: AbortSignal
     if (next.kind === "inconclusive") inconclusive = next;
     current = next.kind === "transition" ? next.transition.receipt : next.receipt;
     if (next.kind === "transition") logTransition(receipt, current, trigger, deps, base);
-    if (stuck && current.status === "unconfirmed") {
-      deps.log.warn({ event: "electronic_receipt_unconfirmed", ...base, series: current.series, number: current.number, stage: "stuck_pending", providerStatusCode: null, providerDurationMs: null }, "electronic_receipt_unconfirmed");
-    }
   }
 
   // The XML: a receipt that is (or became) issued without its copy fetches it now, from the stored link.
@@ -144,12 +141,11 @@ export async function checkReceipt(input: CheckReceiptInput, signal: AbortSignal
   return ok({ receipt: current, kind: current.status !== receipt.status ? "resolved" : "updated" });
 }
 
-/** The state after the lookup (section 5.5's table). A pending receipt that is only stuck becomes unconfirmed when the answer settles nothing. */
-function decide(receipt: Receipt, stuck: boolean, lookup: LookupOutcome, deps: CheckReceiptDeps, base: Readonly<{ companyId: string; orderId: OrderId; receiptId: ReceiptId }>): Next {
+/** The state after the lookup (section 5.5's table). */
+function decide(receipt: Receipt, lookup: LookupOutcome, deps: CheckReceiptDeps, base: Readonly<{ companyId: string; orderId: OrderId; receiptId: ReceiptId }>): Next {
   const now = deps.clock();
   const unsettled = (stage: string, providerStatusCode: number | null, stop = false): Next => {
-    const kept = stuck ? (markUnconfirmed(receipt, now, {}, deps.cadence) as { success: true; data: ReceiptTransition }).data.receipt : receipt;
-    return { kind: "inconclusive", receipt: stop ? stopChecks(kept) : rescheduleCheck(kept, now, deps.cadence), stage, providerStatusCode };
+    return { kind: "inconclusive", receipt: stop ? stopChecks(receipt) : rescheduleCheck(receipt, now, deps.cadence), stage, providerStatusCode };
   };
   if (lookup.outcome === "unknown") return unsettled(lookup.stage, lookup.providerStatusCode, lookup.stage === "number_mismatch");
   if (lookup.outcome === "not_found") {

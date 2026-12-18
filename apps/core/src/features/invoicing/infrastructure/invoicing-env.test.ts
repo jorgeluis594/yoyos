@@ -18,8 +18,9 @@ test("reports a missing key and a key of another length without keeping it", () 
 });
 
 test("gives every limit its initial value and lets the environment change it", () => {
-  expect(readInvoicingEnv({}).limits).toMatchObject({ sendTimeoutMs: 22_000, requestBudgetMs: 28_000, lookupTimeoutMs: 10_000, xmlFetchTimeoutMs: 5_000,
-    probeTimeoutMs: 3_000, pendingRecoverySeconds: 60, notFoundGraceSeconds: 600, claimLeaseSeconds: 120, checkRunBudgetMs: 45_000, checksPerCompanyRound: 5 });
+  expect(readInvoicingEnv({}).limits).toMatchObject({ sendTimeoutMs: 22_000, lookupTimeoutMs: 10_000, xmlFetchTimeoutMs: 5_000,
+    probeTimeoutMs: 3_000, notFoundGraceSeconds: 600, claimLeaseSeconds: 120, overdueAfterSeconds: 86_400,
+    delivery: { fastSeconds: 300, fastWindowSeconds: 86_400, slowSeconds: 3_600 }, checkRunBudgetMs: 45_000, checksPerCompanyRound: 5 });
   expect(readInvoicingEnv({ INVOICING_SEND_TIMEOUT_MS: "15000" }).limits.sendTimeoutMs).toBe(15_000);
 });
 

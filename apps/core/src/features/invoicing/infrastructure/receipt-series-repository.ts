@@ -29,17 +29,3 @@ export async function takeNextNumber(receiptKind: ReceiptKind): Promise<Result<R
     return failure("take_number", companyId, cause);
   }
 }
-
-/** Inside Tx2: the number goes back only while it is still the last one taken. Otherwise the gap stays. */
-export async function returnNumber(receiptKind: ReceiptKind, series: Series, number: ReceiptNumber): Promise<Result<boolean, PersistenceUnavailable>> {
-  const companyId = getCompanyId();
-  requireActiveTransaction(companyId);
-  try {
-    const given = await prisma.$executeRaw(Prisma.sql`UPDATE "ReceiptSeries" SET "nextNumber" = ${number}
-      WHERE "companyId" = ${companyId}::uuid AND "receiptKind" = ${receiptKind} AND series = ${series} AND "nextNumber" = ${number + 1}`);
-    if (given === 0) log.info({ event: "electronic_receipt_number_not_returned", companyId, receiptKind, series, number }, "electronic_receipt_number_not_returned");
-    return ok(given === 1);
-  } catch (cause) {
-    return failure("return_number", companyId, cause);
-  }
-}

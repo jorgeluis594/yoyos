@@ -4,13 +4,13 @@ import { Prisma } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { prisma } from "@core/src/shared/infrastructure/persistance";
 import { asSeller, cleanupCompanies, contextOf, newCompany, newOrder, sentinel, type Company } from "@core/src/features/invoicing/infrastructure/receipt-db.integration";
+import { settleAsIssued } from "@core/src/features/invoicing/infrastructure/receipt-settle.integration";
 import { startFakeFactpro } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/fake-factpro-server";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 
 // The routes read the invoicing environment once, when they load: point it at the fake the provider first.
 const fake = await startFakeFactpro();
 process.env.FACTPRO_API_URL = fake.url;
-process.env.INVOICING_SEND_TIMEOUT_MS = "700";
 const { action, loader } = await import("@core/app/routes/order-receipt");
 const { loader: fileLoader } = await import("@core/app/routes/order-receipt-file");
 
@@ -41,44 +41,47 @@ beforeAll(async () => { await admin.connect(); });
 beforeEach(() => { fake.reset(); fake.script.token = sentinel; });
 afterAll(async () => { await cleanupCompanies(); await admin.end(); await fake.close(); });
 
-test("issues a boleta for a paid order of S/ 89.00, stores its XML and the order is locked", async () => {
+test("issues a boleta for a paid order of S/ 89.00 at once, queued, while the provider does not answer", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company);
+  fake.script.documentos = () => ({ kind: "hang" });
+  const started = Date.now();
   const { receiptId, response, body } = await issue(company, orderId);
+  expect(Date.now() - started).toBeLessThan(1000);
   expect(response.status).toBe(200);
-  expect(body).toMatchObject({ kind: "attempt", receipt: { status: "issued", series: "B001", number: 124, totals: { taxable: 75.42, tax: 13.58, total: 89 }, taxAuthority: { kind: "pending" } } });
+  expect(body).toMatchObject({ kind: "receipt", receipt: { status: "queued", series: "B001", number: 124, overdue: false, totals: { taxable: 75.42, tax: 13.58, total: 89 }, taxAuthority: null, rejection: null } });
   const stored = await row(receiptId);
-  expect(stored).toMatchObject({ status: "issued", series: "B001", amountsCheck: "matches", taxAuthorityStatus: "pending", taxAuthorityCode: "01" });
+  expect(stored).toMatchObject({ status: "queued", series: "B001", pdfSource: "own", lastSentAt: null, overdueLoggedAt: null, issuedAt: null, checkClaimedUntil: null });
   expect(Number(stored.number)).toBe(124);
+  expect(stored.nextCheckAt).toEqual(stored.requestedAt);
   expect([Number(stored.taxableAmount), Number(stored.taxAmount), Number(stored.totalAmount)]).toEqual([75.42, 13.58, 89]);
-  expect(stored.provider).toMatchObject({ hash: "hash-B001-124", qr: "qr-B001-124", files: { pdf: expect.stringContaining("B001-124.pdf") } });
-  expect(stored.document.issuer).toEqual({ taxId: "20601234567", legalName: "Kira Store SAC", establishmentCode: "0000" });
-  expect(stored.xmlStoredAt).not.toBeNull();
-  expect((await admin.query(`SELECT content FROM "ElectronicReceiptXml" WHERE "receiptId" = $1`, [receiptId])).rows[0].content).toContain("B001-124");
-  expect(await orderLock(orderId)).toMatchObject({ receiptLock: { receiptId, status: "issued" }, total: "89.00" });
-  expect(fake.requests[0]?.authorization).toBe(`Bearer ${sentinel}`);
+  expect(stored.document.issuer).toEqual({ taxId: "20601234567", legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", establishmentCode: "0000" });
+  expect(await orderLock(orderId)).toMatchObject({ receiptLock: { receiptId, status: "in_doubt" }, total: "89.00" });
+  // The fake provider received nothing: sending is not part of the request.
+  expect(fake.requests).toEqual([]);
   expect(JSON.stringify(body)).not.toMatch(/hash-B001|qr-B001|files\/|amountsCheck/);
+  expect(await nextNumber(company)).toBe(125);
 });
 
-test("when the XML carries a base one cent different, the stored base and IGV are the XML's and the total is unchanged", async () => {
+test("freezes the fiscal profile's trade name and address in the stored document", async () => {
   const company = await newCompany();
-  const orderId = await newOrder(company);
-  fake.script.xml = { kind: "xml", taxableDelta: 1 };
-  const { receiptId } = await issue(company, orderId);
-  const stored = await row(receiptId);
-  expect(stored.amountsCheck).toBe("tax_adjusted");
-  expect([Number(stored.taxableAmount), Number(stored.taxAmount), Number(stored.totalAmount)]).toEqual([75.43, 13.57, 89]);
+  await admin.query(`UPDATE "FiscalProfile" SET "tradeName" = 'Kira Store', address = 'Jr. Unión 45' WHERE "companyId" = $1`, [company.id]);
+  const { receiptId } = await issue(company, await newOrder(company));
+  expect((await row(receiptId)).document.issuer).toMatchObject({ tradeName: "Kira Store", address: "Jr. Unión 45" });
 });
 
-test("Descargar XML serves the stored copy after the provider's XML link stops answering, and the PDF streams from the provider without exposing links", async () => {
+test("Descargar XML fetches the provider's copy on demand once the document is issued, and the PDF streams from the provider without exposing links", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company);
   const { receiptId } = await issue(company, orderId);
-  fake.script.xml = "missing";
+  await settleAsIssued(admin, fake, receiptId);
   const xml = await download(company, orderId, receiptId, "xml");
   expect(xml.status).toBe(200);
   expect(xml.headers.get("content-disposition")).toBe('attachment; filename="B001-124.xml"');
   expect(await xml.text()).toContain("B001-124");
+  expect((await row(receiptId)).xmlStoredAt).not.toBeNull();
+  fake.script.xml = "missing";
+  expect(await (await download(company, orderId, receiptId, "xml")).text()).toContain("B001-124");
   const pdf = await download(company, orderId, receiptId, "pdf");
   expect(pdf.status).toBe(200);
   expect(pdf.headers.get("content-disposition")).toBe('attachment; filename="B001-124.pdf"');
@@ -87,18 +90,12 @@ test("Descargar XML serves the stored copy after the provider's XML link stops a
   expect((await download(company, orderId, receiptId, "zip")).status).toBe(404);
 });
 
-test("the XML fetched on demand when the first fetch failed is stored once and Descargar XML serves it", async () => {
+test("a queued document has no PDF or XML to download yet", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company);
-  fake.script.xml = "missing";
-  const { receiptId, body } = await issue(company, orderId);
-  expect(body).toMatchObject({ receipt: { status: "issued" } });
-  const stored = await row(receiptId);
-  expect(stored.xmlStoredAt).toBeNull();
-  expect(new Date(stored.nextCheckAt).getTime() - new Date(stored.issuedAt).getTime()).toBe(5 * 60_000);
-  fake.script.xml = "ok";
-  expect((await download(company, orderId, receiptId, "xml")).status).toBe(200);
-  expect((await row(receiptId)).xmlStoredAt).not.toBeNull();
+  const { receiptId } = await issue(company, orderId);
+  expect((await download(company, orderId, receiptId, "pdf")).status).toBe(503);
+  expect((await download(company, orderId, receiptId, "xml")).status).toBe(503);
 });
 
 test("issues a boleta for an order with S/ 50.00 of S/ 89.00 confirmed: payments do not block", async () => {
@@ -107,23 +104,28 @@ test("issues a boleta for an order with S/ 50.00 of S/ 89.00 confirmed: payments
   expect((await post(company, orderId, { intent: "preview", receiptKind: "consumer" }) as Response).status).toBe(200);
   const { receiptId, response, body } = await issue(company, orderId);
   expect(response.status).toBe(200);
-  expect(body).toMatchObject({ kind: "attempt", receipt: { status: "issued", totals: { total: 89 } } });
-  expect(await orderLock(orderId)).toMatchObject({ receiptLock: { receiptId, status: "issued" } });
-  expect(fake.requests.length).toBeGreaterThan(0);
+  expect(body).toMatchObject({ kind: "receipt", receipt: { status: "queued", totals: { total: 89 } } });
+  expect(await orderLock(orderId)).toMatchObject({ receiptLock: { receiptId, status: "in_doubt" } });
 });
 
 test("issues for an order with undefined delivery", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company, { delivery: false });
   const { response, body } = await issue(company, orderId);
-  expect([response.status, body]).toMatchObject([200, { kind: "attempt", receipt: { status: "issued", totals: { total: 89 } } }]);
+  expect([response.status, body]).toMatchObject([200, { kind: "receipt", receipt: { status: "queued", totals: { total: 89 } } }]);
 });
 
-test("issues for a cancelled order", async () => {
+test("a cancelled order answers 409 ORDER_CANCELLED from the preview and the issue and takes no number", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company, { cancelled: true });
-  const { response, body } = await issue(company, orderId);
-  expect([response.status, body]).toMatchObject([200, { kind: "attempt", receipt: { status: "issued" } }]);
+  const previewed = await post(company, orderId, { intent: "preview", receiptKind: "consumer" }) as Response;
+  expect([previewed.status, (await previewed.json() as Body).error.code]).toEqual([409, "ORDER_CANCELLED"]);
+  const { response, body, receiptId } = await issue(company, orderId, { expectedDigest: "x" });
+  expect([response.status, body.error.code]).toEqual([409, "ORDER_CANCELLED"]);
+  expect(await row(receiptId)).toBeUndefined();
+  expect(await nextNumber(company)).toBe(124);
+  expect((await orderLock(orderId)).receiptLock).toBeNull();
+  expect(await (await readCard(company, orderId) as Response).json()).toEqual({ kind: "none", blocking: "cancelled" });
 });
 
 test("refuses to issue without a complete fiscal profile and creates nothing", async () => {
@@ -133,19 +135,6 @@ test("refuses to issue without a complete fiscal profile and creates nothing", a
   expect([response.status, body.error.code]).toEqual([409, "PROFILE_INCOMPLETE"]);
   expect((await admin.query(`SELECT count(*)::int AS n FROM "ElectronicReceipt" WHERE "companyId" = $1`, [company.id])).rows[0].n).toBe(0);
   expect(fake.requests).toHaveLength(0);
-});
-
-test("a refused token keeps no attempt and the next issue uses B001-124", async () => {
-  const company = await newCompany();
-  const orderId = await newOrder(company);
-  fake.script.token = "another-token";
-  const refused = await issue(company, orderId);
-  expect([refused.response.status, refused.body.error.code]).toEqual([422, "TOKEN_REFUSED"]);
-  expect(await row(refused.receiptId)).toBeUndefined();
-  expect(await nextNumber(company)).toBe(124);
-  expect((await orderLock(orderId)).receiptLock).toBeNull();
-  fake.script.token = sentinel;
-  expect((await issue(company, orderId)).body).toMatchObject({ receipt: { number: 124, status: "issued" } });
 });
 
 test("a profile whose new series is not created at the provider refuses with TOKEN_REFUSED and keeps B001-124", async () => {
@@ -159,26 +148,54 @@ test("a profile whose new series is not created at the provider refuses with TOK
   expect((await orderLock(orderId)).receiptLock).toBeNull();
   expect(fake.requests).toEqual([]);
   await admin.query(`UPDATE "ReceiptSeries" SET "providerCreated" = true WHERE "companyId" = $1`, [company.id]);
-  expect((await issue(company, orderId)).body).toMatchObject({ receipt: { number: 124, status: "issued" } });
+  expect((await issue(company, orderId)).body).toMatchObject({ receipt: { number: 124, status: "queued" } });
 });
 
-test("a provider answer lost at the deadline leaves B001-125 unconfirmed, the order locked and a second issue refused", async () => {
+test("a second issue of an order that has a document answers 409 ORDER_HAS_RECEIPT, a rejected one included, and takes no number", async () => {
   const company = await newCompany();
-  await newOrder(company);
-  const first = await newOrder(company);
-  expect((await issue(company, first)).body.receipt.number).toBe(124);
   const orderId = await newOrder(company);
-  fake.script.documentos = () => ({ kind: "hang" });
-  const started = Date.now();
-  const lost = await issue(company, orderId);
-  expect(Date.now() - started).toBeLessThan(28_000);
-  expect(lost.body).toMatchObject({ kind: "attempt", receipt: { status: "unconfirmed", number: 125, checksStopped: false } });
-  const stored = await row(lost.receiptId);
-  expect(new Date(stored.nextCheckAt).getTime() - new Date(stored.unconfirmedAt).getTime()).toBe(5 * 60_000);
-  expect((await orderLock(orderId)).receiptLock).toEqual({ receiptId: lost.receiptId, status: "in_doubt" });
+  const first = await issue(company, orderId);
   const again = await issue(company, orderId, { expectedDigest: "x" });
-  expect([again.response.status, again.body.error.code]).toEqual([409, "RECEIPT_ALREADY_LIVE"]);
-  expect((await (await readCard(company, orderId) as Response).json())).toMatchObject({ kind: "attempt", receipt: { status: "unconfirmed" } });
+  expect([again.response.status, again.body.error.code]).toEqual([409, "ORDER_HAS_RECEIPT"]);
+  expect((await post(company, orderId, { intent: "preview", receiptKind: "consumer" }) as Response).status).toBe(409);
+  expect(await nextNumber(company)).toBe(125);
+  await admin.query(`UPDATE "ElectronicReceipt" SET status = 'rejected', "rejectedAt" = now(), "rejectionReason" = 'provider_rejected', "nextCheckAt" = NULL WHERE id = $1`, [first.receiptId]);
+  await admin.query(`UPDATE "Order" SET "receiptLock" = NULL WHERE id = $1`, [orderId]);
+  const rejected = await issue(company, orderId, { expectedDigest: "x" });
+  expect([rejected.response.status, rejected.body.error.code]).toEqual([409, "ORDER_HAS_RECEIPT"]);
+  expect((await post(company, orderId, { intent: "preview", receiptKind: "consumer" }) as Response).status).toBe(409);
+  expect(await nextNumber(company)).toBe(125);
+  expect(await (await readCard(company, orderId) as Response).json()).toMatchObject({ kind: "receipt", receipt: { status: "rejected", rejection: { reason: "provider_rejected", afterIssue: false } } });
+});
+
+test("two simultaneous issues of one order, as a boleta and as a factura, create one document and advance the series once", async () => {
+  const company = await newCompany();
+  const orderId = await newOrder(company);
+  const before = (await nextNumber(company, "consumer")) + (await nextNumber(company, "business"));
+  const [consumer, business] = await Promise.all([
+    issue(company, orderId),
+    issue(company, orderId, { receiptKind: "business", buyer: { taxId: "20100070970", legalName: "Cliente SAC", address: "" } }),
+  ]);
+  const outcomes = [consumer, business].map((attempt) => attempt.response.status).sort();
+  expect(outcomes).toEqual([200, 409]);
+  const refused = [consumer, business].find((attempt) => attempt.response.status === 409)!;
+  expect(refused.body.error.code).toBe("ORDER_HAS_RECEIPT");
+  expect((await admin.query(`SELECT count(*)::int AS n FROM "ElectronicReceipt" WHERE "orderId" = $1`, [orderId])).rows[0].n).toBe(1);
+  expect((await nextNumber(company, "consumer")) + (await nextNumber(company, "business"))).toBe(before + 1);
+});
+
+test("two simultaneous requests with the same receipt id answer the same document", async () => {
+  const company = await newCompany();
+  const orderId = await newOrder(company);
+  const receiptId = randomUUID();
+  const { digest } = await preview(company, orderId);
+  const send = () => post(company, orderId, { intent: "issue", receiptId, receiptKind: "consumer", buyer: {}, expectedDigest: digest }) as Promise<Response>;
+  const responses = await Promise.all([send(), send()]);
+  const bodies = await Promise.all(responses.map((response) => response.json() as Promise<Body>));
+  expect(responses.map((response) => response.status)).toEqual([200, 200]);
+  expect(bodies.map((body) => [body.receipt.status, body.receipt.number])).toEqual([["queued", 124], ["queued", 124]]);
+  expect((await admin.query(`SELECT count(*)::int AS n FROM "ElectronicReceipt" WHERE "orderId" = $1`, [orderId])).rows[0].n).toBe(1);
+  expect(await nextNumber(company)).toBe(125);
 });
 
 test("two issues of different orders started together get B001-124 and B001-125", async () => {
@@ -204,39 +221,6 @@ test("changing the order's total between preview and issue answers ORDER_CHANGED
   expect(await nextNumber(company)).toBe(124);
 });
 
-test("a factura rejected for its RUC stores the message and issuing again uses F001-2", async () => {
-  const company = await newCompany();
-  const orderId = await newOrder(company);
-  fake.script.documentos = () => ({ kind: "failure", mensaje: "El RUC del cliente no existe" });
-  const buyer = { taxId: "20100070970", legalName: "Cliente SAC", address: "" };
-  const rejected = await issue(company, orderId, { receiptKind: "business", buyer });
-  expect(rejected.body).toMatchObject({ receipt: { status: "rejected", rejection: { reason: "provider_rejected", providerMessage: "El RUC del cliente no existe" } }, canIssueAgain: true });
-  expect((await orderLock(orderId)).receiptLock).toBeNull();
-  fake.script.documentos = () => ({ kind: "success" });
-  const again = await issue(company, orderId, { receiptKind: "business", buyer });
-  expect(again.body).toMatchObject({ receipt: { status: "issued", series: "F001", number: 2 } });
-});
-
-test("a Tx2 that cannot take the order lock leaves the receipt pending and answers inside 28 seconds", async () => {
-  const company = await newCompany();
-  const orderId = await newOrder(company);
-  const holder = new pg.Client({ connectionString: adminUrl });
-  await holder.connect();
-  try {
-    fake.script.documentos = async () => {
-      await holder.query("BEGIN");
-      await holder.query(`SELECT id FROM "Order" WHERE id = $1 FOR UPDATE`, [orderId]);
-      return { kind: "success" };
-    };
-    const started = Date.now();
-    const result = await issue(company, orderId);
-    expect(Date.now() - started).toBeLessThan(28_000);
-    expect(result.body).toMatchObject({ receipt: { status: "pending", number: 124 } });
-    expect((await row(result.receiptId)).status).toBe("pending");
-    expect((await orderLock(orderId)).receiptLock).toMatchObject({ status: "in_doubt" });
-  } finally { await holder.query("ROLLBACK").catch(() => undefined); await holder.end(); }
-});
-
 test("issuing with a receipt id that exists in another company answers RECEIPT_ID_CONFLICT", async () => {
   const mine = await newCompany();
   const other = await newCompany();
@@ -247,6 +231,15 @@ test("issuing with a receipt id that exists in another company answers RECEIPT_I
   expect([result.response.status, result.body.error.code]).toEqual([409, "RECEIPT_ID_CONFLICT"]);
   expect(await nextNumber(mine)).toBe(124);
   expect((await orderLock(orderId)).receiptLock).toBeNull();
+});
+
+test("the card of a queued document requested 24 hours ago is overdue, and a recent one is not", async () => {
+  const company = await newCompany();
+  const orderId = await newOrder(company);
+  const { receiptId } = await issue(company, orderId);
+  expect(await (await readCard(company, orderId) as Response).json()).toMatchObject({ kind: "receipt", receipt: { status: "queued", overdue: false } });
+  await admin.query(`UPDATE "ElectronicReceipt" SET "requestedAt" = now() - interval '24 hours' WHERE id = $1`, [receiptId]);
+  expect(await (await readCard(company, orderId) as Response).json()).toMatchObject({ kind: "receipt", receipt: { status: "queued", overdue: true } });
 });
 
 test("a user of company A gets not found for company B's order, receipt and download", async () => {
@@ -276,13 +269,14 @@ test("an invalid buyer answers 400 with its field issues and creates nothing", a
   expect(await nextNumber(company)).toBe(124);
 });
 
-test("the card read of a live receipt loads neither the document nor the order", async () => {
+test("the card read of an existing document loads neither the document nor the order", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company);
   const { receiptId } = await issue(company, orderId);
+  await settleAsIssued(admin, fake, receiptId);
   // Break everything the cheap read must not touch: it still answers, so it never read (or validated) them.
   await admin.query(`UPDATE "ElectronicReceipt" SET provider = '{"broken":true}'::jsonb, document = jsonb_build_object('buyer', document->'buyer') WHERE id = $1`, [receiptId]);
   await admin.query(`UPDATE "Order" SET delivery = '{"broken":true}'::jsonb WHERE id = $1`, [orderId]);
   const card = await (await readCard(company, orderId) as Response).json();
-  expect(card).toMatchObject({ kind: "attempt", receipt: { status: "issued", series: "B001", buyer: { kind: "anonymous" } }, blocking: null });
+  expect(card).toMatchObject({ kind: "receipt", receipt: { status: "issued", series: "B001", buyer: { kind: "anonymous" } } });
 });

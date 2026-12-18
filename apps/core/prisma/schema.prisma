@@ -1323,7 +1323,8 @@ model ReceiptSeries {
   @@id([companyId, receiptKind])
 }
 
-/// The live-receipt unique index, the job index and every CHECK exist only in the migration SQL (add_electronic_invoicing): Prisma cannot declare them.
+/// The partial unique indexes (`ElectronicReceipt_live_order_key` over queued, issued and unconfirmed; `ElectronicReceipt_own_order_key` over pdfSource = 'own'), the job index and every CHECK
+/// exist only in the migration SQL (add_electronic_invoicing, receipt_own_pdf_and_delivery): Prisma cannot declare them.
 model ElectronicReceipt {
   id String @id @db.Uuid
   companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
@@ -1353,6 +1354,12 @@ model ElectronicReceipt {
   nextCheckAt DateTime? @db.Timestamptz(3)
   checkClaimedUntil DateTime? @db.Timestamptz(3)
   xmlStoredAt DateTime? @db.Timestamptz(3)
+  /// "own" (drawn by Yoyos) or "provider" (documents issued before the own PDF: the provider's link).
+  pdfSource String
+  /// When the document was last sent to the provider; null until the first send.
+  lastSentAt DateTime? @db.Timestamptz(3)
+  /// Set once when the 24-hour error log was written, so it is not repeated.
+  overdueLoggedAt DateTime? @db.Timestamptz(3)
   xml ElectronicReceiptXml?
 
   @@unique([companyId, id])

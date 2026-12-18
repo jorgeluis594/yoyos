@@ -15,14 +15,14 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const i18n = createInstance();
 void i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
 
-type Attempt = Extract<ReceiptCardJson, { kind: "attempt" }>;
+type Attempt = Extract<ReceiptCardJson, { kind: "receipt" }>;
 const attempt = (receipt: Partial<Attempt["receipt"]> = {}, over: Partial<Omit<Attempt, "receipt">> = {}): Attempt => ({
-  kind: "attempt", blocking: null, canIssueAgain: false,
+  kind: "receipt",
   receipt: { id: "00000000-0000-4000-8000-000000000124", receiptKind: "consumer", series: "B001", number: 124, status: "issued", issuedAt: "2026-11-30T15:15:00.000Z", buyer: { kind: "anonymous" },
-    totals: { taxable: 75.42, tax: 13.58, total: 89 }, taxAuthority: { kind: "accepted", description: null }, rejection: null, checksStopped: false, ...receipt }, ...over });
+    totals: { taxable: 75.42, tax: 13.58, total: 89 }, taxAuthority: { kind: "accepted", description: null }, rejection: null, overdue: false, ...receipt }, ...over });
 const none = (blocking: Extract<ReceiptCardJson, { kind: "none" }>["blocking"] = null): ReceiptCardJson => ({ kind: "none", blocking });
 const rejectedWith = (reason: "tax_authority_rejected" | "provider_rejected" | "duplicate_number", providerMessage: string | null = null) =>
-  attempt({ status: "rejected", issuedAt: null, taxAuthority: null, rejection: { reason, providerMessage } }, { canIssueAgain: true });
+  attempt({ status: "rejected", issuedAt: null, taxAuthority: null, rejection: { reason, providerMessage, afterIssue: false } });
 
 function fakeApi(over: Partial<ReceiptApi> = {}): ReceiptApi {
   return {
@@ -167,6 +167,12 @@ describe("useOrderReceiptActions", () => {
     });
   });
 
+  test("a cancelled order still offers Boleta and Factura: the server refuses it with its reason when the dialog opens", async () => {
+    await mount({ card: none("cancelled") });
+    await open("Emitir comprobante");
+    expect(item("Boleta")?.hasAttribute("data-disabled")).toBe(false);
+  });
+
   test("an order without amount offers Boleta and Factura disabled, with the reason", async () => {
     await mount({ card: none("nothing_to_invoice") });
     await open("Emitir comprobante");
@@ -201,15 +207,19 @@ describe("useOrderReceiptActions", () => {
     expect(number()).toBe("Boleta B001-124 · anulada en SUNAT");
   });
 
-  test("a pending receipt shows Emitiendo… disabled and no number", async () => {
-    await mount({ card: attempt({ status: "pending", issuedAt: null, taxAuthority: null }) });
-    expect(button("Emitiendo…")?.hasAttribute("disabled")).toBe(true);
-    expect(number()).toBe("");
+  test("a queued receipt looks and prints like an unconfirmed one: its number, Imprimir comprobante, no failure when it has no PDF yet", async () => {
+    const download = vi.fn(async () => err({ code: "FILE_UNAVAILABLE", message: "x" }));
+    await mount({ card: attempt({ status: "queued", issuedAt: null, taxAuthority: null }), api: fakeApi({ download }) });
+    expect(number()).toBe("Boleta B001-124");
+    expect(item("Boleta")).toBeUndefined();
+    await click(button("Imprimir comprobante"));
+    expect(download).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000124", "pdf", "B001-124.pdf");
+    expect(alerts()).not.toContain("No se pudo descargar");
   });
 
   test("an unconfirmed receipt looks and prints like an issued one, with nothing to wait on and never Boleta or Factura", async () => {
     const download = vi.fn(async () => err({ code: "FILE_UNAVAILABLE", message: "x" }));
-    await mount({ card: attempt({ status: "unconfirmed", issuedAt: null, taxAuthority: null, checksStopped: true }), api: fakeApi({ download }) });
+    await mount({ card: attempt({ status: "unconfirmed", issuedAt: null, taxAuthority: null }), api: fakeApi({ download }) });
     expect(number()).toBe("Boleta B001-124");
     expect(item("Boleta")).toBeUndefined();
     expect(text()).not.toContain("Comprobar");
@@ -234,16 +244,13 @@ describe("useOrderReceiptActions", () => {
     expect(link.getAttribute("target")).toBe("_blank");
   });
 
-  test("after a rejected factura, Emitir comprobante › Factura reopens the dialog with the previous buyer", async () => {
-    const rejected = attempt({ receiptKind: "business", series: "F001", number: 7, status: "rejected", issuedAt: null, taxAuthority: null,
-      buyer: { kind: "business", taxId: "20601234567", legalName: "Bodega Rosita S.A.C.", address: "Av. Lima 123" }, rejection: { reason: "tax_authority_rejected", providerMessage: null } }, { canIssueAgain: true });
+  test("an order whose document was rejected offers no new issue", async () => {
+    const rejected = attempt({ receiptKind: "business", series: "F001", number: 7, status: "rejected", issuedAt: "2026-11-30T15:15:00.000Z", taxAuthority: null,
+      buyer: { kind: "business", taxId: "20601234567", legalName: "Bodega Rosita S.A.C.", address: "Av. Lima 123" }, rejection: { reason: "tax_authority_rejected", providerMessage: null, afterIssue: true } });
     await mount({ card: rejected, billing: { documentType: "tax_id", number: "20100000001", name: "Otra", address: null } });
     expect(notices()).toContain("SUNAT rechazó la factura F001-7 después de emitida. No es válida: avísale al comprador y emite una nueva.");
-    await open("Emitir comprobante");
-    await click(item("Factura"));
-    await settle();
-    expect((document.getElementById("receipt-tax-id") as HTMLInputElement).value).toBe("20601234567");
-    expect((document.getElementById("receipt-address") as HTMLInputElement).value).toBe("Av. Lima 123");
+    expect(button("Emitir comprobante")).toBeUndefined();
+    expect(item("Factura")).toBeUndefined();
   });
 
   test("a receipt that could not be read says so in the menu and Reintentar reads it again", async () => {
@@ -287,7 +294,7 @@ describe("useOrderReceiptActions", () => {
     test("it stops while the tab is hidden and reads once when shown", async () => {
       vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
       const visibility = vi.spyOn(document, "visibilityState", "get");
-      const pending = attempt({ status: "pending", issuedAt: null, taxAuthority: null });
+      const pending = attempt({ status: "queued", issuedAt: null, taxAuthority: null });
       const api = fakeApi({ read: vi.fn(async () => ok<ReceiptCardJson>(pending)) });
       await mount({ card: pending, api });
       visibility.mockReturnValue("visible");
@@ -301,15 +308,17 @@ describe("useOrderReceiptActions", () => {
       expect(api.read).toHaveBeenCalledTimes(2);
     });
 
-    test("an unconfirmed receipt whose checks ended and a resolved receipt never refresh", async () => {
+    test("a queued or unconfirmed receipt keeps refreshing, and a resolved receipt never refreshes", async () => {
       vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-      const api = fakeApi();
-      await mount({ card: attempt({ status: "unconfirmed", issuedAt: null, taxAuthority: null, checksStopped: true }), api });
-      await act(async () => { vi.advanceTimersByTime(60000); });
+      const api = fakeApi({ read: vi.fn(async () => ok<ReceiptCardJson>(attempt({ status: "unconfirmed", issuedAt: null, taxAuthority: null }))) });
+      await mount({ card: attempt({ status: "queued", issuedAt: null, taxAuthority: null }), api });
+      await act(async () => { vi.advanceTimersByTime(10000); });
+      expect(api.read).toHaveBeenCalledTimes(1);
       act(() => root?.unmount()); document.body.innerHTML = "";
-      await mount({ card: attempt(), api });
+      const quiet = fakeApi();
+      await mount({ card: attempt(), api: quiet });
       await act(async () => { vi.advanceTimersByTime(60000); });
-      expect(api.read).not.toHaveBeenCalled();
+      expect(quiet.read).not.toHaveBeenCalled();
     });
 
     test("SUNAT accepting a receipt by the refresh is announced politely", async () => {

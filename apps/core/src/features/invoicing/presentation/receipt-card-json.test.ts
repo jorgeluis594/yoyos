@@ -10,17 +10,23 @@ const row = (overrides: Partial<ReceiptCardRow> = {}): ReceiptCardRow => ({ id: 
 
 describe("receipt card projection", () => {
   test("the receipt card projection carries no links, hash, QR, stored payload or amounts check", () => {
-    const json = JSON.stringify(toReceiptCardJson({ kind: "attempt", receipt: { ...row(), provider: { hash: "SECRET-HASH", qr: "SECRET-QR", files: { pdf: "https://f/p" } }, document: { lines: [] }, amountsCheck: "matches" } as ReceiptCardRow, blocking: null }));
+    const json = JSON.stringify(toReceiptCardJson({ kind: "receipt", receipt: { ...row(), provider: { hash: "SECRET-HASH", qr: "SECRET-QR", files: { pdf: "https://f/p" } }, document: { lines: [] }, amountsCheck: "matches" } as ReceiptCardRow, overdue: false }));
     for (const hidden of ["SECRET-HASH", "SECRET-QR", "https://f", "\"document\"", "amountsCheck", "\"provider\"", "\"files\""]) expect(json).not.toContain(hidden);
-    expect(JSON.parse(json)).toMatchObject({ kind: "attempt", receipt: { series: "B001", number: 124, taxAuthority: { kind: "pending" } }, canIssueAgain: false });
+    expect(JSON.parse(json)).toMatchObject({ kind: "receipt", receipt: { series: "B001", number: 124, taxAuthority: { kind: "pending" }, overdue: false } });
+    expect(JSON.parse(json)).not.toHaveProperty("canIssueAgain");
   });
-  test("carries the full buyer, so Emitir de nuevo reopens the dialog with the previous data", () => {
-    const buyer = { kind: "business" as const, taxId: "20100070970" as never, legalName: "Cliente SAC", address: "Av. Perú 10" };
-    expect(toReceiptCardJson({ kind: "attempt", receipt: row({ buyer, status: "rejected", issuedAt: null, taxAuthority: null, rejection: { reason: "provider_rejected", providerMessage: null } }), blocking: null }))
-      .toMatchObject({ canIssueAgain: true, receipt: { buyer, rejection: { providerMessage: null } } });
+  test("a queued document carries its status and overdue flag", () => {
+    expect(toReceiptCardJson({ kind: "receipt", receipt: row({ status: "queued", issuedAt: null, taxAuthority: null }), overdue: true }))
+      .toMatchObject({ kind: "receipt", receipt: { status: "queued", issuedAt: null, taxAuthority: null, overdue: true } });
   });
-  test("an unconfirmed receipt whose checks ended says so, and a tax authority line with no next check is stopped", () => {
-    expect(toReceiptCardJson({ kind: "attempt", receipt: row({ status: "unconfirmed", issuedAt: null, taxAuthority: null, nextCheckAt: null }), blocking: null })).toMatchObject({ receipt: { checksStopped: true } });
-    expect(toReceiptCardJson({ kind: "attempt", receipt: row({ nextCheckAt: null }), blocking: null })).toMatchObject({ receipt: { taxAuthority: { kind: "stopped" } } });
+  test("a rejection says whether the document had been issued", () => {
+    const issuedBefore = row({ status: "rejected", issuedAt: new Date("2026-12-01T15:00:05Z"), taxAuthority: null, rejection: { reason: "tax_authority_rejected", providerMessage: "RUC", afterIssue: true } });
+    expect(toReceiptCardJson({ kind: "receipt", receipt: issuedBefore, overdue: false })).toMatchObject({ receipt: { issuedAt: "2026-12-01T15:00:05.000Z", rejection: { afterIssue: true } } });
+  });
+  test("a tax authority line with no next check is stopped", () => {
+    expect(toReceiptCardJson({ kind: "receipt", receipt: row({ nextCheckAt: null }), overdue: false })).toMatchObject({ receipt: { taxAuthority: { kind: "stopped" } } });
+  });
+  test("a cancelled order is a blocking reason of the empty card", () => {
+    expect(toReceiptCardJson({ kind: "none", blocking: "cancelled" })).toEqual({ kind: "none", blocking: "cancelled" });
   });
 });

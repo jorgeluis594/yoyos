@@ -4,7 +4,7 @@ import type { Result } from "@shared/result";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { ReceiptLock } from "@core/src/features/orders/domain/order-state-machine";
 import {
-  defaultCadence, lockFor, markUnconfirmed, startReceipt, type IssuedReceipt, type PendingReceipt, type Receipt, type ReceiptId, type ReceiptNumber, type Series,
+  defaultCadence, lockFor, startReceipt, type IssuedReceipt, type QueuedReceipt, type UnconfirmedReceipt, type Receipt, type ReceiptId, type ReceiptNumber, type Series,
 } from "@core/src/features/invoicing/domain/receipt";
 import { checkReceipt, type CheckReceiptDeps, type CheckReceiptInput } from "@core/src/features/invoicing/application/check-receipt";
 import type { PersistenceUnavailable } from "@core/src/features/invoicing/application/seller-access";
@@ -15,11 +15,9 @@ const t0 = new Date("2026-12-01T15:00:00Z");
 const minute = 60_000;
 const totals = { taxable: money(75.42), tax: money(13.58), total: money(89) };
 const base = { id: "00000000-0000-4000-8000-000000000001" as ReceiptId, companyId: "company-1" as never, orderId: "order-1" as OrderId, receiptKind: "consumer" as const,
-  series: "B001" as Series, number: 125 as ReceiptNumber, requestedAt: t0, totals, amountsCheck: null, nextCheckAt: null };
-const pending = (overrides: Partial<PendingReceipt> = {}): PendingReceipt => ({ ...(startReceipt(base, t0).receipt as PendingReceipt), ...overrides });
-const marked = markUnconfirmed(pending(), t0);
-if (!marked.success) throw new Error("fixture");
-const unconfirmedAt = (now: Date): Receipt => ({ ...marked.data.receipt, unconfirmedAt: now, nextCheckAt: now } as Receipt);
+  series: "B001" as Series, number: 125 as ReceiptNumber, requestedAt: t0, totals, amountsCheck: null, nextCheckAt: null, lastSentAt: t0, overdueLoggedAt: null, pdfSource: "own" as const };
+const queued = (overrides: Partial<QueuedReceipt> = {}): QueuedReceipt => ({ ...(startReceipt(base, t0).receipt as QueuedReceipt), ...overrides });
+const unconfirmedAt = (now: Date): UnconfirmedReceipt => ({ ...queued(), status: "unconfirmed", lastSentAt: t0, unconfirmedAt: now, nextCheckAt: now });
 const issuedReceipt = (overrides: Partial<IssuedReceipt> = {}): IssuedReceipt =>
   ({ ...base, status: "issued", issuedAt: t0, provider, taxAuthority: registered, xmlStoredAt: null, nextCheckAt: new Date(t0.getTime() + 10 * minute), ...overrides });
 const found = (kind: "pending" | "accepted" | "voided" | "rejected" | "unknown", description = "ESTADO"): LookupOutcome => ({ outcome: "found", provider, taxAuthority:
@@ -85,19 +83,18 @@ const code = (result: Result<unknown, { code: string; message: string }>) => res
 const events = (world: World) => world.logs.map((entry) => entry.event);
 
 describe("checkReceipt", () => {
-  test("turns a pending receipt older than 60 seconds into unconfirmed and looks it up", async () => {
-    const world = createWorld({ receipt: pending({ nextCheckAt: new Date(t0.getTime() + minute) }), now: new Date(t0.getTime() + 61_000) });
-    expect(code(await run(world, scheduled(world.state.receipt)))).toBe("CHECK_INCONCLUSIVE");
-    expect(world.calls).toContain("lookup");
-    expect(world.state.receipt).toMatchObject({ status: "unconfirmed", nextCheckAt: new Date(world.clock.now.getTime() + 5 * minute) });
-    expect(world.calls).not.toContain("lockOrder:skip");
-    expect(world.logs).toContainEqual(expect.objectContaining({ level: "warn", event: "electronic_receipt_unconfirmed", fields: expect.objectContaining({ stage: "stuck_pending" }) }));
-  });
-  test("leaves a recent pending receipt untouched", async () => {
-    const world = createWorld({ receipt: pending(), now: new Date(t0.getTime() + 20_000) });
+  test("manual check of a queued receipt answers nothing to check and keeps it due at the delivery cadence", async () => {
+    const world = createWorld({ receipt: queued(), now: new Date(t0.getTime() + 20_000) });
     expect(code(await run(world))).toBe("NOTHING_TO_CHECK");
     expect(world.calls).not.toContain("lookup");
-    expect(world.state).toMatchObject({ claimed: false, nextCheckAt: new Date(t0.getTime() + minute) });
+    expect(world.state).toMatchObject({ claimed: false, nextCheckAt: new Date(t0.getTime() + 20_000 + 5 * minute) });
+  });
+  test("a claimed queued receipt is deferred to its next due time without a lookup", async () => {
+    const receipt = queued();
+    const world = createWorld({ receipt, now: new Date(t0.getTime() + 61_000) });
+    expect(code(await run(world, scheduled(receipt)))).toBe("NOTHING_TO_CHECK");
+    expect(world.calls).not.toContain("lookup");
+    expect(world.state).toMatchObject({ claimed: false, nextCheckAt: new Date(t0.getTime() + 61_000 + 5 * minute) });
   });
   test("an unconfirmed receipt found by the provider becomes issued", async () => {
     const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("pending", "REGISTRADO") });
@@ -151,13 +148,13 @@ describe("checkReceipt", () => {
     await run(world, scheduled(world.state.receipt));
     expect(world.logs).toContainEqual(expect.objectContaining({ level: "info", event: "electronic_receipt_check_inconclusive" }));
   });
-  test("after 24 hours of inconclusive checks the schedule ends and the stop is logged once", async () => {
+  test("after 24 hours of inconclusive checks the lookups continue hourly with no end", async () => {
     const receipt = { ...unconfirmedAt(new Date(t0.getTime() + 23 * 60 * minute + 30 * minute)) };
     const world = createWorld({ receipt, now: new Date(t0.getTime() + 24 * 60 * minute) });
     expect(code(await run(world, scheduled(receipt)))).toBe("CHECK_INCONCLUSIVE");
-    expect(world.state.receipt.nextCheckAt).toBeNull();
-    expect(world.logs.filter((entry) => entry.event === "electronic_receipt_checks_stopped")).toHaveLength(1);
-    expect(world.logs).toContainEqual(expect.objectContaining({ level: "warn", event: "electronic_receipt_check_inconclusive" }));
+    expect(world.state.receipt.nextCheckAt).toEqual(new Date(t0.getTime() + 25 * 60 * minute));
+    expect(events(world)).not.toContain("electronic_receipt_checks_stopped");
+    expect(world.logs).toContainEqual(expect.objectContaining({ level: "info", event: "electronic_receipt_check_inconclusive" }));
   });
   test("a found answer with another number stops the checks and keeps the receipt unconfirmed", async () => {
     const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: { outcome: "unknown", stage: "number_mismatch", providerStatusCode: 200 } });
@@ -228,7 +225,7 @@ describe("checkReceipt", () => {
     expect(world.calls.indexOf("xml")).toBeGreaterThan(world.calls.indexOf("save:issued"));
   });
   test("a concurrent issue answer that already resolved the receipt makes the check return it unchanged", async () => {
-    const world = createWorld({ receipt: pending({ nextCheckAt: new Date(t0.getTime() + minute) }), now: new Date(t0.getTime() + 61_000), lookup: found("pending") });
+    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("pending") });
     const claimed = world.state.receipt;
     world.script.lookupHook = () => { world.state.receipt = issuedReceipt({ xmlStoredAt: t0, taxAuthority: { kind: "accepted", code: "05", description: "OK" } }); };
     const result = await run(world, scheduled(claimed));
