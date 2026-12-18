@@ -1,6 +1,6 @@
 # Nota de venta and the sale document: technical design
 
-**Status:** design closed, pending implementation. The founder's change of 2026-12-18 (the delivery to the tax authority in its own table) is applied and awaits the design gate; the founder reviews this document before implementation. Based on `docs/drafts/facturaci-n-electr-nica-voucher-propio-d.md`. Base: branch `facturaci-n-electr-nica-voucher-propio-d` at `c55f774f`.
+**Status:** design closed, pending implementation. The founder's change of 2026-12-18 (the delivery to the tax authority in its own table) is applied and was approved by the design gate in round 1 of the split, with its suggestions applied; the founder reviews this document before implementation. Based on `docs/drafts/facturaci-n-electr-nica-voucher-propio-d.md`. Base: branch `facturaci-n-electr-nica-voucher-propio-d` at `c55f774f`.
 
 ## 1. Technical goal
 
@@ -41,7 +41,7 @@ worker: tax_submission_queued → send-tax-submission (sendTaxSubmission); cron 
 | What keeps «receipt» | Only what is not an invoicing document: the buyer's payment proof (`receiptImageId`, `receiptUrls`, `viewReceipt`) and mobile printing. |
 | Route paths | `orders/:orderId/sale-documents` (card, preview and issue of boleta or factura), `…/sale-documents/check` (Comprobar ahora), `…/sale-documents/:documentId/:file`, `orders/:orderId/sales-note`. Web-only resource routes; mobile never calls them and no link to them is stored or sent. `settings/invoicing` keeps its path. |
 | Events, jobs, logs | `electronic_receipt_created` → `tax_submission_queued`; queue `send-electronic-receipt` → `send-tax-submission`; cron `check-electronic-receipts` → `check-tax-submissions`. The issue's success log becomes `sale_document_issued` (every kind); the delivery logs become `tax_submission_*` (§13). The worker retires the old schedule and queues at startup; the new cron re-publishes every due `queued` submission (§9). |
-| Migrations | Three, in order: M1 renames (T1), M2 splits the submission out of `SaleDocument` (T2), M3 adds the sales note kind and moves the series foreign key (T3). M2 copies the delivery columns of every production row into `TaxSubmission` with `INSERT … SELECT`, checks the counts, and only then drops them from `SaleDocument`. M2 and M3 touch disjoint objects, so they commute (§7). |
+| Migrations | Three, in order: M1 renames (T1), M2 splits the submission out of `SaleDocument` (T2), M3 adds the sales note kind and moves the series foreign key (T3). M2 aborts unless its role bypasses row level security, copies the delivery columns of every boleta and factura into `TaxSubmission` with `INSERT … SELECT`, checks every copied value, and only then drops them from `SaleDocument`. M2 and M3 touch disjoint objects, so they commute (§7). |
 | Rolling deploy | All three run before the new instances serve. For the seconds an old instance still runs, its queries on renamed or dropped columns fail as persistence errors (order pages and invoicing answer the usual retry messages); a document published by an old web instance goes to the old queue and the new cron picks it up within a minute. No compatibility views; deploy at a quiet hour. |
 | Issuer of a sales note | The fiscal profile's trade name (or legal name), tax id and fiscal address when the company has a saved profile; otherwise the company name from the session (`ReadyAccess.company.name`, passed in the issue input as `companyName`). Frozen in the snapshot. |
 | Lines | The boleta's lines (`buildSaleDocumentLines`) without base and tax. |
@@ -282,12 +282,14 @@ PostgreSQL rewrites references inside CHECKs, indexes, foreign keys and policies
 Order follows the database-migrations skill: create and secure the new table, copy, verify, move dependent objects, and only then drop the old columns.
 
 1. **Create** `TaxSubmission`: `saleDocumentId uuid PRIMARY KEY`, `companyId uuid NOT NULL DEFAULT NULLIF(current_setting('app.company_id', true), '')::uuid`, `status text NOT NULL`, `issuedAt`, `unconfirmedAt`, `rejectedAt`, `lastSentAt`, `overdueLoggedAt`, `nextCheckAt`, `checkClaimedUntil`, `xmlStoredAt` (`timestamptz(3)`), `amountsCheck text`, `provider jsonb`, `taxAuthorityStatus`, `taxAuthorityCode`, `taxAuthorityDescription`, `rejectionReason`, `providerMessage` (`text`); unique `(companyId, saleDocumentId)`; foreign keys `(companyId, saleDocumentId)` → `SaleDocument (companyId, id)` `ON DELETE RESTRICT` and `companyId` → `Company(id)`. In the same statements: `ENABLE` and `FORCE ROW LEVEL SECURITY` and policy `tax_submission_company_isolation` (the standard `USING`/`WITH CHECK` on `companyId`), before any row exists; table grants come from the default privileges of `provision-role.sql`.
-2. **Copy:** `INSERT INTO "TaxSubmission" (…) SELECT "id", "companyId", "status", "issuedAt", … FROM "SaleDocument"` (every row is a boleta or factura at this point). Then a `DO` block that raises an exception (rolling the whole migration back) unless `count(TaxSubmission) = count(SaleDocument)`.
-3. **CHECKs on `TaxSubmission`**, the same expressions moved from `SaleDocument`: `status` in the four states, `issuedAt` by status, `amountsCheck`, `taxAuthorityStatus`, `taxAuthorityCode` length, `rejectionReason`, `providerMessage` length, `xmlStoredAt` (only `issued` or `rejected`). They are added after the copy, so they validate the copied rows.
-4. **XML:** drop `TaxSubmissionXml_companyId_saleDocumentId_fkey` (to `SaleDocument`) and add it to `TaxSubmission (companyId, saleDocumentId)`. The XML rows stay untouched.
-5. **Indexes:** `CREATE INDEX "TaxSubmission_due_check_idx" ON "TaxSubmission"("companyId", "nextCheckAt") WHERE "nextCheckAt" IS NOT NULL`; drop `SaleDocument_due_check_idx` and `SaleDocument_live_order_key`; drop `SaleDocument_own_order_key` and create `SaleDocument_tax_order_key` on `(companyId, orderId) WHERE kind IN ('consumer', 'business') AND "pdfSource" = 'own'` (§2 «One tax document per order»). Small table: no `CONCURRENTLY` needed inside the transaction.
-6. **Function** `invoicing_companies_with_due_checks`: `CREATE OR REPLACE`, same name, signature, security, search path and grants, body `SELECT DISTINCT s."companyId" FROM public."TaxSubmission" s WHERE s."nextCheckAt" IS NOT NULL AND s."nextCheckAt" <= check_time AND (s."checkClaimedUntil" IS NULL OR s."checkClaimedUntil" <= check_time) ORDER BY s."companyId"`. It reads one table on the new due index.
-7. **Drop from `SaleDocument`:** the moved CHECKs (`status`, `issuedAt`, `amountsCheck`, `taxAuthorityStatus`, `taxAuthorityCode`, `rejectionReason`, `providerMessage`, `xmlStoredAt`), then the columns `status`, `issuedAt`, `unconfirmedAt`, `rejectedAt`, `amountsCheck`, `provider`, `taxAuthorityStatus`, `taxAuthorityCode`, `taxAuthorityDescription`, `rejectionReason`, `providerMessage`, `nextCheckAt`, `checkClaimedUntil`, `xmlStoredAt`, `lastSentAt`, `overdueLoggedAt` (catalog-only drops). `SaleDocument` keeps `id`, `companyId`, `orderId`, `kind`, `series`, `number`, `requestedAt`, `taxableAmount`, `taxAmount`, `totalAmount`, `currency`, `amounts_check`, `document`, `pdfSource`.
+2. **Fail closed without RLS bypass.** As the first statement of the migration (listed here next to the copy it protects), a `DO` block raises (rolling the migration back) unless `current_user` is a superuser or has `rolbypassrls` (`pg_roles`). `SaleDocument` is `FORCE ROW LEVEL SECURITY` and the migration runs with no `app.company_id`: a role without the bypass would see zero rows, copy nothing, and the drop in step 9 would lose every document's delivery state. Today the migration role bypasses RLS (`core` in compose, the administrator in `MIGRATION_DATABASE_URL`).
+3. **Copy:** `INSERT INTO "TaxSubmission" ("saleDocumentId", "companyId", "status", "issuedAt", …) SELECT "id", "companyId", "status", "issuedAt", … FROM "SaleDocument" WHERE "kind" IN ('consumer', 'business')`, every column named on both sides. The kind filter keeps M2 correct when M3 has already added sales notes (a development database where T3 merged first).
+4. **Verify values, not only counts:** a `DO` block raises unless no tax-kind document is missing its submission or differs from it: `NOT EXISTS (SELECT 1 FROM "SaleDocument" d LEFT JOIN "TaxSubmission" s ON s."saleDocumentId" = d.id WHERE d."kind" IN ('consumer', 'business') AND (s."saleDocumentId" IS NULL OR s."companyId" IS DISTINCT FROM d."companyId" OR s."status" IS DISTINCT FROM d."status" OR … for every copied column))`. This catches a mistake in the column lists, which a count cannot.
+5. **CHECKs on `TaxSubmission`**, the same expressions moved from `SaleDocument`: `status` in the four states, `issuedAt` by status, `amountsCheck`, `taxAuthorityStatus`, `taxAuthorityCode` length, `rejectionReason`, `providerMessage` length, `xmlStoredAt` (only `issued` or `rejected`). They are added after the copy, so they validate the copied rows.
+6. **XML:** drop `TaxSubmissionXml_companyId_saleDocumentId_fkey` (to `SaleDocument`) and add it to `TaxSubmission (companyId, saleDocumentId)`. The XML rows stay untouched.
+7. **Indexes:** `CREATE INDEX "TaxSubmission_due_check_idx" ON "TaxSubmission"("companyId", "nextCheckAt") WHERE "nextCheckAt" IS NOT NULL`; drop `SaleDocument_due_check_idx` and `SaleDocument_live_order_key`; drop `SaleDocument_own_order_key` and create `SaleDocument_tax_order_key` on `(companyId, orderId) WHERE kind IN ('consumer', 'business') AND "pdfSource" = 'own'` (§2 «One tax document per order»). Small table: no `CONCURRENTLY` needed inside the transaction.
+8. **Function** `invoicing_companies_with_due_checks`: `CREATE OR REPLACE`, same name, signature, security, search path and grants, body `SELECT DISTINCT s."companyId" FROM public."TaxSubmission" s WHERE s."nextCheckAt" IS NOT NULL AND s."nextCheckAt" <= check_time AND (s."checkClaimedUntil" IS NULL OR s."checkClaimedUntil" <= check_time) ORDER BY s."companyId"`. It reads one table on the new due index.
+9. **Drop from `SaleDocument`:** the moved CHECKs (`status`, `issuedAt`, `amountsCheck`, `taxAuthorityStatus`, `taxAuthorityCode`, `rejectionReason`, `providerMessage`, `xmlStoredAt`), then the columns `status`, `issuedAt`, `unconfirmedAt`, `rejectedAt`, `amountsCheck`, `provider`, `taxAuthorityStatus`, `taxAuthorityCode`, `taxAuthorityDescription`, `rejectionReason`, `providerMessage`, `nextCheckAt`, `checkClaimedUntil`, `xmlStoredAt`, `lastSentAt`, `overdueLoggedAt` (catalog-only drops). `SaleDocument` keeps `id`, `companyId`, `orderId`, `kind`, `series`, `number`, `requestedAt`, `taxableAmount`, `taxAmount`, `totalAmount`, `currency`, `amounts_check`, `document`, `pdfSource`.
 
 `Order.taxSubmissionLock` keeps its values: its `saleDocumentId` is also the submission's key.
 
@@ -397,13 +399,16 @@ No local SQLite change and no sync rule changes.
 | `infrastructure/sale-document-repository.ts`, `sale-document-rows.ts`, `tax-submission-rows.ts` (new), `tax-submission-checks-repository.ts`, `tax-submission-settle.integration.ts`, `tax-submission-xml-repository.ts`, `sale-document-db.integration.ts` | Document reads and inserts on `SaleDocument`; submission claims, verdicts and XML on `TaxSubmission` joined in one statement | T2 |
 | `application/{issue-sale-document,send-tax-submission,check-tax-submission,run-due-tax-submission-checks,store-tax-submission-xml,download-sale-document-file,read-order-sale-documents}.ts` and their tests | Adapt to the two aggregates; behavior unchanged | T2 |
 | `tax-submission-composition.ts`, `sale-document-composition.ts` | Wiring of the split repositories | T2 |
+| `tests/capture/facturaci-n-electr-nica-voucher-propio-d.capture.ts` | Its raw SQL that sets the delivery columns (`UPDATE` on the renamed table) writes `TaxSubmission` | T2 |
 | `schema.prisma`, migration M3 | §7.3 | T3 |
 | `domain/sale-document.ts` (`SaleDocumentKind`, `DocumentSeries`), `invoicing-country-rules.ts`, `countries/peru/{series,peru-rules}.ts` | Sales note kind and series rules | T3 |
 | `infrastructure/{document-series-repository,fiscal-profile-repository,provider-setup-repository}.ts` | `takeNextNumber(kind, { createWith })`, `lockDocumentSeries`, `findLastNumber`, `updateDocumentSeries`; the profile on its two tax rows | T3 |
 | `application/{get,save}-sales-note-series.ts` (+ tests), `save-fiscal-profile.ts` | §5.4 | T3 |
 | `presentation/{schemas,invoicing-settings-form,invoicing-texts}.ts(x)`, `sales-note-series-form.tsx` (new), `app/routes/invoicing-settings.tsx` | The «Nota de venta» card | T3 |
+| `features/invoicing/composition.ts` | Wires `getSalesNoteSeries` and `saveSalesNoteSeries` next to `saveFiscalProfile` | T3 |
 | `domain/sales-note.ts` (+ test), `application/{issue-sales-note,preview-sales-note}.ts` (+ tests), `download-sale-document-file.ts`, `read-order-sale-documents.ts` | §5.3, the card | T4 |
 | `infrastructure/{sales-note-repository,sale-document-rows}.ts` | Sales note insert, replay read, document kinds, card query | T4 |
+| `infrastructure/sale-document-repository.ts` | `findOrderTaxDocumentId` (the tax issue's and preview's guard) filters `kind IN ('consumer', 'business')`, so a sales note never blocks a boleta; the insert's violation mapping maps `SaleDocument_tax_order_key` to `ORDER_HAS_TAX_DOCUMENT` and `SaleDocument_sales_note_order_key` to `ORDER_HAS_SALES_NOTE` (today a regex on the old index names) | T4 |
 | `countries/peru/sale-document-pdf/draw-sales-note-pdf.ts` (+ test), `sale-document-pdf-texts.ts` | The sales note PDF and its texts («NOTA DE VENTA», «Este documento no es un comprobante de pago.», «Público general») | T4 |
 | `sale-document-composition.ts` | Wiring of the sales note use cases and `drawSalesNotePdf` | T4 |
 | `presentation/{schemas,sale-document-card-json,order-sale-document-actions,sale-document-client,tax-submission-lock-label,invoicing-texts}.ts(x)`, `issue-sales-note-dialog.tsx` (new) | Header combinations, dialog, info line, menu item, client, save label, texts | T4 |
@@ -420,6 +425,7 @@ Domain and application name no country; `NV01`, the B/F rule and the PDF texts l
 | `tax_submission_issued`, `_rejected`, `_unconfirmed`, `_not_sent`, `_requeued`, `_overdue`, `_send_given_up`, `_result_not_saved`, `_send_skipped`, `_not_published`, `_check_inconclusive`, `_checks_run`, `_store_failed`, `_file_failed`, `_not_connected`, `_issuer_differs`, `_tax_authority_unknown_state`; `invalid_stored_tax_submission` | unchanged levels | unchanged places | today's fields with `receiptId` → `saleDocumentId`, `receiptKind` → `kind` |
 | `sale_document_pdf_failed` (was `electronic_receipt_pdf_failed`) | error | `download-sale-document-file.ts` | `["companyId", "saleDocumentId", "kind", "errorCode"]` |
 | `sale_document_store_failed` | error | `document-series-repository.ts` (from T1), sale document and sales note repositories | `["companyId", "kind", "operation", "errorCode"]` |
+| `invalid_stored_sale_document` | error | `sale-document-rows.ts` and the repositories that parse a document row (card, download, replay, sales note), from T2 | `["companyId", "saleDocumentId", "kind", "errorCode"]` |
 | `order_sale_document_card_unavailable` (was `order_receipt_card_unavailable`) | warn | `order-detail.tsx` | unchanged |
 | `event_queue_retired` | info | worker startup, once per retired name that existed | `["queue"]` |
 | `sales_note_series_saved` | info | `save-sales-note-series.ts` after commit | `["companyId", "series", "nextNumber"]` |
@@ -436,13 +442,14 @@ The whole existing suite, renamed, is the test: core unit, integration and E2E, 
 - `test("retiring the old send and check queues removes their schedule and pending jobs and is harmless when they do not exist")`
 - `test("a queued submission whose old job was retired is re-published by the check run")`
 - `test("a numbering failure logs sale_document_store_failed with the kind")`
-- `test("no invoicing identifier, file, table, event, job, log event or i18n key keeps the receipt name")` (CI grep over `features/invoicing`, the orders lock files, routes, `schema.prisma` and `shared/contracts/orders.ts`, excluding the payment proof names)
+- `test("no invoicing identifier, file, table, event, job, log event or i18n key keeps the receipt name")` (CI grep over `features/invoicing`, the orders lock files, routes, `schema.prisma` and `shared/contracts/orders.ts`, excluding the payment proof names and the applied migration folders and the tests that target them by name, such as `receipt-own-pdf-migration.integration.test.ts` with `…_receipt_own_pdf_and_delivery`: applied migrations are never renamed). The M1 and M2 migration tests follow that file's pattern: apply every migration before the target, seed as administrator, then apply the target.
 
 ### T2 (split)
 
 The existing invoicing suites, adapted to the two aggregates, pass with the same assertions on behavior. New:
 - `test("the split migration copies every document's delivery state, provider record, tax authority answer and schedule into its submission")`
-- `test("the split migration rolls back when the copied submissions do not match the documents")`
+- `test("the split migration aborts when the migration role does not bypass row level security")`
+- `test("the split migration copies only boletas and facturas when sales notes already exist")`
 - `test("after the split migration the XML rows belong to their submissions and every boleta and factura prints, downloads its XML and is checked as before")`
 - `test("issuing a boleta stores the document and its queued submission in one transaction and neither when the insert of either fails")`
 - `test("the database refuses a second own-PDF boleta or factura for the same order and accepts an order with a legacy rejected attempt and its live document")`
@@ -497,6 +504,8 @@ T4:
 
 - `test("shows the series error next to the field and keeps the typed values")` (T3)
 - `test("offers Boleta, Factura and Nota de venta on an order without documents")`
+- `test("disables Boleta, Factura and Nota de venta on a cancelled order without documents and says it is cancelled")`
+- `test("shows Imprimir nota de venta as the button on a cancelled order with only a sales note")`
 - `test("offers Nota de venta and the billing setup line when the fiscal profile is missing")`
 - `test("offers Boleta, Factura and Imprimir nota de venta when the order has only a sales note")`
 - `test("shows Imprimir comprobante and adds Imprimir nota de venta to Más acciones when the order has a boleta and a sales note")`
@@ -525,7 +534,7 @@ T4:
 - The startup retirement of the old queue names stays until a later change removes it.
 - Verify that pg-boss 12.35's `deleteQueue` removes the queue's jobs and that `unschedule` of a missing schedule is not an error.
 - Verify the Prisma default names of every renamed or new index and constraint with `prisma migrate diff`; functions and policies are checked by the tests.
-- M2: run the copy and the count check against a production copy before the deploy (pending manual check).
+- M2: run the copy and the value check against a production copy before the deploy (pending manual check).
 - `docs/electronic-invoicing.md`, `docs/orders.md`, `docs/order-view.md` and `docs/event-bus.md` name the old identifiers; they are updated when this draft is promoted on merge.
 
 ## 16. Implementation plan
@@ -540,7 +549,7 @@ Wave 3: T4 (after T2 and T3)
 
 4 tasks, and why not fewer: T1 is a mechanical rename of some 190 files that must reach review with no behavior in it; T2 (the submission split: migration with a production data copy and every delivery query, some 1,200 lines) and T3 (the sales note schema, the series table and its settings card, some 1,000 lines) are different areas and together exceed one task, and they run in parallel because their migrations touch disjoint objects (§7.3) and their code touches different repositories; T4 (issue flow, PDF and header, some 1,500 lines) needs both. T1 is not split further: core, contract, mobile, database and jobs must change together to compile. T4 does not join T3: together they exceed one task.
 
-Merge rule for wave 2: T2 and T3 both edit `schema.prisma`; whichever merges second rebases, resolves the model, and regenerates its migration folder so the folder order matches the merge order.
+Merge rule for wave 2: T2 and T3 both edit `schema.prisma` and `domain/sale-document.ts` (T2 removes the delivery fields, T3 adds `SaleDocumentKind`, `isTaxDocument` and `DocumentSeries`), and M3 makes `taxableAmount` and `taxAmount` nullable in the generated client, which T2's parsers (`sale-document-rows.ts`, `tax-submission-rows.ts`) must then accept. Whichever task merges second rebases, reconciles the model, `domain/sale-document.ts` and those parsers, and regenerates its migration folder so the folder order matches the merge order.
 
 ### T1. Rename receipts to sale documents and tax submissions everywhere
 
@@ -562,11 +571,11 @@ Merge rule for wave 2: T2 and T3 both edit `schema.prisma`; whichever merges sec
 
 ### T2. Split the tax submission out of the sale document
 
-**Scope:** M2 (§7.2: create `TaxSubmission` with RLS, copy, count check, moved CHECKs, XML key, due index, tax order index, function over `TaxSubmission`, drop the delivery columns); the Prisma models; `SaleDocument` and `TaxSubmission` domain types with `SubmittedDocument`; the split repositories and row parsers; the tax issue inserting both rows; send, check, cron and XML reading and writing through the single joined statements of §11; wiring.
+**Scope:** M2 (§7.2: create `TaxSubmission` with RLS, RLS-bypass guard, tax-kind copy, value check, moved CHECKs, XML key, due index, tax order index, function over `TaxSubmission`, drop the delivery columns); the Prisma models; `SaleDocument` and `TaxSubmission` domain types with `SubmittedDocument`; the split repositories and row parsers; the tax issue inserting both rows; send, check, cron and XML reading and writing through the single joined statements of §11; wiring.
 **Out of scope:** the sales note kind, nullable amounts, `DocumentSeries` changes, settings, any visible change. Behavior, retries, cadence and texts stay as after T1.
 **Acceptance criteria:**
 1. After M2 on a database with B001-124 «Emitida» (provider record, SUNAT accepted, XML), F001-37 «Rechazada» (reason, provider message), B001-125 «Sin confirmar» due and a legacy order with a rejected provider-PDF attempt and a live one: every submission row holds the copied values, `SaleDocument` has no delivery column, every document prints and downloads its XML, B001-125 is listed and looked up by the next check run, and the legacy order keeps both rows.
-2. A forced count mismatch in the copy rolls the whole migration back and leaves the tables as after M1.
+2. Run by a role without `BYPASSRLS`, M2 aborts and leaves the tables as after M1; with a sales note already present (M3 applied first), M2 copies only the boletas and facturas and its value check passes.
 3. Issuing a boleta stores the document and a `queued` submission and sets the order lock; a failure inserting either leaves neither and takes no number.
 4. A send claims the submission and reads its document in one statement; a verdict writes only `TaxSubmission` and the order lock.
 5. A signed XML with base 75.41 and tax 13.59 for S/ 89.00 stores the XML, marks `tax_adjusted` on the submission and writes 75.41 and 13.59 on the document, in one transaction.
