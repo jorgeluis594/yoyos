@@ -105,15 +105,19 @@ test("the PDF route answers application/pdf for a queued document of the company
   expect((await download(company, orderId, receiptId, "xml")).status).toBe(503);
 });
 
-test("the PDF keeps the frozen issuer and amounts after the fiscal profile changes", async () => {
+test("the PDF keeps the frozen issuer and amounts after the order and the fiscal profile change", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company);
   const { receiptId } = await issue(company, orderId);
-  const before = Buffer.from(await (await download(company, orderId, receiptId, "pdf")).arrayBuffer());
+  // Only the creation date and the file id differ between two drawings of the same document.
+  const normalised = (pdf: Buffer) => pdf.toString("latin1").replace(/\/CreationDate \(D:[^)]*\)/g, "/CreationDate (D:X)").replace(/\/ID \[<[0-9a-f]+> <[0-9a-f]+>\]/g, "/ID [<X> <X>]");
+  const drawn = async () => Buffer.from(await (await download(company, orderId, receiptId, "pdf")).arrayBuffer());
+  const before = await drawn();
   await admin.query(`UPDATE "FiscalProfile" SET "legalName" = 'Otra Razón SAC', address = 'Jr. Nuevo 1' WHERE "companyId" = $1`, [company.id]);
-  const after = Buffer.from(await (await download(company, orderId, receiptId, "pdf")).arrayBuffer());
-  // The drawing reads only the stored document: the same bytes apart from the creation date metadata.
-  expect(after.length).toBe(before.length);
+  await admin.query(`UPDATE "Order" SET total = 120, "itemsTotal" = 120 WHERE id = $1`, [orderId]);
+  await admin.query(`UPDATE "OrderItem" SET "productName" = 'Otro producto', "unitPrice" = 120, subtotal = 120 WHERE "orderId" = $1`, [orderId]);
+  const after = await drawn();
+  expect(normalised(after)).toBe(normalised(before));
 });
 
 test("once issued, an own-PDF document prints with the QR and the hash from Yoyos's drawing, not the provider's", async () => {
