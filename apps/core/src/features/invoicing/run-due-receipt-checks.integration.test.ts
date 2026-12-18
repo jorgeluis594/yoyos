@@ -38,13 +38,6 @@ async function issue(company: Company, orderId: string): Promise<string> {
   await settleAsIssued(admin, fake, receiptId);
   return receiptId;
 }
-/** A document that stays `queued`: nothing sends it in this task, so a run only moves its next due time. */
-async function issueQueued(company: Company, orderId: string): Promise<string> {
-  const id = await issue(company, orderId);
-  await admin.query(`UPDATE "ElectronicReceipt" SET status = 'queued', "issuedAt" = NULL, provider = NULL, "taxAuthorityStatus" = NULL, "taxAuthorityCode" = NULL, "taxAuthorityDescription" = NULL, "lastSentAt" = NULL, "pdfSource" = 'own', "nextCheckAt" = now() - interval '1 second' WHERE id = $1`, [id]);
-  await admin.query(`UPDATE "Order" SET "receiptLock" = $2 WHERE id = $1`, [orderId, { receiptId: id, status: "in_doubt" }]);
-  return id;
-}
 const row = async (id: string) => (await admin.query(`SELECT * FROM "ElectronicReceipt" WHERE id = $1`, [id])).rows[0];
 const orderLock = async (orderId: string) => (await admin.query(`SELECT "receiptLock" FROM "Order" WHERE id = $1`, [orderId])).rows[0].receiptLock;
 const consultas = () => fake.requests.filter((request) => request.path === "/api/v2/consulta");
@@ -86,20 +79,6 @@ test("an unconfirmed receipt the provider does not answer for stays unconfirmed,
   expect(stored).toMatchObject({ status: "unconfirmed", checkClaimedUntil: null });
   expect(new Date(stored.nextCheckAt).getTime()).toBeGreaterThan(Date.now() + 4 * 60_000);
   expect(await orderLock(orderId)).toMatchObject({ status: "in_doubt" });
-});
-
-test("a queued document that is due is claimed and deferred to its next delivery time without calling the provider", async () => {
-  const company = await newCompany();
-  const orderId = await newOrder(company);
-  const id = await issueQueued(company, orderId);
-  fake.requests.length = 0;
-  const output = await run();
-  expect(output).toMatchObject({ checked: 1, inconclusive: 0 });
-  expect(fake.requests).toEqual([]);
-  const stored = await row(id);
-  expect(stored).toMatchObject({ status: "queued", checkClaimedUntil: null });
-  expect(new Date(stored.nextCheckAt).getTime()).toBeGreaterThan(Date.now() + 4 * 60_000);
-  expect(await run()).toMatchObject({ checked: 0 });
 });
 
 test("the scheduled check stores the XML of an issued receipt whose first fetch failed", async () => {
@@ -175,7 +154,7 @@ test("a run stops at its budget and the next run continues; two overlapping runs
   }
   fake.script.consultaDelayMs = 250;
   // The production budget scaled down by 45: the cutoff stops new checks, the hard end caps the ones started.
-  const budget = { startCutoffMs: 1000, hardEndMs: 1500, perCompanyPerRound: 5 };
+  const budget = { startCutoffMs: 1000, hardEndMs: 1500, perCompanyPerRound: 5, sendTimeoutMs: 22_000 };
   const first = run({ budget });
   await new Promise((resolve) => setTimeout(resolve, 100));
   const second = run({ budget });

@@ -12,6 +12,8 @@ type Script = Readonly<{
   checkMs?: number;
   results?: (companyId: string, index: number) => Result<CheckSummary, CheckReceiptError>;
   failClaimFor?: string;
+  /** The first receipt of every company is queued: the run sends it. */
+  queuedFirst?: boolean;
   passSequence?: number;
   budget?: Partial<RunDueReceiptChecksDependencies["budget"]>;
 }>;
@@ -20,11 +22,13 @@ function world(script: Script) {
   const clock = { ms: 0 };
   const due = new Map(Object.entries(script.due));
   const checked: string[] = [];
+  const sent: string[] = [];
+  const released: string[] = [];
   const claims: string[] = [];
   const signals: AbortSignal[] = [];
   const logs: Array<{ level: string; event: unknown; fields: Record<string, unknown> }> = [];
   let listed: string[] = [];
-  const receiptOf = (companyId: string, index: number) => ({ id: `${companyId}-${index}` as ReceiptId, companyId, orderId: "o" as OrderId, series: "B001" as Series, number: index as ReceiptNumber, status: "unconfirmed" }) as unknown as ClaimedReceipt;
+  const receiptOf = (companyId: string, index: number) => ({ id: `${companyId}-${index}` as ReceiptId, companyId, orderId: "o" as OrderId, series: "B001" as Series, number: index as ReceiptNumber, status: script.queuedFirst && index === 0 ? "queued" : "unconfirmed" }) as unknown as ClaimedReceipt;
   const deps: RunDueReceiptChecksDependencies = {
     listCompaniesWithDueChecks: async () => { listed = Object.keys(script.due).filter((id) => (due.get(id) ?? 0) > 0).sort(); return ok(listed as never); },
     claimNextDueReceipt: async (companyId) => {
@@ -40,18 +44,34 @@ function world(script: Script) {
       clock.ms += script.checkMs ?? 100;
       return script.results ? script.results(companyId, checked.length - 1) : ok({ receipt: receipt as Receipt, kind: "resolved" });
     },
+    sendClaimed: async (companyId, receipt) => { sent.push(receipt.id); clock.ms += script.checkMs ?? 100; return ok({ receipt, kind: "resolved" as const }); },
+    releaseClaimed: async (_companyId, receiptId) => { released.push(receiptId); return ok(null); },
     passSequence: () => script.passSequence ?? 0,
-    budget: { startCutoffMs: 45_000, hardEndMs: 52_000, perCompanyPerRound: 5, ...script.budget },
+    budget: { startCutoffMs: 45_000, hardEndMs: 52_000, perCompanyPerRound: 5, sendTimeoutMs: 22_000, ...script.budget },
     signalAfter: (ms) => AbortSignal.timeout(Math.max(1, ms)),
     log: { info: (f) => logs.push({ level: "info", event: f.event, fields: f }), warn: (f) => logs.push({ level: "warn", event: f.event, fields: f }), error: (f) => logs.push({ level: "error", event: f.event, fields: f }) },
     clock: () => new Date(clock.ms),
   };
-  return { deps, checked, claims, signals, logs, clock };
+  return { deps, checked, sent, released, claims, signals, logs, clock };
 }
 const run = (w: ReturnType<typeof world>, signal = new AbortController().signal) => runDueReceiptChecks(signal, w.deps);
 const data = <T,>(result: Result<T, { code: string; message: string }>): T => { if (!result.success) throw new Error("expected success"); return result.data; };
 
 describe("runDueReceiptChecks", () => {
+  test("sends claimed queued receipts and checks the rest", async () => {
+    const w = world({ due: { a: 3 }, queuedFirst: true });
+    const output = data(await run(w));
+    expect(w.sent).toEqual(["a-0"]);
+    expect(w.checked).toHaveLength(2);
+    expect(output).toMatchObject({ checked: 3, sent: 1, resolved: 3 });
+  });
+  test("releases a queued receipt instead of sending it when less than the send deadline is left before the hard end", async () => {
+    const w = world({ due: { a: 2 }, queuedFirst: true, budget: { startCutoffMs: 45_000, hardEndMs: 1_000, sendTimeoutMs: 22_000 } });
+    const output = data(await run(w));
+    expect(w.sent).toEqual([]);
+    expect(w.released).toEqual(["a-0"]);
+    expect(output).toMatchObject({ sent: 0, budgetExhausted: true });
+  });
   test("stops starting checks at the run budget and reports budgetExhausted", async () => {
     const w = world({ due: { a: 20 }, checkMs: 9_000 });
     const output = data(await run(w));

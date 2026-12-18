@@ -10,7 +10,7 @@ import type { PersistenceUnavailable } from "@core/src/features/invoicing/applic
 export type { XmlFetchFailed };
 export type XmlUnavailable = XmlFetchFailed | XmlInvalid | PersistenceUnavailable;
 /** Why the step runs: issue, issue with the budget spent, a check, or a download. */
-export type XmlTrigger = "issue" | "issue_budget_spent" | "check" | "download";
+export type XmlTrigger = "issue" | "issue_budget_spent" | "send" | "check" | "download";
 
 export type StoreReceiptXmlDeps = Readonly<{
   /** The bytes of the stored `provider.files.xml` link, read up to the limit. */

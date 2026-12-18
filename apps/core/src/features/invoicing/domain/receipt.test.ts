@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
-  applyTaxAuthorityAnswer, changesLock, documentIdOf, isLive, isOverdue, issue, lockFor, nextCheckAt, recordXmlStored, reject, startReceipt, stopChecks,
+  applyTaxAuthorityAnswer, changesLock, defaultCadence, documentIdOf, isLive, isOverdue, issue, lockFor, nextCheckAt, recordXmlStored, reject, requeue, startReceipt, startSending, applySendOutcome, noteOverdue,
   type IssuedReceipt, type QueuedReceipt, type ProviderRecord, type Receipt, type ReceiptId, type ReceiptNumber, type Series, type TaxAuthorityAnswer, type UnconfirmedReceipt,
 } from "@core/src/features/invoicing/domain/receipt";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
@@ -108,10 +108,55 @@ describe("receipt state machine", () => {
     const stored = ok(recordXmlStored(ok(applyTaxAuthorityAnswer(issued(), accepted, at(10 * minute))).receipt, { totals: { ...totals, tax: money(13.59), taxable: money(75.41) }, amountsCheck: "tax_adjusted" }, at(11 * minute))).receipt as Receipt;
     expect(stored).toMatchObject({ xmlStoredAt: at(11 * minute), amountsCheck: "tax_adjusted", nextCheckAt: null, totals: { tax: money(13.59) } });
   });
-  test("stopping the checks keeps the state and clears the schedule", () => {
-    const stopped = stopChecks(unconfirmed());
-    expect(stopped).toMatchObject({ status: "unconfirmed", nextCheckAt: null });
-    expect(lockFor(stopped)).toEqual({ status: "in_doubt" });
+  describe("sending", () => {
+    const sent = at(minute);
+    const sending = () => ok(startSending(queued(), sent)) as UnconfirmedReceipt;
+    const cadence = defaultCadence;
+    test("starting a send makes the queued receipt unconfirmed with its send time", () => {
+      expect(sending()).toMatchObject({ status: "unconfirmed", lastSentAt: sent, unconfirmedAt: sent });
+      expect(startSending(unconfirmed(), sent).success).toBe(false);
+    });
+    test("a send success moves a queued receipt to issued with the provider record", () => {
+      expect(ok(applySendOutcome(sending(), { outcome: "issued", provider, taxAuthority: pendingAnswer }, null, at(2 * minute), cadence)))
+        .toMatchObject({ receipt: { status: "issued", provider, lastSentAt: sent }, lock: { status: "issued" } });
+    });
+    test("number already used on the first send rejects the receipt as duplicate_number", () => {
+      expect(ok(applySendOutcome(sending(), { outcome: "rejected", reason: "duplicate_number", providerMessage: "ya existe", provider: null }, null, at(2 * minute), cadence)))
+        .toMatchObject({ receipt: { status: "rejected", reason: "duplicate_number" }, lock: null });
+    });
+    test("number already used on a resend leaves the receipt unconfirmed", () => {
+      expect(ok(applySendOutcome(sending(), { outcome: "rejected", reason: "duplicate_number", providerMessage: "ya existe", provider: null }, t0, at(2 * minute), cadence)))
+        .toMatchObject({ receipt: { status: "unconfirmed", nextCheckAt: at(7 * minute) }, lock: { status: "in_doubt" } });
+    });
+    test("a provider rejection rejects the receipt on any send", () => {
+      expect(ok(applySendOutcome(sending(), { outcome: "rejected", reason: "provider_rejected", providerMessage: "RUC inválido", provider: null }, t0, at(2 * minute), cadence)))
+        .toMatchObject({ receipt: { status: "rejected", reason: "provider_rejected" } });
+    });
+    test("a send the provider certainly did not receive keeps the receipt queued and restores the previous send time", () => {
+      for (const outcome of ["not_reached", "token_refused"] as const) {
+        expect(ok(applySendOutcome(sending(), { outcome }, null, at(2 * minute), cadence))).toMatchObject({ receipt: { status: "queued", lastSentAt: null, nextCheckAt: at(7 * minute) }, lock: { status: "in_doubt" } });
+        expect(ok(applySendOutcome(sending(), { outcome }, t0, at(2 * minute), cadence))).toMatchObject({ receipt: { status: "queued", lastSentAt: t0 } });
+      }
+    });
+    test("a send without verdict makes the receipt unconfirmed", () => {
+      expect(ok(applySendOutcome(sending(), { outcome: "unknown" }, null, at(2 * minute), cadence))).toMatchObject({ receipt: { status: "unconfirmed", lastSentAt: sent, nextCheckAt: at(7 * minute) } });
+    });
+    test("requeues an unconfirmed receipt only after the grace since its last send", () => {
+      const grace = 10 * minute;
+      expect(requeue(sending(), at(minute + 9 * minute), grace).success).toBe(false);
+      expect(ok(requeue(sending(), at(minute + 10 * minute), grace))).toMatchObject({ receipt: { status: "queued", lastSentAt: sent, nextCheckAt: at(11 * minute) }, lock: { status: "in_doubt" } });
+      expect(requeue(queued(), at(hour), grace).success).toBe(false);
+      expect(requeue(issued(), at(hour), grace).success).toBe(false);
+    });
+    test("notes the overdue log once, after 24 hours, only for queued or unconfirmed receipts", () => {
+      const day = 24 * hour;
+      expect(noteOverdue(queued(), at(day - 1), day).noted).toBe(false);
+      const first = noteOverdue(queued(), at(day), day);
+      expect(first).toMatchObject({ noted: true, receipt: { status: "queued", overdueLoggedAt: at(day) } });
+      expect(noteOverdue(first.receipt, at(day + hour), day).noted).toBe(false);
+      expect(noteOverdue(unconfirmed(), at(day), day).noted).toBe(true);
+      expect(noteOverdue(issued(), at(2 * day), day).noted).toBe(false);
+    });
   });
   test("documentIdOf joins series and number", () => {
     expect(documentIdOf("B001" as Series, 124 as ReceiptNumber)).toBe("B001-124");

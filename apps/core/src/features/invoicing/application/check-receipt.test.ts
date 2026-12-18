@@ -67,7 +67,7 @@ function createWorld(setup: Setup) {
       state.receipt = stored; state.nextCheckAt = null; return ok(stored);
     },
     signalAfter: () => new AbortController().signal,
-    limits: { claimLeaseMs: 120_000, lookupTimeoutMs: 10_000, xmlFetchTimeoutMs: 5_000, notFoundGraceMs: 600_000, lockedDeferMs: minute },
+    limits: { claimLeaseMs: 120_000, lookupTimeoutMs: 10_000, xmlFetchTimeoutMs: 5_000, notFoundGraceMs: 600_000, lockedDeferMs: minute, overdueAfterMs: 24 * 60 * minute },
     cadence: defaultCadence,
     log: { info: record("info"), warn: record("warn"), error: record("error") },
     clock: () => clock.now,
@@ -121,16 +121,41 @@ describe("checkReceipt", () => {
     expect(await run(world)).toMatchObject({ success: false, error: { code: "CHECK_INCONCLUSIVE" } });
     expect(world.state.receipt).toMatchObject({ status: "issued", taxAuthority: registered });
   });
-  test("an unconfirmed receipt not found within the grace stays unconfirmed", async () => {
+  test("keeps an unconfirmed receipt on a not found sooner than 10 minutes after its last send", async () => {
     const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: { outcome: "not_found" }, now: new Date(t0.getTime() + 9 * minute) });
     expect(code(await run(world))).toBe("CHECK_INCONCLUSIVE");
     expect(world.state.receipt).toMatchObject({ status: "unconfirmed" });
     expect(world.state.lock).toEqual({ receiptId: base.id, status: "in_doubt" });
   });
-  test("an unconfirmed receipt not found after the grace becomes rejected as never registered", async () => {
+  test("requeues an unconfirmed receipt on an identifiable not found 10 minutes after its last send", async () => {
     const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: { outcome: "not_found" }, now: new Date(t0.getTime() + 11 * minute) });
-    expect(await run(world)).toMatchObject({ success: true, data: { receipt: { status: "rejected", reason: "not_registered", providerMessage: null } } });
-    expect(world.state.lock).toBeNull();
+    expect(await run(world)).toMatchObject({ success: true, data: { kind: "resolved", receipt: { status: "queued", series: "B001", number: 125, lastSentAt: t0, nextCheckAt: world.clock.now } } });
+    // The order stays frozen: the document is still to be sent, and nothing was rejected.
+    expect(world.state.lock).toEqual({ receiptId: base.id, status: "in_doubt" });
+    expect(world.calls).not.toContain("lockOrder:wait");
+    expect(events(world)).toContain("electronic_receipt_requeued");
+  });
+  test("the not found grace starts at the last send, not at the request", async () => {
+    const receipt = { ...unconfirmedAt(new Date(t0.getTime() + 20 * minute)), lastSentAt: new Date(t0.getTime() + 20 * minute) };
+    const world = createWorld({ receipt, lookup: { outcome: "not_found" }, now: new Date(t0.getTime() + 25 * minute) });
+    expect(code(await run(world))).toBe("CHECK_INCONCLUSIVE");
+    expect(world.state.receipt.status).toBe("unconfirmed");
+  });
+  test("an issued receipt the provider does not show is inconclusive, never requeued", async () => {
+    const world = createWorld({ receipt: issuedReceipt({ xmlStoredAt: t0 }), lookup: { outcome: "not_found" } });
+    expect(code(await run(world))).toBe("CHECK_INCONCLUSIVE");
+    expect(world.state.receipt.status).toBe("issued");
+  });
+  test("logs overdue once when an unconfirmed receipt still has no verdict after 24 hours", async () => {
+    const receipt = unconfirmedAt(new Date(t0.getTime() + 5 * minute));
+    const world = createWorld({ receipt, now: new Date(t0.getTime() + 24 * 60 * minute) });
+    await run(world, scheduled(receipt));
+    expect(world.state.receipt).toMatchObject({ overdueLoggedAt: world.clock.now });
+    expect(world.logs.filter((entry) => entry.event === "electronic_receipt_overdue")).toEqual([expect.objectContaining({ level: "error", fields: expect.objectContaining({ stage: "lookup", status: "unconfirmed" }) })]);
+    world.clock.now = new Date(world.clock.now.getTime() + 60 * minute);
+    await run(world, scheduled(world.state.receipt));
+    expect(world.logs.filter((entry) => entry.event === "electronic_receipt_overdue")).toHaveLength(1);
+    expect(world.state.receipt.overdueLoggedAt).toEqual(new Date(t0.getTime() + 24 * 60 * minute));
   });
   test("a not-found answer that cannot be identified never rejects the receipt", async () => {
     const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: { outcome: "unknown", stage: "unreadable_body", providerStatusCode: 200 }, now: new Date(t0.getTime() + 2 * 60 * minute) });
@@ -156,11 +181,11 @@ describe("checkReceipt", () => {
     expect(events(world)).not.toContain("electronic_receipt_checks_stopped");
     expect(world.logs).toContainEqual(expect.objectContaining({ level: "info", event: "electronic_receipt_check_inconclusive" }));
   });
-  test("a found answer with another number stops the checks and keeps the receipt unconfirmed", async () => {
+  test("keeps looking up after a number mismatch instead of stopping", async () => {
     const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: { outcome: "unknown", stage: "number_mismatch", providerStatusCode: 200 } });
     expect(code(await run(world))).toBe("CHECK_INCONCLUSIVE");
-    expect(world.state.receipt).toMatchObject({ status: "unconfirmed", nextCheckAt: null });
-    expect(events(world)).toContain("electronic_receipt_checks_stopped");
+    expect(world.state.receipt).toMatchObject({ status: "unconfirmed", nextCheckAt: new Date(world.clock.now.getTime() + 5 * minute) });
+    expect(events(world)).not.toContain("electronic_receipt_checks_stopped");
   });
   test("Comprobar ahora on a receipt another check holds answers CHECK_IN_PROGRESS without calling the provider", async () => {
     const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), claimedElsewhere: true });
@@ -259,12 +284,13 @@ describe("checkReceipt", () => {
     expect(world.calls.indexOf("xml")).toBeLessThan(world.calls.indexOf("release"));
     expect(world.state.claimed).toBe(false);
   });
-  test("a found answer with another number on an issued receipt without XML stops the checks without fetching the XML", async () => {
+  test("a found answer with another number on an issued receipt without XML is rescheduled without fetching the XML", async () => {
     const world = createWorld({ receipt: issuedReceipt(), lookup: { outcome: "unknown", stage: "number_mismatch", providerStatusCode: 200 } });
     expect(code(await run(world))).toBe("CHECK_INCONCLUSIVE");
     expect(world.calls).not.toContain("xml");
-    expect(world.state).toMatchObject({ claimed: false, receipt: { status: "issued", nextCheckAt: null } });
-    expect(world.logs.filter((entry) => entry.event === "electronic_receipt_checks_stopped")).toHaveLength(1);
+    expect(world.state.claimed).toBe(false);
+    expect(world.state.receipt.nextCheckAt).not.toBeNull();
+    expect(events(world)).not.toContain("electronic_receipt_checks_stopped");
     expect(world.logs).toContainEqual(expect.objectContaining({ level: "warn", event: "electronic_receipt_check_inconclusive" }));
   });
   test("a rejected receipt needs no check", async () => {

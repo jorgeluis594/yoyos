@@ -25,6 +25,8 @@ export type IssueReceiptDeps = Pick<ReceiptStoreOps, "findReceipt" | "findOrderR
   findOrderForReceipt: (orderId: OrderId) => Promise<Result<OrderForReceipt | null, PersistenceUnavailable | InvalidStoredData>>; // FOR UPDATE inside a transaction
   setReceiptLock: (orderId: OrderId, lock: ReceiptLock | null) => Promise<Result<null, PersistenceUnavailable>>;
   findFiscalProfile: (companyId: string, rules: InvoicingCountryRules) => Promise<Result<FiscalProfileView | null, PersistenceUnavailable | InvalidStoredData>>;
+  /** Publishes `electronic_receipt_created` after the commit. A failure never changes the answer: the row is due and the scheduled job sends it. */
+  publishReceiptCreated: (payload: Readonly<{ companyId: string; receiptId: ReceiptId }>) => Promise<Result<unknown, Readonly<{ code: string; message: string }>>>;
   sha256Hex: (text: string) => string;
   log: InvoicingLog;
   clock: () => Date;
@@ -68,6 +70,10 @@ export async function issueReceipt(input: IssueReceiptInput, access: SellerAcces
   const { receipt, document } = recorded.data;
   deps.log.info({ event: "electronic_receipt_created", companyId: access.companyId, orderId: input.orderId, receiptId: input.receiptId, receiptKind: input.receiptKind,
     series: receipt.series, number: receipt.number, durationMs: deps.clock().getTime() - started.getTime() }, "electronic_receipt_created");
+  const published = await deps.publishReceiptCreated({ companyId: access.companyId, receiptId: input.receiptId });
+  if (!published.success) {
+    deps.log.warn({ event: "electronic_receipt_delivery_not_published", companyId: access.companyId, receiptId: input.receiptId, errorCode: published.error.code }, "electronic_receipt_delivery_not_published");
+  }
   return ok({ receipt, document });
 }
 

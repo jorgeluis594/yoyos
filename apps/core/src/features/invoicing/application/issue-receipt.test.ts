@@ -22,6 +22,26 @@ describe("issueReceipt", () => {
     expect(world.calls.filter((call) => call === "tx:issue")).toHaveLength(1);
     expect(world.logs.map((entry) => entry.event)).toContain("electronic_receipt_created");
   });
+  test("publishes receipt created after commit and still succeeds when publishing fails", async () => {
+    const world = createWorld();
+    expect(code(await issue(world))).toBe("ok");
+    expect(world.published).toEqual([{ companyId: "company-1", receiptId: receiptId() }]);
+    expect(world.calls.indexOf("publish")).toBeGreaterThan(world.calls.indexOf("setLock:in_doubt"));
+    const failing = createWorld();
+    failing.script.publishFailure = true;
+    expect(code(await issue(failing))).toBe("ok");
+    expect(stored(failing)?.receipt).toMatchObject({ status: "queued", nextCheckAt: failing.clock.now });
+    expect(failing.logs).toContainEqual(expect.objectContaining({ level: "warn", event: "electronic_receipt_delivery_not_published", fields: expect.objectContaining({ errorCode: "EVENT_BUS_UNAVAILABLE" }) }));
+  });
+  test("a refused or replayed issue publishes nothing", async () => {
+    const refused = createWorld({ order: paidOrder({ cancelled: true }) });
+    expect(code(await issue(refused))).toBe("ORDER_CANCELLED");
+    expect(refused.published).toEqual([]);
+    const world = createWorld();
+    await issue(world);
+    await issue(world);
+    expect(world.published).toHaveLength(1);
+  });
   test("freezes the issuer's trade name and fiscal address in the document", async () => {
     const world = createWorld();
     await issue(world);
