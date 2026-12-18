@@ -58,8 +58,15 @@ test("a seller configures invoicing, issues a boleta for a paid order at once an
   await issue("Boleta");
   const dialog = page.getByRole("dialog", { name: "Emitir boleta o factura" });
   await browserExpect(dialog.getByText("Se emitirá con la serie B001.")).toBeVisible();
+  // Issuing answers at once with Yoyos's own PDF: it downloads without waiting for the provider.
+  const downloading = page.waitForEvent("download");
   await dialog.getByRole("button", { name: "Emitir boleta", exact: true }).click();
-  await browserExpect(receiptNumber).toHaveText("Boleta B001-124");
+  const pdf = await downloading;
+  expect(pdf.suggestedFilename()).toBe("B001-124.pdf");
+  const { readFile } = await import("node:fs/promises");
+  expect((await readFile(await pdf.path())).subarray(0, 5).toString()).toBe("%PDF-");
+  await browserExpect(receiptNumber).toContainText("Boleta B001-124");
+  await browserExpect(page.getByRole("button", { name: "Imprimir comprobante" })).toBeFocused();
 
   // Issuing answers at once: the document is stored for delivery, so the number is already in the header. The worker's handler of the created event then sends it to the provider: the card turns issued.
   await browserExpect.poll(async () => {
@@ -80,7 +87,7 @@ test("a seller configures invoicing, issues a boleta for a paid order at once an
   await page.getByRole("button", { name: "Guardar cambios" }).first().click();
   await page.getByRole("dialog", { name: "Este pedido ya tiene la boleta B001-124" }).getByRole("button", { name: "Guardar de todos modos" }).click();
   await browserExpect(page.getByText("Cambios guardados.")).toBeVisible();
-  await browserExpect(receiptNumber).toHaveText("Boleta B001-124");
+  await browserExpect(receiptNumber).toContainText("Boleta B001-124");
 
   // Issuing is the business's decision: with S/ 40.00 of S/ 89.00 confirmed, the button asks first and «Volver» changes nothing.
   const unpaidId = crypto.randomUUID();

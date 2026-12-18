@@ -18,7 +18,7 @@ import { applicationEventBus } from "@core/src/composition/event-bus";
 import { readOrderReceipt, readReceiptCard } from "@core/src/features/invoicing/application/read-order-receipt";
 import { invoicingUnavailable, type InvoicingUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 import { storeReceiptXml, type StoreReceiptXmlDeps } from "@core/src/features/invoicing/application/store-receipt-xml";
-import { findCompanyFiscalProfile, invoicingCountryOf } from "@core/src/features/invoicing/composition";
+import { findCompanyFiscalProfile, invoicingCountryOf, receiptPdfDrawerOf } from "@core/src/features/invoicing/composition";
 import type { ReceiptProvider } from "@core/src/features/invoicing/application/receipt-provider";
 import { warnIfReceiptChecksUnconfigured as warnUnconfigured } from "@core/src/features/invoicing/infrastructure/receipt-checks-warning";
 import { invoicingEnabled, invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
@@ -137,10 +137,12 @@ export const receipts = {
     const wired = ready(access);
     if (!wired.success) return wired;
     const { store, files } = wired.data;
+    const drawReceiptPdf = receiptPdfDrawerOf(access.country);
+    if (!drawReceiptPdf) return err(invoicingUnavailable());
     return downloadReceiptFile(input, access, {
       countryOf: invoicingCountryOf, findReceipt: receiptRepository.findReceipt, findReceiptXml,
       storeReceiptXml: (receipt, trigger, signal) => storeReceiptXml(receipt, trigger, signal, store),
-      fetchProviderFile: (companyId, link, options) => files.openFile(companyId, link, options), signalAfter: (ms) => AbortSignal.timeout(ms),
+      fetchProviderFile: (companyId, link, options) => files.openFile(companyId, link, options), drawReceiptPdf, signalAfter: (ms) => AbortSignal.timeout(ms),
       limits: { xmlFetchTimeoutMs: limits.xmlFetchTimeoutMs, pdfFirstByteTimeoutMs: limits.pdfFirstByteTimeoutMs, pdfIdleTimeoutMs: limits.pdfIdleTimeoutMs }, log,
     });
   },

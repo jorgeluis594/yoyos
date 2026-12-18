@@ -286,7 +286,7 @@ describe("saved order route", () => {
     expect(button("Imprimir comprobante")).toBeDefined();
   });
 
-  test("the cancel confirmation of an order with a receipt says it is not voided, in its issued and in-doubt variants", async () => {
+  test("the cancel confirmation of an order with a receipt says it is not voided with the same text for issued and in-doubt documents", async () => {
     current = loaderData({ order: order1042({ receiptLock: { status: "issued" } }), receiptCard: issuedCard("business"), lineCatalog: null });
     await mount();
     await openCancel();
@@ -301,7 +301,7 @@ describe("saved order route", () => {
     current = loaderData({ order: order1042({ receiptLock: { status: "in_doubt" } }), receiptCard: issuedCard("consumer", "unconfirmed"), lineCatalog: null });
     await mount();
     await openCancel();
-    await vi.waitFor(() => expect(document.body.textContent).toContain("Este pedido tiene la boleta\u00a0B001-124 sin confirmar. Cancelarlo no la anula. Si se emitió, escríbenos para anularla."));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Este pedido tiene la boleta\u00a0B001-124. Cancelarlo no la anula. Escríbenos si necesitas anularla."));
   });
 
   test("an order without a receipt shows no receipt line in its cancel confirmation, and an order whose card could not be read keeps the generic line", async () => {

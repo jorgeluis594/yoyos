@@ -57,9 +57,9 @@ export type OrderReceiptActions = Readonly<{
   button: ReactNode;
   /** The items **Más acciones** adds for the receipt; empty when there are none. */
   menuItems: readonly ReactNode[];
-  /** «Boleta B001-00012» for the line under the title, only for «Emitida» and «Sin confirmar». */
+  /** «Boleta B001-124 · enviando a SUNAT» for the line under the title: the number with the state when it is not plain «Emitida». */
   number: string | null;
-  /** The rejection of the last attempt and the failures of a check or a download, under the header. */
+  /** The rejection, the overdue warning and the failures of a check or a download, under the header. */
   notices: ReactNode;
   /** Dialogs and announcements: rendered once anywhere in the page. */
   overlays: ReactNode;
@@ -105,8 +105,10 @@ export function useOrderReceiptActions(props: OrderReceiptActionsProps): OrderRe
     const was = before?.kind === "receipt" && before.receipt.id === next.receipt.id ? before.receipt : null;
     const { receipt } = next;
     const params = { type: t(`orderReceipt.type.${receipt.receiptKind}`), number: receiptNumberOf(receipt) };
-    if (receipt.status === "rejected" && was?.status !== "rejected") announce("alert", t("orderReceipt.announce.rejected", params));
-    else if (receipt.status === "issued" && was?.status !== "issued") announce("polite", t("orderReceipt.announce.issued", { type: t(`orderReceipt.typeTitle.${receipt.receiptKind}`) }));
+    // The overdue warning is announced only when it appears while the order is open.
+    if (receipt.overdue && was !== null && !was.overdue && receipt.status !== "rejected") announce("alert", t("orderReceipt.overdue", params));
+    else if (receipt.status === "rejected" && was?.status !== "rejected") announce("alert", t("orderReceipt.announce.rejected", params));
+    else if (receipt.status === "issued" && was?.status !== "issued") announce("polite", t("orderReceipt.announce.issued", { type: t(`orderReceipt.typeTitle.${receipt.receiptKind}`), number: params.number }));
     else if (receipt.status === "issued" && receipt.taxAuthority?.kind === "accepted" && was?.taxAuthority?.kind !== "accepted" && was !== null) announce("polite", t("orderReceipt.announce.accepted", params));
   }
 
@@ -140,24 +142,30 @@ export function useOrderReceiptActions(props: OrderReceiptActionsProps): OrderRe
   async function download(receipt: Attempt, file: ReceiptFile) {
     setDownloadFailed(null);
     const answer = await api.download(receipt.id, file, `${receiptNumberOf(receipt)}.${file}`);
-    // A queued or unconfirmed receipt has no PDF until the provider confirms it (download-receipt-file answers not_issued): the seller is not told about a failure.
-    if (!answer.success && receipt.status !== "unconfirmed" && receipt.status !== "queued") setDownloadFailed(file);
+    if (!answer.success) setDownloadFailed(file);
   }
 
-  const focusButton = () => setTimeout(() => document.getElementById(receiptButtonId)?.focus(), 0);
+  // Focus goes to the button after the render that replaces it (issuing swaps «Emitir comprobante» for «Imprimir comprobante»), not before.
+  const refocus = useRef(false);
+  useEffect(() => { if (refocus.current && !dialog && !confirming) { refocus.current = false; document.getElementById(receiptButtonId)?.focus(); } });
+  const focusButton = () => { refocus.current = true; };
   const closeConfirm = () => { setConfirming(null); focusButton(); };
   const closeDialog = () => { setDialog(null); focusButton(); };
-  // Issuing prints what the receipt has at once; the button prints it again later.
+  // Issuing prints Yoyos's own PDF at once, whatever the provider does; the button prints it again later.
   const issued = (next: ReceiptCardJson) => {
-    setDialog(null); adopt(next, ++started.current); focusButton();
-    if (next.kind === "receipt" && next.receipt.status !== "rejected") void download(next.receipt, "pdf");
+    setDialog(null); adopt(next, ++started.current, true); focusButton();
+    if (next.kind !== "receipt") return;
+    const { receipt } = next;
+    if (receipt.status === "queued" || receipt.status === "unconfirmed") announce("polite", t("orderReceipt.announce.created", { type: t(`orderReceipt.typeTitle.${receipt.receiptKind}`), number: receiptNumberOf(receipt) }));
+    else announceChange(null, next);
+    void download(receipt, "pdf");
   };
+  const orderCancelledNow = () => { setDialog(null); announce("alert", t("orderReceipt.orderCancelled")); void refresh(true); focusButton(); };
   const hasReceipt = () => { setDialog(null); announce("alert", t("orderReceipt.announce.live")); void refresh(true); focusButton(); };
 
   const reasons = [
     ...(payments.confirmed < payments.total ? [t("orderReceipt.confirm.unpaid", { paid: money(payments.confirmed), total: money(payments.total) })] : []),
     ...(deliveryUndefined ? [t("orderReceipt.confirm.noDelivery")] : []),
-    ...(orderCancelled ? [t("orderReceipt.confirm.cancelled")] : []),
   ];
   const startIssue = (issuing: Issuing) => { if (reasons.length > 0) setConfirming(issuing); else setDialog(issuing); };
 
@@ -175,7 +183,7 @@ export function useOrderReceiptActions(props: OrderReceiptActionsProps): OrderRe
       </DialogContent>
     </Dialog>}
     {dialog && <IssueReceiptDialog api={api} initialType={dialog.type} initialBuyer={dialog.buyer} settingsHref={settingsHref} money={money}
-      onCancel={closeDialog} onIssued={issued} onHasReceipt={hasReceipt} />}
+      onCancel={closeDialog} onIssued={issued} onHasReceipt={hasReceipt} onOrderCancelled={orderCancelledNow} />}
   </>;
 
   const failures = <>
@@ -207,11 +215,12 @@ export function useOrderReceiptActions(props: OrderReceiptActionsProps): OrderRe
     </>) };
 
   const issueMenu = (blocking: "nothing_to_invoice" | "cancelled" | null) => {
-    const blocked = blocking === "nothing_to_invoice";
+    const cancelled = blocking === "cancelled" || orderCancelled;
+    const blocked = blocking === "nothing_to_invoice" || cancelled;
     // The order's billing data fills the matching type.
     const buyerFor = (type: ReceiptKind) => billingBuyerOf(billing, type);
     return menuButton(issueLabel, <>
-      {blocked && <DropdownMenuLabel>{t("orderReceipt.nothingToInvoice")}</DropdownMenuLabel>}
+      {blocked && <DropdownMenuLabel>{t(cancelled ? "orderReceipt.orderCancelled" : "orderReceipt.nothingToInvoice")}</DropdownMenuLabel>}
       {(["consumer", "business"] as const).map((type) => <DropdownMenuItem key={type} disabled={blocked}
         onSelect={() => startIssue({ type, buyer: buyerFor(type) })}>{t(`orderReceipt.typeTitle.${type}`)}</DropdownMenuItem>)}
     </>);
@@ -224,22 +233,29 @@ export function useOrderReceiptActions(props: OrderReceiptActionsProps): OrderRe
   const number = t("orderReceipt.heading", { type: typeTitle, number: receiptNumberOf(receipt) });
   const checkItem = (key: CheckKey) => <DropdownMenuItem key={key} disabled={checking} onSelect={() => void check(receipt)}>{t(checking ? "orderReceipt.checking" : key)}</DropdownMenuItem>;
 
-  if (receipt.status === "rejected") {
-    const params = { type: t(`orderReceipt.type.${receipt.receiptKind}`), number: receiptNumberOf(receipt) };
-    const rejection = receipt.rejection && <Alert variant="warning"><AlertDescription className="grid gap-1">
-      <p>{t(`orderReceipt.rejection.${receipt.rejection.reason}`, params)}</p>
-      {receipt.rejection.providerMessage && <p className="text-muted-foreground">{t("orderReceipt.detail", { message: receipt.rejection.providerMessage })}</p>}
-      {receipt.rejection.reason === "duplicate_number" && <TextLink asChild><a href={settingsHref} target="_blank" rel="noopener noreferrer" className="w-fit">{t("orderReceipt.configure")}</a></TextLink>}
-    </AlertDescription></Alert>;
-    // An order has one document: after a rejection nothing is issued again from here.
-    return { button: null, menuItems: [], number: null, notices: <>{rejection}{failures}</>, overlays };
-  }
-
+  const params = { type: t(`orderReceipt.type.${receipt.receiptKind}`), number: receiptNumberOf(receipt) };
   const printButton = <Button id={receiptButtonId} type="button" variant="outline" onClick={() => void download(receipt, "pdf")}>
     <Printer data-icon="inline-start" aria-hidden="true" />{label("orderReceipt.header.print", "orderReceipt.header.short")}</Button>;
 
+  // An order has one document: after a rejection nothing is issued again from here, and the document still prints as the record.
+  if (receipt.status === "rejected") {
+    const { rejection } = receipt;
+    // `not_registered` is the reason of documents rejected before this change: it reads as a refusal.
+    const kind = !rejection ? null : rejection.afterIssue ? "afterIssue" : rejection.reason === "duplicate_number" ? "duplicate_number" : "refused";
+    const notice = rejection && kind && <Alert variant="warning" role="alert"><AlertDescription className="grid gap-1">
+      <p>{t(`orderReceipt.rejection.${kind}`, params)}</p>
+      {rejection.providerMessage && <p className="text-muted-foreground">{t("orderReceipt.detail", { message: rejection.providerMessage })}</p>}
+      {kind === "duplicate_number" && <TextLink asChild><a href={settingsHref} target="_blank" rel="noopener noreferrer" className="w-fit">{t("orderReceipt.configure")}</a></TextLink>}
+    </AlertDescription></Alert>;
+    return { button: printButton, menuItems: [], number: t("orderReceipt.header.rejected", { number }), notices: <>{notice}{failures}</>, overlays };
+  }
+
+  const overdue = receipt.overdue && <Alert variant="warning" role="alert"><AlertDescription>{t("orderReceipt.overdue", params)}</AlertDescription></Alert>;
+
   // A receipt still waiting for the provider (queued or unconfirmed) looks and prints like an issued one: the seller never waits on it.
-  if (receipt.status === "queued" || receipt.status === "unconfirmed") return { number, notices: failures, overlays, menuItems: [], button: printButton };
+  if (receipt.status === "queued" || receipt.status === "unconfirmed") {
+    return { number: t(receipt.status === "queued" ? "orderReceipt.header.sending" : "orderReceipt.header.unconfirmed", { number }), notices: <>{overdue}{failures}</>, overlays, menuItems: [], button: printButton };
+  }
 
   const tax = receipt.taxAuthority?.kind;
   return {

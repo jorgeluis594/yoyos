@@ -1629,8 +1629,8 @@ describe("an order with a live receipt", () => {
   });
   test.each([
     ["issued", "Este pedido tiene boleta o factura. Cancelarlo no la anula. Escríbenos si necesitas anularla."],
-    ["in_doubt", "Este pedido tiene boleta o factura sin confirmar. Cancelarlo no la anula. Si se emitió, escríbenos para anularla."],
-  ] as const)("the cancel confirmation says the receipt is not voided, with the in-doubt variant (%s)", async (status, line) => {
+    ["in_doubt", "Este pedido tiene boleta o factura. Cancelarlo no la anula. Escríbenos si necesitas anularla."],
+  ] as const)("the cancel confirmation shows the same receipt line for issued and in doubt (%s)", async (status, line) => {
     mockOrder = { ...pendingCancellationOrder(), receiptLock: { status } };
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const screen = render(<OrderDetailScreen />);
