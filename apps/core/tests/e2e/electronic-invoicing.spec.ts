@@ -61,7 +61,12 @@ test("a seller configures invoicing, issues a boleta for a paid order at once an
   await dialog.getByRole("button", { name: "Emitir boleta", exact: true }).click();
   await browserExpect(receiptNumber).toHaveText("Boleta B001-124");
 
-  // Issuing answers at once: the document is stored for delivery (the PDF and its download come with the own PDF), so the number is already in the header.
+  // Issuing answers at once: the document is stored for delivery, so the number is already in the header. The worker's handler of the created event then sends it to the provider: the card turns issued.
+  await browserExpect.poll(async () => {
+    const card = await (await page.request.get(`/es-PE/orders/${orderId}/receipt`)).json() as { kind: string; receipt?: { status: string } };
+    return card.kind === "receipt" ? card.receipt?.status : card.kind;
+  }, { timeout: 30_000 }).toBe("issued");
+  await browserExpect(receiptNumber).toHaveText("Boleta B001-124");
 
   // Changing an order that has a receipt is the business's decision: saving the products asks first, «Volver» keeps the edit and sends nothing.
   const quantity = page.locator("input[data-quantity]").first();

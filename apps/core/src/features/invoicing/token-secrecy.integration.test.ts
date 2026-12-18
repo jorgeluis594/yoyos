@@ -26,6 +26,7 @@ const { action: receiptAction, loader: receiptLoader } = await import("@core/app
 const { action: checkAction } = await import("@core/app/routes/order-receipt-check");
 const { loader: fileLoader } = await import("@core/app/routes/order-receipt-file");
 const { action: settingsAction, loader: settingsLoader } = await import("@core/app/routes/invoicing-settings");
+const { sendElectronicReceiptHandler } = await import("@core/src/features/invoicing/receipt-composition");
 
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
 if (!adminUrl) throw new Error("Route tests require administrative test credentials");
@@ -176,6 +177,21 @@ test("no response or log line of the invoicing routes contains the provider toke
   await check(company, unknownOrder, { receiptId: lost });
   fake.script.consulta = () => null;
 
+  // Background sends: accepted, refused token, a provider rejection, a send nobody answers, and the same document sent again.
+  const background = async (script: () => void, receiptId: string) => {
+    script();
+    await sendElectronicReceiptHandler({ companyId: company.id, receiptId } as never, { eventId: "e", occurredAt: new Date().toISOString() }, { signal: new AbortController().signal, attempt: 1 });
+    seen(inspect((await admin.query(`SELECT status, "providerMessage" FROM "ElectronicReceipt" WHERE id = $1`, [receiptId])).rows, { depth: 4 }));
+  };
+  await background(() => undefined, await issue(company, await newOrder(company)));
+  const refusedSend = await issue(company, await newOrder(company));
+  await background(() => { fake.script.token = "another-token"; }, refusedSend);
+  fake.script.token = sentinel;
+  await background(() => { fake.script.documentos = () => ({ kind: "failure", mensaje: "RUC del comprador inválido" }); }, await issue(company, await newOrder(company)));
+  await background(() => { fake.script.documentos = () => ({ kind: "hang" }); }, await issue(company, await newOrder(company)));
+  fake.script.documentos = () => ({ kind: "success" });
+  await background(() => undefined, refusedSend);
+
   await issue(company, await newOrder(company), { receiptKind: "business", buyer: factura });
   await issue(company, await newOrder(company), { receiptKind: "business", buyer: { taxId: "12" } });
   await issue(company, await newOrder(company), { receiptKind: "consumer", buyer: { documentType: "national_id", documentNumber: "45678912", name: "Rosa Quispe" } });
@@ -224,6 +240,14 @@ test("the provider gateway never passes the payload or the response body to the 
   await check(company, orders[3]!, { receiptId: lost });
   await check(company, orders[1]!, { receiptId: rejected });
   fake.script.consulta = () => null;
+  // Background sends with the buyer's data in the document: accepted, refused with the marker, no answer.
+  const sendInBackground = (receiptId: string) => sendElectronicReceiptHandler({ companyId: company.id, receiptId } as never, { eventId: "e", occurredAt: new Date().toISOString() }, { signal: new AbortController().signal, attempt: 1 });
+  await sendInBackground(await issue(company, await newOrder(company), { buyer }));
+  fake.script.documentos = () => ({ kind: "failure", mensaje: marker });
+  await sendInBackground(await issue(company, await newOrder(company), { buyer }));
+  fake.script.documentos = () => ({ kind: "hang" });
+  await sendInBackground(await issue(company, await newOrder(company), { buyer }));
+  fake.script.documentos = () => ({ kind: "success" });
   fake.script.xml = { kind: "xml", ruc: "20999999999" };
   const mismatched = await issue(company, await newOrder(company), { buyer });
   await settleAsIssued(admin, fake, mismatched);

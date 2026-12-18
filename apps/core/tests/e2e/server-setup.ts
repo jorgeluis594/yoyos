@@ -11,9 +11,9 @@ const port = process.env.CORE_E2E_PORT ?? "4173";
 // Test-only key of the sealed sender names of read payments, shared by the server and the matching worker; it protects no real data.
 const senderKey = process.env.WALLET_PAYMENT_SENDER_KEY ?? "test-only-wallet-payment-sender-key";
 
-/** The matching consumers of reports and read payments, in their own process as in production. Resolves once they are subscribed. */
+/** The matching consumers of reports and read payments, and the one that sends receipts to the (fake) provider, in their own process as in production. Resolves once they are subscribed. */
 async function startMatchingWorker() {
-  const child = spawn("node", ["--import", "tsx", "tests/e2e/matching-worker.ts"], { env: { ...process.env, WALLET_PAYMENT_SENDER_KEY: senderKey }, stdio: ["ignore", "pipe", "inherit"] });
+  const child = spawn("node", ["--import", "tsx", "tests/e2e/matching-worker.ts"], { env: { ...process.env, WALLET_PAYMENT_SENDER_KEY: senderKey, ...factpro ? { FACTPRO_API_URL: factpro.url } : {} }, stdio: ["ignore", "pipe", "inherit"] });
   worker = child;
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("Matching worker did not start within 60 seconds")), 60000);

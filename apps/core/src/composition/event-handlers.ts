@@ -17,7 +17,6 @@ import { socialAccountEnv } from "@core/src/features/social-publications/infrast
 import { importSocialAccountVideosHandler, recordSocialAccountImportFailureHandler } from "@core/src/features/social-publications/import-composition";
 import { sendElectronicReceiptPolicy, sendElectronicReceiptQueueId } from "@core/src/features/invoicing/application/events";
 import { parseElectronicReceiptCreated } from "@core/src/features/invoicing/infrastructure/event-payloads";
-import { sendElectronicReceiptHandler } from "@core/src/features/invoicing/receipt-composition";
 import { getCompanyId, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { ok } from "@shared/functional";
@@ -92,7 +91,8 @@ export const matchReceivedWalletPayment = defineEventHandler<AppEvents, "wallet_
   { id: "match-received-wallet-payment", parsePayload: parseWalletPaymentReceived, policy: matchingPolicy });
 // The cron (check-electronic-receipts) is the retrier: the queued row stays due, so this job never retries.
 export const sendElectronicReceipt = defineEventHandler<AppEvents, "electronic_receipt_created">("electronic_receipt_created",
-  (payload, metadata, context) => sendElectronicReceiptHandler(payload, metadata, context),
+  // Loaded on first use: the invoicing wiring reads the orders wiring, which reaches this module through the event bus.
+  async (payload, metadata, context) => (await import("@core/src/features/invoicing/receipt-composition")).sendElectronicReceiptHandler(payload, metadata, context),
   { id: sendElectronicReceiptQueueId, parsePayload: parseElectronicReceiptCreated, policy: sendElectronicReceiptPolicy });
 export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, matchReportedPayment, matchReceivedWalletPayment, importSocialAccountVideos, sendElectronicReceipt];
 
