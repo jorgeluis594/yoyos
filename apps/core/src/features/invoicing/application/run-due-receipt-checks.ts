@@ -1,12 +1,14 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CompanyId } from "@core/src/features/orders/domain/order";
+import type { QueuedReceipt, ReceiptId } from "@core/src/features/invoicing/domain/receipt";
 import type { CheckReceiptError, CheckSummary, ClaimedReceipt } from "@core/src/features/invoicing/application/check-receipt";
+import type { SendQueuedReceiptError } from "@core/src/features/invoicing/application/send-queued-receipt";
 import type { InvoicingLog } from "@core/src/features/invoicing/application/provider-outcomes";
 import type { InvalidStoredData, PersistenceUnavailable } from "@core/src/features/invoicing/application/seller-access";
 
 export type ChecksRunOutput = Readonly<{
-  pass: number; companies: number; checked: number; resolved: number; inconclusive: number; deferredLocked: number; failedCompanies: number;
+  pass: number; companies: number; checked: number; sent: number; resolved: number; inconclusive: number; deferredLocked: number; failedCompanies: number;
   budgetExhausted: boolean; listCompaniesMs: number; durationMs: number;
 }>;
 
@@ -16,10 +18,14 @@ export type RunDueReceiptChecksDependencies = Readonly<{
   /** Under the company's RLS, one statement: claims the earliest due, unclaimed receipt (`FOR UPDATE SKIP LOCKED` inside) and returns it without `document`. */
   claimNextDueReceipt: (companyId: CompanyId, now: Date, leaseUntil: Date) => Promise<Result<ClaimedReceipt | null, PersistenceUnavailable | InvalidStoredData>>;
   checkClaimed: (companyId: CompanyId, receipt: ClaimedReceipt, signal: AbortSignal) => Promise<Result<CheckSummary, CheckReceiptError>>;
+  /** Sends a claimed `queued` receipt (the scheduled trigger). Claimed rows of any other status go to `checkClaimed`. */
+  sendClaimed: (companyId: CompanyId, receipt: QueuedReceipt, signal: AbortSignal) => Promise<Result<CheckSummary, SendQueuedReceiptError>>;
+  /** Releases a claim and makes the receipt due at `at`, for a send the run has no time left to make. */
+  releaseClaimed: (companyId: CompanyId, receiptId: ReceiptId, at: Date) => Promise<Result<null, PersistenceUnavailable>>;
   /** Increases by one on every run of this worker; the company that goes first rotates with it. */
   passSequence: () => number;
-  /** `startCutoffMs`: no claim starts after it. `hardEndMs`: every external deadline ends by it. `perCompanyPerRound`: checks one company gets in one round. */
-  budget: Readonly<{ startCutoffMs: number; hardEndMs: number; perCompanyPerRound: number }>;
+  /** `startCutoffMs`: no claim starts after it. `hardEndMs`: every external deadline ends by it. `perCompanyPerRound`: checks one company gets in one round. `sendTimeoutMs`: a send starts only with at least this much left before `hardEndMs`. */
+  budget: Readonly<{ startCutoffMs: number; hardEndMs: number; perCompanyPerRound: number; sendTimeoutMs: number }>;
   claimLeaseMs?: number;
   signalAfter: (ms: number) => AbortSignal;
   log: InvoicingLog;
@@ -43,7 +49,7 @@ export async function runDueReceiptChecks(signal: AbortSignal, deps: RunDueRecei
     return err(listed.error);
   }
   const companies = listed.data;
-  const counts = { checked: 0, resolved: 0, inconclusive: 0, deferredLocked: 0, failedCompanies: 0 };
+  const counts = { checked: 0, sent: 0, resolved: 0, inconclusive: 0, deferredLocked: 0, failedCompanies: 0 };
   let budgetExhausted = false;
   const canStart = (): boolean => {
     if (signal.aborted || elapsed() >= deps.budget.startCutoffMs) { budgetExhausted = true; return false; }
@@ -62,7 +68,19 @@ export async function runDueReceiptChecks(signal: AbortSignal, deps: RunDueRecei
         if (claimed.data === null) return false;
         served += 1;
         const checkSignal = AbortSignal.any([signal, deps.signalAfter(Math.max(1, deps.budget.hardEndMs - elapsed()))]);
-        record(await deps.checkClaimed(companyId, claimed.data, checkSignal), counts);
+        const receipt = claimed.data;
+        if (receipt.status === "queued") {
+          // A send cut short by the run's hard end may already have reached the provider and would leave the document «sin confirmar» for no reason: it waits for the next run.
+          if (deps.budget.hardEndMs - elapsed() < deps.budget.sendTimeoutMs) {
+            await deps.releaseClaimed(companyId, receipt.id, deps.clock());
+            budgetExhausted = true;
+            return false;
+          }
+          counts.sent += 1;
+          record(await deps.sendClaimed(companyId, receipt, checkSignal), counts);
+        } else {
+          record(await deps.checkClaimed(companyId, receipt, checkSignal), counts);
+        }
       }
     } catch (cause) {
       counts.failedCompanies += 1;
@@ -89,7 +107,7 @@ export async function runDueReceiptChecks(signal: AbortSignal, deps: RunDueRecei
   return ok(output);
 }
 
-function record(result: Result<CheckSummary, CheckReceiptError>, counts: { checked: number; resolved: number; inconclusive: number; deferredLocked: number }): void {
+function record(result: Result<CheckSummary, CheckReceiptError | SendQueuedReceiptError>, counts: { checked: number; resolved: number; inconclusive: number; deferredLocked: number }): void {
   counts.checked += 1;
   if (result.success) {
     if (result.data.kind === "resolved") counts.resolved += 1;
