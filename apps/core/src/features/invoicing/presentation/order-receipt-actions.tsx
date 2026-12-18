@@ -12,7 +12,7 @@ import { receiptNumberOf } from "@core/src/features/invoicing/presentation/recei
 import type { ReceiptBuyerJson, ReceiptCardJson } from "@core/src/features/invoicing/presentation/receipt-card-json";
 import type { ReceiptApi, ReceiptFile } from "@core/src/features/invoicing/presentation/receipt-client";
 
-type Attempt = Extract<ReceiptCardJson, { kind: "attempt" }>["receipt"];
+type Attempt = Extract<ReceiptCardJson, { kind: "receipt" }>["receipt"];
 type ReceiptKind = "consumer" | "business";
 type Announcement = Readonly<{ id: number; kind: "polite" | "alert"; text: string }>;
 type Issuing = Readonly<{ type: ReceiptKind; buyer: ReceiptBuyerJson | null }>;
@@ -24,9 +24,8 @@ export const defaultRefreshMs = 10000;
 /** The header button: focus returns to it after the dialog closes or a receipt is issued. */
 export const receiptButtonId = "order-receipt-button";
 
-const isUnresolved = (card: ReceiptCardJson | null): boolean => card?.kind === "attempt"
-  // «Sin confirmar» whose checks ended says so: nothing a new read can change that.
-  && (card.receipt.status === "pending" || (card.receipt.status === "unconfirmed" && !card.receipt.checksStopped) || (card.receipt.status === "issued" && card.receipt.taxAuthority?.kind === "pending"));
+const isUnresolved = (card: ReceiptCardJson | null): boolean => card?.kind === "receipt"
+  && (card.receipt.status === "queued" || card.receipt.status === "unconfirmed" || (card.receipt.status === "issued" && card.receipt.taxAuthority?.kind === "pending"));
 
 /** The order's billing data as the issue dialog's buyer: a boleta takes a DNI, carné or passport; a factura takes a RUC. The other kind leaves the dialog empty. */
 export function billingBuyerOf(billing: OrderBilling | null | undefined, type: ReceiptKind): ReceiptBuyerJson | null {
@@ -102,8 +101,8 @@ export function useOrderReceiptActions(props: OrderReceiptActionsProps): OrderRe
   }
 
   function announceChange(before: ReceiptCardJson | null, next: ReceiptCardJson) {
-    if (next.kind !== "attempt") return;
-    const was = before?.kind === "attempt" && before.receipt.id === next.receipt.id ? before.receipt : null;
+    if (next.kind !== "receipt") return;
+    const was = before?.kind === "receipt" && before.receipt.id === next.receipt.id ? before.receipt : null;
     const { receipt } = next;
     const params = { type: t(`orderReceipt.type.${receipt.receiptKind}`), number: receiptNumberOf(receipt) };
     if (receipt.status === "rejected" && was?.status !== "rejected") announce("alert", t("orderReceipt.announce.rejected", params));
@@ -141,8 +140,8 @@ export function useOrderReceiptActions(props: OrderReceiptActionsProps): OrderRe
   async function download(receipt: Attempt, file: ReceiptFile) {
     setDownloadFailed(null);
     const answer = await api.download(receipt.id, file, `${receiptNumberOf(receipt)}.${file}`);
-    // An unconfirmed receipt has no PDF until the provider confirms it (download-receipt-file answers not_issued): the seller is not told about a failure.
-    if (!answer.success && receipt.status !== "unconfirmed") setDownloadFailed(file);
+    // A queued or unconfirmed receipt has no PDF until the provider confirms it (download-receipt-file answers not_issued): the seller is not told about a failure.
+    if (!answer.success && receipt.status !== "unconfirmed" && receipt.status !== "queued") setDownloadFailed(file);
   }
 
   const focusButton = () => setTimeout(() => document.getElementById(receiptButtonId)?.focus(), 0);
@@ -151,9 +150,9 @@ export function useOrderReceiptActions(props: OrderReceiptActionsProps): OrderRe
   // Issuing prints what the receipt has at once; the button prints it again later.
   const issued = (next: ReceiptCardJson) => {
     setDialog(null); adopt(next, ++started.current); focusButton();
-    if (next.kind === "attempt" && (next.receipt.status === "issued" || next.receipt.status === "unconfirmed")) void download(next.receipt, "pdf");
+    if (next.kind === "receipt" && next.receipt.status !== "rejected") void download(next.receipt, "pdf");
   };
-  const alreadyLive = () => { setDialog(null); announce("alert", t("orderReceipt.announce.live")); void refresh(true); focusButton(); };
+  const hasReceipt = () => { setDialog(null); announce("alert", t("orderReceipt.announce.live")); void refresh(true); focusButton(); };
 
   const reasons = [
     ...(payments.confirmed < payments.total ? [t("orderReceipt.confirm.unpaid", { paid: money(payments.confirmed), total: money(payments.total) })] : []),
@@ -176,7 +175,7 @@ export function useOrderReceiptActions(props: OrderReceiptActionsProps): OrderRe
       </DialogContent>
     </Dialog>}
     {dialog && <IssueReceiptDialog api={api} initialType={dialog.type} initialBuyer={dialog.buyer} settingsHref={settingsHref} money={money}
-      onCancel={closeDialog} onIssued={issued} onAlreadyLive={alreadyLive} />}
+      onCancel={closeDialog} onIssued={issued} onHasReceipt={hasReceipt} />}
   </>;
 
   const failures = <>
@@ -207,11 +206,10 @@ export function useOrderReceiptActions(props: OrderReceiptActionsProps): OrderRe
       <DropdownMenuItem asChild><a href={settingsHref}>{t("orderReceipt.configure")}</a></DropdownMenuItem>
     </>) };
 
-  const previous = card.kind === "attempt" && card.receipt.status === "rejected" ? card.receipt : null;
-  const issueMenu = () => {
-    const blocked = card.blocking === "nothing_to_invoice";
-    // A new attempt after a rejection reopens the dialog on the previous type with its buyer; otherwise the order's billing data fills the matching type.
-    const buyerFor = (type: ReceiptKind) => previous?.receiptKind === type ? previous.buyer : billingBuyerOf(billing, type);
+  const issueMenu = (blocking: "nothing_to_invoice" | "cancelled" | null) => {
+    const blocked = blocking === "nothing_to_invoice";
+    // The order's billing data fills the matching type.
+    const buyerFor = (type: ReceiptKind) => billingBuyerOf(billing, type);
     return menuButton(issueLabel, <>
       {blocked && <DropdownMenuLabel>{t("orderReceipt.nothingToInvoice")}</DropdownMenuLabel>}
       {(["consumer", "business"] as const).map((type) => <DropdownMenuItem key={type} disabled={blocked}
@@ -219,7 +217,7 @@ export function useOrderReceiptActions(props: OrderReceiptActionsProps): OrderRe
     </>);
   };
 
-  if (card.kind === "none") return { button: issueMenu(), menuItems: [], number: null, notices: failures, overlays };
+  if (card.kind === "none") return { button: issueMenu(card.blocking), menuItems: [], number: null, notices: failures, overlays };
 
   const { receipt } = card;
   const typeTitle = t(`orderReceipt.typeTitle.${receipt.receiptKind}`);
@@ -233,17 +231,15 @@ export function useOrderReceiptActions(props: OrderReceiptActionsProps): OrderRe
       {receipt.rejection.providerMessage && <p className="text-muted-foreground">{t("orderReceipt.detail", { message: receipt.rejection.providerMessage })}</p>}
       {receipt.rejection.reason === "duplicate_number" && <TextLink asChild><a href={settingsHref} target="_blank" rel="noopener noreferrer" className="w-fit">{t("orderReceipt.configure")}</a></TextLink>}
     </AlertDescription></Alert>;
-    return { button: issueMenu(), menuItems: [], number: null, notices: <>{rejection}{failures}</>, overlays };
+    // An order has one document: after a rejection nothing is issued again from here.
+    return { button: null, menuItems: [], number: null, notices: <>{rejection}{failures}</>, overlays };
   }
-
-  if (receipt.status === "pending") return { menuItems: [], number: null, notices: failures, overlays,
-    button: <Button id={receiptButtonId} type="button" variant="outline" disabled><FileText data-icon="inline-start" aria-hidden="true" />{t("orderReceipt.dialog.issuing")}</Button> };
 
   const printButton = <Button id={receiptButtonId} type="button" variant="outline" onClick={() => void download(receipt, "pdf")}>
     <Printer data-icon="inline-start" aria-hidden="true" />{label("orderReceipt.header.print", "orderReceipt.header.short")}</Button>;
 
-  // A receipt still being confirmed with Factpro looks and prints like an issued one: the seller never waits on it.
-  if (receipt.status === "unconfirmed") return { number, notices: failures, overlays, menuItems: [], button: printButton };
+  // A receipt still waiting for the provider (queued or unconfirmed) looks and prints like an issued one: the seller never waits on it.
+  if (receipt.status === "queued" || receipt.status === "unconfirmed") return { number, notices: failures, overlays, menuItems: [], button: printButton };
 
   const tax = receipt.taxAuthority?.kind;
   return {

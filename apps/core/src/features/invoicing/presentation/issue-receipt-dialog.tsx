@@ -48,7 +48,7 @@ export type IssueReceiptDialogProps = Readonly<{
   /** Core stored the attempt (issued, rejected or in doubt): the card shows it. */
   onIssued: (card: ReceiptCardJson) => void;
   /** Another tab or user already issued one: the card reads the order again. */
-  onAlreadyLive: () => void;
+  onHasReceipt: () => void;
 }>;
 
 /** What the buyer block must have before sending, whatever the country: the buyer when the total passes the limit, both or neither of document and name, and a business's tax id and name. */
@@ -68,7 +68,7 @@ function presenceIssues(kind: ReceiptKind, buyer: Fields[ReceiptKind], total: nu
 const dateText = (iso: string) => iso.split("-").reverse().join("/");
 
 /** «Emitir boleta o factura»: the tabs, the buyer block, the detail the seller will issue and the send. One attempt per mount: its `receiptId` makes a repeat safe. */
-export function IssueReceiptDialog({ api, initialType = "consumer", initialBuyer = null, settingsHref, money, onCancel, onIssued, onAlreadyLive }: IssueReceiptDialogProps) {
+export function IssueReceiptDialog({ api, initialType = "consumer", initialBuyer = null, settingsHref, money, onCancel, onIssued, onHasReceipt }: IssueReceiptDialogProps) {
   const { t } = useTranslation();
   const [type, setType] = useState<ReceiptKind>(initialType);
   const [fields, setFields] = useState<Fields>(() => fieldsOf(initialBuyer));
@@ -143,7 +143,7 @@ export function IssueReceiptDialog({ api, initialType = "consumer", initialBuyer
       case "no_answer": {
         // The answer may have been lost after core stored the attempt: the card says what became of it.
         const read = await api.read();
-        if (read.success && read.data.kind === "attempt" && read.data.receipt.id === receiptId.current) { onIssued(read.data); return; }
+        if (read.success && read.data.kind === "receipt" && read.data.receipt.id === receiptId.current) { onIssued(read.data); return; }
         alertFocus({ text: t("orderReceipt.dialog.sendFailed") });
         return;
       }
@@ -160,7 +160,7 @@ export function IssueReceiptDialog({ api, initialType = "consumer", initialBuyer
         }
         return;
       }
-      case "RECEIPT_ALREADY_LIVE": onAlreadyLive(); return;
+      case "ORDER_HAS_RECEIPT": onHasReceipt(); return;
       case "NOTHING_TO_INVOICE": alertFocus({ text: t("orderReceipt.dialog.nothingToInvoice") }); return;
       case "PROFILE_INCOMPLETE": alertFocus({ text: t("orderReceipt.dialog.profileIncomplete"), tokenLink: true }); return;
       case "TOKEN_REFUSED": alertFocus({ text: t("orderReceipt.dialog.tokenRefused") }); return;
