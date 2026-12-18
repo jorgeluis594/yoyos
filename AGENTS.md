@@ -8,6 +8,7 @@ Yoyos manages sales for businesses selling through social media.
 - `apps/mobile/`: Expo/React Native application; routes in `src/app/`, features in `src/features/`, reusable UI in `src/components/ui/`, images/fonts in `assets/`.
 - `landing/`: Astro static marketing site (independent package with its own lockfile and CI job); pages in `src/pages/`, copy in `src/content/`, build-time configuration from `PUBLIC_*` variables.
 - `shared/`: cross-application contracts, money utilities, and Result helpers.
+- `harness/`: agent harness (dispatcher setup, CTO bot soul, skill and automation); see `harness/README.md`.
 - `docs/`: architecture, programming, persistence, and testing guidance. Older `apps/api/` references describe the current core backend.
 
 Keep domain rules pure, application dependencies explicit, and persistence/network operations in infrastructure adapters.

@@ -3,10 +3,11 @@
 # coordinator agent running the implement-task skill, and moves the task to
 # "Tomado por agente".
 # Usage: scripts/dispatch-agent-tasks.sh [--dry-run] [--limit <n>]
-# Requires: td (authenticated), orca (runtime reachable), jq.
+# Requires: td (authenticated), orca (runtime reachable), jq. TODOIST_PROJECT names the
+# Todoist project (default Yoyos).
 set -euo pipefail
 
-project="Yoyos"
+project="${TODOIST_PROJECT:-Yoyos}"
 ready_label="listo-agente"
 taken_section="Tomado por agente"
 done_section="Terminado"

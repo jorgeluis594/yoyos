@@ -175,6 +175,25 @@ Set up, in order:
 
 In local Docker, brand hosts open at `http://{subdomain}.localhost:${WEB_PORT}/` with no DNS.
 
+## How Yoyos is built with agents
+
+Yoyos is built by one founder working with AI coding agents. The founder decides what to build and answers business questions; agents write the product and technical drafts, the code, the reviews and the fixes. The rules agents follow live in the repository, so any agent that opens it works the same way.
+
+- **[`AGENTS.md`](AGENTS.md)** is the entry point: structure, commands, style, testing and the rules for commits, security and migrations.
+- **Skills** in [`.agents/skills/`](.agents/skills/) (linked from `.claude/skills/`) describe each kind of work step by step: [product](.agents/skills/product/SKILL.md) and [architecture](.agents/skills/architecture/SKILL.md) drafts, [implementation](.agents/skills/implementation/SKILL.md), [testing](.agents/skills/testing/SKILL.md), [code review](.agents/skills/review-changes/SKILL.md), [database migrations](.agents/skills/database-migrations/SKILL.md) and [documentation](.agents/skills/documentation/SKILL.md).
+- **Repository memory** ([happy-memory](.agents/skills/happy-memory-recall/SKILL.md)) keeps decisions and business rules between sessions: agents recall it before designing and update it when a rule changes.
+
+A feature goes from request to pull request with the [implement-task](.agents/skills/implement-task/SKILL.md) skill. A coordinator agent drives the flow and supervises worker agents through Orca, each in its own Git worktree:
+
+1. **Product.** A writer drafts the behavior in `docs/drafts/<topic>.md`; a reviewer approves it or sends it back. Only questions the documents cannot settle reach the founder.
+2. **Architecture.** A writer drafts use cases, data, contracts and test titles in `docs/drafts/<topic>-technical.md`, with an implementation plan split into tasks; a reviewer approves it.
+3. **Implementation.** One implementer per task works in parallel waves. Tasks that touch money, concurrency, company isolation, migrations, web–mobile contracts or external integrations get an independent reviewer, and rejected work goes back to the same implementer until it passes.
+4. **Integration.** Each approved task is merged into one integration branch and checked with `scripts/ci.sh`; a final pull request to `main` runs the full CI, including end-to-end tests.
+
+Small, contained changes skip the gates and are done by a single agent. Writers and reviewers run on Claude Opus; implementers, the final verifier and CI fixers run on Claude Sonnet.
+
+Tasks reach the coordinator on their own: a scheduled dispatcher picks Todoist tasks labelled `listo-agente`, a CTO bot reviews every final pull request, and merging closes the task. The [harness guide](harness/README.md) explains each piece and how to install it.
+
 ## Contributor documentation
 
 - [Product definition](PRODUCT.md).
@@ -189,3 +208,7 @@ In local Docker, brand hosts open at `http://{subdomain}.localhost:${WEB_PORT}/`
 Migration output records start/end, duration, each attempted migration identifier and aggregate order/buyer counts. Raw Prisma output is withheld because database errors can contain row values. On failure, inspect `_prisma_migrations` through administrative access, resolve the recorded cause and retry; do not expose its `logs` column to application logging. Keep order writes stopped through migration and deployment of the matching application.
 
 For database changes, use the [database migrations skill](.agents/skills/database-migrations/SKILL.md).
+
+## License
+
+Yoyos is licensed under the [Functional Source License, Version 1.1, ALv2 Future License](LICENSE.md) (FSL-1.1-ALv2). You may use, modify and redistribute it for any purpose except a competing use: offering it, or a product built from it, to others as a commercial product or service that substitutes for Yoyos. Businesses may run it for their own sales. Each version becomes available under the Apache License 2.0 two years after it is published.

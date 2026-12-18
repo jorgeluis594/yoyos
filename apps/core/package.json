@@ -35,7 +35,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "FSL-1.1-ALv2",
   "devEngines": {
     "packageManager": {
       "name": "pnpm",

@@ -14,8 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       TODOIST_API: https://api.todoist.com/api/v1
-      # Section "Terminado" of the Yoyos project.
-      DONE_SECTION_ID: 6hpMprWQxGxJJ6p3
+      # Section "Terminado" of the Todoist project; forks set the repository variable.
+      DONE_SECTION_ID: ${{ vars.TODOIST_DONE_SECTION_ID || '6hpMprWQxGxJJ6p3' }}
       TODOIST_API_TOKEN: ${{ secrets.TODOIST_API_TOKEN }}
       PR_TITLE: ${{ github.event.pull_request.title }}
       PR_URL: ${{ github.event.pull_request.html_url }}
