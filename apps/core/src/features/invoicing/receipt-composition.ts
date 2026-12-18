@@ -5,7 +5,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { orders } from "@core/src/features/orders/composition";
-import type { OrderForReceipt } from "@core/src/features/orders/domain/order-state-machine";
+import type { OrderForReceipt, ReceiptLock } from "@core/src/features/orders/domain/order-state-machine";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { ReceiptId } from "@core/src/features/invoicing/domain/receipt";
 import type { ScheduledJobHandler } from "@core/src/shared/events/application/contracts";
@@ -16,8 +16,12 @@ import { issueReceipt, type IssueReceiptDeps, type IssueReceiptInput } from "@co
 import { runDueReceiptChecks, type RunDueReceiptChecksDependencies } from "@core/src/features/invoicing/application/run-due-receipt-checks";
 import { previewReceipt, type PreviewReceiptInput } from "@core/src/features/invoicing/application/preview-receipt";
 import { checkReceipt, type CheckReceiptDeps } from "@core/src/features/invoicing/application/check-receipt";
+import { sendQueuedReceipt, type SendQueuedReceiptDeps } from "@core/src/features/invoicing/application/send-queued-receipt";
+import { applicationEventBus } from "@core/src/composition/event-bus";
+import type { EventHandler } from "@core/src/shared/events/application/contracts";
+import type { AppEvents } from "@core/src/shared/events/application/app-events";
 import { readOrderReceipt, readReceiptCard } from "@core/src/features/invoicing/application/read-order-receipt";
-import { invoicingUnavailable, type InvoicingUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
+import { invoicingUnavailable, type InvalidStoredData, type InvoicingUnavailable, type PersistenceUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 import { storeReceiptXml, type StoreReceiptXmlDeps } from "@core/src/features/invoicing/application/store-receipt-xml";
 import { findCompanyFiscalProfile, invoicingCountryOf } from "@core/src/features/invoicing/composition";
 import { createFactproV3Provider } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-provider";
@@ -27,7 +31,7 @@ import { warnIfReceiptChecksUnconfigured as warnUnconfigured } from "@core/src/f
 import { invoicingEnabled, invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { findIssuerTaxId } from "@core/src/features/invoicing/infrastructure/fiscal-profile-repository";
 import { findSealedToken } from "@core/src/features/invoicing/infrastructure/provider-token-repository";
-import { claimNextDueReceipt, claimReceipt, deferCheck, listCompaniesWithDueChecks, releaseClaim, saveCheckResult } from "@core/src/features/invoicing/infrastructure/receipt-checks-repository";
+import { claimNextDueReceipt, claimQueuedReceipt, claimReceipt, deferCheck, listCompaniesWithDueChecks, markSending, releaseClaim, saveCheckResult } from "@core/src/features/invoicing/infrastructure/receipt-checks-repository";
 import { receiptRepository } from "@core/src/features/invoicing/infrastructure/receipt-repository";
 import { takeNextNumber } from "@core/src/features/invoicing/infrastructure/receipt-series-repository";
 import { findReceiptXml, saveReceiptXml } from "@core/src/features/invoicing/infrastructure/receipt-xml-repository";
@@ -88,6 +92,7 @@ const orderCapabilities = {
 const issueDeps: IssueReceiptDeps | null = provider && {
   countryOf: invoicingCountryOf, transaction: issueTransaction, ...orderCapabilities, findFiscalProfile: findCompanyFiscalProfile,
   findReceipt: receiptRepository.findReceipt, findOrderReceiptId: receiptRepository.findOrderReceiptId, takeNextNumber, insertQueuedReceipt: receiptRepository.insertQueuedReceipt,
+  publishReceiptCreated: (payload) => applicationEventBus().publishEvent("electronic_receipt_created", payload),
   sha256Hex, log, clock,
 };
 
@@ -108,17 +113,42 @@ const checkDeps: CheckReceiptDeps | null = provider && storeXmlDeps && {
   saveCheckResult, deferCheck, releaseClaim, lookupReceipt: provider.lookup, storeReceiptXml: (receipt, trigger, signal) => storeReceiptXml(receipt, trigger, signal, storeXmlDeps),
   signalAfter: (ms) => AbortSignal.timeout(ms), cadence: receiptCadence, log, clock,
   limits: { claimLeaseMs: seconds(limits.claimLeaseSeconds), lookupTimeoutMs: limits.lookupTimeoutMs, xmlFetchTimeoutMs: limits.xmlFetchTimeoutMs,
-    notFoundGraceMs: seconds(limits.notFoundGraceSeconds), lockedDeferMs: 60_000 },
+    notFoundGraceMs: seconds(limits.notFoundGraceSeconds), lockedDeferMs: 60_000, overdueAfterMs: seconds(limits.overdueAfterSeconds) },
+};
+
+/** The send's verdict transaction: it waits at most 1 s for the order row, because it holds a verdict the provider will not give again by a send. */
+const sendTransaction: SendQueuedReceiptDeps["transaction"] = async (companyId, work) => {
+  try { return await withTenantIsolation(companyId, () => withinTransaction(work, { lockTimeoutMs: 1000, statementTimeoutMs: 1000, timeout: 3000 })); }
+  catch (cause) {
+    if (!isPersistenceFailure(cause)) throw cause;
+    log.error({ event: "electronic_receipt_store_failed", operation: "transaction_send", companyId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "electronic_receipt_store_failed");
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to save the send's result" });
+  }
+};
+
+const sendDeps: SendQueuedReceiptDeps | null = provider && storeXmlDeps && {
+  findReceipt: receiptRepository.findReceipt, markSending, sendReceipt: provider.send, transaction: sendTransaction,
+  lockOrderReceiptLock: async (orderId, options) => {
+    // Without `skipLocked` the repository never answers "skipped": it waits for the row up to the transaction's lock timeout.
+    const locked = await orders.lockOrderReceiptLock(orderId, options);
+    return locked.success && locked.data === "skipped" ? ok(null) : locked as Result<ReceiptLock | null, PersistenceUnavailable | InvalidStoredData>;
+  },
+  setReceiptLock: orders.setReceiptLock, saveCheckResult, deferCheck, releaseClaim,
+  storeReceiptXml: (receipt, trigger, signal) => storeReceiptXml(receipt, trigger, signal, storeXmlDeps),
+  signalAfter: (ms) => AbortSignal.timeout(ms), cadence: receiptCadence, log, clock,
+  limits: { sendTimeoutMs: limits.sendTimeoutMs, xmlFetchTimeoutMs: limits.xmlFetchTimeoutMs, lockedDeferMs: 60_000, overdueAfterMs: seconds(limits.overdueAfterSeconds) },
 };
 
 let passes = 0;
 /** The scheduled run's wiring. `passSequence` is worker-local: it rotates which company goes first, as the stock recovery does. */
-const runDeps: RunDueReceiptChecksDependencies | null = checkDeps && {
+const runDeps: RunDueReceiptChecksDependencies | null = checkDeps && sendDeps && {
   listCompaniesWithDueChecks,
   claimNextDueReceipt: (companyId, now, leaseUntil) => withTenantIsolation(companyId, () => claimNextDueReceipt(companyId, now, leaseUntil)),
   checkClaimed: (companyId, receipt, signal) => withTenantIsolation(companyId, () => checkReceipt({ trigger: "scheduled", companyId, receipt }, signal, checkDeps)),
+  sendClaimed: (companyId, receipt, signal) => withTenantIsolation(companyId, () => sendQueuedReceipt({ companyId, receipt, trigger: "scheduled" }, signal, sendDeps as SendQueuedReceiptDeps)),
+  releaseClaimed: (companyId, receiptId, at) => withTenantIsolation(companyId, () => deferCheck(receiptId, at)),
   passSequence: () => passes++,
-  budget: { startCutoffMs: limits.checkRunBudgetMs, hardEndMs: limits.checkRunHardEndMs, perCompanyPerRound: limits.checksPerCompanyRound },
+  budget: { startCutoffMs: limits.checkRunBudgetMs, hardEndMs: limits.checkRunHardEndMs, perCompanyPerRound: limits.checksPerCompanyRound, sendTimeoutMs: limits.sendTimeoutMs },
   claimLeaseMs: seconds(limits.claimLeaseSeconds), signalAfter: (ms) => AbortSignal.timeout(ms), log, clock,
 };
 
@@ -133,6 +163,27 @@ export const checkElectronicReceiptsJob: ScheduledJobHandler = async ({ signal }
   const result = await runReceiptChecks(signal);
   if (!result) return ok(undefined);
   return result.success ? ok(undefined) : err({ ...result.error, retryable: false });
+};
+
+/** Handler of `electronic_receipt_created`: claims the row and sends it. The cron is the retrier, so a failure here only logs. */
+export const sendElectronicReceiptHandler: EventHandler<AppEvents, "electronic_receipt_created"> = async (payload, _metadata, context) => {
+  if (!sendDeps) return ok(undefined);
+  const { companyId, receiptId } = payload;
+  return withTenantIsolation(companyId, async () => {
+    const now = clock();
+    const claimed = await claimQueuedReceipt(receiptId, now, new Date(now.getTime() + seconds(limits.claimLeaseSeconds)));
+    if (!claimed.success) {
+      log.info({ event: "electronic_receipt_send_skipped", companyId, receiptId, trigger: "created", reason: "claim_failed", errorCode: claimed.error.code }, "electronic_receipt_send_skipped");
+      return err({ code: claimed.error.code, message: claimed.error.message, retryable: false });
+    }
+    if (claimed.data === null) {
+      log.info({ event: "electronic_receipt_send_skipped", companyId, receiptId, trigger: "created", reason: "not_claimable" }, "electronic_receipt_send_skipped");
+      return ok(undefined);
+    }
+    if (claimed.data.status !== "queued") return ok(undefined);
+    await sendQueuedReceipt({ companyId, receipt: claimed.data, trigger: "created" }, context.signal, sendDeps);
+    return ok(undefined);
+  });
 };
 
 type Ready = Readonly<{ issue: IssueReceiptDeps; store: StoreReceiptXmlDeps; files: ReceiptProvider }>;

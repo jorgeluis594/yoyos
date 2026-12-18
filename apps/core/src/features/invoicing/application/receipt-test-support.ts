@@ -70,7 +70,9 @@ export function createWorld(setup: Readonly<{ order?: OrderForReceipt; profile?:
     insertFailure: null as null | "RECEIPT_ID_CONFLICT" | "ORDER_HAS_RECEIPT",
     /** Runs inside the transaction, right after the order row is read: a test stores a receipt here to play a request that committed first. */
     afterOrderLock: null as null | (() => void),
+    publishFailure: false,
   };
+  const published: Array<{ companyId: string; receiptId: string }> = [];
   const snapshot = () => structuredClone({ order: state.order, receipts: [...state.receipts], next: state.next });
   const restore = (saved: ReturnType<typeof snapshot>) => { state.order = saved.order; state.receipts = new Map(saved.receipts); state.next = saved.next; };
 
@@ -96,11 +98,16 @@ export function createWorld(setup: Readonly<{ order?: OrderForReceipt; profile?:
       if (script.insertFailure) return err({ code: script.insertFailure, message: script.insertFailure });
       state.receipts.set(receipt.id, { receipt, document }); return ok(null);
     },
+    publishReceiptCreated: async (payload) => {
+      calls.push("publish");
+      published.push(payload);
+      return script.publishFailure ? err({ code: "EVENT_BUS_UNAVAILABLE", message: "down" }) : ok(null);
+    },
     sha256Hex,
     log,
     clock: () => clock.now,
   };
-  return { state, clock, calls, logs, script, deps, advance: (ms: number) => { clock.now = new Date(clock.now.getTime() + ms); } };
+  return { state, published, clock, calls, logs, script, deps, advance: (ms: number) => { clock.now = new Date(clock.now.getTime() + ms); } };
 }
 
 /** The digest the seller would have seen for the world's order. */
