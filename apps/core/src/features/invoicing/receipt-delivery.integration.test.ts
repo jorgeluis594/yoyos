@@ -4,14 +4,16 @@ import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { asSeller, cleanupCompanies, contextOf, newCompany as createCompany, newOrder, sentinel, type Company } from "@core/src/features/invoicing/infrastructure/receipt-db.integration";
 import { startFakeFactpro } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/fake-factpro-server";
-import type { ActionFunctionArgs } from "react-router";
+import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 
 /** The background delivery of a queued document: the event handler, the scheduled run, and what a lost verdict or a refused provider leave behind. */
-const fake = await startFakeFactpro();
+let fake = await startFakeFactpro();
+const fakePort = Number(new URL(fake.url).port);
 process.env.FACTPRO_API_URL = fake.url;
 // A send that never gets an answer ends in a second, not in the production 22 s.
 process.env.INVOICING_SEND_TIMEOUT_MS = "800";
 const { action: receiptAction } = await import("@core/app/routes/order-receipt");
+const { loader: fileLoader } = await import("@core/app/routes/order-receipt-file");
 const { listCompaniesWithDueChecks } = await import("@core/src/features/invoicing/infrastructure/receipt-checks-repository");
 const { runReceiptChecks } = await import("@core/src/features/invoicing/receipt-composition");
 const { orders } = await import("@core/src/features/orders/composition");
@@ -25,10 +27,11 @@ const never = new AbortController().signal;
 // Integration files run in parallel on one database: the runs list only this file's companies.
 const mine = new Set<string>();
 const newCompany = async () => { const company = await createCompany(); mine.add(company.id); return company; };
-const run = async () => {
+/** `only` limits the run to one company, for the tests that count the provider's requests while other tests' documents are still due. */
+const run = async (only?: Company) => {
   const result = await runReceiptChecks(never, { listCompaniesWithDueChecks: async (now) => {
     const listed = await listCompaniesWithDueChecks(now);
-    return listed.success ? { success: true as const, data: listed.data.filter((id) => mine.has(id)) } : listed;
+    return listed.success ? { success: true as const, data: listed.data.filter((id) => mine.has(id) && (!only || id === only.id)) } : listed;
   } });
   if (!result?.success) throw new Error("the run failed");
   return result.data;
@@ -54,6 +57,13 @@ const handle = (company: Company, receiptId: string) => sendElectronicReceiptHan
 beforeAll(async () => { await admin.connect(); });
 beforeEach(() => { fake.reset(); fake.script.token = sentinel; });
 afterAll(async () => { vi.restoreAllMocks(); await cleanupCompanies(); await admin.end(); await fake.close(); });
+/** Stops the provider (connections are refused) and starts it again on the same address. */
+const providerDown = () => fake.close();
+const providerUp = async () => { fake = await startFakeFactpro(fakePort); fake.script.token = sentinel; };
+const download = (company: Company, orderId: string, receiptId: string, file: string) => asSeller(company, async () => {
+  try { return await fileLoader({ context: contextOf(company), params: { orderId, receiptId, file }, request: new Request("http://localhost/x") } as unknown as LoaderFunctionArgs); }
+  catch (thrown) { if (thrown instanceof Response) return thrown; throw thrown; }
+});
 
 test("the created event sends the document and makes it issued", async () => {
   const company = await newCompany();
@@ -265,4 +275,42 @@ test("the receipt route answers at once while the provider does not answer", asy
   expect(Date.now() - started).toBeLessThan(1000);
   expect(await row(id)).toMatchObject({ status: "queued", lastSentAt: null });
   expect(fake.requests.filter((request) => request.path.endsWith("documentos"))).toHaveLength(0);
+});
+
+test("a provider down keeps the document queued and the next run sends it with the same number", async () => {
+  const company = await newCompany();
+  const orderId = await newOrder(company);
+  const id = await issue(company, orderId);
+  await providerDown();
+  expect(await handle(company, id)).toMatchObject({ success: true });
+  const queued = await row(id);
+  expect(queued).toMatchObject({ status: "queued", lastSentAt: null, checkClaimedUntil: null, number: "124" });
+  expect(new Date(queued.nextCheckAt).getTime()).toBeGreaterThan(Date.now() + 4 * 60_000);
+  expect(await orderLock(orderId)).toMatchObject({ status: "in_doubt" });
+  await providerUp();
+  await due(id);
+  await run(company);
+  expect(await row(id)).toMatchObject({ status: "issued", number: "124" });
+  expect(sends().map(numberOf)).toEqual(["B001-124"]);
+  expect(fake.documents.size).toBe(1);
+});
+
+test("XML download and SUNAT checks work on a document sent in the background", async () => {
+  const company = await newCompany();
+  const orderId = await newOrder(company);
+  const id = await issue(company, orderId);
+  await handle(company, id);
+  expect(await row(id)).toMatchObject({ status: "issued", taxAuthorityStatus: "pending" });
+  const xmlRequests = () => fake.requests.filter((request) => request.path.endsWith(".xml")).length;
+  const before = xmlRequests();
+  const xml = await download(company, orderId, id, "xml");
+  expect(xml.status).toBe(200);
+  expect(xml.headers.get("content-disposition")).toBe('attachment; filename="B001-124.xml"');
+  expect(await xml.text()).toContain("B001-124");
+  expect(xmlRequests()).toBe(before);
+  fake.script.consulta = () => ({ kind: "success", tipoEstado: "05", descripcionEstado: "ACEPTADO" });
+  await due(id);
+  await run(company);
+  expect(await row(id)).toMatchObject({ status: "issued", taxAuthorityStatus: "accepted" });
+  expect(sends()).toHaveLength(1);
 });
