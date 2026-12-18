@@ -44,6 +44,14 @@ describe("the Peru receipt PDF", () => {
     vi.setSystemTime(new Date("2026-12-19T05:03:00Z")); // 00:03 on 19/12 in Lima
     expect(contentOf(sampleDocument({ issuedOn: "2026-12-18" })).meta[0]).toBe("Fecha de emisión: 18/12/2026");
   });
+  test("draws the same bytes for the same document at different times", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-18T22:25:00Z"));
+    const first = await draw();
+    vi.setSystemTime(new Date("2026-12-18T22:25:05Z"));
+    const second = await draw();
+    expect(Buffer.from(second).equals(Buffer.from(first))).toBe(true);
+  });
   test("draws no QR and no hash without a stamp, and both with it", async () => {
     expect(contentOf().stamp).toBeNull();
     expect(Buffer.from(await draw()).toString("latin1")).not.toContain("/Subtype /Image");

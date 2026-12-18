@@ -109,15 +109,13 @@ test("the PDF keeps the frozen issuer and amounts after the order and the fiscal
   const company = await newCompany();
   const orderId = await newOrder(company);
   const { receiptId } = await issue(company, orderId);
-  // Only the creation date and the file id differ between two drawings of the same document.
-  const normalised = (pdf: Buffer) => pdf.toString("latin1").replace(/\/CreationDate \(D:[^)]*\)/g, "/CreationDate (D:X)").replace(/\/ID \[<[0-9a-f]+> <[0-9a-f]+>\]/g, "/ID [<X> <X>]");
   const drawn = async () => Buffer.from(await (await download(company, orderId, receiptId, "pdf")).arrayBuffer());
   const before = await drawn();
   await admin.query(`UPDATE "FiscalProfile" SET "legalName" = 'Otra Razón SAC', address = 'Jr. Nuevo 1' WHERE "companyId" = $1`, [company.id]);
   await admin.query(`UPDATE "Order" SET total = 120, "itemsTotal" = 120 WHERE id = $1`, [orderId]);
   await admin.query(`UPDATE "OrderItem" SET "productName" = 'Otro producto', "unitPrice" = 120, subtotal = 120 WHERE "orderId" = $1`, [orderId]);
   const after = await drawn();
-  expect(normalised(after)).toBe(normalised(before));
+  expect(after.equals(before)).toBe(true);
 });
 
 test("once issued, an own-PDF document prints with the QR and the hash from Yoyos's drawing, not the provider's", async () => {

@@ -114,7 +114,9 @@ async function render(pdf: PDFKit.PDFDocument, content: ReceiptPdfContent): Prom
 export const drawReceiptPdf: DrawReceiptPdf = async (input) => {
   try {
     const { regular, bold } = loadFonts();
-    const pdf = new PDFDocument({ autoFirstPage: false, size: "A4", margin, compress: true, info: { Title: `${input.document.series}-${input.document.number}` } });
+    // The dates come from the stored document, never the clock, so the same document always draws the same bytes.
+    const issueDate = new Date(`${input.document.issuedOn}T00:00:00Z`);
+    const pdf = new PDFDocument({ autoFirstPage: false, size: "A4", margin, compress: true, info: { Title: `${input.document.series}-${input.document.number}`, CreationDate: issueDate, ModDate: issueDate } });
     pdf.registerFont("regular", regular);
     pdf.registerFont("bold", bold);
     const chunks: Buffer[] = [];
