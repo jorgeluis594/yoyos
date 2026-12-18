@@ -162,7 +162,7 @@ The nota de venta's «Cliente» is personal data: never logged and never sent to
 - **Shown current:** nothing; the series and next number shown in settings are configuration, not part of an issued document.
 - **Per company:** the nota de venta series and its next number, created with «NV01» and 1 for every company, including those that already exist.
 - **Existing data:** every boleta and factura already issued, in production included, is converted into a sale document of its kind and keeps all its data. Nothing is deleted.
-- To be resolved in implementation: how the common sale document and the tax-only part are stored.
+- How the common sale document and the tax-only part are stored: [technical design](facturaci-n-electr-nica-voucher-propio-d-technical.md).
 
 ## Vocabulary
 

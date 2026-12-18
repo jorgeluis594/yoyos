@@ -1,6 +1,6 @@
 # Nota de venta and the sale document: technical design
 
-**Status:** design closed, pending implementation. Based on `docs/drafts/facturaci-n-electr-nica-voucher-propio-d.md`. Base: branch `facturaci-n-electr-nica-voucher-propio-d` at `1fdd67d2`.
+**Status:** design closed, pending implementation (design gate approved in round 2, 2026-12-18; the founder reviews this document before implementation). Based on `docs/drafts/facturaci-n-electr-nica-voucher-propio-d.md`. Base: branch `facturaci-n-electr-nica-voucher-propio-d` at `1fdd67d2`.
 
 ## 1. Technical goal
 
@@ -29,11 +29,11 @@ tax documents: issueTaxDocument → SaleDocument (consumer|business) → tax_doc
 | Number uniqueness | The existing unique `(companyId, series, number)` covers every kind; the Peru series rules keep sales note series apart from boleta and factura series. |
 | One per order | Partial unique index `(companyId, orderId) WHERE kind = 'sales_note'` backs the rule checked under the order lock. The tax backstops are unchanged in meaning: the live index filters on `status` (`NULL` for notes) and the own-PDF index on `pdfSource = 'own'` (`NULL` for notes). |
 | Order lock | `Order.receiptLock` becomes `Order.taxDocumentLock` (column and JSON shape unchanged: `{ saleDocumentId, status }`, the key `receiptId` renamed in place by the migration). A sales note never reads or writes it. |
-| Mobile contract | `shared/contracts/orders.ts` renames `receiptLock` to `taxDocumentLock`, in place and with mobile in the same task (repository memory: contracts change in place, no versioned contracts). An APK built before the change fails to parse orders, so the release of this change ships with a new APK. |
+| Mobile contract | `shared/contracts/orders.ts` renames `receiptLock` to `taxDocumentLock`, in place and with mobile in the same task (repository memory: contracts change in place, no versioned contracts). An APK built before the change fails to parse orders (the mobile order schema is strict: the whole order list and detail stop loading, not only the cancel line), so the release of this change ships with a new APK built from `origin/main`, and the pull request's deploy notes say that every tester must install it right when the deploy happens. |
 | Route paths | Renamed too: `orders/:orderId/sale-documents` (card, tax preview and issue), `…/sale-documents/check`, `…/sale-documents/:documentId/:file`, and `orders/:orderId/sales-note` (sales note preview and issue). They are web-only resource routes called by the order view; mobile never calls them and no link to them is stored or sent (the seller sends the PDF file, not a link), so renaming breaks nothing. `settings/invoicing` keeps its path: it names the feature, not the document. |
 | Events, jobs, logs | `electronic_receipt_created` → `tax_document_created`; queue `send-electronic-receipt` → `send-tax-document`; cron `check-electronic-receipts` → `check-tax-documents`; every `electronic_receipt_*` log event → `tax_document_*`. Old-named jobs are not consumed after the deploy: the `check-tax-documents` cron re-publishes every due `queued` row, and the worker retires the old schedule and queues at startup (§9). |
 | Rolling deploy | The rename migration runs before the new instances serve. For the seconds an old instance still runs, its queries on renamed tables and on `Order.receiptLock` fail as persistence errors (order pages and invoicing answer the usual retry messages) and a document published by an old web instance goes to the old queue, where the new cron picks it up within a minute. No compatibility views or dual names: the deploy is done at a quiet hour. |
-| Issuer of a sales note | The fiscal profile's trade name (or legal name), tax id and fiscal address when the company has a saved profile; otherwise the company's name in Yoyos. Frozen in the document. |
+| Issuer of a sales note | The fiscal profile's trade name (or legal name), tax id and fiscal address when the company has a saved profile; otherwise the company's name in Yoyos. Frozen in the document. The company name comes from the session the route already holds (`ReadyAccess.company.name`), passed in the issue input as `companyName`; no cross-feature lookup and no extra query. |
 | Lines | The tax document's lines (`buildSaleDocumentLines`) without base and tax: the same detail on both papers of an order. |
 | Idempotency | The browser generates the sale document id once per dialog attempt, for both kinds; a repeat returns the stored document. |
 | Download | One route and one use case, `downloadSaleDocumentFile`, serve the PDF of either kind (the XML only for tax documents), because the id is a `SaleDocument` id and the order view prints either. |
@@ -60,7 +60,8 @@ tax documents: issueTaxDocument → SaleDocument (consumer|business) → tax_doc
 | PDF | `infrastructure/countries/peru/receipt-pdf/` | Renamed; reused for the sales note. |
 | Country rules | `domain/receipt-rules.ts` `InvoicingCountryRules`; `countries/peru/peru-rules.ts`, `series.ts`; selected in `composition.ts` `invoicingCountryOf` | Gains the sales note series rules. |
 | Save confirmation | `orders/presentation/order-view.tsx` asks when `order.receiptLock` and the save changes products or delivery; dependency-cruiser forbids orders importing invoicing internals | Must also ask for an order with a sales note and no live tax document; invoicing passes the label. |
-| Company name | `ReadyAccess.company.name` (`app/private-user-context.ts`) | Read through the users feature's company lookup. Assumption: a public lookup exists in `features/users/composition.ts`; if not, T3 adds one. |
+| Company name | `ReadyAccess.company.name` in the session (`app/private-user-context.ts`, read by `app/routes/invoicing-seller.ts`); `features/users/composition.ts` exports only `accountEmails`, with no public company lookup | The sales note route reads the name from the session and passes it in the issue input. |
+| SQL objects naming the old tables | `20261201055624_add_electronic_invoicing/migration.sql`: function `public.invoicing_companies_with_due_checks(timestamptz)` (`LANGUAGE sql`, `SECURITY DEFINER`, body reads `public."ElectronicReceipt"`, called by `receipt-checks-repository.ts`); policies `receipt_series_company_isolation`, `electronic_receipt_company_isolation`, `electronic_receipt_xml_company_isolation`; CHECKs, indexes and foreign keys named `ElectronicReceipt_*`, `ElectronicReceiptXml_*`, `ReceiptSeries_*` (also in `20261218151835_receipt_own_pdf_and_delivery`) | No view or trigger names them. A table rename does not rewrite a function body stored as text; the other objects follow the rename but keep their old names. All listed in §7.1. |
 
 ## 4. Gaps this design closes
 
@@ -81,7 +82,8 @@ All live in `features/invoicing/application/`, receive `SellerAccess` and return
 ### 5.1 `issueSalesNote` (new, `issue-sales-note.ts`)
 
 ```ts
-export type IssueSalesNoteInput = Readonly<{ documentId: SaleDocumentId; orderId: OrderId; customerName: unknown; expectedDigest: string }>;
+/** `companyName` is the company's name from the session (`ReadyAccess.company.name`), the issuer when there is no fiscal profile. */
+export type IssueSalesNoteInput = Readonly<{ documentId: SaleDocumentId; orderId: OrderId; customerName: unknown; companyName: string; expectedDigest: string }>;
 export type IssueSalesNoteError = InvoicingUnavailable | PersistenceUnavailable | InvalidStoredData | SalesNoteRefusal | BuildLinesError
   | Readonly<{ code: "ORDER_NOT_FOUND" | "DOCUMENT_ID_CONFLICT"; message: string }>
   | Readonly<{ code: "INVALID_CUSTOMER"; message: string }>
@@ -95,7 +97,7 @@ export type IssueSalesNoteDeps = Readonly<{
   findSalesNote: (id: SaleDocumentId) => Promise<Result<SalesNote | null, PersistenceUnavailable | InvalidStoredData>>;
   takeNextNumber: (kind: SaleDocumentKind, defaultSeries: Series) => Promise<Result<Readonly<{ series: Series; number: DocumentNumber }>, PersistenceUnavailable>>;
   insertSalesNote: (note: SalesNote) => Promise<Result<null, PersistenceUnavailable | Readonly<{ code: "ORDER_HAS_SALES_NOTE" | "DOCUMENT_ID_CONFLICT"; message: string }>>>;
-  findIssuer: (companyId: string, rules: InvoicingCountryRules) => Promise<Result<SalesNoteIssuer, PersistenceUnavailable | InvalidStoredData>>;
+  findFiscalProfile: (companyId: string, rules: InvoicingCountryRules) => Promise<Result<FiscalProfileView | null, PersistenceUnavailable | InvalidStoredData>>;
   sha256Hex: (text: string) => string;
   log: InvoicingLog;
   clock: () => Date;
@@ -106,7 +108,7 @@ export async function issueSalesNote(input: IssueSalesNoteInput, access: SellerA
 Flow:
 1. `countryOf` or `INVOICING_UNAVAILABLE`. `parseCustomerName` (trimmed, ≤ 200, empty → `null`) or `INVALID_CUSTOMER`.
 2. Replay: `findSaleDocumentRef(documentId)`; a sales note of the same order → `findSalesNote` and return it; any other row with that id → `DOCUMENT_ID_CONFLICT`.
-3. `findIssuer` outside the transaction (profile or company name; nothing the lock protects depends on it).
+3. `findFiscalProfile` outside the transaction; `salesNoteIssuerOf(profile, input.companyName)` builds the issuer (the profile's trade or legal name, tax id and address, else the company name). Nothing the lock protects depends on it.
 4. Transaction: `findOrderForSaleDocument` FOR UPDATE (`ORDER_NOT_FOUND`); `findOrderDocumentKinds`; the same id already stored for this order → replay (re-read after commit, as `issueTaxDocument`); `canIssueSalesNote(order, kinds)`; preview and digest comparison (`ORDER_CHANGED` with the fresh preview); `takeNextNumber("sales_note", rules.salesNote.defaultSeries)`; build the frozen `SalesNoteSnapshot`; `insertSalesNote`.
 5. After commit: log `sales_note_created`; return the note. No event.
 
@@ -166,7 +168,7 @@ Returns the stored `sales_note` row or `{ series: rules.salesNote.defaultSeries,
 | Orders: `ReceiptLock`, `OrderForReceipt`, `orderForReceiptOf`, `findOrderForReceipt`, `lockOrderReceiptLock`, `setReceiptLock`, `receipt-lock-text.ts` (`receiptCancelParts`, `receiptSaveConfirmText`, `ReceiptLockLabel`), `changesReceipt` | `TaxDocumentLock`, `OrderForSaleDocument`, `orderForSaleDocumentOf`, `findOrderForSaleDocument`, `lockOrderTaxDocumentLock`, `setTaxDocumentLock`, `sale-document-text.ts` (`taxDocumentCancelParts`, `saleDocumentSaveConfirmText`, `SaleDocumentLabel`), `changesSaleDocument` |
 | Error codes `ORDER_HAS_RECEIPT`, `RECEIPT_ID_CONFLICT`, `RECEIPT_NOT_FOUND` | `ORDER_HAS_TAX_DOCUMENT`, `DOCUMENT_ID_CONFLICT`, `SALE_DOCUMENT_NOT_FOUND` |
 | Event `electronic_receipt_created` (`ElectronicReceiptCreated { companyId, receiptId }`), queue `send-electronic-receipt`, cron `check-electronic-receipts`, `sendElectronicReceiptPolicy` | `tax_document_created` (`TaxDocumentCreated { companyId, saleDocumentId }`), `send-tax-document`, `check-tax-documents`, `sendTaxDocumentPolicy` |
-| Logs `electronic_receipt_*` (`_created`, `_issued`, `_rejected`, `_unconfirmed`, `_not_sent`, `_requeued`, `_overdue`, `_send_given_up`, `_result_not_saved`, `_send_skipped`, `_delivery_not_published`, `_pdf_failed`, `_check_inconclusive`, `_checks_run`, `_store_failed`, `_file_failed`, `_not_connected`, `_issuer_differs`, `_tax_authority_unknown_state`), `invalid_stored_electronic_receipt`, `order_receipt_card_unavailable`; fields `receiptId`, `receiptKind` | `tax_document_*` with the same suffixes, `invalid_stored_tax_document`, `order_sale_document_card_unavailable`; fields `saleDocumentId`, `kind` |
+| Logs `electronic_receipt_*` (`_created`, `_issued`, `_rejected`, `_unconfirmed`, `_not_sent`, `_requeued`, `_overdue`, `_send_given_up`, `_result_not_saved`, `_send_skipped`, `_delivery_not_published`, `_pdf_failed`, `_check_inconclusive`, `_checks_run`, `_store_failed`, `_file_failed`, `_not_connected`, `_issuer_differs`, `_tax_authority_unknown_state`), `invalid_stored_electronic_receipt`, `order_receipt_card_unavailable`; fields `receiptId`, `receiptKind` | `tax_document_*` with the same suffixes, `invalid_stored_tax_document`, `order_sale_document_card_unavailable`; fields `saleDocumentId`, `kind`. Exception: the numbering repository (`document-series-repository.ts`), which serves every kind, logs `sale_document_store_failed` with `kind`, never a `tax_document_*` line |
 | i18n keys `orderReceipt.*`, `receiptLock.*`, `issueReceipt.*` (invoicing, orders); mobile `orderCancellation.receiptIssued` | `saleDocument.*`, `taxDocumentLock.*`, `issueTaxDocument.*`; mobile `orderCancellation.taxDocumentIssued`. The Spanish values do not change. |
 | Prisma `ElectronicReceipt`, `ElectronicReceiptXml` (`receiptId`), `ReceiptSeries`, column `receiptKind`, `Order.receiptLock` (JSON key `receiptId`) | `SaleDocument`, `TaxDocumentXml` (`saleDocumentId`), `DocumentSeries`, column `kind`, `Order.taxDocumentLock` (JSON key `saleDocumentId`) |
 | Contract `shared/contracts/orders.ts` `receiptLock`; mobile `order.receiptLock` | `taxDocumentLock` |
@@ -209,6 +211,8 @@ export function canIssueSalesNote(order: OrderForSaleDocument, kinds: OrderDocum
 export function parseCustomerName(value: unknown): Result<string | null, Readonly<{ code: "INVALID_CUSTOMER"; message: string }>>
 export function salesNoteLinesOf(lines: readonly SaleDocumentLine[]): readonly SalesNoteLine[]   // drops base, tax, unit and code
 export function salesNoteDigest(lines: readonly SalesNoteLine[], total: Money, sha256Hex: (text: string) => string): string
+/** The fiscal profile's trade (else legal) name, tax id and address; without a profile, the company name. */
+export function salesNoteIssuerOf(profile: FiscalProfileView | null, companyName: string): SalesNoteIssuer
 ```
 
 - No state machine: a sales note has no transition. Voiding, when it arrives, adds one.
@@ -230,13 +234,28 @@ Two migrations, both generated with the Prisma CLI per `.agents/skills/database-
 
 ### 7.1 `rename_receipts_to_sale_documents` (T1, names only)
 
-1. `ALTER TABLE "ElectronicReceipt" RENAME TO "SaleDocument"`; `RENAME COLUMN "receiptKind" TO "kind"`.
-2. `ALTER TABLE "ElectronicReceiptXml" RENAME TO "TaxDocumentXml"`; `RENAME COLUMN "receiptId" TO "saleDocumentId"`.
-3. `ALTER TABLE "ReceiptSeries" RENAME TO "DocumentSeries"`; `RENAME COLUMN "receiptKind" TO "kind"`.
-4. Rename every primary key, unique index, index, foreign key, CHECK and RLS policy of the three tables to Prisma's default names for the new models (`SaleDocument_live_order_key`, `SaleDocument_own_order_key` for the partial indexes).
-5. `ALTER TABLE "Order" RENAME COLUMN "receiptLock" TO "taxDocumentLock"`; `UPDATE "Order" SET "taxDocumentLock" = jsonb_build_object('saleDocumentId', "taxDocumentLock"->'receiptId', 'status', "taxDocumentLock"->'status') WHERE "taxDocumentLock" IS NOT NULL` (the rows with a live tax document: at most a few hundred).
+PostgreSQL rewrites table and column references inside CHECKs, indexes, foreign keys and policies on a rename (they are stored as parse trees), but keeps their names, and it never rewrites a function body stored as text. The migration therefore renames the tables and columns, renames every object named after them, and recreates the one function whose body names a table. Sweep of the existing migrations (`20261201055624_add_electronic_invoicing`, `20261204102228_fiscal_profile_provider_setup`, `20261218151835_receipt_own_pdf_and_delivery`): one SQL function, three policies, the CHECKs, indexes and foreign keys below; no view and no trigger names the old tables or columns. Order of statements: invoicing tables first, the function, then the `Order` statements last (implementation note under T1).
 
-Nothing else changes: same constraints, same values, no row deleted. `prisma migrate diff` against the schema must be empty after it.
+1. **Tables and columns.** `ALTER TABLE "ElectronicReceipt" RENAME TO "SaleDocument"`, `RENAME COLUMN "receiptKind" TO "kind"`; `ALTER TABLE "ElectronicReceiptXml" RENAME TO "TaxDocumentXml"`, `RENAME COLUMN "receiptId" TO "saleDocumentId"`; `ALTER TABLE "ReceiptSeries" RENAME TO "DocumentSeries"`, `RENAME COLUMN "receiptKind" TO "kind"`.
+2. **Indexes and key constraints** (`ALTER INDEX … RENAME` / `ALTER TABLE … RENAME CONSTRAINT`), to Prisma's default names for the new models; the final names are whatever `prisma migrate diff` expects, the list below is the intent:
+
+   | Today | After |
+   | --- | --- |
+   | `ElectronicReceipt_pkey` | `SaleDocument_pkey` |
+   | `ElectronicReceipt_companyId_id_key` | `SaleDocument_companyId_id_key` |
+   | `ElectronicReceipt_companyId_series_number_key` | `SaleDocument_companyId_series_number_key` |
+   | `ElectronicReceipt_companyId_orderId_requestedAt_idx` | `SaleDocument_companyId_orderId_requestedAt_idx` |
+   | `ElectronicReceipt_live_order_key`, `ElectronicReceipt_own_order_key`, `ElectronicReceipt_due_check_idx` (partial, SQL only) | `SaleDocument_live_order_key`, `SaleDocument_own_order_key`, `SaleDocument_due_check_idx` |
+   | `ElectronicReceipt_companyId_fkey`, `ElectronicReceipt_companyId_orderId_fkey` | `SaleDocument_companyId_fkey`, `SaleDocument_companyId_orderId_fkey` |
+   | `ElectronicReceiptXml_pkey`, `ElectronicReceiptXml_companyId_fkey`, `ElectronicReceiptXml_companyId_receiptId_fkey` | `TaxDocumentXml_pkey`, `TaxDocumentXml_companyId_fkey`, `TaxDocumentXml_companyId_saleDocumentId_fkey` |
+   | `ReceiptSeries_pkey`, `ReceiptSeries_companyId_fkey` | `DocumentSeries_pkey`, `DocumentSeries_companyId_fkey` |
+
+3. **CHECKs** (`RENAME CONSTRAINT`; their expressions already follow the column renames): `ElectronicReceipt_receiptKind_check` → `SaleDocument_kind_check`; `ElectronicReceipt_{number,status,issuedAt,amounts,amountsCheck,taxAuthorityStatus,taxAuthorityCode,rejectionReason,providerMessage,xmlStoredAt,pdfSource}_check` and `ElectronicReceipt_currency_supported` → the same suffixes on `SaleDocument_`; `ElectronicReceiptXml_byteSize_check` → `TaxDocumentXml_byteSize_check`; `ReceiptSeries_receiptKind_check` → `DocumentSeries_kind_check`, `ReceiptSeries_{series,nextNumber}_check` → `DocumentSeries_{series,nextNumber}_check`.
+4. **RLS policies** (`ALTER POLICY … ON … RENAME TO`; their expressions use only `companyId` and stay as they are, and RLS stays enabled and forced): `electronic_receipt_company_isolation` → `sale_document_company_isolation`; `electronic_receipt_xml_company_isolation` → `tax_document_xml_company_isolation`; `receipt_series_company_isolation` → `document_series_company_isolation`. Grants on the tables follow them by OID; nothing is re-granted.
+5. **Function** `public.invoicing_companies_with_due_checks(check_time timestamptz)`: `CREATE OR REPLACE FUNCTION` with the same name, signature, `RETURNS SETOF uuid`, `LANGUAGE sql STABLE SECURITY DEFINER`, `SET search_path = pg_catalog, pg_temp`, and the same body reading `public."SaleDocument"` instead of `public."ElectronicReceipt"`; then the same `REVOKE ALL … FROM PUBLIC` and `GRANT EXECUTE … TO core_app` (`CREATE OR REPLACE` keeps owner and privileges; restating them keeps the migration self-describing). Its name says `invoicing`, not «receipt», so it keeps it. In T1 the body does not filter by kind (there are no sales notes yet); T2 adds nothing to it either, because a sales note's `nextCheckAt` is always `NULL` (tax-part CHECK).
+6. **Order** (last): `ALTER TABLE "Order" RENAME COLUMN "receiptLock" TO "taxDocumentLock"`; rewrite the JSON key `receiptId` → `saleDocumentId` only for the orders that have a document, driven from `SaleDocument` through the `Order (companyId, id)` unique index (implementation note under T1). No function, view or trigger reads `Order.receiptLock`.
+
+Nothing else changes: same constraint expressions, same values, no row deleted. `prisma migrate diff` must be empty after it, and since that diff sees neither functions nor policies, the integration test «the rename migration keeps…» also asserts that `pg_proc` has no function whose body mentions `ElectronicReceipt`, that `pg_policies` has the three new names, and that the check run's company listing returns a company with a due tax document.
 
 ### 7.2 `sale_document_with_sales_note` (T2)
 
@@ -256,7 +275,7 @@ The rest is web-only (`features/invoicing/presentation/`).
 **Card** (`sale-document-card-json.ts`, loader of `orders/:orderId/sale-documents`, and the tax issue's answer), T3:
 
 ```ts
-const salesNoteRowSchema = z.strictObject({ id: z.uuid(), series: z.string(), number: z.number() });
+const salesNoteRowSchema = z.strictObject({ id: z.uuid(), series: z.string(), number: z.number().int() });
 export const saleDocumentCardSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("unavailable") }),
   // A tax document exists: nothing more can be issued.
@@ -272,12 +291,13 @@ export const saleDocumentCardSchema = z.discriminatedUnion("kind", [
 ```ts
 export const salesNoteActionSchema = z.discriminatedUnion("intent", [
   z.strictObject({ intent: z.literal("preview") }),
-  z.strictObject({ intent: z.literal("issue"), documentId: z.uuid(), customerName: z.string(), expectedDigest: z.string().min(1).max(200) }),
+  z.strictObject({ intent: z.literal("issue"), documentId: z.uuid(), customerName: z.string().max(1000), expectedDigest: z.string().min(1).max(200) }),
 ]);
 export const salesNotePreviewSchema = z.strictObject({ series: z.string(), issueDate: z.string(),
-  lines: z.array(z.strictObject({ description: z.string(), quantity: z.number(), unitPrice: z.number(), total: z.number() })), total: z.number(), digest: z.string() });
+  lines: z.array(z.strictObject({ description: z.string(), quantity: z.number().int(), unitPrice: z.number(), total: z.number() })), total: z.number(), digest: z.string() });
 // issue answers { salesNote: salesNoteRowSchema }
 ```
+`customerName` is bounded at the boundary (1,000 characters) only to refuse oversized bodies; the 200-character rule is the domain's (`parseCustomerName` → `INVALID_CUSTOMER`). The route adds `companyName` from the session; the browser never sends it.
 
 **Download** `orders/:orderId/sale-documents/:documentId/:file` (loader): either kind's PDF, `Content-Disposition: attachment; filename="NV01-15.pdf"`, `no-store`.
 
@@ -298,7 +318,7 @@ Error codes and statuses (`saleDocumentErrorStatus`): the renamed `ORDER_HAS_TAX
 
 - A sales note publishes nothing; the worker never reads it.
 - Orders: invoicing uses `findOrderForSaleDocument` (FOR UPDATE in a transaction) and `setTaxDocumentLock`; orders never imports invoicing.
-- Users: the sales note issuer's fallback reads the company name through the users feature's public company lookup, injected in `sale-document-composition.ts`.
+- Users: none. The sales note issuer's fallback is the company name the route reads from the session (`ReadyAccess.company.name`) and passes in the issue input; invoicing imports nothing from users.
 - Save confirmation: invoicing builds the label (`saveConfirmLabelOf(lock, card)` in `tax-document-lock-label.ts`), naming the live tax document or, without one, the sales note; orders receives it as a `SaleDocumentLabel` prop (`type: "consumer" | "business" | "sales_note"`).
 
 ## 10. Mobile
@@ -338,7 +358,8 @@ Two issues on one order serialize on the order row: the second sees the note and
 | File | Change | Task |
 | --- | --- | --- |
 | Every file of §6.1 (some 190: `apps/core/src/features/invoicing/**`, `features/orders/{domain,application,infrastructure,presentation}` lock files, `app/routes/{order-receipt*,order-detail,invoicing-settings}.ts(x)`, `app/routes.ts`, `app/locales.ts`, `src/composition/{event-handlers,scheduled-jobs}.ts`, `src/worker.ts`, `tests/e2e/electronic-invoicing.spec.ts`, `tests/capture/*`, `shared/contracts/orders.ts`, `apps/mobile/src/features/orders/**`) | Mechanical rename, `git mv` for files | T1 |
-| `apps/core/prisma/schema.prisma`, migration `rename_receipts_to_sale_documents` | §7.1 | T1 |
+| `apps/core/prisma/schema.prisma`, migration `rename_receipts_to_sale_documents` (tables, columns, indexes, constraints, policies, the recreated `invoicing_companies_with_due_checks` function, `Order`) | §7.1 | T1 |
+| `features/invoicing/infrastructure/document-series-repository.ts` (from `receipt-series-repository.ts`) | Its failure log becomes `sale_document_store_failed` with `kind` | T1 |
 | `src/shared/events/infrastructure/pg-boss-provider.ts` (+ integration test), `src/worker.ts` | `retireQueue` and its startup call for the two old names | T1 |
 | `scripts/ci.sh`, `.dependency-cruiser.*` | Only if they name renamed paths | T1 |
 | Migration `sale_document_with_sales_note`, `schema.prisma` | §7.2 | T2 |
@@ -349,10 +370,10 @@ Two issues on one order serialize on the order row: the second sees the note and
 | `domain/sales-note.ts` (+ test), `application/{issue-sales-note,preview-sales-note}.ts` (+ tests), `download-sale-document-file.ts`, `read-order-sale-documents.ts` | §5.1–5.3, the card | T3 |
 | `infrastructure/{sales-note-repository,sales-note-rows}.ts` (new) | Insert, find, document kinds, card rows | T3 |
 | `countries/peru/sale-document-pdf/draw-sales-note-pdf.ts` (+ test), `sale-document-pdf-texts.ts` | The sales note PDF and its texts («NOTA DE VENTA», «Este documento no es un comprobante de pago.», «Público general») | T3 |
-| `sale-document-composition.ts`, `composition.ts` | Wiring, issuer lookup, `drawSalesNotePdf` | T3 |
+| `sale-document-composition.ts`, `composition.ts` | Wiring of the sales note use cases and `drawSalesNotePdf` | T3 |
 | `presentation/{schemas,sale-document-card-json,order-sale-document-actions,sale-document-client,tax-document-lock-label,invoicing-texts}.ts(x)`, `issue-sales-note-dialog.tsx` (new) | Header combinations, dialog, info line, menu item, client, save label, texts | T3 |
 | `orders/presentation/{order-view.tsx,sale-document-text.ts}` | Ask before saving when the label names a document; `sales_note` label | T3 |
-| `app/routes/order-sales-note.ts` (new), `order-sale-documents*.ts`, `order-detail.tsx`, `app/routes.ts` | Sales note route; card and download | T3 |
+| `app/routes/order-sales-note.ts` (new), `order-sale-documents*.ts`, `order-detail.tsx`, `app/routes.ts` | Sales note route (passes `companyName` from `context.get(privateUserContext).company.name`, as `app/routes/invoicing-seller.ts` reads the session); card and download | T3 |
 
 Domain and application name no country; `NV01`, the B/F rule and the PDF texts live in `countries/peru/`, selected only by `invoicingCountryOf` and `sale-document-composition.ts`.
 
@@ -363,7 +384,7 @@ Domain and application name no country; `NV01`, the B/F rule and the PDF texts l
 | `tax_document_*` (every former `electronic_receipt_*`) | unchanged levels | unchanged places | unchanged fields with `receiptId` → `saleDocumentId`, `receiptKind` → `kind` |
 | `event_queue_retired` | info | worker startup, once per retired name that existed | `["queue"]` |
 | `sales_note_created` | info | `issue-sales-note.ts` after commit | `["companyId", "orderId", "saleDocumentId", "series", "number", "durationMs"]` |
-| `sale_document_store_failed` | error | sales note and series repositories, persistence failure | `["companyId", "operation", "errorCode"]` |
+| `sale_document_store_failed` | error | `document-series-repository.ts` (every kind, from T1) and the sales note repository, persistence failure | `["companyId", "kind", "operation", "errorCode"]` |
 | `sales_note_pdf_failed` | error | `download-sale-document-file.ts` | `["companyId", "saleDocumentId", "errorCode"]` |
 | `sales_note_series_saved` | info | `save-sales-note-series.ts` after commit | `["companyId", "series", "nextNumber"]` |
 
@@ -375,6 +396,8 @@ Business refusals return a `Result` without a log. Never logged: the customer na
 
 The whole existing suite, renamed, is the test: core unit, integration and E2E, mobile Jest, typecheck, lint and dependency checks pass with no assertion changed except names. New:
 - `test("the rename migration keeps every boleta, factura, series and XML row with its values and the order's tax document lock")`
+- `test("after the rename migration the due-checks company listing reads the renamed table and no invoicing table, policy, index, constraint or function names the old tables")`
+- `test("a numbering failure logs sale_document_store_failed with the kind")`
 - `test("retiring the old send and check queues removes their schedule and pending jobs and is harmless when they do not exist")`
 - `test("a queued tax document whose old job was retired is re-published by the check run")`
 - `test("no invoicing identifier, file, table, event, job, log event or i18n key keeps the receipt name")` (a CI grep over `features/invoicing`, the orders lock files, routes, `schema.prisma` and `shared/contracts/orders.ts`, excluding the payment proof names)
@@ -450,11 +473,11 @@ T3:
 ## 15. Limits and checks during implementation
 
 - Out: voiding, editing, mobile issuing, conversion into a boleta, a documents list, several series, ticket format, sending the PDF from Yoyos (product draft, «Out of this version»).
-- APKs built before T1 cannot parse orders: the release that carries T1 ships with a new APK.
+- APKs built before T1 cannot parse orders (strict mobile schema): the release that carries T1 ships with a new APK built from `origin/main`, and the pull request's deploy notes tell every tester to install it right when the deploy happens; until they do, orders on their phones do not load.
+- T1's reviewer reads the diff with rename detection (`git diff -M`, word diff); its pull request says so.
 - The startup retirement of the old queue names stays until a later change removes it; it is idempotent and costs two calls per start.
 - Verify that pg-boss's delete-queue in the installed version removes the queue's jobs and that unschedule of a missing schedule is not an error.
 - Verify the Prisma default names of every renamed index and constraint with `prisma migrate diff`.
-- Verify the users feature's public company lookup for the issuer name; if none exists, add it to `features/users/composition.ts`.
 - `docs/electronic-invoicing.md`, `docs/orders.md`, `docs/order-view.md` and `docs/event-bus.md` name the old identifiers; they are updated when this draft is promoted on merge, not by the tasks.
 
 ## 16. Implementation plan
@@ -475,6 +498,7 @@ Wave 3: T3 (after T2)
 **Out of scope:** any behavior change, the `sales_note` kind, nullable tax columns, the series foreign key, new texts. The payment proof's `receipt*` names and mobile printing.
 **Acceptance criteria:**
 1. After the migration on a database with B001-124 «Emitida» with XML, F001-37 «Rechazada», both tax series and an order whose lock is `{ receiptId, status: "in_doubt" }`: the documents print, the XML downloads, the order reads `taxDocumentLock: { saleDocumentId, status: "in_doubt" }`, and the series keep their next numbers.
+1b. After the migration, with B001-124 «Sin confirmar» and due, the `check-tax-documents` run lists its company through `invoicing_companies_with_due_checks` and looks it up; no name of the invoicing objects (the tables `SaleDocument`, `TaxDocumentXml` and `DocumentSeries`, their policies, indexes and constraints, and the function `invoicing_companies_with_due_checks` and its body) mentions `ElectronicReceipt`, `ReceiptSeries` or `receipt`. The check is scoped to those objects so that a future payment-proof object named after receipts does not break it.
 2. Issuing a boleta publishes `tax_document_created` and the `send-tax-document` job sends it; logs read `tax_document_created` and `tax_document_issued`.
 3. With a job left in `send-electronic-receipt` and the schedule `check-electronic-receipts` present, a worker start removes both and the queued document is sent through `send-tax-document` after the next `check-tax-documents` run.
 4. The mobile cancel line of an order with a live boleta reads the same Spanish text from `taxDocumentLock`.
@@ -508,7 +532,7 @@ Wave 3: T3 (after T2)
 
 ### T3. Issue, print and show the nota de venta from the order
 
-**Scope:** `domain/sales-note.ts`; `issueSalesNote`, `previewSalesNote`, the sales note branch of `downloadSaleDocumentFile`; the sales note repository; the issuer lookup; `draw-sales-note-pdf.ts`; the new card contract and `readOrderSaleDocuments`/`readSaleDocumentCard`; the sales note route; the header combinations, **Más acciones** item, info line, «¿Emitir de todos modos?» line, the «Emitir nota de venta» dialog with its failure table, the in-doubt re-read, the PDF download, and the save confirmation naming the sales note; texts; the E2E.
+**Scope:** `domain/sales-note.ts`; `issueSalesNote`, `previewSalesNote`, the sales note branch of `downloadSaleDocumentFile`; the sales note repository; the issuer (`salesNoteIssuerOf` from the fiscal profile or the session's company name); `draw-sales-note-pdf.ts`; the new card contract and `readOrderSaleDocuments`/`readSaleDocumentCard`; the sales note route; the header combinations, **Más acciones** item, info line, «¿Emitir de todos modos?» line, the «Emitir nota de venta» dialog with its failure table, the in-doubt re-read, the PDF download, and the save confirmation naming the sales note; texts; the E2E.
 **Out of scope:** the series settings (T2); any change to the tax delivery, checks or mobile.
 **Acceptance criteria:** the product draft's criteria 1–7, 9, 10 and 12, in particular:
 1. «Pedido #1042» (S/ 89.00), company without fiscal profile: **Nota de venta** is enabled; issuing with «Carla Ríos» downloads «NV01-1» with the business name, the lines, «Total S/ 89.00», «Son: ochenta y nueve con 00/100 soles» and the footer, without IGV, QR or hash.
@@ -526,8 +550,21 @@ Wave 3: T3 (after T2)
 - `findOrderDocumentKinds` selects only `id` and `kind` on the same index; it runs under the order lock, so it reads no JSON.
 - The issue's replay check reads the row once by id (`id`, `orderId`, `kind`, and the snapshot only when it is a sales note of that order) instead of `findSaleDocumentRef` followed by `findSalesNote`.
 - `downloadSaleDocumentFile` reads the document by id once and branches on its kind; it does not look the kind up first and then read the row again, and only the sales note branch selects `document`.
-- The issue transaction does only the order lock, the kinds read, the digest, the number and the insert; the issuer lookup and the customer name parse stay outside it (§5.1), and nothing is logged or drawn before commit.
+- The issue transaction does only the order lock, the kinds read, the digest, the number and the insert; the fiscal profile read and the customer name parse stay outside it (§5.1), and nothing is logged or drawn before commit.
 
 ### Final verification
 
-The manual checks of §14 (production copy, pg-boss after the deploy, paper PDF, phone width, new APK) with their results in the pull request description.
+The manual checks of §14 (production copy, pg-boss after the deploy, the `check-tax-documents` run listing companies after the rename, paper PDF, phone width, new APK) with their results in the pull request description. The deploy notes of the pull request say: deploy at a quiet hour, and every tester installs the new APK at deploy time.
+
+## 17. Questions decided by the review gate
+
+The founder confirms these in the final pull request.
+
+1. **The `receiptLock` → `taxDocumentLock` rename of the mobile contract forces a new APK: is that acceptable, or should the old wire name be kept?** Answer: acceptable, keep the rename (§2 «Mobile contract», §8). Decided by the design review gate (reviewer), round 1, 2026-12-18, on the coordinator's question. Reason: the founder already decided the full rename, contract included, and contracts change in place; the APK goes only to testers, built from `origin/main`; the release step is in the draft, with the condition that the pull request's deploy notes tell every tester to install the new APK at deploy time, because the strict mobile order schema stops every order from loading on an old APK. Discarded: keeping `receiptLock` as the wire name with an internal mapping, which avoids the forced update but leaves the one «receipt» name in the invoicing vocabulary against a closed decision, for no user benefit.
+
+Founder decisions already applied in this draft (not reopened): one `SaleDocument` table with kinds `consumer`, `business` and `sales_note`; the full rename of the invoicing vocabulary to sale document, tax document and sales note; one `DocumentSeries` table for every kind with its foreign key to `Company`.
+
+Deferred with real risk (a Todoist task only if the founder asks):
+- **Removing the startup retirement of the old queue names** (§9, §15): harmless while it stays; forgetting it leaves two idempotent calls per worker start.
+- **Voiding a nota de venta** (product draft, «Out of this version»): until it exists a mistaken nota de venta stays on the order with its number.
+
