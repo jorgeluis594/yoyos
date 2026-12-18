@@ -96,6 +96,53 @@ describe("checkReceipt", () => {
     expect(world.calls).not.toContain("lookup");
     expect(world.state).toMatchObject({ claimed: false, nextCheckAt: new Date(t0.getTime() + 61_000 + 5 * minute) });
   });
+  test("an unconfirmed receipt found by the provider becomes issued", async () => {
+    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("pending", "REGISTRADO") });
+    const result = await run(world);
+    expect(result).toMatchObject({ success: true, data: { kind: "resolved", receipt: { status: "issued" } } });
+    expect(world.state.lock).toEqual({ receiptId: base.id, status: "issued" });
+    expect(world.calls).toEqual(expect.arrayContaining(["lockOrder:wait", "save:issued", "setLock:issued"]));
+    expect(events(world)).toContain("electronic_receipt_issued");
+  });
+  test("an unconfirmed receipt found rejected by the tax authority becomes rejected and releases the order", async () => {
+    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("rejected", "RECHAZADO") });
+    expect(await run(world)).toMatchObject({ success: true, data: { receipt: { status: "rejected", reason: "tax_authority_rejected", providerMessage: "RECHAZADO" } } });
+    expect(world.state.lock).toBeNull();
+    expect(world.calls).toContain("setLock:null");
+    expect(events(world)).toContain("electronic_receipt_rejected");
+  });
+  test("an unknown state issues an unconfirmed receipt as pending with the fallback answer and logs the code", async () => {
+    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("unknown", "RARO") });
+    expect(await run(world)).toMatchObject({ success: true, data: { receipt: { status: "issued", taxAuthority: { kind: "pending", code: "19", description: "RARO" } } } });
+    expect(world.logs).toContainEqual(expect.objectContaining({ level: "warn", event: "electronic_receipt_tax_authority_unknown_state", fields: expect.objectContaining({ taxAuthorityCode: "77" }) }));
+  });
+  test("an unknown state leaves an issued receipt's answer unchanged", async () => {
+    const world = createWorld({ receipt: issuedReceipt({ xmlStoredAt: t0 }), lookup: found("unknown") });
+    expect(await run(world)).toMatchObject({ success: false, error: { code: "CHECK_INCONCLUSIVE" } });
+    expect(world.state.receipt).toMatchObject({ status: "issued", taxAuthority: registered });
+  });
+  test("an unconfirmed receipt not found within the grace stays unconfirmed", async () => {
+    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: { outcome: "not_found" }, now: new Date(t0.getTime() + 9 * minute) });
+    expect(code(await run(world))).toBe("CHECK_INCONCLUSIVE");
+    expect(world.state.receipt).toMatchObject({ status: "unconfirmed" });
+    expect(world.state.lock).toEqual({ receiptId: base.id, status: "in_doubt" });
+  });
+  test("an unconfirmed receipt not found after the grace becomes rejected as never registered", async () => {
+    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: { outcome: "not_found" }, now: new Date(t0.getTime() + 11 * minute) });
+    expect(await run(world)).toMatchObject({ success: true, data: { receipt: { status: "rejected", reason: "not_registered", providerMessage: null } } });
+    expect(world.state.lock).toBeNull();
+  });
+  test("a not-found answer that cannot be identified never rejects the receipt", async () => {
+    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: { outcome: "unknown", stage: "unreadable_body", providerStatusCode: 200 }, now: new Date(t0.getTime() + 2 * 60 * minute) });
+    expect(code(await run(world))).toBe("CHECK_INCONCLUSIVE");
+    expect(world.state.receipt.status).toBe("unconfirmed");
+  });
+  test("an unreachable provider answers CHECK_INCONCLUSIVE and keeps the state", async () => {
+    const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: { outcome: "unknown", stage: "deadline", providerStatusCode: null } });
+    expect(code(await run(world))).toBe("CHECK_INCONCLUSIVE");
+    expect(world.state).toMatchObject({ receipt: { status: "unconfirmed", nextCheckAt: new Date(world.clock.now.getTime() + 5 * minute) }, claimed: false, lock: { receiptId: base.id, status: "in_doubt" } });
+    expect(world.logs).toContainEqual(expect.objectContaining({ level: "warn", event: "electronic_receipt_check_inconclusive", fields: expect.objectContaining({ trigger: "manual", stage: "deadline" }) }));
+  });
   test("scheduled inconclusive checks log at info until the last one", async () => {
     const world = createWorld({ receipt: unconfirmedAt(new Date(t0.getTime() + 5 * minute)) });
     await run(world, scheduled(world.state.receipt));
