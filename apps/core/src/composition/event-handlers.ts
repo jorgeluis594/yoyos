@@ -16,6 +16,7 @@ import { parseSocialAccountImportRequested } from "@core/src/features/social-pub
 import { socialAccountEnv } from "@core/src/features/social-publications/infrastructure/social-account-env";
 import { importSocialAccountVideosHandler, recordSocialAccountImportFailureHandler } from "@core/src/features/social-publications/import-composition";
 import { sendElectronicReceiptPolicy, sendElectronicReceiptQueueId } from "@core/src/features/invoicing/application/events";
+import { createSendElectronicReceiptHandler } from "@core/src/features/invoicing/receipt-delivery-composition";
 import { parseElectronicReceiptCreated } from "@core/src/features/invoicing/infrastructure/event-payloads";
 import { getCompanyId, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
@@ -90,9 +91,9 @@ export const matchReceivedWalletPayment = defineEventHandler<AppEvents, "wallet_
   (payload, metadata, context) => matchReceivedWalletPaymentHandler(payload, metadata, context),
   { id: "match-received-wallet-payment", parsePayload: parseWalletPaymentReceived, policy: matchingPolicy });
 // The cron (check-electronic-receipts) is the retrier: the queued row stays due, so this job never retries.
+let sendElectronicReceiptHandler: ReturnType<typeof createSendElectronicReceiptHandler> | undefined;
 export const sendElectronicReceipt = defineEventHandler<AppEvents, "electronic_receipt_created">("electronic_receipt_created",
-  // Loaded on first use: the invoicing wiring reads the orders wiring, which reaches this module through the event bus.
-  async (payload, metadata, context) => (await import("@core/src/features/invoicing/receipt-composition")).sendElectronicReceiptHandler(payload, metadata, context),
+  (payload, metadata, context) => (sendElectronicReceiptHandler ??= createSendElectronicReceiptHandler(orders))(payload, metadata, context),
   { id: sendElectronicReceiptQueueId, parsePayload: parseElectronicReceiptCreated, policy: sendElectronicReceiptPolicy });
 export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, matchReportedPayment, matchReceivedWalletPayment, importSocialAccountVideos, sendElectronicReceipt];
 

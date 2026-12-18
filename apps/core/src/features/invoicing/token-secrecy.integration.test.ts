@@ -26,7 +26,9 @@ const { action: receiptAction, loader: receiptLoader } = await import("@core/app
 const { action: checkAction } = await import("@core/app/routes/order-receipt-check");
 const { loader: fileLoader } = await import("@core/app/routes/order-receipt-file");
 const { action: settingsAction, loader: settingsLoader } = await import("@core/app/routes/invoicing-settings");
-const { sendElectronicReceiptHandler } = await import("@core/src/features/invoicing/receipt-composition");
+const { orders } = await import("@core/src/features/orders/composition");
+const { createSendElectronicReceiptHandler } = await import("@core/src/features/invoicing/receipt-delivery-composition");
+const sendElectronicReceiptHandler = createSendElectronicReceiptHandler(orders);
 
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
 if (!adminUrl) throw new Error("Route tests require administrative test credentials");

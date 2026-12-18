@@ -13,7 +13,10 @@ process.env.FACTPRO_API_URL = fake.url;
 process.env.INVOICING_SEND_TIMEOUT_MS = "800";
 const { action: receiptAction } = await import("@core/app/routes/order-receipt");
 const { listCompaniesWithDueChecks } = await import("@core/src/features/invoicing/infrastructure/receipt-checks-repository");
-const { runReceiptChecks, sendElectronicReceiptHandler } = await import("@core/src/features/invoicing/receipt-composition");
+const { runReceiptChecks } = await import("@core/src/features/invoicing/receipt-composition");
+const { orders } = await import("@core/src/features/orders/composition");
+const { createSendElectronicReceiptHandler } = await import("@core/src/features/invoicing/receipt-delivery-composition");
+const sendElectronicReceiptHandler = createSendElectronicReceiptHandler(orders);
 
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
 if (!adminUrl) throw new Error("Delivery tests require administrative test credentials");
