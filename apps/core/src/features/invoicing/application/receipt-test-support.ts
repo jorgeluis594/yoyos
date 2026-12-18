@@ -1,13 +1,11 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { OrderForReceipt, ReceiptLock } from "@core/src/features/orders/domain/order-state-machine";
+import type { OrderForReceipt } from "@core/src/features/orders/domain/order-state-machine";
 import type { FiscalProfileView } from "@core/src/features/invoicing/domain/fiscal-profile";
 import { receiptDigest } from "@core/src/features/invoicing/domain/receipt-digest";
 import { buildReceiptLines } from "@core/src/features/invoicing/domain/receipt-lines";
 import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/receipt-rules";
-import {
-  defaultCadence, type IssuedReceipt, type ProviderRecord, type Receipt, type ReceiptDocument, type ReceiptId, type ReceiptNumber, type Series, type TaxAuthorityAnswer,
-} from "@core/src/features/invoicing/domain/receipt";
+import type { ProviderRecord, Receipt, ReceiptId, ReceiptNumber, Series, TaxAuthorityAnswer } from "@core/src/features/invoicing/domain/receipt";
 import type { InvoicingLog, SendOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
 import type { ReceiptWithDocument } from "@core/src/features/invoicing/application/receipt-store";
 import type { IssueReceiptDeps, IssueReceiptError } from "@core/src/features/invoicing/application/issue-receipt";
@@ -40,7 +38,7 @@ export const registered: TaxAuthorityAnswer = { kind: "pending", code: "01", des
 export const issuedOutcome: SendOutcome = { outcome: "issued", provider, taxAuthority: registered, providerDurationMs: 40 };
 
 export const profile: FiscalProfileView = {
-  issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
+  issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: "Kira Store", address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
   series: { consumer: { series: "B001", nextNumber: 124 }, business: { series: "F001", nextNumber: 1 } }, connected: true,
 } as unknown as FiscalProfileView;
 
@@ -59,7 +57,6 @@ export function createWorld(setup: Readonly<{ order?: OrderForReceipt; profile?:
     profile: setup.profile === undefined ? profile : setup.profile,
     receipts: new Map<string, ReceiptWithDocument>(),
     next: { consumer: 124, business: 1 } as Record<string, number>,
-    deleted: [] as string[],
   };
   const clock = { now: new Date("2026-12-01T15:00:00Z") };
   const calls: string[] = [];
@@ -70,30 +67,24 @@ export function createWorld(setup: Readonly<{ order?: OrderForReceipt; profile?:
     error: (fields) => logs.push({ level: "error", event: fields.event, fields }),
   };
   const script = {
-    send: (async () => issuedOutcome) as (document: ReceiptDocument, signal: AbortSignal) => Promise<SendOutcome>,
-    xml: "ok" as "ok" | "fail",
-    signalMs: [] as number[],
-    txMs: { issue: 0, outcome: 0 },
-    fail: new Set<string>(),
-    insertFailure: null as null | "RECEIPT_ID_CONFLICT" | "RECEIPT_ALREADY_LIVE",
-    foreignReceipt: new Set<string>(),
+    insertFailure: null as null | "RECEIPT_ID_CONFLICT" | "ORDER_HAS_RECEIPT",
+    /** Runs inside the transaction, right after the order row is read: a test stores a receipt here to play a request that committed first. */
+    afterOrderLock: null as null | (() => void),
   };
-  const unavailable = (what: string) => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: what });
   const snapshot = () => structuredClone({ order: state.order, receipts: [...state.receipts], next: state.next });
   const restore = (saved: ReturnType<typeof snapshot>) => { state.order = saved.order; state.receipts = new Map(saved.receipts); state.next = saved.next; };
 
   const deps: IssueReceiptDeps = {
     countryOf: (country) => country === "PE" ? fakeRules : null,
-    transaction: async (_companyId, work, stage) => {
-      calls.push(`tx:${stage}`);
+    transaction: async (_companyId, work) => {
+      calls.push("tx:issue");
       const saved = snapshot();
-      clock.now = new Date(clock.now.getTime() + script.txMs[stage]);
       const result = await work();
       if (!result.success) restore(saved);
       return result as Result<never, IssueReceiptError>;
     },
-    findOrderForReceipt: async () => { calls.push("findOrder"); return ok(state.order); },
-    lockOrderReceiptLock: async () => { calls.push("lockOrder"); return script.fail.has("lockOrder") ? unavailable("lock") : ok(state.order.receiptLock as ReceiptLock | null); },
+    findOrderForReceipt: async () => { calls.push("findOrder"); script.afterOrderLock?.(); return ok(state.order); },
+    findOrderReceiptId: async (orderId) => ok([...state.receipts.values()].find(({ receipt }) => receipt.orderId === orderId)?.receipt.id ?? null),
     setReceiptLock: async (_id, lock) => { calls.push(`setLock:${lock?.status ?? "null"}`); state.order = { ...state.order, receiptLock: lock }; return ok(null); },
     findFiscalProfile: async () => { calls.push("findProfile"); return ok(state.profile); },
     findReceipt: async (id) => ok(state.receipts.get(id) ?? null),
@@ -101,35 +92,11 @@ export function createWorld(setup: Readonly<{ order?: OrderForReceipt; profile?:
       const number = state.next[receiptKind] as number; state.next[receiptKind] = number + 1;
       return ok({ series: (receiptKind === "consumer" ? "B001" : "F001") as Series, number: number as ReceiptNumber });
     },
-    returnNumber: async (receiptKind, _series, number) => {
-      if (state.next[receiptKind] !== number + 1) return ok(false);
-      state.next[receiptKind] = number; return ok(true);
-    },
-    insertPendingReceipt: async (receipt, document) => {
+    insertQueuedReceipt: async (receipt, document) => {
       if (script.insertFailure) return err({ code: script.insertFailure, message: script.insertFailure });
       state.receipts.set(receipt.id, { receipt, document }); return ok(null);
     },
-    saveReceiptOutcome: async ({ receipt, expected }) => {
-      calls.push(`save:${receipt.status}`);
-      if (script.fail.has("save")) return unavailable("save");
-      const current = state.receipts.get(receipt.id);
-      if (!current || !expected.includes(current.receipt.status)) return ok(false);
-      state.receipts.set(receipt.id, { ...current, receipt }); return ok(true);
-    },
-    deleteReceipt: async (id) => { calls.push("delete"); state.receipts.delete(id); state.deleted.push(id); return ok(null); },
-    sendReceipt: async (_company, document, signal) => { calls.push("send"); return script.send(document, signal); },
-    storeReceiptXml: async (receipt: IssuedReceipt) => {
-      calls.push("xml");
-      if (script.xml === "fail") return err({ code: "XML_FETCH_FAILED" as const, message: "unreachable" });
-      const stored = { ...receipt, xmlStoredAt: clock.now, amountsCheck: "matches" as const, nextCheckAt: null };
-      const row = state.receipts.get(receipt.id);
-      if (row) state.receipts.set(receipt.id, { ...row, receipt: stored });
-      return ok(stored);
-    },
-    signalAfter: (ms) => { script.signalMs.push(ms); return new AbortController().signal; },
     sha256Hex,
-    limits: { sendTimeoutMs: 22_000, requestBudgetMs: 28_000, tx2ReserveMs: 4_000, xmlFetchTimeoutMs: 5_000 },
-    cadence: defaultCadence,
     log,
     clock: () => clock.now,
   };

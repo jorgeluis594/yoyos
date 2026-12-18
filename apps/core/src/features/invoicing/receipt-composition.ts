@@ -29,7 +29,7 @@ import { findIssuerTaxId } from "@core/src/features/invoicing/infrastructure/fis
 import { findSealedToken } from "@core/src/features/invoicing/infrastructure/provider-token-repository";
 import { claimNextDueReceipt, claimReceipt, deferCheck, listCompaniesWithDueChecks, releaseClaim, saveCheckResult } from "@core/src/features/invoicing/infrastructure/receipt-checks-repository";
 import { receiptRepository } from "@core/src/features/invoicing/infrastructure/receipt-repository";
-import { returnNumber, takeNextNumber } from "@core/src/features/invoicing/infrastructure/receipt-series-repository";
+import { takeNextNumber } from "@core/src/features/invoicing/infrastructure/receipt-series-repository";
 import { findReceiptXml, saveReceiptXml } from "@core/src/features/invoicing/infrastructure/receipt-xml-repository";
 import { readSignedXml } from "@core/src/features/invoicing/infrastructure/countries/peru/signed-xml-reader";
 import { openToken } from "@core/src/shared/infrastructure/token-seal";
@@ -41,9 +41,7 @@ const { limits } = invoicingEnv;
 const seconds = (value: number) => value * 1000;
 /** The check schedule of section 6.2 with the environment's values. */
 export const receiptCadence: Cadence = {
-  pendingRecoveryMs: seconds(limits.pendingRecoverySeconds),
-  unconfirmedFastEveryMs: seconds(limits.unconfirmed.fastSeconds), unconfirmedFastForMs: seconds(limits.unconfirmed.fastWindowSeconds),
-  unconfirmedSlowEveryMs: seconds(limits.unconfirmed.slowSeconds), unconfirmedUntilMs: seconds(limits.unconfirmed.giveUpSeconds),
+  deliveryFastEveryMs: seconds(limits.delivery.fastSeconds), deliveryFastForMs: seconds(limits.delivery.fastWindowSeconds), deliverySlowEveryMs: seconds(limits.delivery.slowSeconds),
   taxAuthorityFirstMs: seconds(limits.taxAuthority.firstCheckSeconds), taxAuthorityEveryMs: seconds(limits.taxAuthority.slowSeconds), taxAuthorityUntilMs: seconds(limits.taxAuthority.giveUpSeconds),
   xmlFastEveryMs: seconds(limits.xml.fastSeconds), xmlFastForMs: seconds(limits.xml.fastWindowSeconds), xmlSlowEveryMs: seconds(limits.xml.slowSeconds), xmlUntilMs: seconds(limits.xml.giveUpSeconds),
 };
@@ -66,13 +64,13 @@ const providerConfig = invoicingEnv.factproApiUrl
   : null;
 const provider: ReceiptProvider | null = providerConfig && (invoicingEnv.factproApiVersion === "v3" ? createFactproV3Provider(providerConfig) : createFactproV2Provider(providerConfig));
 
-/** Tx1 (`issue`: lock 2000 ms, statement 3000 ms) and Tx2 (`outcome`: the same plus a 4000 ms transaction timer, so a blocked Tx2 fails within about 4 s). */
-const issueTransaction: IssueReceiptDeps["transaction"] = async (companyId, work, stage) => {
+/** The issue transaction: lock 2000 ms, statement 3000 ms. */
+const issueTransaction: IssueReceiptDeps["transaction"] = async (companyId, work) => {
   try {
-    return await withTenantIsolation(companyId, () => withinTransaction(work, { lockTimeoutMs: 2000, statementTimeoutMs: 3000, ...stage === "outcome" ? { timeout: 4000 } : {} }));
+    return await withTenantIsolation(companyId, () => withinTransaction(work, { lockTimeoutMs: 2000, statementTimeoutMs: 3000 }));
   } catch (cause) {
     if (!isPersistenceFailure(cause)) throw cause;
-    log.error({ event: "electronic_receipt_store_failed", operation: `transaction_${stage}`, companyId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "electronic_receipt_store_failed");
+    log.error({ event: "electronic_receipt_store_failed", operation: "transaction_issue", companyId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "electronic_receipt_store_failed");
     return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to issue the receipt" });
   }
 };
@@ -84,17 +82,13 @@ const storeXmlDeps: StoreReceiptXmlDeps | null = provider && {
 
 const orderCapabilities = {
   findOrderForReceipt: (orderId: OrderId) => orders.findOrderForReceipt(orderId),
-  lockOrderReceiptLock: (orderId: OrderId, options: Readonly<{ skipLocked: false }>) => orders.lockOrderReceiptLock(orderId, options) as ReturnType<IssueReceiptDeps["lockOrderReceiptLock"]>,
   setReceiptLock: orders.setReceiptLock,
 };
 
-const issueDeps: IssueReceiptDeps | null = provider && storeXmlDeps && {
+const issueDeps: IssueReceiptDeps | null = provider && {
   countryOf: invoicingCountryOf, transaction: issueTransaction, ...orderCapabilities, findFiscalProfile: findCompanyFiscalProfile,
-  findReceipt: receiptRepository.findReceipt, takeNextNumber, returnNumber, insertPendingReceipt: receiptRepository.insertPendingReceipt,
-  saveReceiptOutcome: receiptRepository.saveReceiptOutcome, deleteReceipt: receiptRepository.deleteReceipt,
-  sendReceipt: provider.send, storeReceiptXml: (receipt, trigger, signal) => storeReceiptXml(receipt, trigger, signal, storeXmlDeps),
-  signalAfter: (ms) => AbortSignal.timeout(ms), sha256Hex, cadence: receiptCadence, log, clock,
-  limits: { sendTimeoutMs: limits.sendTimeoutMs, requestBudgetMs: limits.requestBudgetMs, tx2ReserveMs: limits.tx2ReserveMs, xmlFetchTimeoutMs: limits.xmlFetchTimeoutMs },
+  findReceipt: receiptRepository.findReceipt, findOrderReceiptId: receiptRepository.findOrderReceiptId, takeNextNumber, insertQueuedReceipt: receiptRepository.insertQueuedReceipt,
+  sha256Hex, log, clock,
 };
 
 /** The check's write transaction: a scheduled check waits at most 1 s on a lock, a manual one (Comprobar ahora) as long as an issue's Tx2. */
@@ -150,13 +144,14 @@ function ready(access: SellerAccess): Result<Ready, InvoicingUnavailable | Misco
   return ok({ issue: issueDeps, store: storeXmlDeps, files: provider });
 }
 
-const readDeps = { countryOf: invoicingCountryOf, findLatestReceiptCard: receiptRepository.findLatestReceiptCard, findFiscalProfile: findCompanyFiscalProfile };
+const readDeps = { countryOf: invoicingCountryOf, findLatestReceiptCard: receiptRepository.findLatestReceiptCard, findFiscalProfile: findCompanyFiscalProfile,
+  overdueAfterMs: seconds(limits.overdueAfterSeconds), clock };
 
 /** The receipt use cases, wired. The routes call these; they run inside the request's company context. */
 export const receipts = {
   previewReceipt: async (access: SellerAccess, input: PreviewReceiptInput) => {
     const wired = ready(access);
-    return wired.success ? previewReceipt(input, access, { countryOf: invoicingCountryOf, ...orderCapabilities, findFiscalProfile: findCompanyFiscalProfile, sha256Hex, clock }) : wired;
+    return wired.success ? previewReceipt(input, access, { countryOf: invoicingCountryOf, ...orderCapabilities, findOrderReceiptId: receiptRepository.findOrderReceiptId, findFiscalProfile: findCompanyFiscalProfile, sha256Hex, clock }) : wired;
   },
   issueReceipt: async (access: SellerAccess, input: IssueReceiptInput) => {
     const wired = ready(access);
