@@ -10,6 +10,8 @@ import { findFiscalProfile, findLastUsedNumber, lockFiscalProfile, saveFiscalPro
 import { findProviderSetup, recordSetupStep } from "@core/src/features/invoicing/infrastructure/provider-setup-repository";
 import { createFactproOnboarding } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/factpro-onboarding";
 import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/receipt-rules";
+import type { DrawReceiptPdf } from "@core/src/features/invoicing/application/download-receipt-file";
+import { drawReceiptPdf as drawPeruReceiptPdf } from "@core/src/features/invoicing/infrastructure/countries/peru/receipt-pdf/draw-receipt-pdf";
 import { peruRules } from "@core/src/features/invoicing/infrastructure/countries/peru/peru-rules";
 import { invoicingEnabled, invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { openToken, sealToken, type PlainToken } from "@core/src/shared/infrastructure/token-seal";
@@ -19,6 +21,9 @@ import type { ProviderToken } from "@core/src/features/invoicing/domain/fiscal-p
 export function invoicingCountryOf(country: string, enabled: boolean = invoicingEnabled): InvoicingCountryRules | null {
   return enabled && country === "PE" ? peruRules : null;
 }
+
+/** The printed document of the company's country: the same country switch as the rules, so a country never has rules without its PDF. */
+export const receiptPdfDrawerOf = (country: string, enabled: boolean = invoicingEnabled): DrawReceiptPdf | null => enabled && country === "PE" ? drawPeruReceiptPdf : null;
 
 /** The company's profile, validated with the rules of the company's country (the use cases pass the ones `invoicingCountryOf` selected). */
 export const findCompanyFiscalProfile = (companyId: string, rules: InvoicingCountryRules) => findFiscalProfile(companyId, rules.parseFiscalProfile);

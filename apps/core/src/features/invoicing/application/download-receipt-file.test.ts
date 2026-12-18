@@ -6,13 +6,14 @@ import { issueReceipt } from "@core/src/features/invoicing/application/issue-rec
 import { digestOf } from "@core/src/features/invoicing/application/receipt-test-support";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 
-async function issued() {
+async function issued(pdfSource: "own" | "provider" = "provider", status: "queued" | "issued" = "issued") {
   const world = createWorld();
   let xmlMode: "ok" | "fail" = "fail";
   await issueReceipt({ receiptId: receiptId(), orderId: "order-1" as OrderId, receiptKind: "consumer", buyer: {}, expectedDigest: digestOf(world.state.order) }, access, world.deps);
   // The legacy shape the file route serves: an issued receipt with the provider's links.
   const row = world.state.receipts.get(receiptId())!;
-  world.state.receipts.set(receiptId(), { ...row, receipt: { ...row.receipt, status: "issued", issuedAt: world.clock.now, provider, taxAuthority: registered, xmlStoredAt: null, pdfSource: "provider" } as typeof row.receipt });
+  if (status === "issued") world.state.receipts.set(receiptId(), { ...row, receipt: { ...row.receipt, status: "issued", issuedAt: world.clock.now, provider, taxAuthority: registered, xmlStoredAt: null, pdfSource } as typeof row.receipt });
+  const drawn: Array<{ stamp: unknown; total: number }> = [];
   const xmlCopies = new Map<string, string>();
   const calls: string[] = [];
   const deps: DownloadReceiptFileDeps = {
@@ -21,11 +22,12 @@ async function issued() {
     findReceiptXml: async (id) => ok(xmlCopies.get(id) ?? null),
     storeReceiptXml: async (receipt) => { calls.push("fetch-xml"); if (xmlMode === "fail") return err({ code: "XML_FETCH_FAILED", message: "down" }); xmlCopies.set(receipt.id, "<Invoice/>"); return ok(receipt); },
     fetchProviderFile: async (_company, link, options) => { calls.push(`pdf:${link}:${options.firstByteMs}`); return ok({ body: new Response("%PDF").body!, contentType: null }); },
+    drawReceiptPdf: async ({ totals, stamp }) => { drawn.push({ stamp, total: totals.total.amount }); return ok(new TextEncoder().encode("%PDF-own")); },
     signalAfter: () => new AbortController().signal,
     limits: { xmlFetchTimeoutMs: 5000, pdfFirstByteTimeoutMs: 10_000, pdfIdleTimeoutMs: 15_000 },
     log: { info: () => undefined, warn: () => undefined, error: () => undefined },
   };
-  return { world, deps, xmlCopies, calls, setXml: (mode: "ok" | "fail") => { xmlMode = mode; } };
+  return { world, deps, xmlCopies, calls, drawn, setXml: (mode: "ok" | "fail") => { xmlMode = mode; } };
 }
 const input = (file: "pdf" | "xml", receipt = receiptId()) => ({ orderId: "order-1" as OrderId, receiptId: receipt, file });
 
@@ -53,9 +55,32 @@ describe("downloadReceiptFile", () => {
     expect(await downloadReceiptFile(input("pdf"), access, hung)).toMatchObject({ success: false, error: { code: "FILE_UNAVAILABLE", stage: "first_byte_timeout" } });
     expect(calls).toEqual(["first-byte:10000"]);
   });
+  test("streams the provider PDF of a receipt issued before this change", async () => {
+    const { deps, calls, drawn } = await issued("provider");
+    expect(await downloadReceiptFile(input("pdf"), access, deps)).toMatchObject({ success: true, data: { kind: "pdf" } });
+    expect(calls).toEqual(["pdf:https://files.test/b001-124.pdf:10000"]);
+    expect(drawn).toEqual([]);
+  });
   test("streams the PDF from the stored link with the receipt's file name", async () => {
     const { deps } = await issued();
     expect(await downloadReceiptFile(input("pdf"), access, deps)).toMatchObject({ success: true, data: { kind: "pdf", filename: "B001-124.pdf", contentType: "application/pdf" } });
+  });
+  test("draws the own PDF of a queued receipt without a stamp", async () => {
+    const { deps, drawn, calls } = await issued("own", "queued");
+    expect(await downloadReceiptFile(input("pdf"), access, deps)).toMatchObject({ success: true, data: { kind: "pdf", filename: "B001-124.pdf", contentType: "application/pdf" } });
+    expect(drawn).toEqual([{ stamp: null, total: 89 }]);
+    expect(calls).toEqual([]);
+  });
+  test("draws the own PDF with the hash once the receipt is issued", async () => {
+    const { deps, drawn, calls } = await issued("own");
+    expect(await downloadReceiptFile(input("pdf"), access, deps)).toMatchObject({ success: true, data: { kind: "pdf" } });
+    expect(drawn).toEqual([{ stamp: { hash: "abc=" }, total: 89 }]);
+    expect(calls).toEqual([]);
+  });
+  test("answers PDF_RENDER_FAILED when the drawing fails", async () => {
+    const { deps } = await issued("own", "queued");
+    const failing: DownloadReceiptFileDeps = { ...deps, drawReceiptPdf: async () => err({ code: "PDF_RENDER_FAILED", message: "boom" }) };
+    expect(await downloadReceiptFile(input("pdf"), access, failing)).toMatchObject({ success: false, error: { code: "PDF_RENDER_FAILED" } });
   });
   test("a receipt of another order, or an unknown one, is not found", async () => {
     const { deps } = await issued();

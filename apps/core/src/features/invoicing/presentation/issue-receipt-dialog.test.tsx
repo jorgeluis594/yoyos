@@ -38,7 +38,7 @@ let root: Root | undefined;
 afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; });
 
 async function mount(api: ReceiptApi, over: Partial<IssueReceiptDialogProps> = {}) {
-  const handlers = { onCancel: vi.fn(), onIssued: vi.fn(), onHasReceipt: vi.fn() };
+  const handlers = { onCancel: vi.fn(), onIssued: vi.fn(), onHasReceipt: vi.fn(), onOrderCancelled: vi.fn() };
   root = createRoot(document.body.appendChild(document.createElement("div")));
   await act(async () => root!.render(<I18nextProvider i18n={i18n}>
     <IssueReceiptDialog api={api} settingsHref="/es-PE/settings/invoicing" money={(amount) => `S/ ${amount.toFixed(2)}`} {...handlers} {...over} /></I18nextProvider>));

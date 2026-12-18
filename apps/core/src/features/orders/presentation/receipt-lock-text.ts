@@ -13,11 +13,11 @@ const documentOf = (t: TFunction, label: ReceiptLockLabel | null) =>
 const numberMarker = "\u0001";
 
 /**
- * The note of **Cancelar pedido**: cancelling does not void the receipt. It says whether the document was confirmed.
+ * The note of **Cancelar pedido**: cancelling does not void the receipt. One text for every live state: the document exists in Yoyos and is sent whatever its state.
  * The text comes in three parts so the view can keep the number on one line: `before` (ending in a no-break space when a number follows), `number` and `after`.
  */
 export function receiptCancelParts(t: TFunction, label: ReceiptLockLabel | null): Readonly<{ before: string; number: string | null; after: string }> {
-  const key = label?.status === "in_doubt" ? "receiptLock.cancelInDoubt" : "receiptLock.cancelIssued";
+  const key = "receiptLock.cancelIssued";
   if (!label?.document) return { before: t(key, { document: documentOf(t, label) }), number: null, after: "" };
   const [before = "", after = ""] = t(key, { document: documentOf(t, { ...label, document: { ...label.document, number: numberMarker } }) }).split(numberMarker);
   return { before: before.replace(/ $/, "\u00a0"), number: label.document.number, after };

@@ -159,18 +159,24 @@ describe("useOrderReceiptActions", () => {
       expect(api.preview).toHaveBeenCalledWith("business");
     });
 
-    test("a cancelled order asks first and says the receipt is issued anyway", async () => {
-      await mount({ card: none(), orderCancelled: true });
+    test("the confirmation has no line about a cancelled order, because it cannot be issued", async () => {
+      await mount({ card: none(), payments: { confirmed: 10, total: 89 } });
       await open("Emitir comprobante");
       await click(item("Boleta"));
-      expect(dialog()?.textContent).toContain("El pedido está cancelado; la boleta o factura se emitirá igual.");
+      expect(dialog()?.textContent).toContain("¿Emitir de todos modos?");
+      expect(dialog()?.textContent).not.toContain("cancelado");
     });
   });
 
-  test("a cancelled order still offers Boleta and Factura: the server refuses it with its reason when the dialog opens", async () => {
-    await mount({ card: none("cancelled") });
-    await open("Emitir comprobante");
-    expect(item("Boleta")?.hasAttribute("data-disabled")).toBe(false);
+  test("disables Boleta and Factura on a cancelled order with its reason", async () => {
+    for (const props of [{ card: none("cancelled") }, { card: none(), orderCancelled: true }]) {
+      await mount(props);
+      await open("Emitir comprobante");
+      expect(text()).toContain("El pedido está cancelado: no se puede emitir boleta ni factura.");
+      expect(item("Boleta")?.hasAttribute("data-disabled")).toBe(true);
+      expect(item("Factura")?.hasAttribute("data-disabled")).toBe(true);
+      act(() => root?.unmount()); document.body.innerHTML = "";
+    }
   });
 
   test("an order without amount offers Boleta and Factura disabled, with the reason", async () => {
@@ -207,48 +213,79 @@ describe("useOrderReceiptActions", () => {
     expect(number()).toBe("Boleta B001-124 · anulada en SUNAT");
   });
 
-  test("a queued receipt looks and prints like an unconfirmed one: its number, Imprimir comprobante, no failure when it has no PDF yet", async () => {
-    const download = vi.fn(async () => err({ code: "FILE_UNAVAILABLE", message: "x" }));
+  test("shows «Boleta B001-124 · enviando a SUNAT» and Imprimir comprobante for a queued receipt", async () => {
+    const download = vi.fn(async () => ok(null));
     await mount({ card: attempt({ status: "queued", issuedAt: null, taxAuthority: null }), api: fakeApi({ download }) });
-    expect(number()).toBe("Boleta B001-124");
+    expect(number()).toBe("Boleta B001-124 · enviando a SUNAT");
     expect(item("Boleta")).toBeUndefined();
     await click(button("Imprimir comprobante"));
     expect(download).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000124", "pdf", "B001-124.pdf");
     expect(alerts()).not.toContain("No se pudo descargar");
   });
 
-  test("an unconfirmed receipt looks and prints like an issued one, with nothing to wait on and never Boleta or Factura", async () => {
-    const download = vi.fn(async () => err({ code: "FILE_UNAVAILABLE", message: "x" }));
+  test("a failed PDF download says so under the header, whatever the receipt's state", async () => {
+    const download = vi.fn(async () => err({ code: "PDF_RENDER_FAILED", message: "x" }));
+    await mount({ card: attempt({ status: "queued", issuedAt: null, taxAuthority: null }), api: fakeApi({ download }) });
+    await click(button("Imprimir comprobante"));
+    expect(alerts()).toContain("No se pudo descargar el PDF. Inténtalo de nuevo.");
+  });
+
+  test("shows the overdue warning for a receipt without verdict after 24 hours", async () => {
+    await mount({ card: attempt({ status: "queued", issuedAt: null, taxAuthority: null, overdue: true }) });
+    expect(notices()).toContain("No pudimos enviar la boleta B001-124 a SUNAT. Escríbenos para revisarla.");
+    expect(document.querySelector('[data-testid=notices] [role=alert]')).not.toBeNull();
+    expect(alerts()).toContain("No pudimos enviar");
+    act(() => root?.unmount()); document.body.innerHTML = "";
+    await mount({ card: attempt({ status: "queued", issuedAt: null, taxAuthority: null }) });
+    expect(notices()).not.toContain("No pudimos enviar");
+  });
+
+  test("an overdue warning that appears while the order is open is announced as an alert", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const waiting = attempt({ status: "queued", issuedAt: null, taxAuthority: null });
+    const api = fakeApi({ read: vi.fn(async () => ok<ReceiptCardJson>(attempt({ status: "queued", issuedAt: null, taxAuthority: null, overdue: true }))) });
+    await mount({ card: waiting, api });
+    await act(async () => { vi.advanceTimersByTime(10000); });
+    expect(document.body.querySelector('[aria-live=assertive]')?.textContent).toBe("No pudimos enviar la boleta B001-124 a SUNAT. Escríbenos para revisarla.");
+  });
+
+  test("an unconfirmed receipt prints, reads «· sin confirmar» and never offers Boleta or Factura", async () => {
+    const download = vi.fn(async () => ok(null));
     await mount({ card: attempt({ status: "unconfirmed", issuedAt: null, taxAuthority: null }), api: fakeApi({ download }) });
-    expect(number()).toBe("Boleta B001-124");
+    expect(number()).toBe("Boleta B001-124 · sin confirmar");
     expect(item("Boleta")).toBeUndefined();
-    expect(text()).not.toContain("Comprobar");
     await click(button("Imprimir comprobante"));
     expect(download).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000124", "pdf", "B001-124.pdf");
-    // It has no PDF until the provider confirms it, and that is not shown as a failure.
-    expect(alerts()).not.toContain("No se pudo descargar");
   });
 
-  test("a rejection shows its reason and detail as a warning under the header, without a number", async () => {
+  test("a rejection shows its reason and detail as a warning under the header, and the document still prints", async () => {
     await mount({ card: rejectedWith("provider_rejected", "El DNI no existe") });
-    expect(number()).toBe("");
-    expect(notices()).toContain("No se pudo emitir la boleta. Corrige los datos y emítela de nuevo.");
+    expect(number()).toBe("Boleta B001-124 · rechazada");
+    expect(button("Imprimir comprobante")).toBeDefined();
+    expect(notices()).toContain("SUNAT no aceptó la boleta B001-124. No es válida: no la entregues como comprobante. Escríbenos y te enviaremos la boleta que la reemplaza.");
     expect(notices()).toContain("Detalle del rechazo: El DNI no existe");
     expect(document.querySelector('[data-testid=notices] [data-variant=warning]')).not.toBeNull();
   });
 
-  test("a used number points to the settings in a new tab", async () => {
+  test("shows the rejection notice with the number-used remedy and Configurar facturación", async () => {
     await mount({ card: rejectedWith("duplicate_number") });
+    expect(notices()).toContain("El número B001-124 ya estaba usado. Sube el próximo número en Configurar facturación para los siguientes pedidos y escríbenos: te enviaremos la boleta que la reemplaza.");
     const link = [...document.querySelectorAll("a")].find((element) => element.textContent === "Configurar facturación")!;
     expect(link.getAttribute("href")).toBe("/es-PE/settings/invoicing");
     expect(link.getAttribute("target")).toBe("_blank");
   });
 
-  test("an order whose document was rejected offers no new issue", async () => {
+  test("a legacy not_registered rejection reads as a refusal, with no «emítela de nuevo»", async () => {
+    await mount({ card: attempt({ status: "rejected", issuedAt: null, taxAuthority: null, rejection: { reason: "not_registered", providerMessage: null, afterIssue: false } }) });
+    expect(notices()).toContain("SUNAT no aceptó la boleta B001-124.");
+    expect(notices()).not.toContain("de nuevo");
+  });
+
+  test("offers no issue for an order with a rejected receipt", async () => {
     const rejected = attempt({ receiptKind: "business", series: "F001", number: 7, status: "rejected", issuedAt: "2026-11-30T15:15:00.000Z", taxAuthority: null,
       buyer: { kind: "business", taxId: "20601234567", legalName: "Bodega Rosita S.A.C.", address: "Av. Lima 123" }, rejection: { reason: "tax_authority_rejected", providerMessage: null, afterIssue: true } });
     await mount({ card: rejected, billing: { documentType: "tax_id", number: "20100000001", name: "Otra", address: null } });
-    expect(notices()).toContain("SUNAT rechazó la factura F001-7 después de emitida. No es válida: avísale al comprador y emite una nueva.");
+    expect(notices()).toContain("SUNAT rechazó la factura F001-7 después de emitida. No es válida: avísale al comprador y escríbenos: te enviaremos la factura que la reemplaza.");
     expect(button("Emitir comprobante")).toBeUndefined();
     expect(item("Factura")).toBeUndefined();
   });
@@ -274,11 +311,40 @@ describe("useOrderReceiptActions", () => {
     await settle();
     expect(dialog()).toBeNull();
     expect(number()).toBe("Boleta B001-124");
-    expect(polite()).toBe("Boleta emitida.");
+    expect(polite()).toBe("Boleta B001-124 emitida.");
     expect(document.activeElement?.id).toBe("order-receipt-button");
     expect(onChange).toHaveBeenCalledWith(issued);
     // Issuing prints it at once.
     expect(download).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000124", "pdf", "B001-124.pdf");
+  });
+
+  test("closes the dialog, downloads the PDF and announces the boleta after issuing", async () => {
+    const queued = attempt({ status: "queued", issuedAt: null, taxAuthority: null });
+    const download = vi.fn(async () => ok(null));
+    const api = fakeApi({ issue: vi.fn(async () => ok<ReceiptCardJson>(queued)), download });
+    await mount({ card: none(), api });
+    await open("Emitir comprobante");
+    await click(item("Boleta"));
+    await settle();
+    await click(button("Emitir boleta"));
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(download).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000124", "pdf", "B001-124.pdf");
+    expect(polite()).toBe("Boleta B001-124 lista. La estamos enviando a SUNAT.");
+    expect(document.activeElement?.id).toBe("order-receipt-button");
+    expect(number()).toBe("Boleta B001-124 · enviando a SUNAT");
+  });
+
+  test("an order cancelled while the dialog was open closes it, says so and offers no issue", async () => {
+    const api = fakeApi({ issue: vi.fn(async () => err({ code: "ORDER_CANCELLED", message: "x" })), read: vi.fn(async () => ok<ReceiptCardJson>(none("cancelled"))) });
+    await mount({ card: none(), api });
+    await open("Emitir comprobante");
+    await click(item("Boleta"));
+    await settle();
+    await click(button("Emitir boleta"));
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(alerts()).toContain("El pedido está cancelado: no se puede emitir boleta ni factura.");
   });
 
   describe("the refresh while a receipt waits for an answer", () => {

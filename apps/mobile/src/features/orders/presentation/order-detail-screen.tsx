@@ -483,7 +483,7 @@ export default function OrderDetailScreen() {
     if (!order || writeBusy || cancellationLock.current) return;
     const requestScope = scope;
     const generation = checkoutGeneration.current;
-    showConfirmation({ title: t("orderCancellation.title"), description: [t("orderCancellation.description"), ...(order.receiptLock ? [t(order.receiptLock.status === "issued" ? "orderCancellation.receiptIssued" : "orderCancellation.receiptInDoubt")] : [])].join("\n\n"),
+    showConfirmation({ title: t("orderCancellation.title"), description: [t("orderCancellation.description"), ...(order.receiptLock ? [t("orderCancellation.receiptIssued")] : [])].join("\n\n"),
       confirmLabel: t("orderCancellation.cancel"), cancelLabel: t("orderCancellation.keep"), destructive: true,
       onConfirm: () => { if (generation === checkoutGeneration.current && requestScope === currentScope.current) void runCancellation(false); } });
   }
