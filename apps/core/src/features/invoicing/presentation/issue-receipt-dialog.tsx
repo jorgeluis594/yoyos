@@ -146,6 +146,7 @@ export function IssueReceiptDialog({ api, initialType = "consumer", initialBuyer
     switch (error.code) {
       case "no_answer": {
         // The answer may have been lost after core stored the document: the card says what became of it.
+        alertFocus({ text: t("orderReceipt.dialog.inDoubt", { type: t(`orderReceipt.type.${type}`) }) });
         const read = await api.read();
         if (read.success && read.data.kind === "receipt" && read.data.receipt.id === receiptId.current) { onIssued(read.data); return; }
         alertFocus({ text: t("orderReceipt.dialog.sendFailed") });

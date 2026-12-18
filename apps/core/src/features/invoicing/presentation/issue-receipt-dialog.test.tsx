@@ -271,6 +271,18 @@ describe("IssueReceiptDialog", () => {
     expect(onHasReceipt).toHaveBeenCalledOnce();
   });
 
+  test("a lost answer says it is in doubt while the order is read again, and the dialog stays when no document exists", async () => {
+    let release: (value: Awaited<ReturnType<ReceiptApi["read"]>>) => void = () => undefined;
+    const read = vi.fn(() => new Promise<Awaited<ReturnType<ReceiptApi["read"]>>>((resolve) => { release = resolve; }));
+    const api = fakeApi({ issue: vi.fn(async () => err({ code: "no_answer", message: "x" })), read });
+    await mount(api);
+    await click(issueButton());
+    expect(text()).toContain("No sabemos si se creó la boleta. Verificando…");
+    await act(async () => { release(ok({ kind: "none", blocking: null } as never)); });
+    expect(text()).not.toContain("Verificando…");
+    expect(issueButton()).toBeDefined();
+  });
+
   test("a lost answer reads the card: an attempt of this dialog is shown, otherwise the send failure", async () => {
     let id = "";
     const found = fakeApi({ issue: vi.fn(async (request) => { id = request.receiptId; return err({ code: "no_answer", message: "x" }); }), read: vi.fn(async () => ok(attempt(id))) });

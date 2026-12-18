@@ -17,7 +17,7 @@ type ReceiptKind = "consumer" | "business";
 type Announcement = Readonly<{ id: number; kind: "polite" | "alert"; text: string }>;
 type Issuing = Readonly<{ type: ReceiptKind; buyer: ReceiptBuyerJson | null }>;
 type ButtonKey = "orderReceipt.header.issue" | "orderReceipt.header.print" | "orderReceipt.header.short";
-type CheckKey = "orderReceipt.header.checkSunat";
+type CheckKey = "orderReceipt.header.checkSunat" | "orderReceipt.header.checkNow";
 
 /** The receipt is read again every 10 s while it waits for an answer (initial value, adjustable). */
 export const defaultRefreshMs = 10000;
@@ -254,7 +254,8 @@ export function useOrderReceiptActions(props: OrderReceiptActionsProps): OrderRe
 
   // A receipt still waiting for the provider (queued or unconfirmed) looks and prints like an issued one: the seller never waits on it.
   if (receipt.status === "queued" || receipt.status === "unconfirmed") {
-    return { number: t(receipt.status === "queued" ? "orderReceipt.header.sending" : "orderReceipt.header.unconfirmed", { number }), notices: <>{overdue}{failures}</>, overlays, menuItems: [], button: printButton };
+    return { number: t(receipt.status === "queued" ? "orderReceipt.header.sending" : "orderReceipt.header.unconfirmed", { number }), notices: <>{overdue}{failures}</>, overlays,
+      menuItems: receipt.status === "unconfirmed" ? [checkItem("orderReceipt.header.checkNow")] : [], button: printButton };
   }
 
   const tax = receipt.taxAuthority?.kind;
