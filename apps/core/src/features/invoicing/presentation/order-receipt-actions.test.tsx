@@ -230,23 +230,19 @@ describe("useOrderReceiptActions", () => {
     expect(alerts()).toContain("No se pudo descargar el PDF. Inténtalo de nuevo.");
   });
 
-  test("shows the overdue warning for a receipt without verdict after 24 hours", async () => {
-    await mount({ card: attempt({ status: "queued", issuedAt: null, taxAuthority: null, overdue: true }) });
-    expect(notices()).toContain("No pudimos enviar la boleta B001-124 a SUNAT. Escríbenos para revisarla.");
-    expect(document.querySelector('[data-testid=notices] [role=alert]')).not.toBeNull();
-    expect(alerts()).toContain("No pudimos enviar");
+  test("a rejected and an overdue receipt show the info line and no notice, nor an announcement", async () => {
+    await mount({ card: rejectedWith("provider_rejected", "El DNI no existe") });
+    expect(number()).toBe("Boleta B001-124 · rechazada");
+    expect(button("Imprimir comprobante")).toBeDefined();
+    expect(notices()).toBe("");
+    expect(alerts()).toBe("");
     act(() => root?.unmount()); document.body.innerHTML = "";
-    await mount({ card: attempt({ status: "queued", issuedAt: null, taxAuthority: null }) });
-    expect(notices()).not.toContain("No pudimos enviar");
-  });
-
-  test("an overdue warning that appears while the order is open is announced as an alert", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-    const waiting = attempt({ status: "queued", issuedAt: null, taxAuthority: null });
-    const api = fakeApi({ read: vi.fn(async () => ok<ReceiptCardJson>(attempt({ status: "queued", issuedAt: null, taxAuthority: null, overdue: true }))) });
-    await mount({ card: waiting, api });
-    await act(async () => { vi.advanceTimersByTime(10000); });
-    expect(document.body.querySelector('[aria-live=assertive]')?.textContent).toBe("No pudimos enviar la boleta B001-124 a SUNAT. Escríbenos para revisarla.");
+    await mount({ card: attempt({ status: "queued", issuedAt: null, taxAuthority: null, overdue: true }) });
+    expect(number()).toBe("Boleta B001-124 · enviando a SUNAT");
+    expect(button("Imprimir comprobante")).toBeDefined();
+    expect(notices()).toBe("");
+    expect(alerts()).toBe("");
+    expect(document.querySelector("[data-variant=warning]")).toBeNull();
   });
 
   test("an unconfirmed receipt prints, reads «· sin confirmar» and never offers Boleta or Factura", async () => {
@@ -270,34 +266,11 @@ describe("useOrderReceiptActions", () => {
     expect(document.body.textContent).not.toContain("Comprobar ahora");
   });
 
-  test("a rejection shows its reason and detail as a warning under the header, and the document still prints", async () => {
-    await mount({ card: rejectedWith("provider_rejected", "El DNI no existe") });
-    expect(number()).toBe("Boleta B001-124 · rechazada");
-    expect(button("Imprimir comprobante")).toBeDefined();
-    expect(notices()).toContain("SUNAT no aceptó la boleta B001-124. No es válida: no la entregues como comprobante. Escríbenos y te enviaremos la boleta que la reemplaza.");
-    expect(notices()).toContain("Detalle del rechazo: El DNI no existe");
-    expect(document.querySelector('[data-testid=notices] [data-variant=warning]')).not.toBeNull();
-  });
-
-  test("shows the rejection notice with the number-used remedy and Configurar facturación", async () => {
-    await mount({ card: rejectedWith("duplicate_number") });
-    expect(notices()).toContain("El número B001-124 ya estaba usado. Sube el próximo número en Configurar facturación para los siguientes pedidos y escríbenos: te enviaremos la boleta que la reemplaza.");
-    const link = [...document.querySelectorAll("a")].find((element) => element.textContent === "Configurar facturación")!;
-    expect(link.getAttribute("href")).toBe("/es-PE/settings/invoicing");
-    expect(link.getAttribute("target")).toBe("_blank");
-  });
-
-  test("a legacy not_registered rejection reads as a refusal, with no «emítela de nuevo»", async () => {
-    await mount({ card: attempt({ status: "rejected", issuedAt: null, taxAuthority: null, rejection: { reason: "not_registered", providerMessage: null, afterIssue: false } }) });
-    expect(notices()).toContain("SUNAT no aceptó la boleta B001-124.");
-    expect(notices()).not.toContain("de nuevo");
-  });
-
   test("offers no issue for an order with a rejected receipt", async () => {
     const rejected = attempt({ receiptKind: "business", series: "F001", number: 7, status: "rejected", issuedAt: "2026-11-30T15:15:00.000Z", taxAuthority: null,
       buyer: { kind: "business", taxId: "20601234567", legalName: "Bodega Rosita S.A.C.", address: "Av. Lima 123" }, rejection: { reason: "tax_authority_rejected", providerMessage: null, afterIssue: true } });
     await mount({ card: rejected, billing: { documentType: "tax_id", number: "20100000001", name: "Otra", address: null } });
-    expect(notices()).toContain("SUNAT rechazó la factura F001-7 después de emitida. No es válida: avísale al comprador y escríbenos: te enviaremos la factura que la reemplaza.");
+    expect(number()).toBe("Factura F001-7 · rechazada");
     expect(button("Emitir comprobante")).toBeUndefined();
     expect(item("Factura")).toBeUndefined();
   });
@@ -360,13 +333,15 @@ describe("useOrderReceiptActions", () => {
   });
 
   describe("the refresh while a receipt waits for an answer", () => {
-    test("a rejection that arrives by the refresh is announced as an alert", async () => {
+    test("a rejection that arrives by the refresh shows no notice and no alert", async () => {
       vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
       const api = fakeApi({ read: vi.fn(async () => ok<ReceiptCardJson>(rejectedWith("tax_authority_rejected"))) });
       await mount({ card: attempt({ taxAuthority: { kind: "pending", description: null } }), api });
       await act(async () => { vi.advanceTimersByTime(10000); });
       expect(api.read).toHaveBeenCalledTimes(1);
-      expect(alerts()).toContain("La boleta B001-124 fue rechazada.");
+      expect(number()).toBe("Boleta B001-124 · rechazada");
+      expect(alerts()).toBe("");
+      expect(notices()).toBe("");
     });
 
     test("it stops while the tab is hidden and reads once when shown", async () => {
