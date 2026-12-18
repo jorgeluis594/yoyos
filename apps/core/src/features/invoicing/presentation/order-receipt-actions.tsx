@@ -145,7 +145,10 @@ export function useOrderReceiptActions(props: OrderReceiptActionsProps): OrderRe
     if (!answer.success) setDownloadFailed(file);
   }
 
-  const focusButton = () => setTimeout(() => document.getElementById(receiptButtonId)?.focus(), 0);
+  // Focus goes to the button after the render that replaces it (issuing swaps «Emitir comprobante» for «Imprimir comprobante»), not before.
+  const refocus = useRef(false);
+  useEffect(() => { if (refocus.current && !dialog && !confirming) { refocus.current = false; document.getElementById(receiptButtonId)?.focus(); } });
+  const focusButton = () => { refocus.current = true; };
   const closeConfirm = () => { setConfirming(null); focusButton(); };
   const closeDialog = () => { setDialog(null); focusButton(); };
   // Issuing prints Yoyos's own PDF at once, whatever the provider does; the button prints it again later.

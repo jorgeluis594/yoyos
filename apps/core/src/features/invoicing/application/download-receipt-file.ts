@@ -66,7 +66,7 @@ export async function downloadReceiptFile(input: DownloadReceiptFileInput, acces
     const stamp = receipt.status === "issued" || (receipt.status === "rejected" && receipt.provider) ? { hash: receipt.provider!.hash } : null;
     const drawn = await deps.drawReceiptPdf({ document, totals: receipt.totals, stamp });
     if (!drawn.success) {
-      deps.log.error({ event: "electronic_receipt_pdf_failed", companyId: access.companyId, receiptId: receipt.id, errorCode: drawn.error.code }, "electronic_receipt_pdf_failed");
+      deps.log.error({ event: "electronic_receipt_pdf_failed", companyId: access.companyId, receiptId: receipt.id, errorCode: drawn.error.code, reason: drawn.error.message }, "electronic_receipt_pdf_failed");
       return drawn;
     }
     return ok({ kind: "pdf", filename, body: drawn.data, contentType: "application/pdf" });

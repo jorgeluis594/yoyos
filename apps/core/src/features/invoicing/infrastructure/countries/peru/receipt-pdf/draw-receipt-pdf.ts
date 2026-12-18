@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import PDFDocument from "pdfkit";
 import { err, ok } from "@shared/functional";
 import type { ReceiptDocument, ReceiptLine, ReceiptTotals } from "@core/src/features/invoicing/domain/receipt";
@@ -8,7 +8,8 @@ import { amountInWords } from "@core/src/features/invoicing/infrastructure/count
 import { receiptPdfTexts as texts } from "@core/src/features/invoicing/infrastructure/countries/peru/receipt-pdf/receipt-pdf-texts";
 import { taxAuthorityQrContent, taxAuthorityQrPng } from "@core/src/features/invoicing/infrastructure/countries/peru/receipt-pdf/tax-authority-qr";
 
-const fontPath = (file: string) => fileURLToPath(new URL(`../../../../../../../assets/fonts/${file}`, import.meta.url));
+/** The web bundle moves this file, so the fonts are found from the working directory: the server, the worker and the tests all run from `apps/core`, where `assets/` lives. */
+const fontPath = (file: string) => resolve(process.cwd(), "assets/fonts", file);
 /** Read once per process; every document registers the fonts from these buffers. */
 let fonts: Readonly<{ regular: Buffer; bold: Buffer }> | null = null;
 const loadFonts = () => fonts ??= { regular: readFileSync(fontPath("InterVariable.ttf")), bold: readFileSync(fontPath("Inter-Bold.ttf")) };

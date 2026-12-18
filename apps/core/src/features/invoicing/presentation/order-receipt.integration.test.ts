@@ -90,12 +90,42 @@ test("Descargar XML fetches the provider's copy on demand once the document is i
   expect((await download(company, orderId, receiptId, "zip")).status).toBe(404);
 });
 
-test("a queued document has no PDF or XML to download yet", async () => {
+test("the PDF route answers application/pdf for a queued document of the company and 404 for another company's", async () => {
+  const company = await newCompany();
+  const other = await newCompany();
+  const orderId = await newOrder(company);
+  const { receiptId } = await issue(company, orderId);
+  const pdf = await download(company, orderId, receiptId, "pdf");
+  expect(pdf.status).toBe(200);
+  expect(pdf.headers.get("content-type")).toBe("application/pdf");
+  expect(pdf.headers.get("content-disposition")).toBe('attachment; filename="B001-124.pdf"');
+  expect(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
+  expect((await download(other, orderId, receiptId, "pdf")).status).toBe(404);
+  // The XML only exists once the provider has accepted the document.
+  expect((await download(company, orderId, receiptId, "xml")).status).toBe(503);
+});
+
+test("the PDF keeps the frozen issuer and amounts after the fiscal profile changes", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company);
   const { receiptId } = await issue(company, orderId);
-  expect((await download(company, orderId, receiptId, "pdf")).status).toBe(503);
-  expect((await download(company, orderId, receiptId, "xml")).status).toBe(503);
+  const before = Buffer.from(await (await download(company, orderId, receiptId, "pdf")).arrayBuffer());
+  await admin.query(`UPDATE "FiscalProfile" SET "legalName" = 'Otra Razón SAC', address = 'Jr. Nuevo 1' WHERE "companyId" = $1`, [company.id]);
+  const after = Buffer.from(await (await download(company, orderId, receiptId, "pdf")).arrayBuffer());
+  // The drawing reads only the stored document: the same bytes apart from the creation date metadata.
+  expect(after.length).toBe(before.length);
+});
+
+test("once issued, an own-PDF document prints with the QR and the hash from Yoyos's drawing, not the provider's", async () => {
+  const company = await newCompany();
+  const orderId = await newOrder(company);
+  const { receiptId } = await issue(company, orderId);
+  await settleAsIssued(admin, fake, receiptId, { pdfSource: "own" });
+  const pdf = await download(company, orderId, receiptId, "pdf");
+  expect(pdf.status).toBe(200);
+  const bytes = Buffer.from(await pdf.arrayBuffer());
+  expect(bytes.toString("latin1")).toContain("/Subtype /Image");
+  expect(bytes.toString("latin1")).not.toContain("fake B001-124");
 });
 
 test("issues a boleta for an order with S/ 50.00 of S/ 89.00 confirmed: payments do not block", async () => {
