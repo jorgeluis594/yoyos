@@ -14,7 +14,8 @@ process.env.FACTPRO_API_URL = fake.url;
 process.env.INVOICING_SEND_TIMEOUT_MS = "800";
 const { action: receiptAction } = await import("@core/app/routes/order-receipt");
 const { loader: fileLoader } = await import("@core/app/routes/order-receipt-file");
-const { listCompaniesWithDueChecks } = await import("@core/src/features/invoicing/infrastructure/receipt-checks-repository");
+const { listCompaniesWithDueChecks, deferCheck } = await import("@core/src/features/invoicing/infrastructure/receipt-checks-repository");
+const { withTenantIsolation } = await import("@core/src/shared/infrastructure/persistance");
 const { runReceiptChecks } = await import("@core/src/features/invoicing/receipt-composition");
 const { orders } = await import("@core/src/features/orders/composition");
 const { createSendElectronicReceiptHandler } = await import("@core/src/features/invoicing/receipt-delivery-composition");
@@ -29,7 +30,14 @@ const mine = new Set<string>();
 const newCompany = async () => { const company = await createCompany(); mine.add(company.id); return company; };
 /** `only` limits the run to one company, for the tests that count the provider's requests while other tests' documents are still due. */
 const run = async (only?: Company) => {
-  const result = await runReceiptChecks(never, { listCompaniesWithDueChecks: async (now) => {
+  const result = await runReceiptChecks(never, {
+    // The test process has no event bus: the run's republication (what the bus does in production) runs the handler directly, as its first attempt.
+    republishClaimed: async (companyId, receipt) => {
+      await withTenantIsolation(companyId, () => deferCheck(receipt.id, new Date(Date.now() + 300_000)));
+      await sendElectronicReceiptHandler({ companyId, receiptId: receipt.id } as never, { eventId: "e", occurredAt: new Date().toISOString() }, { signal: never, attempt: 1 });
+      return { success: true as const, data: null };
+    },
+    listCompaniesWithDueChecks: async (now) => {
     const listed = await listCompaniesWithDueChecks(now);
     return listed.success ? { success: true as const, data: listed.data.filter((id) => mine.has(id) && (!only || id === only.id)) } : listed;
   } });
@@ -78,11 +86,11 @@ test("the created event sends the document and makes it issued", async () => {
   expect(await orderLock(orderId)).toEqual({ receiptId: id, status: "issued" });
 });
 
-test("the scheduled run sends a queued document whose event was lost", async () => {
+test("the scheduled run publishes the event again for a queued document whose event was lost, and the handler sends it", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company);
   const id = await issue(company, orderId);
-  expect(await run()).toMatchObject({ checked: 1, sent: 1, resolved: 1 });
+  expect(await run()).toMatchObject({ checked: 1, sent: 1 });
   expect(await row(id)).toMatchObject({ status: "issued", checkClaimedUntil: null });
   expect(sends().map(numberOf)).toEqual(["B001-124"]);
   expect(await run()).toMatchObject({ checked: 0 });
@@ -277,22 +285,38 @@ test("the receipt route answers at once while the provider does not answer", asy
   expect(fake.requests.filter((request) => request.path.endsWith("documentos"))).toHaveLength(0);
 });
 
-test("a provider down keeps the document queued and the next run sends it with the same number", async () => {
+test("a provider down keeps the document queued, fails the attempt as retryable, and a later attempt sends it with the same number", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company);
   const id = await issue(company, orderId);
   await providerDown();
-  expect(await handle(company, id)).toMatchObject({ success: true });
+  expect(await handle(company, id)).toMatchObject({ success: false, error: { retryable: true } });
   const queued = await row(id);
   expect(queued).toMatchObject({ status: "queued", lastSentAt: null, checkClaimedUntil: null, number: "124" });
   expect(new Date(queued.nextCheckAt).getTime()).toBeGreaterThan(Date.now() + 4 * 60_000);
   expect(await orderLock(orderId)).toMatchObject({ status: "in_doubt" });
   await providerUp();
-  await due(id);
-  await run(company);
+  expect(await handle(company, id)).toMatchObject({ success: true });
   expect(await row(id)).toMatchObject({ status: "issued", number: "124" });
   expect(sends().map(numberOf)).toEqual(["B001-124"]);
   expect(fake.documents.size).toBe(1);
+});
+
+test("the last attempt that does not reach the provider stops sending: the row has no next check, the notice shows at once and nothing sends it again", async () => {
+  const company = await newCompany();
+  const orderId = await newOrder(company);
+  const id = await issue(company, orderId);
+  await providerDown();
+  const errors = vi.spyOn(log, "error");
+  const last = await sendElectronicReceiptHandler({ companyId: company.id, receiptId: id } as never, { eventId: "e", occurredAt: new Date().toISOString() }, { signal: never, attempt: 4 });
+  const gaveUp = errors.mock.calls.filter(([fields]) => (fields as { event?: string }).event === "electronic_receipt_send_given_up");
+  errors.mockRestore();
+  expect(last).toMatchObject({ success: false, error: { retryable: false } });
+  expect(gaveUp).toHaveLength(1);
+  expect(await row(id)).toMatchObject({ status: "queued", nextCheckAt: null, checkClaimedUntil: null });
+  await providerUp();
+  expect(await run(company)).toMatchObject({ checked: 0 });
+  expect(sends()).toHaveLength(0);
 });
 
 test("XML download and SUNAT checks work on a document sent in the background", async () => {

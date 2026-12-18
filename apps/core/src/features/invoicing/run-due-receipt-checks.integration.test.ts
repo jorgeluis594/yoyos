@@ -154,7 +154,7 @@ test("a run stops at its budget and the next run continues; two overlapping runs
   }
   fake.script.consultaDelayMs = 250;
   // The production budget scaled down by 45: the cutoff stops new checks, the hard end caps the ones started.
-  const budget = { startCutoffMs: 1000, hardEndMs: 1500, perCompanyPerRound: 5, sendTimeoutMs: 22_000 };
+  const budget = { startCutoffMs: 1000, hardEndMs: 1500, perCompanyPerRound: 5 };
   const first = run({ budget });
   await new Promise((resolve) => setTimeout(resolve, 100));
   const second = run({ budget });

@@ -19,6 +19,8 @@ import type { ReceiptProvider } from "@core/src/features/invoicing/application/r
 import { invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { findIssuerTaxId } from "@core/src/features/invoicing/infrastructure/fiscal-profile-repository";
 import { findSealedToken } from "@core/src/features/invoicing/infrastructure/provider-token-repository";
+import { sendElectronicReceiptPolicy } from "@core/src/features/invoicing/application/events";
+import { decideAfterSend } from "@core/src/features/invoicing/application/send-outcome-to-handler-result";
 import { claimQueuedReceipt, deferCheck, markSending, releaseClaim, saveCheckResult } from "@core/src/features/invoicing/infrastructure/receipt-checks-repository";
 import { receiptRepository } from "@core/src/features/invoicing/infrastructure/receipt-repository";
 import { saveReceiptXml } from "@core/src/features/invoicing/infrastructure/receipt-xml-repository";
@@ -91,7 +93,19 @@ export const createSendQueuedReceiptDeps = (orders: OrderLocks): SendQueuedRecei
 };
 
 
-/** Handler of `electronic_receipt_created`: claims the row and sends it. The cron is the retrier, so a failure here only logs. */
+/** The attempts of one job: the first plus the pg-boss retries. */
+const maxSendAttempts = sendElectronicReceiptPolicy.retries + 1;
+
+/** The send's last attempt that did not reach the provider: Yoyos stops sending. `nextCheckAt = null` on the queued row is the marker; nothing claims or sends it again and the card warns at once. */
+async function giveUp(companyId: string, receiptId: string): Promise<void> {
+  await deferCheck(receiptId as never, null);
+  log.error({ event: "electronic_receipt_send_given_up", companyId, receiptId, attempts: maxSendAttempts }, "electronic_receipt_send_given_up");
+}
+
+/**
+ * Handler of `electronic_receipt_created`: claims the row and sends it. A send that certainly did not reach the provider fails the attempt (`retryable`) and pg-boss retries it
+ * up to `retries` times; after the last one it gives up. Any other outcome completes the job: the lookups of the check job own it from there.
+ */
 export const createSendElectronicReceiptHandler = (orders: OrderLocks): EventHandler<AppEvents, "electronic_receipt_created"> => {
   const sendDeps = createSendQueuedReceiptDeps(orders);
   return async (payload, _metadata, context) => {
@@ -102,15 +116,24 @@ export const createSendElectronicReceiptHandler = (orders: OrderLocks): EventHan
       const claimed = await claimQueuedReceipt(receiptId, now, new Date(now.getTime() + seconds(limits.claimLeaseSeconds)));
       if (!claimed.success) {
         log.info({ event: "electronic_receipt_send_skipped", companyId, receiptId, trigger: "created", reason: "claim_failed", errorCode: claimed.error.code }, "electronic_receipt_send_skipped");
-        return err({ code: claimed.error.code, message: claimed.error.message, retryable: false });
+        // Nothing was sent. The last attempt leaves the row due, so the check job publishes the event again.
+        return err({ code: claimed.error.code, message: claimed.error.message, retryable: context.attempt < maxSendAttempts });
       }
       if (claimed.data === null) {
         log.info({ event: "electronic_receipt_send_skipped", companyId, receiptId, trigger: "created", reason: "not_claimable" }, "electronic_receipt_send_skipped");
         return ok(undefined);
       }
       if (claimed.data.status !== "queued") return ok(undefined);
-      await sendQueuedReceipt({ companyId, receipt: claimed.data, trigger: "created" }, context.signal, sendDeps);
-      return ok(undefined);
+      const sent = await sendQueuedReceipt({ companyId, receipt: claimed.data, trigger: "created" }, context.signal, sendDeps);
+      const decision = decideAfterSend(sent, context.attempt, maxSendAttempts);
+      if (decision === "done") return ok(undefined);
+      if (decision === "give_up") {
+        await giveUp(companyId, receiptId);
+        return err({ code: "SEND_GIVEN_UP", message: "The provider was not reached in any attempt", retryable: false });
+      }
+      // A send that could not start still holds the claim: release it so the retry can claim the row.
+      if (!sent.success) await releaseClaim(claimed.data.id);
+      return err({ code: sent.success ? "NOT_REACHED" : sent.error.code, message: "The provider was not reached", retryable: true });
     });
   };
 };

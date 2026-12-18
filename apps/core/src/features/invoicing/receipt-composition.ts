@@ -6,14 +6,13 @@ import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistenc
 import { orders } from "@core/src/features/orders/composition";
 import type { OrderForReceipt } from "@core/src/features/orders/domain/order-state-machine";
 import type { OrderId } from "@core/src/features/orders/domain/order";
-import type { ReceiptId } from "@core/src/features/invoicing/domain/receipt";
+import { nextCheckAt, type ReceiptId } from "@core/src/features/invoicing/domain/receipt";
 import type { ScheduledJobHandler } from "@core/src/shared/events/application/contracts";
 import { downloadReceiptFile, type DownloadReceiptFileInput } from "@core/src/features/invoicing/application/download-receipt-file";
 import { issueReceipt, type IssueReceiptDeps, type IssueReceiptInput } from "@core/src/features/invoicing/application/issue-receipt";
 import { runDueReceiptChecks, type RunDueReceiptChecksDependencies } from "@core/src/features/invoicing/application/run-due-receipt-checks";
 import { previewReceipt, type PreviewReceiptInput } from "@core/src/features/invoicing/application/preview-receipt";
 import { checkReceipt, type CheckReceiptDeps } from "@core/src/features/invoicing/application/check-receipt";
-import { sendQueuedReceipt } from "@core/src/features/invoicing/application/send-queued-receipt";
 import { applicationEventBus } from "@core/src/composition/event-bus";
 import { readOrderReceipt, readReceiptCard } from "@core/src/features/invoicing/application/read-order-receipt";
 import { invoicingUnavailable, type InvoicingUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
@@ -83,10 +82,15 @@ const runDeps: RunDueReceiptChecksDependencies | null = checkDeps && sendDeps &&
   listCompaniesWithDueChecks,
   claimNextDueReceipt: (companyId, now, leaseUntil) => withTenantIsolation(companyId, () => claimNextDueReceipt(companyId, now, leaseUntil)),
   checkClaimed: (companyId, receipt, signal) => withTenantIsolation(companyId, () => checkReceipt({ trigger: "scheduled", companyId, receipt }, signal, checkDeps)),
-  sendClaimed: (companyId, receipt, signal) => withTenantIsolation(companyId, () => sendQueuedReceipt({ companyId, receipt, trigger: "scheduled" }, signal, sendDeps)),
-  releaseClaimed: (companyId, receiptId, at) => withTenantIsolation(companyId, () => deferCheck(receiptId, at)),
+  republishClaimed: (companyId, receipt) => withTenantIsolation(companyId, async () => {
+    // The due time moves on first (and the claim is released) so the handler can claim the row and the next run leaves it alone while its job runs.
+    const deferred = await deferCheck(receipt.id, nextCheckAt(receipt, clock(), receiptCadence));
+    if (!deferred.success) return deferred;
+    const published = await applicationEventBus().publishEvent("electronic_receipt_created", { companyId, receiptId: receipt.id });
+    return published.success ? ok(null) : published;
+  }),
   passSequence: () => passes++,
-  budget: { startCutoffMs: limits.checkRunBudgetMs, hardEndMs: limits.checkRunHardEndMs, perCompanyPerRound: limits.checksPerCompanyRound, sendTimeoutMs: limits.sendTimeoutMs },
+  budget: { startCutoffMs: limits.checkRunBudgetMs, hardEndMs: limits.checkRunHardEndMs, perCompanyPerRound: limits.checksPerCompanyRound },
   claimLeaseMs: seconds(limits.claimLeaseSeconds), signalAfter: (ms) => AbortSignal.timeout(ms), log, clock,
 };
 

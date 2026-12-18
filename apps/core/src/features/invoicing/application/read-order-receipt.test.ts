@@ -7,7 +7,7 @@ import type { ReceiptId, ReceiptNumber, Series } from "@core/src/features/invoic
 
 const now = new Date("2026-12-01T15:00:00Z");
 const row = (status: ReceiptCardRow["status"]): ReceiptCardRow => ({ id: "r1" as ReceiptId, receiptKind: "consumer", series: "B001" as Series, number: 124 as ReceiptNumber, status,
-  requestedAt: now, issuedAt: status === "issued" ? new Date() : null, totals: { taxable: money(75.42), tax: money(13.58), total: money(89) }, taxAuthority: null, nextCheckAt: null,
+  requestedAt: now, issuedAt: status === "issued" ? new Date() : null, totals: { taxable: money(75.42), tax: money(13.58), total: money(89) }, taxAuthority: null, nextCheckAt: status === "queued" || status === "unconfirmed" ? new Date(now.getTime() + 300_000) : null,
   rejection: status === "rejected" ? { reason: "provider_rejected", providerMessage: null, afterIssue: false } : null, buyer: { kind: "anonymous" } });
 function setup(latest: ReceiptCardRow | null, order = paidOrder(), hasProfile = true) {
   const calls: string[] = [];
@@ -58,5 +58,10 @@ describe("order receipt card", () => {
     }
     expect(await readReceiptCard({ orderId }, access, setup({ ...old("queued"), requestedAt: new Date(now.getTime() - 24 * 3_600_000 + 1) }).deps)).toMatchObject({ data: { overdue: false } });
     expect(await readReceiptCard({ orderId }, access, setup(old("issued")).deps)).toMatchObject({ data: { overdue: false } });
+  });
+  test("a queued document Yoyos stopped sending shows the notice at once, a young unconfirmed one does not", async () => {
+    const givenUp: ReceiptCardRow = { ...row("queued"), nextCheckAt: null };
+    expect(await readReceiptCard({ orderId }, access, setup(givenUp).deps)).toMatchObject({ success: true, data: { kind: "receipt", overdue: true } });
+    expect(await readReceiptCard({ orderId }, access, setup(row("unconfirmed")).deps)).toMatchObject({ data: { overdue: false } });
   });
 });
