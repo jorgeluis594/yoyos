@@ -258,6 +258,18 @@ describe("useOrderReceiptActions", () => {
     expect(download).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000124", "pdf", "B001-124.pdf");
   });
 
+  test("an unconfirmed receipt offers Comprobar ahora in Más acciones, and says so when the check fails; a queued one offers nothing", async () => {
+    const check = vi.fn(async () => err({ code: "UNAVAILABLE", message: "x" }));
+    await mount({ card: attempt({ status: "unconfirmed", issuedAt: null, taxAuthority: null }), api: fakeApi({ check }) });
+    await open("Más acciones");
+    await click(item("Comprobar ahora"));
+    expect(check).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000124");
+    expect(alerts()).toContain("No pudimos comprobarlo. Inténtalo en unos minutos.");
+    act(() => root?.unmount()); document.body.innerHTML = "";
+    await mount({ card: attempt({ status: "queued", issuedAt: null, taxAuthority: null }) });
+    expect(document.body.textContent).not.toContain("Comprobar ahora");
+  });
+
   test("a rejection shows its reason and detail as a warning under the header, and the document still prints", async () => {
     await mount({ card: rejectedWith("provider_rejected", "El DNI no existe") });
     expect(number()).toBe("Boleta B001-124 · rechazada");

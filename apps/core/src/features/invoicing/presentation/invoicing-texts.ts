@@ -97,7 +97,7 @@ export const orderReceiptTextsEs = {
   detail: "Detalle del rechazo: {{message}}",
   loadError: "No pudimos cargar la boleta o factura.", retry: "Reintentar",
   header: { issue: "Emitir comprobante", print: "Imprimir comprobante", short: "Comprobante", noProfile: "Completa tus datos de facturación para emitir.",
-    checkSunat: "Comprobar en SUNAT", voidedNumber: "{{number}} · anulada en SUNAT",
+    checkSunat: "Comprobar en SUNAT", checkNow: "Comprobar ahora", voidedNumber: "{{number}} · anulada en SUNAT",
     sending: "{{number}} · enviando a SUNAT", unconfirmed: "{{number}} · sin confirmar", rejected: "{{number}} · rechazada" },
   announce: { created: "{{type}} {{number}} lista. La estamos enviando a SUNAT.", issued: "{{type}} {{number}} emitida.", accepted: "SUNAT aceptó la {{type}} {{number}}.", rejected: "La {{type}} {{number}} fue rechazada.", live: "Este pedido ya tiene una boleta o factura." },
   dialog: {
@@ -118,6 +118,7 @@ export const orderReceiptTextsEs = {
     nothingToInvoice: "Este pedido no tiene importe para emitir.", profileIncomplete: "No se emitió: faltan tus datos de facturación.",
     tokenRefused: "La facturación electrónica no está disponible en este momento. Escríbenos para revisarlo.",
     sendFailed: "No se pudo enviar. Revisa tu conexión e inténtalo de nuevo.",
+    inDoubt: "No sabemos si se creó la {{type}}. Verificando…",
   },
 } as const;
 
@@ -143,7 +144,7 @@ export const orderReceiptTextsPt = {
   detail: "Detalhe da rejeição: {{message}}",
   loadError: "Não foi possível carregar a boleta ou fatura.", retry: "Tentar novamente",
   header: { issue: "Emitir comprovante", print: "Imprimir comprovante", short: "Comprovante", noProfile: "Complete seus dados de faturamento para emitir.",
-    checkSunat: "Verificar na SUNAT", voidedNumber: "{{number}} · anulada na SUNAT",
+    checkSunat: "Verificar na SUNAT", checkNow: "Verificar agora", voidedNumber: "{{number}} · anulada na SUNAT",
     sending: "{{number}} · enviando à SUNAT", unconfirmed: "{{number}} · sem confirmação", rejected: "{{number}} · rejeitada" },
   announce: { created: "{{type}} {{number}} pronta. Estamos enviando à SUNAT.", issued: "{{type}} {{number}} emitida.", accepted: "A SUNAT aceitou a {{type}} {{number}}.", rejected: "A {{type}} {{number}} foi rejeitada.", live: "Este pedido já tem uma boleta ou fatura." },
   dialog: {
@@ -164,5 +165,6 @@ export const orderReceiptTextsPt = {
     nothingToInvoice: "Este pedido não tem valor para emitir.", profileIncomplete: "Não foi emitida: faltam seus dados de faturamento.",
     tokenRefused: "O faturamento eletrônico não está disponível neste momento. Escreva-nos para revisarmos.",
     sendFailed: "Não foi possível enviar. Verifique sua conexão e tente de novo.",
+    inDoubt: "Não sabemos se a {{type}} foi criada. Verificando…",
   },
 } as const;
