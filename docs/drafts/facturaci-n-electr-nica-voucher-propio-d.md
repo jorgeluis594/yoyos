@@ -150,6 +150,8 @@ End state: in Yoyos the order shows the rejected document and its notice indefin
 
 Transitions: Enviando a SUNAT → Sin confirmar | Emitida | Rechazada; Sin confirmar → Enviando a SUNAT (identifiable «not found» after 10 minutes) | Emitida | Rechazada; Emitida → Rechazada only when SUNAT rejects it. Rechazada is final. SUNAT's confirmation is a line on «Emitida», not a state. «Pendiente» disappears: nothing waits for the provider in front of the seller.
 
+While a send is in flight (normally under 2 seconds, at most about 22) the document is already «Sin confirmar», because that send may reach the provider; a refresh in that moment shows «· sin confirmar» before «Boleta B001-124». It is true and it keeps the rule that nothing is sent again without a lookup.
+
 «Enviando a SUNAT» and «Sin confirmar» stay separate because the task asks the order to show both («en cola» and «por confirmar»): the first means the provider does not have it, the second that it may, and only the second offers **Comprobar ahora**.
 
 Documents that existed before this change keep their provider PDF and are shown with these states: a «Pendiente» one is looked up as today after 60 s and becomes «Sin confirmar», «Emitida» or «Rechazada»; a «Rechazada» one counts as the order's document, **Emitir de nuevo** is not offered and it shows the new rejection notices of «Screens» (today's «…emítela de nuevo» and «…emite una nueva» disappear, since that action no longer exists). Reason they exist: the task (founder, 2026-12-18) states there are issued receipts in production.

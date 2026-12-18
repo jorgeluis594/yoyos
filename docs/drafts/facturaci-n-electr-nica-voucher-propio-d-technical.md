@@ -1,6 +1,6 @@
 # Own boleta and factura PDF with background delivery to the provider: technical design
 
-**Status:** design closed, pending implementation; no open questions, the routine decisions are listed in section 2 for the founder to object to in the final pull request. Based on `docs/drafts/facturaci-n-electr-nica-voucher-propio-d.md`. Base: branch `facturaci-n-electr-nica-voucher-propio-d` at `f09afdfe`.
+**Status:** design closed, pending implementation. Approved by the architecture review gate in round 3 (18/12/2026). No questions were asked; the routine decisions in section 2 and the gate's record in section 17 are for the founder to confirm in the final pull request. Based on `docs/drafts/facturaci-n-electr-nica-voucher-propio-d.md`. Base: branch `facturaci-n-electr-nica-voucher-propio-d` at `f09afdfe`.
 
 ## 1. Technical goal
 
@@ -11,8 +11,9 @@ web: Emitir boleta ──► issueReceipt (Tx: order FOR UPDATE, rules, number, 
                          │                                                    └─► answer card { status: queued }
                          └─ after commit: publishEvent("electronic_receipt_created")      browser GET …/receipt/:id/pdf ─► drawReceiptPdf(document, stamp=null)
 worker: send-electronic-receipt handler ─┐
-worker: check-electronic-receipts (cron) ┴─► deliverReceipt: claim ─► send | lookup (no transaction open) ─► conditional write
-                                              queued ─► issued | rejected | unconfirmed | queued (certainly not received)
+worker: check-electronic-receipts (cron) ┴─► claim ─► queued: markSending (→ unconfirmed, lastSentAt) ─► send ─► conditional write
+                                                     unconfirmed: lookup ─► conditional write          (no transaction open during HTTP)
+                                              sending (unconfirmed) ─► issued | rejected | unconfirmed (no verdict, or verdict not writable) | queued (certainly not received)
                                               unconfirmed ─► issued | rejected | queued (identifiable «not found» ≥ 10 min after lastSentAt) | unconfirmed
 ```
 
@@ -24,9 +25,10 @@ worker: check-electronic-receipts (cron) ┴─► deliverReceipt: claim ─► 
 | Immediate send | After commit the issue publishes `electronic_receipt_created { companyId, receiptId }`. Handler `send-electronic-receipt` (worker) claims the row and sends it. A failed publication is logged and the issue still answers success: the cron sends the row within a minute because it is already due. |
 | Retrier | The existing `check-electronic-receipts` job (every minute, 45 s budget, lease claims, company rotation) also sends `queued` rows. Same job, same claim, same index. No new cron. |
 | Cadence of `queued` and `unconfirmed` | Every 5 min while the document is younger than 24 h, then hourly, with no end (initial values, adjustable: `INVOICING_DELIVERY_FAST_SECONDS` 300, `INVOICING_DELIVERY_FAST_WINDOW_SECONDS` 86 400, `INVOICING_DELIVERY_SLOW_SECONDS` 3 600). It replaces the `INVOICING_UNCONFIRMED_*` variables and the 24-hour give-up. SUNAT and XML cadences stay as today. |
-| Resend guard | New column `lastSentAt`: the time of the last send that may have reached the provider. It is written before the HTTP call and put back to its previous value only when the outcome proves the provider never received the request (`not_reached`, `token_refused`). A resend is allowed only after an identifiable «not found» at least `INVOICING_NOT_FOUND_GRACE_SECONDS` (600, unchanged) after `lastSentAt`. |
-| «Number already used» | On a send with `lastSentAt` null before the call (first real send) → `rejected`, `duplicate_number`. Otherwise → `unconfirmed`, the lookup decides. |
-| One document per order | Checked under the order row lock in the issue transaction by reading any receipt of the order, whatever its status. Backstops: the live partial unique index (now with `queued`) and a new partial unique index on `(companyId, orderId) WHERE "pdfSource" = 'own'`. Legacy orders with several attempts stay valid. |
+| Resend guard | Before the HTTP call the send moves the row `queued → unconfirmed` and sets `lastSentAt` (`markSending`, one conditional statement that keeps the claim). From then on the row says what is true, «a send may have reached the provider», so every path that loses the verdict leaves it `unconfirmed`: a worker death after the call, a verdict that cannot be written, an order row held past its lock timeout. An `unconfirmed` row is only ever looked up. It goes back to `queued` in exactly two cases: the outcome proves the provider never received the request (`not_reached`, `token_refused`; `lastSentAt` is put back to its previous value), or a lookup gives an identifiable «not found» at least `INVOICING_NOT_FOUND_GRACE_SECONDS` (600, unchanged) after `lastSentAt`. There is no exception: nothing is ever resent without one of the two. While the send is in flight (up to 22 s, normally under 2 s) a card refresh may read «sin confirmar», which is true at that moment. |
+| Verdict write | The send waits for the order row with `lockTimeoutMs` 1000 (no `SKIP LOCKED`), because it holds a verdict the provider will not give again by a send. If the lock still times out, the row stays `unconfirmed` (already written by `markSending`, lock `in_doubt`, no order row needed), due again in one minute, and the next pass looks it up and records the verdict. |
+| «Number already used» | When `lastSentAt` was null before `markSending` (first real send) → `rejected`, `duplicate_number`. Otherwise → stays `unconfirmed`, the lookup decides. |
+| One document per order | Checked under the order row lock in the issue transaction by reading any receipt of the order, whatever its status. A receipt found with the request's own `receiptId` is a replay and is returned as stored (the «Verificando…» retry racing its first request); any other one is `ORDER_HAS_RECEIPT`. Backstops: the live partial unique index (now with `queued`) and a new partial unique index on `(companyId, orderId) WHERE "pdfSource" = 'own'`. Legacy orders with several attempts stay valid. |
 | `Order.receiptLock` | Unchanged shape and contract: `in_doubt` for `queued` and `unconfirmed`, `issued` for `issued`, `null` for `rejected`. The «one per order» rule no longer reads it. Mobile keeps parsing `{ status: "issued" \| "in_doubt" }`. |
 | Cancelled order | `canIssue` refuses a cancelled order with `ORDER_CANCELLED` (409). The preview refuses it too. |
 | Which PDF | New column `pdfSource` (`own` \| `provider`). Legacy rows are `provider` and keep streaming the provider's link. New rows are `own` and are drawn on each download. |
@@ -56,9 +58,9 @@ worker: check-electronic-receipts (cron) ┴─► deliverReceipt: claim ─► 
 | `runDueReceiptChecks`: company rotation, lease claims, 45/52 s budget | `application/run-due-receipt-checks.ts` | Modified: dispatches by status, counts sends |
 | `downloadReceiptFile`: XML from the stored copy, PDF streamed from the provider link (`not_issued` without one) | `application/download-receipt-file.ts` | Modified: `own` draws the PDF |
 | `readOrderReceipt` / `readReceiptCard`: latest attempt row, `blocking`, `isLive` | `application/read-order-receipt.ts` | Modified: the latest row is the order's document, `overdue`, `cancelled` block |
-| `ReceiptProvider` port (`send`, `lookup`, `openFile`, `fetchXml`) and the `SendOutcome` / `LookupOutcome` unions | `application/receipt-provider.ts`, `application/provider-outcomes.ts` | Reused unchanged; the v2 and v3 adapters are untouched |
+| `ReceiptProvider` port (`send`, `lookup`, `openFile`, `fetchXml`) and the `SendOutcome` / `LookupOutcome` unions | `application/receipt-provider.ts`, `application/provider-outcomes.ts` | `ReceiptProvider` reused unchanged; `provider-outcomes.ts` gains the `duplicate_on_resend` stage and the send's verdict stages used by the logs (T2); the v2 and v3 adapters are untouched |
 | `ReceiptStoreOps` (`findReceipt`, `takeNextNumber`, `returnNumber`, `insertPendingReceipt`, `saveReceiptOutcome`, `deleteReceipt`) | `application/receipt-store.ts`, `infrastructure/receipt-repository.ts`, `receipt-rows.ts` | Modified: `returnNumber` and `deleteReceipt` removed, `findOrderReceiptId` added |
-| `claimNextDueReceipt`, `claimReceipt` (lease `checkClaimedUntil`) | `infrastructure/receipt-checks-repository.ts` | Reused, plus `claimQueuedReceipt` and `recordSendStarted` |
+| `claimNextDueReceipt`, `claimReceipt` (lease `checkClaimedUntil`) | `infrastructure/receipt-checks-repository.ts` | Reused, plus `claimQueuedReceipt` and `markSending` |
 | `ElectronicReceipt` table, CHECKs, `ElectronicReceipt_live_order_key` (`pending`, `issued`, `unconfirmed`), `ElectronicReceipt_due_check_idx` | `prisma/schema.prisma`, `prisma/migrations/20261201055624_add_electronic_invoicing` | Modified by a new migration |
 | Job `check-electronic-receipts`, `receiptChecksPolicy` | `src/composition/scheduled-jobs.ts`, `receipt-composition.ts` | Reused |
 | Event bus (pg-boss, after-commit `publishEvent`, `defineEventHandler`) | `src/shared/events/`, `src/composition/event-handlers.ts` | Reused for one new event |
@@ -117,7 +119,7 @@ export type IssueReceiptDeps = Readonly<{
   2. Read the fiscal profile; `null` → `PROFILE_INCOMPLETE`.
   3. Replay: `findReceipt(receiptId)`. Found for this order → return it in whatever status. Found for another order → `RECEIPT_ID_CONFLICT`.
   4. Profile not connected → info log `electronic_receipt_not_connected`, `TOKEN_REFUSED`. Nothing is numbered.
-  5. Transaction under the order row lock: `findOrderForReceipt` → `findOrderReceiptId` → `canIssue(order, existing)` (has receipt → cancelled → nothing to invoice) → preview and digest compare → buyer with the order total → `takeNextNumber` → build the `ReceiptDocument` with issuer `{ taxId, legalName, tradeName, address, establishmentCode }` → `startReceipt` (`queued`, `nextCheckAt = requestedAt`, `lastSentAt = null`) → `insertQueuedReceipt` (`pdfSource = 'own'`) → `setReceiptLock(in_doubt)`.
+  5. Transaction under the order row lock: `findOrderForReceipt` → `findOrderReceiptId` → if the found id equals `input.receiptId`, it is a replay that raced its first request: commit nothing, re-read it with `findReceipt` after the transaction and return it → `canIssue(order, existing)` (has receipt → cancelled → nothing to invoice) → preview and digest compare → buyer with the order total → `takeNextNumber` → build the `ReceiptDocument` with issuer `{ taxId, legalName, tradeName, address, establishmentCode }` → `startReceipt` (`queued`, `nextCheckAt = requestedAt`, `lastSentAt = null`) → `insertQueuedReceipt` (`pdfSource = 'own'`) → `setReceiptLock(in_doubt)`.
   6. After commit: info log `electronic_receipt_created`, then `publishReceiptCreated`. A failure logs warn `electronic_receipt_delivery_not_published` and does not change the answer.
   7. Return the stored receipt and document.
 
@@ -132,12 +134,13 @@ Sends one claimed `queued` document. Used by the event handler and by the schedu
 ```ts
 export type SendQueuedReceiptDeps = Readonly<{
   findReceipt: ReceiptStoreOps["findReceipt"];                       // loads the frozen document
-  recordSendStarted: (receiptId: ReceiptId, at: Date) => Promise<Result<boolean, PersistenceUnavailable>>; // UPDATE … SET "lastSentAt" WHERE status = 'queued'
+  /** queued → unconfirmed with lastSentAt and unconfirmedAt, in one conditional statement (WHERE status = 'queued'); keeps the claim. False when the row is no longer queued. */
+  markSending: (sending: UnconfirmedReceipt) => Promise<Result<boolean, PersistenceUnavailable>>;
   sendReceipt: ReceiptProvider["send"];
   transaction: <T>(companyId: string, work: () => Promise<Result<T, PersistenceUnavailable>>) => Promise<Result<T, PersistenceUnavailable>>; // lock 1000, statement 1000, timer 3000 ms
-  lockOrderReceiptLock: (orderId: OrderId, options: Readonly<{ skipLocked: true }>) => Promise<Result<ReceiptLock | null | "skipped", PersistenceUnavailable | InvalidStoredData>>;
+  lockOrderReceiptLock: (orderId: OrderId, options: Readonly<{ skipLocked: false }>) => Promise<Result<ReceiptLock | null, PersistenceUnavailable | InvalidStoredData>>; // waits up to lockTimeoutMs
   setReceiptLock: (orderId: OrderId, lock: ReceiptLock | null) => Promise<Result<null, PersistenceUnavailable>>;
-  saveCheckResult: CheckReceiptDeps["saveCheckResult"];             // conditional on expected status, clears the claim
+  saveCheckResult: CheckReceiptDeps["saveCheckResult"];             // conditional on expected status and lastSentAt, clears the claim
   deferCheck: CheckReceiptDeps["deferCheck"];
   storeReceiptXml: (receipt: IssuedReceipt, trigger: XmlTrigger, signal: AbortSignal) => Promise<Result<IssuedReceipt, XmlUnavailable>>;
   signalAfter: (ms: number) => AbortSignal;
@@ -152,18 +155,19 @@ export type SendQueuedReceiptDeps = Readonly<{
 - **errors:** `PERSISTENCE_UNAVAILABLE`, `INVALID_STORED_DATA`, `RECEIPT_NOT_FOUND`.
 - **flow:**
   1. Load the document (`findReceipt`). Keep `previousSentAt = receipt.lastSentAt`.
-  2. `recordSendStarted(id, now)`. `false` (no longer `queued`) → `unchanged`.
-  3. `sendReceipt(companyId, document, signal ∧ signalAfter(sendTimeoutMs))`, with no transaction open.
-  4. Decide with the domain (`applySendOutcome(receipt, outcome, previousSentAt, now, cadence)`, pure):
+  2. `startSending(receipt, now)` (pure) gives the `unconfirmed` row with `lastSentAt = now`; `markSending` writes it. `false` (no longer `queued`) → log `electronic_receipt_send_skipped` (`reason: "not_queued"`) and `unchanged`. A failure writing it → nothing is sent; the claim's lease ends and the row is due again as `queued`.
+  3. `sendReceipt(companyId, document, signal ∧ signalAfter(sendTimeoutMs))`, with no transaction open. From here on the row is `unconfirmed`: if the worker dies, it is looked up, never resent.
+  4. Decide with the domain (`applySendOutcome(sending, outcome, previousSentAt, now, cadence)`, pure):
      - `issued` → `issued` with the provider record and the tax authority answer.
      - `rejected` (`provider_rejected`, `tax_authority_rejected`) → `rejected`.
-     - `rejected` `duplicate_number` → `rejected` when `previousSentAt === null`; otherwise `unconfirmed` (stage `duplicate_on_resend`).
-     - `unknown` (deadline, cut, HTTP status, unreadable body, number mismatch) → `unconfirmed`, `lastSentAt` stays at the new time.
-     - `not_reached`, `token_refused` → stays `queued`, `lastSentAt = previousSentAt`, `nextCheckAt` at the delivery cadence.
-     - With every result that stays `queued` or `unconfirmed`: when `overdueLoggedAt` is null and `now − requestedAt ≥ overdueAfterMs`, set `overdueLoggedAt = now` and log error `electronic_receipt_overdue`.
-  5. One transaction: the order row with `SKIP LOCKED` only when the order lock changes (`queued → issued` and `queued → rejected`); `skipped` → `deferCheck(now + lockedDeferMs)` and `deferred`. Then `saveCheckResult({ receipt: next, expected: ["queued"] })`; `false` → `unchanged`. Then `setReceiptLock`.
-  6. When the result is `issued`, run the XML step as the check does today (`storeReceiptXml`, trigger `send`).
-  7. Log per §13 and return.
+     - `rejected` `duplicate_number` → `rejected` when `previousSentAt === null`; otherwise stays `unconfirmed` (stage `duplicate_on_resend`).
+     - `unknown` (deadline, cut, HTTP status, unreadable body, number mismatch) → stays `unconfirmed`, rescheduled at the delivery cadence.
+     - `not_reached`, `token_refused` → back to `queued`, `lastSentAt = previousSentAt`, `nextCheckAt` at the delivery cadence. The only path from a send back to `queued`, and only because the request provably never reached the provider.
+     - With every result that stays `queued` or `unconfirmed`: `noteOverdue` (when `overdueLoggedAt` is null and `now − requestedAt ≥ overdueAfterMs`, set it and log error `electronic_receipt_overdue`).
+  5. One transaction. When the order lock changes (`→ issued`, `→ rejected`), take the order row waiting up to `lockTimeoutMs` (1000 ms). Then `saveCheckResult({ receipt: next, expected: ["unconfirmed"], lastSentAt: sending.lastSentAt })`, which applies only to this send's row; `false` → `unchanged`. Then `setReceiptLock`. `unconfirmed → queued` and `unconfirmed → unconfirmed` keep `in_doubt` and take no order row.
+  6. When the transaction fails (the order row still held after its lock timeout, or the database), the verdict is not written. The row is already `unconfirmed`, so `deferCheck(id, now + lockedDeferMs)` and the next pass looks it up (outcomes in §9). Log `electronic_receipt_result_not_saved` and return `deferred`. If even `deferCheck` fails, the lease ends and the row, `unconfirmed`, is looked up at its due time.
+  7. When the result is `issued`, run the XML step as the check does today (`storeReceiptXml`, trigger `send`).
+  8. Log per §13 and return.
 
 ### 5.3 `checkReceipt` (invoicing, modified)
 
@@ -201,7 +205,7 @@ Exact changes:
 
 ### 5.8 Event handler `send-electronic-receipt` (invoicing composition, new)
 
-`electronic_receipt_created { companyId, receiptId }` → `claimQueuedReceipt(receiptId, now, now + claimLease)` (an UPDATE that sets the lease only while the row is `queued` and unclaimed) → `null` completes the job (the cron or another run holds it, or it was sent already) → `sendQueuedReceipt(trigger "created")`. The handler always answers `ok`, except `PERSISTENCE_UNAVAILABLE` on the claim, which answers `err({ retryable: false })`. The cron is the retrier: a failed job leaves a due row behind.
+`electronic_receipt_created { companyId, receiptId }` → `claimQueuedReceipt(receiptId, now, now + claimLease)` (an UPDATE that sets the lease only while the row is `queued` and unclaimed) → `null` logs info `electronic_receipt_send_skipped` (`reason: "not_claimable"`: the cron holds it, or it was sent already) and completes the job → `sendQueuedReceipt(trigger "created")`. The handler always answers `ok`, except `PERSISTENCE_UNAVAILABLE` on the claim, which logs `electronic_receipt_send_skipped` (`reason: "claim_failed"`, `errorCode`) and answers `err({ retryable: false })`. The cron is the retrier: a failed job leaves a due row behind.
 
 ## 6. Domain and typing
 
@@ -226,17 +230,17 @@ export type Cadence = Readonly<{
 }>;
 ```
 
-Justifications: `QueuedReceipt` is a state the product adds («Enviando a SUNAT»); `pending` meant «waiting inside the request», which no longer exists. `lastSentAt` is the only fact that tells a first send from a resend and starts the «not found» grace, and `requestedAt` no longer does either. `overdueLoggedAt` makes the 24-hour error log happen once without a separate record. `pdfSource` is the only way to tell an old document from a new one; inferring it from dates or links would be guessing. `issuedAt` on `RejectedReceipt` already exists in the column and tells «rejected after it was issued» apart for the notice. `RejectionReason` keeps `not_registered` for legacy rows only.
+Justifications: `QueuedReceipt` is a state the product adds («Enviando a SUNAT»); `pending` meant «waiting inside the request», which no longer exists. `lastSentAt` is the only fact that tells a first send from a resend and starts the «not found» grace, and `requestedAt` no longer does either. `markUnconfirmed` disappears: `startSending` is the only way into `unconfirmed` for a new document. `overdueLoggedAt` makes the 24-hour error log happen once without a separate record. `pdfSource` is the only way to tell an old document from a new one; inferring it from dates or links would be guessing. `issuedAt` on `RejectedReceipt` already exists in the column and tells «rejected after it was issued» apart for the notice. `RejectionReason` keeps `not_registered` for legacy rows only.
 
 ### 6.2 Transitions (pure, in `domain/receipt.ts`)
 
 | Function | From → to | Rule |
 | --- | --- | --- |
 | `startReceipt(input, now, cadence)` | — → `queued` | `nextCheckAt = now`, `lastSentAt = null`, `pdfSource = "own"`, lock `in_doubt` |
-| `applySendOutcome(receipt, outcome, previousSentAt, now, cadence)` | `queued` → `issued` \| `rejected` \| `unconfirmed` \| `queued` | Table in 5.2; any other status → `INVALID_TRANSITION` |
+| `startSending(receipt, now)` | `queued` → `unconfirmed` | `lastSentAt = now`, `unconfirmedAt = now`, lock stays `in_doubt` |
+| `applySendOutcome(sending, outcome, previousSentAt, now, cadence)` | `unconfirmed` (the row `startSending` wrote) → `issued` \| `rejected` \| `unconfirmed` \| `queued` | Table in 5.2; `queued` only for `not_reached` and `token_refused`, with `lastSentAt = previousSentAt` |
 | `issue` | `queued` \| `unconfirmed` → `issued` | Unchanged otherwise |
 | `reject` | `queued` \| `unconfirmed` → `rejected`; `issued` → `rejected` only for `tax_authority_rejected` with SUNAT pending | It keeps `issuedAt` from an issued receipt |
-| `markUnconfirmed(receipt, now)` | `queued` → `unconfirmed` | `numberMismatch` option removed |
 | `requeue(receipt, now, notFoundGraceMs)` | `unconfirmed` → `queued` | Only when `lastSentAt` is null or `now − lastSentAt ≥ grace`; `nextCheckAt = now` |
 | `noteOverdue(receipt, now, overdueAfterMs)` | `queued` \| `unconfirmed` → same status | Sets `overdueLoggedAt` the first time `now − requestedAt ≥ overdueAfterMs`, and returns whether it did |
 | `isOverdue(receipt, now, overdueAfterMs)` | — | `queued` or `unconfirmed` and past the threshold (card) |
@@ -285,8 +289,7 @@ Migration `<timestamp>_receipt_own_pdf_and_delivery` (Prisma-generated, then ada
 3. Constraints:
    - Drop and recreate `ElectronicReceipt_status_check` with `('queued', 'unconfirmed', 'issued', 'rejected')`.
    - Recreate `ElectronicReceipt_issuedAt_check`: `issued` requires it, `queued` and `unconfirmed` forbid it, `rejected` may have it.
-   - `ElectronicReceipt_lastSentAt_check`: `"lastSentAt" IS NULL OR "lastSentAt" >= "requestedAt"`.
-   - `ElectronicReceipt_overdueLoggedAt_check`: `"overdueLoggedAt" IS NULL OR "overdueLoggedAt" >= "requestedAt"`.
+   - No CHECK compares `lastSentAt` or `overdueLoggedAt` with `requestedAt`: they come from the worker's clock and `requestedAt` from the web's, so a worker clock a few milliseconds behind would make a valid write fail.
    - `rejectionReason` CHECK unchanged (it keeps `not_registered`).
 4. Indexes:
    - Drop and recreate `ElectronicReceipt_live_order_key ON ("companyId", "orderId") WHERE status IN ('queued', 'issued', 'unconfirmed')`.
@@ -335,17 +338,18 @@ export const receiptCardSchema = z.discriminatedUnion("kind", [
 
 ## 9. Events and cross-feature integration
 
-- **Event** `electronic_receipt_created`, payload `{ companyId: string; receiptId: string }`. It is declared in `features/invoicing/application/events.ts` and parsed with `z.strictObject` in `features/invoicing/infrastructure/event-payloads.ts`. The issue publishes it after commit.
+- **Event** `electronic_receipt_created`, payload `{ companyId: string; receiptId: string }`. It is declared in `features/invoicing/application/events.ts` by declaration merging into `AppEvents` (`declare module "@core/src/shared/events/application/app-events" { interface AppEvents { electronic_receipt_created: ElectronicReceiptCreated } }`, as `features/chats/application/events.ts` does), so `publishEvent` and `defineEventHandler` are typed, and parsed with `z.strictObject` in `features/invoicing/infrastructure/event-payloads.ts`. The issue publishes it after commit.
 - **Handler** `send-electronic-receipt` in invoicing's composition, registered in `src/composition/event-handlers.ts`. Policy: `retryLimit: 0`, `expireInSeconds: 60`, concurrency 4 per worker process, 7-day retention. Its retry is the cron.
 - **Orders capabilities** reused unchanged: `findOrderForReceipt`, `lockOrderReceiptLock`, `setReceiptLock`. Orders never imports invoicing.
 
 | Failure window | What happens | Effect for the seller |
 | --- | --- | --- |
 | Commit done, publication fails | Warn log. The row is due (`nextCheckAt = requestedAt`) | Sent by the next cron run, within about a minute |
-| Handler claims, worker dies before the HTTP call | The lease (2 min) expires and the cron sends it again. `lastSentAt` was written before the call, so a later duplicate is read as a resend | None |
-| Worker dies after the HTTP call, before the write | The row stays `queued` with `lastSentAt` set. The next send gets success (provider idempotent on the same number) or «number already used» → `unconfirmed` → the lookup finds it → `issued` | «Enviando a SUNAT» for a few minutes |
+| Handler claims, worker dies before `markSending` | The row is still `queued` and nothing was sent. The lease (2 min) expires and the cron sends it | None |
+| Worker dies after `markSending`, before or after the HTTP call | The row is `unconfirmed` with `lastSentAt` set. At its due time it is looked up, never resent: found → `issued`; identifiable «not found» 10 min after `lastSentAt` → `queued` and sent again with the same number | «Sin confirmar» for a few minutes |
+| Verdict received, order row held past 1000 ms by a seller's save | Nothing is written beyond `markSending`; the row stays `unconfirmed`, due in one minute, and the lookup records the verdict (an accepted document is found; a provider refusal of an unregistered document reads «not found», is requeued after 10 min and refused again on the resend, which has `lastSentAt` set but is refused for its data, not for its number) | «Sin confirmar» for about a minute |
 | The handler and the cron race on the same row | Both claim with `… AND ("checkClaimedUntil" IS NULL OR …)`, so only one wins | None |
-| Write fails after a verdict | Error log `electronic_receipt_result_not_saved`; the claim stays until its lease ends and the row is due again | The next attempt resolves it as above |
+| Write fails after a verdict (database) | Error log `electronic_receipt_result_not_saved`; the row is `unconfirmed`, so the next pass looks it up | As above |
 | Provider down for days | Stays `queued`, hourly after 24 h, `overdue` notice, one error log | Prints, warning after 24 h |
 
 ## 10. Mobile
@@ -369,9 +373,9 @@ There is no SQLite migration and no sync change.
 5. `INSERT` the `queued` row, then `UPDATE "Order" SET "receiptLock"`.
 6. Commit.
 
-Two simultaneous issues of one order serialize on the order row. The second one finds the first's receipt and answers `ORDER_HAS_RECEIPT` without taking a number. If the order lock were bypassed, `ElectronicReceipt_own_order_key` would turn a second insert into `ORDER_HAS_RECEIPT`. Two issues of different orders take consecutive numbers through the series row update. A cancel that commits first makes the issue answer `ORDER_CANCELLED`. A cancel that waits for the issue cancels an order with a document, which the product accepts.
+Two simultaneous issues of one order serialize on the order row. The second one finds the first's receipt and answers `ORDER_HAS_RECEIPT` without taking a number. Two requests with the same `receiptId` (the in-doubt retry racing its first request) serialize the same way, and the second one, finding its own id, returns the stored document instead. If the order lock were bypassed, `ElectronicReceipt_own_order_key` would turn a second insert into `ORDER_HAS_RECEIPT`. Two issues of different orders take consecutive numbers through the series row update. A cancel that commits first makes the issue answer `ORDER_CANCELLED`. A cancel that waits for the issue cancels an order with a document, which the product accepts.
 
-**Send and check writes** (scheduled scope: lock 1000, statement 1000, timer 3000 ms): no transaction is open during HTTP. `recordSendStarted` is its own statement, conditional on `status = 'queued'`. The result write is `UPDATE … WHERE id AND status = <expected>`, preceded by the order row (`FOR UPDATE SKIP LOCKED`) only when the lock changes. A seller holding the order defers the write by one minute, as today.
+**Send and check writes** (scheduled scope: lock 1000, statement 1000, timer 3000 ms): no transaction is open during HTTP. `markSending` is its own statement, `UPDATE … SET status = 'unconfirmed', "lastSentAt" = $now, "unconfirmedAt" = $now WHERE id AND status = 'queued'`, and keeps the claim. The send's result write is `UPDATE … WHERE id AND status = 'unconfirmed' AND "lastSentAt" = $sentAt`, preceded by the order row (`FOR UPDATE`, waiting up to the 1000 ms lock timeout) only when the lock changes; a timeout leaves the row `unconfirmed` for the lookup (§9). Lookup writes keep today's `FOR UPDATE SKIP LOCKED` and one-minute deferral, since a lookup can be repeated.
 
 **Duplicates:** the issue replay by `receiptId` returns the stored document (an automatic retry). A new dialog attempt after the order got a document gets `ORDER_HAS_RECEIPT` (a human retry). The provider never receives two numbers for one document, because the number is fixed in the row and a resend reuses it.
 
@@ -390,11 +394,12 @@ Paths under `apps/core/src/features/invoicing/` unless stated.
 | `application/download-receipt-file.ts` | 5.5, `DrawReceiptPdf` |
 | `application/read-order-receipt.ts` | 5.6 |
 | `application/preview-receipt.ts`, `application/receipt-rules.ts` | `canIssue` with the existing receipt |
+| `application/provider-outcomes.ts` | The `duplicate_on_resend` stage and the send's verdict stages used by the logs (T2) |
 | `application/receipt-store.ts` | `insertQueuedReceipt`, `findOrderReceiptId`; removes `returnNumber`, `deleteReceipt`, `insertPendingReceipt` |
-| `application/events.ts` | New: `electronic_receipt_created` |
+| `application/events.ts` | New: `electronic_receipt_created`, merged into `AppEvents` |
 | `infrastructure/event-payloads.ts` | New: strict parser |
 | `infrastructure/receipt-rows.ts`, `receipt-repository.ts`, `receipt-series-repository.ts` | New columns and statuses, `findOrderReceiptId`, no give-back |
-| `infrastructure/receipt-checks-repository.ts` | `claimQueuedReceipt`, `recordSendStarted`, writes `lastSentAt` and `overdueLoggedAt` |
+| `infrastructure/receipt-checks-repository.ts` | `claimQueuedReceipt`, `markSending`, the result write guarded by `lastSentAt`, writes `lastSentAt` and `overdueLoggedAt` |
 | `infrastructure/invoicing-env.ts` | `INVOICING_DELIVERY_*`, `INVOICING_OVERDUE_AFTER_SECONDS`; removes `INVOICING_UNCONFIRMED_*`, `INVOICING_REQUEST_BUDGET_MS`, `INVOICING_TX2_RESERVE_MS`, `INVOICING_PENDING_RECOVERY_SECONDS` |
 | `infrastructure/countries/peru/receipt-pdf/draw-receipt-pdf.ts` | New: pdfkit A4, multi-page lines table |
 | `infrastructure/countries/peru/receipt-pdf/amount-in-words.ts` | New |
@@ -428,7 +433,8 @@ Common identity fields: `companyId`, `orderId`, `receiptId`, `receiptKind`, `ser
 | `electronic_receipt_requeued` | info | `check-receipt.ts` | identity, `trigger`, `sinceLastSendMs` |
 | `electronic_receipt_overdue` | error | `send-queued-receipt.ts`, `check-receipt.ts` | identity, `status`, `stage` (`send` \| `lookup`), `reason` (the last `stage` of the attempt), `ageMs` |
 | `electronic_receipt_check_inconclusive` | info / warn | `check-receipt.ts` | unchanged |
-| `electronic_receipt_result_not_saved` | error | both | identity, `outcome`, `errorCode` |
+| `electronic_receipt_result_not_saved` | error | both | identity, `outcome`, `errorCode`, `stage` (`order_lock_timeout` \| `persistence`) |
+| `electronic_receipt_send_skipped` | info | handler, `send-queued-receipt.ts` | `companyId`, `receiptId`, `trigger`, `reason` (`not_claimable` \| `not_queued` \| `claim_failed`), `errorCode` |
 | `electronic_receipt_pdf_failed` | error | `download-receipt-file.ts` | `companyId`, `receiptId`, `errorCode` |
 | `electronic_receipt_checks_run` | info / warn | `run-due-receipt-checks.ts` | existing fields plus `sent` |
 
@@ -464,11 +470,14 @@ Common identity fields: `companyId`, `orderId`, `receiptId`, `receiptKind`, `ser
 - `test("answers order changed with the fresh preview when the digest differs")`
 
 `application/send-queued-receipt.test.ts`
-- `test("records the send time before calling the provider")`
-- `test("writes nothing when the receipt is no longer queued")`
+- `test("marks the document unconfirmed with its send time before calling the provider")`
+- `test("sends nothing when marking the send fails or the receipt is no longer queued")`
+- `test("puts the document back to queued with its previous send time when the provider certainly did not receive it")`
+- `test("token refused keeps the document queued and a later send issues it once the credentials work")`
 - `test("sets the order lock to issued and stores the XML after a success")`
 - `test("releases the order lock on a rejection")`
-- `test("defers one minute when a seller holds the order row")`
+- `test("leaves the document unconfirmed for a lookup when the order row stays held past the lock timeout")`
+- `test("writes the verdict only for its own send")`
 - `test("logs overdue once when a document still has no verdict after 24 hours")`
 
 `application/check-receipt.test.ts`
@@ -487,6 +496,7 @@ Common identity fields: `companyId`, `orderId`, `receiptId`, `receiptKind`, `ser
 
 `infrastructure/countries/peru/receipt-pdf/*.test.ts`
 - `test("writes 89.00 as «ochenta y nueve con 00/100 soles»")`
+- `test("prints the stored issue date, not the send date, for a document saved before midnight and sent after it")`
 - `test("writes amounts with thousands and cents in words")`
 - `test("builds the QR content from the document and the hash")`
 - `test("draws a boleta with the issuer, the number, the buyer, the lines, the totals and the amount in words")`
@@ -518,6 +528,10 @@ Web presentation (core, Testing Library)
 - `test("an identifiable not found after 10 minutes resends with the same number")`
 - `test("number already used on a resend leaves it unconfirmed and the lookup issues it")`
 - `test("the handler and the scheduled run never send the same document twice")`
+- `test("a worker that dies after marking the send leaves the document unconfirmed and the next pass looks it up instead of sending")`
+- `test("a replay of the same receipt id racing its first request returns the stored document")`
+- `test("a document of an order cancelled after issuing is still sent")`
+- `test("the PDF keeps the frozen issuer and amounts after the order and the fiscal profile change")`
 - `test("the PDF route answers application/pdf for a queued document of the company and 404 for another company's")`
 - `test("XML download and SUNAT checks work on a document sent in the background")`
 - `test("no log line carries the token, the buyer, the hash or amounts")` (extends `token-secrecy.integration.test.ts`)
@@ -542,7 +556,11 @@ Web presentation (core, Testing Library)
 
 - Verify that the v2 body accepts a `fecha_de_emision` earlier than the send day (a document saved at 23:58 and sent after midnight). If the provider refuses it, the adapter keeps the stored date and the refusal follows the rejection path. The adapter is not changed in advance.
 - Verify the stored `document` of legacy rows before the backfill: a company without a fiscal profile cannot have receipts, so the join covers every row.
-- During a rolling deploy an old web instance may read a `queued` row as invalid stored data for a few seconds. This is accepted: there are few rows and the card retries every 10 s.
+- Accepted effects of the rolling deploy window, harmless at this size and not bugs when they appear in the logs:
+  - an old web instance reads a `queued` row as invalid stored data for a few seconds; the card retries every 10 s;
+  - an old web instance inserts a `pending` row after the migration, the status CHECK refuses it, and the seller sees the usual error and emits again;
+  - an old worker claims a `queued` row and logs `invalid_stored_electronic_receipt` until its lease ends; the new worker sends it afterwards.
+- Accepted visible effect of the send: while a send is in flight (up to `INVOICING_SEND_TIMEOUT_MS`, 22 s; normally under 2 s) the row is already `unconfirmed`, so a card refresh in that window shows «· sin confirmar» before «Boleta B001-124». It is true at that moment and it is the price of never resending without a lookup (§2 «Resend guard»).
 - The Inter font in `assets/fonts` must cover «Ñ», «ó» and «°». The label PDF already prints Spanish names with it.
 - Out of scope: storing PDFs, redrawing legacy documents, replacements through Yoyos, alerts, credit notes, voiding, daily summary.
 - Existing rule kept: the v3 adapter is not exercised by the new flow beyond its current tests.
@@ -552,55 +570,108 @@ Web presentation (core, Testing Library)
 ### Order and parallelism
 
 ```text
-Wave 1:  T1  Issue without waiting and deliver in the background (core backend)
-Wave 2:  T2  Yoyos's PDF and the order view (core web + mobile text)     — after T1
+Wave 1:  T1  Issue without waiting: data, states and the card contract      (core backend + minimal presentation adaptation)
+Wave 2:  T2  Background delivery to the provider                            — after T1, in parallel with T3
+         T3  Yoyos's PDF and the order view                                  — after T1, in parallel with T2
 ```
 
-2 tasks, and why not fewer: T1 alone is about 1,400 expected lines (migration, state machine, issue, send, checks, event, tests), so adding the PDF and the screens (about 1,300 more) would pass the 1,500-line split threshold. T2 needs T1's statuses, columns and card contract, so it cannot run in parallel with it. Splitting further would not help: the PDF renderer has no migration or screen of its own and joins the task that wires its download and the screens that print it, and a separate contract task would have a single dependent.
+3 tasks, and why not fewer: T1 is about 1,400 expected lines, T2 about 1,450 and T3 about 1,400, so any merge passes the 1,500-line split threshold; T2 and T3 work in disjoint areas (application and worker vs. the Peru PDF module and the React presentation) and gain from running in parallel. T1 goes first because it changes the columns, the statuses and the card contract both others build on. Each task leaves typecheck, unit, integration and E2E green on its own: T1 adapts every consumer of the contract it changes (the three presentation files, their tests and the E2E) to the new shape with today's visible behaviour, and T2 and T3 only add. The PDF renderer has no migration or screen of its own, so it rides with the view that prints it.
 
-### T1. Issue without waiting and deliver in the background
+Shared files in wave 2, each with a disjoint edit: `receipt-composition.ts` (T2 wires the send and the handler, T3 the `drawReceiptPdf` port) and `apps/core/tests/e2e/electronic-invoicing.spec.ts` (T2 adds the background issue assertion, T3 the PDF assertion). The second to merge rebases on the first.
 
-**Scope:** migration `<ts>_receipt_own_pdf_and_delivery` and `schema.prisma` (§7); the state machine, `canIssue` and cadence (§6.1–6.3); `issueReceipt` in one transaction with publication (5.1); `previewReceipt` refusals (5.7); `sendQueuedReceipt` (5.2), `checkReceipt` changes (5.3), `runDueReceiptChecks` dispatch (5.4); event `electronic_receipt_created` and handler `send-electronic-receipt` (5.8, §9); `readOrderReceipt` / `readReceiptCard` with `overdue` and `cancelled` (5.6); card JSON and error codes (§8) and the two routes; env variables (§12); logs (§13).
-**Out of scope:** drawing the PDF and the `own` branch of the download (T2: until then `own` answers `FILE_UNAVAILABLE` `not_issued`); every screen and text; the mobile change.
+### T1. Issue without waiting: data, states and the card contract
+
+**Scope:** migration `<ts>_receipt_own_pdf_and_delivery` and `schema.prisma` (§7); domain types, `startReceipt`, `lockFor`, the delivery cadence in `nextCheckAt`, `isOverdue`, `canIssue` (§6.1–6.3, without the send transitions); rows and repositories (new columns and statuses, `insertQueuedReceipt`, `findOrderReceiptId`, no number give-back or attempt deletion); `issueReceipt` in one transaction with the replay rule (5.1, without the publication); `previewReceipt` refusals (5.7); `readOrderReceipt` / `readReceiptCard` with `overdue` and `cancelled` (5.6); card JSON, schemas and error codes (§8) and the receipt route; `checkReceipt` and the run without `pending` and `isStuckPending` (a claimed `queued` row is deferred to its next due time until T2); removal of `INVOICING_REQUEST_BUDGET_MS`, `INVOICING_TX2_RESERVE_MS`, `INVOICING_PENDING_RECOVERY_SECONDS`; the minimal adaptation of `order-receipt-actions.tsx`, `receipt-lock-label.ts`, `issue-receipt-dialog.tsx`, `receipt-client.ts` and their tests to the new contract (kind `receipt`, `queued` shown as today's in-doubt state, `ORDER_HAS_RECEIPT`, no **Emitir de nuevo**, `ORDER_CANCELLED` shown with the existing generic error), and of `tests/e2e/electronic-invoicing.spec.ts` (the issue answers at once with the number in the header).
+**Out of scope:** sending, lookups and requeue (T2); the event and its publication (T2); the PDF and the `own` download branch (T3: until then `own` answers `FILE_UNAVAILABLE` `not_issued`); the product's texts, notices, overdue warning and dialog download (T3); the mobile text (T3).
 **Acceptance criteria:**
-1. «Pedido #1042» (S/ 89.00), provider fake not answering: `POST orders/:id/receipt` `intent: issue` answers 200 within 1 s with card `{ kind: "receipt", receipt: { status: "queued", series: "B001", number: 124 } }`, and the row has `pdfSource = 'own'`, `lastSentAt = null`, the issuer's `tradeName` and `address`.
-2. The handler sends it: with the fake answering success the row becomes `issued` with the order lock `issued`. With the fake down it stays `queued`, `lastSentAt` null, due 5 min later, and a later run sends it as B001-124.
-3. Fake deadline on the send → `unconfirmed`. A lookup 3 min after `lastSentAt` answering «not found» → still `unconfirmed`. At 10 min «not found» → `queued`, and the next run resends B001-124, never B001-125.
-4. Resend answered «number already used» → `unconfirmed`, and the lookup «found» → `issued`. First send answered «number already used» → `rejected` `duplicate_number`, lock released.
-5. Two concurrent issues (consumer and business) of one order → one row, the other gets 409 `ORDER_HAS_RECEIPT`, and the series advanced once. An order with a rejected receipt → 409 `ORDER_HAS_RECEIPT`. A cancelled order → 409 `ORDER_CANCELLED`, no number.
-6. A document 24 h old still `queued` → the card has `overdue: true`, one `electronic_receipt_overdue` error log across two runs, `overdueLoggedAt` set. It stays due hourly.
-7. Migration on a database with a `pending`, a stopped `unconfirmed`, an `issued` and a `rejected` row → `unconfirmed` due now, `unconfirmed` due now, both `provider`, documents with issuer `address`.
-8. Tests in §14 for domain, issue rules, issue, send, check, run, the migration and the integration flows (all except PDF and screens) green.
-**Files:** modifies `domain/receipt.ts`, `domain/issue-rules.ts`, `application/issue-receipt.ts`, `application/check-receipt.ts`, `application/run-due-receipt-checks.ts`, `application/read-order-receipt.ts`, `application/preview-receipt.ts`, `application/receipt-rules.ts`, `application/receipt-store.ts`, `application/receipt-test-support.ts`, `infrastructure/receipt-rows.ts`, `infrastructure/receipt-repository.ts`, `infrastructure/receipt-series-repository.ts`, `infrastructure/receipt-checks-repository.ts`, `infrastructure/invoicing-env.ts`, `receipt-composition.ts`, `presentation/receipt-card-json.ts`, `presentation/schemas.ts`, `apps/core/app/routes/order-receipt.ts`, `apps/core/src/composition/event-handlers.ts`, `apps/core/prisma/schema.prisma` and the tests next to each; creates `application/send-queued-receipt.ts`, `application/events.ts`, `infrastructure/event-payloads.ts`, `prisma/migrations/<ts>_receipt_own_pdf_and_delivery/migration.sql`; pattern to follow: `application/check-receipt.ts` (claim, no transaction during HTTP, conditional write) and `features/orders` event registration in `composition/event-handlers.ts`.
-**Review:** own — data migration of existing production receipts, concurrency (number, order lock, claims, job), external integration.
+1. «Pedido #1042» (S/ 89.00), provider fake not answering: `POST orders/:id/receipt` `intent: issue` answers 200 within 1 s with card `{ kind: "receipt", receipt: { status: "queued", series: "B001", number: 124, overdue: false } }`, the row has `pdfSource = 'own'`, `lastSentAt = null`, `nextCheckAt = requestedAt`, the issuer's `tradeName` and `address`, and the order lock is `in_doubt`. The fake received nothing.
+2. Two concurrent issues (consumer and business) of one order → one row, the other gets 409 `ORDER_HAS_RECEIPT`, and the series advanced once. Two concurrent requests with the same `receiptId` → both answer the same document. An order with a rejected receipt → 409 `ORDER_HAS_RECEIPT`. A cancelled order → 409 `ORDER_CANCELLED` from the preview and the issue, no number.
+3. A `queued` row with `requestedAt` 24 h ago → the card has `overdue: true`.
+4. Migration on a database with a `pending`, a stopped `unconfirmed`, an `issued` and a `rejected` row → `unconfirmed` due now, `unconfirmed` due now, all four `provider`, documents with issuer `address`.
+5. `pnpm --dir apps/core typecheck`, `lint`, `test:unit`, integration and the invoicing E2E pass with the adapted presentation.
+6. Tests in §14 for domain (statuses, cadence, overdue), issue rules, issue, the migration, concurrency, replay, cancelled order and card green.
+**Files:** modifies `domain/receipt.ts`, `domain/issue-rules.ts`, `application/issue-receipt.ts`, `application/check-receipt.ts`, `application/run-due-receipt-checks.ts`, `application/read-order-receipt.ts`, `application/preview-receipt.ts`, `application/receipt-rules.ts`, `application/receipt-store.ts`, `application/receipt-test-support.ts`, `infrastructure/receipt-rows.ts`, `infrastructure/receipt-repository.ts`, `infrastructure/receipt-series-repository.ts`, `infrastructure/receipt-checks-repository.ts`, `infrastructure/invoicing-env.ts`, `receipt-composition.ts`, `presentation/receipt-card-json.ts`, `presentation/schemas.ts`, `presentation/order-receipt-actions.tsx`, `presentation/receipt-lock-label.ts`, `presentation/issue-receipt-dialog.tsx`, `presentation/receipt-client.ts`, `apps/core/app/routes/order-receipt.ts`, `apps/core/prisma/schema.prisma`, `apps/core/tests/e2e/electronic-invoicing.spec.ts` and the tests next to each (including `presentation/order-receipt.integration.test.ts`, `infrastructure/receipt-repository.integration.test.ts`, `infrastructure/invoicing-schema.integration.test.ts`); creates `prisma/migrations/<ts>_receipt_own_pdf_and_delivery/migration.sql`; pattern to follow: the current `application/issue-receipt.ts` Tx1 (`record`) and `prisma/migrations/20261204102228_fiscal_profile_provider_setup`.
+**Review:** own — data migration of existing production receipts, concurrency (number, order lock, replay).
 **Depends on:** nothing.
+**Implementation notes:**
+- `findOrderReceiptId` filters `"companyId"` and `"orderId"` and selects only `id … LIMIT 1`, so the existing `ElectronicReceipt_companyId_orderId_requestedAt_idx` serves it. It needs no index beyond the two in §7.
+- Migration: open with `SET LOCAL lock_timeout = '5s'`, as the other migrations do, so the DDL fails fast instead of queueing behind worker claims and an issue transaction during the deploy. The few-hundred-row backfill can stay in the same transaction (§7).
+- The card refresh (every 10 s while a document has no verdict) stays one indexed query. `overdue` is computed from `requestedAt` already on the row, with no extra read.
+
+### T2. Background delivery to the provider
+
+**Scope:** the send transitions `startSending`, `applySendOutcome`, `requeue`, `noteOverdue` (§6.2); `sendQueuedReceipt` (5.2) with `markSending` and the verdict write; `checkReceipt` requeue, no stop on number mismatch and overdue (5.3); the run's dispatch and `sent` count (5.4); event `electronic_receipt_created` (declared through `AppEvents`, parsed strictly), its publication after the issue commits (5.1 step 6) and handler `send-electronic-receipt` (5.8, §9); `claimQueuedReceipt`; `INVOICING_DELIVERY_*` and `INVOICING_OVERDUE_AFTER_SECONDS` replacing `INVOICING_UNCONFIRMED_*`; the delivery logs of §13; the E2E assertion that the issued document turns «Emitida» after the background send.
+**Out of scope:** the PDF, every text and screen (T3); the migration and the card contract (T1).
+**Acceptance criteria:**
+1. After the issue of B001-124, the handler sends it: with the fake answering success the row becomes `issued` with the order lock `issued`. With the fake down the row is back to `queued` with `lastSentAt` null, due 5 min later, and a later run sends it as B001-124. With the fake refusing the token for a day it stays `queued` and is sent once the fake accepts it.
+2. Fake deadline on the send → `unconfirmed`. A lookup 3 min after `lastSentAt` answering «not found» → still `unconfirmed`, nothing sent. At 10 min «not found» → `queued`, and the next run resends B001-124, never B001-125.
+3. Resend answered «number already used» → `unconfirmed`, and the lookup «found» → `issued`. First send answered «number already used» → `rejected` `duplicate_number`, lock released.
+4. The fake accepts the send while a test transaction holds the order row for 2 s: the row stays `unconfirmed`, nothing is sent again, and the next pass's lookup makes it `issued`.
+5. A worker stopped right after `markSending` (simulated by not running the send): the next run looks the document up and never sends it.
+6. A document 24 h old still without verdict → one `electronic_receipt_overdue` error log across two runs, `overdueLoggedAt` set, still due hourly.
+7. A failed publication of the event → the issue still answers 200 and the cron sends the row within its next run.
+8. Tests in §14 for the send transitions, send, check, run, handler and the integration delivery flows green, and the E2E sees «Boleta B001-124» after the background send.
+**Files:** modifies `domain/receipt.ts`, `application/issue-receipt.ts` (publication only), `application/provider-outcomes.ts` (the `duplicate_on_resend` stage and the send's verdict stages used by the logs), `application/check-receipt.ts`, `application/run-due-receipt-checks.ts`, `application/receipt-store.ts`, `infrastructure/receipt-checks-repository.ts`, `infrastructure/invoicing-env.ts`, `receipt-composition.ts`, `apps/core/src/composition/event-handlers.ts`, `apps/core/tests/e2e/electronic-invoicing.spec.ts` and the tests next to each (including `infrastructure/receipt-checks-repository.integration.test.ts`, `run-due-receipt-checks.integration.test.ts`, `token-secrecy.integration.test.ts`); creates `application/send-queued-receipt.ts` and its test, `application/events.ts`, `infrastructure/event-payloads.ts`; pattern to follow: `application/check-receipt.ts` (claim, no transaction during HTTP, conditional write) and `features/chats/application/events.ts` with its registration in `composition/event-handlers.ts`.
+**Review:** own — concurrency (claims, leases, job and handler racing), external fiscal integration.
+**Depends on:** T1.
 **Implementation notes:**
 - Scheduled run: start a send only when at least `sendTimeoutMs` is left before the run's `hardEndMs`. Otherwise release the claim with `deferCheck(id, now)` and let the next run send it. A send cut short by the run's hard end may already have reached the provider, and would make the document «Sin confirmar» for no reason. Lookups keep today's rule.
 - The claim's `returned` column list in `receipt-checks-repository.ts` adds `lastSentAt`, `overdueLoggedAt` and `pdfSource`, and still leaves out `document`. `claimQueuedReceipt` returns the same columns. It is a single `UPDATE … WHERE "companyId" = $c AND id = $id AND status = 'queued' AND (lease free) RETURNING …` on the primary key, with no SELECT before it. The send reads `document` once by `("companyId", id)` through `findReceipt`, outside any transaction.
-- `findOrderReceiptId` filters `"companyId"` and `"orderId"` and selects only `id … LIMIT 1`, so the existing `ElectronicReceipt_companyId_orderId_requestedAt_idx` serves it. It needs no index beyond the two in §7.
 - `outcomeColumns` / `checkColumns` must write `lastSentAt` and `overdueLoggedAt`, so an inconclusive lookup keeps `overdueLoggedAt`. Otherwise the 24-hour error line repeats on every run.
-- Migration: open with `SET LOCAL lock_timeout = '5s'`, as the other migrations do, so the DDL fails fast instead of queueing behind worker claims and an issue transaction during the deploy. The few-hundred-row backfill can stay in the same transaction (§7).
 
-### T2. Yoyos's PDF and the order view
+### T3. Yoyos's PDF and the order view
 
-**Scope:** `DrawReceiptPdf` and the Peru renderer (§6.4: layout, texts, amount in words, QR, multi-page); the `own` branch of `downloadReceiptFile` (5.5) and the file route; the order header button, info line, notices, refresh, issue dialog, «¿Emitir de todos modos?» without the cancelled line, cancel and save texts on the web (product «Screens»); the mobile cancel text (§10).
-**Out of scope:** any state, send or migration logic (T1); redrawing legacy documents.
+**Scope:** `DrawReceiptPdf` and the Peru renderer (§6.4: layout, texts, amount in words, QR, multi-page); the `own` branch of `downloadReceiptFile` (5.5) and the file route; the product's order header: info line per state, rejection notices (with `afterIssue` and legacy `not_registered`), the overdue warning, cancelled-order disabling, refresh announcements, the issue dialog closing and downloading the PDF, «¿Emitir de todos modos?» without the cancelled line, the web cancel and save texts; the mobile cancel text (§10); the E2E assertion that the PDF downloads at once.
+**Out of scope:** any state, send or migration logic (T1, T2); redrawing legacy documents.
 **Acceptance criteria:**
 1. A `queued` B001-124 of S/ 89.00 for Carla Rojas, DNI 45678912: **Imprimir comprobante** downloads an A4 PDF with «BOLETA DE VENTA ELECTRÓNICA», «B001-124», «Fecha de emisión: 18/12/2026», the buyer, each line with «Cant.», «Unidad», «Descripción», «P. unit.», «Importe», «Op. gravada S/ 75.42», «IGV (18 %) S/ 13.58», «Total S/ 89.00», «Son: ochenta y nueve con 00/100 soles», and no QR or hash.
-2. Once it is `issued`, the same button prints it with the QR and the hash. An order whose receipt has `pdfSource = provider` still streams the provider's PDF.
-3. After issuing, the dialog closes in about a second, the PDF downloads, «Boleta B001-124 lista. La estamos enviando a SUNAT.» is announced and focus goes to **Imprimir comprobante**. The info line reads «Boleta B001-124 · enviando a SUNAT», then «Boleta B001-124» after the refresh sees it `issued`.
+2. Once it is `issued` (row set by the test), the same button prints it with the QR and the hash. An order whose receipt has `pdfSource = provider` still streams the provider's PDF.
+3. After issuing, the dialog closes in about a second, the PDF downloads, «Boleta B001-124 lista. La estamos enviando a SUNAT.» is announced and focus goes to **Imprimir comprobante**. The info line reads «Boleta B001-124 · enviando a SUNAT», «· sin confirmar» for `unconfirmed`, «Boleta B001-124» for `issued`.
 4. `overdue: true` shows «No pudimos enviar la boleta B001-124 a SUNAT. Escríbenos para revisarla.» as an alert. A `rejected` `duplicate_number` shows the number-used notice with **Configurar facturación**. A cancelled order disables **Boleta** and **Factura** with its reason.
 5. The cancel note reads «Este pedido tiene la boleta B001-124. Cancelarlo no la anula. Escríbenos si necesitas anularla.» for `queued`, `unconfirmed` and `issued`. On mobile the line is the same for `issued` and `in_doubt`.
-6. A 30-line order prints two pages with the totals after the last line.
+6. A 30-line order prints two pages with the totals after the last line. A document saved at 23:58 on 18/12/2026 prints «18/12/2026».
 7. Tests in §14 for the Peru PDF, the download, the web presentation, mobile and the E2E green.
-**Files:** modifies `application/download-receipt-file.ts`, `composition.ts`, `receipt-composition.ts`, `presentation/order-receipt-actions.tsx`, `presentation/issue-receipt-dialog.tsx`, `presentation/receipt-client.ts`, `presentation/invoicing-texts.ts`, `presentation/receipt-lock-label.ts`, `apps/core/src/features/orders/presentation/receipt-lock-text.ts`, `apps/core/app/routes/order-receipt-file.ts`, `apps/mobile/src/features/orders/presentation/order-detail-translations.ts`, `apps/mobile/src/features/orders/presentation/order-detail-screen.tsx` and their tests, the invoicing E2E spec in `apps/core/tests/e2e/`; creates `infrastructure/countries/peru/receipt-pdf/{draw-receipt-pdf,amount-in-words,tax-authority-qr,receipt-pdf-texts}.ts` with tests; pattern to follow: `features/dispatch-labels/infrastructure/label-pdf.ts` (pdfkit, Inter) and the current `presentation/order-receipt-actions.tsx`.
+**Files:** modifies `application/download-receipt-file.ts`, `composition.ts`, `receipt-composition.ts`, `presentation/order-receipt-actions.tsx`, `presentation/issue-receipt-dialog.tsx`, `presentation/receipt-client.ts`, `presentation/invoicing-texts.ts`, `presentation/receipt-lock-label.ts`, `apps/core/src/features/orders/presentation/receipt-lock-text.ts`, `apps/core/app/routes/order-receipt-file.ts`, `apps/mobile/src/features/orders/presentation/order-detail-translations.ts`, `apps/mobile/src/features/orders/presentation/order-detail-screen.tsx`, `apps/core/tests/e2e/electronic-invoicing.spec.ts` and their tests; creates `infrastructure/countries/peru/receipt-pdf/{draw-receipt-pdf,amount-in-words,tax-authority-qr,receipt-pdf-texts}.ts` with tests; pattern to follow: `features/dispatch-labels/infrastructure/label-pdf.ts` (pdfkit, Inter) and the current `presentation/order-receipt-actions.tsx`.
 **Review:** own — money on a fiscal document (totals, IGV and amount in words printed to the buyer).
 **Depends on:** T1.
 **Implementation notes:**
 - The PDF route reads one receipt row by `("companyId", id)` (`findReceipt`) and nothing else: the issuer comes from the frozen `document`, not from the fiscal profile or the order.
 - Read the Inter font files once per process into module-level buffers and register them from the buffers on each document. Do not read them from disk on every download: the card's issue flow downloads right after each issue.
-- The card refresh (every 10 s while a document has no verdict) stays one indexed query. `overdue` is computed from `requestedAt` already on the row, with no extra read.
 
 ### Final verification
 
 The manual checks of §14 against the real provider and on the Android emulator. Their results go in the pull request description.
+
+## 17. Questions decided by the review gate
+
+No question was asked of the founder: every open point was routine or already decided by the product draft. The architecture review gate (reviewer) approved the design in round 3 with no objection to the decided list in section 2. The design changes it asked for are recorded here so the founder can confirm them in the final pull request.
+
+1. **May a send whose verdict was lost be sent again without a lookup?** Answer: no, never. Before the HTTP call the send marks the row `unconfirmed` with `lastSentAt` (`markSending`), and the verdict write waits up to 1000 ms for the order row. A lost verdict therefore always leaves the row `unconfirmed` for a lookup. Decided by: reviewer, round 1 (blocker B1), resolved in round 2. Reason: it is the product's rule that nothing is resent without an identifiable «not found» 10 minutes after the last send, and dropping an accepted verdict on a common race (a seller saving the order) showed «sin confirmar» for minutes. Discarded:
+   - keeping `queued` during the send with a `SKIP LOCKED` deferral, which resent without a lookup;
+   - stating the crash window as an accepted exception.
+
+   Accepted cost: a refresh during the in-flight send can show «sin confirmar» for a second or two (section 15; product States note).
+2. **How is the work split so that each task is green on its own and within size?** Answer: three tasks. T1 (data, states and the card contract) adapts every consumer of the contract it changes. After it, T2 (background delivery) and T3 (PDF and order view) run in parallel. Decided by: reviewer, round 1 (blocker B2), resolved in round 2. Reason: two tasks left T1 unable to pass typecheck and E2E and above the 1,500-line threshold. Discarded:
+   - two sequential tasks;
+   - a separate PDF task running parallel to T1;
+   - a separate contract task with a single dependent.
+3. **Round 1 suggestions, accepted as proposed by the reviewer:**
+   - a replay of the same `receiptId` racing its first request returns the stored document;
+   - no CHECK compares two clocks;
+   - test titles were added for the product's AC3, AC9, AC12 and AC13;
+   - the event is declared through `AppEvents`;
+   - the rolling-deploy effects are listed as accepted;
+   - the handler logs `electronic_receipt_send_skipped`.
+4. **Round 2 and round 3 corrections, accepted as proposed:**
+   - sections 14 and 15 were restored after a truncation;
+   - `provider-outcomes.ts` is listed in T2 and in sections 3 and 12;
+   - the in-flight «sin confirmar» window is noted in section 15 and in the product draft.
+
+### Deferred items with real risk
+
+To become Todoist tasks only if the founder asks:
+
+- **Issuing a replacement through Yoyos after a rejection.** Every rejection leaves a sale whose valid boleta or factura exists only in the provider's panel and the chat.
+- **Alerts on failures** (the observability task). Until then a rejection or a document without verdict after 24 hours is known only from the seller or the `electronic_receipt_overdue` and `electronic_receipt_rejected` logs.
+- **Credit notes, voiding and the daily summary of boletas** (Todoist «Evaluar notas de crédito, anulación y resumen diario de boletas en facturación»).
+- **A number used by another system inside the same provider company.** If the first send's «number already used» answer is lost, the lookup can find the other system's document and record it as issued. The product accepts «lookup finds it → Emitida». The series help text already tells sellers to use series only Yoyos issues from.
