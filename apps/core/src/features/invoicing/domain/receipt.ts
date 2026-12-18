@@ -193,7 +193,47 @@ export function rescheduleCheck(receipt: Receipt, now: Date, cadence: Cadence = 
   return withNextCheck(receipt, now, cadence);
 }
 
-/** Ends the automatic checks without changing the state: a lookup that answered another number (A1) leaves the receipt for the seller to review in the provider. */
-export function stopChecks(receipt: Receipt): Receipt {
-  return { ...receipt, nextCheckAt: null };
+/** What the provider answered to a send, as far as the transitions need it. The application's `SendOutcome` fits it. */
+export type SendResult =
+  | Readonly<{ outcome: "issued"; provider: ProviderRecord; taxAuthority: TaxAuthorityAnswer }>
+  | Readonly<{ outcome: "rejected"; reason: "provider_rejected" | "duplicate_number" | "tax_authority_rejected"; providerMessage: string | null; provider: ProviderRecord | null }>
+  | Readonly<{ outcome: "token_refused" | "not_reached" | "unknown" }>;
+
+/** The send starts: queued becomes unconfirmed with its send time, before any call. From here on «a send may have reached the provider». */
+export function startSending(receipt: Receipt, now: Date): Result<UnconfirmedReceipt, ReceiptTransitionError> {
+  if (receipt.status !== "queued") return invalid(`A ${receipt.status} receipt cannot start sending`);
+  return ok({ ...baseOf(receipt), status: "unconfirmed", unconfirmedAt: now, lastSentAt: now, nextCheckAt: receipt.nextCheckAt });
+}
+
+/**
+ * The state after a send: the row `startSending` wrote moves to issued, rejected, back to queued (only when the request provably never reached the provider,
+ * restoring the previous send time) or stays unconfirmed (no verdict, or «number already used» on a resend, which a lookup decides).
+ */
+export function applySendOutcome(sending: UnconfirmedReceipt, outcome: SendResult, previousSentAt: Date | null, now: Date, cadence: Cadence = defaultCadence): Result<ReceiptTransition, ReceiptTransitionError> {
+  switch (outcome.outcome) {
+    case "issued": return issue(sending, { provider: outcome.provider, taxAuthority: outcome.taxAuthority }, now, cadence);
+    case "rejected":
+      if (outcome.reason === "duplicate_number" && previousSentAt !== null) return transition(withNextCheck(sending, now, cadence));
+      return reject(sending, { reason: outcome.reason, providerMessage: outcome.providerMessage, provider: outcome.provider }, now);
+    case "token_refused":
+    case "not_reached": {
+      const queued: QueuedReceipt = { ...baseOf(sending), status: "queued", lastSentAt: previousSentAt, nextCheckAt: null };
+      return transition(withNextCheck(queued, now, cadence));
+    }
+    case "unknown": return transition(withNextCheck(sending, now, cadence));
+  }
+}
+
+/** An unconfirmed receipt goes back to queued, due now, once the provider certainly does not have it: a «not found» at least `notFoundGraceMs` after the last send. */
+export function requeue(receipt: Receipt, now: Date, notFoundGraceMs: number): Result<ReceiptTransition, ReceiptTransitionError> {
+  if (receipt.status !== "unconfirmed") return invalid(`A ${receipt.status} receipt cannot be requeued`);
+  if (receipt.lastSentAt !== null && now.getTime() - receipt.lastSentAt.getTime() < notFoundGraceMs) return invalid("The last send is too recent to requeue");
+  const queued: QueuedReceipt = { ...baseOf(receipt), status: "queued", nextCheckAt: now };
+  return transition(queued);
+}
+
+/** Marks the 24-hour warning as logged, once. `noted` is true only the first time the threshold is reached by a queued or unconfirmed receipt. */
+export function noteOverdue(receipt: Receipt, now: Date, overdueAfterMs: number): Readonly<{ receipt: Receipt; noted: boolean }> {
+  if (receipt.overdueLoggedAt !== null || !isOverdue(receipt, now, overdueAfterMs)) return { receipt, noted: false };
+  return { receipt: { ...receipt, overdueLoggedAt: now }, noted: true };
 }

@@ -5,7 +5,7 @@ import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order"
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma, systemPrisma } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
-import type { Receipt, ReceiptId } from "@core/src/features/invoicing/domain/receipt";
+import type { Receipt, ReceiptId, UnconfirmedReceipt } from "@core/src/features/invoicing/domain/receipt";
 import type { ClaimedReceipt } from "@core/src/features/invoicing/application/check-receipt";
 import type { ReceiptChange } from "@core/src/features/invoicing/application/receipt-store";
 import type { InvalidStoredData, PersistenceUnavailable } from "@core/src/features/invoicing/application/seller-access";
@@ -57,6 +57,34 @@ export async function claimNextDueReceipt(companyId: CompanyId, now: Date, lease
   }
 }
 
+/** The event handler's claim: one UPDATE on the primary key that takes the lease only while the receipt is `queued` and unclaimed, so the handler and the cron never both send it. `null` when it cannot be claimed. */
+export async function claimQueuedReceipt(receiptId: ReceiptId, now: Date, leaseUntil: Date): Promise<Result<ClaimedReceipt | null, PersistenceUnavailable | InvalidStoredData>> {
+  const companyId = getCompanyId();
+  try {
+    const rows = await prisma.$queryRaw<ClaimedRow[]>(Prisma.sql`UPDATE "ElectronicReceipt" SET "checkClaimedUntil" = ${leaseUntil}::timestamptz
+      WHERE "companyId" = ${companyId}::uuid AND id = ${receiptId}::uuid AND status = 'queued'
+        AND ("checkClaimedUntil" IS NULL OR "checkClaimedUntil" <= ${now}::timestamptz) RETURNING ${returned}`);
+    return rows[0] ? claimedReceipt(rows[0]) : ok(null);
+  } catch (cause) {
+    return failure("claim_queued", companyId, cause);
+  }
+}
+
+/**
+ * The send's first write, its own statement: queued becomes unconfirmed with the send time, keeping the claim. False when the row is no longer queued.
+ * From here on the row says «a send may have reached the provider», so a lost verdict is looked up, never resent.
+ */
+export async function markSending(sending: UnconfirmedReceipt): Promise<Result<boolean, PersistenceUnavailable>> {
+  const companyId = getCompanyId();
+  try {
+    const updated = await prisma.electronicReceipt.updateMany({ where: { id: sending.id, companyId, status: "queued" },
+      data: { status: "unconfirmed", lastSentAt: sending.lastSentAt, unconfirmedAt: sending.unconfirmedAt } });
+    return ok(updated.count === 1);
+  } catch (cause) {
+    return failure("mark_sending", companyId, cause);
+  }
+}
+
 /** Comprobar ahora: claims one receipt of the order, due or not, unless a live lease exists. `"claimed_elsewhere"` when it exists but another check holds it, `null` when it does not exist for this order. */
 export async function claimReceipt(receiptId: ReceiptId, orderId: OrderId, now: Date, leaseUntil: Date): Promise<Result<ClaimedReceipt | "claimed_elsewhere" | null, PersistenceUnavailable | InvalidStoredData>> {
   const companyId = getCompanyId();
@@ -85,7 +113,7 @@ function checkColumns(receipt: Receipt) {
 export async function saveCheckResult(change: ReceiptChange, options: Readonly<{ keepClaim: boolean }> = { keepClaim: false }): Promise<Result<boolean, PersistenceUnavailable>> {
   const companyId = getCompanyId();
   try {
-    const updated = await prisma.electronicReceipt.updateMany({ where: { id: change.receipt.id, companyId, status: { in: [...change.expected] } },
+    const updated = await prisma.electronicReceipt.updateMany({ where: { id: change.receipt.id, companyId, status: { in: [...change.expected] }, ...change.sentAt === undefined ? {} : { lastSentAt: change.sentAt } },
       data: { ...checkColumns(change.receipt as Receipt), ...options.keepClaim ? {} : { checkClaimedUntil: null } } });
     return ok(updated.count === 1);
   } catch (cause) {

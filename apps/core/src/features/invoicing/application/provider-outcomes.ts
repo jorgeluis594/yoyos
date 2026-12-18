@@ -2,6 +2,11 @@ import type { ProviderRecord, TaxAuthorityAnswer } from "@core/src/features/invo
 
 export type UnknownStage = "deadline" | "connection_cut" | "http_status" | "unreadable_body" | "number_mismatch" | "token_unreadable";
 
+/** Why a document stayed or became `unconfirmed` after a send, for the logs: the unknown stages plus «number already used» on a resend. */
+export type UnconfirmedStage = UnknownStage | "duplicate_on_resend";
+/** Why a send certainly did not reach the provider, for the logs. */
+export type NotSentStage = "unreadable_token" | "connection" | "token_refused";
+
 /**
  * What a provider's status code means for the core. The adapter maps the code; the core decides only on this union and never reads the raw code.
  * `unknown` is a code the adapter does not recognise: it carries the code for the log and the answer to store when the document does exist.

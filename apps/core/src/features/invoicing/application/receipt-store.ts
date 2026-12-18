@@ -6,8 +6,8 @@ import type { InvalidStoredData, PersistenceUnavailable } from "@core/src/featur
 /** A receipt with the document it was issued with. Checks and the card never load the document. */
 export type ReceiptWithDocument = Readonly<{ receipt: Receipt; document: ReceiptDocument }>;
 export type ReceiptCode = Readonly<{ code: "ORDER_HAS_RECEIPT" | "RECEIPT_ID_CONFLICT"; message: string }>;
-/** Writes the mutable columns of `receipt`, only while the stored status is one of `expected`; it also clears the claim. */
-export type ReceiptChange = Readonly<{ receipt: Receipt; expected: readonly Receipt["status"][] }>;
+/** Writes the mutable columns of `receipt`, only while the stored status is one of `expected` (and, when `sentAt` is given, while `lastSentAt` still equals it: the write of one send); it also clears the claim. */
+export type ReceiptChange = Readonly<{ receipt: Receipt; expected: readonly Receipt["status"][]; sentAt?: Date | null }>;
 
 export type ReceiptStoreOps = Readonly<{
   findReceipt: (receiptId: ReceiptId) => Promise<Result<ReceiptWithDocument | null, PersistenceUnavailable | InvalidStoredData>>;

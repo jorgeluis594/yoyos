@@ -3,7 +3,7 @@ import type { Result } from "@shared/result";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { ReceiptLock } from "@core/src/features/orders/domain/order-state-machine";
 import {
-  applyTaxAuthorityAnswer, changesLock, issue, lockFor, nextCheckAt, reject, rescheduleCheck, stopChecks,
+  applyTaxAuthorityAnswer, changesLock, issue, lockFor, nextCheckAt, noteOverdue, reject, requeue, rescheduleCheck,
   type Cadence, type IssuedReceipt, type Receipt, type ReceiptId, type ReceiptTransition,
 } from "@core/src/features/invoicing/domain/receipt";
 import type { InvoicingLog, LookupOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
@@ -45,13 +45,13 @@ export type CheckReceiptDeps = Readonly<{
   lookupReceipt: ReceiptProvider["lookup"];
   storeReceiptXml: (receipt: IssuedReceipt, trigger: XmlTrigger, signal: AbortSignal) => Promise<Result<IssuedReceipt, XmlUnavailable>>;
   signalAfter: (ms: number) => AbortSignal;
-  limits: Readonly<{ claimLeaseMs: number; lookupTimeoutMs: number; xmlFetchTimeoutMs: number; notFoundGraceMs: number; lockedDeferMs: number }>;
+  limits: Readonly<{ claimLeaseMs: number; lookupTimeoutMs: number; xmlFetchTimeoutMs: number; notFoundGraceMs: number; lockedDeferMs: number; overdueAfterMs: number }>;
   cadence: Cadence;
   log: InvoicingLog;
   clock: () => Date;
 }>;
 
-type Next = Readonly<{ kind: "transition"; transition: ReceiptTransition } | { kind: "inconclusive"; receipt: Receipt; stage: string; providerStatusCode: number | null }>;
+type Next = Readonly<{ kind: "transition"; transition: ReceiptTransition } | { kind: "inconclusive"; receipt: Receipt; stage: string; providerStatusCode: number | null; overdueNoted: boolean }>;
 type Written = "saved" | "skipped" | "moved";
 
 const lockOf = (receipt: Receipt): ReceiptLock | null => {
@@ -59,7 +59,7 @@ const lockOf = (receipt: Receipt): ReceiptLock | null => {
   return lock ? { receiptId: receipt.id, status: lock.status } : null;
 };
 
-/** The XML step follows the lookup for an issued receipt without its copy, unless the lookup stopped the checks on another number (A1). */
+/** The XML step follows the lookup for an issued receipt without its copy, unless the lookup was inconclusive on another number (A1). */
 function runsXmlStep(after: Receipt, inconclusive: Extract<Next, { kind: "inconclusive" }> | null): after is IssuedReceipt {
   return after.status === "issued" && after.xmlStoredAt === null && inconclusive?.stage !== "number_mismatch";
 }
@@ -118,7 +118,13 @@ export async function checkReceipt(input: CheckReceiptInput, signal: AbortSignal
       if (!stored.success) return stored;
       return stored.data ? ok({ receipt: stored.data.receipt, kind: "unchanged" }) : err({ code: "RECEIPT_NOT_FOUND", message: "Receipt not found" });
     }
-    if (next.kind === "inconclusive") inconclusive = next;
+    if (next.kind === "inconclusive") {
+      inconclusive = next;
+      if (next.overdueNoted) {
+        deps.log.error({ event: "electronic_receipt_overdue", ...base, receiptKind: receipt.receiptKind, series: receipt.series, number: receipt.number, status: receipt.status, stage: "lookup",
+          reason: next.stage, ageMs: deps.clock().getTime() - receipt.requestedAt.getTime() }, "electronic_receipt_overdue");
+      }
+    }
     current = next.kind === "transition" ? next.transition.receipt : next.receipt;
     if (next.kind === "transition") logTransition(receipt, current, trigger, deps, base);
   }
@@ -144,16 +150,19 @@ export async function checkReceipt(input: CheckReceiptInput, signal: AbortSignal
 /** The state after the lookup (section 5.5's table). */
 function decide(receipt: Receipt, lookup: LookupOutcome, deps: CheckReceiptDeps, base: Readonly<{ companyId: string; orderId: OrderId; receiptId: ReceiptId }>): Next {
   const now = deps.clock();
-  const unsettled = (stage: string, providerStatusCode: number | null, stop = false): Next => {
-    return { kind: "inconclusive", receipt: stop ? stopChecks(receipt) : rescheduleCheck(receipt, now, deps.cadence), stage, providerStatusCode };
+  const unsettled = (stage: string, providerStatusCode: number | null): Next => {
+    // The 24-hour warning is logged once: the receipt carries `overdueLoggedAt` into the write.
+    const { receipt: noted, noted: overdueNoted } = noteOverdue(rescheduleCheck(receipt, now, deps.cadence), now, deps.limits.overdueAfterMs);
+    return { kind: "inconclusive", receipt: noted, stage, providerStatusCode, overdueNoted };
   };
-  if (lookup.outcome === "unknown") return unsettled(lookup.stage, lookup.providerStatusCode, lookup.stage === "number_mismatch");
+  // A number mismatch no longer stops the checks: the document stays unconfirmed and is looked up at the delivery cadence.
+  if (lookup.outcome === "unknown") return unsettled(lookup.stage, lookup.providerStatusCode);
   if (lookup.outcome === "not_found") {
-    const graceEnds = receipt.requestedAt.getTime() + deps.limits.notFoundGraceMs;
-    // «Not found» is definitive only for a receipt that was never registered: an issued one that the provider does not show is inconclusive.
-    if (receipt.status === "issued" || now.getTime() <= graceEnds) return unsettled("not_found", null);
-    const rejected = reject(receipt, { reason: "not_registered", providerMessage: null }, now);
-    return rejected.success ? { kind: "transition", transition: rejected.data } : unsettled("not_found", null);
+    // «Not found» is identifiable only for an unconfirmed receipt a while after its last send: the provider certainly does not have it, so it goes back to queued and is sent again with the same number.
+    // An issued one that the provider does not show stays inconclusive.
+    if (receipt.status !== "unconfirmed") return unsettled("not_found", null);
+    const requeued = requeue(receipt, now, deps.limits.notFoundGraceMs);
+    return requeued.success ? { kind: "transition", transition: requeued.data } : unsettled("not_found", null);
   }
   const state = lookup.taxAuthority;
   if (state.kind === "unknown") {
@@ -196,9 +205,12 @@ async function write(before: Receipt, after: Receipt, trigger: CheckTrigger, dep
   return written;
 }
 
+/** What the XML step needs; the check and the send both provide it. */
+export type XmlStepDeps = Pick<CheckReceiptDeps, "storeReceiptXml" | "signalAfter" | "releaseClaim" | "saveCheckResult" | "cadence" | "log" | "clock"> & Readonly<{ limits: Readonly<{ xmlFetchTimeoutMs: number }> }>;
+
 /** The check's last step: it holds the claim from the lookup's write. On success it releases it and keeps the schedule `storeReceiptXml` wrote; on failure it reschedules, which also releases it. */
-async function storeXml(receipt: IssuedReceipt, deps: CheckReceiptDeps, signal: AbortSignal, base: Readonly<{ companyId: string; orderId: OrderId; receiptId: ReceiptId }>): Promise<Receipt> {
-  const stored = await deps.storeReceiptXml(receipt, "check", AbortSignal.any([signal, deps.signalAfter(deps.limits.xmlFetchTimeoutMs)]));
+export async function storeXml(receipt: IssuedReceipt, deps: XmlStepDeps, signal: AbortSignal, base: Readonly<{ companyId: string; orderId: OrderId; receiptId: ReceiptId }>, trigger: XmlTrigger = "check"): Promise<Receipt> {
+  const stored = await deps.storeReceiptXml(receipt, trigger, AbortSignal.any([signal, deps.signalAfter(deps.limits.xmlFetchTimeoutMs)]));
   if (stored.success) {
     await deps.releaseClaim(receipt.id);
     return stored.data;
@@ -215,6 +227,9 @@ function logTransition(before: Receipt, after: Receipt, trigger: CheckTrigger, d
     deps.log.info({ event: "electronic_receipt_issued", ...identity, trigger, taxAuthorityCode: after.taxAuthority.code, xmlStored: false, providerDurationMs: null, durationMs: null }, "electronic_receipt_issued");
   }
   if (after.status === "rejected") {
-    deps.log.info({ event: "electronic_receipt_rejected", ...identity, reason: after.reason, providerStatusCode: null, trigger }, "electronic_receipt_rejected");
+    deps.log.warn({ event: "electronic_receipt_rejected", ...identity, stage: "lookup", reason: after.reason, providerStatusCode: null, trigger }, "electronic_receipt_rejected");
+  }
+  if (after.status === "queued" && before.status === "unconfirmed") {
+    deps.log.info({ event: "electronic_receipt_requeued", ...identity, trigger, sinceLastSendMs: before.lastSentAt ? deps.clock().getTime() - before.lastSentAt.getTime() : null }, "electronic_receipt_requeued");
   }
 }
