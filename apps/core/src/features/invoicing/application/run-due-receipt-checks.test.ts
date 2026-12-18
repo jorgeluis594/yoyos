@@ -12,8 +12,9 @@ type Script = Readonly<{
   checkMs?: number;
   results?: (companyId: string, index: number) => Result<CheckSummary, CheckReceiptError>;
   failClaimFor?: string;
-  /** The first receipt of every company is queued: the run sends it. */
+  /** The first receipt of every company is queued: the run publishes its event again. */
   queuedFirst?: boolean;
+  republishFails?: boolean;
   passSequence?: number;
   budget?: Partial<RunDueReceiptChecksDependencies["budget"]>;
 }>;
@@ -44,10 +45,12 @@ function world(script: Script) {
       clock.ms += script.checkMs ?? 100;
       return script.results ? script.results(companyId, checked.length - 1) : ok({ receipt: receipt as Receipt, kind: "resolved" });
     },
-    sendClaimed: async (companyId, receipt) => { sent.push(receipt.id); clock.ms += script.checkMs ?? 100; return ok({ receipt, kind: "resolved" as const }); },
-    releaseClaimed: async (_companyId, receiptId) => { released.push(receiptId); return ok(null); },
+    republishClaimed: async (_companyId, receipt) => {
+      sent.push(receipt.id); clock.ms += script.checkMs ?? 100;
+      return script.republishFails ? err({ code: "EVENT_BUS_UNAVAILABLE", message: "down" }) : ok(null);
+    },
     passSequence: () => script.passSequence ?? 0,
-    budget: { startCutoffMs: 45_000, hardEndMs: 52_000, perCompanyPerRound: 5, sendTimeoutMs: 22_000, ...script.budget },
+    budget: { startCutoffMs: 45_000, hardEndMs: 52_000, perCompanyPerRound: 5, ...script.budget },
     signalAfter: (ms) => AbortSignal.timeout(Math.max(1, ms)),
     log: { info: (f) => logs.push({ level: "info", event: f.event, fields: f }), warn: (f) => logs.push({ level: "warn", event: f.event, fields: f }), error: (f) => logs.push({ level: "error", event: f.event, fields: f }) },
     clock: () => new Date(clock.ms),
@@ -58,19 +61,19 @@ const run = (w: ReturnType<typeof world>, signal = new AbortController().signal)
 const data = <T,>(result: Result<T, { code: string; message: string }>): T => { if (!result.success) throw new Error("expected success"); return result.data; };
 
 describe("runDueReceiptChecks", () => {
-  test("sends claimed queued receipts and checks the rest", async () => {
+  test("publishes the event again for claimed queued receipts, never sends them, and checks the rest", async () => {
     const w = world({ due: { a: 3 }, queuedFirst: true });
     const output = data(await run(w));
     expect(w.sent).toEqual(["a-0"]);
     expect(w.checked).toHaveLength(2);
-    expect(output).toMatchObject({ checked: 3, sent: 1, resolved: 3 });
+    expect(output).toMatchObject({ checked: 3, sent: 1, resolved: 2, inconclusive: 0 });
   });
-  test("releases a queued receipt instead of sending it when less than the send deadline is left before the hard end", async () => {
-    const w = world({ due: { a: 2 }, queuedFirst: true, budget: { startCutoffMs: 45_000, hardEndMs: 1_000, sendTimeoutMs: 22_000 } });
+  test("logs a failed republication and keeps checking the rest", async () => {
+    const w = world({ due: { a: 3 }, queuedFirst: true, republishFails: true });
     const output = data(await run(w));
-    expect(w.sent).toEqual([]);
-    expect(w.released).toEqual(["a-0"]);
-    expect(output).toMatchObject({ sent: 0, budgetExhausted: true });
+    expect(w.checked).toHaveLength(2);
+    expect(output).toMatchObject({ sent: 1, inconclusive: 1 });
+    expect(w.logs).toContainEqual(expect.objectContaining({ level: "warn", event: "electronic_receipt_delivery_not_published" }));
   });
   test("stops starting checks at the run budget and reports budgetExhausted", async () => {
     const w = world({ due: { a: 20 }, checkMs: 9_000 });

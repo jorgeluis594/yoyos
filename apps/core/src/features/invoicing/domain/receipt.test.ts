@@ -88,6 +88,7 @@ describe("receipt state machine", () => {
     expect(isOverdue(unconfirmed(), at(day), day)).toBe(true);
     expect(isOverdue(issued(), at(day), day)).toBe(false);
     expect(isOverdue(ok(reject(queued(), { reason: "provider_rejected", providerMessage: null }, at(1000))).receipt, at(day), day)).toBe(false);
+    expect(isOverdue({ ...queued(), nextCheckAt: null }, at(1000), day)).toBe(true);
   });
   test("schedules the first tax authority check 10 minutes after the issue, then hourly for 3 days", () => {
     const rec = recordXmlStoredOk(issued());

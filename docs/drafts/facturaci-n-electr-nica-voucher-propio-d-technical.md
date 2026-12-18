@@ -4,14 +4,15 @@
 
 ## 1. Technical goal
 
-Issuing becomes one short transaction: under the order row lock core checks the rules, takes the series number, stores the document with its frozen copy as `queued` and answers. That row is the outbox. After commit core publishes `electronic_receipt_created` and a worker handler sends the document to the provider. The every-minute `check-electronic-receipts` job is the retrier: it sends `queued` rows that are due and looks up `unconfirmed` ones until there is a verdict, with no time limit. Every new document prints a PDF that core draws from the frozen copy, plus the hash and QR once the provider returns them. Documents issued before this change keep streaming the provider's PDF.
+Issuing becomes one short transaction: under the order row lock core checks the rules, takes the series number, stores the document with its frozen copy as `queued` and answers. That row is the outbox. After commit core publishes `electronic_receipt_created` and a worker handler sends the document to the provider. The event job system is the retrier of sends: the handler is retried by pg-boss at most 3 times and then stops sending. The every-minute `check-electronic-receipts` job looks up `unconfirmed` rows until there is a verdict, with no time limit, and only publishes the event again for a `queued` row that is due (a lost publication, or a resend after an identifiable «not found»); it never sends. Every new document prints a PDF that core draws from the frozen copy, plus the hash and QR once the provider returns them. Documents issued before this change keep streaming the provider's PDF.
 
 ```text
 web: Emitir boleta ──► issueReceipt (Tx: order FOR UPDATE, rules, number, insert queued, receiptLock in_doubt) ──► commit
                          │                                                    └─► answer card { status: queued }
                          └─ after commit: publishEvent("electronic_receipt_created")      browser GET …/receipt/:id/pdf ─► drawReceiptPdf(document, stamp=null)
 worker: send-electronic-receipt handler ─┐
-worker: check-electronic-receipts (cron) ┴─► claim ─► queued: markSending (→ unconfirmed, lastSentAt) ─► send ─► conditional write
+worker: check-electronic-receipts (cron) ┴─► claim ─► queued (cron): defer + publish the event again, no send
+                                                     queued (handler): markSending (→ unconfirmed, lastSentAt) ─► send ─► conditional write
                                                      unconfirmed: lookup ─► conditional write          (no transaction open during HTTP)
                                               sending (unconfirmed) ─► issued | rejected | unconfirmed (no verdict, or verdict not writable) | queued (certainly not received)
                                               unconfirmed ─► issued | rejected | queued (identifiable «not found» ≥ 10 min after lastSentAt) | unconfirmed
@@ -22,9 +23,10 @@ worker: check-electronic-receipts (cron) ┴─► claim ─► queued: markSend
 | Topic | Decision |
 | --- | --- |
 | Outbox | The `ElectronicReceipt` row in status `queued` with `nextCheckAt = requestedAt` is the outbox, written in the issue transaction. No separate outbox table: the row already holds everything a send needs (the frozen `document`), its due time and its claim. |
-| Immediate send | After commit the issue publishes `electronic_receipt_created { companyId, receiptId }`. Handler `send-electronic-receipt` (worker) claims the row and sends it. A failed publication is logged and the issue still answers success: the cron sends the row within a minute because it is already due. |
-| Retrier | The existing `check-electronic-receipts` job (every minute, 45 s budget, lease claims, company rotation) also sends `queued` rows. Same job, same claim, same index. No new cron. |
-| Cadence of `queued` and `unconfirmed` | Every 5 min while the document is younger than 24 h, then hourly, with no end (initial values, adjustable: `INVOICING_DELIVERY_FAST_SECONDS` 300, `INVOICING_DELIVERY_FAST_WINDOW_SECONDS` 86 400, `INVOICING_DELIVERY_SLOW_SECONDS` 3 600). It replaces the `INVOICING_UNCONFIRMED_*` variables and the 24-hour give-up. SUNAT and XML cadences stay as today. |
+| Immediate send | After commit the issue publishes `electronic_receipt_created { companyId, receiptId }`. Handler `send-electronic-receipt` (worker) claims the row and sends it. A failed publication is logged and the issue still answers success: the row is already due, so the next cron run publishes the event again within a minute. |
+| Retrier (T4, founder 2026-12-18) | Sends are retried by the event job system: the handler has the pg-boss policy `retries: 3`, `retryDelaySeconds: 5`, exponential backoff, `expireInSeconds: 60`, concurrency 4 (initial values, adjustable). A send that certainly did not reach the provider (`not_reached`, `token_refused`: the row is back to `queued`) or that could not start (`PERSISTENCE_UNAVAILABLE` before `markSending`, with the claim released) fails the attempt with `err({ retryable: true })`. Any other outcome (`issued`, `rejected`, `unconfirmed`, `deferred`, not claimable) completes the job: the lookups own it from there. Only sends count as attempts. The `check-electronic-receipts` job (every minute, 45 s budget, lease claims, company rotation) never sends: for a due `queued` row it moves `nextCheckAt` to the next delivery interval and publishes the event again (a new job with its own 3 retries); this covers a publication lost after commit and the resend after an identifiable «not found». |
+| End of sends | The attempt with `context.attempt = retries + 1` that still ends `queued` writes `nextCheckAt = null` on the row and logs one error `electronic_receipt_send_given_up`, then fails the job permanently (`retryable: false`). **Marker: a `queued` row with `nextCheckAt = null`**, chosen because no existing path leaves a `queued` row without a due time, the due-check index and the claim already skip rows with a null `nextCheckAt` (so no code can send it again), and it needs no migration. `isOverdue` is true for it at once (`isSendGivenUp`), so the card's existing `overdue` notice shows right away; no new state, no button (Comprobar ahora does not apply to `queued`). Jorge resolves it by hand. |
+| Cadence of `queued` and `unconfirmed` | Every 5 min while the document is younger than 24 h, then hourly, with no end (initial values, adjustable: `INVOICING_DELIVERY_FAST_SECONDS` 300, `INVOICING_DELIVERY_FAST_WINDOW_SECONDS` 86 400, `INVOICING_DELIVERY_SLOW_SECONDS` 3 600). For `unconfirmed` it is the lookup cadence; for `queued` it is the pause before the cron publishes the event again while a job may still be running. It replaces the `INVOICING_UNCONFIRMED_*` variables and the 24-hour give-up. SUNAT and XML cadences stay as today. |
 | Resend guard | Before the HTTP call the send moves the row `queued → unconfirmed` and sets `lastSentAt` (`markSending`, one conditional statement that keeps the claim). From then on the row says what is true, «a send may have reached the provider», so every path that loses the verdict leaves it `unconfirmed`: a worker death after the call, a verdict that cannot be written, an order row held past its lock timeout. An `unconfirmed` row is only ever looked up. It goes back to `queued` in exactly two cases: the outcome proves the provider never received the request (`not_reached`, `token_refused`; `lastSentAt` is put back to its previous value), or a lookup gives an identifiable «not found» at least `INVOICING_NOT_FOUND_GRACE_SECONDS` (600, unchanged) after `lastSentAt`. There is no exception: nothing is ever resent without one of the two. While the send is in flight (up to 22 s, normally under 2 s) a card refresh may read «sin confirmar», which is true at that moment. |
 | Verdict write | The send waits for the order row with `lockTimeoutMs` 1000 (no `SKIP LOCKED`), because it holds a verdict the provider will not give again by a send. If the lock still times out, the row stays `unconfirmed` (already written by `markSending`, lock `in_doubt`, no order row needed), due again in one minute, and the next pass looks it up and records the verdict. |
 | «Number already used» | When `lastSentAt` was null before `markSending` (first real send) → `rejected`, `duplicate_number`. Otherwise → stays `unconfirmed`, the lookup decides. |
@@ -182,8 +184,8 @@ Exact changes:
 
 ### 5.4 `runDueReceiptChecks` (invoicing, modified)
 
-- `checkClaimed` dispatches by status: `queued` → `sendQueuedReceipt(trigger "scheduled")`, otherwise → `checkReceipt`.
-- `ChecksRunOutput` gains `sent` (sends attempted). The rest is unchanged.
+- A claimed `queued` row goes to `republishClaimed` (dependency): `deferCheck(id, nextCheckAt(receipt, now))` releases the claim and pushes the due time, then `publishReceiptCreated` publishes the event again. A failed publication is logged (`electronic_receipt_delivery_not_published`) and the row is due again at its next interval. Any other status → `checkReceipt`. The cron never calls `sendQueuedReceipt`.
+- `ChecksRunOutput.sent` counts the events published again. The rest is unchanged.
 
 ### 5.5 `downloadReceiptFile` (invoicing, modified)
 
@@ -205,7 +207,7 @@ Exact changes:
 
 ### 5.8 Event handler `send-electronic-receipt` (invoicing composition, new)
 
-`electronic_receipt_created { companyId, receiptId }` → `claimQueuedReceipt(receiptId, now, now + claimLease)` (an UPDATE that sets the lease only while the row is `queued` and unclaimed) → `null` logs info `electronic_receipt_send_skipped` (`reason: "not_claimable"`: the cron holds it, or it was sent already) and completes the job → `sendQueuedReceipt(trigger "created")`. The handler always answers `ok`, except `PERSISTENCE_UNAVAILABLE` on the claim, which logs `electronic_receipt_send_skipped` (`reason: "claim_failed"`, `errorCode`) and answers `err({ retryable: false })`. The cron is the retrier: a failed job leaves a due row behind.
+`electronic_receipt_created { companyId, receiptId }` → `claimQueuedReceipt(receiptId, now, now + claimLease)` (an UPDATE that sets the lease only while the row is `queued` and unclaimed) → `null` logs info `electronic_receipt_send_skipped` (`reason: "not_claimable"`: another job holds it, or it was sent already) and completes the job → `sendQueuedReceipt(trigger "created")`. Outcome mapping (`sendOutcomeToHandlerResult`, pure): a `queued` row after the send (certainly not reached) and `PERSISTENCE_UNAVAILABLE` from the send (the handler first releases the claim) → `err({ retryable: true })`, unless `attempt >= retries + 1`: then the handler writes `nextCheckAt = null`, logs `electronic_receipt_send_given_up` and answers `err({ retryable: false })`; everything else → `ok`. `PERSISTENCE_UNAVAILABLE` on the claim logs `electronic_receipt_send_skipped` (`reason: "claim_failed"`) and answers `err({ retryable: true })` (nothing was sent), with the same last-attempt rule.
 
 ## 6. Domain and typing
 
@@ -339,18 +341,19 @@ export const receiptCardSchema = z.discriminatedUnion("kind", [
 ## 9. Events and cross-feature integration
 
 - **Event** `electronic_receipt_created`, payload `{ companyId: string; receiptId: string }`. It is declared in `features/invoicing/application/events.ts` by declaration merging into `AppEvents` (`declare module "@core/src/shared/events/application/app-events" { interface AppEvents { electronic_receipt_created: ElectronicReceiptCreated } }`, as `features/chats/application/events.ts` does), so `publishEvent` and `defineEventHandler` are typed, and parsed with `z.strictObject` in `features/invoicing/infrastructure/event-payloads.ts`. The issue publishes it after commit.
-- **Handler** `send-electronic-receipt` in invoicing's composition, registered in `src/composition/event-handlers.ts`. Policy: `retryLimit: 0`, `expireInSeconds: 60`, concurrency 4 per worker process, 7-day retention. Its retry is the cron.
+- **Handler** `send-electronic-receipt` in invoicing's composition, registered in `src/composition/event-handlers.ts`. Policy: `retries: 3`, `retryDelaySeconds: 5`, exponential backoff, `expireInSeconds: 60`, concurrency 4 per worker process, 7-day retention (initial values, adjustable). Its retries are pg-boss's; the contract is in `docs/event-bus.md`.
 - **Orders capabilities** reused unchanged: `findOrderForReceipt`, `lockOrderReceiptLock`, `setReceiptLock`. Orders never imports invoicing.
 
 | Failure window | What happens | Effect for the seller |
 | --- | --- | --- |
-| Commit done, publication fails | Warn log. The row is due (`nextCheckAt = requestedAt`) | Sent by the next cron run, within about a minute |
-| Handler claims, worker dies before `markSending` | The row is still `queued` and nothing was sent. The lease (2 min) expires and the cron sends it | None |
+| Commit done, publication fails | Warn log. The row is due (`nextCheckAt = requestedAt`) | The next cron run publishes the event again and the handler sends it, within about a minute |
+| Handler claims, worker dies before `markSending` | The row is still `queued` and nothing was sent. pg-boss fails the attempt and retries it; if the job is lost, the lease (2 min) expires and the cron publishes the event again | None |
 | Worker dies after `markSending`, before or after the HTTP call | The row is `unconfirmed` with `lastSentAt` set. At its due time it is looked up, never resent: found → `issued`; identifiable «not found» 10 min after `lastSentAt` → `queued` and sent again with the same number | «Sin confirmar» for a few minutes |
 | Verdict received, order row held past 1000 ms by a seller's save | Nothing is written beyond `markSending`; the row stays `unconfirmed`, due in one minute, and the lookup records the verdict (an accepted document is found; a provider refusal of an unregistered document reads «not found», is requeued after 10 min and refused again on the resend, which has `lastSentAt` set but is refused for its data, not for its number) | «Sin confirmar» for about a minute |
 | The handler and the cron race on the same row | Both claim with `… AND ("checkClaimedUntil" IS NULL OR …)`, so only one wins | None |
 | Write fails after a verdict (database) | Error log `electronic_receipt_result_not_saved`; the row is `unconfirmed`, so the next pass looks it up | As above |
-| Provider down for days | Stays `queued`, hourly after 24 h, `overdue` notice, one error log | Prints, warning after 24 h |
+| Provider down for the 3 retries | The last attempt writes `nextCheckAt = null`, logs `electronic_receipt_send_given_up`; the row stays `queued`, nothing sends it again, the lookups of `unconfirmed` documents are unaffected | Prints, warning at once; Jorge resolves it by hand |
+| Provider down, then up within the retries | A retry sends it as the same number; one document | None |
 
 ## 10. Mobile
 
@@ -431,6 +434,7 @@ Common identity fields: `companyId`, `orderId`, `receiptId`, `receiptKind`, `ser
 | `electronic_receipt_issued` | info | `send-queued-receipt.ts`, `check-receipt.ts` | identity, `trigger` (`created` \| `scheduled` \| `manual`), `result: "issued"`, `taxAuthorityCode`, `xmlStored`, `providerDurationMs`, `ageMs` |
 | `electronic_receipt_rejected` | warn | `send-queued-receipt.ts`, `check-receipt.ts` | identity, `trigger`, `stage` (`send` \| `lookup`), `result: "rejected"`, `reason`, `providerStatusCode` |
 | `electronic_receipt_requeued` | info | `check-receipt.ts` | identity, `trigger`, `sinceLastSendMs` |
+| `electronic_receipt_send_given_up` | error | handler (`receipt-delivery-composition.ts`) | identity, `attempts`, `stage` (the last `not_sent` stage) |
 | `electronic_receipt_overdue` | error | `send-queued-receipt.ts`, `check-receipt.ts` | identity, `status`, `stage` (`send` \| `lookup`), `reason` (the last `stage` of the attempt), `ageMs` |
 | `electronic_receipt_check_inconclusive` | info / warn | `check-receipt.ts` | unchanged |
 | `electronic_receipt_result_not_saved` | error | both | identity, `outcome`, `errorCode`, `stage` (`order_lock_timeout` \| `persistence`) |
@@ -486,7 +490,15 @@ Common identity fields: `companyId`, `orderId`, `receiptId`, `receiptKind`, `ser
 - `test("keeps looking up after a number mismatch instead of stopping")`
 - `test("manual check of a queued receipt answers nothing to check")`
 
-`application/run-due-receipt-checks.test.ts`
+`application/run-due-receipt-checks.test.ts` (T4: a claimed queued receipt is deferred and published again, never sent; a failed publication is logged)
+
+`application/send-outcome-to-handler-result.test.ts` (T4)
+- `test("a send that certainly did not reach the provider is retryable")`
+- `test("a send that issued, was rejected or is unconfirmed completes the job")`
+- `test("the last attempt that did not reach the provider gives up instead of retrying")`
+
+`domain/receipt.test.ts` (T4)
+- `test("a queued receipt without a next check is overdue at once")`
 - `test("sends claimed queued receipts and checks the rest")`
 
 `application/download-receipt-file.test.ts`
@@ -522,8 +534,9 @@ Web presentation (core, Testing Library)
 - `test("issuing a cancelled order answers 409 ORDER_CANCELLED and takes no number")`
 - `test("the receipt route issues in under a second while the provider does not answer")`
 - `test("the created event sends the document and makes it issued")`
-- `test("the scheduled run sends a queued document whose event was lost")`
-- `test("a provider down keeps the document queued and the next run sends it with the same number")`
+- `test("the scheduled run publishes the event again for a queued document whose event was lost, and the handler sends it")`
+- `test("a provider down then up within the retries issues the document with one number")`
+- `test("a provider down for all retries stops sending, shows the notice at once, and leaves the lookups of unconfirmed documents unaffected")`
 - `test("a send deadline makes the document unconfirmed and a later lookup finds it without a second send")`
 - `test("an identifiable not found after 10 minutes resends with the same number")`
 - `test("number already used on a resend leaves it unconfirmed and the lookup issues it")`
@@ -637,6 +650,19 @@ Shared files in wave 2, each with a disjoint edit: `receipt-composition.ts` (T2 
 **Implementation notes:**
 - The PDF route reads one receipt row by `("companyId", id)` (`findReceipt`) and nothing else: the issuer comes from the frozen `document`, not from the fiscal profile or the order.
 - Read the Inter font files once per process into module-level buffers and register them from the buffers on each document. Do not read them from disk on every download: the card's issue flow downloads right after each issue.
+
+### T4. Retries of the send by the event job system (founder, 2026-12-18, after the plan)
+
+**Scope:** replaces «the cron is the retrier» with the decisions of §2 («Retrier», «End of sends»): handler policy `retries: 3`; the pure outcome mapping and the last-attempt rule in the handler (§5.8); `isSendGivenUp` in `isOverdue`; the cron publishing the event again instead of sending (§5.4); the log `electronic_receipt_send_given_up`; both drafts. No migration: the marker is a `queued` row with `nextCheckAt = null`.
+**Out of scope:** any button, state or text (the existing overdue notice is the signal); lookups and the resend rule of `unconfirmed` documents (unchanged).
+**Acceptance criteria:**
+1. Provider down for the first attempts and up within the 3 retries: one send reaches it, the row is `issued` as B001-124.
+2. Provider down for all attempts: no further send reaches the provider, the row is `queued` with `nextCheckAt = null`, the card has `overdue: true`, one `electronic_receipt_send_given_up` error is logged; a later cron run neither sends nor publishes it.
+3. An `unconfirmed` document keeps being looked up in the same run, and an identifiable «not found» ≥ 10 min after `lastSentAt` requeues it and the cron publishes the event again.
+4. A due `queued` row whose publication was lost is published again by the cron and sent by the handler.
+**Files:** modifies `application/events.ts` (policy), `application/run-due-receipt-checks.ts`, `domain/receipt.ts` (`isOverdue`), `receipt-delivery-composition.ts`, `receipt-composition.ts`, `docs/event-bus.md` only if its contract changes (it does not), and the tests next to each; creates `application/send-outcome-to-handler-result.ts` and its test.
+**Review:** own — concurrency between the job's retries and the cron's republication.
+**Depends on:** T2.
 
 ### Final verification
 

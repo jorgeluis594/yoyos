@@ -7,6 +7,6 @@ declare module "@core/src/shared/events/application/app-events" {
   interface AppEvents { electronic_receipt_created: ElectronicReceiptCreated }
 }
 
-/** The retry of this handler is the scheduled check job (the row stays due), so the job runs once and expires quickly (initial values, adjustable). This module stays free of runtime imports so event-handlers can read it while loading. */
-export const sendElectronicReceiptPolicy = { retries: 0, retryDelaySeconds: 0, exponentialBackoff: false, concurrency: 4, expireInSeconds: 60, deleteAfterSeconds: 7 * 24 * 3600 } as const;
+/** A send that certainly did not reach the provider fails the attempt and pg-boss retries it, at most 3 times (initial values, adjustable); after the last one Yoyos stops sending. This module stays free of runtime imports so event-handlers can read it while loading. */
+export const sendElectronicReceiptPolicy = { retries: 3, retryDelaySeconds: 5, exponentialBackoff: true, concurrency: 4, expireInSeconds: 60, deleteAfterSeconds: 7 * 24 * 3600 } as const;
 export const sendElectronicReceiptQueueId = "send-electronic-receipt";

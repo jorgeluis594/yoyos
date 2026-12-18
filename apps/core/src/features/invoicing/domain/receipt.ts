@@ -94,8 +94,14 @@ export function lockFor(receipt: Receipt): OrderLockStatus | null {
   return { status: receipt.status === "issued" ? "issued" : "in_doubt" };
 }
 
-/** True when the receipt has no verdict yet and `now − requestedAt` reached the threshold: the card warns the seller. */
+/** A `queued` receipt without a next check: Yoyos tried every send it allows (the handler's last retry) and stopped. No other path leaves a queued row without a due time. */
+export function isSendGivenUp(receipt: Receipt): boolean {
+  return receipt.status === "queued" && receipt.nextCheckAt === null;
+}
+
+/** True when the receipt has no verdict yet and `now − requestedAt` reached the threshold, or Yoyos gave up sending it: the card warns the seller. */
 export function isOverdue(receipt: Receipt, now: Date, overdueAfterMs: number): boolean {
+  if (isSendGivenUp(receipt)) return true;
   return (receipt.status === "queued" || receipt.status === "unconfirmed") && now.getTime() - receipt.requestedAt.getTime() >= overdueAfterMs;
 }
 

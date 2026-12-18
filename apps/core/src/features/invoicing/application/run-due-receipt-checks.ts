@@ -1,9 +1,8 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CompanyId } from "@core/src/features/orders/domain/order";
-import type { QueuedReceipt, ReceiptId } from "@core/src/features/invoicing/domain/receipt";
+import type { QueuedReceipt } from "@core/src/features/invoicing/domain/receipt";
 import type { CheckReceiptError, CheckSummary, ClaimedReceipt } from "@core/src/features/invoicing/application/check-receipt";
-import type { SendQueuedReceiptError } from "@core/src/features/invoicing/application/send-queued-receipt";
 import type { InvoicingLog } from "@core/src/features/invoicing/application/provider-outcomes";
 import type { InvalidStoredData, PersistenceUnavailable } from "@core/src/features/invoicing/application/seller-access";
 
@@ -18,14 +17,12 @@ export type RunDueReceiptChecksDependencies = Readonly<{
   /** Under the company's RLS, one statement: claims the earliest due, unclaimed receipt (`FOR UPDATE SKIP LOCKED` inside) and returns it without `document`. */
   claimNextDueReceipt: (companyId: CompanyId, now: Date, leaseUntil: Date) => Promise<Result<ClaimedReceipt | null, PersistenceUnavailable | InvalidStoredData>>;
   checkClaimed: (companyId: CompanyId, receipt: ClaimedReceipt, signal: AbortSignal) => Promise<Result<CheckSummary, CheckReceiptError>>;
-  /** Sends a claimed `queued` receipt (the scheduled trigger). Claimed rows of any other status go to `checkClaimed`. */
-  sendClaimed: (companyId: CompanyId, receipt: QueuedReceipt, signal: AbortSignal) => Promise<Result<CheckSummary, SendQueuedReceiptError>>;
-  /** Releases a claim and makes the receipt due at `at`, for a send the run has no time left to make. */
-  releaseClaimed: (companyId: CompanyId, receiptId: ReceiptId, at: Date) => Promise<Result<null, PersistenceUnavailable>>;
+  /** A claimed `queued` receipt is not sent here: the retries of a send belong to the event handler. It moves the due time on, releases the claim and publishes `electronic_receipt_created` again (a publication lost after commit, or a resend after an identifiable «not found»). Fails only when it could not publish. */
+  republishClaimed: (companyId: CompanyId, receipt: QueuedReceipt) => Promise<Result<null, PersistenceUnavailable | Readonly<{ code: string; message: string }>>>;
   /** Increases by one on every run of this worker; the company that goes first rotates with it. */
   passSequence: () => number;
-  /** `startCutoffMs`: no claim starts after it. `hardEndMs`: every external deadline ends by it. `perCompanyPerRound`: checks one company gets in one round. `sendTimeoutMs`: a send starts only with at least this much left before `hardEndMs`. */
-  budget: Readonly<{ startCutoffMs: number; hardEndMs: number; perCompanyPerRound: number; sendTimeoutMs: number }>;
+  /** `startCutoffMs`: no claim starts after it. `hardEndMs`: every external deadline ends by it. `perCompanyPerRound`: checks one company gets in one round. */
+  budget: Readonly<{ startCutoffMs: number; hardEndMs: number; perCompanyPerRound: number }>;
   claimLeaseMs?: number;
   signalAfter: (ms: number) => AbortSignal;
   log: InvoicingLog;
@@ -70,14 +67,13 @@ export async function runDueReceiptChecks(signal: AbortSignal, deps: RunDueRecei
         const checkSignal = AbortSignal.any([signal, deps.signalAfter(Math.max(1, deps.budget.hardEndMs - elapsed()))]);
         const receipt = claimed.data;
         if (receipt.status === "queued") {
-          // A send cut short by the run's hard end may already have reached the provider and would leave the document «sin confirmar» for no reason: it waits for the next run.
-          if (deps.budget.hardEndMs - elapsed() < deps.budget.sendTimeoutMs) {
-            await deps.releaseClaimed(companyId, receipt.id, deps.clock());
-            budgetExhausted = true;
-            return false;
-          }
           counts.sent += 1;
-          record(await deps.sendClaimed(companyId, receipt, checkSignal), counts);
+          const republished = await deps.republishClaimed(companyId, receipt);
+          counts.checked += 1;
+          if (!republished.success) {
+            counts.inconclusive += 1;
+            deps.log.warn({ event: "electronic_receipt_delivery_not_published", companyId, receiptId: receipt.id, errorCode: republished.error.code }, "electronic_receipt_delivery_not_published");
+          }
         } else {
           record(await deps.checkClaimed(companyId, receipt, checkSignal), counts);
         }
@@ -107,7 +103,7 @@ export async function runDueReceiptChecks(signal: AbortSignal, deps: RunDueRecei
   return ok(output);
 }
 
-function record(result: Result<CheckSummary, CheckReceiptError | SendQueuedReceiptError>, counts: { checked: number; resolved: number; inconclusive: number; deferredLocked: number }): void {
+function record(result: Result<CheckSummary, CheckReceiptError>, counts: { checked: number; resolved: number; inconclusive: number; deferredLocked: number }): void {
   counts.checked += 1;
   if (result.success) {
     if (result.data.kind === "resolved") counts.resolved += 1;
