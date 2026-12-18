@@ -19,7 +19,7 @@ import { checkReceipt, type CheckReceiptDeps } from "@core/src/features/invoicin
 import { readOrderReceipt, readReceiptCard } from "@core/src/features/invoicing/application/read-order-receipt";
 import { invoicingUnavailable, type InvoicingUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 import { storeReceiptXml, type StoreReceiptXmlDeps } from "@core/src/features/invoicing/application/store-receipt-xml";
-import { findCompanyFiscalProfile, invoicingCountryOf } from "@core/src/features/invoicing/composition";
+import { findCompanyFiscalProfile, invoicingCountryOf, receiptPdfDrawerOf } from "@core/src/features/invoicing/composition";
 import { createFactproV3Provider } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-provider";
 import { createFactproV2Provider } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v2/factpro-v2-provider";
 import type { ReceiptProvider } from "@core/src/features/invoicing/application/receipt-provider";
@@ -169,10 +169,12 @@ export const receipts = {
     const wired = ready(access);
     if (!wired.success) return wired;
     const { store, files } = wired.data;
+    const drawReceiptPdf = receiptPdfDrawerOf(access.country);
+    if (!drawReceiptPdf) return err(invoicingUnavailable());
     return downloadReceiptFile(input, access, {
       countryOf: invoicingCountryOf, findReceipt: receiptRepository.findReceipt, findReceiptXml,
       storeReceiptXml: (receipt, trigger, signal) => storeReceiptXml(receipt, trigger, signal, store),
-      fetchProviderFile: (companyId, link, options) => files.openFile(companyId, link, options), signalAfter: (ms) => AbortSignal.timeout(ms),
+      fetchProviderFile: (companyId, link, options) => files.openFile(companyId, link, options), drawReceiptPdf, signalAfter: (ms) => AbortSignal.timeout(ms),
       limits: { xmlFetchTimeoutMs: limits.xmlFetchTimeoutMs, pdfFirstByteTimeoutMs: limits.pdfFirstByteTimeoutMs, pdfIdleTimeoutMs: limits.pdfIdleTimeoutMs }, log,
     });
   },

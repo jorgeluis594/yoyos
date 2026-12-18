@@ -17,11 +17,11 @@ export async function loader({ context, params }: LoaderFunctionArgs) {
   const downloaded = await receipts.downloadReceiptFile(sellerOf(context), { orderId, receiptId: receiptId as ReceiptId, file });
   if (!downloaded.success) {
     const status = receiptErrorStatus[downloaded.error.code] ?? 500;
-    throw new Response(downloaded.error.code === "FILE_UNAVAILABLE" ? "The file is not available" : "Not found", { status, headers: noStore });
+    throw new Response(downloaded.error.code === "FILE_UNAVAILABLE" || downloaded.error.code === "PDF_RENDER_FAILED" ? "The file is not available" : "Not found", { status, headers: noStore });
   }
   const { filename } = downloaded.data;
   const disposition = { "Content-Disposition": `attachment; filename="${filename}"`, ...noStore };
   return downloaded.data.kind === "xml"
     ? new Response(downloaded.data.body, { headers: { "Content-Type": "application/xml; charset=utf-8", ...disposition } })
-    : new Response(downloaded.data.body, { headers: { "Content-Type": downloaded.data.contentType, ...disposition } });
+    : new Response(downloaded.data.body instanceof Uint8Array ? new Uint8Array(downloaded.data.body) : downloaded.data.body, { headers: { "Content-Type": downloaded.data.contentType, ...disposition } });
 }
