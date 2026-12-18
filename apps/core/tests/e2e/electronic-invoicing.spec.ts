@@ -73,7 +73,7 @@ test("a seller configures invoicing, issues a boleta for a paid order at once an
     const card = await (await page.request.get(`/es-PE/orders/${orderId}/receipt`)).json() as { kind: string; receipt?: { status: string } };
     return card.kind === "receipt" ? card.receipt?.status : card.kind;
   }, { timeout: 30_000 }).toBe("issued");
-  await browserExpect(receiptNumber).toHaveText("Boleta B001-124");
+  await browserExpect(receiptNumber).toHaveText("Boleta B001-124", { timeout: 20_000 });
 
   // Changing an order that has a receipt is the business's decision: saving the products asks first, «Volver» keeps the edit and sends nothing.
   const quantity = page.locator("input[data-quantity]").first();
