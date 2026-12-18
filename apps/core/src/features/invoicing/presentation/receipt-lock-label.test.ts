@@ -30,11 +30,14 @@ describe("receipt lock label", () => {
     expect(receiptLockLabelOf({ status: "issued" }, attempt("rejected"))).toEqual({ status: "issued", document: null });
   });
 
-  test("the cancel line carries the document and follows the state", () => {
+  test("the cancel note is the same for every state except rejected", () => {
     const issued = receiptLockLabelOf({ status: "issued" }, attempt("issued"));
     expect(receiptCancelParts(t, issued)).toEqual({ before: "Este pedido tiene la boleta\u00a0", number: "B001-124", after: ". Cancelarlo no la anula. Escríbenos si necesitas anularla." });
-    const doubt = receiptLockLabelOf({ status: "in_doubt" }, attempt("unconfirmed"));
-    expect(receiptCancelParts(t, doubt)).toEqual({ before: "Este pedido tiene la boleta\u00a0", number: "B001-124", after: " sin confirmar. Cancelarlo no la anula. Si se emitió, escríbenos para anularla." });
+    // The same text for every live state: the document exists in Yoyos and is sent whatever its state.
+    for (const status of ["queued", "unconfirmed"] as const) {
+      const waiting = receiptLockLabelOf({ status: "in_doubt" }, attempt(status));
+      expect(receiptCancelParts(t, waiting)).toEqual(receiptCancelParts(t, issued));
+    }
     expect(receiptCancelParts(t, null)).toEqual({ before: "Este pedido tiene boleta o factura. Cancelarlo no la anula. Escríbenos si necesitas anularla.", number: null, after: "" });
   });
 

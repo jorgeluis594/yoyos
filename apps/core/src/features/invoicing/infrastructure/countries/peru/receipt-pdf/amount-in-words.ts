@@ -16,6 +16,7 @@ function belowThousand(value: number): string {
 const apocopate = (words: string) => words.replace(/veintiuno$/, "veintiún").replace(/uno$/, "un");
 
 function wholeWords(value: number): string {
+  if (value === 0) return units[0]!;
   if (value < 1000) return belowThousand(value);
   if (value < 1_000_000) {
     const thousands = Math.floor(value / 1000);

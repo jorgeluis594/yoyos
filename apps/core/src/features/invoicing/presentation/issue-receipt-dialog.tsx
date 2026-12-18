@@ -25,7 +25,7 @@ type Alerting = Readonly<{ text: string; tokenLink?: boolean }>;
 
 const blank: Fields = { consumer: { documentType: "national_id", documentNumber: "", name: "" }, business: { taxId: "", legalName: "", address: "" } };
 
-/** What the previous attempt typed, so **Emitir de nuevo** reopens the dialog on its type with its buyer. */
+/** The dialog fields a buyer prefills: the order's billing data. */
 export function fieldsOf(buyer: ReceiptBuyerJson | null): Fields {
   if (buyer?.kind === "person") return { ...blank, consumer: { documentType: buyer.document.type, documentNumber: buyer.document.number, name: buyer.name } };
   if (buyer?.kind === "business") return { ...blank, business: { taxId: buyer.taxId, legalName: buyer.legalName, address: buyer.address ?? "" } };
@@ -38,17 +38,19 @@ const fieldOrder: readonly FieldName[] = ["documentType", "documentNumber", "nam
 
 export type IssueReceiptDialogProps = Readonly<{
   api: ReceiptApi;
-  /** The type the dialog opens on and the buyer it starts with: a rejected attempt's, or none. */
+  /** The type the dialog opens on and the buyer it starts with: the order's billing data, or none. */
   initialType?: ReceiptKind; initialBuyer?: ReceiptBuyerJson | null;
   /** «Configurar facturación»; it opens in a new tab so the dialog and its data stay. */
   settingsHref: string;
   money: (amount: number) => string;
   /** The dialog closes without issuing; focus goes back to the button that opened it. */
   onCancel: () => void;
-  /** Core stored the attempt (issued, rejected or in doubt): the card shows it. */
+  /** Core stored the document (queued, or its current state on a replay): the dialog closes, the card shows it and its PDF downloads. */
   onIssued: (card: ReceiptCardJson) => void;
   /** Another tab or user already issued one: the card reads the order again. */
   onHasReceipt: () => void;
+  /** The order was cancelled while the dialog was open: it closes, says so, and the card reads the order again. */
+  onOrderCancelled: () => void;
 }>;
 
 /** What the buyer block must have before sending, whatever the country: the buyer when the total passes the limit, both or neither of document and name, and a business's tax id and name. */
@@ -68,7 +70,7 @@ function presenceIssues(kind: ReceiptKind, buyer: Fields[ReceiptKind], total: nu
 const dateText = (iso: string) => iso.split("-").reverse().join("/");
 
 /** «Emitir boleta o factura»: the tabs, the buyer block, the detail the seller will issue and the send. One attempt per mount: its `receiptId` makes a repeat safe. */
-export function IssueReceiptDialog({ api, initialType = "consumer", initialBuyer = null, settingsHref, money, onCancel, onIssued, onHasReceipt }: IssueReceiptDialogProps) {
+export function IssueReceiptDialog({ api, initialType = "consumer", initialBuyer = null, settingsHref, money, onCancel, onIssued, onHasReceipt, onOrderCancelled }: IssueReceiptDialogProps) {
   const { t } = useTranslation();
   const [type, setType] = useState<ReceiptKind>(initialType);
   const [fields, setFields] = useState<Fields>(() => fieldsOf(initialBuyer));
@@ -89,7 +91,9 @@ export function IssueReceiptDialog({ api, initialType = "consumer", initialBuyer
     if (result.success) {
       setPreviews((current) => ({ ...current, [kind]: result.data }));
       setLoadStates((current) => ({ ...current, [kind]: undefined }));
-    } else setLoadStates((current) => ({ ...current, [kind]: "failed" }));
+    } else if (result.error.code === "ORDER_CANCELLED") onOrderCancelled();
+    else if (result.error.code === "ORDER_HAS_RECEIPT") onHasReceipt();
+    else setLoadStates((current) => ({ ...current, [kind]: "failed" }));
   }
   async function loadPreview(kind: ReceiptKind) {
     setLoadStates((current) => ({ ...current, [kind]: "loading" }));
@@ -141,7 +145,7 @@ export function IssueReceiptDialog({ api, initialType = "consumer", initialBuyer
   async function refused(error: ReceiptApiError) {
     switch (error.code) {
       case "no_answer": {
-        // The answer may have been lost after core stored the attempt: the card says what became of it.
+        // The answer may have been lost after core stored the document: the card says what became of it.
         const read = await api.read();
         if (read.success && read.data.kind === "receipt" && read.data.receipt.id === receiptId.current) { onIssued(read.data); return; }
         alertFocus({ text: t("orderReceipt.dialog.sendFailed") });
@@ -161,6 +165,7 @@ export function IssueReceiptDialog({ api, initialType = "consumer", initialBuyer
         return;
       }
       case "ORDER_HAS_RECEIPT": onHasReceipt(); return;
+      case "ORDER_CANCELLED": onOrderCancelled(); return;
       case "NOTHING_TO_INVOICE": alertFocus({ text: t("orderReceipt.dialog.nothingToInvoice") }); return;
       case "PROFILE_INCOMPLETE": alertFocus({ text: t("orderReceipt.dialog.profileIncomplete"), tokenLink: true }); return;
       case "TOKEN_REFUSED": alertFocus({ text: t("orderReceipt.dialog.tokenRefused") }); return;
