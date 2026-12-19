@@ -11,7 +11,7 @@ import type { VariantActionDependencies } from "@core/src/features/products/appl
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { findSkuOwner } from "@core/src/features/products/infrastructure/product-search-repository";
 import { findSkuOwners, productRepository } from "@core/src/features/products/infrastructure/repository";
-import { setStockCounts } from "@core/src/features/products/infrastructure/stock-movements";
+import { setVariantStockDependencies } from "@core/src/features/products/stock-writer";
 import { lockProduct, replaceVariantVolumePrices, setVariantStatus, updateVariantFields, type VariantActionContext } from "@core/src/features/products/infrastructure/variant-repository";
 
 type Ids = Readonly<{ productId: ProductId; variantId: VariantId }>;
@@ -50,7 +50,7 @@ function dependencies(userId: UserId): EditVariantForAssistantDependencies {
       return updateVariant(input, access(userId), {
         ...base(ids, "update", started, (done, companyId, durationMs) => log.info({ event: "product_variant_updated", companyId, ...ids, fields: done.fields, durationMs }, "product_variant_updated")),
         findSkuOwners,
-        setVariantStock: (stock) => setVariantStock(stock, access(userId), { setStockCounts }),
+        setVariantStock: (stock) => setVariantStock(stock, access(userId), setVariantStockDependencies),
         updateVariantFields: (variantId, changes) => updateVariantFields(variantId, changes, context(ids, "update", started)),
         replaceVolumePrices: (replace) => replaceVariantVolumePrices(ids.productId, replace, context(ids, "update", started)),
       });

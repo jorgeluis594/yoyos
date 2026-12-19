@@ -1,11 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
-import type { UserId } from "@shared/identity";
+import type { CompanyId, UserId } from "@shared/identity";
 import { getCompanyId, prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { adminSql } from "@core/tests/support/admin-sql";
 import { createTestCompany, deleteSeededProducts, seedProduct as seedProductWithMovements } from "@core/src/features/products/infrastructure/product-seed";
-import { applyStockMovements, deleteEmptyStockRows, insertStockRows, setStockCounts } from "@core/src/features/products/infrastructure/stock-movements";
+import { deleteEmptyStockRows, insertStockRows } from "@core/src/features/products/infrastructure/stock-movements";
+import { setVariantStock } from "@core/src/features/products/application/set-variant-stock";
+import { applyStockMovements, setVariantStockDependencies } from "@core/src/features/products/stock-writer";
 import type { OrderId } from "@core/src/features/orders";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { NonZeroInteger, StockAdjustmentId, StockMove } from "@core/src/features/products/domain/stock-movement";
@@ -13,7 +15,7 @@ import type { NonZeroInteger, StockAdjustmentId, StockMove } from "@core/src/fea
 const companies: string[] = [];
 const users: string[] = [];
 async function store() {
-  const companyId = randomUUID();
+  const companyId = randomUUID() as CompanyId;
   const userId = `stock-user-${randomUUID()}`;
   companies.push(companyId);
   users.push(userId);
@@ -94,9 +96,9 @@ test("a count edit records the difference against the stock at save time and not
   const { companyId, userId } = await store();
   await withTenantIsolation(companyId, async () => {
     const [variantId] = (await seedProduct({ variants: [{ stock: 10 }] })).variantIds as [VariantId];
-    expect(await withinTransaction(async () => setStockCounts([{ variantId, stock: 12 }], userId))).toEqual({ success: true, data: 1 });
+    expect(await withinTransaction(async () => setVariantStock({ counts: [{ variantId, stock: 12 }] }, { companyId, userId }, setVariantStockDependencies))).toEqual({ success: true, data: undefined });
     expect((await movements(variantId)).map((row) => [row.kind, row.quantity, row.resultingStock, row.userId])).toEqual([["count_edit", 2n, 12n, userId]]);
-    expect(await withinTransaction(async () => setStockCounts([{ variantId, stock: 12 }], userId))).toEqual({ success: true, data: 1 });
+    expect(await withinTransaction(async () => setVariantStock({ counts: [{ variantId, stock: 12 }] }, { companyId, userId }, setVariantStockDependencies))).toEqual({ success: true, data: undefined });
     expect(await movements(variantId)).toHaveLength(1);
     expect(await stockOf(variantId)).toBe(12);
   });
@@ -132,7 +134,8 @@ test("another company's variant is neither moved nor listed", async () => {
   const variantId = await withTenantIsolation(a.companyId, async () => (await seedProduct({ variants: [{ stock: 5 }] })).variantIds[0] as string);
   await withTenantIsolation(b.companyId, async () => {
     expect(await apply([sale(variantId, -1)])).toEqual({ success: true, data: { kind: "short", variantIds: [variantId] } });
-    expect(await withinTransaction(async () => setStockCounts([{ variantId: variantId as VariantId, stock: 9 }], b.userId))).toEqual({ success: true, data: 0 });
+    expect(await withinTransaction(async () => setVariantStock({ counts: [{ variantId: variantId as VariantId, stock: 9 }] }, b, setVariantStockDependencies)))
+      .toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
     expect(await movements()).toEqual([]);
   });
   await withTenantIsolation(a.companyId, async () => {

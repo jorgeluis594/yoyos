@@ -10,10 +10,6 @@ import { findMainWarehouseId, mainWarehouseStock } from "@core/src/features/prod
 import { persistenceFailureResult, transactionEndingOrThrow } from "@core/src/shared/infrastructure/persistence-error";
 import type { ContainedFailure, TransactionEndingError } from "@core/src/shared/application/contained-failure";
 import type { Result } from "@shared/result";
-import type { UserId } from "@shared/identity";
-import type { OrderId } from "@core/src/features/orders/domain/order";
-import { applyStockMovements } from "@core/src/features/products/infrastructure/stock-movements";
-import type { NonZeroInteger, StockMove } from "@core/src/features/products/domain/stock-movement";
 import { loadAttributesOfProducts, loadAttributesOfVariants, savedVariantOrder, type VariantAttributes } from "@core/src/features/products/infrastructure/variant-combinations";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { CatalogItem } from "@core/src/features/products/domain/image-identification";
@@ -115,29 +111,6 @@ export async function lockVariantStock(variantIds: readonly VariantId[], mode: S
       WHERE "warehouseId" = ${warehouseId}::uuid AND "variantId" = ANY(${[...variantIds]}::uuid[]) ORDER BY "variantId" FOR UPDATE${Prisma.raw(mode === "skip_locked" ? " SKIP LOCKED" : "")}`);
     return ok(new Map(rows.map((row) => [row.variantId as VariantId, row.quantity])));
   } catch (cause) { return err(persistenceFailureResult(cause, "Unable to lock stock")); }
-}
-
-/** A unit count of one variant that an order takes out of or gives back to the stock. */
-export type OrderStockLine = Readonly<{ variantId: VariantId; quantity: number; orderId: OrderId }>;
-
-/**
- * One guarded statement that decrements every line or none and records one movement per line: `sale`, or `order_edit` when `editor` (the editing user) is given.
- * Returns the number of lines applied, or 0 when any row is short or missing.
- */
-export async function deductStockBulk(lines: readonly OrderStockLine[], editor?: UserId): Promise<Result<number, TransactionEndingError | ContainedFailure>> {
-  const moves = lines.map((line): StockMove => ({ variantId: line.variantId, quantity: -line.quantity as NonZeroInteger,
-    cause: editor ? { kind: "order_edit", orderId: line.orderId, userId: editor } : { kind: "sale", orderId: line.orderId } }));
-  const outcome = await applyStockMovements(moves);
-  if (!outcome.success) return outcome;
-  return ok(outcome.data.kind === "applied" ? lines.length : 0);
-}
-
-/** One statement that adds units back and records one `cancellation` or `order_edit` movement per line for the acting user; returns the number of lines applied, or 0 when a row is missing. */
-export async function restoreStockBulk(lines: readonly OrderStockLine[], cause: Readonly<{ kind: "cancellation" | "order_edit"; userId: UserId }>): Promise<Result<number, TransactionEndingError | ContainedFailure>> {
-  const moves = lines.map((line): StockMove => ({ variantId: line.variantId, quantity: line.quantity as NonZeroInteger, cause: { kind: cause.kind, orderId: line.orderId, userId: cause.userId } }));
-  const outcome = await applyStockMovements(moves);
-  if (!outcome.success) return outcome;
-  return ok(outcome.data.kind === "applied" ? lines.length : 0);
 }
 
 /** Current stock without lock and without a status filter: inactive variants count. Raw quantities: the caller validates them. */
