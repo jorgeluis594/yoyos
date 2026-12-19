@@ -195,3 +195,13 @@ test("Nuevo ajuste from a variant's history opens with that variant already adde
   expect(mockSearch).toHaveBeenCalledWith("Polo básico");
   expect(quantity()).toBeTruthy();
 });
+
+test("Cancelar while the adjustment is being sent asks with the «Puede que ya se haya guardado» message", async () => {
+  mockRecord.mockReturnValue(new Promise(() => {}));
+  await open();
+  await addVariant();
+  await fireEvent.changeText(quantity(), "5");
+  await fireEvent.press(screen.getByRole("button", { name: "Guardar ajuste" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Cancelar" }));
+  expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ description: "Puede que ya se haya guardado. Revisa «Movimientos de stock» antes de registrarlo otra vez." }));
+});

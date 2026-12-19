@@ -48,8 +48,9 @@ export default function StockAdjustmentScreen() {
   const [searching, setSearching] = useState(false);
   const notice = useRef<View>(null);
   const inDoubt = form.phase === "in_doubt";
-  const inDoubtRef = useRef(inDoubt);
-  useEffect(() => { inDoubtRef.current = inDoubt; }, [inDoubt]);
+  // While a save is out or in doubt it may already be saved, so leaving warns about that.
+  const lockedRef = useRef(form.locked);
+  useEffect(() => { lockedRef.current = form.locked; }, [form.locked]);
   const { add } = form;
 
   // «Nuevo ajuste» from a variant's history opens with that variant already added.
@@ -72,7 +73,7 @@ export default function StockAdjustmentScreen() {
     if (finishedRef.current) { navigation.dispatch(data.action); return; }
     showConfirmation({
       title: t("stockDiscardTitle"),
-      description: inDoubtRef.current ? t("stockDiscardInDoubtBody") : t("stockDiscardBody"),
+      description: lockedRef.current ? t("stockDiscardInDoubtBody") : t("stockDiscardBody"),
       confirmLabel: t("stockDiscard"), cancelLabel: t("stockKeepEditing"), destructive: true,
       onConfirm: () => { finishedRef.current = true; navigation.dispatch(data.action); },
     });

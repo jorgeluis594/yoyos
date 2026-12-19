@@ -33,3 +33,20 @@ test("a late response of an earlier attempt does not change the screen", async (
   expect(result.current.phase).not.toBe("in_doubt");
   expect(onFinished).toHaveBeenCalledTimes(1);
 });
+
+test("a retry of an in-doubt adjustment that is not sent keeps the form locked and resends the same body", async () => {
+  mockRecord.mockResolvedValueOnce({ status: "in_doubt" }).mockResolvedValueOnce({ status: "not_sent" }).mockResolvedValueOnce({ status: "in_doubt" });
+  const { result } = await renderHook(() => useStockAdjustment({ onFinished: jest.fn() }), { wrapper });
+  await act(async () => { result.current.add({ variantId, productId: "p", productName: "Polo", optionValues: ["M"], stock: 20, status: "active", hidden: false }); });
+  await act(async () => { result.current.setQuantity(variantId, "5"); });
+  await act(async () => { await result.current.submit(); });
+  expect(result.current.phase).toBe("in_doubt");
+  await act(async () => { await result.current.submit(); });
+  expect(result.current.phase).toBe("in_doubt");
+  expect(result.current.locked).toBe(true);
+  await act(async () => { result.current.setQuantity(variantId, "8"); });
+  expect(result.current.rows[0]?.quantity).toBe("5");
+  await act(async () => { await result.current.submit(); });
+  expect(mockRecord.mock.calls[2][0]).toEqual(mockRecord.mock.calls[0][0]);
+  expect(mockRecord.mock.calls[2][0].lines[0].quantity).toBe(5);
+});
