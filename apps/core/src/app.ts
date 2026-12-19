@@ -1,8 +1,7 @@
 import express from "express";
 import { toNodeHandler } from "better-auth/node";
 import { createCompanyRequestSchema, createCompanyResponseSchema, currentAccessDtoSchema } from "@shared/contracts/registration";
-import { createCompanyForUser } from "@core/src/features/companies";
-import { companyRepository } from "@core/src/features/companies/infrastructure/company-repository";
+import { registerCompany } from "@core/src/features/companies";
 import { dispatchSenderRoutes } from "@core/src/features/dispatch-sender/presentation/api-routes";
 import { courierUploadFileRoutes } from "@core/src/features/courier-upload-files/presentation/api-routes";
 import { dispatchLabelRoutes } from "@core/src/features/dispatch-labels/presentation/api-routes";
@@ -101,7 +100,7 @@ app.get("/api/me", (_request, response: Response<unknown, AuthenticatedLocals>) 
 app.post("/api/company", async (request, response: Response<unknown, AuthenticatedLocals>) => {
   const parsed = createCompanyRequestSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_COMPANY", "Invalid company");
-  const result = await createCompanyForUser({ userId: response.locals.auth.user.id, ...parsed.data }, companyRepository);
+  const result = await registerCompany({ userId: response.locals.auth.user.id, ...parsed.data });
   if (!result.success) {
     switch (result.error.code) {
       case "INVALID_COMPANY": return apiError(response, 400, "INVALID_COMPANY", "Invalid company");
