@@ -5,10 +5,10 @@ import { err, ok } from "@shared/functional";
 import { z } from "zod";
 import { isCurrency, type Currency } from "@shared/money";
 import type { VariantPricing, VolumePrice } from "@shared/volume-prices";
-import { prisma, requireActiveTransaction, getCompanyId, withinReadSnapshot } from "@core/src/shared/infrastructure/persistance";
-import { findMainWarehouseId, mainWarehouseStock } from "@core/src/features/products/infrastructure/warehouse-repository";
-import { persistenceFailureResult, transactionEndingOrThrow } from "@core/src/shared/infrastructure/persistence-error";
-import type { ContainedFailure, TransactionEndingError } from "@core/src/shared/application/contained-failure";
+import { prisma, withinReadSnapshot } from "@core/src/shared/infrastructure/persistance";
+import { mainWarehouseStock } from "@core/src/features/products/infrastructure/warehouse-repository";
+import { transactionEndingOrThrow } from "@core/src/shared/infrastructure/persistence-error";
+import type { TransactionEndingError } from "@core/src/shared/application/contained-failure";
 import type { Result } from "@shared/result";
 import { loadAttributesOfProducts, loadAttributesOfVariants, savedVariantOrder, type VariantAttributes } from "@core/src/features/products/infrastructure/variant-combinations";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
@@ -95,23 +95,7 @@ export async function findSellableVariantsByQrCodes(codes: readonly string[]) {
   }
 }
 
-/** Stock operations need the company's main warehouse; without it they fail contained (the operation is in the `main_warehouse_missing` log). */
-const mainWarehouseMissing: ContainedFailure = { code: "CONTAINED_FAILURE", errorCode: "INVALID_STORED_DATA", stage: "main_warehouse", message: "The company has no main warehouse" };
-
-export type StockRowMode = "wait" | "skip_locked";
 export type StockQuantities = ReadonlyMap<VariantId, unknown>;
-
-/** Locks the stock rows of these variants in variantId order; with "skip_locked" the rows another transaction holds are left out. Raw quantities: the caller validates them. */
-export async function lockVariantStock(variantIds: readonly VariantId[], mode: StockRowMode): Promise<Result<StockQuantities, TransactionEndingError | ContainedFailure>> {
-  requireActiveTransaction(getCompanyId());
-  try {
-    const warehouseId = await findMainWarehouseId("lock_stock");
-    if (!warehouseId) return err(mainWarehouseMissing);
-    const rows = await prisma.$queryRaw<{ variantId: string; quantity: unknown }[]>(Prisma.sql`SELECT "variantId", quantity FROM "WarehouseStock"
-      WHERE "warehouseId" = ${warehouseId}::uuid AND "variantId" = ANY(${[...variantIds]}::uuid[]) ORDER BY "variantId" FOR UPDATE${Prisma.raw(mode === "skip_locked" ? " SKIP LOCKED" : "")}`);
-    return ok(new Map(rows.map((row) => [row.variantId as VariantId, row.quantity])));
-  } catch (cause) { return err(persistenceFailureResult(cause, "Unable to lock stock")); }
-}
 
 /** Current stock without lock and without a status filter: inactive variants count. Raw quantities: the caller validates them. */
 export async function findVariantStock(variantIds: readonly VariantId[]): Promise<Result<StockQuantities, TransactionEndingError>> {

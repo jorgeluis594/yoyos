@@ -3,8 +3,8 @@ import { expect, test } from "vitest";
 import { ok } from "@shared/functional";
 import { prisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
-import { deductStockBulk } from "@core/src/features/products/stock-writer";
-import { findOfferedVariants, findSellableVariantsByQrCodes, findSellableVariants, findSellableVariantStock, findVariantStock, lockVariantStock, searchSaleCatalog } from "@core/src/features/products/infrastructure/order-stock";
+import { deductStockBulk, lockVariantStock } from "@core/src/features/products/stock-writer";
+import { findOfferedVariants, findSellableVariantsByQrCodes, findSellableVariants, findSellableVariantStock, findVariantStock, searchSaleCatalog } from "@core/src/features/products/infrastructure/order-stock";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { OrderId, PositiveInteger } from "@core/src/features/orders/domain/order";
 

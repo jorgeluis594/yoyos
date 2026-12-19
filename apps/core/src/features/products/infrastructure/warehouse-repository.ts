@@ -13,17 +13,6 @@ export const mainWarehouseStock = Prisma.sql`("WarehouseStock" s JOIN "Warehouse
 
 export const newWarehouseId = () => randomUUID() as WarehouseId;
 
-/** The main warehouse id of the current company, or null (logged as `main_warehouse_missing` with the operation that needed it). Plain indexed read, no lock. */
-export async function findMainWarehouseId(stage: "lock_stock" | "deduct_stock" | "restore_stock" | "write_stock" | "create_product" | "save_structure" | "apply_stock_moves" | "delete_stock"): Promise<WarehouseId | null> {
-  const companyId = getCompanyId();
-  const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT id FROM "Warehouse" WHERE "companyId" = ${companyId}::uuid AND "isMain"`);
-  if (rows.length === 0) {
-    log.error({ event: "main_warehouse_missing", companyId, stage }, "main_warehouse_missing");
-    return null;
-  }
-  return rows[0].id as WarehouseId;
-}
-
 /** One statement, no read before it: the partial unique index decides between creating and an existing main warehouse. */
 export async function insertMainWarehouse(warehouse: Readonly<{ id: WarehouseId; name: string }>): Promise<Result<"created" | "existing", PersistenceError>> {
   try {

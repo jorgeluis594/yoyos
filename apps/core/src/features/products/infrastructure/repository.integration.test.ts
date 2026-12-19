@@ -8,7 +8,7 @@ import { ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import { seedProduct, deleteSeededProducts, seedMainWarehouse } from "@core/src/features/products/infrastructure/product-seed";
 import { createTestCompanyWithSeller, deleteTestSeller, testSellerOf } from "@core/tests/support/test-seller";
-import { findMainWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
+import { findMainWarehouseId } from "@core/src/features/products/infrastructure/stock-movements";
 
 test("product persistence is atomic, isolated, and constrained", async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();

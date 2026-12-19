@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { err, ok } from "@shared/functional";
-import { deleteEmptyStockRows } from "@core/src/features/products/infrastructure/stock-movements";
+import { deleteEmptyStockRows } from "@core/src/features/products/stock-writer";
 import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma } from "@core/src/shared/infrastructure/persistance";

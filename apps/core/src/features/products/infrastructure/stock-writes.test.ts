@@ -26,6 +26,16 @@ test("no source outside the stock movement module writes WarehouseStock or Stock
   expect(offenders).toEqual([]);
 });
 
+const wiring = "src/features/products/stock-writer.ts";
+const writerImport = /from\s+["'](?:@core\/src\/features\/products\/infrastructure|\.)\/stock-movements["']/;
+
+test("only the stock engine wiring imports the stock writer, so every change of a variant's stock goes through the engine", () => {
+  const importers = [...sources(join(root, "src")), ...sources(join(root, "app"))]
+    .map((path) => relative(root, path))
+    .filter((path) => path !== writer && writerImport.test(readFileSync(join(root, path), "utf8")));
+  expect(importers).toEqual([wiring]);
+});
+
 test("the writer itself is found by the scan", () => {
   const text = readFileSync(join(root, writer), "utf8");
   expect(sqlWrite.test(text)).toBe(true);

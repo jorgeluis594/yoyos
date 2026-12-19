@@ -4,7 +4,8 @@ import type { CompanyId } from "@shared/identity";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { createMainWarehouseHandler } from "@core/src/features/products/composition";
-import { findMainWarehouseId, insertMainWarehouse, newWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
+import { insertMainWarehouse, newWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
+import { findMainWarehouseId } from "@core/src/features/products/infrastructure/stock-movements";
 
 const created: string[] = [];
 async function newCompany() {
@@ -36,7 +37,7 @@ test("a company never reads or writes another company's warehouse", async () => 
   await withTenantIsolation(a, () => insertMainWarehouse({ id: newWarehouseId(), name: "Principal" }));
   expect(await warehousesOf(a)).toHaveLength(1);
   expect(await withTenantIsolation(b, async () => await prisma.warehouse.findMany({ where: { companyId: a } }))).toEqual([]);
-  expect(await withTenantIsolation(b, () => findMainWarehouseId("create_product"))).toBeNull();
+  expect(await withTenantIsolation(b, () => findMainWarehouseId("write_stock"))).toBeNull();
   await expect(withTenantIsolation(b, async () => await prisma.warehouse.create({ data: { id: randomUUID(), companyId: a, name: "Intruso", isMain: false } }))).rejects.toThrow();
 });
 

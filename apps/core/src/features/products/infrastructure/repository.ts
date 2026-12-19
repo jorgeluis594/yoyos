@@ -5,7 +5,7 @@ import { Prisma, type Product as DbProduct, type ProductVariant as DbVariant, ty
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { UserId } from "@shared/identity";
-import { deleteEmptyStockRows, insertStockRows } from "@core/src/features/products/infrastructure/stock-movements";
+import { deleteEmptyStockRows, insertStockRows } from "@core/src/features/products/stock-writer";
 import type { Result } from "@shared/result";
 import { isCurrency, type Currency } from "@shared/money";
 import type { VolumePrice } from "@shared/volume-prices";

@@ -4,7 +4,9 @@ import type { CompanyId, UserId } from "@shared/identity";
 import type { NonNegativeInteger } from "@core/src/features/orders/domain/stock-deduction";
 import type { ServeOutcome } from "@core/src/features/orders/application/deduct-due-stock";
 import type { VariantId } from "@core/src/features/products/domain/product";
-import type { AdjustedStock, StockAdjustmentId } from "@core/src/features/products/domain/stock-adjustment";
+import type { StockAdjustmentId } from "@core/src/features/products/domain/stock-adjustment";
+import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
+import { applyStockMovements } from "@core/src/features/products/application/apply-stock-movements";
 import type { NonZeroInteger, StockMove, StockMovement, StockMovementId } from "@core/src/features/products/domain/stock-movement";
 import { recordStockAdjustment, type RecordStockAdjustmentDependencies, type RecordStockAdjustmentInput } from "@core/src/features/products/application/record-stock-adjustment";
 
@@ -23,9 +25,12 @@ function fixture(overrides: Partial<RecordStockAdjustmentDependencies> = {}, sto
   const deps: RecordStockAdjustmentDependencies = {
     transaction: async (_company, work) => work(),
     insertAdjustment: async () => { calls.push("insert"); return ok(true); },
-    lockAdjustedStock: async () => { calls.push("lock"); return ok(new Map(stock.map(([id, n]) => [id, { productId: "p", stock: n as NonNegativeInteger, productTotal: 11 as NonNegativeInteger } satisfies AdjustedStock]))); },
-    applyStockMovements: async (moves) => { calls.push("apply"); applied.push([...moves]);
-      return ok({ kind: "applied" as const, movements: moves.map((move, index): StockMovement => ({ ...move, id: `id${index}` as StockMovementId, resultingStock: 0 as NonNegativeInteger, createdAt: new Date(0) })) }); },
+    // The real engine over an in-memory stock: it locks, plans and writes as it does in production.
+    applyStockMovements: (moves) => applyStockMovements(moves, {
+      lockStock: async () => { calls.push("lock"); return ok({ warehouseId: "w" as WarehouseId, quantities: new Map(stock.map(([id, n]) => [id, n as NonNegativeInteger])) }); },
+      writeStock: async (_warehouse, change) => { calls.push("apply"); applied.push(change.movements.map(({ move }) => move));
+        return ok(change.movements.map(({ move, resultingStock }, index): StockMovement => ({ ...move, id: `id${index}` as StockMovementId, resultingStock, createdAt: new Date(0) }))); },
+    }),
     publishStockIncreased: async (event) => { calls.push("publish"); published.push(event); return ok(served); },
     clock: () => new Date(0),
     ...overrides,
@@ -40,6 +45,17 @@ test("records an adjustment, applies its moves and publishes the increased varia
   expect(f.calls).toEqual(["insert", "lock", "apply", "publish"]);
   expect(f.applied[0]!.map((move) => move.quantity)).toEqual([12, -2]);
   expect(f.published).toEqual([{ companyId: access.companyId, variantIds: [m] }]);
+});
+
+test("a line without a stock row is not found and nothing is written", async () => {
+  const f = fixture({}, [[m, 8]]);
+  expect(await recordStockAdjustment(input([m, -9], [l, 2]), access, f.deps)).toMatchObject({ success: false, error: { code: "VARIANT_NOT_FOUND", variantIds: [l] } });
+  expect(f.applied).toEqual([]);
+});
+
+test("a lock failure of the engine comes back with its stage", async () => {
+  const f = fixture({ applyStockMovements: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "down", stage: "lock_stock" }) });
+  expect(await recordStockAdjustment(input([m, 1]), access, f.deps)).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE", stage: "lock_stock" } });
 });
 
 test("publishes nothing when every line subtracts", async () => {
