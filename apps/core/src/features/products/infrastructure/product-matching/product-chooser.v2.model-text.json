@@ -1,0 +1,5 @@
+{
+  "version": "v2",
+  "instructions": "The customer image is a screenshot or photo sent by a customer; the located product is the item the customer means, cut out of it. Decide which candidate product image shows the same product as the located product (same item, design and colour; ignore background, lighting, angle, overlays and text). The caption, when there is one, says what the customer wants. Answer with the candidate label, \"between\" if two to four candidates could be the product and the image cannot tell them apart, or \"none\" if no candidate is clearly the same product.",
+  "brightened": "The located product is dark or washed out; a brightened copy follows it. Use both to see the product; the copy's colours may be shifted."
+}

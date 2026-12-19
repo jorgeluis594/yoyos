@@ -109,3 +109,24 @@ export const nearestImagesQuery = (vector: EmbeddingVector, model: EmbeddingMode
     ) best
     ORDER BY distance, "productId"
     LIMIT ${limit}`;
+
+const firstPhotoSchema = z.array(z.object({ productId: z.uuid(), imageId: z.uuid() }));
+
+/** The first current photo of each of these products that is offered (active, not hidden, with an active variant); others are left out of the map. */
+export async function findFirstPhotos(ids: readonly ProductId[]) {
+  if (!ids.length) return ok<ReadonlyMap<ProductId, ImageId>>(new Map());
+  const rows = await guarded("unable_to_find_first_photos", () => prisma.$queryRaw<unknown[]>`
+    SELECT DISTINCT ON (p.id) p.id AS "productId", pp."imageId"
+    FROM "Product" p
+    JOIN "ProductPhoto" pp ON pp."companyId" = p."companyId" AND pp."productId" = p.id
+    WHERE p.id = ANY(${[...ids]}::uuid[]) AND p.status = 'active' AND NOT p.hidden
+      AND EXISTS (SELECT 1 FROM "ProductVariant" v WHERE v."companyId" = p."companyId" AND v."productId" = p.id AND v.status = 'active')
+    ORDER BY p.id, pp.position`);
+  if (!rows.success) return rows;
+  const parsed = firstPhotoSchema.safeParse(rows.data);
+  if (!parsed.success) {
+    log.error({ event: "invalid_stored_first_photo", errorCode: "INVALID_STORED_DATA" }, "invalid_stored_first_photo");
+    return err(unavailable);
+  }
+  return ok<ReadonlyMap<ProductId, ImageId>>(new Map(parsed.data.map((row) => [row.productId as ProductId, row.imageId as ImageId])));
+}

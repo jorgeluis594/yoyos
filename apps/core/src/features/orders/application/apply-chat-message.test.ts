@@ -303,6 +303,15 @@ describe("applyChatMessage: the staged pipeline", () => {
     expect(h.calls).toContain("identifyProductsInImage");
   });
 
+  test("a locator outage on a photo fails the message as retryable and records nothing", async () => {
+    const h = harness({ overrides: { identifyProductsInImage: async () => err({ code: "PRODUCT_LOCATOR_UNAVAILABLE" as const, message: "down" }) } });
+    const result = await h.run();
+
+    expect(result).toMatchObject({ success: false, error: { code: "PRODUCT_LOCATOR_UNAVAILABLE" } });
+    expect(isRetryableChatMessageError((result as { error: ApplyChatMessageError }).error)).toBe(true);
+    expect(h.calls).not.toContain("recordOutcome");
+  });
+
   test("adds the photo's only variant without any stage call when it has no caption", async () => {
     const h = harness({ identification: visual(productCap) });
 

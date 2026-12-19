@@ -23,7 +23,8 @@ describe("createVisualSearch", () => {
     const setup = createVisualSearch({ PRODUCT_MATCHER_PROVIDER: "openai", IMAGE_EMBEDDER_PROVIDER: "openai", OPENAI_API_KEY: "key", PRODUCT_MATCH_MIN_CONFIDENCE: "" });
     const model = "openai/gpt-6-luna+text-embedding-3-small";
     expect(setup.embedder).toMatchObject({ model, embedImage: expect.any(Function) });
-    expect(setup.visual).toMatchObject({ model, candidates: 5, minConfidence: 0.8, chooseProduct: expect.any(Function) });
+    expect(setup.visual).toMatchObject({ model, imageCandidates: 5, finalCandidates: 6, minConfidence: 0.8,
+      locateProduct: expect.any(Function), chooseProduct: expect.any(Function), findFirstPhotos: expect.any(Function), findMentionCandidates: expect.any(Function) });
     expect(info).not.toHaveBeenCalled();
 
     expect(createVisualSearch({ PRODUCT_MATCHER_PROVIDER: "openai", OPENAI_API_KEY: "" })).toEqual({ embedder: null, visual: null });
@@ -42,6 +43,18 @@ describe("createVisualSearch", () => {
       .embedder?.model).toBe("openai/gpt-6+text-embedding-3-large");
   });
 
+  test("fails at startup when the locator or matcher model has no price in model-prices.ts", () => {
+    expect(() => createVisualSearch({ OPENAI_API_KEY: "key", PRODUCT_LOCATOR_MODEL: "gpt-unpriced" })).toThrow();
+    expect(() => createVisualSearch({ OPENAI_API_KEY: "key", PRODUCT_MATCHER_MODEL: "gpt-unpriced" })).toThrow();
+    expect(createVisualSearch({ OPENAI_API_KEY: "key", PRODUCT_LOCATOR_MODEL: "gpt-6-luna" }).visual).not.toBeNull();
+  });
+
+  test("reads the screenshot step's tuning from env", () => {
+    const setup = createVisualSearch({ OPENAI_API_KEY: "key", PRODUCT_MATCH_CANDIDATES: "4", PRODUCT_MATCH_FINAL_CANDIDATES: "8" });
+    expect(setup.visual).toMatchObject({ imageCandidates: 4, finalCandidates: 8 });
+    expect(() => createVisualSearch({ OPENAI_API_KEY: "key", PRODUCT_MATCH_FINAL_CANDIDATES: "0" })).toThrow();
+  });
+
   test("keeps visual search disabled without the key even though the local embedder needs none", () => {
     vi.spyOn(log, "info").mockImplementation(() => {});
     expect(createVisualSearch({ IMAGE_EMBEDDER_PROVIDER: "local" })).toEqual({ embedder: null, visual: null });
@@ -50,6 +63,7 @@ describe("createVisualSearch", () => {
   test("fails at startup for an unknown provider name", () => {
     expect(() => createVisualSearch({ PRODUCT_MATCHER_PROVIDER: "acme", OPENAI_API_KEY: "key" })).toThrow();
     expect(() => createVisualSearch({ IMAGE_EMBEDDER_PROVIDER: "acme" })).toThrow();
+    expect(() => createVisualSearch({ PRODUCT_LOCATOR_PROVIDER: "acme", OPENAI_API_KEY: "key" })).toThrow();
   });
 });
 
