@@ -71,6 +71,10 @@ export interface BlockedKeysReader {
   /** Ordering keys held by a failed job of the handler's queue. A queue that does not exist yet has none. */
   listBlockedKeys(handlerId: string): Promise<Result<readonly string[], EventBusError>>;
 }
+export interface QueueRetirer {
+  /** Removes a queue that no code uses any more: its cron schedule, its pending jobs and the queue itself. Answers whether the queue existed; a name that does not exist is not an error. */
+  retireQueue(name: string): Promise<Result<boolean, EventBusError>>;
+}
 export type ScheduledJobHandler = (context: EventHandlerContext) => Promise<Result<void, EventHandlerError>>;
 /** Queue behavior of a scheduled job; without it the job keeps the default (3 retries, 300 s apart). `queuePolicy` is fixed when the queue is created. The stock recovery uses `standard`: on pg-boss 12.35 a `stately` queue started a job up to 55 s late after a long run. */
 export type ScheduledJobPolicy = Readonly<{ retryLimit: number; expireInSeconds: number; queuePolicy: "standard" | "stately" }>;

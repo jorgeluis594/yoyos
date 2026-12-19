@@ -301,4 +301,37 @@ describe("pg-boss event delivery", () => {
       await pool.end();
     }
   });
+
+  it("retiring the old send and check queues removes their schedule and pending jobs and is harmless when they do not exist", async () => {
+    const suffix = randomUUID().slice(0, 8);
+    const [sendName, checkName, missing] = [`retired-send-${suffix}`, `retired-check-${suffix}`, `retired-missing-${suffix}`];
+    const worker = createPgBossProvider<Events>({ connectionString: process.env.DATABASE_URL!, subscriptions: [], consume: true });
+    const sender = new PgBoss({ connectionString: process.env.DATABASE_URL!, schema: "pgboss", migrate: false, createSchema: false, reindex: false, schedule: false });
+    const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+    try {
+      await Promise.all([worker.start(), sender.start()]);
+      await sender.createQueue(sendName);
+      await sender.createQueue(checkName);
+      await sender.send(sendName, { version: 1 });
+      await sender.send(checkName, null);
+      await sender.schedule(checkName, "* * * * *", null, { tz: "America/Lima" });
+      expect((await pool.query("SELECT count(*)::int AS n FROM pgboss.job WHERE name = ANY($1)", [[sendName, checkName]])).rows[0].n).toBe(2);
+
+      expect(await worker.retireQueue(sendName)).toEqual(ok(true));
+      expect(await worker.retireQueue(checkName)).toEqual(ok(true));
+      expect((await pool.query("SELECT count(*)::int AS n FROM pgboss.job WHERE name = ANY($1)", [[sendName, checkName]])).rows[0].n).toBe(0);
+      expect((await pool.query("SELECT count(*)::int AS n FROM pgboss.schedule WHERE name = ANY($1)", [[sendName, checkName]])).rows[0].n).toBe(0);
+      expect((await pool.query("SELECT count(*)::int AS n FROM pgboss.queue WHERE name = ANY($1)", [[sendName, checkName]])).rows[0].n).toBe(0);
+      // Retiring again, or a name that never existed, is not an error: every deploy runs it at startup.
+      expect(await worker.retireQueue(sendName)).toEqual(ok(false));
+      expect(await worker.retireQueue(missing)).toEqual(ok(false));
+    } finally {
+      await sender.stop({ graceful: false });
+      await worker.stop();
+      await pool.query("DELETE FROM pgboss.schedule WHERE name = ANY($1)", [[sendName, checkName]]);
+      await pool.query("DELETE FROM pgboss.job WHERE name = ANY($1)", [[sendName, checkName]]);
+      await pool.query("DELETE FROM pgboss.queue WHERE name = ANY($1)", [[sendName, checkName]]);
+      await pool.end();
+    }
+  });
 });
