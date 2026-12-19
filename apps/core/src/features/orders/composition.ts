@@ -123,7 +123,6 @@ import { findOpenQuestions } from "@core/src/features/orders/application/find-op
 import { findChatQuestionStates, findMessageChats, findOrderQuestionFacts, findOutcomes } from "@core/src/features/orders/infrastructure/open-question-repository";
 import { renderSellerNotice } from "@core/src/features/orders/presentation/seller-notice-texts";
 import { products } from "@core/src/features/products/composition";
-import { emptyTagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
@@ -1184,7 +1183,7 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
   findChatMemory,
   saveChatPendings,
   readImage: (imageId) => readImageBytes(imageId),
-  identifyProductsInImage: (image, signal) => products.identifyProductsInImage({ image, caption: null, recentProductIds: [], vocabulary: emptyTagVocabulary }, signal),
+  identifyProductsInImage: (image, signal) => products.identifyProductsInImage({ image, caption: null, recentProductIds: [], vocabulary: products.emptyTagVocabulary }, signal),
   loadReadingContext: (message, target, pendings, photoMemory) => loadReadingContext(message, target, pendings, photoMemory),
   findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
   findProductsForReading: (productIds) => products.findProductsForReading(productIds),

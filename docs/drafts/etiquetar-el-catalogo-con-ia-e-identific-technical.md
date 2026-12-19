@@ -164,6 +164,7 @@ export async function findTagVocabulary(access: Readonly<{ companyId: CompanyId 
 
 - The search statement adds, per mention, `tagMatches = count(ProductTag where taxonomyId = any(mention tags))` over offered products. A product qualifies by name coverage (as today) or by `tagMatches ≥ 1`. Rank: `nameScore + weight × tagMatches`, then the shorter name, then the id. Unavailable twins are unchanged and come only from name matches.
 - The statement returns, for every candidate it keeps, why it came: its name score (the summed word similarity, or `null` when no word matched) and the mention tags it matched. `MentionMatches.reasons` carries them in candidate order. Nothing else changes in the result.
+- `TagVocabularyEntry`, `TagVocabulary` and `emptyTagVocabulary` live in `products/domain/product-tags.ts` (the orders reader domain types them), and `find-tag-vocabulary.ts` re-exports them. Orders gets `emptyTagVocabulary` from `products/composition.ts`.
 - Vocabulary: ids are mapped to labels through the taxonomy. An id missing from the loaded version is dropped and logged once per read (`product_tag_vocabulary_unknown_ids`, count).
 - `findProductsForReading`: `ProductForReading` gains `tags: readonly string[]`, the labels of the category path and the values (`"Ropa › Vestidos"`, `"Color: rojo"`). Hidden products keep `[]`, like their attributes.
 

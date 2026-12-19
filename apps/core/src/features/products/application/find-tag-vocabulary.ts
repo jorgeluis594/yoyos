@@ -2,15 +2,12 @@ import { ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CompanyId } from "@shared/identity";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { categoryPathLabel, tagKindOf, type Taxonomy, type TaxonomyId } from "@core/src/features/products/domain/product-tags";
+import { categoryPathLabel, emptyTagVocabulary, tagKindOf, type TagVocabulary, type TagVocabularyEntry, type Taxonomy, type TaxonomyId } from "@core/src/features/products/domain/product-tags";
+
+/** The vocabulary types live in the products domain, where orders' domain may read them. */
+export { emptyTagVocabulary, type TagVocabulary, type TagVocabularyEntry };
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
-
-/** One tag the store has: a category with its path as label, or a value with the attribute it belongs to. */
-export type TagVocabularyEntry = Readonly<{ id: TaxonomyId; kind: "category" | "value"; label: string; attribute: string | null }>;
-
-/** `timedOut` means the read ran out of its budget: the vocabulary is then empty and the message is searched by name. */
-export type TagVocabulary = Readonly<{ entries: readonly TagVocabularyEntry[]; timedOut: boolean }>;
 
 export type TagCountRows = Readonly<{ rows: readonly Readonly<{ id: string; products: number }>[]; timedOut: boolean }>;
 
@@ -20,8 +17,6 @@ export type FindTagVocabularyDependencies = Readonly<{
   readOfferedTagCounts: (limit: number) => Promise<Result<TagCountRows, PersistenceError>>;
   limit: number;
 }>;
-
-export const emptyTagVocabulary: TagVocabulary = { entries: [], timedOut: false };
 
 function entryOf(taxonomy: Taxonomy, id: TaxonomyId): TagVocabularyEntry | null {
   const kind = tagKindOf(taxonomy, id);

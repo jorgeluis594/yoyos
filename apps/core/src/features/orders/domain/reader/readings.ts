@@ -4,7 +4,7 @@ import type { ChatPendingId } from "@core/src/features/orders/domain/chat-messag
 import type { LastIncomingPhoto } from "@core/src/features/orders/domain/chat-pendings";
 import type { OrderItemId, PositiveInteger } from "@core/src/features/orders/domain/order";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
-import type { TagVocabularyEntry } from "@core/src/features/products/application/find-tag-vocabulary";
+import type { TagVocabularyEntry } from "@core/src/features/products/domain/product-tags";
 
 import type { BuyerLanguage, ContextMessageRef, ItemRef, PendingRef, QuoteId, RequestRef } from "@core/src/features/orders/domain/reader/refs";
 

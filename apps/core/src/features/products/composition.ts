@@ -42,7 +42,7 @@ import { findMentionCandidates, type MentionQuery } from "@core/src/features/pro
 import { findTagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import { readOfferedTagCounts } from "@core/src/features/products/infrastructure/tag-vocabulary";
 import { loadTaxonomy } from "@core/src/features/products/infrastructure/product-tagging/taxonomy";
-import { tagLabel, type TaxonomyId } from "@core/src/features/products/domain/product-tags";
+import { emptyTagVocabulary, tagLabel, type TaxonomyId } from "@core/src/features/products/domain/product-tags";
 import { readProductRowsForReading } from "@core/src/features/products/infrastructure/reading-products";
 import { searchMentionsByCoverage, searchProductsByCoverage } from "@core/src/features/products/infrastructure/text-candidates";
 import { defaultMentionPairBudget, defaultTextMatchLimits } from "@core/src/features/products/domain/message-words";
@@ -251,6 +251,8 @@ export const createMainWarehouseHandler: EventHandler<AppEvents, "company_create
 };
 
 export const products = {
+  /** The vocabulary of a store with no tags, for callers that have none to read. */
+  emptyTagVocabulary,
   /** Runs `work` in one budgeted read snapshot that the assistant reads below join; `operation` names it in `product_search_failed`. */
   readForAssistant: <T, E extends AppError>(work: () => Promise<Result<T, E>>, operation: AssistantReadOperation): Promise<Result<T, E | AssistantReadError>> =>
     assistantSnapshot(operation)(work),

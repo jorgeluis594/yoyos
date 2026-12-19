@@ -66,3 +66,11 @@ export type ProductTagging =
   | Readonly<{ kind: "other"; sourceHash: string; taxonomyVersion: string }>;
 
 export type ProductTagRow = Readonly<{ productId: ProductId; taxonomyId: TaxonomyId; kind: ProductTagKind }>;
+
+/** One tag the store has: a category with its path as label, or a value with the attribute it belongs to. */
+export type TagVocabularyEntry = Readonly<{ id: TaxonomyId; kind: ProductTagKind; label: string; attribute: string | null }>;
+
+/** `timedOut` means the read ran out of its budget: the vocabulary is then empty and the message is searched by name. */
+export type TagVocabulary = Readonly<{ entries: readonly TagVocabularyEntry[]; timedOut: boolean }>;
+
+export const emptyTagVocabulary: TagVocabulary = { entries: [], timedOut: false };
