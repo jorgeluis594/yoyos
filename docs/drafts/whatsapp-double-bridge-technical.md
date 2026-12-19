@@ -616,6 +616,8 @@ Owners of files more than one task edits (each task touches only its sections):
 
 ### T4. iOS: sealed inbox, own queue and upgrade
 
+**Deferred by the founder (2026-12-19): not part of this branch.** iOS keeps its current native code; until T4 ships, WhatsApp reception on iOS does not match the new module API and must not be released.
+
 **Scope:** §7.1–§7.4 and §10.1 for iOS, the IT-MSG-07 Swift assertion of `wa14.contract.test.ts`, rebuild of `WhatsAppGo.xcframework` from T1.
 **Out of scope:** Go logic; Android; TypeScript feature.
 **Acceptance criteria:**
