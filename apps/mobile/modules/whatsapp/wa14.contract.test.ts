@@ -332,7 +332,8 @@ describe("controlled journey with a durable, idempotent drain", () => {
       for (const entry of read.data) {
         if (entry.kind === "message" && !this.stored.has(entry.message.id)) { this.stored.set(entry.message.id, entry.message.text ?? ""); this.effects++; }
         if (entry.kind === "unresolvedMessage") {
-          const [completed] = (await this.client.completeMessages([{ draft: entry.message.draft, chatId: "555@lid" }])).data ?? [];
+          const answer = await this.client.completeMessages([{ draft: entry.message.draft, chatId: "555@lid" }]);
+          const completed = answer.success ? answer.data[0] : null;
           if (completed && !this.stored.has(completed.id)) { this.stored.set(completed.id, completed.text ?? ""); this.effects++; }
         }
       }

@@ -4,9 +4,8 @@ import { createLocalSql } from "@mobile/features/whatsapp/infrastructure/local-s
 import { migrateWhatsAppDatabase } from "@mobile/features/whatsapp/infrastructure/local-database";
 import { openTestDatabase } from "@mobile/features/whatsapp/infrastructure/node-sqlite-database";
 import type { CompanyId, CoreMessageId, ImageDownloadReference, NativeMessageId, UserId, WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
-import type { InboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
+import type { InboundMessage, UnresolvedInboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
 import type { MessageStore, Placement } from "@mobile/features/whatsapp/application/ports";
-import type { UnresolvedInboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
 import type { IdentityMapping } from "@mobile/features/whatsapp/domain/identity";
 
 const company = "company-1" as CompanyId;
@@ -323,19 +322,24 @@ test("saveInboxBatch writes mappings, messages and pending identities atomically
 test("saveInboxBatch issues the same number of statements for a batch of 10 and of 40 messages", async () => {
   const counts: number[] = [];
   for (const size of [10, 40]) {
-    const { database, store, linked } = await setup();
-    const placement = await linked();
-    const messages = Array.from({ length: size }, (_, i) => text(i + 1));
+    const raw = openTestDatabase();
+    await migrateWhatsAppDatabase(raw);
     let statements = 0;
-    const original = database.runAsync;
-    const all = database.getAllAsync;
-    const first = database.getFirstAsync;
-    database.runAsync = (...args) => { statements += 1; return original(...args); };
-    database.getAllAsync = (...args) => { statements += 1; return all(...args) as never; };
-    database.getFirstAsync = (...args) => { statements += 1; return first(...args) as never; };
+    const counted = {
+      execAsync: raw.execAsync,
+      runAsync: (sql: string, params: never[]) => { statements += 1; return raw.runAsync(sql, params); },
+      getFirstAsync: <T,>(sql: string, params: never[]) => { statements += 1; return raw.getFirstAsync<T>(sql, params); },
+      getAllAsync: <T,>(sql: string, params: never[]) => { statements += 1; return raw.getAllAsync<T>(sql, params); },
+    };
+    const store = createSqliteMessageStore(createLocalSql(counted));
+    const links = createSqliteLinkStore(createLocalSql(raw), () => "link-1");
+    const started = await links.start(company, "u" as UserId, new Date(0));
+    if (!started.success) throw new Error("link not started");
+    const placement: Placement = { kind: "linked", link: started.data, claim: false };
+    const messages = Array.from({ length: size }, (_, i) => text(i + 1));
     await store.saveInboxBatch({ messages, unresolved: [], mappings: [] }, new Map([["1@lid" as never, placement]]), now);
     counts.push(statements);
-    database.close();
+    raw.close();
   }
   expect(counts[1]).toBe(counts[0]);
 });
